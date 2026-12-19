@@ -3,10 +3,20 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import Shell from '../../../components/Shell';
-import * as XLSX from 'xlsx';
 import demo2000DataRaw from '../../../data/demo-2000-master.json';
+import trimsConsolidatedDefault from '../../../data/trims-consolidated-default.json';
+import {
+  masterRackData,
+  TOTAL_MASTER_RACKS,
+  TOTAL_MASTER_SHELVES,
+  getMasterRackBuyerColor,
+  getRackSide,
+  getRackZone,
+  inferCategoryFromShelfItems,
+} from '../../../data/trims-master-racks';
 import { Badge, DataGrid, GridColumn, RecordPanel, DrillPopup, DrillTarget } from '../../../components/ui';
 import { fmtDate, fmtNum } from '../../../lib/format';
+import { parseTrimsFile, TrimsWorkbookParseResult } from '../../../lib/trims-workbook-parser';
 import {
   Package,
   Layers,
@@ -29,9 +39,6 @@ import {
   Save,
   ShieldAlert,
   Boxes,
-  FolderUp,
-  Upload,
-  Trash2,
   FileCheck,
   CheckSquare,
   Sparkles,
@@ -48,6 +55,9 @@ import {
   Edit3,
   Sliders,
   History,
+  Upload,
+  FileSpreadsheet,
+  Trash2,
   X
 } from 'lucide-react';
 
@@ -105,7 +115,6 @@ export interface TrimsChecklistRecord {
   merchandiser: string;
   shipmentDate: string;
   tnaSlot: string;
-  month?: string;
   sewingLine: string;
   requestDate: string;
   checklistStatus: ChecklistStatus;
@@ -118,17 +127,19 @@ export interface TrimsChecklistRecord {
 }
 
 export interface StoreShelf {
-  shelfNo: number; // 1 to 12
+  shelfNo: number; // 1 to 18
   assignedCategory: TrimsCategory;
+  plannedItems: string[];
   currentJobNos: string[];
   occupancyPct: number;
   itemSummary: string;
 }
 
 export interface StoreRack {
-  rackId: string; // e.g. "R-01" to "R-40"
-  rackNo: number; // 1 to 40
-  dedicatedBuyer: string; // ONLY, OVS, BS-ONS, BS-NMT, UTG, GENERAL, etc.
+  rackId: string; // e.g. "RACK-01A" to "RACK-20B"
+  rackNo: number; // 1 to 39 index
+  side: 'A' | 'B';
+  dedicatedBuyer: string; // MAURICES, New Look, BS-ONLY, Mas / M&S, BS-Name It, BS-Only & Sons, OVS SPA, UTG, Gum Tape, General
   zone: string;
   shelves: StoreShelf[];
 }
@@ -179,263 +190,95 @@ export function computeJobStatus(job: TrimsChecklistRecord): PresentJobStatus {
 }
 
 // ============================================================================
-// DEFAULT INITIAL RACKS (40 RACKS × 12 SHELVES)
+// DEFAULT INITIAL DATA: CONSOLIDATED CSV + EXACT PHYSICAL RACKS (39 × 18 = 702)
 // ============================================================================
 
-const catList: TrimsCategory[] = ['LABEL', 'THREAD', 'ELASTIC', 'ZIPPER', 'BUTTON', 'TAPE', 'PACKAGING', 'POLY'];
+const INITIAL_CHECKLISTS: TrimsChecklistRecord[] = (
+  ((trimsConsolidatedDefault as any)?.jobs || []) as TrimsChecklistRecord[]
+).map((j) => ({
+  ...j,
+  presentStatus: computeJobStatus(j),
+}));
 
-const failReasons = [
-  'Tensile pull strength below 70N on snap button (ASTM D4846)',
-  'Care label QR code link redirects to wrong portal',
-  'Color shade mismatch under D65 daylight source (Delta E > 1.6)',
-  'Zipper slider tooth slippage under lateral cross-load',
-  'Interlining adhesive delamination during 60°C wash test'
-];
+function generateDefaultRacks(checklistsList: TrimsChecklistRecord[] = INITIAL_CHECKLISTS): StoreRack[] {
+  const shelfItemMap: Record<string, { jobs: Set<string>; summaryParts: string[]; qty: number; itemCount: number }> = {};
 
-const reviewNotes = [
-  'Main brand label placement spec differs from buyer tech pack v2',
-  'Thread consumption calculated at 110m/garment, store recommends 135m',
-  'Polybag perforation holes missing as per buyer child-safety clause',
-  'Hangtag price sticker barcode unreadable on Datalogic scanners',
-  'Elastic recovery after 3x wash cycle is 82% (buyer standard >= 90%)'
-];
-
-function getBuyerRack(buyer: string, idx: number): string {
-  const b = (buyer || '').toLowerCase();
-  let start = 37, end = 40;
-  if (b.includes('only &')) { start = 25; end = 30; }
-  else if (b.includes('only')) { start = 1; end = 8; }
-  else if (b.includes('ovs')) { start = 9; end = 16; }
-  else if (b.includes('name')) { start = 17; end = 24; }
-  else if (b.includes('utg')) { start = 31; end = 36; }
-  const range = end - start + 1;
-  const rackNum = start + (Math.abs(idx) % range);
-  return 'R-' + String(rackNum).padStart(2, '0');
-}
-
-export function generateInitialChecklists(): TrimsChecklistRecord[] {
-  return ((demo2000DataRaw as any)?.jobs || []).map((j: any, idx: number) => {
-    const tr = j.trims || {};
-    const mod = idx % 12;
-
-    let chkStatus: ChecklistStatus = 'ACCEPTED';
-    let storeReviewNote: string | undefined;
-    let reviewRequestedAt: string | undefined;
-    let acceptedAt: string | undefined = j.dates?.poReceived || '2026-07-01';
-    let acceptedBy: string | undefined = 'Rezaul Karim (Trims Store In-charge)';
-
-    if (mod === 0) {
-      chkStatus = 'REVIEW_REQUESTED';
-      storeReviewNote = reviewNotes[idx % reviewNotes.length];
-      reviewRequestedAt = j.dates?.poReceived || '2026-07-15';
-      acceptedAt = undefined;
-      acceptedBy = undefined;
-    } else if (mod === 1) {
-      chkStatus = 'PENDING_REVIEW';
-      acceptedAt = undefined;
-      acceptedBy = undefined;
-    }
-
-    const rawItems = (tr.items && tr.items.length > 0) ? tr.items : [
-      { name: 'Main Woven Brand Label', supplier: 'Avery Dennison' },
-      { name: 'Care & Size Printed Label', supplier: 'SML Group' },
-      { name: 'Sewing Thread 100% Spun Poly', supplier: 'Coats Bangladesh' },
-      { name: 'Polybag Self-Adhesive', supplier: 'Prime Packaging' },
-      { name: 'Export Master Carton 5-Ply', supplier: 'Eco Carton Ltd' }
-    ];
-
-    const items: TrimsItem[] = rawItems.map((it: any, itemIdx: number) => {
-      let cat: TrimsCategory = 'OTHER';
-      let unit: TrimsUnit = 'PCS';
-      if (it.name.includes('Label')) { cat = 'LABEL'; unit = 'PCS'; }
-      else if (it.name.includes('Thread')) { cat = 'THREAD'; unit = 'CONES'; }
-      else if (it.name.includes('Polybag') || it.name.includes('Poly')) { cat = 'POLY'; unit = 'PCS'; }
-      else if (it.name.includes('Carton')) { cat = 'CARTON'; unit = 'PCS'; }
-      else if (it.name.includes('Elastic')) { cat = 'ELASTIC'; unit = 'METER'; }
-      else if (it.name.includes('Button')) { cat = 'BUTTON'; unit = 'GROSS'; }
-      else if (it.name.includes('Zipper')) { cat = 'ZIPPER'; unit = 'PCS'; }
-
-      const wastage = 3;
-      const requiredQty = it.name.includes('Thread') ? Math.round(j.orderQty / 50) : j.orderQty;
-      const totalOrderQty = Math.round(requiredQty * 1.03);
-
-      let receivedQty = 0;
-      let deliveredQty = 0;
-      let qualityStatus: QualityStatus = 'PASS';
-      let failRemarks: string | undefined;
-
-      if (mod === 0 || mod === 1) {
-        // Review Requested or Pending Review
-        receivedQty = 0;
-        deliveredQty = 0;
-        qualityStatus = 'PENDING';
-      } else if (mod === 2) {
-        // Inspection Fail sample job
-        receivedQty = Math.round(totalOrderQty * 0.85);
-        deliveredQty = 0;
-        if (itemIdx === 0) {
-          qualityStatus = 'FAIL';
-          failRemarks = failReasons[idx % failReasons.length];
-        } else {
-          qualityStatus = 'PASS';
-        }
-      } else if (mod === 3) {
-        // Ordering Due sample job (0 received)
-        receivedQty = 0;
-        deliveredQty = 0;
-        qualityStatus = 'PENDING';
-      } else if (mod === 4) {
-        // Partial Received Due sample job
-        receivedQty = itemIdx % 2 === 0 ? totalOrderQty : Math.round(totalOrderQty * 0.45);
-        deliveredQty = 0;
-        qualityStatus = 'PASS';
-      } else if (mod === 5) {
-        // Delivery Running sample job (partial floor delivery)
-        receivedQty = totalOrderQty;
-        deliveredQty = Math.round(totalOrderQty * 0.5);
-        qualityStatus = 'PASS';
-      } else if (mod === 6) {
-        // Receive OK sample job: 100% in store, 0 delivered
-        receivedQty = totalOrderQty;
-        deliveredQty = 0;
-        qualityStatus = 'PASS';
-      } else {
-        // Delivery Done sample job
-        receivedQty = totalOrderQty;
-        deliveredQty = totalOrderQty;
-        qualityStatus = 'PASS';
+  checklistsList.forEach((c) => {
+    (c.items || []).forEach((it) => {
+      if (!it.rackNo || !it.shelfNo) return;
+      const shelfNum = parseInt(String(it.shelfNo).replace(/\D+/g, ''), 10);
+      if (!shelfNum || Number.isNaN(shelfNum)) return;
+      const normalizedShelf = `S-${String(shelfNum).padStart(2, '0')}`;
+      const key = `${it.rackNo.toUpperCase()}-${normalizedShelf}`;
+      if (!shelfItemMap[key]) {
+        shelfItemMap[key] = { jobs: new Set<string>(), summaryParts: [], qty: 0, itemCount: 0 };
       }
+      shelfItemMap[key].jobs.add(c.jobNo);
+      shelfItemMap[key].itemCount += 1;
+      shelfItemMap[key].qty += Number(it.receivedQty || it.requiredQty || 0);
+      if (shelfItemMap[key].summaryParts.length < 2) {
+        const displayQty = Number(it.receivedQty || 0);
+        shelfItemMap[key].summaryParts.push(
+          displayQty > 0 ? `${it.itemName} (${Math.round(displayQty).toLocaleString()} ${it.unit})` : it.itemName
+        );
+      }
+    });
+  });
 
-      const balanceQty = Math.max(0, totalOrderQty - receivedQty);
-      const deliveryBalance = Math.max(0, receivedQty - deliveredQty);
-      const rackNo = getBuyerRack(j.buyer, idx + itemIdx);
-      const shelfNo = 'S-' + String(((itemIdx * 2 + (parseInt(j.jobNo) || 1)) % 12) + 1).padStart(2, '0');
+  return masterRackData.map((def, idx) => {
+    const rackId = def.rack_id;
+    const shelfEntries = Object.entries(def.shelves).sort(
+      (a, b) => parseInt(a[0], 10) - parseInt(b[0], 10)
+    );
+
+    const shelves: StoreShelf[] = shelfEntries.map(([shelfKey, plannedItems]) => {
+      const shelfNo = parseInt(shelfKey, 10);
+      const isNil = plannedItems.length === 0 || plannedItems.every((x) => x.trim().toLowerCase() === 'nil');
+      const liveKey = `${rackId.toUpperCase()}-S-${String(shelfNo).padStart(2, '0')}`;
+      const found = shelfItemMap[liveKey];
+
+      const jobs = found ? Array.from(found.jobs).slice(0, 6) : [];
+      const occupancy = found
+        ? Math.min(100, Math.max(30, Math.round((found.qty / 5000) * 100)))
+        : isNil
+          ? 0
+          : 15;
+      const plannedLabel = isNil ? 'Empty / Nil' : plannedItems.join(', ');
+      const summary = found
+        ? `${plannedLabel} • Live: ${found.itemCount} item(s) across ${found.jobs.size} job(s)`
+        : plannedLabel;
 
       return {
-        id: `T-${j.jobNo}-${itemIdx + 1}`,
-        itemName: it.name,
-        category: cat,
-        unit,
-        consumption: it.name.includes('Thread') ? 140 : 1,
-        consumptionUnit: it.name.includes('Thread') ? 'm/garment' : 'pc/garment',
-        consumptionSource: 'SAMPLE_IE',
-        requiredQty,
-        wastagePct: wastage,
-        totalOrderQty,
-        receivedQty,
-        balanceQty,
-        deliveredQty,
-        deliveryBalance,
-        rackNo,
         shelfNo,
-        qualityStatus,
-        failRemarks,
-        supplierName: it.supplier || 'Avery Dennison',
-        lotBatchNo: `LOT-${String(j.jobNo).split(' ')[0]}-${itemIdx + 1}`
+        assignedCategory: inferCategoryFromShelfItems(plannedItems) as TrimsCategory,
+        plannedItems,
+        currentJobNos: jobs,
+        occupancyPct: occupancy,
+        itemSummary: summary,
       };
     });
 
-    const record: TrimsChecklistRecord = {
-      id: `TRIM-CHK-${String(j.jobNo).replace(/\s+/g, '-')}`,
-      jobNo: j.jobNo,
-      buyer: j.buyer,
-      styleNo: j.styleNo,
-      itemDescription: j.itemDescription || j.item,
-      orderQty: j.orderQty,
-      merchandiser: j.merchandiser,
-      shipmentDate: j.dates?.exFactory || '2026-09-30',
-      tnaSlot: j.planMonth || 'Aug 26',
-      sewingLine: j.lineAllocation?.line || 'Line 01',
-      requestDate: j.dates?.poReceived || '2026-06-15',
-      checklistStatus: chkStatus,
-      presentStatus: 'Order Confirmed',
-      storeReviewNote,
-      reviewRequestedAt,
-      acceptedAt,
-      acceptedBy,
-      items
-    };
-    record.presentStatus = computeJobStatus(record);
-    return record;
-  });
-}
-
-const INITIAL_CHECKLISTS: TrimsChecklistRecord[] = generateInitialChecklists();
-
-function generateDefaultRacks(checklistsList: TrimsChecklistRecord[] = INITIAL_CHECKLISTS): StoreRack[] {
-  const buyerMap: Record<number, string> = {
-    1: 'ONLY', 2: 'ONLY', 3: 'ONLY', 4: 'ONLY', 5: 'ONLY', 6: 'ONLY', 7: 'ONLY', 8: 'ONLY',
-    9: 'OVS', 10: 'OVS', 11: 'OVS', 12: 'OVS', 13: 'OVS', 14: 'OVS', 15: 'OVS', 16: 'OVS',
-    17: 'Name It', 18: 'Name It', 19: 'Name It', 20: 'Name It', 21: 'Name It', 22: 'Name It', 23: 'Name It', 24: 'Name It',
-    25: 'Only & Sons', 26: 'Only & Sons', 27: 'Only & Sons', 28: 'Only & Sons', 29: 'Only & Sons', 30: 'Only & Sons',
-    31: 'UTG', 32: 'UTG', 33: 'UTG', 34: 'UTG', 35: 'UTG', 36: 'UTG',
-    37: 'New Look', 38: 'T.M Lewin', 39: 'Miss Selfridge', 40: 'GENERAL'
-  };
-
-  const shelfItemMap: Record<string, { jobs: Set<string>; summary: string; qty: number }> = {};
-  checklistsList.forEach(c => {
-    (c.items || []).forEach(it => {
-      if (it.receivedQty > 0) {
-        const key = `${it.rackNo}-${it.shelfNo}`;
-        if (!shelfItemMap[key]) {
-          shelfItemMap[key] = { jobs: new Set<string>(), summary: `${it.itemName} (${it.receivedQty.toLocaleString()} ${it.unit})`, qty: 0 };
-        }
-        shelfItemMap[key].jobs.add(c.jobNo);
-        shelfItemMap[key].qty += it.receivedQty;
-      }
-    });
-  });
-
-  const racks: StoreRack[] = [];
-  for (let r = 1; r <= 40; r++) {
-    const rackId = `R-${r.toString().padStart(2, '0')}`;
-    const dedicatedBuyer = buyerMap[r] || 'GENERAL';
-    const zone = r <= 16 ? 'Zone A (West)' : r <= 30 ? 'Zone B (Center)' : 'Zone C (East)';
-
-    const shelves: StoreShelf[] = [];
-    for (let s = 1; s <= 12; s++) {
-      const assignedCategory = catList[(s - 1) % catList.length];
-      const shelfKey = `${rackId}-S-${s.toString().padStart(2, '0')}`;
-      const found = shelfItemMap[shelfKey];
-
-      const jobs = found ? Array.from(found.jobs).slice(0, 3) : [];
-      const occupancy = found ? Math.min(100, Math.max(35, Math.round((found.qty / 5000) * 100))) : 0;
-      const summary = found ? found.summary : 'Empty shelf';
-
-      shelves.push({
-        shelfNo: s,
-        assignedCategory,
-        currentJobNos: jobs,
-        occupancyPct: occupancy,
-        itemSummary: summary
-      });
-    }
-
-    racks.push({
+    return {
       rackId,
-      rackNo: r,
-      dedicatedBuyer,
-      zone,
-      shelves
-    });
-  }
-
-  return racks;
+      rackNo: idx + 1,
+      side: getRackSide(rackId),
+      dedicatedBuyer: def.buyer,
+      zone: getRackZone(rackId),
+      shelves,
+    };
+  });
 }
 
 const INITIAL_SURPLUS_TRIMS: SurplusTrimsRecord[] = ((demo2000DataRaw as any)?.jobs || [])
   .filter((j: any) => j.overallStage === 'Shipment')
-  .slice(0, 20)
+  .slice(0, 15)
   .map((j: any, idx: number) => {
     const surplusItems = [
-      { name: 'Sewing Thread 40/2 Black 5,000m Cones', cat: 'THREAD', unit: 'CONES', qty: 28, color: 'Black Beauty 19-4008' },
+      { name: 'Sewing Thread 40/2 Black 5,000m Cones', cat: 'THREAD', unit: 'CONES', qty: 18, color: 'Black Beauty 19-4008' },
       { name: 'Cotton Drawcord Round 8mm Natural', cat: 'TAPE', unit: 'METER', qty: 450, color: 'Natural Unbleached' },
-      { name: 'Metal Snap Fastener 15mm Antique Brass', cat: 'BUTTON', unit: 'GROSS', qty: 16, color: 'Antique Brass' },
-      { name: 'Polybag Self-Adhesive 12x18 with Warning', cat: 'PACKAGING', unit: 'PCS', qty: 1500, color: 'Clear Transparent' },
-      { name: 'Elastic Woven 3.8cm White', cat: 'ELASTIC', unit: 'METER', qty: 380, color: 'Optic White' },
-      { name: 'Nylon Coil Zipper #5 Close-End 18cm', cat: 'ZIPPER', unit: 'PCS', qty: 620, color: 'Navy Peacoat 19-3920' },
-      { name: 'Care Label Satin Printed English/Arabic', cat: 'LABEL', unit: 'PCS', qty: 850, color: 'White / Black' },
-      { name: 'Export Master Carton 5-Ply 60x40x30cm', cat: 'CARTON', unit: 'PCS', qty: 95, color: 'Kraft Brown' }
+      { name: 'Metal Snap Fastener 15mm Antique Brass', cat: 'BUTTON', unit: 'GROSS', qty: 12, color: 'Antique Brass' },
+      { name: 'Polybag Self-Adhesive 12x18 with Warning', cat: 'PACKAGING', unit: 'PCS', qty: 1200, color: 'Clear Transparent' },
+      { name: 'Elastic Woven 3.8cm White', cat: 'ELASTIC', unit: 'METER', qty: 320, color: 'Optic White' }
     ];
     const item = surplusItems[idx % surplusItems.length];
     return {
@@ -461,320 +304,114 @@ export default function TrimsStorePage() {
   const [recordJob, setRecordJob] = useState<TrimsChecklistRecord | null>(null);
   const [drillTarget, setDrillTarget] = useState<DrillTarget | null>(null);
 
-  // Master State with LocalStorage Persistence (Starts Clean)
+  // Master State with LocalStorage Persistence (unified v13 keys backed by masterRackData + consolidated CSV)
   const [checklists, setChecklists] = useState<TrimsChecklistRecord[]>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_checklists_v9');
+      const saved = localStorage.getItem('nfl_trims_checklists_v13');
       if (saved) {
-        try { return JSON.parse(saved); } catch {}
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch {}
       }
     }
-    return [];
+    return INITIAL_CHECKLISTS;
   });
 
   const [racks, setRacks] = useState<StoreRack[]>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_racks_v9');
+      const saved = localStorage.getItem('nfl_trims_racks_v13');
       if (saved) {
-        try { return JSON.parse(saved); } catch {}
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length === TOTAL_MASTER_RACKS) return parsed;
+        } catch {}
       }
     }
-    return generateDefaultRacks([]);
+    return generateDefaultRacks(INITIAL_CHECKLISTS);
   });
 
   const [surplusTrims, setSurplusTrims] = useState<SurplusTrimsRecord[]>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_surplus_v9');
+      const saved = localStorage.getItem('nfl_trims_surplus_v13');
       if (saved) {
         try { return JSON.parse(saved); } catch {}
       }
     }
-    return [];
+    return INITIAL_SURPLUS_TRIMS;
   });
 
-  // Import & Manual Trims Entry State
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  // Workbook / CSV Import Modal State
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState('ALL');
+  const [importDragging, setImportDragging] = useState(false);
+  const [importMode, setImportMode] = useState<'MERGE' | 'REPLACE'>('REPLACE');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSummary, setImportSummary] = useState<{ fileName: string; result: TrimsWorkbookParseResult; finalJobsCount: number } | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  interface ManualTrimsItemRow {
-    id: string;
-    itemName: string;
-    category: TrimsCategory;
-    unit: TrimsUnit;
-    requiredQty: number;
-    receivedQty: number;
-    rackNo: string;
-    shelfNo: string;
-  }
-
-  const [manualTrimsForm, setManualTrimsForm] = useState({
-    jobNo: '',
-    buyer: 'Bestseller (ONLY)',
-    styleNo: '',
-    month: 'November 2026',
-    orderQty: 2500,
-  });
-
-  const [manualTrimsItems, setManualTrimsItems] = useState<ManualTrimsItemRow[]>([
-    { id: '1', itemName: 'Sewing Thread 40/2 Black 5,000m', category: 'THREAD', unit: 'CONES', requiredQty: 60, receivedQty: 60, rackNo: 'R-01', shelfNo: '1' },
-    { id: '2', itemName: 'Self-Adhesive Polybag 12x18', category: 'PACKAGING', unit: 'PCS', requiredQty: 2500, receivedQty: 2500, rackNo: 'R-02', shelfNo: '3' },
-    { id: '3', itemName: 'Main Label Woven Satin', category: 'LABEL', unit: 'PCS', requiredQty: 2600, receivedQty: 2600, rackNo: 'R-03', shelfNo: '1' },
-  ]);
-
-  const addManualTrimsItemRow = () => {
-    const nextIdx = manualTrimsItems.length + 1;
-    setManualTrimsItems(prev => [
-      ...prev,
-      {
-        id: String(Date.now() + Math.random()),
-        itemName: '',
-        category: 'LABEL',
-        unit: 'PCS',
-        requiredQty: 1000,
-        receivedQty: 1000,
-        rackNo: `R-${String((nextIdx % 40) + 1).padStart(2, '0')}`,
-        shelfNo: String((nextIdx % 12) + 1),
-      }
-    ]);
-  };
-
-  const removeManualTrimsItemRow = (id: string) => {
-    if (manualTrimsItems.length <= 1) return;
-    setManualTrimsItems(prev => prev.filter(it => it.id !== id));
-  };
-
-  const updateManualTrimsItemRow = (id: string, field: keyof ManualTrimsItemRow, val: any) => {
-    setManualTrimsItems(prev => prev.map(it => it.id === id ? { ...it, [field]: val } : it));
-  };
-
-  // Clear all Trims Data
-  const handleClearAllTrimsData = () => {
-    if (typeof window !== 'undefined' && window.confirm('Are you sure you want to delete all Trims & Accessories Store data? This will clear all records and rack locations.')) {
-      setChecklists([]);
-      setRacks(generateDefaultRacks([]));
-      setSurplusTrims([]);
-      try {
-        localStorage.removeItem('nfl_trims_checklists_v9');
-        localStorage.removeItem('nfl_trims_racks_v9');
-        localStorage.removeItem('nfl_trims_surplus_v9');
-      } catch {}
-      showNotification('success', 'All trims store records cleared successfully.');
-    }
-  };
-
-  // Manual Submit
-  const handleManualTrimsSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualTrimsForm.jobNo.trim()) {
-      alert('Job No is required!');
-      return;
-    }
-
-    const items: TrimsItem[] = manualTrimsItems.map((row, idx) => ({
-      id: `TRIM-MAN-${Date.now()}-${idx}`,
-      category: row.category,
-      itemName: row.itemName.trim() || `Trims Item #${idx + 1}`,
-      supplierName: 'Northern Apparels Sourcing',
-      unit: row.unit,
-      consumption: 1,
-      consumptionUnit: 'PCS/GARMENT',
-      consumptionSource: 'MERCHANDISER',
-      requiredQty: Number(row.requiredQty) || 0,
-      wastagePct: 3,
-      totalOrderQty: Number(row.requiredQty) || 0,
-      receivedQty: Number(row.receivedQty) || 0,
-      balanceQty: Math.max(0, (Number(row.requiredQty) || 0) - (Number(row.receivedQty) || 0)),
-      deliveredQty: 0,
-      deliveryBalance: Number(row.receivedQty) || 0,
-      rackNo: row.rackNo || 'R-01',
-      shelfNo: String(row.shelfNo || '1'),
-      qualityStatus: 'PASS',
-      lastUpdated: new Date().toLocaleDateString('en-GB')
-    }));
-
-    const newRecord: TrimsChecklistRecord = {
-      id: `CHK-MAN-${Date.now()}`,
-      jobNo: manualTrimsForm.jobNo.trim(),
-      buyer: manualTrimsForm.buyer.trim(),
-      styleNo: manualTrimsForm.styleNo.trim() || 'STD-STYLE',
-      orderQty: Number(manualTrimsForm.orderQty) || 1000,
-      merchandiser: 'Store Manager',
-      shipmentDate: new Date().toISOString().slice(0, 10),
-      tnaSlot: 'Slot-1',
-      month: manualTrimsForm.month,
-      sewingLine: 'Line-01',
-      requestDate: new Date().toLocaleDateString('en-GB'),
-      itemDescription: items.map(i => i.itemName).slice(0, 3).join(', '),
-      checklistStatus: 'ACCEPTED',
-      presentStatus: 'Receive OK',
-      items
-    };
-    newRecord.presentStatus = computeJobStatus(newRecord);
-
-    const next = [newRecord, ...checklists];
-    setChecklists(next);
-    setRacks(generateDefaultRacks(next));
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('nfl_trims_checklists_v9', JSON.stringify(next));
-      } catch {}
-    }
-
-    setIsManualModalOpen(false);
-    showNotification('success', `Job #${manualTrimsForm.jobNo} saved with ${items.length} trims items!`);
-    setManualTrimsForm({
-      jobNo: '',
-      buyer: 'Bestseller (ONLY)',
-      styleNo: '',
-      month: 'November 2026',
-      orderQty: 2500,
-    });
-  };
-
-  // Multi-Month Excel Workbook Importer for Trims
-  const handleTrimsWorkbookUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleWorkbookFile = async (file: File | null | undefined) => {
     if (!file) return;
-
+    setImportError(null);
+    setImportSummary(null);
+    setIsImporting(true);
     try {
-      setIsImporting(true);
-      const data = await file.arrayBuffer();
-      const wb = XLSX.read(data, { type: 'array' });
-
-      const jobMap = new Map<string, TrimsChecklistRecord>();
-      const sheetSummaries: { name: string; count: number }[] = [];
-
-      wb.SheetNames.forEach((sheetName) => {
-        const ws = wb.Sheets[sheetName];
-        const rows: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
-        if (!rows || rows.length === 0) return;
-
-        let sheetCount = 0;
-        const sheetMonth = sheetName.trim();
-
-        rows.forEach((row, rIdx) => {
-          const findVal = (regex: RegExp) => {
-            const key = Object.keys(row).find(k => regex.test(k.trim()));
-            return key ? row[key] : '';
-          };
-
-          const jobVal = String(findVal(/^(job|job\s*no|job#|order|order\s*no|po)/i) || '').trim();
-          const itemVal = String(findVal(/^(item|item\s*name|trims|description|material)/i) || '').trim();
-          if (!jobVal && !itemVal) return;
-
-          const buyerVal = String(findVal(/^(buyer|customer|brand)/i) || 'Default Buyer').trim();
-          const styleVal = String(findVal(/^(style|style\s*no|style#)/i) || '').trim();
-          const catValRaw = String(findVal(/^(cat|category|type)/i) || 'OTHER').toUpperCase();
-          const unitValRaw = String(findVal(/^(unit|uom)/i) || 'PCS').toUpperCase();
-          const reqQty = Number(findVal(/^(req|required|order\s*qty|booking)/i)) || 0;
-          const recvQty = Number(findVal(/^(recv|received|delivery\s*qty|inward)/i)) || 0;
-          const rackVal = String(findVal(/^(rack|location|bin)/i) || `R-${String((rIdx % 40) + 1).padStart(2, '0')}`).trim();
-          const shelfVal = String(findVal(/^(shelf|shelf\s*no)/i) || String((rIdx % 12) + 1)).trim();
-          const supplierVal = String(findVal(/^(supplier|source|mill)/i) || 'Sourcing Vendor').trim();
-          const rowMonth = String(findVal(/^(month|mon)/i) || sheetMonth || 'November').trim();
-
-          let cat: TrimsCategory = 'OTHER';
-          if (/thread/i.test(catValRaw) || /thread/i.test(itemVal)) cat = 'THREAD';
-          else if (/zipper/i.test(catValRaw) || /zipper/i.test(itemVal)) cat = 'ZIPPER';
-          else if (/button/i.test(catValRaw) || /button/i.test(itemVal)) cat = 'BUTTON';
-          else if (/label/i.test(catValRaw) || /label/i.test(itemVal)) cat = 'LABEL';
-          else if (/elastic/i.test(catValRaw) || /elastic/i.test(itemVal)) cat = 'ELASTIC';
-          else if (/carton/i.test(catValRaw) || /carton/i.test(itemVal)) cat = 'CARTON';
-          else if (/poly|packaging|pack/i.test(catValRaw) || /poly/i.test(itemVal)) cat = 'PACKAGING';
-          else if (/tape/i.test(catValRaw) || /tape/i.test(itemVal)) cat = 'TAPE';
-          else if (/hangtag/i.test(catValRaw) || /hangtag/i.test(itemVal)) cat = 'HANGTAG';
-
-          let unit: TrimsUnit = 'PCS';
-          if (/cone/i.test(unitValRaw)) unit = 'CONES';
-          else if (/yard/i.test(unitValRaw) || /yds/i.test(unitValRaw)) unit = 'YARDS';
-          else if (/meter/i.test(unitValRaw) || /mtr/i.test(unitValRaw)) unit = 'METER';
-          else if (/gross/i.test(unitValRaw)) unit = 'GROSS';
-          else if (/roll/i.test(unitValRaw)) unit = 'ROLL';
-          else if (/cm/i.test(unitValRaw)) unit = 'CM';
-
-          const jKey = `${buyerVal}|${jobVal || `JOB-${rIdx}`}`;
-          if (!jobMap.has(jKey)) {
-            jobMap.set(jKey, {
-              id: `CHK-IMP-${Date.now()}-${rIdx}`,
-              jobNo: jobVal || `JOB-${rIdx}`,
-              buyer: buyerVal,
-              styleNo: styleVal || 'STD-STYLE',
-              orderQty: reqQty || 1000,
-              merchandiser: 'Store Team',
-              shipmentDate: new Date().toISOString().slice(0, 10),
-              tnaSlot: 'Slot-1',
-              month: rowMonth,
-              sewingLine: 'Line-01',
-              requestDate: new Date().toLocaleDateString('en-GB'),
-              itemDescription: itemVal || 'Trims Items',
-              checklistStatus: 'ACCEPTED',
-              presentStatus: 'Receive OK',
-              items: []
-            });
-          }
-
-          const record = jobMap.get(jKey)!;
-          record.items.push({
-            id: `TRIM-IMP-${Date.now()}-${rIdx}`,
-            category: cat,
-            itemName: itemVal || `Item #${record.items.length + 1}`,
-            supplierName: supplierVal,
-            unit,
-            consumption: 1,
-            consumptionUnit: 'PCS/GARMENT',
-            consumptionSource: 'MERCHANDISER',
-            requiredQty: reqQty,
-            wastagePct: 3,
-            totalOrderQty: reqQty,
-            receivedQty: recvQty,
-            balanceQty: Math.max(0, reqQty - recvQty),
-            deliveredQty: 0,
-            deliveryBalance: recvQty,
-            rackNo: rackVal,
-            shelfNo: shelfVal,
-            qualityStatus: 'PASS',
-            lastUpdated: new Date().toLocaleDateString('en-GB')
-          });
-
-          sheetCount++;
-        });
-
-        sheetSummaries.push({ name: sheetName, count: sheetCount });
-      });
-
-      const parsedRecords = Array.from(jobMap.values());
-      if (parsedRecords.length === 0) {
-        alert('No valid records found in workbook.');
-        setIsImporting(false);
+      const result = await parseTrimsFile(file);
+      if (result.jobs.length === 0) {
+        setImportError(
+          'No valid records found in the file. Please ensure it contains Job No and Item / Name of Item rows (supports .xlsx, .xls, and .csv).'
+        );
         return;
       }
 
-      parsedRecords.forEach(rec => {
-        rec.presentStatus = computeJobStatus(rec);
-      });
+      const importedRecords = result.jobs.map((j) => ({
+        ...j,
+        presentStatus: computeJobStatus(j),
+      })) as TrimsChecklistRecord[];
 
-      const nextChecklists = [...parsedRecords, ...checklists];
-      setChecklists(nextChecklists);
-      setRacks(generateDefaultRacks(nextChecklists));
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('nfl_trims_checklists_v9', JSON.stringify(nextChecklists));
-        } catch {}
+      let nextChecklists: TrimsChecklistRecord[];
+      if (importMode === 'REPLACE') {
+        nextChecklists = importedRecords;
+      } else {
+        const merged = new Map<string, TrimsChecklistRecord>();
+        checklists.forEach((c) => merged.set(`${c.buyer.toUpperCase()}|${c.jobNo.toUpperCase()}`, c));
+        importedRecords.forEach((c) => merged.set(`${c.buyer.toUpperCase()}|${c.jobNo.toUpperCase()}`, c));
+        nextChecklists = Array.from(merged.values());
       }
 
-      setIsImportModalOpen(false);
+      const nextRacks = generateDefaultRacks(nextChecklists);
+      setChecklists(nextChecklists);
+      setRacks(nextRacks);
+      if (nextChecklists.length > 0) {
+        addRecentSearch(nextChecklists[0].jobNo);
+      }
+      setImportSummary({ fileName: file.name, result, finalJobsCount: nextChecklists.length });
+      showNotification(
+        'success',
+        `Imported ${result.jobs.length} jobs with ${result.totalItems.toLocaleString()} items from ${file.name}.`
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to read file.';
+      setImportError(`Import failed: ${message}`);
+    } finally {
       setIsImporting(false);
-      const summaryText = sheetSummaries.map(s => `${s.name}: ${s.count} rows`).join(', ');
-      showNotification('success', `Successfully imported ${parsedRecords.length} jobs across sheets (${summaryText})!`);
-    } catch (err: any) {
-      console.error('Import error:', err);
-      alert('Import failed: ' + (err.message || 'Unknown error'));
-      setIsImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
+  const handleResetToDemoData = () => {
+    setChecklists(INITIAL_CHECKLISTS);
+    setRacks(generateDefaultRacks(INITIAL_CHECKLISTS));
+    setSurplusTrims(INITIAL_SURPLUS_TRIMS);
+    setImportSummary(null);
+    setImportError(null);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('nfl_trims_checklists_v13');
+      localStorage.removeItem('nfl_trims_racks_v13');
+      localStorage.removeItem('nfl_trims_surplus_v13');
+    }
+    showNotification('info', 'Reset Trims Store to default consolidated data & master rack layout.');
+  };
 
   // Recent Searches state
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -784,7 +421,7 @@ export default function TrimsStorePage() {
         try { return JSON.parse(saved); } catch {}
       }
     }
-    return ['44001', '44004', '44006', '44007'];
+    return ['47528', '48314', '48519', '48248', '47597'];
   });
 
   const addRecentSearch = (jobNo: string) => {
@@ -812,19 +449,19 @@ export default function TrimsStorePage() {
   // Save changes
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('nfl_trims_checklists_v9', JSON.stringify(checklists));
+      try { localStorage.setItem('nfl_trims_checklists_v13', JSON.stringify(checklists)); } catch {}
     }
   }, [checklists]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('nfl_trims_racks_v9', JSON.stringify(racks));
+      try { localStorage.setItem('nfl_trims_racks_v13', JSON.stringify(racks)); } catch {}
     }
   }, [racks]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('nfl_trims_surplus_v9', JSON.stringify(surplusTrims));
+      try { localStorage.setItem('nfl_trims_surplus_v13', JSON.stringify(surplusTrims)); } catch {}
     }
   }, [surplusTrims]);
 
@@ -850,25 +487,6 @@ export default function TrimsStorePage() {
     }
   };
 
-    const handleResetSampleData = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('nfl_trims_checklists_v9');
-      localStorage.removeItem('nfl_trims_racks_v9');
-      localStorage.removeItem('nfl_trims_surplus_v9');
-      localStorage.removeItem('nfl_trims_recent_searches_v4');
-    }
-    const freshChecklists = generateInitialChecklists();
-    setChecklists(freshChecklists);
-    setRacks(generateDefaultRacks(freshChecklists));
-    setSurplusTrims(INITIAL_SURPLUS_TRIMS);
-    setRecentSearches(['44001', '44004', '44006', '44007']);
-    setReceiveSearchJob('44004');
-    setDeliverySearchJob('44007');
-    setLocationJobQuery('44007');
-    setTvSearchJob('44007');
-    showNotification('success', 'Sample data successfully reloaded across all trims store sections.');
-  };
-
   // Toast / Banner alert notification
   const [notification, setNotification] = useState<{ type: 'success' | 'danger' | 'info'; message: string } | null>(null);
 
@@ -881,9 +499,6 @@ export default function TrimsStorePage() {
   // TAB 1: CHECKLIST REQUESTS STATE & ACTIONS (WITH INLINE ACCORDION UNFOLD)
   // ==========================================================================
   const [checklistFilter, setChecklistFilter] = useState<'ALL' | 'PENDING' | 'ACCEPTED' | 'REVIEW_REQUESTED'>('ALL');
-  const [checklistSearchQuery, setChecklistSearchQuery] = useState('');
-  const [checklistPage, setChecklistPage] = useState(1);
-  const checklistPageSize = 25;
   const [unfoldedJobIds, setUnfoldedJobIds] = useState<Record<string, boolean>>({});
   const [reviewModalJob, setReviewModalJob] = useState<TrimsChecklistRecord | null>(null);
   const [reviewNoteInput, setReviewNoteInput] = useState('');
@@ -897,36 +512,12 @@ export default function TrimsStorePage() {
 
   const filteredChecklistRequests = useMemo(() => {
     return checklists.filter(c => {
-      if (checklistFilter === 'PENDING' && c.checklistStatus !== 'PENDING_REVIEW') return false;
-      if (checklistFilter === 'ACCEPTED' && c.checklistStatus !== 'ACCEPTED') return false;
-      if (checklistFilter === 'REVIEW_REQUESTED' && c.checklistStatus !== 'REVIEW_REQUESTED') return false;
-      if (selectedMonth !== 'ALL') {
-        const sm = selectedMonth.toLowerCase();
-        const jm = (c.month || c.tnaSlot || '').toLowerCase();
-        const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-        const smIdx = monthNames.indexOf(sm);
-        const matches = jm.includes(sm) || 
-          (smIdx !== -1 && (jm.includes(String(smIdx + 1).padStart(2, '0')) || jm.includes(monthNames[smIdx].slice(0, 3))));
-        if (!matches) return false;
-      }
-      if (checklistSearchQuery.trim()) {
-        const q = checklistSearchQuery.replace(/#/g, '').toLowerCase();
-        return c.jobNo.toLowerCase().includes(q) ||
-               c.buyer.toLowerCase().includes(q) ||
-               c.styleNo.toLowerCase().includes(q) ||
-               c.merchandiser.toLowerCase().includes(q) ||
-               c.itemDescription.toLowerCase().includes(q);
-      }
+      if (checklistFilter === 'PENDING') return c.checklistStatus === 'PENDING_REVIEW';
+      if (checklistFilter === 'ACCEPTED') return c.checklistStatus === 'ACCEPTED';
+      if (checklistFilter === 'REVIEW_REQUESTED') return c.checklistStatus === 'REVIEW_REQUESTED';
       return true;
     });
-  }, [checklists, checklistFilter, checklistSearchQuery]);
-
-  const pagedChecklistRequests = useMemo(() => {
-    const start = (checklistPage - 1) * checklistPageSize;
-    return filteredChecklistRequests.slice(start, start + checklistPageSize);
-  }, [filteredChecklistRequests, checklistPage, checklistPageSize]);
-
-  const totalChecklistPages = Math.ceil(filteredChecklistRequests.length / checklistPageSize) || 1;
+  }, [checklists, checklistFilter]);
 
   const handleAcceptChecklist = (jobId: string) => {
     setChecklists(prev => prev.map(c => {
@@ -974,7 +565,7 @@ export default function TrimsStorePage() {
   // ==========================================================================
   // TAB 2: ORDER RECEIVE STATE & ACTIONS
   // ==========================================================================
-  const [receiveSearchJob, setReceiveSearchJob] = useState('44004');
+  const [receiveSearchJob, setReceiveSearchJob] = useState('48002');
   const selectedReceiveJob = useMemo(() => {
     const clean = receiveSearchJob.replace(/#/g, '').trim();
     return checklists.find(c => c.jobNo === clean) || null;
@@ -990,7 +581,7 @@ export default function TrimsStorePage() {
         initialMap[it.id] = {
           receiveQty: it.balanceQty > 0 ? it.balanceQty : 0,
           qualityStatus: it.qualityStatus || 'PASS',
-          rackNo: it.rackNo || 'R-01',
+          rackNo: it.rackNo || 'RACK-01A',
           shelfNo: it.shelfNo || 'S-01'
         };
       });
@@ -1311,7 +902,7 @@ export default function TrimsStorePage() {
   // ==========================================================================
   // TAB 4: ORDER DELIVERY STATE & ACTIONS
   // ==========================================================================
-  const [deliverySearchJob, setDeliverySearchJob] = useState('44007');
+  const [deliverySearchJob, setDeliverySearchJob] = useState('48002');
   const selectedDeliveryJob = useMemo(() => {
     const clean = deliverySearchJob.replace(/#/g, '').trim();
     return checklists.find(c => c.jobNo === clean) || null;
@@ -1393,8 +984,14 @@ export default function TrimsStorePage() {
   // TAB 5: LOCATION TRACKING STATE (3 SUB-TABS: LAYOUT, JOB_SEARCH, CUSTOMIZE)
   // ==========================================================================
   const [locationSubTab, setLocationSubTab] = useState<'LAYOUT' | 'JOB_SEARCH' | 'CUSTOMIZE'>('LAYOUT');
-  const [selectedRackId, setSelectedRackId] = useState<string>('R-01');
-  const [locationJobQuery, setLocationJobQuery] = useState('44007');
+  const [selectedRackId, setSelectedRackId] = useState<string>('RACK-01A');
+  const [rackSideFilter, setRackSideFilter] = useState<'ALL' | 'A' | 'B'>('ALL');
+  const [locationJobQuery, setLocationJobQuery] = useState('47528');
+
+  const visibleRacks = useMemo(() => {
+    if (rackSideFilter === 'ALL') return racks;
+    return racks.filter(r => r.side === rackSideFilter);
+  }, [racks, rackSideFilter]);
 
   const activeRack = useMemo(() => {
     return racks.find(r => r.rackId === selectedRackId) || racks[0];
@@ -1491,18 +1088,6 @@ export default function TrimsStorePage() {
     return checklists.find(c => c.jobNo === clean) || null;
   }, [checklists, tvSearchJob]);
 
-    // Sample Jobs helpers across areas
-  const sampleReceiveJobs = useMemo(() => {
-    return checklists.filter(c => c.checklistStatus === 'ACCEPTED' && c.items.some(it => it.balanceQty > 0)).slice(0, 7);
-  }, [checklists]);
-
-  const sampleDeliveryJobs = useMemo(() => {
-    return checklists.filter(c => c.items.some(it => (it.receivedQty - it.deliveredQty) > 0)).slice(0, 7);
-  }, [checklists]);
-
-  const sampleStoredJobs = useMemo(() => {
-    return checklists.filter(c => c.items.some(it => it.receivedQty > 0)).slice(0, 8);
-  }, [checklists]);
   const uniqueBuyers = useMemo(() => Array.from(new Set(checklists.map(c => c.buyer))), [checklists]);
   const uniqueMerchandisers = useMemo(() => Array.from(new Set(checklists.map(c => c.merchandiser))), [checklists]);
   const uniqueTnaSlots = useMemo(() => Array.from(new Set(checklists.map(c => c.tnaSlot))), [checklists]);
@@ -1663,7 +1248,7 @@ export default function TrimsStorePage() {
           }}
         >
           <MapPin size={16} color={activeTab === 'LOCATION' ? '#38BDF8' : '#64748B'} />
-          <span>5. Location Tracking (40 Racks)</span>
+          <span>5. Location Tracking ({TOTAL_MASTER_RACKS} Racks)</span>
         </button>
 
         <button
@@ -1691,92 +1276,53 @@ export default function TrimsStorePage() {
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleTabChange('TV')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '7px 14px',
-            borderRadius: '6px',
-            fontSize: '13px',
-            fontWeight: 650,
-            cursor: 'pointer',
-            marginLeft: 'auto',
-            transition: 'all 0.15s ease',
-            border: activeTab === 'TV' ? '1px solid #A4D92C' : '1px solid #0284C7',
-            background: activeTab === 'TV' ? '#A4D92C' : '#0284C7',
-            color: activeTab === 'TV' ? '#071F42' : '#FFFFFF'
-          }}
-        >
-          <Tv size={16} color={activeTab === 'TV' ? '#071F42' : '#FFFFFF'} />
-          <span>Store TV Display</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setImportError(null);
+              setImportSummary(null);
+              setImportModalOpen(true);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '7px 14px',
+              borderRadius: '6px',
+              fontSize: '13px',
+              fontWeight: 650,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              border: '1px solid #065F46',
+              background: '#065F46',
+              color: '#FFFFFF'
+            }}
+          >
+            <Upload size={16} color="#FFFFFF" />
+            <span>Import Workbook / CSV</span>
+          </button>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
-            onClick={() => setIsImportModalOpen(true)}
+            onClick={() => handleTabChange('TV')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '7px',
               padding: '7px 14px',
               borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 700,
-              background: '#059669',
-              color: '#FFFFFF',
-              border: 'none',
-              cursor: 'pointer'
+              fontSize: '13px',
+              fontWeight: 650,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              border: activeTab === 'TV' ? '1px solid #A4D92C' : '1px solid #0284C7',
+              background: activeTab === 'TV' ? '#A4D92C' : '#0284C7',
+              color: activeTab === 'TV' ? '#071F42' : '#FFFFFF'
             }}
-            title="Import Excel workbook with multi-month sheets"
           >
-            <FolderUp size={15} />
-            <span>Import Workbook</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsManualModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 700,
-              background: '#2563EB',
-              color: '#FFFFFF',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-            title="New manual job & trims entry"
-          >
-            <Plus size={15} />
-            <span>New Trims Entry</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleClearAllTrimsData}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 700,
-              background: '#FFF1F2',
-              color: '#E11D48',
-              border: '1px solid #FECDD3',
-              cursor: 'pointer'
-            }}
-            title="Clear all stored trims data"
-          >
-            <Trash2 size={15} />
-            <span>Clear Data</span>
+            <Tv size={16} color={activeTab === 'TV' ? '#071F42' : '#FFFFFF'} />
+            <span>Store TV Display</span>
           </button>
         </div>
       </div>
@@ -1816,28 +1362,7 @@ export default function TrimsStorePage() {
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <select
-                value={selectedMonth}
-                onChange={e => setSelectedMonth(e.target.value)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  fontSize: '12px',
-                  fontWeight: 650,
-                  border: '1px solid rgba(255,255,255,0.3)',
-                  background: 'rgba(255,255,255,0.15)',
-                  color: '#FFFFFF',
-                  outline: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value="ALL" style={{ color: '#0F274E' }}>All Months</option>
-                {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map(m => (
-                  <option key={m} value={m} style={{ color: '#0F274E' }}>{m}</option>
-                ))}
-              </select>
-
+            <div style={{ display: 'flex', gap: '8px' }}>
               {(['ALL', 'PENDING', 'ACCEPTED', 'REVIEW_REQUESTED'] as const).map(tabKey => (
                 <button
                   key={tabKey}
@@ -1876,8 +1401,8 @@ export default function TrimsStorePage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
               <thead>
                 <tr style={{ background: '#0F274E', color: '#FFFFFF', fontSize: '11px', textTransform: 'uppercase' }}>
-                  <th style={{ padding: '10px 14px' }}>Buyer</th>
-                  <th style={{ padding: '10px 10px' }}>Job No</th>
+                  <th style={{ padding: '10px 14px' }}>Job No</th>
+                  <th style={{ padding: '10px 10px' }}>Buyer</th>
                   <th style={{ padding: '10px 10px' }}>Style No</th>
                   <th style={{ padding: '10px 10px' }}>Item Description</th>
                   <th style={{ padding: '10px 10px' }}>Order Qty</th>
@@ -1889,46 +1414,7 @@ export default function TrimsStorePage() {
                 </tr>
               </thead>
               <tbody>
-                {checklists.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ padding: '60px 20px', textAlign: 'center' }}>
-                      <div style={{ maxWidth: '440px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                        <Package size={44} color="#94A3B8" style={{ marginBottom: '12px' }} />
-                        <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>
-                          No Trims & Accessories Records in Store
-                        </h3>
-                        <p style={{ fontSize: '12px', color: '#64748B', marginBottom: '16px', textAlign: 'center' }}>
-                          All previous data has been cleared. You can now import your multi-month Excel workbook or create new manual entries directly.
-                        </p>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                          <button
-                            type="button"
-                            onClick={() => setIsImportModalOpen(true)}
-                            style={{ padding: '8px 16px', background: '#059669', color: '#FFFFFF', borderRadius: '6px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', border: 'none', display: 'flex', alignItems: 'center', gap: '6px' }}
-                          >
-                            <FolderUp size={16} />
-                            <span>Import Excel Workbook (.xlsx)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsManualModalOpen(true)}
-                            style={{ padding: '8px 16px', background: '#0F274E', color: '#FFFFFF', borderRadius: '6px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', border: 'none', display: 'flex', alignItems: 'center', gap: '6px' }}
-                          >
-                            <Plus size={16} />
-                            <span>New Trims Entry</span>
-                          </button>
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                ) : pagedChecklistRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ padding: '30px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                      No checklists match the filter criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  pagedChecklistRequests.map((job: TrimsChecklistRecord) => {
+                {filteredChecklistRequests.map((job) => {
                   const isUnfolded = !!unfoldedJobIds[job.id];
 
                   return (
@@ -1940,14 +1426,10 @@ export default function TrimsStorePage() {
                           transition: 'background 0.15s ease'
                         }}
                       >
-                        <td style={{ padding: '10px 14px', fontWeight: 750, color: '#0284C7' }}>
-                          {job.buyer}
+                        <td style={{ padding: '10px 14px', fontWeight: 800, color: '#0F274E' }}>
+                          {job.jobNo}
                         </td>
-                        <td style={{ padding: '10px 10px', fontWeight: 800, color: '#0F274E' }}>
-                          <Link href={'/jobs/' + encodeURIComponent(job.jobNo)} onClick={e => e.stopPropagation()} style={{ color: '#0F274E', textDecoration: 'none' }} className="hover:underline">
-                            #{job.jobNo}
-                          </Link>
-                        </td>
+                        <td style={{ padding: '10px 10px', fontWeight: 650, color: '#0284C7' }}>{job.buyer}</td>
                         <td style={{ padding: '10px 10px', color: '#334155' }}>{job.styleNo}</td>
                         <td style={{ padding: '10px 10px', color: '#475569', maxWidth: '240px' }}>{job.itemDescription}</td>
                         <td style={{ padding: '10px 10px', fontWeight: 700 }}>{job.orderQty.toLocaleString()} pcs</td>
@@ -2152,7 +1634,7 @@ export default function TrimsStorePage() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {job.items.map((it: TrimsItem) => (
+                                  {job.items.map((it) => (
                                     <tr key={it.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
                                       <td style={{ padding: '8px 10px', fontWeight: 700, color: '#0F274E' }}>{it.itemName}</td>
                                       <td style={{ padding: '8px 8px' }}>
@@ -2186,8 +1668,7 @@ export default function TrimsStorePage() {
                       )}
                     </React.Fragment>
                   );
-                })
-              )}
+                })}
               </tbody>
             </table>
           </div>
@@ -3078,7 +2559,7 @@ export default function TrimsStorePage() {
                     <Boxes size={22} color="#38BDF8" />
                     <div>
                       <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>
-                        {detailModalJob.buyer} — Job #{detailModalJob.jobNo} (Complete Trims Spec & QC)
+                        Job {detailModalJob.jobNo} — Complete Trims Specification & Quality Audit
                       </h3>
                       <div style={{ fontSize: '12px', color: '#93C5FD', marginTop: '2px' }}>
                         {detailModalJob.buyer} • Style {detailModalJob.styleNo} • Order {detailModalJob.orderQty.toLocaleString()} pcs • Merchandiser: {detailModalJob.merchandiser}
@@ -3578,7 +3059,7 @@ export default function TrimsStorePage() {
               }}
             >
               <Warehouse size={16} />
-              <span>1. Present Store Layout (40 Racks × 12 Shelves)</span>
+              <span>1. Present Store Layout ({TOTAL_MASTER_RACKS} Racks × 18 Shelves)</span>
             </button>
 
             <button
@@ -3637,37 +3118,71 @@ export default function TrimsStorePage() {
                   padding: '16px'
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0, color: '#0F274E' }}>
-                    Warehouse Floor Plan (40 Master Racks)
-                  </h3>
-                  <div style={{ display: 'flex', gap: '8px', fontSize: '11px', fontWeight: 650 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#3B82F6', borderRadius: '2px' }} /> ONLY</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#8B5CF6', borderRadius: '2px' }} /> OVS</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#F59E0B', borderRadius: '2px' }} /> BS-ONS</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#EC4899', borderRadius: '2px' }} /> BS-NMT</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#10B981', borderRadius: '2px' }} /> UTG</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span style={{ width: '10px', height: '10px', background: '#64748B', borderRadius: '2px' }} /> GENERAL</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div>
+                    <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0, color: '#0F274E' }}>
+                      Warehouse Floor Plan ({TOTAL_MASTER_RACKS} Master Racks · {TOTAL_MASTER_SHELVES} Shelves)
+                    </h3>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                      Side A: RACK-01A to RACK-19A (19) · Side B: RACK-01B to RACK-20B (20)
+                    </div>
                   </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {(['ALL', 'A', 'B'] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => setRackSideFilter(side)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '5px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: rackSideFilter === side ? '1px solid #0F274E' : '1px solid #CBD5E1',
+                          background: rackSideFilter === side ? '#0F274E' : '#FFFFFF',
+                          color: rackSideFilter === side ? '#FFFFFF' : '#334155',
+                        }}
+                      >
+                        {side === 'ALL' ? `All (${racks.length})` : `Side ${side} (${racks.filter((rk) => rk.side === side).length})`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', fontSize: '11px', fontWeight: 650, flexWrap: 'wrap', marginBottom: '12px' }}>
+                  {[
+                    { label: 'MAURICES', color: '#0EA5E9' },
+                    { label: 'New Look', color: '#F43F5E' },
+                    { label: 'BS-ONLY', color: '#3B82F6' },
+                    { label: 'Mas / M&S', color: '#14B8A6' },
+                    { label: 'BS-Name It', color: '#EC4899' },
+                    { label: 'BS-Only & Sons', color: '#F59E0B' },
+                    { label: 'OVS SPA', color: '#8B5CF6' },
+                    { label: 'UTG', color: '#10B981' },
+                    { label: 'Gum Tape', color: '#D97706' },
+                    { label: 'General', color: '#64748B' },
+                  ].map((item) => (
+                    <span key={item.label} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ width: '9px', height: '9px', background: item.color, borderRadius: '2px' }} />
+                      {item.label}
+                    </span>
+                  ))}
                 </div>
 
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(8, 1fr)',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
                     gap: '8px'
                   }}
                 >
-                  {racks.map(r => {
+                  {visibleRacks.map(r => {
                     const isSelected = r.rackId === selectedRackId;
-                    const buyerColor =
-                      r.dedicatedBuyer === 'ONLY' ? '#3B82F6' :
-                      r.dedicatedBuyer === 'OVS' ? '#8B5CF6' :
-                      r.dedicatedBuyer === 'BS-ONS' ? '#F59E0B' :
-                      r.dedicatedBuyer === 'BS-NMT' ? '#EC4899' :
-                      r.dedicatedBuyer === 'UTG' ? '#10B981' : '#64748B';
-
-                    const occupiedShelves = r.shelves.filter(s => s.occupancyPct > 0).length;
+                    const buyerColor = getMasterRackBuyerColor(r.dedicatedBuyer);
+                    const totalShelves = r.shelves.length || 18;
+                    const activeShelves = r.shelves.filter(s => s.occupancyPct > 0).length;
+                    const liveShelves = r.shelves.filter(s => s.currentJobNos.length > 0).length;
 
                     return (
                       <div
@@ -3685,20 +3200,25 @@ export default function TrimsStorePage() {
                           textAlign: 'center'
                         }}
                       >
-                        <div style={{ fontSize: '13px', fontWeight: 800 }}>{r.rackId}</div>
-                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: isSelected ? '#93C5FD' : buyerColor, marginTop: '2px' }}>
+                        <div style={{ fontSize: '12.5px', fontWeight: 800 }}>{r.rackId}</div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: isSelected ? '#93C5FD' : buyerColor, marginTop: '2px' }}>
                           {r.dedicatedBuyer}
                         </div>
                         <div style={{ fontSize: '10px', color: isSelected ? '#CBD5E1' : '#64748B', marginTop: '4px' }}>
-                          {occupiedShelves} / 12 Shelves
+                          {activeShelves} / {totalShelves} Shelves
                         </div>
+                        {liveShelves > 0 && (
+                          <div style={{ fontSize: '9.5px', color: isSelected ? '#A4D92C' : '#059669', fontWeight: 700, marginTop: '2px' }}>
+                            {liveShelves} live matched
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Selected Rack Shelf Breakdown (12 Shelves) */}
+              {/* Selected Rack Shelf Breakdown (18 Shelves) */}
               <div
                 style={{
                   background: 'var(--card-bg, #ffffff)',
@@ -3706,7 +3226,8 @@ export default function TrimsStorePage() {
                   borderRadius: '8px',
                   padding: '16px',
                   display: 'flex',
-                  flexDirection: 'column'
+                  flexDirection: 'column',
+                  maxHeight: '760px'
                 }}
               >
                 <div style={{ borderBottom: '1px solid #E2E8F0', paddingBottom: '10px', marginBottom: '12px' }}>
@@ -3716,7 +3237,7 @@ export default function TrimsStorePage() {
                   <div style={{ fontSize: '18px', fontWeight: 800, color: '#0F274E' }}>
                     {activeRack.rackId} ({activeRack.dedicatedBuyer})
                   </div>
-                  <div style={{ fontSize: '12px', color: '#64748B' }}>Zone: {activeRack.zone} • 12 Storage Shelves</div>
+                  <div style={{ fontSize: '12px', color: '#64748B' }}>{activeRack.zone} • {activeRack.shelves.length} Storage Shelves</div>
                 </div>
 
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -3772,7 +3293,7 @@ export default function TrimsStorePage() {
                     type="text"
                     value={locationJobQuery}
                     onChange={e => setLocationJobQuery(e.target.value)}
-                    placeholder="Enter Job No (e.g. 48002, 46755)..."
+                    placeholder="Enter Job No (e.g. 47528, 48314, 48519)..."
                     style={{ flex: 1, padding: '8px 12px', borderRadius: '6px', border: '1.5px solid #0284C7', fontSize: '13px', fontWeight: 600 }}
                   />
                 </div>
@@ -3781,7 +3302,7 @@ export default function TrimsStorePage() {
               {searchedJobLocations ? (
                 <div>
                   <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: '6px', padding: '10px 14px', marginBottom: '12px', fontSize: '13px' }}>
-                    <strong style={{ color: '#0284C7' }}>{searchedJobLocations.buyer}</strong> • <strong>Job #{searchedJobLocations.jobNo}</strong> ({searchedJobLocations.styleNo}) — {searchedJobLocations.itemDescription}
+                    <strong>Job {searchedJobLocations.jobNo}</strong> ({searchedJobLocations.buyer} - {searchedJobLocations.styleNo}) — {searchedJobLocations.itemDescription}
                   </div>
 
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
@@ -3838,7 +3359,7 @@ export default function TrimsStorePage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                   <div>
                     <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0, color: '#0F274E' }}>
-                      Select a Rack to Configure (R-01 to R-40)
+                      Select a Rack to Configure (RACK-01A to RACK-20B)
                     </h3>
 </div>
                 </div>
@@ -3846,18 +3367,13 @@ export default function TrimsStorePage() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(8, 1fr)',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(105px, 1fr))',
                     gap: '8px'
                   }}
                 >
                   {racks.map(r => {
                     const isSelected = r.rackId === selectedRackId;
-                    const buyerColor =
-                      r.dedicatedBuyer === 'ONLY' ? '#3B82F6' :
-                      r.dedicatedBuyer === 'OVS' ? '#8B5CF6' :
-                      r.dedicatedBuyer === 'BS-ONS' ? '#F59E0B' :
-                      r.dedicatedBuyer === 'BS-NMT' ? '#EC4899' :
-                      r.dedicatedBuyer === 'UTG' ? '#10B981' : '#64748B';
+                    const buyerColor = getMasterRackBuyerColor(r.dedicatedBuyer);
 
                     return (
                       <div
@@ -3874,7 +3390,7 @@ export default function TrimsStorePage() {
                           textAlign: 'center'
                         }}
                       >
-                        <div style={{ fontSize: '13px', fontWeight: 800 }}>{r.rackId}</div>
+                        <div style={{ fontSize: '12px', fontWeight: 800 }}>{r.rackId}</div>
                         <div style={{ fontSize: '10px', fontWeight: 700, color: isSelected ? '#93C5FD' : buyerColor, marginTop: '2px' }}>
                           {r.dedicatedBuyer}
                         </div>
@@ -3932,19 +3448,22 @@ export default function TrimsStorePage() {
                       onChange={e => setCustomRackBuyer(e.target.value)}
                       style={{ padding: '4px 8px', borderRadius: '4px', border: '1.5px solid #0284C7', fontWeight: 700, fontSize: '12px' }}
                     >
-                      <option value="ONLY">ONLY</option>
-                      <option value="OVS">OVS</option>
-                      <option value="BS-ONS">BS-ONS</option>
-                      <option value="BS-NMT">BS-NMT</option>
+                      <option value="MAURICES">MAURICES</option>
+                      <option value="New Look">New Look</option>
+                      <option value="BS-ONLY">BS-ONLY</option>
+                      <option value="Mas / M&S">Mas / M&amp;S</option>
+                      <option value="BS-Name It">BS-Name It</option>
+                      <option value="BS-Only & Sons">BS-Only &amp; Sons</option>
+                      <option value="OVS SPA">OVS SPA</option>
                       <option value="UTG">UTG</option>
-                      <option value="GENERAL">GENERAL</option>
-                      <option value="FAST_REACT">FAST_REACT</option>
+                      <option value="Gum Tape">Gum Tape</option>
+                      <option value="General">General</option>
                     </select>
                   </div>
                 </div>
 
-                {/* 12 Shelves Dedicated Item / Category Customization */}
-                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {/* 18 Shelves Dedicated Item / Category Customization */}
+                <div style={{ flex: 1, maxHeight: '560px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {customShelvesState.map((shelf, idx) => (
                     <div
                       key={shelf.shelfNo}
@@ -4274,7 +3793,7 @@ export default function TrimsStorePage() {
                   color: tvViewMode === 'LAYOUT_MAP' ? '#071F42' : '#FFFFFF'
                 }}
               >
-                🗺️ Store Layout Map (40 Racks)
+                Store Layout Map ({TOTAL_MASTER_RACKS} Racks)
               </button>
             </div>
           </div>
@@ -4347,7 +3866,7 @@ export default function TrimsStorePage() {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '12px 16px', borderRadius: '8px', marginBottom: '14px' }}>
                     <div>
-                      <span style={{ fontSize: '13px', color: '#93C5FD' }}>BUYER: <strong style={{ color: '#FFFFFF' }}>{tvSelectedJob.buyer}</strong> • JOB #{tvSelectedJob.jobNo}</span>
+                      <span style={{ fontSize: '13px', color: '#93C5FD' }}>JOB {tvSelectedJob.jobNo} • {tvSelectedJob.buyer}</span>
                       <div style={{ fontSize: '18px', fontWeight: 800, color: '#FFFFFF' }}>{tvSelectedJob.styleNo} — {tvSelectedJob.itemDescription}</div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
@@ -4415,27 +3934,27 @@ export default function TrimsStorePage() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                     <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#38BDF8', fontWeight: 700 }}>ZONE A: WEST WING</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>R-01 to R-16</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Dedicated to: ONLY & OVS Orders</div>
+                      <div style={{ fontSize: '12px', color: '#38BDF8', fontWeight: 700 }}>SIDE A: RACK-01A TO RACK-14A</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>Buyer Trims Wing</div>
+                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>MAURICES, ONLY, Name It, Only &amp; Sons, OVS SPA, UTG</div>
                     </div>
 
                     <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#F59E0B', fontWeight: 700 }}>ZONE B: CENTER BAY</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>R-17 to R-30</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Dedicated to: BS-ONS & BS-NMT Orders</div>
+                      <div style={{ fontSize: '12px', color: '#F59E0B', fontWeight: 700 }}>SIDE B: RACK-01B TO RACK-20B</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>Expanded Trims Wing</div>
+                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>New Look, M&amp;S, ONLY, Name It, OVS SPA, UTG, Gum Tape</div>
                     </div>
 
                     <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#10B981', fontWeight: 700 }}>ZONE C: EAST DECK</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>R-31 to R-40</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Dedicated to: UTG & General Surplus</div>
+                      <div style={{ fontSize: '12px', color: '#10B981', fontWeight: 700 }}>GENERAL &amp; UTILITY</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>RACK-15A to RACK-19A</div>
+                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Stationery, Hardware, Files, Uniforms &amp; Maintenance</div>
                     </div>
 
                     <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
                       <div style={{ fontSize: '12px', color: '#A4D92C', fontWeight: 700 }}>ACTIVE STORAGE CAPACITY</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>480 Total Shelves</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Scan barcode or pick a recent Job above</div>
+                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>{TOTAL_MASTER_SHELVES} Total Shelves</div>
+                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>{TOTAL_MASTER_RACKS} Racks × 18 Shelves each</div>
                     </div>
                   </div>
 
@@ -4446,27 +3965,27 @@ export default function TrimsStorePage() {
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
                       <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 48002 (ONLY)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Main Label & Care Label</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>📍 R-01 | S-01, S-02</div>
+                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 47528 (NAME IT)</div>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Care &amp; Wash Label / Sewing Thread</div>
+                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-05A | S-09, S-13</div>
                       </div>
 
                       <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 48002 (ONLY)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Waist Elastic 3.5cm</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>📍 R-02 | S-03</div>
+                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>MAURICES (ACTIVE STOCK)</div>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Labels, Hang Tags &amp; Sewing Thread</div>
+                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-01A | S-01 to S-18</div>
                       </div>
 
                       <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 46755 (OVS)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Care Label & Sewing Thread 40/2</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>📍 R-09 | S-01, S-04</div>
+                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 48519 (OVS SPA)</div>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Care Label &amp; Main Label</div>
+                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-12A | S-01 · RACK-13A | S-10</div>
                       </div>
 
                       <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 48906 (UTG)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>UTG Active Main & Care Labels</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>📍 R-31 | S-01, S-02</div>
+                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>NEW LOOK (ACTIVE STOCK)</div>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Labels, Elastic &amp; Sewing Thread</div>
+                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-01B | S-01 to S-18</div>
                       </div>
                     </div>
                   </div>
@@ -4479,24 +3998,18 @@ export default function TrimsStorePage() {
           {tvViewMode === 'LAYOUT_MAP' && (
             <div>
               <div style={{ fontSize: '14px', fontWeight: 700, color: '#93C5FD', marginBottom: '10px' }}>
-                40-RACK WAREHOUSE OCCUPANCY & BUYER ALLOCATION MAP
+                {TOTAL_MASTER_RACKS}-RACK ({TOTAL_MASTER_SHELVES}-SHELF) WAREHOUSE OCCUPANCY &amp; BUYER ALLOCATION MAP
               </div>
 
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(8, 1fr)',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
                   gap: '8px'
                 }}
               >
                 {racks.map(r => {
-                  const buyerColor =
-                    r.dedicatedBuyer === 'ONLY' ? '#3B82F6' :
-                    r.dedicatedBuyer === 'OVS' ? '#8B5CF6' :
-                    r.dedicatedBuyer === 'BS-ONS' ? '#F59E0B' :
-                    r.dedicatedBuyer === 'BS-NMT' ? '#EC4899' :
-                    r.dedicatedBuyer === 'UTG' ? '#10B981' : '#64748B';
-
+                  const buyerColor = getMasterRackBuyerColor(r.dedicatedBuyer);
                   const occupiedCount = r.shelves.filter(s => s.occupancyPct > 0).length;
 
                   return (
@@ -4511,9 +4024,9 @@ export default function TrimsStorePage() {
                         textAlign: 'center'
                       }}
                     >
-                      <div style={{ fontSize: '14px', fontWeight: 900 }}>{r.rackId}</div>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: buyerColor }}>{r.dedicatedBuyer}</div>
-                      <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px' }}>{occupiedCount} / 12 In-Use</div>
+                      <div style={{ fontSize: '13px', fontWeight: 900 }}>{r.rackId}</div>
+                      <div style={{ fontSize: '10.5px', fontWeight: 700, color: buyerColor }}>{r.dedicatedBuyer}</div>
+                      <div style={{ fontSize: '10.5px', color: '#94A3B8', marginTop: '2px' }}>{occupiedCount} / {r.shelves.length} Shelves</div>
                     </div>
                   );
                 })}
@@ -4584,194 +4097,293 @@ export default function TrimsStorePage() {
           />
         );
       })()}
-      {/* ===================================================================== */}
-      {/* EXCEL MULTI-MONTH WORKBOOK IMPORT MODAL FOR TRIMS */}
-      {/* ===================================================================== */}
-      {isImportModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
-          <div style={{ background: '#FFFFFF', borderRadius: '12px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', maxWidth: '520px', width: '100%', overflow: 'hidden', border: '1px solid #E2E8F0' }}>
-            <div style={{ padding: '16px 20px', background: '#065F46', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+
+      {/* Import Workbook / CSV Modal */}
+      {importModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            zIndex: 10000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => { if (!isImporting) setImportModalOpen(false); }}
+        >
+          <div
+            style={{
+              background: '#FFFFFF',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '580px',
+              boxShadow: '0 24px 60px -12px rgba(15, 23, 42, 0.35)',
+              overflow: 'hidden',
+              border: '1px solid #E2E8F0'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                background: '#0F274E',
+                color: '#FFFFFF',
+                padding: '16px 20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <FolderUp size={20} color="#A7F3D0" />
+                <FileSpreadsheet size={20} color="#38BDF8" />
                 <div>
-                  <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0 }}>Import Trims Excel Workbook</h3>
-                  <p style={{ fontSize: '11px', color: '#D1FAE5', margin: 0 }}>Consolidate multi-month workbook sheets into trims store</p>
+                  <div style={{ fontSize: '15px', fontWeight: 700 }}>Import Trims Workbook / CSV</div>
+                  <div style={{ fontSize: '11px', color: '#CBD5E1' }}>Supports consolidated CSV tables and monthly Excel workbooks</div>
                 </div>
               </div>
-              <button type="button" onClick={() => setIsImportModalOpen(false)} style={{ background: 'none', border: 'none', color: '#FFFFFF', cursor: 'pointer', padding: '4px' }}>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                disabled={isImporting}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#CBD5E1',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  display: 'flex'
+                }}
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <div style={{ padding: '24px' }}>
-              <div style={{ border: '2px dashed #6EE7B7', borderRadius: '12px', padding: '32px 20px', textAlign: 'center', background: '#ECFDF5', marginBottom: '16px' }}>
-                <FolderUp size={44} color="#059669" style={{ margin: '0 auto 12px auto' }} />
-                <p style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>
-                  Select or drop Excel Workbook (.xlsx / .xls)
-                </p>
-                <p style={{ fontSize: '11px', color: '#64748B', maxWidth: '320px', margin: '0 auto 16px auto' }}>
-                  All monthly tabs (e.g. September, October, November) will be parsed and aggregated in one unified view.
-                </p>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '9px 18px', background: '#059669', color: '#FFFFFF', borderRadius: '8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-                  <Upload size={16} />
-                  <span>Choose Excel File</span>
-                  <input type="file" accept=".xlsx, .xls, .csv" onChange={handleTrimsWorkbookUpload} disabled={isImporting} style={{ display: 'none' }} />
-                </label>
+            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Import mode selector */}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '12px', fontWeight: 650, color: '#334155' }}>Import Mode:</span>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('REPLACE')}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 650,
+                      cursor: 'pointer',
+                      border: importMode === 'REPLACE' ? '1px solid #065F46' : '1px solid #CBD5E1',
+                      background: importMode === 'REPLACE' ? '#ECFDF5' : '#FFFFFF',
+                      color: importMode === 'REPLACE' ? '#065F46' : '#475569'
+                    }}
+                  >
+                    Replace Current Data
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('MERGE')}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 650,
+                      cursor: 'pointer',
+                      border: importMode === 'MERGE' ? '1px solid #0F274E' : '1px solid #CBD5E1',
+                      background: importMode === 'MERGE' ? '#EFF6FF' : '#FFFFFF',
+                      color: importMode === 'MERGE' ? '#0F274E' : '#475569'
+                    }}
+                  >
+                    Merge with Existing
+                  </button>
+                </div>
               </div>
 
-              {isImporting && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '12px', fontWeight: 650, color: '#059669', padding: '8px 0' }}>
-                  <RefreshCw size={16} className="animate-spin" />
-                  <span>Parsing workbook sheets, please wait...</span>
+              {/* Dropzone */}
+              <div
+                onDragOver={(e) => { e.preventDefault(); setImportDragging(true); }}
+                onDragLeave={() => setImportDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setImportDragging(false);
+                  const dropped = e.dataTransfer.files?.[0];
+                  handleWorkbookFile(dropped);
+                }}
+                style={{
+                  border: `2px dashed ${importDragging ? '#0284C7' : '#065F46'}`,
+                  borderRadius: '10px',
+                  padding: '28px 20px',
+                  textAlign: 'center',
+                  background: importDragging ? '#F0F9FF' : '#ECFDF5',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '10px'
+                }}
+              >
+                <FileSpreadsheet size={34} color="#065F46" />
+                <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                  Select or drop Excel Workbook / CSV (.xlsx / .xls / .csv)
+                </div>
+                <div style={{ fontSize: '12px', color: '#475569', maxWidth: '420px' }}>
+                  Automatically detects both consolidated tabular CSV exports (including UTF-8 BOM and multi-line cells) and Northern Fashions monthly Excel tabs.
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv"
+                  style={{ display: 'none' }}
+                  onChange={(e) => handleWorkbookFile(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '9px 18px',
+                    borderRadius: '6px',
+                    background: isImporting ? '#64748B' : '#065F46',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontSize: '13px',
+                    fontWeight: 650,
+                    cursor: isImporting ? 'wait' : 'pointer',
+                    marginTop: '4px'
+                  }}
+                >
+                  <Upload size={15} />
+                  <span>{isImporting ? 'Parsing file, please wait...' : 'Choose Excel or CSV File'}</span>
+                </button>
+              </div>
+
+              {/* Inline Error Banner (replaces window.alert) */}
+              {importError && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#991B1B',
+                    fontSize: '12px',
+                    fontWeight: 600
+                  }}
+                >
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                  <span>{importError}</span>
                 </div>
               )}
 
-              <div style={{ background: '#F8FAFC', borderRadius: '8px', padding: '12px', border: '1px solid #E2E8F0', fontSize: '11px', color: '#475569' }}>
-                <div style={{ fontWeight: 700, color: '#1E293B', marginBottom: '4px' }}>Automatic Column Mapping:</div>
-                <div>• Job / Order No, Buyer, Style No, Month</div>
-                <div>• Item Description, Category (Thread, Zipper, Button, Label, Polybag, Carton)</div>
-                <div>• Required Qty, Received Qty, UOM, Rack & Shelf Location</div>
+              {/* Inline Success Summary */}
+              {importSummary && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    padding: '12px 14px',
+                    borderRadius: '8px',
+                    background: '#F0FDF4',
+                    border: '1px solid #BBF7D0',
+                    color: '#14532D',
+                    fontSize: '12px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '13px' }}>
+                    <CheckCircle2 size={16} color="#15803D" />
+                    <span>
+                      Imported {importSummary.result.jobs.length} jobs &amp; {importSummary.result.totalItems.toLocaleString()} items from {importSummary.fileName}
+                    </span>
+                  </div>
+                  <div style={{ color: '#166534' }}>
+                    Active store dataset now holds <strong>{importSummary.finalJobsCount}</strong> jobs across {importSummary.result.sheets.map((s) => `${s.name} (${s.format === 'FLAT_TABLE' ? 'Table' : 'Form'})`).join(', ')}.
+                  </div>
+                  {importSummary.result.warnings.length > 0 && (
+                    <div style={{ color: '#92400E', fontSize: '11px', marginTop: '2px' }}>
+                      {importSummary.result.warnings.join(' · ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Column mapping note */}
+              <div
+                style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '8px',
+                  padding: '10px 14px',
+                  fontSize: '11px',
+                  color: '#475569',
+                  lineHeight: 1.6
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#1E293B', marginBottom: '3px' }}>Automatic Column Mapping</div>
+                <div>• Buyer, Job No (repeat lots supported), Style No, PO/Order No, Order Qty</div>
+                <div>• Name of Item / Item Description, Colour, Size, Unit / UOM</div>
+                <div>• Required Qty, Challan Qty, Received Qty, Balance Qty, Remarks</div>
+                <div>• Supply Name, Up-Date, Shipment Date, Merchandiser Name, CCD</div>
               </div>
             </div>
 
-            <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" onClick={() => setIsImportModalOpen(false)} style={{ padding: '6px 14px', fontSize: '12px', fontWeight: 650, color: '#475569', background: 'none', border: 'none', cursor: 'pointer' }}>
+            <div
+              style={{
+                background: '#F8FAFC',
+                borderTop: '1px solid #E2E8F0',
+                padding: '12px 20px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleResetToDemoData}
+                disabled={isImporting}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  background: '#FFFFFF',
+                  border: '1px solid #FECACA',
+                  color: '#991B1B',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Reset to Default Data</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                disabled={isImporting}
+                style={{
+                  padding: '6px 16px',
+                  borderRadius: '6px',
+                  background: '#0F274E',
+                  border: 'none',
+                  color: '#FFFFFF',
+                  fontSize: '12px',
+                  fontWeight: 650,
+                  cursor: 'pointer'
+                }}
+              >
                 Close
               </button>
             </div>
           </div>
         </div>
       )}
-
-      {/* ===================================================================== */}
-      {/* MANUAL ENTRY MODAL FOR TRIMS */}
-      {/* ===================================================================== */}
-      {isManualModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', overflowY: 'auto' }}>
-          <div style={{ background: '#FFFFFF', borderRadius: '12px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', maxWidth: '780px', width: '100%', overflow: 'hidden', border: '1px solid #E2E8F0', margin: '32px 0' }}>
-            <div style={{ padding: '16px 20px', background: '#0F274E', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Plus size={18} color="#38BDF8" />
-                  Manual Trims Entry (New Job & Items)
-                </h3>
-                <p style={{ fontSize: '12px', color: '#94A3B8', margin: '2px 0 0 0' }}>Enter trims checklist and items directly into store inventory</p>
-              </div>
-              <button type="button" onClick={() => setIsManualModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '4px' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleManualTrimsSubmit} style={{ padding: '20px', maxHeight: '78vh', overflowY: 'auto' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Job No *</label>
-                  <input required type="text" value={manualTrimsForm.jobNo} onChange={e => setManualTrimsForm(p => ({ ...p, jobNo: e.target.value }))} placeholder="e.g. 48095" style={{ width: '100%', padding: '6px 10px', fontSize: '12px', border: '1px solid #CBD5E1', borderRadius: '6px' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Buyer *</label>
-                  <input required type="text" value={manualTrimsForm.buyer} onChange={e => setManualTrimsForm(p => ({ ...p, buyer: e.target.value }))} placeholder="e.g. ONLY" style={{ width: '100%', padding: '6px 10px', fontSize: '12px', border: '1px solid #CBD5E1', borderRadius: '6px' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Style No</label>
-                  <input type="text" value={manualTrimsForm.styleNo} onChange={e => setManualTrimsForm(p => ({ ...p, styleNo: e.target.value }))} placeholder="e.g. 22040024" style={{ width: '100%', padding: '6px 10px', fontSize: '12px', border: '1px solid #CBD5E1', borderRadius: '6px' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Month *</label>
-                  <select value={manualTrimsForm.month} onChange={e => setManualTrimsForm(p => ({ ...p, month: e.target.value }))} style={{ width: '100%', padding: '6px 10px', fontSize: '12px', border: '1px solid #CBD5E1', borderRadius: '6px' }}>
-                    <option value="November 2026">November 2026</option>
-                    <option value="October 2026">October 2026</option>
-                    <option value="September 2026">September 2026</option>
-                    <option value="December 2026">December 2026</option>
-                    <option value="January 2027">January 2027</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Items Breakdown */}
-              <div style={{ border: '1px solid #E2E8F0', borderRadius: '8px', padding: '14px', background: '#F8FAFC', marginBottom: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <h4 style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Package size={16} color="#059669" />
-                    Trims Items Breakdown ({manualTrimsItems.length} Items)
-                  </h4>
-                  <button type="button" onClick={addManualTrimsItemRow} style={{ padding: '4px 10px', background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0', borderRadius: '4px', fontSize: '11px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Plus size={13} />
-                    <span>+ Add Item</span>
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {manualTrimsItems.map((it, idx) => (
-                    <div key={it.id} style={{ display: 'grid', gridTemplateColumns: '3fr 2fr 1fr 1.5fr 1.5fr 1fr 30px', gap: '8px', alignItems: 'center', background: '#FFFFFF', padding: '8px 10px', borderRadius: '6px', border: '1px solid #E2E8F0', fontSize: '12px' }}>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Item Name *</span>
-                        <input required type="text" value={it.itemName} onChange={e => updateManualTrimsItemRow(it.id, 'itemName', e.target.value)} placeholder="e.g. Sewing Thread" style={{ width: '100%', padding: '4px 6px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }} />
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Category</span>
-                        <select value={it.category} onChange={e => updateManualTrimsItemRow(it.id, 'category', e.target.value as any)} style={{ width: '100%', padding: '4px 6px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }}>
-                          <option value="THREAD">Thread</option>
-                          <option value="ZIPPER">Zipper</option>
-                          <option value="BUTTON">Button</option>
-                          <option value="LABEL">Label</option>
-                          <option value="ELASTIC">Elastic</option>
-                          <option value="PACKAGING">Polybag</option>
-                          <option value="CARTON">Carton</option>
-                          <option value="TAPE">Tape</option>
-                          <option value="HANGTAG">Hangtag</option>
-                          <option value="OTHER">Other</option>
-                        </select>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Unit</span>
-                        <select value={it.unit} onChange={e => updateManualTrimsItemRow(it.id, 'unit', e.target.value as any)} style={{ width: '100%', padding: '4px 4px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }}>
-                          <option value="PCS">PCS</option>
-                          <option value="YARDS">YDS</option>
-                          <option value="METER">MTR</option>
-                          <option value="CONES">CONES</option>
-                          <option value="GROSS">GROSS</option>
-                          <option value="ROLL">ROLL</option>
-                          <option value="CM">CM</option>
-                        </select>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Req Qty *</span>
-                        <input required type="number" min="0" value={it.requiredQty || ''} onChange={e => updateManualTrimsItemRow(it.id, 'requiredQty', Number(e.target.value))} placeholder="0" style={{ width: '100%', padding: '4px 6px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }} />
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Recv Qty *</span>
-                        <input required type="number" min="0" value={it.receivedQty || ''} onChange={e => updateManualTrimsItemRow(it.id, 'receivedQty', Number(e.target.value))} placeholder="0" style={{ width: '100%', padding: '4px 6px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }} />
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '10px', color: '#94A3B8', display: 'block', marginBottom: '2px' }}>Rack</span>
-                        <input type="text" value={it.rackNo} onChange={e => updateManualTrimsItemRow(it.id, 'rackNo', e.target.value)} placeholder="R-01" style={{ width: '100%', padding: '4px 6px', fontSize: '11px', border: '1px solid #E2E8F0', borderRadius: '4px' }} />
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '14px' }}>
-                        {manualTrimsItems.length > 1 && (
-                          <button type="button" onClick={() => removeManualTrimsItemRow(it.id)} style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', padding: '2px' }}>
-                            <Trash2 size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
-                <button type="button" onClick={() => setIsManualModalOpen(false)} style={{ padding: '8px 16px', fontSize: '12px', fontWeight: 650, color: '#64748B', background: 'none', border: 'none', cursor: 'pointer' }}>
-                  Cancel
-                </button>
-                <button type="submit" style={{ padding: '8px 20px', fontSize: '12px', fontWeight: 700, color: '#FFFFFF', background: '#059669', border: 'none', borderRadius: '6px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-                  Save Job & Trims
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
     </Shell>
   );
 }

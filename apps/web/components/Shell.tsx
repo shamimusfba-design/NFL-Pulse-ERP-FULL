@@ -93,7 +93,8 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
       { name: '2. TNA Plan', href: '/modules/ta' },
       { name: '3. Capacity Plan', href: '/modules/capacity' },
       { name: '4. Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
-      { name: '5. Subcontract Follow-up', href: '/modules/subcontract' },
+      { name: '5. Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
+      { name: '6. Subcontract Follow-up', href: '/modules/subcontract' },
     ]
   },
   {

@@ -127,7 +127,8 @@ export const MODULE_GROUPS: ModuleGroup[] = [
     overviewSlug: 'sewing',
     icon: 'sewing',
     items: [
-      { slug: 'sewing', name: 'Sewing Operations', short: 'SW', icon: 'sewing', status: 'Planned', description: 'Line input feeding, actual hourly production, floor supervisor follow-up and line balancing.' },
+      { slug: 'sewing/line-plan', name: 'Line Plan & Shipment Follow-up', short: 'LP', icon: 'sewing', status: 'Live', description: '52-column master line plan, cutting gate control, daily sewing input/output and shipment follow-up.' },
+      { slug: 'sewing', name: 'Sewing Operations', short: 'SW', icon: 'sewing', status: 'Live', description: 'Line input feeding, actual hourly production, floor supervisor follow-up and line balancing.' },
       { slug: 'finishing', name: 'Finishing & Packing', short: 'FP', icon: 'shirt', status: 'Planned', description: 'Ironing, folding, poly packing, carton audit and final ex-factory readiness.' },
     ],
   },

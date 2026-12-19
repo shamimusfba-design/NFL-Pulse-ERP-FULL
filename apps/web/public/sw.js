@@ -4,7 +4,7 @@
  *  - /_next/static/* (file names change every build), icons, branding: saved once, reused
  *  - data, API calls, everything else: never intercepted — always live from the server
  */
-const VERSION = 'nos-sw-v1';
+const VERSION = 'nos-sw-v2';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 
