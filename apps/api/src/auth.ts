@@ -1,14 +1,20 @@
-import { Body, CanActivate, Controller, ExecutionContext, Injectable, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, Get, Injectable, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from './prisma.service';
 
 export class LoginDto {
   @IsEmail() email!: string;
   @IsString() @MinLength(8) password!: string;
 }
+
+export class RefreshDto {
+  @IsString() refreshToken!: string;
+}
+
+const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 @Injectable()
 export class AuthService {
@@ -22,19 +28,42 @@ export class AuthService {
     if (!user || !user.active || !(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
+    return this.issue(user);
+  }
+
+  /** Swaps a valid refresh token for a new pair. Each refresh token works once. */
+  async refresh(token: string) {
+    let sub: string;
+    try {
+      sub = (await this.jwt.verifyAsync(token, { secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret' })).sub;
+    } catch {
+      throw new UnauthorizedException('Session expired. Please sign in again.');
+    }
+    const used = await this.prisma.refreshToken.updateMany({ where: { tokenHash: hash(token), revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date() } });
+    const user = await this.prisma.user.findUnique({ where: { id: sub }, include: { roles: { include: { role: true } } } });
+    if (used.count !== 1 || !user?.active) throw new UnauthorizedException('Session expired. Please sign in again.');
+    return this.issue(user);
+  }
+
+  async logout(token: string) {
+    await this.prisma.refreshToken.updateMany({ where: { tokenHash: hash(token), revokedAt: null }, data: { revokedAt: new Date() } });
+    return { ok: true };
+  }
+
+  private async issue(user: { id: string; email: string; name: string; roles: Array<{ role: { code: string } }> }) {
     const roles = user.roles.map((x) => x.role.code);
     const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, name: user.name, roles }, {
       secret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret',
       expiresIn: (process.env.JWT_ACCESS_TTL || '15m') as any,
     });
-    const refreshToken = await this.jwt.signAsync({ sub: user.id, type: 'refresh' }, {
+    const refreshToken = await this.jwt.signAsync({ sub: user.id, type: 'refresh', jti: randomUUID() }, {
       secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
       expiresIn: (process.env.JWT_REFRESH_TTL || '7d') as any,
     });
     const decoded = this.jwt.decode(refreshToken) as { exp?: number } | null;
     await this.prisma.refreshToken.create({
       data: {
-        tokenHash: createHash('sha256').update(refreshToken).digest('hex'),
+        tokenHash: hash(refreshToken),
         userId: user.id,
         expiresAt: decoded?.exp ? new Date(decoded.exp * 1000) : new Date(Date.now() + 7 * 86400000),
       },
@@ -70,4 +99,7 @@ export class JwtAuthGuard implements CanActivate {
 export class AuthController {
   constructor(private auth: AuthService) {}
   @Post('login') login(@Body() dto: LoginDto) { return this.auth.login(dto); }
+  @Post('refresh') refresh(@Body() dto: RefreshDto) { return this.auth.refresh(dto.refreshToken); }
+  @Post('logout') logout(@Body() dto: RefreshDto) { return this.auth.logout(dto.refreshToken); }
+  @Get('me') @UseGuards(JwtAuthGuard) me(@Req() req: any) { return { user: req.user }; }
 }

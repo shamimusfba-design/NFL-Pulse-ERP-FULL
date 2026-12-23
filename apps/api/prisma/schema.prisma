@@ -230,6 +230,9 @@ model Style {
   planningItemDesc  String?
   imageUrl          String?
   packingListStatus String   @default("NOT_STARTED")
+  productionEntries ProductionEntry[]
+  qualityChecks     QualityCheck[]
+  planningRecords   PlanningRecord[]
   @@unique([orderId, styleNo])
 }
 
@@ -1562,4 +1565,73 @@ model StoreChange {
   actorName String?
   createdAt DateTime @default(now())
   @@index([desk, createdAt])
+}
+
+// ---------- Floor production ledger (cutting → print/emb → input → sewing → finishing → packing → shipment) ----------
+// One row per physical movement. Rows are never edited or deleted: a mistake is corrected with a reversal row (negative qty),
+// so balances always equal the sum of the rows and the history stays complete.
+model ProductionEntry {
+  id            String   @id @default(cuid())
+  entryDate     DateTime @db.Date
+  process       String   // CUT | PRINT_SEND | PRINT_RECEIVE | EMB_SEND | EMB_RECEIVE | INPUT | SEW | FINISH | PACK | SHIP
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  color         String
+  qty           Int      // good pieces
+  rejectQty     Int      @default(0)
+  sizes         Json?    // { "S": 10, "M": 20 }: adds up to qty
+  lineId        String?
+  lineName      String?
+  hour          Int?     // SEW only: production hour of the day, 1-16
+  party         String?  // printer / embroiderer, or forwarder on SHIP
+  challanNo     String?
+  remarks       String?
+  reversalOfId  String?  @unique
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  @@index([styleId, color, process])
+  @@index([process, entryDate])
+  @@index([entryDate, lineId])
+}
+
+// Garment quality checks. DHU uses IN_LINE / END_LINE rows; OQL uses AUDIT rows. The two are never mixed.
+model QualityCheck {
+  id            String   @id @default(cuid())
+  checkDate     DateTime @db.Date
+  checkType     String   // IN_LINE | END_LINE | AUDIT
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  color         String?
+  lineId        String?
+  lineName      String?
+  checkedQty    Int
+  defectiveQty  Int      // garments with one defect or more
+  totalDefects  Int      // all defects found
+  defects       Json     // [{ "name": "Broken stitch", "qty": 3 }]
+  result        String?  // AUDIT only: PASS | FAIL
+  remarks       String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  @@index([checkDate, checkType])
+  @@index([styleId])
+}
+
+// Planning follow-up sheets that belong to a Job: SUBCONTRACT | FABRIC_TRIMS | SAMPLE_PLAN | SHIPMENT_MEETING.
+model PlanningRecord {
+  id            String   @id @default(cuid())
+  kind          String
+  recordKey     String   // work order no, style id, style id + sample type, or meeting id
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  data          Json
+  updatedById   String
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([kind, recordKey])
+  @@index([styleId])
 }

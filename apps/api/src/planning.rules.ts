@@ -1,4 +1,5 @@
 export const TA_DATE_FIELDS = [
+  'orderConfirmDate', 'yarnInhouseDate', 'ppSampleApprovalDate',
   'yarnDyeingStart', 'yarnDyeingEnd', 'knittingStart', 'knittingEnd',
   'dyeingFinishingStart', 'dyeingFinishingEnd', 'aopStart', 'aopEnd',
   'trimsInhouseDate', 'fileHandoverDate', 'ppMeetingDate',
@@ -458,8 +459,8 @@ export function buildSectionTasksForApprovedTa(order: { id: string; jobNo: strin
   const candidates: Array<{ module: string; role: string; title: string; dateField: string }> = [
     { module: 'KNITTING', role: 'KNITTING', title: `Complete Knitting for ${jobLabel}`, dateField: 'knittingEnd' },
     { module: 'DYEING', role: 'DYEING', title: `Complete Dyeing & Finishing for ${jobLabel}`, dateField: 'dyeingFinishingEnd' },
-    { module: 'STORE', role: 'STORE', title: `Ensure Trims In-house for ${jobLabel}`, dateField: 'trimsInhouseDate' },
-    { module: 'MERCHANDISING', role: 'MERCHANDISER', title: `Complete File Handover & PP Readiness for ${jobLabel}`, dateField: 'fileHandoverDate' },
+    { module: 'STORE', role: 'TRIMS_STORE', title: `Ensure Trims In-house for ${jobLabel}`, dateField: 'trimsInhouseDate' },
+    { module: 'MERCHANDISING', role: 'MERCH_BULK', title: `Complete File Handover & PP Readiness for ${jobLabel}`, dateField: 'fileHandoverDate' },
     { module: 'CUTTING', role: 'CUTTING', title: `Complete Test Cutting / Size Set for ${jobLabel}`, dateField: 'testCuttingDate' },
     { module: 'CUTTING', role: 'CUTTING', title: `Start & Complete Bulk Cutting for ${jobLabel}`, dateField: 'cuttingEnd' },
     { module: 'PRINTING', role: 'PRINTING', title: `Complete Printing for ${jobLabel}`, dateField: 'printingEnd' },
@@ -496,6 +497,64 @@ export function buildSectionTasksForApprovedTa(order: { id: string; jobNo: strin
     });
   }
   return tasks;
+}
+
+/** Steps `count` working days from `start` (start is day 1 when it is a working day). Sundays and full holidays are skipped. */
+export function addWorkingDays(start: Date, count: number, holidays: HolidayEntry[] = [], skipSunday = true) {
+  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
+  const isOff = (d: Date) => (skipSunday && d.getUTCDay() === 0) || closed.has(d.toISOString().slice(0, 10));
+  let cursor = dayOnlyUtc(start);
+  while (isOff(cursor)) cursor = addDays(cursor, 1);
+  for (let done = 1; done < Math.max(1, count); ) { cursor = addDays(cursor, 1); if (!isOff(cursor)) done += 1; }
+  return cursor;
+}
+
+/** Working days from start to finish, both included; at least 1. */
+export function workingDays(start: Date, finish: Date, holidays: HolidayEntry[] = [], skipSunday = true) {
+  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
+  let n = 0;
+  for (let c = dayOnlyUtc(start); c <= dayOnlyUtc(finish); c = addDays(c, 1)) if (!(skipSunday && c.getUTCDay() === 0) && !closed.has(c.toISOString().slice(0, 10))) n += 1;
+  return Math.max(1, n);
+}
+
+export const T_AND_A_SECTION = 'SEW-TNA';
+const lineNameKey = (line: any) => `${String(line?.floor?.section?.factory?.code || '').toUpperCase()}|${String(line?.name || line?.code || '').trim().toUpperCase().replace(/\s+/g, '')}`;
+/**
+ * The T&A import creates "reference lines" (section SEW-TNA) from the workbook's line names. When the factory already has a
+ * physical line with that name (D1, G2 …) the reference copy is dropped, so a line is shown and loaded once.
+ * Names without a physical line (S+T, N/1 …) stay, because imported plans sit on them.
+ */
+export function dropReferenceCopies<T>(lines: T[]): T[] {
+  const isRef = (l: any) => l?.floor?.section?.code === T_AND_A_SECTION;
+  const physical = new Set(lines.filter((l) => !isRef(l)).map(lineNameKey));
+  return lines.filter((l) => !isRef(l) || !physical.has(lineNameKey(l)));
+}
+
+export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean };
+/** Plans on one line that share a day with the new plan. Dates are inclusive. */
+export function overlappingPlans(plans: LinePlan[], start: string, finish: string) {
+  const s = start.slice(0, 10), f = finish.slice(0, 10);
+  return plans.filter((p) => p.startDate.slice(0, 10) <= f && p.finishDate.slice(0, 10) >= s).sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/**
+ * Moves the plans that start on or after the new plan so that each begins after the one before it, keeping their working days.
+ * A plan that is already running when the new one starts, or that is locked, cannot be moved and is returned in `blockedBy`.
+ */
+export function pushLaterPlans(plans: LinePlan[], start: string, finish: string, holidays: HolidayEntry[] = []) {
+  const s = start.slice(0, 10);
+  const running = overlappingPlans(plans, start, finish).filter((p) => p.startDate.slice(0, 10) < s);
+  const moved: Array<LinePlan & { newStart: Date; newFinish: Date }> = [];
+  let end = new Date(finish);
+  for (const p of plans.filter((x) => x.startDate.slice(0, 10) >= s).sort((a, b) => a.startDate.localeCompare(b.startDate))) {
+    if (p.startDate.slice(0, 10) > end.toISOString().slice(0, 10)) break;
+    if (p.locked) return { moved: [], blockedBy: p };
+    const newStart = addWorkingDays(addDays(end, 1), 1, holidays);
+    const newFinish = addWorkingDays(newStart, workingDays(new Date(p.startDate), new Date(p.finishDate), holidays), holidays);
+    moved.push({ ...p, newStart, newFinish });
+    end = newFinish;
+  }
+  return running.length ? { moved: [], blockedBy: running[0] } : { moved, blockedBy: null };
 }
 
 /**

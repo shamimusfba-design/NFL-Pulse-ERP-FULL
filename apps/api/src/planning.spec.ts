@@ -8,6 +8,10 @@ import {
   computeCriticalPathAndRisk,
   buildSectionTasksForApprovedTa,
   validateGanttFloorCapacity,
+  addWorkingDays,
+  workingDays,
+  dropReferenceCopies,
+  pushLaterPlans,
 } from './planning.rules';
 
 test('firstCcd picks the earliest CCD across multiple POs regardless of array order', () => {
@@ -201,4 +205,29 @@ test('validateGanttFloorCapacity flags 0-machine lines and 0-capacity floors ins
   assert.ok(res.unconfiguredIssues[1].includes('0 machine count'));
   assert.ok(res.overloads.length > 0);
   assert.ok(res.overloads[0].includes('65 planned / 50 max'));
+});
+
+test('working days skip Sundays and full holidays', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  const day = (x: Date) => x.toISOString().slice(0, 10);
+  // Sat 2 Jan 2027, 3 days: Sat, Mon, Tue
+  assert.equal(day(addWorkingDays(d('2027-01-02'), 3)), '2027-01-05');
+  assert.equal(day(addWorkingDays(d('2027-01-03'), 1)), '2027-01-04'); // a Sunday start moves to Monday
+  assert.equal(day(addWorkingDays(d('2027-01-02'), 3, [{ date: '2027-01-04', name: 'Holiday', factor: 0 }])), '2027-01-06');
+  assert.equal(workingDays(d('2027-01-02'), d('2027-01-05')), 3);
+});
+
+test('a T&A reference line is dropped only when the factory has the physical line', () => {
+  const line = (name: string, section: string, factory = 'NFL') => ({ name, floor: { section: { code: section, factory: { code: factory } } } });
+  const kept = dropReferenceCopies([line('D1', 'SEWING-01'), line('D1', 'SEW-TNA'), line('S+T', 'SEW-TNA'), line('1', 'S-01', 'NCL'), line('1', 'SEW-TNA')]);
+  assert.deepEqual(kept.map((l) => `${l.floor.section.code}/${l.name}`), ['SEWING-01/D1', 'SEW-TNA/S+T', 'S-01/1', 'SEW-TNA/1']);
+});
+
+test('pushing a line moves only the plans in the way and keeps their working days', () => {
+  const plan = (jobNo: string, startDate: string, finishDate: string, locked = false) => ({ styleId: jobNo, jobNo, startDate, finishDate, locked });
+  const later = [plan('A', '2027-01-06', '2027-01-07'), plan('B', '2027-01-08', '2027-01-09'), plan('C', '2027-01-20', '2027-01-21')];
+  const { moved } = pushLaterPlans(later, '2027-01-04', '2027-01-07');
+  assert.deepEqual(moved.map((m) => [m.jobNo, m.newStart.toISOString().slice(0, 10), m.newFinish.toISOString().slice(0, 10)]), [['A', '2027-01-08', '2027-01-09'], ['B', '2027-01-11', '2027-01-12']]);
+  assert.equal(pushLaterPlans([plan('L', '2027-01-06', '2027-01-07', true)], '2027-01-04', '2027-01-07').blockedBy?.jobNo, 'L');
+  assert.equal(pushLaterPlans([plan('R', '2027-01-02', '2027-01-05')], '2027-01-04', '2027-01-07').blockedBy?.jobNo, 'R');
 });

@@ -43,7 +43,7 @@ export class BulkMerchController {
 
   // ---------- list & detail ----------
   @Get('jobs')
-  async list(@Req() req: any, @Query('q') q?: string, @Query('buyer') buyer?: string, @Query('stage') stageF?: string, @Query('month') month?: string, @Query('page') page = '1') {
+  async list(@Req() req: any, @Query('q') q?: string, @Query('buyer') buyer?: string, @Query('stage') stageF?: string, @Query('month') month?: string, @Query('page') page = '1', @Query('all') all?: string) {
     const a = actorOf(req);
     const isMerch = a.roles.some((r) => MERCH_ROLES.includes(r));
     const seeAll = !isMerch || a.roles.includes('ADMIN') || a.roles.includes('MERCH_HEAD');
@@ -66,6 +66,7 @@ export class BulkMerchController {
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
+    if (all === '1') return { total: out.length, page: 1, pageSize: out.length, rows: out }; // the grid filters and sorts all rows itself
     const size = 50, p = Math.max(1, parseInt(page, 10) || 1);
     return { total: out.length, page: p, pageSize: size, rows: out.slice((p - 1) * size, p * size) };
   }

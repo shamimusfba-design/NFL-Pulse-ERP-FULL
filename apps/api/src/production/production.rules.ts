@@ -1,0 +1,104 @@
+/**
+ * Floor production rules (no database), so they can be unit-tested.
+ *
+ * Every balance is the sum of the ledger rows of one style + colour. An entry is accepted only if no balance goes below zero:
+ * pieces cannot be sent, sewn, packed or shipped before the earlier step has produced them.
+ */
+export const PROCESSES = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP'] as const;
+export type Process = (typeof PROCESSES)[number];
+
+export const PROCESS_LABEL: Record<Process, string> = {
+  CUT: 'Cutting', PRINT_SEND: 'Print send', PRINT_RECEIVE: 'Print receive', EMB_SEND: 'Embroidery send', EMB_RECEIVE: 'Embroidery receive',
+  INPUT: 'Sewing input', SEW: 'Sewing output', FINISH: 'Finishing', PACK: 'Packing', SHIP: 'Shipment',
+};
+
+/** Roles that may write each process. ADMIN may write all. */
+export const PROCESS_ROLES: Record<Process, string[]> = {
+  CUT: ['CUTTING'], INPUT: ['CUTTING', 'SEWING'], PRINT_SEND: ['CUTTING', 'PRINTING'], PRINT_RECEIVE: ['PRINTING', 'CUTTING'],
+  EMB_SEND: ['CUTTING', 'EMBROIDERY'], EMB_RECEIVE: ['EMBROIDERY', 'CUTTING'], SEW: ['SEWING'], FINISH: ['FINISHING'], PACK: ['FINISHING'], SHIP: ['SHIPMENT'],
+};
+
+export type Totals = Record<Process, { good: number; reject: number }>;
+export type Needs = { print: boolean; emb: boolean };
+
+export const emptyTotals = () => Object.fromEntries(PROCESSES.map((p) => [p, { good: 0, reject: 0 }])) as Totals;
+
+export function addRow(t: Totals, row: { process: string; qty: number; rejectQty?: number | null }) {
+  const cell = t[row.process as Process];
+  if (cell) { cell.good += Number(row.qty || 0); cell.reject += Number(row.rejectQty || 0); }
+  return t;
+}
+
+export function balances(t: Totals, needs: Needs = { print: false, emb: false }) {
+  const out = (p: Process) => t[p].good + t[p].reject;
+  const atPrint = t.PRINT_SEND.good - out('PRINT_RECEIVE');
+  const atEmb = t.EMB_SEND.good - out('EMB_RECEIVE');
+  // Cut panels in the cutting section: everything cut, minus what is outside, rejected outside, or already given to sewing.
+  const inCutting = t.CUT.good - (t.PRINT_SEND.good - t.PRINT_RECEIVE.good) - (t.EMB_SEND.good - t.EMB_RECEIVE.good) - t.INPUT.good;
+  // A style that needs print / embroidery is ready for input only for the pieces that came back good.
+  let ready = inCutting;
+  if (needs.print) ready = Math.min(ready, t.PRINT_RECEIVE.good - t.INPUT.good);
+  if (needs.emb) ready = Math.min(ready, t.EMB_RECEIVE.good - t.INPUT.good);
+  return {
+    atPrint, atEmb, inCutting, readyForInput: ready,
+    sewingWip: t.INPUT.good - out('SEW'),
+    finishingWip: t.SEW.good - out('FINISH'),
+    packingWip: t.FINISH.good - t.PACK.good,
+    packedStock: t.PACK.good - t.SHIP.good,
+  };
+}
+export type Balances = ReturnType<typeof balances>;
+
+/** Balance that each process takes its pieces from, and how to say it when it is short. */
+const SOURCE: Record<Process, { key: keyof Balances; text: string } | null> = {
+  CUT: null,
+  PRINT_SEND: { key: 'inCutting', text: 'in cutting' }, PRINT_RECEIVE: { key: 'atPrint', text: 'at the printer' },
+  EMB_SEND: { key: 'inCutting', text: 'in cutting' }, EMB_RECEIVE: { key: 'atEmb', text: 'at embroidery' },
+  INPUT: { key: 'readyForInput', text: 'ready for input' }, SEW: { key: 'sewingWip', text: 'on the sewing floor' },
+  FINISH: { key: 'finishingWip', text: 'sewn and waiting for finishing' }, PACK: { key: 'packingWip', text: 'finished and waiting for packing' },
+  SHIP: { key: 'packedStock', text: 'packed' },
+};
+/** Pieces the user can still enter for a process; null = no limit in the ledger (cutting). */
+export function available(p: Process, b: Balances) { const s = SOURCE[p]; return s ? Math.max(0, b[s.key]) : null; }
+
+/** Error text when the entry is not possible, or null. `before` = totals without the entry. */
+export function checkEntry(before: Totals, needs: Needs, e: { process: Process; qty: number; rejectQty?: number }) {
+  const src = SOURCE[e.process];
+  if (!src) return null;
+  // rejects are counted only where pieces are inspected on the way out of a process
+  const take = e.qty + (['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(e.process) ? e.rejectQty || 0 : 0);
+  const have = available(e.process, balances(before, needs))!;
+  return take > have ? `${PROCESS_LABEL[e.process]}: only ${have.toLocaleString('en-US')} pcs ${src.text}, entry is ${take.toLocaleString('en-US')} pcs` : null;
+}
+
+/** A reversal is refused when later steps have already used the pieces. */
+export function checkReversal(before: Totals, needs: Needs, row: { process: Process; qty: number; rejectQty: number }) {
+  const after = JSON.parse(JSON.stringify(before)) as Totals;
+  const now = balances(before, needs);
+  addRow(after, { process: row.process, qty: -row.qty, rejectQty: -row.rejectQty });
+  const next = balances(after, needs);
+  const short = (Object.keys(next) as Array<keyof Balances>).find((k) => next[k] < 0 && next[k] < now[k]);
+  return short ? 'Later steps already used these pieces. Reverse the later entry first.' : null;
+}
+
+export const PROCESS_WITH_SIZES: Process[] = ['CUT', 'INPUT', 'PACK', 'SHIP'];
+
+/** Percentages from summed rows: sum first, then divide. No checked pieces → null ("—"), never 0 or 100. */
+export function dhu(rows: Array<{ checkedQty: number; totalDefects: number }>) {
+  const checked = rows.reduce((s, r) => s + r.checkedQty, 0);
+  return checked ? Math.round((rows.reduce((s, r) => s + r.totalDefects, 0) / checked) * 1000) / 10 : null;
+}
+export function oql(rows: Array<{ checkedQty: number; defectiveQty: number }>) {
+  const audited = rows.reduce((s, r) => s + r.checkedQty, 0);
+  return audited ? Math.round((rows.reduce((s, r) => s + r.defectiveQty, 0) / audited) * 1000) / 10 : null;
+}
+
+export function needsOf(style: { printEmbType?: string | null; sourceMetadata?: any }): Needs {
+  const type = String(style.printEmbType || '').toLowerCase();
+  const sd = style.sourceMetadata?.sectionData || {};
+  const both = type.includes('both');
+  return {
+    print: both || type.includes('print') || (!type && sd.printing?.applicable === true && Number(sd.printing?.requiredQty) > 0),
+    emb: both || type.includes('emb') || (!type && sd.embroidery?.applicable === true && Number(sd.embroidery?.requiredQty) > 0),
+  };
+}

@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from './auth';
+import { dropReferenceCopies } from './planning.rules';
 import { PrismaService } from './prisma.service';
 
 @Controller('masters')
@@ -31,7 +32,7 @@ export class MastersController {
       const key = keyOf(row); const prev = unique.get(key);
       if (!prev || mc(row) > mc(prev) || (mc(row) === mc(prev) && new Date(row.effectiveFrom).getTime() > new Date(prev.effectiveFrom).getTime())) unique.set(key, row);
     }
-    return Array.from(unique.values()).sort((a: any, b: any) => String(a.floor?.section?.factory?.code || '').localeCompare(String(b.floor?.section?.factory?.code || '')) || String(a.floor?.code || '').localeCompare(String(b.floor?.code || ''), undefined, { numeric: true }) || String(a.name || a.code || '').localeCompare(String(b.name || b.code || ''), undefined, { numeric: true }));
+    return dropReferenceCopies(Array.from(unique.values())).sort((a: any, b: any) => String(a.floor?.section?.factory?.code || '').localeCompare(String(b.floor?.section?.factory?.code || '')) || String(a.floor?.code || '').localeCompare(String(b.floor?.code || ''), undefined, { numeric: true }) || String(a.name || a.code || '').localeCompare(String(b.name || b.code || ''), undefined, { numeric: true }));
   }
 
 
