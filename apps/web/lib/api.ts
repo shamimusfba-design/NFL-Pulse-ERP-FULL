@@ -69,9 +69,12 @@ export async function api(path: string, init: RequestInit = {}) {
   }
 
   if (!res.ok) {
-    const details = Array.isArray(data?.details) ? ` ${data.details.join(' ')}` : '';
+    const details = Array.isArray(data?.details) ? data.details.filter((d: unknown) => d !== data.message).map((d: unknown) => ` ${d}`).join('') : '';
     throw new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`);
   }
+
+  // Static hosting answers every address with a web page: a write that gets a page back was not saved anywhere.
+  if (init.method && init.method !== 'GET' && /^\s*<(!doctype|html)/i.test(rawText)) throw new Error('The ERP server is not connected. Nothing was saved.');
 
   return data;
 }
