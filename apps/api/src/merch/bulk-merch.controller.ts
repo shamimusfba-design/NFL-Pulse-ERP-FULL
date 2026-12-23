@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Logger, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -202,6 +202,7 @@ export class BulkMerchController {
     for (const [k, r] of Object.entries(dto.rows)) {
       if (!TNA_FIELDS[k]) throw new BadRequestException(`Unknown activity ${k}`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r.s) || !/^\d{4}-\d{2}-\d{2}$/.test(r.e) || r.e < r.s) throw new BadRequestException(`Check the dates of ${k}: end must be on or after start`);
+      if (TNA_FIELDS[k][0] === TNA_FIELDS[k][1] && r.s !== r.e) throw new BadRequestException(`${k} has one date`);
     }
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
@@ -234,7 +235,8 @@ export class BulkMerchController {
       return { ...res, orderId: s.orderId };
     });
     // The approved T&A gets a sewing line, floor and factory; Planning changes them on the Gantt.
-    await new PlanningController(this.prisma).autoLoadGanttForOrder(done.orderId, { id: a.id, name: a.name });
+    // The approval is already saved, so a failure here must not look like a failed approval: the job shows "no sewing line" and the Gantt can load it again.
+    await new PlanningController(this.prisma).autoLoadGanttForOrder(done.orderId, { id: a.id, name: a.name }).catch((e) => new Logger('TnaApprove').error(`Sewing line for order ${done.orderId}: ${e?.message}`));
     return done;
   }
 

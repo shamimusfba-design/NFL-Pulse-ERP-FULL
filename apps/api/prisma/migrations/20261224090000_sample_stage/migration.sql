@@ -70,7 +70,7 @@ CREATE INDEX "JobFile_styleId_idx" ON "JobFile"("styleId");
 CREATE INDEX "SampleOrderSheet_sampleStyleId_idx" ON "SampleOrderSheet"("sampleStyleId");
 
 -- AddForeignKey
-ALTER TABLE "SampleOrderSheet" ADD CONSTRAINT "SampleOrderSheet_sampleStyleId_fkey" FOREIGN KEY ("sampleStyleId") REFERENCES "SampleStyle"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "SampleOrderSheet" ADD CONSTRAINT "SampleOrderSheet_sampleStyleId_fkey" FOREIGN KEY ("sampleStyleId") REFERENCES "SampleStyle"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "SampleStyle" ADD CONSTRAINT "SampleStyle_buyerId_fkey" FOREIGN KEY ("buyerId") REFERENCES "Buyer"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -85,7 +85,7 @@ ALTER TABLE "JobFile" ADD CONSTRAINT "JobFile_sampleStyleId_fkey" FOREIGN KEY ("
 ALTER TABLE "JobFile" ADD CONSTRAINT "JobFile_styleId_fkey" FOREIGN KEY ("styleId") REFERENCES "Style"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 
-ALTER TABLE "JobFile" ADD CONSTRAINT "JobFile_owner" CHECK ("sampleStyleId" IS NOT NULL OR "styleId" IS NOT NULL);
+ALTER TABLE "JobFile" ADD CONSTRAINT "JobFile_owner" CHECK (num_nonnulls("sampleStyleId", "styleId") = 1);
 ALTER TABLE "SampleStyle" ADD CONSTRAINT "SampleStyle_decision" CHECK ("decision" IN ('ORDER', 'DROP'));
 ALTER TABLE "SampleOrderSheet" ADD CONSTRAINT "SampleOrderSheet_result" CHECK ("result" IN ('APPROVED', 'REVISE'));
 

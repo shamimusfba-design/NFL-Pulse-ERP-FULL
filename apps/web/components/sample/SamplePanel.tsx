@@ -64,6 +64,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
     order: [`Order ${KIND[orderKind]} sample`, () => {
       const c = colors.filter((x) => x.color.trim()).map((x) => ({ color: x.color.trim(), qty: N(x.qty) })), fb = fabric.filter((x) => x[0].trim() || x[1].trim());
       if (!c.length || c.some((x) => !(x.qty > 0))) throw new Error('Every colour needs a quantity');
+      if (needsFabric && fabric.some((x) => (x[2] || x[3]) && !x[0].trim() && !x[1].trim())) throw new Error('Every fabric with kg needs a name');
       const body = { requiredDate: f.requiredDate, instructions: f.instructions || undefined, colors: c, ...(needsFabric ? { fabric: fb } : {}) };
       return resend ? viaSheet('sent again to Sample Planning', '', { ...body, buyerName: row.buyer, subBrand: row.subBrand || undefined, styleNo: row.styleNo, styleName: row.styleName || undefined, sampleTypes: [orderKind] }, 'PUT') : send('sample ordered', 'orders', { ...body, kind: orderKind });
     }],

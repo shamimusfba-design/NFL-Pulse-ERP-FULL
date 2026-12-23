@@ -1116,7 +1116,7 @@ model SampleOrderSheet {
   fob             Decimal?           @db.Decimal(12, 4)
   colors          SampleOrderColor[]
   sampleStyleId   String?
-  sampleStyle     SampleStyle?       @relation(fields: [sampleStyleId], references: [id], onDelete: Cascade)
+  sampleStyle     SampleStyle?       @relation(fields: [sampleStyleId], references: [id], onDelete: Restrict)
   round           Int                @default(1)
   sentAt          DateTime?          @db.Date
   sentQty         Int?

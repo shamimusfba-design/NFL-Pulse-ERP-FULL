@@ -130,6 +130,7 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
   let d = await c.dev.order(dev.id, { kind: 'PP', colors: [{ color: 'Blue', qty: 2 }], fabric, requiredDate: later(10) }, as('merch'));
   await c.sheet.returnSheet(d.sheets.at(-1).id, { reason: 'Fabric missing' }, as('splan'));
   d = await c.dev.detail(dev.id, as('merch')); assert.equal(d.state, 'RETURNED');
+  await rejects(c.sheet.resubmit(d.sheets.at(-1).id, { buyerName: 'ONLY', styleNo, sampleTypes: ['PP'], colors: [], fabric }, as('merch')), /at least one colour/);
   await c.sheet.resubmit(d.sheets.at(-1).id, { buyerName: 'ONLY', styleNo, sampleTypes: ['PP'], colors: [{ color: 'Blue', qty: 3 }], fabric, requiredDate: later(12) }, as('merch'));
   d = await c.dev.detail(dev.id, as('merch')); assert.equal(d.state, 'PLANNING'); assert.equal(d.sheets.length, 1); assert.equal(d.sheets[0].qty, 3);
   assert.equal(d.can.merch, true); assert.equal((await c.dev.detail(dev.id, as('other'))).can.merch, false); assert.equal((await c.dev.detail(dev.id, as('splan'))).can.plan, true);
@@ -141,6 +142,8 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
   await c.bulk.tnaGenerate(s.id, as('plan'));
   for (const doc of ['FABRIC_SHEET', 'TNA']) await c.pa.signed(s.id, { doc }, as('plan'));
   await c.bulk.approveFabric(s.id, as('plan'));
+  const rows = (await db.merchStep.findUnique({ where: { styleId_step: { styleId: s.id, step: 'TNA' } } })).data.rows;
+  await rejects(c.bulk.tnaEdit(s.id, { rows: { ...rows, pp: { s: rows.pp.s, e: later(70) } } }, as('plan')), /one date/);
   const plan = (await db.style.findUnique({ where: { id: s.id } })).sourceMetadata.planning;
   const dates = Object.fromEntries(Object.entries(plan).filter(([k, v]) => typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v) && /(Start|End|Date|Inspection)$/.test(k) && !/^ta/.test(k)));
   await c.ta.saveTa(s.orderId, { styles: [{ styleId: s.id, ...dates, cuttingStart: later(45) }], approve: true, capacityOverride: true }, as('plan'));

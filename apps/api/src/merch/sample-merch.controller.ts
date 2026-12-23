@@ -147,6 +147,7 @@ export class SampleMerchController {
     const a = actorOf(req), s = await this.loadSheet(id);
     requireRole(a, s.sampleStyleId ? MERCH_ROLES : SAMPLE_MERCH, 'Sample order sheet'); this.assertOwner(a, s); // the PP sample is ordered by the bulk merchandiser
     if (s.status !== 'RETURNED') throw new BadRequestException('Only a returned sheet can be edited and sent again');
+    await checkSheet(this.prisma, { ...dto, overQuota: true }); // the quota was judged when it was first ordered
     return this.prisma.$transaction(async (tx) => {
       await tx.sampleOrderColor.deleteMany({ where: { sheetId: id } });
       const after = await tx.sampleOrderSheet.update({

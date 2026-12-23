@@ -232,7 +232,7 @@ export class JobFileController {
     const name = Buffer.from(String(file.originalname || 'file'), 'latin1').toString('utf8').slice(-180), ext = extname(name).toLowerCase();
     if (!FILE_EXT.includes(ext)) throw new BadRequestException(`This file type cannot be added. Allowed: ${FILE_EXT.join(' ')}`);
     if (!FILE_KIND.includes(body?.kind)) throw new BadRequestException('Select what the file is');
-    const sampleStyleId = body.sampleStyleId ? String(body.sampleStyleId) : null, styleId = body.styleId ? String(body.styleId) : null;
+    const sampleStyleId = body.sampleStyleId ? String(body.sampleStyleId) : null, styleId = !sampleStyleId && body.styleId ? String(body.styleId) : null;
     const owner = sampleStyleId ? await this.prisma.sampleStyle.findUnique({ where: { id: sampleStyleId } }) : styleId ? await this.prisma.style.findUnique({ where: { id: styleId } }) : null;
     if (!owner) throw new NotFoundException('Style not found');
     mkdirSync(docRoot, { recursive: true });

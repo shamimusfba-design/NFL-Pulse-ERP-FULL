@@ -17,6 +17,7 @@ export const STEP_KEYS = Object.keys(STEP_LABEL);
 export const STEP_TONE: Record<string, 'quiet' | 'info' | 'mid' | 'done' | 'balance'> = { WAIT: 'quiet', READY: 'info', SENT: 'mid', DONE: 'done', REVIEW: 'balance' };
 const STATUS_TEXT: Record<string, string> = { WAIT: 'Not started', READY: 'Due', SENT: 'With Planning', DONE: 'Done', REVIEW: 'Check again' };
 const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
+const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
@@ -54,6 +55,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
           {d && <>
             <div className="wf-meta">{s.order.buyer?.name} · {fmtNum(s.quantity)} pcs · CCD {fmtDate(s.purchaseOrders?.[0]?.ccd) || '—'}</div>
             {d.line && <div className="wf-meta">Sewing: {d.line.name} · {fmtDate(d.line.start)} to {fmtDate(d.line.finish)}</div>}
+            {!d.line && w.TNA === 'DONE' && <div className="wf-meta">Sewing line not set</div>}
             <div className="wf-steps">{STEP_KEYS.map((k) => <Badge key={k} tone={STEP_TONE[w[k]] || 'quiet'}>{STEP_LABEL[k]}</Badge>)}</div>
             {w.CAD === 'READY' && can.CAD && <CadForm {...common} />}
             {w.IE === 'READY' && can.IE && <IeForm {...common} />}
@@ -155,13 +157,13 @@ function Approval({ d, busy, send, bulk, desk, doc }: P & { doc: 'FABRIC_SHEET' 
       {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%{x.finishing?.length ? ` · ${x.finishing.join(', ')}` : ''}</div>}
       {isTna && dated.map(([k, r]) => (
         <div key={k} className="wf-row wf-three"><span>{TNA_LABEL[k]}</span>
-          <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} start`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value } })} />
-          <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />
+          <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} ${ONE_DATE.includes(k) ? 'date' : 'start'}`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value, ...(ONE_DATE.includes(k) ? { e: e.target.value } : {}) } })} />
+          {!ONE_DATE.includes(k) && <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
         </div>
       ))}
       <div className="wf-actions">
         {isTna && !x.rows && <Button variant="primary" disabled={busy} onClick={() => send('TNA dates generated', `${bulk}/tna/generate`)}>Generate dates</Button>}
-        {isTna && x.rows && dirty && <Button variant="primary" disabled={busy} onClick={() => send('TNA dates saved', `${bulk}/tna`, { rows }, 'PUT')}>Save dates</Button>}
+        {isTna && x.rows && dirty && <Button variant="primary" disabled={busy} onClick={() => send('TNA dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
         {(!isTna || x.rows) && !dirty && !x.signedCopy && <Button variant="primary" disabled={busy} onClick={() => send('Signed copy recorded', `${desk}/signed-copy`, { doc }, 'PUT')}>Signed copy received</Button>}
         {x.signedCopy && !dirty && <Button variant="primary" disabled={busy} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`)}>Approve</Button>}
         {!returning && <Button disabled={busy} onClick={() => setReturning(true)}>Return</Button>}
