@@ -99,7 +99,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
           <tbody
             onPaste={(e) => {
               const t = e.clipboardData.getData('text');
-              if (!/[\t\n]/.test(t.trim())) return;
+              if (!/[\t\n]/.test(t.replace(/\r?\n$/, ''))) return; // one cell: ordinary paste
               e.preventDefault();
               const row = (e.target as HTMLElement).closest('tr');
               paste(t, row?.sectionRowIndex);

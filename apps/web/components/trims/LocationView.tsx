@@ -2,9 +2,8 @@
 import React, { useMemo, useState } from 'react';
 import { Badge, Button, Card } from '../ui';
 import { fmtNum } from '../../lib/format';
-import { getMasterRackBuyerColor, inferCategoryFromShelfItems } from '../../data/trims-master-racks';
-import { EMPTY_SHELF, allocateJobs, buildShelfContents, inStockQty, shelfKey, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
-import type { TrimsCategory } from '../../lib/trims-workbook-parser';
+import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
+import { EMPTY_SHELF, allocateJobs, buildShelfContents, editRack, inStockQty, shelfKey, type RackEdit, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
 import { SidePanel, placeText, type ViewProps } from './shared';
 
 const placeKey = (it: TrimsItem) => (it.rackNo ? shelfKey(it.rackNo, it.shelfNo) : '');
@@ -73,28 +72,25 @@ export default function LocationView({ data, jobs, update, notify, openItem }: V
         </section>
       ))}
       {noPlace && <SidePanel title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><Lines lines={unplaced} onItem={openItem} /></SidePanel>}
-      {rack && <RackPanel key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (next) => {
-        const ok = await update((d) => { const racks = d.racks.map((r) => (r.rackId === next.rackId ? next : r)); return { ...d, racks, jobs: allocateJobs(d.jobs, racks) }; });
-        if (ok) notify(`${next.rackId} saved`);
+      {rack && <RackPanel key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (edit) => {
+        const ok = await update((d) => {
+          const racks = d.racks.map((r) => (r.rackId === rack.rackId ? editRack(r, edit) : r));
+          return { ...d, racks, jobs: allocateJobs(d.jobs, racks) };
+        });
+        if (ok) notify(`${rack.rackId} saved`);
         return ok;
       }} />}
     </div>
   );
 }
 
-function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (r: StoreRack) => Promise<boolean> }) {
-  const [edit, setEdit] = useState<{ buyer: string; plans: string[] } | null>(null);
+function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (edit: RackEdit) => Promise<boolean> }) {
+  const [edit, setEdit] = useState<{ buyer: string; plans: string[]; was: StoreRack } | null>(null);
   const save = async () => {
     if (!edit) return;
-    const ok = await onSave({
-      ...rack,
-      dedicatedBuyer: edit.buyer.trim().toUpperCase() || rack.dedicatedBuyer,
-      shelves: rack.shelves.map((s, i) => {
-        const plannedItems = edit.plans[i].split(',').map((x) => x.trim()).filter(Boolean);
-        if (plannedItems.join() === s.plannedItems.join()) return s;
-        return { ...s, plannedItems: plannedItems.length ? plannedItems : ['Nil'], assignedCategory: inferCategoryFromShelfItems(plannedItems) as TrimsCategory };
-      }),
-    });
+    const buyer = edit.buyer.trim().toUpperCase();
+    const changed = edit.was.shelves.flatMap((x, i) => (edit.plans[i] === x.plannedItems.join(', ') ? [] : [[x.shelfNo, edit.plans[i]] as const]));
+    const ok = await onSave({ buyer: buyer === edit.was.dedicatedBuyer.toUpperCase() ? undefined : buyer, plans: Object.fromEntries(changed) });
     if (ok) setEdit(null);
   };
   return (
@@ -103,7 +99,7 @@ function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: 
       title={rack.rackId}
       subtitle={rack.dedicatedBuyer}
       onClose={onClose}
-      footer={<><span className="spacer" />{edit ? <><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : <Button onClick={() => setEdit({ buyer: rack.dedicatedBuyer, plans: rack.shelves.map((s) => s.plannedItems.join(', ')) })}>Edit plan</Button>}</>}
+      footer={<><span className="spacer" />{edit ? <><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : <Button onClick={() => setEdit({ was: rack, buyer: rack.dedicatedBuyer, plans: rack.shelves.map((s) => s.plannedItems.join(', ')) })}>Edit plan</Button>}</>}
     >
       {edit && <label className="ts-field"><span>Buyer</span><input type="text" list="ts-rack-buyers" value={edit.buyer} onChange={(e) => setEdit({ ...edit, buyer: e.target.value })} /><datalist id="ts-rack-buyers">{buyers.map((b) => <option key={b} value={b} />)}</datalist></label>}
       {rack.shelves.map((s, i) => {

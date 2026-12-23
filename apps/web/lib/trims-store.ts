@@ -146,6 +146,25 @@ export function defaultRacks(): StoreRack[] {
   }));
 }
 
+export interface RackEdit {
+  buyer?: string;
+  /** Shelf number to its new plan, comma separated. */
+  plans: Record<number, string>;
+}
+
+/** Changes only what was edited, so another window's change to the same rack stays. */
+export function editRack(rack: StoreRack, edit: RackEdit): StoreRack {
+  return {
+    ...rack,
+    dedicatedBuyer: edit.buyer?.trim() || rack.dedicatedBuyer,
+    shelves: rack.shelves.map((s) => {
+      if (edit.plans[s.shelfNo] === undefined) return s;
+      const items = edit.plans[s.shelfNo].split(',').map((x) => x.trim()).filter(Boolean);
+      return { ...s, plannedItems: items.length ? items : ['Nil'], assignedCategory: inferCategoryFromShelfItems(items) as TrimsCategory };
+    }),
+  };
+}
+
 /**
  * The shelf labels an item may be kept under, best first. Each inner list is one step: every shelf carrying any
  * label of that step is equally good. Cartons, hangers and similar bulky goods have no shelf in the store layout.

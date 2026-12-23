@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
 import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
-  allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, findJob, formFromJob, groupJobs,
+  allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
   matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, type TrimsItem, type TrimsJob,
 } from './trims-store';
@@ -207,4 +207,11 @@ test('pasting rows only replaces fully blank lines', () => {
   const typed = { ...blank, requiredQty: '40' };
   assert.deepEqual(insertLines([blank, typed, blank], pasted, 0).map((l) => [l.baseName, l.requiredQty]), [['Elastic', ''], ['', '40']]);
   assert.deepEqual(insertLines([typed], pasted).map((l) => l.baseName), ['', 'Elastic']);
+});
+
+test('editing a rack keeps what another window changed on it', () => {
+  const [rack] = defaultRacks();
+  const other = editRack(rack, { plans: { 1: 'Zipper' } });
+  const saved = editRack(other, { buyer: 'OVS', plans: { 2: 'Button, Elastic' } });
+  assert.deepEqual([saved.dedicatedBuyer, saved.shelves[0].plannedItems, saved.shelves[1].plannedItems], ['OVS', ['Zipper'], ['Button', 'Elastic']]);
 });

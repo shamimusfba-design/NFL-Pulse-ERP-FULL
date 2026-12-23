@@ -98,9 +98,9 @@ export function useTrimsStore(): TrimsStore {
         initial.current = saved ?? initial.current ?? (await firstData());
         if (alive) setData(initial.current);
       } catch {
-        initial.current ??= await firstData();
         if (!alive) return;
         setSaveError(true);
+        initial.current ??= await firstData().catch(() => null);
         setData((d) => d ?? initial.current);
       }
     };
@@ -119,7 +119,7 @@ export function useTrimsStore(): TrimsStore {
 
   const update = useCallback(async (change: (d: StoreData) => StoreData) => {
     try {
-      const next = await transact(initial.current, change);
+      const next = await transact(initial.current ?? (await firstData()), change);
       if (!next) throw new Error('No store data to change');
       saves.current++;
       initial.current = next;

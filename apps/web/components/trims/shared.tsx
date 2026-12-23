@@ -67,7 +67,8 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
   const hits = useMemo(() => {
     const q = text.replace(/#/g, '').trim().toLowerCase();
     if (!q) return [];
-    const starts = jobs.filter((j) => j.jobNo.toLowerCase().startsWith(q));
+    // The exact number comes first, so a scanned 485 never opens 4851.
+    const starts = jobs.filter((j) => j.jobNo.toLowerCase().startsWith(q)).sort((a, b) => Number(b.jobNo.toLowerCase() === q) - Number(a.jobNo.toLowerCase() === q));
     const others = jobs.filter((j) => !starts.includes(j) && `${j.jobNo} ${j.buyer} ${j.styleNo}`.toLowerCase().includes(q));
     return [...starts, ...others].slice(0, 8);
   }, [jobs, text]);
@@ -93,7 +94,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
         onFocus={() => setOpen(true)}
         onChange={(e) => { setText(e.target.value); setActive(0); setOpen(true); }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.max(0, Math.min(a + 1, hits.length - 1))); }
           if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
           if (e.key === 'Enter') { e.preventDefault(); if (open) pick(hits[active]); }
           if (e.key === 'Escape') setOpen(false);

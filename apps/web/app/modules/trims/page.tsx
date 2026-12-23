@@ -84,6 +84,7 @@ function TrimsStoreScreen() {
   const merchandisers = useMemo(() => [...new Set([...(all ?? []).map((j) => personName(j.merchandiser) || 'Not given'), merchandiser])].filter(Boolean).sort(), [all, merchandiser]);
   const contents = useMemo(() => buildShelfContents(all ?? []), [all]);
 
+  if (!data && saveError) return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The store data could not be loaded.</Alert>;
   if (!data) return <SkeletonTable rows={10} cols={6} />;
 
   const openJob = (jobId: string) => setPanel({ kind: 'job', jobId });
