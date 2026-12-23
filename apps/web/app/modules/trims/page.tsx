@@ -1,22 +1,52 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Shell from '../../../components/Shell';
-import demo2000DataRaw from '../../../data/demo-2000-master.json';
 import trimsConsolidatedDefault from '../../../data/trims-consolidated-default.json';
 import {
-  masterRackData,
   TOTAL_MASTER_RACKS,
   TOTAL_MASTER_SHELVES,
   getMasterRackBuyerColor,
-  getRackSide,
-  getRackZone,
   inferCategoryFromShelfItems,
 } from '../../../data/trims-master-racks';
+import TrimsTvBoard from '../../../components/trims/TrimsTvBoard';
+import {
+  EMPTY_SHELF,
+  allocateJobs,
+  applyDelivery,
+  applyReceive,
+  buildShelfContents,
+  computeJobStatus,
+  defaultRacks,
+  findJob,
+  inStockQty,
+  issuableQty,
+  itemLocation,
+  localDay,
+  mergeJobs,
+  migrateV13Jobs,
+  migrateV13Racks,
+  moveSurplus,
+  shelfKey,
+  surplusLines,
+  type GatePass,
+  type ReceiveEntry,
+  type ShelfLine,
+  type StoreRack,
+  type StoreShelf,
+  type SurplusLine,
+  type TrimsJob as TrimsChecklistRecord,
+} from '../../../lib/trims-store';
 import { Badge, DataGrid, GridColumn, RecordPanel, DrillPopup, DrillTarget } from '../../../components/ui';
 import { fmtDate, fmtNum } from '../../../lib/format';
-import { parseTrimsFile, TrimsWorkbookParseResult } from '../../../lib/trims-workbook-parser';
+import {
+  parseTrimsFile,
+  type ChecklistStatus,
+  type QualityStatus,
+  type TrimsCategory,
+  type TrimsWorkbookParseResult,
+} from '../../../lib/trims-workbook-parser';
 import {
   Package,
   Layers,
@@ -61,241 +91,21 @@ import {
   X
 } from 'lucide-react';
 
-// ============================================================================
-// DATA STRUCTURES & TYPES
-// ============================================================================
+const INITIAL_CHECKLISTS = trimsConsolidatedDefault.jobs as TrimsChecklistRecord[];
+const STORE_KEYS = {
+  jobs: 'nfl_trims_checklists_v14',
+  racks: 'nfl_trims_racks_v14',
+  gatePasses: 'nfl_trims_gate_passes_v14',
+};
 
-export type TrimsCategory = 'LABEL' | 'THREAD' | 'ELASTIC' | 'ZIPPER' | 'BUTTON' | 'TAPE' | 'PACKAGING' | 'POLY' | 'CARTON' | 'HANGTAG' | 'OTHER';
-export type TrimsUnit = 'PCS' | 'METER' | 'YARDS' | 'CM' | 'CONES' | 'GROSS' | 'ROLL';
-export type QualityStatus = 'PASS' | 'FAIL' | 'PENDING';
-export type ChecklistStatus = 'PENDING_REVIEW' | 'REVIEW_REQUESTED' | 'ACCEPTED';
-export type PresentJobStatus = 
-  | 'Order Confirmed'
-  | 'Checklist Due'
-  | 'Ordering Due'
-  | 'Fully Received Due'
-  | 'Partial Received Due'
-  | 'Receive OK'
-  | 'Delivery Running'
-  | 'Delivery Done'
-  | 'Inspection Fail'
-  | 'Reused';
-
-export interface TrimsItem {
-  id: string;
-  itemName: string;
-  category: TrimsCategory;
-  unit: TrimsUnit;
-  consumption: number;
-  consumptionUnit: string;
-  consumptionSource: 'SAMPLE_IE' | 'TECHNICAL' | 'MERCHANDISER';
-  requiredQty: number;
-  wastagePct: number;
-  totalOrderQty: number;
-  receivedQty: number;
-  balanceQty: number;
-  deliveredQty: number;
-  deliveryBalance: number;
-  rackNo: string;
-  shelfNo: string;
-  qualityStatus: QualityStatus;
-  failRemarks?: string;
-  supplierName: string;
-  lotBatchNo?: string;
-  lastUpdated?: string;
-}
-
-export interface TrimsChecklistRecord {
-  id: string;
-  jobNo: string; // clean numeric job number
-  buyer: string;
-  styleNo: string;
-  itemDescription: string;
-  orderQty: number;
-  merchandiser: string;
-  shipmentDate: string;
-  tnaSlot: string;
-  sewingLine: string;
-  requestDate: string;
-  checklistStatus: ChecklistStatus;
-  presentStatus: PresentJobStatus;
-  storeReviewNote?: string;
-  reviewRequestedAt?: string;
-  acceptedAt?: string;
-  acceptedBy?: string;
-  items: TrimsItem[];
-}
-
-export interface StoreShelf {
-  shelfNo: number; // 1 to 18
-  assignedCategory: TrimsCategory;
-  plannedItems: string[];
-  currentJobNos: string[];
-  occupancyPct: number;
-  itemSummary: string;
-}
-
-export interface StoreRack {
-  rackId: string; // e.g. "RACK-01A" to "RACK-20B"
-  rackNo: number; // 1 to 39 index
-  side: 'A' | 'B';
-  dedicatedBuyer: string; // MAURICES, New Look, BS-ONLY, Mas / M&S, BS-Name It, BS-Only & Sons, OVS SPA, UTG, Gum Tape, General
-  zone: string;
-  shelves: StoreShelf[];
-}
-
-export interface SurplusTrimsRecord {
-  id: string;
-  itemName: string;
-  category: TrimsCategory;
-  availableQty: number;
-  unit: TrimsUnit;
-  rackShelf: string;
-  originJobNo: string;
-  buyer: string;
-  condition: 'PRISTINE_NEW' | 'OPEN_BOX' | 'PARTIAL_ROLL';
-  colorShade?: string;
-  remarks: string;
-  addedDate: string;
-}
-
-// ============================================================================
-// AUTOMATIC STATUS COMPUTER
-// ============================================================================
-
-export function computeJobStatus(job: TrimsChecklistRecord): PresentJobStatus {
-  if (job.checklistStatus !== 'ACCEPTED') return 'Checklist Due';
-  
-  const hasFail = job.items.some(it => it.qualityStatus === 'FAIL');
-  if (hasFail) return 'Inspection Fail';
-
-  const totalRecv = job.items.reduce((s, it) => s + (it.receivedQty || 0), 0);
-  const totalOrder = job.items.reduce((s, it) => s + (it.totalOrderQty || 0), 0);
-  const totalDeliv = job.items.reduce((s, it) => s + (it.deliveredQty || 0), 0);
-
-  if (totalRecv === 0) return 'Ordering Due';
-
-  const allItemsFullyReceived = job.items.every(it => it.receivedQty >= it.totalOrderQty);
-
-  if (allItemsFullyReceived && totalDeliv >= totalRecv && totalRecv > 0) {
-    return 'Delivery Done';
+function readSaved<T>(key: string): T[] | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
   }
-  if (totalDeliv > 0) {
-    return 'Delivery Running';
-  }
-  if (allItemsFullyReceived) {
-    return 'Receive OK';
-  }
-  return 'Partial Received Due';
 }
-
-// ============================================================================
-// DEFAULT INITIAL DATA: CONSOLIDATED CSV + EXACT PHYSICAL RACKS (39 × 18 = 702)
-// ============================================================================
-
-const INITIAL_CHECKLISTS: TrimsChecklistRecord[] = (
-  ((trimsConsolidatedDefault as any)?.jobs || []) as TrimsChecklistRecord[]
-).map((j) => ({
-  ...j,
-  presentStatus: computeJobStatus(j),
-}));
-
-function generateDefaultRacks(checklistsList: TrimsChecklistRecord[] = INITIAL_CHECKLISTS): StoreRack[] {
-  const shelfItemMap: Record<string, { jobs: Set<string>; summaryParts: string[]; qty: number; itemCount: number }> = {};
-
-  checklistsList.forEach((c) => {
-    (c.items || []).forEach((it) => {
-      if (!it.rackNo || !it.shelfNo) return;
-      const shelfNum = parseInt(String(it.shelfNo).replace(/\D+/g, ''), 10);
-      if (!shelfNum || Number.isNaN(shelfNum)) return;
-      const normalizedShelf = `S-${String(shelfNum).padStart(2, '0')}`;
-      const key = `${it.rackNo.toUpperCase()}-${normalizedShelf}`;
-      if (!shelfItemMap[key]) {
-        shelfItemMap[key] = { jobs: new Set<string>(), summaryParts: [], qty: 0, itemCount: 0 };
-      }
-      shelfItemMap[key].jobs.add(c.jobNo);
-      shelfItemMap[key].itemCount += 1;
-      shelfItemMap[key].qty += Number(it.receivedQty || it.requiredQty || 0);
-      if (shelfItemMap[key].summaryParts.length < 2) {
-        const displayQty = Number(it.receivedQty || 0);
-        shelfItemMap[key].summaryParts.push(
-          displayQty > 0 ? `${it.itemName} (${Math.round(displayQty).toLocaleString()} ${it.unit})` : it.itemName
-        );
-      }
-    });
-  });
-
-  return masterRackData.map((def, idx) => {
-    const rackId = def.rack_id;
-    const shelfEntries = Object.entries(def.shelves).sort(
-      (a, b) => parseInt(a[0], 10) - parseInt(b[0], 10)
-    );
-
-    const shelves: StoreShelf[] = shelfEntries.map(([shelfKey, plannedItems]) => {
-      const shelfNo = parseInt(shelfKey, 10);
-      const isNil = plannedItems.length === 0 || plannedItems.every((x) => x.trim().toLowerCase() === 'nil');
-      const liveKey = `${rackId.toUpperCase()}-S-${String(shelfNo).padStart(2, '0')}`;
-      const found = shelfItemMap[liveKey];
-
-      const jobs = found ? Array.from(found.jobs).slice(0, 6) : [];
-      const occupancy = found
-        ? Math.min(100, Math.max(30, Math.round((found.qty / 5000) * 100)))
-        : isNil
-          ? 0
-          : 15;
-      const plannedLabel = isNil ? 'Empty / Nil' : plannedItems.join(', ');
-      const summary = found
-        ? `${plannedLabel} • Live: ${found.itemCount} item(s) across ${found.jobs.size} job(s)`
-        : plannedLabel;
-
-      return {
-        shelfNo,
-        assignedCategory: inferCategoryFromShelfItems(plannedItems) as TrimsCategory,
-        plannedItems,
-        currentJobNos: jobs,
-        occupancyPct: occupancy,
-        itemSummary: summary,
-      };
-    });
-
-    return {
-      rackId,
-      rackNo: idx + 1,
-      side: getRackSide(rackId),
-      dedicatedBuyer: def.buyer,
-      zone: getRackZone(rackId),
-      shelves,
-    };
-  });
-}
-
-const INITIAL_SURPLUS_TRIMS: SurplusTrimsRecord[] = ((demo2000DataRaw as any)?.jobs || [])
-  .filter((j: any) => j.overallStage === 'Shipment')
-  .slice(0, 15)
-  .map((j: any, idx: number) => {
-    const surplusItems = [
-      { name: 'Sewing Thread 40/2 Black 5,000m Cones', cat: 'THREAD', unit: 'CONES', qty: 18, color: 'Black Beauty 19-4008' },
-      { name: 'Cotton Drawcord Round 8mm Natural', cat: 'TAPE', unit: 'METER', qty: 450, color: 'Natural Unbleached' },
-      { name: 'Metal Snap Fastener 15mm Antique Brass', cat: 'BUTTON', unit: 'GROSS', qty: 12, color: 'Antique Brass' },
-      { name: 'Polybag Self-Adhesive 12x18 with Warning', cat: 'PACKAGING', unit: 'PCS', qty: 1200, color: 'Clear Transparent' },
-      { name: 'Elastic Woven 3.8cm White', cat: 'ELASTIC', unit: 'METER', qty: 320, color: 'Optic White' }
-    ];
-    const item = surplusItems[idx % surplusItems.length];
-    return {
-      id: `SURPLUS-${String(idx + 1).padStart(2, '0')}`,
-      itemName: item.name,
-      category: item.cat as TrimsCategory,
-      availableQty: item.qty,
-      unit: item.unit as TrimsUnit,
-      rackShelf: `R-${35 + (idx % 5)} | S-${String((idx % 12) + 1).padStart(2, '0')}`,
-      originJobNo: j.jobNo,
-      buyer: j.buyer,
-      condition: 'PRISTINE_NEW',
-      colorShade: item.color,
-      remarks: `Unopened factory sealed balance from finished bulk shipment of Job #${j.jobNo}.`,
-      addedDate: j.dates?.exFactory || '2026-08-10'
-    };
-  });
 
 export default function TrimsStorePage() {
   // Navigation Tabs:
@@ -304,48 +114,39 @@ export default function TrimsStorePage() {
   const [recordJob, setRecordJob] = useState<TrimsChecklistRecord | null>(null);
   const [drillTarget, setDrillTarget] = useState<DrillTarget | null>(null);
 
-  // Master State with LocalStorage Persistence (unified v13 keys backed by masterRackData + consolidated CSV)
-  const [checklists, setChecklists] = useState<TrimsChecklistRecord[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_checklists_v13');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        } catch {}
-      }
-    }
-    return INITIAL_CHECKLISTS;
-  });
+  // Jobs and the rack layout are stored; what lies on each shelf is always worked out from the jobs.
+  const [checklists, setChecklists] = useState<TrimsChecklistRecord[]>(INITIAL_CHECKLISTS);
+  const [racks, setRacks] = useState<StoreRack[]>(defaultRacks);
+  const [gatePasses, setGatePasses] = useState<GatePass[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
-  const [racks, setRacks] = useState<StoreRack[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_racks_v13');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length === TOTAL_MASTER_RACKS) return parsed;
-        } catch {}
-      }
-    }
-    return generateDefaultRacks(INITIAL_CHECKLISTS);
-  });
+  // Saved data is read after the first render so the page matches the prerendered HTML.
+  useEffect(() => {
+    const oldRacks = readSaved<Parameters<typeof migrateV13Racks>[0][number]>('nfl_trims_racks_v13');
+    const nextRacks = readSaved<StoreRack>(STORE_KEYS.racks) ?? (oldRacks ? migrateV13Racks(oldRacks) : defaultRacks());
+    const oldJobs = readSaved<TrimsChecklistRecord>('nfl_trims_checklists_v13');
+    const nextJobs = readSaved<TrimsChecklistRecord>(STORE_KEYS.jobs)
+      ?? (oldJobs ? allocateJobs(migrateV13Jobs(oldJobs, INITIAL_CHECKLISTS), nextRacks) : null);
+    setRacks(nextRacks);
+    if (nextJobs) setChecklists(nextJobs);
+    setGatePasses(readSaved<GatePass>(STORE_KEYS.gatePasses) ?? []);
+    setLoaded(true);
+  }, []);
 
-  const [surplusTrims, setSurplusTrims] = useState<SurplusTrimsRecord[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_surplus_v13');
-      if (saved) {
-        try { return JSON.parse(saved); } catch {}
-      }
-    }
-    return INITIAL_SURPLUS_TRIMS;
-  });
+  const shelfContents = useMemo(() => buildShelfContents(checklists), [checklists]);
+  const surplusTrims = useMemo(() => surplusLines(checklists), [checklists]);
+  const unassigned = useMemo(
+    () => checklists.flatMap((job) => job.items
+      .filter((item) => !item.rackNo && (inStockQty(item) > 0 || item.receivedQty <= 0))
+      .map((item): ShelfLine => ({ jobId: job.id, jobNo: job.jobNo, buyer: job.buyer, item, inStock: inStockQty(item) }))),
+    [checklists]
+  );
 
   // Workbook / CSV Import Modal State
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importDragging, setImportDragging] = useState(false);
-  const [importMode, setImportMode] = useState<'MERGE' | 'REPLACE'>('REPLACE');
+  const [importMode, setImportMode] = useState<'MERGE' | 'REPLACE'>('MERGE');
   const [importError, setImportError] = useState<string | null>(null);
   const [importSummary, setImportSummary] = useState<{ fileName: string; result: TrimsWorkbookParseResult; finalJobsCount: number } | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -364,24 +165,8 @@ export default function TrimsStorePage() {
         return;
       }
 
-      const importedRecords = result.jobs.map((j) => ({
-        ...j,
-        presentStatus: computeJobStatus(j),
-      })) as TrimsChecklistRecord[];
-
-      let nextChecklists: TrimsChecklistRecord[];
-      if (importMode === 'REPLACE') {
-        nextChecklists = importedRecords;
-      } else {
-        const merged = new Map<string, TrimsChecklistRecord>();
-        checklists.forEach((c) => merged.set(`${c.buyer.toUpperCase()}|${c.jobNo.toUpperCase()}`, c));
-        importedRecords.forEach((c) => merged.set(`${c.buyer.toUpperCase()}|${c.jobNo.toUpperCase()}`, c));
-        nextChecklists = Array.from(merged.values());
-      }
-
-      const nextRacks = generateDefaultRacks(nextChecklists);
+      const nextChecklists = allocateJobs(mergeJobs(importMode === 'REPLACE' ? [] : checklists, result.jobs), racks);
       setChecklists(nextChecklists);
-      setRacks(nextRacks);
       if (nextChecklists.length > 0) {
         addRecentSearch(nextChecklists[0].jobNo);
       }
@@ -401,28 +186,19 @@ export default function TrimsStorePage() {
 
   const handleResetToDemoData = () => {
     setChecklists(INITIAL_CHECKLISTS);
-    setRacks(generateDefaultRacks(INITIAL_CHECKLISTS));
-    setSurplusTrims(INITIAL_SURPLUS_TRIMS);
+    setRacks(defaultRacks());
+    setGatePasses([]);
     setImportSummary(null);
     setImportError(null);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('nfl_trims_checklists_v13');
-      localStorage.removeItem('nfl_trims_racks_v13');
-      localStorage.removeItem('nfl_trims_surplus_v13');
-    }
-    showNotification('info', 'Reset Trims Store to default consolidated data & master rack layout.');
+    showNotification('info', 'Reset Trims Store to consolidated workbook data & master rack layout.');
   };
 
   // Recent Searches state
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nfl_trims_recent_searches_v4');
-      if (saved) {
-        try { return JSON.parse(saved); } catch {}
-      }
-    }
-    return ['47528', '48314', '48519', '48248', '47597'];
-  });
+  const [recentSearches, setRecentSearches] = useState<string[]>(['47528', '48314', '48519', '48248', '47597']);
+  useEffect(() => {
+    const saved = readSaved<string>('nfl_trims_recent_searches_v4');
+    if (saved) setRecentSearches(saved);
+  }, []);
 
   const addRecentSearch = (jobNo: string) => {
     const clean = jobNo.replace(/#/g, '').trim();
@@ -446,24 +222,18 @@ export default function TrimsStorePage() {
     });
   };
 
-  // Save changes
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('nfl_trims_checklists_v13', JSON.stringify(checklists)); } catch {}
+  // Save changes; a browser that refuses to store them must never look like a successful save.
+  const save = (key: string, value: unknown) => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      showNotification('danger', 'NOT SAVED: this browser has no storage space left. Do not close this page.');
     }
-  }, [checklists]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('nfl_trims_racks_v13', JSON.stringify(racks)); } catch {}
-    }
-  }, [racks]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('nfl_trims_surplus_v13', JSON.stringify(surplusTrims)); } catch {}
-    }
-  }, [surplusTrims]);
+  };
+  useEffect(() => save(STORE_KEYS.jobs, checklists), [checklists, loaded]);
+  useEffect(() => save(STORE_KEYS.racks, racks), [racks, loaded]);
+  useEffect(() => save(STORE_KEYS.gatePasses, gatePasses), [gatePasses, loaded]);
 
   // Read URL search param for tab synchronization
   useEffect(() => {
@@ -490,9 +260,11 @@ export default function TrimsStorePage() {
   // Toast / Banner alert notification
   const [notification, setNotification] = useState<{ type: 'success' | 'danger' | 'info'; message: string } | null>(null);
 
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const showNotification = (type: 'success' | 'danger' | 'info', message: string) => {
+    clearTimeout(noticeTimer.current);
     setNotification({ type, message });
-    setTimeout(() => setNotification(null), 5000);
+    noticeTimer.current = setTimeout(() => setNotification(null), 5000);
   };
 
   // ==========================================================================
@@ -525,7 +297,7 @@ export default function TrimsStorePage() {
         const updated = {
           ...c,
           checklistStatus: 'ACCEPTED' as ChecklistStatus,
-          acceptedAt: new Date().toISOString().split('T')[0],
+          acceptedAt: localDay(),
           acceptedBy: 'Trims Store In-charge'
         };
         return {
@@ -548,7 +320,7 @@ export default function TrimsStorePage() {
           ...c,
           checklistStatus: 'REVIEW_REQUESTED' as ChecklistStatus,
           storeReviewNote: reviewNoteInput.trim(),
-          reviewRequestedAt: new Date().toISOString().split('T')[0]
+          reviewRequestedAt: localDay()
         };
         return {
           ...updated,
@@ -557,7 +329,7 @@ export default function TrimsStorePage() {
       }
       return c;
     }));
-    showNotification('danger', `Need Review sent to Merchandiser ${reviewModalJob.merchandiser} for Job ${reviewModalJob.jobNo}.`);
+    showNotification('danger', `Job ${reviewModalJob.jobNo} marked Review Requested. Please inform ${reviewModalJob.merchandiser}.`);
     setReviewModalJob(null);
     setReviewNoteInput('');
   };
@@ -565,24 +337,23 @@ export default function TrimsStorePage() {
   // ==========================================================================
   // TAB 2: ORDER RECEIVE STATE & ACTIONS
   // ==========================================================================
-  const [receiveSearchJob, setReceiveSearchJob] = useState('48002');
+  const [receiveSearchJob, setReceiveSearchJob] = useState('');
   const selectedReceiveJob = useMemo(() => {
-    const clean = receiveSearchJob.replace(/#/g, '').trim();
-    return checklists.find(c => c.jobNo === clean) || null;
+    return findJob(checklists, receiveSearchJob);
   }, [checklists, receiveSearchJob]);
 
-  const [receiveFormState, setReceiveFormState] = useState<Record<string, { receiveQty: number; qualityStatus: QualityStatus; rackNo: string; shelfNo: string }>>({});
+  const [receiveFormState, setReceiveFormState] = useState<Record<string, ReceiveEntry>>({});
 
   useEffect(() => {
     if (selectedReceiveJob) {
       addRecentSearch(selectedReceiveJob.jobNo);
-      const initialMap: Record<string, any> = {};
+      const initialMap: Record<string, ReceiveEntry> = {};
       selectedReceiveJob.items.forEach(it => {
         initialMap[it.id] = {
-          receiveQty: it.balanceQty > 0 ? it.balanceQty : 0,
-          qualityStatus: it.qualityStatus || 'PASS',
-          rackNo: it.rackNo || 'RACK-01A',
-          shelfNo: it.shelfNo || 'S-01'
+          receiveQty: 0,
+          qualityStatus: it.qualityStatus,
+          rackNo: it.rackNo,
+          shelfNo: it.shelfNo
         };
       });
       setReceiveFormState(initialMap);
@@ -591,66 +362,40 @@ export default function TrimsStorePage() {
     }
   }, [selectedReceiveJob]);
 
+  const handleFillBalance = () => {
+    if (!selectedReceiveJob) return;
+    setReceiveFormState(prev => Object.fromEntries(
+      selectedReceiveJob.items.map(it => [it.id, { ...prev[it.id], receiveQty: it.balanceQty }])
+    ));
+  };
+
   const handlePassAllReceive = () => {
     if (!selectedReceiveJob) return;
     setReceiveFormState(prev => {
       const next = { ...prev };
       selectedReceiveJob.items.forEach(it => {
-        if (next[it.id]) {
+        // Goods that have not arrived cannot pass inspection.
+        if (next[it.id] && (it.receivedQty > 0 || next[it.id].receiveQty > 0)) {
           next[it.id] = { ...next[it.id], qualityStatus: 'PASS' };
         }
       });
       return next;
     });
-    showNotification('success', 'All items marked as PASS for quality inspection.');
+    showNotification('success', 'All received items set to PASS. Press Save Receive to record it.');
   };
 
   const handleSaveReceive = () => {
     if (!selectedReceiveJob) return;
-
-    let hasFail = false;
-    let failedItemsNames: string[] = [];
-
-    setChecklists(prev => prev.map(c => {
-      if (c.id === selectedReceiveJob.id) {
-        const updatedItems = c.items.map(it => {
-          const entry = receiveFormState[it.id];
-          if (!entry) return it;
-
-          const addedReceive = Number(entry.receiveQty) || 0;
-          const newTotalReceived = Math.min(it.totalOrderQty, it.receivedQty + addedReceive);
-          const newBalance = Math.max(0, it.totalOrderQty - newTotalReceived);
-
-          if (entry.qualityStatus === 'FAIL') {
-            hasFail = true;
-            failedItemsNames.push(it.itemName);
-          }
-
-          return {
-            ...it,
-            receivedQty: newTotalReceived,
-            balanceQty: newBalance,
-            qualityStatus: entry.qualityStatus,
-            rackNo: entry.rackNo,
-            shelfNo: entry.shelfNo,
-            lastUpdated: new Date().toISOString().split('T')[0]
-          };
-        });
-
-        const updatedJob: TrimsChecklistRecord = {
-          ...c,
-          items: updatedItems,
-          presentStatus: computeJobStatus({ ...c, items: updatedItems })
-        };
-        return updatedJob;
-      }
-      return c;
-    }));
-
-    if (hasFail) {
-      showNotification('danger', `Inspection FAIL recorded for: ${failedItemsNames.join(', ')}. Automated rejection notification dispatched to Merchandiser ${selectedReceiveJob.merchandiser}.`);
+    const { job, receivedLines, failed } = applyReceive(selectedReceiveJob, receiveFormState, localDay());
+    if (job.items.every((it, i) => it === selectedReceiveJob.items[i])) {
+      showNotification('info', 'Nothing to save. Enter a receive quantity, a new place or a quality result first.');
+      return;
+    }
+    setChecklists(prev => prev.map(c => (c.id === job.id ? job : c)));
+    if (failed.length > 0) {
+      showNotification('danger', `Saved. Inspection FAIL for: ${failed.join(', ')}. These cannot be issued. Please inform ${job.merchandiser}.`);
     } else {
-      showNotification('success', `Trims received successfully for Job ${selectedReceiveJob.jobNo}. Present stock updated.`);
+      showNotification('success', receivedLines > 0 ? `${receivedLines} item(s) received for Job ${job.jobNo}.` : `Changes saved for Job ${job.jobNo}.`);
     }
   };
 
@@ -708,7 +453,7 @@ export default function TrimsStorePage() {
         totalRequiredItems += it.totalOrderQty;
         totalReceivedItems += it.receivedQty;
         totalDeliveredUnits += it.deliveredQty;
-        if (it.qualityStatus === 'PASS') totalInspectionPass++;
+        if (it.qualityStatus === 'PASS' && it.receivedQty > 0) totalInspectionPass++;
         if (it.qualityStatus === 'FAIL') totalInspectionFail++;
       });
     });
@@ -820,8 +565,8 @@ export default function TrimsStorePage() {
         if (!hasRecv) return false;
       }
       if (kpiCardFilter === 'QUALITY_PASS') {
-        const allPass = j.items.every(it => it.qualityStatus === 'PASS');
-        if (!allPass) return false;
+        const received = j.items.filter(it => it.receivedQty > 0);
+        if (received.length === 0 || received.some(it => it.qualityStatus !== 'PASS')) return false;
       }
       if (kpiCardFilter === 'QUALITY_FAIL') {
         const hasFail = j.items.some(it => it.qualityStatus === 'FAIL');
@@ -861,56 +606,46 @@ export default function TrimsStorePage() {
   const handleSaveModalQuality = () => {
     if (!detailModalJob) return;
 
-    let hasFail = false;
-    let failedNames: string[] = [];
-
-    setChecklists(prev => prev.map(c => {
-      if (c.id === detailModalJob.id) {
-        const updatedItems = c.items.map(it => {
-          const entry = modalQualityDraft[it.id];
-          if (!entry) return it;
-          if (entry.status === 'FAIL') {
-            hasFail = true;
-            failedNames.push(it.itemName);
-          }
-          return {
-            ...it,
-            qualityStatus: entry.status,
-            failRemarks: entry.remarks
-          };
-        });
-
-        const updatedJob: TrimsChecklistRecord = {
-          ...c,
-          items: updatedItems,
-          presentStatus: computeJobStatus({ ...c, items: updatedItems })
-        };
-        setDetailModalJob(updatedJob);
-        return updatedJob;
-      }
-      return c;
-    }));
-
-    if (hasFail) {
-      showNotification('danger', `Quality inspection FAIL recorded for Job ${detailModalJob.jobNo}: ${failedNames.join(', ')}. Dispatched supplier rejection alert.`);
-    } else {
-      showNotification('success', `Quality audit saved for Job ${detailModalJob.jobNo}. All inspected items updated.`);
-    }
+    const items = detailModalJob.items.map(it => {
+      const entry = modalQualityDraft[it.id];
+      return entry ? { ...it, qualityStatus: entry.status, failRemarks: entry.remarks || undefined } : it;
+    });
+    const updatedJob: TrimsChecklistRecord = {
+      ...detailModalJob,
+      items,
+      presentStatus: computeJobStatus({ ...detailModalJob, items })
+    };
+    setChecklists(prev => prev.map(c => (c.id === updatedJob.id ? updatedJob : c)));
+    setDetailModalJob(updatedJob);
     setModalQualityMode(false);
+
+    const failed = items.filter(it => it.qualityStatus === 'FAIL').map(it => it.itemName);
+    if (failed.length > 0) {
+      showNotification('danger', `Saved. Quality FAIL for Job ${updatedJob.jobNo}: ${failed.join(', ')}. These cannot be issued.`);
+    } else {
+      showNotification('success', `Quality status saved for Job ${updatedJob.jobNo}.`);
+    }
   };
 
   // ==========================================================================
   // TAB 4: ORDER DELIVERY STATE & ACTIONS
   // ==========================================================================
-  const [deliverySearchJob, setDeliverySearchJob] = useState('48002');
+  const [deliverySearchJob, setDeliverySearchJob] = useState('');
   const selectedDeliveryJob = useMemo(() => {
-    const clean = deliverySearchJob.replace(/#/g, '').trim();
-    return checklists.find(c => c.jobNo === clean) || null;
+    return findJob(checklists, deliverySearchJob);
   }, [checklists, deliverySearchJob]);
 
   const [deliveryCheckedMap, setDeliveryCheckedMap] = useState<Record<string, boolean>>({});
   const [deliveryQtyMap, setDeliveryQtyMap] = useState<Record<string, number>>({});
-  const [deliveryGatePassIssued, setDeliveryGatePassIssued] = useState<string | null>(null);
+  const [deliveryGatePassIssued, setDeliveryGatePassIssued] = useState<GatePass | null>(null);
+  const [printPass, setPrintPass] = useState<GatePass | null>(null);
+  useEffect(() => {
+    if (!printPass) return;
+    window.print();
+    setPrintPass(null);
+  }, [printPass]);
+  // The gate pass stays on screen after saving; it clears only when another job is opened.
+  useEffect(() => setDeliveryGatePassIssued(null), [selectedDeliveryJob?.id]);
 
   useEffect(() => {
     if (selectedDeliveryJob) {
@@ -918,12 +653,11 @@ export default function TrimsStorePage() {
       const checked: Record<string, boolean> = {};
       const qtys: Record<string, number> = {};
       selectedDeliveryJob.items.forEach(it => {
-        checked[it.id] = it.receivedQty > it.deliveredQty;
-        qtys[it.id] = Math.max(0, it.receivedQty - it.deliveredQty);
+        checked[it.id] = false;
+        qtys[it.id] = issuableQty(it);
       });
       setDeliveryCheckedMap(checked);
       setDeliveryQtyMap(qtys);
-      setDeliveryGatePassIssued(null);
     } else {
       setDeliveryCheckedMap({});
       setDeliveryQtyMap({});
@@ -935,49 +669,40 @@ export default function TrimsStorePage() {
     const nextQtys: Record<string, number> = {};
     const nextChecked: Record<string, boolean> = {};
     selectedDeliveryJob.items.forEach(it => {
-      const remainingInStore = Math.max(0, it.receivedQty - it.deliveredQty);
+      const remainingInStore = issuableQty(it);
       nextQtys[it.id] = remainingInStore;
       nextChecked[it.id] = remainingInStore > 0;
     });
     setDeliveryQtyMap(nextQtys);
     setDeliveryCheckedMap(nextChecked);
-    showNotification('info', "100% full delivery quantities populated for all items with in-store stock.");
+    showNotification('info', 'All issuable stock selected. Press Issue Floor Gate Pass to record it.');
   };
 
   const handleConfirmDelivery = () => {
     if (!selectedDeliveryJob) return;
 
-    let itemsIssuedCount = 0;
-    setChecklists(prev => prev.map(c => {
-      if (c.id === selectedDeliveryJob.id) {
-        const updatedItems = c.items.map(it => {
-          if (!deliveryCheckedMap[it.id]) return it;
-
-          const toDeliver = Number(deliveryQtyMap[it.id]) || 0;
-          if (toDeliver <= 0) return it;
-
-          itemsIssuedCount++;
-          const newDelivered = Math.min(it.receivedQty, it.deliveredQty + toDeliver);
-          return {
-            ...it,
-            deliveredQty: newDelivered,
-            deliveryBalance: Math.max(0, it.receivedQty - newDelivered)
-          };
-        });
-
-        const updatedJob: TrimsChecklistRecord = {
-          ...c,
-          items: updatedItems,
-          presentStatus: computeJobStatus({ ...c, items: updatedItems })
-        };
-        return updatedJob;
-      }
-      return c;
-    }));
-
-    const gpNumber = `GP-TRIM-${selectedDeliveryJob.jobNo}-${Math.floor(1000 + Math.random() * 9000)}`;
-    setDeliveryGatePassIssued(gpNumber);
-    showNotification('success', `Issued Gate Pass ${gpNumber} for Job ${selectedDeliveryJob.jobNo} (${itemsIssuedCount} items dispatched to ${selectedDeliveryJob.sewingLine}).`);
+    const wanted = Object.fromEntries(
+      selectedDeliveryJob.items.filter(it => deliveryCheckedMap[it.id]).map(it => [it.id, deliveryQtyMap[it.id] ?? 0])
+    );
+    const { job, lines } = applyDelivery(selectedDeliveryJob, wanted);
+    if (lines.length === 0) {
+      showNotification('danger', 'No gate pass issued. Tick at least one item with stock and a quantity.');
+      return;
+    }
+    const now = new Date();
+    const pass: GatePass = {
+      no: `GP-TRIM-${job.jobNo.replace(/\s+/g, '-')}-${localDay(now).slice(2).replace(/-/g, '')}-${[now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join('')}`,
+      jobNo: job.jobNo,
+      buyer: job.buyer,
+      styleNo: job.styleNo,
+      sewingLine: job.sewingLine,
+      issuedAt: now.toISOString(),
+      lines
+    };
+    setChecklists(prev => prev.map(c => (c.id === job.id ? job : c)));
+    setGatePasses(prev => [pass, ...prev]);
+    setDeliveryGatePassIssued(pass);
+    showNotification('success', `Gate Pass ${pass.no}: ${lines.length} item(s) issued for Job ${job.jobNo}.`);
   };
 
   // ==========================================================================
@@ -997,12 +722,18 @@ export default function TrimsStorePage() {
     return racks.find(r => r.rackId === selectedRackId) || racks[0];
   }, [racks, selectedRackId]);
 
-  const searchedJobLocations = useMemo(() => {
-    const clean = locationJobQuery.replace(/#/g, '').trim();
-    const job = checklists.find(c => c.jobNo === clean);
-    if (!job) return null;
-    return job;
-  }, [checklists, locationJobQuery]);
+  const searchedJobLocations = useMemo(() => findJob(checklists, locationJobQuery), [checklists, locationJobQuery]);
+  const [openShelves, setOpenShelves] = useState<Record<string, boolean>>({});
+  const [showUnassigned, setShowUnassigned] = useState(false);
+
+  const rackTotals = useMemo(() => new Map(racks.map((r) => {
+    const shelves = r.shelves.map((s) => shelfContents.get(shelfKey(r.rackId, s.shelfNo)) ?? EMPTY_SHELF);
+    return [r.rackId, {
+      stored: shelves.reduce((n, c) => n + c.stored.length, 0),
+      due: shelves.reduce((n, c) => n + c.due.length, 0),
+      usedShelves: shelves.filter((c) => c.stored.length > 0).length,
+    }];
+  })), [racks, shelfContents]);
 
   const [customRackBuyer, setCustomRackBuyer] = useState<string>(activeRack.dedicatedBuyer);
   const [customShelvesState, setCustomShelvesState] = useState<StoreShelf[]>(activeRack.shelves);
@@ -1012,27 +743,26 @@ export default function TrimsStorePage() {
     setCustomShelvesState(activeRack.shelves);
   }, [activeRack]);
 
+  // Items the layout no longer allows on their shelf move to one that fits; places chosen by hand stay.
+  const saveRack = (rack: StoreRack) => {
+    const nextRacks = racks.map(r => (r.rackId === rack.rackId ? rack : r));
+    setRacks(nextRacks);
+    setChecklists(allocateJobs(checklists, nextRacks));
+  };
+
   const handleSaveRackLayout = () => {
-    setRacks(prev => prev.map(r => {
-      if (r.rackId === activeRack.rackId) {
-        return {
-          ...r,
-          dedicatedBuyer: customRackBuyer,
-          shelves: customShelvesState
-        };
-      }
-      return r;
-    }));
-    showNotification('success', `Layout configuration for ${activeRack.rackId} saved successfully. Buyer: ${customRackBuyer}.`);
+    saveRack({
+      ...activeRack,
+      dedicatedBuyer: customRackBuyer,
+      shelves: customShelvesState.map(s => ({ ...s, plannedItems: s.plannedItems.map(x => x.trim()).filter(Boolean) }))
+    });
+    showNotification('success', `${activeRack.rackId} saved for ${customRackBuyer}. Item places follow the new layout.`);
   };
 
   const handleResetRackToDefault = () => {
-    const defaults = generateDefaultRacks();
-    const match = defaults.find(d => d.rackId === activeRack.rackId);
+    const match = defaultRacks().find(d => d.rackId === activeRack.rackId);
     if (match) {
-      setCustomRackBuyer(match.dedicatedBuyer);
-      setCustomShelvesState(match.shelves);
-      setRacks(prev => prev.map(r => r.rackId === match.rackId ? match : r));
+      saveRack(match);
       showNotification('info', `Reset ${activeRack.rackId} to default layout.`);
     }
   };
@@ -1041,52 +771,34 @@ export default function TrimsStorePage() {
   // TAB 6: SURPLUS TRIMS FOR REUSE ACTIONS
   // ==========================================================================
   const [reuseCategoryFilter, setReuseCategoryFilter] = useState('ALL');
-  const [allocateModalItem, setAllocateModalItem] = useState<SurplusTrimsRecord | null>(null);
+  const [allocateModalItem, setAllocateModalItem] = useState<SurplusLine | null>(null);
   const [allocateTargetJob, setAllocateTargetJob] = useState('');
   const [allocateQty, setAllocateQty] = useState<number>(0);
 
   const filteredSurplusTrims = useMemo(() => {
     return surplusTrims.filter(s => {
-      if (reuseCategoryFilter !== 'ALL' && s.category !== reuseCategoryFilter) return false;
+      if (reuseCategoryFilter !== 'ALL' && s.item.category !== reuseCategoryFilter) return false;
       return true;
     });
   }, [surplusTrims, reuseCategoryFilter]);
 
   const handleConfirmAllocation = () => {
-    if (!allocateModalItem || !allocateTargetJob.trim() || allocateQty <= 0) return;
-
-    if (allocateQty > allocateModalItem.availableQty) {
-      showNotification('danger', 'Allocation quantity cannot exceed available surplus quantity.');
+    if (!allocateModalItem) return;
+    const target = findJob(checklists, allocateTargetJob);
+    if (!target || target.id === allocateModalItem.jobId) {
+      showNotification('danger', target ? 'Choose a different job from the origin job.' : `Job ${allocateTargetJob.trim() || '(blank)'} is not in the trims store.`);
       return;
     }
-
-    setSurplusTrims(prev => prev.map(s => {
-      if (s.id === allocateModalItem.id) {
-        return {
-          ...s,
-          availableQty: s.availableQty - allocateQty
-        };
-      }
-      return s;
-    }).filter(s => s.availableQty > 0));
-
-    showNotification('success', `Successfully allocated ${allocateQty} ${allocateModalItem.unit} of ${allocateModalItem.itemName} to Job ${allocateTargetJob.replace(/#/g,'').trim()} from surplus stock.`);
+    if (!(allocateQty > 0) || allocateQty > allocateModalItem.availableQty) {
+      showNotification('danger', `Quantity must be between 1 and ${fmtNum(allocateModalItem.availableQty)}.`);
+      return;
+    }
+    setChecklists(moveSurplus(checklists, allocateModalItem, target.id, allocateQty, localDay()));
+    showNotification('success', `${fmtNum(allocateQty)} ${allocateModalItem.item.unit} of ${allocateModalItem.item.itemName} moved to Job ${target.jobNo}.`);
     setAllocateModalItem(null);
     setAllocateTargetJob('');
     setAllocateQty(0);
   };
-
-  // ==========================================================================
-  // TAB 7: STORE TV DISPLAY STATE
-  // ==========================================================================
-  const [tvSearchJob, setTvSearchJob] = useState('');
-  const [tvViewMode, setTvViewMode] = useState<'JOB_FINDER' | 'LAYOUT_MAP'>('JOB_FINDER');
-
-  const tvSelectedJob = useMemo(() => {
-    const clean = tvSearchJob.replace(/#/g, '').trim();
-    if (!clean) return null;
-    return checklists.find(c => c.jobNo === clean) || null;
-  }, [checklists, tvSearchJob]);
 
   const uniqueBuyers = useMemo(() => Array.from(new Set(checklists.map(c => c.buyer))), [checklists]);
   const uniqueMerchandisers = useMemo(() => Array.from(new Set(checklists.map(c => c.merchandiser))), [checklists]);
@@ -1095,7 +807,7 @@ export default function TrimsStorePage() {
   return (
     <Shell
       title="Trims & Accessories Store"
-      eyebrow="Centralized Trims Receiving, Inspection, Storage Layout, 40-Rack Location & Floor Delivery"
+      eyebrow="Centralized Trims Receiving, Inspection, Storage Layout, Location & Floor Delivery"
     >
       {/* Toast Notification Banner */}
       {notification && (
@@ -1654,7 +1366,7 @@ export default function TrimsStorePage() {
                                       <td style={{ padding: '8px 8px', fontWeight: 750, color: '#0F274E' }}>{it.totalOrderQty.toLocaleString()}</td>
                                       <td style={{ padding: '8px 8px' }}>
                                         <span style={{ background: '#EFF6FF', color: '#1D4ED8', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '11px' }}>
-                                          {it.rackNo} | {it.shelfNo}
+                                          {itemLocation(it)}
                                         </span>
                                       </td>
                                       <td style={{ padding: '8px 10px', color: '#475569' }}>{it.supplierName}</td>
@@ -1736,7 +1448,7 @@ export default function TrimsStorePage() {
                     onClick={handleSendReviewRequest}
                     style={{ padding: '8px 16px', borderRadius: '6px', background: '#DC2626', color: '#FFFFFF', border: 'none', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
                   >
-                    Send to Merchandiser
+                    Save Review Request
                   </button>
                 </div>
               </div>
@@ -1765,7 +1477,7 @@ export default function TrimsStorePage() {
                 <Search size={20} color="#0284C7" />
                 <input
                   type="text"
-                  placeholder="Enter Job No to Receive (e.g. 48002, 46755)..."
+                  placeholder="Enter Job No to Receive (e.g. 47528, 48314)..."
                   value={receiveSearchJob}
                   onChange={e => setReceiveSearchJob(e.target.value)}
                   style={{
@@ -1817,6 +1529,27 @@ export default function TrimsStorePage() {
 
               {selectedReceiveJob && (
                 <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={handleFillBalance}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      background: '#ECFDF5',
+                      border: '1.5px solid #059669',
+                      color: '#065F46',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Package size={16} />
+                    <span>Fill Balance Qty</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handlePassAllReceive}
@@ -1938,6 +1671,7 @@ export default function TrimsStorePage() {
                     <th style={{ padding: '10px 8px' }}>Required</th>
                     <th style={{ padding: '10px 8px' }}>Extra %</th>
                     <th style={{ padding: '10px 8px' }}>Total Order</th>
+                    <th style={{ padding: '10px 8px' }}>Received</th>
                     <th style={{ padding: '10px 8px', background: '#0284C7' }}>Receive Qty (Now)</th>
                     <th style={{ padding: '10px 8px' }}>Balance Qty</th>
                     <th style={{ padding: '10px 8px' }}>Storage Rack</th>
@@ -1947,7 +1681,7 @@ export default function TrimsStorePage() {
                 </thead>
                 <tbody>
                   {selectedReceiveJob.items.map(it => {
-                    const formEntry = receiveFormState[it.id] || { receiveQty: 0, qualityStatus: 'PASS', rackNo: it.rackNo, shelfNo: it.shelfNo };
+                    const formEntry = receiveFormState[it.id] || { receiveQty: 0, qualityStatus: it.qualityStatus, rackNo: it.rackNo, shelfNo: it.shelfNo };
                     const addedNow = Number(formEntry.receiveQty) || 0;
                     const calculatedBalance = Math.max(0, it.totalOrderQty - (it.receivedQty + addedNow));
 
@@ -1970,12 +1704,13 @@ export default function TrimsStorePage() {
                         <td style={{ padding: '9px 8px', color: '#059669', fontWeight: 600 }}>+{it.wastagePct}%</td>
                         <td style={{ padding: '9px 8px', fontWeight: 700, color: '#0F274E' }}>{it.totalOrderQty.toLocaleString()}</td>
 
+                        <td style={{ padding: '9px 8px', fontWeight: 700, color: '#059669' }}>{it.receivedQty.toLocaleString()}</td>
+
                         {/* Editable Receive Qty */}
                         <td style={{ padding: '9px 8px', background: '#F0F9FF' }}>
                           <input
                             type="number"
                             min="0"
-                            max={it.totalOrderQty - it.receivedQty}
                             value={formEntry.receiveQty}
                             onChange={e => {
                               const val = Math.max(0, Number(e.target.value));
@@ -2015,6 +1750,7 @@ export default function TrimsStorePage() {
                             }}
                             style={{ padding: '4px 6px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '11px', fontWeight: 700 }}
                           >
+                            <option value="">Not assigned</option>
                             {racks.map(r => (
                               <option key={r.rackId} value={r.rackId}>{r.rackId} ({r.dedicatedBuyer})</option>
                             ))}
@@ -2034,9 +1770,11 @@ export default function TrimsStorePage() {
                             }}
                             style={{ padding: '4px 6px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '11px', fontWeight: 700 }}
                           >
-                            {[1,2,3,4,5,6,7,8,9,10,11,12].map(s => (
-                              <option key={s} value={`S-${s.toString().padStart(2, '0')}`}>Shelf ${s.toString().padStart(2, '0')}</option>
-                            ))}
+                            <option value="">Not assigned</option>
+                            {(racks.find(r => r.rackId === formEntry.rackNo)?.shelves ?? []).map(s => {
+                              const no = s.shelfNo.toString().padStart(2, '0');
+                              return <option key={no} value={`S-${no}`}>Shelf {no} ({s.plannedItems.join(', ')})</option>;
+                            })}
                           </select>
                         </td>
 
@@ -2473,7 +2211,9 @@ export default function TrimsStorePage() {
                   const fail = j.items.filter((it) => it.qualityStatus === 'FAIL').length;
                   const pass = j.items.filter((it) => it.qualityStatus === 'PASS').length;
                   if (fail > 0) return <Badge tone="balance">{fail} Failed</Badge>;
-                  return <Badge tone={pass === j.items.length ? 'done' : 'mid'}>{pass}/{j.items.length} Passed</Badge>;
+                  const received = j.items.filter((it) => it.receivedQty > 0).length;
+                  if (received === 0) return <Badge tone="info">Not received</Badge>;
+                  return <Badge tone={pass >= received ? 'done' : 'mid'}>{pass}/{received} Passed</Badge>;
                 }
               },
               { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (j) => j.merchandiser },
@@ -2620,9 +2360,11 @@ export default function TrimsStorePage() {
                       <button
                         type="button"
                         onClick={() => {
-                          const allPassed: Record<string, any> = {};
+                          const allPassed: typeof modalQualityDraft = {};
                           detailModalJob.items.forEach(it => {
-                            allPassed[it.id] = { status: 'PASS', remarks: '' };
+                            allPassed[it.id] = it.receivedQty > 0
+                              ? { status: 'PASS', remarks: '' }
+                              : { status: it.qualityStatus, remarks: it.failRemarks || '' };
                           });
                           setModalQualityDraft(allPassed);
                         }}
@@ -2682,7 +2424,7 @@ export default function TrimsStorePage() {
                             </td>
                             <td style={{ padding: '8px 8px' }}>
                               <span style={{ background: '#EFF6FF', color: '#1D4ED8', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '11px' }}>
-                                {it.rackNo} | {it.shelfNo}
+                                {itemLocation(it)}
                               </span>
                             </td>
                             <td style={{ padding: '8px 10px', textAlign: 'center' }}>
@@ -2788,7 +2530,7 @@ export default function TrimsStorePage() {
               <Truck size={22} color="#0284C7" />
               <input
                 type="text"
-                placeholder="Search Job No for Floor Issue (e.g. 48002)..."
+                placeholder="Search Job No for Floor Issue (e.g. 47528)..."
                 value={deliverySearchJob}
                 onChange={e => setDeliverySearchJob(e.target.value)}
                 style={{
@@ -2848,7 +2590,7 @@ export default function TrimsStorePage() {
                   }}
                 >
                   <Sparkles size={15} />
-                  <span>Delivered All</span>
+                  <span>Select All Stock</span>
                 </button>
 
                 <button
@@ -2892,14 +2634,14 @@ export default function TrimsStorePage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <CheckCircle2 size={24} color="#059669" />
                 <div>
-                  <div style={{ fontSize: '15px', fontWeight: 800 }}>Gate Pass Generated: {deliveryGatePassIssued}</div>
-                  <div style={{ fontSize: '12.5px' }}>Materials dispatched to Sewing Floor ({selectedDeliveryJob?.sewingLine}). Inventory updated in store.</div>
+                  <div style={{ fontSize: '15px', fontWeight: 800 }}>Gate Pass Generated: {deliveryGatePassIssued.no}</div>
+                  <div style={{ fontSize: '12.5px' }}>{deliveryGatePassIssued.lines.length} item(s) issued to {deliveryGatePassIssued.sewingLine || 'the sewing floor'}. Stock updated.</div>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => setPrintPass(deliveryGatePassIssued)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -2937,11 +2679,11 @@ export default function TrimsStorePage() {
                     <th style={{ padding: '9px 12px', width: '40px' }}>
                       <input
                         type="checkbox"
-                        checked={Object.values(deliveryCheckedMap).length > 0 && Object.values(deliveryCheckedMap).every(Boolean)}
+                        checked={selectedDeliveryJob.items.some(it => issuableQty(it) > 0) && selectedDeliveryJob.items.every(it => deliveryCheckedMap[it.id] || issuableQty(it) <= 0)}
                         onChange={e => {
                           const val = e.target.checked;
                           const next: Record<string, boolean> = {};
-                          selectedDeliveryJob.items.forEach(it => { next[it.id] = val; });
+                          selectedDeliveryJob.items.forEach(it => { next[it.id] = val && issuableQty(it) > 0; });
                           setDeliveryCheckedMap(next);
                         }}
                       />
@@ -2961,7 +2703,8 @@ export default function TrimsStorePage() {
                 <tbody>
                   {selectedDeliveryJob.items.map(it => {
                     const isChecked = !!deliveryCheckedMap[it.id];
-                    const inStoreBalance = Math.max(0, it.receivedQty - it.deliveredQty);
+                    const inStoreBalance = inStockQty(it);
+                    const canIssue = issuableQty(it) > 0;
                     const currentDeliverInput = deliveryQtyMap[it.id] ?? 0;
 
                     return (
@@ -2970,6 +2713,8 @@ export default function TrimsStorePage() {
                           <input
                             type="checkbox"
                             checked={isChecked}
+                            disabled={!canIssue}
+                            title={it.qualityStatus === 'FAIL' ? 'Failed inspection' : undefined}
                             onChange={e => {
                               const val = e.target.checked;
                               setDeliveryCheckedMap(prev => ({ ...prev, [it.id]: val }));
@@ -2993,11 +2738,11 @@ export default function TrimsStorePage() {
                           <input
                             type="number"
                             min="0"
-                            max={inStoreBalance}
+                            max={issuableQty(it)}
                             value={currentDeliverInput}
                             disabled={!isChecked}
                             onChange={e => {
-                              const val = Math.max(0, Number(e.target.value));
+                              const val = Math.min(issuableQty(it), Math.max(0, Number(e.target.value)));
                               setDeliveryQtyMap(prev => ({ ...prev, [it.id]: val }));
                             }}
                             style={{
@@ -3015,12 +2760,12 @@ export default function TrimsStorePage() {
 
                         <td style={{ padding: '8px 8px' }}>
                           <span style={{ background: '#EFF6FF', color: '#1D4ED8', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '11px' }}>
-                            {it.rackNo} | {it.shelfNo}
+                            {itemLocation(it)}
                           </span>
                         </td>
 
                         <td style={{ padding: '8px 10px' }}>
-                          <span style={{ fontSize: '11px', fontWeight: 750, color: it.qualityStatus === 'PASS' ? '#059669' : '#DC2626' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 750, color: it.qualityStatus === 'PASS' ? '#059669' : it.qualityStatus === 'FAIL' ? '#DC2626' : '#B45309' }}>
                             {it.qualityStatus}
                           </span>
                         </td>
@@ -3031,6 +2776,58 @@ export default function TrimsStorePage() {
               </table>
             </div>
           )}
+
+          {!selectedDeliveryJob && deliverySearchJob.trim() && (
+            <div style={{ padding: '24px', textAlign: 'center', color: '#64748B' }}>No job found for {deliverySearchJob}.</div>
+          )}
+
+          {gatePasses.length > 0 && (
+            <DataGrid<GatePass>
+              storageKey="trims-gate-passes"
+              exportName="trims-gate-passes"
+              rows={gatePasses}
+              frozenColumns={1}
+              rowKey={(g) => g.no}
+              columns={[
+                { key: 'no', header: 'Gate Pass', width: 240, value: (g) => g.no, render: (g) => <strong>{g.no}</strong> },
+                { key: 'issuedAt', header: 'Date', width: 90, value: (g) => fmtDate(g.issuedAt) },
+                { key: 'jobNo', header: 'Job No', width: 100, value: (g) => g.jobNo },
+                { key: 'buyer', header: 'Buyer', width: 120, value: (g) => g.buyer },
+                { key: 'sewingLine', header: 'Sewing Line', width: 120, value: (g) => g.sewingLine },
+                { key: 'items', header: 'Items', width: 380, value: (g) => g.lines.map((l) => `${l.itemName} (${fmtNum(l.qty)} ${l.unit})`).join(', ') },
+                {
+                  key: 'print',
+                  header: 'Print',
+                  width: 90,
+                  filterable: false,
+                  render: (g) => (
+                    <button type="button" className="nos-btn" style={{ height: 26, padding: '0 8px', fontSize: 11 }} onClick={(e) => { e.stopPropagation(); setPrintPass(g); }}>
+                      Print
+                    </button>
+                  )
+                }
+              ] satisfies GridColumn<GatePass>[]}
+            />
+          )}
+        </div>
+      )}
+
+      {printPass && (
+        <div className="trims-gate-pass-print">
+          <h2>Northern Fashions Ltd</h2>
+          <h3>Trims &amp; Accessories Gate Pass: {printPass.no}</h3>
+          <p>
+            Date: {fmtDate(printPass.issuedAt)} · Job: {printPass.jobNo} · Buyer: {printPass.buyer} · Style: {printPass.styleNo} · To: {printPass.sewingLine || 'Sewing floor'}
+          </p>
+          <table data-no-export="true">
+            <thead><tr><th>SL</th><th>Item</th><th>From</th><th>Qty</th><th>Unit</th></tr></thead>
+            <tbody>
+              {printPass.lines.map((l, i) => (
+                <tr key={i}><td>{i + 1}</td><td>{l.itemName}</td><td>{l.location}</td><td>{fmtNum(l.qty)}</td><td>{l.unit}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="signatures"><span>Store Keeper</span><span>Store Manager</span><span>Received By</span></div>
         </div>
       )}
 
@@ -3171,6 +2968,7 @@ export default function TrimsStorePage() {
                 </div>
 
                 <div
+                  className="trims-rack-grid"
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
@@ -3180,9 +2978,7 @@ export default function TrimsStorePage() {
                   {visibleRacks.map(r => {
                     const isSelected = r.rackId === selectedRackId;
                     const buyerColor = getMasterRackBuyerColor(r.dedicatedBuyer);
-                    const totalShelves = r.shelves.length || 18;
-                    const activeShelves = r.shelves.filter(s => s.occupancyPct > 0).length;
-                    const liveShelves = r.shelves.filter(s => s.currentJobNos.length > 0).length;
+                    const total = rackTotals.get(r.rackId)!;
 
                     return (
                       <div
@@ -3204,14 +3000,15 @@ export default function TrimsStorePage() {
                         <div style={{ fontSize: '10px', fontWeight: 700, color: isSelected ? '#93C5FD' : buyerColor, marginTop: '2px' }}>
                           {r.dedicatedBuyer}
                         </div>
-                        <div style={{ fontSize: '10px', color: isSelected ? '#CBD5E1' : '#64748B', marginTop: '4px' }}>
-                          {activeShelves} / {totalShelves} Shelves
+                        <div style={{ fontSize: '12px', fontWeight: 800, color: total.stored === 0 ? (isSelected ? '#CBD5E1' : '#94A3B8') : isSelected ? '#A4D92C' : '#059669', marginTop: '4px' }}>
+                          {total.stored} in stock
                         </div>
-                        {liveShelves > 0 && (
-                          <div style={{ fontSize: '9.5px', color: isSelected ? '#A4D92C' : '#059669', fontWeight: 700, marginTop: '2px' }}>
-                            {liveShelves} live matched
-                          </div>
+                        {total.due > 0 && (
+                          <div style={{ fontSize: '10px', color: isSelected ? '#FCD34D' : '#B45309', fontWeight: 700 }}>{total.due} due</div>
                         )}
+                        <div style={{ fontSize: '10px', color: isSelected ? '#CBD5E1' : '#64748B', marginTop: '2px' }}>
+                          {total.usedShelves} / {r.shelves.length} shelves
+                        </div>
                       </div>
                     );
                   })}
@@ -3241,36 +3038,61 @@ export default function TrimsStorePage() {
                 </div>
 
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {activeRack.shelves.map(s => (
-                    <div
-                      key={s.shelfNo}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        background: s.occupancyPct > 0 ? '#F0F9FF' : '#F8FAFC',
-                        border: s.occupancyPct > 0 ? '1px solid #BAE6FD' : '1px solid #E2E8F0'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F274E' }}>
-                          Shelf {s.shelfNo.toString().padStart(2, '0')}
-                        </span>
-                        <span style={{ fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: s.occupancyPct > 0 ? '#0284C7' : '#E2E8F0', color: s.occupancyPct > 0 ? '#FFFFFF' : '#64748B', fontWeight: 700 }}>
-                          {s.assignedCategory}
-                        </span>
+                  {activeRack.shelves.map(s => {
+                    const key = shelfKey(activeRack.rackId, s.shelfNo);
+                    const content = shelfContents.get(key) ?? EMPTY_SHELF;
+                    const lines = [...content.stored, ...content.due];
+                    const isOpen = Boolean(openShelves[key]);
+                    return (
+                      <div
+                        key={s.shelfNo}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          background: content.stored.length > 0 ? '#F0F9FF' : '#F8FAFC',
+                          border: content.stored.length > 0 ? '1px solid #BAE6FD' : '1px solid #E2E8F0'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          disabled={lines.length === 0}
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenShelves(prev => ({ ...prev, [key]: !isOpen }))}
+                          style={{ width: '100%', background: 'transparent', border: 'none', padding: 0, textAlign: 'left', cursor: lines.length > 0 ? 'pointer' : 'default' }}
+                        >
+                          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F274E' }}>Shelf {s.shelfNo.toString().padStart(2, '0')}</span>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', fontWeight: 700 }}>
+                              <span style={{ color: content.stored.length > 0 ? '#059669' : '#64748B' }}>{content.stored.length} in stock</span>
+                              {content.due.length > 0 && <span style={{ color: '#B45309' }}>{content.due.length} due</span>}
+                              {lines.length > 0 && (isOpen ? <ChevronUp size={14} color="#64748B" /> : <ChevronDown size={14} color="#64748B" />)}
+                            </span>
+                          </span>
+                          <span style={{ display: 'block', fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>{s.plannedItems.join(', ')}</span>
+                        </button>
+                        {isOpen && <ShelfLines lines={lines} />}
                       </div>
-                      <div style={{ fontSize: '11.5px', color: '#334155', marginTop: '2px' }}>
-                        {s.itemSummary}
-                      </div>
-                      {s.currentJobNos.length > 0 && (
-                        <div style={{ fontSize: '11px', color: '#0284C7', fontWeight: 600, marginTop: '2px' }}>
-                          Jobs: {s.currentJobNos.map((jn, i) => (<React.Fragment key={jn}>{i > 0 && ', '}<Link href={'/jobs/' + encodeURIComponent(jn)} onClick={(e) => e.stopPropagation()} style={{ color: '#0284C7', textDecoration: 'underline' }}>#{jn}</Link></React.Fragment>))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
+
+              {unassigned.length > 0 && (
+                <div style={{ gridColumn: '1 / -1', background: 'var(--card-bg, #ffffff)', border: '1px solid #FDE68A', borderRadius: '8px', padding: '12px 16px' }}>
+                  <button
+                    type="button"
+                    aria-expanded={showUnassigned}
+                    onClick={() => setShowUnassigned(v => !v)}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
+                  >
+                    <span style={{ fontSize: '13px', fontWeight: 800, color: '#B45309' }}>
+                      No shelf in the layout: {unassigned.filter(l => l.inStock > 0).length} in stock, {unassigned.filter(l => l.inStock <= 0).length} due
+                    </span>
+                    {showUnassigned ? <ChevronUp size={16} color="#B45309" /> : <ChevronDown size={16} color="#B45309" />}
+                  </button>
+                  {showUnassigned && <ShelfLines lines={unassigned} />}
+                </div>
+              )}
             </div>
           )}
 
@@ -3324,11 +3146,11 @@ export default function TrimsStorePage() {
                             </span>
                           </td>
                           <td style={{ padding: '10px 12px', fontWeight: 650, color: '#059669' }}>
-                            {it.receivedQty.toLocaleString()} {it.unit}
+                            {inStockQty(it).toLocaleString()} {it.unit}
                           </td>
                           <td style={{ padding: '10px 14px' }}>
                             <span style={{ fontSize: '13px', fontWeight: 800, background: '#EFF6FF', color: '#1D4ED8', padding: '4px 10px', borderRadius: '6px', border: '1px solid #BFDBFE' }}>
-                              📍 {it.rackNo} | {it.shelfNo}
+                              {itemLocation(it)}
                             </span>
                           </td>
                         </tr>
@@ -3505,12 +3327,12 @@ export default function TrimsStorePage() {
 
                       <input
                         type="text"
-                        value={shelf.itemSummary}
+                        value={shelf.plannedItems.join(',')}
                         onChange={e => {
                           const val = e.target.value;
-                          setCustomShelvesState(prev => prev.map((s, i) => i === idx ? { ...s, itemSummary: val } : s));
+                          setCustomShelvesState(prev => prev.map((s, i) => i === idx ? { ...s, plannedItems: val.split(','), assignedCategory: inferCategoryFromShelfItems(val.split(',')) as TrimsCategory } : s));
                         }}
-                        placeholder="Dedicated description or items..."
+                        placeholder="Sewing Thread, Elastic"
                         style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '11.5px', background: '#FFFFFF' }}
                       />
                     </div>
@@ -3555,10 +3377,6 @@ export default function TrimsStorePage() {
                 <div style={{ fontSize: '11px', color: '#FDE68A' }}>Surplus Lots</div>
                 <div style={{ fontSize: '18px', fontWeight: 800 }}>{surplusTrims.length} Lots</div>
               </div>
-              <div style={{ background: 'rgba(255,255,255,0.15)', padding: '8px 14px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#FDE68A' }}>Reuse Opportunity</div>
-                <div style={{ fontSize: '18px', fontWeight: 800 }}>High Quality</div>
-              </div>
             </div>
           </div>
 
@@ -3576,7 +3394,7 @@ export default function TrimsStorePage() {
           >
             <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Filter Category:</span>
             <div style={{ display: 'flex', gap: '6px' }}>
-              {(['ALL', 'THREAD', 'ELASTIC', 'BUTTON', 'TAPE', 'PACKAGING'] as const).map(cat => (
+              {['ALL', ...new Set(surplusTrims.map(l => l.item.category))].map(cat => (
                 <button
                   key={cat}
                   type="button"
@@ -3599,7 +3417,7 @@ export default function TrimsStorePage() {
           </div>
 
           {/* Surplus Table via DataGrid */}
-          <DataGrid<SurplusTrimsRecord>
+          <DataGrid<SurplusLine>
             storageKey="trims-surplus-reuse"
             exportName="trims-surplus-reuse"
             rows={filteredSurplusTrims}
@@ -3610,10 +3428,10 @@ export default function TrimsStorePage() {
               setAllocateQty(s.availableQty);
             }}
             columns={[
-              { key: 'itemName', header: 'Surplus Item', width: 220, value: (s) => s.itemName, render: (s) => <strong>{s.itemName}</strong> },
-              { key: 'category', header: 'Category', width: 120, value: (s) => s.category, render: (s) => <Badge tone="mid">{s.category}</Badge> },
+              { key: 'itemName', header: 'Surplus Item', width: 220, value: (s) => s.item.itemName, render: (s) => <strong>{s.item.itemName}</strong> },
+              { key: 'category', header: 'Category', width: 120, value: (s) => s.item.category, render: (s) => <Badge tone="mid">{s.item.category}</Badge> },
               { key: 'availableQty', header: 'Available Qty', align: 'right', width: 130, numeric: true, total: true, value: (s) => s.availableQty, render: (s) => <strong style={{ color: 'var(--nos-ok)' }}>{fmtNum(s.availableQty)}</strong> },
-              { key: 'unit', header: 'Unit', width: 90, value: (s) => s.unit },
+              { key: 'unit', header: 'Unit', width: 90, value: (s) => s.item.unit },
               {
               key: 'originJobNo',
               header: 'Origin Job',
@@ -3631,8 +3449,7 @@ export default function TrimsStorePage() {
               ),
             },
               { key: 'buyer', header: 'Buyer', width: 110, value: (s) => s.buyer },
-              { key: 'rackShelf', header: 'Location', width: 130, value: (s) => s.rackShelf, render: (s) => <Badge tone="info">{s.rackShelf}</Badge> },
-              { key: 'condition', header: 'Condition', width: 130, value: (s) => s.condition },
+              { key: 'rackShelf', header: 'Location', width: 130, value: (s) => itemLocation(s.item), render: (s) => <Badge tone="info">{itemLocation(s.item)}</Badge> },
               {
                 key: 'action',
                 header: 'Action',
@@ -3653,7 +3470,7 @@ export default function TrimsStorePage() {
                   </button>
                 )
               }
-            ] satisfies GridColumn<SurplusTrimsRecord>[]}
+            ] satisfies GridColumn<SurplusLine>[]}
           />
 
           {/* Allocate Modal */}
@@ -3684,15 +3501,15 @@ export default function TrimsStorePage() {
                   Allocate Surplus Trims to Production Job
                 </h3>
                 <div style={{ fontSize: '13px', color: '#475569', marginBottom: '14px' }}>
-                  Item: <strong>{allocateModalItem.itemName}</strong><br />
-                  Available: <strong>{allocateModalItem.availableQty} {allocateModalItem.unit}</strong> at {allocateModalItem.rackShelf}
+                  Item: <strong>{allocateModalItem.item.itemName}</strong><br />
+                  Available: <strong>{allocateModalItem.availableQty} {allocateModalItem.item.unit}</strong> at {itemLocation(allocateModalItem.item)}
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
                   <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Target Job No:</label>
                   <input
                     type="text"
-                    placeholder="e.g. 48085"
+                    placeholder="e.g. 48314"
                     value={allocateTargetJob}
                     onChange={e => setAllocateTargetJob(e.target.value)}
                     style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '13px', fontWeight: 600 }}
@@ -3700,7 +3517,7 @@ export default function TrimsStorePage() {
                 </div>
 
                 <div style={{ marginBottom: '16px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Allocate Quantity ({allocateModalItem.unit}):</label>
+                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Allocate Quantity ({allocateModalItem.item.unit}):</label>
                   <input
                     type="number"
                     min="1"
@@ -3737,303 +3554,7 @@ export default function TrimsStorePage() {
       {/* TAB 7: STORE TV LIVE DISPLAY                                         */}
       {/* ==================================================================== */}
       {activeTab === 'TV' && (
-        <div
-          style={{
-            background: '#071F42',
-            color: '#FFFFFF',
-            borderRadius: '10px',
-            padding: '24px',
-            minHeight: '75vh',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '20px'
-          }}
-        >
-          {/* TV Header with Mode Toggle */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.15)', paddingBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ background: '#A4D92C', color: '#071F42', padding: '8px 12px', borderRadius: '8px', fontWeight: 900, fontSize: '18px' }}>
-                📺 TV
-              </div>
-              <div>
-                <div style={{ fontSize: '20px', fontWeight: 900, color: '#FFFFFF', letterSpacing: '-0.02em' }}>
-                  TRIMS STORE LIVE KIOSK & QUICK LOCATION FINDER
-                </div>
-</div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => setTvViewMode('JOB_FINDER')}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  border: 'none',
-                  background: tvViewMode === 'JOB_FINDER' ? '#A4D92C' : 'rgba(255,255,255,0.1)',
-                  color: tvViewMode === 'JOB_FINDER' ? '#071F42' : '#FFFFFF'
-                }}
-              >
-                🔍 Quick Job Location Finder
-              </button>
-              <button
-                type="button"
-                onClick={() => setTvViewMode('LAYOUT_MAP')}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  border: 'none',
-                  background: tvViewMode === 'LAYOUT_MAP' ? '#A4D92C' : 'rgba(255,255,255,0.1)',
-                  color: tvViewMode === 'LAYOUT_MAP' ? '#071F42' : '#FFFFFF'
-                }}
-              >
-                Store Layout Map ({TOTAL_MASTER_RACKS} Racks)
-              </button>
-            </div>
-          </div>
-
-          {/* Mode A: Quick Job Location Finder */}
-          {tvViewMode === 'JOB_FINDER' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Massive TV Search Bar with Recent Searches */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.06)', padding: '12px 18px', borderRadius: '10px' }}>
-                <Search size={24} color="#A4D92C" />
-                <input
-                  type="text"
-                  placeholder="SCAN BARCODE OR ENTER JOB NO (e.g. 48002, 46755, 48085)..."
-                  value={tvSearchJob}
-                  onChange={e => setTvSearchJob(e.target.value)}
-                  style={{
-                    flex: 1,
-                    background: 'transparent',
-                    border: 'none',
-                    fontSize: '20px',
-                    fontWeight: 800,
-                    color: '#FFFFFF',
-                    outline: 'none'
-                  }}
-                />
-
-                {/* Recent Searches on TV bar */}
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                  <span style={{ fontSize: '11px', color: '#94A3B8' }}>Recent:</span>
-                  {recentSearches.map(jobNo => (
-                    <button
-                      key={jobNo}
-                      type="button"
-                      onClick={() => setTvSearchJob(jobNo)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        fontSize: '12px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        border: tvSearchJob.replace(/#/g, '').trim() === jobNo ? '1px solid #A4D92C' : '1px solid rgba(255,255,255,0.2)',
-                        background: tvSearchJob.replace(/#/g, '').trim() === jobNo ? '#A4D92C' : 'rgba(255,255,255,0.1)',
-                        color: tvSearchJob.replace(/#/g, '').trim() === jobNo ? '#071F42' : '#FFFFFF'
-                      }}
-                    >
-                      {jobNo}
-                    </button>
-                  ))}
-                  {tvSearchJob && (
-                    <button
-                      type="button"
-                      onClick={() => setTvSearchJob('')}
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '4px',
-                        background: 'rgba(255,255,255,0.15)',
-                        border: 'none',
-                        color: '#FFFFFF',
-                        cursor: 'pointer',
-                        fontSize: '11px'
-                      }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {tvSelectedJob ? (
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '12px 16px', borderRadius: '8px', marginBottom: '14px' }}>
-                    <div>
-                      <span style={{ fontSize: '13px', color: '#93C5FD' }}>JOB {tvSelectedJob.jobNo} • {tvSelectedJob.buyer}</span>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#FFFFFF' }}>{tvSelectedJob.styleNo} — {tvSelectedJob.itemDescription}</div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <span style={{ fontSize: '12px', color: '#CBD5E1' }}>SEWING LINE: <strong>{tvSelectedJob.sewingLine}</strong></span>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#A4D92C' }}>{tvSelectedJob.orderQty.toLocaleString()} PCS</div>
-                    </div>
-                  </div>
-
-                  {/* High-Contrast Location Cards Grid */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                    {tvSelectedJob.items.map(it => (
-                      <div
-                        key={it.id}
-                        style={{
-                          background: 'rgba(255,255,255,0.06)',
-                          border: '1px solid rgba(255,255,255,0.12)',
-                          borderRadius: '8px',
-                          padding: '16px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '11px', background: '#0284C7', color: '#FFFFFF', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                              {it.category}
-                            </span>
-                            <span style={{ fontSize: '11px', fontWeight: 800, color: it.qualityStatus === 'PASS' ? '#34D399' : '#F87171' }}>
-                              {it.qualityStatus === 'PASS' ? '✓ QUALITY PASSED' : '⚠️ ' + it.qualityStatus}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF', marginTop: '8px' }}>
-                            {it.itemName}
-                          </div>
-                          <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '2px' }}>
-                            In Stock: <strong style={{ color: '#38BDF8' }}>{it.receivedQty.toLocaleString()} {it.unit}</strong> (Req: {it.totalOrderQty.toLocaleString()})
-                          </div>
-                        </div>
-
-                        {/* Location Badge */}
-                        <div
-                          style={{
-                            marginTop: '14px',
-                            background: '#0F274E',
-                            border: '1.5px solid #38BDF8',
-                            borderRadius: '6px',
-                            padding: '10px 14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <span style={{ fontSize: '12px', color: '#93C5FD', fontWeight: 700 }}>EXACT LOCATION</span>
-                          <span style={{ fontSize: '17px', fontWeight: 900, color: '#A4D92C', letterSpacing: '0.05em' }}>
-                            📍 {it.rackNo} | {it.shelfNo}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                /* Rich Floor & Active Items Overview When No Job Searched */
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                    <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#38BDF8', fontWeight: 700 }}>SIDE A: RACK-01A TO RACK-14A</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>Buyer Trims Wing</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>MAURICES, ONLY, Name It, Only &amp; Sons, OVS SPA, UTG</div>
-                    </div>
-
-                    <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#F59E0B', fontWeight: 700 }}>SIDE B: RACK-01B TO RACK-20B</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>Expanded Trims Wing</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>New Look, M&amp;S, ONLY, Name It, OVS SPA, UTG, Gum Tape</div>
-                    </div>
-
-                    <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#10B981', fontWeight: 700 }}>GENERAL &amp; UTILITY</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>RACK-15A to RACK-19A</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>Stationery, Hardware, Files, Uniforms &amp; Maintenance</div>
-                    </div>
-
-                    <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                      <div style={{ fontSize: '12px', color: '#A4D92C', fontWeight: 700 }}>ACTIVE STORAGE CAPACITY</div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }}>{TOTAL_MASTER_SHELVES} Total Shelves</div>
-                      <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '2px' }}>{TOTAL_MASTER_RACKS} Racks × 18 Shelves each</div>
-                    </div>
-                  </div>
-
-                  {/* Active Fast-Moving Trims Directory */}
-                  <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginBottom: '10px' }}>
-                      FAST-MOVING TRIMS ACTIVE STORAGE LOCATIONS:
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
-                      <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 47528 (NAME IT)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Care &amp; Wash Label / Sewing Thread</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-05A | S-09, S-13</div>
-                      </div>
-
-                      <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>MAURICES (ACTIVE STOCK)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Labels, Hang Tags &amp; Sewing Thread</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-01A | S-01 to S-18</div>
-                      </div>
-
-                      <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>JOB 48519 (OVS SPA)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Care Label &amp; Main Label</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-12A | S-01 · RACK-13A | S-10</div>
-                      </div>
-
-                      <div style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px' }}>
-                        <div style={{ fontSize: '11px', color: '#93C5FD' }}>NEW LOOK (ACTIVE STOCK)</div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Labels, Elastic &amp; Sewing Thread</div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#A4D92C', marginTop: '4px' }}>RACK-01B | S-01 to S-18</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Mode B: Visual Store Layout Map */}
-          {tvViewMode === 'LAYOUT_MAP' && (
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#93C5FD', marginBottom: '10px' }}>
-                {TOTAL_MASTER_RACKS}-RACK ({TOTAL_MASTER_SHELVES}-SHELF) WAREHOUSE OCCUPANCY &amp; BUYER ALLOCATION MAP
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-                  gap: '8px'
-                }}
-              >
-                {racks.map(r => {
-                  const buyerColor = getMasterRackBuyerColor(r.dedicatedBuyer);
-                  const occupiedCount = r.shelves.filter(s => s.occupancyPct > 0).length;
-
-                  return (
-                    <div
-                      key={r.rackId}
-                      style={{
-                        background: 'rgba(255,255,255,0.06)',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        borderTop: `4px solid ${buyerColor}`,
-                        borderRadius: '6px',
-                        padding: '10px 8px',
-                        textAlign: 'center'
-                      }}
-                    >
-                      <div style={{ fontSize: '13px', fontWeight: 900 }}>{r.rackId}</div>
-                      <div style={{ fontSize: '10.5px', fontWeight: 700, color: buyerColor }}>{r.dedicatedBuyer}</div>
-                      <div style={{ fontSize: '10.5px', color: '#94A3B8', marginTop: '2px' }}>{occupiedCount} / {r.shelves.length} Shelves</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        <TrimsTvBoard jobs={checklists} racks={racks} contents={shelfContents} gatePasses={gatePasses} />
       )}
 
       {(() => {
@@ -4385,5 +3906,23 @@ export default function TrimsStorePage() {
         </div>
       )}
     </Shell>
+  );
+}
+
+function ShelfLines({ lines }: { lines: ShelfLine[] }) {
+  return (
+    <div style={{ marginTop: '8px', maxHeight: '320px', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', columnGap: '16px' }}>
+      {lines.map((l) => (
+        <div key={`${l.jobId}-${l.item.id}`} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '5px 0', borderTop: '1px solid #E2E8F0', fontSize: '11.5px' }}>
+          <span style={{ minWidth: 0, color: '#334155' }}>
+            <Link href={`/jobs/${encodeURIComponent(l.jobNo)}`} style={{ color: '#0284C7', fontWeight: 700 }}>{l.jobNo}</Link>{' '}
+            {l.buyer} · {l.item.itemName}
+          </span>
+          <span style={{ whiteSpace: 'nowrap', fontWeight: 700, color: l.inStock > 0 ? '#059669' : '#B45309' }}>
+            {l.inStock > 0 ? `${fmtNum(l.inStock)} ${l.item.unit}` : l.item.totalOrderQty > 0 ? `Due ${fmtNum(l.item.totalOrderQty)} ${l.item.unit}` : 'Due, no qty'}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
