@@ -66,7 +66,9 @@ test('yarn: requisition → purchase → partial receipts → issue → return',
   const after1 = (await yarn.lots('0')).find((l: any) => l.id === nr.id); assert.equal(after1.balanceKg, 200);
 
   await rejects(yarn.yarnReturn({ lotId: nr.id, party: 'Parents', date: today, kg: 10 } as any, as('store')), /only 0 kg/);
-  await yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50 } as any, as('store'));
+  await yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50, clientRef: `ret-${tag}` } as any, as('store'));
+  const again: any = await yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50, clientRef: `ret-${tag}` } as any, as('store')); assert.equal(again.duplicate, true);
+  await rejects(yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 60, clientRef: `ret-${tag}` } as any, as('store')), /already saved: 50 kg/);
   assert.equal((await yarn.lots('0')).find((l: any) => l.id === nr.id).balanceKg, 250);
 
   const cnt = (await yarn.counts()).find((c: any) => c.code === c1);
