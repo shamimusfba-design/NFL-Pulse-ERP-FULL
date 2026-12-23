@@ -148,7 +148,7 @@ export function DataGrid<T>({
     if (!active.length) return rows;
     return rows.filter(r => active.every(([k, f]) => {
       const col = columns.find(c => c.key === k);
-      return col ? f.picked.has(txt(valueOf(col, r))) : true;
+      return col ? f.picked.has(txt(valueOf(col, r)) || '—') : true;
     }));
   }, [rows, filters, columns, valueOf]);
 

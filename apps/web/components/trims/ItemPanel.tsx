@@ -1,0 +1,61 @@
+'use client';
+import React, { useState } from 'react';
+import { Badge, Button } from '../ui';
+import { fmtNum } from '../../lib/format';
+import { applyReceive, countStock, inStockQty, returnToSupplier, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import type { QualityStatus } from '../../lib/trims-workbook-parser';
+import { MOVE_LABEL } from './HistoryView';
+import { Facts, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
+
+export default function ItemPanel({ job, item, data, today, update, notify, onClose, onJob }: { job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
+  const stock = inStockQty(item);
+  const [rackNo, setRack] = useState(item.rackNo);
+  const [shelfNo, setShelf] = useState(item.shelfNo);
+  const [qc, setQc] = useState<QualityStatus>(item.qualityStatus);
+  const [reason, setReason] = useState(item.failRemarks ?? '');
+  const [count, setCount] = useState('');
+  const [countNote, setCountNote] = useState('');
+  const moves = data.movements.filter((m) => m.jobNo === job.jobNo && m.itemName === item.itemName);
+
+  const change = (fn: (j: TrimsJob) => { job: TrimsJob; movements: Movement[] }, message: string, done?: () => void) =>
+    update((d) => {
+      const current = d.jobs.find((j) => j.id === job.id);
+      if (!current) return d;
+      const r = fn(current);
+      return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements] };
+    }).then((ok) => { if (ok) { notify(message); done?.(); } });
+
+  const placeChanged = rackNo !== item.rackNo || shelfNo !== item.shelfNo;
+  const qcChanged = qc !== item.qualityStatus || (qc === 'FAIL' && reason !== (item.failRemarks ?? ''));
+  const saveDetails = () => change((j) => applyReceive(j, { [item.id]: { receiveQty: 0, qualityStatus: qc, failRemarks: reason, rackNo, shelfNo } }, { day: today, challan: '' }), 'Item saved');
+
+  return (
+    <SidePanel
+      title={item.itemName}
+      subtitle={<button type="button" className="ts-link" onClick={onJob}>Job {job.jobNo} · {job.buyer}</button>}
+      onClose={onClose}
+      footer={<><span className="spacer" /><Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button></>}
+    >
+      <Facts items={[
+        ['Order', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
+        ['Issued', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['In stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
+      ]} />
+      <div className="ts-field"><span>Rack / shelf</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
+      <label className="ts-field"><span>Inspection</span>
+        <select value={qc} data-qc={qc} onChange={(e) => setQc(e.target.value as QualityStatus)}>{(Object.keys(QC) as QualityStatus[]).map((k) => <option key={k} value={k}>{QC[k].label}</option>)}</select>
+      </label>
+      {qc === 'FAIL' && <label className="ts-field"><span>Fail reason</span><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
+      {item.qualityStatus === 'FAIL' && stock > 0 && <Button variant="danger" onClick={() => change((j) => returnToSupplier(j, item.id), `${fmtNum(stock)} ${item.unit} returned to supplier`, onClose)}>Return {fmtNum(stock)} {item.unit} to supplier</Button>}
+      <h3>Stock count</h3>
+      <div className="ts-inline">
+        <input type="number" min={0} step="any" value={count} onChange={(e) => setCount(e.target.value)} placeholder={`Counted ${item.unit}`} aria-label="Counted quantity" />
+        <input type="text" value={countNote} onChange={(e) => setCountNote(e.target.value)} placeholder="Reason" aria-label="Reason for difference" />
+        <Button size="sm" disabled={count === '' || !(Number(count) >= 0) || Number(count) === stock || !countNote.trim()} onClick={() => change((j) => countStock(j, item.id, Number(count), countNote.trim()), 'Stock corrected', () => { setCount(''); setCountNote(''); })}>Correct</Button>
+      </div>
+      {moves.length > 0 && <h3>History</h3>}
+      <ul className="ts-moves">
+        {moves.map((m) => <li key={m.id}><Badge tone={MOVE_LABEL[m.type].tone}>{MOVE_LABEL[m.type].label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
+      </ul>
+    </SidePanel>
+  );
+}

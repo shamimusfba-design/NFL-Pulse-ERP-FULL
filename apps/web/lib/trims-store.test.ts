@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
-import { parseTrimsWorkbook } from './trims-workbook-parser';
+import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
-  allocateJobs, applyDelivery, applyReceive, buildShelfContents, defaultRacks, findJob, inHouseState, inStockQty,
-  mergeJobs, migrateV13Jobs, moveSurplus, shelfKey, surplusLines, tnaState, type TrimsItem, type TrimsJob,
+  allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, findJob, formFromJob, groupJobs,
+  inHouseState, inStockQty, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
+  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -46,15 +47,18 @@ test('goods with no shelf in the layout stay unassigned', () => {
 
 test('receiving adds to stock and never reduces an over-received quantity', () => {
   const j = job([item({ receivedQty: 120, balanceQty: 0 })]);
-  const { job: after } = applyReceive(j, { i1: { ...receive, receiveQty: 5 } }, '2026-12-23');
+  const { job: after, movements } = applyReceive(j, { i1: { ...receive, receiveQty: 5 } }, { day: '2026-12-22', challan: 'CH-9' });
   assert.equal(after.items[0].receivedQty, 125);
   assert.equal(after.items[0].locationConfirmed, true);
+  assert.deepEqual(movements.map((m) => [m.type, m.qty, m.ref, m.day]), [['RECEIVE', 5, 'CH-9', '2026-12-22']]);
 });
 
 test('failed goods are not issued and issue never exceeds stock', () => {
   const j = job([item({ receivedQty: 50, qualityStatus: 'FAIL' }), item({ id: 'i2', receivedQty: 50, qualityStatus: 'PASS' })]);
-  const { job: after, lines } = applyDelivery(j, { i1: 50, i2: 80 });
-  assert.equal(lines.length, 1);
+  const { job: after, pass, movements } = applyIssue(j, { i1: 50, i2: 80 }, { line: 'Line 04', receivedBy: 'Rahim' });
+  assert.equal(pass!.lines.length, 1);
+  assert.equal(movements[0].qty, -50);
+  assert.equal(applyIssue(j, { i1: 50 }, { line: '', receivedBy: '' }).pass, null);
   assert.deepEqual(after.items.map(inStockQty), [50, 0]);
 });
 
@@ -63,7 +67,9 @@ test('surplus moves between jobs without creating or losing quantity', () => {
   const b = job([], { id: 'j2', jobNo: '50002' });
   const [line] = surplusLines([a, b]);
   assert.equal(line.availableQty, 30);
-  const after = moveSurplus([a, b], line, 'j2', 20, '2026-12-23');
+  const { jobs: after, movements } = moveSurplus([a, b], line, 'j2', 20);
+  assert.equal(movements.reduce((s, m) => s + m.qty, 0), 0);
+  assert.deepEqual(moveSurplus([a, b], line, 'j2', 31).movements, []);
   assert.deepEqual(after.map((j) => j.items.reduce((s, it) => s + it.receivedQty, 0)), [110, 20]);
 });
 
@@ -110,4 +116,86 @@ test('T&A state follows the shipment date', () => {
   assert.equal(tnaState(j, '2026-12-31'), 'LATE');
   assert.equal(tnaState({ ...j, shipmentDate: '' }, '2026-12-23'), 'NO_DATE');
   assert.equal(tnaState(job([item({ receivedQty: 100 })]), '2026-12-31'), 'DONE');
+});
+
+test('goods returned to the supplier become due again', () => {
+  const j = job([item({ receivedQty: 60, balanceQty: 40, qualityStatus: 'FAIL' })]);
+  const { job: after, movements } = returnToSupplier(j, 'i1');
+  assert.equal(after.items[0].balanceQty, 100);
+  assert.equal(movements[0].qty, -60);
+});
+
+test('a stock count sets the shelf quantity and records the difference', () => {
+  const j = job([item({ receivedQty: 60, deliveredQty: 10, qualityStatus: 'PASS' })]);
+  const { job: after, movements } = countStock(j, 'i1', 45, 'Recount');
+  assert.equal(inStockQty(after.items[0]), 45);
+  assert.equal(movements[0].qty, -5);
+  assert.deepEqual(countStock(j, 'i1', 50, '').movements, []);
+});
+
+test('the store can enter a job, and editing it keeps stock and places', () => {
+  const form = { ...formFromJob(null), jobNo: ' 60001 ', buyer: 'ovs', orderQty: '1,000', lines: linesFromPaste('Item\tColour\nCare Label\tAll\tAll\tPcs\t1,000\t5%\tDekko\nElastic\tWhite\t2cm\tyds\t300', normalizeTrimsUnit) };
+  assert.deepEqual(validateJobForm(form, []), []);
+  const [created] = allocateJobs([jobFromForm(form, null, '2026-12-23')], defaultRacks());
+  assert.deepEqual(created.items.map((it) => [it.itemName, it.unit, it.totalOrderQty, Boolean(it.rackNo)]), [['Care Label', 'PCS', 1050, true], ['Elastic - White (2cm)', 'YARDS', 300, true]]);
+  assert.match(validateJobForm({ ...form, id: undefined }, [created]).join(), /already exists/);
+
+  const { job: stocked } = applyReceive(created, { [created.items[0].id]: { ...receive, receiveQty: 400 } }, { day: '2026-12-23', challan: '' });
+  const edit = formFromJob(stocked);
+  edit.lines[0].requiredQty = '2000';
+  const saved = jobFromForm(edit, stocked, '2026-12-24');
+  assert.deepEqual([saved.items[0].receivedQty, saved.items[0].balanceQty, saved.items[0].rackNo], [400, 1700, 'RACK-05A']);
+  assert.match(validateJobForm({ ...edit, lines: edit.lines.slice(1) }, [stocked]).join(), /cannot be removed/);
+});
+
+test('a job without its checklist counts as checklist due, not in-house', () => {
+  const j = jobFromForm({ ...formFromJob(null), jobNo: '60002', buyer: 'OVS', checklistReceived: false, lines: [] }, null, '2026-12-23');
+  assert.equal(j.presentStatus, 'Checklist Due');
+  const [g] = groupJobs([j], (x) => x.buyer, '2026-12-23');
+  assert.deepEqual([g.jobs, g.inHouse, g.pending, g.checklistDue], [1, 0, 1, 1]);
+});
+
+test('merchandiser names written with and without a space are one person', () => {
+  assert.equal(personName('Mr.Zamman'), personName('Mr. Zamman'));
+});
+
+test('editing an untouched workbook job changes nothing about its lines', () => {
+  for (const j of all) {
+    const saved = jobFromForm(formFromJob(j), j, '2026-12-23');
+    for (const [i, it] of saved.items.entries()) {
+      const was = j.items[i];
+      assert.deepEqual([it.itemName, it.totalOrderQty, it.balanceQty, it.rackNo, it.shelfNo, it.category], [was.itemName, was.totalOrderQty, was.balanceQty, was.rackNo, was.shelfNo, was.category], `${j.jobNo} ${was.itemName}`);
+    }
+  }
+});
+
+test('the ticker reports urgent shipments, pending merchandisers and due checklists', () => {
+  const urgent = job([item({ receivedQty: 10 })], { id: 'u', jobNo: '70001', shipmentDate: '2026-12-26', merchandiser: 'Mr.Basir' });
+  const lines = tickerLines([urgent], [], '2026-12-23').map((l) => `${l.label}: ${l.text}`);
+  assert.ok(lines.some((l) => /^Urgent: Job 70001 .* ships in 3 days, waiting for/.test(l)), lines.join('\n'));
+  assert.ok(lines.includes('Pending by merchandiser: Mr. Basir: 1 job not in-house, 1 item to come'), lines.join('\n'));
+  assert.ok(lines.includes('Checklist due: none'));
+});
+
+test('search needs every word, across the job and its items', () => {
+  const j = job([item({ itemName: 'Care Label - Navy' })], { jobNo: '70001', buyer: 'OVS' });
+  assert.equal(matchesSearch(j, 'ovs care'), true);
+  assert.equal(matchesSearch(j, 'ovs zipper'), false);
+});
+
+test('importing the workbook again does not bring back goods that were returned, moved or counted out', () => {
+  const book = job([item({ receivedQty: 130, qualityStatus: 'PASS', totalOrderQty: 100 }), item({ id: 'i2', itemName: 'Elastic', receivedQty: 60, qualityStatus: 'FAIL' })]);
+  const other = job([], { id: 'j2', jobNo: '50002' });
+  const [line] = surplusLines([book]);
+  const moved = moveSurplus([book, other], line, 'j2', 30).jobs;
+  const returned = moved.map((j) => (j.id === 'j1' ? returnToSupplier(j, 'i2').job : j));
+  const again = mergeJobs(returned, [book, other]);
+  assert.deepEqual(again[0].items.map((it) => [it.receivedQty, it.qualityStatus]), [[100, 'PASS'], [0, 'PENDING']]);
+  assert.deepEqual(again[1].items.map((it) => it.receivedQty), [30]);
+});
+
+test('goods received in the ERP stay when a newer workbook no longer lists them', () => {
+  const j = job([item()]);
+  const { job: got } = applyReceive(j, { i1: { ...receive, receiveQty: 40, rackNo: '', shelfNo: '' } }, { day: '2026-12-23', challan: '' });
+  assert.equal(mergeJobs([got], [job([item({ id: 'x', itemName: 'Elastic' })])])[0].items.length, 2);
 });

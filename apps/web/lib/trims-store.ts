@@ -2,12 +2,14 @@
 import { masterRackData, doesBuyerMatchRack, getRackSide, getRackZone, inferCategoryFromShelfItems } from '../data/trims-master-racks';
 import {
   classifyTrimsCategory,
+  composeItemName,
   roundQty,
   type ParsedTrimsChecklistRecord,
   type ParsedTrimsItem,
   type PresentJobStatus,
   type QualityStatus,
   type TrimsCategory,
+  type TrimsUnit,
 } from './trims-workbook-parser';
 
 export type TrimsItem = ParsedTrimsItem;
@@ -48,7 +50,34 @@ export interface GatePass {
   styleNo: string;
   sewingLine: string;
   issuedAt: string; // ISO timestamp
-  lines: { itemName: string; qty: number; unit: string; location: string }[];
+  receivedBy?: string;
+  lines: { itemId: string; itemName: string; qty: number; unit: string; location: string }[];
+}
+
+export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'TRANSFER' | 'COUNT';
+
+/** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
+export interface Movement {
+  id: string;
+  at: string; // ISO timestamp of the entry
+  day: string; // the day the goods moved, YYYY-MM-DD
+  type: MovementType;
+  jobNo: string;
+  buyer: string;
+  itemName: string;
+  qty: number;
+  unit: string;
+  ref: string; // challan or gate pass number
+  party: string; // supplier, line or other job
+  note?: string;
+}
+
+/** Everything the module stores. */
+export interface StoreData {
+  jobs: TrimsJob[];
+  racks: StoreRack[];
+  gatePasses: GatePass[];
+  movements: Movement[];
 }
 
 export const EMPTY_SHELF: ShelfContent = { stored: [], due: [] };
@@ -266,58 +295,143 @@ export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> 
 // Receive, issue, reuse
 // ---------------------------------------------------------------------------
 
+let movementSeq = 0;
+function movement(type: MovementType, job: TrimsJob, it: TrimsItem, qty: number, over: Partial<Movement> = {}): Movement {
+  const now = new Date();
+  return {
+    id: `${now.getTime().toString(36)}-${(++movementSeq).toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: now.toISOString(),
+    day: localDay(now),
+    type,
+    jobNo: job.jobNo,
+    buyer: job.buyer,
+    itemName: it.itemName,
+    qty: roundQty(qty),
+    unit: it.unit,
+    ref: '',
+    party: '',
+    ...over,
+  };
+}
+
+function withItems(job: TrimsJob, items: TrimsItem[]): TrimsJob {
+  const next = { ...job, items };
+  return { ...next, presentStatus: computeJobStatus(next) };
+}
+
+function withQty(it: TrimsItem, receivedQty: number, deliveredQty = it.deliveredQty): TrimsItem {
+  return {
+    ...it,
+    receivedQty: roundQty(receivedQty),
+    deliveredQty: roundQty(deliveredQty),
+    balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
+    deliveryBalance: roundQty(Math.max(0, receivedQty - deliveredQty)),
+  };
+}
+
 export interface ReceiveEntry {
   receiveQty: number;
   qualityStatus: QualityStatus;
+  failRemarks?: string;
   rackNo: string;
   shelfNo: string;
 }
 
-export function applyReceive(job: TrimsJob, entries: Record<string, ReceiveEntry>, day: string): { job: TrimsJob; receivedLines: number; failed: string[] } {
-  let receivedLines = 0;
+export function applyReceive(
+  job: TrimsJob,
+  entries: Record<string, ReceiveEntry>,
+  slip: { day: string; challan: string }
+): { job: TrimsJob; movements: Movement[]; failed: string[] } {
+  const movements: Movement[] = [];
   const failed: string[] = [];
   const items = job.items.map((it) => {
     const e = entries[it.id];
     if (!e) return it;
     const added = Math.max(0, Number(e.receiveQty) || 0);
-    const moved = e.rackNo !== it.rackNo || e.shelfNo !== it.shelfNo;
-    if (added === 0 && !moved && e.qualityStatus === it.qualityStatus) return it;
-    if (added > 0) receivedLines++;
-    if (e.qualityStatus === 'FAIL') failed.push(it.itemName);
-    const receivedQty = roundQty(it.receivedQty + added);
     const placed = Boolean(e.rackNo && e.shelfNo);
+    const rackNo = placed ? e.rackNo : '';
+    const shelfNo = placed ? e.shelfNo : '';
+    const moved = rackNo !== it.rackNo || shelfNo !== it.shelfNo;
+    const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks || it.failRemarks : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
+    if (added === 0 && !moved && e.qualityStatus === it.qualityStatus && remarks === it.failRemarks) return it;
+    if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: slip.challan, party: it.supplierName }));
+    if (e.qualityStatus === 'FAIL') failed.push(it.itemName);
     return {
-      ...it,
-      receivedQty,
-      balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
-      deliveryBalance: roundQty(Math.max(0, receivedQty - it.deliveredQty)),
+      ...withQty(it, it.receivedQty + added),
       qualityStatus: e.qualityStatus,
-      rackNo: placed ? e.rackNo : '',
-      shelfNo: placed ? e.shelfNo : '',
-      locationConfirmed: placed && (added > 0 || moved) ? true : placed ? it.locationConfirmed : false,
-      lastUpdated: added > 0 ? day : it.lastUpdated,
+      failRemarks: remarks,
+      rackNo,
+      shelfNo,
+      locationConfirmed: placed && (added > 0 || moved || Boolean(it.locationConfirmed)),
+      lastUpdated: added > 0 ? slip.day : it.lastUpdated,
+      stockEntry: added > 0 ? it.stockEntry ?? ('RECEIVED' as const) : it.stockEntry,
     };
   });
-  const next = { ...job, items };
-  return { job: { ...next, presentStatus: computeJobStatus(next) }, receivedLines, failed };
+  const changed = items.some((it, i) => it !== job.items[i]);
+  return { job: changed ? withItems(job, items) : job, movements, failed };
 }
 
-/** Quantity that may leave the store: failed goods stay until they pass inspection. */
+/** Quantity that may leave the store: failed goods stay until they pass inspection or go back to the supplier. */
 export function issuableQty(it: TrimsItem): number {
   return it.qualityStatus === 'FAIL' ? 0 : inStockQty(it);
 }
 
-export function applyDelivery(job: TrimsJob, qtys: Record<string, number>): { job: TrimsJob; lines: GatePass['lines'] } {
+export function applyIssue(
+  job: TrimsJob,
+  qtys: Record<string, number>,
+  slip: { line: string; receivedBy: string; now?: Date }
+): { job: TrimsJob; pass: GatePass | null; movements: Movement[] } {
+  const now = slip.now ?? new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  const no = `GP-${job.jobNo.replace(/\s+/g, '-')}-${localDay(now).slice(2).replace(/-/g, '')}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
   const lines: GatePass['lines'] = [];
+  const movements: Movement[] = [];
   const items = job.items.map((it) => {
     const qty = roundQty(Math.min(issuableQty(it), Math.max(0, Number(qtys[it.id]) || 0)));
     if (qty <= 0) return it;
-    lines.push({ itemName: it.itemName, qty, unit: it.unit, location: itemLocation(it) });
-    const deliveredQty = roundQty(it.deliveredQty + qty);
-    return { ...it, deliveredQty, deliveryBalance: roundQty(Math.max(0, it.receivedQty - deliveredQty)) };
+    lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: itemLocation(it) });
+    movements.push(movement('ISSUE', job, it, -qty, { day: localDay(now), ref: no, party: slip.line }));
+    return withQty(it, it.receivedQty, it.deliveredQty + qty);
   });
-  const next = { ...job, items };
-  return { job: { ...next, presentStatus: computeJobStatus(next) }, lines };
+  if (lines.length === 0) return { job, pass: null, movements };
+  return {
+    job: withItems(slip.line ? { ...job, sewingLine: slip.line } : job, items),
+    movements,
+    pass: {
+      no,
+      jobNo: job.jobNo,
+      buyer: job.buyer,
+      styleNo: job.styleNo,
+      sewingLine: slip.line,
+      receivedBy: slip.receivedBy || undefined,
+      issuedAt: now.toISOString(),
+      lines,
+    },
+  };
+}
+
+/** Failed goods go back to the supplier: the quantity leaves stock and is due again. */
+export function returnToSupplier(job: TrimsJob, itemId: string): { job: TrimsJob; movements: Movement[] } {
+  const movements: Movement[] = [];
+  const items = job.items.map((it) => {
+    const qty = inStockQty(it);
+    if (it.id !== itemId || it.qualityStatus !== 'FAIL' || qty <= 0) return it;
+    movements.push(movement('RETURN', job, it, -qty, { party: it.supplierName, note: it.failRemarks }));
+    return { ...withQty(it, it.receivedQty - qty), qualityStatus: 'PENDING' as const, failRemarks: undefined, stockEntry: 'CORRECTED' as const };
+  });
+  return { job: movements.length > 0 ? withItems(job, items) : job, movements };
+}
+
+/** Sets the stock of a line to what was physically counted on the shelf. */
+export function countStock(job: TrimsJob, itemId: string, counted: number, reason: string): { job: TrimsJob; movements: Movement[] } {
+  const movements: Movement[] = [];
+  const items = job.items.map((it) => {
+    const diff = roundQty(Math.max(0, counted) - inStockQty(it));
+    if (it.id !== itemId || diff === 0) return it;
+    movements.push(movement('COUNT', job, it, diff, { note: reason }));
+    return { ...withQty(it, it.receivedQty + diff), stockEntry: 'CORRECTED' as const };
+  });
+  return { job: movements.length > 0 ? withItems(job, items) : job, movements };
 }
 
 export interface SurplusLine {
@@ -343,39 +457,196 @@ export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
 }
 
 /** Moves surplus from one job to another; the goods stay on the same shelf. */
-export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: string, qty: number, day: string): TrimsJob[] {
-  const refresh = (job: TrimsJob, items: TrimsItem[]): TrimsJob => {
-    const next = { ...job, items };
-    return { ...next, presentStatus: computeJobStatus(next) };
+export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: string, qty: number): { jobs: TrimsJob[]; movements: Movement[] } {
+  const target = jobs.find((j) => j.id === targetJobId);
+  const origin = jobs.find((j) => j.id === line.jobId);
+  if (!target || !origin || target === origin || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
+  const movements = [
+    movement('TRANSFER', origin, line.item, -qty, { party: `Job ${target.jobNo}` }),
+    movement('TRANSFER', target, line.item, qty, { party: `Job ${origin.jobNo}` }),
+  ];
+  return {
+    movements,
+    jobs: jobs.map((job) => {
+      if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - qty), stockEntry: 'CORRECTED' as const } : it)));
+      if (job !== target) return job;
+      const added = withQty({ ...line.item, id: newItemId(job), requiredQty: 0, totalOrderQty: 0 }, qty, 0);
+      return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, locationConfirmed: true, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
+    }),
   };
-  return jobs.map((job) => {
-    if (job.id === line.jobId) {
-      return refresh(job, job.items.map((it) => {
-        if (it.id !== line.item.id) return it;
-        const receivedQty = roundQty(it.receivedQty - qty);
-        return { ...it, receivedQty, deliveryBalance: roundQty(Math.max(0, receivedQty - it.deliveredQty)) };
-      }));
-    }
-    if (job.id === targetJobId) {
-      return refresh(job, [
-        ...job.items,
-        {
-          ...line.item,
-          id: `T-REUSE-${line.item.id}-${job.items.length + 1}`,
-          requiredQty: 0,
-          totalOrderQty: 0,
-          receivedQty: qty,
-          balanceQty: 0,
-          deliveredQty: 0,
-          deliveryBalance: qty,
-          locationConfirmed: true,
-          failRemarks: `Reused from Job ${line.originJobNo}`,
-          lastUpdated: day,
-        },
-      ]);
-    }
-    return job;
+}
+
+// ---------------------------------------------------------------------------
+// Job entry by the store
+// ---------------------------------------------------------------------------
+
+function newItemId(job: { id: string; items: { id: string }[] }, extra = 0): string {
+  const used = new Set(job.items.map((it) => it.id));
+  let n = job.items.length + 1 + extra;
+  while (used.has(`T-${job.id}-${n}`)) n++;
+  return `T-${job.id}-${n}`;
+}
+
+export interface JobFormLine {
+  id?: string;
+  baseName: string;
+  colour: string;
+  size: string;
+  unit: TrimsUnit;
+  requiredQty: string;
+  wastagePct: string;
+  supplierName: string;
+}
+
+export interface JobForm {
+  id?: string;
+  jobNo: string;
+  buyer: string;
+  styleNo: string;
+  itemDescription: string;
+  orderQty: string;
+  merchandiser: string;
+  shipmentDate: string;
+  ccd: string;
+  sewingLine: string;
+  checklistReceived: boolean;
+  lines: JobFormLine[];
+}
+
+export const emptyLine = (): JobFormLine => ({ baseName: '', colour: '', size: '', unit: 'PCS', requiredQty: '', wastagePct: '', supplierName: '' });
+
+export function formFromJob(job: TrimsJob | null): JobForm {
+  const n = (v: number) => (v ? String(v) : '');
+  return {
+    id: job?.id,
+    jobNo: job?.jobNo ?? '',
+    buyer: job?.buyer ?? '',
+    styleNo: job?.styleNo === '—' ? '' : job?.styleNo ?? '',
+    itemDescription: job?.itemDescription ?? '',
+    orderQty: n(job?.orderQty ?? 0),
+    merchandiser: job?.merchandiser ?? '',
+    shipmentDate: job?.shipmentDate ?? '',
+    ccd: job?.ccd ?? '',
+    sewingLine: job?.sewingLine ?? '',
+    checklistReceived: job ? job.checklistStatus === 'ACCEPTED' : true,
+    lines: job?.items.length
+      ? job.items.map((it) => ({
+          id: it.id,
+          baseName: it.baseName ?? it.itemName,
+          colour: it.colour ?? '',
+          size: it.size ?? '',
+          unit: it.unit,
+          // Challan-only workbook lines have a total but no required quantity.
+          requiredQty: n(it.requiredQty || it.totalOrderQty),
+          wastagePct: n(it.wastagePct),
+          supplierName: it.supplierName,
+        }))
+      : [emptyLine()],
+  };
+}
+
+const formNumber = (v: string): number => (v.trim() === '' ? 0 : Number(v.replace(/,/g, '')));
+
+export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
+  const errors: string[] = [];
+  const jobNo = form.jobNo.replace(/\s+/g, ' ').trim().toUpperCase();
+  if (!jobNo) errors.push('Job No is required.');
+  if (!form.buyer.trim()) errors.push('Buyer is required.');
+  if (jobNo && jobs.some((j) => j.id !== form.id && j.jobNo.toUpperCase() === jobNo)) errors.push(`Job ${jobNo} already exists. Open it and edit it.`);
+  if (!(formNumber(form.orderQty) >= 0)) errors.push('Order quantity must be a number.');
+  const lines = form.lines.filter((l) => l.baseName.trim());
+  form.lines.forEach((l, i) => {
+    if (!l.baseName.trim() && (l.requiredQty.trim() || l.colour.trim() || l.size.trim())) errors.push(`Line ${i + 1}: item name is missing.`);
+    if (!(formNumber(l.requiredQty) >= 0)) errors.push(`Line ${i + 1}: required quantity must be a number.`);
+    if (!(formNumber(l.wastagePct) >= 0)) errors.push(`Line ${i + 1}: extra % must be a number.`);
   });
+  if (form.checklistReceived && lines.length === 0) errors.push('Add at least one item, or mark the checklist as not received.');
+  const old = jobs.find((j) => j.id === form.id);
+  const keptIds = new Set(lines.map((l) => l.id));
+  old?.items.forEach((it) => {
+    if (!keptIds.has(it.id) && it.receivedQty > 0) errors.push(`${it.itemName} has been received and cannot be removed.`);
+  });
+  return errors;
+}
+
+/** Turns a checked form into a job, keeping stock, inspection results and shelf places of existing lines. */
+export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string): TrimsJob {
+  const id = old?.id ?? `JOB-${form.jobNo.trim().replace(/[^a-zA-Z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+  const base = { id, items: old?.items ?? [] };
+  let added = 0;
+  const items = form.lines.filter((l) => l.baseName.trim()).map((l): TrimsItem => {
+    const prev = old?.items.find((it) => it.id === l.id);
+    const required = formNumber(l.requiredQty);
+    const wastagePct = formNumber(l.wastagePct);
+    const itemName = composeItemName(l.baseName.trim(), l.colour.trim(), l.size.trim());
+    // An automatic place is worked out again when the item changes type; one chosen by hand stays.
+    const keepPlace = prev && (prev.locationConfirmed || prev.itemName === itemName);
+    const orderQty = formNumber(form.orderQty);
+    return withQty(
+      {
+        ...(prev ?? { id: newItemId(base, added++), receivedQty: 0, deliveredQty: 0, qualityStatus: 'PENDING' as const, consumptionSource: 'MERCHANDISER' as const, balanceQty: 0, deliveryBalance: 0 }),
+        itemName,
+        baseName: l.baseName.trim(),
+        colour: l.colour.trim() || undefined,
+        size: l.size.trim() || undefined,
+        category: classifyTrimsCategory(l.baseName),
+        unit: l.unit,
+        consumption: orderQty > 0 && required > 0 ? roundQty(required / orderQty) : prev?.consumption ?? 1,
+        consumptionUnit: l.unit === 'CONES' ? 'cone/order' : 'pc/garment',
+        requiredQty: required,
+        wastagePct,
+        totalOrderQty: roundQty(required * (1 + wastagePct / 100)),
+        supplierName: l.supplierName.trim(),
+        rackNo: keepPlace ? prev.rackNo : '',
+        shelfNo: keepPlace ? prev.shelfNo : '',
+      },
+      prev?.receivedQty ?? 0,
+      prev?.deliveredQty ?? 0
+    );
+  });
+  const accepted = form.checklistReceived && items.length > 0;
+  const job: TrimsJob = {
+    id,
+    jobNo: form.jobNo.replace(/\s+/g, ' ').trim(),
+    buyer: form.buyer.trim().toUpperCase(),
+    styleNo: form.styleNo.trim() || '—',
+    itemDescription: form.itemDescription.trim(),
+    orderQty: formNumber(form.orderQty),
+    merchandiser: form.merchandiser.trim(),
+    shipmentDate: form.shipmentDate,
+    ccd: form.ccd || undefined,
+    tnaSlot: old?.tnaSlot ?? '',
+    sewingLine: form.sewingLine.trim(),
+    requestDate: old?.requestDate ?? today,
+    checklistStatus: accepted ? 'ACCEPTED' : old?.checklistStatus === 'REVIEW_REQUESTED' ? 'REVIEW_REQUESTED' : 'PENDING_REVIEW',
+    acceptedAt: accepted ? old?.acceptedAt ?? today : undefined,
+    acceptedBy: accepted ? old?.acceptedBy ?? 'Trims Store' : undefined,
+    storeReviewNote: accepted ? undefined : old?.storeReviewNote,
+    reviewRequestedAt: accepted ? undefined : old?.reviewRequestedAt,
+    presentStatus: 'Checklist Due',
+    items,
+  };
+  return { ...job, presentStatus: computeJobStatus(job) };
+}
+
+const PASTE_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL'];
+
+/** Rows copied from Excel in the order Item, Colour, Size, Unit, Required, Extra %, Supplier. */
+export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
+  return text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((row) => row.split('\t').map((c) => c.trim()))
+    .filter((c) => c.some(Boolean) && !/^(name of )?item( name)?$/i.test(c[0]))
+    .map(([baseName = '', colour = '', size = '', unit = '', requiredQty = '', wastagePct = '', supplierName = '']) => ({
+      baseName,
+      colour,
+      size,
+      unit: PASTE_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
+      requiredQty: requiredQty.replace(/,/g, ''),
+      wastagePct: wastagePct.replace('%', ''),
+      supplierName,
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -398,7 +669,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
     const items = inc.items.map((it) => {
       const prev = pool.get(it.itemName)?.shift();
       if (!prev) return it;
-      const receivedQty = Math.max(it.receivedQty, prev.receivedQty);
+      const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.receivedQty);
       return {
         ...it,
         id: prev.id,
@@ -406,14 +677,15 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
         deliveredQty: prev.deliveredQty,
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
-        qualityStatus: prev.receivedQty > 0 ? prev.qualityStatus : it.qualityStatus,
+        qualityStatus: prev.receivedQty > 0 || prev.stockEntry ? prev.qualityStatus : it.qualityStatus,
+        stockEntry: prev.stockEntry,
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
         ...(it.locationConfirmed ? {} : { rackNo: prev.rackNo, shelfNo: prev.shelfNo, locationConfirmed: prev.locationConfirmed }),
       };
     });
     const ids = new Set(items.map((it) => it.id));
     // Lines no longer in the workbook are dropped unless the store has already worked on them.
-    const kept = [...pool.values()].flat().filter((it) => it.deliveredQty > 0 || it.locationConfirmed);
+    const kept = [...pool.values()].flat().filter((it) => it.deliveredQty > 0 || it.locationConfirmed || it.stockEntry);
     let n = items.length;
     const unique = [...items, ...kept].map((it, i) => {
       const clash = i < items.length ? items.findIndex((x) => x.id === it.id) !== i : ids.has(it.id);
@@ -423,6 +695,8 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       ...inc,
       id: old.id,
       sewingLine: old.sewingLine || inc.sewingLine,
+      shipmentDate: inc.shipmentDate || old.shipmentDate,
+      ccd: inc.ccd || old.ccd,
       checklistStatus: old.checklistStatus,
       acceptedAt: old.acceptedAt,
       acceptedBy: old.acceptedBy,
@@ -491,17 +765,39 @@ export function migrateV13Racks(saved: { rackId: string; dedicatedBuyer: string;
   });
 }
 
+/** What an import would do, shown before anything is changed. */
+export function importPreview(existing: TrimsJob[], imported: TrimsJob[]) {
+  const known = new Set(existing.map(jobKey));
+  const items = imported.flatMap((j) => j.items);
+  return {
+    newJobs: imported.filter((j) => !known.has(jobKey(j))).length,
+    updatedJobs: imported.filter((j) => known.has(jobKey(j))).length,
+    items: items.length,
+    noQty: items.filter((it) => it.totalOrderQty <= 0).length,
+    overReceived: items.filter((it) => it.totalOrderQty > 0 && it.receivedQty > it.totalOrderQty).length,
+    noShipDate: imported.filter((j) => !j.shipmentDate).length,
+  };
+}
+
 // ---------------------------------------------------------------------------
-// TV dashboard figures (counted in jobs, not items)
+// Dashboard and TV figures (counted in jobs, not items)
 // ---------------------------------------------------------------------------
 
 export type InHouseState = 'IN_HOUSE' | 'PARTIAL' | 'NOT_RECEIVED';
 export type TnaState = 'DONE' | 'LATE' | 'DUE_7' | 'LATER' | 'NO_DATE';
 
-/** In-house = every ordered trims line of the job has been received in full. */
+/** In-house = the checklist is accepted and every ordered trims line has been received in full. */
 export function inHouseState(job: TrimsJob): InHouseState {
   if (!job.items.some((it) => it.receivedQty > 0)) return 'NOT_RECEIVED';
-  return job.items.every((it) => it.receivedQty >= it.totalOrderQty) ? 'IN_HOUSE' : 'PARTIAL';
+  return !checklistDue(job) && shortItems(job).length === 0 ? 'IN_HOUSE' : 'PARTIAL';
+}
+
+export function checklistDue(job: TrimsJob): boolean {
+  return job.checklistStatus !== 'ACCEPTED' || job.items.length === 0;
+}
+
+export function shortItems(job: TrimsJob): TrimsItem[] {
+  return job.items.filter((it) => it.receivedQty < it.totalOrderQty);
 }
 
 export function daysToShip(job: TrimsJob, today: string): number | null {
@@ -516,4 +812,162 @@ export function tnaState(job: TrimsJob, today: string): TnaState {
   if (days === null) return 'NO_DATE';
   if (days < 0) return 'LATE';
   return days <= 7 ? 'DUE_7' : 'LATER';
+}
+
+export interface GroupRow {
+  name: string;
+  jobs: number;
+  orderQty: number;
+  inHouse: number;
+  partial: number;
+  notReceived: number;
+  /** Jobs still not in-house. */
+  pending: number;
+  late: number;
+  checklistDue: number;
+  shortItems: number;
+  noQtyItems: number;
+}
+
+/** "Mr. Zamman" and "Mr.Zamman" in the workbook are the same person. */
+export function personName(raw: string): string {
+  return raw.replace(/^(mr|mrs|ms|md)\.?\s*/i, (_, t: string) => `${t[0].toUpperCase()}${t.slice(1).toLowerCase()}. `).trim();
+}
+
+export function groupJobs(jobs: TrimsJob[], nameOf: (j: TrimsJob) => string, today: string): GroupRow[] {
+  const map = new Map<string, GroupRow>();
+  for (const job of jobs) {
+    const name = nameOf(job) || 'Not given';
+    let g = map.get(name);
+    if (!g) map.set(name, (g = { name, jobs: 0, orderQty: 0, inHouse: 0, partial: 0, notReceived: 0, pending: 0, late: 0, checklistDue: 0, shortItems: 0, noQtyItems: 0 }));
+    const state = inHouseState(job);
+    g.jobs++;
+    g.orderQty += job.orderQty;
+    if (state === 'IN_HOUSE') g.inHouse++;
+    else g.pending++;
+    if (state === 'PARTIAL') g.partial++;
+    if (state === 'NOT_RECEIVED') g.notReceived++;
+    if (tnaState(job, today) === 'LATE') g.late++;
+    if (checklistDue(job)) g.checklistDue++;
+    g.shortItems += shortItems(job).length;
+    g.noQtyItems += job.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+  }
+  return [...map.values()].sort((a, b) => b.jobs - a.jobs || a.name.localeCompare(b.name));
+}
+
+export function storeSummary(jobs: TrimsJob[], gatePasses: GatePass[], today: string) {
+  const all = groupJobs(jobs, () => 'all', today)[0];
+  const byShipDate = (a: TrimsJob, b: TrimsJob) => a.shipmentDate.localeCompare(b.shipmentDate) || a.jobNo.localeCompare(b.jobNo);
+  return {
+    total: jobs.length,
+    orderQty: all?.orderQty ?? 0,
+    inHouse: all?.inHouse ?? 0,
+    partial: all?.partial ?? 0,
+    notReceived: all?.notReceived ?? 0,
+    checklistDue: all?.checklistDue ?? 0,
+    late: all?.late ?? 0,
+    noDate: jobs.filter((j) => tnaState(j, today) === 'NO_DATE').length,
+    qcFail: jobs.filter((j) => j.items.some((it) => it.qualityStatus === 'FAIL')).length,
+    buyers: groupJobs(jobs, (j) => j.buyer, today),
+    merchandisers: groupJobs(jobs, (j) => personName(j.merchandiser), today).sort((a, b) => b.pending - a.pending || b.jobs - a.jobs),
+    urgent: jobs.filter((j) => tnaState(j, today) === 'LATE' || tnaState(j, today) === 'DUE_7').sort(byShipDate),
+    due7: jobs.filter((j) => tnaState(j, today) === 'DUE_7').sort(byShipDate),
+    shipToday: jobs.filter((j) => j.shipmentDate === today),
+    receivedToday: jobs.filter((j) => j.items.some((it) => it.receivedQty > 0 && it.lastUpdated === today)),
+    issuedToday: gatePasses.filter((g) => localDay(new Date(g.issuedAt)) === today),
+  };
+}
+
+export const AGE_BUCKETS = ['0-30 days', '31-60 days', '61-90 days', 'Over 90 days', 'No date'] as const;
+
+/** Lines in stock by the time since goods last arrived; old stock is money standing on a shelf. */
+export function stockAge(jobs: TrimsJob[], today: string): { label: string; lines: number; jobs: number }[] {
+  const out = AGE_BUCKETS.map((label) => ({ label: label as string, lines: 0, jobs: new Set<string>() }));
+  for (const job of jobs) {
+    for (const it of job.items) {
+      if (inStockQty(it) <= 0) continue;
+      const days = it.lastUpdated && /^\d{4}-\d{2}-\d{2}$/.test(it.lastUpdated) ? Math.round((Date.parse(today) - Date.parse(it.lastUpdated)) / 86400000) : null;
+      const b = out[days === null ? 4 : days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : 3];
+      b.lines++;
+      b.jobs.add(job.id);
+    }
+  }
+  return out.map((b) => ({ label: b.label, lines: b.lines, jobs: b.jobs.size })).filter((b) => b.lines > 0 || b.label !== 'No date');
+}
+
+export type TickerTone = 'due' | 'mid' | 'done' | 'info';
+
+export interface TickerLine {
+  tone: TickerTone;
+  label: string;
+  text: string;
+  jobNo?: string;
+}
+
+const plural = (n: number, word: string) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+const TICKER_JOBS = 12;
+
+function itemNames(items: TrimsItem[], max = 2): string {
+  const names = [...new Set(items.map((it) => it.baseName ?? it.itemName))];
+  return names.slice(0, max).join(', ') + (names.length > max ? ` +${names.length - max} more` : '');
+}
+
+/** Store news for the TV, most useful first. */
+export function tickerLines(jobs: TrimsJob[], gatePasses: GatePass[], today: string): TickerLine[] {
+  const s = storeSummary(jobs, gatePasses, today);
+  const lines: TickerLine[] = [];
+  const add = (tone: TickerTone, label: string, text: string, jobNo?: string) => lines.push({ tone, label, text, jobNo });
+  const missing = (j: TrimsJob) => (checklistDue(j) ? 'checklist not received' : `waiting for ${itemNames(shortItems(j))}`);
+
+  if (s.issuedToday.length === 0) add('info', 'Issued today', 'no goods issued yet');
+  s.issuedToday.forEach((g) => add('done', 'Issued today', `Job ${g.jobNo} ${g.buyer}, ${plural(g.lines.length, 'item')}${g.sewingLine ? ` to ${g.sewingLine}` : ''}`, g.jobNo));
+  if (s.receivedToday.length > 0) add('done', 'Received today', s.receivedToday.map((j) => j.jobNo).slice(0, TICKER_JOBS).join(', '));
+  s.shipToday.forEach((j) => add(inHouseState(j) === 'IN_HOUSE' ? 'done' : 'due', 'Ships today', `Job ${j.jobNo} ${j.buyer}, ${inHouseState(j) === 'IN_HOUSE' ? 'trims in-house' : missing(j)}`, j.jobNo));
+
+  const week = s.due7.filter((j) => j.shipmentDate !== today);
+  if (week.length > 0) add('due', 'Urgent', `${plural(week.length, 'job')} shipping within 7 days, trims not in-house`);
+  week.slice(0, TICKER_JOBS).forEach((j) => add('due', 'Urgent', `Job ${j.jobNo} ${j.buyer} ships in ${plural(daysToShip(j, today)!, 'day')}, ${missing(j)}`, j.jobNo));
+
+  const late = s.urgent.filter((j) => tnaState(j, today) === 'LATE');
+  if (late.length > 0) add('due', 'Ship date passed', `${plural(late.length, 'job')} still without all trims`);
+  late.slice(0, TICKER_JOBS).forEach((j) => add('due', 'Ship date passed', `Job ${j.jobNo} ${j.buyer}, ${missing(j)}`, j.jobNo));
+
+  s.merchandisers.filter((m) => m.pending > 0 && m.name !== 'Not given').forEach((m) => add('mid', 'Pending by merchandiser', `${m.name}: ${plural(m.pending, 'job')} not in-house, ${plural(m.shortItems, 'item')} to come`));
+  add(s.checklistDue > 0 ? 'mid' : 'done', 'Checklist due', s.checklistDue > 0 ? plural(s.checklistDue, 'job') : 'none');
+  const noQty = s.buyers.reduce((n, b) => n + b.noQtyItems, 0);
+  if (noQty > 0) add('mid', 'Checklist incomplete', `${plural(noQty, 'item')} without order quantity`);
+  if (s.qcFail > 0) add('due', 'Inspection fail', plural(s.qcFail, 'job'));
+  if (s.noDate > 0) add('mid', 'Ship date missing', plural(s.noDate, 'job'));
+  return lines;
+}
+
+/** Lines received per calendar month, by the last receive date of each line; the last `months` months. */
+export function receivedByMonth(jobs: TrimsJob[], today: string, months = 12): { month: string; lines: number }[] {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7)) - 1;
+  const out = Array.from({ length: months }, (_, i) => {
+    const d = new Date(y, m - (months - 1 - i), 1);
+    return { month: localDay(d).slice(0, 7), lines: 0 };
+  });
+  const byMonth = new Map(out.map((o) => [o.month, o]));
+  jobs.forEach((j) => j.items.forEach((it) => {
+    const o = it.receivedQty > 0 && byMonth.get((it.lastUpdated ?? '').slice(0, 7));
+    if (o) o.lines++;
+  }));
+  return out;
+}
+
+/** Every word must appear somewhere in the job or one of its items. */
+export function matchesSearch(job: TrimsJob, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = [job.jobNo, job.buyer, job.styleNo, job.itemDescription, job.merchandiser, job.sewingLine, ...job.items.flatMap((it) => [it.itemName, it.supplierName, it.rackNo])].join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_REQUESTED', today: string, note = ''): TrimsJob {
+  const next: TrimsJob = status === 'ACCEPTED'
+    ? { ...job, checklistStatus: status, acceptedAt: today, acceptedBy: 'Trims Store', storeReviewNote: undefined, reviewRequestedAt: undefined }
+    : { ...job, checklistStatus: status, storeReviewNote: note, reviewRequestedAt: today, acceptedAt: undefined, acceptedBy: undefined };
+  return { ...next, presentStatus: computeJobStatus(next) };
 }

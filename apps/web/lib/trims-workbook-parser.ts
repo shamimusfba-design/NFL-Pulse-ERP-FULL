@@ -31,7 +31,11 @@ export type PresentJobStatus =
 
 export interface ParsedTrimsItem {
   id: string;
+  /** Full line name shown everywhere: item, colour and size. Build it with composeItemName(). */
   itemName: string;
+  baseName?: string;
+  colour?: string;
+  size?: string;
   category: TrimsCategory;
   unit: TrimsUnit;
   consumption: number;
@@ -53,6 +57,8 @@ export interface ParsedTrimsItem {
   supplierName: string;
   lotBatchNo?: string;
   lastUpdated?: string;
+  /** Set once the store moved this stock in the ERP; CORRECTED means a workbook must not raise the quantity again. */
+  stockEntry?: 'RECEIVED' | 'CORRECTED';
 }
 
 export interface ParsedTrimsChecklistRecord {
@@ -64,6 +70,8 @@ export interface ParsedTrimsChecklistRecord {
   orderQty: number;
   merchandiser: string;
   shipmentDate: string;
+  /** Cargo closing date, the buyer's shipping deadline. */
+  ccd?: string;
   tnaSlot: string;
   sewingLine: string;
   requestDate: string;
@@ -132,6 +140,15 @@ export function parseNumber(val: unknown): number {
   const stripped = s.replace(/[^0-9.-]/g, '');
   const fallback = Number(stripped);
   return Number.isFinite(fallback) ? roundQty(fallback) : 0;
+}
+
+export function composeItemName(base: string, colour = '', size = ''): string {
+  const has = (v: string) => name.toLowerCase().includes(v.toLowerCase());
+  const real = (v: string) => v && v.toLowerCase() !== 'all' && v !== '—';
+  let name = base;
+  if (real(colour) && !has(colour)) name += ` - ${colour}`;
+  if (real(size) && !has(size)) name += ` (${size})`;
+  return name;
 }
 
 function excelSerialToIso(serial: number): string {
@@ -398,13 +415,7 @@ function parseFlatTableSheet(
       }
     }
 
-    let itemName = itemBase;
-    if (colour && colour.toLowerCase() !== 'all' && colour !== '—' && !itemName.toLowerCase().includes(colour.toLowerCase())) {
-      itemName += ` - ${colour}`;
-    }
-    if (size && size.toLowerCase() !== 'all' && size !== '—' && !itemName.toLowerCase().includes(size.toLowerCase())) {
-      itemName += ` (${size})`;
-    }
+    const itemName = composeItemName(itemBase, colour, size);
 
     const requiredQty = parseNumber(getCell(row, map.requiredQty));
     const challanQty = parseNumber(getCell(row, map.challanQty));
@@ -432,6 +443,7 @@ function parseFlatTableSheet(
         orderQty: orderQty || 0,
         merchandiser,
         shipmentDate,
+        ccd: ccd || undefined,
         tnaSlot,
         sewingLine: '',
         requestDate: updateDate || ccd || new Date().toISOString().slice(0, 10),
@@ -466,6 +478,9 @@ function parseFlatTableSheet(
     job.items.push({
       id: `T-IMP-${job.jobNo.replace(/[^a-zA-Z0-9]+/g, '-')}-${itemIdx + 1}`,
       itemName,
+      baseName: itemBase,
+      colour: colour || undefined,
+      size: size || undefined,
       category: classifyTrimsCategory(itemBase),
       unit,
       consumption: job.orderQty > 0 && requiredQty > 0 ? roundQty(requiredQty / job.orderQty) : 1,
@@ -628,13 +643,14 @@ function parseVerticalFormSheet(
       if (unitRaw) lastUnit = normalizeTrimsUnit(unitRaw);
       if (!resolvedBase && reqQty === 0 && recvQty === 0) continue;
 
-      let itemName = resolvedBase;
-      if (colour && colour.toLowerCase() !== 'all' && !itemName.toLowerCase().includes(colour.toLowerCase())) itemName += ` - ${colour}`;
-      if (size && size.toLowerCase() !== 'all' && !itemName.toLowerCase().includes(size.toLowerCase())) itemName += ` (${size})`;
+      const itemName = composeItemName(resolvedBase, colour, size);
 
       current.items.push({
         id: '',
         itemName,
+        baseName: resolvedBase,
+        colour: colour || undefined,
+        size: size || undefined,
         category: classifyTrimsCategory(resolvedBase),
         unit: unitRaw ? normalizeTrimsUnit(unitRaw) : lastUnit,
         consumption: 1,

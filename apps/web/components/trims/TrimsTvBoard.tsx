@@ -14,7 +14,9 @@ import {
   itemLocation,
   localDay,
   shelfKey,
-  tnaState,
+  shortItems,
+  storeSummary,
+  tickerLines,
   type GatePass,
   type InHouseState,
   type ShelfContent,
@@ -22,12 +24,13 @@ import {
   type TrimsItem,
   type TrimsJob,
 } from '../../lib/trims-store';
+import TvTicker from './TvTicker';
 import './tv-board.css';
 
-const STATES: { key: InHouseState; label: string; className: string }[] = [
-  { key: 'IN_HOUSE', label: 'In-house', className: 'is-done' },
-  { key: 'PARTIAL', label: 'Partly in', className: 'is-mid' },
-  { key: 'NOT_RECEIVED', label: 'Not received', className: 'is-due' },
+const STATES: { key: InHouseState; label: string }[] = [
+  { key: 'IN_HOUSE', label: 'In-house' },
+  { key: 'PARTIAL', label: 'Partly in' },
+  { key: 'NOT_RECEIVED', label: 'Not received' },
 ];
 
 interface Props {
@@ -48,37 +51,10 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
   }, []);
   const today = localDay(now);
 
-  const stats = useMemo(() => {
-    const buyers = new Map<string, Record<InHouseState, number>>();
-    const states: Record<InHouseState, number> = { IN_HOUSE: 0, PARTIAL: 0, NOT_RECEIVED: 0 };
-    let late = 0;
-    let due7 = 0;
-    let noDate = 0;
-    for (const job of jobs) {
-      const state = inHouseState(job);
-      states[state]++;
-      const b = buyers.get(job.buyer) ?? { IN_HOUSE: 0, PARTIAL: 0, NOT_RECEIVED: 0 };
-      b[state]++;
-      buyers.set(job.buyer, b);
-      const tna = tnaState(job, today);
-      if (tna === 'LATE') late++;
-      if (tna === 'DUE_7') due7++;
-      if (tna === 'NO_DATE') noDate++;
-    }
-    const total = (b: Record<InHouseState, number>) => b.IN_HOUSE + b.PARTIAL + b.NOT_RECEIVED;
-    return {
-      states,
-      late,
-      due7,
-      noDate,
-      buyers: [...buyers].map(([buyer, b]) => ({ buyer, ...b, total: total(b) })).sort((a, b) => b.total - a.total),
-      receivedToday: jobs.filter((j) => j.items.some((it) => it.receivedQty > 0 && it.lastUpdated === today)).length,
-      issuedToday: new Set(gatePasses.filter((g) => localDay(new Date(g.issuedAt)) === today).map((g) => g.jobNo)).size,
-      waiting: jobs
-        .filter((j) => ['LATE', 'DUE_7', 'LATER'].includes(tnaState(j, today)))
-        .sort((a, b) => a.shipmentDate.localeCompare(b.shipmentDate) || a.jobNo.localeCompare(b.jobNo)),
-    };
-  }, [jobs, gatePasses, today]);
+  const s = useMemo(() => storeSummary(jobs, gatePasses, today), [jobs, gatePasses, today]);
+  const news = useMemo(() => tickerLines(jobs, gatePasses, today), [jobs, gatePasses, today]);
+  const waiting = useMemo(() => [...s.due7, ...s.urgent.filter((j) => !s.due7.includes(j))], [s]);
+  const pending = s.merchandisers.filter((m) => m.pending > 0);
 
   const job = useMemo(() => findJob(jobs, query), [jobs, query]);
   const places = useMemo(() => {
@@ -96,14 +72,15 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
     : [];
 
   const cards: { label: string; value: number; tone?: string; note?: string }[] = [
-    { label: 'Total jobs', value: jobs.length },
-    { label: 'In-house', value: stats.states.IN_HOUSE, tone: 'is-done' },
-    { label: 'Partly in', value: stats.states.PARTIAL, tone: 'is-mid' },
-    { label: 'Not received', value: stats.states.NOT_RECEIVED, tone: 'is-due' },
-    { label: 'T&A late', value: stats.late, tone: 'is-due', note: stats.noDate > 0 ? `${stats.noDate} without ship date` : undefined },
-    { label: 'T&A due in 7 days', value: stats.due7, tone: 'is-mid' },
-    { label: 'Received today', value: stats.receivedToday },
-    { label: 'Issued today', value: stats.issuedToday },
+    { label: 'Total jobs', value: s.total, note: `${fmtNum(s.orderQty)} pcs` },
+    { label: 'In-house', value: s.inHouse, tone: 'is-done' },
+    { label: 'Partly in', value: s.partial, tone: 'is-mid' },
+    { label: 'Not received', value: s.notReceived, tone: 'is-due' },
+    { label: 'T&A late', value: s.late, tone: 'is-due' },
+    { label: 'Due in 7 days', value: s.due7.length, tone: 'is-mid' },
+    { label: 'Checklist due', value: s.checklistDue, tone: 'is-mid' },
+    { label: 'Received today', value: s.receivedToday.length },
+    { label: 'Issued today', value: new Set(s.issuedToday.map((g) => g.jobNo)).size },
   ];
 
   return (
@@ -135,6 +112,24 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
             <span>{c.label}</span>
             <strong>{fmtNum(c.value)}</strong>
             <small>{c.note ?? 'jobs'}</small>
+          </div>
+        ))}
+      </section>
+
+      <section className="tv-buyers" aria-label="Buyers" ref={fx.ref} data-fx={fx['data-fx']}>
+        {s.buyers.map((b, i) => (
+          <div key={b.name} className="tv-buyer">
+            <header><strong>{b.name}</strong><span>{fmtNum(b.orderQty)} pcs</span></header>
+            <dl>
+              <div><dt>Jobs</dt><dd>{b.jobs}</dd></div>
+              <div><dt>In-house</dt><dd className="is-done">{b.inHouse}</dd></div>
+              <div><dt>Balance</dt><dd className={b.pending ? 'is-due' : ''}>{b.pending}</dd></div>
+            </dl>
+            <div className="tv-bar fx-hbar" style={{ '--fx-i': i } as React.CSSProperties}>
+              {b.inHouse > 0 && <i className="is-done" style={{ flexGrow: b.inHouse }} />}
+              {b.partial > 0 && <i className="is-mid" style={{ flexGrow: b.partial }} />}
+              {b.notReceived > 0 && <i className="is-due" style={{ flexGrow: b.notReceived }} />}
+            </div>
           </div>
         ))}
       </section>
@@ -178,7 +173,7 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
           </div>
         </section>
 
-        <aside className="tv-panel" ref={fx.ref} data-fx={fx['data-fx']}>
+        <aside className="tv-panel">
           {job ? (
             <>
               <h3>Job {job.jobNo}</h3>
@@ -213,33 +208,26 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
           ) : (
             <>
               {query.trim() !== '' && <p className="tv-none">No job {query}</p>}
-              <h3>Jobs by buyer</h3>
-              <div className="tv-key">
-                {STATES.map((x) => <span key={x.key}><i className={x.className} />{x.label}</span>)}
-              </div>
-              <div className="tv-bars">
-                {stats.buyers.map((b, i) => (
-                  <div key={b.buyer} className="tv-bar-row">
-                    <span>{b.buyer}</span>
-                    <div className="tv-bar fx-hbar" style={{ '--fx-i': i } as React.CSSProperties}>
-                      {STATES.filter((x) => b[x.key] > 0).map((x) => (
-                        <i key={x.key} className={x.className} style={{ flexGrow: b[x.key] }} title={`${b.buyer} · ${x.label}: ${b[x.key]} jobs`}>{b[x.key]}</i>
-                      ))}
-                    </div>
-                    <b>{b.total}</b>
+              <h3>Pending by merchandiser</h3>
+              <div className="tv-merch">
+                {pending.map((m) => (
+                  <div key={m.name}>
+                    <span>{m.name}</span>
+                    <div><i style={{ width: `${(m.pending / pending[0].pending) * 100}%` }} /></div>
+                    <b>{m.pending}</b>
                   </div>
                 ))}
               </div>
-              <h3>Waiting for trims, by ship date</h3>
+              <h3>Shipment urgent</h3>
               <div className="tv-list">
-                {stats.waiting.map((j) => {
+                {waiting.map((j) => {
                   const days = daysToShip(j, today)!;
-                  const short = j.items.filter((it) => it.receivedQty < it.totalOrderQty).length;
+                  const short = shortItems(j).length;
                   return (
                     <button key={j.id} type="button" className="tv-wait" onClick={() => setQuery(j.jobNo)}>
                       <span><strong>{j.jobNo}</strong> {j.buyer}</span>
-                      <span>{short} {short === 1 ? 'item' : 'items'} short</span>
-                      <b className={days < 0 ? 'is-due' : days <= 7 ? 'is-mid' : ''}>{days < 0 ? `${-days} days late` : `${days} days left`}</b>
+                      <span>{short} {short === 1 ? 'item' : 'items'} due</span>
+                      <b className={days < 0 ? 'is-due' : 'is-mid'}>{days < 0 ? `${-days} days late` : days === 0 ? 'Today' : `${days} days left`}</b>
                     </button>
                   );
                 })}
@@ -248,6 +236,7 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
           )}
         </aside>
       </div>
+      <TvTicker lines={news} onJob={setQuery} />
     </div>
   );
 }
