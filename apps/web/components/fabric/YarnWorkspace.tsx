@@ -237,14 +237,14 @@ function LotPanel({ row, issues, onClose, onDone }: P & { row: Row; issues: Row[
   const parties = [...new Set(issues.map((i) => i.party as string))];
   const [qc, setQc] = useState(row.qcStatus); const [dead, setDead] = useState(row.deadAction || ''); const [note, setNote] = useState('');
   const [ret, setRet] = useState({ party: parties[0] || '', kg: '', reason: '' });
-  const saved = useRef<string[]>([]), sentQc = useRef(''), sentDead = useRef('');
+  const saved = useRef<string[]>([]), sentQc = useRef(''), sentDead = useRef(''); const [ref] = useState(newId);
   return (
     <SidePanel title={`Lot ${row.lotNo}`} onClose={() => (saved.current.length ? onDone(`Lot ${row.lotNo}: ${saved.current.join(', ')}`) : onClose())} onSave={async () => {
       const said = saved.current; // a second try after an error sends only what is not saved yet
       try {
         if (qc !== (sentQc.current || row.qcStatus)) { await post(`/yarn/lots/${row.id}/qc`, { qcStatus: qc }, 'PATCH'); sentQc.current = qc; said.push(`QC ${QC[qc][0].toLowerCase()}`); }
         if (dead && `${dead}|${note}` !== (sentDead.current || `${row.deadAction || ''}|`)) { await post(`/yarn/lots/${row.id}/dead-action`, { action: dead, note: note || undefined }, 'PUT'); sentDead.current = `${dead}|${note}`; if (!said.includes('action saved')) said.push('action saved'); }
-        if (N(ret.kg) > 0) { await post('/yarn/returns', { lotId: row.id, party: ret.party, date: todayDhaka(), kg: N(ret.kg), reason: ret.reason || undefined }); said.push(`${kg(ret.kg)} kg returned`); }
+        if (N(ret.kg) > 0) { await post('/yarn/returns', { lotId: row.id, party: ret.party, date: todayDhaka(), kg: N(ret.kg), reason: ret.reason || undefined, clientRef: ref }); said.push(`${kg(ret.kg)} kg returned`); }
       } catch (e: any) { throw new Error(said.length ? `Saved: ${said.join(', ')}. Not saved: ${e.message}` : e.message); }
       if (!said.length) throw new Error('Nothing changed');
       return onDone(`Lot ${row.lotNo}: ${said.join(', ')}`);

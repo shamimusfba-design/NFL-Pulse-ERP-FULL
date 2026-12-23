@@ -1340,6 +1340,7 @@ model YarnReturn {
   programNo   String?
   kg          Decimal  @db.Decimal(14, 2)
   reason      String?
+  clientRef   String?  @unique
   createdById String
   createdAt   DateTime @default(now())
 }
