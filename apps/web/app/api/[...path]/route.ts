@@ -1,3 +1,4 @@
+import { NEST_API_URL, NEST_CONFIGURED } from '../../../lib/nest';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,8 @@ const knittingExecution = knittingExecutionMasterRaw as any;
 // These are forwarded unchanged (method, body, Authorization header) instead of being answered by the mock data below.
 // Set NEST_API_URL when the API does not run on this machine at the default port.
 const NEST_PREFIXES = [
+  'auth',
+  'production',
   'orders',
   'masters',
   'planning',
@@ -46,22 +49,37 @@ const NEST_PREFIXES = [
   'domain',
   'merch'
 ];
-const NEST_API_URL = (process.env.NEST_API_URL || 'http://127.0.0.1:4000/api').replace(/\/$/, '');
 function isNestPath(pathStr: string) { return NEST_PREFIXES.some((p) => pathStr === p || pathStr.startsWith(p + '/')); }
+const NOT_SAVED = 'This action is not connected to the database yet. Nothing was saved.';
+/** Nest answers a route it does not have with "Cannot POST /api/…"; a 404 with any other message is a real answer (record not found). */
+function isMissingRoute(text: string) { return /"message":"Cannot (GET|POST|PUT|PATCH|DELETE) /.test(text); }
+
+/**
+ * Forwards a request to the NestJS API and returns its answer.
+ * null = only for reads the API has no route for, or when no API address is set and none is running (preview): the sample data below answers.
+ * A write is never answered from sample data: the caller gets an error, so no screen can report a save that did not happen.
+ */
 async function proxyToNest(request: NextRequest, pathStr: string) {
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
   const url = new URL(request.url);
   const headers = new Headers();
   for (const h of ['authorization', 'content-type', 'accept']) { const v = request.headers.get(h); if (v) headers.set(h, v); }
-  const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.text();
+  // Raw bytes: reading the body as text corrupts images and Excel files.
+  const body = isRead ? undefined : await request.arrayBuffer();
+  let res: Response;
   try {
-    const res = await fetch(`${NEST_API_URL}/${pathStr}${url.search}`, { method: request.method, headers, body, cache: 'no-store' });
-    if (res.status !== 404) {
-      return new NextResponse(await res.text(), { status: res.status, headers: { 'content-type': res.headers.get('content-type') || 'application/json' } });
-    }
-    return null;
+    res = await fetch(`${NEST_API_URL}/${pathStr}${url.search}`, { method: request.method, headers, body, cache: 'no-store' });
   } catch {
-    return null;
+    if (isRead && !NEST_CONFIGURED) return null;
+    return NextResponse.json({ message: isRead ? 'The ERP server is not reachable.' : 'The ERP server is not reachable. Nothing was saved.' }, { status: 503 });
   }
+  if (res.status === 404) {
+    const text = await res.text();
+    if (isMissingRoute(text)) return isRead ? null : NextResponse.json({ message: NOT_SAVED }, { status: 501 });
+    return new NextResponse(text, { status: 404, headers: { 'content-type': 'application/json' } });
+  }
+  const type = res.headers.get('content-type') || 'application/json';
+  return new NextResponse(res.status === 204 ? null : await res.arrayBuffer(), { status: res.status, headers: { 'content-type': type } });
 }
 
 let memoryKaizenProjects = [
@@ -6395,7 +6413,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ createdOrders: 2000, message: 'All 2,000 jobs loaded and active' });
   }
 
-  return NextResponse.json({ success: true, message: `Action on ${pathStr} recorded successfully` });
+  return NextResponse.json({ message: NOT_SAVED }, { status: 501 });
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {

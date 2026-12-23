@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { api } from '../lib/api';
+import { api, refreshSession, signOut } from '../lib/api';
 import { displayJobNo } from '../lib/display';
 import { applyUserSettingsToDocument, loadUserSettings } from '../lib/settings';
 import GlobalStickyScrollbar from './GlobalStickyScrollbar';
@@ -42,7 +42,7 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
 
 // Exactly the 18 Department Navigation items in exact requested order
 const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
-  { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'] },
+  { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'] },
   { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
   { id: 'central-planning', name: 'Central Planning', href: '/modules/planning-approvals', matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'] },
@@ -55,15 +55,15 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric', matchPrefixes: ['/modules/finished-fabric'] },
   { id: 'cad', name: 'CAD', href: '/modules/cad', matchPrefixes: ['/modules/cad'] },
   { id: 'technical', name: 'Technical', href: '/modules/technical', matchPrefixes: ['/modules/technical'] },
-  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting', matchPrefixes: ['/modules/cutting'] },
+  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting/entry', matchPrefixes: ['/modules/cutting'] },
   { id: 'printing', name: 'Printing', href: '/modules/printing', matchPrefixes: ['/modules/printing'] },
   { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery', matchPrefixes: ['/modules/embroidery'] },
-  { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing', matchPrefixes: ['/modules/sewing', '/modules/finishing'] },
+  { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'] },
   { id: 'quality', name: 'Garments Quality', href: '/quality', matchPrefixes: ['/quality', '/modules/garment-quality', '/modules/quality-history'] },
   { id: 'ie', name: 'Industrial & Production Engineering', href: '/modules/ie-overview', matchPrefixes: ['/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-reports'] },
   { id: 'mis-it', name: 'MIS & IT', href: '/modules/mis-it', matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/data-import', '/modules/maintenance'] },
   { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access'] },
-  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters', '/modules/shipment'] },
+  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'] },
 ];
 
 // Global Department Top Sub-Navigation configuration
@@ -71,9 +71,10 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
   {
     deptId: 'merchandising',
     deptName: 'Sales & Merchandising',
-    matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'],
+    matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'],
     subItems: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Workflow', href: '/order-workflow' },
       { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
       { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ]
@@ -133,14 +134,25 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     subItems: []
   },
   {
+    deptId: 'cutting',
+    deptName: 'Cutting & Input Management',
+    matchPrefixes: ['/modules/cutting'],
+    subItems: [
+      { name: 'Entry & Balance', href: '/modules/cutting/entry' },
+      { name: 'Cutting Sheet', href: '/modules/cutting' },
+    ]
+  },
+  {
     deptId: 'sewing',
     deptName: 'Sewing & Finishing',
-    matchPrefixes: ['/modules/sewing', '/modules/finishing'],
+    matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'],
     subItems: [
+      { name: 'Production Entry', href: '/modules/sewing/entry' },
       { name: 'Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
       { name: 'Sewing Operations Overview', href: '/modules/sewing' },
       { name: 'Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
+      { name: 'Shipment', href: '/modules/shipment' },
     ]
   },
   {
@@ -185,12 +197,11 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
   {
     deptId: 'hr-compliance',
     deptName: 'HR Admin & Compliance',
-    matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters', '/modules/shipment'],
+    matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'],
     subItems: [
       { name: 'Overview', href: '/modules/hr-admin-compliance' },
       { name: 'Users & Permissions', href: '/modules/administration' },
       { name: 'Masters & Config', href: '/modules/masters' },
-      { name: 'Shipment & Commercial', href: '/modules/shipment' },
     ]
   }
 ];
@@ -209,6 +220,8 @@ const PERSONAS = [
 export default function Shell({ children, title, eyebrow }: { children: React.ReactNode; title: string; eyebrow?: string }) {
   const pathname = usePathname();
   const [user, setUser] = useState<any>(null);
+  /** true when the name and roles came from the server, not from this browser */
+  const [serverUser, setServerUser] = useState(false);
   const [query, setQuery] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
@@ -437,11 +450,11 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
           const pending = data.filter((t: any) => t.status === 'PENDING' || !t.status).length;
           setPendingTasksCount(pending);
         } else {
-          setPendingTasksCount(3);
+          setPendingTasksCount(0);
         }
       })
       .catch(() => {
-        setPendingTasksCount(3);
+        setPendingTasksCount(0);
       });
   }, [pathname]);
 
@@ -470,22 +483,30 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     api('/auth/me').then((data: any) => {
       if (data?.user) {
         setUser(data.user);
-      } else {
-        const storedRole = typeof window !== 'undefined' ? (localStorage.getItem('nos-user-role') || 'ADMIN') : 'ADMIN';
-        setUser({ id: 'u1', name: 'NFL Pulse Admin', email: 'admin@nflpulse.com', roles: [storedRole] });
+        setServerUser(true);
+        // Pages read the role from storage: keep it equal to the server's.
+        try {
+          localStorage.setItem('nos-active-persona-id', data.user.id);
+          localStorage.setItem('nos-user-role', data.user.roles?.includes('ADMIN') ? 'ADMIN' : data.user.roles?.[0] || '');
+        } catch {}
+        return;
       }
-    }).catch(() => {
-      const storedRole = typeof window !== 'undefined' ? (localStorage.getItem('nos-user-role') || 'ADMIN') : 'ADMIN';
-      setUser({ id: 'u1', name: 'NFL Pulse Admin', email: 'admin@nflpulse.com', roles: [storedRole] });
-    });
+      // Preview without a server: show whoever signed in on this browser.
+      try { setUser(JSON.parse(localStorage.getItem('nfl_user') || 'null')); } catch {}
+    }).catch(() => {});
+    // The embedded pages read the token from storage, so keep it fresh before it runs out (15 minutes).
+    const timer = setInterval(refreshSession, 10 * 60 * 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const roles = user?.roles || [];
   const activePersona = PERSONAS.find(p => p.id === activePersonaId) || PERSONAS[0];
+  const shownName: string = (serverUser && user?.name) || activePersona.name;
+  const shownRole = String((serverUser && user?.roles?.[0]) || activePersona.role).replace(/_/g, ' ');
   const isManagementUser = useMemo(() => {
-    const rList = [...(roles || []).map((r: any) => String(r).toUpperCase()), String(user?.role || '').toUpperCase(), String(activePersona?.role || '').toUpperCase()];
+    const rList = [...(roles || []).map((r: any) => String(r).toUpperCase()), String(user?.role || '').toUpperCase(), serverUser ? '' : String(activePersona?.role || '').toUpperCase()];
     return rList.some(r => ['DIRECTOR', 'OWNER', 'MANAGEMENT_HEAD', 'MANAGEMENT', 'ADMIN'].includes(r));
-  }, [roles, user, activePersona]);
+  }, [roles, user, activePersona, serverUser]);
 
   // Active link detection
   const isItemActive = (item: SidebarItem) => {
@@ -614,46 +635,6 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
               );
             })}
 
-            {!query && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await api('/auth/logout').catch(() => {});
-                  } catch {}
-                  try {
-                    localStorage.removeItem('nfl_access_token');
-                    localStorage.removeItem('nfl_refresh_token');
-                    localStorage.removeItem('nfl_user');
-                    localStorage.removeItem('nos_active_persona');
-                    localStorage.removeItem('nos-active-persona-id');
-                    localStorage.removeItem('nos-user-role');
-                  } catch {}
-                  window.location.href = '/login';
-                }}
-                className="nav-link text-nav-link sidebar-logout-btn"
-                style={{
-                  marginTop: '16px',
-                  color: '#ef4444',
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.2)',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '7px 10px',
-                  fontSize: '13px',
-                  fontWeight: 600
-                }}
-                title="Sign out of ERP system"
-              >
-                <span style={{ fontSize: '15px' }}>🚪</span>
-                <span>Sign Out</span>
-              </button>
-            )}
           </div>
         </nav>
 
@@ -736,7 +717,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
               }}
               title="My pending tasks"
             >
-              <span>My pending tasks</span>
+              <span>My tasks</span>
               <span
                 style={{
                   background: pendingTasksCount > 0 ? '#dc2626' : '#64748b',
@@ -767,7 +748,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                 <span style={{ fontSize: '12px', color: '#64748b', marginRight: '6px' }}>🔍</span>
                 <input
                   type="text"
-                  placeholder="Jump to Job # (e.g. 22041, 48093)"
+                  placeholder="Job No"
                   value={jobJumpNo}
                   onChange={(e) => setJobJumpNo(e.target.value)}
                   onKeyDown={(e) => {
@@ -780,7 +761,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                     outline: 'none',
                     background: 'transparent',
                     fontSize: '12px',
-                    width: '185px',
+                    width: '120px',
                     color: 'inherit'
                   }}
                 />
@@ -877,7 +858,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
 
 
 
-            {/* Persona Switcher Dropdown */}
+            {/* Signed-in user: name, role and Sign Out. The role preview list shows only when no server is running. */}
             <div ref={personaRef} style={{ position: 'relative' }}>
               <button
                 type="button"
@@ -893,14 +874,16 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                   cursor: 'pointer'
                 }}
                 onClick={() => setPersonaOpen(!personaOpen)}
-                title="Switch factory persona / role scope"
+                title="Account"
+                aria-label="Account"
+                aria-expanded={personaOpen}
               >
                 <div className="user-avatar" style={{ background: '#2563eb', color: '#fff', width: '24px', height: '24px', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: '11px', fontWeight: 700 }}>
-                  {activePersona.name[0]}
+                  {shownName[0]}
                 </div>
                 <div style={{ textAlign: 'left', lineHeight: 1.1 }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700 }}>{activePersona.name} ▾</div>
-                  <div style={{ fontSize: '9px', color: '#64748b' }}>{activePersona.role}</div>
+                  <div style={{ fontSize: '11px', fontWeight: 700 }}>{shownName} ▾</div>
+                  <div style={{ fontSize: '9px', color: '#64748b' }}>{shownRole}</div>
                 </div>
               </button>
 
@@ -918,10 +901,14 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                   padding: '6px 0',
                   color: '#fff'
                 }}>
-                  <div style={{ padding: '6px 12px', borderBottom: '1px solid #1e293b', fontSize: '10px', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 800 }}>
-                    Switch Factory Persona
-                  </div>
-                  {PERSONAS.map((p) => (
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: 'transparent', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
+                  >
+                    Sign Out
+                  </button>
+                  {!serverUser && PERSONAS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
@@ -947,40 +934,6 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{
-                fontSize: '13px',
-                fontWeight: 650,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                color: '#dc2626',
-                borderColor: '#fca5a5',
-                background: '#fff1f2'
-              }}
-              onClick={async () => {
-                try {
-                  await api('/auth/logout').catch(() => {});
-                } catch {}
-                try {
-                  localStorage.removeItem('nfl_access_token');
-                  localStorage.removeItem('nfl_refresh_token');
-                  localStorage.removeItem('nfl_user');
-                  localStorage.removeItem('nos_active_persona');
-                  localStorage.removeItem('nos-active-persona-id');
-                  localStorage.removeItem('nos-user-role');
-                } catch {}
-                window.location.href = '/login';
-              }}
-              title="Securely sign out and terminate ERP session"
-            >
-              <span>🚪</span>
-              <span className="topbar-signout-label">Sign Out</span>
-            </button>
 
             {/* Theme Day / Night Toggle at Extreme Right Corner */}
             <button

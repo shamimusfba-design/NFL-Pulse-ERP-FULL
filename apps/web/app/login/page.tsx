@@ -83,10 +83,16 @@ export default function LoginPage() {
           const parsed = await res.json().catch(() => null);
           if (res.ok && parsed?.accessToken) {
             data = parsed;
+          } else {
+            // The server answered and refused: never open a session.
+            setLoading(false);
+            setIsUnlocking(false);
+            setError(parsed?.message || 'Invalid email or password');
+            return;
           }
         }
       } catch (networkErr) {
-        // Fallback for static hosting below
+        // Static hosting has no login server: preview session below
       }
 
       // If backend API is not responding with JSON (e.g. Firebase static hosting CDN)
