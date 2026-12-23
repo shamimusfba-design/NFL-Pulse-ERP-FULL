@@ -67,24 +67,27 @@ function addDays(iso: string, delta: number): string {
 const PROCESS_ROWS = [
   { key: 'orderConfirm', label: 'Order Confirm', section: 'MERCH', startField: 'orderConfirmDate', endField: 'orderConfirmDate', toggleKey: null, canOutside: false },
   { key: 'yarnInhouse', label: 'Yarn In-house', section: 'YARN STORE', startField: 'yarnInhouseDate', endField: 'yarnInhouseDate', toggleKey: null, canOutside: false },
-  { key: 'yarnDyeing', label: 'Yarn Dyeing (Y/D)', section: 'YARN DYEING', startField: 'yarnDyeingStart', endField: 'yarnDyeingEnd', toggleKey: 'yarnDyeing', canOutside: true },
+  { key: 'yarnDyeing', label: 'Yarn Dyeing', section: 'YARN DYEING', startField: 'yarnDyeingStart', endField: 'yarnDyeingEnd', toggleKey: 'yarnDyeing', canOutside: true },
   { key: 'knitting', label: 'Knitting (Greige)', section: 'KNITTING', startField: 'knittingStart', endField: 'knittingEnd', toggleKey: 'knitting', canOutside: true },
   { key: 'dyeing', label: 'Dyeing & Finishing', section: 'DYEING', startField: 'dyeingFinishingStart', endField: 'dyeingFinishingEnd', toggleKey: 'dyeing', canOutside: true },
-  { key: 'trimsInhouse', label: 'Trims & Accessories In-house *', section: 'TRIMS STORE', startField: 'trimsInhouseDate', endField: 'trimsInhouseDate', toggleKey: null, canOutside: false },
+  { key: 'trims', label: 'Trims & Accessories In-house *', section: 'TRIMS STORE', startField: 'trimsInhouseDate', endField: 'trimsInhouseDate', toggleKey: null, canOutside: false },
   { key: 'ppSample', label: 'PP Sample Approval', section: 'SAMPLE', startField: 'ppSampleApprovalDate', endField: 'ppSampleApprovalDate', toggleKey: null, canOutside: false },
-  { key: 'fileHandover', label: 'File Handover to Production *', section: 'MERCH / CAD', startField: 'fileHandoverDate', endField: 'fileHandoverDate', toggleKey: null, canOutside: false },
-  { key: 'ppMeeting', label: 'PP Meeting', section: 'QUALITY / IE', startField: 'ppMeetingDate', endField: 'ppMeetingDate', toggleKey: null, canOutside: false },
+  { key: 'file', label: 'File Handover to Production *', section: 'MERCH / CAD', startField: 'fileHandoverDate', endField: 'fileHandoverDate', toggleKey: null, canOutside: false },
+  { key: 'pp', label: 'PP Meeting', section: 'QUALITY / IE', startField: 'ppMeetingDate', endField: 'ppMeetingDate', toggleKey: null, canOutside: false },
   { key: 'testCutting', label: 'Test Cutting / Size Set', section: 'CUTTING', startField: 'testCuttingDate', endField: 'testCuttingDate', toggleKey: null, canOutside: false },
   { key: 'cutting', label: 'Bulk Cutting', section: 'CUTTING', startField: 'cuttingStart', endField: 'cuttingEnd', toggleKey: null, canOutside: false },
   { key: 'printing', label: 'Printing', section: 'PRINTING', startField: 'printingStart', endField: 'printingEnd', toggleKey: 'printing', canOutside: true },
   { key: 'embroidery', label: 'Embroidery', section: 'EMBROIDERY', startField: 'embroideryStart', endField: 'embroideryEnd', toggleKey: 'embroidery', canOutside: true },
-  { key: 'sewing', label: 'Sewing Line Input & Output *', section: 'SEWING', startField: 'sewingStartDate', endField: 'sewingEndDate', toggleKey: null, canOutside: false },
-  { key: 'wash', label: 'Garment Wash', section: 'WASH', startField: 'washStart', endField: 'washEnd', toggleKey: 'wash', canOutside: true },
+  { key: 'sewing', label: 'Sewing Line Input & Output *', section: 'SEWING', startField: 'sewingStartDate', endField: 'sewingEnd', toggleKey: null, canOutside: false },
+  { key: 'garmentWash', label: 'Garment Wash', section: 'WASH', startField: 'garmentWashStart', endField: 'garmentWashEnd', toggleKey: 'wash', canOutside: true },
   { key: 'finishing', label: 'Finishing & Packing', section: 'FINISHING', startField: 'finishingStart', endField: 'finishingEnd', toggleKey: null, canOutside: false },
-  { key: 'finalInspection', label: 'Final Inspection (FRI)', section: 'QUALITY', startField: 'finalInspection', endField: 'finalInspection', toggleKey: null, canOutside: false },
+  { key: 'final', label: 'Final Inspection (FRI)', section: 'QUALITY', startField: 'finalInspection', endField: 'finalInspection', toggleKey: null, canOutside: false },
   { key: 'exFactory', label: 'Ex-Factory', section: 'SHIPMENT', startField: 'exFactoryDate', endField: 'exFactoryDate', toggleKey: null, canOutside: false },
   { key: 'ccd', label: 'Cargo Closing Date (Earliest CCD)', section: 'SHIPMENT', startField: 'cargoClosingDate', endField: 'cargoClosingDate', toggleKey: null, canOutside: false },
 ] as const;
+
+const DATE_FIELDS = [...new Set(PROCESS_ROWS.flatMap((row) => [row.startField, row.endField] as string[]))];
+const QUEUE_SHOWN = 100;
 
 // Heatmap slot helpers
 const SEC_HEAT: Record<string, string> = { KNITTING: 'knitting', DYEING: 'dyeing', PRINTING: 'printing', EMBROIDERY: 'embroidery', CUTTING: 'cutting', SEWING: 'sewing', FINISHING: 'finishing' };
@@ -171,7 +174,7 @@ export default function TaPage() {
       setQueue(list);
       setControlTower(ct);
       if (!selectedOrderId && list[0]?.order?.id) {
-        await selectOrder(list[0].order.id);
+        selectOrder(list[0].order.id);
       }
     } catch (e: any) {
       setError(e.message || 'Failed to load T&A workqueue');
@@ -184,56 +187,21 @@ export default function TaPage() {
     setMessage('');
     try {
       const res = await api(`/planning/ta/orders/${orderId}`);
-      setOrder(res.order);
+      if (!Array.isArray(res?.styles)) throw new Error('The ERP server is not connected');
+      setOrder(res);
+      setReplanReason('');
       const next: Record<string, any> = {};
-      for (const p of res.plans || []) {
-        next[p.styleId] = {
-          styleId: p.styleId,
-          taStatus: p.taStatus,
-          taVersion: p.taVersion,
-          fabricRequiredKg: p.fabricRequiredKg,
-          orderConfirmDate: d(p.orderConfirmDate),
-          yarnInhouseDate: d(p.yarnInhouseDate),
-          yarnDyeingStart: d(p.yarnDyeingStart),
-          yarnDyeingEnd: d(p.yarnDyeingEnd),
-          knittingStart: d(p.knittingStart),
-          knittingEnd: d(p.knittingEnd),
-          dyeingFinishingStart: d(p.dyeingFinishingStart),
-          dyeingFinishingEnd: d(p.dyeingFinishingEnd),
-          trimsInhouseDate: d(p.trimsInhouseDate),
-          ppSampleApprovalDate: d(p.ppSampleApprovalDate),
-          fileHandoverDate: d(p.fileHandoverDate),
-          ppMeetingDate: d(p.ppMeetingDate),
-          testCuttingDate: d(p.testCuttingDate),
-          cuttingStart: d(p.cuttingStart),
-          cuttingEnd: d(p.cuttingEnd),
-          printingStart: d(p.printingStart),
-          printingEnd: d(p.printingEnd),
-          embroideryStart: d(p.embroideryStart),
-          embroideryEnd: d(p.embroideryEnd),
-          sewingStartDate: d(p.sewingStartDate),
-          sewingEndDate: d(p.sewingEndDate),
-          washStart: d(p.washStart),
-          washEnd: d(p.washEnd),
-          finishingStart: d(p.finishingStart),
-          finishingEnd: d(p.finishingEnd),
-          finalInspection: d(p.finalInspection),
-          exFactoryDate: d(p.exFactoryDate),
-          cargoClosingDate: d(p.cargoClosingDate),
-          applicableProcesses: p.applicableProcesses || {
-            yarnDyeing: false,
-            knitting: true,
-            dyeing: true,
-            printing: false,
-            embroidery: false,
-            wash: false,
-          },
-          outsidePlan: p.outsidePlan || {},
+      for (const style of res.styles) {
+        const p = style.planning || {};
+        const has = (field: string) => Boolean(p[field]);
+        next[style.id] = {
+          ...p,
+          ...Object.fromEntries(DATE_FIELDS.map((f) => [f, d(p[f])])),
+          styleId: style.id,
+          applicableProcesses: p.applicableProcesses || { yarnDyeing: has('yarnDyeingStart'), knitting: true, dyeing: true, printing: has('printingStart'), embroidery: has('embroideryStart'), wash: has('garmentWashStart') },
+          outsidePlan: p.outsideProcesses || { printing: { outside: Boolean(p.printOutsidePlan), vendor: p.outsideVendor || '' }, embroidery: { outside: Boolean(p.embroideryOutsidePlan), vendor: p.outsideVendor || '' } },
           actualDates: p.actualDates || {},
           activityTracking: p.activityTracking || {},
-          baselinePlan: p.baselinePlan || null,
-          replanHistory: Array.isArray(p.replanHistory) ? p.replanHistory : [],
-          remarks: p.remarks || '',
         };
       }
       setPlans(next);
@@ -341,64 +309,22 @@ export default function TaPage() {
     });
   }
 
-  function autoCalculateStyle(styleId: string) {
-    const cur = plans[styleId];
-    if (!cur) return;
-    const styleObj = (order?.styles || []).find((s: any) => s.id === styleId);
-    const earliestCcd = firstCcd(styleObj) || cur.cargoClosingDate;
-    if (!earliestCcd) {
-      setError('Cannot calculate: PO CCD date is missing.');
-      return;
+  /** The server works the dates back from the CCD with the factory rules. Approved styles are not changed. */
+  async function autoCalculate() {
+    if (!order) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      await api(`/planning/ta/orders/${order.id}/generate`, { method: 'POST', body: '{}' });
+      await selectOrder(order.id);
+      setMessage('Dates calculated from CCD.');
+      await loadQueue();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
     }
-
-    const ccd = earliestCcd;
-    const exFactory = addDays(ccd, -2);
-    const fri = addDays(exFactory, -3);
-    const finishingEnd = addDays(fri, -1);
-    const finishingStart = addDays(finishingEnd, -7);
-    const sewingEnd = addDays(finishingStart, 0);
-    const sewingStart = addDays(sewingEnd, -12);
-    const cuttingEnd = addDays(sewingStart, -1);
-    const cuttingStart = addDays(cuttingEnd, -6);
-    const testCutting = addDays(cuttingStart, -2);
-    const ppMeeting = addDays(testCutting, -1);
-    const fileHandover = addDays(ppMeeting, -2);
-    const trimsInhouse = addDays(ppMeeting, -3);
-    const ppSample = addDays(fileHandover, -4);
-    const dyeingEnd = addDays(testCutting, -3);
-    const dyeingStart = addDays(dyeingEnd, -7);
-    const knittingEnd = addDays(dyeingStart, -2);
-    const knittingStart = addDays(knittingEnd, -8);
-    const yarnInhouse = addDays(knittingStart, -3);
-    const orderConfirm = addDays(yarnInhouse, -5);
-
-    setPlans((prev) => ({
-      ...prev,
-      [styleId]: {
-        ...cur,
-        cargoClosingDate: ccd,
-        exFactoryDate: exFactory,
-        finalInspection: fri,
-        finishingEnd,
-        finishingStart,
-        sewingEndDate: sewingEnd,
-        sewingStartDate: sewingStart,
-        cuttingEnd,
-        cuttingStart,
-        testCuttingDate: testCutting,
-        ppMeetingDate: ppMeeting,
-        fileHandoverDate: fileHandover,
-        trimsInhouseDate: trimsInhouse,
-        ppSampleApprovalDate: ppSample,
-        dyeingFinishingEnd: dyeingEnd,
-        dyeingFinishingStart: dyeingStart,
-        knittingEnd,
-        knittingStart,
-        yarnInhouseDate: yarnInhouse,
-        orderConfirmDate: orderConfirm,
-      },
-    }));
-    setMessage(`T&A backward schedule auto-calculated from PO CCD (${ccd}) for style.`);
   }
 
   async function save(approve = false) {
@@ -408,29 +334,37 @@ export default function TaPage() {
     setMessage('');
     setOverloadedSlots([]);
     try {
-      const payloadPlans = Object.values(plans).map((p: any) => ({
-        ...p,
-        replanReason: replanReason.trim() || undefined,
-        capacityOverride,
-        overrideReason: capacityOverride ? overrideReason : undefined,
-      }));
-
-      const res = await api(`/planning/ta/orders/${order.id}`, {
-        method: 'POST',
+      const styles = Object.values(plans).map((p: any) => {
+        const applicable = p.applicableProcesses || {};
+        const dates: Record<string, string> = {};
+        for (const row of PROCESS_ROWS) {
+          if (row.toggleKey && !applicable[row.toggleKey]) continue;
+          for (const f of [row.startField, row.endField]) if (p[f]) dates[f] = p[f];
+        }
+        return {
+          styleId: p.styleId,
+          ...dates,
+          applicableProcesses: applicable,
+          outsideProcesses: p.outsidePlan || {},
+          fabricRequiredKg: Number(p.fabricRequiredKg) || undefined,
+          actualDates: p.actualDates,
+          activityTracking: p.activityTracking,
+          remarks: p.remarks || undefined,
+        };
+      });
+      const id = order.id;
+      await api(`/planning/ta/orders/${id}`, {
+        method: 'PUT',
         body: JSON.stringify({
-          plans: payloadPlans,
+          styles,
           approve,
+          capacityOverride,
+          replanReason: replanReason.trim() || undefined,
+          remarks: capacityOverride ? overrideReason.trim() || undefined : undefined,
         }),
       });
-
-      if (res.capacityCheck?.overloadedSlots?.length) {
-        setOverloadedSlots(res.capacityCheck.overloadedSlots);
-      }
-      setMessage(
-        approve
-          ? `T&A approved for ${displayJobNo(order.jobNo)}. Downstream section tasks created & Gantt auto-loaded.`
-          : `T&A saved for ${displayJobNo(order.jobNo)}.`
-      );
+      await selectOrder(id);
+      setMessage(approve ? `${displayJobNo(order.jobNo)}: T&A approved` : `${displayJobNo(order.jobNo)}: T&A saved`);
       setReplanReason('');
       await loadQueue();
     } catch (e: any) {
@@ -646,7 +580,7 @@ export default function TaPage() {
             <span style={{ fontWeight: 700 }}>{d.count} ({pct}%)</span>
           </div>
           <div style={{ marginTop: '6px', paddingTop: '4px', borderTop: '1px solid #1E293B', fontSize: '10.5px', color: '#CBD5E1' }}>
-            Click card to filter workqueue
+            
           </div>
         </div>
       );
@@ -656,8 +590,7 @@ export default function TaPage() {
 
   return (
     <Shell
-      title="2. Time & Action (T&A) Planning Control Tower"
-      eyebrow="Central Planning • Backward Schedule, Plan vs Actual, Critical Path & Follow-up"
+      title="T&A Planning"
     >
       <div className="erp-page-entrance" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Module Header & Sub-Tab Switcher Bar */}
@@ -675,36 +608,14 @@ export default function TaPage() {
             boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                background: 'linear-gradient(135deg, #0284C7, #0369A1)',
-                display: 'grid',
-                placeItems: 'center',
-                color: '#FFFFFF',
-                boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)',
-              }}
-            >
-              <Calendar size={18} />
-            </div>
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F274E', letterSpacing: '-0.01em' }}>
-                Time &amp; Action (T&amp;A) Plan &amp; Control Tower
-              </div>
-</div>
-          </div>
-
           {/* Sub-Tabs Switcher */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', background: '#F1F5F9', padding: '3px', borderRadius: '8px' }}>
             {[
-              { id: 'TNA', label: '1. Bulk T&A Plan', count: queue.length },
-              { id: 'RISK_LIST', label: '2. Critical Path Risks', count: tnaKpis.totalRisks },
-              { id: 'FABRIC_TRIMS', label: '3. Fabric & Trims Follow-up', count: fabricTrimsList.length },
-              { id: 'SAMPLE_PLAN', label: '4. Sample Planning & Quota', count: samplePlanningList.length },
-              { id: 'SHIPMENT_MTG', label: '5. Shipment Meetings', count: shipmentMeetings.length },
+              { id: 'TNA', label: 'T&A Plan', count: queue.length },
+              { id: 'RISK_LIST', label: 'Risks', count: tnaKpis.totalRisks },
+              { id: 'FABRIC_TRIMS', label: 'Fabric & Trims', count: fabricTrimsList.length },
+              { id: 'SAMPLE_PLAN', label: 'Samples', count: samplePlanningList.length },
+              { id: 'SHIPMENT_MTG', label: 'Shipment Meetings', count: shipmentMeetings.length },
             ].map((t) => (
               <button
                 key={t.id}
@@ -826,7 +737,7 @@ export default function TaPage() {
               {tnaKpis.approved} Jobs
             </div>
             <div style={{ fontSize: '11.5px', color: '#047857', fontWeight: 600 }}>
-              Tasks dispathed to mills
+              {tnaKpis.totalJobs ? Math.round((tnaKpis.approved / tnaKpis.totalJobs) * 100) : 0}% of jobs
             </div>
           </div>
 
@@ -951,19 +862,6 @@ export default function TaPage() {
                 T&amp;A Schedule Health &amp; Critical Path Distribution
               </div>
 </div>
-            <span
-              style={{
-                background: '#F0F9FF',
-                color: '#0284C7',
-                border: '1px solid #BAE6FD',
-                padding: '3px 9px',
-                borderRadius: '12px',
-                fontSize: '11px',
-                fontWeight: 650,
-              }}
-            >
-              Interactive Status Bar
-            </span>
           </div>
 
           <div
@@ -1101,7 +999,7 @@ export default function TaPage() {
               </div>
 
               <div style={{ maxHeight: '640px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '2px' }}>
-                {filteredQueue.map((task) => {
+                {filteredQueue.slice(0, QUEUE_SHOWN).map((task) => {
                   const ord = task.order;
                   const styles = ord?.styles || [];
                   const allApproved = styles.length > 0 && styles.every((s: any) => s.sourceMetadata?.planning?.taStatus === 'APPROVED');
@@ -1111,7 +1009,7 @@ export default function TaPage() {
 
                   return (
                     <button
-                      key={task.id}
+                      key={task.orderId}
                       onClick={() => ord?.id && selectOrder(ord.id)}
                       style={{
                         width: '100%',
@@ -1151,7 +1049,7 @@ export default function TaPage() {
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', color: '#94A3B8', marginTop: '4px' }}>
                         <span>{styles.reduce((sum: number, s: any) => sum + Number(s.quantity || 0), 0).toLocaleString()} pcs</span>
-                        <span style={{ color: '#0284C7', fontWeight: 600 }}>CCD: {earliestOrderCcd}</span>
+                        <span style={{ color: '#0284C7', fontWeight: 600 }}>CCD: {fmtDate(earliestOrderCcd) || '—'}</span>
                       </div>
                     </button>
                   );
@@ -1201,7 +1099,7 @@ export default function TaPage() {
                           {order.buyer?.name}
                         </div>
                         <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F274E' }}>
-                          {displayJobNo(order.jobNo)} — T&amp;A Schedule, Actuals &amp; Re-Plan Control
+                          {displayJobNo(order.jobNo)} 
                         </div>
 </div>
 
@@ -1220,7 +1118,7 @@ export default function TaPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          {showBaselineCompare ? 'Hide Baseline v1' : 'Compare vs Baseline v1'}
+                          {showBaselineCompare ? 'Hide baseline' : 'Compare baseline'}
                         </button>
                         <button
                           onClick={() => save(false)}
@@ -1236,7 +1134,7 @@ export default function TaPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          Save Plan / Actuals
+                          Save
                         </button>
                         <button
                           onClick={() => save(true)}
@@ -1252,7 +1150,7 @@ export default function TaPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          Approve T&amp;A &amp; Create Tasks
+                          Approve
                         </button>
                       </div>
                     </div>
@@ -1321,7 +1219,7 @@ export default function TaPage() {
                     const actualDates = p.actualDates || {};
                     const tracking = p.activityTracking || {};
                     const baseline = p.baselinePlan || {};
-                    const cp = style.criticalPathAnalysis || {};
+                    const cp = style.criticalPathSummary || {};
                     const totalLeadDays = diffDays(p.orderConfirmDate, p.exFactoryDate);
 
                     return (
@@ -1355,7 +1253,7 @@ export default function TaPage() {
                                 {Number(style.quantity || 0).toLocaleString()} pcs
                               </span>
                               <span style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', color: '#0284C7', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                                Earliest CCD: {ccd || 'TBD'}
+                                CCD: {fmtDate(ccd) || '—'}
                               </span>
                               <span style={{ background: '#EEF2FF', border: '1px solid #C7D2FE', color: '#4338CA', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', fontWeight: 700 }}>
                                 v{p.taVersion || 1} ({p.taStatus || 'DRAFT'})
@@ -1367,7 +1265,7 @@ export default function TaPage() {
                               )}
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                              {style.itemDescription || 'Garment Style'}
+                              {style.itemDescription}
                             </div>
                           </div>
 
@@ -1384,7 +1282,8 @@ export default function TaPage() {
                             </div>
                             <button
                               type="button"
-                              onClick={() => autoCalculateStyle(style.id)}
+                              onClick={autoCalculate}
+                              disabled={saving || p.taStatus === 'APPROVED'}
                               style={{
                                 padding: '6px 12px',
                                 borderRadius: '6px',
@@ -1396,13 +1295,13 @@ export default function TaPage() {
                                 cursor: 'pointer',
                               }}
                             >
-                              ⚡ Auto-Calculate from CCD
+                              Calculate from CCD
                             </button>
                           </div>
                         </div>
 
                         {/* Critical Path Alert */}
-                        {cp && cp.riskLevel && (
+                        {p.taStatus && cp.riskLevel && (
                           <div
                             style={{
                               padding: '10px 14px',
@@ -1418,13 +1317,31 @@ export default function TaPage() {
                             }}
                           >
                             <div>
-                              <b>Critical Path Status: {cp.riskLevel}</b> · Planned Ex-Factory: {cp.plannedExFactoryDate || p.exFactoryDate} → Projected Ex-Factory: <b>{cp.projectedExFactoryDate || p.exFactoryDate}</b>
+                              <b>{String(cp.riskLevel).replace(/_/g, ' ')}</b> · Planned ex-factory {fmtDate(cp.plannedExFactoryDate || p.exFactoryDate) || '—'} · Projected <b>{fmtDate(cp.projectedExFactoryDate || p.exFactoryDate) || '—'}</b>
                             </div>
                             <div style={{ fontFamily: 'monospace', fontWeight: 700 }}>
-                              {cp.ccdSlipDays > 0 ? `⚠ CCD SLIP: +${cp.ccdSlipDays} DAYS` : '✓ WITHIN EARLIEST CCD'}
+                              {cp.ccdSlipDays > 0 ? `CCD slip +${cp.ccdSlipDays} days` : 'Within CCD'}
                             </div>
                           </div>
                         )}
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                          {PROCESS_ROWS.filter((row) => row.toggleKey).map((row) => {
+                            const key = row.toggleKey as string;
+                            const on = Boolean(proc[key]);
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => toggleProcess(style.id, key, !on)}
+                                style={{ padding: '4px 10px', borderRadius: '14px', fontSize: '11px', fontWeight: 650, cursor: 'pointer', border: `1px solid ${on ? '#0284C7' : '#CBD5E1'}`, background: on ? '#F0F9FF' : '#FFFFFF', color: on ? '#0284C7' : '#64748B' }}
+                              >
+                                {row.label}
+                              </button>
+                            );
+                          })}
+                        </div>
 
                         {/* Process Table */}
                         <div style={{ overflowX: 'auto' }}>
@@ -1464,7 +1381,7 @@ export default function TaPage() {
                                 return (
                                   <tr key={r.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
                                     <td style={{ padding: '6px 8px', fontWeight: 650, color: '#0F274E' }}>
-                                      {idx + 1}. {r.label}
+                                      {r.label.replace(' *', '')}
                                     </td>
                                     <td style={{ padding: '6px 8px' }}>
                                       <span style={{ background: '#F1F5F9', color: '#475569', padding: '1px 6px', borderRadius: '4px', fontSize: '10px' }}>
@@ -1570,7 +1487,8 @@ export default function TaPage() {
                                         type="text"
                                         value={delayReason}
                                         onChange={(e) => setActivityTracking(style.id, r.key, 'delayReason', e.target.value)}
-                                        placeholder="Optional note..."
+                                        placeholder=""
+                                        aria-label="Delay reason"
                                         style={{ width: '130px', padding: '3px 6px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '11px' }}
                                       />
                                     </td>
@@ -1583,6 +1501,16 @@ export default function TaPage() {
                                             onChange={(e) => updateOutside(style.id, r.key, { outside: e.target.checked })}
                                           />
                                           Outside
+                                          {outCfg.outside && (
+                                            <input
+                                              type="text"
+                                              aria-label="Vendor"
+                                              placeholder="Vendor"
+                                              value={outCfg.vendor || ''}
+                                              onChange={(e) => updateOutside(style.id, r.key, { vendor: e.target.value })}
+                                              style={{ width: '100px', padding: '3px 6px', borderRadius: '4px', border: '1px solid #CBD5E1', fontSize: '11px' }}
+                                            />
+                                          )}
                                         </label>
                                       ) : (
                                         <span style={{ fontSize: '10px', color: '#94A3B8' }}>In-house</span>
@@ -1903,14 +1831,13 @@ export default function TaPage() {
               }}
             >
               <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F274E', marginBottom: '8px' }}>
-                Monthly Buyer Sample &amp; Line Allocation
+                Monthly Sample Quota
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #E2E8F0', color: '#64748B', textAlign: 'left' }}>
                     <th style={{ padding: '6px' }}>Buyer</th>
                     <th style={{ padding: '6px' }}>Sample Styles</th>
-                    <th style={{ padding: '6px' }}>Sewing Lines</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1919,9 +1846,6 @@ export default function TaPage() {
                       <td style={{ padding: '6px', fontWeight: 700, color: '#0F274E' }}>{bq.buyer}</td>
                       <td style={{ padding: '6px', color: '#0284C7', fontWeight: 650 }}>
                         {bq.sampleUsedStyles}/{bq.sampleQuotaStyles} Styles
-                      </td>
-                      <td style={{ padding: '6px', color: '#059669', fontWeight: 650 }}>
-                        {bq.allocatedLines}/{bq.monthlyLineQuota} Lines
                       </td>
                     </tr>
                   ))}
@@ -1941,6 +1865,13 @@ export default function TaPage() {
             >
               <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F274E', marginBottom: '8px' }}>
                 Sample TNA &amp; Courier Dispatch
+                <button
+                  type="button"
+                  onClick={() => setEditingSample({ jobNo: order?.jobNo || '', styleNo: order?.styles?.[0]?.styleNo || '', styleId: order?.styles?.length === 1 ? order.styles[0].id : undefined, sampleType: '', sampleQty: '', targetDispatchDate: '', actualDispatchDate: '' })}
+                  style={{ float: 'right', padding: '4px 10px', borderRadius: '5px', border: 'none', background: '#0284C7', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Add sample
+                </button>
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
                 <thead>
@@ -1963,9 +1894,9 @@ export default function TaPage() {
                         <div style={{ fontSize: '10px', color: '#94A3B8' }}>{sp.sampleQty} pcs</div>
                       </td>
                       <td style={{ padding: '6px', fontSize: '11px' }}>
-                        <div style={{ color: '#0284C7', fontWeight: 600 }}>Plan: {sp.targetDispatchDate}</div>
+                        <div style={{ color: '#0284C7', fontWeight: 600 }}>Plan: {fmtDate(sp.targetDispatchDate) || '—'}</div>
                         <div style={{ color: sp.actualDispatchDate ? '#059669' : '#D97706', fontSize: '10px' }}>
-                          Act: {sp.actualDispatchDate || 'Pending'}
+                          Act: {fmtDate(sp.actualDispatchDate) || 'Pending'}
                         </div>
                       </td>
                       <td style={{ padding: '6px', textAlign: 'right' }}>
@@ -2013,18 +1944,13 @@ export default function TaPage() {
                 onClick={() =>
                   setEditingMeeting({
                     meetingDate: new Date().toISOString().slice(0, 10),
-                    jobNo: order?.jobNo || '48061',
-                    styleNo: order?.styles?.[0]?.styleNo || '13251509',
-                    buyer: order?.buyer?.name || 'OVS',
-                    orderQty: 9200,
-                    ccd: '2026-10-22',
-                    projectedDate: '2026-10-23',
+                    styleId: order?.styles?.length === 1 ? order.styles[0].id : undefined,
+                    jobNo: order?.jobNo || '',
+                    styleNo: order?.styles?.[0]?.styleNo || '',
                     bottleneck: '',
                     decision: '',
-                    revisedCommitmentDate: '2026-10-21',
-                    actionItems: [
-                      { owner: 'Section Head', department: 'Sewing', action: 'Allocate overtime to recover schedule', dueDate: '2026-10-15', status: 'OPEN' },
-                    ],
+                    revisedCommitmentDate: '',
+                    actionItems: [],
                   })
                 }
                 style={{
@@ -2056,10 +1982,10 @@ export default function TaPage() {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', paddingBottom: '8px', marginBottom: '8px' }}>
                     <div style={{ fontWeight: 800, color: '#0F274E' }}>
-                      {m.meetingDate} · Job #{m.jobNo} · Style {m.styleNo} ({m.buyer})
+                      {fmtDate(m.meetingDate)} · Job #{m.jobNo} · Style {m.styleNo} ({m.buyer})
                     </div>
                     <div style={{ color: '#0284C7', fontWeight: 650 }}>
-                      Revised Commitment: {m.revisedCommitmentDate || m.ccd}
+                      Revised Commitment: {fmtDate(m.revisedCommitmentDate) || '—'}
                     </div>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
@@ -2191,7 +2117,7 @@ export default function TaPage() {
                   <input
                     type="text"
                     value={editingSample.jobNo}
-                    onChange={(e) => setEditingSample({ ...editingSample, jobNo: e.target.value })}
+                    onChange={(e) => setEditingSample({ ...editingSample, jobNo: e.target.value, styleId: undefined, styleNo: '' })}
                     style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
                   />
                 </div>
@@ -2201,6 +2127,26 @@ export default function TaPage() {
                     type="text"
                     value={editingSample.sampleType}
                     onChange={(e) => setEditingSample({ ...editingSample, sampleType: e.target.value })}
+                    style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', color: '#64748B', marginBottom: '2px' }}>Style No.</label>
+                  <input
+                    type="text"
+                    aria-label="Style No."
+                    value={editingSample.styleNo ?? ''}
+                    onChange={(e) => setEditingSample({ ...editingSample, styleNo: e.target.value, styleId: undefined })}
+                    style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', color: '#64748B', marginBottom: '2px' }}>Qty (pcs)</label>
+                  <input
+                    type="number"
+                    aria-label="Qty (pcs)"
+                    value={editingSample.sampleQty ?? ''}
+                    onChange={(e) => setEditingSample({ ...editingSample, sampleQty: e.target.value })}
                     style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
                   />
                 </div>
@@ -2286,7 +2232,29 @@ export default function TaPage() {
                     <input
                       type="text"
                       value={editingMeeting.jobNo}
-                      onChange={(e) => setEditingMeeting({ ...editingMeeting, jobNo: e.target.value })}
+                      onChange={(e) => setEditingMeeting({ ...editingMeeting, jobNo: e.target.value, styleId: undefined, styleNo: '' })}
+                      style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', color: '#64748B', marginBottom: '2px' }}>Style No.</label>
+                    <input
+                      type="text"
+                      aria-label="Style No."
+                      value={editingMeeting.styleNo ?? ''}
+                      onChange={(e) => setEditingMeeting({ ...editingMeeting, styleNo: e.target.value, styleId: undefined })}
+                      style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', color: '#64748B', marginBottom: '2px' }}>Revised Date</label>
+                    <input
+                      type="date"
+                      aria-label="Revised Date"
+                      value={editingMeeting.revisedCommitmentDate ?? ''}
+                      onChange={(e) => setEditingMeeting({ ...editingMeeting, revisedCommitmentDate: e.target.value })}
                       style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
                     />
                   </div>

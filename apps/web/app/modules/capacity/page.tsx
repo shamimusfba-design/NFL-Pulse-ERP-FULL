@@ -192,7 +192,7 @@ function CapacityPageContent() {
     setMessage('');
     try {
       await api('/planning/capacity/policies', {
-        method: 'POST',
+        method: 'PUT',
         body: JSON.stringify(policies),
       });
       setMessage('Capacity policies and holiday schedule saved. Heatmaps recalculated.');
@@ -328,8 +328,7 @@ function CapacityPageContent() {
 
   return (
     <Shell
-      title="3. Capacity Balancing & Holiday Calendar (Bulk & Sample)"
-      eyebrow="Central Planning • Sunday Weekly Off & Holiday Calendar"
+      title="Capacity & Holidays"
     >
       <div className="erp-page-entrance" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Module Header & Top Control Bar */}
