@@ -105,3 +105,6 @@ export function needsOf(style: { printEmbType?: string | null; sourceMetadata?: 
     emb: both || type.includes('emb') || (!type && sd.embroidery?.applicable === true && Number(sd.embroidery?.requiredQty) > 0),
   };
 }
+
+/** A real calendar date written YYYY-MM-DD; 2026-13-01 and 2026-02-30 are not. */
+export const isDay = (s?: string): s is string => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(Date.parse(s!)) && new Date(s!).toISOString().slice(0, 10) === s;
