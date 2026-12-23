@@ -90,7 +90,9 @@ function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: 
     if (!edit) return;
     const buyer = edit.buyer.trim().toUpperCase();
     const changed = edit.was.shelves.flatMap((x, i) => (edit.plans[i] === x.plannedItems.join(', ') ? [] : [[x.shelfNo, edit.plans[i]] as const]));
-    const ok = await onSave({ buyer: buyer === edit.was.dedicatedBuyer.toUpperCase() ? undefined : buyer, plans: Object.fromEntries(changed) });
+    const sameBuyer = !buyer || buyer === edit.was.dedicatedBuyer.toUpperCase();
+    if (sameBuyer && changed.length === 0) return setEdit(null);
+    const ok = await onSave({ buyer: sameBuyer ? undefined : buyer, plans: Object.fromEntries(changed) });
     if (ok) setEdit(null);
   };
   return (

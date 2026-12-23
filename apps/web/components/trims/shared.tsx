@@ -69,7 +69,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
     if (!q) return [];
     // The exact number comes first, so a scanned 485 never opens 4851.
     const starts = jobs.filter((j) => j.jobNo.toLowerCase().startsWith(q)).sort((a, b) => Number(b.jobNo.toLowerCase() === q) - Number(a.jobNo.toLowerCase() === q));
-    const others = jobs.filter((j) => !starts.includes(j) && `${j.jobNo} ${j.buyer} ${j.styleNo}`.toLowerCase().includes(q));
+    const others = jobs.filter((j) => !j.jobNo.toLowerCase().startsWith(q) && `${j.jobNo} ${j.buyer} ${j.styleNo}`.toLowerCase().includes(q));
     return [...starts, ...others].slice(0, 8);
   }, [jobs, text]);
   useEffect(() => {
