@@ -6,7 +6,7 @@ import { LoadError, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { JOB_COLUMNS, JobRow } from './jobs';
 
-/** All jobs with their stage. ?q= comes from the header search; one exact hit opens the job. */
+/** All jobs with their stage. ?q= comes from the header search box after GO: a single hit, or the exact job no., opens at once. */
 export default function JobsWorkspace({ title = 'Job 360' }: { title?: string }) {
   const router = useRouter();
   const q = (useSearchParams().get('q') || '').trim();

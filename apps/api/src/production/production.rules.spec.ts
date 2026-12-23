@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRow, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process } from './production.rules';
+import { addRow, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
 
 const none = { print: false, emb: false };
 const ledger = (...rows: Array<[Process, number, number?]>) => rows.reduce((t, [process, qty, rejectQty]) => addRow(t, { process, qty, rejectQty }), emptyTotals());
@@ -49,4 +49,9 @@ test('print / embroidery need comes from the order first, then the imported sect
   assert.deepEqual(needsOf({ printEmbType: 'Both' }), { print: true, emb: true });
   assert.deepEqual(needsOf({ printEmbType: 'None', sourceMetadata: { sectionData: { printing: { applicable: true, requiredQty: 5 } } } }), none);
   assert.deepEqual(needsOf({ sourceMetadata: { sectionData: { embroidery: { applicable: true, requiredQty: 5 } } } }), { print: false, emb: true });
+});
+
+test('only real calendar dates are accepted', () => {
+  for (const x of ['2026-12-24', '2028-02-29']) assert.equal(isDay(x), true);
+  for (const x of ['2026-13-01', '2026-02-30', '24-12-2026', '', undefined]) assert.equal(isDay(x), false);
 });

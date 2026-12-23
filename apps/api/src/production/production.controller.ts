@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsI
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
-import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals } from './production.rules';
+import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
 class EntryDto {
   @IsDateString() date!: string;
@@ -58,7 +58,6 @@ const day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 const keyOf = (styleId: string, color: string) => `${styleId}|${color}`;
 /** Today in Dhaka (UTC+6, no daylight saving). */
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
-const isDay = (s?: string): s is string => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
 function styleInfo(s: StyleRow) {
   const colors = new Map<string, number>();

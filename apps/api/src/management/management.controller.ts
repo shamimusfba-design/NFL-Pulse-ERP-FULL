@@ -1,9 +1,9 @@
-import { Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, requireRole } from '../merch/merch.common';
 import { STEPS } from '../merch/merch.rules';
-import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals } from '../production/production.rules';
+import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals, isDay } from '../production/production.rules';
 import { requisitionState } from '../yarn-knit/yk.rules';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
@@ -11,7 +11,6 @@ const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x :
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
-const isDay = (s?: string): s is string => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const add = <K>(m: Map<K, number>, k: K, v: number) => m.set(k, (m.get(k) || 0) + v);
 const tri = (o: any) => n(o?.body) + n(o?.lrib) + n(o?.sj);
 type Fabric = { required: number; dyed: number; delivered: number };
@@ -89,7 +88,8 @@ export class ManagementController {
   @Get('overview')
   async overview(@Req() req: any, @Query('date') date?: string) {
     requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
-    const today = isDay(date) ? date : factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
+    if (date && !isDay(date)) throw new BadRequestException('The date is not valid');
+    const today = date || factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
     const [jobs, trendRows, checks, tasks, store] = await Promise.all([
       this.jobRows(s.ent || {}, today),
