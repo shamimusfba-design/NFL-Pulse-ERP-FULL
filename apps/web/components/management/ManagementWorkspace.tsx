@@ -8,6 +8,7 @@ import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from 
 import { kg, Kpis, LoadError, statusText, Tabs, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { Card, DataGrid } from '../ui';
+import JobsWorkspace from './JobsWorkspace';
 import { JOB_COLUMNS, JobRow, STAGE, STAGE_ORDER } from './jobs';
 import './management.css';
 
@@ -39,6 +40,8 @@ export default function ManagementWorkspace({ title }: { title: string }) {
     const [name, href] = MODULE[t.module] || [t.module, '/my-pending-work'], same = waiting.find((x) => x.name === name);
     if (same) { same.count += t.count; if (t.oldest && (!same.oldest || t.oldest < same.oldest)) same.oldest = t.oldest; } else waiting.push({ name, href, count: t.count, oldest: t.oldest });
   }
+  // The company-wide figures are for management; other staff get the job list.
+  if (/management dashboard is not allowed/i.test(error)) return <JobsWorkspace title={title} />;
   return (
     <Shell title={title}>
       <div className="fl-page">

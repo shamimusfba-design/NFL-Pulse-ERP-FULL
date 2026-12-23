@@ -26,3 +26,5 @@ export function jobStage(j: JobFigures): JobStage {
 }
 /** Days to the cargo closing date; negative = passed. null = no date. */
 export const daysTo = (ccd: string | null, today: string) => (ccd ? Math.round((Date.parse(ccd) - Date.parse(today)) / 864e5) : null);
+/** Who sees the company-wide dashboard; the menu uses the same list. ADMIN always can. */
+export const MANAGEMENT_ROLES = ['MANAGEMENT', 'DIRECTOR', 'OWNER', 'MANAGEMENT_HEAD'];

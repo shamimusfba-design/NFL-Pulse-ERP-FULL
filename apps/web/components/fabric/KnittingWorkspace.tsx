@@ -1,5 +1,5 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -223,7 +223,8 @@ function CapacityPanel({ machines, capacity, onClose, onDone }: P & { machines: 
 
 function ImportPanel({ onClose, onDone }: P) {
   const [book, setBook] = useState<Awaited<ReturnType<typeof readKnitBook>> | null>(null); const [bad, setBad] = useState('');
-  const pick = async (file?: File) => { setBook(null); setBad(''); if (!file) return; try { setBook(await readKnitBook(file)); } catch (e: any) { setBad(e.message); } };
+  const asked = useRef(0);
+  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); if (!file) return; try { const b = await readKnitBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
   return (
     <SidePanel title="Import knitting program" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.program.length)} lines` : 'Save'} extra={<Button type="button" onClick={knitTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/knitting/import', { machines: book!.machines, program: book!.program }); return onDone(`${kg(r.lines)} lines saved, ${kg(r.held)} on hold`); }}>
       <Field label="File" wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => pick(e.target.files?.[0])} /></Field>

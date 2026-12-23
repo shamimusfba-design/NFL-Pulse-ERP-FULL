@@ -1,10 +1,11 @@
-import { Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
+import { actorOf, requireRole } from '../merch/merch.common';
 import { STEPS } from '../merch/merch.rules';
 import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals } from '../production/production.rules';
 import { requisitionState } from '../yarn-knit/yk.rules';
-import { daysTo, jobKey, jobStage } from './management.rules';
+import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -78,8 +79,16 @@ export class ManagementController {
   @Get('ping')
   ping() { return { ok: true }; }
 
+  /** Every job with its stage, for all staff. */
+  @Get('jobs')
+  async jobList() {
+    const ent = await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } });
+    return (await this.jobRows((ent?.data as any) || {}, factoryToday())).map(({ wip, ...j }) => j);
+  }
+
   @Get('overview')
-  async overview(@Query('date') date?: string) {
+  async overview(@Req() req: any, @Query('date') date?: string) {
+    requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
     const today = isDay(date) ? date : factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
     const [jobs, trendRows, checks, tasks, store] = await Promise.all([

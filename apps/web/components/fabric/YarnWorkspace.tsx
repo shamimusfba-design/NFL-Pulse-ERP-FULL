@@ -1,5 +1,5 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -125,17 +125,19 @@ const cleanLines = (lines: LineDraft[]) => { const out = lines.filter((l) => l.c
 function ReqPanel({ counts, row, onClose, onDone }: P & { counts: Row[]; row?: Row }) {
   const [f, setF] = useState({ buyer: row?.buyerName || '', style: row?.styleNo || '', basis: row?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
   const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: '', kg: '' }]);
-  const [back, setBack] = useState(''); const [returning, setReturning] = useState(false);
+  const [back, setBack] = useState(''); const [returning, setReturning] = useState(false); const edited = useRef(false);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const review = row?.state === 'PENDING_STORE'; const locked = Boolean(row) && !review;
   const body = () => ({ buyer: f.buyer || undefined, style: f.style || undefined, basis: f.basis, requiredDate: f.requiredDate || undefined, note: f.note || undefined, lines: cleanLines(lines) });
   const save = async () => {
     if (!row) { const r = await post('/yarn/requisitions', body()); return onDone(`Requisition ${r.reqNo} saved`); }
     if (returning) { await post(`/yarn/requisitions/${row.id}/return`, { note: back }); return onDone(`${row.reqNo} returned`); }
-    await post(`/yarn/requisitions/${row.id}`, body(), 'PUT'); await post(`/yarn/requisitions/${row.id}/approve`); return onDone(`${row.reqNo} approved`);
+    await post(`/yarn/requisitions/${row.id}`, body(), 'PUT'); edited.current = true;
+    try { await post(`/yarn/requisitions/${row.id}/approve`); } catch (e: any) { throw new Error(`The changes are saved, but not approved: ${e.message}`); }
+    return onDone(`${row.reqNo} approved`);
   };
   return (
-    <SidePanel title={row ? row.reqNo : 'Yarn requisition'} onClose={onClose} onSave={locked ? undefined : save} saveLabel={!row ? 'Save' : returning ? 'Return' : 'Approve'} tone={returning ? 'danger' : 'primary'} extra={review && <Button type="button" onClick={() => setReturning(!returning)}>{returning ? 'Back' : 'Return'}</Button>}>
+    <SidePanel title={row ? row.reqNo : 'Yarn requisition'} onClose={() => (edited.current && row ? onDone(`${row.reqNo} changed, not approved`) : onClose())} onSave={locked ? undefined : save} saveLabel={!row ? 'Save' : returning ? 'Return' : 'Approve'} tone={returning ? 'danger' : 'primary'} extra={review && <Button type="button" onClick={() => setReturning(!returning)}>{returning ? 'Back' : 'Return'}</Button>}>
       <Field label="Buyer"><Text value={f.buyer} readOnly={Boolean(row)} maxLength={40} onText={set('buyer')} /></Field>
       <Field label="Style"><Text value={f.style} readOnly={Boolean(row)} maxLength={60} onText={set('style')} /></Field>
       <Field label="Basis"><Pick value={f.basis} disabled={locked} onText={set('basis')} options={[['CONFIRMED', 'Confirmed order'], ['PROJECTED', 'Projected']]} /></Field>
@@ -150,7 +152,7 @@ function PoPanel({ counts, reqs, onClose, onDone }: P & { counts: Row[]; reqs: R
   const [f, setF] = useState({ requisitionId: '', supplier: '', poNo: '', piNo: '', lcNo: '', lcDate: '', eta: '' });
   const [lines, setLines] = useState<LineDraft[]>([{ countCode: '', kg: '' }]);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const pick = (id: string) => { set('requisitionId')(id); const r = reqs.find((x) => x.id === id); if (r) setLines(r.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) }))); };
+  const pick = (id: string) => { set('requisitionId')(id); const r = reqs.find((x) => x.id === id); setLines(r ? r.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: '', kg: '' }]); };
   return (
     <SidePanel title="Yarn purchase order" onClose={onClose} onSave={async () => { await post('/yarn/purchase-orders', { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), supplier: f.supplier, poNo: f.poNo, lines: cleanLines(lines) }); return onDone(`PO ${f.poNo} saved`); }}>
       <Field label="Requisition" wide><Pick value={f.requisitionId} onText={pick} empty="Without requisition" options={reqs.map((r) => [r.id, `${r.reqNo} · ${r.styleNo || r.buyerName || 'Stock'} · ${kg(r.totalKg)} kg`])} /></Field>
@@ -235,12 +237,15 @@ function LotPanel({ row, issues, onClose, onDone }: P & { row: Row; issues: Row[
   const parties = [...new Set(issues.map((i) => i.party as string))];
   const [qc, setQc] = useState(row.qcStatus); const [dead, setDead] = useState(row.deadAction || ''); const [note, setNote] = useState('');
   const [ret, setRet] = useState({ party: parties[0] || '', kg: '', reason: '' });
+  const saved = useRef<string[]>([]), sentQc = useRef('');
   return (
-    <SidePanel title={`Lot ${row.lotNo}`} onClose={onClose} onSave={async () => {
-      const said: string[] = [];
-      if (qc !== row.qcStatus) { await post(`/yarn/lots/${row.id}/qc`, { qcStatus: qc }, 'PATCH'); said.push(`QC ${QC[qc][0].toLowerCase()}`); }
-      if (dead && (dead !== row.deadAction || note)) { await post(`/yarn/lots/${row.id}/dead-action`, { action: dead, note: note || undefined }, 'PUT'); said.push('action saved'); }
-      if (N(ret.kg) > 0) { await post('/yarn/returns', { lotId: row.id, party: ret.party, date: todayDhaka(), kg: N(ret.kg), reason: ret.reason || undefined }); said.push(`${kg(ret.kg)} kg returned`); }
+    <SidePanel title={`Lot ${row.lotNo}`} onClose={() => (saved.current.length ? onDone(`Lot ${row.lotNo}: ${saved.current.join(', ')}`) : onClose())} onSave={async () => {
+      const said = saved.current; // a second try after an error sends only what is not saved yet
+      try {
+        if (qc !== (sentQc.current || row.qcStatus)) { await post(`/yarn/lots/${row.id}/qc`, { qcStatus: qc }, 'PATCH'); sentQc.current = qc; said.push(`QC ${QC[qc][0].toLowerCase()}`); }
+        if (dead && (dead !== row.deadAction || note) && !said.includes('action saved')) { await post(`/yarn/lots/${row.id}/dead-action`, { action: dead, note: note || undefined }, 'PUT'); said.push('action saved'); }
+        if (N(ret.kg) > 0) { await post('/yarn/returns', { lotId: row.id, party: ret.party, date: todayDhaka(), kg: N(ret.kg), reason: ret.reason || undefined }); said.push(`${kg(ret.kg)} kg returned`); }
+      } catch (e: any) { throw new Error(said.length ? `Saved: ${said.join(', ')}. Not saved: ${e.message}` : e.message); }
       if (!said.length) throw new Error('Nothing changed');
       return onDone(`Lot ${row.lotNo}: ${said.join(', ')}`);
     }}>
@@ -259,7 +264,8 @@ function LotPanel({ row, issues, onClose, onDone }: P & { row: Row; issues: Row[
 
 function YarnImport({ onClose, onDone }: P) {
   const [asOf, setAsOf] = useState(todayDhaka()); const [book, setBook] = useState<Awaited<ReturnType<typeof readYarnBook>> | null>(null); const [bad, setBad] = useState('');
-  const pick = async (file?: File) => { setBook(null); setBad(''); if (!file) return; try { setBook(await readYarnBook(file)); } catch (e: any) { setBad(e.message); } };
+  const asked = useRef(0);
+  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); if (!file) return; try { const b = await readYarnBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
   return (
     <SidePanel title="Import yarn stock" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.lots.length)} lots` : 'Save'} extra={<Button type="button" onClick={yarnTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/yarn/import', { asOf, counts: book!.counts, lots: book!.lots }); return onDone(`${kg(r.lotsWithOpening)} lots and ${kg(r.counts)} counts saved`); }}>
       <Field label="Stock date"><Text type="date" required max={todayDhaka()} value={asOf} onText={setAsOf} /></Field>

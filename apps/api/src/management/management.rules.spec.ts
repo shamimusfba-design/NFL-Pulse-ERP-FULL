@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysTo, jobKey, jobStage } from './management.rules';
+import { canAct } from '../merch/merch.rules';
+import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 test('one job is found under every way the departments write it', () => {
   for (const x of ['46804 3rd', 'BS-ONS 46804 3RD', 'BSONS 46804 3rd', ' 46804  3rd ']) assert.equal(jobKey(x), '46804#3');
@@ -24,4 +25,9 @@ test('the stage is the furthest step with an entry', () => {
 });
 test('days to the closing date', () => {
   assert.equal(daysTo('2026-12-30', '2026-12-23'), 7); assert.equal(daysTo('2026-12-20', '2026-12-23'), -3); assert.equal(daysTo(null, '2026-12-23'), null);
+});
+test('the company-wide dashboard is for management only', () => {
+  for (const r of ['ADMIN', 'MANAGEMENT']) assert.equal(canAct([r], MANAGEMENT_ROLES), true);
+  for (const r of ['CAD', 'PLANNING', 'MERCH_BULK', 'SHIPMENT']) assert.equal(canAct([r], MANAGEMENT_ROLES), false);
+  assert.equal(canAct([], MANAGEMENT_ROLES), false);
 });
