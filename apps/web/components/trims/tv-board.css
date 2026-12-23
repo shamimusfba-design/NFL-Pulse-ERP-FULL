@@ -21,7 +21,7 @@
 .tv-map{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
 .tv-side{flex:1;min-height:0;display:flex;gap:6px}
 .tv-side-name{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;font-size:13px;font-weight:700;color:#93c5fd}
-.tv-racks{flex:1;min-width:0;display:flex;gap:5px}
+.tv-racks{container-type:inline-size;flex:1;min-width:0;display:flex;gap:5px}
 .tv-rack{flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding:4px 3px;border:1px solid var(--tv-line);border-top:4px solid var(--buyer);border-radius:6px;background:rgba(255,255,255,.04)}
 .tv-rack.is-dim{opacity:.35}
 .tv-rack.is-hit{border-color:var(--tv-hit);background:rgba(164,217,44,.12)}
@@ -55,6 +55,9 @@
 .tv-line{display:flex;justify-content:space-between;gap:10px;margin-top:3px;font-size:13.5px}
 .tv-line b{white-space:nowrap}
 .tv-board .tv-wait{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;width:100%;padding:6px 4px;border:0;border-bottom:1px solid var(--tv-line);background:transparent;color:#fff;font-size:13px;text-align:left;cursor:pointer}
+/* Too narrow for 18 readable numbers per rack: keep the colours, number only the searched job's shelves. */
+@container(max-width:1150px){.tv-shelf{font-size:0}.tv-shelf.is-hit{font-size:10px}.tv-rack{padding:3px 2px}.tv-rack-name{font-size:13px}.tv-rack-buyer{font-size:9px;text-overflow:clip}}
+@container(max-width:850px){.tv-shelf.is-hit{font-size:0}}
 @media(max-width:1100px){.tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.tv-board{height:auto;min-height:0;overflow:visible}.tv-body{grid-template-columns:minmax(0,1fr)}.tv-map{order:2;overflow-x:auto}.tv-side{flex:none;height:250px;min-width:1500px}.tv-panel{order:1}.tv-list{max-height:420px}}
 @media(max-width:760px){.trims-rack-grid.trims-rack-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}.tv-head{flex-wrap:wrap}.tv-search{order:3;flex:1 1 100%}.tv-full{display:none}.tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
