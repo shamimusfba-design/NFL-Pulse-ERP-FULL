@@ -5,7 +5,7 @@ import workbook from '../data/trims-consolidated-default.json';
 import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
   allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, findJob, formFromJob, groupJobs,
-  inHouseState, inStockQty, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
+  inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
   matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
@@ -157,6 +157,7 @@ test('a job without its checklist counts as checklist due, not in-house', () => 
 
 test('merchandiser names written with and without a space are one person', () => {
   assert.equal(personName('Mr.Zamman'), personName('Mr. Zamman'));
+  assert.deepEqual(['Mrs. Akter', 'MD Karim', 'Mridul'].map(personName), ['Mrs. Akter', 'Md. Karim', 'Mridul']);
 });
 
 test('editing an untouched workbook job changes nothing about its lines', () => {
@@ -198,4 +199,12 @@ test('goods received in the ERP stay when a newer workbook no longer lists them'
   const j = job([item()]);
   const { job: got } = applyReceive(j, { i1: { ...receive, receiveQty: 40, rackNo: '', shelfNo: '' } }, { day: '2026-12-23', challan: '' });
   assert.equal(mergeJobs([got], [job([item({ id: 'x', itemName: 'Elastic' })])])[0].items.length, 2);
+});
+
+test('pasting rows only replaces fully blank lines', () => {
+  const blank = formFromJob(null).lines[0];
+  const pasted = linesFromPaste('Elastic\tWhite', normalizeTrimsUnit);
+  const typed = { ...blank, requiredQty: '40' };
+  assert.deepEqual(insertLines([blank, typed, blank], pasted, 0).map((l) => [l.baseName, l.requiredQty]), [['Elastic', ''], ['', '40']]);
+  assert.deepEqual(insertLines([typed], pasted).map((l) => l.baseName), ['', 'Elastic']);
 });

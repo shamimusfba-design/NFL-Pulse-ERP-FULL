@@ -80,8 +80,8 @@ function TrimsStoreScreen() {
     () => (all ?? []).filter((j) => (!buyer || j.buyer === buyer) && (!merchandiser || (personName(j.merchandiser) || 'Not given') === merchandiser) && matchesSearch(j, search)),
     [all, buyer, merchandiser, search]
   );
-  const buyers = useMemo(() => [...new Set((all ?? []).map((j) => j.buyer))].sort(), [all]);
-  const merchandisers = useMemo(() => [...new Set((all ?? []).map((j) => personName(j.merchandiser) || 'Not given'))].sort(), [all]);
+  const buyers = useMemo(() => [...new Set([...(all ?? []).map((j) => j.buyer), buyer])].filter(Boolean).sort(), [all, buyer]);
+  const merchandisers = useMemo(() => [...new Set([...(all ?? []).map((j) => personName(j.merchandiser) || 'Not given'), merchandiser])].filter(Boolean).sort(), [all, merchandiser]);
   const contents = useMemo(() => buildShelfContents(all ?? []), [all]);
 
   if (!data) return <SkeletonTable rows={10} cols={6} />;

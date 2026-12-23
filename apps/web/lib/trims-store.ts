@@ -631,6 +631,15 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
 
 const PASTE_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL'];
 
+const isBlankLine = (l: JobFormLine) => !l.id && !l.baseName.trim() && !l.colour.trim() && !l.size.trim() && !l.requiredQty.trim() && !l.wastagePct.trim() && !l.supplierName.trim();
+
+/** Puts pasted rows at row `at`, or at the first blank row without it. Only fully blank rows give way. */
+export function insertLines(lines: JobFormLine[], pasted: JobFormLine[], at?: number): JobFormLine[] {
+  const blank = lines.findIndex(isBlankLine);
+  const i = at ?? (blank === -1 ? lines.length : blank);
+  return [...lines.slice(0, i), ...pasted, ...lines.slice(i).filter((l) => !isBlankLine(l))];
+}
+
 /** Rows copied from Excel in the order Item, Colour, Size, Unit, Required, Extra %, Supplier. */
 export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
   return text
@@ -831,7 +840,7 @@ export interface GroupRow {
 
 /** "Mr. Zamman" and "Mr.Zamman" in the workbook are the same person. */
 export function personName(raw: string): string {
-  return raw.replace(/^(mr|mrs|ms|md)\.?\s*/i, (_, t: string) => `${t[0].toUpperCase()}${t.slice(1).toLowerCase()}. `).trim();
+  return raw.trim().replace(/^(mrs|mr|ms|md)(\.\s*|\s+)/i, (_, t: string) => `${t[0].toUpperCase()}${t.slice(1).toLowerCase()}. `).trim();
 }
 
 export function groupJobs(jobs: TrimsJob[], nameOf: (j: TrimsJob) => string, today: string): GroupRow[] {

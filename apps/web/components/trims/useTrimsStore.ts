@@ -84,15 +84,19 @@ export function useTrimsStore(): TrimsStore {
   const [data, setData] = useState<StoreData | null>(null);
   const [saveError, setSaveError] = useState(false);
   const initial = useRef<StoreData | null>(null);
+  const saves = useRef(0);
   const channel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
+        const before = saves.current;
         const saved = await transact(null);
-        if (!saved && !initial.current) initial.current = await firstData();
-        if (alive) setData(saved ?? initial.current);
+        if (saves.current !== before) return void load(); // a save finished meanwhile; this read may be older
+        // Also kept as the starting point should the saved data be cleared while this window is open.
+        initial.current = saved ?? initial.current ?? (await firstData());
+        if (alive) setData(initial.current);
       } catch {
         initial.current ??= await firstData();
         if (!alive) return;
@@ -116,8 +120,11 @@ export function useTrimsStore(): TrimsStore {
   const update = useCallback(async (change: (d: StoreData) => StoreData) => {
     try {
       const next = await transact(initial.current, change);
+      if (!next) throw new Error('No store data to change');
+      saves.current++;
+      initial.current = next;
       setSaveError(false);
-      if (next) setData(next);
+      setData(next);
       channel.current?.postMessage('changed');
       return true;
     } catch {

@@ -74,17 +74,19 @@ export default function LocationView({ data, jobs, update, notify, openItem }: V
       ))}
       {noPlace && <SidePanel title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><Lines lines={unplaced} onItem={openItem} /></SidePanel>}
       {rack && <RackPanel key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (next) => {
-        if (await update((d) => { const racks = d.racks.map((r) => (r.rackId === next.rackId ? next : r)); return { ...d, racks, jobs: allocateJobs(d.jobs, racks) }; })) notify(`${next.rackId} saved`);
+        const ok = await update((d) => { const racks = d.racks.map((r) => (r.rackId === next.rackId ? next : r)); return { ...d, racks, jobs: allocateJobs(d.jobs, racks) }; });
+        if (ok) notify(`${next.rackId} saved`);
+        return ok;
       }} />}
     </div>
   );
 }
 
-function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (r: StoreRack) => Promise<void> }) {
+function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (r: StoreRack) => Promise<boolean> }) {
   const [edit, setEdit] = useState<{ buyer: string; plans: string[] } | null>(null);
   const save = async () => {
     if (!edit) return;
-    await onSave({
+    const ok = await onSave({
       ...rack,
       dedicatedBuyer: edit.buyer.trim().toUpperCase() || rack.dedicatedBuyer,
       shelves: rack.shelves.map((s, i) => {
@@ -93,7 +95,7 @@ function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: 
         return { ...s, plannedItems: plannedItems.length ? plannedItems : ['Nil'], assignedCategory: inferCategoryFromShelfItems(plannedItems) as TrimsCategory };
       }),
     });
-    setEdit(null);
+    if (ok) setEdit(null);
   };
   return (
     <SidePanel

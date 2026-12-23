@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardPaste, Plus, Trash2 } from 'lucide-react';
 import { Alert, Button } from '../ui';
-import { allocateJobs, emptyLine, formFromJob, jobFromForm, linesFromPaste, validateJobForm, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, emptyLine, formFromJob, insertLines, jobFromForm, linesFromPaste, validateJobForm, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
 import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
 import { SidePanel, type ViewProps } from './shared';
 
@@ -31,17 +31,13 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
   const hasStock = (l: JobFormLine) => (job?.items.find((it) => it.id === l.id)?.receivedQty ?? 0) > 0;
 
   // A block copied from Excel fills whole rows from the pasted cell's row down.
-  const paste = (text: string, at: number) => {
+  const paste = (text: string, at?: number) => {
     const pasted = linesFromPaste(text, normalizeTrimsUnit);
-    if (pasted.length === 0) return;
-    const before = form.lines.slice(0, at);
-    const after = form.lines.slice(at).filter((l) => l.id || l.baseName.trim());
-    set({ lines: [...before, ...pasted, ...after] });
+    if (pasted.length > 0) set({ lines: insertLines(form.lines, pasted, at) });
   };
   const pasteButton = async () => {
     try {
-      const text = await navigator.clipboard.readText();
-      paste(text, form.lines.findIndex((l) => !l.id && !l.baseName.trim()) === -1 ? form.lines.length : form.lines.findIndex((l) => !l.id && !l.baseName.trim()));
+      paste(await navigator.clipboard.readText());
     } catch {
       notify('Click an item cell and press Ctrl+V', 'info');
     }
@@ -106,7 +102,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
               if (!/[\t\n]/.test(t.trim())) return;
               e.preventDefault();
               const row = (e.target as HTMLElement).closest('tr');
-              paste(t, row ? row.sectionRowIndex : form.lines.length);
+              paste(t, row?.sectionRowIndex);
             }}
           >
             {form.lines.map((l, i) => {
