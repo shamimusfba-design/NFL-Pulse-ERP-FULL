@@ -186,6 +186,7 @@ model Buyer {
   active    Boolean  @default(true)
   orders    Order[]
   createdAt DateTime @default(now())
+  sampleStyles SampleStyle[]
 }
 
 model Order {
@@ -233,6 +234,8 @@ model Style {
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
   planningRecords   PlanningRecord[]
+  sampleStyle       SampleStyle?
+  jobFiles          JobFile[]
   @@unique([orderId, styleNo])
 }
 
@@ -1112,10 +1115,68 @@ model SampleOrderSheet {
   trimsStatus     String             @default("NOT_STARTED")
   fob             Decimal?           @db.Decimal(12, 4)
   colors          SampleOrderColor[]
+  sampleStyleId   String?
+  sampleStyle     SampleStyle?       @relation(fields: [sampleStyleId], references: [id], onDelete: Cascade)
+  round           Int                @default(1)
+  sentAt          DateTime?          @db.Date
+  sentQty         Int?
+  sentRef         String?
+  result          String? // APPROVED, REVISE
+  resultAt        DateTime?          @db.Date
+  comments        String?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
   @@index([styleNo])
+  @@index([sampleStyleId])
+}
+
+/// One style from the buyer's tech pack to the approved pre-production sample. Its samples are SampleOrderSheet rows.
+model SampleStyle {
+  id             String             @id @default(cuid())
+  buyerId        String
+  buyer          Buyer              @relation(fields: [buyerId], references: [id])
+  subBrand       String?
+  styleNo        String
+  styleName      String?
+  season         String?
+  techPackDate   DateTime?          @db.Date
+  requiredDate   DateTime?          @db.Date
+  rounds         String[] // samples asked before the order: Proto, SMS
+  merchandiserId String?
+  designer       String?
+  designDoneAt   DateTime?          @db.Date
+  decision       String? // ORDER, DROP
+  decisionQty    Int?
+  decisionNote   String?
+  decidedAt      DateTime?          @db.Date
+  styleId        String?            @unique
+  style          Style?             @relation(fields: [styleId], references: [id], onDelete: SetNull)
+  createdById    String
+  sheets         SampleOrderSheet[]
+  files          JobFile[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@index([buyerId, styleNo])
+}
+
+/// Tech pack, artwork, measurement sheet and other papers of a style.
+model JobFile {
+  id             String       @id @default(cuid())
+  sampleStyleId  String?
+  sampleStyle    SampleStyle? @relation(fields: [sampleStyleId], references: [id], onDelete: Cascade)
+  styleId        String?
+  style          Style?       @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  kind           String
+  name           String
+  storedAs       String       @unique
+  mime           String
+  size           Int
+  uploadedById   String
+  uploadedByName String?
+  createdAt      DateTime     @default(now())
+  @@index([sampleStyleId])
+  @@index([styleId])
 }
 
 model SampleOrderColor {

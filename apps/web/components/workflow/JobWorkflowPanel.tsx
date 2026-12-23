@@ -5,18 +5,22 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Badge, Button } from '../ui';
 import '../production/production.css';
+import { Files } from '../sample/Files';
+import { SamplePanel } from '../sample/SamplePanel';
+import type { JobFile, SampleRow } from '../sample/sample';
 import './workflow.css';
 
 export const STEP_LABEL: Record<string, string> = {
-  ORDER: 'Order', CAD: 'CAD', IE: 'IE', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'TNA', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting',
+  ORDER: 'Order', CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'PP sample', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'TNA', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting',
 };
 export const STEP_KEYS = Object.keys(STEP_LABEL);
 export const STEP_TONE: Record<string, 'quiet' | 'info' | 'mid' | 'done' | 'balance'> = { WAIT: 'quiet', READY: 'info', SENT: 'mid', DONE: 'done', REVIEW: 'balance' };
 const STATUS_TEXT: Record<string, string> = { WAIT: 'Not started', READY: 'Due', SENT: 'With Planning', DONE: 'Done', REVIEW: 'Check again' };
-const TNA_LABEL: Record<string, string> = { knit: 'Knitting', dye: 'Dyeing', slack: 'Slack', trims: 'Trims in-house', file: 'File handover', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', emb: 'Embroidery', sew: 'Sewing & finishing', carton: 'Carton', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
+const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
+const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
-type Detail = { style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+type Detail = { can: Record<string, boolean>; files: JobFile[]; sizeSetChecks: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */
@@ -24,19 +28,22 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sample, setSample] = useState<SampleRow | null>(null);
   const load = useCallback(async () => {
-    try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps) throw new Error('The ERP server is not connected'); setD(x); } catch (e: any) { setError(e.message); }
+    try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps || !x.can) throw new Error('The ERP server is not connected'); setD(x); } catch (e: any) { setError(e.message); }
   }, [styleId]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
+  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && !sample && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose, sample]);
 
   const send: Send = async (label, path, body, method = 'POST') => {
     setBusy(true); setError('');
     try { await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }); onChanged(label); await load(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
-  const s = d?.style, w = d?.steps || {}, bulk = `/merch/bulk/jobs/${styleId}`, desk = `/planning/approvals/jobs/${styleId}`;
+  const s = d?.style, w = d?.steps || {}, can = d?.can || {}, bulk = `/merch/bulk/jobs/${styleId}`, desk = `/planning/approvals/jobs/${styleId}`;
   const data = (k: string) => d?.stepData?.[k] || {};
-  const common = { d: d!, busy, send, bulk, desk };
+  const common = { d: d!, busy, send, bulk, desk, reload: load };
+  const openSample = async () => { setBusy(true); setError(''); try { setSample(await api(`/merch/samples/jobs/${styleId}`, { method: 'POST' })); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
+  if (sample) return <SamplePanel key={`${sample.stage}|${sample.state}|${sample.sheets.length}`} row={sample} onClose={() => { setSample(null); load(); }} onDone={(t, row) => { onChanged(t); setSample(row); }} onReload={async () => { const row = await api(`/merch/samples/${sample.id}`); setSample(row); return row; }} />;
 
   return (
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -46,20 +53,22 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
           {error && <Alert tone="danger">{error}</Alert>}
           {d && <>
             <div className="wf-meta">{s.order.buyer?.name} · {fmtNum(s.quantity)} pcs · CCD {fmtDate(s.purchaseOrders?.[0]?.ccd) || '—'}</div>
+            {d.line && <div className="wf-meta">Sewing: {d.line.name} · {fmtDate(d.line.start)} to {fmtDate(d.line.finish)}</div>}
             <div className="wf-steps">{STEP_KEYS.map((k) => <Badge key={k} tone={STEP_TONE[w[k]] || 'quiet'}>{STEP_LABEL[k]}</Badge>)}</div>
-            {w.CAD === 'READY' && <CadForm {...common} />}
-            {w.IE === 'READY' && <IeForm {...common} />}
-            {w.THREAD === 'READY' && <ThreadForm {...common} />}
+            {w.CAD === 'READY' && can.CAD && <CadForm {...common} />}
+            {w.IE === 'READY' && can.IE && <IeForm {...common} />}
+            {w.PP_SAMPLE && w.PP_SAMPLE !== 'DONE' && (can.PP_SAMPLE || w.PP_SAMPLE === 'SENT') && <PpSample {...common} onOpen={openSample} />}
+            {w.THREAD === 'READY' && can.THREAD && <ThreadForm {...common} />}
             {['FABRIC_SHEET', 'TNA'].map((k) => data(k).returned && w[k] === 'READY' && <Alert key={k} tone="warn">{STEP_LABEL[k]} returned: {data(k).returned.reason}</Alert>)}
-            {w.FABRIC_SHEET === 'READY' && <FabricForm {...common} />}
-            {w.FABRIC_SHEET === 'SENT' && <Approval {...common} doc="FABRIC_SHEET" />}
-            {w.TNA === 'READY' && <Section title="TNA"><Button variant="primary" disabled={busy} onClick={() => send('TNA sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button></Section>}
-            {w.TNA === 'SENT' && <Approval {...common} doc="TNA" />}
-            {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && !data('FABRIC_SHEET').release && <ReleaseForm {...common} />}
-            {w.FILE_HANDOVER === 'READY' && <HandoverForm {...common} />}
-            {w.PRE_PRODUCTION === 'READY' && <PreProductionForm {...common} />}
-            {w.SIZE_SET === 'READY' && <NoteForm {...common} title="Size set" button="Size set OK" path={`${bulk}/size-set`} />}
-            {w.PP_MEETING === 'READY' && <NoteForm {...common} title="PP meeting" button="Save meeting" path={`${bulk}/pp-meeting`} withDate />}
+            {w.FABRIC_SHEET === 'READY' && can.FABRIC_SHEET && <FabricForm {...common} />}
+            {w.FABRIC_SHEET === 'SENT' && can.PLANNING && <Approval {...common} doc="FABRIC_SHEET" />}
+            {w.TNA === 'READY' && can.TNA && <Section title="TNA"><Button variant="primary" disabled={busy} onClick={() => send('TNA sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button></Section>}
+            {w.TNA === 'SENT' && can.PLANNING && <Approval {...common} doc="TNA" />}
+            {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} />}
+            {w.FILE_HANDOVER === 'READY' && can.FILE_HANDOVER && <HandoverForm {...common} />}
+            {w.PRE_PRODUCTION === 'READY' && can.PRE_PRODUCTION && <PreProductionForm {...common} />}
+            {w.SIZE_SET === 'READY' && can.SIZE_SET && <SizeSetForm {...common} />}
+            {w.PP_MEETING === 'READY' && can.PP_MEETING && <NoteForm {...common} title="PP meeting" button="Save meeting" path={`${bulk}/pp-meeting`} withDate />}
             {d.stage === 'In production' && <Alert tone="info">All steps are done. The job is in production.</Alert>}
             {d.history.length > 0 && <Section title="History">{d.history.slice(0, 12).map((h, i) => <div key={i} className="wf-hist"><span>{h.action.replace(/^(MERCH_STEP_|MERCH_|PLANNING_)/, '').replace(/_/g, ' ').toLowerCase()}</span><span>{h.by || ''} · {fmtDate(h.at)}</span></div>)}</Section>}
           </>}
@@ -69,7 +78,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   );
 }
 
-type P = { d: Detail; busy: boolean; send: Send; bulk: string; desk: string };
+type P = { d: Detail; busy: boolean; send: Send; bulk: string; desk: string; reload: () => unknown };
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="wf-sec"><h3>{title}</h3>{children}</section>;
 const Num = ({ value, onChange, label, step = 'any' }: { value: string; onChange: (v: string) => void; label: string; step?: string }) => <input className="fl-input fl-num" type="number" min={0} step={step} aria-label={label} placeholder={label} value={value} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => onChange(e.target.value)} />;
 
@@ -96,11 +105,12 @@ function CadForm({ busy, send, bulk }: P) {
   );
 }
 function IeForm({ busy, send, bulk }: P) {
-  const [f, setF] = useState({ smv: '', operations: '', machines: '' });
+  const [f, setF] = useState({ smv: '', operations: '', machines: '' }); const [collected, setCollected] = useState(false);
   return (
     <Section title="IE bulletin">
       <div className="wf-row"><Num label="SMV" value={f.smv} onChange={(v) => setF({ ...f, smv: v })} /><Num label="Operations" step="1" value={f.operations} onChange={(v) => setF({ ...f, operations: v })} /><Num label="Machines" step="1" value={f.machines} onChange={(v) => setF({ ...f, machines: v })} /></div>
-      <Button variant="primary" disabled={busy || !(Number(f.smv) > 0)} onClick={() => send('IE bulletin saved', `${bulk}/ie`, { smv: Number(f.smv), operations: Number(f.operations) || undefined, machines: Number(f.machines) || undefined })}>Save IE</Button>
+      <div className="fl-chips"><button type="button" aria-pressed={collected} onClick={() => setCollected(!collected)}>Sample collected</button></div>
+      <Button variant="primary" disabled={busy || !(Number(f.smv) > 0)} onClick={() => send('IE bulletin saved', `${bulk}/ie`, { smv: Number(f.smv), operations: Number(f.operations) || undefined, machines: Number(f.machines) || undefined, sampleCollected: collected })}>Save IE</Button>
     </Section>
   );
 }
@@ -118,12 +128,14 @@ function FabricForm({ d, busy, send, bulk }: P) {
   const [codes, setCodes] = useState<Record<string, string>>(d.stepData.FABRIC_SHEET?.colorCodes || Object.fromEntries((d.style.breakdowns || []).filter((b: any) => b.colorCode).map((b: any) => [b.color, b.colorCode])));
   const [loss, setLoss] = useState(String(d.stepData.FABRIC_SHEET?.lossPct ?? ''));
   const [note, setNote] = useState(d.stepData.FABRIC_SHEET?.instructions || '');
+  const [finishing, setFinishing] = useState<string[]>(d.stepData.FABRIC_SHEET?.finishing || []);
   return (
     <Section title="Fabric order sheet">
       <div className="wf-meta">Finish fabric {fmtNum(d.stepData.CAD?.finishKg)} kg</div>
       {colours.map((c) => <label key={c} className="wf-row wf-two"><span>{c}</span><input className="fl-input" placeholder="Colour code" value={codes[c] || ''} onChange={(e) => setCodes({ ...codes, [c]: e.target.value })} /></label>)}
       <div className="wf-row"><Num label="Process loss %" value={loss} onChange={setLoss} /><input className="fl-input" placeholder="Instructions" aria-label="Instructions" value={note} onChange={(e) => setNote(e.target.value)} /></div>
-      <Button variant="primary" disabled={busy || loss === ''} onClick={() => send('Fabric order sheet sent to Planning', `${bulk}/fabric-sheet`, { colorCodes: codes, lossPct: Number(loss), instructions: note })}>Send to Planning</Button>
+      <div className="fl-chips" aria-label="Extra finishing">{FABRIC_PROCESSES.map((x) => <button type="button" key={x} aria-pressed={finishing.includes(x)} onClick={() => setFinishing(finishing.includes(x) ? finishing.filter((y) => y !== x) : [...finishing, x])}>{x}</button>)}</div>
+      <Button variant="primary" disabled={busy || loss === ''} onClick={() => send('Fabric order sheet sent to Planning', `${bulk}/fabric-sheet`, { colorCodes: codes, lossPct: Number(loss), instructions: note, finishing })}>Send to Planning</Button>
     </Section>
   );
 }
@@ -140,7 +152,7 @@ function Approval({ d, busy, send, bulk, desk, doc }: P & { doc: 'FABRIC_SHEET' 
   const dirty = JSON.stringify(rows) !== JSON.stringify(x.rows || {});
   return (
     <Section title={isTna ? 'TNA' : 'Fabric order sheet'}>
-      {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%</div>}
+      {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%{x.finishing?.length ? ` · ${x.finishing.join(', ')}` : ''}</div>}
       {isTna && dated.map(([k, r]) => (
         <div key={k} className="wf-row wf-three"><span>{TNA_LABEL[k]}</span>
           <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} start`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value } })} />
@@ -182,12 +194,45 @@ function ReleaseForm({ d, busy, send, desk, bulk }: P) {
     </Section>
   );
 }
-function HandoverForm({ busy, send, bulk }: P) {
+function PpSample({ d, busy, send, bulk, onOpen }: P & { onOpen: () => void }) {
+  const x = d.stepData.PP_SAMPLE || {}, sent = d.steps.PP_SAMPLE === 'SENT';
+  const [skip, setSkip] = useState<string | null>(null);
+  return (
+    <Section title="PP sample">
+      {sent ? <div className="wf-meta">With the buyer since {fmtDate(x.sentAt)}</div> : x.comments && <Alert tone="warn">{x.comments}</Alert>}
+      <div className="wf-actions">{d.can.PP_SAMPLE && <Button variant="primary" disabled={busy} onClick={onOpen}>{sent ? "Buyer's answer" : 'Open PP sample'}</Button>}{!sent && d.can.SKIP_PP && skip === null && <Button disabled={busy} onClick={() => setSkip('')}>Skip</Button>}</div>
+      {skip !== null && !sent && <div className="wf-row wf-two"><input className="fl-input" autoFocus placeholder="Reason" aria-label="Reason" value={skip} onChange={(e) => setSkip(e.target.value)} /><Button disabled={busy || !skip.trim()} onClick={() => send('PP sample skipped', `${bulk}/pp-sample/waive`, { reason: skip })}>Skip PP sample</Button></div>}
+    </Section>
+  );
+}
+const PAPERS: [string, string][] = [['MEASUREMENT', 'Measurement sheet'], ['ARTWORK', 'Artwork'], ['BUYER_COMMENTS', 'Buyer comments'], ['OTHER', 'Other']];
+function HandoverForm({ d, busy, send, bulk, reload }: P) {
   const [on, setOn] = useState<string[]>(DEPARTMENTS);
+  const [paper, setPaper] = useState<string[]>([]);
+  const [fixed, setFixed] = useState(false);
+  const comments = d.stepData.PP_SAMPLE?.comments, needed = PAPERS.filter(([k]) => k === 'MEASUREMENT' || (k === 'ARTWORK' && d.style.printEmbType && d.style.printEmbType !== 'None'));
+  const has = (k: string) => d.files.some((f) => f.kind === k) || paper.includes(k), flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   return (
     <Section title="File handover">
-      <div className="fl-chips">{DEPARTMENTS.map((x) => <button type="button" key={x} aria-pressed={on.includes(x)} onClick={() => setOn(on.includes(x) ? on.filter((y) => y !== x) : [...on, x])}>{x}</button>)}</div>
-      <Button variant="primary" disabled={busy || !on.length} onClick={() => send('File handed over', `${bulk}/file-handover`, { departments: on })}>Hand over</Button>
+      {comments && <><Alert tone="warn">Buyer: {comments}</Alert><div className="fl-chips"><button type="button" aria-pressed={fixed} onClick={() => setFixed(!fixed)}>Comments corrected</button></div></>}
+      <Files files={d.files} owner={{ styleId: d.style.id }} readOnly={!d.can.FILES} kinds={PAPERS} onChange={reload} />
+      <div className="fl-chips">{needed.map(([k, l]) => <button type="button" key={k} disabled={d.files.some((f) => f.kind === k)} aria-pressed={has(k)} onClick={() => setPaper(flip(paper, k))}>{l}{d.files.some((f) => f.kind === k) ? '' : <small>paper copy</small>}</button>)}</div>
+      <div className="fl-chips">{DEPARTMENTS.map((x) => <button type="button" key={x} aria-pressed={on.includes(x)} onClick={() => setOn(flip(on, x))}>{x}</button>)}</div>
+      <Button variant="primary" disabled={busy || !on.length || needed.some(([k]) => !has(k)) || (Boolean(comments) && !fixed)} onClick={() => send('File handed over', `${bulk}/file-handover`, { departments: on, documents: PAPERS.map(([k]) => k).filter(has), commentsDone: fixed })}>Hand over</Button>
+    </Section>
+  );
+}
+function SizeSetForm({ d, busy, send, bulk, reload }: P) {
+  const x = d.stepData.SIZE_SET || {};
+  const [done, setDone] = useState<Record<string, boolean>>(x.checks || {});
+  const [note, setNote] = useState(x.note || '');
+  const all = d.sizeSetChecks.every((k) => done[k]);
+  return (
+    <Section title="Size set">
+      <div className="fl-chips">{d.sizeSetChecks.map((k) => <button type="button" key={k} aria-pressed={!!done[k]} onClick={() => setDone({ ...done, [k]: !done[k] })}>{k}</button>)}</div>
+      <textarea className="fl-input" rows={3} placeholder="Report" aria-label="Report" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+      <Files files={d.files.filter((f) => f.kind === 'SIZE_SET')} owner={{ styleId: d.style.id }} readOnly={!d.can.FILES} kinds={[['SIZE_SET', 'Size set report']]} onChange={reload} />
+      <Button variant="primary" disabled={busy || (all && !note.trim())} onClick={() => send(all ? 'Size set finished' : 'Size set saved', `${bulk}/size-set`, { checks: done, note })}>{all ? 'Finish size set' : 'Save'}</Button>
     </Section>
   );
 }

@@ -126,6 +126,13 @@ export class ProductionController {
     return rows.map(({ style, entryDate, ...r }) => ({ ...r, date: ymd(entryDate), jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo, reversed: reversed.has(r.id) }));
   }
 
+  /** Jobs whose PP meeting is not done. true: bulk cutting must wait. false: an older job, entered before this rule, gets a warning only. */
+  private async ppMeetingDue(tx: Prisma.TransactionClient, styleIds: string[]) {
+    const steps = await tx.merchStep.findMany({ where: { styleId: { in: styleIds }, step: { in: ['ORDER', 'PP_MEETING'] } }, select: { styleId: true, step: true, status: true, data: true } });
+    const strict = new Set(steps.filter((s) => s.step === 'ORDER' && (s.data as any)?.cutAfterPpMeeting).map((s) => s.styleId));
+    return new Map(steps.filter((s) => s.step === 'PP_MEETING' && s.status !== 'DONE').map((s) => [s.styleId, strict.has(s.styleId)] as const));
+  }
+
   /** Saves one or many entries. All rows are saved together, or none. */
   @Post('entries')
   async create(@Body() dto: EntriesDto, @Req() req: any) {
@@ -141,6 +148,7 @@ export class ProductionController {
       await this.lock(tx, ids);
       const totals = await this.totals(tx, ids);
       const rows: Prisma.ProductionEntryCreateManyInput[] = [];
+      const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
       dto.entries.forEach((e, i) => {
         const at = many ? `Row ${i + 1}: ` : '';
@@ -161,6 +169,10 @@ export class ProductionController {
         if (['PRINT_SEND', 'EMB_SEND', 'PRINT_RECEIVE', 'EMB_RECEIVE'].includes(e.process) && (!e.party?.trim() || !e.challanNo?.trim())) return fail('Supplier and challan no. are required');
         if (e.process === 'SHIP' && !e.challanNo?.trim()) return fail('Challan / invoice no. is required');
 
+        if (e.process === 'CUT' && waiting.has(style.id)) {
+          if (waiting.get(style.id)) return fail(`Job ${info.jobNo}: hold the PP meeting before bulk cutting`);
+          warnings.push(`${at}Job ${info.jobNo}: the PP meeting is not recorded`);
+        }
         const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
         if (short) return fail(`Job ${info.jobNo} ${color}. ${short}`);

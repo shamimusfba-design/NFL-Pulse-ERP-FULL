@@ -3,10 +3,12 @@ import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
-import { actorOf, audit, requireRole, toJson } from './merch.common';
-import { canAct, quotaCheck, sampleSheetNo } from './merch.rules';
+import { Prisma } from '@prisma/client';
+import { Actor, actorOf, audit, requireRole, toJson } from './merch.common';
+import { refreshSampleTask } from './sample.common';
+import { canAct, MERCH_ROLES, quotaCheck, sampleSheetNo } from './merch.rules';
 
-const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
+export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 export const SAMPLE_PLANNING = ['SAMPLE'];
 const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
 export const OD_TYPES = ['Offer', 'Development', 'Proto'];
@@ -26,8 +28,8 @@ export async function sampleQuotaUse(prisma: PrismaService, line: string, m: str
   };
 }
 
-class ColorDto { @IsString() @MaxLength(80) color!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
-class SheetDto {
+export class ColorDto { @IsString() @MaxLength(80) color!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
+export class SheetDto {
   @IsString() @MaxLength(60) buyerName!: string;
   @IsOptional() @IsString() @MaxLength(60) subBrand?: string;
   @IsString() @MaxLength(60) styleNo!: string;
@@ -58,6 +60,39 @@ class YarnReqStatusDto { @IsIn(['SENT_TO_PURCHASE', 'PO_ISSUED', 'LC_OPENED', 'I
 const month = (d: Date) => d.toISOString().slice(0, 7);
 const sheetMonth = (s: { createdAt: Date }) => month(s.createdAt);
 
+/** Checks a sample order sheet and the month's quota before saving. */
+export async function checkSheet(prisma: PrismaService, dto: SheetDto) {
+  if (!dto.sampleTypes.length) throw new BadRequestException('Choose the sample type');
+  if (!dto.colors.length) throw new BadRequestException('Add at least one colour with quantity');
+  const needsFabric = dto.sampleTypes.some((t) => ['SMS', 'PP', 'APP'].includes(t));
+  if (needsFabric && !(dto.fabric || []).length) throw new BadRequestException('SMS, PP and APP samples need the fabric details (knitting and dyeing)');
+  const line = dto.subBrand || dto.buyerName, q = await sampleQuotaUse(prisma, line, month(new Date()), dto.sampleTypes);
+  if ((q.od?.over || q.sms?.over) && !dto.overQuota) throw new BadRequestException(`Monthly quota for ${line} is full. Send again with overQuota = true to let Sample Planning decide.`);
+  return q;
+}
+
+/** Saves a sample order sheet and sends it to Sample Planning. link: the style and round it belongs to. */
+export async function createSheet(tx: Prisma.TransactionClient, a: Actor, dto: SheetDto, q: unknown, link: { sampleStyleId?: string; round?: number } = {}) {
+  const count = await tx.sampleOrderSheet.count({ where: { createdAt: { gte: new Date(month(new Date()) + '-01T00:00:00Z') } } });
+  const sheet = await tx.sampleOrderSheet.create({
+    data: {
+      sheetNo: sampleSheetNo(count + 1), buyerName: dto.buyerName, subBrand: dto.subBrand || null, styleNo: dto.styleNo.trim(), styleName: dto.styleName || null,
+      sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, merchandiserId: a.id, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null,
+      ...link, fabric: dto.fabric ? toJson(dto.fabric) : undefined, instructions: dto.instructions || null, createdById: a.id,
+      colors: { create: dto.colors.map((c) => ({ color: c.color.trim(), qty: c.qty })) },
+    },
+    include: { colors: true },
+  });
+  await tx.task.create({ data: { title: `Sample TNA: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerRoleCode: 'SAMPLE' } });
+  // Lab dip, trims, costing and yarn follow the first salesman or PP sample, not a proto or a second round.
+  const extra = !link.sampleStyleId || (link.round === 1 && !dto.sampleTypes.includes('Proto'));
+  for (const t of !extra ? [] : ['Lab dip', 'Trims ordering'].concat(dto.sampleTypes.includes('SMS') ? ['Costing', 'Yarn requisition'] : [])) {
+    await tx.task.create({ data: { title: `${t}: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerUserId: a.id } });
+  }
+  await audit(tx, a, 'SAMPLE_SHEET_CREATED', 'SAMPLE_SHEET', sheet.id, null, { ...dto, overQuota: !!dto.overQuota, quota: q });
+  return sheet;
+}
+
 @Controller('merch/sample')
 @UseGuards(JwtAuthGuard)
 export class SampleMerchController {
@@ -72,7 +107,6 @@ export class SampleMerchController {
     if (a.roles.includes('ADMIN') || a.roles.includes('MERCH_HEAD')) return;
     if ((s.merchandiserId || s.createdById) !== a.id) throw new ForbiddenException('Only the sheet merchandiser, merchandising head or admin can change this sheet');
   }
-  private quotaUse(line: string, m: string, types: string[]) { return sampleQuotaUse(this.prisma, line, m, types); }
 
   @Get('sheets')
   async list(@Req() req: any, @Query('status') status?: string, @Query('buyer') buyer?: string, @Query('q') q?: string) {
@@ -88,7 +122,7 @@ export class SampleMerchController {
   async quota(@Query('month') m?: string) {
     const mm = m && /^\d{4}-\d{2}$/.test(m) ? m : month(new Date());
     const quotas = await this.prisma.sampleQuota.findMany({ where: { month: mm }, orderBy: { line: 'asc' } });
-    return Promise.all(quotas.map(async (q) => ({ ...q, used: await this.quotaUse(q.line, mm, ['Development', 'SMS']) })));
+    return Promise.all(quotas.map(async (q) => ({ ...q, used: await sampleQuotaUse(this.prisma, q.line, mm, ['Development', 'SMS']) })));
   }
 
   @Put('quota')
@@ -104,37 +138,14 @@ export class SampleMerchController {
   @Post('sheets')
   async create(@Body() dto: SheetDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, SAMPLE_MERCH, 'Sample order entry');
-    if (!dto.sampleTypes.length) throw new BadRequestException('Choose the sample type');
-    if (!dto.colors.length) throw new BadRequestException('Add at least one colour with quantity');
-    const needsFabric = dto.sampleTypes.some((t) => ['SMS', 'PP', 'APP'].includes(t));
-    if (needsFabric && !(dto.fabric || []).length) throw new BadRequestException('SMS, PP and APP samples need the fabric details (knitting and dyeing)');
-    const line = dto.subBrand || dto.buyerName;
-    const q = await this.quotaUse(line, month(new Date()), dto.sampleTypes);
-    if ((q.od?.over || q.sms?.over) && !dto.overQuota) throw new BadRequestException(`Monthly quota for ${line} is full. Send again with overQuota = true to let Sample Planning decide.`);
-    return this.prisma.$transaction(async (tx) => {
-      const count = await tx.sampleOrderSheet.count({ where: { createdAt: { gte: new Date(month(new Date()) + '-01T00:00:00Z') } } });
-      const sheet = await tx.sampleOrderSheet.create({
-        data: {
-          sheetNo: sampleSheetNo(count + 1), buyerName: dto.buyerName, subBrand: dto.subBrand || null, styleNo: dto.styleNo.trim(), styleName: dto.styleName || null,
-          sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, merchandiserId: a.id, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null,
-          fabric: dto.fabric ? toJson(dto.fabric) : undefined, instructions: dto.instructions || null, createdById: a.id,
-          colors: { create: dto.colors.map((c) => ({ color: c.color.trim(), qty: c.qty })) },
-        },
-        include: { colors: true },
-      });
-      await tx.task.create({ data: { title: `Sample TNA: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerRoleCode: 'SAMPLE' } });
-      for (const t of ['Lab dip', 'Trims ordering'].concat(dto.sampleTypes.includes('SMS') ? ['Costing', 'Yarn requisition'] : [])) {
-        await tx.task.create({ data: { title: `${t}: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerUserId: a.id } });
-      }
-      await audit(tx, a, 'SAMPLE_SHEET_CREATED', 'SAMPLE_SHEET', sheet.id, null, { ...dto, overQuota: !!dto.overQuota, quota: q });
-      return sheet;
-    });
+    const q = await checkSheet(this.prisma, dto);
+    return this.prisma.$transaction((tx) => createSheet(tx, a, dto, q));
   }
 
   @Put('sheets/:id')
   async resubmit(@Param('id') id: string, @Body() dto: SheetDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, SAMPLE_MERCH, 'Sample order sheet');
-    const s = await this.loadSheet(id); this.assertOwner(a, s);
+    const a = actorOf(req), s = await this.loadSheet(id);
+    requireRole(a, s.sampleStyleId ? MERCH_ROLES : SAMPLE_MERCH, 'Sample order sheet'); this.assertOwner(a, s); // the PP sample is ordered by the bulk merchandiser
     if (s.status !== 'RETURNED') throw new BadRequestException('Only a returned sheet can be edited and sent again');
     return this.prisma.$transaction(async (tx) => {
       await tx.sampleOrderColor.deleteMany({ where: { sheetId: id } });
@@ -145,6 +156,7 @@ export class SampleMerchController {
       });
       await tx.task.create({ data: { title: `Sample TNA: ${after.sheetNo} / ${after.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerRoleCode: 'SAMPLE' } });
       await audit(tx, a, 'SAMPLE_SHEET_RESUBMITTED', 'SAMPLE_SHEET', id, { status: s.status, reason: s.returnReason }, { status: 'TNA_PENDING' });
+      await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Returned by Sample Planning:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
       return after;
     });
   }
@@ -161,6 +173,7 @@ export class SampleMerchController {
       const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), plannedDelivery: new Date(dto.plannedDelivery) } });
       await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
       await audit(tx, a, 'SAMPLE_TNA_APPROVED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery });
+      if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
       return after;
     });
   }
@@ -176,6 +189,7 @@ export class SampleMerchController {
       await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
       await tx.task.create({ data: { title: `Returned by Sample Planning: ${s.sheetNo} / ${s.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerUserId: s.merchandiserId || s.createdById } });
       await audit(tx, a, 'SAMPLE_SHEET_RETURNED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'RETURNED', reason: dto.reason });
+      if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
       return after;
     });
   }

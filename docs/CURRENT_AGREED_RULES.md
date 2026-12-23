@@ -86,3 +86,14 @@ This document captures the current confirmed design rules so future implementati
 ## Demo data
 - Demo jobs use 990001–990050 and are tagged as demo data.
 - Admin can load/reset or delete all demo jobs without targeting real orders.
+
+## Order of work, tech pack to bulk cutting (told by the factory, 2026-12-24)
+1. Tech pack received → design → **proto sample** (made again until the buyer approves) → **salesman sample** → the buyer orders or drops the style → PO.
+2. PO entry or import opens three jobs at once: CAD (consumption), IE (collect the sample, operation breakdown) and the **PP sample**.
+3. CAD done → merchandiser makes the fabric order sheet. Sheet with Planning and IE bulletin done → Planning makes the T&A, with extra finishing (AOP, peach, brush), sewing line, floor and factory.
+4. Fabric order sheet, T&A and PP sample approved → file handover with measurement sheet and artwork, corrected by the buyer's comments.
+5. Pre-production → size set (test cutting, print / embroidery, sewing, finishing, report) → PP meeting → bulk cutting.
+- There is one T&A per style. The order workflow and the T&A screen show the same dates.
+- Code: `sample.rules.ts` (samples), `NEEDS` in `merch.rules.ts` (order workflow).
+
+Assumed, not confirmed yet: thread consumption follows the IE bulletin and holds only the PP meeting; knitting and dyeing may start before the PP meeting; every buyer has the same samples (each style can leave one out, the merchandising head can skip the PP sample); T&A dates are planned back from the shipment.

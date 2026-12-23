@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { OrderImportPreview } from './order-import.types';
 import { validateImportedStyles } from './parser-utils';
 import { resolveJobNumber } from '../job-number';
+import { ensureWorkflow } from '../merch/merch.common';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
@@ -126,16 +127,15 @@ export async function persistImportedOrder(args: {
       },
     });
 
-    const [ieUser, cadUser, planningUser] = await Promise.all([
+    const [ieUser, cadUser] = await Promise.all([
       tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'IE' } } } } }),
       tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }),
-      tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'PLANNING' } } } } }),
     ]);
     await tx.task.createMany({ data: [
       ...order.styles.map((style) => ({ title: `Complete IE / Operation Bulletin for ${jobNo} / ${style.styleNo}`, module: 'IE', entityType: 'STYLE', entityId: style.id, orderId: order.id, ownerUserId: ieUser?.id, ownerRoleCode: 'IE', priority: 'HIGH' as const })),
       { title: `CAD consumption required for ${jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cadUser?.id, ownerRoleCode: 'CAD', priority: 'HIGH' },
-      { title: `Generate / approve T&A for ${jobNo}`, module: 'T&A', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: planningUser?.id, ownerRoleCode: 'PLANNING', priority: 'HIGH' },
     ] });
+    for (const style of order.styles) await ensureWorkflow(tx, { id: userId, roles: [] }, { ...style, order, merchSteps: [] }, true);
     await tx.auditLog.create({
       data: {
         userId,

@@ -62,7 +62,7 @@ test('buildTaRows and scheduleFromCcd include Test Cutting / Size Set before bul
   const cutIdx = keys.indexOf('cutting');
 
   assert.ok(testCutIdx > -1, 'testCutting row must exist in T&A');
-  assert.ok(ppIdx < testCutIdx && testCutIdx < cutIdx, 'testCutting must be sequenced between PP Meeting and Bulk Cutting');
+  assert.ok(testCutIdx < ppIdx && ppIdx < cutIdx, 'size set comes before the PP meeting, and the PP meeting before bulk cutting');
 
   const plan = scheduleFromCcd(style, new Date('2026-06-01T00:00:00Z'));
   assert.ok(plan.testCuttingDate, 'scheduleFromCcd must populate testCuttingDate');

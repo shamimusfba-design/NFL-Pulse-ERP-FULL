@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf, ensureWorkflow } from './merch/merch.common';
 import { resolveJobNumber } from './job-number';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
@@ -371,16 +372,15 @@ export class OrdersController {
         include: { buyer: true, factory: true, styles: { include: { breakdowns: true, purchaseOrders: true } } },
       });
 
-      const [ieUser, cadUser, planningUser] = await Promise.all([
+      const [ieUser, cadUser] = await Promise.all([
         tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'IE' } } } } }),
         tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }),
-        tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'PLANNING' } } } } }),
       ]);
       await tx.task.createMany({ data: [
         ...order.styles.map((style) => ({ title: `Complete IE / Operation Bulletin for ${job.jobNo} / ${style.styleNo}`, module: 'IE', entityType: 'STYLE', entityId: style.id, orderId: order.id, ownerUserId: ieUser?.id, ownerRoleCode: 'IE', priority: 'HIGH' as const })),
         { title: `CAD consumption required for ${job.jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cadUser?.id, ownerRoleCode: 'CAD', priority: 'HIGH' },
-        { title: `Generate / approve T&A for ${job.jobNo}`, module: 'T&A', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: planningUser?.id, ownerRoleCode: 'PLANNING', priority: 'HIGH' },
       ] });
+      for (const style of order.styles) await ensureWorkflow(tx, actorOf(req), { ...style, order, merchSteps: [] }, true);
       await tx.auditLog.create({
         data: { userId: req.user.id, action: 'ORDER_CREATED', entityType: 'ORDER', entityId: order.id, after: toPrismaJson({ jobNo: job.jobNo, totalQty, jobType: job.jobType, baseJobNo: job.baseJobNo, lotNo: job.lotNo }) },
       });

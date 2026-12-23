@@ -9,3 +9,4 @@ coverage
 apps/api/prisma/dev.db
 scratch/
 .firebase/
+apps/api/uploads/

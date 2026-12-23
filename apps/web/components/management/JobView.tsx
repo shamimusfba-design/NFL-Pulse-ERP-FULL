@@ -9,7 +9,7 @@ import { Badge, Card, SkeletonTable } from '../ui';
 import './management.css';
 
 type Row = Record<string, any>;
-const STEP: Record<string, string> = { ORDER: 'Order', CAD: 'CAD', IE: 'IE', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'T&A', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting' };
+const STEP: Record<string, string> = { ORDER: 'Order', CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'PP sample', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'T&A', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting' };
 const STEP_STATUS: StatusMap = { DONE: ['Done', 'green'], READY: ['To do', 'amber'], SENT: ['Sent', 'blue'], REVIEW: ['Review', 'red'], WAIT: ['Waiting', null] };
 const RESULT: StatusMap = { Pass: ['Pass', 'green'], PASS: ['Pass', 'green'], Fail: ['Fail', 'red'], FAIL: ['Fail', 'red'], Hold: ['Hold', 'amber'], Retest: ['Retest', 'amber'], Approved: ['Approved', 'green'], Submitted: ['Submitted', 'amber'], Rejected: ['Rejected', 'red'], 'Not recorded': ['Not recorded', null] };
 const CHECK: Record<string, string> = { END_LINE: 'End line', IN_LINE: 'In line', AUDIT: 'Final audit' };

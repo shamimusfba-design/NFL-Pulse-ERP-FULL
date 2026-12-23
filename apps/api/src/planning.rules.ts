@@ -255,8 +255,8 @@ export function buildTaRows(style: any) {
     pushDuration({ key: 'aop', label: 'AOP / Brush / Peach', startField: 'aopStart', endField: 'aopEnd', duration: fb.aop as [number, number], slackBefore: fb.dyeSlack, maxOverlap: 2, compressionPriority: 4, basis: `Applicable fabric process · ${fb.name}` });
   pushMilestone('trims', 'Trims In-house', 'trimsInhouseDate', facts.aopApplicable ? 1 : fb.dyeSlack, 'Material readiness milestone');
   pushMilestone('file', 'File Handover', 'fileHandoverDate', 0, 'Technical / merchandising handover milestone');
-  pushMilestone('pp', 'PP Meeting', 'ppMeetingDate', 1, 'Pre-production milestone');
-  pushMilestone('testCutting', 'Test Cutting / Size Set', 'testCuttingDate', 1, 'Shrinkage & size-set trial before bulk cutting');
+  pushMilestone('testCutting', 'Test Cutting / Size Set', 'testCuttingDate', 1, 'Shrinkage & size-set trial before the PP meeting');
+  pushMilestone('pp', 'PP Meeting', 'ppMeetingDate', 1, 'Pre-production milestone, after the size set report');
   pushDuration({ key: 'cutting', label: 'Cutting', startField: 'cuttingStart', endField: 'cuttingEnd', duration: gb.cutting as [number, number], slackBefore: 1, maxOverlap: 1, compressionPriority: 3, basis: `${facts.qty.toLocaleString()} PCS · ${gb.name}` });
   if (facts.printApplicable)
     pushDuration({ key: 'printing', label: 'Printing', startField: 'printingStart', endField: 'printingEnd', duration: gb.print as [number, number], slackBefore: 1, maxOverlap: 2, compressionPriority: 2, basis: `Applicable print quantity · ${gb.name}` });

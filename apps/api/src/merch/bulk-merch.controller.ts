@@ -1,24 +1,28 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
-import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
-import {
-  checklistInHouse, checklistRequiredQty, finishFabricKg, generateTna, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES,
-} from './merch.rules';
+import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
+import { PlanningController, createSectionTasks } from '../planning';
+import { draftPlan, finishCad, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { checklistInHouse, checklistRequiredQty, finishFabricKg, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
+/** Extra fabric finishing after dyeing. Planning gives these their own dates. */
+export const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'] as const;
+export const FILE_KINDS = ['MEASUREMENT', 'ARTWORK'] as const;
 class CadDto { @IsArray() parts!: Array<{ part: string; fabric?: string; gsm?: number; comp?: string; consKgDz: number }>; }
-class IeDto { @Type(() => Number) @IsNumber() @Min(0.01) smv!: number; @IsOptional() @Type(() => Number) @IsNumber() operations?: number; @IsOptional() @Type(() => Number) @IsNumber() machines?: number; }
+class IeDto { @Type(() => Number) @IsNumber() @Min(0.01) smv!: number; @IsOptional() @Type(() => Number) @IsNumber() operations?: number; @IsOptional() @Type(() => Number) @IsNumber() machines?: number; @IsOptional() @IsBoolean() sampleCollected?: boolean; }
 class ThreadDto { @IsArray() lines!: Array<{ name: string; metersPerPc: number }>; }
-class FabricSheetDto { @IsObject() colorCodes!: Record<string, string>; @Type(() => Number) @IsNumber() @Min(0) @Max(60) lossPct!: number; @IsOptional() @IsString() @MaxLength(500) instructions?: string; }
+class FabricSheetDto { @IsObject() colorCodes!: Record<string, string>; @Type(() => Number) @IsNumber() @Min(0) @Max(60) lossPct!: number; @IsOptional() @IsArray() @IsIn(FABRIC_PROCESSES as unknown as string[], { each: true }) finishing?: string[]; @IsOptional() @IsString() @MaxLength(500) instructions?: string; }
 class TnaRowsDto { @IsObject() rows!: Record<string, { s: string; e: string; d?: number }>; }
 class DescriptionsDto { @IsOptional() @IsString() @MaxLength(300) itemDescription?: string; @IsOptional() @IsString() @MaxLength(300) printEmbDescription?: string; }
-class HandoverDto { @IsArray() departments!: string[]; }
+class HandoverDto { @IsArray() departments!: string[]; @IsArray() @IsString({ each: true }) documents!: string[]; @IsOptional() @IsBoolean() commentsDone?: boolean; }
 class PreProductionDto { @IsObject() done!: Record<string, boolean>; }
-class SizeSetDto { @IsOptional() @IsString() @MaxLength(300) note?: string; }
+class SizeSetDto { @IsObject() checks!: Record<string, boolean>; @IsOptional() @IsString() @MaxLength(2000) note?: string; }
+class WaiveDto { @IsString() @MaxLength(300) reason!: string; }
 class PpMeetingDto { @IsString() date!: string; @IsOptional() @IsString() time?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class LabDipDto { @IsIn(LAB_DIP_STATUS as unknown as string[]) status!: string; }
 class MerchFieldsDto {
@@ -82,7 +86,13 @@ export class BulkMerchController {
     const steps = stepMapOf(s.merchSteps);
     const history = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: styleId }, orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { name: true } } } });
     const cost = await this.prisma.costSheet.findUnique({ where: { entityType_entityId: { entityType: 'STYLE', entityId: styleId } } });
+    const files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId }, { sampleStyle: { styleId } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
+    const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order);
+    // Which forms the screen shows this user. The same rules are checked again on every save.
+    const can = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
     return {
+      can,
+      files, sizeSetChecks: sizeSetChecks(s.printEmbType), line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
       style: s, steps, stage: stage(steps),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
@@ -99,7 +109,7 @@ export class BulkMerchController {
       const s = await loadStyle(tx, id); await ensureWorkflow(tx, a, s);
       if (stepMapOf(await tx.merchStep.findMany({ where: { styleId: id } })).CAD !== 'READY') throw new BadRequestException('CAD consumption is not due for this job');
       const finishKg = finishFabricKg(dto.parts, s.quantity);
-      return changeStep(tx, a, s, 'CAD', 'DONE', { parts: dto.parts, finishKg });
+      return finishCad(tx, a, id, dto.parts, finishKg);
     });
   }
 
@@ -109,7 +119,7 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); await ensureWorkflow(tx, a, s);
       if (stepMapOf(await tx.merchStep.findMany({ where: { styleId: id } })).IE !== 'READY') throw new BadRequestException('IE bulletin is not due for this job');
-      return changeStep(tx, a, s, 'IE', 'DONE', { smv: dto.smv, operations: dto.operations ?? null, machines: dto.machines ?? null });
+      return finishIe(tx, a, id, dto);
     });
   }
 
@@ -130,7 +140,7 @@ export class BulkMerchController {
     const a = actorOf(req); requireRole(a, STEP_ROLES.FABRIC_SHEET, 'Fabric order sheet');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      if (stepMapOf(s.merchSteps).FABRIC_SHEET !== 'READY') throw new BadRequestException('Fabric order sheet is not due (needs CAD, IE bulletin and thread first)');
+      if (stepMapOf(s.merchSteps).FABRIC_SHEET !== 'READY') throw new BadRequestException('Fabric order sheet is not due (needs the CAD consumption first)');
       const colours: string[] = [...new Set<string>(s.breakdowns.map((b: { color: string }) => String(b.color)))];
       const missing = colours.filter((c) => !String(dto.colorCodes[c] || '').trim());
       if (missing.length) throw new BadRequestException(`Add the colour / code for: ${missing.join(', ')}`);
@@ -138,7 +148,7 @@ export class BulkMerchController {
       await closeReturned(tx, id, 'fabric order sheet');
       // Reuse check: suggest left-over greige / finished fabric that matches this job before new knitting / dyeing
       const reuse = await styleReuse(tx, s);
-      const res = await changeStep(tx, a, s, 'FABRIC_SHEET', 'SENT', { returned: null, colorCodes: dto.colorCodes, lossPct: dto.lossPct, instructions: dto.instructions || '', finishKg, greyKg: greyFabricKg(finishKg, dto.lossPct), reuse, reuseHold: null });
+      const res = await changeStep(tx, a, s, 'FABRIC_SHEET', 'SENT', { returned: null, colorCodes: dto.colorCodes, lossPct: dto.lossPct, instructions: dto.instructions || '', finishing: dto.finishing || [], finishKg, greyKg: greyFabricKg(finishKg, dto.lossPct), reuse, reuseHold: null });
       if (reuse.matchedLines) {
         await tx.task.create({ data: { title: `Check reuse fabric before approving fabric order sheet: ${s.order.jobNo} / ${s.styleNo} (${reuse.matchKg} kg matching)`, module: 'MERCH', entityType: 'STYLE', entityId: s.id, orderId: s.orderId, ownerRoleCode: 'PLANNING' } });
       }
@@ -167,7 +177,7 @@ export class BulkMerchController {
       if (stepMapOf(s.merchSteps).TNA !== 'READY') throw new BadRequestException('TNA sheet is not due');
       await closeReturned(tx, id, 'TNA');
       const res = await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null });
-      await tx.task.create({ data: { title: `Generate and approve TNA: ${s.order.jobNo} / ${s.styleNo}`, module: 'MERCH', entityType: 'STYLE', entityId: s.id, orderId: s.orderId, ownerRoleCode: 'PLANNING' } });
+      await tx.task.create({ data: { title: `${STEP_TASK_TITLE.TNA}: ${s.order.jobNo} / ${s.styleNo}`, module: 'MERCH', entityType: 'STYLE', entityId: s.id, orderId: s.orderId, ownerRoleCode: 'PLANNING' } });
       return res;
     });
   }
@@ -178,7 +188,8 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('No TNA sheet is waiting for Planning');
-      const rows = generateTna({ poReceived: ymd(s.order.confirmedAt)!, finishKg: num(stepDataOf(s.merchSteps, 'CAD').finishKg), qty: s.quantity, printEmb: s.printEmbType || '' });
+      const { meta, planning } = draftPlan(s, stepDataOf(s.merchSteps, 'FABRIC_SHEET').finishing, a), rows = rowsFromPlan(planning);
+      await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
       await audit(tx, a, 'MERCH_TNA_GENERATED', 'STYLE', id, null, rows);
       return { rows };
@@ -189,13 +200,15 @@ export class BulkMerchController {
   async tnaEdit(@Param('styleId') id: string, @Body() dto: TnaRowsDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'TNA edit');
     for (const [k, r] of Object.entries(dto.rows)) {
-      if (k === 'total') continue;
+      if (!TNA_FIELDS[k]) throw new BadRequestException(`Unknown activity ${k}`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r.s) || !/^\d{4}-\d{2}-\d{2}$/.test(r.e) || r.e < r.s) throw new BadRequestException(`Check the dates of ${k}: end must be on or after start`);
     }
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('TNA can be edited only while it is with Planning');
-      const before = stepDataOf(s.merchSteps, 'TNA');
+      const before = stepDataOf(s.merchSteps, 'TNA'), meta = (s.sourceMetadata || {}) as any;
+      if (meta.planning?.taStatus === 'APPROVED') throw new BadRequestException('This T&A is already approved. Change the dates in the T&A screen, with a reason');
+      await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning: { ...(meta.planning || {}), ...planFromRows(dto.rows), taStatus: 'DRAFT', taLastUpdatedAt: new Date(), taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name } }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...before, rows: dto.rows }) } });
       await audit(tx, a, 'MERCH_TNA_EDITED', 'STYLE', id, before.rows, dto.rows);
       return { rows: dto.rows };
@@ -205,15 +218,24 @@ export class BulkMerchController {
   @Post('jobs/:styleId/tna/approve')
   async tnaApprove(@Param('styleId') id: string, @Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'TNA approval');
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('No TNA is waiting for approval');
+      if (stepMapOf(s.merchSteps).FABRIC_SHEET !== 'DONE') throw new BadRequestException('Approve the fabric order sheet first');
       if (!stepDataOf(s.merchSteps, 'TNA').rows) throw new BadRequestException('Generate the TNA dates first');
       if (!stepDataOf(s.merchSteps, 'TNA').signedCopy) throw new BadRequestException('Record the signed physical TNA first (Planning approvals → Signed copy received)');
+      const meta = (s.sourceMetadata || {}) as any, before = meta.planning || {}, now = new Date().toISOString();
       const res = await changeStep(tx, a, s, 'TNA', 'DONE');
-      await tx.task.updateMany({ where: { module: 'MERCH', entityId: id, title: { startsWith: 'Generate and approve TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
-      return res;
+      if (before.taStatus !== 'APPROVED') {
+        const planning = { ...before, taStatus: 'APPROVED', taVersion: Number(before.taVersion || 1), baselinePlan: before.baselinePlan || planFromRows(rowsFromPlan(before)), taPlanDate: before.taPlanDate || now, taApprovedAt: now, taApprovedByUserId: a.id, taApprovedByName: a.name };
+        await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
+        await createSectionTasks(tx, { id: s.orderId, jobNo: s.order.jobNo }, s, planning);
+      }
+      return { ...res, orderId: s.orderId };
     });
+    // The approved T&A gets a sewing line, floor and factory; Planning changes them on the Gantt.
+    await new PlanningController(this.prisma).autoLoadGanttForOrder(done.orderId, { id: a.id, name: a.name });
+    return done;
   }
 
   @Put('jobs/:styleId/descriptions')
@@ -227,6 +249,18 @@ export class BulkMerchController {
     });
   }
 
+  /** For a buyer or a repeat order that needs no PP sample. */
+  @Post('jobs/:styleId/pp-sample/waive')
+  async waivePp(@Param('styleId') id: string, @Body() dto: WaiveDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, ['MERCH_HEAD'], 'Skipping the PP sample');
+    if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await loadStyle(tx, id);
+      if (stepMapOf(s.merchSteps).PP_SAMPLE !== 'READY') throw new BadRequestException('The PP sample is not open for this job');
+      return changeStep(tx, a, s, 'PP_SAMPLE', 'DONE', { waived: dto.reason.trim() });
+    });
+  }
+
   // ---------- handover → pre-production → size set → PP meeting ----------
   @Post('jobs/:styleId/file-handover')
   async handover(@Param('styleId') id: string, @Body() dto: HandoverDto, @Req() req: any) {
@@ -234,8 +268,10 @@ export class BulkMerchController {
     if (!dto.departments.length) throw new BadRequestException('Select at least one department');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      if (stepMapOf(s.merchSteps).FILE_HANDOVER !== 'READY') throw new BadRequestException('File handover opens after the fabric order sheet and TNA are approved');
-      return changeStep(tx, a, s, 'FILE_HANDOVER', 'DONE', { departments: dto.departments, at: new Date() });
+      if (stepMapOf(s.merchSteps).FILE_HANDOVER !== 'READY') throw new BadRequestException('File handover opens after the fabric order sheet, the TNA and the PP sample are approved');
+      const missing = handoverMissing({ printEmbType: s.printEmbType, comments: stepDataOf(s.merchSteps, 'PP_SAMPLE').comments }, dto.documents, !!dto.commentsDone);
+      if (missing) throw new BadRequestException(missing);
+      return changeStep(tx, a, s, 'FILE_HANDOVER', 'DONE', { departments: dto.departments, documents: dto.documents, commentsDone: !!dto.commentsDone, at: new Date() });
     });
   }
 
@@ -263,7 +299,14 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).SIZE_SET !== 'READY') throw new BadRequestException('Size set opens after pre-production is finished');
-      return changeStep(tx, a, s, 'SIZE_SET', 'DONE', { note: dto.note || '' });
+      const checks = Object.fromEntries(sizeSetChecks(s.printEmbType).map((k) => [k, !!dto.checks[k]])), note = (dto.note || '').trim();
+      if (!Object.values(checks).every(Boolean)) {
+        await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'SIZE_SET' } }, data: { data: toJson({ checks, note }) } });
+        await audit(tx, a, 'MERCH_SIZE_SET_PROGRESS', 'STYLE', id, null, checks);
+        return { checks, complete: false };
+      }
+      if (!note) throw new BadRequestException('Write the size set report');
+      return { ...(await changeStep(tx, a, s, 'SIZE_SET', 'DONE', { checks, note })), complete: true };
     });
   }
 
@@ -273,7 +316,7 @@ export class BulkMerchController {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.date)) throw new BadRequestException('Enter the meeting date');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      if (stepMapOf(s.merchSteps).PP_MEETING !== 'READY') throw new BadRequestException('PP meeting is due only after the size set is OK');
+      if (stepMapOf(s.merchSteps).PP_MEETING !== 'READY') throw new BadRequestException('PP meeting is due after the size set report and the thread consumption');
       return changeStep(tx, a, s, 'PP_MEETING', 'DONE', { date: dto.date, time: dto.time || '', note: dto.note || '' });
     });
   }

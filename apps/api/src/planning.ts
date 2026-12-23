@@ -4,6 +4,8 @@ import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf } from './merch/merch.common';
+import { syncTnaStep } from './merch/tna.link';
 import { planningFollowUp } from './planning-records/planning-records.controller';
 import {
   TA_DATE_FIELDS,
@@ -56,6 +58,20 @@ export {
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+/** Dated tasks for every department, made once when the T&A of a style is approved. Returns how many were new. */
+export async function createSectionTasks(tx: Prisma.TransactionClient, order: { id: string; jobNo: string }, style: { id: string; styleNo: string }, planning: Record<string, any>) {
+  let created = 0;
+  // In the order workflow, file handover and size set have their own tasks.
+  const inWorkflow = await tx.merchStep.count({ where: { styleId: style.id } });
+  for (const { dueDate, ...task } of buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: style.id, styleNo: style.styleNo }, planning)) {
+    if (inWorkflow && /^Complete (File Handover|Test Cutting)/.test(task.title)) continue;
+    if (await tx.task.findFirst({ where: { orderId: order.id, entityId: style.id, module: task.module, title: task.title } })) continue;
+    await tx.task.create({ data: { title: task.title, module: task.module, ownerRoleCode: task.ownerRoleCode, orderId: task.orderId, entityType: task.entityType, entityId: task.entityId, dueAt: dueDate, priority: task.priority, status: 'PENDING' } });
+    created += 1;
+  }
+  return created;
 }
 
 const PLANNING_ROLES = ['ADMIN', 'PLANNING'];
@@ -425,7 +441,7 @@ export class PlanningController {
     };
   }
 
-  private async autoLoadGanttForOrder(orderId: string, user: any) {
+  async autoLoadGanttForOrder(orderId: string, user: any) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { buyer: true, styles: { include: { purchaseOrders: true } } } });
     if (!order) return;
     const holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
@@ -705,6 +721,7 @@ export class PlanningController {
           ...(dto.approve ? { taApprovedAt: nowIso, taApprovedByUserId: req.user.id, taApprovedByName: req.user.name, capacityOverride: Boolean(dto.capacityOverride) } : {}),
         };
         await tx.style.update({ where: { id: input.styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: nextPlanning }) } });
+        await syncTnaStep(tx, actorOf(req), input.styleId, nextPlanning, styleStatus === 'APPROVED');
         await tx.auditLog.create({
           data: {
             userId: req.user.id,
@@ -718,28 +735,7 @@ export class PlanningController {
 
         // Gap 10: Auto-create section tasks on T&A approval
         if (dto.approve) {
-          const sectionTasks = buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: current.id, styleNo: current.styleNo }, nextPlanning);
-          for (const st of sectionTasks) {
-            const exists = await tx.task.findFirst({
-              where: { orderId: order.id, entityId: current.id, module: st.module, title: st.title },
-            });
-            if (!exists) {
-              await tx.task.create({
-                data: {
-                  title: st.title,
-                  module: st.module,
-                  ownerRoleCode: st.ownerRoleCode,
-                  orderId: st.orderId,
-                  entityType: st.entityType,
-                  entityId: st.entityId,
-                  dueAt: st.dueDate,
-                  priority: st.priority,
-                  status: 'PENDING',
-                },
-              });
-              createdTasksCount += 1;
-            }
-          }
+          createdTasksCount += await createSectionTasks(tx, order, current, nextPlanning);
         }
       }
       const orderMeta = (order.sourceMetadata || {}) as Record<string, any>;

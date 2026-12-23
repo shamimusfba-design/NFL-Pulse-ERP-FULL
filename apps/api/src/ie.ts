@@ -4,6 +4,8 @@ import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf } from './merch/merch.common';
+import { finishIe } from './merch/tna.link';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
@@ -296,6 +298,7 @@ export class IeController {
       if(status==='RELEASED'){
         const siblingStyles = await tx.style.findMany({ where: { orderId: style.orderId }, select: { sourceMetadata: true } });
         const allReleased = siblingStyles.every((row) => cleanWorkflowStatus(((row.sourceMetadata||{}) as any).ieBulletin?.status)==='RELEASED');
+        await finishIe(tx, actorOf(req), styleId, { smv, operations: operations.length || null, machines: machineQty, sampleCollected: Boolean(dto.sampleCollected) });
         if (allReleased) await tx.task.updateMany({ where: { module:'IE',orderId:style.orderId,entityType:'ORDER',status:{in:['PENDING','IN_PROGRESS','BLOCKED']} }, data:{status:'COMPLETED',completedAt:now,blockedReason:null} });
       }
       await tx.auditLog.create({ data: { userId:req.user.id,action:`IE_BULLETIN_${status}`,entityType:'STYLE',entityId:styleId,before:toPrismaJson(previous),after:toPrismaJson(next) } });
