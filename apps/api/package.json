@@ -30,6 +30,7 @@
     "test:planning": "tsx --test src/planning.spec.ts src/planning-records/planning-records.spec.ts",
     "test:production": "tsx --test src/production/production.rules.spec.ts",
     "test:production:db": "PRODUCTION_DB_TEST=1 tsx --test src/production/production.db.spec.ts",
+    "test:management": "tsx --test src/management/management.rules.spec.ts",
     "test:stores:db": "STORES_DB_TEST=1 tsx --test src/stores/stores.db.spec.ts"
   },
   "dependencies": {

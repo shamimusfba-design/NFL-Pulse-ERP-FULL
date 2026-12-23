@@ -33,10 +33,11 @@ import { ReuseController } from './reuse/reuse.controller';
 import { StoresController } from './stores/stores.controller';
 import { ProductionController } from './production/production.controller';
 import { PlanningRecordsController } from './planning-records/planning-records.controller';
+import { ManagementController } from './management/management.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
-  controllers: [HealthController, AuthController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, PlanningRecordsController],
+  controllers: [HealthController, AuthController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, PlanningRecordsController, ManagementController],
   providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
 })
 export class AppModule {}

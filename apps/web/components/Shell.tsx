@@ -46,13 +46,13 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
   { id: 'central-planning', name: 'Central Planning', href: '/modules/planning-approvals', matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'] },
-  { id: 'yarn-knitting', name: 'Yarn Store & Knitting', href: '/modules/yarn-knitting', matchPrefixes: ['/modules/yarn-knitting', '/modules/yarn', '/modules/yarn-store', '/modules/knitting'] },
+  { id: 'yarn-knitting', name: 'Yarn Store & Knitting', href: '/modules/yarn-store', matchPrefixes: ['/modules/yarn-knitting', '/modules/yarn', '/modules/yarn-store', '/modules/knitting'] },
   { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store', matchPrefixes: ['/modules/greige-store'] },
-  { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab', matchPrefixes: ['/modules/dyeing-lab'] },
-  { id: 'dyeing', name: 'Dyeing', href: '/modules/dyeing', matchPrefixes: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'] },
-  { id: 'testing-lab', name: 'Testing Lab', href: '/modules/testing-lab', matchPrefixes: ['/modules/testing-lab'] },
+  { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', matchPrefixes: ['/modules/dyeing-lab'] },
+  { id: 'dyeing', name: 'Dyeing', href: '/modules/dyeing/entry', matchPrefixes: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'] },
+  { id: 'testing-lab', name: 'Testing Lab', href: '/modules/testing-lab/entry', matchPrefixes: ['/modules/testing-lab'] },
   { id: 'fabric-quality', name: 'Fabric Quality', href: '/modules/fabric-quality', matchPrefixes: ['/modules/fabric-quality'] },
-  { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric', matchPrefixes: ['/modules/finished-fabric'] },
+  { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric/entry', matchPrefixes: ['/modules/finished-fabric'] },
   { id: 'cad', name: 'CAD', href: '/modules/cad', matchPrefixes: ['/modules/cad'] },
   { id: 'technical', name: 'Technical', href: '/modules/technical', matchPrefixes: ['/modules/technical'] },
   { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting/entry', matchPrefixes: ['/modules/cutting'] },
@@ -103,35 +103,52 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Yarn Store & Knitting',
     matchPrefixes: ['/modules/yarn-knitting', '/modules/yarn', '/modules/yarn-store', '/modules/knitting'],
     subItems: [
-      { name: 'Overview', href: '/modules/yarn-knitting' },
+      { name: 'Yarn Store', href: '/modules/yarn-store' },
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
-      { name: 'Yarn Store & Inventory', href: '/modules/yarn-store' },
-      { name: 'Knitting Operations', href: '/modules/knitting' },
+      { name: 'Knitting', href: '/modules/knitting' },
     ]
   },
   {
     deptId: 'dyeing-lab',
     deptName: 'Dyeing Lab',
     matchPrefixes: ['/modules/dyeing-lab'],
-    subItems: []
+    subItems: [
+      { name: 'Lab Dip & Bulk Shade', href: '/modules/dyeing-lab/entry' },
+      { name: 'Lab Sheet', href: '/modules/dyeing-lab' },
+    ]
   },
   {
     deptId: 'dyeing',
     deptName: 'Dyeing',
     matchPrefixes: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'],
-    subItems: []
+    subItems: [
+      { name: 'Program & Machines', href: '/modules/dyeing/entry' },
+      { name: 'Report Dashboard', href: '/modules/dyeing' },
+    ]
   },
   {
     deptId: 'testing-lab',
     deptName: 'Testing Lab',
     matchPrefixes: ['/modules/testing-lab'],
-    subItems: []
+    subItems: [
+      { name: 'Test Results', href: '/modules/testing-lab/entry' },
+      { name: 'Lab Sheet', href: '/modules/testing-lab' },
+    ]
   },
   {
     deptId: 'fabric-quality',
     deptName: 'Fabric Quality',
     matchPrefixes: ['/modules/fabric-quality'],
     subItems: []
+  },
+  {
+    deptId: 'finished-fabric',
+    deptName: 'Finished Fabric Store',
+    matchPrefixes: ['/modules/finished-fabric'],
+    subItems: [
+      { name: 'Stock & Challans', href: '/modules/finished-fabric/entry' },
+      { name: 'Report Dashboard', href: '/modules/finished-fabric' },
+    ]
   },
   {
     deptId: 'cutting',
@@ -383,7 +400,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
       if (pathname && pathname !== '/login') {
         const updatedRec = [
           { href: pathname, name: pageLabel },
-          ...prevRec.filter((r) => r.href !== pathname),
+          ...prevRec.filter((r) => r.href !== pathname && r.name !== pageLabel),
         ].slice(0, 4);
         setRecentPages(updatedRec);
         localStorage.setItem('nos-recent-v1', JSON.stringify(updatedRec));
@@ -467,10 +484,12 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
       return;
     }
     const timer = setTimeout(() => {
-      api(`/jobs?q=${encodeURIComponent(q)}`)
+      // The real server answers with a list; without a server the sample search answers with { jobs }.
+      api(`/management/search?q=${encodeURIComponent(q)}`)
+        .then((res: any) => (Array.isArray(res) ? { jobs: res } : api(`/jobs?q=${encodeURIComponent(q)}`)))
         .then((res: any) => {
           if (res?.jobs && Array.isArray(res.jobs)) {
-            setSearchHits(res.jobs.slice(0, 6));
+            setSearchHits(res.jobs.slice(0, 8));
             setShowSearchDropdown(true);
           }
         })

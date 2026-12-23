@@ -1,0 +1,198 @@
+import { Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth';
+import { PrismaService } from '../prisma.service';
+import { STEPS } from '../merch/merch.rules';
+import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals } from '../production/production.rules';
+import { requisitionState } from '../yarn-knit/yk.rules';
+import { daysTo, jobKey, jobStage } from './management.rules';
+
+const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
+const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+const isDay = (s?: string): s is string => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const add = <K>(m: Map<K, number>, k: K, v: number) => m.set(k, (m.get(k) || 0) + v);
+const tri = (o: any) => n(o?.body) + n(o?.lrib) + n(o?.sj);
+type Fabric = { required: number; dyed: number; delivered: number };
+
+/**
+ * Owner's view over every department (base /api/management). Read only: each figure is added up from the entries the
+ * departments make, so it is never typed in twice.
+ */
+@Controller('management')
+@UseGuards(JwtAuthGuard)
+export class ManagementController {
+  constructor(private prisma: PrismaService) {}
+
+  /** Working records of the greige, finished fabric and dyeing desks: { "GREIGE:kdel": […], "ent": {…} } */
+  private async slices() {
+    const [stores, dyeing] = await Promise.all([this.prisma.storeSlice.findMany(), this.prisma.dyeingStateSlice.findMany()]);
+    return Object.fromEntries([...stores.map((s) => [`${s.desk}:${s.slice}`, s.data] as const), ...dyeing.map((s) => [s.slice, s.data] as const)]) as Record<string, any>;
+  }
+
+  /** Dyed fabric by job: report figures plus the entries of the dyeing desk. */
+  private async fabricByJob(ent: Record<string, any[]> = {}) {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; jobNo: string; required: number; dyed: number; delivered: number }>>`
+      SELECT id, "jobNo", COALESCE(NULLIF(COALESCE((data->>'rb')::float, 0) + COALESCE((data->>'rl')::float, 0) + COALESCE((data->>'rs')::float, 0), 0), (data->>'rt')::float, 0) AS required,
+        COALESCE((data->>'dt')::float, 0) AS dyed, COALESCE((data->>'vt')::float, 0) AS delivered
+      FROM "DyeingLine" WHERE NOT (data ? 'it')`;
+    const out = new Map<string, Fabric>();
+    for (const r of rows) {
+      const k = jobKey(r.jobNo), f = out.get(k) || { required: 0, dyed: 0, delivered: 0 };
+      f.required += r.required; f.dyed += r.dyed; f.delivered += r.delivered;
+      for (const e of ent[r.id] || []) { if (e.t === 'dye' || e.t === 'drcv') f.dyed += n(e.q); else if (e.t === 'dlv') f.delivered += n(e.q); }
+      out.set(k, f);
+    }
+    return out;
+  }
+
+  private async totals(styleId?: string) {
+    const rows = await this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: styleId ? { styleId } : {}, _sum: { qty: true, rejectQty: true } });
+    const out = new Map<string, Map<string, Totals>>();
+    for (const r of rows) {
+      const s = out.get(r.styleId) || new Map<string, Totals>(); out.set(r.styleId, s);
+      s.set(r.color, addRow(s.get(r.color) || emptyTotals(), { process: r.process, qty: r._sum.qty || 0, rejectQty: r._sum.rejectQty || 0 }));
+    }
+    return out;
+  }
+
+  /** One row per job and style, with quantities from fabric to shipment. */
+  private async jobRows(ent: Record<string, any[]>, today: string) {
+    const [styles, totals, fabric] = await Promise.all([
+      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
+      this.totals(), this.fabricByJob(ent),
+    ]);
+    return styles.map((s) => {
+      const f = fabric.get(jobKey(s.order.jobNo)) || { required: 0, dyed: 0, delivered: 0 };
+      const byColor = [...(totals.get(s.id)?.values() || [])], needs = needsOf(s);
+      const qty = Object.fromEntries(PROCESSES.map((p) => [p, byColor.reduce((a, t) => a + t[p].good, 0)])) as Record<(typeof PROCESSES)[number], number>;
+      const reject = byColor.reduce((a, t) => a + PROCESSES.reduce((x, p) => x + t[p].reject, 0), 0);
+      const wip = byColor.map((t) => balances(t, needs)).reduce((a, b) => { for (const k of Object.keys(b) as (keyof typeof b)[]) a[k] = (a[k] || 0) + b[k]; return a; }, {} as Record<string, number>);
+      const ccd = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
+      const stage = jobStage({ orderQty: s.quantity, fabricRequired: f.required, fabricDelivered: f.delivered, fabricDyed: f.dyed, ...qty });
+      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
+    });
+  }
+
+  /** The web pages ask this to know that they talk to the real server. */
+  @Get('ping')
+  ping() { return { ok: true }; }
+
+  @Get('overview')
+  async overview(@Query('date') date?: string) {
+    const today = isDay(date) ? date : factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
+    const s = await this.slices();
+    const [jobs, trendRows, checks, tasks, store] = await Promise.all([
+      this.jobRows(s.ent || {}, today),
+      this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
+      this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true } }),
+      this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] } }, _count: true, _min: { createdAt: true } }),
+      this.fabricStock(s),
+    ]);
+    const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
+    const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
+    const group = (key: (j: (typeof jobs)[number]) => string | null) => {
+      const m = new Map<string, { name: string; jobs: number; order: number; shipped: number }>();
+      for (const j of jobs) { const k = key(j); if (!k) continue; const g = m.get(k) || { name: k, jobs: 0, order: 0, shipped: 0 }; g.jobs++; g.order += j.orderQty; g.shipped += j.SHIP; m.set(k, g); }
+      return [...m.values()];
+    };
+    const late = open.filter((j) => j.daysLeft !== null && j.daysLeft < 0), soon = open.filter((j) => j.daysLeft !== null && j.daysLeft >= 0 && j.daysLeft <= 30);
+    const days = Array.from({ length: 14 }, (_, i) => ymd(new Date(from.getTime() + i * 864e5))!);
+    return {
+      date: today,
+      orders: { jobs: open.length, qty: sum(open, left), lateJobs: late.length, lateQty: sum(late, left), soonJobs: soon.length, soonQty: sum(soon, left), shippedQty: sum(jobs, (j) => j.SHIP) },
+      wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
+      fabric: store,
+      quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')) },
+      trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.find((x) => x.process === p && ymd(x.entryDate) === d)?._sum.qty || 0])) })),
+      months: group((j) => j.ccd && j.ccd.slice(0, 7)).sort((a, b) => a.name.localeCompare(b.name)),
+      buyers: group((j) => j.buyer).sort((a, b) => b.order - a.order),
+      stages: Object.entries(open.reduce((m, j) => ({ ...m, [j.stage]: (m[j.stage] || 0) + left(j) }), {} as Record<string, number>)).map(([stage, qty]) => ({ stage, qty, jobs: open.filter((j) => j.stage === stage).length })),
+      waiting: tasks.map((t) => ({ module: t.module, count: t._count, oldest: ymd(t._min.createdAt) })).sort((a, b) => b.count - a.count),
+      jobs: jobs.map(({ wip, ...j }) => j),
+    };
+  }
+
+  /** Kg in every fabric store and the balance to the next step; the same formulas as the store screens. */
+  private async fabricStock(s: Record<string, any>) {
+    const [yarn, pipe, lines, prod, greige, finished, dye] = await Promise.all([
+      this.prisma.yarnLedger.aggregate({ _sum: { kg: true } }), this.prisma.yarnPurchaseLine.findMany({ where: { status: { not: 'CANCELLED' } }, select: { orderedKg: true, receivedKg: true } }),
+      this.prisma.knitLine.findMany({ select: { id: true, orderKg: true, finalKg: true, stage: true, openingKnitKg: true } }), this.prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } }),
+      this.prisma.$queryRaw<Array<{ v: number }>>`SELECT COALESCE((data->>'rq')::float, 0) - COALESCE((data->>'iq')::float, 0) AS v FROM "StoreLine" WHERE desk = 'GREIGE' AND kind = 'G' ORDER BY "sourceRow"`,
+      this.prisma.$queryRaw<Array<{ v: number }>>`SELECT COALESCE((data->>'vb')::float, 0) + COALESCE((data->>'vl')::float, 0) + COALESCE((data->>'vs')::float, 0) AS v FROM "StoreLine" WHERE desk = 'FINISHED' AND kind = 'F' ORDER BY "sourceRow"`,
+      this.fabricByJob(s.ent || {}),
+    ]);
+    const g = new Map<number, number>(), f = new Map<number, number>();
+    for (const d of s['GREIGE:kdel'] || []) if (d.st === 'Accepted' || d.st === 'QC pending') add(g, d.i, n(d.acc?.kg));
+    for (const x of s['GREIGE:giss'] || []) add(g, x.i, -n(x.kg));
+    for (const d of s['FINISHED:ddel'] || []) if (d.st === 'Accepted') add(f, d.i, tri(d.acc));
+    for (const x of s['FINISHED:cut'] || []) add(f, x.i, -tri(x));
+    for (const x of s['FINISHED:ret'] || []) add(f, x.i, n(x.kg));
+    for (const [i, x] of Object.entries(s['FINISHED:fre'] || {})) add(f, Number(i), -n((x as any).kg));
+    const stock = (rows: Array<{ v: number }>, m: Map<number, number>) => Math.round(rows.reduce((a, r, i) => a + Math.max(0, r.v + (m.get(i) || 0)), 0));
+    const knitted = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)]));
+    return {
+      yarnStock: Math.round(n(yarn._sum.kg)), yarnOnOrder: Math.round(pipe.reduce((a, p) => a + Math.max(0, n(p.orderedKg) - n(p.receivedKg)), 0)),
+      toKnit: Math.round(lines.reduce((a, l) => a + Math.max(0, (l.stage === 'ACTIVE' && l.finalKg != null ? n(l.finalKg) : n(l.orderKg)) - n(l.openingKnitKg) - (knitted.get(l.id) || 0)), 0)),
+      greigeStock: stock(greige, g), toDye: Math.round([...dye.values()].reduce((a, x) => a + Math.max(0, x.required - x.delivered), 0)), finishedStock: stock(finished, f),
+    };
+  }
+
+  /** Header search: job no., style or buyer. */
+  @Get('search')
+  async search(@Query('q') q?: string) {
+    const text = String(q || '').trim(); if (!text) return [];
+    const has = { contains: text, mode: 'insensitive' as const };
+    const rows = await this.prisma.style.findMany({ where: { OR: [{ styleNo: has }, { order: { jobNo: has } }, { order: { buyer: { name: has } } }] }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } }, take: 60, orderBy: { order: { jobNo: 'desc' } } });
+    const rank = (j: string) => (j.toLowerCase() === text.toLowerCase() ? 0 : j.toLowerCase().startsWith(text.toLowerCase()) ? 1 : 2);
+    return rows.map((r) => ({ id: r.id, jobNo: r.order.jobNo, buyer: r.order.buyer.name, styleNo: r.styleNo, orderQty: r.quantity })).sort((a, b) => rank(a.jobNo) - rank(b.jobNo)).slice(0, 8);
+  }
+
+  /** Everything the departments know about one job. */
+  @Get('jobs/:jobNo')
+  async job(@Param('jobNo') jobNo: string) {
+    const found = await this.prisma.order.findFirst({ where: { jobNo: { equals: jobNo.trim(), mode: 'insensitive' } }, include: { buyer: true, factory: true, createdBy: { select: { name: true } }, styles: { include: { breakdowns: true, purchaseOrders: true, merchSteps: true, labDips: true, trimsChecklist: { include: { lines: true } }, planningRecords: true } } } });
+    if (!found) throw new NotFoundException(`Job ${jobNo} not found`);
+    const key = jobKey(found.jobNo), digits = key.split('#')[0], today = factoryToday(), styleIds = found.styles.map((s) => s.id), s = await this.slices();
+    const like = { contains: digits, mode: 'insensitive' as const };
+    const [totals, checks, tasks, dye, store, knit, reqs, yarnIssues] = await Promise.all([
+      Promise.all(styleIds.map((id) => this.totals(id))), this.prisma.qualityCheck.findMany({ where: { styleId: { in: styleIds }, voidedAt: null }, orderBy: { checkDate: 'desc' } }),
+      this.prisma.task.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, OR: [{ orderId: found.id }, { entityType: 'STYLE', entityId: { in: styleIds } }] }, orderBy: { createdAt: 'asc' }, select: { id: true, title: true, module: true, ownerRoleCode: true, createdAt: true, dueAt: true } }),
+      this.prisma.dyeingLine.findMany({ where: { jobNo: like }, orderBy: { sourceRow: 'asc' } }), this.prisma.$queryRaw<Array<{ kind: string; i: number; data: any }>>`
+        SELECT kind, i, data FROM (SELECT kind, data, (row_number() OVER (PARTITION BY desk, kind ORDER BY "sourceRow") - 1)::int AS i FROM "StoreLine" WHERE (desk = 'GREIGE' AND kind = 'G') OR (desk = 'FINISHED' AND kind = 'F')) x WHERE data->>'j' ILIKE ${`%${digits}%`}`,
+      this.prisma.knitLine.findMany({ where: { jobCode: like }, include: { production: { select: { knittedKg: true, deliveredKg: true } } } }), this.prisma.yarnRequisition.findMany({ where: { styleNo: { in: found.styles.map((x) => x.styleNo) } } }), this.prisma.yarnIssue.findMany({ where: { jobCode: like }, select: { jobCode: true, kg: true } }),
+    ]);
+    const mine = (j?: string | null) => jobKey(j) === key;
+    const purchase = await this.prisma.yarnPurchaseLine.findMany({ where: { requisitionId: { in: reqs.map((r) => r.id) } } });
+    const kdel: any[] = s['GREIGE:kdel'] || [], giss: any[] = s['GREIGE:giss'] || [], ddel: any[] = s['FINISHED:ddel'] || [], cut: any[] = s['FINISHED:cut'] || [], ret: any[] = s['FINISHED:ret'] || [];
+    const G = store.filter((x) => x.kind === 'G' && mine(x.data.j)), F = store.filter((x) => x.kind === 'F' && mine(x.data.j)), sumOf = (a: any[], f: (x: any) => number) => a.reduce((t, x) => t + f(x), 0);
+    return {
+      jobNo: found.jobNo, buyer: found.buyer.name, factory: found.factory.name, orderQty: found.totalQty, confirmedAt: ymd(found.confirmedAt), createdBy: found.createdBy?.name || null,
+      styles: found.styles.map((st, i) => {
+        const meta = (st.sourceMetadata || {}) as any, p = meta.planning || {}, g = meta.ganttPlan, needs = needsOf(st), byColor = totals[i].get(st.id) || new Map<string, Totals>();
+        const colors = new Map<string, number>(); for (const b of st.breakdowns) add(colors, b.color, b.qty); for (const c of byColor.keys()) if (!colors.has(c)) colors.set(c, 0);
+        const ccd = st.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null;
+        const dates = Object.entries(p).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v as string)).map(([k, v]) => [k, String(v).slice(0, 10)]);
+        return {
+          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl, printEmb: st.printEmbType, ccd, daysLeft: daysTo(ccd, today),
+          purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination })),
+          steps: st.merchSteps.length ? STEPS.map((step) => ({ step, status: st.merchSteps.find((m) => m.step === step)?.status || 'WAIT', doneAt: ymd(st.merchSteps.find((m) => m.step === step)?.doneAt) })) : [],
+          taStatus: p.taStatus || null, taDates: Object.fromEntries(dates), line: g?.lineId ? { name: [g.factoryCode, g.lineCode].filter(Boolean).join(' · '), start: String(g.startDate || '').slice(0, 10), finish: String(g.finishDate || '').slice(0, 10), target: g.dailyTarget || null } : null,
+          labDips: st.labDips.map((l) => ({ color: l.color, status: l.status })), trims: st.trimsChecklist ? { status: st.trimsChecklist.status, items: st.trimsChecklist.lines.length, inHouse: st.trimsChecklist.lines.filter((l) => n(l.requiredQty) > 0 && n(l.receivedQty) >= n(l.requiredQty)).length } : null,
+          production: [...colors].map(([color, qty]) => { const t = byColor.get(color) || emptyTotals(); return { color, orderQty: qty, ...Object.fromEntries(PROCESSES.map((x) => [x, t[x].good])), reject: PROCESSES.reduce((a, x) => a + t[x].reject, 0), ...balances(t, needs) }; }),
+          subcontracts: st.planningRecords.filter((r) => r.kind === 'SUBCONTRACT').map((r) => r.data),
+        };
+      }),
+      yarn: { issued: Math.round(sumOf(yarnIssues.filter((x) => mine(x.jobCode)), (x) => n(x.kg))), requisitions: reqs.map((r) => ({ reqNo: r.reqNo, kg: n(r.totalKg), state: requisitionState(r.status, purchase.filter((x) => x.requisitionId === r.id).map((x) => ({ orderedKg: n(x.orderedKg), receivedKg: n(x.receivedKg), status: x.status }))) })) },
+      knitting: knit.filter((l) => mine(l.jobCode)).map((l) => ({ id: l.id, color: l.colour, fabric: l.fabric, required: n(l.stage === 'ACTIVE' && l.finalKg != null ? l.finalKg : l.orderKg), knitted: n(l.openingKnitKg) + sumOf(l.production, (x) => n(x.knittedKg)) })),
+      greige: { required: Math.round(sumOf(G, (x) => n(x.data.gq))), received: Math.round(sumOf(G, (x) => n(x.data.rq)) + sumOf(kdel.filter((d) => ['Accepted', 'QC pending'].includes(d.st) && G.some((x) => x.i === d.i)), (d) => n(d.acc?.kg))), issued: Math.round(sumOf(G, (x) => n(x.data.iq)) + sumOf(giss.filter((d) => G.some((x) => x.i === d.i)), (d) => n(d.kg))) },
+      dyeing: dye.filter((l) => mine(l.jobNo)).map((l) => {
+        const d = l.data as any, ent: any[] = s.ent?.[l.id] || [], k = `${d.j}|${d.c || d.it || ''}`, of = (...t: string[]) => sumOf(ent.filter((e) => t.includes(e.t)), (e) => n(e.q));
+        return { id: l.id, color: d.c || d.it, fabric: d.f || '', factory: d.df || '', required: Math.round(n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt)), dyed: Math.round(n(d.dt) + of('dye', 'drcv')), delivered: Math.round(n(d.vt) + of('dlv')), due: d.tpe || null, labdip: s.labdip?.[k]?.st || null, test: s.tests?.[k]?.res || null, inspection: s.fqc?.[k]?.res || null };
+      }),
+      finished: { received: Math.round(sumOf(F, (x) => tri({ body: x.data.vb, lrib: x.data.vl, sj: x.data.vs })) + sumOf(ddel.filter((d) => d.st === 'Accepted' && F.some((x) => x.i === d.i)), (d) => tri(d.acc))), issued: Math.round(sumOf(cut.filter((d) => F.some((x) => x.i === d.i)), tri) - sumOf(ret.filter((d) => F.some((x) => x.i === d.i)), (d) => n(d.kg))) },
+      quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')), checks: checks.slice(0, 20).map((c) => ({ id: c.id, date: ymd(c.checkDate), type: c.checkType, checked: c.checkedQty, defective: c.defectiveQty, result: c.result })) },
+      tasks: tasks.map((t) => ({ ...t, createdAt: ymd(t.createdAt), dueAt: ymd(t.dueAt) })),
+    };
+  }
+}

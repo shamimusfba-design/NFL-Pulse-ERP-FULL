@@ -38,6 +38,7 @@ const NEST_PREFIXES = [
   'knitting',
   'dyeing',
   'reuse',
+  'management',
   'stores',
   'maintenance',
   'tasks',

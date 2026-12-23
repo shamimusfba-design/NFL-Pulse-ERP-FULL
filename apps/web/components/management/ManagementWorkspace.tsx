@@ -1,0 +1,61 @@
+'use client';
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Bar as RBar, BarChart, CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { fmtDate } from '../../lib/format';
+import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import { kg, Kpis, LoadError, statusText, Tabs, useLists } from '../fabric/kit';
+import Shell from '../Shell';
+import { Card, DataGrid } from '../ui';
+import { JOB_COLUMNS, JobRow, STAGE, STAGE_ORDER } from './jobs';
+import './management.css';
+
+const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
+const k = (v: unknown) => (Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v));
+const month = (m: string) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
+const SHORT: Record<string, string> = { NOT_STARTED: 'To start', FABRIC_READY: 'Fabric in', PART_SHIPPED: 'Part ship' };
+const MODULE: Record<string, [string, string]> = { SAMPLE: ['Sample', '/merchandising-sample'], MERCH: ['Merchandising', '/order-workflow'], MERCHANDISING: ['Merchandising', '/order-workflow'], KNITTING: ['Knitting', '/modules/knitting'], YARN: ['Yarn', '/modules/yarn'], PROCUREMENT: ['Yarn purchase', '/modules/yarn'], CUTTING: ['Cutting', '/modules/cutting/entry'], DYEING: ['Dyeing', '/modules/dyeing/entry'], SEWING: ['Sewing', '/modules/sewing/entry'], FINISHING: ['Finishing', '/modules/finishing'], STORE: ['Store', '/modules/trims'], PLANNING: ['Planning', '/modules/planning-approvals'], 'T&A': ['T&A', '/modules/ta'], SHIPMENT: ['Shipment', '/modules/shipment'] };
+
+/** Owner's screen: orders, material, floor, quality and what waits for a decision, all from the departments' own entries. */
+export default function ManagementWorkspace({ title }: { title: string }) {
+  const router = useRouter();
+  const { data, ready, error, load } = useLists({ o: '/management/overview' });
+  const o = data.o;
+  const [focus, setFocus] = useState<'late' | 'soon' | 'all'>('soon');
+  const jobs: JobRow[] = o?.jobs || [];
+  const list = useMemo(() => jobs.filter((j) => (focus === 'all' ? true : j.stage !== 'SHIPPED' && j.daysLeft !== null && (focus === 'late' ? j.daysLeft < 0 : j.daysLeft >= 0 && j.daysLeft <= 30))).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9')), [jobs, focus]);
+  const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
+  const f = o?.fabric || {}, w = o?.wip || {};
+  const seq: [string, number, string, string, string][] = [
+    ['Yarn stock', f.yarnStock, 'kg', '/modules/yarn-store', 'green'], ['Yarn on order', f.yarnOnOrder, 'kg', '/modules/yarn', 'blue'], ['To knit', f.toKnit, 'kg', '/modules/knitting', 'red'], ['Greige stock', f.greigeStock, 'kg', '/modules/greige-store', 'green'], ['To come from dyeing', f.toDye, 'kg', '/modules/dyeing/entry', 'red'], ['Finished fabric', f.finishedStock, 'kg', '/modules/finished-fabric/entry', 'green'],
+    ['In cutting', w.inCutting, 'pcs', '/modules/cutting/entry', 'blue'], ['Print and embroidery', (w.atPrint || 0) + (w.atEmb || 0), 'pcs', '/modules/printing', 'amber'], ['Sewing WIP', w.sewingWip, 'pcs', '/modules/sewing/entry', 'amber'], ['Finishing WIP', w.finishingWip, 'pcs', '/modules/finishing', 'amber'], ['Packing WIP', w.packingWip, 'pcs', '/modules/finishing', 'amber'], ['Packed stock', w.packedStock, 'pcs', '/modules/shipment', 'green'],
+  ];
+  const stages = STAGE_ORDER.filter((s) => s !== 'SHIPPED').map((s) => ({ name: SHORT[s] || statusText(STAGE, s), qty: o?.stages.find((x: any) => x.stage === s)?.qty || 0 }));
+  const months = (o?.months || []).map((m: any) => ({ name: month(m.name), shipped: m.shipped, left: Math.max(0, m.order - m.shipped) }));
+  const buyers = (o?.buyers || []).slice(0, 10).map((b: any) => ({ name: b.name, shipped: b.shipped, left: Math.max(0, b.order - b.shipped) }));
+  const waiting: { name: string; href: string; count: number; oldest: string | null }[] = [];
+  for (const t of o?.waiting || []) {
+    const [name, href] = MODULE[t.module] || [t.module, '/my-pending-work'], same = waiting.find((x) => x.name === name);
+    if (same) { same.count += t.count; if (t.oldest && (!same.oldest || t.oldest < same.oldest)) same.oldest = t.oldest; } else waiting.push({ name, href, count: t.count, oldest: t.oldest });
+  }
+  return (
+    <Shell title={title}>
+      <div className="fl-page">
+        <LoadError error={error} retry={load} />
+        {o && <>
+          <Kpis items={[{ label: `Open orders, ${kg(o.orders.jobs)} jobs`, value: o.orders.qty, unit: 'pcs', tone: 'blue' }, { label: `Closing in 30 days, ${kg(o.orders.soonJobs)} jobs`, value: o.orders.soonQty, unit: 'pcs', tone: 'amber' }, { label: `CCD passed, not shipped, ${kg(o.orders.lateJobs)} jobs`, value: o.orders.lateQty, unit: 'pcs', tone: 'red' }, { label: 'Shipped', value: o.orders.shippedQty, unit: 'pcs', tone: 'green' }, { label: 'DHU, 14 days', value: pct(o.quality.dhu), tone: 'amber' }, { label: 'OQL, 14 days', value: pct(o.quality.oql), tone: 'red' }]} />
+          <div className="mg-seq">{seq.map(([label, v, unit, href, tone]) => <Link key={label} href={href} className={`fl-${tone}`}><span>{label}</span><strong data-fx-count>{kg(v)}</strong><small>{unit}</small></Link>)}</div>
+          <div className="mg-two">
+            <Card title="Orders by closing month (pcs)"><ResponsiveContainer width="100%" height={230}><BarChart data={months} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={k} width={48} /><Tooltip formatter={(v) => kg(v)} /><Legend wrapperStyle={{ fontSize: 12 }} /><RBar {...FX_BAR} stackId="a" dataKey="shipped" name="Shipped" fill="#16a34a" maxBarSize={48} /><RBar {...FX_BAR} stackId="a" dataKey="left" name="To ship" fill="#2563eb" maxBarSize={48} /></BarChart></ResponsiveContainer></Card>
+            <Card title="Open orders by stage (pcs)"><ResponsiveContainer width="100%" height={230}><BarChart data={stages} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={k} width={48} /><Tooltip formatter={(v) => kg(v)} /><RBar {...FX_BAR} dataKey="qty" name="Open orders" fill="#d97706" maxBarSize={44} /></BarChart></ResponsiveContainer></Card>
+            <Card title="Production, last 14 days (pcs)"><ResponsiveContainer width="100%" height={230}><LineChart data={o.trend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="date" tick={axis} tickLine={false} axisLine={false} tickFormatter={(d) => fmtDate(d).slice(0, 5)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={k} width={48} /><Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => kg(v)} /><Legend wrapperStyle={{ fontSize: 12 }} /><Line {...FX_SERIES} dataKey="CUT" name="Cutting" stroke="#2563eb" strokeWidth={2} dot={false} /><Line {...FX_SERIES} dataKey="SEW" name="Sewing" stroke="#d97706" strokeWidth={2} dot={false} /><Line {...FX_SERIES} dataKey="PACK" name="Packing" stroke="#7c3aed" strokeWidth={2} dot={false} /><Line {...FX_SERIES} dataKey="SHIP" name="Shipment" stroke="#16a34a" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer></Card>
+            <Card title="Orders by buyer (pcs)"><ResponsiveContainer width="100%" height={230}><BarChart data={buyers} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={k} width={48} /><Tooltip formatter={(v) => kg(v)} /><Legend wrapperStyle={{ fontSize: 12 }} /><RBar {...FX_BAR} stackId="a" dataKey="shipped" name="Shipped" fill="#16a34a" maxBarSize={40} /><RBar {...FX_BAR} stackId="a" dataKey="left" name="To ship" fill="#2563eb" maxBarSize={40} /></BarChart></ResponsiveContainer></Card>
+          </div>
+          {waiting.length > 0 && <Card title="Waiting for work or approval"><div className="mg-list mg-cols">{waiting.map((t) => <Link key={t.name} href={t.href}><span>{t.name}{t.oldest ? ` · oldest ${fmtDate(t.oldest)}` : ''}</span><b>{t.count}</b></Link>)}</div></Card>}
+        </>}
+        <DataGrid storageKey="management-jobs" exportName="jobs" rows={list} columns={JOB_COLUMNS} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No jobs here" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} toolbarLeft={<Tabs value={focus} onChange={setFocus} items={[['soon', 'Closing in 30 days', o?.orders.soonJobs], ['late', 'CCD passed', o?.orders.lateJobs], ['all', 'All jobs']]} />} />
+      </div>
+    </Shell>
+  );
+}
