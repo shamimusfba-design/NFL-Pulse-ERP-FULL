@@ -69,6 +69,10 @@ test('yarn: requisition → purchase → partial receipts → issue → return',
   await yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50, clientRef: `ret-${tag}` } as any, as('store'));
   const again: any = await yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50, clientRef: `ret-${tag}` } as any, as('store')); assert.equal(again.duplicate, true);
   await rejects(yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 60, clientRef: `ret-${tag}` } as any, as('store')), /already saved: 50 kg/);
+  await rejects(yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 50, reason: 'Wrong shade', clientRef: `ret-${tag}` } as any, as('store')), /already saved/);
+  const both: any[] = await Promise.all([1, 2].map(() => yarn.yarnReturn({ lotId: nr.id, party: 'NFL', date: today, kg: 5, clientRef: `ret2-${tag}` } as any, as('store'))));
+  assert.equal(both.filter((x) => x.duplicate).length, 1, 'two tries at once save one return');
+  await yarn.issue({ lotId: nr.id, jobCode: 'BS-ONL 1', party: 'NFL', programNo: 'P9', date: today, kg: 5 } as any, as('store'));
   assert.equal((await yarn.lots('0')).find((l: any) => l.id === nr.id).balanceKg, 250);
 
   const cnt = (await yarn.counts()).find((c: any) => c.code === c1);
