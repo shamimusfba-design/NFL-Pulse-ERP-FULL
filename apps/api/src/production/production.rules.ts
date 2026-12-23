@@ -61,12 +61,15 @@ const SOURCE: Record<Process, { key: keyof Balances; text: string } | null> = {
 /** Pieces the user can still enter for a process; null = no limit in the ledger (cutting). */
 export function available(p: Process, b: Balances) { const s = SOURCE[p]; return s ? Math.max(0, b[s.key]) : null; }
 
+/** Steps where pieces are inspected on the way out, so a reject can be entered. */
+const REJECTS: Process[] = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'];
+
 /** Error text when the entry is not possible, or null. `before` = totals without the entry. */
 export function checkEntry(before: Totals, needs: Needs, e: { process: Process; qty: number; rejectQty?: number }) {
+  if (e.rejectQty && !REJECTS.includes(e.process)) return `${PROCESS_LABEL[e.process]}: rejects are entered at print receive, embroidery receive, sewing output or finishing`;
   const src = SOURCE[e.process];
   if (!src) return null;
-  // rejects are counted only where pieces are inspected on the way out of a process
-  const take = e.qty + (['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(e.process) ? e.rejectQty || 0 : 0);
+  const take = e.qty + (e.rejectQty || 0);
   const have = available(e.process, balances(before, needs))!;
   return take > have ? `${PROCESS_LABEL[e.process]}: only ${have.toLocaleString('en-US')} pcs ${src.text}, entry is ${take.toLocaleString('en-US')} pcs` : null;
 }

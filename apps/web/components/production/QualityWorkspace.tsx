@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
@@ -37,12 +37,15 @@ function Workspace() {
   const [opened, setOpened] = useState<Check | null>(null);
   const [error, setError] = useState('');
 
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const n = ++asked.current; // a slow answer for an older date range is dropped
     try {
       const d = await api(`/production/quality?from=${from}&to=${to}`);
       if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected');
+      if (n !== asked.current) return;
       setData(d); setError('');
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { if (n === asked.current) setError(e.message); }
   }, [from, to]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api('/masters/lines').then((r) => Array.isArray(r) && setLines(r.filter((l: any) => l.floor?.section?.code !== 'SEW-TNA').map((l: any) => ({ id: l.id, label: `${l.floor.section.factory.code} · ${l.name}` })))).catch(() => {}); }, []);

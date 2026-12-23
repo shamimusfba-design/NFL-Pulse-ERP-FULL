@@ -19,6 +19,7 @@ test('an entry above the available balance is refused with the available quantit
   assert.match(checkEntry(t, none, { process: 'INPUT', qty: 101 })!, /only 100 pcs ready for input, entry is 101/);
   assert.match(checkEntry(ledger(['CUT', 100], ['INPUT', 50]), none, { process: 'SEW', qty: 48, rejectQty: 3 })!, /only 50 pcs/);
   assert.match(checkEntry(emptyTotals(), none, { process: 'SHIP', qty: 1 })!, /only 0 pcs packed/);
+  for (const process of ['CUT', 'INPUT', 'PACK'] as Process[]) assert.match(checkEntry(t, none, { process, qty: 60, rejectQty: 40 })!, /rejects are entered at/);
 });
 
 test('a printed style is ready for input only for pieces that came back good', () => {

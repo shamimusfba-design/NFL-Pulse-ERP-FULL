@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
@@ -33,12 +33,15 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const n = ++asked.current; // a slow answer for an older date is dropped
     try {
       const [s, o, e] = await Promise.all([api('/production/summary'), api(`/production/overview?date=${date}`), api(`/production/entries?process=${desk.columns.concat(desk.entry).join(',')}&from=${from}`)]);
       if (!Array.isArray(s) || !Array.isArray(e) || !o?.trend) throw new Error('The ERP server is not connected');
+      if (n !== asked.current) return;
       setSummary(s); setOverview(o); setEntries(e); setError('');
-    } catch (err: any) { setError(err.message); } finally { setLoading(false); }
+    } catch (err: any) { if (n === asked.current) setError(err.message); } finally { setLoading(false); }
   }, [date, from, desk]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {

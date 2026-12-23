@@ -36,6 +36,7 @@ import {
   workingDays,
   dropReferenceCopies,
   overlappingPlans,
+  sameLinePlans,
   pushLaterPlans,
   T_AND_A_SECTION,
   type LinePlan,
@@ -925,8 +926,9 @@ export class PlanningController {
     const lineCode = dto.lineCode ?? before.lineCode;
     const moved = lineCode !== before.lineCode || effectiveFactory !== String(before.factoryCode || 'NFL').toUpperCase() || dateOnly(startDate) !== dateOnly(before.startDate) || dateOnly(finishDate) !== dateOnly(before.finishDate);
     const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [];
+    let others: LinePlan[] | null = null;
     if (moved && dto.onOverlap !== 'ALLOW') {
-      const others = await this.plansOnLine(effectiveFactory, lineCode, styleId);
+      others = await this.plansOnLine(effectiveFactory, lineCode, styleId);
       const clash = overlappingPlans(others, iso(startDate), iso(finishDate));
       if (clash.length && dto.onOverlap !== 'PUSH') {
         throw new ConflictException({ code: 'GANTT_OVERLAP', message: `Line ${lineCode} is already planned on these days`, clashes: clash.slice(0, 20).map((c) => ({ jobNo: c.jobNo, startDate: dateOnly(c.startDate), finishDate: dateOnly(c.finishDate) })), total: clash.length });
@@ -954,6 +956,9 @@ export class PlanningController {
     next.bufferDays = bufferDays;
     next.risk = bufferDays === null ? 'UNKNOWN' : bufferDays < 0 ? 'CRITICAL' : bufferDays <= 2 ? 'RISK' : 'ON_TRACK';
     await this.prisma.$transaction(async (tx) => {
+      // One change per line at a time: a plan another planner saved after our check would otherwise overlap unnoticed.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`gantt:${effectiveFactory}:${String(lineCode).toUpperCase()}`}))`;
+      if (others && !sameLinePlans(others, await this.plansOnLine(effectiveFactory, lineCode, styleId, tx))) throw new ConflictException('Another planner has just changed this line. Reload and try again.');
       await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: next }) } });
       await tx.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(before), after: toPrismaJson(next) } });
       for (const p of push) {
@@ -969,8 +974,8 @@ export class PlanningController {
   }
 
   /** Dated plans on one line (by name, so plans imported under the T&A reference copy of the line are included). */
-  private async plansOnLine(factoryCode: string, lineCode: string, exceptStyleId: string): Promise<LinePlan[]> {
-    const rows = await this.prisma.$queryRaw<Array<any>>`
+  private async plansOnLine(factoryCode: string, lineCode: string, exceptStyleId: string, db: Prisma.TransactionClient = this.prisma): Promise<LinePlan[]> {
+    const rows = await db.$queryRaw<Array<any>>`
       SELECT s.id AS "styleId", o."jobNo", g->>'startDate' AS "startDate", g->>'finishDate' AS "finishDate", (g->>'locked')::boolean AS locked
       FROM (SELECT id, "orderId", "sourceMetadata"->'ganttPlan' AS g FROM "Style") s JOIN "Order" o ON o.id = s."orderId"
       WHERE s.id <> ${exceptStyleId} AND upper(g->>'lineCode') = ${String(lineCode).toUpperCase()} AND upper(COALESCE(g->>'factoryCode', 'NFL')) = ${factoryCode}

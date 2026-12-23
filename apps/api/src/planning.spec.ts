@@ -12,6 +12,7 @@ import {
   workingDays,
   dropReferenceCopies,
   pushLaterPlans,
+  sameLinePlans,
 } from './planning.rules';
 
 test('firstCcd picks the earliest CCD across multiple POs regardless of array order', () => {
@@ -230,4 +231,11 @@ test('pushing a line moves only the plans in the way and keeps their working day
   assert.deepEqual(moved.map((m) => [m.jobNo, m.newStart.toISOString().slice(0, 10), m.newFinish.toISOString().slice(0, 10)]), [['A', '2027-01-08', '2027-01-09'], ['B', '2027-01-11', '2027-01-12']]);
   assert.equal(pushLaterPlans([plan('L', '2027-01-06', '2027-01-07', true)], '2027-01-04', '2027-01-07').blockedBy?.jobNo, 'L');
   assert.equal(pushLaterPlans([plan('R', '2027-01-02', '2027-01-05')], '2027-01-04', '2027-01-07').blockedBy?.jobNo, 'R');
+});
+
+test('a line change by another planner is noticed, the order of the plans is not', () => {
+  const a = { styleId: 'a', jobNo: '1', startDate: '2026-05-01', finishDate: '2026-05-05' }, b = { styleId: 'b', jobNo: '2', startDate: '2026-05-06', finishDate: '2026-05-09' };
+  assert.equal(sameLinePlans([a, b], [b, a]), true);
+  assert.equal(sameLinePlans([a], [a, b]), false);
+  assert.equal(sameLinePlans([a, b], [a, { ...b, finishDate: '2026-05-10' }]), false);
 });

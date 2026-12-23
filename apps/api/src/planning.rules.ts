@@ -531,6 +531,11 @@ export function dropReferenceCopies<T>(lines: T[]): T[] {
 }
 
 export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean };
+/** True when a line still holds the same plans on the same days, in any order. */
+export function sameLinePlans(a: LinePlan[], b: LinePlan[]) {
+  const text = (plans: LinePlan[]) => plans.map((p) => `${p.styleId}|${p.startDate}|${p.finishDate}|${Boolean(p.locked)}`).sort().join('\n');
+  return text(a) === text(b);
+}
 /** Plans on one line that share a day with the new plan. Dates are inclusive. */
 export function overlappingPlans(plans: LinePlan[], start: string, finish: string) {
   const s = start.slice(0, 10), f = finish.slice(0, 10);
