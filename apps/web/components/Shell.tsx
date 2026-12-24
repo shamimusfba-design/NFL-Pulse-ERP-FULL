@@ -7,6 +7,7 @@ import { api, refreshSession, signOut } from '../lib/api';
 import { displayJobNo } from '../lib/display';
 import { applyUserSettingsToDocument, loadUserSettings } from '../lib/settings';
 import GlobalStickyScrollbar from './GlobalStickyScrollbar';
+import { COMPANY, PageNameContext, PagePath } from './PagePath';
 
 interface SidebarItem {
   id: string;
@@ -42,7 +43,7 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
 
 // Exactly the 18 Department Navigation items in exact requested order
 const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
-  { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'] },
+  { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'] },
   { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
   { id: 'central-planning', name: 'Central Planning', href: '/modules/planning-approvals', matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'] },
@@ -60,7 +61,7 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery', matchPrefixes: ['/modules/embroidery'] },
   { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'] },
   { id: 'quality', name: 'Garments Quality', href: '/quality', matchPrefixes: ['/quality', '/modules/garment-quality', '/modules/quality-history'] },
-  { id: 'ie', name: 'Industrial & Production Engineering', href: '/modules/ie-overview', matchPrefixes: ['/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-reports'] },
+  { id: 'ie', name: 'Industrial & Production Engineering', href: '/modules/ie-overview', matchPrefixes: ['/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'] },
   { id: 'mis-it', name: 'MIS & IT', href: '/modules/mis-it', matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/lead-time-history', '/modules/maintenance'] },
   { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access', '/modules/masters'] },
   { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance'] },
@@ -71,7 +72,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
   {
     deptId: 'merchandising',
     deptName: 'Sales & Merchandising',
-    matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising'],
+    matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'],
     subItems: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
       { name: 'Order Workflow', href: '/order-workflow' },
@@ -192,7 +193,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
       '/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin',
       '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt',
       '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility',
-      '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-reports'
+      '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'
     ],
     subItems: []
   },
@@ -238,6 +239,7 @@ const PERSONAS = [
 
 export default function Shell({ children, title, eyebrow }: { children: React.ReactNode; title: string; eyebrow?: string }) {
   const pathname = usePathname();
+  const [pageName, setPageName] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   /** true when the name and roles came from the server, not from this browser */
   const [serverUser, setServerUser] = useState(false);
@@ -436,30 +438,15 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     }) || null;
   }, [pathname]);
 
-  // Drill-path breadcrumbs (Task 3f: shown ONLY on drill paths such as /jobs/[id] or sub-module drilldowns)
-  const drillBreadcrumb = useMemo(() => {
-    if (!pathname) return null;
-    if (pathname.startsWith('/jobs/') && pathname !== '/jobs') {
-      const seg = decodeURIComponent(pathname.replace('/jobs/', ''));
-      return [
-        { label: 'Job 360', href: '/jobs' },
-        { label: `Job #${seg}`, href: pathname },
-      ];
-    }
-    if (activeTopNavConfig && activeTopNavConfig.subItems.length > 0) {
-      const primaryHref = activeTopNavConfig.subItems[0]?.href;
-      if (primaryHref && pathname !== primaryHref) {
-        const sub = activeTopNavConfig.subItems.find((s) => s.href === pathname);
-        if (sub) {
-          return [
-            { label: activeTopNavConfig.deptName, href: primaryHref },
-            { label: sub.name, href: pathname },
-          ];
-        }
-      }
-    }
-    return null;
-  }, [pathname, activeTopNavConfig]);
+  // Header: company › section, then the page name. The section is left out where it would only repeat the page name.
+  const header = useMemo((): { section: { name: string; href?: string } | null; page: string } => {
+    if (pathname?.startsWith('/jobs/')) return { section: { name: 'Job 360', href: '/jobs' }, page: `Job ${decodeURIComponent(pathname.slice('/jobs/'.length))}` };
+    const section = activeTopNavConfig?.deptName ?? DEPARTMENT_NAVIGATION_ITEMS.find((d) => d.matchPrefixes?.some((x) => pathname === x || pathname?.startsWith(`${x}/`)))?.name;
+    const sub = activeTopNavConfig?.subItems.find((x) => x.href === pathname)?.name.replace(/^\d+\.\s*/, '');
+    const page = pageName ?? sub ?? title;
+    const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return { section: section && plain(section) !== plain(page) ? { name: section } : null, page };
+  }, [pathname, activeTopNavConfig, pageName, title]);
 
   // Fetch pending tasks count (only logged-in user's own pending work)
   useEffect(() => {
@@ -564,7 +551,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
             alt="Northern Fashions Limited"
           />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="brand" title="Northern Fashion Limited">Northern Fashion Limited</div>
+            <div className="brand" title={COMPANY}>{COMPANY}</div>
             <div className="brand-sub">NFL Pulse ERP · Operations Control</div>
           </div>
         </div>
@@ -686,20 +673,9 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
             </button>
 
             <div>
-              {drillBreadcrumb && (
-                <div className="page-eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {drillBreadcrumb.map((bc, idx) => (
-                    <span key={bc.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      {idx > 0 && <span>/</span>}
-                      <Link href={bc.href} style={{ color: idx === 0 ? '#2563eb' : 'inherit', textDecoration: 'none' }}>
-                        {bc.label}
-                      </Link>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <PagePath section={header.section} />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <h1>{title}</h1>
+                <h1>{header.page}</h1>
                 <button
                   type="button"
                   onClick={toggleFavoriteCurrent}
@@ -988,7 +964,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
         )}
 
         <div key={pathname} className="erp-page-entrance erp-stagger-container">
-          {children}
+          <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </div>
       </main>
     </div>

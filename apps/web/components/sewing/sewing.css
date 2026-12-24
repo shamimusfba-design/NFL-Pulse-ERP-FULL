@@ -12,8 +12,8 @@
 .sb-total{display:flex;gap:8px;height:110px;align-items:flex-end;background:var(--nos-card);border:1px solid var(--nos-line);border-radius:var(--r-md);padding:8px 12px}
 .sb-total b{font-size:var(--fs-xs);color:var(--nos-ink);font-variant-numeric:tabular-nums}
 .sb-tv{min-height:100vh;background:var(--nos-page,var(--nos-inset));padding:16px;display:grid;gap:14px;align-content:start}
-.sb-tv>header{display:flex;align-items:center;gap:12px;color:var(--nos-ink)} .sb-tv h1{margin:0;font-size:30px;flex:1} .sb-tv>header .fl-input{width:180px} .sb-tv>header span{font-size:22px;font-variant-numeric:tabular-nums}
+.sb-tv>header{display:flex;align-items:center;gap:12px;color:var(--nos-ink)} .sb-tv>header>div:first-child{flex:1} .sb-tv h1{margin:0;font-size:30px;line-height:1.15} .sb-tv .page-path{font-size:18px} .sb-tv .page-path *{font-size:inherit} .sb-tv>header .fl-input{width:180px} .sb-tv>header span{font-size:22px;font-variant-numeric:tabular-nums}
 .sb-tv .sb-tiles{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .sb-tv .sb-tile header b,.sb-tv .sb-tile header strong{font-size:26px} .sb-tv .sb-num b{font-size:40px} .sb-tv .sb-num span{font-size:20px} .sb-tv .sb-tile p{font-size:16px} .sb-tv .sb-hours{height:80px} .sb-tv .sb-hours i{font-size:13px}
 .sb-tv .fl-kpi strong{font-size:34px} .sb-tv .fl-kpi span{font-size:16px}
-@media (max-width:760px){.sb-tiles,.sb-tv .sb-tiles{grid-template-columns:1fr}.sb-tv>header{flex-wrap:wrap}}
+@media (max-width:760px){.sb-tiles,.sb-tv .sb-tiles{grid-template-columns:1fr}.sb-tv>header{flex-wrap:wrap}.sb-tv>header>div:first-child{flex:1 1 100%}.sb-tv h1{font-size:24px}.sb-tv .page-path{font-size:14px}}
