@@ -7,6 +7,7 @@ import { actorOf, audit, changeStep, loadStyle, requireRole, stepDataOf, stepMap
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
 import { styleReuse } from '../reuse/reuse.controller';
+import { jobHeads } from '../production/job.heads';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
@@ -52,7 +53,7 @@ export class PlanningApprovalsController {
       const styles = await this.prisma.style.findMany({
         where: { merchSteps: { some: { step: { in: DOCS }, status: { in: ['SENT', 'DONE'] } } } },
         include: STYLE_INCLUDE, take: 500,
-      });
+      }), heads = await jobHeads(this.prisma, styles.map((s) => s.id));
       for (const s of styles) {
         const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
         const row = (k: string) => s.merchSteps.find((x) => x.step === k);
@@ -62,7 +63,7 @@ export class PlanningApprovalsController {
         const waitingSince = st.FABRIC_SHEET === 'SENT' ? row('FABRIC_SHEET')?.updatedAt : st.TNA === 'SENT' ? row('TNA')?.updatedAt : (row('TNA')?.doneAt || row('FABRIC_SHEET')?.doneAt);
         out.bulk.push({
           styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, imageUrl: s.imageUrl,
-          merchandiserId: s.order.merchandiserId || s.order.createdById, shipDate: ymd(s.purchaseOrders[0]?.ccd),
+          merchandiserId: s.order.merchandiserId || s.order.createdById, merchandiser: heads.get(s.id)?.merchandiser || null, shipDate: heads.get(s.id)?.ccd || null,
           fabric: { status: st.FABRIC_SHEET, signedCopy: fd.signedCopy || null, finishKg: fd.finishKg ?? null, greyKg: fd.greyKg ?? null, lossPct: fd.lossPct ?? null, returned: fd.returned || null },
           tna: { status: st.TNA, generated: !!td.rows, signedCopy: td.signedCopy || null, returned: td.returned || null },
           descriptions: { item: s.planningItemDesc, printEmbType: s.printEmbType, printEmb: s.printEmbDesc, missing: flags.descMissing },

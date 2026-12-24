@@ -161,3 +161,12 @@ Code: `apps/api/src/production/outside.controller.ts`, `apps/web/lib/outside.ts`
 - **To send** = cut − sent, for jobs marked Print, Embroidery or both in the order. Red when sewing has started, amber when it starts within 3 days.
 - Reject % = rejected ÷ (good + rejected) that came back; red above 2%: *assumed, not confirmed*.
 - Days of work = pieces a supplier holds ÷ good pieces on its return days of the last 14 days (at least 3 such days).
+
+## Planning: board, T&A against the floor, capacity (2026-12-24)
+Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/components/planning`.
+- **Actual dates come from the departments**: floor entries (cut, print and embroidery back, sewn, packed, shipped), fabric and trims stores, order workflow (file, size set, PP meeting) and the last passed audit. A date typed by Planning wins. A step is finished at 97% of the order: *assumed, not confirmed*. A finished step also finishes the steps before it.
+- **Days over the ship date** = delay of the last finished step or of the step that is overdue now. When no later step has a date, the spare days beyond the normal lead time are used up first. The day sewing will finish at its present speed counts too.
+- **Approval** needs the signed paper T&A. Changing a date of an approved T&A needs a reason and makes a new version; the first plan stays beside it.
+- **Capacity**: a job is spread over the working days of its step in ten-day slots. Sewing follows the line plan, before that the T&A. Steps without a date are counted apart, work given outside loads nothing. A T&A over the red limit is approved only with a reason.
+- Dates calculated from the ship date do not fall on Sundays or closed days (knitting runs on Sundays).
+- Everybody reads the board, T&A and capacity; only Planning changes them.

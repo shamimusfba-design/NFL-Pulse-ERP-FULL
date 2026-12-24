@@ -5,8 +5,12 @@ import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import { actorOf } from './merch/merch.common';
-import { syncTnaStep } from './merch/tna.link';
+import { stepDataOf, toJson } from './merch/merch.common';
+import { syncTnaStep, withProcesses } from './merch/tna.link';
+import { loadActuals } from './planning-records/actuals';
+import { Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
 import { planningFollowUp } from './planning-records/planning-records.controller';
+import { needsOf } from './production/production.rules';
 import {
   TA_DATE_FIELDS,
   type TaDateField,
@@ -133,6 +137,8 @@ class SaveTaPlanDto {
   @IsOptional() @IsString() replanReason?: string;
   @IsOptional() @IsBoolean() approve?: boolean;
   @IsOptional() @IsBoolean() capacityOverride?: boolean;
+  /** the signed paper T&A is in hand; needed before the first approval */
+  @IsOptional() @IsBoolean() signedCopy?: boolean;
 }
 
 class GanttUpdateDto {
@@ -248,35 +254,11 @@ function cleanPlan(input: TaStylePlanDto) {
   return result;
 }
 
-function unitDemand(style: any, section: string) {
-  const sm = (style.sourceMetadata || {}) as any;
-  const production = sm.production || {};
-  const sectionData = sm.sectionData || {};
-  const qty = Number(style.quantity || 0);
-  const fabricKg = Number(production.fabricRequired || sectionData.knitting?.requiredKg || Math.max(0, qty * 0.22));
-  if (section === 'knitting' || section === 'dyeing') return fabricKg;
-  if (section === 'printing') return sectionData.printing?.applicable === false ? 0 : Number(production.printQty || (sm.planning?.printOutsidePlan ? qty : qty * 0.35));
-  if (section === 'embroidery') return sectionData.embroidery?.applicable === false ? 0 : Number(production.embroideryQty || (sm.planning?.embroideryOutsidePlan ? qty : qty * 0.2));
-  return qty;
-}
-
-function planRangeForSection(style: any, section: string) {
-  const p = ((style.sourceMetadata || {}) as any).planning || {};
-  const startMap: Record<string, string> = {
-    knitting: 'knittingStart', dyeing: 'dyeingFinishingStart', cutting: 'cuttingStart', printing: 'printingStart',
-    embroidery: 'embroideryStart', sewing: 'sewingStartDate', finishing: 'finishingStart',
-  };
-  const endMap: Record<string, string> = {
-    knitting: 'knittingEnd', dyeing: 'dyeingFinishingEnd', cutting: 'cuttingEnd', printing: 'printingEnd',
-    embroidery: 'embroideryEnd', sewing: 'sewingEnd', finishing: 'finishingEnd',
-  };
-  const startValue = p[startMap[section]] || p.sewingStartDate;
-  const endValue = p[endMap[section]] || startValue;
-  const start = startValue ? new Date(startValue) : null;
-  const end = endValue ? new Date(endValue) : start;
-  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  return start <= end ? { start, end } : { start: end, end: start };
-}
+const PROCESS_FIELDS: Record<string, [string, string]> = {
+  yarnDyeing: ['yarnDyeingStart', 'yarnDyeingEnd'], knitting: ['knittingStart', 'knittingEnd'], dyeing: ['dyeingFinishingStart', 'dyeingFinishingEnd'], aop: ['aopStart', 'aopEnd'],
+  printing: ['printingStart', 'printingEnd'], embroidery: ['embroideryStart', 'embroideryEnd'], wash: ['garmentWashStart', 'garmentWashEnd'],
+};
+const STEP_PAIRS = [...Object.values(PROCESS_FIELDS), ['cuttingStart', 'cuttingEnd'], ['sewingStartDate', 'sewingEnd'], ['finishingStart', 'finishingEnd']];
 
 function normalizedPhysicalLineName(line: any) {
   return String(line?.name || line?.code || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -324,121 +306,59 @@ export class PlanningController {
     });
     const stored = (latest?.after as any)?.policies;
     if (!stored) return DEFAULT_CAPACITY_POLICIES;
+    // The database does not keep the order of the sections: put them back in the order of the work.
+    const names = [...new Set([...Object.keys(DEFAULT_CAPACITY_POLICIES.bulk), ...Object.keys(stored.bulk || {})])];
     return {
       ...DEFAULT_CAPACITY_POLICIES,
       ...stored,
+      bulk: Object.fromEntries(names.map((k) => [k, { ...(DEFAULT_CAPACITY_POLICIES.bulk as any)[k], ...stored.bulk?.[k] }])),
       weeklyHoliday: 'SUNDAY',
       holidays: Array.isArray(stored.holidays) ? stored.holidays : DEFAULT_CAPACITY_POLICIES.holidays,
     };
   }
 
+  /** Load of every section by job and ten-day slot. `plans` replaces the saved dates of a style, to test dates before they are saved. */
+  async capacityLoad(months: string[], plans: Map<string, Record<string, any>> = new Map()) {
+    const policies: any = await this.capacityPolicies(), holidays: HolidayEntry[] = Array.isArray(policies.holidays) ? policies.holidays : [], sections = Object.keys(policies.bulk || {});
+    const factor = (s: string) => Number(policies.bulk[s].sundayFactor ?? (s === 'knitting' ? 0.5 : 0));
+    const slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
+    const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
+    const styles = await this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } });
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), wanted = new Set(slots.map((s) => s.key)), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
+    for (const style of styles) {
+      const sm = (style.sourceMetadata || {}) as any, planning = plans.get(style.id) || sm.planning || {};
+      const res = loadsOf({ id: style.id, quantity: style.quantity, fabricKg: styleFacts(style).fabricKg, needs: needsOf(style), planning, gantt: plans.has(style.id) && sm.ganttPlan?.status !== 'APPROVED' ? null : sm.ganttPlan }, sections);
+      if ((dateOnly(firstCcd(style)) || today) >= today) for (const s of res.undated) // of a job whose ship date has passed the missing dates no longer matter
+        undated[s] = (undated[s] || 0) + 1;
+      for (const l of res.loads) for (const [slot, part] of spread(l, factor(l.section), holidays)) if (wanted.has(slot)) rows.push({ ...l, slot, part: Math.round(part * 100) / 100 });
+    }
+    return { policies, holidays, sections: sections.map((s) => ({ section: s, label: policies.bulk[s].label || s, unit: policies.bulk[s].unit || 'PCS', daily: Number(policies.bulk[s].dailyCapacity || 0), sundayFactor: factor(s), undated: undated[s] || 0, slots: capacity[s] })), slots, rows };
+  }
+
+  /** One month of the capacity plan, for the dashboards. */
   private async heatmap(month?: string) {
-    const policies: any = await this.capacityPolicies();
-    const holidays: HolidayEntry[] = Array.isArray(policies.holidays) ? policies.holidays : [];
-    const target = /^\d{4}-\d{2}$/.test(month || '') ? `${month}-01T00:00:00.000Z` : new Date().toISOString();
-    const base = new Date(target);
-    const year = base.getUTCFullYear();
-    const monthIndex = base.getUTCMonth();
-    const key = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-    const sections = Object.keys(policies.bulk || {});
-    const rows: Record<string, any> = {};
-    for (const section of sections) {
-      const p = policies.bulk[section];
-      const sundayFactor = Number(p.sundayFactor ?? (section === 'knitting' ? 0.5 : 0));
-      rows[section] = {
-        section,
-        label: p.label || section,
-        unit: p.unit || 'PCS',
-        sundayFactor,
-        slots: [1, 2, 3].map((slot) => {
-          const effectiveDays = daysInSlot(year, monthIndex, slot, sundayFactor, holidays);
-          return {
-            slot,
-            effectiveDays,
-            demand: 0,
-            capacity: Number(p.dailyCapacity || 0) * effectiveDays,
-            loadPct: 0,
-            jobs: 0,
-          };
-        }),
-      };
-    }
-
-    const styles = await this.prisma.style.findMany({
-      where: { sourceMetadata: { not: Prisma.DbNull } },
-      select: { id: true, quantity: true, sourceMetadata: true },
-      orderBy: { id: 'asc' },
-    });
-    const monthStart = new Date(Date.UTC(year, monthIndex, 1));
-    const monthEnd = new Date(Date.UTC(year, monthIndex + 1, 0, 23, 59, 59, 999));
-    const jobSets: Record<string, Array<Set<string>>> = {};
-    for (const section of sections) jobSets[section] = [new Set<string>(), new Set<string>(), new Set<string>()];
-    for (const style of styles) {
-      for (const section of sections) {
-        const range = planRangeForSection(style, section);
-        if (!range || range.end < monthStart || range.start > monthEnd) continue;
-        const totalDemand = unitDemand(style, section);
-        if (totalDemand <= 0) continue;
-        const totalDays = Math.max(1, Math.floor((Date.UTC(range.end.getUTCFullYear(), range.end.getUTCMonth(), range.end.getUTCDate()) - Date.UTC(range.start.getUTCFullYear(), range.start.getUTCMonth(), range.start.getUTCDate())) / 86400000) + 1);
-        const dailyDemand = totalDemand / totalDays;
-        const overlapStart = range.start < monthStart ? monthStart : range.start;
-        const overlapEnd = range.end > monthEnd ? monthEnd : range.end;
-        for (let cursor = new Date(Date.UTC(overlapStart.getUTCFullYear(), overlapStart.getUTCMonth(), overlapStart.getUTCDate())); cursor <= overlapEnd; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-          const slot = slotForDate(cursor);
-          rows[section].slots[slot - 1].demand += dailyDemand;
-          jobSets[section][slot - 1].add(style.id);
-        }
-      }
-    }
-    for (const section of sections) {
-      rows[section].slots.forEach((cell: any, idx: number) => { cell.jobs = jobSets[section][idx].size; });
-    }
-    const greenMax = Number(policies.thresholds?.greenMax ?? 85);
-    const amberMax = Number(policies.thresholds?.amberMax ?? 100);
-    const list = Object.values(rows).map((row: any) => ({
-      ...row,
-      slots: row.slots.map((cell: any) => {
-        const loadPct = cell.capacity > 0 ? Number(((cell.demand / cell.capacity) * 100).toFixed(1)) : 0;
-        const status = loadPct <= greenMax ? 'GOOD' : loadPct <= amberMax ? 'ATTENTION' : 'OVERLOAD';
-        return { ...cell, demand: Number(cell.demand.toFixed(2)), capacity: Number(cell.capacity.toFixed(2)), loadPct, status };
-      }),
-    }));
-
-    const sampleAgg: Record<string, any[]> = {
-      knitting: [1, 2, 3].map((slot) => ({ slot, kg: 0, colors: 0, jobs: 0 })),
-      dyeing: [1, 2, 3].map((slot) => ({ slot, batches: 0, jobs: 0 })),
-      printing: [1, 2, 3].map((slot) => ({ slot, styles: 0, pcs: 0, jobs: 0 })),
-      making: [1, 2, 3].map((slot) => ({ slot, styles: 0, jobs: 0 })),
-    };
-    for (const style of styles) {
-      const sm = (style.sourceMetadata || {}) as any;
-      const sample = sm.sectionData?.sample;
-      if (!sample) continue;
-      const p = sm.planning || {};
-      const dt = p.ppMeetingDate ? new Date(p.ppMeetingDate) : p.fileHandoverDate ? new Date(p.fileHandoverDate) : null;
-      if (!dt || monthKey(dt) !== key) continue;
-      const idx = slotForDate(dt) - 1;
-      sampleAgg.knitting[idx].kg += Number(sample.knittingKg || 0); sampleAgg.knitting[idx].colors += Number(sample.knittingColors || 0); sampleAgg.knitting[idx].jobs += 1;
-      sampleAgg.dyeing[idx].batches += Number(sample.dyeingBatches || 0); sampleAgg.dyeing[idx].jobs += 1;
-      sampleAgg.printing[idx].styles += Number(sample.printStyles || 0); sampleAgg.printing[idx].pcs += Number(sample.printPcs || 0); sampleAgg.printing[idx].jobs += 1;
-      sampleAgg.making[idx].styles += Number(sample.makingStyles || 0); sampleAgg.making[idx].jobs += 1;
-    }
-    const sampleRows = [
-      { section: 'sampleKnitting', label: 'Sample Knitting', unit: 'KG + COLOR', slots: sampleAgg.knitting.map((c: any) => { const days = daysInSlot(year, monthIndex, c.slot, 0, holidays); const kgCap = Number(policies.sample.knitting.dailyKg || 350) * days; const colorCap = Number(policies.sample.knitting.dailyColors || 40) * days; const kgPct = kgCap ? c.kg / kgCap * 100 : 0; const colorPct = colorCap ? c.colors / colorCap * 100 : 0; const loadPct = Number(Math.max(kgPct, colorPct).toFixed(1)); return { ...c, capacityText: `${kgCap} KG / ${colorCap} colors`, demandText: `${c.kg.toFixed(1)} KG / ${c.colors} colors`, loadPct, status: loadPct <= greenMax ? 'GOOD' : loadPct <= amberMax ? 'ATTENTION' : 'OVERLOAD' }; }) },
-      { section: 'sampleDyeing', label: 'Sample Dyeing', unit: 'BATCH/COLOR', slots: sampleAgg.dyeing.map((c: any) => { const cap = Number(policies.sample.dyeing.slotCapacity || 185); const loadPct = Number((c.batches / cap * 100).toFixed(1)); return { ...c, capacityText: `${cap} batch`, demandText: `${c.batches} batch`, loadPct, status: loadPct <= greenMax ? 'GOOD' : loadPct <= amberMax ? 'ATTENTION' : 'OVERLOAD' }; }) },
-      { section: 'samplePrinting', label: 'Sample Printing', unit: 'STYLE + PCS', slots: sampleAgg.printing.map((c: any) => { const days = daysInSlot(year, monthIndex, c.slot, 0, holidays); const styleCap = Number(policies.sample.printing.dailyStyles || 60) * days; const pcsCap = Number(policies.sample.printing.dailyPcs || 800) * days; const loadPct = Number(Math.max(styleCap ? c.styles / styleCap * 100 : 0, pcsCap ? c.pcs / pcsCap * 100 : 0).toFixed(1)); return { ...c, capacityText: `${styleCap} styles / ${pcsCap} pcs`, demandText: `${c.styles} styles / ${c.pcs} pcs`, loadPct, status: loadPct <= greenMax ? 'GOOD' : loadPct <= amberMax ? 'ATTENTION' : 'OVERLOAD' }; }) },
-      { section: 'sampleMaking', label: 'Sample Making', unit: 'STYLE', slots: sampleAgg.making.map((c: any) => { const cap = Number(policies.sample.making.monthlyStyles || 800) / 3; const loadPct = Number((c.styles / cap * 100).toFixed(1)); return { ...c, capacityText: `${Math.round(cap)} styles`, demandText: `${c.styles} styles`, loadPct, status: loadPct <= greenMax ? 'GOOD' : loadPct <= amberMax ? 'ATTENTION' : 'OVERLOAD' }; }) },
-    ];
+    const key = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') ? month! : new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7), { policies, holidays, sections, rows } = await this.capacityLoad([key]);
+    const green = Number(policies.thresholds?.greenMax ?? 85), amber = Number(policies.thresholds?.amberMax ?? 100), pct = (a: number, b: number) => (b > 0 ? Number(((a / b) * 100).toFixed(1)) : 0);
     return {
-      month: key,
-      weeklyHoliday: 'SUNDAY',
-      holidays,
-      thresholds: policies.thresholds,
-      rows: list,
-      sampleRows,
-      samplePolicies: policies.sample,
-      bulkPolicies: policies.bulk,
+      month: key, weeklyHoliday: 'SUNDAY', holidays, thresholds: policies.thresholds, sampleRows: [], samplePolicies: policies.sample, bulkPolicies: policies.bulk,
+      rows: sections.map((s) => {
+        const own = rows.filter((l) => l.section === s.section), slots = s.slots.map((c, i) => { const list = own.filter((l) => l.slot === c.slot), demand = Number(list.reduce((a, l) => a + l.part, 0).toFixed(2)), loadPct = pct(demand, c.capacity); return { slot: i + 1, effectiveDays: c.days, demand, capacity: c.capacity, jobs: new Set(list.map((l) => l.styleId)).size, loadPct, status: loadPct <= green ? 'GOOD' : loadPct <= amber ? 'ATTENTION' : 'OVERLOAD' }; });
+        const monthDemand = slots.reduce((a, c) => a + c.demand, 0), monthCapacity = slots.reduce((a, c) => a + c.capacity, 0);
+        return { section: s.section, label: s.label, unit: s.unit, sundayFactor: s.sundayFactor, slots, monthDemand, monthCapacity, monthLoadPct: pct(monthDemand, monthCapacity) };
+      }),
     };
+  }
+
+  /** The slots this job uses that are too full with it. Other jobs' crowded slots do not hold it up. */
+  private async crowded(styleIds: string[], plans?: Map<string, Record<string, any>>) {
+    const ids = new Set(styleIds), saved = await this.prisma.style.findMany({ where: { id: { in: styleIds } }, select: { id: true, sourceMetadata: true } });
+    const months = [...new Set(saved.flatMap((s) => { const m = (s.sourceMetadata || {}) as any, p = plans?.get(s.id) || m.planning || {}, days = [...TA_DATE_FIELDS.map((f) => p[f]), m.ganttPlan?.startDate, m.ganttPlan?.finishDate].flatMap((v) => dateOnly(v) || []).sort(), out: string[] = []; for (let d = days[0]?.slice(0, 7); d && d <= days.at(-1)!.slice(0, 7) && out.length < 24; d = monthKey(new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5)), 1)))) out.push(d); return out; }))];
+    if (!months.length) return { maxLoadPct: 0, slots: [] };
+    const { policies, sections, rows } = await this.capacityLoad(months, plans), limit = Number(policies.thresholds?.amberMax ?? 100);
+    const used = new Set(rows.filter((l) => ids.has(l.styleId)).map((l) => `${l.section}|${l.slot}`)), sum = new Map<string, number>();
+    for (const l of rows) { const k = `${l.section}|${l.slot}`; if (used.has(k)) sum.set(k, (sum.get(k) || 0) + l.part); }
+    const all = sections.flatMap((s) => s.slots.flatMap((c) => { const demand = sum.get(`${s.section}|${c.slot}`); return demand === undefined ? [] : [{ section: s.label, slot: c.slot, demand: Math.round(demand), capacity: c.capacity, loadPct: c.capacity > 0 ? Number(((demand / c.capacity) * 100).toFixed(1)) : 999 }]; }));
+    return { maxLoadPct: Math.max(0, ...all.map((s) => s.loadPct)), slots: all.filter((s) => s.loadPct > limit) };
   }
 
   async autoLoadGanttForOrder(orderId: string, user: any) {
@@ -528,16 +448,17 @@ export class PlanningController {
   }
 
   @Get('ta/orders/:orderId')
-  async getTa(@Param('orderId') orderId: string, @Req() req: any) {
-    this.ensurePlanning(req);
+  async getTa(@Param('orderId') orderId: string, @Req() _req: any) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { buyer: true, styles: { include: { purchaseOrders: true, breakdowns: true } } } });
     if (!order) throw new BadRequestException('Order not found');
+    const facts = await loadActuals(this.prisma, order.styles.map((s) => s.id));
+    const signed = new Map((await this.prisma.merchStep.findMany({ where: { step: 'TNA', style: { orderId } } })).map((s) => [s.styleId, Boolean((s.data as any)?.signedCopy)]));
     return {
       ...order,
       styles: order.styles.map((style) => {
-        const sm = (style.sourceMetadata || {}) as any;
-        const cp = computeCriticalPathAndRisk(style);
-        return { ...style, planning: sm.planning || {}, ganttPlan: sm.ganttPlan || null, criticalPathSummary: cp };
+        const sm = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType);
+        const { actuals } = facts.get(style.id)!, cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, actuals);
+        return { ...style, needs: needsOf(style), actuals, signedCopy: signed.get(style.id) || Boolean(sm.planning?.signedCopyAt), planning: sm.planning || {}, ganttPlan: sm.ganttPlan || null, criticalPathSummary: cp };
       }),
     };
   }
@@ -548,13 +469,13 @@ export class PlanningController {
     const orders = await this.prisma.order.findMany({ include: { styles: { include: { purchaseOrders: true } } }, orderBy: { createdAt: 'asc' } });
     let generatedOrders = 0;
     let generatedStyles = 0;
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date().toISOString(), holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
     for (const order of orders) {
       let changed = false;
       for (const style of order.styles) {
         const sm = (style.sourceMetadata || {}) as any;
         if (sm.planning?.taStatus === 'APPROVED') continue;
-        const suggested = scheduleFromCcd(style);
+        const suggested = scheduleFromCcd({ ...style, sourceMetadata: withProcesses(sm, style.printEmbType) }, undefined, holidays);
         const next = { ...(sm.planning || {}), ...suggested, taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taTemplateGeneratedAt: sm.planning?.taTemplateGeneratedAt || nowIso, taLastUpdatedAt: nowIso, taLastUpdatedByUserId: req.user.id, taLastUpdatedByName: req.user.name };
         await this.prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: next }) } });
         generatedStyles += 1; changed = true;
@@ -574,13 +495,13 @@ export class PlanningController {
     this.ensurePlanning(req);
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { styles: { include: { purchaseOrders: true } } } });
     if (!order) throw new BadRequestException('Order not found');
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date().toISOString(), holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
     await this.prisma.$transaction(async (tx) => {
       for (const style of order.styles) {
         const sm = (style.sourceMetadata || {}) as Record<string, any>;
         const planning = sm.planning || {};
         if (planning.taStatus === 'APPROVED') continue;
-        const suggested = scheduleFromCcd(style);
+        const suggested = scheduleFromCcd({ ...style, sourceMetadata: withProcesses(sm, style.printEmbType) }, undefined, holidays);
         const next = { ...planning, ...suggested, taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taTemplateGeneratedAt: planning.taTemplateGeneratedAt || nowIso, taLastUpdatedAt: nowIso, taLastUpdatedByUserId: req.user.id, taLastUpdatedByName: req.user.name };
         await tx.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: next }) } });
       }
@@ -625,14 +546,8 @@ export class PlanningController {
     this.ensurePlanning(req);
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { styles: true } });
     if (!order) throw new BadRequestException('Order not found');
-    const months = Array.from(new Set(order.styles.flatMap((s) => { const p = ((s.sourceMetadata || {}) as any).planning || {}; return TA_DATE_FIELDS.map((f) => p[f] ? String(p[f]).slice(0, 7) : null).filter(Boolean); }))) as string[];
-    const checks: Array<{ month: string; maxLoadPct: number; ok: boolean; rows: any[] }> = [];
-    for (const month of months.length ? months : [new Date().toISOString().slice(0, 7)]) {
-      const map = await this.heatmap(month);
-      const max = Math.max(0, ...map.rows.flatMap((r: any) => r.slots.map((s: any) => s.loadPct)));
-      checks.push({ month, maxLoadPct: max, ok: max <= Number(map.thresholds?.amberMax ?? 100), rows: map.rows });
-    }
-    return { orderId, checks, ok: checks.every((c) => c.ok), maxLoadPct: Math.max(0, ...checks.map((c) => c.maxLoadPct)) };
+    const res = await this.crowded(order.styles.map((s) => s.id));
+    return { orderId, ok: !res.slots.length, ...res };
   }
 
   @Put('ta/orders/:orderId')
@@ -650,8 +565,13 @@ export class PlanningController {
           throw new BadRequestException(`${style?.styleNo || 'Style'}: File Handover, Trims In-house and Sewing Start dates are required before approval`);
         }
       }
-      const check = await this.capacityCheck(orderId, req);
-      if (!check.ok && !dto.capacityOverride) throw new BadRequestException(`Capacity heatmap is overloaded (max ${check.maxLoadPct}%). Review dates or use Planning override.`);
+      const unsigned = await this.prisma.merchStep.findMany({ where: { step: 'TNA', styleId: { in: dto.styles.map((s) => s.styleId) } } }), signed = new Set(unsigned.filter((s) => (s.data as any)?.signedCopy).map((s) => s.styleId));
+      const missing = dto.styles.find((s) => { const p = ((styleMap.get(s.styleId)!.sourceMetadata || {}) as any).planning; return !dto.signedCopy && !signed.has(s.styleId) && !p?.signedCopyAt && p?.taStatus !== 'APPROVED'; });
+      if (missing) throw new BadRequestException(`${styleMap.get(missing.styleId)!.styleNo}: the signed paper T&A must be received before approval`);
+      // The dates on the screen are tested, not the ones saved before.
+      const { slots } = await this.crowded(order.styles.map((s) => s.id), new Map(dto.styles.map((s) => [s.styleId, { ...((styleMap.get(s.styleId)!.sourceMetadata || {}) as any).planning, ...cleanPlan(s) }])));
+      if (slots.length && !dto.capacityOverride) throw new ConflictException({ code: 'CAPACITY', message: 'These sections are over capacity', slots });
+      if (slots.length && !dto.remarks?.trim()) throw new BadRequestException('Write why the capacity limit is passed');
     }
 
     const now = new Date();
@@ -707,7 +627,7 @@ export class PlanningController {
           });
         }
 
-        const nextPlanning = {
+        const nextPlanning: Record<string, any> = {
           ...before,
           ...clean,
           taStatus: styleStatus,
@@ -718,9 +638,17 @@ export class PlanningController {
           taLastUpdatedAt: nowIso,
           taLastUpdatedByUserId: req.user.id,
           taLastUpdatedByName: req.user.name,
+          ...(dto.approve && !before.signedCopyAt && dto.signedCopy ? { signedCopyAt: nowIso, signedCopyByName: req.user.name } : {}),
           ...(dto.approve ? { taApprovedAt: nowIso, taApprovedByUserId: req.user.id, taApprovedByName: req.user.name, capacityOverride: Boolean(dto.capacityOverride) } : {}),
         };
+        // A process that was switched off has no dates; a finish never lies before its start.
+        for (const [key, fields] of Object.entries(PROCESS_FIELDS)) if (nextPlanning.applicableProcesses?.[key] === false) for (const f of fields) delete nextPlanning[f];
+        for (const [a, b] of STEP_PAIRS) if (nextPlanning[a] && nextPlanning[b] && dateOnly(nextPlanning[b])! < dateOnly(nextPlanning[a])!) throw new BadRequestException(`${b.replace(/(Finishing)?End$/, '').replace(/^./, (c) => c.toUpperCase())}: the finish is before the start`);
         await tx.style.update({ where: { id: input.styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: nextPlanning }) } });
+        if (dto.approve && dto.signedCopy) {
+          const step = await tx.merchStep.findUnique({ where: { styleId_step: { styleId: input.styleId, step: 'TNA' } } }), data = stepDataOf(step ? [step] : [], 'TNA') as any;
+          if (step && !data.signedCopy) await tx.merchStep.update({ where: { id: step.id }, data: { data: toJson({ ...data, signedCopy: { receivedById: req.user.id, receivedBy: req.user.name || null, receivedAt: nowIso, note: null } }) } });
+        }
         await syncTnaStep(tx, actorOf(req), input.styleId, nextPlanning, styleStatus === 'APPROVED');
         await tx.auditLog.create({
           data: {
@@ -762,10 +690,11 @@ export class PlanningController {
       include: { buyer: true, styles: { include: { purchaseOrders: true } } },
       orderBy: { createdAt: 'desc' },
     });
+    const facts = await loadActuals(this.prisma);
     const riskList = orders.flatMap((order) =>
       order.styles.map((style) => {
-        const cp = computeCriticalPathAndRisk(style);
-        const sm = (style.sourceMetadata || {}) as any;
+        const sm = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType);
+        const cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, facts.get(style.id)?.actuals);
         const p = sm.planning || {};
         return {
           orderId: order.id,
@@ -797,12 +726,14 @@ export class PlanningController {
 
   @Get('gantt')
   async gantt(@Req() req: any, @Query('from') from?: string, @Query('to') to?: string, @Query('factory') factory?: string, @Query('q') q?: string) {
-    this.ensurePlanning(req);
+    this.ensurePlanningView(req);
+    const [facts, floor] = await Promise.all([loadActuals(this.prisma), this.prisma.productionEntry.groupBy({ by: ['styleId', 'process'], _sum: { qty: true } })]);
+    const made = new Map(floor.map((f) => [`${f.styleId}|${f.process}`, f._sum.qty || 0]));
     const styles = await this.prisma.style.findMany({
       where: { sourceMetadata: { not: Prisma.DbNull } },
       select: {
-        id: true, styleNo: true, itemDescription: true, quantity: true, sourceMetadata: true,
-        order: { select: { id: true, jobNo: true, buyer: { select: { name: true, code: true } } } },
+        printEmbType: true, id: true, styleNo: true, itemDescription: true, quantity: true, sourceMetadata: true,
+        order: { select: { id: true, jobNo: true, merchandiserId: true, buyer: { select: { name: true, code: true } } } },
         purchaseOrders: { select: { ccd: true, shipmentDate: true } },
         breakdowns: { select: { color: true } },
       },
@@ -832,25 +763,21 @@ export class PlanningController {
         }
       }
       const colors = Array.from(new Set((style.breakdowns || []).map((b: any) => b.color).filter(Boolean)));
-      const fullSectionData = sm.sectionData || {};
-      const sectionData = {
-        finishedFabricStore: fullSectionData.finishedFabricStore || {},
-        fabricFinishing: fullSectionData.fabricFinishing || {},
-        cutting: fullSectionData.cutting || {},
-        printing: fullSectionData.printing || {},
-        embroidery: fullSectionData.embroidery || {},
-        trims: fullSectionData.trims || {},
-        ie: fullSectionData.ie || {},
-        sewing: fullSectionData.sewing || {},
+      const f = facts.get(style.id)!, qty = (p: string) => made.get(`${style.id}|${p}`) || 0, need = needsOf(style), old = sm.sectionData?.sewing || {};
+      // How far the job is, from the entries of the departments.
+      const ready = {
+        fabricPct: f.fabricPct, trims: f.trims, cut: qty('CUT'), input: qty('INPUT'), sewn: qty('SEW'), print: need.print ? qty('PRINT_RECEIVE') : null, emb: need.emb ? qty('EMB_RECEIVE') : null, bulletin: sm.ieBulletin?.status || null,
       };
-      rows.push({ orderId: order.id, styleId: style.id, jobNo: order.jobNo, buyer: order.buyer?.name, buyerCode: order.buyer?.code, styleNo: style.styleNo, itemDescription: style.itemDescription, itemImageUrl: sm.itemImageUrl || null, orderQty: style.quantity, ccd: firstCcd(style), colors, presentStatus: sm.merchandisingFollowUp?.presentStatus || 'Confirmed', sectionData, ieBulletin: sm.ieBulletin || {}, shortBalance: sm.shortBalance || null, ganttPlan: g });
+      const sectionData = { sewing: { ...old, productionQty: ready.sewn } }, plan = g && { ...g, actualQty: ready.sewn };
+      rows.push({ orderId: order.id, styleId: style.id, jobNo: order.jobNo, buyer: order.buyer?.name, buyerCode: order.buyer?.code, styleNo: style.styleNo, itemDescription: style.itemDescription, itemImageUrl: sm.itemImageUrl || null, orderQty: style.quantity, ccd: firstCcd(style), colors, presentStatus: sm.merchandisingFollowUp?.presentStatus || 'Confirmed', sectionData, ready, merchandiserId: order.merchandiserId, ieBulletin: sm.ieBulletin || {}, shortBalance: sm.shortBalance || null, ganttPlan: plan });
     }
-    return rows;
+    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.flatMap((x) => x.merchandiserId || []))] as string[] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    return rows.map(({ merchandiserId, ...x }) => ({ ...x, merchandiser: people.get(merchandiserId) || null }));
   }
 
   @Get('gantt/find')
   async ganttFind(@Req() req: any, @Query('q') q?: string) {
-    this.ensurePlanning(req);
+    this.ensurePlanningView(req);
     const search = String(q || '').trim();
     if (!search) return null;
     const rows = await this.gantt(req, undefined, undefined, undefined, search);
@@ -894,7 +821,8 @@ export class PlanningController {
     const learningEfficiencyPct = Number(dto.learningEfficiencyPct ?? before.learningEfficiencyPct ?? Math.max(35, efficiencyPct - 10));
     const machineQty = Number(ie.machineQty ?? dto.machineQty ?? before.machineQty ?? sectionSewing.machineQty ?? 0);
     const changeoverMinutes = Number(dto.changeoverMinutes ?? before.changeoverMinutes ?? 0);
-    const actualQty = Math.max(0, Number(dto.actualQty ?? before.actualQty ?? sectionSewing.productionQty ?? 0));
+    // Sewn pieces are counted from the entries of the sewing floor.
+    const actualQty = Math.max(0, (await this.prisma.productionEntry.aggregate({ where: { styleId, process: 'SEW' }, _sum: { qty: true } }))._sum.qty || 0);
     const remainingQty = Math.max(0, Number(style.quantity || 0) - actualQty);
     const startDate = dto.startDate ? new Date(dto.startDate) : before.startDate ? new Date(before.startDate) : new Date();
     const standardTarget = Number(ie.dailyTarget || before.standardTarget || before.baseDailyTarget || before.dailyTarget || 1400);

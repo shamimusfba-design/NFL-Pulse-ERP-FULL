@@ -70,7 +70,7 @@ export async function api(path: string, init: RequestInit = {}) {
 
   if (!res.ok) {
     const details = Array.isArray(data?.details) ? data.details.filter((d: unknown) => d !== data.message).map((d: unknown) => ` ${d}`).join('') : '';
-    throw Object.assign(new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`), { status: res.status });
+    throw Object.assign(new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`), { status: res.status, data });
   }
 
   // Static hosting answers every address with a web page: nothing was read or saved.

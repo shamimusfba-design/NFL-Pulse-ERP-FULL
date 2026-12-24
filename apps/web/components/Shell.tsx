@@ -100,6 +100,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Central Planning',
     matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'],
     subItems: [
+      { name: 'Planning Board', href: '/modules/central-planning' },
       { name: '1. Approval and Release', href: '/modules/planning-approvals' },
       { name: '2. TNA Plan', href: '/modules/ta' },
       { name: '3. Capacity Plan', href: '/modules/capacity' },

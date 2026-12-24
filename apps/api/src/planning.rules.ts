@@ -151,7 +151,12 @@ export function styleFacts(style: any) {
   const yarnDyeingApplicable = route.includes('YARN_DYEING') || yarnDyeKg > 0;
   const aopApplicable = route.some((x: string) => ['AOP', 'BRUSH', 'PEACH', 'FABRIC_FINISHING'].includes(x)) || finishProcesses.some((x: string) => /(AOP|BRUSH|PEACH)/.test(x));
   const washApplicable = route.some((x: string) => /(GARMENT_WASH|GARMENT_DYE|WASH)/.test(x)) || /WASH|DYE/.test(String(sectionData.specialProcess?.process || '').toUpperCase());
-  return { sm, sectionData, production, qty, fabricKg, yarnDyeKg, printApplicable, embApplicable, yarnDyeingApplicable, aopApplicable, washApplicable };
+  // What the planner switched on or off in the T&A wins over what the order says.
+  const set: Record<string, boolean | undefined> = sm.planning?.applicableProcesses || {};
+  return {
+    sm, sectionData, production, qty, fabricKg, yarnDyeKg, printApplicable: set.printing ?? printApplicable, embApplicable: set.embroidery ?? embApplicable, yarnDyeingApplicable: set.yarnDyeing ?? yarnDyeingApplicable,
+    aopApplicable: set.aop ?? aopApplicable, washApplicable: set.wash ?? washApplicable, knitApplicable: set.knitting ?? true, dyeApplicable: set.dyeing ?? true,
+  };
 }
 
 export function fabricBand(kg: number) {
@@ -249,8 +254,10 @@ export function buildTaRows(style: any) {
 
   if (facts.yarnDyeingApplicable)
     pushDuration({ key: 'yarnDyeing', label: 'Yarn Dyeing', startField: 'yarnDyeingStart', endField: 'yarnDyeingEnd', duration: fb.yarn as [number, number], slackBefore: 0, maxOverlap: 1, compressionPriority: 5, basis: `${Math.round(facts.yarnDyeKg || facts.fabricKg)} KG yarn dyeing` });
-  pushDuration({ key: 'knitting', label: 'Knitting', startField: 'knittingStart', endField: 'knittingEnd', duration: fb.knit as [number, number], slackBefore: facts.yarnDyeingApplicable ? fb.yarnSlack : 0, maxOverlap: 2, compressionPriority: 6, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
-  pushDuration({ key: 'dyeing', label: 'Dyeing / Fabric Finishing', startField: 'dyeingFinishingStart', endField: 'dyeingFinishingEnd', duration: fb.dye as [number, number], slackBefore: fb.knitSlack, maxOverlap: 2, compressionPriority: 7, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
+  if (facts.knitApplicable)
+    pushDuration({ key: 'knitting', label: 'Knitting', startField: 'knittingStart', endField: 'knittingEnd', duration: fb.knit as [number, number], slackBefore: facts.yarnDyeingApplicable ? fb.yarnSlack : 0, maxOverlap: 2, compressionPriority: 6, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
+  if (facts.dyeApplicable)
+    pushDuration({ key: 'dyeing', label: 'Dyeing / Fabric Finishing', startField: 'dyeingFinishingStart', endField: 'dyeingFinishingEnd', duration: fb.dye as [number, number], slackBefore: fb.knitSlack, maxOverlap: 2, compressionPriority: 7, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
   if (facts.aopApplicable)
     pushDuration({ key: 'aop', label: 'AOP / Brush / Peach', startField: 'aopStart', endField: 'aopEnd', duration: fb.aop as [number, number], slackBefore: fb.dyeSlack, maxOverlap: 2, compressionPriority: 4, basis: `Applicable fabric process · ${fb.name}` });
   pushMilestone('trims', 'Trims In-house', 'trimsInhouseDate', facts.aopApplicable ? 1 : fb.dyeSlack, 'Material readiness milestone');
@@ -277,7 +284,7 @@ export function buildTaRows(style: any) {
 /**
  * Backward-schedules all T&A dates from the earliest CCD on the style.
  */
-export function scheduleFromCcd(style: any, referenceToday = new Date()) {
+export function scheduleFromCcd(style: any, referenceToday = new Date(), holidays: HolidayEntry[] = []) {
   const ccd = firstCcd(style) || addDays(referenceToday, 45);
   const today = dayOnlyUtc(referenceToday);
   const tomorrow = addDays(today, 1);
@@ -330,6 +337,16 @@ export function scheduleFromCcd(style: any, referenceToday = new Date()) {
       if (result[row.endField] < result[row.startField]) result[row.endField] = result[row.startField];
     }
   }
+  // No step begins or ends on a Sunday or a closed day; knitting runs on Sundays. The buyer's date itself stays.
+  const closed = new Set(holidays.filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => String(h.date).slice(0, 10)));
+  for (const field of Object.keys(result)) {
+    if (field === 'cargoClosingDate') continue;
+    let d = new Date(result[field]);
+    const off = () => closed.has(d.toISOString().slice(0, 10)) || (d.getUTCDay() === 0 && !field.startsWith('knitting'));
+    for (let i = 0; i < 30 && off() && d > today; i += 1) d = addDays(d, -1);
+    for (let i = 0; i < 30 && off(); i += 1) d = addDays(d, 1);
+    result[field] = iso(d);
+  }
   result.taGeneration = {
     engineVersion: '2.1',
     generatedAt: referenceToday.toISOString(),
@@ -366,7 +383,7 @@ export function scheduleFromCcd(style: any, referenceToday = new Date()) {
  * Gap 1 & Gap 2: Computes Plan vs Actual variance, Failed/Delayed activities,
  * Critical Path (0-slack or negative-slack activities), Projected Shipment Date, and Shipment Risk Level.
  */
-export function computeCriticalPathAndRisk(style: any, referenceToday = new Date()) {
+export function computeCriticalPathAndRisk(style: any, referenceToday = new Date(), actuals: Record<string, { start?: string; finish?: string; done: boolean }> = {}) {
   const sm = (style?.sourceMetadata || {}) as any;
   const p = sm.planning || {};
   const actualDates: Record<string, string> = p.actualDates || {};
@@ -374,24 +391,35 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
   const { rows } = buildTaRows(style);
   const todayStr = dateOnly(referenceToday) || new Date().toISOString().slice(0, 10);
 
-  let maxDelayDays = 0;
-  const activities = rows.map((row) => {
+  // Delay carried on = that of the last finished step; a step that is overdue now adds its own.
+  let carried = 0, overdue = 0;
+  const ship = firstCcd(style), dated = (r: (typeof rows)[number]) => !!p[(r.dateField || r.endField) as string];
+  /** Days that a step may slip without moving the shipment. Only known when no step after it has a date: the time to the ship date beyond the normal lead time of those steps. */
+  const buffer = (i: number, end: string | null) => {
+    const after = rows.slice(i + 1);
+    if (!end || !ship || after.some((r) => !['exFactory', 'ccd'].includes(r.key) && dated(r))) return 0;
+    return Math.max(0, (diffDays(end, dateOnly(ship)) || 0) - after.reduce((t, r) => t + r.slackBefore + (r.dateField ? 1 : Math.max(1, r.duration)), 0));
+  };
+  const activities = rows.map((row, index) => {
     const endField = (row.dateField || row.endField) as string;
     const startField = (row.startField || row.dateField) as string;
     const plannedStart = dateOnly(p[startField]);
     const plannedEnd = dateOnly(p[endField]);
     const track = activityTracking[row.key] || {};
-    const actualEnd = dateOnly(track.actualFinish || actualDates[endField]);
-    const actualStart = dateOnly(track.actualStart || (startField ? actualDates[startField] : undefined));
+    const actualEnd = dateOnly(track.actualFinish || actualDates[endField] || actuals[row.key]?.finish);
+    const done = Boolean(actualEnd) || Boolean(actuals[row.key]?.done);
+    const actualStart = dateOnly(track.actualStart || (startField ? actualDates[startField] : undefined) || actuals[row.key]?.start);
     const varianceDays = plannedEnd && actualEnd
       ? diffDays(plannedEnd, actualEnd)
-      : plannedEnd && !actualEnd && plannedEnd < todayStr
+      : plannedEnd && !done && plannedEnd < todayStr
         ? diffDays(plannedEnd, todayStr)
         : 0;
 
     let status: 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'DELAYED' | 'FAILED' = track.status || 'PENDING';
     if (actualEnd) {
       status = (varianceDays ?? 0) > 0 ? 'DELAYED' : 'DONE';
+    } else if (done) {
+      status = 'DONE';
     } else if (plannedEnd && plannedEnd < todayStr && status !== 'DONE') {
       status = (varianceDays ?? 0) >= 3 ? 'FAILED' : 'DELAYED';
     } else if (actualStart && !actualEnd && status === 'PENDING') {
@@ -399,11 +427,8 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
     }
 
     const isCritical = row.slackBefore <= 0 || row.compressionPriority <= 2 || row.key === 'sewing' || row.key === 'cutting' || row.key === 'ccd';
-    if ((varianceDays ?? 0) > maxDelayDays && status !== 'DONE') {
-      maxDelayDays = varianceDays ?? 0;
-    } else if ((varianceDays ?? 0) > maxDelayDays && isCritical) {
-      maxDelayDays = varianceDays ?? 0;
-    }
+    if (actualEnd && plannedEnd) carried = Math.max(0, (varianceDays ?? 0) - buffer(index, plannedEnd));
+    else if (!done) overdue = Math.max(overdue, (varianceDays ?? 0) - buffer(index, plannedEnd));
 
     return {
       key: row.key,
@@ -412,6 +437,7 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
       plannedEnd,
       actualStart,
       actualEnd,
+      done,
       varianceDays: varianceDays ?? 0,
       slackBefore: row.slackBefore,
       isCritical,
@@ -420,8 +446,10 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
     };
   });
 
+  const shipped = activities.some((a) => a.key === 'exFactory' && a.done);
+  const maxDelayDays = shipped ? 0 : Math.max(carried, overdue);
   const criticalPath = activities.filter((a) => a.isCritical);
-  const delayedActivities = activities.filter((a) => a.status === 'DELAYED' || a.status === 'FAILED' || a.varianceDays > 0);
+  const delayedActivities = activities.filter((a) => a.varianceDays > 0);
   const failedActivities = activities.filter((a) => a.status === 'FAILED');
 
   const ccdDate = firstCcd(style) || (p.cargoClosingDate ? new Date(p.cargoClosingDate) : null);
@@ -431,9 +459,9 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
   const ccdSlipDays = ccdDate && projectedShipmentDate ? Math.max(0, diffDays(dateOnly(ccdDate), projectedShipmentDate) || 0) : maxDelayDays;
 
   const riskLevel: 'ON_TRACK' | 'AT_RISK' | 'CRITICAL' =
-    ccdSlipDays > 2 || failedActivities.length > 0
+    ccdSlipDays > 2
       ? 'CRITICAL'
-      : ccdSlipDays > 0 || delayedActivities.length > 0
+      : ccdSlipDays > 0
         ? 'AT_RISK'
         : 'ON_TRACK';
 
@@ -448,6 +476,7 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
     projectedShipmentDate,
     ccdSlipDays,
     riskLevel,
+    shipped,
   };
 }
 
