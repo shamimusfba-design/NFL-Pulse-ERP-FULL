@@ -5,7 +5,9 @@ import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min 
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
-import { countStatus, idleClass, issueCheck, n, parseCount, r2, receiveCheck, requisitionState, R, ymd } from './yk.rules';
+import { factoryToday } from '../trims/trims.rules';
+import { lineIssueCheck, idleClass, issueCheck, n, parseCount, r2, receiveCheck, requisitionState, R, ymd } from './yk.rules';
+import { issuedNet, lockLot, lotBalance, nextNo, orderOf, yarnFigures } from './yk.data';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s?: string | null) => (s ? new Date(s + 'T00:00:00Z') : null);
@@ -42,17 +44,13 @@ class IssueDto {
   @IsString() @MaxLength(60) party!: string; @IsString() @MaxLength(40) programNo!: string; @Matches(D) date!: string;
   @Type(() => Number) @IsNumber() kg!: number; @IsOptional() @Type(() => Number) @IsNumber() bags?: number; @IsOptional() @Type(() => Number) @IsNumber() cones?: number; @IsOptional() @IsString() challanNo?: string; @IsOptional() @IsString() clientRef?: string;
 }
-class ReturnDto { @IsString() lotId!: string; @IsString() party!: string; @IsOptional() @IsString() jobCode?: string; @IsOptional() @IsString() programNo?: string; @Matches(D) date!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; @IsOptional() @IsString() reason?: string; @IsOptional() @IsString() clientRef?: string; }
+class ReturnDto { @IsString() lotId!: string; @IsString() party!: string; @IsOptional() @IsString() jobCode?: string; @IsOptional() @IsString() knitLineId?: string; @IsOptional() @IsString() programNo?: string; @Matches(D) date!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; @IsOptional() @IsString() reason?: string; @IsOptional() @IsString() clientRef?: string; }
 class QcDto { @IsIn(['PASSED', 'PENDING', 'HOLD', 'REJECTED']) qcStatus!: string; }
 class DeadDto { @IsIn(['REVIEW', 'REALLOCATE', 'RETURN_TO_SUPPLIER', 'SELL', 'WRITE_OFF', 'KEEP']) action!: string; @IsOptional() @IsString() note?: string; }
 class ImportDto { @IsOptional() @IsArray() counts?: Array<{ code: string; moqKg: number; yarnType?: string }>; @IsOptional() @IsArray() lots?: Array<{ yarnDesc: string; countCode?: string; supplier?: string; lotNo: string; lpNo?: string; receivedAt?: string; lcNo?: string; location?: string; closingKg: number }>; @Matches(D) asOf!: string; }
 
-async function nextNo(tx: Tx, model: 'yarnReceipt' | 'yarnIssue' | 'yarnReturn' | 'yarnRequisition', field: string, prefix: string) {
-  const p = `${prefix}-${ymd(new Date()).slice(2, 4)}${ymd(new Date()).slice(5, 7)}-`;
-  const c = await (tx[model] as any).count({ where: { [field]: { startsWith: p } } });
-  return p + String(c + 1).padStart(4, '0');
-}
-async function lotBalance(tx: Tx, lotId: string) { const a = await tx.yarnLedger.aggregate({ where: { lotId }, _sum: { kg: true } }); return n(a._sum.kg); }
+class ReasonDto { @IsString() @MaxLength(200) reason!: string; }
+class CountDto { @Type(() => Number) @IsNumber() @Min(0) kg!: number; @IsString() @MaxLength(200) reason!: string; }
 
 @Controller('yarn')
 @UseGuards(JwtAuthGuard)
@@ -61,30 +59,11 @@ export class YarnController {
 
   // ---------- stock ----------
   @Get('counts')
-  async counts() {
-    const today = ymd(new Date());
-    const [counts, lots, bal, pipe, lines, prod] = await Promise.all([
-      this.prisma.yarnCount.findMany(), this.prisma.yarnLot.findMany({ select: { id: true, countCode: true, qcStatus: true } }),
-      this.prisma.yarnLedger.groupBy({ by: ['lotId'], _sum: { kg: true } }),
-      this.prisma.yarnPurchaseLine.findMany({ where: { status: { not: 'CANCELLED' } } }),
-      this.prisma.knitLine.findMany({ where: { countType: { not: null } }, select: { id: true, countType: true, orderKg: true, finalKg: true, openingKnitKg: true, stage: true } }),
-      this.prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } }),
-    ]);
-    const B = new Map(bal.map((b) => [b.lotId, n(b._sum.kg)]));
-    const P = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)]));
-    const stock: Record<string, number> = {}, hold: Record<string, number> = {};
-    lots.forEach((l) => { if (!l.countCode) return; const k = B.get(l.id) || 0; stock[l.countCode] = (stock[l.countCode] || 0) + k; if (l.qcStatus !== 'PASSED') hold[l.countCode] = (hold[l.countCode] || 0) + k; });
-    const pp: Record<string, number> = {}, od: Record<string, number> = {};
-    pipe.forEach((p) => { const b = Math.max(0, n(p.orderedKg) - n(p.receivedKg)); pp[p.countCode] = (pp[p.countCode] || 0) + b; if (p.eta && iso(p.eta)! < today) od[p.countCode] = (od[p.countCode] || 0) + b; });
-    const need: Record<string, number> = {};
-    lines.forEach((l) => { const order = l.stage === 'ACTIVE' && l.finalKg != null ? n(l.finalKg) : n(l.orderKg); const b = Math.max(0, order - n(l.openingKnitKg) - (P.get(l.id) || 0)); if (b > 0) need[l.countType!] = (need[l.countType!] || 0) + b; });
-    return counts.map((c) => { const pc = parseCount(c.code); const s = { phys: r2(stock[c.code] || 0), moq: n(c.moqKg), pipe: r2(pp[c.code] || 0), overduePipe: r2(od[c.code] || 0), need: r2(need[c.code] || 0) };
-      return { code: c.code, cnt: c.cnt || pc.cnt, composition: c.composition || pc.composition, shade: c.shade || pc.shade, yarnType: c.yarnType, ...s, holdKg: r2(hold[c.code] || 0), ...countStatus(s) }; });
-  }
+  async counts() { return (await yarnFigures(this.prisma)).counts; }
 
   @Get('lots')
   async lots(@Query('withStock') withStock = '1') {
-    const today = ymd(new Date());
+    const today = factoryToday();
     const [lots, bal, lastIssue, dead] = await Promise.all([this.prisma.yarnLot.findMany(), this.prisma.yarnLedger.groupBy({ by: ['lotId'], _sum: { kg: true } }), this.prisma.yarnLedger.groupBy({ by: ['lotId'], where: { kind: 'ISSUE' }, _max: { date: true } }), this.prisma.yarnDeadAction.findMany()]);
     const B = new Map(bal.map((b) => [b.lotId, n(b._sum.kg)])), LI = new Map(lastIssue.map((x) => [x.lotId, x._max.date])), DA = new Map(dead.map((d) => [d.lotId, d.action]));
     return lots.map((l) => { const since = LI.get(l.id) || l.receivedAt; const idle = since ? Math.round((Date.parse(today) - since.getTime()) / 864e5) : null;
@@ -160,7 +139,7 @@ export class YarnController {
 
   // ---------- purchase & pipeline ----------
   @Get('pipeline')
-  async pipeline() { const today = ymd(new Date()); return (await this.prisma.yarnPurchaseLine.findMany({ orderBy: { createdAt: 'desc' } })).map((p) => { const bal = r2(Math.max(0, n(p.orderedKg) - n(p.receivedKg))); return { ...p, balanceKg: bal, state: p.status === 'CANCELLED' ? 'CANCELLED' : bal <= 0 ? 'RECEIVED' : n(p.receivedKg) > 0 ? 'PARTLY_RECEIVED' : p.status, overdue: !!(p.eta && iso(p.eta)! < today && bal > 0) }; }); }
+  async pipeline() { const today = factoryToday(); return (await this.prisma.yarnPurchaseLine.findMany({ orderBy: { createdAt: 'desc' } })).map((p) => { const bal = r2(Math.max(0, n(p.orderedKg) - n(p.receivedKg))); return { ...p, balanceKg: bal, state: p.status === 'CANCELLED' ? 'CANCELLED' : bal <= 0 ? 'RECEIVED' : n(p.receivedKg) > 0 ? 'PARTLY_RECEIVED' : p.status, overdue: !!(p.eta && iso(p.eta)! < today && bal > 0) }; }); }
 
   @Post('purchase-orders')
   async purchaseOrder(@Body() dto: PurchaseOrderDto, @Req() req: any) {
@@ -191,7 +170,8 @@ export class YarnController {
     const a = actorOf(req); requireRole(a, R.STORE, 'Yarn receive');
     if (dto.clientRef) { const dup = await this.prisma.yarnReceipt.findUnique({ where: { clientRef: dto.clientRef } }); if (dup) return { duplicate: true, receipt: dup }; }
     return this.prisma.$transaction(async (tx) => {
-      const p = await tx.yarnPurchaseLine.findUnique({ where: { id: dto.purchaseLineId } }); if (!p) throw new NotFoundException('Purchase line not found');
+      await lockLot(tx, dto.purchaseLineId); const p = await tx.yarnPurchaseLine.findUnique({ where: { id: dto.purchaseLineId } }); if (!p) throw new NotFoundException('Purchase line not found');
+      if (dto.date > factoryToday()) throw new BadRequestException('The date is in the future');
       if (p.status === 'CANCELLED') throw new BadRequestException('This purchase line is cancelled');
       const err = receiveCheck(n(p.orderedKg), n(p.receivedKg), n(dto.kg)); if (err) throw new BadRequestException(err);
       const lot = await tx.yarnLot.upsert({ where: { yarnDesc_lotNo_lpNo: { yarnDesc: dto.yarnDesc.trim(), lotNo: dto.lotNo.trim(), lpNo: (dto.lpNo || '').trim() } }, update: { qcStatus: dto.qcStatus, location: dto.location || undefined }, create: { yarnDesc: dto.yarnDesc.trim(), countCode: p.countCode, supplier: p.supplier, lotNo: dto.lotNo.trim(), lpNo: (dto.lpNo || '').trim(), receivedAt: day(dto.date), lcNo: p.lcNo, location: dto.location || 'Yarn Store', qcStatus: dto.qcStatus } });
@@ -214,15 +194,19 @@ export class YarnController {
     if (dto.clientRef) { const dup = await this.prisma.yarnIssue.findUnique({ where: { clientRef: dto.clientRef } }); if (dup) return { duplicate: true, issue: dup }; }
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.yarnLot.findUnique({ where: { id: dto.lotId } }); if (!lot) throw new NotFoundException('Lot not found');
-      const bal = await lotBalance(tx, lot.id);
+      await lockLot(tx, lot.id); const bal = await lotBalance(tx, lot.id);
       const err = issueCheck(bal, lot.qcStatus, n(dto.kg)); if (err) throw new BadRequestException(err);
-      if (dto.knitLineId && !(await tx.knitLine.findUnique({ where: { id: dto.knitLineId } }))) throw new BadRequestException('Knitting line not found');
+      if (dto.date > factoryToday()) throw new BadRequestException('The date is in the future');
+      if (dto.knitLineId) {
+        const l = await tx.knitLine.findUnique({ where: { id: dto.knitLineId } }); if (!l) throw new BadRequestException('Knitting line not found');
+        const over = lineIssueCheck(orderOf(l), n(l.openingKnitKg), (await issuedNet(tx, [l.id])).get(l.id) || 0, n(dto.kg)); if (over) throw new BadRequestException(over);
+      }
       const issueNo = await nextNo(tx, 'yarnIssue', 'issueNo', 'ISS');
       const is = await tx.yarnIssue.create({ data: { issueNo, date: day(dto.date)!, lotId: lot.id, knitLineId: dto.knitLineId || null, jobCode: dto.jobCode.trim(), colour: dto.colour || null, party: dto.party.trim(), programNo: dto.programNo.trim(), kg: n(dto.kg), bags: dto.bags ?? null, cones: dto.cones ?? null, challanNo: dto.challanNo || null, clientRef: dto.clientRef || null, createdById: a.id } });
       await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'ISSUE', kg: -n(dto.kg), date: day(dto.date)!, refType: 'YARN_ISSUE', refId: is.id, createdById: a.id } });
       await audit(tx, a, 'YARN_ISSUED', 'YARN_ISSUE', is.id, { lotBalance: bal }, { ...dto, issueNo, lotBalance: r2(bal - n(dto.kg)) });
       return is;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch((e) => { if (e?.code === 'P2034') throw new BadRequestException('Another issue from this lot was posted at the same time. Please try again.'); throw e; });
+    });
   }
 
   @Get('issues')
@@ -241,13 +225,44 @@ export class YarnController {
     const before = await saved(); if (before) return before;
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.yarnLot.findUnique({ where: { id: dto.lotId } }); if (!lot) throw new NotFoundException('Lot not found');
-      const issued = await tx.yarnIssue.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } }); const returned = await tx.yarnReturn.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } });
+      await lockLot(tx, lot.id); const issued = await tx.yarnIssue.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } }); const returned = await tx.yarnReturn.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } });
       if (n(dto.kg) > n(issued._sum.kg) - n(returned._sum.kg) + 1e-9) throw new BadRequestException(`${dto.party} has only ${r2(n(issued._sum.kg) - n(returned._sum.kg))} kg of this lot to return`);
       const returnNo = await nextNo(tx, 'yarnReturn', 'returnNo', 'RET');
-      const rt = await tx.yarnReturn.create({ data: { returnNo, date: day(dto.date)!, lotId: lot.id, party: dto.party, jobCode: dto.jobCode || null, programNo: dto.programNo || null, kg: n(dto.kg), reason: dto.reason || null, clientRef: dto.clientRef || null, createdById: a.id } });
+      const rt = await tx.yarnReturn.create({ data: { returnNo, date: day(dto.date)!, lotId: lot.id, party: dto.party, jobCode: dto.jobCode || null, knitLineId: dto.knitLineId || null, programNo: dto.programNo || null, kg: n(dto.kg), reason: dto.reason || null, clientRef: dto.clientRef || null, createdById: a.id } });
       await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'RETURN', kg: n(dto.kg), date: day(dto.date)!, refType: 'YARN_RETURN', refId: rt.id, createdById: a.id } });
       await audit(tx, a, 'YARN_RETURNED', 'YARN_RETURN', rt.id, null, dto); return rt;
     }).catch(async (e) => { const dup = e?.code === 'P2002' ? await saved() : null; if (dup) return dup; throw e; }); // both tries came at once
+  }
+
+  // ---------- corrections: nothing is deleted, a wrong entry gets an opposite entry with the reason ----------
+  @Post(':kind/:id/reverse')
+  async reverse(@Param('kind') kind: string, @Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, R.STORE, 'Yarn correction'); const reason = dto.reason.trim(); if (!reason) throw new BadRequestException('Write why it is corrected');
+    const K = ({ receipts: ['yarnReceipt', 'grnNo', 'GRN', 'YARN_RECEIPT', -1], issues: ['yarnIssue', 'issueNo', 'ISS', 'YARN_ISSUE', 1], returns: ['yarnReturn', 'returnNo', 'RET', 'YARN_RETURN', -1] } as const)[kind as 'issues']; if (!K) throw new NotFoundException('Entry not found');
+    return this.prisma.$transaction(async (tx) => {
+      const model = tx[K[0]] as any, found = await model.findUnique({ where: { id } }); if (!found) throw new NotFoundException('Entry not found');
+      await lockLot(tx, found.lotId); if (found.reversalOfId || (await model.findUnique({ where: { reversalOfId: id } }))) throw new BadRequestException('This entry is already corrected');
+      const kg = n(found.kg), bal = await lotBalance(tx, found.lotId);
+      if (K[4] < 0 && kg > bal + 1e-9) throw new BadRequestException(`Only ${r2(bal)} kg of this lot is left; correct the issues first`);
+      if (kind === 'issues') { const [i, r] = await Promise.all([tx.yarnIssue, tx.yarnReturn].map((m: any) => m.aggregate({ where: { lotId: found.lotId, party: found.party }, _sum: { kg: true } }))); if (n(i._sum.kg) - kg < n(r._sum.kg) - 1e-9) throw new BadRequestException(`${found.party} has already returned yarn of this lot; correct the return first`); }
+      const { id: _, createdAt: __, ...copy } = found, today = factoryToday();
+      const row = await model.create({ data: { ...copy, [K[1]]: await nextNo(tx, K[0], K[1], K[2]), kg: -kg, bags: copy.bags ? -copy.bags : null, cones: copy.cones ? -copy.cones : null, ...(kind === 'returns' ? { bags: undefined, cones: undefined } : {}), clientRef: null, reversalOfId: id, reversalReason: reason, createdById: a.id } });
+      await tx.yarnLedger.create({ data: { lotId: found.lotId, kind: 'CORRECTION', kg: K[4] * kg, date: day(today)!, refType: K[3], refId: row.id, note: reason, createdById: a.id } });
+      if (kind === 'receipts') await tx.yarnPurchaseLine.update({ where: { id: found.purchaseLineId }, data: { receivedKg: { decrement: kg } } });
+      await audit(tx, a, `${K[3]}_REVERSED`, K[3], id, { kg }, { reason, by: row[K[1]] }); return row;
+    });
+  }
+
+  /** Counted stock of a lot. The difference is posted with the reason, so the history stays complete. */
+  @Post('lots/:id/count')
+  async countLot(@Param('id') id: string, @Body() dto: CountDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, R.STORE, 'Stock count'); if (!dto.reason.trim()) throw new BadRequestException('Write why the stock is different');
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await tx.yarnLot.findUnique({ where: { id } }))) throw new NotFoundException('Lot not found');
+      await lockLot(tx, id); const before = await lotBalance(tx, id), diff = r2(n(dto.kg) - before); if (!diff) return { diff: 0 };
+      await tx.yarnLedger.create({ data: { lotId: id, kind: 'COUNT', kg: diff, date: day(factoryToday())!, refType: 'STOCK_COUNT', refId: id, note: dto.reason.trim(), createdById: a.id } });
+      await audit(tx, a, 'YARN_STOCK_COUNT', 'YARN_LOT', id, { kg: before }, { kg: n(dto.kg), reason: dto.reason.trim() }); return { diff };
+    });
   }
 
   // ---------- import (opening data from the store and MOQ sheets) ----------
@@ -255,15 +270,15 @@ export class YarnController {
   async import(@Body() dto: ImportDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, [], 'Yarn import'); // admin only
     return this.prisma.$transaction(async (tx) => {
-      let counts = 0, lots = 0;
+      let counts = 0, lots = 0, known = 0;
       for (const c of dto.counts || []) { const pc = parseCount(c.code); await tx.yarnCount.upsert({ where: { code: c.code }, update: { moqKg: n(c.moqKg), yarnType: c.yarnType || undefined }, create: { code: c.code, cnt: pc.cnt || c.code, composition: pc.composition, shade: pc.shade, yarnType: c.yarnType || null, moqKg: n(c.moqKg) } }); counts++; }
       for (const l of dto.lots || []) {
         const lot = await tx.yarnLot.upsert({ where: { yarnDesc_lotNo_lpNo: { yarnDesc: l.yarnDesc, lotNo: l.lotNo, lpNo: l.lpNo || '' } }, update: {}, create: { yarnDesc: l.yarnDesc, countCode: l.countCode || null, supplier: l.supplier || null, lotNo: l.lotNo, lpNo: l.lpNo || '', receivedAt: day(l.receivedAt), lcNo: l.lcNo || null, location: l.location || null } });
         const opening = await tx.yarnLedger.findFirst({ where: { lotId: lot.id, kind: 'OPENING' } });
-        if (!opening && n(l.closingKg) !== 0) { await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'OPENING', kg: n(l.closingKg), date: day(dto.asOf)!, refType: 'IMPORT', refId: dto.asOf, createdById: a.id } }); lots++; }
+        if (!opening && n(l.closingKg) !== 0) { await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'OPENING', kg: n(l.closingKg), date: day(dto.asOf)!, refType: 'IMPORT', refId: dto.asOf, createdById: a.id } }); lots++; } else if (opening) known++;
       }
       await audit(tx, a, 'YARN_IMPORT', 'YARN', dto.asOf, null, { counts, lots });
-      return { counts, lotsWithOpening: lots };
+      return { counts, lotsWithOpening: lots, known };
     }, { timeout: 120000 });
   }
 }

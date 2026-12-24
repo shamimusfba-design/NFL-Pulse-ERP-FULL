@@ -300,5 +300,5 @@ export function extractWorkbook(workbook:XLSX.WorkBook, forced?:ReportType, sour
 }
 
 export const REPORT_TYPE_LABELS:Record<ReportType,string>={
-  ERP_MASTER_IMPORT:'NFL Pulse ERP Master Demo / Canonical Import', TNA_PLAN_EXECUTION:'T&A Plan & Execution', CUTTING_PRINT_INPUT:'Cutting, Print & Input Summary', FINISH_FABRIC_DYEING:'Finish Fabric / Dyeing Plan & Execution', IE_BULLETIN:'IE Bulletin Summary', GENERIC:'Generic Excel'
+  ERP_MASTER_IMPORT:'Order master', TNA_PLAN_EXECUTION:'T&A plan and execution', CUTTING_PRINT_INPUT:'Cutting, print and input', FINISH_FABRIC_DYEING:'Finish Fabric report', IE_BULLETIN:'IE bulletins', GENERIC:'Unknown Excel'
 };

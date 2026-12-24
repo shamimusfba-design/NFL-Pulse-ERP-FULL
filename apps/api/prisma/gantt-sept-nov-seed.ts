@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buyerName as oneBuyer } from '../src/buyer-name';
 
 const prisma = new PrismaClient();
 const BATCH = 'GANTT-SEP-OCT-NOV-2026-V2-REAL-LINES';
@@ -61,7 +62,7 @@ async function main(){
   let ordersCreated=0, stylesCreated=0, stylesUpdated=0;
   for(const [jobNo, rows] of grouped){
     const first=rows[0];
-    const buyerName=String(first.buyer||'General Buyer').trim()||'General Buyer';
+    const buyerName=oneBuyer(String(first.buyer||''))||'General Buyer';
     let buyerCode=codeFromBuyer(buyerName);
     let buyer=await prisma.buyer.findFirst({where:{OR:[{name:buyerName},{code:buyerCode}]}});
     if(!buyer){ let suffix=1, c=buyerCode; while(await prisma.buyer.findUnique({where:{code:c}})){c=`${buyerCode.slice(0,14)}${suffix++}`}; buyer=await prisma.buyer.create({data:{code:c,name:buyerName,active:true}}); }

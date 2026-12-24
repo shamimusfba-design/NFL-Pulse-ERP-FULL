@@ -1,11 +1,13 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { Prisma } from '@prisma/client';
 import { Actor, actorOf, audit, requireRole, toJson } from './merch.common';
 import { refreshSampleTask } from './sample.common';
+import { nextNo } from '../yarn-knit/yk.data';
+import { parseCount } from '../yarn-knit/yk.rules';
 import { canAct, MERCH_ROLES, quotaCheck, sampleSheetNo } from './merch.rules';
 
 export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
@@ -20,7 +22,7 @@ const MERCH_STATUS = ['ORDER_SHEET_SENT', 'WAITING_BUYER_COMMENTS', 'COMMENTS_RE
 export async function sampleQuotaUse(prisma: PrismaService, line: string, m: string, types: string[]) {
   const isOD = types.some((t) => OD_TYPES.includes(t)), isSMS = types.includes('SMS');
   const q = await prisma.sampleQuota.findUnique({ where: { month_line: { month: m, line } } });
-  const sheets = await prisma.sampleOrderSheet.findMany({ where: { subBrand: line, status: { not: 'RETURNED' }, createdAt: { gte: new Date(m + '-01T00:00:00Z'), lt: new Date(new Date(m + '-01T00:00:00Z').setUTCMonth(new Date(m + '-01T00:00:00Z').getUTCMonth() + 1)) } }, select: { sampleType: true, styleNo: true } });
+  const sheets = await prisma.sampleOrderSheet.findMany({ where: { OR: [{ subBrand: line }, { subBrand: null, buyerName: line }], status: { not: 'RETURNED' }, createdAt: { gte: new Date(m + '-01T00:00:00Z'), lt: new Date(new Date(m + '-01T00:00:00Z').setUTCMonth(new Date(m + '-01T00:00:00Z').getUTCMonth() + 1)) } }, select: { sampleType: true, styleNo: true } });
   const styles = (pred: (t: string) => boolean) => new Set(sheets.filter((s) => s.sampleType.split('+').some((t) => pred(t.trim()))).map((s) => s.styleNo)).size;
   return {
     od: isOD ? quotaCheck(styles((t) => OD_TYPES.includes(t)), q?.odQuota || 0, 1) : null,
@@ -44,22 +46,19 @@ export class SheetDto {
 }
 class TnaDto { @IsObject() activities!: Record<string, { s?: string; e?: string }>; @Matches(/^\d{4}-\d{2}-\d{2}$/) plannedDelivery!: string; }
 class ReturnDto { @IsString() @MaxLength(500) reason!: string; }
+class YarnLineDto { @IsString() @MaxLength(80) countCode!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; }
 class FollowDto {
   @IsOptional() @IsIn(MERCH_STATUS) merchStatus?: string;
   @IsOptional() @IsIn(STATUS) labDipStatus?: string;
   @IsOptional() @IsIn(STATUS) trimsStatus?: string;
+  /** The price given to the buyer. It finishes the costing. */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.01) fob?: number;
 }
+class YarnDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => YarnLineDto) lines!: YarnLineDto[]; @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) requiredDate?: string; }
 class QuotaDto { @Matches(/^\d{4}-\d{2}$/) month!: string; @IsString() @MaxLength(60) line!: string; @Type(() => Number) @IsInt() @Min(0) odQuota!: number; @Type(() => Number) @IsInt() @Min(0) smsQuota!: number; }
-class YarnReqDto {
-  @IsIn(['SAMPLE', 'PROJECTION']) type!: string;
-  @IsOptional() @IsString() sampleSheetId?: string;
-  @IsArray() lines!: Array<{ count: string; composition?: string; color?: string; kg: number }>;
-}
-class YarnReqStatusDto { @IsIn(['SENT_TO_PURCHASE', 'PO_ISSUED', 'LC_OPENED', 'IN_TRANSIT', 'PARTLY_RECEIVED', 'RECEIVED', 'CANCELLED']) status!: string; }
-
 const month = (d: Date) => d.toISOString().slice(0, 7);
-const sheetMonth = (s: { createdAt: Date }) => month(s.createdAt);
 
+const closeTask = (tx: Prisma.TransactionClient, sheetId: string, title: string) => tx.task.updateMany({ where: { module: 'SAMPLE', entityId: sheetId, title: { startsWith: `${title}:` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
 /** Checks a sample order sheet and the month's quota before saving. */
 export async function checkSheet(prisma: PrismaService, dto: SheetDto) {
   if (!dto.sampleTypes.length) throw new BadRequestException('Choose the sample type');
@@ -73,10 +72,11 @@ export async function checkSheet(prisma: PrismaService, dto: SheetDto) {
 
 /** Saves a sample order sheet and sends it to Sample Planning. link: the style and round it belongs to. */
 export async function createSheet(tx: Prisma.TransactionClient, a: Actor, dto: SheetDto, q: unknown, link: { sampleStyleId?: string; round?: number } = {}) {
-  const count = await tx.sampleOrderSheet.count({ where: { createdAt: { gte: new Date(month(new Date()) + '-01T00:00:00Z') } } });
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('SampleOrderSheet.sheetNo'))`;
+  const prefix = sampleSheetNo(0).slice(0, -4), last = await tx.sampleOrderSheet.findFirst({ where: { sheetNo: { startsWith: prefix } }, orderBy: { sheetNo: 'desc' }, select: { sheetNo: true } }); // an order can be taken back, so counting would repeat a number
   const sheet = await tx.sampleOrderSheet.create({
     data: {
-      sheetNo: sampleSheetNo(count + 1), buyerName: dto.buyerName, subBrand: dto.subBrand || null, styleNo: dto.styleNo.trim(), styleName: dto.styleName || null,
+      sheetNo: sampleSheetNo((Number(last?.sheetNo.slice(prefix.length)) || 0) + 1), buyerName: dto.buyerName, subBrand: dto.subBrand || null, styleNo: dto.styleNo.trim(), styleName: dto.styleName || null,
       sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, merchandiserId: a.id, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null,
       ...link, fabric: dto.fabric ? toJson(dto.fabric) : undefined, instructions: dto.instructions || null, createdById: a.id,
       colors: { create: dto.colors.map((c) => ({ color: c.color.trim(), qty: c.qty })) },
@@ -118,11 +118,14 @@ export class SampleMerchController {
     });
   }
 
+  /** Styles ordered this month against the limit of each buyer line; lines without a limit are listed too. */
   @Get('quota')
-  async quota(@Query('month') m?: string) {
-    const mm = m && /^\d{4}-\d{2}$/.test(m) ? m : month(new Date());
-    const quotas = await this.prisma.sampleQuota.findMany({ where: { month: mm }, orderBy: { line: 'asc' } });
-    return Promise.all(quotas.map(async (q) => ({ ...q, used: await sampleQuotaUse(this.prisma, q.line, mm, ['Development', 'SMS']) })));
+  async quota(@Req() req: any, @Query('month') m?: string) {
+    const mm = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : month(new Date(Date.now() + 6 * 3600e3)), from = new Date(`${mm}-01T00:00:00Z`), to = new Date(from); to.setUTCMonth(to.getUTCMonth() + 1);
+    const [quotas, sheets, buyers] = await Promise.all([this.prisma.sampleQuota.findMany({ where: { month: mm } }), this.prisma.sampleOrderSheet.findMany({ where: { status: { not: 'RETURNED' }, createdAt: { gte: from, lt: to } }, select: { subBrand: true, buyerName: true, sampleType: true, styleNo: true } }), this.prisma.buyer.findMany({ select: { name: true }, orderBy: { name: 'asc' } })]);
+    const lineOf = (s: { subBrand: string | null; buyerName: string }) => s.subBrand || s.buyerName, used = (line: string, on: (t: string) => boolean) => new Set(sheets.filter((s) => lineOf(s) === line && s.sampleType.split('+').some((t) => on(t.trim()))).map((s) => s.styleNo)).size;
+    const rows = [...new Set([...quotas.map((q) => q.line), ...sheets.map(lineOf)])].sort((x, y) => x.localeCompare(y)).map((line) => { const q = quotas.find((x) => x.line === line); return { line, odQuota: q?.odQuota || 0, smsQuota: q?.smsQuota || 0, odUsed: used(line, (t) => OD_TYPES.includes(t)), smsUsed: used(line, (t) => t === 'SMS') }; });
+    return { month: mm, can: canAct(actorOf(req).roles, ['MERCH_HEAD']), rows, lines: [...new Set([...buyers.map((b) => b.name), ...rows.map((r) => r.line)])] };
   }
 
   @Put('quota')
@@ -195,53 +198,37 @@ export class SampleMerchController {
     });
   }
 
+  /** Lab dip, trims and price of a sample. A finished one closes its task. */
   @Patch('sheets/:id/follow')
   async follow(@Param('id') id: string, @Body() dto: FollowDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, SAMPLE_MERCH, 'Sample follow-up');
-    const s = await this.loadSheet(id); this.assertOwner(a, s);
-    const data: any = {};
+    const a = actorOf(req), s = await this.loadSheet(id); requireRole(a, s.sampleStyleId ? MERCH_ROLES : SAMPLE_MERCH, 'Sample follow-up'); this.assertOwner(a, s);
+    const data: any = {}, done: string[] = [];
     for (const k of ['merchStatus', 'labDipStatus', 'trimsStatus'] as const) if (dto[k] !== undefined) data[k] = dto[k];
+    if (dto.fob !== undefined) { data.fob = dto.fob; data.costingStatus = 'DONE'; done.push('Costing'); }
     if (!Object.keys(data).length) throw new BadRequestException('Nothing to update');
+    if (['APPROVED', 'NOT_NEEDED'].includes(data.labDipStatus)) done.push('Lab dip');
+    if (['ORDERED', 'PARTLY_IN_HOUSE', 'IN_HOUSE', 'NOT_NEEDED'].includes(data.trimsStatus)) done.push('Trims ordering');
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.sampleOrderSheet.update({ where: { id }, data });
+      for (const t of done) await closeTask(tx, id, t);
       await audit(tx, a, 'SAMPLE_FOLLOW_UP', 'SAMPLE_SHEET', id, Object.fromEntries(Object.keys(data).map((k) => [k, (s as any)[k]])), data);
       return after;
     });
   }
 
-  // ---------- yarn requisition (to Purchase) ----------
-  @Post('yarn-requisitions')
-  async createYarnReq(@Body() dto: YarnReqDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, SAMPLE_MERCH, 'Yarn requisition');
-    if (!dto.lines.length || dto.lines.some((l) => !String(l.count || '').trim() || !(Number(l.kg) > 0))) throw new BadRequestException('Every line needs a yarn count and kg above 0');
-    const sheet = dto.sampleSheetId ? await this.loadSheet(dto.sampleSheetId) : null;
-    if (dto.type === 'SAMPLE' && !sheet) throw new BadRequestException('A sample yarn requisition must be linked to a sample order sheet');
+  /** Yarn for a sample. It goes to the yarn store like every other requisition. */
+  @Post('sheets/:id/yarn')
+  async yarn(@Param('id') id: string, @Body() dto: YarnDto, @Req() req: any) {
+    const a = actorOf(req), s = await this.loadSheet(id); requireRole(a, s.sampleStyleId ? MERCH_ROLES : SAMPLE_MERCH, 'Yarn requisition'); this.assertOwner(a, s);
+    const lines = dto.lines.map((l) => ({ countCode: l.countCode.trim(), yarnType: null, ...parseCount(l.countCode.trim()), kg: l.kg })).map(({ countCode, yarnType, composition, shade, kg }) => ({ countCode, yarnType, composition, shade, kg }));
+    if (lines.some((l) => !l.countCode)) throw new BadRequestException('Every line needs a yarn count');
     return this.prisma.$transaction(async (tx) => {
-      const n = (await tx.yarnRequisition.count()) + 1;
-      const totalKg = dto.lines.reduce((s, l) => s + Number(l.kg), 0);
-      const r = await tx.yarnRequisition.create({ data: { reqNo: `YR-${new Date().toISOString().slice(2, 7).replace('-', '')}-${String(n).padStart(4, '0')}`, type: dto.type, sampleSheetId: sheet?.id || null, styleNo: sheet?.styleNo || null, buyerName: sheet?.buyerName || null, lines: toJson(dto.lines), totalKg, createdById: a.id } });
-      if (sheet) await tx.sampleOrderSheet.update({ where: { id: sheet.id }, data: { yarnReqStatus: 'SENT_TO_PURCHASE' } });
-      await tx.task.create({ data: { title: `Yarn requisition ${r.reqNo}${sheet ? ' / ' + sheet.styleNo : ''}`, module: 'PROCUREMENT', entityType: 'YARN_REQUISITION', entityId: r.id, ownerRoleCode: 'PROCUREMENT' } });
-      await audit(tx, a, 'YARN_REQUISITION_CREATED', 'YARN_REQUISITION', r.id, null, dto);
+      const reqNo = await nextNo(tx, 'yarnRequisition', 'reqNo', 'YR');
+      const r = await tx.yarnRequisition.create({ data: { reqNo, type: 'SAMPLE', sampleSheetId: id, styleNo: s.styleNo, buyerName: s.buyerName, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null, lines: toJson(lines), totalKg: lines.reduce((t, l) => t + l.kg, 0), status: 'PENDING_STORE', createdById: a.id } });
+      await tx.sampleOrderSheet.update({ where: { id }, data: { yarnReqStatus: 'SENT_TO_PURCHASE' } }); await closeTask(tx, id, 'Yarn requisition');
+      await tx.task.create({ data: { title: `Review yarn requisition ${reqNo}`, module: 'YARN', entityType: 'YARN_REQUISITION', entityId: r.id, ownerRoleCode: 'YARN_STORE' } });
+      await audit(tx, a, 'YARN_REQUISITION_CREATED', 'YARN_REQUISITION', r.id, null, { sheetNo: s.sheetNo, lines });
       return r;
-    });
-  }
-
-  @Get('yarn-requisitions')
-  async yarnReqs(@Query('status') status?: string) {
-    return this.prisma.yarnRequisition.findMany({ where: status ? { status } : {}, orderBy: { createdAt: 'desc' }, take: 300 });
-  }
-
-  @Patch('yarn-requisitions/:id/status')
-  async yarnReqStatus(@Param('id') id: string, @Body() dto: YarnReqStatusDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['PROCUREMENT'], 'Yarn requisition status');
-    return this.prisma.$transaction(async (tx) => {
-      const r = await tx.yarnRequisition.findUnique({ where: { id } });
-      if (!r) throw new NotFoundException('Yarn requisition not found');
-      const after = await tx.yarnRequisition.update({ where: { id }, data: { status: dto.status } });
-      if (dto.status === 'RECEIVED' || dto.status === 'CANCELLED') await tx.task.updateMany({ where: { module: 'PROCUREMENT', entityId: id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: dto.status === 'RECEIVED' ? 'COMPLETED' : 'CANCELLED', completedAt: new Date() } });
-      await audit(tx, a, 'YARN_REQUISITION_STATUS', 'YARN_REQUISITION', id, { status: r.status }, { status: dto.status });
-      return after;
     });
   }
 }

@@ -5,7 +5,7 @@ export function getToken() {
   return localStorage.getItem('nfl_access_token') || '';
 }
 
-const SESSION_KEYS = ['nfl_access_token', 'nfl_refresh_token', 'nfl_user', 'nos_active_persona', 'nos-active-persona-id', 'nos-user-role'];
+const SESSION_KEYS = ['nfl_access_token', 'nfl_refresh_token', 'nfl_user', 'nos_active_persona', 'nos-active-persona-id', 'nos-user-role', 'nos-display'];
 
 let refreshing: Promise<boolean> | null = null;
 /** Gets a new access token with the refresh token. Parallel callers share one request, because each refresh token works once. */
@@ -70,7 +70,7 @@ export async function api(path: string, init: RequestInit = {}) {
 
   if (!res.ok) {
     const details = Array.isArray(data?.details) ? data.details.filter((d: unknown) => d !== data.message).map((d: unknown) => ` ${d}`).join('') : '';
-    throw Object.assign(new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`), { status: res.status });
+    throw Object.assign(new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`), { status: res.status, data });
   }
 
   // Static hosting answers every address with a web page: nothing was read or saved.

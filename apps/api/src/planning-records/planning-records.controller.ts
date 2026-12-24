@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
+import { jobHeads } from '../production/job.heads';
 import { LEDGER, subcontractRows } from './subcontract';
 
 export type RecordKind = 'SUBCONTRACT' | 'FABRIC_TRIMS' | 'SAMPLE_PLAN' | 'SHIPMENT_MEETING';
@@ -61,8 +62,8 @@ export function buildRecord(kind: RecordKind, b: Record<string, any>, styleId: s
 
 /** Adds job, style and buyer to rows that know only the style. */
 async function withJob<T extends { styleId: string }>(prisma: PrismaService, rows: T[]) {
-  const styles = new Map((await prisma.style.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.styleId))] } }, select: HEAD })).map((s) => [s.id, s]));
-  return rows.map((r) => { const s = styles.get(r.styleId)!; return { ...r, jobNo: s.order.jobNo, styleNo: s.styleNo, buyer: s.order.buyer.name, jobQty: s.quantity }; });
+  const heads = await jobHeads(prisma, [...new Set(rows.map((r) => r.styleId))]);
+  return rows.map((r) => { const { orderQty, ...h } = heads.get(r.styleId)!; return { ...r, ...h, jobQty: orderQty }; });
 }
 
 /** Follow-up lists shown in the planning control tower. */
@@ -100,7 +101,7 @@ export async function planningFollowUp(prisma: PrismaService) {
   };
 }
 
-const SUBCONTRACT_ROLES = ['PLANNING', 'PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
+export const SUBCONTRACT_ROLES = ['PLANNING', 'PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 
 @Controller('planning')
 @UseGuards(JwtAuthGuard)

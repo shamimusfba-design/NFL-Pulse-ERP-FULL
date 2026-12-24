@@ -3,12 +3,14 @@
  * The factory report gives the opening figures of a line; the entries made in the ERP are added on top.
  * The server checks every save with the same formulas (apps/api/src/stores/stores.rules.ts, src/dyeing/dyeing.rules.ts).
  */
+import { buyerName } from '../../lib/buyer';
+
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
 export const tri = (o: Row | undefined | null) => n(o?.body) + n(o?.lrib) + n(o?.sj);
 const add = (m: Map<any, number>, k: any, v: number) => m.set(k, (m.get(k) || 0) + v);
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
-export const buyerOf = (b: string) => String(b || '').replace(/-(Main|Sub)$/, '');
+export const buyerOf = buyerName;
 
 export const GREIGE_LOCATIONS = ['NCL-Main Building', 'Tin Shed', 'Store Building-1st'];
 export const FINISHED_LOCATIONS = ['F.ST', 'NCL ST', 'Tin Shed'];
@@ -93,6 +95,8 @@ export const greigeToDye = (r: DyeRow, allow = 12) => r.greige || Math.round(r.r
 
 export type Machine = { id: string; cap: number; brand: string };
 export type Batch = { id: string; m: string; d: string; kg: number; shade: string; c: string; f: string; gsm: string; parts: { i: string; kg: number }[]; tpe: string; ok: boolean; conf: boolean; note: string; jobs: number; card?: string };
+/** A colour that the buyer has not confirmed (TBC) cannot be dyed yet. */
+export const colourKnown = (r: DyeRow) => !/^(tb[ac])?$/i.test(r.colour.trim());
 const family = (b: string) => (/^BS-/.test(b) ? 'Bestseller' : b);
 export const colourGroup = (r: DyeRow) => `${family(r.buyer)}|${r.colour.trim().toLowerCase().replace(/\s+/g, ' ')}`;
 const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 864e5).toISOString().slice(0, 10);
@@ -109,7 +113,7 @@ export function suggestBatches(rows: DyeRow[], batches: Batch[], machines: Machi
   const map = new Map(rows.map((r) => [r.id, r])), board = [...batches], made: Batch[] = [];
   const shadeNo = (x: string) => SHADES.indexOf(x);
   const groups = new Map<string, { r: DyeRow; left: number }[]>();
-  for (const r of rows) if (r.status === 'Loading pending' && r.labdip === 'Approved' && r.greige > 0) { const left = r.greige - r.allocated; if (left > 0.5) groups.set(colourGroup(r), [...(groups.get(colourGroup(r)) || []), { r, left }]); }
+  for (const r of rows) if (r.status === 'Loading pending' && r.labdip === 'Approved' && r.greige > 0 && colourKnown(r)) { const left = r.greige - r.allocated; if (left > 0.5) groups.set(colourGroup(r), [...(groups.get(colourGroup(r)) || []), { r, left }]); }
   const waves: { first: string; lines: { r: DyeRow; left: number }[] }[] = [];
   for (const g of groups.values()) {
     g.sort((a, b) => (a.r.tpe || '9').localeCompare(b.r.tpe || '9'));

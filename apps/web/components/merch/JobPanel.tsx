@@ -5,15 +5,17 @@ import { api } from '../../lib/api';
 import { merchandiserLines } from '../../lib/trims-common-items';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTotal, toCells, toRows } from '../../lib/order-entry';
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, Tabs, Text } from '../fabric/kit';
 import { Badge, Button } from '../ui';
 import { CostSheetForm, useCostSheet } from './CostSheet';
+import { PoTable, SizeTable } from './OrderParts';
 import './merch.css';
 
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['Submitted', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], ALL_APPROVED: ['Approved', 'green'] };
 export const PACKING: StatusMap = { NOT_STARTED: ['Not started', null], PREPARED: ['Prepared', 'amber'], SENT_TO_BUYER: ['Sent to buyer', 'green'] };
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
-type Tab = 'job' | 'colour' | 'labdip' | 'trims' | 'cost';
+type Tab = 'job' | 'po' | 'colour' | 'labdip' | 'trims' | 'cost';
 type Trim = { id?: string; name: string; spec: string; unit: string; perPc: string; wastePct: string; requiredQty?: number; orderStatus?: string; receivedQty?: number };
 
 export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void }) {
@@ -22,16 +24,18 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   useEffect(() => { load(); }, [load]);
   const saved = async (t: string) => { onChanged(t); await load(); };
   if (!d) return <SidePanel title="Job" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={load} /></div></SidePanel>;
-  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
-  if (tab === 'colour') return <Colours key={d.style.breakdowns.length} {...props} />;
+  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
+  const pos = (d.style.purchaseOrders || []).map((p: any) => `${p.id}${p.totalQty}${p.ccd}`).join();
+  if (tab === 'po') return <Pos key={pos} {...props} />;
+  if (tab === 'colour') return <Colours key={pos} {...props} />;
   if (tab === 'labdip') return <LabDips {...props} />;
   if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join() + (d.trimsStore?.status || '')} {...props} />;
   if (tab === 'cost') return <Cost {...props} />;
-  return <Job key={d.style.quantity} {...props} />;
+  return <Job key={d.style.quantity} {...props} onPos={() => setTab('po')} />;
 }
 type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: () => void; onWorkflow: () => void; title: string; tabs: React.ReactNode };
 
-function Job({ d, can, saved, onClose, onWorkflow, title, tabs }: P) {
+function Job({ d, can, saved, onClose, onWorkflow, title, tabs, onPos }: P & { onPos: () => void }) {
   const s = d.style, po = s.purchaseOrders || [];
   const [f, setF] = useState({ fob: String(s.fob ?? s.sourceMetadata?.fobPrice ?? s.sourceMetadata?.pricePerItem ?? ''), printEmbType: s.printEmbType || 'None', packingListStatus: s.packingListStatus || 'NOT_STARTED', qty: String(s.quantity), reason: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), revised = N(f.qty) !== s.quantity;
@@ -44,52 +48,51 @@ function Job({ d, can, saved, onClose, onWorkflow, title, tabs }: P) {
     <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<><Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
       {tabs}
       <Facts rows={[['Buyer', s.order.buyer?.name], ['Item', s.planningItemDesc || s.itemDescription], ['Stage', d.stage], ['Line', d.line ? `${d.line.name}, ${fmtDate(d.line.start)}` : ''], ['CCD', po.map((p: any) => fmtDate(p.ccd || p.shipmentDate)).filter(Boolean)[0]], ['Order value', N(f.fob) ? `$${fmtNum(Math.round(N(f.fob) * N(f.qty)))}` : ''], ['Cost sheet FOB', d.costSheet?.fob ? `$${Number(d.costSheet.fob).toFixed(2)}` : '']]} />
-      <Field label="Order qty, pcs"><Num required min={1} step={1} value={f.qty} disabled={!can} onText={set('qty')} /></Field>
+      {/* With POs the quantity is their sum, so it is changed there. */}
+      {po.length ? <Field label="Order qty, pcs"><span className="mj-qty"><b>{fmtNum(s.quantity)}</b>{can && <Button type="button" size="sm" onClick={onPos}>Change POs</Button>}</span></Field> : <Field label="Order qty, pcs"><Num required min={1} step={1} value={f.qty} disabled={!can} onText={set('qty')} /></Field>}
       <Field label="FOB, $ per pc"><Num value={f.fob} disabled={!can} onText={set('fob')} /></Field>
       {revised && <Field label="Reason for the new quantity" wide><Text required maxLength={300} value={f.reason} onText={set('reason')} /></Field>}
       <Field label="Print / embroidery"><Pick value={f.printEmbType} disabled={!can} onText={set('printEmbType')} options={PRINT} /></Field>
       <Field label="Packing list"><Pick value={f.packingListStatus} disabled={!can} onText={set('packingListStatus')} options={Object.entries(PACKING).map(([k, v]) => [k, v[0]])} /></Field>
-      {po.length > 0 && <div className="fl-wide fl-scroll"><h3 className="fb-h">Purchase orders</h3><table className="mj-table"><thead><tr><th>PO</th><th>Country</th><th className="n">Pcs</th><th className="n">CCD</th></tr></thead><tbody>{po.map((p: any) => <tr key={p.id}><td>{p.poNumber}</td><td>{p.country || p.market || ''}</td><td className="n">{fmtNum(p.totalQty)}</td><td className="n">{fmtDate(p.ccd || p.shipmentDate)}</td></tr>)}</tbody></table></div>}
+      {po.length > 0 && <div className="fl-wide fl-scroll"><h3 className="fb-h">Purchase orders</h3><table className="mj-table"><thead><tr><th>PO</th><th>Destination</th><th className="n">Pcs</th><th className="n">CCD</th></tr></thead><tbody>{po.map((p: any) => <tr key={p.id}><td>{p.poNumber}</td><td>{p.destination || p.market || ''}</td><td className="n">{fmtNum(p.totalQty)}</td><td className="n">{fmtDate(p.ccd || p.shipmentDate)}</td></tr>)}</tbody></table></div>}
     </SidePanel>
   );
 }
 
-/** Colour rows × size columns. A block copied from Excel can be pasted in any cell. */
-function Colours({ d, can, saved, onClose, title, tabs }: P) {
-  const s = d.style;
-  const [sizes, setSizes] = useState<string[]>(() => { const x = [...new Set<string>(s.breakdowns.map((b: any) => b.size))]; return x.length ? x : ['XS', 'S', 'M', 'L', 'XL']; });
-  const [rows, setRows] = useState<{ color: string; code: string; qty: string[] }[]>(() => {
-    const colors = [...new Set<string>(s.breakdowns.map((b: any) => b.color))];
-    const list = colors.map((color) => { const own = s.breakdowns.filter((b: any) => b.color === color); return { color, code: own[0]?.colorCode || '', qty: sizes.map((z) => String(own.find((b: any) => b.size === z)?.qty || '')) }; });
-    return list.length ? list : [{ color: '', code: '', qty: sizes.map(() => '') }];
-  });
-  const rowTotal = (r: { qty: string[] }) => r.qty.reduce((a, q) => a + N(q), 0), total = rows.reduce((a, r) => a + rowTotal(r), 0), left = s.quantity - total;
-  const paste = (e: React.ClipboardEvent, row: number, col: number) => {
-    const block = e.clipboardData.getData('text').replace(/\r/g, '').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
-    if (block.length < 2 && block[0].length < 2) return;
-    e.preventDefault();
-    // col -1 = colour, -2 = code is left out of pasted blocks; sizes follow the colour name
-    const next = rows.map((r) => ({ ...r, qty: [...r.qty] }));
-    block.forEach((cells, i) => {
-      const r = (next[row + i] ||= { color: '', code: '', qty: sizes.map(() => '') });
-      cells.forEach((c, j) => { const k = col + j, t = c.trim(); if (k === -1) r.color = t; else if (k < sizes.length) r.qty[k] = t.replace(/,/g, ''); });
-    });
-    setRows(next);
-  };
-  const save = async () => { await post(`/merch/bulk/jobs/${s.id}/breakdown`, { rows: rows.flatMap((r) => r.qty.map((q, i) => ({ color: r.color, colorCode: r.code, size: sizes[i], qty: N(q) }))) }, 'PUT'); await saved('Colour and size saved'); };
-  const edit = (i: number, c: Partial<{ color: string; code: string; qty: string[] }>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...c } : r)));
+const day = (v: unknown) => (v ? String(v).slice(0, 10) : '');
+const WHAT: Record<string, string> = { ADDED: 'added', REMOVED: 'cancelled', NUMBER: 'number', QTY: 'pcs', CCD: 'CCD', DESTINATION: 'destination' };
+type PoRow = Pick<PoForm, PoField> & { key: string; id?: string };
+let extra = 0;
+/** The buyer adds, changes or cancels a PO. The order quantity follows the list. */
+function Pos({ d, can, saved, onClose, title, tabs }: P) {
+  const s = d.style, start: PoRow[] = s.purchaseOrders.map((p: any) => ({ key: p.id, id: p.id, poNumber: p.poNumber, qty: String(p.totalQty), ccd: day(p.ccd || p.shipmentDate), destination: p.destination || p.market || '' }));
+  const blank = (): PoRow => ({ key: `n${++extra}`, poNumber: '', qty: '', ccd: '', destination: '' });
+  const [pos, setPos] = useState<PoRow[]>(start.length ? start : [blank()]), [reason, setReason] = useState('');
+  const text = (l: PoRow[]) => l.map((p) => [p.id, p.poNumber.trim(), N(p.qty), p.ccd, p.destination.trim()].join('|')).join('\n'), changed = text(pos) !== text(start), total = poTotal(pos), wrong = changed ? poProblems(pos) : [];
+  const history: { at: string; by: string | null; reason: string; changes: { po: string; what: string; from: any; to: any }[] }[] = [...(s.sourceMetadata?.poHistory || [])].reverse(), show = (what: string, v: any) => (v === null ? '—' : what === 'CCD' ? fmtDate(v) : typeof v === 'number' ? fmtNum(v) : v);
+  const save = async () => { await post(`/orders/styles/${s.id}/pos`, { reason, pos: pos.map((p) => { const old = s.purchaseOrders.find((o: any) => o.id === p.id); return { ...(p.id ? { id: p.id } : {}), poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, destination: old && !old.destination && p.destination === old.market ? '' : p.destination.trim() }; }) }, 'PUT'); await saved('POs saved'); };
   return (
-    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} disabled={left !== 0}>
+    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} disabled={!changed || wrong.length > 0}>
       {tabs}
-      <div className="fl-wide mj-wide fl-scroll">
-        <table className="mj-table">
-          <thead><tr><th>Colour</th><th>Code</th>{sizes.map((z, i) => <th key={i}><Text aria-label={`Size ${i + 1}`} value={z} disabled={!can} onText={(v) => setSizes(sizes.map((x, j) => (j === i ? v.toUpperCase() : x)))} /></th>)}<th className="n">Total</th></tr></thead>
-          <tbody>{rows.map((r, i) => <tr key={i}><td><Text aria-label="Colour" maxLength={80} value={r.color} disabled={!can} onPaste={(e) => paste(e, i, -1)} onText={(color) => edit(i, { color })} /></td><td><Text aria-label="Colour code" maxLength={40} value={r.code} disabled={!can} onText={(code) => edit(i, { code })} /></td>{sizes.map((_, k) => <td key={k}><Num aria-label={`${r.color} ${sizes[k]}`} step={1} value={r.qty[k] ?? ''} disabled={!can} onPaste={(e) => paste(e, i, k)} onText={(v) => { const qty = [...r.qty]; qty[k] = v; edit(i, { qty }); }} /></td>)}<td className="n">{fmtNum(rowTotal(r))}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}>Total</td>{sizes.map((_, k) => <td key={k} className="n">{fmtNum(rows.reduce((a, r) => a + N(r.qty[k]), 0))}</td>)}<td className="n">{fmtNum(total)}</td></tr></tfoot>
-        </table>
-        {left !== 0 && <p className="mj-bad">{left > 0 ? `${fmtNum(left)} pcs left of ${fmtNum(s.quantity)}` : `${fmtNum(-left)} pcs over ${fmtNum(s.quantity)}`}</p>}
-        {can && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><Button type="button" size="sm" onClick={() => setRows([...rows, { color: '', code: '', qty: sizes.map(() => '') }])}>+ Colour</Button><Button type="button" size="sm" onClick={() => { setSizes([...sizes, '']); setRows(rows.map((r) => ({ ...r, qty: [...r.qty, ''] }))); }}>+ Size</Button></div>}
-      </div>
+      <div className="fl-wide mj-wide"><PoTable pos={pos} onChange={setPos} blank={blank} can={can} />
+        {wrong.length > 0 ? <p className="mj-bad">{wrong.slice(0, 3).join(' · ')}</p> : changed && total !== s.quantity && <p className="mj-warn">Order qty {fmtNum(s.quantity)} → {fmtNum(total)} pcs</p>}</div>
+      {changed && start.length > 0 && <Field label="Reason" wide><Text required maxLength={300} value={reason} onText={setReason} /></Field>}
+      {history.length > 0 && <div className="fl-wide fl-scroll"><h3 className="fb-h">Changes</h3><table className="mj-table"><thead><tr><th>Date</th><th>PO</th><th>Change</th><th>Reason</th></tr></thead><tbody>{history.flatMap((h, i) => h.changes.map((c, k) => <tr key={`${i}-${k}`}><td>{fmtDate(h.at)}</td><td>{c.po}</td><td>{WHAT[c.what] || c.what}: {show(c.what, c.from)} → {show(c.what, c.to)}</td><td>{h.reason}{h.by ? ` · ${h.by}` : ''}</td></tr>))}</tbody></table></div>}
+    </SidePanel>
+  );
+}
+
+/** Colour × size of the job, or of one of its POs. */
+function Colours({ d, can, saved, onClose, title, tabs }: P) {
+  const s = d.style, pos: any[] = s.purchaseOrders || [], [po, setPo] = useState(''), one = pos.find((p) => p.id === po), of = one ? one.totalQty : s.quantity;
+  const rowsOf = (id: string) => { const l = id ? pos.find((p) => p.id === id).breakdowns : s.breakdowns; return l.length || !s.breakdowns.length ? toCells(l) : emptyCells(toCells(s.breakdowns).sizes); }, [cells, setCells] = useState(() => rowsOf(''));
+  const wrong = cellProblem(cells);
+  const save = async () => { await post(`/merch/bulk/jobs/${s.id}/breakdown`, { rows: toRows(cells).map((r) => ({ ...r, colorCode: r.colorCode || '' })), ...(po ? { poId: po } : {}) }, 'PUT'); await saved('Colour and size saved'); };
+  return (
+    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} disabled={cellTotal(cells) !== of || Boolean(wrong)}>
+      {tabs}
+      {pos.length > 1 && <Field label="For"><Pick value={po} onText={(v) => { setPo(v); setCells(rowsOf(v)); }} empty={`Whole job, ${fmtNum(s.quantity)} pcs`} options={pos.map((p) => [p.id, `${p.poNumber}, ${fmtNum(p.totalQty)} pcs${p.breakdowns.length ? ' ✓' : ''}`])} /></Field>}
+      <div className="fl-wide mj-wide"><SizeTable key={po} cells={cells} onChange={setCells} can={can} of={of} />{wrong && <p className="mj-bad">{wrong}</p>}{!cellTotal(cells) && <p>{fmtNum(of)} pcs to divide</p>}</div>
     </SidePanel>
   );
 }

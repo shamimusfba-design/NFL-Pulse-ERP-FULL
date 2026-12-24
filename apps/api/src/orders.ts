@@ -1,11 +1,15 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { IsArray, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
-import { actorOf, ensureWorkflow } from './merch/merch.common';
-import { resolveJobNumber } from './job-number';
+import { actorOf, audit, requireJobOwner, requireRole } from './merch/merch.common';
+import { MERCH_EDIT_ROLES, nextLotNo } from './merch/merch.rules';
+import { baseOf, cleanPos, firstCcd, poChanges, PoInput } from './order.rules';
+import { reviseQty, saveOrder } from './order-save';
+import { highestJob } from './job-number';
+import { sendToStore } from './trims/trims.link';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
@@ -17,28 +21,48 @@ const BULK_MERCH_EDIT_ROLES = ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD', 'ADMIN'
 const ACTION_STATUS = ['DONE', 'PENDING', 'OVERDUE', 'NA'] as const;
 
 class BreakdownDto {
-  @IsString() color!: string;
-  @IsString() size!: string;
+  @IsString() @MaxLength(80) color!: string;
+  @IsOptional() @IsString() @MaxLength(60) colorCode?: string;
+  @IsString() @MaxLength(20) size!: string;
+  @IsOptional() @IsString() @MaxLength(20) ean?: string;
   @IsInt() @Min(0) qty!: number;
 }
 class PoDto {
-  @IsString() poNumber!: string;
-  @IsInt() @Min(1) totalQty!: number;
-  @IsDateString() ccd!: string;
+  @IsOptional() @IsString() id?: string;
+  @IsString() @MaxLength(80) poNumber!: string;
+  @IsInt() @Min(0) totalQty!: number;
+  @IsString() ccd!: string;
   @IsOptional() @IsDateString() shipmentDate?: string;
-  @IsOptional() @IsString() referenceType?: string;
-  @IsOptional() @IsString() destination?: string;
-  @IsOptional() @IsString() market?: string;
+  @IsOptional() @IsDateString() cancelDate?: string;
+  @IsOptional() @IsIn(['PO', 'CUSTOMER_ORDER', 'COLLECTION_STYLE', 'ORDER', 'MARKET']) referenceType?: string;
+  @IsOptional() @IsString() @MaxLength(120) destination?: string;
+  @IsOptional() @IsString() @MaxLength(120) market?: string;
+  @IsOptional() @IsObject() metadata?: Record<string, unknown>;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => BreakdownDto) breakdowns?: BreakdownDto[];
 }
 class StyleDto {
-  @IsString() styleNo!: string;
-  @IsOptional() @IsString() itemDescription?: string;
+  @IsString() @MaxLength(80) styleNo!: string;
+  @IsOptional() @IsString() @MaxLength(300) itemDescription?: string;
+  @IsOptional() @IsString() @MaxLength(160) collection?: string;
+  @IsOptional() @IsString() @MaxLength(120) season?: string;
+  @IsOptional() @IsObject() metadata?: Record<string, unknown>;
   @IsOptional() @IsString() itemImageUrl?: string;
-  @IsOptional() @IsNumber() fobPrice?: number;
-  @IsInt() @Min(1) quantity!: number;
+  @IsOptional() @IsNumber() @Min(0) fobPrice?: number;
+  @IsInt() @Min(0) quantity!: number;
   @IsArray() @ValidateNested({ each: true }) @Type(() => BreakdownDto) breakdowns!: BreakdownDto[];
   @IsArray() @ValidateNested({ each: true }) @Type(() => PoDto) pos!: PoDto[];
+}
+class SourceDto {
+  @IsString() @MaxLength(300) fileName!: string;
+  @IsOptional() @IsString() @MaxLength(64) fileSha256?: string;
+  @IsOptional() @IsString() @MaxLength(40) parserFamily?: string;
+  @IsOptional() @IsString() @MaxLength(40) parserVersion?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) warnings?: string[];
+  @IsOptional() @IsObject() metadata?: Record<string, unknown>;
+}
+class PosDto {
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PoDto) pos!: PoDto[];
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
 }
 export class CreateOrderDto {
   @IsString() buyerId!: string;
@@ -46,7 +70,8 @@ export class CreateOrderDto {
   @IsOptional() @IsIn(['NEW', 'REPEAT']) jobType?: 'NEW' | 'REPEAT';
   @IsOptional() @IsString() repeatBaseJobNo?: string;
   @IsOptional() @IsString() repeatLotNo?: string;
-  @IsArray() @ValidateNested({ each: true }) @Type(() => StyleDto) styles!: StyleDto[];
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StyleDto) styles!: StyleDto[];
+  @IsOptional() @ValidateNested() @Type(() => SourceDto) source?: SourceDto;
 }
 class JobSequenceDto {
   @IsInt() @Min(1) lastJobNo!: number;
@@ -86,7 +111,7 @@ export class OrdersController {
     if (!factory) throw new BadRequestException('NFL factory master is missing');
     const year = 0;
     const seq = await this.prisma.jobSequence.findUnique({ where: { factoryId_year: { factoryId: factory.id, year } } });
-    const lastValue = seq?.lastValue || 0;
+    const lastValue = Math.max(seq?.lastValue || 0, await highestJob(this.prisma));
     return { year, lastJobNo: lastValue, nextJobNo: lastValue + 1 };
   }
 
@@ -106,13 +131,12 @@ export class OrdersController {
     return { year, lastJobNo: seq.lastValue, nextJobNo: seq.lastValue + 1 };
   }
 
+  /** Job numbers that can be repeated, each with its next free lot. */
   @Get('repeat-bases')
   async repeatBases() {
-    const rows = await this.prisma.order.findMany({
-      select: { jobNo: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    return Array.from(new Set(rows.map((o) => String(o.jobNo || '').split(' ')[0]).filter((x) => /^\d+$/.test(x))));
+    const rows = await this.prisma.order.findMany({ select: { jobNo: true, buyer: { select: { name: true } } }, orderBy: { createdAt: 'desc' } }), by = new Map<string, { base: string; buyer: string; jobs: string[] }>();
+    for (const r of rows) { const base = baseOf(r.jobNo); if (!base) continue; const x = by.get(base); if (x) x.jobs.push(r.jobNo); else by.set(base, { base, buyer: r.buyer.name, jobs: [r.jobNo] }); }
+    return [...by.values()].map((x) => ({ base: x.base, buyer: x.buyer, nextLot: nextLotNo(x.jobs, x.base) }));
   }
 
   @Get()
@@ -207,92 +231,59 @@ export class OrdersController {
     }
     const reason = dto.reason?.trim();
     if (!reason) throw new BadRequestException('Revision reason is required');
-
-    const style = await this.prisma.style.findUnique({
-      where: { id: styleId },
-      include: { order: true, breakdowns: true, purchaseOrders: true, productionLots: { where: { status: { not: 'CANCELLED' } }, include: { allocations: true } } },
+    const a = actorOf(req);
+    return this.prisma.$transaction(async (tx) => {
+      const { style, allocated, shipped } = await this.running(tx, styleId); requireJobOwner(a, style.order);
+      if (style.quantity === dto.newQuantity) throw new BadRequestException('New quantity is the same as the current quantity');
+      if (style.purchaseOrders.length) throw new BadRequestException('Change the quantity on the PO, so that the job and its POs stay equal');
+      if (dto.newQuantity < Math.max(allocated, shipped)) throw new BadRequestException(`${Math.max(allocated, shipped)} pcs are already in production lots or shipped`);
+      return { revision: await reviseQty(tx, a, style, dto.newQuantity, reason, 0), cadTaskCreated: true };
     });
+  }
+
+  /** A style with what already happened to it. */
+  private async running(tx: Prisma.TransactionClient, styleId: string) {
+    const style = await tx.style.findUnique({ where: { id: styleId }, include: { order: true, breakdowns: true, merchSteps: true, trimsChecklist: { include: { lines: true } }, purchaseOrders: { include: { breakdowns: true, lotAllocations: { where: { lot: { status: { not: 'CANCELLED' } } } } }, orderBy: { ccd: 'asc' } } } });
     if (!style) throw new BadRequestException('Style not found');
+    const shipped = (await tx.productionEntry.aggregate({ where: { styleId, process: 'SHIP' }, _sum: { qty: true } }))._sum.qty || 0;
+    return { style, shipped, allocated: style.purchaseOrders.reduce((n, p) => n + p.lotAllocations.reduce((x, l) => x + l.qty, 0), 0) };
+  }
 
-    const canEditTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
-    if (!canEditTeam && style.order.merchandiserId !== req.user.id && !(style.order.merchandiserId === null && style.order.createdById === req.user.id)) {
-      throw new ForbiddenException('You can revise only your assigned jobs');
-    }
-    if (style.quantity === dto.newQuantity) throw new BadRequestException('New quantity is the same as the current quantity');
-    const allocatedToProductionLots = (style.productionLots || []).reduce((sum, lot) => sum + (lot.allocations || []).reduce((s, row) => s + row.qty, 0), 0);
-    if (dto.newQuantity < allocatedToProductionLots) throw new BadRequestException(`Revised quantity cannot be below ${allocatedToProductionLots} pcs already reserved in active Production Lots`);
-
-    const existing = (style.sourceMetadata || {}) as Record<string, any>;
-    const history = Array.isArray(existing.qtyRevisionHistory) ? existing.qtyRevisionHistory : [];
-    const breakdownTotal = style.breakdowns.reduce((sum, row) => sum + row.qty, 0);
-    const poTotal = style.purchaseOrders.reduce((sum, po) => sum + po.totalQty, 0);
-    const revision = {
-      oldQuantity: style.quantity,
-      newQuantity: dto.newQuantity,
-      reason,
-      breakdownTotalAtRevision: breakdownTotal,
-      poTotalAtRevision: poTotal,
-      productionLotAllocatedAtRevision: allocatedToProductionLots,
-      detailsAligned: breakdownTotal === dto.newQuantity && poTotal === dto.newQuantity,
-      revisedByUserId: req.user.id,
-      revisedByName: req.user.name,
-      revisedAt: new Date().toISOString(),
-    };
-    const nextMetadata = {
-      ...existing,
-      qtyRevisionHistory: [...history, revision],
-      qtyRevisionReviewRequired: !revision.detailsAligned,
-      qtyRevisionLastAt: revision.revisedAt,
-    };
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const updatedStyle = await tx.style.update({
-        where: { id: styleId },
-        data: { quantity: dto.newQuantity, sourceMetadata: toPrismaJson(nextMetadata) },
-        include: { breakdowns: true, purchaseOrders: true },
-      });
-
-      const siblingStyles = await tx.style.findMany({
-        where: { orderId: style.orderId, id: { not: styleId } },
-        select: { quantity: true },
-      });
-      const revisedOrderTotal = dto.newQuantity + siblingStyles.reduce((sum, row) => sum + row.quantity, 0);
-      await tx.order.update({ where: { id: style.orderId }, data: { totalQty: revisedOrderTotal } });
-
-      const cadUser = await tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } });
-      await tx.task.create({
-        data: {
-          title: `CAD consumption re-check: ${style.order.jobNo} / ${style.styleNo} (${style.quantity} → ${dto.newQuantity})`,
-          module: 'CAD',
-          entityType: 'STYLE',
-          entityId: styleId,
-          orderId: style.orderId,
-          ownerUserId: cadUser?.id,
-          ownerRoleCode: 'CAD',
-          priority: 'HIGH',
-          blockedReason: revision.detailsAligned ? null : 'Order quantity revised; PO and/or color-size totals need review',
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          userId: req.user.id,
-          action: 'ORDER_QTY_REVISED',
-          entityType: 'STYLE',
-          entityId: styleId,
-          before: toPrismaJson({ quantity: style.quantity, breakdownTotal, poTotal }),
-          after: toPrismaJson(revision),
-        },
-      });
-      return { updatedStyle, revisedOrderTotal };
+  /** The buyer added, changed or cancelled a PO. The list is saved as a whole; the quantity of the style follows it. */
+  @Put('styles/:styleId/pos')
+  async savePos(@Param('styleId') styleId: string, @Body() dto: PosDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Changing a PO');
+    return this.prisma.$transaction(async (tx) => {
+      const { style, shipped } = await this.running(tx, styleId); requireJobOwner(a, style.order);
+      const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+      const now = style.purchaseOrders.map((p) => ({ ...p, ccd: day(p.ccd || p.shipmentDate), allocated: p.lotAllocations.reduce((n, l) => n + l.qty, 0) }));
+      let pos: PoInput[], changes; try { pos = cleanPos(style.styleNo, dto.pos); changes = poChanges(now, pos); } catch (e: any) { throw new BadRequestException(e.message); }
+      if (!changes.length) throw new BadRequestException('Nothing is changed');
+      const reason = dto.reason?.trim() || '', total = pos.reduce((n, p) => n + p.totalQty, 0);
+      if (now.length && !reason) throw new BadRequestException('Write the reason');
+      if (total < shipped) throw new BadRequestException(`${shipped} pcs are already shipped`);
+      const twice = await tx.purchaseOrder.findFirst({ where: { referenceType: 'PO', styleId: { not: styleId }, poNumber: { in: pos.filter((p) => !p.id && (p.referenceType || 'PO') === 'PO').map((p) => p.poNumber), mode: 'insensitive' }, style: { styleNo: { equals: style.styleNo, mode: 'insensitive' }, order: { buyerId: style.order.buyerId } } }, include: { style: { include: { order: true } } } });
+      if (twice) throw new BadRequestException(`PO ${twice.poNumber} is already in job ${twice.style.order.jobNo}`);
+      const keep = new Set(pos.flatMap((p) => (p.id ? [p.id] : [])));
+      await tx.purchaseOrder.deleteMany({ where: { styleId, id: { notIn: [...keep] } } });
+      for (const p of pos) {
+        const old = now.find((o) => o.id === p.id), data = { poNumber: p.poNumber, totalQty: p.totalQty, ccd: new Date(p.ccd), destination: p.destination || null };
+        if (!old) { await tx.purchaseOrder.create({ data: { ...data, styleId, referenceType: p.referenceType || 'PO', shipmentDate: data.ccd, market: p.market } }); continue; }
+        // A shipment date of its own stays; one that only repeats the CCD moves with it.
+        const own = old.shipmentDate && day(old.shipmentDate) !== old.ccd;
+        await tx.purchaseOrder.update({ where: { id: old.id }, data: { ...data, ...(own ? {} : { shipmentDate: data.ccd }) } });
+        if (old.breakdowns.length && old.breakdowns.reduce((n, b) => n + b.qty, 0) !== p.totalQty) await tx.purchaseOrderBreakdown.deleteMany({ where: { purchaseOrderId: old.id } });
+      }
+      const meta = (style.sourceMetadata || {}) as Record<string, any>, history = [...(Array.isArray(meta.poHistory) ? meta.poHistory : []), { at: new Date().toISOString(), by: a.name || null, reason, changes }];
+      await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...meta, poHistory: history }) } });
+      if (total !== style.quantity) await reviseQty(tx, a, { ...style, sourceMetadata: { ...meta, poHistory: history } as any }, total, reason || 'PO added', total);
+      const from = firstCcd(now), to = firstCcd(pos);
+      if (from && from !== to) await tx.task.create({ data: { title: `Ship date changed ${from} → ${to}, check the T&A: ${style.order.jobNo} / ${style.styleNo}`, module: 'T&A', entityType: 'STYLE', entityId: styleId, orderId: style.orderId, ownerRoleCode: 'PLANNING', priority: 'HIGH' } });
+      // The store sees the new quantity and dates, and accepts the list again.
+      if (style.trimsChecklist?.status === 'READY') await sendToStore(tx, a, style.orderId);
+      await audit(tx, a, 'ORDER_PO_CHANGED', 'STYLE', styleId, null, { reason, changes });
+      return { quantity: total, changes };
     });
-
-    return {
-      ...result,
-      revision,
-      warning: revision.detailsAligned ? null : `Revised qty is ${dto.newQuantity}; color-size total is ${breakdownTotal} and PO total is ${poTotal}. Review the revised PO/color-size details.`,
-      cadTaskCreated: true,
-    };
   }
 
   @Post()
@@ -301,78 +292,8 @@ export class OrdersController {
     if (!roles.some((role) => ['ADMIN', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'].includes(role))) {
       throw new ForbiddenException('Bulk Order Entry is not allowed for this user');
     }
-    if (!dto.styles.length) throw new BadRequestException('At least one style is required');
-    const warnings: string[] = [];
-    dto.styles.forEach((style) => {
-      const breakdownTotal = style.breakdowns.reduce((s, x) => s + x.qty, 0);
-      const poTotal = style.pos.reduce((s, x) => s + x.totalQty, 0);
-      if (breakdownTotal !== style.quantity) warnings.push(`${style.styleNo}: color/size total ${breakdownTotal} ≠ style qty ${style.quantity}`);
-      if (poTotal !== style.quantity) warnings.push(`${style.styleNo}: PO / Market total ${poTotal} ≠ style qty ${style.quantity}`);
-      style.pos.forEach((po) => {
-        const refBreakdownTotal = (po.breakdowns || []).reduce((sum, row) => sum + row.qty, 0);
-        if ((po.breakdowns || []).length && refBreakdownTotal !== po.totalQty) warnings.push(`${style.styleNo} / ${po.poNumber}: Color × Size total ${refBreakdownTotal} ≠ reference qty ${po.totalQty}`);
-      });
-      if (style.pos.length > 1 && style.pos.some((po) => !(po.breakdowns || []).length)) warnings.push(`${style.styleNo}: one or more PO / Market references have no reference-level Color × Size breakdown. Exact partial Production Lot allocation will require that breakdown.`);
-    });
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const factory = await tx.factory.findUnique({ where: { code: 'NFL' } });
-      if (!factory) throw new BadRequestException('NFL factory master is missing');
-      const buyer = await tx.buyer.findUnique({ where: { id: dto.buyerId } });
-      if (!buyer) throw new BadRequestException('Buyer not found');
-
-      const job = await resolveJobNumber(tx, factory.id, dto, buyer.code || buyer.name);
-      const totalQty = dto.styles.reduce((s, x) => s + x.quantity, 0);
-      const userIsMerch = roles.some((role) => MERCH_ROLES.includes(role));
-      const merchandiserId = userIsMerch && !roles.includes('MERCH_HEAD') ? req.user.id : dto.merchandiserId;
-
-      const order = await tx.order.create({
-        data: {
-          jobNo: job.jobNo,
-          factoryId: factory.id,
-          buyerId: buyer.id,
-          merchandiserId,
-          totalQty,
-          createdById: req.user.id,
-          sourceMetadata: toPrismaJson({ jobType: job.jobType, baseJobNo: job.baseJobNo, lotNo: job.lotNo, buyerShortCode: job.buyerShortCode }),
-          styles: {
-            create: dto.styles.map((style) => ({
-              styleNo: style.styleNo,
-              itemDescription: style.itemDescription,
-              quantity: style.quantity,
-              sourceMetadata: toPrismaJson({ itemImageUrl: style.itemImageUrl || null, fobPrice: style.fobPrice ?? null, merchandisingFollowUp: {} }),
-              breakdowns: { create: style.breakdowns },
-              purchaseOrders: { create: style.pos.map((po) => ({
-                poNumber: po.poNumber,
-                referenceType: po.referenceType || 'PO',
-                totalQty: po.totalQty,
-                ccd: new Date(po.ccd),
-                shipmentDate: po.shipmentDate ? new Date(po.shipmentDate) : new Date(po.ccd),
-                destination: po.destination || undefined,
-                market: po.market || undefined,
-                breakdowns: (po.breakdowns || []).length ? { create: po.breakdowns } : undefined,
-              })) },
-            })),
-          },
-        },
-        include: { buyer: true, factory: true, styles: { include: { breakdowns: true, purchaseOrders: true } } },
-      });
-
-      const [ieUser, cadUser] = await Promise.all([
-        tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'IE' } } } } }),
-        tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }),
-      ]);
-      await tx.task.createMany({ data: [
-        ...order.styles.map((style) => ({ title: `Complete IE / Operation Bulletin for ${job.jobNo} / ${style.styleNo}`, module: 'IE', entityType: 'STYLE', entityId: style.id, orderId: order.id, ownerUserId: ieUser?.id, ownerRoleCode: 'IE', priority: 'HIGH' as const })),
-        { title: `CAD consumption required for ${job.jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cadUser?.id, ownerRoleCode: 'CAD', priority: 'HIGH' },
-      ] });
-      for (const style of order.styles) await ensureWorkflow(tx, actorOf(req), { ...style, order, merchSteps: [] }, true);
-      await tx.auditLog.create({
-        data: { userId: req.user.id, action: 'ORDER_CREATED', entityType: 'ORDER', entityId: order.id, after: toPrismaJson({ jobNo: job.jobNo, totalQty, jobType: job.jobType, baseJobNo: job.baseJobNo, lotNo: job.lotNo }) },
-      });
-      return order;
-    });
-
-    return { order: result, warnings };
+    // A merchandiser enters own jobs; the head and the admin choose whose job it is.
+    const own = roles.some((r) => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD');
+    return { order: await saveOrder(this.prisma, actorOf(req), { ...dto, merchandiserId: own ? req.user.id : dto.merchandiserId }) };
   }
 }

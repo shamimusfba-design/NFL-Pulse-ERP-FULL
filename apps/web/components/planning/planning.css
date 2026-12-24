@@ -1,0 +1,48 @@
+/* Planning screens. The board uses the .tv-* classes of components/trims/tv-board.css and the tiles of components/quality/quality.css. */
+.pl-steps{display:flex;gap:2px;height:12px;min-width:90px}
+.pl-steps i{flex:1;max-width:14px;border-radius:2px;background:var(--nos-line-strong)}
+.pl-steps i.is-done{background:var(--nos-done)} .pl-steps i.is-mid{background:var(--nos-mid)} .pl-steps i.is-due{background:var(--nos-balance)}
+.tv-board .pl-steps{height:8px;margin-top:6px} .tv-board .pl-steps i{max-width:none;background:rgba(255,255,255,.16)}
+.tv-board .pl-steps i.is-done{background:var(--tv-done)} .tv-board .pl-steps i.is-mid{background:var(--tv-mid)} .tv-board .pl-steps i.is-due{background:var(--tv-due)}
+.qc-tv .qc-line strong.pl-week{font-size:14px;white-space:nowrap} .qc-tv .qc-line strong.pl-week+em{font-size:17px}
+.fl-panel:has(.pl-ta){width:min(920px,100vw)}
+.pl-ta{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.pl-ta :is(th,td){padding:4px 6px;border-bottom:1px solid var(--nos-line);text-align:left;white-space:nowrap}
+.fl-panel:has(.pl-ta) .body{grid-auto-rows:max-content}
+.pl-ta th{color:var(--nos-ink-3);font-weight:600}
+.pl-ta td:first-child{position:sticky;left:0;background:var(--nos-card);font-weight:600;border-left:4px solid transparent}
+.pl-ta tr.is-done td:first-child{border-left-color:var(--nos-done)} .pl-ta tr.is-mid td:first-child{border-left-color:var(--nos-mid)} .pl-ta tr.is-due td:first-child{border-left-color:var(--nos-balance)}
+.pl-ta input{padding:3px 5px;font-size:var(--fs-sm);width:auto}
+.pl-ta input[type=date]{width:128px} .pl-ta input[type=text]{width:120px}
+.pl-ta s{display:block;color:var(--nos-ink-3);font-size:var(--fs-xs)}
+.pl-ta .r{color:var(--nos-balance);font-weight:600} .pl-ta .a{color:var(--nos-mid);font-weight:600} .pl-ta .g{color:var(--nos-done);font-weight:600}
+.pl-cap{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:var(--sp-3);align-items:start}
+.pl-grid{overflow-x:auto;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.pl-grid table{width:100%;border-collapse:separate;border-spacing:3px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.pl-grid th{padding:4px 6px;color:var(--nos-ink-2);font-weight:600;white-space:nowrap;text-align:center}
+.pl-grid :is(tbody th,th[rowspan]){position:sticky;left:0;z-index:1;min-width:112px;max-width:150px;white-space:normal;background:var(--nos-card);text-align:left}
+.pl-grid th small{display:block;color:var(--nos-ink-3);font-weight:400}
+.pl-grid td{padding:0}
+.pl-cell{min-height:74px;align-content:start;--c:var(--nos-line-strong);display:grid;gap:2px;width:100%;min-width:62px;padding:6px;border:1px solid var(--nos-line);border-left:5px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 11%,var(--nos-card));color:var(--nos-ink);font:inherit;text-align:left;cursor:pointer}
+.pl-cell.is-done{--c:var(--nos-done)} .pl-cell.is-mid{--c:var(--nos-mid)} .pl-cell.is-due{--c:var(--nos-balance)}
+.pl-cell.is-dim{opacity:.4}
+.pl-cell[aria-pressed=true]{outline:2px solid var(--nos-required);outline-offset:1px}
+.pl-cell strong{font-size:var(--fs-lg)} .pl-cell small{color:var(--nos-ink-2);line-height:1.25} .pl-cell small span{display:block;white-space:nowrap}
+.pl-cell i{display:block;height:5px;border-radius:3px;background:var(--nos-line);overflow:hidden} .pl-cell i i{height:100%;background:var(--c)}
+.pl-side{display:grid;gap:8px;padding:var(--sp-3);border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.pl-side h3{margin:0;font-size:var(--fs-md)} .pl-side p{margin:0;color:var(--nos-ink-2);font-size:var(--fs-sm)}
+.pl-side ul{display:grid;gap:4px;max-height:560px;margin:0;padding:0;overflow-y:auto;list-style:none}
+.pl-side li button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;width:100%;padding:6px 8px;border:1px solid var(--nos-line);border-radius:6px;background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer}
+.pl-side li button:hover{border-color:var(--nos-required)} .pl-side li small{grid-column:1/-1;color:var(--nos-ink-3)}
+.pl-rows{display:grid;gap:6px}
+.pl-rows>div{display:grid;grid-template-columns:130px minmax(0,1fr) 92px 34px;gap:6px;align-items:center}
+.pl-rows.is-acts>div{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) 130px 34px}
+.pl-rows.is-caps>div{grid-template-columns:minmax(0,1fr) 110px 40px 80px}
+@media(max-width:1100px){.pl-cap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.pl-rows.is-acts>div{grid-template-columns:1fr 1fr}.pl-rows>div{grid-template-columns:1fr 1fr}}
+.gantt-daily-grid{min-height:420px}
+.gantt-daily-grid .gantt-line-row.daily:nth-child(-n+5) .gantt-hover-card{top:52px!important;bottom:auto!important}
+.gantt-shell.gantt-daily-grid{min-width:0;max-width:100%}
+/* On a TV the tiles use the width of the screen. */
+@media(min-width:1700px){.pl-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px}.pl-tv .qc-line{gap:6px;padding:14px 16px}.qc-tv.pl-tv .qc-line strong{font-size:20px}.qc-tv.pl-tv .qc-line strong+em{font-size:26px}.pl-tv .qc-line :is(dl,small){font-size:15px}}
+@media(min-width:1700px){.qc-tv.pl-tv .qc-line strong.pl-week{font-size:17px}.qc-tv.pl-tv .qc-line strong.pl-week+em{font-size:21px}}

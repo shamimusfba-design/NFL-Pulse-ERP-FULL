@@ -8,14 +8,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { OrdersController } from '../orders';
+import { TechnicalController } from '../technical/technical.controller';
 import { CadController } from '../cad';
 import { PlanningController } from '../planning';
-import { persistImportedOrder } from '../order-import/order-import.persist';
 import { ProductionController } from '../production/production.controller';
 import { PlanningApprovalsController } from '../planning-approvals/planning-approvals.controller';
 import { BulkMerchController } from './bulk-merch.controller';
 import { SampleMerchController } from './sample-merch.controller';
 import { SampleStyleController } from './sample-style.controller';
+import { SampleScheduleController } from '../samples/schedule.controller';
 
 const RUN = !!process.env.MERCH_DB_TEST;
 let db: any, c: any;
@@ -27,10 +28,10 @@ const open = (id: string) => db.task.findMany({ where: { entityId: id, status: '
 before(async () => {
   if (!RUN) return;
   db = new PrismaClient();
-  for (const [k, role] of [['merch', 'MERCH_BOTH'], ['other', 'MERCH_BULK'], ['splan', 'SAMPLE'], ['plan', 'PLANNING'], ['cad', 'CAD'], ['ie', 'IE'], ['cut', 'CUTTING']]) {
+  for (const [k, role] of [['merch', 'MERCH_BOTH'], ['other', 'MERCH_BULK'], ['splan', 'SAMPLE'], ['plan', 'PLANNING'], ['cad', 'CAD'], ['ie', 'IE'], ['cut', 'CUTTING'], ['head', 'MERCH_HEAD']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@merch.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
-  c = { dev: new SampleStyleController(db), sheet: new SampleMerchController(db), bulk: new BulkMerchController(db), pa: new PlanningApprovalsController(db), orders: new OrdersController(db), cad: new CadController(db), prod: new ProductionController(db), ta: new PlanningController(db) };
+  c = { dev: new SampleStyleController(db), sheet: new SampleMerchController(db), sched: new SampleScheduleController(db), bulk: new BulkMerchController(db), tech: new TechnicalController(db), pa: new PlanningApprovalsController(db), orders: new OrdersController(db), cad: new CadController(db), prod: new ProductionController(db), ta: new PlanningController(db) };
 });
 after(async () => { if (db) await db.$disconnect(); });
 
@@ -73,7 +74,7 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   const steps = async () => Object.fromEntries((await db.merchStep.findMany({ where: { styleId: s.id } })).map((x) => [x.step, x.status]));
 
   // CAD finishes in its own screen: the fabric order sheet opens without waiting for IE
-  await c.cad.saveConsumption(order.id, { rows: [{ styleId: s.id, color: 'Black', orderQty: 1200, fabricDescription: 'S/J 160', gsm: 160, consumptionBasis: 'KG_DOZ', requiredKg: 240 }] }, as('cad'));
+  await c.cad.save(s.id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad'));
   let w = await steps(); assert.equal(w.CAD, 'DONE'); assert.equal(w.FABRIC_SHEET, 'READY'); assert.equal(w.TNA, 'WAIT');
   assert.equal(await db.task.count({ where: { orderId: order.id, module: 'CAD', status: 'PENDING' } }), 0);
   await c.bulk.fabricSheet(s.id, { colorCodes: { Black: 'C1' }, lossPct: 8, finishing: ['Peach Finish'] }, as('merch'));
@@ -97,9 +98,9 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   const cut = { process: 'CUT', date: today, styleId: s.id, color: 'Black', qty: 100 };
   await rejects(c.prod.create({ entries: [cut] }, as('cut')), /PP meeting before bulk cutting/);
   await c.bulk.preProduction(s.id, { done: { Cutting: true } }, as('plan'));
-  await c.bulk.sizeSet(s.id, { checks: Object.fromEntries(['Test cutting', 'Test sewing', 'Finishing', 'Measurement check'].map((k) => [k, true])), note: 'OK' }, as('splan'));
+  await c.tech.sizeSet(s.id, { checks: Object.fromEntries(['Test cutting', 'Test sewing', 'Finishing', 'Measurement check'].map((k) => [k, { result: 'OK' }])), note: 'OK', finish: true }, as('splan'));
   await c.bulk.thread(s.id, { lines: [{ name: '40/2', metersPerPc: 100 }] }, as('ie'));
-  await c.bulk.ppMeeting(s.id, { date: today }, as('merch'));
+  await c.tech.meeting(s.id, { date: today }, as('merch'));
   assert.equal((await c.prod.create({ entries: [cut] }, as('cut'))).saved, 1);
 });
 
@@ -119,10 +120,8 @@ test('a PO without samples gets its own row; it can be joined to the sampled sty
 
 test('an imported PO opens the same work; the T&A saved in its own screen is the T&A of the workflow; a returned sample order is sent again', { skip: !RUN, timeout: 60000 }, async () => {
   const buyer = await db.buyer.findFirst({ where: { code: `ONL${tag}` } }), styleNo = `I${tag}`;
-  const colors2 = [{ color: 'Blue', totalQty: 100, sizes: [{ size: 'M', qty: 100 }] }];
-  await persistImportedOrder({ prisma: db, buyerId: buyer.id, userId: U.merch.id, merchandiserId: U.merch.id, approveNeedReview: true, preview: {
-    parserFamily: 'BESTSELLER', parserVersion: '1', sourceFileName: 'po.pdf', warnings: [], validation: { status: 'VALIDATED', checks: [] },
-    styles: [{ styleNo, totalQty: 100, colors: colors2, orderReferences: [{ reference: `R${tag}`, referenceType: 'PO', totalQty: 100, ccd: later(80), colors: colors2 }] }] } });
+  const blue = [{ color: 'Blue', size: 'M', qty: 100 }];
+  await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', source: { fileName: 'po.pdf', parserFamily: 'BESTSELLER' }, styles: [{ styleNo, quantity: 100, breakdowns: [], pos: [{ poNumber: `R${tag}`, totalQty: 100, ccd: later(80), breakdowns: blue }] }] }, as('merch'));
   const s = await db.style.findFirst({ where: { styleNo }, include: { order: true } });
   assert.deepEqual((await db.task.findMany({ where: { orderId: s.orderId, status: 'PENDING' } })).map((t) => t.ownerRoleCode).sort(), ['CAD', 'IE', 'MERCH_BULK']);
 
@@ -136,7 +135,7 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
   assert.equal(d.can.merch, true); assert.equal((await c.dev.detail(dev.id, as('other'))).can.merch, false); assert.equal((await c.dev.detail(dev.id, as('splan'))).can.plan, true);
   assert.deepEqual((await open(d.sheets[0].id)).map((t) => t.title.split(':')[0]).sort(), ['Lab dip', 'Sample TNA', 'Trims ordering'], 'the returned task is closed');
 
-  await c.cad.saveConsumption(s.orderId, { rows: [{ styleId: s.id, color: 'Blue', orderQty: 100, fabricDescription: 'S/J 160', gsm: 160, consumptionBasis: 'KG_DOZ', requiredKg: 20 }] }, as('cad'));
+  await c.cad.save(s.id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad'));
   await c.bulk.fabricSheet(s.id, { colorCodes: { Blue: 'C1' }, lossPct: 8 }, as('merch'));
   await c.bulk.ie(s.id, { smv: 5, operations: 12, machines: 20, sampleCollected: true }, as('ie'));
   await c.bulk.tnaGenerate(s.id, as('plan'));
@@ -149,4 +148,57 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
   await c.ta.saveTa(s.orderId, { styles: [{ styleId: s.id, ...dates, cuttingStart: later(45) }], approve: true, capacityOverride: true }, as('plan'));
   const step = await db.merchStep.findUnique({ where: { styleId_step: { styleId: s.id, step: 'TNA' } } });
   assert.equal(step.status, 'DONE'); assert.equal(step.data.rows.cut.s, later(45));
+});
+
+test('the sample room writes progress, a wrong step is taken back, and the schedule shows the sample once', { skip: !RUN, timeout: 60000 }, async () => {
+  const buyer = await db.buyer.create({ data: { code: `NMT${tag}`, name: `NAME IT ${tag}` } }), styleNo = `R${tag}`, back = (who = 'merch', reason = 'Mistake') => c.dev.takeBack(id, { reason }, as(who));
+  let d = await c.dev.create({ buyerId: buyer.id, styleNo }, as('merch')); const id = d.id; assert.equal(d.merchandiser, 'merch'); assert.equal(d.back, null);
+  await rejects(back(), /nothing to take back/);
+  await c.dev.design(id, { date: today }, as('splan')); d = await back('splan'); assert.equal(d.stage, 'DESIGN'); await c.dev.design(id, { date: today }, as('splan'));
+  const order = () => c.dev.order(id, { kind: 'Proto', colors: [{ color: 'Red', qty: 2 }, { color: 'Blue', qty: 3 }], requiredDate: later(10) }, as('merch')), dates = (x: any) => c.sheet.approveTna(x.sheets.at(-1).id, { activities: { Sewing: { s: today, e: later(2) } }, plannedDelivery: later(3) }, as('splan'));
+  d = await order(); const no = d.sheets[0].sheetNo; await rejects(back('splan'), /department that saved/); d = await back(); assert.equal(d.sheets.length, 0); assert.equal(d.state, 'TO_ORDER');
+  d = await order(); await rejects(c.dev.progress(id, { stage: 'Need cut' }, as('splan')), /in the sample room/); await dates(d);
+  assert.equal(d.sheets[0].sheetNo, no, 'the number of an order taken back is used again');
+  await rejects(c.dev.progress(id, { stage: 'Need cut' }, as('merch')), /./); await rejects(c.dev.progress(id, { stage: 'Sewing running', sewnQty: 6 }, as('splan')), /more than 5/);
+  d = await c.dev.progress(id, { stage: 'Sewing ok', place: 'Sample room' }, as('splan')); assert.equal(d.sheets[0].sewnQty, 5); assert.equal(d.sheets[0].makeStage, 'Sewing ok');
+
+  // the Excel of the same month has this style too: the ERP's own line is shown
+  const month = later(3).slice(0, 7), line = { category: 'OTHERS', buyer: 'NMT', styleNo, types: ['Proto'], color: 'Red', qty: 2, stage: 'Need cut', dueOn: later(3) };
+  await c.sched.load(as('splan'), { month, rows: [line, { ...line, styleNo: `X${tag}` }, { ...line, styleNo: `X${tag}`, color: 'Blue', qty: 7 }] });
+  let rows = (await c.sched.list(as('splan'), month)).rows; assert.deepEqual(rows.filter((r) => r.styleNo === styleNo).map((r) => [r.qty, r.stage, r.sewnQty, r.merchandiser]), [[5, 'Sewing ok', 5, 'merch']]);
+  await rejects(c.sched.save(as('splan'), rows.find((r) => r.styleNo === styleNo).id, { stage: 'Need cut' }), /Samples page/);
+  const [red, blue] = rows.filter((r) => r.styleNo === `X${tag}`).sort((a, b) => a.qty - b.qty);
+  await c.sched.save(as('splan'), red.id, { stage: 'Sewing ok', sewnQty: 2, deliveredQty: 2, alsoIds: [blue.id] });
+  rows = (await c.sched.list(as('splan'), 'open')).rows.filter((r) => r.styleNo === `X${tag}`); assert.deepEqual(rows.map((r) => [r.qty, r.sewnQty, r.deliveredQty, r.delivery, r.deliveredOn]).sort(), [[2, 2, 2, 'DELIVERED', today], [7, 7, 7, 'DELIVERED', today]]);
+  await c.sched.save(as('splan'), red.id, { deliveredQty: 0 }); assert.equal((await db.sampleScheduleLine.findUnique({ where: { id: red.id } })).deliveredOn, null);
+  await rejects(c.sched.save(as('splan'), red.id, { deliveredQty: 3 }), /more than 2/); await rejects(c.sched.save(as('splan'), red.id, { sewnOn: later(2) }), /future/);
+  const hand = { ...line, styleNo: `H${tag}`, color: 'Green' }; await c.sched.add(as('splan'), { lines: [hand, { ...hand, color: 'Pink' }] }); await rejects(c.sched.add(as('splan'), { lines: [hand] }), /already in the schedule/); await rejects(c.sched.add(as('splan'), { lines: [{ ...hand, dueOn: '' }] }), /delivery date/);
+
+  // follow-up of the merchandiser, another merchandiser, and the buyer's answers taken back
+  const sheetId = d.sheets[0].id; await rejects(c.sheet.follow(sheetId, { fob: 2.1 }, as('other')), /sheet merchandiser/);
+  await c.sheet.follow(sheetId, { labDipStatus: 'SUBMITTED', fob: 2.1 }, as('merch')); await c.sheet.yarn(sheetId, { lines: [{ countCode: '30/1 Combed', kg: 4 }] }, as('merch'));
+  assert.equal((await db.yarnRequisition.findFirst({ where: { sampleSheetId: sheetId } })).status, 'PENDING_STORE');
+  d = await c.dev.send(id, { date: today, qty: 5 }, as('splan')); assert.equal(d.back, 'SENT'); d = await back('splan'); assert.equal(d.state, 'MAKING'); await c.dev.send(id, { date: today, qty: 5 }, as('splan'));
+  const bulk = await db.role.findFirst({ where: { code: 'MERCH_BULK' } }); await db.user.update({ where: { id: U.other.id }, data: { roles: { create: { roleId: bulk.id } } } });
+  await rejects(c.dev.give(id, { merchandiserId: U.other.id }, as('merch')), /./); d = await c.dev.give(id, { merchandiserId: U.other.id }, as('head')); assert.equal(d.merchandiser, 'other');
+  assert.ok((await open(id)).every((t) => t.ownerUserId === U.other.id));
+  await c.dev.result(id, { result: 'APPROVED', date: today }, as('other')); d = await back('other'); assert.equal(d.state, 'WITH_BUYER'); await c.dev.result(id, { result: 'APPROVED', date: today }, as('other'));
+  await makeAndSend2(id); d = await c.dev.decide(id, { decision: 'ORDER', date: today, qty: 900 }, as('other')); assert.equal(d.sheets.at(-1).result, 'APPROVED'); d = await back('other'); assert.equal(d.stage, 'DECISION'); assert.equal(d.sheets.at(-1).result, null);
+  assert.equal(await db.auditLog.count({ where: { entityId: id, action: 'SAMPLE_TAKEN_BACK' } }), 5);
+
+  // quota: a buyer without a sub-brand counts under its own name
+  await c.sheet.setQuota({ month: new Date().toISOString().slice(0, 7), line: buyer.name, odQuota: 1, smsQuota: 5 }, as('head')); const q = (await c.sheet.quota(as('merch'), new Date().toISOString().slice(0, 7))).rows.find((r) => r.line === buyer.name); assert.deepEqual([q.odUsed, q.smsUsed, q.odQuota], [1, 1, 1]);
+  const e = await c.dev.create({ buyerId: buyer.id, styleNo: `Q${tag}`, rounds: ['Proto'] }, as('merch')); await c.dev.design(e.id, { date: today }, as('merch')); d = await c.dev.order(e.id, { kind: 'Proto', colors, requiredDate: later(5) }, as('merch'));
+  assert.equal((await db.auditLog.findFirst({ where: { entityId: d.sheets[0].id, action: 'SAMPLE_SHEET_CREATED' } })).after.quota.od.over, true, 'Sample Planning sees that the month is full');
+});
+async function makeAndSend2(id: string) { const d = await c.dev.order(id, { kind: 'SMS', colors, fabric, requiredDate: later(10) }, as('other')); await c.sheet.approveTna(d.sheets.at(-1).id, { activities: { Sewing: { s: today, e: today } }, plannedDelivery: later(3) }, as('splan')); return c.dev.send(id, { date: today, qty: 2 }, as('splan')); }
+
+test('the approval of a PP sample is taken back until the file is handed over', { skip: !RUN, timeout: 60000 }, async () => {
+  const buyer = await db.buyer.findFirst({ where: { code: `ONL${tag}` } });
+  const { order } = await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', styles: [{ styleNo: `K${tag}`, quantity: 10, breakdowns: [{ color: 'Red', size: 'M', qty: 10 }], pos: [{ poNumber: `K${tag}`, totalQty: 10, ccd: later(60) }] }] }, as('merch')), styleId = order.styles[0].id;
+  const dev = await db.sampleStyle.findUnique({ where: { styleId } }), step = async (s: string) => (await db.merchStep.findUnique({ where: { styleId_step: { styleId, step: s } } })).status;
+  await makeAndSend(dev.id, 'PP'); await c.dev.result(dev.id, { result: 'APPROVED', date: today }, as('merch')); assert.equal(await step('PP_SAMPLE'), 'DONE');
+  let d = await c.dev.takeBack(dev.id, { reason: 'Wrong style' }, as('merch')); assert.equal(d.stage, 'PP_SAMPLE'); assert.equal(d.state, 'WITH_BUYER'); assert.equal(await step('PP_SAMPLE'), 'SENT'); assert.equal((await db.style.findUnique({ where: { id: styleId } })).sourceMetadata.planning.actualDates.ppSampleApprovalDate, null);
+  await c.dev.result(dev.id, { result: 'APPROVED', date: today }, as('merch')); await db.merchStep.update({ where: { styleId_step: { styleId, step: 'FILE_HANDOVER' } }, data: { status: 'DONE' } });
+  await rejects(c.dev.takeBack(dev.id, { reason: 'Wrong style' }, as('merch')), /already handed over/); d = await c.dev.detail(dev.id, as('merch')); assert.equal(d.stage, 'APPROVED');
 });

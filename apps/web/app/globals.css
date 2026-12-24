@@ -2542,3 +2542,5 @@ html[data-theme="dark"] .main svg text:is([fill="#0f172a" i],[fill="#1e293b" i],
 .page-path a:hover{text-decoration:underline}
 html[data-theme="dark"] .page-path,html[data-theme="dark"] .topbar .page-path :is(span,i,a){color:#9fb0c6}
 html[data-theme="dark"] .page-path b{color:#8ec5ff}
+[data-theme=dark] :is(.lot-job,.lot-row,.reference-card,.lot-ref){background:var(--nos-inset);color:var(--nos-ink);border-color:var(--nos-line)}
+[data-theme=dark] .lot-job.active{border-color:var(--nos-required)}
