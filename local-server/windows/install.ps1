@@ -2,6 +2,7 @@
 # Run it through INSTALL-NFL-ERP.bat. Data, uploaded files, settings and backups are never removed.
 param(
   [string]$ErpRoot = 'C:\NFL-ERP',
+  [string]$PgFolder = '',   # folder of a PostgreSQL 17 that is already on this PC (holds bin, lib, share); empty = download it
   [switch]$Unattended   # no window at the end and no question on a mistake (used by the automatic test)
 )
 $ErrorActionPreference = 'Stop'
@@ -9,7 +10,7 @@ $ProgressPreference = 'SilentlyContinue'   # downloads are many times slower wit
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $NodeVersion = '22.24.0'
-$PgVersion = '17.7-1'
+$PgVersions = '17.12-1', '17.11-1', '17.10-1', '17.9-1', '17.8-1', '17.7-1', '17.6-1'   # the first one that can be downloaded is used
 $TaskName = 'NFL Pulse ERP'
 $ServiceSid = 'S-1-5-20'   # NETWORK SERVICE: may run the ERP but has no rights over the rest of the PC
 
@@ -24,6 +25,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
   Write-Host 'Windows will ask for permission. Choose Yes.'
   $list = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -ErpRoot `"$ErpRoot`""
+  if ($PgFolder) { $list += " -PgFolder `"$PgFolder`"" }
   $p = Start-Process powershell.exe -ArgumentList $list -Verb RunAs -PassThru -Wait
   exit $p.ExitCode
 }
@@ -43,24 +45,41 @@ function Get-Download([string]$url, [string]$file, [string]$sha256) {
   }
 }
 
-function Install-Runtime([string]$name, [string]$version, [string]$url, [string]$sha256, [string]$inner) {
-  $target = Join-Path $ErpRoot "runtime\$name"
-  $mark = Join-Path $target 'nfl-version.txt'
-  if ((Test-Path $mark) -and (Get-Content $mark -Raw).Trim() -eq $version) { return }
-  if (Test-Path $target) { return $version }   # present but older: replaced after the server has stopped
-  Expand-Runtime $name $version $url $sha256 $inner
-}
 function Expand-Runtime([string]$name, [string]$version, [string]$url, [string]$sha256, [string]$inner) {
-  Say "Downloading $name $version"
   $zip = Join-Path $ErpRoot "runtime\$name.zip"
   $temp = Join-Path $ErpRoot "runtime\$name-new"
   if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
   Get-Download $url $zip $sha256
   Expand-Archive $zip $temp -Force
   Set-Content (Join-Path $temp "$inner\nfl-version.txt") $version
+  # Moved into place last, so a half unpacked folder is never used.
   Move-Item (Join-Path $temp $inner) (Join-Path $ErpRoot "runtime\$name")
   Remove-Item $temp -Recurse -Force
   Remove-Item $zip -Force
+}
+function Install-Postgres {
+  $target = Join-Path $ErpRoot 'runtime\pgsql'
+  if (Test-Path (Join-Path $target 'nfl-version.txt')) { return }
+  if ($PgFolder) {
+    Say "Copying PostgreSQL from $PgFolder"
+    if (-not (Test-Path (Join-Path $PgFolder 'bin\pg_dump.exe'))) { throw "No PostgreSQL in $PgFolder" }
+    $version = & (Join-Path $PgFolder 'bin\postgres.exe') --version
+    if ($version -notmatch ' 17\.') { throw "PostgreSQL 17 is needed, this is: $version" }
+    foreach ($d in 'bin', 'lib', 'share') {
+      robocopy (Join-Path $PgFolder $d) (Join-Path $target $d) /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
+      if ($LASTEXITCODE -ge 8) { throw "Copying PostgreSQL failed (code $LASTEXITCODE)" }
+    }
+    Set-Content (Join-Path $target 'nfl-version.txt') $version
+    return
+  }
+  foreach ($version in $PgVersions) {
+    $url = "https://get.enterprisedb.com/postgresql/postgresql-$version-windows-x64-binaries.zip"
+    try { Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing | Out-Null } catch { continue }
+    Say "Downloading PostgreSQL $version"
+    Expand-Runtime 'pgsql' $version $url '' 'pgsql'
+    return
+  }
+  throw 'PostgreSQL could not be downloaded. Check the internet connection of this PC and try again.'
 }
 
 function Wait-Erp {
@@ -121,12 +140,11 @@ try {
   foreach ($d in 'data', 'logs', 'backups') { Native 'Setting folder rights' { icacls (Join-Path $ErpRoot $d) /grant "*${ServiceSid}:(OI)(CI)M" /Q | Out-Null } }
 
   # ---------- Node.js and PostgreSQL ----------
-  $runtimes = @(
-    @('node', $NodeVersion, "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-win-x64.zip", '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366', "node-v$NodeVersion-win-x64"),
-    @('pgsql', $PgVersion, "https://get.enterprisedb.com/postgresql/postgresql-$PgVersion-windows-x64-binaries.zip", '@PG_SHA@', 'pgsql')
-  )
-  $older = @()
-  foreach ($r in $runtimes) { if (Install-Runtime @r) { $older += , $r } }
+  $nodeZip = @('node', $NodeVersion, "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-win-x64.zip", '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366', "node-v$NodeVersion-win-x64")
+  $nodeMark = Join-Path $ErpRoot 'runtime\node\nfl-version.txt'
+  $nodeOld = (Test-Path $nodeMark) -and (Get-Content $nodeMark -Raw).Trim() -ne $NodeVersion   # replaced after the server has stopped
+  if (-not (Test-Path $nodeMark)) { Say "Downloading Node.js $NodeVersion"; Expand-Runtime @nodeZip }
+  Install-Postgres
   if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll") -or -not (Test-Path "$env:SystemRoot\System32\msvcp140.dll")) {
     Say 'Installing the Microsoft Visual C++ runtime (needed by the database)'
     $vc = Join-Path $ErpRoot 'runtime\vc_redist.x64.exe'
@@ -153,7 +171,7 @@ try {
   Say 'Starting the new version'
   $previous = if ($update) { (Get-Content $current -Raw).Trim() } else { $null }
   Stop-Erp
-  foreach ($r in $older) { Remove-Item (Join-Path $ErpRoot "runtime\$($r[0])") -Recurse -Force; Expand-Runtime @r }
+  if ($nodeOld) { Remove-Item (Join-Path $ErpRoot 'runtime\node') -Recurse -Force; Expand-Runtime @nodeZip }
   Copy-Item (Join-Path $app 'local-server\server.mjs') $server -Force
   Copy-Item (Join-Path $app 'local-server\windows\tools.ps1') $ErpRoot -Force
   foreach ($tool in 'BACKUP-NOW', 'RESTORE-BACKUP', 'RESET-ADMIN-PASSWORD', 'STATUS') { Copy-Item (Join-Path $app 'local-server\windows\tool.bat') (Join-Path $ErpRoot "$tool.bat") -Force }

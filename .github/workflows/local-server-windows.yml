@@ -1,0 +1,40 @@
+# Runs the real local server installer on a clean Windows machine: install, full check, update.
+# It uses the PostgreSQL 17 that GitHub's Windows machine already has, so the PostgreSQL download itself is not tested here.
+name: Local server on Windows
+
+on:
+  pull_request:
+    paths: ['local-server/**', 'INSTALL-NFL-ERP.bat', 'package-lock.json', 'apps/api/prisma/**', '.github/workflows/local-server-windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: First install
+        shell: cmd
+        run: INSTALL-NFL-ERP.bat -Unattended -PgFolder "C:\Program Files\PostgreSQL\17" < nul
+      - name: Login, saving, uploads, network, backup, restore, password reset
+        shell: pwsh
+        run: |
+          $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | Select-Object -First 1).IPAddress
+          C:\NFL-ERP\runtime\node\node.exe local-server\smoke-test.mjs C:\NFL-ERP $ip
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem C:\NFL-ERP\backups, D:\NFL-ERP-Backup -ErrorAction SilentlyContinue
+      - name: Update keeps the data
+        shell: cmd
+        run: INSTALL-NFL-ERP.bat -Unattended < nul && C:\NFL-ERP\runtime\node\node.exe local-server\smoke-test.mjs C:\NFL-ERP --after-update
+      - name: What happened
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem C:\NFL-ERP\logs -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
