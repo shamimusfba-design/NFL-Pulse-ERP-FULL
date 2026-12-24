@@ -5,6 +5,8 @@ import { actorOf, requireRole } from '../merch/merch.common';
 import { STEPS } from '../merch/merch.rules';
 import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals, isDay } from '../production/production.rules';
 import { requisitionState } from '../yarn-knit/yk.rules';
+import { PlanningController } from '../planning';
+import { sewingFollowUp } from './sewing.rules';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -46,6 +48,15 @@ export class ManagementController {
     return out;
   }
 
+  /** How much of the dyed fabric a job needs has reached cutting, in %, by style. Jobs without a dyeing line are left out. */
+  async fabricByStyle() {
+    const ent = await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } });
+    const [fabric, styles] = await Promise.all([this.fabricByJob((ent?.data as any) || {}), this.prisma.style.findMany({ select: { id: true, order: { select: { jobNo: true } } } })]);
+    const out = new Map<string, number>();
+    for (const s of styles) { const f = fabric.get(jobKey(s.order.jobNo)); if (f?.required) out.set(s.id, Math.min(100, Math.round((f.delivered / f.required) * 100))); }
+    return out;
+  }
+
   private async totals(styleId?: string) {
     const rows = await this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: styleId ? { styleId } : {}, _sum: { qty: true, rejectQty: true } });
     const out = new Map<string, Map<string, Totals>>();
@@ -83,6 +94,39 @@ export class ManagementController {
   async jobList() {
     const ent = await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } });
     return (await this.jobRows((ent?.data as any) || {}, factoryToday())).map(({ wip, ...j }) => j);
+  }
+
+  /** Every job on the sewing plan with what was planned, sewn and shipped, and the day sewing will finish at the present speed. */
+  @Get('sewing-plan')
+  async sewingPlan() {
+    const today = factoryToday(), since = new Date(day(today).getTime() - 14 * 864e5);
+    const [ent, plans, days, policies] = await Promise.all([
+      this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } }),
+      this.prisma.style.findMany({ select: { id: true, sourceMetadata: true, order: { select: { merchandiserId: true } }, merchSteps: { where: { step: 'PP_MEETING' }, select: { status: true } } } }),
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'process', 'entryDate'], where: { process: { in: ['SEW', 'INPUT'] } }, _sum: { qty: true } }),
+      new PlanningController(this.prisma).capacityPolicies() as Promise<any>,
+    ]);
+    const jobs = await this.jobRows((ent?.data as any) || {}, today), planBy = new Map(plans.map((p) => [p.id, p]));
+    const closed = new Set<string>((policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)));
+    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(plans.map((p) => p.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    const moves = new Map<string, { first: string | null; lastInput: string | null; recent: number; recentDays: number }>();
+    for (const d of days.sort((a, b) => +a.entryDate - +b.entryDate)) {
+      const q = d._sum.qty || 0, on = ymd(d.entryDate)!, m = moves.get(d.styleId) || { first: null, lastInput: null, recent: 0, recentDays: 0 }; moves.set(d.styleId, m);
+      if (q <= 0) continue;
+      if (d.process === 'INPUT') { m.lastInput = on; continue; }
+      m.first ||= on;
+      if (d.entryDate >= since && on < today) { m.recent += q; m.recentDays++; } // today is not finished yet
+    }
+    return jobs.map(({ wip, ...j }) => {
+      const p = planBy.get(j.id)!, g = (p.sourceMetadata as any)?.ganttPlan || {}, m = moves.get(j.id), date = (v: unknown) => (v ? String(v).slice(0, 10) : null);
+      const start = g.lineCode ? date(g.startDate) : null, finish = g.lineCode ? date(g.finishDate) : null, dailyTarget = Math.round(n(g.dailyTarget)), rate = m?.recentDays ? Math.round(m.recent / m.recentDays) : null;
+      return {
+        ...j, merchandiser: p.order.merchandiserId ? people.get(p.order.merchandiserId) || null : null, ppMeeting: p.merchSteps[0]?.status === 'DONE',
+        lineId: g.lineId || null, line: g.lineCode || null, floor: g.floorCode || null, factory: g.factoryCode || null, otherLines: (g.splitPlan || []).map((x: any) => x.lineCode).filter(Boolean),
+        start, finish, dailyTarget, rate, actualStart: m?.first || null, lastInput: m?.lastInput || null, sewingWip: wip.sewingWip || 0, readyForInput: wip.readyForInput || 0, packedStock: wip.packedStock || 0,
+        ...(({ status, ...f }) => ({ sewingStatus: status, ...f }))(sewingFollowUp({ orderQty: j.orderQty, sewn: j.SEW, input: j.INPUT, ccd: j.ccd, start, finish, dailyTarget, rate, today, closed })),
+      };
+    });
   }
 
   @Get('overview')

@@ -6,6 +6,7 @@
     "dev": "next dev -p 3000 -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
+    "test": "tsx --test lib/*.test.ts",
     "check:charts": "node scripts/check-chart-standard.mjs",
     "prebuild": "node scripts/clean-stale-types.mjs && node scripts/check-chart-standard.mjs && node scripts/check-ux-standard.mjs",
     "check:ux": "node scripts/check-ux-standard.mjs"

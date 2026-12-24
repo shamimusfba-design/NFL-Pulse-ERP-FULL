@@ -1,0 +1,21 @@
+.fb-day.ct-today{box-shadow:inset 0 -3px 0 var(--nos-required)}
+.fb-batch.ct-late{border-left-color:var(--nos-balance)} .fb-batch.ct-wait{border-left-color:var(--nos-mid)}
+.ct-bar{display:block;height:4px;border-radius:2px;background:var(--nos-line);margin-top:4px;overflow:hidden} .ct-bar i{display:block;height:100%;background:var(--nos-done)}
+.ct-add{border:1px dashed var(--nos-line-strong);background:transparent;color:var(--nos-ink-3);border-radius:4px;font:inherit;padding:2px;cursor:pointer;opacity:0;transition:opacity .15s}
+.fb-day:hover .ct-add,.ct-add:focus-visible{opacity:1}
+@media (hover:none){.ct-add{opacity:1}}
+.ct-lay{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1.2fr);gap:var(--sp-3)}
+@media (max-width:1100px){.ct-lay{grid-template-columns:minmax(0,1fr)}}
+.ct-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ct-table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.ct-table th,.ct-table td{padding:5px 6px;border-bottom:1px solid var(--nos-line);text-align:right;white-space:nowrap;color:var(--nos-ink)}
+.ct-table th{color:var(--nos-ink-2);font-weight:var(--fw-medium);background:var(--nos-inset)} .ct-table th:first-child,.ct-table td:first-child{text-align:left}
+.ct-table input{width:64px;padding:4px 6px;font-size:var(--fs-sm);text-align:right}
+.ct-table input.ct-ratio{width:110px}
+.ct-table tr.ct-sum td{background:var(--nos-inset);color:var(--nos-ink-2)}
+.ct-table .r{color:var(--nos-balance);font-weight:600} .ct-table .a{color:var(--nos-mid);font-weight:600} .ct-table .g{color:var(--nos-done)}
+.ct-goals{display:grid;gap:6px}
+.ct-goals button{display:grid;grid-template-columns:1fr auto auto;gap:12px;border:1px solid var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink);border-radius:var(--r-sm);padding:8px 10px;font:inherit;font-size:var(--fs-sm);cursor:pointer;text-align:left}
+.ct-goals button[aria-pressed="true"]{border-color:var(--nos-required);box-shadow:inset 0 0 0 1px var(--nos-required)}
+.ct-goals small{color:var(--nos-ink-3)}
+@media print{.ct-noprint,.sidebar,.topbar,.fl-bar{display:none!important}}

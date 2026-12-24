@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from './auth';
+import { actorOf, audit, requireRole } from './merch/merch.common';
 import { dropReferenceCopies } from './planning.rules';
 import { PrismaService } from './prisma.service';
 
@@ -57,14 +58,19 @@ export class MastersController {
   }
 
   @Put('lines/:lineId/machines')
-  async updateLineMachines(@Param('lineId') lineId: string, @Body() body: { machineCount?: number }) {
+  async updateLineMachines(@Param('lineId') lineId: string, @Body() body: { machineCount?: number }, @Req() req: any) {
+    const a = actorOf(req);
+    requireRole(a, ['ADMIN', 'PLANNING', 'IE'], 'Line machine count');
     const machineCount = Math.max(0, Math.round(Number(body?.machineCount ?? 0)));
     if (!Number.isFinite(machineCount)) throw new BadRequestException('Invalid machine count');
     const line = await this.prisma.line.findUnique({ where: { id: lineId }, include: { machinePools: true } });
     if (!line) throw new BadRequestException('Line not found');
     const pool = line.machinePools[0];
-    if (pool) await this.prisma.machinePool.update({ where: { id: pool.id }, data: { machineCount, active: true } });
-    else await this.prisma.machinePool.create({ data: { lineId, name: 'Main Machine Pool', machineCount, active: true, capability: { plannerEditable: true } } });
+    await this.prisma.$transaction(async (tx) => {
+      if (pool) await tx.machinePool.update({ where: { id: pool.id }, data: { machineCount, active: true } });
+      else await tx.machinePool.create({ data: { lineId, name: 'Main Machine Pool', machineCount, active: true, capability: { plannerEditable: true } } });
+      await audit(tx, a, 'LINE_MACHINES_CHANGED', 'LINE', lineId, { machineCount: pool?.machineCount ?? 0 }, { machineCount });
+    });
     return { ok: true, lineId, machineCount };
   }
 

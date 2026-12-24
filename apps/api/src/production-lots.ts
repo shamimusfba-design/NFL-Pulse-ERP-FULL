@@ -53,11 +53,8 @@ export class ProductionLotsController {
   async searchStyles(@Query('q') qRaw: string | undefined, @Req() req: any) {
     const q = String(qRaw || '').trim();
     const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some(r => MERCH_ROLES.includes(r));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
     const where: any = {};
     const and: any[] = [];
-    if (isMerch && !canSeeTeam) and.push({ order: { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] } });
     if (q) and.push({ OR: [
       { styleNo: { contains: q, mode: 'insensitive' } },
       { itemDescription: { contains: q, mode: 'insensitive' } },
@@ -80,7 +77,6 @@ export class ProductionLotsController {
   @Get('styles/:styleId/overview')
   async overview(@Param('styleId') styleId: string, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
 
     const allocatedRows = await this.prisma.productionLotAllocation.findMany({
       where: {
@@ -162,7 +158,7 @@ export class ProductionLotsController {
   }, @Req() req: any) {
     this.assertEdit(req);
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
+    this.assertOwn(style, req);
 
     const selectedIds = Array.from(new Set((body.purchaseOrderIds || []).filter(Boolean)));
     const customRaw = Array.isArray(body.allocations) ? body.allocations.filter(x => x && x.purchaseOrderId && x.color && x.size && Number(x.qty) > 0) : [];
@@ -263,7 +259,7 @@ export class ProductionLotsController {
     if (!allowed.includes(body.status)) throw new BadRequestException('Invalid Production Lot status');
     const before = await this.prisma.productionLot.findUnique({ where: { id: lotId }, include: { style: { include: { order: true } } } });
     if (!before) throw new BadRequestException('Production Lot not found');
-    this.assertView(before.style, req);
+    this.assertOwn(before.style, req);
     const transitions: Record<string, string[]> = {
       DRAFT: ['DRAFT','APPROVED','CANCELLED'],
       APPROVED: ['APPROVED','DRAFT','RELEASED','CANCELLED'],
@@ -291,12 +287,12 @@ export class ProductionLotsController {
     if (!roles.some(r => MERCH_EDIT_ROLES.includes(r))) throw new ForbiddenException('Production Lot update is not allowed for this user');
   }
 
-  private assertView(style: any, req: any) {
+  private assertOwn(style: any, req: any) {
     const roles: string[] = req.user.roles || [];
     const isMerch = roles.some(r => MERCH_ROLES.includes(r));
     const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
     if (isMerch && !canSeeTeam && style.order?.merchandiserId !== req.user.id && !(style.order?.merchandiserId === null && style.order?.createdById === req.user.id)) {
-      throw new ForbiddenException('You can access only your assigned jobs');
+      throw new ForbiddenException('You can change only your assigned jobs');
     }
   }
 

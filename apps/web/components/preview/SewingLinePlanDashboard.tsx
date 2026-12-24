@@ -13,7 +13,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { FxResponsiveContainer as ResponsiveContainer, FX_BAR, FX_PIE, FX_SERIES } from './fx';
+import { FxResponsiveContainer as ResponsiveContainer, FX_BAR, FX_PIE, FX_SERIES } from '../fx';
 import {
   Badge,
   Card,
@@ -27,17 +27,17 @@ import {
   RecordPanel,
   RecordSection,
   SheetColumn,
-} from './ui';
-import { fmtDate, fmtJobsQty, fmtNum, fmtPct, fmtQty } from '../lib/format';
+} from '../ui';
+import { fmtDate, fmtJobsQty, fmtNum, fmtPct, fmtQty } from '../../lib/format';
 import {
   getInitialOperationalState,
   logSewingPlanUpdate,
   OperationalStoreState,
   updateOperationalSheet,
   updateSewingStatus,
-} from '../lib/store/operational-store';
-import { SewingLinePlanRow } from '../lib/calculations/rollup';
-import sewingLinePlanMasterRaw from '../data/sewing-line-plan-master.json';
+} from '../../lib/store/operational-store';
+import { SewingLinePlanRow } from '../../lib/calculations/rollup';
+import sewingLinePlanMasterRaw from '../../data/sewing-line-plan-master.json';
 
 const INITIAL_ROWS: SewingLinePlanRow[] = (sewingLinePlanMasterRaw as SewingLinePlanRow[]) || [];
 

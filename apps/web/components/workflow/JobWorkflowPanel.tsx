@@ -70,7 +70,8 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {w.FILE_HANDOVER === 'READY' && can.FILE_HANDOVER && <HandoverForm {...common} />}
             {w.PRE_PRODUCTION === 'READY' && can.PRE_PRODUCTION && <PreProductionForm {...common} />}
             {w.SIZE_SET === 'READY' && can.SIZE_SET && <SizeSetForm {...common} />}
-            {w.PP_MEETING === 'READY' && can.PP_MEETING && <NoteForm {...common} title="PP meeting" button="Save meeting" path={`${bulk}/pp-meeting`} withDate />}
+            {w.FILE_HANDOVER === 'DONE' && w.PP_MEETING !== 'DONE' && can.PLAN_MEETING && <PlanMeeting {...common} />}
+            {w.PP_MEETING === 'READY' && can.PP_MEETING && <NoteForm {...common} title="PP meeting" button="Meeting held" path={`${bulk}/pp-meeting`} withDate />}
             {d.stage === 'In production' && <Alert tone="info">All steps are done. The job is in production.</Alert>}
             {d.history.length > 0 && <Section title="History">{d.history.slice(0, 12).map((h, i) => <div key={i} className="wf-hist"><span>{h.action.replace(/^(MERCH_STEP_|MERCH_|PLANNING_)/, '').replace(/_/g, ' ').toLowerCase()}</span><span>{h.by || ''} · {fmtDate(h.at)}</span></div>)}</Section>}
           </>}
@@ -245,6 +246,16 @@ function PreProductionForm({ d, busy, send, bulk }: P) {
     <Section title="Pre-production">
       <div className="fl-chips">{depts.map((x) => <button type="button" key={x} aria-pressed={!!done[x]} onClick={() => setDone({ ...done, [x]: !done[x] })}>{x}</button>)}</div>
       <Button variant="primary" disabled={busy} onClick={() => send('Pre-production saved', `${bulk}/pre-production`, { done })}>Save</Button>
+    </Section>
+  );
+}
+function PlanMeeting({ d, busy, send, bulk }: P) {
+  const p = d.stepData.PP_MEETING?.planned;
+  const [f, setF] = useState({ date: p?.date || '', time: p?.time || '' });
+  return (
+    <Section title="PP meeting call">
+      <div className="wf-row wf-three"><input className="fl-input" type="date" aria-label="Meeting day" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /><input className="fl-input" type="time" aria-label="Meeting time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
+        <Button disabled={busy || !f.date || (f.date === p?.date && f.time === (p?.time || ''))} onClick={() => send('PP meeting called', `${bulk}/pp-meeting/plan`, f, 'PUT')}>{p ? 'Change' : 'Call'}</Button></div>
     </Section>
   );
 }

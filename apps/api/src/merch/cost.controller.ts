@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsIn, IsObject, IsOptional } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
@@ -36,6 +36,10 @@ export class CostController {
       return after.data;
     });
   }
+
+  /** The figures while a sheet is being typed. Nothing is saved. */
+  @Post('calculate')
+  calculate(@Body() dto: RatesDto) { return calcCost(dto.data as CostInput); }
 
   @Get('sheets/:entityType/:entityId')
   async get(@Param('entityType') entityType: string, @Param('entityId') entityId: string) {

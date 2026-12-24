@@ -1,10 +1,13 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // A whole Trims Store workbook is one save (about 1.5 MB); the default limit is 100 KB.
+  app.useBodyParser('json', { limit: '20mb' });
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: (origin, cb) => {

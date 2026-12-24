@@ -35,7 +35,7 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'management', name: 'Management Dashboard', href: '/management', requiresManagement: true },
   { id: 'executive', name: 'Executive Dashboard', href: '/' },
   { id: 'job360', name: 'Job 360', href: '/jobs' },
-  { id: 'data-entry', name: 'Live Sheet & Data Entry', href: '/data-entry', matchPrefixes: ['/data-entry', '/modules/data-import'], badge: '7 Sheets', badgeType: 'primary' },
+  { id: 'data-entry', name: 'Excel Import', href: '/modules/data-import', matchPrefixes: ['/data-entry', '/modules/data-import'] },
   { id: 'tasks', name: 'My Pending Work', href: '/my-pending-work', matchPrefixes: ['/my-pending-work', '/tasks'] },
   { id: 'settings', name: 'Settings', href: '/settings', matchPrefixes: ['/settings'] },
 ];
@@ -61,9 +61,9 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'] },
   { id: 'quality', name: 'Garments Quality', href: '/quality', matchPrefixes: ['/quality', '/modules/garment-quality', '/modules/quality-history'] },
   { id: 'ie', name: 'Industrial & Production Engineering', href: '/modules/ie-overview', matchPrefixes: ['/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-reports'] },
-  { id: 'mis-it', name: 'MIS & IT', href: '/modules/mis-it', matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/data-import', '/modules/maintenance'] },
-  { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access'] },
-  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'] },
+  { id: 'mis-it', name: 'MIS & IT', href: '/modules/mis-it', matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/lead-time-history', '/modules/maintenance'] },
+  { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access', '/modules/masters'] },
+  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance'] },
 ];
 
 // Global Department Top Sub-Navigation configuration
@@ -77,6 +77,15 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
       { name: 'Order Workflow', href: '/order-workflow' },
       { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
       { name: 'Sample Merchandising', href: '/merchandising-sample' },
+    ]
+  },
+  {
+    deptId: 'sample-room',
+    deptName: 'Sample Room',
+    matchPrefixes: ['/modules/sample-room'],
+    subItems: [
+      { name: 'Samples', href: '/modules/sample-room' },
+      { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
     ]
   },
   {
@@ -112,10 +121,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptId: 'dyeing-lab',
     deptName: 'Dyeing Lab',
     matchPrefixes: ['/modules/dyeing-lab'],
-    subItems: [
-      { name: 'Lab Dip & Bulk Shade', href: '/modules/dyeing-lab/entry' },
-      { name: 'Lab Sheet', href: '/modules/dyeing-lab' },
-    ]
+    subItems: []
   },
   {
     deptId: 'dyeing',
@@ -130,10 +136,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptId: 'testing-lab',
     deptName: 'Testing Lab',
     matchPrefixes: ['/modules/testing-lab'],
-    subItems: [
-      { name: 'Test Results', href: '/modules/testing-lab/entry' },
-      { name: 'Lab Sheet', href: '/modules/testing-lab' },
-    ]
+    subItems: []
   },
   {
     deptId: 'fabric-quality',
@@ -156,7 +159,8 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     matchPrefixes: ['/modules/cutting'],
     subItems: [
       { name: 'Entry & Balance', href: '/modules/cutting/entry' },
-      { name: 'Cutting Sheet', href: '/modules/cutting' },
+      { name: 'Cutting Plan', href: '/modules/cutting' },
+      { name: 'Lay Plan', href: '/modules/cutting/lay' },
     ]
   },
   {
@@ -166,7 +170,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     subItems: [
       { name: 'Production Entry', href: '/modules/sewing/entry' },
       { name: 'Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
-      { name: 'Sewing Operations Overview', href: '/modules/sewing' },
+      { name: 'Sewing Lines Today', href: '/modules/sewing' },
       { name: 'Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Shipment', href: '/modules/shipment' },
@@ -176,7 +180,10 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptId: 'quality',
     deptName: 'Garments Quality',
     matchPrefixes: ['/quality', '/modules/garment-quality', '/modules/quality-history'],
-    subItems: []
+    subItems: [
+      { name: 'Quality Checks', href: '/quality' },
+      { name: 'Quality History', href: '/modules/quality-history' },
+    ]
   },
   {
     deptId: 'ie',
@@ -192,34 +199,29 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
   {
     deptId: 'mis-it',
     deptName: 'MIS & IT',
-    matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/data-import', '/modules/maintenance'],
+    matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/lead-time-history', '/modules/maintenance'],
     subItems: [
-      { name: 'Overview', href: '/modules/mis-it' },
+      { name: 'Entry Status', href: '/modules/mis-it' },
       { name: 'Floor TV Live Display', href: '/floor-display' },
-      { name: 'Reports & Analytics', href: '/modules/reports' },
-      { name: 'Excel Import', href: '/modules/data-import' },
+      { name: 'Reports', href: '/modules/reports' },
+      { name: 'Lead Time', href: '/modules/lead-time-history' },
       { name: 'Machine Engineering', href: '/modules/maintenance' },
     ]
   },
   {
     deptId: 'admin-access',
     deptName: 'Admin Access Control',
-    matchPrefixes: ['/modules/admin-access'],
+    matchPrefixes: ['/modules/admin-access', '/modules/masters'],
     subItems: [
-      { name: 'Access Overview', href: '/modules/admin-access' },
-      { name: 'Role & User Permissions', href: '/modules/admin-access' },
-      { name: 'Audit Logs', href: '/modules/admin-access' },
+      { name: 'Users', href: '/modules/admin-access' },
+      { name: 'Masters', href: '/modules/masters' },
     ]
   },
   {
     deptId: 'hr-compliance',
     deptName: 'HR Admin & Compliance',
-    matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'],
-    subItems: [
-      { name: 'Overview', href: '/modules/hr-admin-compliance' },
-      { name: 'Users & Permissions', href: '/modules/administration' },
-      { name: 'Masters & Config', href: '/modules/masters' },
-    ]
+    matchPrefixes: ['/modules/hr-admin-compliance'],
+    subItems: []
   }
 ];
 

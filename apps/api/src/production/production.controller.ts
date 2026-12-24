@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
+import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
 import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
@@ -90,6 +91,19 @@ export class ProductionController {
       for (const k of totals.keys()) { const [id, color] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; if (id === r.id && !known.has(color)) info.colors.push({ color, qty: 0 }); }
       return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null })) };
     });
+  }
+
+  /** Suppliers already used for a process, so a name is picked and not spelled in a new way. */
+  @Get('parties')
+  async parties(@Query('process') process?: string) {
+    const kind = String(process || '').split('_')[0], type = kind === 'PRINT' ? 'PRINTING' : kind === 'EMB' ? 'EMBROIDERY' : '';
+    const [used, orders] = await Promise.all([
+      this.prisma.productionEntry.findMany({ where: { process: type ? { startsWith: `${kind}_` } : String(process || ''), party: { not: null } }, distinct: ['party'], select: { party: true } }),
+      type ? this.prisma.planningRecord.findMany({ where: { kind: 'SUBCONTRACT', data: { path: ['processType'], equals: type } }, select: { data: true } }) : [],
+    ]);
+    const names = new Map<string, string>(); // the work order's spelling wins
+    for (const n of [...orders.map((o) => String((o.data as any).vendorName)), ...used.map((u) => u.party!)]) { const k = vendorKey(n); if (k && !names.has(k)) names.set(k, n); }
+    return [...names.values()].sort();
   }
 
   /** One row per style and colour that has production: totals of every step and the balances between them. */

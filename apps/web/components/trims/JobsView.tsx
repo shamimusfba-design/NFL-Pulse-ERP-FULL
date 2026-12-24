@@ -1,0 +1,94 @@
+'use client';
+import React, { useMemo } from 'react';
+import { Plus, Upload } from 'lucide-react';
+import { Badge, Button, DataGrid, type GridColumn } from '../ui';
+import { checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
+import type { JobPreset } from './Dashboard';
+import { CHECKLIST, InHouseBadge, Progress, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
+
+export const PRESETS: { key: JobPreset; label: string }[] = [
+  { key: 'ALL', label: 'All' },
+  { key: 'IN_HOUSE', label: 'In-house' },
+  { key: 'PARTIAL', label: 'Partly in' },
+  { key: 'NOT_RECEIVED', label: 'Not received' },
+  { key: 'LATE', label: 'T&A late' },
+  { key: 'DUE_7', label: 'Due in 7 days' },
+  { key: 'CHECKLIST', label: 'Checklist due' },
+  { key: 'NO_QTY', label: 'Quantity missing' },
+  { key: 'NO_DATE', label: 'No ship date' },
+  { key: 'QC_FAIL', label: 'Inspection fail' },
+];
+
+const noQty = (j: TrimsJob) => j.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+
+export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boolean {
+  switch (preset) {
+    case 'ALL': return true;
+    case 'LATE': case 'DUE_7': case 'NO_DATE': return tnaState(job, today) === preset;
+    case 'CHECKLIST': return checklistDue(job);
+    case 'NO_QTY': return noQty(job) > 0;
+    case 'QC_FAIL': return job.items.some((it) => it.qualityStatus === 'FAIL');
+    default: return inHouseState(job) === preset;
+  }
+}
+
+interface Props extends ViewProps {
+  preset: JobPreset;
+  setPreset: (p: JobPreset) => void;
+  newJob: () => void;
+  importFile: () => void;
+}
+
+export default function JobsView({ jobs, today, update, canWrite, openJob, notify, preset, setPreset, newJob, importFile }: Props) {
+  const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
+  const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
+  const columns = useMemo((): GridColumn<TrimsJob>[] => [
+    jobColumn((j) => j.jobNo),
+    { key: 'buyer', header: 'Buyer', width: 120 },
+    { key: 'styleNo', header: 'Style', width: 130 },
+    { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (j) => personName(j.merchandiser) },
+    { key: 'orderQty', header: 'Order pcs', width: 110, numeric: true, total: true, render: (j) => j.orderQty.toLocaleString('en-US') },
+    { key: 'shipmentDate', header: 'Ship date', width: 105, value: (j) => (j.shipmentDate ? dateCell(j.shipmentDate) : '') },
+    { key: 'ccd', header: 'CCD', width: 95, value: (j) => (j.ccd ? dateCell(j.ccd) : '') },
+    { key: 'tna', header: 'T&A', width: 125, value: (j) => shipText(j, today), render: (j) => <ShipBadge job={j} today={today} /> },
+    { key: 'items', header: 'Items', width: 80, numeric: true, total: true, value: (j) => j.items.length },
+    { key: 'due', header: 'Items due', width: 100, numeric: true, total: true, value: (j) => shortItems(j).length },
+    { key: 'noQty', header: 'Qty missing', width: 110, numeric: true, total: true, value: noQty },
+    { key: 'pct', header: 'Received', width: 125, filterable: false, value: (j) => Math.round((1 - shortItems(j).length / Math.max(1, j.items.length)) * 100), render: (j) => <Progress done={j.items.filter((it) => it.receivedQty > 0 && it.receivedQty >= it.totalOrderQty).length} total={j.items.length} /> },
+    { key: 'state', header: 'Trims', width: 125, value: (j) => STATE[inHouseState(j)].label, render: (j) => <InHouseBadge job={j} /> },
+    { key: 'checklist', header: 'Checklist', width: 110, value: (j) => CHECKLIST[j.checklistStatus].label, render: (j) => <Badge tone={CHECKLIST[j.checklistStatus].tone}>{CHECKLIST[j.checklistStatus].label}</Badge> },
+    { key: 'sewingLine', header: 'Line', width: 90, hiddenByDefault: true },
+    { key: 'itemDescription', header: 'Description', width: 200, hiddenByDefault: true },
+  ], [today]);
+
+  const accept = async (picked: TrimsJob[]) => {
+    const ids = new Set(picked.filter((j) => j.items.length > 0 && j.checklistStatus !== 'ACCEPTED').map((j) => j.id));
+    if (ids.size === 0) return notify('No selected job has a checklist waiting', 'info');
+    if (await update((d) => ({ ...d, jobs: d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)) }))) notify(`${ids.size} checklists accepted`);
+  };
+
+  return (
+    <div className="ts-stack">
+      <div className="ts-bar">
+        <div className="ts-chips">
+          {PRESETS.filter((p) => p.key === 'ALL' || p.key === preset || counts.get(p.key)! > 0).map((p) => (
+            <button key={p.key} type="button" className={preset === p.key ? 'is-on' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
+          ))}
+        </div>
+        {canWrite && <Button onClick={importFile}><Upload size={15} />Import Excel</Button>}
+        {canWrite && <Button variant="primary" onClick={newJob}><Plus size={15} />New job</Button>}
+      </div>
+      <DataGrid
+        columns={columns}
+        rows={rows}
+        rowKey={(j) => j.id}
+        frozenColumns={1}
+        onRowClick={(j) => openJob(j.id)}
+        selectable={canWrite}
+        bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}
+        storageKey="trims-jobs"
+        exportName="trims-jobs"
+      />
+    </div>
+  );
+}

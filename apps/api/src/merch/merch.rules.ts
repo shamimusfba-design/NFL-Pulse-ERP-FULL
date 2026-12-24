@@ -121,6 +121,26 @@ export function checklistInHouse(lines: Array<{ orderStatus: string; requiredQty
   return { ordered: orderedState, inHouse, orderedLines: ordered.length, lines: lines.length };
 }
 
+// ---------- colour × size ----------
+export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number };
+/** Checks a colour × size table against the order qty and drops empty cells. */
+export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): BreakdownRow[] {
+  const seen = new Set<string>(), out: BreakdownRow[] = [], spelling = new Map<string, string>();
+  for (const r of rows) {
+    const typed = String(r.color || '').trim().replace(/\s+/g, ' '), size = String(r.size || '').trim().toUpperCase(), qty = Number(r.qty);
+    if (!qty) continue;
+    if (!typed || !size) throw new Error('Every quantity needs a colour and a size');
+    if (!Number.isInteger(qty) || qty < 0) throw new Error(`${typed} ${size}: quantity must be a whole number`);
+    const low = typed.toLowerCase(), color = spelling.get(low) || typed, key = `${low}|${size}`; spelling.set(low, color);
+    if (seen.has(key)) throw new Error(`${color} ${size} is written twice`);
+    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty });
+  }
+  const total = out.reduce((a, r) => a + r.qty, 0);
+  if (!out.length) throw new Error('Enter the colour and size quantities');
+  if (total !== orderQty) throw new Error(`Colour and size total is ${total.toLocaleString('en-US')} pcs, order qty is ${orderQty.toLocaleString('en-US')} pcs`);
+  return out;
+}
+
 // ---------- lab dip ----------
 export const LAB_DIP_STATUS = ['NOT_STARTED', 'SUBMITTED', 'APPROVED', 'REJECTED'] as const;
 export function labDipSummary(rows: Array<{ status: string }>) {
