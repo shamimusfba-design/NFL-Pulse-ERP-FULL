@@ -55,7 +55,7 @@ const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH
 
 test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → handover → pre-production → size set → PP meeting', async () => {
   const { db, style, tasks, audits, knitJobs } = fakeDb();
-  const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db), t = new TechnicalController(db);
+  const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db);
   const st = () => Object.fromEntries(style.merchSteps.map((x: any) => [x.step, x.status]));
 
   await assert.rejects(c.cad('S1', { parts: [{ part: 'Body', consKgDz: 3.9 }] }, IE), /not allowed/);
@@ -113,7 +113,7 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   await assert.rejects(c.waivePp('S1', { reason: 'Repeat order' }, MERCH), /not allowed/);
   await c.waivePp('S1', { reason: 'Repeat order' }, req('head1', ['MERCH_HEAD']));
   assert.equal(st().FILE_HANDOVER, 'READY');
-  const departments = ['Cutting', 'Sewing / IE'];
+  const t = new TechnicalController(db), departments = ['Cutting', 'Sewing / IE'];
   await assert.rejects(c.handover('S1', { departments, documents: [] }, MERCH), /measurement sheet/);
   await assert.rejects(c.handover('S1', { departments, documents: ['MEASUREMENT'] }, MERCH), /artwork/);
   await c.handover('S1', { departments, documents: ['MEASUREMENT', 'ARTWORK'] }, MERCH);
