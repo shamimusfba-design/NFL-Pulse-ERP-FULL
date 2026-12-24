@@ -11,7 +11,8 @@ type Series = [key: string, name: string, color: string];
 export const BLUE = '#2563eb', GREEN = '#16a34a', AMBER = '#d97706', RED = '#dc2626';
 /** Column or line chart in the house style. Long names are cut on the axis and shown whole in the tooltip. */
 export function Chart({ title, data, series, line, stack, height = 230 }: { title: string; data: any[]; series: Series[]; line?: boolean; stack?: boolean; height?: number }) {
-  const common = <><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={line ? 'preserveStartEnd' : 0} minTickGap={12} tickFormatter={(v) => (String(v).length > 10 ? `${String(v).slice(0, 9)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={46} /><Tooltip formatter={(v: any) => fmtNum(Math.round(Number(v) * 10) / 10)} />{series.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}</>;
+  const many = !line && data.length > 5; // long names would run into each other
+  const common = <><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={line ? 'preserveStartEnd' : 0} minTickGap={12} angle={many ? -30 : 0} textAnchor={many ? 'end' : 'middle'} height={many ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={46} /><Tooltip formatter={(v: any) => fmtNum(Math.round(Number(v) * 10) / 10)} />{series.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}</>;
   const margin = { top: 8, right: 12, left: 0, bottom: 0 };
   return (
     <Card title={title}><ResponsiveContainer width="100%" height={height}>{line

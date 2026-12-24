@@ -26,7 +26,7 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   if (tab === 'colour') return <Colours key={d.style.breakdowns.length} {...props} />;
   if (tab === 'labdip') return <LabDips {...props} />;
-  if (tab === 'trims') return <Trims key={`${d.style.trimsChecklist?.status}${d.style.trimsChecklist?.lines.length}`} {...props} />;
+  if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join()} {...props} />;
   if (tab === 'cost') return <Cost {...props} />;
   return <Job key={d.style.quantity} {...props} />;
 }

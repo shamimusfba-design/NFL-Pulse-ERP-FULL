@@ -28,7 +28,9 @@ function Attendance() {
       const d = await api(`/hr/attendance?day=${day}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected');
       const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
       setData(d); setDirty(false); setError('');
-      setRows(d.rows.length ? d.rows.map((r: any) => ({ ...r, onRoll: s(r.onRoll), present: s(r.present), leave: s(r.leave), remarks: s(r.remarks) })) : START.map((department) => ({ factoryCode: 'NFL', department, onRoll: '', present: '', leave: '', remarks: '', saved: false, isNew: true })));
+      const known: Count[] = d.rows.map((r: any) => ({ ...r, onRoll: s(r.onRoll), present: s(r.present), leave: s(r.leave), remarks: s(r.remarks) }));
+      // Until the factory has its own list, the usual departments are offered.
+      setRows([...known, ...(known.length >= 5 ? [] : START.filter((n) => !known.some((k) => k.department === n))).map((department) => ({ factoryCode: 'NFL', department, onRoll: '', present: '', leave: '', remarks: '', saved: false, isNew: true }))]);
     } catch (e: any) { setError(e.message); }
   }, [day]);
   useEffect(() => { load(); }, [load]);
@@ -43,7 +45,7 @@ function Attendance() {
     {data.trend.length > 1 && <Chart title="Last 30 days (people)" height={190} line data={data.trend.map((t: any) => ({ name: fmtDate(t.date).slice(0, 5), present: t.present, absent: t.onRoll - t.present - t.leave }))} series={[['present', 'Present', GREEN], ['absent', 'Absent', RED]]} />}
     <Tools><input className="fl-input" type="date" aria-label="Day" value={day} max={todayDhaka()} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ width: 150 }} /><span className="spacer" />{can && <><Button onClick={() => { setRows([...rows, { factoryCode: 'NFL', department: '', onRoll: '', present: '', leave: '', remarks: '', saved: false, isNew: true }]); setDirty(true); }}>+ Department</Button><Button variant="primary" disabled={!dirty || busy || !counted.length || rows.some(wrong) || counted.some((r) => !r.department.trim())} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></>}</Tools>
     <div className="nos-card fl-scroll" style={{ padding: 10 }}>
-      <table className="mj-table"><thead><tr><th>Department</th><th>Factory</th><th className="n">On roll</th><th className="n">Present</th><th className="n">Leave</th><th className="n">Absent</th><th className="n">Present %</th><th>Remarks</th></tr></thead>
+      <table className="mj-table" data-no-export><thead><tr><th>Department</th><th>Factory</th><th className="n">On roll</th><th className="n">Present</th><th className="n">Leave</th><th className="n">Absent</th><th className="n">Present %</th><th>Remarks</th></tr></thead>
         <tbody>{rows.map((r, i) => { const gone = N(r.onRoll) - N(r.present) - N(r.leave), typed = r.present !== ''; return (
           <tr key={i}><td>{r.isNew && can ? <Text aria-label="Department" maxLength={80} value={r.department} onText={(department) => set(i, { department })} /> : r.department}</td><td>{r.isNew && can ? <Pick aria-label="Factory" value={r.factoryCode} onText={(factoryCode) => set(i, { factoryCode })} options={FACTORIES} /> : r.factoryCode}</td>
             {can ? <><td><Num aria-label={`${r.department} on roll`} step={1} value={r.onRoll} onText={(onRoll) => set(i, { onRoll })} /></td><td><Num aria-label={`${r.department} present`} step={1} value={r.present} onText={(v) => set(i, { present: v })} /></td><td><Num aria-label={`${r.department} leave`} step={1} value={r.leave} onText={(v) => set(i, { leave: v })} /></td></> : <><td className="n">{fmtNum(N(r.onRoll))}</td><td className="n">{typed ? fmtNum(N(r.present)) : ''}</td><td className="n">{typed ? fmtNum(N(r.leave)) : ''}</td></>}
