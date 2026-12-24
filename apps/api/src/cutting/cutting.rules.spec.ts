@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlan, dayTarget, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, outSince, shareCut, solveLay, tableOf, targetOf } from './cutting.rules';
+import { autoPlan, dayTarget, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, outSince, shareCut, solveLay, tableOf, targetOf, sizeOrder } from './cutting.rules';
 
 const base: LayInput = { sizes: ['S', 'M', 'L', 'XL'], qty: { Black: [170, 330, 310, 190] }, allowance: { mode: 'pct', value: 2 }, maxPly: 80, minPly: 10, maxGarments: 6, tolerancePct: 3, goal: 'balanced', ratio: [1, 2, 2, 1], rows: [] };
 
@@ -71,4 +71,8 @@ test('the oldest challan is closed first', () => {
 
 test('day target of a line: IE, then the line plan, then its own average', () => {
   assert.deepEqual([dayTarget(900, 800, 700)?.from, dayTarget(0, 800, 700)?.from, dayTarget(0, 0, 700.4)], ['IE', 'PLAN', { qty: 700, from: 'AVERAGE' }]); assert.equal(dayTarget(0, 0, 0), null);
+});
+test('sizes run from small to large, whatever order they were saved in', () => {
+  assert.deepEqual(sizeOrder(['L', 'XXL', 'M', 'S', 'M', 'XS']), ['XS', 'S', 'M', 'L', 'XXL']);
+  assert.deepEqual(sizeOrder(['146/152', '98/104', '10Y', '2Y', 'One size']), ['2Y', '10Y', '98/104', '146/152', 'One size']);
 });

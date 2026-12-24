@@ -196,3 +196,10 @@ export function layProblem(p: LayInput): string | null {
   if (!Array.isArray(p.rows) || p.rows.length > 2000 || p.rows.some((r) => !(r.color in p.qty) || !whole(r.ply, 1, 1000) || !Array.isArray(r.ratio) || r.ratio.length !== p.sizes.length || r.ratio.some((x) => !whole(x, 0, 40)) || !r.ratio.some((x) => x > 0))) return 'Check the ratio and plies of every cutting';
   return null;
 }
+
+const LETTERS = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL'];
+/** Sizes from small to large: letters, then numbers and ages. The database gives them back in any order. */
+export function sizeOrder(sizes: string[]): string[] {
+  const rank = (z: string) => { const l = LETTERS.indexOf(z.trim().toUpperCase()), n = parseFloat(z); return l >= 0 ? l : Number.isFinite(n) ? 100 + n : 100_000; };
+  return [...new Set(sizes)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true }));
+}

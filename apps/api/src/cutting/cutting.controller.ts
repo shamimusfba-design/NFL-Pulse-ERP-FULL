@@ -10,7 +10,7 @@ import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { PlanningController } from '../planning';
 import { addRow, balances, emptyTotals, isDay, needsOf, Totals } from '../production/production.rules';
 import { PrismaService } from '../prisma.service';
-import { ALL, autoPlan, Cut, Goal, GOALS, LayInput, layIssues, layProblem, layStats, Need, outSince, shareCut, solveLay, targetOf } from './cutting.rules';
+import { ALL, autoPlan, Cut, Goal, GOALS, LayInput, layIssues, layProblem, layStats, Need, outSince, shareCut, solveLay, targetOf, sizeOrder } from './cutting.rules';
 import { cuttingTables } from './tables';
 import { jobHeads } from '../production/job.heads';
 import { lineLoad } from '../production/line.load';
@@ -142,7 +142,7 @@ export class CuttingController {
   async job(@Param('styleId') styleId: string) {
     const s = await this.prisma.style.findUnique({ where: { id: styleId }, select: { quantity: true, breakdowns: { select: { color: true, size: true, qty: true } } } }); if (!s) throw new NotFoundException('Job not found');
     const rows = await this.prisma.productionEntry.findMany({ where: { styleId, process: { in: ['CUT', 'INPUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE'] } }, orderBy: { entryDate: 'asc' } });
-    const sizes = [...new Set([...s.breakdowns.map((b) => b.size), ...rows.flatMap((r) => Object.keys((r.sizes as any) || {}))])], known = [...new Set(s.breakdowns.map((b) => b.color))], colors = [...new Set([...known, ...rows.map((r) => r.color)])];
+    const sizes = sizeOrder([...s.breakdowns.map((b) => b.size), ...rows.flatMap((r) => Object.keys((r.sizes as any) || {}))]), known = [...new Set(s.breakdowns.map((b) => b.color))], colors = [...new Set([...known, ...rows.map((r) => r.color)])];
     const made = (color: string, process: string) => { const own = rows.filter((r) => r.color === color && r.process === process), bySize = sizes.map((z) => own.reduce((a, r) => a + (Number((r.sizes as any)?.[z]) || 0), 0)), total = own.reduce((a, r) => a + r.qty, 0); return { bySize, total, noSize: total - bySize.reduce((a, x) => a + x, 0) }; };
     // Challans net of what was corrected; the balance of every supplier.
     const party = [...group(rows.filter((r) => r.party && /_(SEND|RECEIVE)$/.test(r.process)), (r) => `${r.process.split('_')[0]}|${r.party!.trim().toUpperCase()}`)].map(([k, l]) => { const q = (p: string) => l.filter((r) => r.process.endsWith(p)).reduce((a, r) => a + r.qty + r.rejectQty, 0); return { kind: k.split('|')[0], party: l[0].party!, sent: q('SEND'), back: q('RECEIVE'), reject: l.reduce((a, r) => a + r.rejectQty, 0), since: outSince(l.filter((r) => r.process.endsWith('SEND')).map((r) => ({ date: ymd(r.entryDate)!, qty: r.qty })), q('RECEIVE')) }; });
@@ -233,11 +233,12 @@ export class CuttingController {
   async lay(@Param('styleId') styleId: string, @Req() req: any) {
     const s = await this.prisma.style.findUnique({ where: { id: styleId }, include: { order: { include: { buyer: true } }, breakdowns: true, layPlan: true } });
     if (!s) throw new NotFoundException('Job not found');
-    const sizes = [...new Set(s.breakdowns.map((b) => b.size))], qty: Record<string, number[]> = {};
+    const sizes = sizeOrder(s.breakdowns.map((b) => b.size)), qty: Record<string, number[]> = {};
     for (const b of s.breakdowns) { qty[b.color] ??= sizes.map(() => 0); qty[b.color][sizes.indexOf(b.size)] += b.qty; }
     const plan = s.layPlan ? (s.layPlan.data as unknown as LayInput) : null;
     // The order quantity changed after the plan was made.
-    const outdated = !!plan && sizes.length > 0 && (JSON.stringify(plan.sizes) !== JSON.stringify(sizes) || Object.keys({ ...plan.qty, ...qty }).some((c) => String(plan.qty[c]) !== String(qty[c])));
+    const pieces = (z: string[], q: Record<string, number[]>) => JSON.stringify(Object.keys(q).sort().map((c) => [c, sizeOrder(z).map((x) => [x, q[c][z.indexOf(x)] || 0])]));
+    const outdated = !!plan && sizes.length > 0 && pieces(plan.sizes, plan.qty) !== pieces(sizes, qty);
     return {
       styleId, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, order: sizes.length ? { sizes, qty } : null, outdated,
       plan, status: s.layPlan?.status || null, revision: s.layPlan?.revision || 1, version: s.layPlan?.version || 0, approvedByName: s.layPlan?.approvedByName || null, approvedAt: s.layPlan?.approvedAt || null, issues: plan ? layIssues(plan) : [],
