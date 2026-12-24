@@ -233,6 +233,7 @@ model Style {
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
+  qualityActions QualityAction[]
   planningRecords   PlanningRecord[]
   cuttingPlanLines  CuttingPlanLine[]
   layPlan           LayPlan?
@@ -1675,6 +1676,11 @@ model QualityCheck {
   defects       Json     // [{ "name": "Broken stitch", "qty": 3 }]
   result        String?  // AUDIT only: PASS | FAIL
   remarks       String?
+  hour          Int?     // IN_LINE and END_LINE: production hour of the day, 1-16
+  lotQty        Int?     // AUDIT: pieces offered for the audit
+  releasedAt    DateTime? // failed audit: written release for shipment
+  releaseNote   String?
+  releasedByName String?
   voidedAt      DateTime?
   voidReason    String?
   createdById   String
@@ -1682,6 +1688,38 @@ model QualityCheck {
   createdAt     DateTime @default(now())
   @@index([checkDate, checkType])
   @@index([styleId])
+}
+/// What is done about a line-day above the DHU limit or a failed final audit. One per problem.
+model QualityAction {
+  id            String    @id @default(cuid())
+  refKey        String    @unique // LINE|2026-12-24|<lineId> or AUDIT|<checkId>
+  kind          String    // LINE | AUDIT
+  problemDate   DateTime  @db.Date
+  styleId       String?
+  style         Style?    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  lineId        String?
+  lineName      String?
+  cause         String
+  action        String
+  owner         String
+  dueDate       DateTime  @db.Date
+  doneAt        DateTime?
+  doneNote      String?
+  doneByName    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  @@index([doneAt, problemDate])
+  @@index([styleId])
+}
+/// One row, id "NFL". Missing row = the factory's present limits in quality.rules.ts.
+model QualitySetting {
+  id        String   @id
+  dhuLimit  Float
+  oqlLimit  Float
+  defects   Json     // ["Broken stitch", ...]
+  updatedAt DateTime @updatedAt
 }
 
 // Planning follow-up sheets that belong to a Job: SUBCONTRACT | FABRIC_TRIMS | SAMPLE_PLAN | SHIPMENT_MEETING.

@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
+import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
 class EntryDto {
@@ -32,19 +33,6 @@ class EntriesDto {
   @IsOptional() @IsBoolean() dryRun?: boolean;
 }
 class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
-class DefectDto { @IsString() @MaxLength(80) name!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
-class CheckDto {
-  @IsDateString() date!: string;
-  @IsIn(['IN_LINE', 'END_LINE', 'AUDIT']) checkType!: string;
-  @IsString() styleId!: string;
-  @IsOptional() @IsString() @MaxLength(80) color?: string;
-  @IsOptional() @IsString() lineId?: string;
-  @Type(() => Number) @IsInt() @Min(1) checkedQty!: number;
-  @Type(() => Number) @IsInt() @Min(0) defectiveQty!: number;
-  @IsArray() @ValidateNested({ each: true }) @Type(() => DefectDto) defects!: DefectDto[];
-  @IsOptional() @IsIn(['PASS', 'FAIL']) result?: string;
-  @IsOptional() @IsString() @MaxLength(300) remarks?: string;
-}
 
 const STYLE_SELECT = {
   id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true,
@@ -70,7 +58,7 @@ function styleInfo(s: StyleRow) {
   };
 }
 
-/** Floor production entries, balances and garment quality checks. */
+/** Floor production entries and balances. Garment quality is in quality.controller.ts. */
 @Controller('production')
 @UseGuards(JwtAuthGuard)
 export class ProductionController {
@@ -161,6 +149,7 @@ export class ProductionController {
       await this.lock(tx, ids);
       const totals = await this.totals(tx, ids);
       const rows: Prisma.ProductionEntryCreateManyInput[] = [];
+      const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
       dto.entries.forEach((e, i) => {
@@ -185,6 +174,11 @@ export class ProductionController {
         if (e.process === 'CUT' && waiting.has(style.id)) {
           if (waiting.get(style.id)) return fail(`Job ${info.jobNo}: hold the PP meeting before bulk cutting`);
           warnings.push(`${at}Job ${info.jobNo}: the PP meeting is not recorded`);
+        }
+        if (e.process === 'SHIP') {
+          const audit = stateFor(audits!, style.id, color);
+          if (audit === 'FAILED') return fail(`Job ${info.jobNo} ${color}: the final audit failed. It ships after a passed re-audit or a written release by Quality`);
+          if (audit === 'NONE') warnings.push(`${at}Job ${info.jobNo} ${color}: no final audit is recorded`);
         }
         const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
@@ -258,54 +252,6 @@ export class ProductionController {
       date: to, trend, lines: [...byLine.values()].filter((l) => l.output || l.target).sort((x, y) => x.line.localeCompare(y.line, undefined, { numeric: true })),
       dhu: dhu(today.filter((c) => c.checkType !== 'AUDIT')), oql: oql(today.filter((c) => c.checkType === 'AUDIT')),
     };
-  }
-
-  // ---------- garment quality ----------
-  @Get('quality')
-  async quality(@Query('from') from?: string, @Query('to') to?: string) {
-    const rows = await this.prisma.qualityCheck.findMany({
-      where: { checkDate: { ...(isDay(from) ? { gte: day(from) } : {}), ...(isDay(to) ? { lte: day(to) } : {}) } },
-      include: { style: { select: { styleNo: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } } }, orderBy: [{ checkDate: 'desc' }, { createdAt: 'desc' }], take: 2000,
-    });
-    const live = rows.filter((r) => !r.voidedAt);
-    return {
-      dhu: dhu(live.filter((r) => r.checkType !== 'AUDIT')), oql: oql(live.filter((r) => r.checkType === 'AUDIT')),
-      rows: rows.map(({ style, checkDate, ...r }) => ({ ...r, date: ymd(checkDate), jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo })),
-    };
-  }
-
-  @Post('quality')
-  async addCheck(@Body() dto: CheckDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality entry');
-    if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
-    const totalDefects = dto.defects.reduce((s, d) => s + d.qty, 0);
-    if (dto.defectiveQty > dto.checkedQty) throw new BadRequestException('Defective pieces cannot be more than checked pieces');
-    if (totalDefects < dto.defectiveQty) throw new BadRequestException('Every defective piece needs at least one defect');
-    if (totalDefects > 0 && dto.defectiveQty === 0) throw new BadRequestException('Write how many pieces are defective');
-    if (dto.checkType === 'AUDIT' && !dto.result) throw new BadRequestException('Select Pass or Fail');
-    if (!(await this.prisma.style.findUnique({ where: { id: dto.styleId }, select: { id: true } }))) throw new BadRequestException('Select the job');
-    const line = dto.lineId ? await this.prisma.line.findUnique({ where: { id: dto.lineId } }) : null;
-    if (dto.checkType !== 'AUDIT' && !line) throw new BadRequestException('Select the sewing line');
-    return this.prisma.qualityCheck.create({
-      data: {
-        checkDate: day(dto.date), checkType: dto.checkType, styleId: dto.styleId, color: dto.color?.trim() || null, lineId: line?.id, lineName: line?.name, checkedQty: dto.checkedQty, defectiveQty: dto.defectiveQty, totalDefects,
-        defects: dto.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })), result: dto.checkType === 'AUDIT' ? dto.result : null, remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
-      },
-    });
-  }
-
-  /** A wrong check stays in the history but leaves DHU and OQL. */
-  @Post('quality/:id/void')
-  async voidCheck(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction');
-    if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
-    return this.prisma.$transaction(async (tx) => {
-      const done = await tx.qualityCheck.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidReason: dto.reason.trim() } });
-      if (!done.count) throw new BadRequestException('This check is not open for correction');
-      const row = await tx.qualityCheck.findUniqueOrThrow({ where: { id } });
-      await audit(tx, a, 'QUALITY_CHECK_VOIDED', 'STYLE', row.styleId, null, row);
-      return row;
-    });
   }
 
   // ---------- helpers ----------
