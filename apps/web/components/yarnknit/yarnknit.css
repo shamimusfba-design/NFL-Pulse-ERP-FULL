@@ -20,3 +20,5 @@
 .yk-tv .tv-panel .tv-list:not(:has(>:nth-child(5))){flex:none}
 /* A long list is never pressed flat by the short ones below it: the side scrolls instead. */
 .yk-tv .tv-panel{overflow-y:auto} .yk-tv .tv-panel .tv-list:has(>:nth-child(5)){flex:1 0 190px} .yk-tv .tv-panel h3{flex:none}
+/* The name keeps its room; a long middle text goes to a second line. */
+.tv-board .tv-panel .tv-wait{grid-template-columns:minmax(min-content,1fr) auto auto}
