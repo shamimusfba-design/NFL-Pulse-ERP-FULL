@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { LogOut } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { api, refreshSession, signOut } from '../lib/api';
 import { displayJobNo } from '../lib/display';
@@ -250,7 +251,7 @@ const PERSONAS = [
 if (typeof window !== 'undefined') readStoredLimits();
 
 export default function Shell({ children, title, eyebrow }: { children: React.ReactNode; title: string; eyebrow?: string }) {
-  const pathname = usePathname();
+  const pathname = usePathname(), router = useRouter();
   const [pageName, setPageName] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   /** true when the name and roles came from the server, not from this browser */
@@ -807,7 +808,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                   border: '1px solid #334155',
                   borderRadius: '8px',
                   boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
-                  zIndex: 100,
+                  zIndex: 55,
                   overflow: 'hidden'
                 }}>
                   <div style={{ padding: '6px 10px', background: '#1e293b', borderBottom: '1px solid #334155', fontSize: '10px', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', display: 'flex', justifyContent: 'space-between' }}>
@@ -867,7 +868,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
 
 
 
-            {/* Signed-in user: name, role and Sign Out. The role preview list shows only when no server is running. */}
+            {/* Signed-in user: name and role, opens the own settings. The role preview list shows only when no server is running. */}
             <div ref={personaRef} style={{ position: 'relative' }}>
               <button
                 type="button"
@@ -882,16 +883,16 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                   padding: '4px 8px',
                   cursor: 'pointer'
                 }}
-                onClick={() => setPersonaOpen(!personaOpen)}
-                title="Account"
-                aria-label="Account"
-                aria-expanded={personaOpen}
+                onClick={() => (serverUser ? router.push('/settings') : setPersonaOpen(!personaOpen))}
+                title={serverUser ? 'My settings' : 'Account'}
+                aria-label={serverUser ? 'My settings' : 'Account'}
+                aria-expanded={serverUser ? undefined : personaOpen}
               >
                 <div className="user-avatar" style={{ background: '#2563eb', color: '#fff', width: '24px', height: '24px', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: '11px', fontWeight: 700 }}>
                   {shownName[0]}
                 </div>
                 <div style={{ textAlign: 'left', lineHeight: 1.1 }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700 }}>{shownName} ▾</div>
+                  <div style={{ fontSize: '11px', fontWeight: 700 }}>{shownName}{serverUser ? '' : ' ▾'}</div>
                   <div style={{ fontSize: '9px', color: '#64748b' }}>{shownRole}</div>
                 </div>
               </button>
@@ -906,17 +907,10 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
                   border: '1px solid #334155',
                   borderRadius: '8px',
                   boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-                  zIndex: 50,
+                  zIndex: 55,
                   padding: '6px 0',
                   color: '#fff'
                 }}>
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: 'transparent', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
-                  >
-                    Sign Out
-                  </button>
                   {!serverUser && PERSONAS.map((p) => (
                     <button
                       key={p.id}
@@ -954,6 +948,9 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
             >
               {theme === 'dark' ? '☀️ Day' : '🌙 Night'}
             </button>
+
+            {/* Always in sight, so that another user can sign in on the same PC, phone or TV */}
+            <button type="button" className="btn btn-secondary topbar-logout" onClick={signOut}><LogOut size={15} aria-hidden />Logout</button>
           </div>
         </header>
 
