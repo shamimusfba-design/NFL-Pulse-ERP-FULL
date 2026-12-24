@@ -137,7 +137,9 @@ export default function LoginPage() {
 
     // Keep unlock state visible for 1.1s so user experiences the lock opening animation
     setTimeout(() => {
-      if (isDirectorOrAdmin) {
+      if (userRoles.includes('BUYER')) {
+        window.location.href = '/buyer';
+      } else if (isDirectorOrAdmin) {
         window.location.href = '/management';
       } else {
         window.location.href = '/';

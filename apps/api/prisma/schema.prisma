@@ -38,6 +38,7 @@ model User {
   tasks         Task[]         @relation("TaskOwner")
   ordersCreated Order[]        @relation("OrderCreator")
   auditLogs     AuditLog[]
+  buyers        UserBuyer[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 }
@@ -187,6 +188,7 @@ model Buyer {
   orders    Order[]
   createdAt DateTime @default(now())
   sampleStyles SampleStyle[]
+  users     UserBuyer[]
 }
 
 model Order {
@@ -1940,4 +1942,15 @@ model TrimsMovement {
   @@index([revision, sortNo])
   @@index([jobId, itemId])
   @@index([day])
+}
+
+/// The buyers whose orders a buyer login may read.
+model UserBuyer {
+  userId  String
+  buyerId String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buyer   Buyer  @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, buyerId])
+  @@index([buyerId])
 }

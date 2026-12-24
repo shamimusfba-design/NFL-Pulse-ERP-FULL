@@ -7,8 +7,9 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Alert, Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 
-type User = { id: string; name: string; email: string; active: boolean; roles: string[]; createdAt: string; lastSignIn: string | null };
+type User = { id: string; name: string; email: string; active: boolean; roles: string[]; buyers: { id: string; name: string }[]; createdAt: string; lastSignIn: string | null };
 type Role = { code: string; name: string };
+type Buyer = { id: string; code: string; name: string; active: boolean };
 type Change = { id: string; at: string; user: string; action: string; entityType: string; before: any; after: any };
 
 const words = (s: string) => { const t = s.replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -29,7 +30,7 @@ function Workspace() {
   const columns = useMemo<GridColumn<User>[]>(() => [
     { key: 'name', header: 'Name', width: 210, value: (u) => u.name },
     { key: 'email', header: 'Email', width: 230, value: (u) => u.email },
-    { key: 'roles', header: 'Department', width: 300, value: (u) => u.roles.map((r) => roleName.get(r) || r).join(', ') },
+    { key: 'roles', header: 'Department', width: 300, value: (u) => (u.buyers.length ? `Buyer: ${u.buyers.map((b) => b.name).join(', ')}` : u.roles.map((r) => roleName.get(r) || r).join(', ')) },
     { key: 'active', header: 'Status', width: 100, value: (u) => (u.active ? 'Active' : 'Off'), render: (u) => <Badge tone={u.active ? 'done' : 'quiet'}>{u.active ? 'Active' : 'Off'}</Badge> },
     { key: 'lastSignIn', header: 'Last sign-in', width: 130, value: (u) => when(u.lastSignIn) || 'Never' },
     { key: 'createdAt', header: 'Added', width: 95, value: (u) => fmtDate(u.createdAt) },
@@ -43,27 +44,30 @@ function Workspace() {
         { label: 'Active users', value: users.filter((u) => u.active).length, tone: 'green' },
         { label: 'Administrators', value: users.filter((u) => u.active && u.roles.includes('ADMIN')).length, tone: 'amber' },
         { label: 'No sign-in for 30 days', value: users.filter((u) => u.active && (!u.lastSignIn || +new Date(u.lastSignIn) < month)).length, tone: 'red' },
-        { label: 'Departments without a user', value: roles.filter((r) => !users.some((u) => u.active && u.roles.includes(r.code))).length, tone: 'blue' },
+        { label: 'Departments without a user', value: roles.filter((r) => r.code !== 'BUYER' && !users.some((u) => u.active && u.roles.includes(r.code))).length, tone: 'blue' },
       ]} />
       <Tools><Tabs value={tab} onChange={setTab} items={[['USERS', 'Users', users.length], ['HISTORY', 'Change history']]} /><span className="spacer" /><Button variant="primary" onClick={() => setEdit('new')}>+ User</Button></Tools>
       {tab === 'USERS' ? <DataGrid storageKey="accounts" exportName="users" rows={users} columns={columns} rowKey={(u) => u.id} frozenColumns={1} onRowClick={setEdit} emptyText="No users" /> : <History />}
-      {edit && <UserPanel key={edit === 'new' ? 'new' : edit.id} user={edit === 'new' ? null : edit} roles={roles} onClose={() => setEdit(null)} onSaved={(t) => { toast(t); setEdit(null); load(); }} />}
+      {edit && <UserPanel key={edit === 'new' ? 'new' : edit.id} user={edit === 'new' ? null : edit} roles={roles} buyers={data.accounts?.buyers || []} onClose={() => setEdit(null)} onSaved={(t) => { toast(t); setEdit(null); load(); }} />}
     </div>
   );
 }
 
-function UserPanel({ user, roles, onClose, onSaved }: { user: User | null; roles: Role[]; onClose: () => void; onSaved: (t: string) => void }) {
-  const [form, setForm] = useState({ name: user?.name || '', email: user?.email || '', roles: user?.roles || [], active: user?.active ?? true });
+function UserPanel({ user, roles, buyers, onClose, onSaved }: { user: User | null; roles: Role[]; buyers: Buyer[]; onClose: () => void; onSaved: (t: string) => void }) {
+  const [form, setForm] = useState({ name: user?.name || '', email: user?.email || '', roles: user?.roles || [], active: user?.active ?? true, buyerIds: user?.buyers.map((b) => b.id) || [] });
   const [password, setPassword] = useState(user ? '' : newPassword());
   const [given, setGiven] = useState('');
   const [error, setError] = useState('');
-  const toggle = (code: string) => setForm((f) => ({ ...f, roles: f.roles.includes(code) ? f.roles.filter((r) => r !== code) : [...f.roles, code] }));
+  const isBuyer = form.roles.includes('BUYER');
+  // A buyer login has no department, so choosing one clears the other.
+  const toggle = (code: string) => setForm((f) => ({ ...f, buyerIds: code === 'BUYER' ? f.buyerIds : [], roles: f.roles.includes(code) ? f.roles.filter((r) => r !== code) : code === 'BUYER' ? [code] : [...f.roles.filter((r) => r !== 'BUYER'), code] }));
+  const toggleBuyer = (id: string) => setForm((f) => ({ ...f, buyerIds: f.buyerIds.includes(id) ? f.buyerIds.filter((b) => b !== id) : [...f.buyerIds, id] }));
   async function reset() {
     const next = newPassword(); setError('');
     try { await post(`/accounts/${user!.id}/password`, { password: next }); setGiven(next); } catch (e: any) { setError(e.message); }
   }
   return (
-    <SidePanel title={user ? user.name : 'New user'} onClose={onClose} disabled={!form.roles.length}
+    <SidePanel title={user ? user.name : 'New user'} onClose={onClose} disabled={!form.roles.length || (isBuyer && !form.buyerIds.length)}
       onSave={async () => { if (user) await post(`/accounts/${user.id}`, form, 'PUT'); else await post('/accounts', { ...form, password }); onSaved(user ? 'User saved' : `${form.name} added`); }}
       extra={user && <Button type="button" onClick={reset}>Reset password</Button>}>
       <Field label="Name" wide><Text required maxLength={120} value={form.name} onText={(name) => setForm({ ...form, name })} /></Field>
@@ -72,6 +76,7 @@ function UserPanel({ user, roles, onClose, onSaved }: { user: User | null; roles
       {given && <div className="fl-wide"><Alert tone="info">New password: <b style={{ userSelect: 'all' }}>{given}</b></Alert></div>}
       {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
       <div className="fl-f fl-wide">Department<div className="fl-chips">{roles.map((r) => <button type="button" key={r.code} aria-pressed={form.roles.includes(r.code)} onClick={() => toggle(r.code)}>{r.name}</button>)}</div></div>
+      {isBuyer && <div className="fl-f fl-wide">Sees only the orders of<div className="fl-chips">{buyers.filter((b) => b.active || form.buyerIds.includes(b.id)).map((b) => <button type="button" key={b.id} aria-pressed={form.buyerIds.includes(b.id)} onClick={() => toggleBuyer(b.id)}>{b.name}{buyers.some((x) => x.id !== b.id && x.name.toLowerCase() === b.name.toLowerCase()) && ` (${b.code})`}</button>)}</div></div>}
       {user && <Field label="Status"><Pick value={form.active ? '1' : ''} onText={(v) => setForm({ ...form, active: !!v })} options={[['1', 'Active'], ['', 'Off']]} /></Field>}
     </SidePanel>
   );
