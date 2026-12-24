@@ -8,13 +8,15 @@ import { dateCell, jobColumn, type ViewProps } from './shared';
 export const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'info' | 'balance' | 'mid' | 'quiet' }> = {
   RECEIVE: { label: 'Received', tone: 'done' },
   ISSUE: { label: 'Issued', tone: 'info' },
-  RETURN: { label: 'Returned', tone: 'balance' },
+  LINE_RETURN: { label: 'Back from line', tone: 'done' },
+  CANCEL: { label: 'Pass cancelled', tone: 'quiet' },
+  RETURN: { label: 'To supplier', tone: 'balance' },
   TRANSFER: { label: 'Transfer', tone: 'mid' },
   COUNT: { label: 'Stock count', tone: 'quiet' },
 };
 
-export default function HistoryView({ data, jobs, openJob }: ViewProps) {
-  const rows = useMemo(() => { const nos = new Set(jobs.map((j) => j.jobNo)); return data.movements.filter((m) => nos.has(m.jobNo)); }, [data.movements, jobs]);
+export default function HistoryView({ data, shows, openJob }: ViewProps) {
+  const rows = useMemo(() => data.movements.filter((m) => shows(m, [m.itemId])), [data.movements, shows]);
   const columns = useMemo((): GridColumn<Movement>[] => [
     { key: 'day', header: 'Date', width: 100, value: (m) => dateCell(m.day) },
     { key: 'time', header: 'Time', width: 75, filterable: false, value: (m) => new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) },

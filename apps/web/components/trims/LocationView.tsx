@@ -17,18 +17,17 @@ function Lines({ lines, onItem }: { lines: ShelfLine[]; onItem: OpenItem }) {
         <li key={`${l.jobId}|${l.item.id}`}>
           <button type="button" className="ts-link" onClick={() => onItem(l.jobId, l.item.id)}>{l.jobNo}</button>
           <span>{l.item.itemName}</span>
-          {l.inStock > 0 ? <b className="is-done">{fmtNum(l.inStock)} {l.item.unit}</b> : <b className="is-mid">Due</b>}
+          {l.inStock > 0 ? <b className="is-done">{fmtNum(l.inStock)} {l.item.unit}</b> : l.item.receivedQty > 0 ? <b>Issued</b> : <b className="is-mid">Due</b>}
         </li>
       ))}
     </ul>
   );
 }
 
-export default function LocationView({ data, jobs, update, canWrite, notify, openItem }: ViewProps & { openItem: OpenItem }) {
+export default function LocationView({ data, jobs, filtered, update, canWrite, notify, openItem }: ViewProps & { filtered: boolean; openItem: OpenItem }) {
   const [rackId, setRackId] = useState<string | null>(null);
   const [noPlace, setNoPlace] = useState(false);
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
-  const filtered = jobs.length < data.jobs.length;
   // A search that leaves only a few jobs also lists where their goods are.
   const found = filtered && jobs.length <= 3 ? jobs : [];
   const unplaced = useMemo(() => jobs.flatMap((j) => j.items.filter((it) => !it.rackNo && (inStockQty(it) > 0 || it.receivedQty <= 0)).map((item): ShelfLine => ({ jobId: j.id, jobNo: j.jobNo, buyer: j.buyer, item, inStock: inStockQty(item) }))), [jobs]);
@@ -38,7 +37,7 @@ export default function LocationView({ data, jobs, update, canWrite, notify, ope
     <div className="ts-stack">
       <div className="ts-bar">
         <span className="spacer" />
-        <div className="ts-key"><span><i className="is-stored" />In stock</span><span><i className="is-waiting" />Goods due</span><span><i />Empty</span></div>
+        <div className="ts-key"><span><i className={filtered ? 'is-lit' : 'is-stored'} />In stock</span><span><i className="is-waiting" />Goods due</span><span><i />Empty</span></div>
         <Button onClick={() => setNoPlace(true)}>No place <b>{fmtNum(unplaced.length)}</b></Button>
       </div>
       {found.map((job) => (
@@ -61,9 +60,9 @@ export default function LocationView({ data, jobs, update, canWrite, notify, ope
               const cells = r.shelves.map((s) => ({ s, c: contents.get(shelfKey(r.rackId, s.shelfNo)) ?? EMPTY_SHELF, hit: found.length > 0 && contents.has(shelfKey(r.rackId, s.shelfNo)) }));
               const jobCount = new Set(cells.flatMap(({ c }) => c.stored.map((l) => l.jobId))).size;
               return (
-                <button key={r.rackId} type="button" className={`ts-rack ${filtered ? (cells.some(({ c }) => c.stored.length + c.due.length > 0) ? 'is-hit' : 'is-dim') : ''}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties} onClick={() => setRackId(r.rackId)}>
+                <button key={r.rackId} type="button" className={`ts-rack ${!filtered ? '' : cells.some(({ c }) => c.stored.length > 0) ? 'is-lit' : cells.some(({ c }) => c.due.length > 0) ? '' : 'is-dim'}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties} onClick={() => setRackId(r.rackId)}>
                   <span><strong>{r.rackId.replace('RACK-', '')}</strong><small>{r.dedicatedBuyer.replace(/^BS-/, '')}</small></span>
-                  <span className="ts-cells">{cells.map(({ s, c, hit }) => <i key={s.shelfNo} className={hit ? 'is-hit' : c.stored.length ? 'is-stored' : c.due.length ? 'is-waiting' : ''}>{s.shelfNo}</i>)}</span>
+                  <span className="ts-cells">{cells.map(({ s, c, hit }) => <i key={s.shelfNo} className={hit ? 'is-hit' : c.stored.length ? (filtered ? 'is-lit' : 'is-stored') : c.due.length ? 'is-waiting' : ''}>{s.shelfNo}</i>)}</span>
                   <small>{jobCount} {jobCount === 1 ? 'job' : 'jobs'} in stock</small>
                 </button>
               );

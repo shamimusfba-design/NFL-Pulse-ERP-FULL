@@ -8,6 +8,7 @@ import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, require
 import { isDay } from '../production/production.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { draftPlan, finishCad, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { readStore, sendToStore } from '../trims/trims.link';
 import { checklistInHouse, cleanBreakdown, checklistRequiredQty, finishFabricKg, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
@@ -34,9 +35,8 @@ class MerchFieldsDto {
 }
 class AssignDto { @IsArray() @ArrayNotEmpty() @IsString({ each: true }) styleIds!: string[]; @IsString() merchandiserId!: string; }
 class BreakdownDto { @IsArray() @ArrayMaxSize(1000) rows!: Array<{ color: string; colorCode?: string; size: string; qty: number }>; }
-class ChecklistDto { @IsArray() lines!: Array<{ name: string; spec?: string; unit?: string; perPc: number; wastePct?: number }>; }
+class ChecklistDto { @IsArray() lines!: Array<{ id?: string; name: string; spec?: string; unit?: string; perPc: number; wastePct?: number }>; }
 class LineOrderDto { @IsIn(['NOT_ORDERED', 'ORDERED']) status!: string; }
-class LineReceiveDto { @Type(() => Number) @IsNumber() @Min(0) receivedQty!: number; }
 
 /** When the merchandiser sends a returned document again, the 'Returned by Planning' task is done. */
 const closeReturned = (tx: any, styleId: string, doc: string) => tx.task.updateMany({ where: { module: 'MERCH', entityId: styleId, title: { startsWith: `Returned by Planning (${doc})` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
@@ -60,17 +60,18 @@ export class BulkMerchController {
     if (q) where.AND.push({ OR: [{ styleNo: { contains: q, mode: 'insensitive' } }, { order: { jobNo: { contains: q, mode: 'insensitive' } } }] });
     const rows = await this.prisma.style.findMany({
       where, orderBy: { order: { createdAt: 'desc' } },
-      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { orderStatus: true, requiredQty: true, receivedQty: true } } } } },
+      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    const store = await readStore(this.prisma, rows);
     const out = rows.map((s) => {
       const steps = stepMapOf(s.merchSteps);
       const ship = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
-      const trims = s.trimsChecklist ? checklistInHouse(s.trimsChecklist.lines.map((l) => ({ orderStatus: l.orderStatus, requiredQty: num(l.requiredQty), receivedQty: num(l.receivedQty) }))) : null;
+      const trims = s.trimsChecklist ? checklistInHouse(s.trimsChecklist.lines.map(store.line).map((l) => ({ orderStatus: l.orderStatus, requiredQty: num(l.requiredQty), receivedQty: l.receivedQty }))) : null;
       const fob = fobOf(s);
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, shipDate: ship,
+        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
@@ -153,6 +154,7 @@ export class BulkMerchController {
       await this.prisma.$transaction((tx) => ensureWorkflow(tx, a, s));
       s = await loadStyle(this.prisma, styleId);
     }
+    const store = await readStore(this.prisma, [s]);
     const steps = stepMapOf(s.merchSteps);
     const history = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: styleId }, orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { name: true } } } });
     const cost = await this.prisma.costSheet.findUnique({ where: { entityType_entityId: { entityType: 'STYLE', entityId: styleId } } });
@@ -163,7 +165,7 @@ export class BulkMerchController {
     return {
       can,
       files, sizeSetChecks: sizeSetChecks(s.printEmbType), line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
-      style: s, steps, stage: stage(steps),
+      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, stage: stage(steps),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),
@@ -448,10 +450,20 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       const cl = s.trimsChecklist;
-      if (cl?.lines.some((l) => l.orderStatus === 'ORDERED')) throw new BadRequestException('Some items are already ordered. Change those lines from the ordering screen.');
+      const store = await readStore(tx, [s]), sentBack = store.job(s)?.status === 'REVIEW_REQUESTED';
+      if (!sentBack && cl?.lines.some((l) => l.orderStatus === 'ORDERED')) throw new BadRequestException('Some items are already ordered. Change those lines from the ordering screen.');
+      const old = new Map((cl?.lines ?? []).map((l) => [l.id, l])), again = dto.lines.flatMap((l) => (l.id && old.has(l.id) ? [l.id] : [])), kept = new Set(again);
+      if (kept.size !== again.length) throw new BadRequestException('An item is listed twice');
+      const received = [...old.values()].find((l) => !kept.has(l.id) && store.line(l).receivedQty > 0);
+      if (received) throw new BadRequestException(`The store has already received ${received.name}. It cannot be removed.`);
       const checklist = cl || (await tx.trimsChecklist.create({ data: { styleId: id } }));
-      await tx.trimsChecklistLine.deleteMany({ where: { checklistId: checklist.id } });
-      await tx.trimsChecklistLine.createMany({ data: dto.lines.map((l, i) => ({ checklistId: checklist.id, sortNo: i + 1, name: l.name.trim(), spec: l.spec || null, unit: l.unit || 'pcs', perPc: num(l.perPc), wastePct: num(l.wastePct), requiredQty: checklistRequiredQty(s.quantity, num(l.perPc), num(l.wastePct), l.unit || 'pcs') })) });
+      await tx.trimsChecklistLine.deleteMany({ where: { checklistId: checklist.id, id: { notIn: [...kept] } } });
+      for (const [i, l] of dto.lines.entries()) {
+        const data = { sortNo: i + 1, name: l.name.trim(), spec: l.spec || null, unit: l.unit || 'pcs', perPc: num(l.perPc), wastePct: num(l.wastePct), requiredQty: checklistRequiredQty(s.quantity, num(l.perPc), num(l.wastePct), l.unit || 'pcs') };
+        // A line keeps its id, so what the store has for it stays with it.
+        if (l.id && kept.has(l.id)) await tx.trimsChecklistLine.update({ where: { id: l.id }, data });
+        else await tx.trimsChecklistLine.create({ data: { ...data, checklistId: checklist.id } });
+      }
       await tx.trimsChecklist.update({ where: { id: checklist.id }, data: { status: 'DRAFT' } });
       await audit(tx, a, 'MERCH_CHECKLIST_SAVED', 'STYLE', id, cl?.lines.length ?? 0, dto.lines.length);
       return tx.trimsChecklist.findUnique({ where: { id: checklist.id }, include: { lines: { orderBy: { sortNo: 'asc' } } } });
@@ -466,6 +478,7 @@ export class BulkMerchController {
       if (!s.trimsChecklist?.lines.length) throw new BadRequestException('Add the checklist items first');
       await tx.trimsChecklist.update({ where: { id: s.trimsChecklist.id }, data: { status: 'READY' } });
       await audit(tx, a, 'MERCH_CHECKLIST_READY', 'STYLE', id, s.trimsChecklist.status, 'READY');
+      await sendToStore(tx, a, s.orderId);
       return { status: 'READY' };
     });
   }
@@ -490,23 +503,9 @@ export class BulkMerchController {
       if (!line) throw new BadRequestException('Checklist line not found');
       requireJobOwner(a, line.checklist.style.order);
       if (line.checklist.status !== 'READY') throw new BadRequestException('Mark the checklist ready before ordering');
-      if (dto.status === 'NOT_ORDERED' && num(line.receivedQty) > 0) throw new BadRequestException('The store has already received this item; it cannot be set back to not ordered');
+      if (dto.status === 'NOT_ORDERED' && await tx.trimsItem.count({ where: { checklistLineId: lineId, receivedQty: { gt: 0 } } })) throw new BadRequestException('The store has already received this item; it cannot be set back to not ordered');
       const after = await tx.trimsChecklistLine.update({ where: { id: lineId }, data: { orderStatus: dto.status, orderedAt: dto.status === 'ORDERED' ? new Date() : null } });
       await audit(tx, a, 'MERCH_TRIMS_ORDER', 'STYLE', line.checklist.styleId, { line: line.name, status: line.orderStatus }, { line: line.name, status: dto.status });
-      return after;
-    });
-  }
-
-  @Patch('checklist-lines/:lineId/receive')
-  async lineReceive(@Param('lineId') lineId: string, @Body() dto: LineReceiveDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['TRIMS_STORE'], 'Trims receive');
-    return this.prisma.$transaction(async (tx) => {
-      const line = await tx.trimsChecklistLine.findUnique({ where: { id: lineId } });
-      if (!line) throw new BadRequestException('Checklist line not found');
-      if (line.orderStatus !== 'ORDERED') throw new BadRequestException('This item is not ordered yet');
-      const after = await tx.trimsChecklistLine.update({ where: { id: lineId }, data: { receivedQty: dto.receivedQty } });
-      const cl = await tx.trimsChecklist.findUnique({ where: { id: line.checklistId } });
-      await audit(tx, a, 'TRIMS_STORE_RECEIVE', 'STYLE', cl!.styleId, { line: line.name, received: num(line.receivedQty) }, { line: line.name, received: dto.receivedQty });
       return after;
     });
   }

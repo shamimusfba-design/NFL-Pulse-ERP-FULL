@@ -2,17 +2,18 @@
 import React, { useMemo } from 'react';
 import { Plus, Upload } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn } from '../ui';
-import { checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
 import type { JobPreset } from './Dashboard';
 import { CHECKLIST, InHouseBadge, Progress, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
 
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
   { key: 'IN_HOUSE', label: 'In-house' },
-  { key: 'PARTIAL', label: 'Partly in' },
-  { key: 'NOT_RECEIVED', label: 'Not received' },
+  { key: 'PARTIAL', label: 'Partial in-house' },
+  { key: 'NOT_RECEIVED', label: 'Not in-house' },
   { key: 'LATE', label: 'T&A late' },
   { key: 'DUE_7', label: 'Due in 7 days' },
+  { key: 'TO_ACCEPT', label: 'To accept' },
   { key: 'CHECKLIST', label: 'Checklist due' },
   { key: 'NO_QTY', label: 'Quantity missing' },
   { key: 'NO_DATE', label: 'No ship date' },
@@ -25,6 +26,7 @@ export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boole
   switch (preset) {
     case 'ALL': return true;
     case 'LATE': case 'DUE_7': case 'NO_DATE': return tnaState(job, today) === preset;
+    case 'TO_ACCEPT': return job.checklistStatus === 'PENDING_REVIEW' && job.items.length > 0;
     case 'CHECKLIST': return checklistDue(job);
     case 'NO_QTY': return noQty(job) > 0;
     case 'QC_FAIL': return job.items.some((it) => it.qualityStatus === 'FAIL');
@@ -64,7 +66,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
   const accept = async (picked: TrimsJob[]) => {
     const ids = new Set(picked.filter((j) => j.items.length > 0 && j.checklistStatus !== 'ACCEPTED').map((j) => j.id));
     if (ids.size === 0) return notify('No selected job has a checklist waiting', 'info');
-    if (await update((d) => ({ ...d, jobs: d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)) }))) notify(`${ids.size} checklists accepted`);
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)), d.racks) }))) notify(`${ids.size} checklists accepted`);
   };
 
   return (

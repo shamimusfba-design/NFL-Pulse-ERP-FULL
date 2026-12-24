@@ -33,10 +33,9 @@ Workflow steps (stored in `MerchStep`): ORDER opens CAD, IE and PP_SAMPLE at onc
 | PATCH | `/jobs/:styleId/fields` | job merchandiser | printEmbType, fob, packingListStatus, imageUrl |
 | PATCH | `/jobs/:styleId/lab-dips/:color` | job merchandiser | rounds count up on each SUBMITTED |
 | PUT | `/jobs/:styleId/checklist` | job merchandiser | trims & accessories checklist lines; required qty calculated |
-| POST | `/jobs/:styleId/checklist/ready` | job merchandiser | |
+| POST | `/jobs/:styleId/checklist/ready` | job merchandiser | sends the list to the Trims Store, see `TRIMS_API.md` |
 | POST | `/jobs/:styleId/checklist/order-all` | job merchandiser | |
 | PATCH | `/checklist-lines/:lineId/order` | job merchandiser | ORDERED / NOT_ORDERED |
-| PATCH | `/checklist-lines/:lineId/receive` | TRIMS_STORE | received qty → in-house status |
 | GET | `/order-value?month&buyer&merchandiserId` | any | totals, by month / merchandiser / buyer |
 
 ## Sample merchandising — `/api/merch/sample`

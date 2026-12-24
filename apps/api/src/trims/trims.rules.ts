@@ -2,12 +2,15 @@
 export const TRIMS_ROLES = ['TRIMS_STORE'];
 export const KINDS = ['CHANGE', 'IMPORT', 'RESTORE'] as const;
 export type Kind = (typeof KINDS)[number];
-export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'RETURN', 'TRANSFER', 'COUNT'] as const;
+export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
+
+/** Ledger lines that change the issued quantity. The others change the received quantity. */
+const ISSUE_SIDE = ['ISSUE', 'LINE_RETURN', 'CANCEL'];
 
 export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string }
 export interface JobStock { id: string; jobNo: string; items: ItemStock[] }
 export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string }
-export interface GatePassLine { itemId: string; qty: number }
+export interface GatePassRef { no: string; lines: { itemId: string; qty: number }[] }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -18,7 +21,7 @@ export const factoryToday = (now = Date.now()) => new Date(now + 6 * 3600_000).t
 export function checkMovement(m: MovementLine, today: string): string | null {
   if (!m.jobId || !m.itemId) return `${m.itemName}: the job or item is missing`;
   if (m.day > today) return 'Date cannot be in the future';
-  const wrong = m.qty === 0 || (m.type === 'RECEIVE' && m.qty < 0) || (['ISSUE', 'RETURN'].includes(m.type) && m.qty > 0);
+  const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN'].includes(m.type) && m.qty > 0);
   return wrong ? `${m.itemName}: wrong quantity` : null;
 }
 
@@ -40,20 +43,78 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
     const received = round(it.receivedQty - (was?.receivedQty ?? 0)), issued = round(it.deliveredQty - (was?.deliveredQty ?? 0));
     const mine = moves.filter((m) => m.itemId === it.id);
     const sum = (list: MovementLine[]) => round(list.reduce((s, m) => s + m.qty, 0));
-    const ledgerIssued = -sum(mine.filter((m) => m.type === 'ISSUE')), ledgerReceived = sum(mine.filter((m) => m.type !== 'ISSUE'));
-    if (!same(issued, ledgerIssued)) return `${at} ${it.itemName}: issued quantity does not match the ledger`;
-    if (kind === 'CHANGE' && !same(received, ledgerReceived)) return `${at} ${it.itemName}: stock does not match the ledger`;
-    if (issued > 0 && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
+    const isIssue = (m: MovementLine) => ISSUE_SIDE.includes(m.type), isOut = (m: MovementLine) => m.type === 'TRANSFER' && m.qty < 0;
+    // Goods given to another job leave the received quantity (surplus) or count as issued (left over from the line).
+    const given = -sum(mine.filter(isOut)), issuedMore = round(issued + sum(mine.filter(isIssue)));
+    if (issuedMore < -0.005 || round(issuedMore - given) > 0.005) return `${at} ${it.itemName}: issued quantity does not match the ledger`;
+    if (kind === 'CHANGE' && !same(received, sum(mine.filter((m) => !isIssue(m) && !isOut(m))) - (given - issuedMore))) return `${at} ${it.itemName}: stock does not match the ledger`;
+    if (mine.some((m) => m.type === 'ISSUE') && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
   }
   const lost = moves.find((m) => !ids.has(m.itemId!));
   return lost ? `${at} ${lost.itemName}: item not found` : null;
 }
 
-/** A gate pass and the issue lines of the ledger must say the same. */
-export function checkGatePasses(passes: { no: string; lines: GatePassLine[] }[], moves: MovementLine[]): string | null {
-  const key = (ref: string, itemId?: string) => `${ref}|${itemId}`;
-  const total = new Map<string, number>();
-  for (const m of moves) if (m.type === 'ISSUE') total.set(key(m.ref, m.itemId), (total.get(key(m.ref, m.itemId)) ?? 0) + m.qty);
-  for (const p of passes) for (const l of p.lines) total.set(key(p.no, l.itemId), (total.get(key(p.no, l.itemId)) ?? 0) + l.qty);
-  return [...total.values()].every((v) => same(v, 0)) ? null : 'The gate pass does not match the issued quantity';
+/** New gate passes must say the same as the issue lines of the ledger, and cancelled ones the same as the lines that undo them. */
+export function checkGatePasses(passes: GatePassRef[], moves: MovementLine[], cancelled: GatePassRef[] = []): string | null {
+  const agrees = (list: GatePassRef[], type: string, sign: 1 | -1) => {
+    const total = new Map<string, number>();
+    const add = (ref: string, itemId: string | undefined, qty: number) => { const key = `${ref}|${itemId}`; total.set(key, (total.get(key) ?? 0) + qty); };
+    for (const m of moves) if (m.type === type) add(m.ref, m.itemId, m.qty);
+    for (const p of list) for (const l of p.lines) add(p.no, l.itemId, sign * l.qty);
+    return [...total.values()].every((v) => same(v, 0));
+  };
+  if (!agrees(passes, 'ISSUE', 1)) return 'The gate pass does not match the issued quantity';
+  return agrees(cancelled, 'CANCEL', -1) ? null : 'The cancelled gate pass does not match the ledger';
 }
+
+/** A line of the merchandiser's trims list. requiredQty already holds the extra percentage. */
+export interface ChecklistLine { id: string; name: string; spec: string | null; unit: string; perPc: number; wastePct: number; requiredQty: number; orderQty: number }
+export interface StoreItem { id: string; itemName: string; baseName: string | null; colour: string | null; size: string | null; unit: string; category: string; receivedQty: number; rackNo: string; shelfNo: string; locationConfirmed: boolean; checklistLineId: string | null }
+
+/** The store counts in these units. */
+export function storeUnit(unit: string): string {
+  const u = unit.trim().toUpperCase();
+  if (u.startsWith('CONE')) return 'CONES';
+  if (u === 'M' || u.startsWith('MTR') || u.startsWith('METER')) return 'METER';
+  if (u.startsWith('YD') || u.startsWith('YARD')) return 'YARDS';
+  return ['CM', 'GROSS', 'ROLL', 'KG'].includes(u) ? u : 'PCS';
+}
+
+const plain = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Puts the merchandiser's list on the items of the store job. An item the store entered under the same name becomes the
+ * merchandiser's; stock and shelf stay. `alive` holds the list lines that still exist: an item of a removed line goes
+ * too, unless goods have come in for it.
+ */
+export function mergeChecklist<T extends StoreItem>(items: T[], lines: ChecklistLine[], alive: Set<string>) {
+  const linked = new Map(items.flatMap((it) => (it.checklistLineId && alive.has(it.checklistLineId) ? [[it.checklistLineId, it] as const] : [])));
+  const free = items.filter((it) => !it.checklistLineId || !alive.has(it.checklistLineId));
+  const taken = new Set<T>();
+  const itemNameOf = (l: ChecklistLine) => (l.spec?.trim() ? `${l.name.trim()} - ${l.spec.trim()}` : l.name.trim());
+  const find = (name: string) => free.find((it) => !taken.has(it) && plain(it.itemName) === plain(name));
+  const matched = new Map<string, T>();
+  for (const l of lines) { const it = linked.get(l.id) ?? find(itemNameOf(l)); if (it) { taken.add(it); matched.set(l.id, it); } }
+  for (const l of lines) if (!matched.has(l.id)) { const it = find(l.name); if (it) { taken.add(it); matched.set(l.id, it); } }
+  const fromList = lines.map((l) => {
+    const old = matched.get(l.id), itemName = itemNameOf(l), unit = storeUnit(l.unit);
+    const sameGoods = old && (old.locationConfirmed || old.receivedQty > 0 || old.itemName === itemName);
+    return {
+      old,
+      item: {
+        id: old?.id ?? `C-${l.id}`, itemName, baseName: l.name.trim(), colour: l.spec?.trim() || null, size: null, unit, category: old && plain(old.baseName ?? old.itemName) === plain(l.name) ? old.category : '',
+        consumption: l.perPc, consumptionUnit: unit === 'CONES' ? 'cone/order' : 'pc/garment', consumptionSource: 'MERCHANDISER',
+        requiredQty: round(l.orderQty * l.perPc), wastagePct: l.wastePct, totalOrderQty: l.requiredQty,
+        rackNo: sameGoods ? old.rackNo : '', shelfNo: sameGoods ? old.shelfNo : '', checklistLineId: l.id,
+      },
+    };
+  });
+  const others = items.filter((it) => !taken.has(it)).flatMap((it) => {
+    if (!it.checklistLineId || alive.has(it.checklistLineId)) return [it];
+    return it.receivedQty > 0 ? [{ ...it, checklistLineId: null }] : [];
+  });
+  return { fromList, others };
+}
+
+/** Items received in full, for the figures merchandising and Job 360 show. */
+export const inHouse = (it: { receivedQty: number; totalOrderQty: number }) => it.receivedQty > 0 && it.receivedQty >= it.totalOrderQty;

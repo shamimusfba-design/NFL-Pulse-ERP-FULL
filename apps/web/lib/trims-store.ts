@@ -52,9 +52,12 @@ export interface GatePass {
   issuedAt: string; // ISO timestamp
   receivedBy?: string;
   lines: { itemId: string; itemName: string; qty: number; unit: string; location: string }[];
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelReason?: string;
 }
 
-export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'TRANSFER' | 'COUNT';
+export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT';
 
 /** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
 export interface Movement {
@@ -301,6 +304,17 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
   }));
 }
 
+/** Movements and gate passes under the present number and buyer of their job, for when a job was corrected after them. */
+export function withPresentJobs(data: StoreData): StoreData {
+  const byId = new Map(data.jobs.map((j) => [j.id, j]));
+  const passJob = new Map(data.movements.flatMap((m) => (m.type === 'ISSUE' && m.ref && m.jobId ? [[m.ref, m.jobId] as const] : [])));
+  const present = <T extends { jobNo: string; buyer: string }>(line: T, jobId?: string): T => {
+    const job = jobId ? byId.get(jobId) : undefined;
+    return job && (job.jobNo !== line.jobNo || job.buyer !== line.buyer) ? { ...line, jobNo: job.jobNo, buyer: job.buyer } : line;
+  };
+  return { ...data, gatePasses: data.gatePasses.map((g) => present(g, passJob.get(g.no))), movements: data.movements.map((m) => present(m, m.jobId)) };
+}
+
 /** What sits on each shelf right now, keyed by shelfKey(). */
 export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> {
   const map = new Map<string, ShelfContent>();
@@ -421,7 +435,8 @@ export function applyIssue(
     if (qty <= 0) return it;
     lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: itemLocation(it) });
     movements.push(movement('ISSUE', job, it, -qty, { day: localDay(now), ref: no, party: slip.line }));
-    return withQty(it, it.receivedQty, it.deliveredQty + qty);
+    const next = withQty(it, it.receivedQty, it.deliveredQty + qty);
+    return { ...next, leftoverQty: Math.min(it.leftoverQty ?? 0, inStockQty(next)) };
   });
   if (lines.length === 0) return { job, pass: null, movements };
   return {
@@ -437,6 +452,41 @@ export function applyIssue(
       issuedAt: now.toISOString(),
       lines,
     },
+  };
+}
+
+/** Goods the line did not use come back to their shelf. */
+export function applyLineReturn(job: TrimsJob, qtys: Record<string, number>, slip: { line: string; note: string }): { job: TrimsJob; movements: Movement[] } {
+  const movements: Movement[] = [];
+  const items = job.items.map((it) => {
+    const qty = roundQty(Math.min(it.deliveredQty, Math.max(0, Number(qtys[it.id]) || 0)));
+    if (qty <= 0) return it;
+    movements.push(movement('LINE_RETURN', job, it, qty, { party: slip.line, note: slip.note || undefined }));
+    return { ...withQty(it, it.receivedQty, it.deliveredQty - qty), leftoverQty: roundQty((it.leftoverQty ?? 0) + qty) };
+  });
+  return { job: movements.length > 0 ? withItems(job, items) : job, movements };
+}
+
+/** The job a gate pass was made for, also after its number was corrected. */
+export function jobOfPass(data: StoreData, pass: GatePass): TrimsJob | undefined {
+  const id = data.movements.find((m) => m.type === 'ISSUE' && m.ref === pass.no)?.jobId;
+  return data.jobs.find((j) => (id ? j.id === id : j.jobNo === pass.jobNo && j.buyer === pass.buyer));
+}
+
+/** Undoes a wrong gate pass: all its goods are back in stock and the pass stays in the list as cancelled. null when some already came back. */
+export function cancelGatePass(data: StoreData, no: string, reason: string): StoreData | null {
+  const pass = data.gatePasses.find((g) => g.no === no);
+  const job = pass && !pass.cancelledAt ? jobOfPass(data, pass) : undefined;
+  if (!pass || !job) return null;
+  const back = new Map(pass.lines.map((l) => [l.itemId, l.qty]));
+  if (pass.lines.some((l) => (job.items.find((it) => it.id === l.itemId)?.deliveredQty ?? 0) < l.qty)) return null;
+  const movements = job.items.filter((it) => back.has(it.id)).map((it) => movement('CANCEL', job, it, back.get(it.id)!, { ref: no, party: pass.sewingLine, note: reason }));
+  const next = withItems(job, job.items.map((it) => (back.has(it.id) ? withQty(it, it.receivedQty, it.deliveredQty - back.get(it.id)!) : it)));
+  return {
+    ...data,
+    jobs: data.jobs.map((j) => (j === job ? next : j)),
+    gatePasses: data.gatePasses.map((g) => (g === pass ? { ...g, cancelledAt: new Date().toISOString(), cancelReason: reason } : g)),
+    movements: [...movements, ...data.movements],
   };
 }
 
@@ -473,12 +523,15 @@ export interface SurplusLine {
   availableQty: number;
 }
 
-/** Passed goods received above the order quantity and still in the store. */
+/** Received above the order quantity. */
+const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty - it.totalOrderQty) : 0);
+
+/** Passed goods in the store that their job does not need: received above the order, or left over from the line. */
 export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
   return jobs.flatMap((job) =>
     job.items.flatMap((item) => {
-      if (item.qualityStatus !== 'PASS' || item.totalOrderQty <= 0) return [];
-      const availableQty = roundQty(Math.min(item.receivedQty - item.totalOrderQty, inStockQty(item)));
+      if (item.qualityStatus !== 'PASS') return [];
+      const availableQty = roundQty(Math.min(excessQty(item) + (item.leftoverQty ?? 0), inStockQty(item)));
       return availableQty > 0
         ? [{ id: `${job.id}|${item.id}`, jobId: job.id, originJobNo: job.jobNo, buyer: job.buyer, item, availableQty }]
         : [];
@@ -492,6 +545,8 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
   const origin = jobs.find((j) => j.id === line.jobId);
   if (!target || !origin || target === origin || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
   const itemId = newItemId(target);
+  // What came back from the line counts as used by its own job, so that job does not look short again.
+  const leftover = roundQty(Math.max(0, qty - excessQty(line.item)));
   const movements = [
     movement('TRANSFER', origin, line.item, -qty, { party: `Job ${target.jobNo}` }),
     movement('TRANSFER', target, line.item, qty, { itemId, party: `Job ${origin.jobNo}` }),
@@ -499,9 +554,9 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
   return {
     movements,
     jobs: jobs.map((job) => {
-      if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - qty), stockEntry: 'CORRECTED' as const } : it)));
+      if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - (qty - leftover), it.deliveredQty + leftover), leftoverQty: roundQty((it.leftoverQty ?? 0) - leftover), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
-      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0 }, qty, 0);
+      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined }, qty, 0);
       return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, locationConfirmed: true, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
@@ -660,7 +715,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
   return { ...job, presentStatus: computeJobStatus(job) };
 }
 
-const PASTE_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL'];
+export const TRIMS_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
 
 const isBlankLine = (l: JobFormLine) => !l.id && !l.baseName.trim() && !l.colour.trim() && !l.size.trim() && !l.requiredQty.trim() && !l.wastagePct.trim() && !l.supplierName.trim();
 
@@ -682,7 +737,7 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
       baseName,
       colour,
       size,
-      unit: PASTE_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
+      unit: TRIMS_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
       requiredQty: requiredQty.replace(/,/g, ''),
       wastagePct: wastagePct.replace('%', ''),
       supplierName,
@@ -693,7 +748,7 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
 // Workbook import and saved browser data
 // ---------------------------------------------------------------------------
 
-const jobKey = (j: TrimsJob) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
+const jobKey = (j: { buyer: string; jobNo: string }) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
 
 /** Adds a workbook to the store without losing issues, inspection results or shelf places recorded in the ERP. */
 export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[] {
@@ -724,6 +779,8 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
         qualityStatus: prev.receivedQty > 0 || prev.stockEntry ? prev.qualityStatus : it.qualityStatus,
         stockEntry: prev.stockEntry,
+        leftoverQty: prev.leftoverQty,
+        checklistLineId: prev.checklistLineId,
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
         ...(it.locationConfirmed ? {} : { rackNo: prev.rackNo, shelfNo: prev.shelfNo, locationConfirmed: prev.locationConfirmed }),
       };
@@ -903,7 +960,7 @@ export function storeSummary(jobs: TrimsJob[], gatePasses: GatePass[], today: st
     due7: jobs.filter((j) => tnaState(j, today) === 'DUE_7').sort(byShipDate),
     shipToday: jobs.filter((j) => j.shipmentDate === today),
     receivedToday: jobs.filter((j) => j.items.some((it) => it.receivedQty > 0 && it.lastUpdated === today)),
-    issuedToday: gatePasses.filter((g) => localDay(new Date(g.issuedAt)) === today),
+    issuedToday: gatePasses.filter((g) => !g.cancelledAt && localDay(new Date(g.issuedAt)) === today),
   };
 }
 
@@ -946,7 +1003,7 @@ export function tickerLines(jobs: TrimsJob[], gatePasses: GatePass[], today: str
   const s = storeSummary(jobs, gatePasses, today);
   const lines: TickerLine[] = [];
   const add = (tone: TickerTone, label: string, text: string, jobNo?: string) => lines.push({ tone, label, text, jobNo });
-  const missing = (j: TrimsJob) => (checklistDue(j) ? 'checklist not received' : `waiting for ${itemNames(shortItems(j))}`);
+  const missing = (j: TrimsJob) => (checklistDue(j) ? 'checklist not received' : shortItems(j).length > 0 ? `waiting for ${itemNames(shortItems(j))}` : 'order quantity not entered');
 
   if (s.issuedToday.length === 0) add('info', 'Issued today', 'no goods issued yet');
   s.issuedToday.forEach((g) => add('done', 'Issued today', `Job ${g.jobNo} ${g.buyer}, ${plural(g.lines.length, 'item')}${g.sewingLine ? ` to ${g.sewingLine}` : ''}`, g.jobNo));
@@ -994,9 +1051,93 @@ export function matchesSearch(job: TrimsJob, query: string): boolean {
   return words.every((w) => text.includes(w));
 }
 
+/** The jobs a search finds. A word that is not about the job itself (an item, supplier or rack) keeps only the items it fits. */
+export function searchJobs(jobs: TrimsJob[], query: string): TrimsJob[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return jobs.flatMap((job) => {
+    const head = [job.jobNo, job.buyer, job.styleNo, job.itemDescription, job.merchandiser, job.sewingLine].join(' ').toLowerCase();
+    const rest = words.filter((w) => !head.includes(w));
+    if (rest.length === 0) return [job];
+    const items = job.items.filter((it) => { const text = [it.itemName, it.supplierName, it.rackNo].join(' ').toLowerCase(); return rest.every((w) => text.includes(w)); });
+    return items.length === 0 ? [] : [items.length === job.items.length ? job : withItems(job, items)];
+  });
+}
+
 export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_REQUESTED', today: string, note = ''): TrimsJob {
   const next: TrimsJob = status === 'ACCEPTED'
     ? { ...job, checklistStatus: status, acceptedAt: today, acceptedBy: 'Trims Store', storeReviewNote: undefined, reviewRequestedAt: undefined }
     : { ...job, checklistStatus: status, storeReviewNote: note, reviewRequestedAt: today, acceptedAt: undefined, acceptedBy: undefined };
   return { ...next, presentStatus: computeJobStatus(next) };
+}
+
+// ---------------------------------------------------------------------------
+// Filters shared by every screen and the TV
+// ---------------------------------------------------------------------------
+
+/** `item` is a goods name in lower case, or a type as "type:LABEL". An empty string means all. */
+export interface StoreFilter { week: string; merchandiser: string; item: string; buyer: string }
+export const NO_FILTER: StoreFilter = { week: '', merchandiser: '', item: '', buyer: '' };
+export const NO_DATE = 'No ship date';
+const NO_PERSON = 'Not given';
+
+const DAY_MS = 86400000;
+
+/** Monday to Sunday week of a shipment date, as "2026-W49". */
+export function shipWeek(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NO_DATE;
+  const date = new Date(`${day}T00:00:00Z`);
+  const thursday = new Date(date.getTime() + (3 - ((date.getUTCDay() + 6) % 7)) * DAY_MS);
+  const year = thursday.getUTCFullYear();
+  return `${year}-W${String(1 + Math.floor((thursday.getTime() - Date.UTC(year, 0, 1)) / DAY_MS / 7)).padStart(2, '0')}`;
+}
+
+/** "Week 49 (30.11 - 06.12)" */
+export function weekLabel(week: string): string {
+  const m = week.match(/^(\d{4})-W(\d{2})$/);
+  if (!m) return week;
+  const jan4 = Date.UTC(Number(m[1]), 0, 4);
+  const monday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY_MS + (Number(m[2]) - 1) * 7 * DAY_MS;
+  const dm = (t: number) => `${String(new Date(t).getUTCDate()).padStart(2, '0')}.${String(new Date(t).getUTCMonth() + 1).padStart(2, '0')}`;
+  return `Week ${Number(m[2])} (${dm(monday)} - ${dm(monday + 6 * DAY_MS)})`;
+}
+
+export const merchandiserOf = (job: TrimsJob) => personName(job.merchandiser) || NO_PERSON;
+const goodsName = (it: TrimsItem) => (it.baseName ?? it.itemName).trim().replace(/\s+/g, ' ');
+const isItem = (it: TrimsItem, wanted: string) => (wanted.startsWith('type:') ? it.category === wanted.slice(5) : goodsName(it).toLowerCase() === wanted);
+
+/** The jobs a filter leaves. With an item chosen a job keeps only those goods, so every figure is about them. */
+export function filterJobs(jobs: TrimsJob[], f: StoreFilter): TrimsJob[] {
+  const kept = jobs.filter((j) => (!f.buyer || j.buyer === f.buyer) && (!f.merchandiser || merchandiserOf(j) === f.merchandiser) && (!f.week || shipWeek(j.shipmentDate) === f.week));
+  if (!f.item) return kept;
+  return kept.flatMap((j) => {
+    const items = j.items.filter((it) => isItem(it, f.item));
+    return items.length === 0 ? [] : [items.length === j.items.length ? j : withItems(j, items)];
+  });
+}
+
+export interface FilterOptions { weeks: string[]; merchandisers: string[]; buyers: string[]; types: { type: string; items: { key: string; name: string }[] }[] }
+
+/** What each filter can still be set to, given the other three; the present choice always stays in its list. */
+export function filterOptions(jobs: TrimsJob[], f: StoreFilter): FilterOptions {
+  const list = (key: 'week' | 'merchandiser' | 'buyer', of: (j: TrimsJob) => string) => [...new Set([...filterJobs(jobs, { ...f, [key]: '' }).map(of), f[key]])].filter(Boolean).sort();
+  const types = new Map<string, Map<string, string>>();
+  for (const j of filterJobs(jobs, { ...f, item: '' })) for (const it of j.items) {
+    const names = types.get(it.category) ?? new Map<string, string>();
+    const name = goodsName(it);
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    types.set(it.category, names);
+  }
+  return {
+    weeks: list('week', (j) => shipWeek(j.shipmentDate)), merchandisers: list('merchandiser', merchandiserOf), buyers: list('buyer', (j) => j.buyer),
+    types: [...types].sort(([a], [b]) => a.localeCompare(b)).map(([type, names]) => ({ type, items: [...names].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name)) })),
+  };
+}
+
+/** Tells which gate passes and movements belong to the jobs and goods on the screen. */
+export function shownLines(jobs: TrimsJob[], byItem: boolean) {
+  const items = new Map(jobs.map((j) => [jobKey(j), new Set(j.items.map((it) => it.id))]));
+  return (line: { jobNo: string; buyer: string }, itemIds: (string | undefined)[]): boolean => {
+    const ids = items.get(jobKey(line));
+    return ids !== undefined && (!byItem || itemIds.some((id) => id !== undefined && ids.has(id)));
+  };
 }

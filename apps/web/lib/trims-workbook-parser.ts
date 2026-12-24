@@ -13,7 +13,7 @@ export type TrimsCategory =
   | 'HANGTAG'
   | 'OTHER';
 
-export type TrimsUnit = 'PCS' | 'METER' | 'YARDS' | 'CM' | 'CONES' | 'GROSS' | 'ROLL';
+export type TrimsUnit = 'PCS' | 'METER' | 'YARDS' | 'CM' | 'CONES' | 'GROSS' | 'ROLL' | 'KG';
 
 export type QualityStatus = 'PASS' | 'FAIL' | 'PENDING';
 export type ChecklistStatus = 'PENDING_REVIEW' | 'REVIEW_REQUESTED' | 'ACCEPTED';
@@ -59,6 +59,10 @@ export interface ParsedTrimsItem {
   lastUpdated?: string;
   /** Set once the store moved this stock in the ERP; CORRECTED means a workbook must not raise the quantity again. */
   stockEntry?: 'RECEIVED' | 'CORRECTED';
+  /** Came back from the line and is free for another job. */
+  leftoverQty?: number;
+  /** The line of the merchandiser's trims list this item came from. Set by the server. */
+  checklistLineId?: string;
 }
 
 export interface ParsedTrimsChecklistRecord {
@@ -240,6 +244,7 @@ export function normalizeTrimsUnit(rawUnit: string): TrimsUnit {
   if (u === 'CM') return 'CM';
   if (u.includes('GROSS') || u === 'GRS') return 'GROSS';
   if (u.includes('ROLL') || u === 'RLS') return 'ROLL';
+  if (u === 'KG' || u === 'KGS') return 'KG';
   return 'PCS';
 }
 

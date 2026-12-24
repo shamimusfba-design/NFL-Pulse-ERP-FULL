@@ -7,6 +7,7 @@ import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals, is
 import { requisitionState } from '../yarn-knit/yk.rules';
 import { PlanningController } from '../planning';
 import { sewingFollowUp } from './sewing.rules';
+import { readStore } from '../trims/trims.link';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -206,7 +207,7 @@ export class ManagementController {
   async job(@Param('jobNo') jobNo: string) {
     const found = await this.prisma.order.findFirst({ where: { jobNo: { equals: jobNo.trim(), mode: 'insensitive' } }, include: { buyer: true, factory: true, createdBy: { select: { name: true } }, styles: { include: { breakdowns: true, purchaseOrders: true, merchSteps: true, labDips: true, trimsChecklist: { include: { lines: true } }, planningRecords: true } } } });
     if (!found) throw new NotFoundException(`Job ${jobNo} not found`);
-    const key = jobKey(found.jobNo), digits = key.split('#')[0], today = factoryToday(), styleIds = found.styles.map((s) => s.id), s = await this.slices();
+    const key = jobKey(found.jobNo), digits = key.split('#')[0], today = factoryToday(), styleIds = found.styles.map((s) => s.id), s = await this.slices(), trimsStore = await readStore(this.prisma, found.styles.map((x) => ({ ...x, order: found })));
     const like = { contains: digits, mode: 'insensitive' as const };
     const [totals, checks, tasks, dye, store, knit, reqs, yarnIssues] = await Promise.all([
       Promise.all(styleIds.map((id) => this.totals(id))), this.prisma.qualityCheck.findMany({ where: { styleId: { in: styleIds }, voidedAt: null }, orderBy: { checkDate: 'desc' } }),
@@ -231,7 +232,7 @@ export class ManagementController {
           purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination })),
           steps: st.merchSteps.length ? STEPS.map((step) => ({ step, status: st.merchSteps.find((m) => m.step === step)?.status || 'WAIT', doneAt: ymd(st.merchSteps.find((m) => m.step === step)?.doneAt) })) : [],
           taStatus: p.taStatus || null, taDates: Object.fromEntries(dates), line: g?.lineId ? { name: [g.factoryCode, g.lineCode].filter(Boolean).join(' · '), start: String(g.startDate || '').slice(0, 10), finish: String(g.finishDate || '').slice(0, 10), target: g.dailyTarget || null } : null,
-          labDips: st.labDips.map((l) => ({ color: l.color, status: l.status })), trims: st.trimsChecklist ? { status: st.trimsChecklist.status, items: st.trimsChecklist.lines.length, inHouse: st.trimsChecklist.lines.filter((l) => n(l.requiredQty) > 0 && n(l.receivedQty) >= n(l.requiredQty)).length } : null,
+          labDips: st.labDips.map((l) => ({ color: l.color, status: l.status })), trims: trimsStore.job({ ...st, order: found }) ?? (st.trimsChecklist ? { status: null, items: st.trimsChecklist.lines.length, inHouse: 0 } : null),
           production: [...colors].map(([color, qty]) => { const t = byColor.get(color) || emptyTotals(); return { color, orderQty: qty, ...Object.fromEntries(PROCESSES.map((x) => [x, t[x].good])), reject: PROCESSES.reduce((a, x) => a + t[x].reject, 0), ...balances(t, needs) }; }),
           subcontracts: st.planningRecords.filter((r) => r.kind === 'SUBCONTRACT').map((r) => r.data),
         };

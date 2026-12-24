@@ -22,7 +22,7 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-search,.ts-picker{position:relative;display:flex;align-items:center;gap:8px;flex:0 1 340px;min-width:200px;height:34px;padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-3)}
 .ts .ts-search input,.ts .ts-picker input,.ts-panel .ts-picker input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--nos-ink);font:inherit;font-size:var(--fs-md)}
 .ts-search:focus-within,.ts-picker:focus-within{border-color:var(--nos-focus);box-shadow:0 0 0 2px rgba(37,99,235,.2)}
-.ts .ts-bar select{height:34px;padding:0 8px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit}
+.ts .ts-bar select{max-width:190px;height:34px;padding:0 8px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit}
 .ts .ts-bar select.is-on{border-color:var(--nos-required);color:var(--nos-required)}
 .ts-count{color:var(--nos-ink-2);white-space:nowrap}
 .ts-picker-list{position:absolute;z-index:70;top:calc(100% + 4px);left:0;right:0;min-width:300px;padding:4px;border:1px solid var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-card);box-shadow:var(--sh-overlay)}
@@ -148,6 +148,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-cells i.is-stored,.ts-key i.is-stored{background:#0369a1;color:#fff}
 .ts-cells i.is-waiting,.ts-key i.is-waiting{background:rgba(217,119,6,.22);color:var(--nos-ink)}
 .ts-cells i.is-hit{background:var(--nos-done);color:var(--nos-card);font-weight:700}
+.ts .ts-rack.is-lit{border-color:#eab308;box-shadow:0 0 12px 2px rgba(250,204,21,.65)}
+.ts-cells i.is-lit,.ts-key i.is-lit{background:#fde047;color:#422006;font-weight:700;box-shadow:0 0 6px 1px rgba(250,204,21,.9)}
 .ts-key{display:flex;gap:14px;color:var(--nos-ink-2)}
 .ts-key span{display:flex;align-items:center;gap:6px}
 .ts-key i{width:14px;height:14px;border:1px solid var(--nos-line)}
@@ -173,7 +175,7 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
   .ts-bar .ts-chips{flex:1 1 100%}
   .ts-chips{flex-wrap:nowrap;overflow-x:auto}
   .ts .ts-chips button{flex:none;white-space:nowrap}
-  .ts-bar>select{flex:1 1 40%;min-width:0}
+  .ts .ts-bar>select{flex:1 1 40%;min-width:0;max-width:none}
   .ts-form,.ts-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ts-form.is-slip .ts-field{width:calc(50% - 6px)}
   .ts-panel,.ts-panel.is-wide{width:100vw;border:0}

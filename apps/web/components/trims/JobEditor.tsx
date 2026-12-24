@@ -2,11 +2,9 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardPaste, Plus, Trash2 } from 'lucide-react';
 import { Alert, Button } from '../ui';
-import { allocateJobs, emptyLine, formFromJob, insertLines, jobFromForm, linesFromPaste, validateJobForm, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { TRIMS_UNITS, allocateJobs, emptyLine, formFromJob, insertLines, jobFromForm, linesFromPaste, validateJobForm, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
 import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
 import { SidePanel, type ViewProps } from './shared';
-
-const UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL'];
 
 const uniq = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort();
 
@@ -114,7 +112,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
                   {cell('baseName', 'Item', { list: 'ts-items' })}
                   {cell('colour', 'Colour')}
                   {cell('size', 'Size')}
-                  <td><select aria-label={`Unit, line ${i + 1}`} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value as TrimsUnit })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></td>
+                  <td><select aria-label={`Unit, line ${i + 1}`} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value as TrimsUnit })}>{TRIMS_UNITS.map((u) => <option key={u}>{u}</option>)}</select></td>
                   {cell('requiredQty', 'Required', { inputMode: 'decimal' })}
                   {cell('wastagePct', 'Extra %', { inputMode: 'decimal' })}
                   {cell('supplierName', 'Supplier', { list: 'ts-suppliers' })}

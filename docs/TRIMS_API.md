@@ -13,6 +13,17 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 - Stock changes only with ledger lines (`TrimsMovement`) that add up to the change. Failed goods cannot be issued. A gate pass must match its issue lines. Time and user come from the server.
 - `kind`: `CHANGE` is normal work. `IMPORT` (Excel) may raise received stock without ledger lines, never the issued. `RESTORE` replaces the whole store: the store may do it once to start an empty database, later only an admin.
 
+- What was issued goes down again with `LINE_RETURN` (goods back from the line) or `CANCEL` (a wrong gate pass, sent in `cancelledPasses` with a reason). The gate pass stays in the list as cancelled. Goods back from the line count as free for another job (`leftoverQty`).
+
+## Trims list of merchandising
+
+`trims.link.ts`. Merchandising and the store share one list per job; received quantities are kept in the store only.
+
+- When the merchandiser saves the list as ready, the store gets the job as **To accept** and a task. If the store already entered that job number itself, the list goes onto that job: items with the same name keep their stock and shelf.
+- **Accept** puts the items on their shelves. **Send back** needs a note; the merchandiser gets a task, can edit the list again (also ordered lines) and sends it once more. A line with received goods cannot be removed.
+- Bulk Merchandising and Job 360 read received quantities from the store, also for jobs the store entered itself.
+- Lists made ready before the store was started arrive when it starts. A job that came from merchandising cannot be deleted in the store.
+
 ## First start on a server
 
 1. Set `NEST_API_URL` for the web app. Without it a server that is down looks like the online preview, which keeps data in the browser.

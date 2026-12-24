@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import workbook from '../data/trims-consolidated-default.json';
-import { allocateJobs, applyIssue, applyReceive, defaultRacks, editRack, mergeJobs, moveSurplus, surplusLines, type StoreData, type TrimsJob } from './trims-store';
+import { allocateJobs, applyIssue, applyReceive, cancelGatePass, defaultRacks, editRack, mergeJobs, moveSurplus, surplusLines, type StoreData, type TrimsJob } from './trims-store';
 import { applyDelta, diffStore, wireJob, type StoreChange, type StoreDelta } from './trims-sync';
 
 const start = (): StoreData => ({ jobs: workbook.jobs as TrimsJob[], racks: defaultRacks(), gatePasses: [], movements: [] });
@@ -55,4 +55,18 @@ test('importing the old number of a renamed job adds a job and keeps the renamed
   assert.equal(next.jobs.length, 176);
   assert.equal(new Set(next.jobs.map((j) => j.id)).size, 176);
   assert.ok(next.jobs.some((j) => j.jobNo === `${first.jobNo} 1st`));
+});
+
+test('a cancelled gate pass is sent as a cancellation, not as a new pass', () => {
+  const d = start(), job = d.jobs.find((j) => j.items.some((i) => i.receivedQty > i.deliveredQty && i.qualityStatus !== 'FAIL'))!, it = job.items.find((i) => i.receivedQty > i.deliveredQty)!;
+  const out = applyIssue(job, { [it.id]: 1 }, { line: 'L1', receivedBy: '' });
+  const issued: StoreData = { ...d, jobs: d.jobs.map((j) => (j === job ? out.job : j)), gatePasses: [out.pass!], movements: out.movements };
+  const change = diffStore(issued, cancelGatePass(issued, out.pass!.no, 'Wrong')!)!;
+  assert.deepEqual([change.gatePasses, change.cancelledPasses, change.movements.map((m) => [m.type, m.qty]), change.jobs.length], [[], [{ no: out.pass!.no, reason: 'Wrong' }], [['CANCEL', 1]], 1]);
+});
+
+test('a list from merchandising keeps its link and gets its type on arrival', () => {
+  const d = start(), wire = wireJob(d.jobs[0]);
+  const next = applyDelta(d, answer(diffStore(d, { ...d, racks: d.racks.map((r, i) => (i ? r : { ...r, zone: 'x' })) })!, { jobs: [{ ...wire, items: [{ ...wire.items[0], itemName: 'Zipper - Black', baseName: 'Zipper', category: '' as never, checklistLineId: 'L1' }] }] }));
+  assert.deepEqual([next.jobs[0].items[0].category, wireJob(next.jobs[0]).items[0].checklistLineId], ['ZIPPER', 'L1']);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGatePasses, checkJob, checkMovement, factoryToday, type JobStock, type MovementLine } from './trims.rules';
+import { checkGatePasses, checkJob, checkMovement, factoryToday, mergeChecklist, storeUnit, type ChecklistLine, type JobStock, type MovementLine, type StoreItem } from './trims.rules';
 
 const job = (receivedQty: number, deliveredQty = 0, qualityStatus = 'PASS', id = 'A'): JobStock => ({ id: 'J', jobNo: '48552', items: [{ id, itemName: 'Zipper', receivedQty, deliveredQty, qualityStatus }] });
 const move = (type: string, qty: number, over: Partial<MovementLine> = {}): MovementLine => ({ type, qty, jobId: 'J', itemId: 'A', itemName: 'Zipper', day: '2026-12-24', ref: 'GP', ...over });
@@ -40,4 +40,42 @@ test('a gate pass and the ledger must agree', () => {
   assert.equal(checkGatePasses([pass], [move('ISSUE', -4)]), null);
   assert.match(checkGatePasses([pass], [move('ISSUE', -3)])!, /does not match/);
   assert.match(checkGatePasses([], [move('ISSUE', -4)])!, /does not match/);
+});
+
+test('goods back from the line and a cancelled gate pass lower the issued quantity', () => {
+  assert.equal(checkJob('CHANGE', job(10, 6), job(10, 4), [move('LINE_RETURN', 2)]), null);
+  assert.equal(checkJob('CHANGE', job(10, 6), job(10, 0), [move('CANCEL', 6)]), null);
+  assert.match(checkJob('CHANGE', job(10, 6), job(10, 3), [move('LINE_RETURN', 2)])!, /issued quantity/);
+  assert.match(checkMovement(move('LINE_RETURN', -2), '2026-12-24')!, /wrong quantity/);
+  const pass = { no: 'GP', lines: [{ itemId: 'A', qty: 6 }] };
+  assert.equal(checkGatePasses([], [move('CANCEL', 6)], [pass]), null);
+  assert.match(checkGatePasses([], [move('CANCEL', 5)], [pass])!, /cancelled gate pass/);
+  assert.match(checkGatePasses([], [move('CANCEL', 6)])!, /cancelled gate pass/);
+});
+
+test('goods given to another job leave the received or count as issued, never both', () => {
+  const out = [move('TRANSFER', -3)];
+  assert.equal(checkJob('CHANGE', job(12, 5), job(9, 5), out), null); // surplus
+  assert.equal(checkJob('CHANGE', job(12, 5), job(12, 8), out), null); // left over from the line
+  assert.equal(checkJob('CHANGE', job(12, 5), job(10, 6), out), null); // some of each
+  assert.match(checkJob('CHANGE', job(12, 5), job(9, 8), out)!, /does not match the ledger/);
+  assert.match(checkJob('CHANGE', job(12, 5), job(12, 5), out)!, /does not match the ledger/);
+});
+
+const line = (id: string, name: string, over: Partial<ChecklistLine> = {}): ChecklistLine => ({ id, name, spec: null, unit: 'pcs', perPc: 1, wastePct: 3, requiredQty: 1030, orderQty: 1000, ...over });
+const held = (id: string, itemName: string, over: Partial<StoreItem> = {}): StoreItem => ({ id, itemName, baseName: null, colour: null, size: null, unit: 'PCS', category: 'LABEL', receivedQty: 0, rackNo: 'RACK-01A', shelfNo: 'S-01', locationConfirmed: false, checklistLineId: null, ...over });
+
+test('the trims list of merchandising takes over what the store entered itself', () => {
+  const items = [held('T1', 'MAIN LABEL', { receivedQty: 400 }), held('T2', 'Gum Tape')];
+  const r = mergeChecklist(items, [line('L1', 'Main label', { spec: 'Woven' }), line('L2', 'Thread', { unit: 'cone' })], new Set());
+  assert.deepEqual(r.fromList.map(({ item, old }) => [item.id, item.itemName, item.unit, item.requiredQty, item.totalOrderQty, item.rackNo, old?.receivedQty]), [['T1', 'Main label - Woven', 'PCS', 1000, 1030, 'RACK-01A', 400], ['C-L2', 'Thread', 'CONES', 1000, 1030, '', undefined]]);
+  assert.deepEqual(r.others.map((i) => i.id), ['T2']);
+});
+
+test('a corrected list: same line same item, removed lines go unless goods came in', () => {
+  const items = [held('A', 'Zipper', { checklistLineId: 'L1' }), held('B', 'Button', { checklistLineId: 'gone' }), held('C', 'Elastic', { checklistLineId: 'gone2', receivedQty: 5 }), held('D', 'Tape', { checklistLineId: 'otherStyle' })];
+  const r = mergeChecklist(items, [line('L1', 'Zipper', { spec: '20 cm' })], new Set(['L1', 'otherStyle']));
+  assert.deepEqual([r.fromList[0].item.id, r.fromList[0].item.itemName, r.fromList[0].item.rackNo], ['A', 'Zipper - 20 cm', '']);
+  assert.deepEqual(r.others.map((i) => [i.id, i.checklistLineId]), [['C', null], ['D', 'otherStyle']]);
+  assert.deepEqual(['pcs', 'm', 'yds', 'cone', 'kg', 'set'].map(storeUnit), ['PCS', 'METER', 'YARDS', 'CONES', 'KG', 'PCS']);
 });

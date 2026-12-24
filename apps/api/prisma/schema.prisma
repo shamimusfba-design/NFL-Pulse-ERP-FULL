@@ -1818,7 +1818,7 @@ model ComplianceRecord {
 model TrimsChange {
   revision        Int      @id
   clientRef       String   @unique // the same save sent twice is stored once
-  kind            String   // CHANGE | IMPORT | RESTORE
+  kind            String   // CHANGE | IMPORT | RESTORE | CHECKLIST (a trims list sent by merchandising)
   deletedJobIds   String[]
   createdById     String
   createdByName   String?
@@ -1881,7 +1881,10 @@ model TrimsItem {
   lotBatchNo        String?
   lastUpdated       DateTime? @db.Date
   stockEntry        String?   // RECEIVED | CORRECTED
+  leftoverQty       Decimal   @default(0) @db.Decimal(14, 3) // came back from the line and is still free for another job
+  checklistLineId   String?   // the merchandiser's TrimsChecklistLine this item came from
   @@id([jobId, id])
+  @@index([checklistLineId])
 }
 
 model TrimsRack {
@@ -1904,6 +1907,9 @@ model TrimsGatePass {
   receivedBy String?
   issuedAt   DateTime
   lines      Json     // the printed slip: [{ itemId, itemName, qty, unit, location }]
+  cancelledAt  DateTime?
+  cancelledBy  String?
+  cancelReason String?
   revision   Int
   sortNo     Int
   @@index([revision, sortNo])
@@ -1915,7 +1921,7 @@ model TrimsMovement {
   id            String    @id
   at            DateTime
   day           DateTime  @db.Date
-  type          String    // RECEIVE | ISSUE | RETURN | TRANSFER | COUNT
+  type          String    // RECEIVE | ISSUE | RETURN (to supplier) | LINE_RETURN | CANCEL (gate pass) | TRANSFER | COUNT
   jobId         String?
   job           TrimsJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
   itemId        String?
