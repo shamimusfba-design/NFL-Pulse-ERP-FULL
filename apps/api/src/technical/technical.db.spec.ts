@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
 import { OrdersController } from '../orders';
-import { TasksController } from '../tasks';
+import { TasksController } from '../tasks/tasks.controller';
 import { TechnicalController } from './technical.controller';
 
 const RUN = !!process.env.TECHNICAL_DB_TEST, opt = { skip: !RUN, timeout: 60000 };

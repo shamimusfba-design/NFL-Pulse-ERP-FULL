@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buyerName } from '../../lib/buyer';
 import { api } from '../../lib/api';
-import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
+import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { cutLines, cutStyles, linePool, Need, NEED, needs, NEEDS, stylePool } from '../../lib/sample-room';
 import { Pick } from '../fabric/kit';
 import { Button } from '../ui';
@@ -31,7 +31,7 @@ export function useSchedule() {
 
 /** The filters of the schedule and its board: search, due week, merchandiser, buyer, status and what a sample needs. */
 export function useLineFilter(rows: ScheduleRow[], today: string) {
-  const [filter, set] = useState<QualityFilter>(NO_FILTER), [need, setNeed] = useState<Need | ''>('');
+  const [filter, set] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
   const setFilter = (f: QualityFilter) => { set(f); if (f === NO_FILTER) setNeed(''); };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutLines(part, filter), [part, filter]), pool = useMemo(() => linePool(part), [part]);
   const has = useMemo(() => { const l = cutLines(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);
@@ -40,6 +40,6 @@ export function useLineFilter(rows: ScheduleRow[], today: string) {
 }
 
 export function useStyleFilter(rows: SampleRow[]) {
-  const [filter, setFilter] = useState<QualityFilter>(NO_FILTER), shown = useMemo(() => cutStyles(rows, filter), [rows, filter]), pool = useMemo(() => stylePool(rows), [rows]);
+  const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => cutStyles(rows, filter), [rows, filter]), pool = useMemo(() => stylePool(rows), [rows]);
   return { filter, shown, bar: <FilterBar filter={filter} setFilter={setFilter} hint="Style, job or buyer"><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[]} /></FilterBar> };
 }

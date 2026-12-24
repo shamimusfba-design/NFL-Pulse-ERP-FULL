@@ -390,6 +390,11 @@ model Task {
   dueAt         DateTime?
   blockedReason String?
   completedAt   DateTime?
+  createdById   String?
+  createdByName String?
+  /// who closed it by hand; empty when the finished work closed it
+  closedByName  String?
+  closeNote     String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([ownerUserId, status])

@@ -4,7 +4,7 @@ import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } f
 import { fmtDate } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { byQueue, cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
-import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
+import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
@@ -37,7 +37,7 @@ export default function KnittingWorkspace() { return <Shell title="Knitting"><To
 
 function Workspace() {
   const { show } = useToast(), desk = useDeskPeriod<KnitData>('/knitting/desk', (d) => Array.isArray(d?.lines) && Array.isArray(d?.machines)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   const cut = useMemo(() => (data ? cutKnit(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? knitChoices(data) : []), [data]), hit = useMemo(() => (cut && isFiltered(filter) ? new Set(cut.lines.map((l) => l.id)) : null), [cut, filter]);
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);

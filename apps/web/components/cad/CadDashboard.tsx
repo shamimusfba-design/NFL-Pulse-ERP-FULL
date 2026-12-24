@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { avgKgDz, By, cadPool, cadReport, CadRow, cadTone, cutCad, isDue, Need, NEED, needs, NEEDS, overPct, Report, STATE_TEXT, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { monthName } from '../../lib/merch';
-import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
+import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Tabs, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -26,7 +26,7 @@ function Page() {
   const { show } = useToast(), today = todayDhaka(), [d, setD] = useState<{ can: boolean; rows: CadRow[] } | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState('');
   const load = useCallback(async () => { try { const x = await api('/cad/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setD(x); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
-  const rows = d?.rows || NONE, [filter, setF] = useState<QualityFilter>(NO_FILTER), [need, setNeed] = useState<Need | ''>(''), setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); };
+  const rows = d?.rows || NONE, [filter, setF] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>(''), setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutCad(part, filter), [part, filter]), pool = useMemo(() => cadPool(part), [part]), has = useMemo(() => { const l = cutCad(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} /><select aria-label="What it needs" className={`fl-input ${need ? 'is-on' : ''}`} value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</select></>;

@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, 
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, isWeek, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, weekEnd } from '../../lib/quality';
+import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, isWeek, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, weekEnd, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import type { LineOption } from '../production/EntryPanel';
@@ -28,7 +28,7 @@ export default function QualityWorkspace() { return <Shell title="Garments Quali
 function Workspace() {
   const { show: toast } = useToast();
   const [data, setData] = useState<QualityData | null>(null), [audits, setAudits] = useState<AuditLine[] | null>(null), [error, setError] = useState('');
-  const [period, setPeriod] = useState<Period>('7'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [tab, setTab] = useState<Tab>('lines');
+  const [period, setPeriod] = useState<Period>('7'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter), [tab, setTab] = useState<Tab>('lines');
   const [panel, setPanel] = useState<Panel | null>(null), [lines, setLines] = useState<LineOption[]>([]), [roles, setRoles] = useState<string[]>([]);
 
   const asked = useRef(0);

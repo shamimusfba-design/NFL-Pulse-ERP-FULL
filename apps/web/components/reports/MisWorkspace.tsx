@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { behind, cutDesks, cutPeople, Desk, deskTone, EntryData, NO_PICK, Person, State, stateOf, STATE_NAME } from '../../lib/entry-status';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { group } from '../../lib/ie';
-import { NO_FILTER, QualityFilter, Tone } from '../../lib/quality';
+import { QualityFilter, Tone, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { LoadError, Tabs, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -20,7 +20,7 @@ const idle = (d: Desk) => (d.idleDays === null ? 'Never' : d.idleDays === 0 ? 'T
 
 /** Which department enters its data and which does not. */
 export default function MisWorkspace() {
-  const router = useRouter(), [data, setData] = useState<EntryData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<'board' | 'desks' | 'people'>('board'), [filter, setFilter] = useState<QualityFilter>(NO_FILTER);
+  const router = useRouter(), [data, setData] = useState<EntryData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<'board' | 'desks' | 'people'>('board'), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const load = useCallback(async () => { try { const d = await api('/management/reports/entry-status'); if (!Array.isArray(d?.people)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
   // The shared filter bar: "floor" is the section here and "line" is the state.

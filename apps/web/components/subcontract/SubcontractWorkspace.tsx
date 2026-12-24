@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { OrderRow } from '../../lib/outside';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools, useLists } from '../fabric/kit';
@@ -39,7 +39,7 @@ export default function SubcontractWorkspace() {
 function Workspace() {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ list: '/planning/subcontract' });
-  const [tab, setTab] = useState('ALL'), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [party, setParty] = useState('');
+  const [tab, setTab] = useState('ALL'), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState('');
   const all = useMemo<Row[]>(() => data.list?.rows || [], [data.list]);
   const found = useMemo(() => filterQuality(all, filter).filter((r) => !party || same(r.vendorName, party)), [all, filter, party]);
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;

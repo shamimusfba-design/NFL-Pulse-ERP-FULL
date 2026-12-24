@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byDay, byFloor, Change, counted, group, IeData, join, Joined, newJobs, showPct, Slice, Stop, ToDo, toDo, topReasons, toneOf, totals } from '../../lib/ie';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
@@ -31,7 +31,7 @@ export default function IeWorkspace({ tab = 'lines' }: { tab?: FloorTab }) { ret
 function Workspace({ start }: { start: FloorTab }) {
   const { show: toast } = useToast();
   const [data, setData] = useState<IeData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<FloorTab>(start), [roles, setRoles] = useState<string[]>([]), [panel, setPanel] = useState<Panel | null>(null);
-  const [period, setPeriod] = useState<Period>(start === 'days' || start === 'stops' || start === 'changes' ? 'month' : 'today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(NO_FILTER);
+  const [period, setPeriod] = useState<Period>(start === 'days' || start === 'stops' || start === 'changes' ? 'month' : 'today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter);
 
   const asked = useRef(0);
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'tomorrow' ? [todayDhaka(1), todayDhaka(1)] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];

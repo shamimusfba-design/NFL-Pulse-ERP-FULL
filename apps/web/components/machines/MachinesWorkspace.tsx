@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { addDays, Breakdown, breakReport, By, Change, changes, cutMachines, isOpen, MachineData, minutes, moveText, placeOf, Report, since, spent, stateOf, totals, TypeRow, typeRows, typeTone, waited } from '../../lib/machines';
 import { monthName } from '../../lib/merch';
-import { choices, isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
+import { choices, isFiltered, QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -25,7 +25,7 @@ const STATE: StatusMap = { WAITING: ['Waiting', 'red'], REPAIR: ['In repair', 'a
 
 export default function MachinesWorkspace() { return <Shell title="Machine Engineering"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(NO_FILTER);
+  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const load = useCallback(async () => { try { const x = await api('/maintenance/board'); if (!Array.isArray(x?.types)) throw new Error('The ERP server is not connected'); setData(x); setNow(Date.now()); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
   const all = useMemo(() => (data ? typeRows(data, today) : []), [data, today]), shown = useMemo(() => (data ? cutMachines(data, all, filter) : { types: [], plans: [], breakdowns: [] }), [data, all, filter]), moves = useMemo(() => changes(data?.plans || [], today).filter((m) => shown.plans.some((p) => p.styleId === m.id)), [data, shown, today]);

@@ -53,6 +53,8 @@
     "test:samples": "tsx --test src/samples/schedule.rules.spec.ts",
     "test:desk:db": "DESK_DB_TEST=1 tsx --test src/merch/desk.db.spec.ts",
     "test:hr": "tsx --test src/hr/hr.rules.spec.ts",
+    "test:tasks": "tsx --test src/tasks/tasks.rules.spec.ts",
+    "test:tasks:db": "TASKS_DB_TEST=1 tsx --test src/tasks/tasks.db.spec.ts",
     "test:settings:db": "SETTINGS_DB_TEST=1 tsx --test src/settings/settings.db.spec.ts",
     "test:hr:db": "HR_DB_TEST=1 tsx --test src/hr/hr.db.spec.ts",
     "test:ie": "tsx --test src/ie/floor.rules.spec.ts src/ie/excel.rules.spec.ts",

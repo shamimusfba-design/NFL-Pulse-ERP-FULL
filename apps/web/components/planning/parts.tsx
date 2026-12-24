@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { JobState, PlanData, planSteps, PlanRow, STEP_NAME, stepTone, toShip } from '../../lib/planning';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { Facts, SidePanel, StatusMap, Text } from '../fabric/kit';
 import { Button } from '../ui';
 import '../cutting/cutting.css';
@@ -25,7 +25,7 @@ export function usePlan() {
 
 /** The filters of the planning screens: search, shipment week, merchandiser, buyer and floor. The choices follow each other. */
 export function useJobFilter<T extends Filterable>(rows: T[], floors = true) {
-  const [filter, setFilter] = useState<QualityFilter>(NO_FILTER), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
+  const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
   const select = (f: 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[f] ? 'is-on' : ''}`} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
   const selects = <>{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);

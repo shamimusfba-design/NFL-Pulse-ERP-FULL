@@ -23,6 +23,8 @@ export const isWeek = (w: string) => w !== NO_DATE;
 
 export type QualityFilter = { week: string; mr: string; buyer: string; floor: string; line: string; q: string };
 export const NO_FILTER: QualityFilter = { week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
+/** Filter of a page that was opened from a task or a link with ?q=48000. */
+export const startFilter = (): QualityFilter => ({ ...NO_FILTER, q: typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('q') || '').slice(0, 80) });
 export const isFiltered = (f: QualityFilter) => Object.values(f).some(Boolean);
 export type Filterable = Partial<Job> & { floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
 const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };

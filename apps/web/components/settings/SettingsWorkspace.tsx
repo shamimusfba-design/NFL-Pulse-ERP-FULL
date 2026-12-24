@@ -14,7 +14,7 @@ import './settings.css';
 type Tab = 'MINE' | 'LIMITS' | 'HISTORY';
 type Saved = { can: boolean; values: Limits; changed: Partial<Record<LimitKey, { by: string | null; at: string }>> };
 const GROUPS = [...new Set(LIMIT_KEYS.map((k) => LIMITS[k][0]))];
-const COLOURS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#16a34a', '#db2777', '#0891b2', '#ea580c', '#64748b'];
+const COLOURS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#16a34a', '#db2777', '#0891b2', '#ea580c', '#be123c', '#64748b'];
 /** Settings that have a page of their own. */
 const OTHERS: [string, string][] = [['Quality', '/quality'], ['IE', '/modules/ie-overview'], ['Users', '/modules/admin-access'], ['Lines, buyers, lists', '/modules/masters']];
 

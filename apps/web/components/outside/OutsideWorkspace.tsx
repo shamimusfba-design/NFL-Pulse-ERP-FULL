@@ -6,7 +6,7 @@ import { daysSince, group, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, rejectPct, stateOf } from '../../lib/outside';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel } from '../production/EntryPanel';
@@ -35,7 +35,7 @@ export default function OutsideWorkspace({ kind }: { kind: 'PRINT' | 'EMB' }) { 
 function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
   const { show: toast } = useToast(), k = KIND[kind];
   const [data, setData] = useState<OutsideData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [party, setParty] = useState('');
+  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState('');
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const asked = useRef(0), withEntries = tab === 'entries';
   const load = useCallback(async () => {

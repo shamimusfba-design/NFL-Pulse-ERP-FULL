@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { byDay, bySewingLine, byTable, CuttingData, daysSince, fabricUse, Flow, group, infoOf, Job, join, Joined, Loose, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Pick, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
@@ -35,7 +35,7 @@ export default function CuttingWorkspace({ tab = 'board' }: { tab?: CuttingTab }
 function Workspace({ start }: { start: CuttingTab }) {
   const { show: toast } = useToast();
   const [data, setData] = useState<CuttingData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<CuttingTab>(start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [planFrom, setPlanFrom] = useState(todayDhaka()), [kind, setKind] = useState<Kind>('CUT'), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [table, setTable] = useState<string | null>(null);
+  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [planFrom, setPlanFrom] = useState(todayDhaka()), [kind, setKind] = useState<Kind>('CUT'), [filter, setFilter] = useState<QualityFilter>(startFilter), [table, setTable] = useState<string | null>(null);
 
   const [from, to] = tab === 'plan' ? [planFrom, shift(planFrom, 6)] : period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const asked = useRef(0), withEntries = tab === 'entries';

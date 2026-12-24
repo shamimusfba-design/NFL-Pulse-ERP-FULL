@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate } from '../../lib/format';
-import { NO_FILTER, QualityFilter } from '../../lib/quality';
+import { QualityFilter, startFilter } from '../../lib/quality';
 import { arrivals, cutYarn, isOpen, KnitRow, Lot, Outside, Pipe, slotOf, sum, toIssue, YarnBy, yarnChoices, YarnCount, YarnData, YarnMove, YarnReport, yarnReport } from '../../lib/yarn';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -34,7 +34,7 @@ export default function YarnWorkspace({ view }: { view: View }) {
 
 function Workspace({ view }: { view: View }) {
   const { show } = useToast(), store = view === 'store', desk = useDeskPeriod<YarnData>('/yarn/desk', (d) => Array.isArray(d?.counts) && Array.isArray(d?.moves)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(NO_FILTER);
+  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const cut = useMemo(() => (data ? cutYarn(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? yarnChoices(data) : []), [data]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), can = data?.can;
   const bar = <Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Yarn count', 'All counts']]} />;

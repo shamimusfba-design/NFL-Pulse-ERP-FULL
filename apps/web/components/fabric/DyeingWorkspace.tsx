@@ -3,7 +3,7 @@ import { displayJobNo } from '../../lib/display';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card as BatchCard, cutLines, dyeChoices, EntryRow, flowOf, isDyed, isOpen, Line, linesOf, within } from '../../lib/dyeing';
 import { fmtDate } from '../../lib/format';
-import { isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, weekOf } from '../../lib/quality';
+import { isFiltered, isWeek, QualityFilter, weekEnd, weekOf, startFilter } from '../../lib/quality';
 import DyeBoard, { noDip, readyKg } from '../dyeing/DyeBoard';
 import { CapacityPanel, DyeReport, Entries, EntryDetail, ENTRY_NAME, ImportPanel } from '../dyeing/DyeLists';
 import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
@@ -46,7 +46,7 @@ const COLUMNS: GridColumn<Line>[] = [text('buyer', 'Buyer', 105), text('job', 'J
 const WO_COLUMNS: GridColumn<Row>[] = [text('job', 'Job', 150), text('no', 'Work order', 130), date('at', 'Date'), text('fac', 'Factory', 130), text('proc', 'Process', 170, (r) => (r.proc || []).map((p: string) => PROCESSES.find(([k]) => k === p)?.[1] || p).join(', ')), { key: 'lines', header: 'Colours', width: 85, numeric: true, value: (r) => (r.rows || []).length }, num('kg', 'Quantity', (r) => N(r.kg)), stat('st', 'Status', WO, 150)];
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), period = usePeriod(), boot = desk.boot as any, { load } = desk;
-  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const close = useCallback(() => setOpen(null), []);
   const done = (t: string) => { show(t); setOpen(null); }, reload = async (t: string) => { done(t); await load(); };

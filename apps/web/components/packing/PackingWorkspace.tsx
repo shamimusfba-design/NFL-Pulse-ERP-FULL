@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { audited, By, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
-import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
+import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter } from '../../lib/quality';
 import { Facts, Kpis, LoadError, Pick, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
@@ -42,7 +42,7 @@ export default function PackingWorkspace({ desk }: { desk: Desk }) { return <She
 function Workspace({ desk }: { desk: Desk }) {
   const { show: toast } = useToast(), def = DESK[desk], ship = desk === 'shipment', asked = useRef(0);
   const [data, setData] = useState<PackData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(NO_FILTER);
+  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const withEntries = tab === 'entries', steps = def.entry.join(',');
   const load = useCallback(async () => {

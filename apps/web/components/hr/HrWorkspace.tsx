@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { By, cutHr, Dept, HrData, HrDay, Paper, paperState, PointRow, Report, report, sums } from '../../lib/hr';
 import { monthName } from '../../lib/merch';
-import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
+import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import '../management/management.css';
 import '../merch/merch.css';
@@ -22,7 +22,7 @@ const POINT: StatusMap = { OPEN: ['Open', 'amber'], LATE: ['Late', 'red'], DONE:
 
 export default function HrWorkspace() { return <Shell title="HR, Admin & Compliance"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), { data, error, load, label, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [open, setOpen] = useState<Open | null>(null);
+  const { show } = useToast(), { data, error, load, label, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null);
   const shown = useMemo(() => (data ? cutHr(data, filter) : null), [data, filter]);
   if (!data || !shown) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const inPeriod = shown.days.filter((x) => x.date >= data.from && x.date <= data.to), all = sums(inPeriod), close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, changed = (t: string) => { show(t); load(); };

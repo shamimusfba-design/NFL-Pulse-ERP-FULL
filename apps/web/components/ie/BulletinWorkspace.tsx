@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { balance, Bulletin, Operation, showPct } from '../../lib/ie';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -21,7 +21,7 @@ export default function BulletinWorkspace() { return <Shell title="IE Bulletin">
 
 function Workspace() {
   const { show: toast } = useToast();
-  const [rows, setRows] = useState<Bulletin[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('open'), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [open, setOpen] = useState<Bulletin | null>(null), [excel, setExcel] = useState(false), [ie, setIe] = useState(false);
+  const [rows, setRows] = useState<Bulletin[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('open'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Bulletin | null>(null), [excel, setExcel] = useState(false), [ie, setIe] = useState(false);
   const load = useCallback(async () => { try { const r = await api('/ie-bulletins'); if (!Array.isArray(r)) throw new Error('The ERP server is not connected'); setRows(r); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); api('/auth/me').then((u) => setIe((u?.user?.roles || []).some((r: string) => ['ADMIN', 'IE'].includes(r)))).catch(() => {}); }, [load]);
   useEffect(() => { const q = new URLSearchParams(window.location.search).get('job'); if (q) { setFilter((f) => ({ ...f, q })); setTab('all'); } }, []);

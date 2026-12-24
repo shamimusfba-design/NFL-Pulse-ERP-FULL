@@ -31,6 +31,8 @@ export const LIMITS = {
   absentRed: ['HR', 'Absent is red from', '%', 8, 0, 100],
   otHours: ['HR', 'Overtime of one person is red above', 'hours a day', 2, 0, 12],
   licenceDays: ['HR', 'Licence shows as due before its end by', 'days', 60, 1, 365],
+  taskAmber: ['Tasks', 'Task without a date is amber after', 'days', 2, 0, 60],
+  taskRed: ['Tasks', 'Task without a date is red after', 'days', 5, 0, 90],
   dailyBehind: ['Entry status', 'Department with daily work is behind after', 'days', 2, 1, 30],
   otherBehind: ['Entry status', 'Other departments are behind after', 'days', 7, 1, 90],
 } satisfies Record<string, Def>;
@@ -46,7 +48,7 @@ export function setLimits(own: Partial<Record<string, number>>) {
   return changed;
 }
 /** The second must not be smaller than the first. */
-const ORDER: [LimitKey, LimitKey][] = [['shipRed', 'shipAmber'], ['inputRed', 'inputAmber'], ['lineAmber', 'lineGreen'], ['absentAmber', 'absentRed']];
+const ORDER: [LimitKey, LimitKey][] = [['shipRed', 'shipAmber'], ['inputRed', 'inputAmber'], ['lineAmber', 'lineGreen'], ['absentAmber', 'absentRed'], ['taskAmber', 'taskRed']];
 export function limitsProblem(v: Limits): string | null {
   for (const k of LIMIT_KEYS) { const [, label, unit, , min, max] = LIMITS[k]; if (typeof v[k] !== 'number' || !Number.isFinite(v[k]) || v[k] < min || v[k] > max) return `${label}: write ${min} to ${max} ${unit}`; }
   for (const [a, b] of ORDER) if (v[a] > v[b]) return `"${LIMITS[a][1]}" cannot be more than "${LIMITS[b][1]}"`;

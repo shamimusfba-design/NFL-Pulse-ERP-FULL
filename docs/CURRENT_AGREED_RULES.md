@@ -278,8 +278,15 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Tables: `HrAttendance`, `ComplianceRecord`, `ComplianceFinding`; code in `src/hr`, `lib/hr.ts`. Everyone reads, role `HR` writes.
 
 ## Settings: limits and display (2026-12-24)
-- The numbers called "assumed" in this document that decide colours, lists and limits are on Settings → Rules and limits: 31 of them, from the ship-date colours to absence. Everyone reads them; Management and the administrator change them. Quality and IE keep their own settings on their own pages.
+- The numbers called "assumed" in this document that decide colours, lists and limits are on Settings → Rules and limits: 33 of them, from the ship-date colours to absence. Everyone reads them; Management and the administrator change them. Quality and IE keep their own settings on their own pages.
 - `apps/web/lib/limits.ts` holds names, units, defaults and borders; `apps/api/src/settings/limits.ts` is the same file and a test compares them. New code reads `LIMIT.x` when it needs the number, never a constant of its own.
 - Only a value that differs from the default is stored (`FactoryLimit`). A page asks for the limits when it opens, at most every five minutes; the server reads them at start and with each request for them.
 - Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
 - Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
+
+## Tasks (2026-12-24)
+- My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
+- A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
+- Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
+- Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.
+- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens).

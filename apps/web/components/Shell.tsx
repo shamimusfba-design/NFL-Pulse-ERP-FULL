@@ -470,18 +470,9 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
 
   // Fetch pending tasks count (only logged-in user's own pending work)
   useEffect(() => {
-    api('/tasks/my')
-      .then((data: any) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const pending = data.filter((t: any) => t.status === 'PENDING' || !t.status).length;
-          setPendingTasksCount(pending);
-        } else {
-          setPendingTasksCount(0);
-        }
-      })
-      .catch(() => {
-        setPendingTasksCount(0);
-      });
+    let on = true;
+    api('/tasks/count').then((r: any) => (typeof r?.open === 'number' ? r.open : api('/tasks/my').then((l: any) => (Array.isArray(l) ? l.length : 0)))).catch(() => 0).then((n: number) => { if (on) setPendingTasksCount(n); });
+    return () => { on = false; };
   }, [pathname]);
 
   // Live debounce search

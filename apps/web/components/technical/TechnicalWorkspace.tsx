@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { monthName } from '../../lib/merch';
-import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
+import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { By, byDue, cutTech, due, isHeld, isLate, latePoints, Need, NEED, needs, NEEDS, openPoints, pace, problemReport, Report, sewSoon, stageOf, TechRow, techPool, techReport, techTone } from '../../lib/technical';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Tabs, Tools } from '../fabric/kit';
@@ -24,7 +24,7 @@ type Tab = 'board' | 'jobs' | 'report';
 
 export default function TechnicalWorkspace() { return <Shell title="Technical"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), today = todayDhaka(), [rows, setRows] = useState<TechRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<TechRow | null>(null), [filter, setF] = useState<QualityFilter>(NO_FILTER), [need, setNeed] = useState<Need | ''>('');
+  const { show } = useToast(), today = todayDhaka(), [rows, setRows] = useState<TechRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<TechRow | null>(null), [filter, setF] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
   const load = useCallback(async () => { try { const x = await api('/technical/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setRows(x.rows); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const all = rows || NONE, setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); }, part = useMemo(() => (need ? all.filter((r) => needs(r, need, today)) : all), [all, need, today]), shown = useMemo(() => cutTech(part, filter), [part, filter]), pool = useMemo(() => techPool(part), [part]), has = useMemo(() => { const l = cutTech(all, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [all, filter, need, today]);

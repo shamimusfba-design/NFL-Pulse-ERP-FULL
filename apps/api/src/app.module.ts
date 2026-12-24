@@ -6,7 +6,7 @@ import { HealthController } from './health';
 import { MastersController } from './masters';
 import { OrdersController } from './orders';
 import { PrismaService } from './prisma.service';
-import { TasksController } from './tasks';
+import { TasksController } from './tasks/tasks.controller';
 import { DomainController } from './domain/domain.controller';
 import { OrderImportController } from './order-import/order-import.controller';
 import { OrderImportService } from './order-import/order-import.service';
