@@ -1,0 +1,45 @@
+# Free online test site: open the ERP from a phone while it is being built. Not for real factory data.
+# Set-up: online-test/README.md. The database is a free PostgreSQL at neon.com.
+services:
+  - type: web
+    name: nfl-erp-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run prisma:generate -w @nfl/api && npm run build -w @nfl/api && node online-test/setup.mjs
+    # The free plan has 512 MB of memory
+    startCommand: cd apps/api && node --max-old-space-size=320 dist/src/main.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: API_PORT
+        value: 10000
+      - key: API_PUBLIC_URL
+        value: ""
+      - key: DATABASE_URL
+        sync: false
+      - key: SEED_PASSWORD
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+
+  - type: web
+    name: nfl-erp-test
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build && cp -r apps/web/public apps/web/.next/standalone/apps/web/ && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
+    # The first call wakes the API, which sleeps when nobody uses the site
+    startCommand: (curl -s "$NEST_API_URL/api/health" > /dev/null &) ; HOSTNAME=0.0.0.0 node --max-old-space-size=350 apps/web/.next/standalone/apps/web/server.js
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: NEST_API_URL
+        fromService:
+          name: nfl-erp-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

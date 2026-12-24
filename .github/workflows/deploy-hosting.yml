@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22 # the Firebase tool refuses Node 20
 
       - name: Install dependencies
         run: npm ci || npm install --legacy-peer-deps --no-audit --no-fund
