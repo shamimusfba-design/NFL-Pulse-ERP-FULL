@@ -6,6 +6,7 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { TechnicalController } from '../technical/technical.controller';
 import { BulkMerchController } from './bulk-merch.controller';
 import { PlanningApprovalsController } from '../planning-approvals/planning-approvals.controller';
 
@@ -16,7 +17,8 @@ function fakeDb() {
     purchaseOrders: [{ ccd: new Date('2026-12-15T00:00:00Z'), breakdowns: [] }], breakdowns: [{ color: 'Black' }, { color: 'Cloud Dancer' }],
     merchSteps: [] as any[], labDips: [] as any[], trimsChecklist: null as any,
   };
-  const tasks: any[] = [], audits: any[] = [], knitJobs: any[] = [];
+  const tasks: any[] = [], audits: any[] = [], knitJobs: any[] = [], fabricLines: any[] = [];
+  const addLines = { aggregate: async () => ({ _max: { sourceRow: null } }), createMany: async ({ data }: any) => { fabricLines.push(...data); } };
   const db: any = {
     style: {
       findUnique: async () => ({ ...style, merchSteps: style.merchSteps.map((x: any) => ({ ...x })) }),
@@ -33,7 +35,8 @@ function fakeDb() {
       update: async ({ where, data }: any) => { const r = style.merchSteps.find((x: any) => x.step === where.styleId_step.step); Object.assign(r, data); return r; },
     },
     sampleStyle: { findUnique: async () => null, findMany: async () => [], create: async ({ data }: any) => data },
-    order: { findUnique: async () => null }, // no sewing lines in this flow
+    order: { findUnique: async () => null, update: async () => null }, // no sewing lines in this flow
+    cadVersion: { findFirst: async () => null, create: async () => null },
     reuseStock: { findMany: async () => [] }, // no reuse fabric in this flow
     task: {
       create: async ({ data }: any) => { tasks.push({ ...data, status: 'PENDING' }); },
@@ -43,16 +46,17 @@ function fakeDb() {
     auditLog: { create: async ({ data }: any) => { audits.push(data); }, findMany: async () => [] },
     costSheet: { findUnique: async () => null },
     knitJob: { create: async ({ data }: any) => { knitJobs.push({ ...data, id: 'KJ' + (knitJobs.length + 1) }); return knitJobs[knitJobs.length - 1]; } },
+    user: { findUnique: async () => ({ name: 'Merch One' }) }, storeLine: addLines, dyeingLine: addLines, $executeRaw: async () => 1,
     labDip: { upsert: async ({ create, update }: any) => { const r = style.labDips.find((l: any) => l.color === create.color); if (r) Object.assign(r, update); else style.labDips.push({ ...create }); return r || create; } },
   };
   db.$transaction = async (fn: any) => fn(db);
-  return { db, style, tasks, audits, knitJobs };
+  return { db, style, tasks, audits, knitJobs, fabricLines };
 }
 const req = (id: string, roles: string[]) => ({ user: { id, name: id, roles } });
 const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH_BULK']), CAD = req('cad1', ['CAD']), IE = req('ie1', ['IE']), PLAN = req('plan1', ['PLANNING']), TECH = req('tech1', ['SAMPLE']);
 
 test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → handover → pre-production → size set → PP meeting', async () => {
-  const { db, style, tasks, audits, knitJobs } = fakeDb();
+  const { db, style, tasks, audits, knitJobs, fabricLines } = fakeDb();
   const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db);
   const st = () => Object.fromEntries(style.merchSteps.map((x: any) => [x.step, x.status]));
 
@@ -106,12 +110,14 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   assert.equal(knitJobs.length, 1); assert.equal(knitJobs[0].status, 'PENDING_PLANNING'); assert.equal(knitJobs[0].lines.length, 2);
   assert.ok(tasks.some((t) => t.title.startsWith('Plan knitting:') && t.ownerRoleCode === 'KNIT_PLANNER'));
   assert.equal(rel.release.totalFinishKg, 842);
+  // both colours now wait in dyeing and in the finished fabric store
+  assert.deepEqual(fabricLines.map((l) => [l.desk || 'DYEING', l.data.c, l.data.rb, l.data.mr]), [['FINISHED', 'Black', 421, 'Merch One'], ['FINISHED', 'Cloud Dancer', 421, 'Merch One'], ['DYEING', 'Black', 421, 'Merch One'], ['DYEING', 'Cloud Dancer', 421, 'Merch One']]);
   await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 10 }] } as any, PLAN), /Already released/);
 
   await assert.rejects(c.waivePp('S1', { reason: 'Repeat order' }, MERCH), /not allowed/);
   await c.waivePp('S1', { reason: 'Repeat order' }, req('head1', ['MERCH_HEAD']));
   assert.equal(st().FILE_HANDOVER, 'READY');
-  const departments = ['Cutting', 'Sewing / IE'];
+  const t = new TechnicalController(db), departments = ['Cutting', 'Sewing / IE'];
   await assert.rejects(c.handover('S1', { departments, documents: [] }, MERCH), /measurement sheet/);
   await assert.rejects(c.handover('S1', { departments, documents: ['MEASUREMENT'] }, MERCH), /artwork/);
   await c.handover('S1', { departments, documents: ['MEASUREMENT', 'ARTWORK'] }, MERCH);
@@ -120,15 +126,15 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   assert.equal((half as any).complete, false); assert.equal(st().PRE_PRODUCTION, 'READY');
   await c.preProduction('S1', { done: { Cutting: true, 'Sewing / IE': true } }, PLAN);
   assert.equal(st().SIZE_SET, 'READY');
-  await assert.rejects(c.ppMeeting('S1', { date: '2026-11-20' }, MERCH), /after the size set/);
-  const part = await c.sizeSet('S1', { checks: { 'Test cutting': true } }, TECH);
+  await assert.rejects(t.meeting('S1', { date: '2026-11-20' }, MERCH), /after the size set/);
+  const part = await t.sizeSet('S1', { checks: { 'Test cutting': { result: 'OK' } } }, TECH);
   assert.equal((part as any).complete, false); assert.equal(st().SIZE_SET, 'READY');
-  const checks = { 'Test cutting': true, 'Test print': true, 'Test sewing': true, Finishing: true, 'Measurement check': true };
-  await assert.rejects(c.sizeSet('S1', { checks }, TECH), /report/);
-  await c.sizeSet('S1', { checks, note: 'Fit OK' }, TECH);
+  const ok = { result: 'OK' }, checks = { 'Test cutting': ok, 'Test print': ok, 'Test sewing': ok, Finishing: ok, 'Measurement check': ok };
+  await assert.rejects(t.sizeSet('S1', { checks, finish: true }, TECH), /report/);
+  await t.sizeSet('S1', { checks, note: 'Fit OK', finish: true }, TECH);
   assert.equal(st().PP_MEETING, 'WAIT'); // thread consumption is still open
   await c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE);
-  await c.ppMeeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
+  await t.meeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
   assert.equal(st().PP_MEETING, 'DONE');
 
   const open = tasks.filter((t) => t.status === 'PENDING' && t.module === 'MERCH').map((t) => t.title); // the knitting planner's own task stays open for Knitting

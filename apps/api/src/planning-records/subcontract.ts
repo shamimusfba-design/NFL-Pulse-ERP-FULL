@@ -1,4 +1,5 @@
 import { PrismaService } from '../prisma.service';
+import { partyKey } from '../production/production.rules';
 
 /** Processes whose send and receive challans are entered on the floor. For the others the work order carries the quantities itself. */
 export const LEDGER: Record<string, { send: string; receive: string }> = {
@@ -12,7 +13,7 @@ export type SubcontractRow = {
   id: string; styleId: string; workOrderNo: string | null; vendorName: string; processType: string; orderQty: number | null; sentQty: number; receivedQty: number; rejectQty: number; balanceQty: number; toSendQty: number | null;
   sentDate: string; receivedDate: string; expectedReturnDate: string; challanNo: string; remarks: string; status: 'NOT_SENT' | 'SENT_TO_VENDOR' | 'IN_PROGRESS' | 'DELAYED' | 'COMPLETED' | 'NO_WORK_ORDER';
 };
-export const vendorKey = (v: string | null | undefined) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const vendorKey = partyKey;
 
 export function subcontractStatus(r: { workOrderNo: string | null; orderQty: number | null; sentQty: number; receivedQty: number; rejectQty: number; expectedReturnDate: string }, today: string): SubcontractRow['status'] {
   const out = r.sentQty - r.receivedQty - r.rejectQty, toSend = (r.orderQty || 0) - r.sentQty;

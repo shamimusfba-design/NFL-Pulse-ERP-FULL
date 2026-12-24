@@ -22,10 +22,10 @@ export function uiRolesOf(desk: Desk, codes: string[]) {
   return Object.entries(m).filter(([, c]) => c.some((x) => codes.includes(x))).map(([k]) => k);
 }
 export const SLICES: Record<Desk, string[]> = {
-  GREIGE: ['kdel', 'kseq', 'req', 'rseq', 'giss', 'gseq', 'reuse', 'flags', 'fseq', 'resv', 'demoSeeded'],
-  FINISHED: ['ddel', 'dseq', 'cut', 'cseq', 'ret', 'cutok', 'fre', 'flags', 'fseq', 'resv', 'demoSeeded'],
+  GREIGE: ['kdel', 'kseq', 'req', 'rseq', 'giss', 'gseq', 'reuse', 'mv', 'adj', 'racks', 'flags', 'fseq', 'resv', 'demoSeeded'],
+  FINISHED: ['ddel', 'dseq', 'cut', 'cseq', 'ret', 'cutok', 'fre', 'mv', 'adj', 'racks', 'flags', 'fseq', 'resv', 'demoSeeded'],
 };
-export const EMPTY: Record<string, unknown> = { kdel: [], req: [], giss: [], reuse: {}, flags: [], resv: [], ddel: [], cut: [], ret: [], cutok: {}, fre: {}, demoSeeded: false };
+export const EMPTY: Record<string, unknown> = { kdel: [], req: [], giss: [], reuse: {}, mv: [], adj: [], racks: null, flags: [], resv: [], ddel: [], cut: [], ret: [], cutok: {}, fre: {}, demoSeeded: false };
 export const emptyOf = (s: string) => (s.endsWith('seq') ? 0 : JSON.parse(JSON.stringify(EMPTY[s] ?? null)));
 
 export type Ctx = { desk: Desk; ui: string[]; demo: boolean; lines: Record<string, any[]>; state: Record<string, any>; today: string };
@@ -37,6 +37,70 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0
 const tri = (o: any) => num(o?.body) + num(o?.lrib) + num(o?.sj);
 const byKey = (a: any[], k: string) => new Map((a || []).map((x: any, i: number) => [String(x?.[k] ?? i), x]));
 
+/* ---------- shelves ---------- */
+export type Rack = { id: string; place: string; shelves: number; buyer?: string };
+/** The factory's own racks, until the store changes them. Finished: rack 1 to 12 and 14, and rack 13 with bays A to I, three shelves each, as written in the store's inventory. The other places have no racks: each is one spot. The same list is in the web app (shelves.ts). */
+const F_ST = [...Array.from({ length: 12 }, (_, k) => String(k + 1)), ...'ABCDEFGHI'.split('').map((b) => `13${b}`), '14'];
+export const defaultRacks = (desk: Desk): Rack[] => (desk === 'FINISHED'
+  ? [...F_ST.map((id) => ({ id, place: 'F.ST', shelves: 3 })), ...['NCL ST', 'CB', 'Tin Shed'].map((id) => ({ id, place: id, shelves: 1 }))]
+  : [['NCL Main', 'NCL-Main Building'], ['Tin Shed', 'Tin Shed'], ['Store Bldg', 'Store Building-1st']].map(([id, place]) => ({ id, place, shelves: 1 })));
+export const racksOf = (desk: Desk, s: any): Rack[] => (Array.isArray(s.racks) && s.racks.length ? s.racks : defaultRacks(desk));
+export const shelfKey = (rack: string, shelf: number) => `${rack}-S${String(shelf).padStart(2, '0')}`;
+const shelfExists = (key: string, racks: Rack[]) => { const m = /^(.+)-S(\d+)$/.exec(String(key || '')), r = m && racks.find((x) => x.id === m[1]); return Boolean(r && +m![2] >= 1 && +m![2] <= r.shelves); };
+/** A stock count checks thousands of lines against the same records, so what is added up per line is kept for that check. */
+function once<T>(make: (s: any, desk: Desk) => T) { const kept = new WeakMap<object, T>(); return (s: any, desk: Desk) => { let v = kept.get(s); if (v === undefined) { v = make(s, desk); kept.set(s, v); } return v; }; }
+/** Kg of every line on every shelf: line position → shelf → kg. */
+export function onShelves(desk: Desk, s: any) {
+  const out = new Map<number, Map<string, number>>();
+  const add = (i: number, key: unknown, kg: number) => { if (!key || !kg) return; const m = out.get(i) || new Map<string, number>(); m.set(String(key), Math.round(((m.get(String(key)) || 0) + kg) * 100) / 100); out.set(i, m); };
+  const take = (x: any, sign = -1) => { for (const f of x.from || []) add(x.i, f.k, sign * num(f.kg)); };
+  if (desk === 'GREIGE') { for (const d of s.kdel || []) if (d.st === 'Accepted' || d.st === 'QC pending') add(d.i, d.acc?.shelf, num(d.acc?.kg)); for (const x of s.giss || []) take(x); }
+  else { for (const d of s.ddel || []) if (d.st === 'Accepted') add(d.i, d.acc?.shelf, tri(d.acc)); for (const x of s.cut || []) take(x); for (const x of s.ret || []) add(x.i, x.to, num(x.kg)); }
+  for (const x of s.mv || []) { add(x.i, x.from, -num(x.kg)); add(x.i, x.to, num(x.kg)); }
+  for (const x of s.adj || []) take(x, 1);
+  return out;
+}
+const shelvesOf = once((s, desk) => onShelves(desk, s));
+const perLine = once((s) => { const m = new Map<number, number>(); for (const x of s.adj || []) m.set(x.i, (m.get(x.i) || 0) + num(x.kg)); return m; });
+const adjusted = (i: number, c: Ctx) => perLine(c.state, c.desk).get(i) || 0;
+/** Fabric that is physically in the store: also what is on QC hold or kept for reuse. */
+export function physical(i: number, c: Ctx) {
+  const s = c.state;
+  if (c.desk === 'FINISHED') return finishedStock(i, c) + num(s.fre?.[i]?.kg);
+  const qc = (s.kdel || []).filter((d: any) => d.i === i && d.st === 'QC pending').reduce((a: number, d: any) => a + num(d.acc?.kg), 0);
+  return greigeAvail(i, c) + qc + (s.reuse?.[i]?.st === 'In reuse' ? num(s.reuse[i].kg) : 0);
+}
+/** No shelf below zero, and never more on the shelves than the line has in the store. */
+function checkShelves(i: number, c: Ctx, errs: string[]) {
+  const m = shelvesOf(c.state, c.desk).get(i); if (!m) return;
+  let placed = 0;
+  for (const [k, v] of m) { placed += v; if (v < -0.5) errs.push(`Shelf ${k} does not have that much of this fabric`); }
+  if (placed > Math.max(0, physical(i, c)) + 0.5) errs.push('Choose the shelf the fabric is taken from');
+}
+const takes = (x: any, kg: number, racks: Rack[], errs: string[]) => {
+  if (x.from === undefined) return;
+  if (!Array.isArray(x.from) || x.from.some((f: any) => !f || !shelfExists(f.k, racks) || !Number.isFinite(f.kg))) { errs.push('Unknown shelf'); return; }
+  if (Math.abs(x.from.reduce((a: number, f: any) => a + num(f.kg), 0)) > Math.abs(kg) + 0.5) errs.push('More taken from the shelves than issued');
+};
+/** A wrong entry is not changed: a second one with the same figures below zero takes it back, once and with a reason. */
+function isReversal(x: any, all: any[], errs: string[], kgOf: (r: any) => number) {
+  if (!x.rev) return false;
+  const was = all.find((r) => r.no === x.rev && !r.rev);
+  if (!was) errs.push(`${x.rev} was not found`);
+  else if (was.i !== x.i || Math.abs(kgOf(was) + kgOf(x)) > 0.01) errs.push(`Cancelling ${x.rev} must take back the same quantity`);
+  if (all.filter((r) => r.rev === x.rev).length > 1) errs.push(`${x.rev} is already cancelled`);
+  if (!String(x.why || '').trim()) errs.push('Write why it is cancelled');
+  return true;
+}
+
+/** The day of the figures: the loaded report, or the last entry when that is newer. */
+export function asOfDay(report: string, s: any, today: string) {
+  let last = report;
+  const see = (d: unknown) => { if (typeof d === 'string' && d > last && d <= today) last = d; };
+  for (const k of ['kdel', 'giss', 'ddel', 'cut', 'ret', 'mv', 'adj']) for (const x of s[k] || []) if (!x.demo) { see(x.d); see(x.acc?.d); }
+  return last;
+}
+
 /* ---------- stock (same formulas as the pages) ---------- */
 export function greigeAvail(i: number, c: Ctx) {
   const r = c.lines.G[i] || {}, s = c.state;
@@ -45,7 +109,7 @@ export function greigeAvail(i: number, c: Ctx) {
   const qc = acc.filter((d: any) => d.st === 'QC pending').reduce((a: number, d: any) => a + num(d.acc?.kg), 0);
   const iss = num(r.iq) + (s.giss || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + num(x.kg), 0);
   const reuse = s.reuse?.[i]?.st === 'In reuse' ? num(s.reuse[i].kg) : 0;
-  return recv - iss - qc - reuse;
+  return recv - iss - qc - reuse + adjusted(i, c);
 }
 export function finishedStock(i: number, c: Ctx) {
   const r = c.lines.F[i] || {}, s = c.state;
@@ -53,7 +117,7 @@ export function finishedStock(i: number, c: Ctx) {
   const cut = (s.cut || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + tri(x), 0);
   const ret = (s.ret || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + num(x.kg), 0);
   const fre = s.fre?.[i] ? num(s.fre[i].kg) : 0;
-  return recv - cut + ret - fre;
+  return recv - cut + ret - fre + adjusted(i, c);
 }
 function reuseKg(rid: string, c: Ctx) {
   const k = +rid.slice(1);
@@ -95,12 +159,22 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
         continue;
       }
       if (same(was, d)) continue;
-      const keep = (x: any) => ({ ...x, st: 0, acc: 0, qc: 0, rej: 0 });
+      const keep = (x: any) => ({ ...x, st: 0, acc: 0, qc: 0, rej: 0, undo: 0 });
       if (!same(keep(was), keep(d))) { errs.push(`Challan ${d.ch}: only the receipt can change`); continue; }
-      if (was.st === 'Pending' && ['Accepted', 'QC pending', 'Rejected'].includes(d.st)) {
+      if (was.st === 'Pending' && d.st === 'Cancelled') {
+        if (!has(c, [from])) errs.push(`${from} cancels its own challan`);
+        if (!String(d.rej || '').trim()) errs.push('Write why the challan is cancelled');
+      } else if (['Accepted', 'QC pending'].includes(was.st) && d.st === 'Pending') {
+        // A wrong receipt goes back to waiting and is received again.
+        if (!has(c, [store])) errs.push(`${store} corrects receipts`);
+        if (d.acc || !String(d.undo?.why || '').trim()) errs.push('Write why the receipt is taken back');
+        if (physical(d.i, c) < -0.5) errs.push('This fabric has already been given out');
+        checkShelves(d.i, c, errs);
+      } else if (was.st === 'Pending' && ['Accepted', 'QC pending', 'Rejected'].includes(d.st)) {
         if (!has(c, [store])) errs.push(`${store} accepts receipts`);
         if (d.st === 'Rejected') { if (!String(d.rej || '').trim()) errs.push('Write why the challan is rejected'); }
         else if (!((slice === 'kdel' ? num(d.acc?.kg) : tri(d.acc)) > 0)) errs.push('Enter the weighed kg');
+        if (d.acc?.shelf && !shelfExists(d.acc.shelf, racksOf(c.desk, c.state))) errs.push('Unknown shelf');
         if (slice === 'kdel' && d.st === 'Accepted' && d.src !== 'NFL') errs.push('Subcontract knitting goes to QC before stock');
         if (slice === 'kdel' && d.st === 'QC pending' && d.src === 'NFL') errs.push('Own (NFL) knitting needs no QC');
       } else if (slice === 'kdel' && was.st === 'QC pending' && ['Accepted', 'Rejected'].includes(d.st)) {
@@ -129,9 +203,10 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
         continue;
       }
       if (same(was, q)) continue;
-      if (!same({ ...was, st: 0, closed: 0 }, { ...q, st: 0, closed: 0 }) || was.st !== 'Open') { errs.push(`${q.no}: only an open request can be closed`); continue; }
+      if (!same({ ...was, st: 0, closed: 0 }, { ...q, st: 0, closed: 0 }) || !(was.st === 'Open' || (was.st === 'Done' && q.st === 'Open'))) { errs.push(`${q.no}: only an open request can be closed`); continue; }
       if (q.st === 'Closed' && !has(c, [store])) errs.push(`${store} closes requests`);
       if (q.st === 'Done' && !has(c, [store])) errs.push(`${store} delivers`);
+      if (q.st === 'Open' && !has(c, [store])) errs.push(`${store} opens a request again`);
     }
     for (const [, was] of o) if (!n.has(String(was.id)) && !(was.demo && (has(c, [store]) || c.demo))) errs.push('Requests cannot be deleted');
     return [...new Set(errs)];
@@ -139,7 +214,9 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
   if (slice === 'giss') {
     for (const x of appendOnly('Delivery', oldD || [], newD || [], c, errs)) {
       if (!ownOrDemo([store], x)) errs.push(`${store} delivers greige`);
-      if (!(num(x.kg) > 0)) errs.push('Enter the kg');
+      const back = isReversal(x, c.state.giss || [], errs, (r) => num(r.kg));
+      if (!back && !(num(x.kg) > 0)) errs.push('Enter the kg');
+      takes(x, num(x.kg), racksOf(c.desk, c.state), errs); checkShelves(x.i, c, errs);
       const q = (c.state.req || []).find((r: any) => r.id === x.req);
       if (!q) { errs.push('Delivery must be against a request'); continue; }
       const done = (c.state.giss || []).filter((g: any) => g.req === q.id).reduce((a: number, g: any) => a + num(g.kg), 0);
@@ -165,13 +242,14 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
     for (const x of appendOnly('Cutting issue', oldD || [], newD || [], c, errs)) {
       if (!ownOrDemo([store], x)) errs.push(`${store} issues fabric`);
       if (!String(x.lot || '').trim()) errs.push('Enter the cutting lot no');
-      if (!(tri(x) > 0)) errs.push('Enter the qty');
+      if (!isReversal(x, c.state.cut || [], errs, tri) && !(tri(x) > 0)) errs.push('Enter the qty');
+      takes(x, tri(x), racksOf(c.desk, c.state), errs); checkShelves(x.i, c, errs);
       if (okLine(x.i, 'F', c) && finishedStock(x.i, c) < -0.5) errs.push('More than the stock');
     }
     return [...new Set(errs)];
   }
   if (slice === 'ret') {
-    for (const x of appendOnly('Return', oldD || [], newD || [], c, errs)) { if (!has(c, ['Cutting'])) errs.push('Cutting returns fabric'); if (!(num(x.kg) > 0)) errs.push('Enter the kg'); }
+    for (const x of appendOnly('Return', oldD || [], newD || [], c, errs)) { if (!has(c, ['Cutting'])) errs.push('Cutting returns fabric'); if (!(num(x.kg) > 0)) errs.push('Enter the kg'); if (x.to && !shelfExists(x.to, racksOf(c.desk, c.state))) errs.push('Unknown shelf'); }
     return [...new Set(errs)];
   }
   if (slice === 'cutok') {
@@ -194,6 +272,48 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
       if (finishedStock(+k, c) < -0.5) errs.push('More than the stock');
     }
     for (const k of Object.keys(oldD || {})) if (!(k in (newD || {}))) errs.push('Reuse records cannot be removed');
+    return [...new Set(errs)];
+  }
+
+  // ---- both: shelves, stock count, layout ----
+  if (slice === 'mv') {
+    const kind = c.desk === 'GREIGE' ? 'G' : 'F', racks = racksOf(c.desk, c.state);
+    for (const x of appendOnly('Shelf', oldD || [], newD || [], c, errs)) {
+      if (!has(c, [store])) errs.push(`${store} places fabric on shelves`);
+      if (!okLine(x.i, kind, c)) { errs.push('Pick the job / colour line'); continue; }
+      if (!(num(x.kg) > 0)) errs.push('Enter the kg');
+      if ((!x.from && !x.to) || x.from === x.to) errs.push('Choose the shelf');
+      if ([x.from, x.to].some((k) => k && !shelfExists(k, racks))) errs.push('Unknown shelf');
+      const placed = [...(shelvesOf(c.state, c.desk).get(x.i)?.values() || [])].reduce((a, v) => a + v, 0);
+      if (placed > physical(x.i, c) + 0.5) errs.push('More than this line has in the store');
+      else checkShelves(x.i, c, errs);
+    }
+    return [...new Set(errs)];
+  }
+  if (slice === 'adj') {
+    const kind = c.desk === 'GREIGE' ? 'G' : 'F';
+    for (const x of appendOnly('Stock count', oldD || [], newD || [], c, errs)) {
+      if (!has(c, [store])) errs.push(`${store} counts the stock`);
+      if (!okLine(x.i, kind, c)) { errs.push('Pick the job / colour line'); continue; }
+      if (!num(x.kg)) errs.push('The count is the same as the stock');
+      if (!String(x.why || '').trim()) errs.push('Write the reason');
+      takes(x, num(x.kg), racksOf(c.desk, c.state), errs);
+      if (num(x.kg) < 0 && physical(x.i, c) < -0.5) errs.push('More than the stock');
+      checkShelves(x.i, c, errs);
+    }
+    return [...new Set(errs)];
+  }
+  if (slice === 'racks') {
+    if (!has(c, [store])) return [`${store} sets the layout`];
+    if (!Array.isArray(newD) || !newD.length || newD.length > 200) return ['Add at least one rack'];
+    const ids = new Set<string>();
+    for (const r of newD) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9 ]{0,11}$/.test(String(r?.id || ''))) errs.push('A rack name is letters and numbers, 12 at most');
+      if (ids.has(r?.id)) errs.push(`Rack ${r.id} is there twice`); ids.add(r?.id);
+      if (!Number.isInteger(r?.shelves) || r.shelves < 1 || r.shelves > 40) errs.push(`Rack ${r?.id}: 1 to 40 shelves`);
+      if (!String(r?.place || '').trim()) errs.push(`Rack ${r?.id}: enter the place`);
+    }
+    for (const m of onShelves(c.desk, c.state).values()) for (const [k, v] of m) if (v > 0.5 && !shelfExists(k, newD)) errs.push(`Shelf ${k} still has fabric`);
     return [...new Set(errs)];
   }
 

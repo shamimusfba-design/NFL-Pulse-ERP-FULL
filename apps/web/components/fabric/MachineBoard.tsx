@@ -9,7 +9,7 @@ export type Plan = { today: string; machines: { id: string; dia: string; capKgDa
 const shift = (d: string, k: number) => new Date(Date.parse(d) + k * 864e5).toISOString().slice(0, 10);
 
 /** Knitting machine plan. Drag a bar to another machine or day; the server puts it in the queue and recalculates everything behind it. */
-export default function MachineBoard({ plan, onMove, onOpen }: { plan: Plan; onMove: (lineId: string, machineId: string, date: string) => void; onOpen: (l: PlanLine) => void }) {
+export default function MachineBoard({ plan, hit, locked, onMove, onOpen }: { plan: Plan; /** lines of the filter; the others are dimmed */ hit?: Set<string> | null; locked?: boolean; onMove: (lineId: string, machineId: string, date: string) => void; onOpen: (l: PlanLine) => void }) {
   const drag = useRef<{ id: string; grab: number } | null>(null);
   const [over, setOver] = useState('');
   const live = plan.lines.filter((l) => !l.hold && l.startOffset !== null);
@@ -27,7 +27,7 @@ export default function MachineBoard({ plan, onMove, onOpen }: { plan: Plan; onM
             onDragOver={(e) => { e.preventDefault(); if (over !== m.id) setOver(m.id); }} onDragLeave={() => setOver('')}
             onDrop={(e) => { e.preventDefault(); setOver(''); const d = drag.current; if (!d) return; const x = e.clientX - e.currentTarget.getBoundingClientRect().left - d.grab; onMove(d.id, m.id, shift(plan.today, Math.max(0, Math.round(x / PX)))); }}>
             {(by.get(m.id) || []).filter((l) => l.startOffset! < days).map((l) => (
-              <button type="button" key={l.lineId} draggable className={`fb-bar${l.late ? ' late' : l.position === 'RUN' ? ' run' : ''}`} style={{ left: l.startOffset! * PX, width: Math.max(10, (Math.min(days, l.endOffset!) - l.startOffset!) * PX - 2) }}
+              <button type="button" key={l.lineId} draggable={!locked} className={`fb-bar${hit && !hit.has(l.lineId) ? ' is-dim' : ''}${l.late ? ' late' : l.position === 'RUN' ? ' run' : ''}`} style={{ left: l.startOffset! * PX, width: Math.max(10, (Math.min(days, l.endOffset!) - l.startOffset!) * PX - 2) }}
                 title={`${l.jobCode} · ${l.colour} · ${kg(l.balanceKg)} kg · ${fmtDate(l.start!)} to ${fmtDate(l.finish!)}${l.late ? ` · ${l.delayDays} days late` : ''}`}
                 onDragStart={(e) => { drag.current = { id: l.lineId, grab: e.clientX - e.currentTarget.getBoundingClientRect().left }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.lineId); }}
                 onDragEnd={() => { drag.current = null; setOver(''); }} onClick={() => onOpen(l)}>{l.jobCode}<br />{l.colour}</button>

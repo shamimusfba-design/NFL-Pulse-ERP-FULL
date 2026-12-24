@@ -2,11 +2,13 @@ import { BadRequestException, Body, Controller, Get, NotFoundException, Param, P
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
+import { jobHeads } from '../production/job.heads';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, changeStep, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
 import { styleReuse } from '../reuse/reuse.controller';
+import { openFinishLines } from '../stores/fabric.link';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
@@ -52,7 +54,7 @@ export class PlanningApprovalsController {
       const styles = await this.prisma.style.findMany({
         where: { merchSteps: { some: { step: { in: DOCS }, status: { in: ['SENT', 'DONE'] } } } },
         include: STYLE_INCLUDE, take: 500,
-      });
+      }), heads = await jobHeads(this.prisma, styles.map((s) => s.id));
       for (const s of styles) {
         const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
         const row = (k: string) => s.merchSteps.find((x) => x.step === k);
@@ -62,7 +64,7 @@ export class PlanningApprovalsController {
         const waitingSince = st.FABRIC_SHEET === 'SENT' ? row('FABRIC_SHEET')?.updatedAt : st.TNA === 'SENT' ? row('TNA')?.updatedAt : (row('TNA')?.doneAt || row('FABRIC_SHEET')?.doneAt);
         out.bulk.push({
           styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, imageUrl: s.imageUrl,
-          merchandiserId: s.order.merchandiserId || s.order.createdById, shipDate: ymd(s.purchaseOrders[0]?.ccd),
+          merchandiserId: s.order.merchandiserId || s.order.createdById, merchandiser: heads.get(s.id)?.merchandiser || null, shipDate: heads.get(s.id)?.ccd || null,
           fabric: { status: st.FABRIC_SHEET, signedCopy: fd.signedCopy || null, finishKg: fd.finishKg ?? null, greyKg: fd.greyKg ?? null, lossPct: fd.lossPct ?? null, returned: fd.returned || null },
           tna: { status: st.TNA, generated: !!td.rows, signedCopy: td.signedCopy || null, returned: td.returned || null },
           descriptions: { item: s.planningItemDesc, printEmbType: s.printEmbType, printEmb: s.printEmbDesc, missing: flags.descMissing },
@@ -157,6 +159,7 @@ export class PlanningApprovalsController {
         shipDate: s.purchaseOrders[0]?.ccd || null, taClose: knitEnd ? new Date(knitEnd) : null, approvedAt: new Date(), status: 'PENDING_PLANNING',
         lines: toJson(lines.map((l) => ({ colour: l.colour, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, colourCode: l.colourCode, finishKg: l.finishKg }))), createdById: a.id,
       } });
+      await openFinishLines(tx, { knitJobId: job.id, job: job.jobCode, buyer: job.buyer, style: job.style, merchandiser: s.order.merchandiserId ? (await tx.user.findUnique({ where: { id: s.order.merchandiserId }, select: { name: true } }))?.name : null, ship: job.shipDate, dye: td.rows?.dye || null, lines });
       await tx.task.create({ data: { title: `Plan knitting: ${job.jobCode} / ${s.styleNo}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: job.id, orderId: s.orderId, ownerRoleCode: 'KNIT_PLANNER' } });
       const release = { at: new Date().toISOString(), byId: a.id, by: a.name || null, knitJobId: job.id, totalFinishKg: chk.total, lines: lines.length, warnings: chk.warnings };
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'FABRIC_SHEET' } }, data: { data: toJson({ ...fd, release }) } });

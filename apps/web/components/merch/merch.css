@@ -10,3 +10,18 @@
 .mj-sums .on{border-color:var(--nos-done);box-shadow:inset 0 0 0 1px var(--nos-done)}
 .mj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .mj-bad{color:var(--nos-balance)}
+.mj-good{color:var(--nos-done)} .mj-warn{color:var(--nos-mid)}
+.mj-under{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:var(--fs-sm)}
+.mj-sizes{width:auto;min-width:min(100%,420px)} .mj-sizes td:nth-child(2) .fl-input{min-width:96px} .mj-sizes td .fl-num,.mj-sizes th .fl-input{width:76px;padding:6px}
+.mj-pos td:first-child .fl-input{min-width:120px} .mj-pos td:nth-child(2) .fl-input{min-width:86px} .mj-pos td:nth-child(4) .fl-input{min-width:110px}
+/* Order entry */
+.oe-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px} .oe-head .spacer{flex:1} .oe-head .fl-f{flex:0 1 190px} .oe-head .fl-f:has([inputmode=numeric]){flex-basis:130px} .oe-head .fl-f:has([maxlength="6"]){flex-basis:80px}
+.oe-job{display:flex;flex-direction:column;padding:4px 12px;border-left:3px solid var(--nos-required);position:relative} .oe-job small{color:var(--nos-ink-2);font-size:var(--fs-xs)} .oe-job b{font-size:var(--fs-lg,18px);color:var(--nos-ink);font-variant-numeric:tabular-nums}
+.oe-files{margin:10px 0 0;color:var(--nos-ink-2);font-size:var(--fs-sm)}
+.oe-style{display:grid;grid-template-columns:minmax(140px,220px) minmax(160px,1fr) minmax(120px,200px) auto;gap:12px;align-items:end;margin-bottom:12px}
+.oe-two{display:grid;grid-template-columns:minmax(480px,5fr) minmax(0,7fr);gap:24px;align-items:start} .oe-two .fb-h{display:flex;align-items:center;gap:12px;min-height:32px}
+.oe-po{border-top:1px solid var(--nos-line);padding:8px 0} .oe-po summary{cursor:pointer;margin-bottom:6px;font-size:var(--fs-sm)}
+.pk-save em{font-style:normal}
+@media(max-width:1500px){.oe-two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.oe-head .fl-f{flex:1 1 45%}.oe-head .spacer{display:none}.oe-style{grid-template-columns:1fr 1fr}.oe-two{gap:12px}}
+.mj-qty{display:flex;align-items:center;gap:12px;min-height:38px} .mj-qty b{font-size:var(--fs-md);color:var(--nos-ink)}

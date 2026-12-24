@@ -54,6 +54,15 @@ export function orderBlocked(d: Dev, kind: SampleKind): string | null {
   return c.state === 'TO_ORDER' || c.state === 'REVISE' ? null : `The ${KIND_LABEL[kind]} sample is already ordered`;
 }
 
+export type Back = 'DECISION' | 'RESULT' | 'SENT' | 'DATES' | 'ORDER' | 'DESIGN';
+/** The last thing saved for this style, which can be taken back when it was a mistake. Older steps come after it is taken back. */
+export function lastStep<S extends Sheet>(d: Omit<Dev, 'sheets'> & { /** oldest first */ sheets: S[] }): { what: Back; sheet: S | null } | null {
+  if (!d.styleId && d.decision) return { what: 'DECISION', sheet: null };
+  const sheet = d.sheets.filter((s) => !d.styleId || s.sampleType === 'PP').at(-1) || null;
+  if (sheet) return { what: sheet.result ? 'RESULT' : sheet.sentAt ? 'SENT' : sheet.status === 'APPROVED' ? 'DATES' : 'ORDER', sheet };
+  return !d.styleId && d.designDoneAt ? { what: 'DESIGN', sheet: null } : null;
+}
+
 /** The same buyer under the names used in orders: "BS-ONS", "ONS" and "ONLY & SONS" are one. */
 const ALIAS: Record<string, string> = { ONL: 'ONLY', ONS: 'ONLYSONS', NMT: 'NAMEIT' };
 export function buyerKey(name: string) {

@@ -10,6 +10,39 @@ export const DEFAULT_TABLES: CuttingTable[] = [
 ];
 export const tableOf = (value: string): CuttingTable => { const [code, ...floor] = value.split('·').map((x) => x.trim()); return { code, floor: floor.join(' · ') }; };
 
+// ---------- plan against cut ----------
+export type Planned = { id: string; date: string; table: string; styleId: string; color: string; qty: number };
+export type Cut = { date: string; table: string | null; styleId: string; color: string; qty: number };
+/** An order without a colour breakdown is planned as one row; the pieces cut in every colour count for it. */
+export const ALL = 'ALL';
+/**
+ * Pieces cut for every planned line. Pieces entered with a table belong to that table; pieces without one fill the lines of that
+ * job and day in order, and what is left over stays with the last line. `loose` = cut without a plan, by day and table.
+ */
+export function shareCut(plan: Planned[], cuts: Cut[]) {
+  const done = new Map(plan.map((p) => [p.id, 0])), loose: Cut[] = [];
+  const same = (p: Planned, c: Cut) => p.date === c.date && p.styleId === c.styleId && (p.color === ALL || p.color.toLowerCase() === c.color.toLowerCase());
+  const add = (p: Planned, q: number) => done.set(p.id, done.get(p.id)! + q);
+  for (const c of [...cuts].sort((a, b) => Number(!a.table) - Number(!b.table))) { // with a table first
+    const own = plan.filter((p) => same(p, c) && (!c.table || p.table === c.table));
+    if (!own.length) { loose.push(c); continue; }
+    let rest = c.qty;
+    for (const p of own) { const q = Math.min(rest, Math.max(0, p.qty - done.get(p.id)!)); add(p, q); rest -= q; }
+    if (rest) add(own[own.length - 1], rest); // more than planned, or a correction below zero
+  }
+  return { done, loose };
+}
+
+// ---------- input to the sewing lines ----------
+/** Date of the oldest pieces that are still at the printer or embroiderer: what came back closes the oldest challans first. */
+export function outSince(sent: { date: string; qty: number }[], back: number) {
+  let left = back;
+  for (const s of [...sent].sort((a, b) => a.date.localeCompare(b.date))) { left -= s.qty; if (left < 0) return s.date; }
+  return null;
+}
+/** Day target of a line: IE's target of today, else the running line plan, else its own average output. */
+export const dayTarget = (ie: number, plan: number, average: number) => (ie > 0 ? { qty: ie, from: 'IE' as const } : plan > 0 ? { qty: plan, from: 'PLAN' as const } : average > 0 ? { qty: Math.round(average), from: 'AVERAGE' as const } : null);
+
 // ---------- automatic day plan ----------
 export type Need = { styleId: string; color: string; qty: number; floor: string | null; sewingStart: string | null; ccd: string | null; blocked: string | null };
 export type Slot = { styleId: string; color: string; date: string; table: string; qty: number };
@@ -162,4 +195,11 @@ export function layProblem(p: LayInput): string | null {
   if (p.goal === 'ratio' && (!Array.isArray(p.ratio) || p.ratio.length !== p.sizes.length || !p.ratio.some((x) => x > 0) || p.ratio.some((x) => !whole(x, 0, 40)))) return 'Enter one ratio number for every size';
   if (!Array.isArray(p.rows) || p.rows.length > 2000 || p.rows.some((r) => !(r.color in p.qty) || !whole(r.ply, 1, 1000) || !Array.isArray(r.ratio) || r.ratio.length !== p.sizes.length || r.ratio.some((x) => !whole(x, 0, 40)) || !r.ratio.some((x) => x > 0))) return 'Check the ratio and plies of every cutting';
   return null;
+}
+
+const LETTERS = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL'];
+/** Sizes from small to large: letters, then numbers and ages. The database gives them back in any order. */
+export function sizeOrder(sizes: string[]): string[] {
+  const rank = (z: string) => { const l = LETTERS.indexOf(z.trim().toUpperCase()), n = parseFloat(z); return l >= 0 ? l : Number.isFinite(n) ? 100 + n : 100_000; };
+  return [...new Set(sizes)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true }));
 }

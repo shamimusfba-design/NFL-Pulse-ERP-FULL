@@ -141,7 +141,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 export { default as DataGrid } from './DataGrid';
-export type { GridColumn, DataGridProps, Align } from './DataGrid';
+export type { GridColumn, GridFold, DataGridProps, Align } from './DataGrid';
 export { default as RecordPanel } from './RecordPanel';
 export type { Field, RecordSection, RecordHistoryEntry, RecordPanelProps } from './RecordPanel';
 export {

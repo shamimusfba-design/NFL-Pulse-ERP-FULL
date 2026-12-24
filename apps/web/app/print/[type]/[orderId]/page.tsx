@@ -59,12 +59,13 @@ export default function PrintableJobDocument() {
   </main>;
 }
 
+const BASIS: Record<string, string> = { KG_DOZ: 'kg / dozen', KG_PCS: 'kg / piece', TOTAL_KG: 'Total kg' };
 function FabricOrderSheet({ order, cad }: { order: any; cad: any }) {
   if (!cad?.rows?.length) return <div className="print-warning">CAD consumption is still pending. Confirm CAD consumption before printing the Fabric Order Sheet.</div>;
   const styleMap = new Map((order.styles || []).map((s: any) => [s.id, s]));
   return <>
     <table className="print-table"><thead><tr><th>Style</th><th>Item Description</th><th>Color</th><th>Order Qty</th><th>Fabric Description</th><th>Fabric Type</th><th>GSM</th><th>Dia</th><th>Consumption Basis</th><th>Consumption / Total KG</th><th>Wastage %</th><th>Required KG</th><th>Remarks</th></tr></thead><tbody>
-      {cad.rows.map((r: any, i: number) => { const s: any = styleMap.get(r.styleId); return <tr key={i}><td>{s?.styleNo || '—'}</td><td>{s?.itemDescription || '—'}</td><td>{r.color}</td><td>{num(r.orderQty)}</td><td>{r.fabricDescription}</td><td>{r.fabricType || ''}</td><td>{r.gsm || ''}</td><td>{r.dia || ''}</td><td>{r.consumptionBasis}</td><td>{r.consumptionValue ?? ''}</td><td>{r.wastagePct ?? ''}</td><td>{Number(r.requiredKg || 0).toFixed(2)}</td><td>{r.remarks || ''}</td></tr>; })}
+      {cad.rows.map((r: any, i: number) => { const s: any = styleMap.get(r.styleId); return <tr key={i}><td>{s?.styleNo || '—'}</td><td>{s?.itemDescription || '—'}</td><td>{r.color}</td><td>{num(r.orderQty)}</td><td>{r.fabricDescription}</td><td>{r.fabricType || ''}</td><td>{r.gsm || ''}</td><td>{r.dia || ''}</td><td>{BASIS[r.consumptionBasis] || r.consumptionBasis}</td><td>{r.consumptionValue ?? ''}</td><td>{r.wastagePct ?? ''}</td><td>{Number(r.requiredKg || 0).toFixed(2)}</td><td>{r.remarks || ''}</td></tr>; })}
     </tbody><tfoot><tr><td colSpan={11}><strong>Total Fabric Requirement</strong></td><td><strong>{cad.rows.reduce((sum: number, r: any) => sum + Number(r.requiredKg || 0), 0).toFixed(2)} KG</strong></td><td></td></tr></tfoot></table>
     {cad.remarks && <div className="print-note"><strong>CAD Remarks:</strong> {cad.remarks}</div>}
   </>;

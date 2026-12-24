@@ -3,22 +3,28 @@
  * The factory report gives the opening figures of a line; the entries made in the ERP are added on top.
  * The server checks every save with the same formulas (apps/api/src/stores/stores.rules.ts, src/dyeing/dyeing.rules.ts).
  */
+import { buyerName } from '../../lib/buyer';
+
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
 export const tri = (o: Row | undefined | null) => n(o?.body) + n(o?.lrib) + n(o?.sj);
 const add = (m: Map<any, number>, k: any, v: number) => m.set(k, (m.get(k) || 0) + v);
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
-export const buyerOf = (b: string) => String(b || '').replace(/-(Main|Sub)$/, '');
+export const buyerOf = buyerName;
 
 export const GREIGE_LOCATIONS = ['NCL-Main Building', 'Tin Shed', 'Store Building-1st'];
 export const FINISHED_LOCATIONS = ['F.ST', 'NCL ST', 'Tin Shed'];
+
+/** Differences found when the stock was counted. */
+const countedKg = (s: Row) => { const m = new Map<number, number>(); for (const x of s.adj || []) add(m, x.i, n(x.kg)); return m; };
 
 export function greigeRows(lines: Row[], s: Row, asOf: string, today: string) {
   const acc = new Map<number, number>(), hold = new Map<number, number>(), iss = new Map<number, number>(), last = new Map<number, string>();
   for (const d of s.kdel || []) if (d.st === 'Accepted' || d.st === 'QC pending') { add(acc, d.i, n(d.acc?.kg)); if (d.st === 'QC pending') add(hold, d.i, n(d.acc?.kg)); if (d.acc?.d && d.acc.d > (last.get(d.i) || '')) last.set(d.i, d.acc.d); }
   for (const x of s.giss || []) add(iss, x.i, n(x.kg));
+  const counted = countedKg(s);
   return lines.map((r, i) => {
-    const received = n(r.rq) + (acc.get(i) || 0), issued = n(r.iq) + (iss.get(i) || 0), stock = received - issued, qc = hold.get(i) || 0;
+    const received = n(r.rq) + (acc.get(i) || 0), issued = n(r.iq) + (iss.get(i) || 0), stock = received - issued + (counted.get(i) || 0), qc = hold.get(i) || 0;
     const reuse = s.reuse?.[i]?.st === 'In reuse' ? n(s.reuse[i].kg) : 0, balance = Math.max(0, n(r.gq) - received);
     const seen = last.get(i) || r.rd || '';
     const age = stock > 0.5 && seen ? Math.max(0, dayDiff(seen, last.get(i) ? today : asOf)) : null; // the report is a snapshot of its own day
@@ -33,9 +39,10 @@ export function finishedRows(lines: Row[], s: Row) {
   for (const d of s.ddel || []) if (d.st === 'Accepted') add(acc, d.i, tri(d.acc));
   for (const x of s.cut || []) add(cut, x.i, tri(x));
   for (const x of s.ret || []) add(ret, x.i, n(x.kg));
+  const counted = countedKg(s);
   return lines.map((r, i) => {
     const required = n(r.rb) + n(r.rl) + n(r.rs), received = n(r.vb) + n(r.vl) + n(r.vs) + (acc.get(i) || 0), issued = cut.get(i) || 0, returned = ret.get(i) || 0, reuse = n(s.fre?.[i]?.kg);
-    const stock = received - issued + returned - reuse, balance = Math.max(0, required - received);
+    const stock = received - issued + returned - reuse + (counted.get(i) || 0), balance = Math.max(0, required - received);
     const status = s.fre?.[i] ? 'Sent to reuse' : received <= 0 ? 'Not received' : balance > required * 0.02 && stock > 0.5 ? 'Partly received' : stock > 0.5 ? 'In stock' : 'Issued';
     return { ...r, i, id: String(i), required, received, issued, returned, stock, balance, status, cuttingOk: Boolean(s.cutok?.[`${r.b}|${r.j}`]) } as Row;
   });
@@ -88,6 +95,8 @@ export const greigeToDye = (r: DyeRow, allow = 12) => r.greige || Math.round(r.r
 
 export type Machine = { id: string; cap: number; brand: string };
 export type Batch = { id: string; m: string; d: string; kg: number; shade: string; c: string; f: string; gsm: string; parts: { i: string; kg: number }[]; tpe: string; ok: boolean; conf: boolean; note: string; jobs: number; card?: string };
+/** A colour that the buyer has not confirmed (TBC) cannot be dyed yet. */
+export const colourKnown = (r: DyeRow) => !/^(tb[ac])?$/i.test(r.colour.trim());
 const family = (b: string) => (/^BS-/.test(b) ? 'Bestseller' : b);
 export const colourGroup = (r: DyeRow) => `${family(r.buyer)}|${r.colour.trim().toLowerCase().replace(/\s+/g, ' ')}`;
 const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 864e5).toISOString().slice(0, 10);
@@ -104,7 +113,7 @@ export function suggestBatches(rows: DyeRow[], batches: Batch[], machines: Machi
   const map = new Map(rows.map((r) => [r.id, r])), board = [...batches], made: Batch[] = [];
   const shadeNo = (x: string) => SHADES.indexOf(x);
   const groups = new Map<string, { r: DyeRow; left: number }[]>();
-  for (const r of rows) if (r.status === 'Loading pending' && r.labdip === 'Approved' && r.greige > 0) { const left = r.greige - r.allocated; if (left > 0.5) groups.set(colourGroup(r), [...(groups.get(colourGroup(r)) || []), { r, left }]); }
+  for (const r of rows) if (r.status === 'Loading pending' && r.labdip === 'Approved' && r.greige > 0 && colourKnown(r)) { const left = r.greige - r.allocated; if (left > 0.5) groups.set(colourGroup(r), [...(groups.get(colourGroup(r)) || []), { r, left }]); }
   const waves: { first: string; lines: { r: DyeRow; left: number }[] }[] = [];
   for (const g of groups.values()) {
     g.sort((a, b) => (a.r.tpe || '9').localeCompare(b.r.tpe || '9'));

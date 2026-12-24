@@ -1,0 +1,7 @@
+.fl-panel:has(.lt-wide){width:min(720px,100vw)}
+.lt-table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);color:var(--nos-ink);font-variant-numeric:tabular-nums}
+.lt-table th,.lt-table td{padding:5px 6px;border-bottom:1px solid var(--nos-line);text-align:left;white-space:nowrap}
+.lt-table th{color:var(--nos-ink-2);font-size:var(--fs-xs);font-weight:var(--fw-medium)}
+.lt-table .n{text-align:right}
+.lt-table .fl-input{width:78px;text-align:right}
+.lt-buttons{display:flex;flex-wrap:wrap;gap:8px}

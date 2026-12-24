@@ -4,7 +4,9 @@
  * outside the ERP. Planning records that the signed copy was received BEFORE the final approval click.
  * Final approval releases the fabric requirement by colour / part to Knitting.
  */
-export type CadPart = { part: string; fabric?: string; gsm?: number | string; comp?: string; consKgDz?: number | string };
+import { usesPart } from '../merch/merch.rules';
+
+export type CadPart = { part: string; fabric?: string; gsm?: number | string; comp?: string; consKgDz?: number | string; colors?: string[] };
 export type ReleaseLine = { colour: string; colourCode?: string; part?: string; fabric: string; gsm?: string; composition?: string; finishKg: number };
 export type DocKey = 'FABRIC_SHEET' | 'TNA';
 
@@ -22,6 +24,7 @@ export function colourQty(rows: Array<{ color: string; qty?: number | null }>) {
 export function releaseDraft(colours: Array<{ colour: string; qty: number }>, parts: CadPart[], codes: Record<string, string> = {}): ReleaseLine[] {
   const out: ReleaseLine[] = [];
   for (const c of colours) for (const p of parts) {
+    if (!usesPart(p, c.colour)) continue;
     const kg = r1((c.qty / 12) * n(p.consKgDz));
     if (kg <= 0) continue;
     out.push({ colour: c.colour, colourCode: codes[c.colour] || undefined, part: p.part || undefined, fabric: String(p.fabric || p.part || 'Fabric'), gsm: p.gsm != null && p.gsm !== '' ? String(p.gsm) : undefined, composition: p.comp || undefined, finishKg: kg });

@@ -1,0 +1,66 @@
+import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth';
+import { ManagementController } from '../management/management.controller';
+import { actorOf } from '../merch/merch.common';
+import { canAct } from '../merch/merch.rules';
+import { withProcesses } from '../merch/tna.link';
+import { PlanningController } from '../planning';
+import { computeCriticalPathAndRisk, dateOnly } from '../planning.rules';
+import { PrismaService } from '../prisma.service';
+import { jobHeads } from '../production/job.heads';
+import { sewingPlaces } from '../production/places';
+import { loadActuals } from './actuals';
+
+/** Every job with its T&A dates against what really happened, its line plan and its way to the shipment. Read by all staff; only Planning changes a plan. */
+@Controller('planning')
+@UseGuards(JwtAuthGuard)
+export class PlanningBoardController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get('board')
+  async board(@Req() req: any) {
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), plans = await new ManagementController(this.prisma).sewingPlan();
+    const [facts, place, styles, meetings] = await Promise.all([
+      loadActuals(this.prisma, undefined, new Map(plans.map((p) => [p.id, p.fabricPct]))), sewingPlaces(this.prisma),
+      this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
+      this.prisma.planningRecord.findMany({ where: { kind: 'SHIPMENT_MEETING' }, orderBy: { updatedAt: 'desc' }, take: 300 }),
+    ]);
+    const by = new Map(styles.map((s) => [s.id, s]));
+    const jobs = plans.map((j) => {
+      const s = by.get(j.id)!, meta = withProcesses((s.sourceMetadata || {}) as any, s.printEmbType), p = meta.planning || {}, g = meta.ganttPlan || {}, f = facts.get(j.id)!, at = place.find(j.factory || undefined, j.line || undefined);
+      const cp = computeCriticalPathAndRisk({ ...s, sourceMetadata: meta }, new Date(`${today}T00:00:00Z`), f.actuals);
+      // The day sewing will finish at the present speed also moves the shipment.
+      const slip = Math.max(cp.ccdSlipDays, !cp.shipped && j.ccd && j.forecast && j.forecast > j.ccd ? Math.round((Date.parse(j.forecast) - Date.parse(j.ccd)) / 864e5) : 0);
+      return {
+        id: j.id, orderId: s.orderId, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, orderQty: j.orderQty, stage: j.stage, shipped: cp.shipped,
+        ta: p.taStatus === 'APPROVED' ? 'APPROVED' : p.taStatus ? 'DRAFT' : 'NONE', version: Number(p.taVersion || 1), slip: cp.shipped ? 0 : slip, exFactory: dateOnly(p.exFactoryDate),
+        floor: at?.floor || j.floor, lineId: at?.key || null, lineName: at?.line || j.line, planState: j.line ? g.status || 'DRAFT' : null, start: j.start, finish: j.finish, forecast: j.forecast, sewingStatus: j.sewingStatus,
+        fabricRequired: j.fabricRequired, fabricDelivered: j.fabricDelivered, fabricPct: j.fabricPct, trims: f.trims, cut: j.CUT, input: j.INPUT, sewn: j.SEW, packed: j.PACK, ship: j.SHIP,
+        steps: cp.activities.flatMap((a) => (a.plannedEnd ? [{ key: a.key, start: a.plannedStart, end: a.plannedEnd, done: a.done, on: a.actualEnd, days: a.done && !a.actualEnd ? 0 : a.varianceDays, reason: a.delayReason || undefined }] : [])),
+      };
+    });
+    const heads = await jobHeads(this.prisma, [...new Set(meetings.map((m) => m.styleId))]), roles = actorOf(req).roles;
+    return {
+      today, jobs, meetings: meetings.map((m) => ({ ...(m.data as any), ...heads.get(m.styleId)!, id: m.recordKey, styleId: m.styleId, recordedBy: m.updatedByName })),
+      can: canAct(roles, ['PLANNING']), canMeet: canAct(roles, ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT']),
+    };
+  }
+
+  /** Load of every section by job and ten-day slot, for one to six months. */
+  @Get('capacity/load')
+  async load(@Req() req: any, @Query('from') from?: string, @Query('months') count?: string) {
+    const start = from || new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7), n = Number(count || 3);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start) || !(n >= 1 && n <= 6)) throw new BadRequestException('Choose one to six months');
+    const months = Array.from({ length: n }, (_, i) => new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5)) - 1 + i, 1)).toISOString().slice(0, 7));
+    const { policies, sections, slots, rows } = await new PlanningController(this.prisma).capacityLoad(months), heads = await jobHeads(this.prisma, [...new Set(rows.map((r) => r.styleId))]);
+    // Sample room: colours to dye and samples to make, from the sample schedule.
+    const samples = await this.prisma.sampleScheduleLine.findMany({ select: { dyeClose: true, sewClose: true, dueOn: true } }), limits = policies.sample || {};
+    const room = [{ section: 'sampleDyeing', label: 'Sample dyeing', unit: 'colours', limit: Number(limits.dyeing?.slotCapacity || 185), on: (s: (typeof samples)[number]) => s.dyeClose }, { section: 'sampleMaking', label: 'Sample making', unit: 'styles', limit: Math.round(Number(limits.making?.monthlyStyles || 800) / 3), on: (s: (typeof samples)[number]) => s.sewClose || s.dueOn }];
+    const slotKey = (d: Date) => `${d.toISOString().slice(0, 7)}-${d.getUTCDate() <= 10 ? 1 : d.getUTCDate() <= 20 ? 2 : 3}`;
+    return {
+      from: start, months: n, thresholds: policies.thresholds, holidays: policies.holidays || [], sections, slots: slots.map((s) => s.key), rows, jobs: Object.fromEntries(heads),
+      samples: room.map(({ on, ...r }) => ({ ...r, slots: slots.map((s) => ({ slot: s.key, qty: samples.filter((x) => { const d = on(x); return d && slotKey(d) === s.key; }).length })) })),
+      can: canAct(actorOf(req).roles, ['PLANNING']),
+    };
+  }
+}

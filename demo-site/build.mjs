@@ -1,0 +1,69 @@
+// Builds the demo and puts it into the Firebase bundle. Run after scripts/prepare-hosting.js:  node demo-site/build.mjs
+//  1. the ERP's own API (apps/api) is compiled and packed for the browser
+//  2. a database with made-up sample data is filled through that API and saved as one file
+//  3. every page of the bundle gets page.js, and sw.js loads the demo server
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { bundle, here } from './bundle.mjs';
+
+const root = path.join(here, '..');
+const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(root, '.firebase/nfl-erp/hosting');
+if (!fs.existsSync(path.join(site, 'sw.js'))) throw new Error(`${site} has no site in it. Run node scripts/prepare-hosting.js first.`);
+const run = (file, args, cwd) => execFileSync(process.execPath, [file, ...args], { cwd, stdio: 'inherit' });
+const at = (...p) => path.join(here, ...p);
+
+// 1. API and database client
+const schema = fs.readFileSync(path.join(root, 'apps/api/prisma/schema.prisma'), 'utf8');
+const generator = 'generator client {\n  provider = "prisma-client"\n  output = "../generated"\n  runtime = "workerd"\n  engineType = "client"\n}';
+fs.mkdirSync(at('prisma'), { recursive: true });
+fs.writeFileSync(at('prisma/schema.prisma'), schema.replace(/generator client \{[^}]*\}/, generator));
+run(at('node_modules/prisma/build/index.js'), ['generate', '--schema', at('prisma/schema.prisma')], here);
+run(path.join(root, 'node_modules/prisma/build/index.js'), ['generate'], path.join(root, 'apps/api')); // tsc needs the API's own client
+run(path.join(root, 'node_modules/typescript/bin/tsc'), ['-p', 'tsconfig.json'], path.join(root, 'apps/api'));
+
+// 2. sample database
+const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sql/pglite'));
+const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
+await bundle('sample/index.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
+globalThis.__queryCompiler = new WebAssembly.Module(compiler);
+const sample = await createRequire(import.meta.url)(at('dist/sample.cjs')).makeSample(root);
+
+// 3. into the site. File names carry a mark of their content, so a browser never mixes two versions.
+fs.mkdirSync(path.join(site, 'demo'), { recursive: true });
+const put = (name, data) => {
+  const [base, ext] = name.split('.');
+  const file = `demo/${base}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}.${ext}`;
+  fs.writeFileSync(path.join(site, file), data);
+  return `/${file}`;
+};
+const DEMO = {
+  build: Date.now().toString(36),
+  pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
+  pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
+  compiler: put('compiler.wasm', compiler),
+  sample: put('sample.bin', sample),
+};
+await bundle('sw.ts', at('dist/server.js'), { format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis', DEMO: JSON.stringify(DEMO), 'import.meta.url': '"https://demo.invalid/"' } });
+const server = put('server.js', fs.readFileSync(at('dist/server.js')));
+const worker = path.join(site, 'sw.js');
+fs.writeFileSync(worker, `importScripts('${server}');\n${fs.readFileSync(worker, 'utf8')}`);
+
+const script = `<script src="${put('page.js', fs.readFileSync(at('page.js')))}"></script>`;
+let pages = 0;
+(function walk(dir) {
+  for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, item.name);
+    if (item.isDirectory()) walk(file);
+    else if (item.name.endsWith('.html')) {
+      const html = fs.readFileSync(file, 'utf8');
+      const with_ = html.replace(/<head[^>]*>/, (head) => head + script);
+      if (with_ === html) console.warn(`[demo] no <head> in ${path.relative(site, file)}`);
+      else { fs.writeFileSync(file, with_); pages += 1; }
+    }
+  }
+})(site);
+const size = fs.readdirSync(path.join(site, 'demo')).reduce((n, f) => n + fs.statSync(path.join(site, 'demo', f)).size, 0);
+console.log(`[demo] ready: ${pages} pages, ${(size / 1e6).toFixed(1)} MB of demo files`);

@@ -1,6 +1,6 @@
 // The Trims Store kept in this browser's IndexedDB: used only where the ERP runs without its server (the online preview).
 // Every change is one read-change-write transaction, so two open windows never overwrite each other.
-import { allocateJobs, defaultRacks, migrateV13Jobs, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, defaultRacks, migrateV13Jobs, tidyStore, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
 
 const DB = 'nfl-trims-store';
 const STORE = 'kv';
@@ -27,7 +27,7 @@ export async function transact(initial: StoreData | null, change?: (d: StoreData
       let result: StoreData | null = null;
       let failure: unknown = null;
       read.onsuccess = () => {
-        result = read.result ? withBoardLayout(read.result as StoreData) : initial;
+        result = read.result ? tidyStore(withBoardLayout(read.result as StoreData)) : initial;
         if (!change || !result) return;
         try {
           const next = change(result);
@@ -56,17 +56,19 @@ function readLocal<T>(key: string): T[] | null {
   }
 }
 
-/** The store's own workbook, already on shelves. */
+/** The store's own workbook. It has no rack column, so its shelves are only suggested. */
 export async function workbookData(): Promise<StoreData> {
   const jobs = (await import('../../data/trims-consolidated-default.json')).default.jobs as TrimsJob[];
-  return { jobs, racks: defaultRacks(), gatePasses: [], movements: [] };
+  const racks = defaultRacks();
+  const store = tidyStore({ jobs, racks, gatePasses: [], movements: [] });
+  return { ...store, jobs: allocateJobs(store.jobs, racks) };
 }
 
 /** First start on this browser: data saved by the previous release, else the store's own workbook. */
 export async function firstData(): Promise<StoreData> {
   const base = await workbookData();
   const oldJobs = readLocal<TrimsJob>('nfl_trims_checklists_v13');
-  return oldJobs ? { ...base, jobs: allocateJobs(migrateV13Jobs(oldJobs, base.jobs), base.racks) } : base;
+  return oldJobs ? tidyStore({ ...base, jobs: allocateJobs(migrateV13Jobs(oldJobs, base.jobs), base.racks) }) : base;
 }
 
 /** What a person entered in this browser before the store moved to the server; null when there is nothing. */
