@@ -6,10 +6,10 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { applyIssue, applyLineReturn, cancelGatePass, inHouseState, inStockQty, issuableQty, jobOfPass, type GatePass, type TrimsJob } from '../../lib/trims-store';
 import { BackButton, Facts, InHouseBadge, Place, QC, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
 
-export default function IssueView({ data, jobs, today, update, openJob, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
+export default function IssueView({ data, jobs, shows, today, update, openJob, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
   const [printing, setPrinting] = useState<GatePass | null>(null);
   const job = data.jobs.find((j) => j.id === jobId) ?? null;
-  const passes = useMemo(() => { const nos = new Set(jobs.map((j) => j.jobNo)); return data.gatePasses.filter((g) => nos.has(g.jobNo)); }, [data.gatePasses, jobs]);
+  const passes = useMemo(() => data.gatePasses.filter((g) => shows(g, g.lines.map((l) => l.itemId))), [data.gatePasses, shows]);
   const [list, setList] = useState<'READY' | 'RETURN' | 'PASSES'>('READY');
   const [opened, setOpened] = useState<string | null>(null);
   const pass = data.gatePasses.find((g) => g.no === opened) ?? null;

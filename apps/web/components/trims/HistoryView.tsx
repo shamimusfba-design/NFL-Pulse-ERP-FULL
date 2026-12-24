@@ -15,8 +15,8 @@ export const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'i
   COUNT: { label: 'Stock count', tone: 'quiet' },
 };
 
-export default function HistoryView({ data, jobs, openJob }: ViewProps) {
-  const rows = useMemo(() => { const nos = new Set(jobs.map((j) => j.jobNo)); return data.movements.filter((m) => nos.has(m.jobNo)); }, [data.movements, jobs]);
+export default function HistoryView({ data, shows, openJob }: ViewProps) {
+  const rows = useMemo(() => data.movements.filter((m) => shows(m, [m.itemId])), [data.movements, shows]);
   const columns = useMemo((): GridColumn<Movement>[] => [
     { key: 'day', header: 'Date', width: 100, value: (m) => dateCell(m.day) },
     { key: 'time', header: 'Time', width: 75, filterable: false, value: (m) => new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) },

@@ -9,8 +9,8 @@ import { CHECKLIST, InHouseBadge, Progress, STATE, ShipBadge, dateCell, jobColum
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
   { key: 'IN_HOUSE', label: 'In-house' },
-  { key: 'PARTIAL', label: 'Partly in' },
-  { key: 'NOT_RECEIVED', label: 'Not received' },
+  { key: 'PARTIAL', label: 'Partial in-house' },
+  { key: 'NOT_RECEIVED', label: 'Not in-house' },
   { key: 'LATE', label: 'T&A late' },
   { key: 'DUE_7', label: 'Due in 7 days' },
   { key: 'TO_ACCEPT', label: 'To accept' },

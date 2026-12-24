@@ -4,7 +4,7 @@ import { ArrowLeft, Search, X } from 'lucide-react';
 import { Badge, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
-import { daysToShip, inHouseState, itemLocation, shelfNumber, tnaState, type InHouseState, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { NO_FILTER, daysToShip, filterOptions, inHouseState, itemLocation, shelfNumber, shownLines, tnaState, weekLabel, type InHouseState, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 
 export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
 
@@ -12,6 +12,8 @@ export interface ViewProps {
   data: StoreData;
   /** Jobs left by the page's search and filters. */
   jobs: TrimsJob[];
+  /** Whether a gate pass or movement belongs to those jobs and goods. */
+  shows: ReturnType<typeof shownLines>;
   today: string;
   update: Update;
   /** False for staff who may look but not enter. */
@@ -22,8 +24,8 @@ export interface ViewProps {
 
 export const STATE: Record<InHouseState, { label: string; tone: 'done' | 'mid' | 'balance'; color: string }> = {
   IN_HOUSE: { label: 'In-house', tone: 'done', color: 'var(--nos-done)' },
-  PARTIAL: { label: 'Partly in', tone: 'mid', color: 'var(--nos-mid)' },
-  NOT_RECEIVED: { label: 'Not received', tone: 'balance', color: 'var(--nos-balance)' },
+  PARTIAL: { label: 'Partial in-house', tone: 'mid', color: 'var(--nos-mid)' },
+  NOT_RECEIVED: { label: 'Not in-house', tone: 'balance', color: 'var(--nos-balance)' },
 };
 
 export const CHECKLIST = {
@@ -62,6 +64,32 @@ export const dateCell = (v?: string) => (v ? fmtDate(v) : '—');
 export function jobColumn<T>(jobOf: (r: T) => string): GridColumn<T> {
   return { key: 'jobNo', header: 'Job', width: 110, value: jobOf, render: (r) => <strong>{jobOf(r)}</strong> };
 }
+
+const TYPE_NAME: Record<string, string> = { LABEL: 'Labels', HANGTAG: 'Tags and stickers', THREAD: 'Thread', ELASTIC: 'Elastic', ZIPPER: 'Zippers', BUTTON: 'Buttons', TAPE: 'Tapes and drawstrings', PACKAGING: 'Packaging', POLY: 'Poly', CARTON: 'Cartons', OTHER: 'Other' };
+
+/** Shipment week, merchandiser, item and buyer. The same choice applies to every tab and the TV. */
+export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filter: StoreFilter; setFilter: (f: StoreFilter) => void }) {
+  const options = useMemo(() => filterOptions(jobs, filter), [jobs, filter]);
+  const select = (key: keyof StoreFilter, label: string, all: string, children: React.ReactNode) => (
+    <select aria-label={label} className={filter[key] ? 'is-on' : ''} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{children}</select>
+  );
+  return (
+    <>
+      {select('week', 'Shipment week', 'All shipment weeks', options.weeks.map((w) => <option key={w} value={w}>{weekLabel(w)}</option>))}
+      {select('merchandiser', 'Merchandiser', 'All merchandisers', options.merchandisers.map((m) => <option key={m}>{m}</option>))}
+      {select('item', 'Item', 'All items', options.types.map(({ type, items }) => (
+        <optgroup key={type} label={TYPE_NAME[type] ?? type}>
+          <option value={`type:${type}`}>All {(TYPE_NAME[type] ?? type).toLowerCase()}</option>
+          {items.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}
+        </optgroup>
+      )))}
+      {select('buyer', 'Buyer', 'All buyers', options.buyers.map((b) => <option key={b}>{b}</option>))}
+    </>
+  );
+}
+
+export const isFiltered = (f: StoreFilter) => Object.values(f).some(Boolean);
+export { NO_FILTER };
 
 /** Job search box with a pick list; works by typing, by keyboard and with a barcode scanner that ends in Enter. */
 export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: TrimsJob[]; onPick: (job: TrimsJob) => void; placeholder?: string }) {

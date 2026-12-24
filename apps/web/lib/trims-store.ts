@@ -748,7 +748,7 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
 // Workbook import and saved browser data
 // ---------------------------------------------------------------------------
 
-const jobKey = (j: TrimsJob) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
+const jobKey = (j: { buyer: string; jobNo: string }) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
 
 /** Adds a workbook to the store without losing issues, inspection results or shelf places recorded in the ERP. */
 export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[] {
@@ -1003,7 +1003,7 @@ export function tickerLines(jobs: TrimsJob[], gatePasses: GatePass[], today: str
   const s = storeSummary(jobs, gatePasses, today);
   const lines: TickerLine[] = [];
   const add = (tone: TickerTone, label: string, text: string, jobNo?: string) => lines.push({ tone, label, text, jobNo });
-  const missing = (j: TrimsJob) => (checklistDue(j) ? 'checklist not received' : `waiting for ${itemNames(shortItems(j))}`);
+  const missing = (j: TrimsJob) => (checklistDue(j) ? 'checklist not received' : shortItems(j).length > 0 ? `waiting for ${itemNames(shortItems(j))}` : 'order quantity not entered');
 
   if (s.issuedToday.length === 0) add('info', 'Issued today', 'no goods issued yet');
   s.issuedToday.forEach((g) => add('done', 'Issued today', `Job ${g.jobNo} ${g.buyer}, ${plural(g.lines.length, 'item')}${g.sewingLine ? ` to ${g.sewingLine}` : ''}`, g.jobNo));
@@ -1056,4 +1056,76 @@ export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_R
     ? { ...job, checklistStatus: status, acceptedAt: today, acceptedBy: 'Trims Store', storeReviewNote: undefined, reviewRequestedAt: undefined }
     : { ...job, checklistStatus: status, storeReviewNote: note, reviewRequestedAt: today, acceptedAt: undefined, acceptedBy: undefined };
   return { ...next, presentStatus: computeJobStatus(next) };
+}
+
+// ---------------------------------------------------------------------------
+// Filters shared by every screen and the TV
+// ---------------------------------------------------------------------------
+
+/** `item` is a goods name in lower case, or a type as "type:LABEL". An empty string means all. */
+export interface StoreFilter { week: string; merchandiser: string; item: string; buyer: string }
+export const NO_FILTER: StoreFilter = { week: '', merchandiser: '', item: '', buyer: '' };
+export const NO_DATE = 'No ship date';
+const NO_PERSON = 'Not given';
+
+const DAY_MS = 86400000;
+
+/** Monday to Sunday week of a shipment date, as "2026-W49". */
+export function shipWeek(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NO_DATE;
+  const date = new Date(`${day}T00:00:00Z`);
+  const thursday = new Date(date.getTime() + (3 - ((date.getUTCDay() + 6) % 7)) * DAY_MS);
+  const year = thursday.getUTCFullYear();
+  return `${year}-W${String(1 + Math.floor((thursday.getTime() - Date.UTC(year, 0, 1)) / DAY_MS / 7)).padStart(2, '0')}`;
+}
+
+/** "Week 49 (30.11 - 06.12)" */
+export function weekLabel(week: string): string {
+  const m = week.match(/^(\d{4})-W(\d{2})$/);
+  if (!m) return week;
+  const jan4 = Date.UTC(Number(m[1]), 0, 4);
+  const monday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY_MS + (Number(m[2]) - 1) * 7 * DAY_MS;
+  const dm = (t: number) => `${String(new Date(t).getUTCDate()).padStart(2, '0')}.${String(new Date(t).getUTCMonth() + 1).padStart(2, '0')}`;
+  return `Week ${Number(m[2])} (${dm(monday)} - ${dm(monday + 6 * DAY_MS)})`;
+}
+
+export const merchandiserOf = (job: TrimsJob) => personName(job.merchandiser) || NO_PERSON;
+const goodsName = (it: TrimsItem) => (it.baseName ?? it.itemName).trim().replace(/\s+/g, ' ');
+const isItem = (it: TrimsItem, wanted: string) => (wanted.startsWith('type:') ? it.category === wanted.slice(5) : goodsName(it).toLowerCase() === wanted);
+
+/** The jobs a filter leaves. With an item chosen a job keeps only those goods, so every figure is about them. */
+export function filterJobs(jobs: TrimsJob[], f: StoreFilter): TrimsJob[] {
+  const kept = jobs.filter((j) => (!f.buyer || j.buyer === f.buyer) && (!f.merchandiser || merchandiserOf(j) === f.merchandiser) && (!f.week || shipWeek(j.shipmentDate) === f.week));
+  if (!f.item) return kept;
+  return kept.flatMap((j) => {
+    const items = j.items.filter((it) => isItem(it, f.item));
+    return items.length === 0 ? [] : [items.length === j.items.length ? j : withItems(j, items)];
+  });
+}
+
+export interface FilterOptions { weeks: string[]; merchandisers: string[]; buyers: string[]; types: { type: string; items: { key: string; name: string }[] }[] }
+
+/** What each filter can still be set to, given the other three; the present choice always stays in its list. */
+export function filterOptions(jobs: TrimsJob[], f: StoreFilter): FilterOptions {
+  const list = (key: 'week' | 'merchandiser' | 'buyer', of: (j: TrimsJob) => string) => [...new Set([...filterJobs(jobs, { ...f, [key]: '' }).map(of), f[key]])].filter(Boolean).sort();
+  const types = new Map<string, Map<string, string>>();
+  for (const j of filterJobs(jobs, { ...f, item: '' })) for (const it of j.items) {
+    const names = types.get(it.category) ?? new Map<string, string>();
+    const name = goodsName(it);
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    types.set(it.category, names);
+  }
+  return {
+    weeks: list('week', (j) => shipWeek(j.shipmentDate)), merchandisers: list('merchandiser', merchandiserOf), buyers: list('buyer', (j) => j.buyer),
+    types: [...types].sort(([a], [b]) => a.localeCompare(b)).map(([type, names]) => ({ type, items: [...names].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name)) })),
+  };
+}
+
+/** Tells which gate passes and movements belong to the jobs and goods on the screen. */
+export function shownLines(jobs: TrimsJob[], byItem: boolean) {
+  const items = new Map(jobs.map((j) => [jobKey(j), new Set(j.items.map((it) => it.id))]));
+  return (line: { jobNo: string; buyer: string }, itemIds: (string | undefined)[]): boolean => {
+    const ids = items.get(jobKey(line));
+    return ids !== undefined && (!byItem || itemIds.some((id) => id !== undefined && ids.has(id)));
+  };
 }

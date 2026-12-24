@@ -4,9 +4,9 @@ import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
 import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
-  allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
+  allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, shelfKey, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
+  matchesSearch, returnToSupplier, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -273,4 +273,31 @@ test('a wrong gate pass is cancelled once: goods are back and it no longer count
   assert.equal(cancelGatePass(undone, out.pass!.no, 'x'), null);
   const partBack = applyLineReturn(out.job, { a: 1 }, { line: '', note: '' });
   assert.equal(cancelGatePass({ ...data, jobs: [partBack.job] }, out.pass!.no, 'x'), null);
+});
+
+test('shipment weeks run Monday to Sunday, also over the new year', () => {
+  assert.deepEqual(['2026-11-29', '2026-11-30', '2026-12-31', '2027-01-03', '2027-01-04', ''].map(shipWeek), ['2026-W48', '2026-W49', '2026-W53', '2026-W53', '2027-W01', 'No ship date']);
+  assert.deepEqual(['2026-W49', '2026-W53', '2027-W01'].map(weekLabel), ['Week 49 (30.11 - 06.12)', 'Week 53 (28.12 - 03.01)', 'Week 1 (04.01 - 10.01)']);
+});
+
+test('filters: with an item chosen the figures are about those goods only', () => {
+  const label = item({ id: 'a', itemName: 'Main Label - Red', baseName: 'Main Label', category: 'LABEL', receivedQty: 100, rackNo: 'RACK-01A', shelfNo: 'S-02' });
+  const jobs = [job([label, item({ id: 'b' })], { id: '1', jobNo: '1' }), job([item({ id: 'c' })], { id: '2', jobNo: '2', buyer: 'OVS', shipmentDate: '' })];
+  const pick = (over: object) => filterJobs(jobs, { week: '', merchandiser: '', item: '', buyer: '', ...over });
+  assert.deepEqual(pick({}), jobs);
+  assert.deepEqual([pick({ week: 'No ship date' }).length, pick({ buyer: 'OVS' })[0].id, pick({ week: '2026-W53', buyer: 'OVS' }).length], [1, '2', 0]);
+  assert.equal(inHouseState(jobs[0]), 'PARTIAL');
+  for (const choice of ['main label', 'type:LABEL']) {
+    const only = pick({ item: choice });
+    assert.deepEqual([only.length, only[0].items.map((i) => i.id), inHouseState(only[0]), [...buildShelfContents(only).keys()]], [1, ['a'], 'IN_HOUSE', [shelfKey('RACK-01A', 2)]]);
+    const shows = shownLines(only, true);
+    assert.deepEqual([shows(jobs[0], ['a']), shows(jobs[0], ['b']), shows(jobs[1], ['c'])], [true, false, false]);
+  }
+  const options = filterOptions(jobs, { week: '', merchandiser: '', item: '', buyer: 'OVS' });
+  assert.deepEqual([options.buyers, options.weeks, options.types.map((t) => t.type)], [['NAME IT', 'OVS'], ['No ship date'], ['THREAD']]);
+});
+
+test('the ticker says so when goods are held up by a missing order quantity', () => {
+  const late = job([item({ totalOrderQty: 0 })], { shipmentDate: '2026-12-01' });
+  assert.ok(tickerLines([late], [], '2026-12-24').some((l) => l.text.endsWith('order quantity not entered')));
 });
