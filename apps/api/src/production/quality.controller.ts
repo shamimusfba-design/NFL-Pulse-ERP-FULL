@@ -4,7 +4,9 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
+import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
+import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
 
@@ -48,11 +50,6 @@ class SettingDto {
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(60) @IsString({ each: true }) @MaxLength(80, { each: true }) defects?: string[];
 }
 
-const HEAD = {
-  id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } },
-  purchaseOrders: { select: { ccd: true, shipmentDate: true } },
-} satisfies Prisma.StyleSelect;
-type Head = Prisma.StyleGetPayload<{ select: typeof HEAD }>;
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -68,16 +65,6 @@ export class QualityController {
     const s = await db.qualitySetting.findUnique({ where: { id: SETTING_ID } });
     return s ? { dhuLimit: s.dhuLimit, oqlLimit: s.oqlLimit, defects: s.defects as string[] } : QUALITY_DEFAULTS;
   }
-  /** Job facts shown on every quality list: first ship date and merchandiser too, because the filters use them. */
-  private async heads(styles: Head[]) {
-    const ids = [...new Set(styles.flatMap((s) => (s.order.merchandiserId ? [s.order.merchandiserId] : [])))];
-    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-    return new Map(styles.map((s) => [s.id, {
-      jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, orderQty: s.quantity, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-      ccd: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null,
-    }]));
-  }
-
   @Get()
   async quality(@Query('from') from?: string, @Query('to') to?: string) {
     const range = { ...(isDay(from) ? { gte: day(from) } : {}), ...(isDay(to) ? { lte: day(to) } : {}) };
@@ -89,7 +76,7 @@ export class QualityController {
       this.prisma.line.findMany({ select: { id: true, floor: { select: { name: true, section: { select: { factory: { select: { code: true } } } } } } } }),
     ]);
     const ids = [...new Set([...rows.map((r) => r.styleId), ...actions.flatMap((a) => (a.styleId ? [a.styleId] : []))])];
-    const heads = await this.heads(await this.prisma.style.findMany({ where: { id: { in: ids } }, select: HEAD }));
+    const heads = await jobHeads(this.prisma, ids);
     const floors = new Map(lines.map((l) => [l.id, `${l.floor.section.factory.code} · ${l.floor.name}`]));
     const live = rows.filter((r) => !r.voidedAt);
     return {
@@ -114,7 +101,7 @@ export class QualityController {
     // An audit of all colours, before any colour is packed, still needs a line of its own.
     const withRow = new Set([...map.values()].map((r) => r.styleId));
     for (const a of audits) if (!a.color && !withRow.has(a.styleId)) row(a.styleId, '');
-    const heads = await this.heads(await this.prisma.style.findMany({ where: { id: { in: [...new Set([...map.values()].map((r) => r.styleId))] } }, select: HEAD })), states = auditStates(audits);
+    const heads = await jobHeads(this.prisma, [...new Set([...map.values()].map((r) => r.styleId))]), states = auditStates(audits);
     return [...map].map(([id, r]) => {
       const last = lastAudit(states, r.styleId, r.color), own = (states.get(r.styleId) || []).filter((a) => !a.color || a.color.toLowerCase() === r.color.toLowerCase());
       return { id, ...r, stock: r.packed - r.shipped, ...heads.get(r.styleId)!, state: stateFor(states, r.styleId, r.color), audits: own.length, failed: own.filter((a) => a.result === 'FAIL').length, last: ymd(last?.checkDate), lastId: last?.id || null, oql: last ? oql([last]) : null, releaseNote: last?.releaseNote || null };
@@ -132,7 +119,7 @@ export class QualityController {
       const [setting, styles, lines] = await Promise.all([
         this.setting(tx),
         tx.style.findMany({ where: { OR: [{ id: { in: checks.flatMap((c) => (c.styleId ? [c.styleId] : [])) } }, { order: { jobNo: { in: jobs } } }] }, select: { id: true, styleNo: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }),
-        tx.line.findMany({ where: { active: true, floor: { section: { code: { not: 'SEW-TNA' } } } }, select: { id: true, code: true, name: true } }),
+        tx.line.findMany({ where: { active: true, floor: { section: { code: { not: 'SEW-TNA' } } } }, include: { machinePools: true, floor: { include: { section: { include: { factory: true } } } } } }).then(dedupePhysicalLines), // some masters hold a line twice
       ]);
       const same = (c: { checkDate: Date; checkType: string; styleId: string; color?: string | null; lineId?: string | null; hour?: number | null }) => [ymd(c.checkDate), c.checkType, c.styleId, (c.color || '').toLowerCase(), c.lineId || '', c.hour || ''].join('|');
       const known = new Set((await tx.qualityCheck.findMany({ where: { checkDate: { in: dates.map(day) }, styleId: { in: styles.map((s) => s.id) }, voidedAt: null }, select: { checkDate: true, checkType: true, styleId: true, color: true, lineId: true, hour: true } })).map(same));

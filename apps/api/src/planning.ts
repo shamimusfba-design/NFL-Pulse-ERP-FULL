@@ -287,7 +287,7 @@ function physicalLineKey(line: any) {
 function activeMachineCount(line: any) {
   return (line?.machinePools || []).filter((x: any) => x.active !== false).reduce((sum: number, x: any) => sum + Number(x.machineCount || 0), 0);
 }
-function dedupePhysicalLines(lines: any[]): any[] {
+export function dedupePhysicalLines(lines: any[]): any[] {
   const map = new Map<string, any>();
   for (const line of lines) {
     const key = physicalLineKey(line);

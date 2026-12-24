@@ -195,7 +195,14 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
       '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility',
       '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'
     ],
-    subItems: []
+    subItems: [
+      { name: 'Lines & Targets', href: '/modules/ie-overview' },
+      { name: 'Bulletin', href: '/modules/ie-bulletin' },
+      { name: 'Skill Matrix', href: '/modules/ie-skill-matrix' },
+      { name: 'Responsible People', href: '/modules/ie-responsibility' },
+      { name: 'Kaizen', href: '/modules/kaizen' },
+      { name: 'Factory KPI', href: '/modules/kpi-board' },
+    ]
   },
   {
     deptId: 'mis-it',

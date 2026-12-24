@@ -13,5 +13,6 @@ export const TASK_MODULE: Record<string, [string, string]> = {
   STORE: ['Trims Store', '/modules/trims'],
   PLANNING: ['Planning', '/modules/planning-approvals'],
   'T&A': ['T&A', '/modules/ta'],
+  IE: ['IE', '/modules/ie-bulletin'],
   SHIPMENT: ['Shipment', '/modules/shipment'],
 };

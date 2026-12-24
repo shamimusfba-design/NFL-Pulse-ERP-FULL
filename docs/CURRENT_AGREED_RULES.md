@@ -124,3 +124,23 @@ Built this way, not confirmed by the factory yet:
 | Reports, entry status | `/management/reports/*` | `src/management/reports.controller.ts` |
 | Sample schedule | `/merch/sample-schedule` | `src/samples` |
 | Attendance, licences | `/hr/*` | `src/hr` |
+
+## IE: lines, targets, efficiency (2026-12-24)
+Every figure comes from the hourly sewing entries, the day's people and the SMV. Code: `src/ie/floor.rules.ts`, `apps/web/lib/ie.ts`.
+- **Efficiency** = earned minutes (pieces × SMV) ÷ available minutes (people × minutes worked). For several lines or days both sides are added first and divided once. A line-day without people or SMV is left out of both sides.
+- **Target reached** = pieces ÷ target due up to now, only for lines with a target. No target shows "—", never 0% or 100%.
+- **Target** = people × 60 × efficiency ÷ SMV × hours, not above the pieces left. The SMV of a day's plan stays with that day when the bulletin is revised.
+- **Lost minutes** = minutes stopped × people waiting. The machine breakdown list of the NPT workbook is detail and is not added again.
+- **Changeover** = last piece of the job before to the first good piece, against the standard for the SMV. A line that starts another job is listed under "To enter" by itself.
+- **Bulletin**: a saved draft is not used for planning; a release raises the revision. An SMV that came with an imported job stays "Not confirmed" until IE releases it.
+- **KPI**: a typed value wins, then the factory's 2026 KPI sheet, then the ERP's own value (dotted line).
+- A wrong stoppage or changeover is cancelled with a reason, not deleted. The same Excel sent again replaces its own rows; typed rows stay.
+
+Assumed, not confirmed by the factory: operators, helpers and finishing people all count as manpower (Management changes it in Settings); green from 100%, amber from 80%; short lots under 200 pcs use SMV × 2 (from the earlier screen); normal day 8 hours.
+
+| Area | Endpoints (`/api`) | Code |
+|---|---|---|
+| Lines, targets, stoppages, changeovers, KPI values | `/ie-floor/*` | `src/ie/floor.controller.ts` |
+| Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
+| Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
+| Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |

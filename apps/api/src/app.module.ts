@@ -15,12 +15,14 @@ import { UploadsController } from './uploads';
 import { CadController } from './cad';
 import { PlanningController } from './planning';
 import { DemoController } from './demo';
-import { IeController } from './ie';
 import { ImportsController } from './imports';
 import { DocumentsController } from './documents';
 import { ProductionLotsController } from './production-lots';
 import { MaintenanceController } from './maintenance';
-import { IeOperationsController } from './ie-operations';
+import { IeBulletinController } from './ie/bulletin.controller';
+import { IeExcelController } from './ie/excel.controller';
+import { IeFloorController } from './ie/floor.controller';
+import { IeRegistersController } from './ie/registers.controller';
 import { BulkMerchController } from './merch/bulk-merch.controller';
 import { JobFileController, SampleStyleController } from './merch/sample-style.controller';
 import { SampleMerchController } from './merch/sample-merch.controller';
@@ -46,7 +48,7 @@ import { TrimsController } from './trims/trims.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
-  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, QualityController, PlanningRecordsController, ReportsController, ManagementController, SampleScheduleController, HrController, AccountsController, CuttingController, TrimsController],
+  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeBulletinController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeFloorController, IeExcelController, IeRegistersController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, QualityController, PlanningRecordsController, ReportsController, ManagementController, SampleScheduleController, HrController, AccountsController, CuttingController, TrimsController],
   providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
 })
 export class AppModule {}

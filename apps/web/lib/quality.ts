@@ -24,7 +24,7 @@ export const isWeek = (w: string) => w !== NO_DATE;
 export type QualityFilter = { week: string; mr: string; buyer: string; floor: string; line: string; q: string };
 export const NO_FILTER: QualityFilter = { week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
 export const isFiltered = (f: QualityFilter) => Object.values(f).some(Boolean);
-type Filterable = Partial<Job> & { floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
+export type Filterable = Partial<Job> & { floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
 const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };
 const KEYS = Object.keys(KEY) as (keyof typeof KEY)[];
 export function filterQuality<T extends Filterable>(rows: T[], f: QualityFilter, skip?: keyof QualityFilter): T[] {

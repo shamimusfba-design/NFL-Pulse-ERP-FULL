@@ -534,6 +534,13 @@ model IeNptRecord {
   waitingMinutes    Float?
   repairMinutes     Float?
   remarks           String?
+  stopMinutes       Float?   // how long the line stood; totalMinutes = stopMinutes x peopleAffected
+  peopleAffected    Int?
+  hour              Int?
+  styleId           String?
+  createdByName     String?
+  voidedAt          DateTime?
+  voidReason        String?
   sourceFileName    String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -577,6 +584,11 @@ model IeQcoRecord {
   failureReason         String?
   responsibleDeptPerson String?
   remarks               String?
+  styleId               String?
+  previousJob           String?
+  createdByName         String?
+  voidedAt              DateTime?
+  voidReason            String?
   sourceFileName        String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -733,6 +745,9 @@ model IeActualAssignment {
   actualTarget       Int      @default(0)
   remarks            String?
   sourceFileName     String?
+  overtimePeople     Int?     // people after the normal hours; empty = the same people
+  workedHours        Float?   // written only when it differs from the hours that have output
+  updatedByName      String?
   raw                Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -1978,4 +1993,15 @@ model TrimsMovement {
   @@index([revision, sortNo])
   @@index([jobId, itemId])
   @@index([day])
+}
+
+model IeSetting {
+  id             String   @id
+  countHelpers   Boolean  @default(true)
+  countFinishing Boolean  @default(true)
+  normalHours    Int      @default(8)
+  shortBelow     Int      @default(200)
+  shortFactor    Float    @default(2)
+  stopTypes      Json     // ["Machine breakdown", ...]
+  updatedAt      DateTime @updatedAt
 }
