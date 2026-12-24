@@ -1,11 +1,11 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byJob, byLine, counted, Joined, PlanRow, showPct, Slice, Stop, ToDo, TODO_NAME, toneOf, topReasons, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 
@@ -15,8 +15,6 @@ const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : '');
 export default function FloorBoard({ rows, stops, plans, todo, period, filter, setFilter, filters, onLine, onTodo }: {
   rows: Joined<Slice>[]; stops: Joined<Stop>[]; plans: PlanRow[]; todo: ToDo[]; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onLine?: (key: string) => void; onTodo: (t: ToDo) => void;
 }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
   // A pressed line filters the figures and the right side; the other lines stay on the board.
   const shown = useMemo(() => (filter.line ? rows.filter((r) => r.key === filter.line) : rows), [rows, filter.line]), standing = useMemo(() => (filter.line ? stops.filter((s) => s.key === filter.line) : stops), [stops, filter.line]);
   const lines = useMemo(() => byLine(rows, plans), [rows, plans]), floors = [...new Set(lines.map((l) => l.floor))], t = useMemo(() => totals(shown), [shown]);
@@ -26,14 +24,10 @@ export default function FloorBoard({ rows, stops, plans, todo, period, filter, s
     ['Lines sewing', String(t.lines), `${fmtNum(t.people)} people`, ''], ['Lines behind', String(own.filter((l) => toneOf(l.total.achievement) === 'due').length), `below ${LIMIT.lineAmber}%`, behind.length ? 'due' : 'done'], ['Stoppage', fmtNum(lost), 'minutes lost', lost ? 'mid' : 'done'], ['To enter', String(open.length), 'entries', open.length ? 'mid' : 'done'],
   ];
   return (
-    <div className="tv-board qc-tv ie-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: 'Industrial & Production Engineering' }} /><h2>Sewing lines</h2></div>
+    <TvBoard className="qc-tv ie-tv" section="Industrial & Production Engineering" title="Sewing lines" period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or line" aria-label="Search job or line on the board" /></label>
         <div className="tv-filter">{filters}{isFiltered(filter) && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label="Sewing lines">
@@ -57,7 +51,7 @@ export default function FloorBoard({ rows, stops, plans, todo, period, filter, s
           <Reasons stops={stops} />
         </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 function Reasons({ stops }: { stops: Stop[] }) {

@@ -1,12 +1,12 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byJob, showPct, toneOf, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { Built, dhuPct, hourText, isDry, lateOnLine, lineTiles, rejectPct, SewData, SewJob, sum } from '../../lib/sewing';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
@@ -20,8 +20,7 @@ const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { job
 export default function SewingBoard({ data, rows, missing, period, filter, setFilter, filters, onJob, onMissing, wall }: {
   data: SewData; /** without the line filter */ rows: Built; missing: Map<string, number[]>; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onJob?: (styleId: string) => void; onMissing?: (line: string) => void; wall?: boolean;
 }) {
-  const { dhuLimit } = data, board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const { dhuLimit } = data;
   // A wall screen that stays on one floor keeps its alerts. Lines that only have a next job are shown when somebody looks for a job.
   const found = isFiltered({ ...filter, floor: wall ? '' : filter.floor }), looking = found && isFiltered({ ...filter, line: '' }), tiles = useMemo(() => lineTiles(data, rows, missing, looking), [data, rows, missing, looking]), floors = [...new Set(tiles.map((l) => l.floor))];
   // A pressed line filters the figures and the right side; the other lines stay on the board.
@@ -33,14 +32,10 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
     ['Lines behind', String(behind.length), 'below 80%', behind.length ? 'due' : 'done'], ['On the lines', fmtNum(wip), `pcs · input ${fmtNum(input)}`, dry.length ? 'mid' : ''], ['Reject', showPct(reject), 'of the output', ''], ['DHU', showPct(dhu), `limit ${dhuLimit}%`, dhu === null ? '' : dhu >= dhuLimit ? 'due' : 'done'],
   ];
   return (
-    <div className={`tv-board qc-tv ie-tv ct-tv sw-tv ${wall ? 'is-wall' : ''} ${wall && floors.length === 1 ? 'is-one' : ''}`} ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: 'Sewing & Finishing' }} /><h2>Sewing lines</h2></div>
+    <TvBoard className={`qc-tv ie-tv ct-tv sw-tv ${wall ? 'is-wall' : ''} ${wall && floors.length === 1 ? 'is-one' : ''}`} section="Sewing & Finishing" title="Sewing lines" period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or line" aria-label="Search job or line on the board" /></label>
         <div className="tv-filter">{filters}{isFiltered(filter) && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label="Sewing lines">
@@ -69,7 +64,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
           <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, q: j.jobNo }))}><span><strong>{jobText(j)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
         </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 

@@ -316,3 +316,10 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A file is first read and checked: new jobs, jobs to update, rows left out. Saving is all or nothing, one import at a time. Orders made by an import belong to the user who saved it.
 - **Taking an import back** puts back what it changed. A job that was changed or worked on afterwards stays as it is and is named; nobody's work is deleted.
 - **Sub-contract** board: suppliers with the pieces they hold; red = past the return date, amber = due by tomorrow.
+
+## Prints and TV boards (2026-12-24)
+
+- **Every print** is black on white, also when the screen is in night mode. On top: logo, Northern Fashions Limited, kind of document with its number, print date and time (Dhaka), and the last update where the paper has one. The one head is `apps/web/components/print/PrintHead.tsx`; do not make a second one.
+- A slip or report that opens from a screen uses `PrintView`. Papers under `/print/...` are always in day colours. A page printed straight from the screen (Print button or Ctrl+P) gets its head from `PagePrintHead` in `Shell.tsx`; menus, buttons and filters are left out, colour stays only in charts and bars, and pages are numbered.
+- Company forms (fabric order, T&A, sample order) are A4 portrait, everything else A4 landscape. The sewing line Gantt prints only the lines with work, all shown days on one page width.
+- **Department boards** use `components/tv/TvBoard.tsx`. Full screen fits every TV and Back on the remote leaves it; `?full=1` at the end of the address opens the board in full screen.

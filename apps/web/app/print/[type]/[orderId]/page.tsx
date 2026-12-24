@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
+import PrintHead from '../../../../components/print/PrintHead';
 import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 
@@ -27,7 +28,7 @@ const TA_ROWS = [
 
 function fmtDate(v: any) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB'); }
 function num(v: any) { return Number(v || 0).toLocaleString(); }
-function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'FABRIC ORDER SHEET' : type === 'ta-plan' ? 'TIME & ACTION PLAN' : 'WORK ORDER'; }
+function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'Fabric Order Sheet' : type === 'ta-plan' ? 'Time and Action Plan' : 'Work Order'; }
 
 export default function PrintableJobDocument() {
   const params = useParams<{ type: string; orderId: string }>();
@@ -45,7 +46,7 @@ export default function PrintableJobDocument() {
 
   return <main className="print-page">
     <div className="print-toolbar no-print"><button onClick={() => window.print()}>Print</button><button onClick={() => window.close()}>Close</button></div>
-    <header className="print-header"><div className="print-brand"><img src="/branding/northern-fashions-logo.jpg" alt="Northern Fashions Limited"/><div><h1>NORTHERN FASHIONS LIMITED</h1><p>Plot 16-18, Dakhin Panishail, EPZ Road, Kashimpur, Gazipur, Bangladesh</p></div></div><div className="print-doc-title">{title}</div></header>
+    <PrintHead title={title} no={displayJobNo(order.jobNo, order.buyer)} updated={order.updatedAt || undefined} />
 
     <section className="print-meta-grid">
       <div><span>Buyer Job No</span><strong>{displayJobNo(order.jobNo, order.buyer)}</strong></div><div><span>Order Qty</span><strong>{num(order.totalQty)} pcs</strong></div><div><span>PO / Order Ref</span><strong>{poRefs || '—'}</strong></div>
@@ -78,7 +79,6 @@ function TaPlan({ order }: { order: any }) {
     return <section className="ta-style-sheet" key={style.id}>
       <div className="ta-info-grid"><div><span>Style</span><strong>{style.styleNo}</strong></div><div><span>Item Description</span><strong>{style.itemDescription || '—'}</strong></div><div><span>Order Qty</span><strong>{num(style.quantity)} pcs</strong></div><div><span>CCD / Shipment</span><strong>{fmtDate(ccd) || '—'}</strong></div><div><span>Fabric Req. (KG)</span><strong>{sm.production?.fabricRequired ? Number(sm.production.fabricRequired).toFixed(2) : ''}</strong></div><div><span>T&A Status</span><strong>{planning.taStatus || 'DRAFT / NOT APPROVED'}</strong></div><div><span>T&A Plan Date</span><strong>{fmtDate(planning.taPlanDate)}</strong></div><div><span>Approved By</span><strong>{planning.taApprovedByName || ''}</strong></div></div>
       <table className="print-table ta-table"><thead><tr><th>Process</th><th>Start Date</th><th>End Date</th><th>Lead Time</th><th>Slack Time</th></tr></thead><tbody>{TA_ROWS.filter((r:any)=>r.core || (r.date ? planning[r.date] : planning[r.start] || planning[r.end])).map((r:any,i:number,arr:any[])=>{ const start=r.date?planning[r.date]:planning[r.start]; const end=r.date?planning[r.date]:planning[r.end]; const lead=!r.date&&start&&end?`${Math.max(1,Math.round((new Date(end).getTime()-new Date(start).getTime())/86400000)+1)} d`:'Milestone'; const next=arr[i+1]; const nextStart=next?(next.date?planning[next.date]:planning[next.start]):null; let slack='—'; if(end&&nextStart){const gap=Math.round((new Date(nextStart).getTime()-new Date(end).getTime())/86400000)-1;slack=gap<0?`Overlap ${Math.abs(gap)} d`:`${gap} d`;} return <tr key={r.label}><td>{r.label}</td>{r.date?<td colSpan={2}>{fmtDate(start)}</td>:<><td>{fmtDate(start)}</td><td>{fmtDate(end)}</td></>}<td>{lead}</td><td>{slack}</td></tr>;})}</tbody></table>
-      <div className="print-note">Draft dates may be previewed here, but only APPROVED T&A dates are released to Merchandising. The exact company print layout will be replaced from the approved Excel template.</div>
     </section>;
   })}</div>;
 }

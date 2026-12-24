@@ -350,9 +350,9 @@ html[data-theme="dark"] .dept-subnav-btn.active { background:#2563eb; color:#fff
 .print-meta-grid strong,.ta-info-grid strong { font-size:10px; overflow-wrap:anywhere; }
 .print-table { width:100%; border-collapse:collapse; margin-top:0; }
 .print-table th,.print-table td { border:1px solid #111; padding:5px; text-align:left; vertical-align:top; font-size:8.5px; }
-.print-table th { background:#f0f0f0; font-weight:800; }
+.print-table th { font-weight:800; }
 .print-table tfoot td { font-size:9px; }
-.print-warning { margin-top:14px; border:1px solid #b45309; background:#fff7ed; padding:12px; font-weight:700; }
+.print-warning { margin-top:14px; border:1px solid #b45309; padding:12px; font-weight:700; }
 .print-note { margin-top:8px; border:1px solid #aaa; padding:7px; font-size:9px; }
 .print-footer { margin-top:18px; display:grid; grid-template-columns:repeat(3,1fr); gap:20px; padding-top:16px; }
 .ta-print-stack { display:grid; gap:18px; }
@@ -368,7 +368,6 @@ html[data-theme="dark"] .dept-subnav-btn.active { background:#2563eb; color:#fff
   .cad-footer { grid-template-columns:1fr; }
 }
 @media print {
-  @page { size: A4 landscape; margin: 8mm; }
   body { background:#fff !important; }
   .no-print { display:none !important; }
   .print-page { padding:0; min-height:auto; }
@@ -540,7 +539,6 @@ html[data-theme="dark"] .dept-subnav-btn.active { background:#2563eb; color:#fff
 
 @media(max-width:1000px){.company-forms-layout{grid-template-columns:1fr}.company-forms-search{position:static;max-height:none}.forms-template-picker,.forms-grid{grid-template-columns:1fr 1fr}.company-form-print{width:100%;min-height:auto}}
 @media print{
-  @page{size:A4 portrait;margin:0}
   html,body{background:#fff!important}.company-form-print{width:210mm;min-height:297mm;margin:0;padding:10mm 9mm 9mm;box-shadow:none;page-break-after:always}.cf-doc-stamp{display:none!important}.no-print{display:none!important}
 }
 

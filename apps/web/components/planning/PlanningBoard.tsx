@@ -1,12 +1,12 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { addDays, byStep, byWeek, nextStep, passed, PlanData, PlanRow, STATE_TONE, stateOf, STEP_NAME, toShip, withStep } from '../../lib/planning';
 import { filterQuality, weekEnd } from '../../lib/quality';
 import { LoadError } from '../fabric/kit';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import Shell from '../Shell';
 import { SkeletonTable, ToastProvider, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
@@ -35,8 +35,7 @@ function Desk() {
 
 /** Coming shipment weeks and the work of every department; on the right the jobs in danger, or those that the filter has found. For a TV and for the PC. */
 function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnType<typeof useJobFilter<PlanRow>>; step: string; setStep: (s: string) => void; onJob: (id: string) => void }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date()), { today } = data, { filter, setFilter, shown } = f;
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const { today } = data, { filter, setFilter, shown } = f;
   // The pressed week stays beside the other weeks.
   const weeks = useMemo(() => byWeek(filterQuality(data.jobs, filter, 'week'), today), [data.jobs, filter, today]), steps = useMemo(() => byStep(shown, today), [shown, today]);
   const open = useMemo(() => shown.filter((j) => !j.shipped), [shown]), old = open.filter((j) => passed(j, today)), live = open.filter((j) => !passed(j, today)), soon = live.filter((j) => j.ccd && j.ccd <= addDays(today, 14));
@@ -48,14 +47,10 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
   ];
   const row = (j: PlanRow, right: React.ReactNode, sub: React.ReactNode) => <button key={j.id} type="button" className="tv-wait" onClick={() => onJob(j.id)}><span><strong>{jobText(j)}</strong> {sub}</span>{right}</button>;
   return (
-    <div className="tv-board qc-tv ie-tv ct-tv pl-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: 'Central Planning' }} /><h2>Planning</h2></div>
+    <TvBoard className="qc-tv ie-tv ct-tv pl-tv" section="Central Planning" title="Planning" period={fmtDate(today)} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or style" aria-label="Search job or style on the board" /></label>
         <div className="tv-filter">{f.selects}{(f.on || step) && <button type="button" onClick={() => { setFilter({ week: '', mr: '', buyer: '', floor: '', line: '', q: '' }); setStep(''); }} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{fmtDate(today)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label="Shipment weeks and steps">
@@ -84,7 +79,7 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
             <div className="tv-list">{!next.length && <p>None</p>}{next.slice(0, PAGE).map(({ j, s }) => row(j, <b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{fmtDate(s.end).slice(0, 5)}</b>, STEP_NAME[s.key]))}</div>
           </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 

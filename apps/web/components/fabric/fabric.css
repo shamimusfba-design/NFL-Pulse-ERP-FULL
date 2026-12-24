@@ -45,6 +45,7 @@
 .tv-board.fb-tv button.tv-shelf{min-width:0;border:0;padding:0;font-family:inherit;cursor:pointer}
 .fb-tv .tv-card strong{font-size:clamp(18px,1.55vw,30px)}
 .fb-tv .tv-card{padding:8px 10px;min-width:0}
+.tv-board.fb-tv.is-xl .tv-card strong{font-size:38px;letter-spacing:-.03em;white-space:nowrap}
 .fb-tv .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .fb-tv .tv-buyer:only-child{max-width:420px}
 .fb-tv .tv-buyer dl{grid-template-columns:1fr 1fr}

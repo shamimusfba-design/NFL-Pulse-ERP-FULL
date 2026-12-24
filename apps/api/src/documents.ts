@@ -1,5 +1,6 @@
 import { BadRequestException, Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from './auth';
+import { lastOf } from './last-of';
 import { PrismaService } from './prisma.service';
 
 type CompanyFormType = 'SMS_SAMPLE_ORDER' | 'TNA_PLAN' | 'BULK_FABRIC_ORDER';
@@ -51,11 +52,12 @@ export class DocumentsController {
     if (type !== 'TNA_PLAN' && type !== 'BULK_FABRIC_ORDER') throw new BadRequestException('Unknown document');
     const style = await this.loadStyle(styleId), lot = lotId ? style.productionLots.find((x) => x.id === lotId) : undefined; if (lotId && !lot) throw new BadRequestException('Production lot not found');
     const user = style.order.merchandiserId ? await this.prisma.user.findUnique({ where: { id: style.order.merchandiserId }, select: { name: true } }) : null, step = (k: string) => style.merchSteps.find((x) => x.step === k);
+    const updatedAt = lastOf(style.order.updatedAt, step('CAD')?.updatedAt, step(type === 'TNA_PLAN' ? 'TNA' : 'FABRIC_SHEET')?.updatedAt, lot?.updatedAt);
     const data: Record<string, any> = this.defaultData(style, type, lot), sheet = step('FABRIC_SHEET'), saved = (sheet?.data || {}) as any, planning = ((style.sourceMetadata || {}) as any).planning || {};
     if (user) data.merchandiser = data.preparedBy = data.merchandiserSign = user.name;
-    if (type === 'TNA_PLAN') return { form: { type, status: planning.taStatus === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { ...data, planRows: withDays(data.planRows), planningDepartment: planning.taApprovedByName || '' } } };
+    if (type === 'TNA_PLAN') return { form: { type, updatedAt, status: planning.taStatus === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { ...data, planRows: withDays(data.planRows), planningDepartment: planning.taApprovedByName || '' } } };
     const codes = (saved.colorCodes || {}) as Record<string, string>, code = (c: string) => codes[c] || c;
-    return { form: { type, status: sheet?.status === 'DONE' ? 'APPROVED' : 'DRAFT', data: { ...data, orderBasis: '', specificInstructions: saved.instructions || '', finishing: saved.finishing || [], greyKg: saved.greyKg || '', lossPct: saved.lossPct ?? '', fabricRows: data.fabricRows.map((x: any) => ({ ...x, colorCode: code(x.colorCode) })), sizeBreakdown: data.sizeBreakdown.map((x: any) => ({ ...x, colorCode: codes[x.color] || x.colorCode })) } } };
+    return { form: { type, updatedAt, status: sheet?.status === 'DONE' ? 'APPROVED' : 'DRAFT', data: { ...data, orderBasis: '', specificInstructions: saved.instructions || '', finishing: saved.finishing || [], greyKg: saved.greyKg || '', lossPct: saved.lossPct ?? '', fabricRows: data.fabricRows.map((x: any) => ({ ...x, colorCode: code(x.colorCode) })), sizeBreakdown: data.sizeBreakdown.map((x: any) => ({ ...x, colorCode: codes[x.color] || x.colorCode })) } } };
   }
 
   /** The sample order sheet that the merchandiser gave, with the dates of the sample room. */
@@ -65,7 +67,7 @@ export class DocumentsController {
     const user = s.merchandiserId ? await this.prisma.user.findUnique({ where: { id: s.merchandiserId }, select: { name: true } }) : null, tna = (s.tna || {}) as Record<string, { s: string; e: string }>;
     const fabric = (Array.isArray(s.fabric) ? s.fabric : []) as string[][], qty = s.colors.reduce((a, c) => a + c.qty, 0), n = Math.max(fabric.length, s.colors.length, 1);
     const fabricRows = Array.from({ length: n }, (_, i) => ({ styleRef: s.styleNo, styleName: s.styleName || '', part: fabric[i]?.[0] || '', gsmFabricDescription: fabric[i]?.[1] || '', composition: '', bodyFabricQty: fabric[i]?.[2] || '', totalKgs: fabric[i]?.[3] || '', colorCode: s.colors[i]?.color || '', sampleQty: s.colors[i]?.qty ?? '', garmentDescription: s.styleName || '', size: '', exFactoryDate: i ? '' : ymd(s.plannedDelivery || s.requiredDate), remarks: '' }));
-    return { form: { type: 'SMS_SAMPLE_ORDER', status: s.status === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { dateOfIssue: ymd(s.createdAt), buyer: s.buyerName, jobNo: s.sheetNo, styleNo: s.styleNo, styleName: s.styleName || '', sampleType: s.sampleType, collection: s.coll || '', buyerSampleOrders: [{ receivedDate: ymd(s.createdAt), orderNo: s.sheetNo, qty }], fabricRows, sampleTa: Object.entries(tna).map(([activity, d]) => ({ activity, start: d?.s || '', end: d?.e || '' })), specificInstructions: s.instructions || '', preparedBy: user?.name || '' } } };
+    return { form: { type: 'SMS_SAMPLE_ORDER', updatedAt: s.updatedAt, status: s.status === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { dateOfIssue: ymd(s.createdAt), buyer: s.buyerName, jobNo: s.sheetNo, styleNo: s.styleNo, styleName: s.styleName || '', sampleType: s.sampleType, collection: s.coll || '', buyerSampleOrders: [{ receivedDate: ymd(s.createdAt), orderNo: s.sheetNo, qty }], fabricRows, sampleTa: Object.entries(tna).map(([activity, d]) => ({ activity, start: d?.s || '', end: d?.e || '' })), specificInstructions: s.instructions || '', preparedBy: user?.name || '' } } };
   }
 
   /** A form that was filled by hand before the papers came from the saved work. */

@@ -14,13 +14,17 @@
 .qc-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 
 .qc-tv .tv-cards{grid-template-columns:repeat(8,minmax(0,1fr))}
-.qc-tv:not(:fullscreen) .tv-filter,.qc-tv:not(:fullscreen) .tv-search{display:none}
+.qc-tv:not(.is-full) .tv-filter,.qc-tv:not(.is-full) .tv-search{display:none}
 .tv-board.qc-tv :is(h2,h3,p){margin:0;color:inherit}
 .tv-board.qc-tv h2{font-size:22px;font-weight:800;white-space:nowrap}
 .tv-board.qc-tv .tv-panel h3{font-size:17px;font-weight:800}
 .tv-board.qc-tv .page-path span{color:#cbd5e1}
 .qc-tv .tv-card{min-width:0;padding:8px 10px}
 .qc-tv .tv-card strong{font-size:clamp(18px,1.6vw,32px)}
+/* On a TV: a figure of nine signs fits its card, and the boxes are read from the floor. */
+.qc-tv.is-full .tv-card{padding:8px 12px}
+.tv-board.qc-tv.is-full .tv-card strong{font-size:40px;letter-spacing:-.03em;white-space:nowrap}
+.qc-tv.is-full:not(.sw-tv) .qc-map{zoom:1.3}
 .qc-map{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;overflow-y:auto}
 .tv-board.qc-tv .qc-map h3{font-size:14px;font-weight:700;color:#93c5fd}
 .qc-lines{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:8px;margin-top:6px}

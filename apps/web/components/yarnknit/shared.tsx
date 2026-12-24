@@ -1,5 +1,5 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
@@ -7,7 +7,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, Tone, weekEnd } from '../../lib/quality';
 import { Facts, Field, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { todayDhaka } from '../production/floor';
 import { Button, Card } from '../ui';
 import '../trims/tv-board.css';
@@ -53,23 +53,17 @@ export function FilterBar({ filter, setFilter, hint, children, after }: { filter
 export type CardT = [label: string, value: string, unit: string, tone: Tone];
 /** Frame of the boards, for a TV and for the PC. */
 export function Board({ name, section = 'Yarn Store & Knitting', period, hint, filter, setFilter, filters, cards, legend, side, children }: { name: string; section?: string; period: string; hint: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; cards: CardT[]; legend: [Tone, string][]; side: React.ReactNode; children: React.ReactNode }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
   return (
-    <div className="tv-board qc-tv ie-tv ct-tv pk-tv yk-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: section }} /><h2>{name}</h2></div>
+    <TvBoard className="qc-tv ie-tv ct-tv pk-tv yk-tv" section={section} title={name} period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder={hint} aria-label={`Search ${hint} on the board`} /></label>
         <div className="tv-filter">{filters}{isFiltered(filter) && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label={name}>{children}<div className="tv-legend">{legend.map(([t, text]) => <span key={text}><i style={{ background: t ? `var(--tv-${t})` : '#64748b' }} />{text}</span>)}</div></section>
         <aside className="tv-panel">{side}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 const PAGE = 40;
