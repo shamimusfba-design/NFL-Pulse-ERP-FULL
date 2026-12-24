@@ -1,4 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { kgPerDozen } from '../cad.rules';
+import { colourQty } from '../planning-approvals/pa.rules';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -121,7 +123,7 @@ export class CuttingController {
       const info = {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: users.get(s.order.merchandiserId || '') || null, styleNo: s.styleNo, item: s.itemDescription, print: needs.print, emb: needs.emb,
         ccd: s.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null, floor: at?.floor || g.floorName || g.floorCode || null, line: at?.line || g.lineCode || null, lineKey: at?.key || null, on: [...new Set((on.get(s.id) || []).map((r) => place.byId.get(r.lineId!)!.key))], sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null,
-        ppMeeting: held ? 'HELD' : strict ? 'DUE' : 'NOT_RECORDED', fabricPct: stock.get(s.id) ?? null, layPlan: s.layPlan?.status || null, kgDz: Math.round(parts.reduce((a, p) => a + (Number(p.consKgDz) || 0), 0) * 1000) / 1000 || null,
+        ppMeeting: held ? 'HELD' : strict ? 'DUE' : 'NOT_RECORDED', fabricPct: stock.get(s.id) ?? null, layPlan: s.layPlan?.status || null, kgDz: kgPerDozen(parts, s.quantity, colourQty(s.breakdowns)) || null,
       };
       const stage = (colors: string[]) => {
         const t = colors.map((c) => own.get(c) || emptyTotals()), b = t.map((x) => balances(x, needs)), sum = (k: keyof (typeof b)[number]) => b.reduce((a, x) => a + Math.max(0, x[k]), 0), cut = t.reduce((a, x) => a + x.CUT.good, 0);

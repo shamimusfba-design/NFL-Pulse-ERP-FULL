@@ -5,6 +5,7 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Badge, Button } from '../ui';
 import '../production/production.css';
+import { CadPanel } from '../cad/CadPanel';
 import { Files } from '../sample/Files';
 import { SamplePanel } from '../sample/SamplePanel';
 import type { JobFile, SampleRow } from '../sample/sample';
@@ -29,6 +30,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cad, setCad] = useState(false);
   const [sample, setSample] = useState<SampleRow | null>(null);
   const load = useCallback(async () => {
     try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps || !x.can) throw new Error('The ERP server is not connected'); setD(x); } catch (e: any) { setError(e.message); }
@@ -46,6 +48,8 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const openSample = async () => { setBusy(true); setError(''); try { setSample(await api(`/merch/samples/jobs/${styleId}`, { method: 'POST' })); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   if (sample) return <SamplePanel key={`${sample.stage}|${sample.state}|${sample.sheets.length}`} row={sample} onClose={() => { setSample(null); load(); }} onDone={(t, row) => { onChanged(t); setSample(row); }} onReload={async () => { const row = await api(`/merch/samples/${sample.id}`); setSample(row); return row; }} />;
 
+  if (cad) return <CadPanel styleId={styleId} onClose={() => setCad(false)} onSaved={(t) => { setCad(false); onChanged(t); load(); }} />;
+
   return (
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="fl-panel wf-panel" role="dialog" aria-modal="true" aria-label="Job workflow">
@@ -57,7 +61,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {d.line && <div className="wf-meta">Sewing: {d.line.name} · {fmtDate(d.line.start)} to {fmtDate(d.line.finish)}</div>}
             {!d.line && w.TNA === 'DONE' && <div className="wf-meta">Sewing line not set</div>}
             <div className="wf-steps">{STEP_KEYS.map((k) => <Badge key={k} tone={STEP_TONE[w[k]] || 'quiet'}>{STEP_LABEL[k]}</Badge>)}</div>
-            {w.CAD === 'READY' && can.CAD && <CadForm {...common} />}
+            {w.CAD === 'READY' && can.CAD && <Section title="CAD consumption"><Button variant="primary" onClick={() => setCad(true)}>Enter consumption</Button></Section>}
             {w.IE === 'READY' && can.IE && <IeForm {...common} />}
             {w.PP_SAMPLE && w.PP_SAMPLE !== 'DONE' && (can.PP_SAMPLE || w.PP_SAMPLE === 'SENT') && <PpSample {...common} onOpen={openSample} />}
             {w.THREAD === 'READY' && can.THREAD && <ThreadForm {...common} />}
@@ -92,21 +96,6 @@ function useRows<T extends Record<string, string>>(empty: T, firstKey: keyof T) 
   return { rows, edit, filled: rows.filter((r) => String(r[firstKey]).trim()) };
 }
 
-function CadForm({ busy, send, bulk }: P) {
-  const { rows, edit, filled } = useRows({ part: '', fabric: '', gsm: '', comp: '', consKgDz: '' }, 'part');
-  return (
-    <Section title="CAD consumption">
-      {rows.map((r, i) => <div key={i} className="wf-row wf-cad">
-        <input className="fl-input" placeholder="Part" aria-label="Part" value={r.part} onChange={(e) => edit(i, 'part', e.target.value)} />
-        <input className="fl-input" placeholder="Fabric" aria-label="Fabric" value={r.fabric} onChange={(e) => edit(i, 'fabric', e.target.value)} />
-        <Num label="GSM" value={r.gsm} onChange={(v) => edit(i, 'gsm', v)} />
-        <input className="fl-input" placeholder="Composition" aria-label="Composition" value={r.comp} onChange={(e) => edit(i, 'comp', e.target.value)} />
-        <Num label="Kg / dozen" value={r.consKgDz} onChange={(v) => edit(i, 'consKgDz', v)} />
-      </div>)}
-      <Button variant="primary" disabled={busy || !filled.length} onClick={() => send('CAD consumption saved', `${bulk}/cad`, { parts: filled.map((r) => ({ part: r.part, fabric: r.fabric, comp: r.comp, gsm: Number(r.gsm) || undefined, consKgDz: Number(r.consKgDz) || 0 })) })}>Save CAD</Button>
-    </Section>
-  );
-}
 function IeForm({ busy, send, bulk }: P) {
   const [f, setF] = useState({ smv: '', operations: '', machines: '' }); const [collected, setCollected] = useState(false);
   return (

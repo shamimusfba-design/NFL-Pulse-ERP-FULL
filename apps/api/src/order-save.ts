@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { colourQty } from './planning-approvals/pa.rules';
 import { Prisma } from '@prisma/client';
 import { resolveJobNumber } from './job-number';
 import { Actor, audit, ensureWorkflow, Tx, toJson } from './merch/merch.common';
@@ -59,10 +60,10 @@ type Revised = Prisma.StyleGetPayload<{ include: { order: true; breakdowns: true
 export async function reviseQty(tx: Tx, a: Actor, s: Revised, qty: number, reason: string, poTotal: number) {
   const breakdownTotal = s.breakdowns.reduce((n, r) => n + r.qty, 0), meta = (s.sourceMetadata || {}) as Record<string, any>, at = new Date().toISOString();
   const revision = { oldQuantity: s.quantity, newQuantity: qty, reason, breakdownTotalAtRevision: breakdownTotal, poTotalAtRevision: poTotal, detailsAligned: (!breakdownTotal || breakdownTotal === qty) && poTotal === qty, revisedByUserId: a.id, revisedByName: a.name, revisedAt: at };
-  await tx.style.update({ where: { id: s.id }, data: { quantity: qty, sourceMetadata: toJson({ ...meta, qtyRevisionHistory: [...(Array.isArray(meta.qtyRevisionHistory) ? meta.qtyRevisionHistory : []), revision], qtyRevisionReviewRequired: !revision.detailsAligned, qtyRevisionLastAt: at }) } });
+  const cadStep = s.merchSteps.find((m) => m.step === 'CAD'), finishKg = fabricFor((cadStep?.data as any)?.parts, qty, colourQty(s.breakdowns));
+  await tx.style.update({ where: { id: s.id }, data: { quantity: qty, sourceMetadata: toJson({ ...meta, ...(finishKg === null ? {} : { production: { ...(meta.production || {}), fabricRequired: finishKg } }), qtyRevisionHistory: [...(Array.isArray(meta.qtyRevisionHistory) ? meta.qtyRevisionHistory : []), revision], qtyRevisionReviewRequired: !revision.detailsAligned, qtyRevisionLastAt: at }) } });
   const all = await tx.style.aggregate({ where: { orderId: s.orderId }, _sum: { quantity: true } });
   await tx.order.update({ where: { id: s.orderId }, data: { totalQty: all._sum.quantity || 0 } });
-  const cadStep = s.merchSteps.find((m) => m.step === 'CAD'), finishKg = fabricFor((cadStep?.data as any)?.parts, qty);
   if (cadStep && finishKg !== null) await tx.merchStep.update({ where: { id: cadStep.id }, data: { data: toJson({ ...(cadStep.data as object), finishKg }) } });
   const lines = s.trimsChecklist?.lines || [];
   for (const l of lines.filter((x) => x.orderStatus !== 'ORDERED')) await tx.trimsChecklistLine.update({ where: { id: l.id }, data: { requiredQty: trimsFor(l, qty) } });

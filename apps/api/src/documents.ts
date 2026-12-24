@@ -387,8 +387,9 @@ export class DocumentsController {
     const fabricRows = cadRows.length ? cadRows.map((r: any) => { const col=widthMeta(r.dia,r.fabricType); return {
       part: r.fabricType || '', gsmFabricDescription: [r.gsm, r.fabricDescription].filter(Boolean).join(' '), composition: '', colorCode: r.color || '', widthQty: { [col.key]: num(r.requiredKg) || '' }, totalKg: num(r.requiredKg) || ''
     }}) : [{ part: 'Body', gsmFabricDescription: [fabricProfile.gsm, fabricProfile.fabricDescription].filter(Boolean).join(' '), composition: '', colorCode: fabricProfile.color || '', widthQty: { [fabricWidthColumns[0]?.key || 'W1']: '' }, totalKg: num(production.fabricRequired) || '' }];
-    const allBodyCons = cadRows.filter((r: any) => /body/i.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.consumptionValue), 0);
-    const neckTapeCons = cadRows.filter((r: any) => /neck|tape/i.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.consumptionValue), 0);
+    // Kg per dozen of a part over the whole order, whatever unit the row was typed in; the colours are not added up.
+    const cons = (part: RegExp) => { const kg = cadRows.filter((r: any) => part.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.requiredKg), 0); return style.quantity > 0 ? Math.round((kg * 12000) / style.quantity) / 1000 : 0; };
+    const allBodyCons = cons(/body/i), neckTapeCons = cons(/neck|tape/i);
     return {
       ...common,
       orderBasis: 'STOCK_FABRIC',

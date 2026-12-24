@@ -33,7 +33,8 @@ function fakeDb() {
       update: async ({ where, data }: any) => { const r = style.merchSteps.find((x: any) => x.step === where.styleId_step.step); Object.assign(r, data); return r; },
     },
     sampleStyle: { findUnique: async () => null, findMany: async () => [], create: async ({ data }: any) => data },
-    order: { findUnique: async () => null }, // no sewing lines in this flow
+    order: { findUnique: async () => null, update: async () => null }, // no sewing lines in this flow
+    cadVersion: { findFirst: async () => null, create: async () => null },
     reuseStock: { findMany: async () => [] }, // no reuse fabric in this flow
     task: {
       create: async ({ data }: any) => { tasks.push({ ...data, status: 'PENDING' }); },

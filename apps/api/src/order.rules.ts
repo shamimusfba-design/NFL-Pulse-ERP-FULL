@@ -2,7 +2,7 @@
  * Order entry rules (pure functions, no database). One order: buyer → styles → POs (number, pcs, CCD) with colour × size on the style.
  * Nothing is filled in for the user: a missing PO number, date or quantity is an error. Covered by order.rules.spec.ts.
  */
-import { BreakdownRow, checklistRequiredQty, cleanBreakdown, finishFabricKg } from './merch/merch.rules';
+import { BreakdownRow, checklistRequiredQty, cleanBreakdown, FabricPart, finishFabricKg } from './merch/merch.rules';
 import { isDay } from './production/production.rules';
 
 export type PoInput = { id?: string; poNumber: string; totalQty: number; ccd: string; shipmentDate?: string; cancelDate?: string; referenceType?: string; destination?: string; market?: string; metadata?: Record<string, unknown>; breakdowns?: BreakdownRow[] };
@@ -72,7 +72,7 @@ export function poChanges(now: PoNow[], next: PoInput[]): PoChange[] {
 export const firstCcd = (l: { ccd?: string | null }[]) => (l.map((p) => p.ccd).filter(Boolean) as string[]).sort()[0] || null;
 
 /** Consumption per dozen stays the same, so the fabric and the trims of a changed quantity can be worked out. */
-export const fabricFor = (parts: { part: string; consKgDz?: number | string }[] | undefined, qty: number) => (parts?.length ? finishFabricKg(parts, qty) : null);
+export const fabricFor = (parts: FabricPart[] | undefined, qty: number, colours: { colour: string; qty: number }[] = []) => (parts?.length ? finishFabricKg(parts, qty, colours) : null);
 export const trimsFor = (l: { perPc: unknown; wastePct: unknown; unit: string }, qty: number) => checklistRequiredQty(qty, Number(l.perPc) || 0, Number(l.wastePct) || 0, l.unit);
 
 // ---------- job numbers ----------

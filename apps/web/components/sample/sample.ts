@@ -25,6 +25,6 @@ export const BACK: Record<string, string> = { DECISION: "Buyer's decision", RESU
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['With buyer', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], NOT_NEEDED: ['Not needed', null] };
 export const TRIMS: StatusMap = { NOT_STARTED: ['Not started', null], ORDERED: ['Ordered', 'blue'], PARTLY_IN_HOUSE: ['Partial in-house', 'amber'], IN_HOUSE: ['In-house', 'green'], NOT_NEEDED: ['Not needed', null] };
 export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'Salesman', PP: 'PP' };
-export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['OTHER', 'Other']];
+export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);

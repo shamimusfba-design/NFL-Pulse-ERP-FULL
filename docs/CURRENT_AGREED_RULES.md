@@ -232,3 +232,13 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Buyer limits are styles per month for development and SMS. An order above the limit is not refused: Sample Planning decides. Capacity on the board: 800 styles a month.
 - Yarn for a sample goes to the yarn store as a normal requisition.
 - Tables: `SampleOrderSheet` (makeStage, sewnQty and others), `SampleScheduleLine`. Code: `src/samples`, `src/merch/sample*`, `lib/sample-room.ts`.
+
+## CAD: consumption, versions, board (2026-12-24)
+- Consumption is given per style and part, in kg of finished fabric per dozen, either typed or worked out from the marker: length (m) × fabric width (inch × 0.0254) × GSM ÷ 1000 ÷ garments in the marker × 12. Wastage % is added on top. The server works out every figure again.
+- A part may belong to some colours only. The kg of the order, the release to knitting and the printed sheet then count only those colours.
+- There is one record. The CAD page and the job workflow save with the same function (`saveCad` in `src/merch/cad.link.ts`), which also fills the printed fabric order sheet and the fabric requirement that Planning reads.
+- Each style is confirmed by itself. The CAD task of the job closes with its last style.
+- A confirmed consumption is changed only with a reason. Every version is kept (`CadVersion`). When the fabric order sheet was already sent, the merchandiser and Planning get a task with the old and the new kg.
+- A new order quantity opens a re-check of that style; the kg follow the quantity at once.
+- Late: more than 2 days at CAD (assumed). Urgent: ships within 60 days (assumed). Cutting is over when it uses more than 2% above the consumption.
+- Imported jobs that never went through the workflow are counted as "Old jobs", not as work to do. Saving a consumption for one opens its workflow.

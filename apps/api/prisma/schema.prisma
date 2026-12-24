@@ -238,6 +238,7 @@ model Style {
   cuttingPlanLines  CuttingPlanLine[]
   layPlan           LayPlan?
   sampleStyle       SampleStyle?
+  cadVersions       CadVersion[]
   jobFiles          JobFile[]
   @@unique([orderId, styleNo])
 }
@@ -1796,6 +1797,23 @@ model CuttingPlanLine {
 }
 
 /// Cuttings of a style: ratio per size and plies, colour by colour.
+/// Every confirmed fabric consumption of a style. The order workflow uses the newest one.
+model CadVersion {
+  id            String   @id @default(cuid())
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  version       Int
+  qty           Int
+  kgDz          Decimal  @db.Decimal(10, 3)
+  finishKg      Decimal  @db.Decimal(14, 1)
+  parts         Json
+  remarks       String?
+  reason        String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  @@unique([styleId, version])
+}
 model LayPlan {
   id             String    @id @default(cuid())
   styleId        String    @unique

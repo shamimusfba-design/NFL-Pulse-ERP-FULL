@@ -18,6 +18,8 @@
     "prisma:reuse-seed": "tsx prisma/reuse-stock-seed.ts",
     "prisma:stores-seed": "tsx prisma/stores-seed.ts",
     "prisma:sample-schedule-seed": "tsx prisma/sample-schedule-seed.ts",
+    "test:cad": "tsx --test src/cad.rules.spec.ts",
+    "test:cad:db": "CAD_DB_TEST=1 tsx --test src/cad.db.spec.ts",
     "test:orders": "tsx --test src/order.rules.spec.ts",
     "test:orders:db": "ORDERS_DB_TEST=1 tsx --test src/orders.db.spec.ts",
     "test:merch": "tsx --test src/merch/merch.rules.spec.ts src/merch/sample.rules.spec.ts src/merch/merch.flow.spec.ts",

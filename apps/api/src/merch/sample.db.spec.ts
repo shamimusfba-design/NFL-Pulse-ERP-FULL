@@ -73,7 +73,7 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   const steps = async () => Object.fromEntries((await db.merchStep.findMany({ where: { styleId: s.id } })).map((x) => [x.step, x.status]));
 
   // CAD finishes in its own screen: the fabric order sheet opens without waiting for IE
-  await c.cad.saveConsumption(order.id, { rows: [{ styleId: s.id, color: 'Black', orderQty: 1200, fabricDescription: 'S/J 160', gsm: 160, consumptionBasis: 'KG_DOZ', requiredKg: 240 }] }, as('cad'));
+  await c.cad.save(s.id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad'));
   let w = await steps(); assert.equal(w.CAD, 'DONE'); assert.equal(w.FABRIC_SHEET, 'READY'); assert.equal(w.TNA, 'WAIT');
   assert.equal(await db.task.count({ where: { orderId: order.id, module: 'CAD', status: 'PENDING' } }), 0);
   await c.bulk.fabricSheet(s.id, { colorCodes: { Black: 'C1' }, lossPct: 8, finishing: ['Peach Finish'] }, as('merch'));
@@ -134,7 +134,7 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
   assert.equal(d.can.merch, true); assert.equal((await c.dev.detail(dev.id, as('other'))).can.merch, false); assert.equal((await c.dev.detail(dev.id, as('splan'))).can.plan, true);
   assert.deepEqual((await open(d.sheets[0].id)).map((t) => t.title.split(':')[0]).sort(), ['Lab dip', 'Sample TNA', 'Trims ordering'], 'the returned task is closed');
 
-  await c.cad.saveConsumption(s.orderId, { rows: [{ styleId: s.id, color: 'Blue', orderQty: 100, fabricDescription: 'S/J 160', gsm: 160, consumptionBasis: 'KG_DOZ', requiredKg: 20 }] }, as('cad'));
+  await c.cad.save(s.id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad'));
   await c.bulk.fabricSheet(s.id, { colorCodes: { Blue: 'C1' }, lossPct: 8 }, as('merch'));
   await c.bulk.ie(s.id, { smv: 5, operations: 12, machines: 20, sampleCollected: true }, as('ie'));
   await c.bulk.tnaGenerate(s.id, as('plan'));

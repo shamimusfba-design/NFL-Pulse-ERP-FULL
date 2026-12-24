@@ -8,15 +8,15 @@ import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, require
 import { sumBreakdowns } from '../order.rules';
 import { isDay } from '../production/production.rules';
 import { PlanningController, createSectionTasks } from '../planning';
-import { draftPlan, finishCad, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { CadDto, saveCad } from './cad.link';
+import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, cleanBreakdown, checklistRequiredQty, finishFabricKg, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
+import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
 export const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'] as const;
 export const FILE_KINDS = ['MEASUREMENT', 'ARTWORK'] as const;
-class CadDto { @IsArray() parts!: Array<{ part: string; fabric?: string; gsm?: number; comp?: string; consKgDz: number }>; }
 class IeDto { @Type(() => Number) @IsNumber() @Min(0.01) smv!: number; @IsOptional() @Type(() => Number) @IsNumber() operations?: number; @IsOptional() @Type(() => Number) @IsNumber() machines?: number; @IsOptional() @IsBoolean() sampleCollected?: boolean; }
 class ThreadDto { @IsArray() lines!: Array<{ name: string; metersPerPc: number }>; }
 class FabricSheetDto { @IsObject() colorCodes!: Record<string, string>; @Type(() => Number) @IsNumber() @Min(0) @Max(60) lossPct!: number; @IsOptional() @IsArray() @IsIn(FABRIC_PROCESSES as unknown as string[], { each: true }) finishing?: string[]; @IsOptional() @IsString() @MaxLength(500) instructions?: string; }
@@ -195,13 +195,7 @@ export class BulkMerchController {
   @Post('jobs/:styleId/cad')
   async cad(@Param('styleId') id: string, @Body() dto: CadDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, STEP_ROLES.CAD, 'CAD consumption');
-    if (!dto.parts.length || dto.parts.some((p) => !p.part || !(num(p.consKgDz) > 0))) throw new BadRequestException('Every part needs a name and consumption (kg / dozen) above 0');
-    return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id); await ensureWorkflow(tx, a, s);
-      if (stepMapOf(await tx.merchStep.findMany({ where: { styleId: id } })).CAD !== 'READY') throw new BadRequestException('CAD consumption is not due for this job');
-      const finishKg = finishFabricKg(dto.parts, s.quantity);
-      return finishCad(tx, a, id, dto.parts, finishKg);
-    });
+    return this.prisma.$transaction((tx) => saveCad(tx, a, id, dto));
   }
 
   @Post('jobs/:styleId/ie')

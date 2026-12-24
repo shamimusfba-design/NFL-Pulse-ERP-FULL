@@ -18,3 +18,5 @@
 @media(max-width:760px){.pk-sheet.yk-sheet :is(th,td):is(:nth-child(1),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)){display:none}.yk-sheet td:nth-child(2){min-width:104px;white-space:normal}.yk-sheet td small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--muted,#64748b)}}
 /* A short list takes only its own height, so the long ones get the room. */
 .yk-tv .tv-panel .tv-list:not(:has(>:nth-child(5))){flex:none}
+/* A long list is never pressed flat by the short ones below it: the side scrolls instead. */
+.yk-tv .tv-panel{overflow-y:auto} .yk-tv .tv-panel .tv-list:has(>:nth-child(5)){flex:1 0 190px} .yk-tv .tv-panel h3{flex:none}
