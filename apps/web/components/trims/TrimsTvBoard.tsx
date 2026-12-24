@@ -31,6 +31,7 @@ import {
 } from '../../lib/trims-store';
 import { useBackLayer } from '../../lib/back-layers';
 import TvHeadline from '../tv/TvHeadline';
+import TvStage from '../tv/TvStage';
 import { useTvFull, useWidthStep } from '../tv/useTvFull';
 import { FilterBar, NO_FILTER, isFiltered, shelfTone } from './shared';
 import TvRack from './TvRack';
@@ -126,7 +127,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
     </>
   );
   return (
-    <div {...tv.stage}>
+    <TvStage full={tv.full} className="ts">
     <div className={`tv-board ${size} ${tv.full ? 'is-full' : ''}`} style={tv.boardStyle} ref={boardRef} data-fx-ignore>
       {tv.full && <TvHeadline title="Trims & Accessories Store">{clock}</TvHeadline>}
       <header className="tv-head">
@@ -275,6 +276,6 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
       </div>
       <TvTicker lines={news} onJob={search} />
     </div>
-    </div>
+    </TvStage>
   );
 }

@@ -1,5 +1,5 @@
 /* The board over the whole window, also where the browser has no full screen of its own. */
-.tv-stage.is-full{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9000;overflow:hidden;background:#071f42}
+.tv-stage.is-full{display:block;position:fixed;top:0;right:0;bottom:0;left:0;z-index:9000;overflow:hidden;background:#071f42}
 .tv-stage.is-full>*{transform-origin:0 0}
 html.tv-is-full,html.tv-is-full body{overflow:hidden}
 .tv-headline{display:flex;align-items:center;gap:22px;flex:none;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.2);color:#fff;white-space:nowrap}

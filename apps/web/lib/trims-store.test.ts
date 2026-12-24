@@ -119,7 +119,7 @@ test('a workbook row with only a challan quantity shows that quantity as due', (
     ['Buyer', 'Job No', 'Name of Item', 'Required Qty', 'Challan Qty', 'Received Qty', 'Balance Qty'],
     ['OVS', '48576', 'Care Label', '', 5051, '', -5051],
   ]);
-  const [j] = parseTrimsWorkbook({ SheetNames: ['S'], Sheets: { S: ws } }).jobs;
+  const [j] = parseTrimsWorkbook({ SheetNames: ['S'], Sheets: { S: ws } }, XLSX.utils).jobs;
   assert.equal(j.items[0].balanceQty, 5051);
   assert.equal(j.items[0].qualityStatus, 'PASS');
 });
@@ -377,7 +377,7 @@ const formSheet = (upDate: string, jobNo: string, lines: unknown[][]) => XLSX.ut
   ['Invoice No.'], ['Challan No.'], ['Supply Name', '', 'Clotex'], ['Merchandiser Name', '', 'Mr. X'], ['', '', '', '', '', '', '', '', 'Up-Date', upDate],
   ['S/L', 'Name of Item', 'Colour', 'Size ', 'Unit', 'Required Qty', 'Challan Qty', 'Received Qty', 'Balance Qty', 'Remarks'], ['', 'Trims'], ...lines, ['Prepared By', '', 'Store Keeper'],
 ]);
-const book = (ws: XLSX.WorkSheet) => parseTrimsWorkbook({ SheetNames: ['NMT-X'], Sheets: { 'NMT-X': ws } });
+const book = (ws: XLSX.WorkSheet) => parseTrimsWorkbook({ SheetNames: ['NMT-X'], Sheets: { 'NMT-X': ws } }, XLSX.utils);
 
 test("the store's monthly form: buyer names, continued lines, receive dates and notes", () => {
   const { jobs } = book(formSheet('03.11.2026', '48001', [

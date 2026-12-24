@@ -12,6 +12,7 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 - A save names the revision it was made on (`base`). If someone else changed the same job or rack after it, the answer is `409`; the screen loads the change and applies its own again. Work on different jobs never collides.
 - `clientRef` is unique per save, so a save sent twice after a lost connection is stored once.
 - Stock changes only with ledger lines (`TrimsMovement`) that add up to the change. Failed goods cannot be issued. A gate pass must match its issue lines. Time and user come from the server.
+- An issue line may name the receipt the goods were taken from (`lotId`: the id of that movement, or `OPENING` for stock of the Excel sheet, which has no receipt date). Issues of one item from two receipts are two lines on one gate pass. Lines without `lotId` are counted from the oldest receipt (`apps/web/lib/trims-lots.ts`).
 - A failed item needs its reason (`failRemarks`); goods without a result count as passed.
 - `kind`: `CHANGE` is normal work. `IMPORT` (Excel) may raise received stock without ledger lines, never the issued. `RESTORE` replaces the whole store: the store may do it once to start an empty database, later only an admin.
 
