@@ -106,6 +106,7 @@ export class ReportsController {
     for (const d of s.ddel || []) if (d.st === 'Accepted') add(got, d.i, tri(d.acc));
     for (const x of s.cut || []) add(out, x.i, tri(x));
     for (const x of s.ret || []) add(out, x.i, -n(x.kg));
+    for (const x of s.adj || []) add(out, x.i, -n(x.kg));
     for (const [i, x] of Object.entries(s.fre || {})) add(out, Number(i), n((x as any).kg));
     return {
       dyeing: dye.map(({ id, data }) => ({ id, x: data as any })).filter(({ x }) => !('it' in x)).map(({ id, x }) => {

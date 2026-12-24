@@ -1,11 +1,11 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { Button, DataGrid, type GridColumn } from '../ui';
+import { Button, DataGrid, type GridColumn, type GridFold } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { moveSurplus, surplusLines, type SurplusLine } from '../../lib/trims-store';
-import { Facts, JobPicker, Place, SidePanel, jobColumn, placeText, type ViewProps } from './shared';
+import { Facts, JobPicker, Place, SidePanel, countText, foldedPlace, jobColumn, placeText, type ViewProps } from './shared';
 
-export default function ReuseView({ data, jobs, update, canWrite, notify }: ViewProps) {
+export default function ReuseView({ data, jobs, update, canWrite, notify, openJob }: ViewProps) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [qty, setQty] = useState('');
@@ -13,15 +13,19 @@ export default function ReuseView({ data, jobs, update, canWrite, notify }: View
   const line = rows.find((r) => r.id === pickedId) ?? null;
   const to = data.jobs.find((j) => j.id === target) ?? null;
   const columns = useMemo((): GridColumn<SurplusLine>[] => [
+    { key: 'buyer', header: 'Buyer', width: 130 },
     jobColumn((r) => r.originJobNo),
     { key: 'item', header: 'Item', width: 300, value: (r) => r.item.itemName },
-    { key: 'buyer', header: 'Buyer', width: 130 },
     { key: 'category', header: 'Type', width: 120, value: (r) => r.item.category },
     { key: 'qty', header: 'Surplus', width: 110, numeric: true, value: (r) => r.availableQty, render: (r) => <span className="is-done">{fmtNum(r.availableQty)}</span> },
     { key: 'unit', header: 'Unit', width: 80, value: (r) => r.item.unit },
-    { key: 'place', header: 'Rack / shelf', width: 120, value: (r) => placeText(r.item), render: (r) => <Place item={r.item} /> },
     { key: 'supplier', header: 'Supplier', width: 190, value: (r) => r.item.supplierName },
+    { key: 'place', header: 'Rack / shelf', width: 150, value: (r) => placeText(r.item), render: (r) => <Place item={r.item} /> },
   ], []);
+  const fold = useMemo((): GridFold<SurplusLine> => ({
+    name: 'jobs', arrow: 'jobNo', once: ['buyer', 'jobNo'], keyOf: (r) => r.jobId, onClick: (list) => openJob(list[0].jobId),
+    cells: { item: (list) => countText(list.length, 'item'), place: (list) => foldedPlace(list.map((r) => r.item)) },
+  }), [openJob]);
   const close = () => { setPickedId(null); setTarget(null); setQty(''); };
   const save = async () => {
     if (!line || !to) return;
@@ -37,7 +41,7 @@ export default function ReuseView({ data, jobs, update, canWrite, notify }: View
   };
   return (
     <>
-      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.id} frozenColumns={1} onRowClick={(r) => { if (!canWrite) return; setPickedId(r.id); setQty(String(r.availableQty)); setTarget(null); }} storageKey="trims-reuse" exportName="trims-surplus" emptyText="No surplus" />
+      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.id} fold={fold} frozenColumns={2} onRowClick={(r) => { if (!canWrite) return; setPickedId(r.id); setQty(String(r.availableQty)); setTarget(null); }} storageKey="trims-reuse" exportName="trims-surplus" emptyText="No surplus" />
       {line && (
         <SidePanel title={line.item.itemName} subtitle={`Job ${line.originJobNo} · ${line.buyer}`} onClose={close} footer={<><span className="spacer" /><Button variant="primary" disabled={!to || to.id === line.jobId || !(Number(qty) > 0) || Number(qty) > line.availableQty} onClick={save}>Move to job</Button></>}>
           <Facts items={[['Surplus', `${fmtNum(line.availableQty)} ${line.item.unit}`], ['Rack / shelf', <Place key="p" item={line.item} />], ['Supplier', line.item.supplierName]]} />

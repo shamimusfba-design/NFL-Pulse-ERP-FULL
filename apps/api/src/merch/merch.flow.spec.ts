@@ -17,7 +17,8 @@ function fakeDb() {
     purchaseOrders: [{ ccd: new Date('2026-12-15T00:00:00Z'), breakdowns: [] }], breakdowns: [{ color: 'Black' }, { color: 'Cloud Dancer' }],
     merchSteps: [] as any[], labDips: [] as any[], trimsChecklist: null as any,
   };
-  const tasks: any[] = [], audits: any[] = [], knitJobs: any[] = [];
+  const tasks: any[] = [], audits: any[] = [], knitJobs: any[] = [], fabricLines: any[] = [];
+  const addLines = { aggregate: async () => ({ _max: { sourceRow: null } }), createMany: async ({ data }: any) => { fabricLines.push(...data); } };
   const db: any = {
     style: {
       findUnique: async () => ({ ...style, merchSteps: style.merchSteps.map((x: any) => ({ ...x })) }),
@@ -45,16 +46,17 @@ function fakeDb() {
     auditLog: { create: async ({ data }: any) => { audits.push(data); }, findMany: async () => [] },
     costSheet: { findUnique: async () => null },
     knitJob: { create: async ({ data }: any) => { knitJobs.push({ ...data, id: 'KJ' + (knitJobs.length + 1) }); return knitJobs[knitJobs.length - 1]; } },
+    user: { findUnique: async () => ({ name: 'Merch One' }) }, storeLine: addLines, dyeingLine: addLines, $executeRaw: async () => 1,
     labDip: { upsert: async ({ create, update }: any) => { const r = style.labDips.find((l: any) => l.color === create.color); if (r) Object.assign(r, update); else style.labDips.push({ ...create }); return r || create; } },
   };
   db.$transaction = async (fn: any) => fn(db);
-  return { db, style, tasks, audits, knitJobs };
+  return { db, style, tasks, audits, knitJobs, fabricLines };
 }
 const req = (id: string, roles: string[]) => ({ user: { id, name: id, roles } });
 const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH_BULK']), CAD = req('cad1', ['CAD']), IE = req('ie1', ['IE']), PLAN = req('plan1', ['PLANNING']), TECH = req('tech1', ['SAMPLE']);
 
 test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → handover → pre-production → size set → PP meeting', async () => {
-  const { db, style, tasks, audits, knitJobs } = fakeDb();
+  const { db, style, tasks, audits, knitJobs, fabricLines } = fakeDb();
   const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db);
   const st = () => Object.fromEntries(style.merchSteps.map((x: any) => [x.step, x.status]));
 
@@ -108,6 +110,8 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   assert.equal(knitJobs.length, 1); assert.equal(knitJobs[0].status, 'PENDING_PLANNING'); assert.equal(knitJobs[0].lines.length, 2);
   assert.ok(tasks.some((t) => t.title.startsWith('Plan knitting:') && t.ownerRoleCode === 'KNIT_PLANNER'));
   assert.equal(rel.release.totalFinishKg, 842);
+  // both colours now wait in dyeing and in the finished fabric store
+  assert.deepEqual(fabricLines.map((l) => [l.desk || 'DYEING', l.data.c, l.data.rb, l.data.mr]), [['FINISHED', 'Black', 421, 'Merch One'], ['FINISHED', 'Cloud Dancer', 421, 'Merch One'], ['DYEING', 'Black', 421, 'Merch One'], ['DYEING', 'Cloud Dancer', 421, 'Merch One']]);
   await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 10 }] } as any, PLAN), /Already released/);
 
   await assert.rejects(c.waivePp('S1', { reason: 'Repeat order' }, MERCH), /not allowed/);

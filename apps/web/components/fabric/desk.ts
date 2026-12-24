@@ -15,12 +15,16 @@ export const buyerOf = buyerName;
 export const GREIGE_LOCATIONS = ['NCL-Main Building', 'Tin Shed', 'Store Building-1st'];
 export const FINISHED_LOCATIONS = ['F.ST', 'NCL ST', 'Tin Shed'];
 
+/** Differences found when the stock was counted. */
+const countedKg = (s: Row) => { const m = new Map<number, number>(); for (const x of s.adj || []) add(m, x.i, n(x.kg)); return m; };
+
 export function greigeRows(lines: Row[], s: Row, asOf: string, today: string) {
   const acc = new Map<number, number>(), hold = new Map<number, number>(), iss = new Map<number, number>(), last = new Map<number, string>();
   for (const d of s.kdel || []) if (d.st === 'Accepted' || d.st === 'QC pending') { add(acc, d.i, n(d.acc?.kg)); if (d.st === 'QC pending') add(hold, d.i, n(d.acc?.kg)); if (d.acc?.d && d.acc.d > (last.get(d.i) || '')) last.set(d.i, d.acc.d); }
   for (const x of s.giss || []) add(iss, x.i, n(x.kg));
+  const counted = countedKg(s);
   return lines.map((r, i) => {
-    const received = n(r.rq) + (acc.get(i) || 0), issued = n(r.iq) + (iss.get(i) || 0), stock = received - issued, qc = hold.get(i) || 0;
+    const received = n(r.rq) + (acc.get(i) || 0), issued = n(r.iq) + (iss.get(i) || 0), stock = received - issued + (counted.get(i) || 0), qc = hold.get(i) || 0;
     const reuse = s.reuse?.[i]?.st === 'In reuse' ? n(s.reuse[i].kg) : 0, balance = Math.max(0, n(r.gq) - received);
     const seen = last.get(i) || r.rd || '';
     const age = stock > 0.5 && seen ? Math.max(0, dayDiff(seen, last.get(i) ? today : asOf)) : null; // the report is a snapshot of its own day
@@ -35,9 +39,10 @@ export function finishedRows(lines: Row[], s: Row) {
   for (const d of s.ddel || []) if (d.st === 'Accepted') add(acc, d.i, tri(d.acc));
   for (const x of s.cut || []) add(cut, x.i, tri(x));
   for (const x of s.ret || []) add(ret, x.i, n(x.kg));
+  const counted = countedKg(s);
   return lines.map((r, i) => {
     const required = n(r.rb) + n(r.rl) + n(r.rs), received = n(r.vb) + n(r.vl) + n(r.vs) + (acc.get(i) || 0), issued = cut.get(i) || 0, returned = ret.get(i) || 0, reuse = n(s.fre?.[i]?.kg);
-    const stock = received - issued + returned - reuse, balance = Math.max(0, required - received);
+    const stock = received - issued + returned - reuse + (counted.get(i) || 0), balance = Math.max(0, required - received);
     const status = s.fre?.[i] ? 'Sent to reuse' : received <= 0 ? 'Not received' : balance > required * 0.02 && stock > 0.5 ? 'Partly received' : stock > 0.5 ? 'In stock' : 'Issued';
     return { ...r, i, id: String(i), required, received, issued, returned, stock, balance, status, cuttingOk: Boolean(s.cutok?.[`${r.b}|${r.j}`]) } as Row;
   });

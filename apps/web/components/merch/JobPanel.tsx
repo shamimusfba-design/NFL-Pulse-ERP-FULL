@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
+import { merchandiserLines } from '../../lib/trims-common-items';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTotal, toCells, toRows } from '../../lib/order-entry';
@@ -16,8 +17,6 @@ export const PACKING: StatusMap = { NOT_STARTED: ['Not started', null], PREPARED
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
 type Tab = 'job' | 'po' | 'colour' | 'labdip' | 'trims' | 'cost';
 type Trim = { id?: string; name: string; spec: string; unit: string; perPc: string; wastePct: string; requiredQty?: number; orderStatus?: string; receivedQty?: number };
-/** The items every garment needs; the merchandiser changes them for the style. */
-const START = ['Main label', 'Care label', 'Size label', 'Hang tag', 'Price tag', 'Poly bag', 'Carton'];
 
 export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void }) {
   const [d, setD] = useState<any>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('job');
@@ -118,7 +117,14 @@ function LabDips({ d, can, saved, onClose, title, tabs }: P) {
 function Trims({ d, can, saved, onClose, title, tabs }: P) {
   const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ordered = !sentBack && !!cl?.lines.some((l: any) => l.orderStatus === 'ORDERED'), ready = cl?.status === 'READY';
   const [edit, setEdit] = useState(!cl || !ready || sentBack), [error, setError] = useState('');
-  const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : START.map((name) => ({ name, spec: '', unit: 'pcs', perPc: name === 'Carton' ? '0.05' : '1', wastePct: '3' }))));
+  const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : merchandiserLines(s.order.buyer?.name || '')));
+  // The store may have changed the list of common items of this buyer.
+  useEffect(() => {
+    if (cl?.lines.length) return;
+    const first = lines;
+    api('/trims/buyer-items').then((saved) => { if (Array.isArray(saved)) setLines((now) => (now === first ? merchandiserLines(s.order.buyer?.name || '', saved) : now)); }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const set = (i: number, c: Partial<Trim>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...c } : l)));
   const base = `/merch/bulk/jobs/${s.id}/checklist`;
   const save = async () => { await post(base, { lines: lines.filter((l) => l.name.trim()).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: N(l.perPc), wastePct: N(l.wastePct) })) }, 'PUT'); await post(`${base}/ready`); await saved('Trims list saved'); };

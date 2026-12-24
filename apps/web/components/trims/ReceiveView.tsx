@@ -12,8 +12,8 @@ export default function ReceiveView({ data, jobs, today, update, openJob, notify
   const job = data.jobs.find((j) => j.id === jobId) ?? null;
   const waiting = useMemo(() => jobs.filter((j) => shortItems(j).length > 0).sort((a, b) => (a.shipmentDate || '9').localeCompare(b.shipmentDate || '9')), [jobs]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
-    jobColumn((j) => j.jobNo),
     { key: 'buyer', header: 'Buyer', width: 130 },
+    jobColumn((j) => j.jobNo),
     { key: 'styleNo', header: 'Style', width: 150 },
     { key: 'merchandiser', header: 'Merchandiser', width: 150, value: (j) => personName(j.merchandiser) },
     { key: 'due', header: 'Items due', width: 110, numeric: true, total: true, value: (j) => shortItems(j).length },
@@ -25,7 +25,7 @@ export default function ReceiveView({ data, jobs, today, update, openJob, notify
     <div className="ts-stack">
       {job
         ? <ReceiveForm key={job.id} job={job} data={data} today={today} update={update} notify={notify} openJob={openJob} onBack={() => setJobId(null)} />
-        : <DataGrid columns={columns} rows={waiting} rowKey={(j) => j.id} frozenColumns={1} onRowClick={(j) => setJobId(j.id)} storageKey="trims-receive" exportName="trims-waiting" emptyText="No goods waiting" />}
+        : <DataGrid columns={columns} rows={waiting} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} storageKey="trims-receive" exportName="trims-waiting" emptyText="No goods waiting" />}
     </div>
   );
 }
@@ -35,6 +35,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
   const [day, setDay] = useState(today);
   const [challan, setChallan] = useState('');
   const [dueOnly, setDueOnly] = useState(false);
+  const [all, setAll] = useState({ rackNo: '', shelfNo: '' });
   const [saving, setSaving] = useState(false);
   const set = (id: string, patch: Draft[string]) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
@@ -43,16 +44,15 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
     const receiveQty = Number(e.qty || 0);
     return {
       receiveQty,
-      // Goods entered now count as passed unless the person says otherwise.
-      qualityStatus: e.qc ?? (receiveQty > 0 && it.qualityStatus === 'PENDING' ? 'PASS' : it.qualityStatus),
-      failRemarks: e.remarks ?? it.failRemarks,
-      rackNo: e.rackNo ?? it.rackNo,
-      shelfNo: e.shelfNo ?? it.shelfNo,
+      qualityStatus: e.qc ?? it.qualityStatus,
+      failRemarks: e.remarks ?? (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined),
+      ...(e.rackNo === undefined ? {} : { rackNo: e.rackNo, shelfNo: e.shelfNo ?? '' }),
     };
   };
   const bad = job.items.filter((it) => !(entryOf(it).receiveQty >= 0));
   const over = job.items.filter((it) => { const q = entryOf(it).receiveQty; return q > 0 && it.totalOrderQty > 0 && it.receivedQty + q > it.totalOrderQty; });
   const failNoReason = job.items.filter((it) => entryOf(it).qualityStatus === 'FAIL' && !entryOf(it).failRemarks?.trim());
+  const noShelf = job.items.filter((it) => entryOf(it).rackNo && !entryOf(it).shelfNo);
   const entered = job.items.filter((it) => entryOf(it).receiveQty > 0).length;
   const dirty = Object.keys(draft).length > 0;
   const items = dueOnly ? job.items.filter((it) => it.balanceQty > 0 || draft[it.id]) : job.items;
@@ -67,7 +67,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
       return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements] };
     });
     setSaving(false);
-    if (ok) { setDraft({}); setChallan(''); notify(entered > 0 ? `${entered} items received for job ${job.jobNo}` : `Job ${job.jobNo} saved`); }
+    if (ok) { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); setChallan(''); notify(entered > 0 ? `${entered} items received for job ${job.jobNo}` : `Job ${job.jobNo} saved`); }
   };
 
   return (
@@ -78,10 +78,11 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
         <label className="ts-field"><span>Challan No</span><input type="text" value={challan} onChange={(e) => setChallan(e.target.value)} /></label>
         <label className="ts-check"><input type="checkbox" checked={dueOnly} onChange={(e) => setDueOnly(e.target.checked)} />Due items only</label>
         <Button onClick={() => setDraft((d) => { const n = { ...d }; job.items.forEach((it) => { if (it.balanceQty > 0) n[it.id] = { ...n[it.id], qty: String(it.balanceQty) }; }); return n; })}>Fill balance</Button>
+        <div className="ts-field"><span>Rack / shelf for all</span><PlaceSelect racks={data.racks} rackNo={all.rackNo} shelfNo={all.shelfNo} onChange={(rackNo, shelfNo) => { setAll({ rackNo, shelfNo }); if (shelfNo) setDraft((d) => ({ ...d, ...Object.fromEntries(items.map((it) => [it.id, { ...d[it.id], rackNo, shelfNo }])) })); }} /></div>
       </div>
       <div className="ts-scroll is-tall">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Order</th><th>Received</th><th>Balance</th><th>Receive now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th>Item</th><th>Unit</th><th>Required</th><th>Received</th><th>Balance</th><th>Receive now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {items.map((it) => {
               const e = entryOf(it);
@@ -95,11 +96,11 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
                   <td><input type="number" min={0} step="any" inputMode="decimal" aria-label={`Receive ${it.itemName}`} className="is-qty" value={draft[it.id]?.qty ?? ''} onChange={(ev) => set(it.id, { qty: ev.target.value })} /></td>
                   <td>
                     <select aria-label={`Inspection ${it.itemName}`} data-qc={e.qualityStatus} value={e.qualityStatus} onChange={(ev) => set(it.id, { qc: ev.target.value as QualityStatus })}>
-                      <option value="PENDING">Pending</option><option value="PASS">Pass</option><option value="FAIL">Fail</option>
+                      <option value="PASS">Pass</option><option value="FAIL">Fail</option>
                     </select>
-                    {e.qualityStatus === 'FAIL' && <input type="text" aria-label={`Fail reason ${it.itemName}`} placeholder="Reason" value={e.failRemarks ?? ''} onChange={(ev) => set(it.id, { qc: 'FAIL', remarks: ev.target.value })} />}
+                    {e.qualityStatus === 'FAIL' && <input type="text" aria-label={`Fail reason ${it.itemName}`} placeholder="Fail reason" className={e.failRemarks?.trim() ? '' : 'is-missing'} value={e.failRemarks ?? ''} onChange={(ev) => set(it.id, { qc: 'FAIL', remarks: ev.target.value })} />}
                   </td>
-                  <td><PlaceSelect racks={data.racks} rackNo={e.rackNo} shelfNo={e.shelfNo} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
+                  <td><PlaceSelect racks={data.racks} rackNo={e.rackNo ?? (it.locationConfirmed ? it.rackNo : '')} shelfNo={e.shelfNo ?? (it.locationConfirmed ? it.shelfNo : '')} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
                 </tr>
               );
             })}
@@ -107,12 +108,12 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
         </table>
       </div>
       <div className="ts-actions">
-        <span className={bad.length || failNoReason.length ? 'is-balance' : over.length ? 'is-mid' : ''}>
-          {bad.length ? 'Quantity cannot be negative' : failNoReason.length ? 'Give a reason for failed items' : over.length ? `${over.length} items above order quantity` : `${entered} items entered`}
+        <span className={bad.length || failNoReason.length || noShelf.length ? 'is-balance' : over.length ? 'is-mid' : ''}>
+          {bad.length ? 'Quantity cannot be negative' : failNoReason.length ? 'Give a reason for failed items' : noShelf.length ? 'Choose a shelf' : over.length ? `${over.length} items above order quantity` : `${entered} items entered`}
         </span>
         <span className="spacer" />
-        <Button disabled={!dirty || saving} onClick={() => setDraft({})}>Clear</Button>
-        <Button variant="primary" disabled={!dirty || saving || bad.length > 0 || failNoReason.length > 0} onClick={save}>Save receive</Button>
+        <Button disabled={!dirty || saving} onClick={() => { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); }}>Clear</Button>
+        <Button variant="primary" disabled={!dirty || saving || bad.length > 0 || failNoReason.length > 0 || noShelf.length > 0} onClick={save}>Save receive</Button>
       </div>
     </Card>
   );

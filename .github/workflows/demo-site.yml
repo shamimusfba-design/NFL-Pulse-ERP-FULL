@@ -1,0 +1,26 @@
+# Builds the demo's server and sample data, so an API change that breaks the Firebase site is seen before the merge.
+name: Demo site
+
+on:
+  pull_request:
+    paths: ['demo-site/**', 'apps/api/**', 'package-lock.json', '.github/workflows/demo-site.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci || npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm ci --prefix demo-site
+      - run: mkdir -p /tmp/site && cp apps/web/public/sw.js /tmp/site/ && node demo-site/build.mjs /tmp/site

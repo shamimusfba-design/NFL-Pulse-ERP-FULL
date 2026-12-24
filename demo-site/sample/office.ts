@@ -1,0 +1,80 @@
+// Samples, planning, trims store, HR.
+import { type Ctx, date, day, pick, rnd } from './common';
+import { PEOPLE, TRIMS_SUPPLIERS } from './names';
+
+export async function samples({ prisma, jobs, api, admin }: Ctx) {
+  const buyers = await prisma.buyer.findMany({ orderBy: { code: 'asc' } });
+  await prisma.sampleQuota.createMany({ data: buyers.map((b) => ({ month: day().slice(0, 7), line: b.name, odQuota: 12, smsQuota: 20 })) });
+  const colors = [{ color: 'Black', qty: 4 }, { color: 'Navy', qty: 4 }], fabric = [['Body', 'S/J', '2', '2']];
+  for (let i = 0; i < 15; i++) {
+    const depth = i % 6, post = (id: string, what: string, body: unknown) => api('POST', `/merch/samples/${id}/${what}`, body);
+    let d = await api('POST', '/merch/samples', { buyerId: buyers[i % buyers.length].id, styleNo: `DV-${6001 + i}`, styleName: pick(['Kids tee', 'Ladies top', 'Mens polo', 'Pyjama set'], i), season: 'SS27', techPackDate: day(-20), requiredDate: day(10 + i) });
+    if (depth < 1) continue;
+    await post(d.id, 'design', { date: day(-18), designer: pick(PEOPLE, i) });
+    if (depth < 2) continue;
+    const round = async (kind: string, ago: number, send: boolean) => {
+      d = await post(d.id, 'orders', { kind, colors, fabric, requiredDate: day(5) });
+      if (!send) return;
+      await api('POST', `/merch/sample/sheets/${d.sheets.at(-1).id}/tna`, { activities: { Sewing: { s: day(-ago - 2), e: day(-ago) } }, plannedDelivery: day(2) });
+      await post(d.id, 'send', { date: day(-ago), qty: 4, reference: `AWB-${i + 1}` });
+    };
+    await round('Proto', 10, depth > 2);
+    if (depth < 4) continue;
+    await post(d.id, 'result', { result: 'APPROVED', date: day(-7), comments: 'Fit is good' });
+    await round('SMS', 3, depth > 4);
+  }
+  const STAGE = ['Fabric due', 'Need cut', 'Sewing running', 'Sewing ok', 'Approved', 'Trims due'];
+  const { scheduleLines } = require('../../apps/api/src/samples/schedule.rules');
+  const { lines, errors } = scheduleLines(jobs.flatMap((job, i) => job.colors.map((c, k) => {
+    const done = i % 6 >= 3, qty = 24 + (i % 5) * 12, due = (i % 20) - 8;
+    return { category: pick(['SMS', 'PP', 'OTHERS'], i), buyer: job.buyer, merchandiser: job.merch, styleNo: job.styleNo, types: [pick(['SMS', 'PP', 'Size set'], i)], color: c.color, qty, receivedOn: day(due - 20), dyeClose: day(due - 8), sewStart: day(due - 4), sewClose: day(due - 1), dueOn: day(due), sewnQty: done ? qty : 0, sewnOn: done ? day(Math.min(0, due - 1)) : null, deliveredQty: i % 6 === 4 ? qty : 0, deliveredOn: i % 6 === 4 ? day(Math.min(0, due)) : null, stage: STAGE[i % 6], place: 'Sample room', delayReason: due < 0 && !done ? 'Fabric Delay' : null, note: k ? null : 'Demo line' };
+  })));
+  if (errors.length) throw new Error(errors[0]);
+  await prisma.sampleScheduleLine.createMany({ data: lines.map((l: any) => ({ ...l, month: day().slice(0, 7), updatedById: admin.id })) });
+}
+
+/** Gives the jobs their place in the order workflow, from CAD to PP meeting. */
+export async function workflow({ prisma, admin, jobs, api }: Ctx) {
+  const STEPS = ['ORDER', 'CAD', 'IE', 'PP_SAMPLE', 'THREAD', 'FABRIC_SHEET', 'TNA', 'FILE_HANDOVER', 'PRE_PRODUCTION', 'SIZE_SET', 'PP_MEETING'];
+  await prisma.merchStep.deleteMany({ where: { styleId: { in: jobs.map((j) => j.styleId) } } });
+  await prisma.merchStep.createMany({ data: jobs.flatMap((job, i) => {
+    const done = job.progress > 0.4 ? STEPS.length : 2 + (i % 9), next = STEPS[done];
+    return STEPS.map((step, n) => ({ styleId: job.styleId, step, status: n < done ? 'DONE' : step === next ? (['FABRIC_SHEET', 'TNA'].includes(step) ? 'SENT' : 'READY') : 'WAIT', doneAt: n < done ? date(-20 + n) : null, doneById: n < done ? admin.id : null, data: step === 'PP_MEETING' ? { ...(n < done ? { date: day(-6), time: '11:00' } : { planned: { date: day(3 + (i % 5)), time: '11:00' } }) } : step === 'CAD' ? { parts: [{ part: 'Body', fabric: 'S/J', gsm: 160, comp: '100% Cotton', consKgDz: 2.1 }] } : step === 'IE' ? { smv: job.smv, operations: 18, machines: 26 } : step === 'FABRIC_SHEET' ? { lossPct: 8, colorCodes: Object.fromEntries(job.colors.map((c, k) => [c.color, `C-${k + 1}`])) } : {} }));
+  }) });
+  await prisma.labDip.createMany({ data: jobs.flatMap((job, i) => job.colors.map((c) => ({ styleId: job.styleId, color: c.color, status: job.progress > 0.4 || i % 3 ? 'APPROVED' : 'SUBMITTED', rounds: 1 + (i % 2) }))), skipDuplicates: true });
+  for (const [i, job] of jobs.slice(0, 30).entries()) await prisma.trimsChecklist.create({ data: { styleId: job.styleId, status: 'READY', lines: { create: ['Main label', 'Care label', 'Sewing thread', 'Poly bag'].map((name, sortNo) => ({ sortNo, name, unit: name === 'Sewing thread' ? 'm' : 'pcs', perPc: name === 'Sewing thread' ? 120 : 1, wastePct: 3, requiredQty: job.qty * (name === 'Sewing thread' ? 123.6 : 1.03), orderStatus: (i + sortNo) % 5 ? 'ORDERED' : 'NOT_ORDERED', receivedQty: (i + sortNo) % 5 > 2 ? job.qty * (name === 'Sewing thread' ? 123.6 : 1.03) : 0 })) } } });
+  for (const [i, job] of jobs.slice(0, 12).entries()) {
+    await api('POST', '/planning/fabric-trims-followup', { styleId: job.styleId, fabricRequiredKg: 4000, fabricReceivedKg: 1000 + i * 250 });
+    if (i < 6) await api('POST', '/planning/sample-planning', { styleId: job.styleId, sampleType: 'PP', sampleQty: 6, targetDispatchDate: day(i * 2 - 3), remarks: '' });
+    if (i < 4) await api('POST', '/planning/shipment-meetings', { styleId: job.styleId, meetingDate: day(-i), bottleneck: pick(['Print receive is late', 'Fabric short by 5%'], i), decision: 'Second shift for two days', revisedCommitmentDate: day(job.ship), actionItems: [{ owner: pick(PEOPLE, i), department: 'Planning', action: 'Follow up every day', dueDate: day(2) }] });
+  }
+}
+
+export async function trims({ jobs, api }: Ctx) {
+  const buyers = [...new Set(jobs.map((j) => j.buyer))];
+  const SHELVES = [['LABEL', 'Main Label', 'Care Label'], ['THREAD', 'Sewing Thread'], ['ELASTIC', 'Elastic'], ['HANGTAG', 'Hang Tag'], ['POLY', 'Poly']];
+  const racks = Array.from({ length: 24 }, (_, i) => ({ rackId: `RACK-${String(Math.floor(i / 2) + 9).padStart(2, '0')}${i % 2 ? 'B' : 'A'}`, side: i % 2 ? 'B' : 'A', dedicatedBuyer: buyers[Math.floor(i / 2) % buyers.length], zone: `Zone ${1 + (i % 4)}`, shelves: SHELVES.map(([assignedCategory, ...plannedItems], n) => ({ shelfNo: n + 1, assignedCategory, plannedItems })) }));
+  const ITEMS = [['Main Label', 'LABEL', 'PCS', 1], ['Care Label', 'LABEL', 'PCS', 1], ['Sewing Thread', 'THREAD', 'CONES', 0.03], ['Elastic', 'ELASTIC', 'METER', 0.6], ['Hang Tag', 'HANGTAG', 'PCS', 1], ['Poly', 'POLY', 'PCS', 1]] as const;
+  const moves: any[] = [], gatePasses: any[] = [];
+  const list = jobs.slice(0, 36).map((job, i) => {
+    const id = `demo-job-${i + 1}`, own = racks.filter((r) => r.dedicatedBuyer === job.buyer), passLines: any[] = [];
+    const items = ITEMS.map(([itemName, category, unit, per], n) => {
+      const total = Math.ceil(job.qty * per * 1.03), share = i % 9 === 0 ? 0 : i % 2 && (i + n) % 4 === 0 ? 0.5 : 1, received = Math.floor(total * share), issued = i % 3 === 1 ? Math.floor(received * 0.6) : 0;
+      const rack = own[i % own.length], shelf = SHELVES.findIndex(([c]) => c === category) + 1, item = { id: `${id}-${n + 1}`, itemName };
+      const base = { jobId: id, itemId: item.id, jobNo: job.jobNo, buyer: job.buyer, itemName, unit };
+      if (received) moves.push({ ...base, id: `demo-r-${i}-${n}`, at: `${day(-(i % 12) - 1)}T05:00:00.000Z`, day: day(-(i % 12) - 1), type: 'RECEIVE', qty: received, ref: `TC-${100 + i}`, party: pick(TRIMS_SUPPLIERS, n), by: 'Trims Store User' });
+      if (issued) { passLines.push({ itemId: item.id, itemName, qty: issued, unit, location: `${rack.rackId} / ${shelf}` }); moves.push({ ...base, id: `demo-i-${i}-${n}`, at: `${day(-(i % 5))}T06:00:00.000Z`, day: day(-(i % 5)), type: 'ISSUE', qty: -issued, ref: `GP-${2001 + i}`, party: job.line?.name ?? 'A1', by: 'Trims Store User' }); }
+      return { ...item, category, unit, consumption: per, consumptionUnit: `${unit}/PC`, consumptionSource: 'DEMO', requiredQty: Math.ceil(job.qty * per), wastagePct: 3, totalOrderQty: total, receivedQty: received, deliveredQty: issued, rackNo: rack.rackId, shelfNo: String(shelf), locationConfirmed: received > 0, qualityStatus: !received ? 'PENDING' : i % 2 && (i + n) % 17 === 5 && !issued ? 'FAIL' : 'PASS', supplierName: pick(TRIMS_SUPPLIERS, n), lastUpdated: day(-(i % 5)) };
+    });
+    if (passLines.length) gatePasses.push({ no: `GP-${2001 + i}`, jobNo: job.jobNo, buyer: job.buyer, styleNo: job.styleNo, sewingLine: job.line?.name ?? 'A1', receivedBy: pick(PEOPLE, i), issuedAt: `${day(-(i % 5))}T06:00:00.000Z`, lines: passLines });
+    return { id, jobNo: job.jobNo, buyer: job.buyer, styleNo: job.styleNo, itemDescription: 'Demo garment', orderQty: job.qty, merchandiser: job.merch, shipmentDate: day(job.ship), ccd: day(job.ship), tnaSlot: pick(['1st', '2nd', '3rd'], i), sewingLine: job.line?.name ?? '', requestDate: day(-25), checklistStatus: i % 9 === 0 ? 'PENDING_REVIEW' : 'ACCEPTED', items };
+  });
+  await api('POST', '/trims/changes', { base: 0, clientRef: 'demo-sample-1', kind: 'RESTORE', jobs: list, deletedJobIds: [], racks, gatePasses, movements: moves });
+}
+
+export async function hr({ prisma, admin }: Ctx) {
+  const who = { updatedById: admin.id, updatedByName: admin.name };
+  const DEPARTMENTS = [['Sewing', 1850], ['Cutting', 210], ['Finishing', 420], ['Knitting', 130], ['Dyeing', 160], ['Quality', 190], ['Office', 140]] as const;
+  await prisma.hrAttendance.createMany({ data: Array.from({ length: 14 }, (_, d) => d).filter((d) => date(-d).getUTCDay() !== 5).flatMap((d) => DEPARTMENTS.map(([department, onRoll], i) => { const present = Math.round(onRoll * (0.92 + rnd(d, i) * 0.05)); return { day: date(-d), factoryCode: 'NFL', department, onRoll, present, leave: Math.round((onRoll - present) * 0.4), ...who }; })) });
+  await prisma.complianceRecord.createMany({ data: [['Fire licence', 40], ['Factory licence', 210], ['Boiler certificate', -5], ['Environment clearance', 120], ['Building safety certificate', 300]].map(([name, end], i) => ({ factoryCode: 'NFL', name: String(name), authority: 'Sample authority', referenceNo: `DEMO-${i + 1}`, issuedOn: date(Number(end) - 365), expiresOn: date(Number(end)), responsible: pick(PEOPLE, i), ...who })) });
+}

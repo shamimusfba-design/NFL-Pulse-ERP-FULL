@@ -4,7 +4,7 @@ import { ArrowLeft, Search, X } from 'lucide-react';
 import { Badge, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
-import { NO_FILTER, daysToShip, filterOptions, inHouseState, itemLocation, shelfNumber, shownLines, tnaState, weekLabel, type InHouseState, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 
 export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
 
@@ -37,8 +37,13 @@ export const CHECKLIST = {
 export const QC = {
   PASS: { label: 'Pass', tone: 'done' },
   FAIL: { label: 'Fail', tone: 'balance' },
-  PENDING: { label: 'Pending', tone: 'mid' },
 } as const;
+
+/** The inspection result; a fail carries its reason. */
+export function QcBadge({ item }: { item: TrimsItem }) {
+  const qc = QC[item.qualityStatus];
+  return <><Badge tone={qc.tone}>{qc.label}</Badge>{item.qualityStatus === 'FAIL' && item.failRemarks && <small title={item.failRemarks}>{item.failRemarks}</small>}</>;
+}
 
 export function InHouseBadge({ job }: { job: TrimsJob }) {
   const s = STATE[inHouseState(job)];
@@ -62,7 +67,7 @@ export const dateCell = (v?: string) => (v ? fmtDate(v) : '—');
 
 /** The job number column opens the job's own panel, so it never leaves the store. */
 export function jobColumn<T>(jobOf: (r: T) => string): GridColumn<T> {
-  return { key: 'jobNo', header: 'Job', width: 110, value: jobOf, render: (r) => <strong>{jobOf(r)}</strong> };
+  return { key: 'jobNo', header: 'Job', width: 125, value: jobOf, render: (r) => <strong>{jobOf(r)}</strong> };
 }
 
 const TYPE_NAME: Record<string, string> = { LABEL: 'Labels', HANGTAG: 'Tags and stickers', THREAD: 'Thread', ELASTIC: 'Elastic', ZIPPER: 'Zippers', BUTTON: 'Buttons', TAPE: 'Tapes and drawstrings', PACKAGING: 'Packaging', POLY: 'Poly', CARTON: 'Cartons', OTHER: 'Other' };
@@ -137,7 +142,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
         <div className="ts-picker-list" role="listbox">
           {hits.map((j, i) => (
             <button key={j.id} type="button" role="option" aria-selected={i === active} className={i === active ? 'is-active' : ''} onClick={() => pick(j)}>
-              <strong>{j.jobNo}</strong><span>{j.buyer}</span><span>{j.styleNo}</span>
+              <span>{j.buyer}</span><strong>{j.jobNo}</strong><span>{j.styleNo}</span>
             </button>
           ))}
           {hits.length === 0 && <p>No job found</p>}
@@ -183,17 +188,29 @@ export function PlaceSelect({ racks, rackNo, shelfNo, onChange }: { racks: Store
       </select>
       <select aria-label="Shelf" value={rack ? shelfNumber(shelfNo) || '' : ''} disabled={!rack} onChange={(e) => onChange(rackNo, e.target.value ? `S-${e.target.value.padStart(2, '0')}` : '')}>
         <option value="">Shelf</option>
-        {rack?.shelves.map((s) => <option key={s.shelfNo} value={s.shelfNo}>{String(s.shelfNo).padStart(2, '0')} {s.plannedItems.join(', ')}</option>)}
+        {rack?.shelves.map((s) => <option key={s.shelfNo} value={s.shelfNo}>{s.shelfNo}</option>)}
       </select>
     </span>
   );
 }
 
 export function Place({ item }: { item: TrimsItem }) {
-  return item.rackNo ? <span className="ts-loc">{itemLocation(item).replace('RACK-', '').replace(' | S-', ' / ')}</span> : <Badge tone="quiet">No place</Badge>;
+  if (!item.rackNo) return <Badge tone="quiet">No place</Badge>;
+  return <span className={`ts-loc ${isSuggested(item) ? 'is-suggested' : ''}`}>{itemPlace(item)}{isSuggested(item) && <small>Suggested</small>}</span>;
 }
 
-export const placeText = (it: TrimsItem) => (it.rackNo ? itemLocation(it).replace('RACK-', '').replace(' | S-', ' / ') : '');
+export const countText = (n: number, one: string) => `${fmtNum(n)} ${n === 1 ? one : `${one}s`}`;
+
+/** The place of a job's goods on its folded row: the shelf itself when there is one, else how many. */
+export function foldedPlace(items: TrimsItem[]) {
+  const places = new Map(items.map((it) => [placeText(it), it]));
+  return places.size === 1 ? <Place item={items[0]} /> : `${places.size} places`;
+}
+
+export const placeText = (it: TrimsItem) => (isSuggested(it) ? `${itemPlace(it)} suggested` : itemPlace(it));
+
+/** What a shelf holds: goods seen there, goods only suggested there, goods still to come, or nothing. */
+export const shelfTone = (c: ShelfContent) => (c.stored.some((l) => !isSuggested(l.item)) ? 'is-stored' : c.stored.length > 0 ? 'is-suggested' : c.due.length > 0 ? 'is-waiting' : '');
 
 export function BackButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className="ts-icon" aria-label="Back to the list" onClick={onClick}><ArrowLeft size={16} /></button>;

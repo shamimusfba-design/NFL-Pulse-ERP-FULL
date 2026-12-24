@@ -21,6 +21,14 @@ test('impossible stock is refused in every kind of save', () => {
   assert.match(checkJob('CHANGE', job(10), job(10), [move('RECEIVE', 5, { itemId: 'X' })])!, /item not found/);
 });
 
+test('a fail needs its reason', () => {
+  const failed = (failRemarks?: string) => ({ ...job(10), items: [{ ...job(10).items[0], qualityStatus: 'FAIL', failRemarks }] });
+  assert.match(checkJob('CHANGE', job(10), failed(' '), [])!, /needs its reason/);
+  assert.equal(checkJob('CHANGE', job(10), failed('Wrong shade'), []), null);
+  assert.match(checkJob('CHANGE', failed('Wrong shade'), failed(), [])!, /needs its reason/);
+  assert.equal(checkJob('CHANGE', failed(), failed(), []), null); // saved before the rule
+});
+
 test('a workbook may raise received stock without a ledger line, never the issued', () => {
   assert.equal(checkJob('IMPORT', job(10), job(25), []), null);
   assert.match(checkJob('IMPORT', job(10), job(10, 2), [])!, /issued quantity/);
@@ -40,6 +48,15 @@ test('a gate pass and the ledger must agree', () => {
   assert.equal(checkGatePasses([pass], [move('ISSUE', -4)]), null);
   assert.match(checkGatePasses([pass], [move('ISSUE', -3)])!, /does not match/);
   assert.match(checkGatePasses([], [move('ISSUE', -4)])!, /does not match/);
+});
+
+test('delivery all: goods that left before need no gate pass, failed goods stay, and it can be undone', () => {
+  assert.equal(checkJob('CHANGE', job(10, 4), job(10, 10), [move('DELIVERED', -6, { ref: '' })]), null);
+  assert.equal(checkJob('CHANGE', job(10, 10), job(10, 4), [move('DELIVERED', 6, { ref: '' })]), null);
+  assert.equal(checkGatePasses([], [move('DELIVERED', -6, { ref: '' })]), null);
+  assert.equal(checkMovement(move('DELIVERED', 6), '2026-12-24'), null);
+  assert.match(checkJob('CHANGE', job(10, 0, 'FAIL'), job(10, 10, 'FAIL'), [move('DELIVERED', -10)])!, /failed goods/);
+  assert.match(checkJob('CHANGE', job(10), job(10, 10), [move('DELIVERED', -6)])!, /issued quantity/);
 });
 
 test('goods back from the line and a cancelled gate pass lower the issued quantity', () => {

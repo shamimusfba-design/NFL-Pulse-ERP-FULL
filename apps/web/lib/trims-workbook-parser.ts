@@ -1,4 +1,7 @@
 import * as XLSX from 'xlsx';
+import { storeBuyer, withPlay } from './trims-buyer';
+
+export { storeBuyer, withPlay };
 
 export type TrimsCategory =
   | 'LABEL'
@@ -15,7 +18,8 @@ export type TrimsCategory =
 
 export type TrimsUnit = 'PCS' | 'METER' | 'YARDS' | 'CM' | 'CONES' | 'GROSS' | 'ROLL' | 'KG';
 
-export type QualityStatus = 'PASS' | 'FAIL' | 'PENDING';
+/** Goods count as passed until a person fails them, and a fail needs its reason in `failRemarks`. */
+export type QualityStatus = 'PASS' | 'FAIL';
 export type ChecklistStatus = 'PENDING_REVIEW' | 'REVIEW_REQUESTED' | 'ACCEPTED';
 export type PresentJobStatus =
   | 'Order Confirmed'
@@ -153,6 +157,12 @@ export function composeItemName(base: string, colour = '', size = ''): string {
   if (real(colour) && !has(colour)) name += ` - ${colour}`;
   if (real(size) && !has(size)) name += ` (${size})`;
   return name;
+}
+
+/** The day goods came in, written beside the line; a day that has not come yet is a typing slip. */
+function receiveDay(...cells: string[]): string {
+  const today = new Date().toISOString().slice(0, 10);
+  return cells.map(parseFlexibleDate).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() ?? '';
 }
 
 function excelSerialToIso(serial: number): string {
@@ -401,7 +411,8 @@ function parseFlatTableSheet(
       continue;
     }
 
-    const buyer = cleanCellText(getCell(row, map.buyer)) || sheetName.split('-')[0].trim() || 'GENERAL';
+    const rawBuyer = cleanCellText(getCell(row, map.buyer)) || sheetName.split('-')[0];
+    const buyer = storeBuyer(cleanCellText(rawBuyer)) || 'GENERAL';
     const styleNo = cleanCellText(getCell(row, map.styleNo));
     const orderQty = parseNumber(getCell(row, map.orderQty));
     const colour = cleanCellText(getCell(row, map.colour));
@@ -444,7 +455,7 @@ function parseFlatTableSheet(
         jobNo: effectiveJobNo,
         buyer,
         styleNo: styleNo || '—',
-        itemDescription: poNo && poNo !== '—' && poNo !== '-' ? `PO: ${poNo}` : itemBase,
+        itemDescription: withPlay(rawBuyer, poNo && poNo !== '—' && poNo !== '-' ? `PO: ${poNo}` : itemBase),
         orderQty: orderQty || 0,
         merchandiser,
         shipmentDate,
@@ -501,7 +512,7 @@ function parseFlatTableSheet(
       rackNo: hasPlace ? rackOverride.toUpperCase() : '',
       shelfNo: hasPlace ? `S-${shelfDigits.padStart(2, '0')}` : '',
       locationConfirmed: hasPlace,
-      qualityStatus: receivedQty > 0 ? 'PASS' : 'PENDING',
+      qualityStatus: 'PASS',
       failRemarks: remarksNoteParts.length > 0 ? remarksNoteParts.join(' | ') : undefined,
       supplierName: supplier,
       lotBatchNo: `LOT-${job.jobNo.split(/\s+/)[0]}-${itemIdx + 1}`,
@@ -521,6 +532,7 @@ function parseVerticalFormSheet(
   const jobs: ParsedTrimsChecklistRecord[] = [];
   let current: (ParsedTrimsChecklistRecord & { supplier: string; updateDate: string }) | null = null;
   let inItemsTable = false;
+  let rawBuyer = '';
   let lastItemName = '';
   let lastUnit: TrimsUnit = 'PCS';
   let jobSeq = jobSeedStart;
@@ -530,6 +542,7 @@ function parseVerticalFormSheet(
       current.items.forEach((it, idx) => {
         it.id = `T-IMP-${current!.jobNo.replace(/[^a-zA-Z0-9]+/g, '-')}-${idx + 1}`;
       });
+      current.itemDescription = withPlay(rawBuyer, current.itemDescription);
       jobs.push(current);
       jobSeq++;
     }
@@ -546,10 +559,11 @@ function parseVerticalFormSheet(
     if (buyerIdx !== -1 && !inItemsTable) {
       flushCurrent();
       const buyerVal = row.slice(buyerIdx + 1).find((c) => c.length > 0) || sheetName.split('-')[0].trim() || 'GENERAL';
+      rawBuyer = buyerVal;
       current = {
         id: `CHK-IMP-V-${jobSeq}-${r}`,
         jobNo: '',
-        buyer: buyerVal,
+        buyer: storeBuyer(cleanCellText(buyerVal)),
         styleNo: '—',
         itemDescription: '',
         orderQty: 0,
@@ -572,10 +586,11 @@ function parseVerticalFormSheet(
       if (jobIdx !== -1) {
         const jobVal = row.slice(jobIdx + 1).find((c) => c.length > 0) || '';
         if (jobVal) {
+          rawBuyer = sheetName;
           current = {
             id: `CHK-IMP-V-${jobSeq}-${r}`,
             jobNo: jobVal,
-            buyer: sheetName.split('-')[0].trim() || 'GENERAL',
+            buyer: storeBuyer(sheetName.split('-')[0]) || 'GENERAL',
             styleNo: '—',
             itemDescription: '',
             orderQty: 0,
@@ -643,12 +658,15 @@ function parseVerticalFormSheet(
       const reqQty = parseNumber(row[5]);
       const recvQty = parseNumber(row[7]);
       const remarks = row[9] || '';
-      const resolvedBase = itemRaw || (colour ? lastItemName : '');
+      const challanQty = parseNumber(row[6]);
+      // A line without a name belongs to the item above it: the next colour, or the next count of the same thread.
+      const resolvedBase = (itemRaw || (colour || reqQty > 0 || recvQty > 0 ? lastItemName : '')).replace(/\s*\(minimum[^)]*\)/i, '').trim();
       if (itemRaw) lastItemName = itemRaw;
       if (unitRaw) lastUnit = normalizeTrimsUnit(unitRaw);
       if (!resolvedBase && reqQty === 0 && recvQty === 0) continue;
 
       const itemName = composeItemName(resolvedBase, colour, size);
+      const note = [/^ok$/i.test(remarks) || receiveDay(remarks) || /^\d+([./-]\d+){0,2}$/.test(remarks) ? '' : remarks, challanQty > 0 && challanQty !== recvQty ? `Challan: ${challanQty}` : ''].filter(Boolean).join(' | ');
 
       current.items.push({
         id: '',
@@ -670,10 +688,10 @@ function parseVerticalFormSheet(
         deliveryBalance: recvQty,
         rackNo: '',
         shelfNo: '',
-        qualityStatus: recvQty > 0 ? 'PASS' : 'PENDING',
-        failRemarks: remarks || undefined,
+        qualityStatus: 'PASS',
+        failRemarks: note || undefined,
         supplierName: current.supplier,
-        lastUpdated: current.updateDate || undefined,
+        lastUpdated: receiveDay(remarks, row[10] || '') || current.updateDate || undefined,
       });
     }
   }
@@ -750,6 +768,28 @@ export function parseTrimsWorkbook(wb: XLSX.WorkBook): TrimsWorkbookParseResult 
     inferredItemRows: totalInferredItemRows,
     sheets,
     warnings,
+  };
+}
+
+/** Several monthly files at once. A job that is still open stands in each of them: the newest form counts, then the fuller one. */
+export function combineWorkbooks(results: TrimsWorkbookParseResult[]): TrimsWorkbookParseResult {
+  if (results.length === 1) return results[0];
+  const received = (j: ParsedTrimsChecklistRecord) => j.items.reduce((n, it) => n + it.receivedQty, 0);
+  const jobs = new Map<string, ParsedTrimsChecklistRecord>();
+  for (const job of results.flatMap((r) => r.jobs)) {
+    const key = `${job.buyer}|${job.jobNo}`.toUpperCase();
+    const other = jobs.get(key);
+    const newer = !other || job.requestDate > other.requestDate || (job.requestDate === other.requestDate && received(job) > received(other));
+    if (newer) jobs.set(key, job);
+  }
+  const all = [...jobs.values()];
+  return {
+    jobs: all,
+    totalItems: all.reduce((n, j) => n + j.items.length, 0),
+    skippedBlankJobRows: results.reduce((n, r) => n + r.skippedBlankJobRows, 0),
+    inferredItemRows: results.reduce((n, r) => n + r.inferredItemRows, 0),
+    sheets: results.flatMap((r) => r.sheets),
+    warnings: results.flatMap((r) => r.warnings),
   };
 }
 

@@ -117,7 +117,7 @@ export default function Dashboard({ data, jobs, shows, today, openJob, showJobs,
           <div className="ts-urgent">
             {[...s.due7, ...s.urgent.filter((j) => !s.due7.includes(j))].slice(0, 40).map((j) => (
               <button key={j.id} type="button" onClick={() => openJob(j.id)}>
-                <strong>{j.jobNo}</strong><span>{j.buyer}</span><span>{shortItems(j).length > 0 ? `${shortItems(j).length} due` : checklistDue(j) ? 'No checklist' : 'No quantity'}</span><ShipBadge job={j} today={today} />
+                <span>{j.buyer}</span><strong>{j.jobNo}</strong><span>{shortItems(j).length > 0 ? `${shortItems(j).length} due` : checklistDue(j) ? 'No checklist' : 'No quantity'}</span><ShipBadge job={j} today={today} />
               </button>
             ))}
             {s.urgent.length === 0 && <p className="ts-none">None</p>}

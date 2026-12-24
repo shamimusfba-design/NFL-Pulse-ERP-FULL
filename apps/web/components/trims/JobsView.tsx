@@ -4,7 +4,7 @@ import { Plus, Upload } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn } from '../ui';
 import { allocateJobs, checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
 import type { JobPreset } from './Dashboard';
-import { CHECKLIST, InHouseBadge, Progress, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
+import { CHECKLIST, InHouseBadge, Progress, QC, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
 
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -22,13 +22,16 @@ export const PRESETS: { key: JobPreset; label: string }[] = [
 
 const noQty = (j: TrimsJob) => j.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
 
+/** A job is passed until one of its goods fails. */
+const jobQc = (j: TrimsJob) => QC[j.items.some((it) => it.qualityStatus === 'FAIL') ? 'FAIL' : 'PASS'];
+
 export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boolean {
   switch (preset) {
     case 'ALL': return true;
     case 'LATE': case 'DUE_7': case 'NO_DATE': return tnaState(job, today) === preset;
     case 'TO_ACCEPT': return job.checklistStatus === 'PENDING_REVIEW' && job.items.length > 0;
     case 'CHECKLIST': return checklistDue(job);
-    case 'NO_QTY': return noQty(job) > 0;
+    case 'NO_QTY': return !checklistDue(job) && noQty(job) > 0;
     case 'QC_FAIL': return job.items.some((it) => it.qualityStatus === 'FAIL');
     default: return inHouseState(job) === preset;
   }
@@ -45,8 +48,8 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
   const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
   const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
-    jobColumn((j) => j.jobNo),
     { key: 'buyer', header: 'Buyer', width: 120 },
+    jobColumn((j) => j.jobNo),
     { key: 'styleNo', header: 'Style', width: 130 },
     { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (j) => personName(j.merchandiser) },
     { key: 'orderQty', header: 'Order pcs', width: 110, numeric: true, total: true, render: (j) => j.orderQty.toLocaleString('en-US') },
@@ -58,6 +61,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
     { key: 'noQty', header: 'Qty missing', width: 110, numeric: true, total: true, value: noQty },
     { key: 'pct', header: 'Received', width: 125, filterable: false, value: (j) => Math.round((1 - shortItems(j).length / Math.max(1, j.items.length)) * 100), render: (j) => <Progress done={j.items.filter((it) => it.receivedQty > 0 && it.receivedQty >= it.totalOrderQty).length} total={j.items.length} /> },
     { key: 'state', header: 'Trims', width: 125, value: (j) => STATE[inHouseState(j)].label, render: (j) => <InHouseBadge job={j} /> },
+    { key: 'qc', header: 'Inspection', width: 110, value: (j) => jobQc(j).label, render: (j) => <Badge tone={jobQc(j).tone}>{jobQc(j).label}</Badge> },
     { key: 'checklist', header: 'Checklist', width: 110, value: (j) => CHECKLIST[j.checklistStatus].label, render: (j) => <Badge tone={CHECKLIST[j.checklistStatus].tone}>{CHECKLIST[j.checklistStatus].label}</Badge> },
     { key: 'sewingLine', header: 'Line', width: 90, hiddenByDefault: true },
     { key: 'itemDescription', header: 'Description', width: 200, hiddenByDefault: true },
@@ -84,7 +88,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
         columns={columns}
         rows={rows}
         rowKey={(j) => j.id}
-        frozenColumns={1}
+        frozenColumns={2}
         onRowClick={(j) => openJob(j.id)}
         selectable={canWrite}
         bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}

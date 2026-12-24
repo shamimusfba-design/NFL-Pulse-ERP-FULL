@@ -5,6 +5,7 @@ import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
+import { openFinishLines, openGreigeLines, postKnitChallan } from '../stores/fabric.link';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { addDays, buyerCode, dayLoad, finalKgCheck, moveInQueue, n, productionCheck, QItem, r2, R, sameDia, schedule, Slot, suggestedKnitKg, ymd } from './yk.rules';
 import { factoryToday } from '../trims/trims.rules';
@@ -76,6 +77,7 @@ export class KnittingController {
     const a = actorOf(req); requireRole(a, R.CENTRAL, 'Approved fabric order sheet');
     if (!dto.lines?.length || dto.lines.some((l) => !l.colour || !(n(l.finishKg) > 0))) throw new BadRequestException('Every line needs a colour and finish fabric kg');
     return this.prisma.$transaction(async (tx) => { const j = await tx.knitJob.create({ data: { jobCode: dto.jobCode.trim(), buyer: dto.buyer, style: dto.style || null, merchandiser: dto.merchandiser || null, shipDate: day(dto.shipDate), taClose: day(dto.taClose), approvedAt: new Date(), lines: toJson(dto.lines.map((l) => ({ ...l, fabricType: l.fabricType || fabricTypeOf(l.fabric) }))), createdById: a.id } });
+      await openFinishLines(tx, { knitJobId: j.id, job: j.jobCode, buyer: j.buyer, style: j.style, merchandiser: j.merchandiser, ship: j.shipDate, lines: dto.lines });
       await tx.task.create({ data: { title: `Plan knitting: ${j.jobCode}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: j.id, ownerRoleCode: 'KNIT_PLANNER' } });
       await audit(tx, a, 'KNIT_JOB_RECEIVED', 'KNIT_JOB', j.id, null, dto); return j; });
   }
@@ -95,6 +97,7 @@ export class KnittingController {
         if (p.mode === 'IN_HOUSE') { const last = await tx.knitQueueItem.aggregate({ where: { machineId: p.machineId! }, _max: { position: true } }); await tx.knitQueueItem.create({ data: { knitLineId: line.id, machineId: p.machineId!, position: (last._max.position ?? -1) + 1, notBefore: day(p.notBefore) } }); }
         created.push(line);
       }
+      await openGreigeLines(tx, created);
       await tx.knitJob.update({ where: { id }, data: { status: 'PLANNED' } });
       await tx.task.updateMany({ where: { entityType: 'KNIT_JOB', entityId: id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
       await tx.task.create({ data: { title: `Report completion: ${j.jobCode}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: id, ownerRoleCode: 'KNIT_REPORTER' } });
@@ -186,10 +189,11 @@ export class KnittingController {
   @Post('production')
   async production(@Body() dto: ProductionDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, R.REPORTER, 'Production entry');
-    return this.prisma.$transaction(async (tx) => { const l = await tx.knitLine.findUnique({ where: { id: dto.lineId } }); if (!l) throw new NotFoundException('Line not found');
+    return this.prisma.$transaction(async (tx) => { const l = await tx.knitLine.findUnique({ where: { id: dto.lineId }, include: { outside: true } }); if (!l) throw new NotFoundException('Line not found');
       const s = await tx.knitProduction.aggregate({ where: { knitLineId: l.id }, _sum: { knittedKg: true, deliveredKg: true } });
       const err = productionCheck(orderOf(l) - n(l.openingKnitKg), n(s._sum.knittedKg), n(s._sum.deliveredKg), n(dto.knittedKg), n(dto.deliveredKg)); if (err) throw new BadRequestException(err);
       const r = await tx.knitProduction.create({ data: { knitLineId: l.id, date: day(dto.date)!, machineId: dto.machineId || null, source: dto.source || 'EXECUTION', knittedKg: n(dto.knittedKg), deliveredKg: n(dto.deliveredKg), rejectedKg: n(dto.rejectedKg), createdById: a.id } });
+      await postKnitChallan(tx, l, { id: r.id, kg: n(dto.deliveredKg), date: dto.date.slice(0, 10) }, a);
       await audit(tx, a, 'KNIT_PRODUCTION', 'KNIT_LINE', l.id, null, dto); return r; }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
   @Post('lines/:id/remarks')

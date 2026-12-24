@@ -4,13 +4,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import * as XLSX from 'xlsx';
 import { parseTrimsWorkbook } from '../lib/trims-workbook-parser';
-import { allocateJobs, computeJobStatus, defaultRacks } from '../lib/trims-store';
+import { computeJobStatus } from '../lib/trims-store';
 
 const csv = process.argv[2];
 if (!csv) throw new Error('Usage: build-trims-default.ts <file.csv>');
 const text = readFileSync(csv, 'utf8').replace(/^\uFEFF/, '');
 const result = parseTrimsWorkbook(XLSX.read(text, { type: 'string', raw: true }));
-const jobs = allocateJobs(result.jobs, defaultRacks()).map((j) => ({ ...j, presentStatus: computeJobStatus(j) }));
+const jobs = result.jobs.map((j) => ({ ...j, presentStatus: computeJobStatus(j) }));
 const out = {
   sourceFile: basename(csv),
   totalJobs: jobs.length,

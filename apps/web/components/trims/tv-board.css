@@ -1,6 +1,6 @@
 /* Store TV board: always dark, sized to fill one TV screen without page scrolling. */
-.tv-board{--tv-done:#34d399;--tv-mid:#fbbf24;--tv-due:#f87171;--tv-hit:#a4d92c;--tv-line:rgba(255,255,255,.14);display:flex;flex-direction:column;gap:10px;height:calc(100vh - 130px);min-height:780px;padding:14px;border-radius:10px;background:#071f42;color:#fff;overflow:hidden}
-.tv-board:fullscreen{height:100vh;border-radius:0}
+.tv-board{container:tv/inline-size;--tv-done:#34d399;--tv-mid:#fbbf24;--tv-due:#f87171;--tv-hit:#a4d92c;--tv-line:rgba(255,255,255,.14);display:flex;flex-direction:column;gap:10px;height:calc(100vh - 130px);min-height:780px;padding:14px;border-radius:10px;background:#071f42;color:#fff;overflow:hidden}
+.tv-board:fullscreen{height:100vh;min-height:0;border-radius:0}
 .ts .tv-board h2,.ts .tv-board h3,.ts .tv-board p{margin:0;color:inherit}
 .tv-board b.is-done,.tv-card.is-done strong{color:var(--tv-done)}
 .tv-board b.is-mid,.tv-card.is-mid strong{color:var(--tv-mid)}
@@ -20,23 +20,27 @@
 .tv-card span{font-size:13px;font-weight:600;color:#cbd5e1}
 .tv-card strong{font-size:30px;line-height:1.1;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
 .tv-card small{font-size:12px;color:#94a3b8}
-.tv-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,21%);gap:12px}
+.tv-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,32%);gap:12px}
 .tv-map{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
 .tv-side{flex:1;min-height:0;display:flex;gap:6px}
 .tv-side-name{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;font-size:13px;font-weight:700;color:#93c5fd}
 .tv-racks{container-type:inline-size;flex:1;min-width:0;display:flex;gap:5px}
+.tv-board .tv-rack{font:inherit;color:inherit;cursor:pointer}
 .tv-rack{flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding:4px 3px;border:1px solid var(--tv-line);border-top:4px solid var(--buyer);border-radius:6px;background:rgba(255,255,255,.04)}
 .tv-rack.is-dim{opacity:.35}
-.tv-rack.is-hit{border-color:var(--tv-hit);background:rgba(164,217,44,.12)}
-.tv-rack-name{text-align:center;font-size:16px;font-weight:800;line-height:1.1}
-.tv-rack-buyer{overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#cbd5e1}
+.tv-board .tv-rack:hover{border-color:#fff}
+.tv-board .tv-rack.is-open{opacity:1;border-color:#fff;outline:2px solid #fff;background:rgba(255,255,255,.16)}
+.tv-board .tv-rack.is-hit{border-color:var(--tv-hit);background:rgba(164,217,44,.12)}
+.tv-rack-name{display:block;text-align:center;font-size:16px;font-weight:800;line-height:1.1}
+.tv-rack-buyer{display:block;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#cbd5e1}
 .tv-shelves{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:2px;margin-top:4px}
 .tv-shelf{display:grid;place-items:center;border-radius:3px;background:rgba(255,255,255,.07);color:#94a3b8;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .tv-shelf.is-stored{background:#0369a1;color:#fff}
+.tv-shelf.is-suggested{border:1px dashed #38a3dc;color:#bae6fd}
 .tv-shelf.is-waiting{background:rgba(251,191,36,.22);color:#fde68a}
 .tv-shelf.is-hit{background:var(--tv-hit);color:#071f42;font-size:15px;font-weight:900}
 /* Goods the filter asks for: their racks and shelves shine, the rest goes dark. */
-.tv-rack.is-lit{border-color:#ffe45c;background:rgba(255,228,92,.14);box-shadow:0 0 14px 1px rgba(255,228,92,.55)}
+.tv-board .tv-rack.is-lit{border-color:#ffe45c;background:rgba(255,228,92,.14);box-shadow:0 0 14px 1px rgba(255,228,92,.55)}
 .tv-shelf.is-lit{background:#ffe45c;color:#071f42;font-weight:900;box-shadow:0 0 9px 2px rgba(255,228,92,.8);animation:tv-glow 1.8s ease-in-out infinite alternate}
 @keyframes tv-glow{from{box-shadow:0 0 4px 1px rgba(255,228,92,.5)}to{box-shadow:0 0 12px 4px rgba(255,228,92,.95)}}
 .tv-filter{display:flex;gap:8px;flex:1 1 0;min-width:0}
@@ -44,12 +48,14 @@
 .tv-board .tv-filter select.is-on{border-color:#ffe45c;color:#ffe45c}
 .tv-filter option,.tv-filter optgroup{background:#0d2c57;color:#fff}
 .tv-filter button{display:grid;place-items:center;padding:6px 8px;border:0;border-radius:6px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
+.tv-shelf.is-lit.is-unsure{border:1px dashed #ffe45c;background:rgba(255,228,92,.16);color:#ffe45c}
 .tv-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#cbd5e1}
 .tv-legend span{display:flex;align-items:center;gap:6px}
 .tv-legend i{width:14px;height:14px;border-radius:3px}
 .tv-panel{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;padding:12px;border:1px solid var(--tv-line);border-radius:8px;background:rgba(255,255,255,.05)}
 .ts .tv-panel h3{font-size:17px;font-weight:800}
 .tv-panel p{font-size:14px;color:#cbd5e1}
+.tv-panel p b{white-space:nowrap}
 .tv-panel .tv-none{color:var(--tv-mid);font-weight:700}
 .tv-buyers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;flex:none}
 .tv-buyer{display:grid;min-width:0;gap:5px;padding:7px 10px;border:1px solid var(--tv-line);border-radius:8px;background:rgba(255,255,255,.05);grid-template-columns:minmax(0,1fr)}
@@ -68,7 +74,8 @@
 .tv-bar i.is-done{background:var(--tv-done)}
 .tv-bar i.is-mid{background:var(--tv-mid)}
 .tv-bar i.is-due{background:var(--tv-due)}
-.tv-merch{display:grid;gap:5px;font-size:13px}
+.tv-merch{display:grid;gap:5px;max-height:50%;overflow-y:auto;flex:none;font-size:13px}
+.tv-merch span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tv-merch>div{display:grid;grid-template-columns:120px minmax(0,1fr) 28px;align-items:center;gap:8px}
 .tv-merch div div{height:12px;border-radius:3px;background:rgba(255,255,255,.08)}
 .tv-merch i{display:block;height:100%;border-radius:3px;background:var(--tv-mid)}
@@ -76,7 +83,7 @@
 .tv-news{flex:none;overflow:hidden;margin:0 -14px -14px;border-top:2px solid var(--tv-hit);background:#041530}
 .tv-news-track{display:flex;width:max-content;animation:tv-news linear infinite}
 .tv-news:hover .tv-news-track,.tv-news:focus-within .tv-news-track{animation-play-state:paused}
-.tv-news-copy{display:flex;justify-content:flex-end;flex:none}
+.tv-news-copy{display:flex;flex:none}
 .tv-board .tv-news-copy>*{display:flex;align-items:center;gap:10px;padding:10px 26px;border:0;border-right:1px solid var(--tv-line);background:transparent;color:#fff;font:inherit;font-size:18px;font-weight:600;white-space:nowrap}
 .tv-board .tv-news-copy>button{cursor:pointer}
 .tv-board .tv-news-copy b{padding:2px 9px;border-radius:4px;color:#071f42;font-size:14px;font-weight:800}
@@ -84,10 +91,11 @@
 .tv-board .tv-news-copy b.is-mid{background:var(--tv-mid);color:#071f42}
 .tv-board .tv-news-copy b.is-done{background:var(--tv-done);color:#071f42}
 .tv-board .tv-news-copy b.is-info{background:#93c5fd}
-@keyframes tv-news{from{transform:translateX(-50%)}to{transform:translateX(0)}}
-@media(prefers-reduced-motion:reduce){.tv-shelf.is-lit{animation:none}.tv-news{overflow-x:auto}.tv-news-track{animation:none}.tv-news-copy+.tv-news-copy{display:none}.tv-news-copy{flex-direction:row-reverse}}
+@keyframes tv-news{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.tv-shelf.is-lit{animation:none}.tv-news{overflow-x:auto}.tv-news-track{animation:none}.tv-news-copy+.tv-news-copy{display:none}}
 .tv-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
 .tv-place{padding:8px 10px;border:1px solid var(--tv-hit);border-radius:6px}
+.tv-place>strong small{margin-left:8px;color:#cbd5e1;font-size:.62em;font-weight:700}
 .tv-place.is-none{border-color:var(--tv-line)}
 .tv-place>strong{font-size:19px;font-weight:900;color:var(--tv-hit)}
 .tv-place.is-none>strong{color:#cbd5e1}
@@ -95,6 +103,7 @@
 .tv-item>div{display:flex;align-items:baseline;gap:8px}
 .tv-item>div>span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
 .tv-item>div>b{white-space:nowrap}
+.tv-item b.is-suggested{color:#cbd5e1;font-weight:600}
 .tv-item b.is-place{padding:1px 7px;border-radius:4px;background:#ffe45c;color:#071f42}
 .tv-item dl{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr)) minmax(min-content,42px);gap:2px 6px;margin:3px 0 0}
 .tv-item dl div{display:flex;flex-direction:column}
@@ -105,14 +114,84 @@
 .tv-item .is-due,.tv-result .is-due,.tv-panel p .is-due{color:var(--tv-due)}
 .tv-result{flex:none;padding:8px 10px;border:1px solid var(--tv-line);border-radius:6px;content-visibility:auto;contain-intrinsic-size:auto 160px}
 .tv-board .tv-result>button{display:flex;align-items:baseline;gap:8px;width:100%;padding:0;border:0;background:transparent;color:#fff;font:inherit;font-size:14px;text-align:left;cursor:pointer}
-.tv-result>button strong{font-size:18px;font-weight:900}
-.tv-result>button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-result>button strong{flex:1;font-size:18px;font-weight:900}
+.tv-result>button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tv-result>button b{white-space:nowrap}
+.tv-rack-head{display:flex;align-items:center;gap:10px}
+.tv-rack-head h3{flex:1}
+.tv-rack-head button{display:grid;place-items:center;padding:6px;border:0;border-radius:6px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
+.tv-goods{width:100%;border-collapse:separate;border-spacing:0;color:#fff;font-size:13px;font-variant-numeric:tabular-nums}
+.tv-goods thead th{position:sticky;top:0;z-index:1;padding:5px 4px;background:#164a86;color:#fff;font-size:11.5px;font-weight:700}
+.tv-goods th{text-align:left}
+.tv-goods td{padding:5px 4px;border-top:1px solid var(--tv-line);font-weight:700}
+.tv-goods td:first-child{overflow-wrap:anywhere;font-weight:600}
+.tv-goods td small{color:#94a3b8;font-size:11px}
+.tv-goods td:nth-child(n+2),.tv-goods thead th:nth-child(n+2){text-align:right}
+.tv-goods .is-done{color:var(--tv-done)}
+.tv-goods .is-due{color:var(--tv-due)}
+.tv-goods-shelf th{padding:9px 6px 5px;border-top:2px solid #38a3dc;color:#8ec5ff;font-size:15px;font-weight:800}
+.tv-goods-shelf small{margin-left:8px;color:#cbd5e1;font-size:12px;font-weight:600}
+.tv-goods-job th{padding:6px;border-top:1px solid var(--tv-line);background:rgba(255,255,255,.07)}
+.tv-board .tv-goods-job button{padding:0;border:0;background:transparent;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.tv-goods-job strong{margin-left:6px;font-size:17px;font-weight:900}
 .tv-board .tv-more{flex:none;padding:9px;border:1px solid var(--tv-line);border-radius:6px;background:rgba(255,255,255,.12);color:#fff;font:inherit;font-weight:700;cursor:pointer}
 .tv-result p{margin:2px 0 0;font-size:12.5px;color:#cbd5e1}
 .tv-board .tv-wait{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;width:100%;padding:6px 4px;border:0;border-bottom:1px solid var(--tv-line);background:transparent;color:#fff;font-size:13px;text-align:left;cursor:pointer}
-/* Too narrow for 18 readable numbers per rack: keep the colours, number only the searched job's shelves. */
-@container(max-width:1150px){.tv-shelf{font-size:0}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:10px}.tv-rack{padding:3px 2px}.tv-rack-name{font-size:13px}.tv-rack-buyer{font-size:9px;text-overflow:clip}}
+/* On a TV the figures and the side panel are read from across the room, so they get the larger share and larger type; the racks take what is left. */
+/* A small TV: name beside the figures, so that two rows of buyers stay low. */
+@container tv (min-width:1240px) and (max-width:1399px){
+  .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .tv-buyer{grid-template-columns:96px minmax(0,1fr);gap:4px 12px;padding:6px 10px}
+  .tv-buyer header{flex-direction:column;align-items:flex-start;gap:0}
+  .tv-buyer header strong{max-width:100%}
+  .tv-buyer .tv-bar{grid-column:1/-1}
+}
+@container tv (min-width:1400px){
+  .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .tv-card span{font-size:15px;white-space:nowrap}
+  .tv-card strong{font-size:40px;line-height:1.05}
+  .tv-card small{font-size:13px}
+  .tv-merch{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+  .tv-merch,.tv-board .tv-wait{font-size:15px}
+  .tv-goods{font-size:15px}
+  .tv-goods thead th{padding:5px 6px;font-size:13px}
+  .tv-goods td{padding:5px 6px}
+  .tv-item{font-size:15px}
+  .tv-item dd{font-size:16px}
+}
+@container tv (min-width:1700px){
+  .tv-body{grid-template-columns:minmax(0,1fr) minmax(0,34%)}
+  .tv-card{padding:10px 16px}
+  .tv-card span{font-size:18px}
+  .tv-card strong{font-size:54px;line-height:1.05}
+  .tv-card small{font-size:16px}
+  .tv-buyer{gap:7px;padding:9px 11px}
+  .tv-buyer header strong{font-size:18px}
+  .tv-buyer header span{font-size:13px}
+  .tv-buyer dt{font-size:13px}
+  .tv-buyer dl{gap:4px}
+  .tv-buyer dd{font-size:26px}
+  .tv-bar{height:9px}
+  .tv-panel{gap:12px;padding:16px}
+  .ts .tv-panel h3{font-size:24px}
+  .tv-panel>p{font-size:18px}
+  .tv-merch{gap:9px 26px;font-size:18px}
+  .tv-merch>div{grid-template-columns:158px minmax(0,1fr) 30px}
+  .tv-merch div div{height:18px}
+  .tv-board .tv-wait{padding:9px 4px;font-size:19px;gap:18px}
+  .tv-place{padding:12px 14px}
+  .tv-place>strong{font-size:25px}
+  .tv-result{padding:12px 14px;contain-intrinsic-size:auto 220px}
+  .tv-board .tv-result>button{font-size:19px}
+  .tv-result>button strong{font-size:26px}
+  .tv-result p{font-size:16px}
+  .tv-item{font-size:19px}
+  .tv-item dt{font-size:14px}
+  .tv-item dd{font-size:20px}
+}
+/* Too narrow for 18 readable numbers per rack: keep the colours, number only the shelves that were asked for. */
+@container(max-width:1260px){.tv-shelf{font-size:11px;letter-spacing:-.3px}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:12px}.tv-rack{padding:3px 2px}.tv-rack-name{font-size:15px}.tv-rack-buyer{font-size:10px}}
+@container(max-width:1130px){.tv-shelf{font-size:0}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:10px}.tv-rack-name{font-size:13px}.tv-rack-buyer{font-size:9px;text-overflow:clip}}
 @container(max-width:850px){.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:0}}
 @media(max-width:1500px){.tv-head{flex-wrap:wrap}.tv-filter{order:4;flex:1 1 100%;flex-wrap:wrap}}
 @media(max-width:1100px){.tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.tv-board{height:auto;min-height:0;overflow:visible}.tv-body{grid-template-columns:minmax(0,1fr)}.tv-map{order:2;overflow-x:auto}.tv-side{flex:none;height:250px;min-width:1500px}.tv-panel{order:1}.tv-list{max-height:420px}}

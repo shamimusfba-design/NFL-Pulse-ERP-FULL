@@ -4,11 +4,13 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, toJson } from '../merch/merch.common';
 import { fabConstruction, fabType, numOf } from '../reuse/reuse.rules';
-import { canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
+import { GreigeEvent, greigeOf, postToDyeing } from './fabric.link';
+import { asOfDay, canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
 
 class SaveDto { @IsObject() slices!: Record<string, { version: number; data: unknown }>; }
 const DESKS: Record<string, Desk> = { greige: 'GREIGE', finished: 'FINISHED' };
 const KINDS: Record<Desk, string[]> = { GREIGE: ['G', 'A'], FINISHED: ['F', 'R'] };
+/** Days of the factory reports loaded by prisma/stores-seed.ts. */
 const AS_OF: Record<Desk, string> = { GREIGE: '2026-09-28', FINISHED: '2026-09-29' };
 
 /**
@@ -36,6 +38,23 @@ export class StoresController {
   private async lines(db: any, desk: Desk) {
     const out: Record<string, any[]> = {};
     for (const k of KINDS[desk]) out[k] = (await db.storeLine.findMany({ where: { desk, kind: k }, orderBy: { sourceRow: 'asc' }, select: { data: true } })).map((x: any) => x.data);
+    // Lines opened by the knitting plan show what knitting says now (quantity, dia, yarn, factory).
+    const linked = (out.G || []).filter((x) => x.kl);
+    if (linked.length) {
+      const live = new Map<string, any>((await db.knitLine.findMany({ where: { id: { in: linked.map((x) => x.kl) } }, include: { outside: true } })).map((l: any) => [l.id, l]));
+      out.G = out.G.map((x) => (x.kl && live.has(x.kl) ? { ...x, ...toJson(greigeOf(live.get(x.kl))) as object } : x));
+    }
+    return out;
+  }
+  /** Shipment date and merchandiser by job number, for the filters. */
+  private async jobs() {
+    const rows = await this.prisma.order.findMany({ select: { jobNo: true, merchandiserId: true, styles: { select: { purchaseOrders: { select: { ccd: true, shipmentDate: true } } } } } });
+    const names = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    const out: Record<string, { ship?: string; mr?: string }> = {};
+    for (const o of rows) {
+      const ship = o.styles.flatMap((x) => x.purchaseOrders).map((p) => p.ccd || p.shipmentDate).filter(Boolean).map((d) => d!.toISOString().slice(0, 10)).sort()[0];
+      if (ship || o.merchandiserId) out[o.jobNo.trim().toUpperCase()] = { ship, mr: names.get(o.merchandiserId || '') };
+    }
     return out;
   }
   private roles(req: any, desk: Desk) { const a = actorOf(req); const ui = uiRolesOf(desk, a.roles); if (!ui.length) throw new ForbiddenException('Your user has no role on this store'); return { a, ui }; }
@@ -43,8 +62,8 @@ export class StoresController {
   @Get(':desk/bootstrap')
   async bootstrap(@Param('desk') d: string, @Req() req: any) {
     const desk = this.desk(d); const { a, ui } = this.roles(req, desk);
-    const [lines, state] = await Promise.all([this.lines(this.prisma, desk), this.slices(this.prisma, desk)]);
-    return { user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: AS_OF[desk], lines, state };
+    const [lines, state, jobs] = await Promise.all([this.lines(this.prisma, desk), this.slices(this.prisma, desk), this.jobs()]);
+    return { jobs, user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: asOfDay(AS_OF[desk], Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.data])), new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), lines, state };
   }
 
   @Get(':desk/state')
@@ -99,9 +118,27 @@ export class StoresController {
         }
         await tx.storeChange.create({ data: { desk, slice: n, summary: `${n}${demo ? ' (demo)' : ''}`, actorId: a.id, actorName: a.name || null } });
       }
+      if (desk === 'GREIGE') await postToDyeing(tx, this.greigeEvents(names, current, after, ctx.lines.G), a);
       await this.syncReuse(tx, desk, names, current, after, ctx.lines, a.id);
       return { ok: true, versions };
-    });
+    }, { timeout: 30_000 });
+  }
+
+  /** What this save received into or gave out of the greige store. */
+  private greigeEvents(names: string[], cur: any, after: any, lines: any[]): GreigeEvent[] {
+    const out: GreigeEvent[] = [];
+    if (names.includes('kdel')) {
+      const was = new Map((cur.kdel.data as any[]).map((d) => [d.id, d]));
+      for (const d of after.kdel) {
+        const o: any = was.get(d.id), had = o?.st === 'Accepted' ? Number(o.acc?.kg) || 0 : 0, has = d.st === 'Accepted' ? Number(d.acc?.kg) || 0 : 0;
+        if (had !== has) out.push({ line: lines[d.i], t: 'grcv', kg: has - had, d: (d.acc || o.acc)?.d || '', ch: d.ch });
+      }
+    }
+    if (names.includes('giss')) {
+      const old = new Set((cur.giss.data as any[]).map((x) => x.no));
+      for (const x of after.giss) if (!old.has(x.no)) { const q = after.req.find((r: any) => r.id === x.req), sub = q?.type === 'Subcontract WO'; out.push({ line: lines[x.i], t: sub ? 'gsub' : 'giss', kg: Number(x.kg), d: x.d, ch: x.no, f: sub ? q.fac : undefined }); }
+    }
+    return out.filter((e) => e.line);
   }
 
   /** Left-over fabric sent to reuse on the store page → ReuseStock, so merchandising / planning suggestions see it. */

@@ -1,6 +1,7 @@
 // How the Trims Store on a screen and the store in the database are kept the same. Free of React and of the network.
 import { classifyTrimsCategory, roundQty } from './trims-workbook-parser';
-import { computeJobStatus, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
+import type { BuyerItems } from './trims-common-items';
+import { computeJobStatus, tidyStore, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
 
 /** RESTORE replaces the whole store; IMPORT may raise received stock without a ledger line. */
 export type ChangeKind = 'CHANGE' | 'IMPORT' | 'RESTORE';
@@ -17,6 +18,7 @@ export interface StoreChange {
   gatePasses: GatePass[];
   movements: Movement[];
   cancelledPasses: { no: string; reason: string }[];
+  buyerItems: BuyerItems[];
 }
 
 /** Answer of GET and POST /trims/changes: what changed after the revision that was asked for. */
@@ -29,6 +31,7 @@ export interface StoreDelta {
   racks: StoreRack[];
   gatePasses: GatePass[];
   movements: Movement[];
+  buyerItems?: BuyerItems[];
 }
 
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as T;
@@ -63,7 +66,7 @@ const wirePass = (p: GatePass): GatePass => clean({
 });
 const wireRack = (r: StoreRack): StoreRack => ({
   rackId: r.rackId, side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone,
-  shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo, assignedCategory: s.assignedCategory, plannedItems: s.plannedItems })),
+  shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })),
 });
 
 function readJob(j: WireJob): TrimsJob {
@@ -79,12 +82,13 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** What `after` changed. null when nothing did. */
 export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind = 'CHANGE'): StoreChange | null {
-  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement), cancelledPasses: [] };
+  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement), cancelledPasses: [], buyerItems: after.buyerItems ?? [] };
   const jobs = new Map(before.jobs.map((j) => [j.id, j]));
   const racks = new Map(before.racks.map((r) => [r.rackId, r]));
   const kept = new Set(after.jobs.map((j) => j.id));
   const passes = new Map(before.gatePasses.map((p) => [p.no, p]));
   const moves = new Set(before.movements.map((m) => m.id));
+  const lists = new Map((before.buyerItems ?? []).map((b) => [b.buyer, b]));
   const change: StoreChange = {
     kind,
     jobs: after.jobs.flatMap((j) => {
@@ -98,23 +102,25 @@ export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind 
     gatePasses: after.gatePasses.filter((p) => !passes.has(p.no)).map(wirePass),
     movements: after.movements.filter((m) => !moves.has(m.id)).map(wireMovement),
     cancelledPasses: after.gatePasses.filter((p) => p.cancelledAt && passes.get(p.no)?.cancelledAt == null && passes.has(p.no)).map((p) => ({ no: p.no, reason: p.cancelReason ?? '' })),
+    buyerItems: (after.buyerItems ?? []).filter((b) => !same(lists.get(b.buyer), b)),
   };
-  return change.jobs.length + change.deletedJobIds.length + change.racks.length + change.gatePasses.length + change.movements.length > 0 ? change : null;
+  return change.jobs.length + change.deletedJobIds.length + change.racks.length + change.gatePasses.length + change.movements.length + change.buyerItems.length > 0 ? change : null;
 }
 
 /** Brings the data of a screen up to the server's. New jobs, gate passes and movements go on top, newest first. */
 export function applyDelta(data: StoreData | null, delta: StoreDelta): StoreData {
-  if (delta.full || !data) return { jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean) };
+  if (delta.full || !data) return tidyStore({ jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean), buyerItems: delta.buyerItems ?? [] });
   const merge = <T,>(list: T[], news: T[], id: (x: T) => string, gone: string[] = []): T[] => {
     if (news.length === 0 && gone.length === 0) return list;
     const changed = new Map(news.map((x) => [id(x), x]));
     const had = new Set(list.map(id));
     return [...news.filter((x) => !had.has(id(x))), ...list.filter((x) => changed.has(id(x)) || !gone.includes(id(x))).map((x) => changed.get(id(x)) ?? x)];
   };
-  return {
+  return tidyStore({
     jobs: merge(data.jobs, delta.jobs.map(readJob), (j) => j.id, delta.deletedJobIds),
     racks: merge(data.racks, delta.racks, (r) => r.rackId),
     gatePasses: merge(data.gatePasses, delta.gatePasses, (p) => p.no),
     movements: merge(data.movements, delta.movements.map(clean), (m) => m.id),
-  };
+    buyerItems: merge(data.buyerItems ?? [], delta.buyerItems ?? [], (b) => b.buyer),
+  });
 }

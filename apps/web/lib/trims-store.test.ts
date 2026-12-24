@@ -2,18 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
-import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
+import { doesBuyerMatchRack } from '../data/trims-master-racks';
+import { combineWorkbooks, normalizeTrimsUnit, parseTrimsWorkbook, storeBuyer } from './trims-workbook-parser';
 import {
-  allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
-  inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, searchJobs, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
+  allocateJobs, applyIssue, applyLineReturn, deliverAll, deliveredBefore, undoDelivery, applyReceive, cancelGatePass, buildShelfContents, confirmShelf, countStock, defaultRacks, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
+  importPreview, inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
+  matchesSearch, rackGoods, returnToSupplier, searchJobs, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tidyStore, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
-const all = workbook.jobs as TrimsJob[];
+const all = allocateJobs(tidyStore({ jobs: workbook.jobs as TrimsJob[], racks: [], gatePasses: [], movements: [] }).jobs, defaultRacks());
 const item = (over: Partial<TrimsItem> = {}): TrimsItem => ({
   id: 'i1', itemName: 'Sewing Thread - Black', category: 'THREAD', unit: 'CONES', consumption: 1, consumptionUnit: '',
   consumptionSource: 'MERCHANDISER', requiredQty: 100, wastagePct: 0, totalOrderQty: 100, receivedQty: 0, balanceQty: 100,
-  deliveredQty: 0, deliveryBalance: 0, rackNo: '', shelfNo: '', qualityStatus: 'PENDING', supplierName: 'S', ...over,
+  deliveredQty: 0, deliveryBalance: 0, rackNo: '', shelfNo: '', qualityStatus: 'PASS', supplierName: 'S', ...over,
 });
 const job = (items: TrimsItem[], over: Partial<TrimsJob> = {}): TrimsJob => ({
   id: 'j1', jobNo: '50001', buyer: 'NAME IT', styleNo: 'S', itemDescription: '', orderQty: 10, merchandiser: 'M',
@@ -22,16 +23,23 @@ const job = (items: TrimsItem[], over: Partial<TrimsJob> = {}): TrimsJob => ({
 });
 const receive = { receiveQty: 0, qualityStatus: 'PASS' as const, rackNo: 'RACK-05A', shelfNo: 'S-01' };
 
-test('every rack whose buyer has goods holds items, each on a shelf planned for them', () => {
-  const contents = buildShelfContents(all);
-  const buyersInData = ['MAURICES', 'New Look', 'BS-ONLY', 'BS-Name It', 'OVS SPA', 'UTG'];
-  for (const rack of defaultRacks().filter((r) => buyersInData.includes(r.dedicatedBuyer))) {
-    assert.ok(rack.shelves.some((s) => contents.get(shelfKey(rack.rackId, s.shelfNo))?.stored.length), `${rack.rackId} is empty`);
+test('jobs are spread over all racks of their buyer, and no suggestion counts as a real place', () => {
+  for (const buyer of ['OVS', 'MAURICES', 'NAME IT', 'UTG', 'ONLY']) {
+    const racks = defaultRacks().filter((r) => r.dedicatedBuyer === buyer).length;
+    const jobs = all.filter((j) => j.buyer === buyer);
+    assert.equal(new Set(jobs.flatMap((j) => j.items.map((it) => it.rackNo).filter(Boolean))).size, Math.min(racks, jobs.length), buyer);
   }
-  const thread = all.flatMap((j) => j.items).filter((it) => it.category === 'THREAD' && it.rackNo);
-  const planned = new Map(defaultRacks().flatMap((r) => r.shelves.map((s) => [shelfKey(r.rackId, s.shelfNo), s.plannedItems])));
-  assert.ok(thread.length > 400);
-  for (const it of thread) assert.match(planned.get(shelfKey(it.rackNo, it.shelfNo))!.join(), /thread/i);
+  assert.ok(all.every((j) => j.items.every((it) => !it.locationConfirmed)));
+});
+
+test('no item type belongs to a shelf: a job is kept together, next to what a person placed', () => {
+  const goods = [item(), item({ id: 'i2', itemName: 'Elastic' }), item({ id: 'i3', itemName: 'Main Label' })];
+  const place = (j: TrimsJob) => j.items.map((it) => `${it.rackNo}|${it.shelfNo}`);
+  const [a, b] = allocateJobs([job(goods), job(goods, { id: 'j2', jobNo: '50002' })], defaultRacks());
+  assert.equal(new Set(place(a)).size, 1);
+  assert.notEqual(place(a)[0], place(b)[0]);
+  const placed = job([{ ...goods[0], rackNo: 'RACK-20B', shelfNo: 'S-07', locationConfirmed: true }, goods[1]]);
+  assert.deepEqual(place(allocateJobs([placed], defaultRacks())[0]), ['RACK-20B|S-07', 'RACK-20B|S-07']);
 });
 
 test('re-allocating keeps valid places, and never moves a place chosen by hand', () => {
@@ -40,9 +48,23 @@ test('re-allocating keeps valid places, and never moves a place chosen by hand',
   assert.equal(allocateJobs([byHand], defaultRacks())[0].items[0].rackNo, 'RACK-20B');
 });
 
-test('goods with no shelf in the layout stay unassigned', () => {
-  const [j] = allocateJobs([job([item({ itemName: 'Carton' })])], defaultRacks());
-  assert.equal(j.items[0].rackNo, '');
+test('cartons and buyers without a rack get no suggestion', () => {
+  const [carton, other] = allocateJobs([job([item({ itemName: 'Carton' })]), job([item()], { id: 'j2', buyer: 'NOBODY' })], defaultRacks());
+  assert.deepEqual([carton.items[0].rackNo, other.items[0].rackNo], ['', '']);
+});
+
+test('a place becomes real only when a person chooses or confirms it', () => {
+  const [suggested] = allocateJobs([job([item({ receivedQty: 10 })])], defaultRacks());
+  const slip = { day: '2026-12-24', challan: '' };
+  const got = applyReceive(suggested, { i1: { receiveQty: 5, qualityStatus: 'PASS' } }, slip).job.items[0];
+  assert.deepEqual([got.receivedQty, got.rackNo, got.locationConfirmed], [15, suggested.items[0].rackNo, false]);
+  assert.equal(applyIssue(suggested, { i1: 1 }, { line: 'L', receivedBy: '' }).pass!.lines[0].location, '');
+  const chosen = applyReceive(suggested, { i1: { receiveQty: 0, qualityStatus: 'PASS', rackNo: suggested.items[0].rackNo, shelfNo: suggested.items[0].shelfNo } }, slip).job.items[0];
+  assert.equal(chosen.locationConfirmed, true);
+  const { rackNo, shelfNo } = suggested.items[0];
+  const [seen] = confirmShelf([suggested], rackNo, Number(shelfNo.slice(2)));
+  assert.equal(seen.items[0].locationConfirmed, true);
+  assert.equal(confirmShelf([seen], rackNo, Number(shelfNo.slice(2)))[0], seen);
 });
 
 test('receiving adds to stock and never reduces an over-received quantity', () => {
@@ -99,7 +121,7 @@ test('a workbook row with only a challan quantity shows that quantity as due', (
   ]);
   const [j] = parseTrimsWorkbook({ SheetNames: ['S'], Sheets: { S: ws } }).jobs;
   assert.equal(j.items[0].balanceQty, 5051);
-  assert.equal(j.items[0].qualityStatus, 'PENDING');
+  assert.equal(j.items[0].qualityStatus, 'PASS');
 });
 
 test('jobs are found by number, and lots only when unambiguous', () => {
@@ -191,7 +213,7 @@ test('importing the workbook again does not bring back goods that were returned,
   const moved = moveSurplus([book, other], line, 'j2', 30).jobs;
   const returned = moved.map((j) => (j.id === 'j1' ? returnToSupplier(j, 'i2').job : j));
   const again = mergeJobs(returned, [book, other]);
-  assert.deepEqual(again[0].items.map((it) => [it.receivedQty, it.qualityStatus]), [[100, 'PASS'], [0, 'PENDING']]);
+  assert.deepEqual(again[0].items.map((it) => [it.receivedQty, it.qualityStatus]), [[100, 'PASS'], [0, 'PASS']]);
   assert.deepEqual(again[1].items.map((it) => it.receivedQty), [30]);
 });
 
@@ -199,6 +221,47 @@ test('goods received in the ERP stay when a newer workbook no longer lists them'
   const j = job([item()]);
   const { job: got } = applyReceive(j, { i1: { ...receive, receiveQty: 40, rackNo: '', shelfNo: '' } }, { day: '2026-12-23', challan: '' });
   assert.equal(mergeJobs([got], [job([item({ id: 'x', itemName: 'Elastic' })])])[0].items.length, 2);
+});
+
+test('a newer copy of the same month never doubles a line and keeps what the ERP knows', () => {
+  const placed = { rackNo: 'RACK-05A', shelfNo: 'S-03', locationConfirmed: true };
+  const old = job([
+    item({ id: 'a', itemName: 'Sewing Thread - Navy', baseName: 'Sewing Thread', receivedQty: 80, ...placed }),
+    item({ id: 'b', itemName: 'Elastic - White (2cm)', baseName: 'Elastic', receivedQty: 50, ...placed }),
+    item({ id: 'c', itemName: 'Main Label', receivedQty: 30, ...placed }),
+  ], { requestDate: '2026-12-10' });
+  const book = () => job([
+    item({ id: 'n1', itemName: 'Sewing thread -  Navy', baseName: 'Sewing thread', receivedQty: 60 }),
+    item({ id: 'n2', itemName: 'Elastic - Off White (2cm)', baseName: 'Elastic', receivedQty: 50 }),
+  ], { requestDate: '2026-12-10' });
+  const [once] = mergeJobs([old], [book()]);
+  assert.deepEqual(once.items.map((it) => [it.id, it.receivedQty, it.shelfNo, it.locationConfirmed]), [['a', 60, 'S-03', true], ['b', 50, 'S-03', true]]);
+  assert.deepEqual(mergeJobs([once], [book()]), [once]);
+  assert.deepEqual([importPreview([old], [book()]).lower, importPreview([once], [book()]).lower], [1, 0]);
+});
+
+test('delivery all empties the stock without a gate pass, survives a new workbook, and can be undone', () => {
+  const book = job([item({ receivedQty: 80, qualityStatus: 'PASS' }), item({ id: 'i2', itemName: 'Elastic', receivedQty: 10, qualityStatus: 'FAIL' }), item({ id: 'i3', itemName: 'Main Label' })]);
+  const other = job([item({ receivedQty: 5 })], { id: 'j2', jobNo: '50002' });
+  const start = { jobs: [applyIssue(book, { i1: 30 }, { line: 'L', receivedBy: '' }).job, other], racks: defaultRacks(), gatePasses: [], movements: [] };
+  const out = deliverAll(start, [book]);
+  assert.deepEqual(out.jobs[0].items.map(inStockQty), [0, 10, 0]); // failed goods stay
+  assert.equal(out.jobs[1], other);
+  assert.deepEqual([out.gatePasses.length, out.movements.map((m) => [m.type, m.qty])], [0, [['DELIVERED', -50]]]);
+  assert.equal(storeSummary(out.jobs, out.gatePasses, '2026-12-24').issuedToday.length, 0);
+  assert.equal(deliverAll(out, [book]), out);
+
+  const same = mergeJobs(out.jobs, [book]);
+  assert.deepEqual(same[0].items.map((it) => [it.receivedQty, it.deliveredQty]), [[80, 80], [10, 0], [0, 0]]);
+  const newer = mergeJobs(out.jobs, [job([item({ receivedQty: 95 })])]);
+  assert.deepEqual([newer[0].items[0].deliveredQty, inStockQty(newer[0].items[0])], [80, 15]); // only what came since is in stock
+  assert.equal(mergeJobs(out.jobs, [job([item({ receivedQty: 60 })])])[0].items[0].receivedQty, 80); // never below what has left
+
+  const back = undoDelivery(out, [book]);
+  assert.deepEqual([back.jobs[0].items[0].deliveredQty, deliveredBefore(back.movements).size], [30, 0]);
+  assert.equal(undoDelivery(back, [book]), back);
+  // With an item filter on, a job on the list shows only those goods.
+  assert.deepEqual(deliverAll(start, [{ ...book, items: [] }]), start);
 });
 
 test('pasting rows only replaces fully blank lines', () => {
@@ -209,29 +272,27 @@ test('pasting rows only replaces fully blank lines', () => {
   assert.deepEqual(insertLines([typed], pasted).map((l) => l.baseName), ['', 'Elastic']);
 });
 
-test('editing a rack keeps what another window changed on it', () => {
-  const [rack] = defaultRacks();
-  const other = editRack(rack, { plans: { 1: 'Zipper' } });
-  const saved = editRack(other, { buyer: 'OVS', plans: { 2: 'Button, Elastic' } });
-  assert.deepEqual([saved.dedicatedBuyer, saved.shelves[0].plannedItems, saved.shelves[1].plannedItems], ['OVS', ['Zipper'], ['Button', 'Elastic']]);
-});
-
 test('the layout is the tracking board: 40 racks of 18 shelves, and older data moves onto it once', () => {
   const racks = defaultRacks();
   assert.deepEqual([racks.length, new Set(racks.map((r) => r.rackId)).size, racks.every((r) => r.shelves.length === 18)], [40, 40, true]);
   const older = racks.filter((r) => r.rackId !== 'RACK-20A').map((r) => ({ ...r, dedicatedBuyer: 'General' }));
   const auto = item({ id: 'a', itemName: 'Elastic', rackNo: 'RACK-13A', shelfNo: 'S-02' });
   const byHand = item({ id: 'b', rackNo: 'RACK-13A', shelfNo: 'S-02', locationConfirmed: true });
-  const moved = withBoardLayout({ jobs: [job([auto, byHand], { buyer: 'OVS' })], racks: older, gatePasses: [], movements: [] });
+  const moved = withBoardLayout({ jobs: [job([auto], { buyer: 'OVS' }), job([byHand], { id: 'j2', buyer: 'OVS' })], racks: older, gatePasses: [], movements: [] });
   assert.equal(moved.racks.length, 40);
   assert.notEqual(moved.jobs[0].items[0].rackNo, 'RACK-13A'); // UTG's rack on the board
-  assert.equal(moved.jobs[0].items[1].rackNo, 'RACK-13A'); // put there by a person
+  assert.equal(moved.jobs[1].items[0].rackNo, 'RACK-13A'); // put there by a person
   assert.equal(withBoardLayout(moved), moved);
 });
 
-test('gum tape goes to the buyer\'s own shelf first, else to the gum tape rack', () => {
-  const place = (buyer: string) => allocateJobs([job([item({ itemName: 'Gum Tape' })], { buyer })], defaultRacks())[0].items[0].rackNo;
-  assert.deepEqual([place('NEW LOOK'), place('OVS')], ['RACK-01B', 'RACK-15B']);
+test('saved shelves named after item types become plain numbers, and only real places stay', () => {
+  const racks = defaultRacks().map((r) => ({ ...r, dedicatedBuyer: r.rackId === 'RACK-01A' ? 'NAME IT' : r.dedicatedBuyer, shelves: r.shelves.map((s) => ({ ...s, assignedCategory: 'ELASTIC', plannedItems: ['Elastic'] })) }));
+  const old = job([item({ rackNo: 'RACK-05A', shelfNo: 'S-04' }), item({ id: 'b', rackNo: 'RACK-06A', shelfNo: 'S-09', locationConfirmed: true })]);
+  const next = withBoardLayout({ jobs: [old], racks, gatePasses: [], movements: [] });
+  assert.deepEqual(next.racks[0].shelves[0], { shelfNo: 1 });
+  assert.equal(next.racks[0].dedicatedBuyer, 'NAME IT');
+  assert.deepEqual(next.jobs[0].items.map((it) => it.shelfNo), ['S-09', 'S-09']);
+  assert.equal(withBoardLayout(next), next);
 });
 
 test('a job whose number is corrected keeps its movements and gate passes', () => {
@@ -309,4 +370,68 @@ test('a TV search on an item keeps only that item of each job', () => {
   assert.deepEqual(ids('48552'), ['1,a,b', '2,c']);
   assert.deepEqual(ids('ovs zipper'), ['2,c']);
   assert.deepEqual([ids('ovs care'), searchJobs(jobs, ' ').length], [[], 2]);
+});
+
+const formSheet = (upDate: string, jobNo: string, lines: unknown[][]) => XLSX.utils.aoa_to_sheet([
+  ['Northern Fashions Ltd'], ['Inventory Report'], ['Buyer', '', 'Bestseller (Name it)'], ['Job No.   ', '', jobNo], ['Style No', '', 'S-1'], ['Po/Order No', '', 'P-1'], ['Quantity', '', 1000],
+  ['Invoice No.'], ['Challan No.'], ['Supply Name', '', 'Clotex'], ['Merchandiser Name', '', 'Mr. X'], ['', '', '', '', '', '', '', '', 'Up-Date', upDate],
+  ['S/L', 'Name of Item', 'Colour', 'Size ', 'Unit', 'Required Qty', 'Challan Qty', 'Received Qty', 'Balance Qty', 'Remarks'], ['', 'Trims'], ...lines, ['Prepared By', '', 'Store Keeper'],
+]);
+const book = (ws: XLSX.WorkSheet) => parseTrimsWorkbook({ SheetNames: ['NMT-X'], Sheets: { 'NMT-X': ws } });
+
+test("the store's monthly form: buyer names, continued lines, receive dates and notes", () => {
+  const { jobs } = book(formSheet('03.11.2026', '48001', [
+    [1, 'Sewing Thread 50/2 (Minimum 4000 Meter Per Cone)', 'Black', 'All', 'Cone', 10, 10, 10, 0, '13.04.2026'],
+    ['', '', 'White', 'All', 'Cone', 5, 5, 4, -1, 'job-1/2'],
+    ['', '', '', '150/D', 'Cone', 7, 7, 7, 0, '', '09.05.2099'],
+    ['', 'Finishing Accessoris'], [2, 'Carton', 'All', 'All', 'Pcs', '', '', '', 0, 'ok'], [3], [4],
+  ]));
+  assert.deepEqual([jobs.length, jobs[0].buyer, jobs[0].orderQty], [1, 'NAME IT', 1000]);
+  assert.deepEqual(jobs[0].items.map((i) => [i.itemName, i.receivedQty, i.lastUpdated, i.failRemarks]), [
+    ['Sewing Thread 50/2 - Black', 10, '2026-04-13', undefined],
+    ['Sewing Thread 50/2 - White', 4, '2026-11-03', 'job-1/2 | Challan: 5'],
+    ['Sewing Thread 50/2 (150/D)', 7, '2026-11-03', undefined],
+    ['Carton', 0, '2026-11-03', undefined],
+  ]);
+  assert.deepEqual(['Bestseller (Only )', 'OVS SPA', "GBX Trading(Sains buey's)", 'GBX Trading(New Look)', 'United Textile Group (UTG)', 'Bestseller (Only & Sons)', 'Bestseller (Only Play)', 'BS-ONLY', 'New Brand'].map(storeBuyer), ['ONLY', 'OVS', "SAINSBURY'S", 'NEW LOOK', 'UTG', 'ONLY & SONS', 'ONLY', 'ONLY', 'NEW BRAND']);
+});
+
+test('two monthly files: an open job stands in both and counts once, with the newest form', () => {
+  const line = (rec: number) => [[1, 'Main Label', 'All', 'All', 'Pcs', 100, rec, rec, 0]];
+  const [nov, dec, other] = [book(formSheet('03.11.2026', '48001', line(20))), book(formSheet('05.12.2026', '48001', line(90))), book(formSheet('03.11.2026', '48002', line(1)))];
+  for (const order of [[nov, dec, other], [other, dec, nov]]) {
+    const { jobs, totalItems } = combineWorkbooks(order);
+    assert.deepEqual([totalItems, ...jobs.map((j) => `${j.jobNo}:${j.items[0].receivedQty}`).sort()], [2, '48001:90', '48002:1']);
+  }
+});
+
+test('ONLY PLAY is one buyer with ONLY: on racks, in saved data and in an import', () => {
+  const saved = { jobs: [job([item()], { id: 'a', buyer: 'ONLY PLAY', jobNo: '48212', itemDescription: 'PO: 1' }), job([], { id: 'b', buyer: 'ONLY & SONS', jobNo: '48213' })], racks: defaultRacks().map((r) => ({ ...r, dedicatedBuyer: r.rackId === 'RACK-02A' ? 'BS-ONLY' : r.dedicatedBuyer })), gatePasses: [], movements: [] };
+  const tidy = tidyStore(saved);
+  assert.deepEqual(tidy.jobs.map((j) => [j.buyer, j.itemDescription]), [['ONLY', 'ONLY PLAY · PO: 1'], ['ONLY & SONS', '']]);
+  assert.equal(tidy.racks.find((r) => r.rackId === 'RACK-02A')!.dedicatedBuyer, 'ONLY');
+  assert.equal(tidyStore(tidy), tidy);
+  assert.deepEqual(['ONLY', 'ONLY PLAY', 'ONLY & SONS'].map((b) => doesBuyerMatchRack(b, 'ONLY')), [true, true, false]);
+  assert.equal(mergeJobs(tidy.jobs, [job([item()], { buyer: 'ONLY', jobNo: '48212' })]).length, 2);
+  // The same number already stands under ONLY: both jobs stay, none is written over.
+  const both = tidyStore({ ...saved, jobs: [saved.jobs[0], { ...saved.jobs[0], id: 'c', buyer: 'ONLY' }] });
+  assert.deepEqual(both.jobs.map((j) => j.buyer), ['ONLY PLAY', 'ONLY']);
+});
+
+test('goods are passed until failed, and a fail carries only the reason a person wrote', () => {
+  const old = job([item({ receivedQty: 5, qualityStatus: 'PENDING' as never, failRemarks: 'Challan: 5' })]);
+  const [passed] = tidyStore({ jobs: [old], racks: [], gatePasses: [], movements: [] }).jobs;
+  assert.equal(passed.items[0].qualityStatus, 'PASS');
+  const fail = (j: typeof old, failRemarks?: string) => applyReceive(j, { i1: { receiveQty: 0, qualityStatus: 'FAIL', failRemarks } }, { day: '2026-12-24', challan: '' }).job;
+  assert.equal(fail(passed).items[0].failRemarks, undefined);
+  const failed = fail(passed, ' Wrong shade ');
+  assert.equal(failed.items[0].failRemarks, 'Wrong shade');
+  assert.equal(mergeJobs([failed], [passed])[0].items[0].failRemarks, 'Wrong shade');
+});
+
+test('a rack lists its goods by shelf, each job together, with what is still to come', () => {
+  const at = { rackNo: 'RACK-05A', shelfNo: 'S-03' };
+  const jobs = [job([item({ ...at, receivedQty: 5 }), item({ id: 'i2', ...at })], { id: 'a', jobNo: '2' }), job([item({ ...at, receivedQty: 1 })], { id: 'b', jobNo: '1' })];
+  const rack = defaultRacks().find((r) => r.rackId === 'RACK-05A')!;
+  assert.deepEqual(rackGoods(rack, buildShelfContents(jobs)).map((s) => [s.shelfNo, s.lines.map((l) => `${l.jobNo}:${l.item.id}`)]), [[3, ['1:i1', '2:i1', '2:i2']]]);
 });
