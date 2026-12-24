@@ -17,6 +17,7 @@ export type NavGroup = { id: string; name: string; sections: NavSection[] };
 export const NAV_GROUPS: NavGroup[] = [
   { id: 'overview', name: 'Overview', sections: [
     { id: 'dashboard', name: 'Dashboard', href: '/', match: ['/management'] },
+    { id: 'nfl-live', name: 'NFL Live', href: '/nfl-live' },
     { id: 'jobs', name: 'Job 360', href: '/jobs' },
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },

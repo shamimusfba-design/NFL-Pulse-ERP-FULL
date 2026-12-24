@@ -60,6 +60,11 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
 .page-tabs a:focus-visible{outline-offset:-3px}
 .main>.page{padding-top:14px}
 
+/* ---- NFL Live, a separate site, fills everything under the header ---- */
+.main>.page:has(>.live-frame){padding:0}
+.live-frame{height:calc(100vh - 60px);height:calc(100dvh - 60px);margin:0 -20px -40px;background:var(--nos-card)}
+.live-frame iframe{display:block;width:100%;height:100%;border:0}
+
 /* ---- search box, Ctrl K ---- */
 .cmd-back{position:fixed;inset:0;z-index:8000;display:flex;justify-content:center;align-items:flex-start;padding:10vh 16px 16px;background:rgba(15,18,22,.45);animation:page-in .12s}
 .cmd{display:flex;flex-direction:column;width:min(620px,100%);max-height:72vh;border:1px solid var(--nos-line);border-radius:var(--r-lg);background:var(--nos-card);color:var(--nos-ink);box-shadow:var(--sh-overlay);overflow:hidden}
@@ -89,6 +94,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
   .page-path:not(:has(span,a)) b{display:inline}
   .top-actions{gap:0} .top-user{display:none} .top-logout{margin:0 4px;padding:9px}
   .page-tabs{margin:0 -12px;padding:0 4px} .page-tabs a{padding:12px 10px 10px;font-size:14px}
+  .live-frame{height:calc(100vh - 56px);height:calc(100dvh - 56px);margin:0 -12px -56px}
   .cmd-back{padding:8px} .cmd{max-height:88vh}
 }
 @media(prefers-reduced-motion:reduce){.page,.cmd-back{animation:none} .sidebar{transition:none}}

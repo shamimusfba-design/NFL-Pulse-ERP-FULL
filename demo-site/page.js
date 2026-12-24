@@ -2,6 +2,8 @@
 (function () {
   if (!('serviceWorker' in navigator)) return;
   var here = location.pathname;
+  // Pages with real data of their own: they need no sample database
+  var ownData = /^\/(modules\/trims|nfl-live)/;
   // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
   var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
   // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the Trims board.
@@ -52,7 +54,7 @@
     });
   };
   if (window.top !== window) return;
-  if (here !== '/' && here !== '/login' && here.indexOf('/modules/trims') !== 0) ready.then(start);
+  if (here !== '/' && here !== '/login' && !ownData.test(here)) ready.then(start);
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
@@ -69,7 +71,7 @@
       worker.ready.then(function (r) { r.active.postMessage('DEMO_RESET'); });
     };
     document.documentElement.appendChild(mark);
-    // The Trims Store shows real jobs, so the mark would be wrong there
-    setInterval(function () { mark.hidden = location.pathname.indexOf('/modules/trims') === 0; }, 500);
+    // These pages show real data, so the mark would be wrong there
+    setInterval(function () { mark.hidden = ownData.test(location.pathname); }, 500);
   });
 })();
