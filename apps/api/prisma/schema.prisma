@@ -1898,6 +1898,14 @@ model TrimsRack {
   @@index([revision])
 }
 
+// The items that every new job of a buyer starts with, where the store changed the standard list.
+model TrimsBuyerItems {
+  buyer    String @id
+  items    Json   // [{ name, unit }]
+  revision Int
+  @@index([revision])
+}
+
 model TrimsGatePass {
   no         String   @id
   jobNo      String

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
@@ -10,6 +10,7 @@ import { answerLists, lockStore, sendWaiting, storeRevision } from './trims.link
 import { checkGatePasses, checkJob, checkMovement, factoryToday, Kind, KINDS, MOVEMENT_TYPES, TRIMS_ROLES } from './trims.rules';
 
 const DAY = /^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
+const UNITS = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
 const QTY = { maxDecimalPlaces: 4 };
 
 class ItemDto {
@@ -19,7 +20,7 @@ class ItemDto {
   @IsOptional() @IsString() @MaxLength(120) colour?: string;
   @IsOptional() @IsString() @MaxLength(120) size?: string;
   @IsString() @MaxLength(20) category!: string;
-  @IsIn(['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG']) unit!: string;
+  @IsIn(UNITS) unit!: string;
   @IsNumber(QTY) @Min(0) @Max(1e9) consumption!: number;
   @IsString() @MaxLength(40) consumptionUnit!: string;
   @IsString() @MaxLength(20) consumptionSource!: string;
@@ -115,6 +116,14 @@ class MovementDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   @IsOptional() @IsString() @MaxLength(120) by?: string;
 }
+class CommonItemDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
+  @IsIn(UNITS) unit!: string;
+}
+class BuyerItemsDto {
+  @IsString() @MinLength(1) @MaxLength(80) buyer!: string;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => CommonItemDto) items!: CommonItemDto[];
+}
 export class ChangeDto {
   /** Revision of the data the change was made on. */
   @IsInt() @Min(0) base!: number;
@@ -126,6 +135,7 @@ export class ChangeDto {
   @IsArray() @ArrayMaxSize(50_000) @ValidateNested({ each: true }) @Type(() => GatePassDto) gatePasses!: GatePassDto[];
   @IsArray() @ArrayMaxSize(200_000) @ValidateNested({ each: true }) @Type(() => MovementDto) movements!: MovementDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => CancelDto) cancelledPasses?: CancelDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerItemsDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerItemsDto) buyerItems?: BuyerItemsDto[];
 }
 
 const day = (s?: string | null) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
@@ -158,6 +168,12 @@ export class TrimsController {
   async changes(@Query('since') since: string | undefined, @Req() req: any) {
     const from = Math.max(0, Math.trunc(Number(since)) || 0);
     return this.prisma.$transaction((tx) => this.delta(tx, from, actorOf(req)), { isolationLevel: 'RepeatableRead', timeout: 30_000 });
+  }
+
+  /** The lists of common items that the store changed, for the merchandiser's trims list. */
+  @Get('buyer-items')
+  buyerItems() {
+    return this.prisma.trimsBuyerItems.findMany({ select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } });
   }
 
   /** One save: all of it or nothing. 409 = someone else changed the same job or rack first; the screen applies its change again on the new data. */
@@ -196,20 +212,21 @@ export class TrimsController {
   private async delta(tx: Tx, since: number, a: Actor) {
     const revision = await storeRevision(tx);
     const canWrite = canAct(a.roles, TRIMS_ROLES);
-    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [] };
+    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [] };
     if (since === revision && revision > 0) return none;
     const later = await tx.trimsChange.findMany({ where: { revision: { gt: since } }, select: { kind: true, deletedJobIds: true } });
     // After a restore, or when the browser is ahead of a database brought back from a backup, only the whole store is right.
     const full = since === 0 || since > revision || later.some((c) => c.kind === 'RESTORE');
     const where = full ? {} : { revision: { gt: since } };
-    const [jobs, racks, gatePasses, movements] = [
+    const [jobs, racks, gatePasses, movements, buyerItems] = [
       await tx.trimsJob.findMany({ where, include: ITEMS, orderBy: [{ createdRevision: 'desc' }, { sortNo: 'asc' }] }),
       await tx.trimsRack.findMany({ where, orderBy: { sortNo: 'asc' } }),
       await tx.trimsGatePass.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
       await tx.trimsMovement.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
+      await tx.trimsBuyerItems.findMany({ where, select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } }),
     ];
     return {
-      ...none, full, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
+      ...none, full, buyerItems, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
       racks: racks.map(({ revision: _r, sortNo: _s, ...r }) => r),
       gatePasses: gatePasses.map(({ revision: _r, sortNo: _s, ...p }) => p),
       movements: movements.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...m }) => ({ ...m, day: ymd(m.day), qty: Number(m.qty), by: createdByName })),
@@ -220,7 +237,7 @@ export class TrimsController {
   private async clear(tx: Tx, a: Actor, revision: number) {
     if (revision > 1) requireRole(a, ['ADMIN'], 'Replacing all Trims Store data');
     const [jobs, movements] = [await tx.trimsJob.count(), await tx.trimsMovement.count()];
-    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany();
+    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany();
     await audit(tx, a, 'TRIMS_STORE_RESTORED', 'TRIMS_STORE', String(revision), { jobs, movements }, null);
   }
 
@@ -230,6 +247,7 @@ export class TrimsController {
     if ([...old.values()].some((j) => j.revision > dto.base)) stale();
     if (await tx.trimsChange.count({ where: { revision: { gt: dto.base }, kind: 'RESTORE' } })) stale();
     if (dto.racks.length && await tx.trimsRack.count({ where: { rackId: { in: dto.racks.map((r) => r.rackId) }, revision: { gt: dto.base } } })) stale();
+    if (dto.buyerItems?.length && await tx.trimsBuyerItems.count({ where: { buyer: { in: dto.buyerItems.map((b) => b.buyer) }, revision: { gt: dto.base } } })) stale();
     if (dto.gatePasses.length && await tx.trimsGatePass.count({ where: { no: { in: dto.gatePasses.map((p) => p.no) } } })) stale();
     const missing = [...dto.jobs.map((j) => j.id), ...dto.deletedJobIds].filter((id) => !old.has(id));
     if (missing.length && await tx.trimsChange.count({ where: { revision: { gt: dto.base }, deletedJobIds: { hasSome: missing } } })) stale();
@@ -296,6 +314,10 @@ export class TrimsController {
     for (const [i, r] of dto.racks.entries()) {
       const data = { side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone, shelves: r.shelves.map((x) => ({ shelfNo: x.shelfNo })), revision };
       await tx.trimsRack.upsert({ where: { rackId: r.rackId }, create: { rackId: r.rackId, sortNo: i, ...data }, update: data });
+    }
+    for (const { buyer, items: list } of dto.buyerItems ?? []) {
+      const data = { items: list.map((x) => ({ name: x.name, unit: x.unit })), revision };
+      await tx.trimsBuyerItems.upsert({ where: { buyer }, create: { buyer, ...data }, update: data });
     }
     const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));
     for (const part of chunks(dto.gatePasses.map(({ cancelledAt, cancelledBy, cancelReason, ...p }, sortNo) => ({ ...p, ...(restore && cancelledAt ? { cancelledAt: new Date(cancelledAt), cancelledBy, cancelReason } : {}), issuedAt: restore ? new Date(p.issuedAt) : now, lines: toJson(p.lines), revision, sortNo })))) await tx.trimsGatePass.createMany({ data: part });

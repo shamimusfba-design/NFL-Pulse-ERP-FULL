@@ -1,4 +1,5 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
+import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
   classifyTrimsCategory,
@@ -87,6 +88,8 @@ export interface StoreData {
   racks: StoreRack[];
   gatePasses: GatePass[];
   movements: Movement[];
+  /** Lists of common items that the store changed, one per buyer. */
+  buyerItems?: BuyerItems[];
 }
 
 export const EMPTY_SHELF: ShelfContent = { stored: [], due: [] };
@@ -236,7 +239,7 @@ export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> 
     for (const item of job.items) {
       if (!item.rackNo || !item.shelfNo) continue;
       const inStock = inStockQty(item);
-      const isDue = item.receivedQty <= 0;
+      const isDue = item.receivedQty <= 0 && item.totalOrderQty > 0; // without a quantity nothing is awaited
       if (inStock <= 0 && !isDue) continue; // fully issued to the floor
       const key = shelfKey(item.rackNo, item.shelfNo);
       let content = map.get(key);
@@ -557,6 +560,8 @@ export interface JobFormLine {
   requiredQty: string;
   wastagePct: string;
   supplierName: string;
+  /** Filled in from the buyer's list. */
+  common?: boolean;
 }
 
 export interface JobForm {
@@ -621,8 +626,9 @@ export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
     if (!(formNumber(l.requiredQty) >= 0)) errors.push(`Line ${i + 1}: required quantity must be a number.`);
     if (!(formNumber(l.wastagePct) >= 0)) errors.push(`Line ${i + 1}: extra % must be a number.`);
   });
-  if (form.checklistReceived && lines.length === 0) errors.push('Add at least one item, or mark the checklist as not received.');
   const old = jobs.find((j) => j.id === form.id);
+  if (form.checklistReceived && lines.length === 0) errors.push('Add at least one item, or mark the checklist as not received.');
+  else if (form.checklistReceived && old?.checklistStatus !== 'ACCEPTED' && !lines.some((l) => formNumber(l.requiredQty) !== 0)) errors.push('Enter the quantity of at least one item, or mark the checklist as not received.');
   const keptIds = new Set(lines.map((l) => l.id));
   old?.items.forEach((it) => {
     if (!keptIds.has(it.id) && it.receivedQty > 0) errors.push(`${it.itemName} has been received and cannot be removed.`);
@@ -699,6 +705,40 @@ export function insertLines(lines: JobFormLine[], pasted: JobFormLine[], at?: nu
   return [...lines.slice(0, i), ...pasted, ...lines.slice(i).filter((l) => !isBlankLine(l))];
 }
 
+/** A line that came from the buyer's list and has nothing entered yet. */
+const isOpen = (l: JobFormLine) => Boolean(l.common) && !l.id && ![l.colour, l.size, l.requiredQty, l.wastagePct, l.supplierName].some((v) => v.trim());
+
+/** The lines with the buyer's common items in them. What was entered stays; open lines of another buyer's list go. */
+export function withCommonItems(lines: JobFormLine[], items: CommonItem[]): JobFormLine[] {
+  const kept = lines.filter((l) => !isOpen(l) && !isBlankLine(l));
+  const first = items.flatMap((it) => {
+    const own = kept.filter((l) => nameKey(l.baseName) === nameKey(it.name));
+    return own.length > 0 ? own : [{ ...emptyLine(), baseName: it.name, unit: it.unit, common: true }];
+  });
+  const all = [...first, ...kept.filter((l) => !first.includes(l))];
+  return all.length > 0 ? all : [emptyLine()];
+}
+
+/** Pasted rows take the place of the open common items that they name. */
+export function pasteLines(lines: JobFormLine[], pasted: JobFormLine[], at?: number): JobFormLine[] {
+  const named = new Set(pasted.map((l) => nameKey(l.baseName)));
+  return insertLines(lines, pasted, at).filter((l) => !(isOpen(l) && named.has(nameKey(l.baseName))));
+}
+
+const LINE_CELLS = ['baseName', 'colour', 'size', 'unit', 'requiredQty', 'wastagePct', 'supplierName'] as const;
+/** Cells copied from Excel go down and to the right from the cell they are pasted in, as in Excel. */
+export function fillCells(lines: JobFormLine[], text: string, row: number, column: number, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
+  const next = [...lines];
+  text.replace(/\r/g, '').replace(/\n$/, '').split('\n').forEach((line, r) => {
+    const cells = line.split('\t').slice(0, LINE_CELLS.length - column).map((value, c) => {
+      const key = LINE_CELLS[column + c], v = value.trim();
+      return [key, key === 'unit' ? toUnit(v) : key === 'requiredQty' ? v.replace(/,/g, '') : key === 'wastagePct' ? v.replace('%', '') : v];
+    });
+    next[row + r] = { ...(next[row + r] ?? emptyLine()), ...Object.fromEntries(cells) };
+  });
+  return next;
+}
+
 /** Rows copied from Excel in the order Item, Colour, Size, Unit, Required, Extra %, Supplier. */
 export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
   return text
@@ -722,9 +762,6 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
 // ---------------------------------------------------------------------------
 
 const jobKey = (j: { buyer: string; jobNo: string }) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
-
-/** The same line however it is spaced or capitalised. */
-const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 /**
  * Finds the store's line for each line of a workbook: by name first, then a line whose colour or size was corrected in
@@ -971,7 +1008,7 @@ export function groupJobs(jobs: TrimsJob[], nameOf: (j: TrimsJob) => string, tod
     if (tnaState(job, today) === 'LATE') g.late++;
     if (checklistDue(job)) g.checklistDue++;
     g.shortItems += shortItems(job).length;
-    g.noQtyItems += job.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+    if (!checklistDue(job)) g.noQtyItems += job.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
   }
   return [...map.values()].sort((a, b) => b.jobs - a.jobs || a.name.localeCompare(b.name));
 }

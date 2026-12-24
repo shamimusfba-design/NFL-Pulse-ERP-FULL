@@ -102,6 +102,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-panel .ts-entry td:first-child{min-width:190px}
 .ts-panel .ts-entry td{min-width:80px}
 .ts-panel .ts-entry td:nth-child(4){min-width:98px}
+.ts-line-tools{white-space:nowrap}
+.ts-line-tools .ts-icon+.ts-icon{margin-left:4px}
 .ts-place{display:grid;grid-template-columns:150px 84px;gap:5px}
 .ts-field .ts-place{grid-template-columns:minmax(130px,1.6fr) minmax(76px,1fr)}
 .ts-title{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-md)}

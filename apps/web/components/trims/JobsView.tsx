@@ -31,7 +31,7 @@ export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boole
     case 'LATE': case 'DUE_7': case 'NO_DATE': return tnaState(job, today) === preset;
     case 'TO_ACCEPT': return job.checklistStatus === 'PENDING_REVIEW' && job.items.length > 0;
     case 'CHECKLIST': return checklistDue(job);
-    case 'NO_QTY': return noQty(job) > 0;
+    case 'NO_QTY': return !checklistDue(job) && noQty(job) > 0;
     case 'QC_FAIL': return job.items.some((it) => it.qualityStatus === 'FAIL');
     default: return inHouseState(job) === preset;
   }

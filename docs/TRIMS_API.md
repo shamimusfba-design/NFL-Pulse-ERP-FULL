@@ -6,6 +6,7 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 |---|---|---|
 | `GET /api/trims/changes?since=<revision>` | every signed-in user | What changed after that revision; the whole store for `0` |
 | `POST /api/trims/changes` | `TRIMS_STORE`, `ADMIN` | One save, all of it or nothing |
+| `GET /api/trims/buyer-items` | every signed-in user | The lists of common items that the store changed |
 
 - Every save gets the next **revision** (`TrimsChange`). Screens ask for changes every 5 seconds.
 - A save names the revision it was made on (`base`). If someone else changed the same job or rack after it, the answer is `409`; the screen loads the change and applies its own again. Work on different jobs never collides.
@@ -16,6 +17,10 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 
 - `DELIVERED` (Delivery all) takes out goods that had left before issues were entered here: no gate pass, and not an issue of today. A positive line undoes it.
 - What was issued goes down again with `LINE_RETURN` (goods back from the line) or `CANCEL` (a wrong gate pass, sent in `cancelledPasses` with a reason). The gate pass stays in the list as cancelled. Goods back from the line count as free for another job (`leftoverQty`).
+
+## Common items of a buyer
+
+A new job, and a merchandiser's new trims list, start with the items that the buyer's jobs always have (`apps/web/lib/trims-common-items.ts`). The order is: the list the store saved (`TrimsBuyerItems`, sent as `buyerItems` in a save), the list from the November and December 2026 sheets, what at least 70% of the buyer's jobs share, and last a general list. An item without quantity stays in the job as "Quantity missing"; it is not counted as due. A checklist counts as received only with at least one quantity.
 
 ## Trims list of merchandising
 

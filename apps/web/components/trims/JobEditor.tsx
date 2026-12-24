@@ -1,15 +1,25 @@
 'use client';
-import React, { useMemo, useState } from 'react';
-import { ClipboardPaste, Plus, Trash2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ClipboardPaste, CopyPlus, ListChecks, Plus, Trash2 } from 'lucide-react';
 import { Alert, Button } from '../ui';
-import { TRIMS_UNITS, allocateJobs, emptyLine, formFromJob, insertLines, jobFromForm, linesFromPaste, validateJobForm, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, jobFromForm, linesFromPaste, pasteLines, validateJobForm, withCommonItems, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
 import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
+import { GENERAL_ITEMS, LISTED_BUYERS, commonItems, nameKey, withBuyerList } from '../../lib/trims-common-items';
+import { storeBuyer } from '../../lib/trims-buyer';
+import CommonItems from './CommonItems';
 import { SidePanel, type ViewProps } from './shared';
 
 const uniq = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort();
 
 export default function JobEditor({ job, data, today, update, notify, onClose, onSaved }: { job: TrimsJob | null; data: StoreData; today: string; update: ViewProps['update']; notify: ViewProps['notify']; onClose: () => void; onSaved: (id: string) => void }) {
-  const [form, setForm] = useState<JobForm>(() => formFromJob(job));
+  const listOf = (buyer: string) => commonItems(buyer, data.buyerItems, data.jobs);
+  const [form, setForm] = useState<JobForm>(() => {
+    const f = formFromJob(job), items = job && job.items.length === 0 ? listOf(job.buyer) : null;
+    return items ? { ...f, lines: withCommonItems(f.lines, items) } : f;
+  });
+  const [editList, setEditList] = useState(false);
+  /** The buyer whose common items stand in the lines. A job that has items keeps them as they are. */
+  const filledFor = useRef(job ? job.buyer : '');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -17,7 +27,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
   const lists = useMemo(() => {
     const items = data.jobs.flatMap((j) => j.items);
     return {
-      buyer: uniq(data.jobs.map((j) => j.buyer)),
+      buyer: uniq([...LISTED_BUYERS, ...data.jobs.map((j) => j.buyer)]),
       merchandiser: uniq(data.jobs.map((j) => j.merchandiser)),
       item: uniq(items.map((it) => it.baseName ?? it.itemName)),
       supplier: uniq(items.map((it) => it.supplierName)),
@@ -28,10 +38,27 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
   const setLine = (i: number, patch: Partial<JobFormLine>) => set({ lines: form.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) });
   const hasStock = (l: JobFormLine) => (job?.items.find((it) => it.id === l.id)?.receivedQty ?? 0) > 0;
 
+  // A known buyer's items come at once; an unknown one gets the general list when the name is complete.
+  const setBuyer = (buyer: string, complete = false) => {
+    const name = storeBuyer(buyer), items = name === filledFor.current || job?.items.length ? null : listOf(buyer) ?? (complete && name ? GENERAL_ITEMS : null);
+    if (items) filledFor.current = name;
+    if (items || buyer !== form.buyer) set({ buyer, ...(items ? { lines: withCommonItems(form.lines, items) } : {}) });
+  };
+  const saveList: React.ComponentProps<typeof CommonItems>['save'] = async (items) => {
+    const buyer = storeBuyer(form.buyer), lists = (saved: StoreData['buyerItems']) => withBuyerList(saved, buyer, items);
+    if (!(await update((d) => ({ ...d, buyerItems: lists(d.buyerItems) })))) return;
+    // An item that was removed from this job stays out of it.
+    const had = new Set((listOf(buyer) ?? []).map((it) => nameKey(it.name))), here = new Set(form.lines.map((l) => nameKey(l.baseName)));
+    if (!job?.items.length) set({ lines: withCommonItems(form.lines, (commonItems(buyer, lists([])) ?? []).filter((it) => here.has(nameKey(it.name)) || !had.has(nameKey(it.name)))) });
+    filledFor.current = buyer;
+    setEditList(false);
+    notify(`Common items of ${buyer} saved`);
+  };
+
   // A block copied from Excel fills whole rows from the pasted cell's row down.
   const paste = (text: string, at?: number) => {
     const pasted = linesFromPaste(text, normalizeTrimsUnit);
-    if (pasted.length > 0) set({ lines: insertLines(form.lines, pasted, at) });
+    if (pasted.length > 0) set({ lines: pasteLines(form.lines, pasted, at) });
   };
   const pasteButton = async () => {
     try {
@@ -62,6 +89,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     <label className="ts-field"><span>{label}</span><input type="text" value={form[key]} onChange={(e) => set({ [key]: e.target.value })} {...over} /></label>
   );
 
+  if (editList) return <CommonItems buyer={storeBuyer(form.buyer)} items={listOf(form.buyer) ?? GENERAL_ITEMS} names={lists.item} save={saveList} onClose={() => setEditList(false)} />;
   return (
     <SidePanel
       wide
@@ -72,7 +100,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       {leaving && <Alert tone="warn" action={<><Button size="sm" onClick={() => setLeaving(false)}>Keep editing</Button><Button size="sm" variant="danger" onClick={onClose}>Discard</Button></>}>Changes are not saved.</Alert>}
       {errors.length > 0 && <div className="ts-errors" role="alert">{errors.slice(0, 5).map((e) => <p key={e}>{e}</p>)}</div>}
       <div className="ts-form">
-        {text('Buyer *', 'buyer', { list: 'ts-buyers', autoFocus: !job })}
+        {text('Buyer *', 'buyer', { list: 'ts-buyers', autoFocus: !job, onChange: (e) => setBuyer(e.target.value), onBlur: (e) => setBuyer(e.target.value, true) })}
         {text('Job No *', 'jobNo')}
         {text('Style', 'styleNo')}
         {text('Order pcs', 'orderQty', { inputMode: 'numeric' })}
@@ -88,35 +116,37 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       <datalist id="ts-suppliers">{lists.supplier.map((v) => <option key={v} value={v} />)}</datalist>
       <div className="ts-bar">
         <h3>Items</h3>
+        <Button size="sm" disabled={!form.buyer.trim()} title={`Items every new job of ${storeBuyer(form.buyer) || 'this buyer'} starts with`} onClick={() => setEditList(true)}><ListChecks size={14} />Common items</Button>
         <Button size="sm" onClick={pasteButton}><ClipboardPaste size={14} />Paste from Excel</Button>
         <Button size="sm" onClick={() => set({ lines: [...form.lines, emptyLine()] })}><Plus size={14} />Add item</Button>
       </div>
       <div className="ts-scroll">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Colour</th><th>Size</th><th>Unit</th><th>Required</th><th>Extra %</th><th>Supplier</th><th aria-label="Remove" /></tr></thead>
+          <thead><tr><th>Item</th><th>Colour</th><th>Size</th><th>Unit</th><th>Required</th><th>Extra %</th><th>Supplier</th><th aria-label="Add or remove" /></tr></thead>
           <tbody
             onPaste={(e) => {
               const t = e.clipboardData.getData('text');
               if (!/[\t\n]/.test(t.replace(/\r?\n$/, ''))) return; // one cell: ordinary paste
               e.preventDefault();
-              const row = (e.target as HTMLElement).closest('tr');
-              paste(t, row?.sectionRowIndex);
+              const cell = (e.target as HTMLElement).closest('td'), row = (cell?.parentElement as HTMLTableRowElement | undefined)?.sectionRowIndex;
+              if (cell && row !== undefined && cell.cellIndex > 0) set({ lines: fillCells(form.lines, t, row, cell.cellIndex, normalizeTrimsUnit) });
+              else paste(t, row);
             }}
           >
             {form.lines.map((l, i) => {
               const cell = (key: 'baseName' | 'colour' | 'size' | 'requiredQty' | 'wastagePct' | 'supplierName', label: string, over: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-                <td><input type="text" aria-label={`${label}, line ${i + 1}`} value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value })} {...over} /></td>
+                <td><input type="text" aria-label={`${label}, line ${i + 1}`} value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value, ...(key === 'baseName' ? { common: false } : {}) })} {...over} /></td>
               );
               return (
                 <tr key={l.id ?? `new-${i}`}>
-                  {cell('baseName', 'Item', { list: 'ts-items' })}
+                  {cell('baseName', 'Item', { list: 'ts-items', title: l.baseName })}
                   {cell('colour', 'Colour')}
                   {cell('size', 'Size')}
                   <td><select aria-label={`Unit, line ${i + 1}`} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value as TrimsUnit })}>{TRIMS_UNITS.map((u) => <option key={u}>{u}</option>)}</select></td>
                   {cell('requiredQty', 'Required', { inputMode: 'decimal' })}
                   {cell('wastagePct', 'Extra %', { inputMode: 'decimal' })}
                   {cell('supplierName', 'Supplier', { list: 'ts-suppliers' })}
-                  <td><button type="button" className="ts-icon" aria-label={`Remove line ${i + 1}`} disabled={hasStock(l)} title={hasStock(l) ? 'Already received' : 'Remove'} onClick={() => set({ lines: form.lines.filter((_, n) => n !== i) })}><Trash2 size={15} /></button></td>
+                  <td className="ts-line-tools"><button type="button" className="ts-icon" aria-label={`Add ${l.baseName || 'item'} in another colour`} title="Same item, another colour" onClick={() => set({ lines: [...form.lines.slice(0, i + 1), { ...emptyLine(), baseName: l.baseName, unit: l.unit, wastagePct: l.wastagePct, supplierName: l.supplierName }, ...form.lines.slice(i + 1)] })}><CopyPlus size={15} /></button><button type="button" className="ts-icon" aria-label={`Remove line ${i + 1}`} disabled={hasStock(l)} title={hasStock(l) ? 'Already received' : 'Remove'} onClick={() => set({ lines: form.lines.filter((_, n) => n !== i) })}><Trash2 size={15} /></button></td>
                 </tr>
               );
             })}

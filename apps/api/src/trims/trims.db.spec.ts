@@ -23,7 +23,7 @@ const send = async (over, who = store()) => {
   rev = r.revision;
   return r;
 };
-const wipe = async () => { for (const t of ['trimsMovement', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
+const wipe = async () => { for (const t of ['trimsBuyerItems', 'trimsMovement', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
 
 before(async () => {
   if (skip) return;
@@ -97,6 +97,18 @@ test('a deleted job disappears everywhere and is not brought back by an old scre
   await send({ deletedJobIds: ['J3'] });
   assert.deepEqual((await api.changes(String(old), store())).deletedJobIds, ['J3']);
   await refused(api.save({ base: old, clientRef: `ghost-${tag}`, kind: 'CHANGE', jobs: [job('J3')], deletedJobIds: [], racks: [], gatePasses: [], movements: [] }, store()), /at the same time/);
+});
+
+test('a changed list of common items reaches every screen and the merchandiser, and a late change is refused', { skip }, async () => {
+  const seen = rev, list = (...names) => [{ buyer: 'BUYER', items: names.map((name) => ({ name, unit: 'PCS' })) }];
+  await refused(send({ buyerItems: list('Main Label') }, as('MERCHANDISER')), /not allowed/);
+  await send({ buyerItems: list('Main Label', 'Carton') });
+  assert.deepEqual((await api.changes(String(seen), as('MANAGEMENT'))).buyerItems, list('Main Label', 'Carton'));
+  await refused(send({ base: seen, buyerItems: list('Carton') }), /same time/);
+  await send({ buyerItems: list('Carton') });
+  assert.deepEqual(await api.buyerItems(), list('Carton'));
+  assert.deepEqual((await api.changes('0', store())).buyerItems, list('Carton'));
+  assert.deepEqual((await api.changes(String(rev), store())).buyerItems, []);
 });
 
 test('restore: only an admin replaces a store in use; open screens reload all of it', { skip }, async () => {

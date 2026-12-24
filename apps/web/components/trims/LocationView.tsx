@@ -18,7 +18,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
   // A search that leaves only a few jobs also lists where their goods are.
   const found = filtered && jobs.length <= 3 ? jobs : [];
-  const unplaced = useMemo(() => jobs.flatMap((j) => j.items.filter((it) => !it.rackNo && (inStockQty(it) > 0 || it.receivedQty <= 0)).map((item): ShelfLine => ({ jobId: j.id, jobNo: j.jobNo, buyer: j.buyer, item, inStock: inStockQty(item) }))), [jobs]);
+  const unplaced = useMemo(() => jobs.flatMap((j) => j.items.filter((it) => !it.rackNo && (inStockQty(it) > 0 || (it.receivedQty <= 0 && it.totalOrderQty > 0))).map((item): ShelfLine => ({ jobId: j.id, jobNo: j.jobNo, buyer: j.buyer, item, inStock: inStockQty(item) }))), [jobs]);
   const rack = data.racks.find((r) => r.rackId === rackId) ?? null;
 
   return (

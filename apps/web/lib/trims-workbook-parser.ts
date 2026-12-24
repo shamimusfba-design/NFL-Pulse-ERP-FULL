@@ -1,5 +1,7 @@
 import * as XLSX from 'xlsx';
-import { buyerName } from './buyer';
+import { storeBuyer, withPlay } from './trims-buyer';
+
+export { storeBuyer, withPlay };
 
 export type TrimsCategory =
   | 'LABEL'
@@ -155,20 +157,6 @@ export function composeItemName(base: string, colour = '', size = ''): string {
   if (real(colour) && !has(colour)) name += ` - ${colour}`;
   if (real(size) && !has(size)) name += ` (${size})`;
   return name;
-}
-
-/** One name per buyer, in capitals: "Bestseller (Name it)" becomes NAME IT, and ONLY PLAY belongs to ONLY. */
-export function storeBuyer(raw: string): string {
-  const text = cleanCellText(raw).replace(/\s+/g, ' ').trim();
-  const known = buyerName(text);
-  if (known !== text) return known.toUpperCase();
-  const name = (text.match(/\(([^)]+)\)/)?.[1] ?? text).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim();
-  return (/^SAINS/i.test(name) ? "Sainsbury's" : /^OVS\b/i.test(name) ? 'OVS' : buyerName(name)).toUpperCase();
-}
-
-/** ONLY PLAY is counted under ONLY; its own name stays readable in the job's description. */
-export function withPlay(rawBuyer: string, description: string): string {
-  return /only?\W*play/i.test(rawBuyer) && !/only?\W*play/i.test(description) ? ['ONLY PLAY', description].filter(Boolean).join(' · ') : description;
 }
 
 /** The day goods came in, written beside the line; a day that has not come yet is a typing slip. */
@@ -424,7 +412,7 @@ function parseFlatTableSheet(
     }
 
     const rawBuyer = cleanCellText(getCell(row, map.buyer)) || sheetName.split('-')[0];
-    const buyer = storeBuyer(rawBuyer) || 'GENERAL';
+    const buyer = storeBuyer(cleanCellText(rawBuyer)) || 'GENERAL';
     const styleNo = cleanCellText(getCell(row, map.styleNo));
     const orderQty = parseNumber(getCell(row, map.orderQty));
     const colour = cleanCellText(getCell(row, map.colour));
@@ -575,7 +563,7 @@ function parseVerticalFormSheet(
       current = {
         id: `CHK-IMP-V-${jobSeq}-${r}`,
         jobNo: '',
-        buyer: storeBuyer(buyerVal),
+        buyer: storeBuyer(cleanCellText(buyerVal)),
         styleNo: '—',
         itemDescription: '',
         orderQty: 0,
