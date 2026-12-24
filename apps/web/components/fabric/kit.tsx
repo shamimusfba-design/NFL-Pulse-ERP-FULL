@@ -35,7 +35,7 @@ export function Pick({ value, onText, options, empty, ...p }: Omit<React.SelectH
   return <select {...p} className="fl-input" value={value} onChange={(e) => onText(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</select>;
 }
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
-  return <dl className="fb-facts fl-wide">{rows.filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+  return <dl className="fb-facts fl-wide">{rows.filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
 /** Right-side panel with one Save. onSave may throw: the message is shown and everything typed stays. */
@@ -86,7 +86,7 @@ export const post = (path: string, body: unknown = {}, method = 'POST') => api(p
 type Slices = Record<string, { version: number; data: any }>;
 /** Greige, dyeing and finished fabric desks: report lines plus versioned working records. A save sends only the records that changed. */
 export function useDesk<L>(base: string) {
-  const [boot, setBoot] = useState<{ user: { uiRoles: string[] }; asOf: string; lines: L; sms?: Record<string, string>; machines?: any[] } | null>(null);
+  const [boot, setBoot] = useState<{ user: { uiRoles: string[] }; asOf: string; lines: L; jobs?: Record<string, { ship?: string; mr?: string }>; sms?: Record<string, string>; machines?: any[] } | null>(null);
   const [state, setState] = useState<Slices>({});
   const [error, setError] = useState('');
   const load = useCallback(async () => {

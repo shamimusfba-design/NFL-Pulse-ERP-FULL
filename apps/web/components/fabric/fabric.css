@@ -27,3 +27,33 @@
   .fb-tabs{max-width:100%;overflow-x:auto} .fb-tabs button{white-space:nowrap}
   .fb-facts{grid-template-columns:1fr 1fr}
 }
+/* Fabric stores: filters, racks and shelves */
+.fb-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fb-filter .fl-input{flex:0 1 200px;width:auto;min-width:0;padding:6px 8px;font-size:var(--fs-sm)}
+.fb-filter select.is-on{border-color:var(--nos-accent,#2563eb);box-shadow:inset 0 0 0 1px var(--nos-accent,#2563eb)}
+.fb-lines>.fb-take{grid-template-columns:90px minmax(0,1fr) 120px;align-items:center;font-variant-numeric:tabular-nums}
+.fb-take output{text-align:right;padding:8px 10px;font-weight:var(--fw-semibold)}
+.fb-lines>.fb-here{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;padding:8px 10px;border:1px solid var(--nos-line);border-radius:var(--r-sm);font-size:var(--fs-sm)}
+.fb-racks{display:grid;gap:6px;font-size:var(--fs-xs);color:var(--nos-ink-3)}
+.fb-racks>div{display:grid;grid-template-columns:70px minmax(0,1.3fr) 68px minmax(0,1fr) 30px;gap:6px;align-items:center}
+.fb-hist{display:grid;font-size:var(--fs-sm)}
+.fb-hist>div{display:grid;grid-template-columns:62px minmax(0,1fr) auto 62px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--nos-line);font-variant-numeric:tabular-nums}
+.fb-hist small{display:block;font-size:var(--fs-xs);color:var(--nos-ink-3)}
+.fb-why{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center} .fb-why .fl-input{flex:1;min-width:140px} .fb-why small{color:var(--nos-balance)}
+.fb-tv .tv-cards{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.fb-tv .tv-shelves{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tv-board.fb-tv button.tv-shelf{min-width:0;border:0;padding:0;font-family:inherit;cursor:pointer}
+.fb-tv .tv-card strong{font-size:clamp(18px,1.55vw,30px)}
+.fb-tv .tv-card{padding:8px 10px;min-width:0}
+.fb-tv .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.fb-tv .tv-buyer:only-child{max-width:420px}
+.fb-tv .tv-buyer dl{grid-template-columns:1fr 1fr}
+.fb-tv .tv-item[role=button]{cursor:pointer}
+.fb-tv .tv-item>div{flex-wrap:wrap}
+@media(max-width:1100px){.fb-tv .tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.fb-tv .tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.fb-filter .fl-input{flex:1 1 45%}}
+.fb-tv .tv-list:has(>p:only-child){flex:none}
+.fb-tv .tv-item dt{white-space:nowrap;letter-spacing:-.01em}
+.fb-tv .tv-shelves.is-few{grid-template-columns:minmax(0,1fr)}
+.fb-tv .tv-side.is-spots{flex:0 0 74px}
+.fb-tv .tv-side:not(.is-spots) .is-few .tv-shelf{font-size:clamp(12px,1vw,18px)}

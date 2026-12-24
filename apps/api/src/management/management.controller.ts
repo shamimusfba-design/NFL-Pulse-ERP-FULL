@@ -182,6 +182,8 @@ export class ManagementController {
     for (const d of s['FINISHED:ddel'] || []) if (d.st === 'Accepted') add(f, d.i, tri(d.acc));
     for (const x of s['FINISHED:cut'] || []) add(f, x.i, -tri(x));
     for (const x of s['FINISHED:ret'] || []) add(f, x.i, n(x.kg));
+    for (const x of s['FINISHED:adj'] || []) add(f, x.i, n(x.kg));
+    for (const x of s['GREIGE:adj'] || []) add(g, x.i, n(x.kg));
     for (const [i, x] of Object.entries(s['FINISHED:fre'] || {})) add(f, Number(i), -n((x as any).kg));
     const stock = (rows: Array<{ v: number }>, m: Map<number, number>) => Math.round(rows.reduce((a, r, i) => a + Math.max(0, r.v + (m.get(i) || 0)), 0));
     const knitted = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)]));
