@@ -153,20 +153,23 @@ function prepareDatabase(app, c) {
   fs.writeFileSync(prepared, app.id);
 }
 
-/** Master data, logins and the factory's own report files on a new server; only new logins on an update. */
+/** Each file of first data is loaded once per server, so a file that comes with a later version is loaded by that update. */
+const FIRST_DATA = ['reference-values-seed', 'master-cleanup', 'gantt-sept-nov-seed', 'dyeing-report-seed', 'reuse-stock-seed', 'stores-seed', 'sample-schedule-seed'];
+
 function firstData(app, c) {
-  const done = path.join(DATA, 'first-data.txt');
-  if (fs.existsSync(done)) {
-    // A new version can bring logins for a new department. Accounts that exist are not changed.
-    must('Adding new logins', inApi(app, c, [npmBin(app, 'tsx'), 'prisma/seed.ts'], { SEED_ACCOUNTS_ONLY: '1', SEED_PASSWORDS_FILE: FIRST_LOGIN }));
-    return;
-  }
-  if (!fs.existsSync(FIRST_LOGIN)) fs.writeFileSync(FIRST_LOGIN, 'NFL ERP - first passwords. Keep this file private.\r\n\r\n', { mode: 0o600 });
-  for (const step of ['seed', 'reference-values-seed', 'master-cleanup', 'gantt-sept-nov-seed', 'dyeing-report-seed', 'reuse-stock-seed', 'stores-seed']) {
+  const file = path.join(DATA, 'first-data.json');
+  const done = readJson(file) || [];
+  const seed = (step, env = {}) => {
     log(`Loading first data: ${step}`);
-    must(`Loading ${step}`, inApi(app, c, [npmBin(app, 'tsx'), `prisma/${step}.ts`], { SEED_PASSWORDS_FILE: FIRST_LOGIN }));
+    must(`Loading ${step}`, inApi(app, c, [npmBin(app, 'tsx'), `prisma/${step}.ts`], env));
+    if (!done.includes(step)) { done.push(step); writeJson(file, done); }
+  };
+  if (!fs.existsSync(FIRST_LOGIN)) fs.writeFileSync(FIRST_LOGIN, 'NFL ERP - first passwords. Keep this file private.\r\n\r\n', { mode: 0o600 });
+  // Runs at every update for the logins of new departments. After the first time it leaves accounts and master data as they are.
+  seed('seed', { SEED_PASSWORDS_FILE: FIRST_LOGIN, ...(done.includes('seed') ? { SEED_ACCOUNTS_ONLY: '1' } : {}) });
+  for (const step of FIRST_DATA) {
+    if (!done.includes(step) && fs.existsSync(path.join(app.dir, 'apps', 'api', 'prisma', `${step}.ts`))) seed(step);
   }
-  fs.writeFileSync(done, new Date().toISOString());
 }
 
 // ---------- backup and restore ----------
@@ -313,7 +316,8 @@ async function startApps(app, c) {
   await waitFor('web', `http://127.0.0.1:${c.webPort}/login`);
 }
 
-const addresses = (c) => [os.hostname(), ...Object.values(os.networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')).map((n) => n.address)].map((h) => `http://${h}:${c.webPort}`);
+// The addresses to type on other PCs. vEthernet is a virtual network inside this PC (Docker, WSL).
+const addresses = (c) => [os.hostname(), ...Object.entries(os.networkInterfaces()).filter(([name]) => !name.startsWith('vEthernet')).flatMap(([, list]) => list).filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')).map((n) => n.address)].map((h) => `http://${h}:${c.webPort}`);
 
 // ---------- run ----------
 async function runServer() {
