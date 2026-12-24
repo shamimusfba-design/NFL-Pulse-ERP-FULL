@@ -223,3 +223,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Job numbers are one running number. The next one starts after the highest job in the system, imported jobs included. A repeat is the same number with the next lot (2nd, 3rd).
 - POs are added, changed or cancelled in the job panel with a reason (`PUT /orders/styles/:id/pos`); the history stays. A PO cannot go below its production lots, nor the style below the shipped pieces. A new quantity also changes the fabric need of the CAD step and the trims that are not ordered yet, and gives CAD a re-check task; a new first CCD gives Planning a T&A task. The trims store gets the list again.
 - The board counts "still to ship" jobs in the work lists (45 days or less and not in production, lab dip, trims, missing data). Jobs whose ship date has passed are counted apart. A job is shipped at 97%.
+
+## Sample room: board, progress, schedule (2026-12-24)
+- One schedule holds the lines of the monthly Excel, the lines written by hand and the samples ordered in the ERP. A style and sample type that is in both the Excel and an ERP order of the same month is shown once, as the ERP order.
+- "All open" is every undelivered sample plus what was delivered in the last 60 days. A line with status Approved or In stock is finished and never late (assumed).
+- The sample room writes status, sewn quantity, place and delay reason of an ERP order on the Samples page; sending it to the buyer is a separate step. "Same for the other colours" changes all colours of a style; quantities follow only when the first colour is complete.
+- The last step of a style (design, order, dates, sent, answer, decision) can be taken back with a reason by the department that saved it. The PP approval can be taken back until the file is handed over.
+- Buyer limits are styles per month for development and SMS. An order above the limit is not refused: Sample Planning decides. Capacity on the board: 800 styles a month.
+- Yarn for a sample goes to the yarn store as a normal requisition.
+- Tables: `SampleOrderSheet` (makeStage, sewnQty and others), `SampleScheduleLine`. Code: `src/samples`, `src/merch/sample*`, `lib/sample-room.ts`.

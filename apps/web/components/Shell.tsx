@@ -44,7 +44,7 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
 // Exactly the 18 Department Navigation items in exact requested order
 const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'] },
-  { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room', matchPrefixes: ['/modules/sample-room'] },
+  { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
   { id: 'central-planning', name: 'Central Planning', href: '/modules/planning-approvals', matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'] },
   { id: 'yarn-knitting', name: 'Yarn Store & Knitting', href: '/modules/yarn-store', matchPrefixes: ['/modules/yarn-knitting', '/modules/yarn', '/modules/yarn-store', '/modules/knitting'] },
@@ -87,6 +87,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Sample Room',
     matchPrefixes: ['/modules/sample-room'],
     subItems: [
+      { name: 'Dashboard', href: '/modules/sample-room/board' },
       { name: 'Samples', href: '/modules/sample-room' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
     ]

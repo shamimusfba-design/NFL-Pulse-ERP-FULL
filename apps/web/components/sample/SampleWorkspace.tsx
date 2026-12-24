@@ -2,13 +2,14 @@
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { api } from '../../lib/api';
 import Shell from '../Shell';
 import { Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { LoadError, Status, statusText, Tabs, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
+import { useStyleFilter } from './parts';
 import { KIND, newestSheet, OPEN_STAGES, SampleRow, STAGE, STATE } from './sample';
-import { SamplePanel, StyleForm } from './SamplePanel';
+import { StyleForm } from './SamplePanel';
+import { StylePanel } from './StylePanel';
 import './sample.css';
 
 type View = 'styles' | 'room';
@@ -20,14 +21,15 @@ export default function SampleWorkspace({ title, view }: { title: string; view: 
   return <Shell title={title}><ToastProvider><Workspace view={view} /></ToastProvider></Shell>;
 }
 
+const NONE: SampleRow[] = [];
 const group = (r: SampleRow, view: View) => (view === 'room' ? (r.stage === 'DESIGN' ? 'DESIGN' : r.state || '') : r.stage);
 function Workspace({ view }: { view: View }) {
   const { show } = useToast();
-  const { data, ready, error, load } = useLists({ rows: '/merch/samples', buyers: '/masters/buyers', me: '/auth/me' });
+  const { data, ready, error, load } = useLists({ rows: '/merch/samples', me: '/auth/me' });
   const [tab, setTab] = useState<Tab>('open');
   const [picked, setPicked] = useState('');
-  const [open, setOpen] = useState<{ row?: SampleRow; edit?: boolean } | null>(null);
-  const all: SampleRow[] = data.rows || [], today = todayDhaka();
+  const [open, setOpen] = useState<SampleRow | null>(null), [adding, setAdding] = useState(false), [who, setWho] = useState<'all' | 'mine'>('all');
+  const every: SampleRow[] = data.rows || NONE, myId = data.me?.user?.id, mine = useMemo(() => every.filter((r) => r.merchandiserId === myId), [every, myId]), f = useStyleFilter(who === 'mine' ? mine : every), all = f.shown, today = todayDhaka();
   const canAdd = (data.me?.user?.roles || []).some((r: string) => r === 'ADMIN' || r.startsWith('MERCH_'));
   const isLate = (r: SampleRow) => Boolean(r.dueDate && r.dueDate < today && OPEN_STAGES.includes(r.stage) && r.state !== 'WITH_BUYER' && r.stage !== 'DECISION' && r.stage !== 'WAITING_PO');
 
@@ -37,17 +39,18 @@ function Workspace({ view }: { view: View }) {
   const label = (k: string) => (k === 'LATE' ? 'Late' : (view === 'room' && k !== 'DESIGN' ? STATE : STAGE)[k][0]);
   const tone = (k: string) => (k === 'LATE' ? 'red' : (view === 'room' && k !== 'DESIGN' ? STATE : STAGE)[k][1] || 'blue');
 
-  const done = (text: string, row: SampleRow) => { show(text); setOpen({ row }); load(); };
-  const reload = async () => { const row = await api(`/merch/samples/${open!.row!.id}`); setOpen((o) => (o ? { ...o, row } : o)); load(); return row; };
+  const changed = (text: string) => { show(text); load(); };
 
   const columns: GridColumn<SampleRow>[] = [
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer },
     { key: 'styleName', header: 'Style name', width: 170, value: (r) => r.styleName || '' },
+    { key: 'merchandiser', header: 'Merchandiser', width: 125, value: (r) => r.merchandiser || '' },
     { key: 'season', header: 'Season', width: 90, value: (r) => r.season || '' },
     { key: 'jobNo', header: 'Job', width: 115, value: (r) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '') },
     { key: 'stage', header: 'Stage', width: 135, value: (r) => statusText(STAGE, r.stage), render: (r) => <Status map={STAGE} value={r.stage} /> },
     { key: 'state', header: 'Sample', width: 165, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> },
+    { key: 'make', header: 'Sample room', width: 135, value: (r) => (r.state === 'MAKING' ? newestSheet(r)?.makeStage || '' : '') },
     { key: 'round', header: 'Round', width: 75, numeric: true, value: (r) => newestSheet(r)?.round || '' },
     { key: 'pcs', header: 'Sample qty', width: 100, numeric: true, unit: 'pcs', value: (r) => newestSheet(r)?.qty || '' },
     { key: 'next', header: 'Next', width: 235, value: (r) => r.next },
@@ -59,20 +62,22 @@ function Workspace({ view }: { view: View }) {
   return (
     <div className="fl-page">
       <Tools>
-        {view === 'styles' && canAdd && <Button variant="primary" onClick={() => setOpen({ edit: true })}>+ Tech pack</Button>}
+        {view === 'styles' && canAdd && <Button variant="primary" onClick={() => setAdding(true)}>+ Tech pack</Button>}
         <span className="spacer" />
+        {view === 'styles' && mine.length > 0 && <Tabs value={who} onChange={setWho} items={[['all', 'All styles'], ['mine', 'My styles', mine.length]]} />}
         {view === 'styles' && <Tabs value={tab} onChange={(t) => { setTab(t); setPicked(''); }} items={[['open', 'Running'], ['done', 'PP approved'], ['dropped', 'Dropped']]} />}
       </Tools>
       <LoadError error={error} retry={load} />
+      {f.bar}
       {(view === 'room' || tab === 'open') && <div className="fl-kpis sm-kpis">
         {[...keys, 'LATE'].map((k) => { const n = base.filter((r) => (k === 'LATE' ? isLate(r) : group(r, view) === k)).length; return (
           <button type="button" key={k} className={`fl-kpi ${TONE[tone(k)]}`} aria-pressed={picked === k} style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', outline: picked === k ? '2px solid var(--nos-required)' : undefined }} onClick={() => setPicked(picked === k ? '' : k)}>
             <span>{label(k)}</span><strong data-fx-count>{fmtNum(n)}</strong><small>styles</small>
           </button>); })}
       </div>}
-      <DataGrid storageKey={`samples-${view}`} exportName={`samples-${view}`} rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={1} loading={!ready && !error} emptyText="No styles here" onRowClick={(row) => setOpen({ row })} />
-      {open?.edit && <StyleForm row={open.row} buyers={data.buyers || []} onClose={() => setOpen(open.row ? { row: open.row } : null)} onDone={done} />}
-      {open?.row && !open.edit && <SamplePanel key={`${open.row.id}|${open.row.stage}|${open.row.state}|${open.row.sheets.length}`} row={open.row} onClose={() => setOpen(null)} onDone={done} onReload={reload} onEdit={() => setOpen({ row: open.row, edit: true })} />}
+      <DataGrid storageKey={`samples-${view}`} exportName={`samples-${view}`} rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={1} loading={!ready && !error} emptyText="No styles here" onRowClick={setOpen} />
+      {adding && <StyleForm onClose={() => setAdding(false)} onDone={(text, row) => { setAdding(false); changed(text); setOpen(row); }} />}
+      {open && <StylePanel key={open.id} id={open.id} row={open} onClose={() => setOpen(null)} onChanged={changed} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buyerKey, current, orderBlocked, sampleStage, Dev } from './sample.rules';
+import { lastStep, buyerKey, current, orderBlocked, sampleStage, Dev } from './sample.rules';
 
 test('a style goes from tech pack to approved PP sample in the factory order', () => {
   const d: Dev = { rounds: ['Proto', 'SMS'], sheets: [] };
@@ -30,4 +30,14 @@ test('dropped styles stop; a style may skip a sample; an early PO wins', () => {
 test('one buyer under all its names', () => {
   for (const x of ['ONS', 'BS-ONS', 'ONLY & SONS', 'Only & Sons']) assert.equal(buyerKey(x), 'ONLYSONS');
   assert.equal(buyerKey('BS-ONL'), 'ONLY'); assert.equal(buyerKey('NMT'), buyerKey('Name It')); assert.notEqual(buyerKey('ONLY'), buyerKey('ONS'));
+});
+
+test('the last step that can be taken back', () => {
+  const sh = (sampleType: string, more: any = {}) => ({ sampleType, round: 1, status: 'TNA_PENDING', ...more }), what = (d: any) => lastStep({ rounds: ['Proto', 'SMS'], sheets: [], ...d })?.what || null;
+  assert.equal(what({}), null); assert.equal(what({ designDoneAt: 'x' }), 'DESIGN');
+  assert.equal(what({ designDoneAt: 'x', sheets: [sh('Proto')] }), 'ORDER'); assert.equal(what({ designDoneAt: 'x', sheets: [sh('Proto', { status: 'APPROVED' })] }), 'DATES');
+  assert.equal(what({ designDoneAt: 'x', sheets: [sh('Proto', { status: 'APPROVED', sentAt: 'x' })] }), 'SENT'); assert.equal(what({ designDoneAt: 'x', sheets: [sh('Proto', { sentAt: 'x', result: 'APPROVED' })] }), 'RESULT');
+  assert.equal(what({ designDoneAt: 'x', decision: 'DROP', sheets: [sh('Proto')] }), 'DECISION');
+  assert.equal(what({ designDoneAt: 'x', decision: 'ORDER', styleId: 's', sheets: [sh('SMS', { sentAt: 'x', result: 'APPROVED' })] }), null, 'the samples before the PO stay');
+  assert.equal(what({ decision: 'ORDER', styleId: 's', sheets: [sh('SMS', { sentAt: 'x' }), sh('PP')] }), 'ORDER');
 });

@@ -1,13 +1,15 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Button } from '../ui';
-import { Facts, Field, N, Num, Pick, post, SidePanel, Status, Text } from '../fabric/kit';
+import { Facts, Field, N, Num, Pick, post, SidePanel, Status, statusText, Text } from '../fabric/kit';
 import { todayDhaka, StyleHit } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import { Files } from './Files';
-import { KIND, newestSheet, SampleRow, STAGE, STATE, TNA } from './sample';
+import { BACK, KIND, LAB_DIP, newestSheet, SampleRow, STAGE, STATE, TNA, TRIMS } from './sample';
+import { MAKE_STAGES, PLACES, REASONS } from './schedule';
 import './sample.css';
 
 type P = { onClose: () => void; onDone: (text: string, row: SampleRow, close?: boolean) => unknown };
@@ -16,12 +18,14 @@ const ACTOR: Record<string, keyof SampleRow['can']> = { design: 'make', send: 'm
 const Area = ({ value, onText, ...p }: { value: string; onText: (v: string) => void } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange'>) => <textarea {...p} className="fl-input sm-text" value={value} onChange={(e) => onText(e.target.value)} />;
 
 /** New or changed style from the buyer's tech pack. */
-export function StyleForm({ row, buyers, onClose, onDone }: P & { row?: SampleRow; buyers: { id: string; name: string }[] }) {
+export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
+  const [buyers, setBuyers] = useState<{ id: string; name: string }[]>(row ? [{ id: row.buyerId, name: row.buyer }] : []), [staff, setStaff] = useState<{ id: string; name: string }[]>([]), [mr, setMr] = useState(row?.merchandiserId || '');
+  useEffect(() => { api('/masters/buyers').then((l) => Array.isArray(l) && setBuyers(l)).catch(() => null); api('/merch/bulk/merchandisers').then((m) => m?.canAssign && setStaff(m.users)).catch(() => null); }, []);
   const [f, setF] = useState({ buyerId: row?.buyerId || '', subBrand: row?.subBrand || '', styleNo: row?.styleNo || '', styleName: row?.styleName || '', season: row?.season || '', techPackDate: row ? row.techPackDate || '' : todayDhaka(), requiredDate: row?.requiredDate || '' });
   const [rounds, setRounds] = useState<string[]>(row?.rounds || ['Proto', 'SMS']);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const fixed = Boolean(row?.styleId);
-  const save = async () => { const body = { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), rounds }; onDone(`${f.styleNo} saved`, await post(row ? `${base}/${row.id}` : base, body, row ? 'PUT' : 'POST')); };
+  const save = async () => { const body = { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), rounds }; let r: SampleRow = await post(row ? `${base}/${row.id}` : base, body, row ? 'PUT' : 'POST'); if (mr && mr !== r.merchandiserId) r = await post(`${base}/${r.id}/merchandiser`, { merchandiserId: mr }, 'PUT'); onDone(`${f.styleNo} saved`, r); };
   return (
     <SidePanel title={row ? `Edit ${row.styleNo}` : 'New tech pack'} onClose={onClose} onSave={save}>
       <Field label="Buyer"><Pick required disabled={fixed} value={f.buyerId} onText={set('buyerId')} empty="Select" options={buyers.map((b) => [b.id, b.name])} /></Field>
@@ -31,6 +35,7 @@ export function StyleForm({ row, buyers, onClose, onDone }: P & { row?: SampleRo
       <Field label="Style name" wide><Text value={f.styleName} maxLength={120} onText={set('styleName')} /></Field>
       <Field label="Tech pack received"><Text type="date" max={todayDhaka()} value={f.techPackDate} onText={set('techPackDate')} /></Field>
       <Field label="Samples due"><Text type="date" value={f.requiredDate} onText={set('requiredDate')} /></Field>
+      {staff.length > 0 && <Field label="Merchandiser"><Pick value={mr} onText={setMr} empty={row ? 'Not given' : 'Me'} options={staff.map((u) => [u.id, u.name])} /></Field>}
       <div className="fl-f fl-wide">Samples before the order
         <div className="fl-chips">{['Proto', 'SMS'].map((k) => <button type="button" key={k} disabled={fixed} aria-pressed={rounds.includes(k)} onClick={() => setRounds(rounds.includes(k) ? rounds.filter((x) => x !== k) : [...rounds, k])}>{KIND[k]}</button>)}</div>
       </div>
@@ -42,19 +47,21 @@ export function StyleForm({ row, buyers, onClose, onDone }: P & { row?: SampleRo
 export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { row: SampleRow; onEdit?: () => void; onReload: () => unknown }) {
   const sheet = newestSheet(row), today = todayDhaka(), kind = row.kind || '', name = KIND[kind] || '';
   // The buyer may still ask for the salesman sample again while the order is being decided.
-  const [mode, setMode] = useState<'' | 'drop' | 'return' | 'again'>('');
+  const [mode, setMode] = useState<'' | 'drop' | 'return' | 'again' | 'back' | 'follow' | 'progress' | 'send'>('');
   const due = { DESIGN: 'design', DECISION: 'decide', WAITING_PO: 'link' }[row.stage] ?? ({ TO_ORDER: 'order', REVISE: 'order', RETURNED: 'order', PLANNING: 'plan', MAKING: 'send', WITH_BUYER: 'answer' }[row.state || ''] || '');
   // Only the form this user may save is shown.
-  const act = mode || (row.can[ACTOR[due]] ? due : '');
+  const room = row.state === 'MAKING' && row.can.plan && !!sheet, sewn = room && sheet!.sewnQty >= sheet!.qty;
+  const act = mode || (room && !sewn ? 'progress' : row.can[ACTOR[due]] ? due : '');
   const orderKind = mode === 'again' ? 'SMS' : kind;
   const last = sheet || [...row.sheets].reverse()[0] || null, resend = row.state === 'RETURNED' ? sheet : null;
-  const [f, setF] = useState<Record<string, string>>({ date: today, qty: act === 'send' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: '', designer: row.designer || '', reference: '' });
+  const [f, setF] = useState<Record<string, string>>({ date: today, qty: row.state === 'MAKING' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: act === 'progress' || room ? sheet?.makeNote || '' : '', stage: sheet?.makeStage || '', sewnQty: String(sheet?.sewnQty || ''), sewnOn: sheet?.sewnOn || '', place: sheet?.place || PLACES[0], delayReason: sheet?.delayReason || '', reason: '', labDip: last?.labDipStatus || 'NOT_STARTED', trims: last?.trimsStatus || 'NOT_STARTED', fob: last?.fob ? String(last.fob) : '', designer: row.designer || '', reference: '' });
   const set = (k: string) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const [colors, setColors] = useState(last?.colors.length ? last.colors.map((c) => ({ color: c.color, qty: String(c.qty) })) : [{ color: '', qty: '' }]);
   const [fabric, setFabric] = useState<string[][]>(last?.fabric?.length ? last.fabric : [['', '', '', '']]);
   const [dates, setDates] = useState<Record<string, { s: string; e: string }>>({});
   const [answer, setAnswer] = useState<'APPROVED' | 'REVISE'>('APPROVED');
   const [job, setJob] = useState<StyleHit | null>(null);
+  const [yarn, setYarn] = useState([{ countCode: '', kg: '' }]);
   const needsFabric = orderKind !== 'Proto';
 
   const send = async (text: string, path: string, body: unknown) => onDone(`${row.styleNo}: ${text}`, await post(`${base}/${row.id}/${path}`, body));
@@ -76,6 +83,16 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
     drop: ['Drop style', () => send('dropped', 'decision', { decision: 'DROP', date: f.date, note: f.note })],
     link: ['Join job', () => { if (!job) throw new Error('Select the job'); return send(`joined to job ${job.jobNo}`, 'link', { styleId: job.styleId }); }],
   };
+  forms.progress = ['Save', () => send(f.stage === 'Sewing ok' ? 'sewing done' : 'progress saved', 'progress', { stage: f.stage, sewnQty: f.sewnQty === '' ? undefined : N(f.sewnQty), sewnOn: f.sewnOn || undefined, place: f.place || undefined, delayReason: f.delayReason || undefined, note: f.note || undefined })];
+  forms.back = ['Take back', () => send(`${BACK[row.back || '']} taken back`, 'back', { reason: f.reason })];
+  forms.follow = ['Save', async () => {
+    const y = yarn.filter((x) => x.countCode.trim() || x.kg); if (y.some((x) => !x.countCode.trim() || !(N(x.kg) > 0))) throw new Error('Every yarn needs a count and kg');
+    const change = { ...(f.labDip !== last!.labDipStatus ? { labDipStatus: f.labDip } : {}), ...(f.trims !== last!.trimsStatus ? { trimsStatus: f.trims } : {}), ...(N(f.fob) > 0 && N(f.fob) !== last!.fob ? { fob: N(f.fob) } : {}) };
+    if (!y.length && !Object.keys(change).length) throw new Error('Nothing is changed');
+    if (Object.keys(change).length) await post(`/merch/sample/sheets/${last!.id}/follow`, change, 'PATCH');
+    if (y.length) await post(`/merch/sample/sheets/${last!.id}/yarn`, { lines: y.map((x) => ({ countCode: x.countCode.trim(), kg: N(x.kg) })) });
+    onDone(`${row.styleNo}: follow-up saved`, await onReload() as SampleRow);
+  }];
   forms.again = forms.order;
   const now = forms[act], canDrop = row.can.merch && !row.styleId && row.stage !== 'DROPPED';
   const extra = <>
@@ -83,13 +100,17 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
     {!mode && onEdit && row.can.merch && row.stage !== 'APPROVED' && <Button type="button" onClick={onEdit}>Edit</Button>}
     {!mode && act === 'plan' && <Button type="button" onClick={() => setMode('return')}>Return</Button>}
     {!mode && act === 'decide' && row.rounds.includes('SMS') && <Button type="button" onClick={() => setMode('again')}>Sample again</Button>}
+    {!mode && act === 'progress' && <Button type="button" onClick={() => setMode('send')}>Send to buyer</Button>}
+    {!mode && act === 'send' && room && <Button type="button" onClick={() => setMode('progress')}>Progress</Button>}
+    {!mode && last && row.can.merch && row.stage !== 'DROPPED' && <Button type="button" onClick={() => setMode('follow')}>Follow-up</Button>}
+    {!mode && row.back && <Button type="button" onClick={() => setMode('back')}>Take back</Button>}
     {!mode && canDrop && <Button type="button" onClick={() => setMode('drop')}>Drop</Button>}
   </>;
   const DateField = <Field label="Date"><Text type="date" required max={today} value={f.date} onText={set('date')} /></Field>;
 
   return (
-    <div className="sm-panel"><SidePanel title={`${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={now?.[1]} saveLabel={now?.[0]} tone={['drop', 'return'].includes(act) ? 'danger' : 'primary'} extra={extra}>
-      <Facts rows={[['Stage', <Status key="s" map={STAGE} value={row.stage} />], [name ? `${name} sample` : '', row.state && <Status key="t" map={STATE} value={row.state} />], ['Style name', row.styleName], ['Season', row.season], ['Tech pack', row.techPackDate && fmtDate(row.techPackDate)], ['Design done', row.designDoneAt && `${fmtDate(row.designDoneAt)}${row.designer ? ` · ${row.designer}` : ''}`], ['Job', row.jobNo && displayJobNo(row.jobNo, row.buyer)], ['Order', row.orderQty ?? row.decisionQty ? `${fmtNum(row.orderQty ?? row.decisionQty!)} pcs` : null], ['Note', row.decisionNote], ['PP sample skipped', row.ppWaived]]} />
+    <div className="sm-panel"><SidePanel title={`${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={now?.[1]} saveLabel={now?.[0]} tone={['drop', 'return', 'back'].includes(act) ? 'danger' : 'primary'} extra={extra}>
+      <Facts rows={[['Stage', <Status key="s" map={STAGE} value={row.stage} />], [name ? `${name} sample` : '', row.state && <Status key="t" map={STATE} value={row.state} />], ['Merchandiser', row.merchandiser], ['Style name', row.styleName], ['Season', row.season], ['Tech pack', row.techPackDate && fmtDate(row.techPackDate)], ['Design done', row.designDoneAt && `${fmtDate(row.designDoneAt)}${row.designer ? ` · ${row.designer}` : ''}`], ['Job', row.jobNo && displayJobNo(row.jobNo, row.buyer)], ['Order', row.orderQty ?? row.decisionQty ? `${fmtNum(row.orderQty ?? row.decisionQty!)} pcs` : null], ['Note', row.decisionNote], ['PP sample skipped', row.ppWaived], ['Lab dip', last && last.labDipStatus !== 'NOT_STARTED' && statusText(LAB_DIP, last.labDipStatus)], ['Trims', last && last.trimsStatus !== 'NOT_STARTED' && statusText(TRIMS, last.trimsStatus)], ['Yarn', last && last.yarnReqStatus !== 'NOT_STARTED' && 'Requested'], ['Price', last?.fob && `$${last.fob.toFixed(2)}`]].map(([k, v]) => [k, v || null] as [string, React.ReactNode])} />
 
       {act === 'design' && <><h3 className="sm-sec">Design</h3>{DateField}<Field label="Designer"><Text value={f.designer} maxLength={80} onText={set('designer')} /></Field></>}
       {(act === 'order' || act === 'again') && <>
@@ -112,6 +133,22 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
         <Field label="Delivery"><Text type="date" required value={f.planned} onText={set('planned')} /></Field>
       </>}
       {act === 'return' && <Field label="Reason" wide><Area autoFocus required value={f.note} maxLength={500} onText={set('note')} /></Field>}
+      {act === 'progress' && sheet && <>
+        <h3 className="sm-sec">{name} sample in the sample room</h3>
+        <Field label="Status"><Pick value={f.stage} onText={(v) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? String(sheet.qty) : x.sewnQty }))} options={MAKE_STAGES} /></Field><Field label="Place"><Pick value={f.place} onText={set('place')} options={PLACES} /></Field>
+        <Field label={`Sewn, of ${fmtNum(sheet.qty)} pcs`}><Num step="1" max={sheet.qty} value={f.sewnQty} onText={set('sewnQty')} /></Field><Field label="Sewn on"><Text type="date" max={today} value={f.sewnOn} onText={set('sewnOn')} /></Field>
+        <Field label="Delay reason"><Text list="sm-why" maxLength={80} value={f.delayReason} onText={set('delayReason')} /></Field><Field label="Note"><Text maxLength={300} value={f.note} onText={set('note')} /></Field>
+        <datalist id="sm-why">{REASONS.map((x) => <option key={x} value={x} />)}</datalist>
+      </>}
+      {act === 'back' && <><h3 className="sm-sec">Take back: {BACK[row.back || '']}</h3><Field label="Reason" wide><Text autoFocus required value={f.reason} maxLength={300} onText={set('reason')} /></Field></>}
+      {act === 'follow' && last && <>
+        <h3 className="sm-sec">Follow-up of the {KIND[last.kind] || last.kind} sample</h3>
+        <Field label="Lab dip"><Pick value={f.labDip} onText={set('labDip')} options={Object.entries(LAB_DIP).map(([k, v]) => [k, v[0]])} /></Field><Field label="Trims"><Pick value={f.trims} onText={set('trims')} options={Object.entries(TRIMS).map(([k, v]) => [k, v[0]])} /></Field>
+        <Field label="Price, $ per pc"><Num value={f.fob} onText={set('fob')} /></Field>
+        {last.yarnReqStatus === 'NOT_STARTED' && <div className="sm-lines"><b className="sm-lab">Yarn needed</b>
+          {yarn.map((c, i) => <div className="r c" key={i}><Text aria-label="Yarn count" placeholder="Count, such as 30/1 Combed" value={c.countCode} onText={(v) => setYarn(yarn.map((x, j) => (j === i ? { ...x, countCode: v } : x)))} /><Num aria-label="Yarn kg" placeholder="Kg" value={c.kg} onText={(v) => setYarn(yarn.map((x, j) => (j === i ? { ...x, kg: v } : x)))} /></div>)}
+          <span><Button type="button" size="sm" onClick={() => setYarn([...yarn, { countCode: '', kg: '' }])}>+ Yarn</Button></span></div>}
+      </>}
       {act === 'send' && <><h3 className="sm-sec">Send {name} sample</h3>{DateField}<Field label="Pcs"><Num required step="1" min={1} value={f.qty} onText={set('qty')} /></Field><Field label="Courier / AWB no." wide><Text value={f.reference} maxLength={80} onText={set('reference')} /></Field></>}
       {act === 'answer' && <>
         <h3 className="sm-sec">Buyer&apos;s answer</h3>
@@ -127,7 +164,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       {row.sheets.length > 0 && <><h3 className="sm-sec">Samples</h3><div className="sm-rounds">{[...row.sheets].reverse().map((s) => (
         <div className="sm-round" key={s.id}>
           <div><b>{KIND[s.kind] || s.kind}{s.round > 1 ? ` ${s.round}` : ''} · {fmtNum(s.qty)} pcs</b><Status map={STATE} value={s.result || (s.sentAt ? 'WITH_BUYER' : s.status === 'APPROVED' ? 'MAKING' : s.status === 'RETURNED' ? 'RETURNED' : 'PLANNING')} /></div>
-          <p>{[s.sheetNo, s.colors.map((c) => `${c.color} ${c.qty}`).join(', '), s.requiredDate && `needed ${fmtDate(s.requiredDate)}`, s.plannedDelivery && `planned ${fmtDate(s.plannedDelivery)}`, s.sentAt && `sent ${fmtDate(s.sentAt)}${s.sentRef ? ` (${s.sentRef})` : ''}`].filter(Boolean).join(' · ')}</p>
+          <p>{[s.sheetNo, s.colors.map((c) => `${c.color} ${c.qty}`).join(', '), s.requiredDate && `needed ${fmtDate(s.requiredDate)}`, s.plannedDelivery && `planned ${fmtDate(s.plannedDelivery)}`, s.status === 'APPROVED' && !s.sentAt && `${s.makeStage}${s.sewnQty ? `, ${fmtNum(s.sewnQty)} sewn` : ''}`, s.sentAt && `sent ${fmtDate(s.sentAt)}${s.sentRef ? ` (${s.sentRef})` : ''}`].filter(Boolean).join(' · ')}</p>
           {s.comments && <p>{s.comments}</p>}
         </div>))}</div></>}
     </SidePanel></div>
