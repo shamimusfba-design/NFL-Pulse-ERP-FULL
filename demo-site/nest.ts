@@ -22,6 +22,8 @@ const arg = (source: Source) => (key?: string) => (target: any, method: string, 
 };
 export const Req = arg('req'), Res = arg('res'), Body = arg('body'), Param = arg('param'), Query = arg('query'), UploadedFile = arg('file');
 export const UseGuards = (...guards: Ctor[]) => (target: any, key?: string) => key ? Reflect.defineMetadata(GUARDS, guards, target, key) : Reflect.defineMetadata(GUARDS, guards, target);
+/** Like NestJS: on a method the mark sits on the function itself, where a guard finds it with getHandler(). */
+export const SetMetadata = (key: string, value: unknown) => (target: any, _name?: string, method?: PropertyDescriptor) => Reflect.defineMetadata(key, value, method ? method.value : target);
 export const FileInterceptor = (field: string, options?: { limits?: { fileSize?: number } }) => ({ field, limit: options?.limits?.fileSize });
 export const UseInterceptors = (upload: unknown) => (target: any, key: string) => Reflect.defineMetadata(UPLOAD, upload, target, key);
 
@@ -130,7 +132,8 @@ export function createApp(module: Ctor, read: (file: string) => Uint8Array | und
       if (!hit) throw new NotFoundException(`Cannot ${request.method} ${url.pathname}`);
       const params = Object.fromEntries(hit.pattern.exec(path)!.slice(1).map((v, i) => [hit.keys[i], decodeURIComponent(v)]));
       const req: any = { method: request.method, url: url.pathname + url.search, headers: Object.fromEntries(request.headers), params, query: Object.fromEntries(url.searchParams), body: {} };
-      for (const guard of hit.guards) await make(guard).canActivate({ switchToHttp: () => ({ getRequest: () => req }) });
+      const context = { switchToHttp: () => ({ getRequest: () => req }), getHandler: () => hit.type.prototype[hit.name], getClass: () => hit.type };
+      for (const guard of hit.guards) if (!(await make(guard).canActivate(context))) throw new ForbiddenException('Forbidden resource');
       if (request.method !== 'GET') {
         if ((req.headers['content-type'] || '').startsWith('multipart/form-data')) {
           for (const [k, v] of await request.formData()) {
