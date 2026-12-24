@@ -73,8 +73,11 @@ export async function api(path: string, init: RequestInit = {}) {
     throw Object.assign(new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`), { status: res.status });
   }
 
-  // Static hosting answers every address with a web page: a write that gets a page back was not saved anywhere.
-  if (init.method && init.method !== 'GET' && /^\s*<(!doctype|html)/i.test(rawText)) throw new Error('The ERP server is not connected. Nothing was saved.');
+  // Static hosting answers every address with a web page: nothing was read or saved.
+  if (/^\s*<(!doctype|html)/i.test(rawText)) {
+    const isWrite = Boolean(init.method) && init.method !== 'GET';
+    throw Object.assign(new Error(`The ERP server is not connected.${isWrite ? ' Nothing was saved.' : ''}`), { status: 404 }); // the Trims Store goes to its browser copy on 404
+  }
 
   return data;
 }
