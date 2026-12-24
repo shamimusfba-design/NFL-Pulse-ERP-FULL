@@ -17,24 +17,29 @@ import '../cutting/cutting.css';
 import '../packing/packing.css';
 import './yarnknit.css';
 
-/** Parts that the yarn store, yarn purchasing and knitting pages share. */
+/** Parts that the yarn store, yarn purchasing, knitting and dyeing pages share. */
 type Period = 'today' | 'yesterday' | '7' | '30' | 'month' | 'dates';
 const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['dates', 'Dates']];
 export const tone = (t: string) => (t ? `is-${t}` : ''), short = (d: string | null) => fmtDate(d).slice(0, 5);
 
+/** The period of a page: the two dates, their label and the controls to choose them. */
+export function usePeriod() {
+  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() });
+  const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
+  return {
+    from, to, label: from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, pick: <Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />,
+    dates: period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>,
+  };
+}
 /** The data of one page for the chosen period. It is asked again every two minutes; a slow answer for an older period is dropped. */
 export function useDeskPeriod<T>(path: string, isReal: (d: any) => boolean) {
-  const [data, setData] = useState<T | null>(null), [error, setError] = useState(''), [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), asked = useRef(0), real = useRef(isReal);
-  const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState(''), period = usePeriod(), { from, to } = period, asked = useRef(0), real = useRef(isReal);
   const load = useCallback(async () => {
     const n = ++asked.current;
     try { const d = await api(`${path}?from=${from}&to=${to}`); if (!real.current(d)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
   }, [path, from, to]);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
-  return {
-    data, error, load, label: from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, pick: <Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />,
-    dates: period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>,
-  };
+  return { data, error, load, label: period.label, pick: period.pick, dates: period.dates };
 }
 type Key = 'week' | 'mr' | 'buyer' | 'floor' | 'line';
 const ANY: Record<Key, [string, string]> = { week: ['Shipment week', 'All shipment weeks'], mr: ['Merchandiser', 'All merchandisers'], buyer: ['Buyer', 'All buyers'], floor: ['', ''], line: ['', ''] };
@@ -47,13 +52,13 @@ export function FilterBar({ filter, setFilter, hint, children, after }: { filter
 
 export type CardT = [label: string, value: string, unit: string, tone: Tone];
 /** Frame of the boards, for a TV and for the PC. */
-export function Board({ name, period, hint, filter, setFilter, filters, cards, legend, side, children }: { name: string; period: string; hint: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; cards: CardT[]; legend: [Tone, string][]; side: React.ReactNode; children: React.ReactNode }) {
+export function Board({ name, section = 'Yarn Store & Knitting', period, hint, filter, setFilter, filters, cards, legend, side, children }: { name: string; section?: string; period: string; hint: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; cards: CardT[]; legend: [Tone, string][]; side: React.ReactNode; children: React.ReactNode }) {
   const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
   return (
     <div className="tv-board qc-tv ie-tv ct-tv pk-tv yk-tv" ref={board} data-fx-ignore>
       <header className="tv-head">
-        <div><PagePath section={{ name: 'Yarn Store & Knitting' }} /><h2>{name}</h2></div>
+        <div><PagePath section={{ name: section }} /><h2>{name}</h2></div>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder={hint} aria-label={`Search ${hint} on the board`} /></label>
         <div className="tv-filter">{filters}{isFiltered(filter) && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
         <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>

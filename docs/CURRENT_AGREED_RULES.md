@@ -203,3 +203,15 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Dates are the factory's day (Dhaka); a date in the future is refused.
 - Colours of a machine: red when a program ends after its T&A date or all of it is on hold, amber when it is free within 2 days, green otherwise, grey without a program.
 - **Assumed, to be confirmed by the factory:** the 10% limits, one shift on Sunday, 2% reject as the red limit, 180 days as dead stock.
+
+## Dyeing: board, day sheet, batches, report import (2026-12-24)
+
+- The Finish Fabric Plan & Execution report gives the opening figures of a line; the entries of the ERP come on top. Importing a newer report updates the lines that are there and keeps their work orders, batches and results. Entries up to the report date are then in its figures and are not counted twice; an entry on or before that date is refused.
+- An import removes lines that the factory took out of the report only when nobody worked on them here, and never more than 20% of the months in the file.
+- A saved entry is not changed or deleted: it is reversed with a reason and stays in the list. A delivery can be reversed until the finished fabric store takes it in; dyeing only when nothing of it is delivered.
+- Quantities that cannot be right are refused: dyed over 1.5 times the order (or over the greige received), more to QC or delivered than is dyed, more back than was sent. Weight changes in the process, so there is a margin of 10%.
+- Delivery needs a lab test pass and an inspection pass, or a written release. It waits in the finished fabric store at once under its challan no.
+- "Mark dyed" on a batch card books all its jobs. An issued card can be cancelled with a reason until it is dyed.
+- Machine colours: red when a batch of an earlier day is not dyed, amber when a card of today is not issued, green when issued or dyed.
+- "Late" is counted to the report date, or to the last entry when that is newer.
+- **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.

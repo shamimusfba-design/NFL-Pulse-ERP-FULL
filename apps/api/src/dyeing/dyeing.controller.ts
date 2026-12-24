@@ -3,14 +3,15 @@ import { IsObject } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, toJson } from '../merch/merch.common';
-import { checkSlice, EMPTY, MACHINES, Slice, SLICES, summarize, uiRolesOf } from './dyeing.rules';
+import { asOfDay, checkSlice, EMPTY, machinesOf, Slice, SLICES, summarize, uiRolesOf } from './dyeing.rules';
+import { jobsOf, lockSlices, REPORT_AS_OF } from './dyeing.data';
+import { factoryToday } from '../trims/trims.rules';
 
 class SaveDto {
   /** { sliceName: { version, data } } — only the slices that changed */
   @IsObject() slices!: Record<string, { version: number; data: unknown }>;
 }
 
-const REPORT_AS_OF = '2026-09-29'; // date of the Finish Fabric Plan & Execution report loaded by prisma/dyeing-report-seed.ts
 const LABDIP_UI: Record<string, string> = { APPROVED: 'Approved', SUBMITTED: 'Submitted', REJECTED: 'Rejected' };
 
 /**
@@ -25,8 +26,8 @@ const LABDIP_UI: Record<string, string> = { APPROVED: 'Approved', SUBMITTED: 'Su
 export class DyeingController {
   constructor(private prisma: PrismaService) {}
 
-  private async slices() {
-    const rows = await this.prisma.dyeingStateSlice.findMany();
+  private async slices(db: any = this.prisma) {
+    const rows: any[] = await db.dyeingStateSlice.findMany();
     const out: Record<string, { version: number; data: unknown }> = {};
     for (const s of SLICES) out[s] = { version: 0, data: EMPTY[s] };
     for (const r of rows) if ((SLICES as readonly string[]).includes(r.slice)) out[r.slice] = { version: r.version, data: r.data };
@@ -50,8 +51,9 @@ export class DyeingController {
     const a = actorOf(req);
     const ui = uiRolesOf(a.roles);
     if (!ui.length) throw new ForbiddenException('Your user has no dyeing desk role');
-    const [lines, state, sms] = await Promise.all([this.lines(), this.slices(), this.smsLabDips()]);
-    return { user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: REPORT_AS_OF, machines: MACHINES, lines: lines.map((l) => ({ id: l.id, ...(l.data as object) })), state, sms };
+    const [lines, state, sms] = await Promise.all([this.lines(), this.slices(), this.smsLabDips()]), today = factoryToday(), data = Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.data])) as Record<string, any>;
+    const reportDate = data.rep?.date || REPORT_AS_OF;
+    return { user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, today, reportDate, asOf: asOfDay(reportDate, data.ent, today), machines: machinesOf(data), jobs: await jobsOf(this.prisma, [...new Set(lines.map((l) => String((l.data as any).j)))]), lines: lines.map((l) => ({ id: l.id, ...(l.data as object) })), state, sms };
   }
 
   @Get('state')
@@ -76,18 +78,19 @@ export class DyeingController {
     for (const n of names) if (!(SLICES as readonly string[]).includes(n)) throw new BadRequestException(`Unknown slice ${n}`);
 
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.slices();
+      await lockSlices(tx, names);
+      const current = await this.slices(tx);
       const conflicts = names.filter((n) => current[n].version !== Number(body.slices[n].version));
       if (conflicts.length) throw new ConflictException({ message: `Someone else saved ${conflicts.join(', ')} first. The page will reload with the latest data.`, conflicts });
 
       const after: Record<string, any> = {};
       for (const s of SLICES) after[s] = names.includes(s) ? body.slices[s].data : current[s].data;
-      const ids = new Map<string, string>();
+      const ids = new Map<string, string>(), lineData = new Map<string, any>();
       for (const l of await tx.dyeingLine.findMany({ select: { id: true, data: true } })) {
         const d: any = l.data, ed = (after.edit as any)?.[l.id] || {};
-        ids.set(l.id, `${ed.j ?? d.j}|${ed.c ?? d.c ?? d.it ?? ''}`);
+        lineData.set(l.id, { ...d, ...ed }); ids.set(l.id, `${ed.j ?? d.j}|${ed.c ?? d.c ?? d.it ?? ''}`);
       }
-      const ctx = { ui, lineKey: (id: string) => ids.get(id) ?? null, state: after, sms: await this.smsLabDips() };
+      const ctx = { ui, lineKey: (id: string) => ids.get(id) ?? null, state: after, sms: await this.smsLabDips(), line: (id: string) => lineData.get(id), today: factoryToday() };
       const errors = names.flatMap((n) => checkSlice(n as Slice, current[n].data, body.slices[n].data, ctx));
       if (errors.length) throw new BadRequestException({ message: errors.slice(0, 5).join(' · '), details: errors });
 
