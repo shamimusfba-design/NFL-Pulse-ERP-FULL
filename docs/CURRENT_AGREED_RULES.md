@@ -87,6 +87,12 @@ This document captures the current confirmed design rules so future implementati
 - Job 360 is a key drill-down with order, production, test, quality, lead-time and pending-task context.
 - Management is primarily a view/drilldown/escalation workspace, not a duplicate data-entry department.
 
+## Buyer login (asked for by the owner, 2026-12-24)
+- Admin Access Control → + User → "Buyer (read only)" and the buyer(s) it may see. A buyer login cannot also have a department. Deny by default: `JwtAuthGuard` refuses the role `BUYER` on every route that is not marked `@BuyerAllowed()`; marked are only the own profile, the own password and `GET /buyer/orders`. `test:buyer` fails when a route has no login or a new one is opened to buyers.
+- It sees: job, style, item, PO, order quantity, colours and sizes, ship date, and pieces cut, sewn, finished, packed, shipped. Never prices, costing, quotas, merchandiser, suppliers, lines, fabric or another buyer.
+- Where an ERP server is set, the old sample screens and `/data` files are not served, and the built-in sample data needs a staff login.
+- **Open before a buyer gets the address on their own device:** some screens still carry old factory data inside the program files (`apps/web/data/*.json`, built into `/_next/static`). Anyone who can open the site can download those files without a login.
+
 ## Demo data
 - Demo jobs use 990001–990050 and are tagged as demo data.
 - Admin can load/reset or delete all demo jobs without targeting real orders.

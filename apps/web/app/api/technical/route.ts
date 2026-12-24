@@ -1,3 +1,4 @@
+import { refuseSample } from '../../../lib/sampleGate';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -47,7 +48,8 @@ function persistState() {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const refused = await refuseSample(req.headers.get('authorization')); if (refused) return refused;
   return NextResponse.json({
     success: true,
     state: memoryState,
@@ -55,6 +57,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const refused = await refuseSample(req.headers.get('authorization')); if (refused) return refused;
   try {
     const body = await req.json();
 

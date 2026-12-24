@@ -70,6 +70,8 @@ export class MastersSetupController {
       const [from, into] = await Promise.all([tx.buyer.findUnique({ where: { id }, include: { orders: { select: { id: true } }, sampleStyles: { select: { id: true } } } }), tx.buyer.findUnique({ where: { id: dto.intoId } })]);
       if (!from || !into) throw new NotFoundException('Buyer not found');
       if (!into.active) throw new BadRequestException(`${into.name} is switched off`);
+      await tx.$executeRaw`INSERT INTO "UserBuyer" ("userId", "buyerId") SELECT "userId", ${into.id} FROM "UserBuyer" WHERE "buyerId" = ${id} ON CONFLICT DO NOTHING`; // buyer logins follow their orders
+      await tx.userBuyer.deleteMany({ where: { buyerId: id } });
       await tx.order.updateMany({ where: { buyerId: id }, data: { buyerId: into.id } });
       await tx.sampleStyle.updateMany({ where: { buyerId: id }, data: { buyerId: into.id } });
       await tx.buyer.update({ where: { id }, data: { active: false } });

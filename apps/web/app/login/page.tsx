@@ -140,7 +140,9 @@ export default function LoginPage() {
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
     setTimeout(async () => {
       const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
-      if (startPage) {
+      if (userRoles.includes('BUYER')) {
+        window.location.href = '/buyer';
+      } else if (startPage) {
         window.location.href = startPage;
       } else if (isDirectorOrAdmin) {
         window.location.href = '/management';

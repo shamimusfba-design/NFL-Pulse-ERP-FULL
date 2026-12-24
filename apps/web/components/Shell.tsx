@@ -501,6 +501,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   useEffect(() => {
     api('/auth/me').then((data: any) => {
       if (data?.user) {
+        if (data.user.roles?.includes('BUYER')) { window.location.replace('/buyer'); return; } // the server refuses a buyer everything else
         setUser(data.user);
         setServerUser(true);
         // Pages read the role from storage: keep it equal to the server's.
