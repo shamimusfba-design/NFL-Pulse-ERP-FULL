@@ -3,7 +3,7 @@
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[] };
+declare const DEMO: { build: string; server: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -155,8 +155,25 @@ async function answer(request: Request): Promise<Response> {
   return response;
 }
 
+// ---------- from page to page ----------
+const steps = new Set(DEMO.steps.files);
+/**
+ * A click on a link asks the Next.js server for the next page only. Firebase answers with a whole web page instead, and then
+ * the browser loads the full ERP again on every click. These are the answers of the Next.js server, from the files of the build.
+ * "Not found" (an address that is no page of its own, such as /jobs/123) makes the browser open the address the usual way.
+ */
+async function step(pathname: string, request: Request): Promise<Response> {
+  const page = pathname.replace(/^\/|\/$/g, '') || 'index', part = request.headers.get('next-router-segment-prefetch');
+  const file = part ? `${page}.segments${part}.segment.rsc` : `${page}.rsc`;
+  if (!steps.has(file)) return new Response(null, { status: 404 });
+  const res = await fetch(`${DEMO.steps.base}/${file}`);
+  if (!res.ok || res.headers.get('content-type')?.includes('text/html')) return new Response(null, { status: 404 });
+  return new Response(res.body, { headers: { 'content-type': 'text/x-component', 'x-nextjs-prerender': '1', ...(part ? { 'x-nextjs-postponed': '2' } : { 'x-nextjs-stale-time': '300' }) } });
+}
+
 self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && event.request.headers.get('rsc') === '1' && steps.size) { event.respondWith(step(url.pathname, event.request)); return; }
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(answer(event.request));
 });
 // Space first: the database of the earlier release goes as soon as this one takes over

@@ -41,7 +41,21 @@ const put = (name, data) => {
 };
 const browser = { format: 'iife', platform: 'browser' };
 await bundle('heavy.ts', at('dist/server.js'), { ...browser, define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis', 'import.meta.url': '"https://demo.invalid/"' } });
+// What a click on a menu entry needs of the next page. Next.js asks a server for it; here sw.ts hands out these files.
+// They sit under /_next/static, which the browser keeps, in a folder of this build.
+const app = path.join(root, 'apps/web/.next/server/app');
+const idFile = path.join(root, 'apps/web/.next/BUILD_ID');
+const steps = { base: '', files: [] };
+if (!process.argv[2] && fs.existsSync(idFile)) {
+  steps.base = `/_next/static/steps-${fs.readFileSync(idFile, 'utf8').trim()}`;
+  steps.files = fs.readdirSync(app, { recursive: true }).map((f) => f.split(path.sep).join('/')).filter((f) => f.endsWith('.rsc') && !f.includes('[') && !f.startsWith('_'));
+  for (const f of steps.files) {
+    fs.mkdirSync(path.dirname(path.join(site, steps.base, f)), { recursive: true });
+    fs.copyFileSync(path.join(app, f), path.join(site, steps.base, f));
+  }
+}
 const DEMO = {
+  steps,
   build: Date.now().toString(36),
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),

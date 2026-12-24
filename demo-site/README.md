@@ -8,6 +8,7 @@ The free Firebase plan serves files only: no server, no database. So the site br
 - The Trims Store is not part of the demo. It shows the store's own jobs from the browser copy it has without a server, and what is entered or imported there stays in that browser, also after a new release and after a DEMO reset. The sample still has trims of its own for the other pages.
 - NFL Live is not part of the demo either: `/nfl-live` shows the real site nfllive.web.app, which has its own sign-in and data.
 - Any email and password open the demo. A department's address, such as `cutting@nfl.local`, gives that department's rights; any other address gives the administrator's.
+- A click on a link loads the next page only. Next.js needs a server for that, so `build.mjs` copies the page data of the build (`*.rsc`) and `sw.ts` hands it out. Without it, every click loads the full ERP again.
 - A TV has 1 to 2 GB of memory and stops responding when it has to run the database. So `sw.ts` is small, signs people in by itself, and loads the big part (`heavy.ts`, the database) only when a page other than the Trims Store asks for data. On a TV the site opens the Trims board after signing in.
 - Nothing here is used by the local server or by a hosted server.
 
