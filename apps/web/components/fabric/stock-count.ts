@@ -1,4 +1,5 @@
 /** Counting the whole store with an Excel sheet: the ERP writes the sheet, the store fills "Counted" and "New shelf", and the ERP reads it back. */
+import { buyerName } from '../../lib/buyer';
 import { Rack, shelfKeys, shelfName, Take } from './shelves';
 
 type Row = Record<string, any>;
@@ -13,7 +14,7 @@ export function countSheet(rows: Row[]): (string | number)[][] {
   for (const r of rows) {
     if (!(r.physical > 0.5)) continue;
     const at: { name: string; kg: number }[] = [...r.at.map((x: Take) => ({ name: shelfName(x.k), kg: x.kg })), ...(r.noShelf > 0 || !r.at.length ? [{ name: '', kg: r.noShelf || r.physical }] : [])];
-    for (const x of at) out.push({ shelf: x.name, cells: [r.i + 1, r.b || '', r.j || '', r.sl || '', r.c || '', r.fabric || '', r.gsm || '', r.dia || '', x.name, r2(x.kg), '', ''] });
+    for (const x of at) out.push({ shelf: x.name, cells: [r.i + 1, buyerName(r.b), r.j || '', r.sl || '', r.c || '', r.fabric || '', r.gsm || '', r.dia || '', x.name, r2(x.kg), '', ''] });
   }
   return [COUNT_HEAD, ...out.sort((a, b) => (a.shelf ? 0 : 1) - (b.shelf ? 0 : 1) || a.shelf.localeCompare(b.shelf, undefined, { numeric: true })).map((x) => x.cells)];
 }

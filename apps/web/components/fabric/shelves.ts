@@ -1,4 +1,5 @@
 /** Racks and shelves of the two fabric stores. The server checks every save with the same formulas (stores.rules.ts). */
+import { buyerName } from '../../lib/buyer';
 import { fmtDate } from '../../lib/format';
 import { FINISHED_LOCATIONS, GREIGE_LOCATIONS, tri } from './desk';
 
@@ -71,10 +72,10 @@ const DAY = 864e5, NO_DATE = 'none';
 /** Monday of the shipment week. */
 export const weekOf = (d: string) => { if (!d) return NO_DATE; const t = Date.parse(d.slice(0, 10)); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10); };
 export const weekName = (w: string) => (w === NO_DATE ? 'No shipment date' : `${fmtDate(w)} to ${fmtDate(new Date(Date.parse(w) + 6 * DAY).toISOString().slice(0, 10))}`);
-const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => r.b || '' };
+const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => buyerName(r.b) };
 export function filterRows<T extends Row>(rows: T[], f: FabricFilter, skip?: keyof FabricFilter): T[] {
   const words = skip === 'q' ? [] : f.q.toLowerCase().split(/\s+/).filter(Boolean), keys = (Object.keys(KEY) as (keyof typeof KEY)[]).filter((k) => k !== skip && f[k]);
-  return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!words.length || words.every((w) => `${r.j} ${r.b} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
+  return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!words.length || words.every((w) => `${r.j} ${r.b} ${buyerName(r.b)} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
 }
 /** Each list offers only what the other filters leave. */
 export function filterOptions(rows: Row[], f: FabricFilter) {

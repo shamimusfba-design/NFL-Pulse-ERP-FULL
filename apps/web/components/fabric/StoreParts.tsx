@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { buyerName } from '../../lib/buyer';
 import { fmtDate } from '../../lib/format';
 import { todayDhaka } from '../production/floor';
 import { Button } from '../ui';
@@ -52,10 +53,10 @@ export function ShelfPanel({ kind, desk, racks, rows, left = [], shelf, onClose,
   return (
     <SidePanel title={`Shelf ${shelfName(shelf)}`} onClose={onClose} onSave={can && (l || out) ? save : undefined} saveLabel={out ? 'Move' : 'Put here'} extra={out && <Button type="button" onClick={() => setOut(null)}>Back</Button>}>
       <Facts rows={[['Place', rack?.place], ['Buyer', rack?.buyer], ['On this shelf', `${kg(here.reduce((a, x) => a + x.kg, 0))} kg`]]} />
-      {out ? <><Facts rows={[['Job', `${out.r.b} ${out.r.j}`], ['Colour', out.r.c], ['On this shelf', `${kg(out.kg)} kg`]]} /><Field label="Move (kg)" wide><Num required max={out.kg} value={q} onText={setQ} /></Field><ShelfPick racks={racks} value={to} onChange={setTo} /></> : <>
-        {here.length > 0 && <div className="fl-wide fb-lines">{here.map((x) => <div key={x.r.id} className="fb-here"><span><b>{x.r.b} {x.r.j}</b><br />{x.r.c} · {x.r.fabric}</span><b>{kg(x.kg)} kg</b>{can && <Button type="button" size="sm" onClick={() => { setOut(x); setL(null); setQ(String(x.kg)); setTo(''); }}>Move</Button>}</div>)}</div>}
-        {old.length > 0 && <><h3 className="fb-h fl-wide">Left over · {old[0].src}</h3><div className="fl-wide fb-lines">{old.map((x) => <div key={x.id} className="fb-here"><span><b>{x.b} {x.j}</b><br />{x.c} · {x.fabric}{x.keys.length > 1 && <><br />On {x.shelf} together</>}</span><b>{kg(x.kg)} kg</b></div>)}</div></>}
-        {can && <><LinePicker label="Put fabric here" rows={rows.filter((r) => r.noShelf > 0)} value={l} onPick={(r) => { setL(r); setQ(r ? String(Math.round(r.noShelf * 100) / 100) : ''); }} id={(r) => r.id} text={(r) => `${r.b} ${r.j} · ${r.c}`} sub={(r) => `${r.fabric || ''} · ${kg(r.noShelf)} kg without a shelf`} />{l && <Field label="Quantity (kg)" wide><Num required max={l.noShelf} value={q} onText={setQ} /></Field>}</>}
+      {out ? <><Facts rows={[['Buyer', buyerName(out.r.b)], ['Job', out.r.j], ['Colour', out.r.c], ['On this shelf', `${kg(out.kg)} kg`]]} /><Field label="Move (kg)" wide><Num required max={out.kg} value={q} onText={setQ} /></Field><ShelfPick racks={racks} value={to} onChange={setTo} /></> : <>
+        {here.length > 0 && <div className="fl-wide fb-lines">{here.map((x) => <div key={x.r.id} className="fb-here"><span><b>{buyerName(x.r.b)} {x.r.j}</b><br />{x.r.c} · {x.r.fabric}</span><b>{kg(x.kg)} kg</b>{can && <Button type="button" size="sm" onClick={() => { setOut(x); setL(null); setQ(String(x.kg)); setTo(''); }}>Move</Button>}</div>)}</div>}
+        {old.length > 0 && <><h3 className="fb-h fl-wide">Left over · {old[0].src}</h3><div className="fl-wide fb-lines">{old.map((x) => <div key={x.id} className="fb-here"><span><b>{buyerName(x.b)} {x.j}</b><br />{x.c} · {x.fabric}{x.keys.length > 1 && <><br />On {x.shelf} together</>}</span><b>{kg(x.kg)} kg</b></div>)}</div></>}
+        {can && <><LinePicker label="Put fabric here" rows={rows.filter((r) => r.noShelf > 0)} value={l} onPick={(r) => { setL(r); setQ(r ? String(Math.round(r.noShelf * 100) / 100) : ''); }} id={(r) => r.id} text={(r) => `${buyerName(r.b)} ${r.j} · ${r.c}`} sub={(r) => `${r.fabric || ''} · ${kg(r.noShelf)} kg without a shelf`} />{l && <Field label="Quantity (kg)" wide><Num required max={l.noShelf} value={q} onText={setQ} /></Field>}</>}
       </>}
     </SidePanel>
   );

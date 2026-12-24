@@ -1,4 +1,5 @@
 'use client';
+import { buyerName } from '../../lib/buyer';
 import { Maximize2, Search, X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -27,7 +28,7 @@ export default function StoreLayout({ title, all, filter, setFilter, racks, left
   const old = useMemo(() => filterRows(left, filter), [left, filter]);
   const full = useMemo(() => byShelf(all), [all]), kept = useMemo(() => new Set(left.flatMap((r) => r.keys)), [left]), lit = useMemo(() => (on ? new Set([...byShelf(rows).keys(), ...old.flatMap((r) => r.keys)]) : null), [on, rows, old]);
   const buyers = useMemo(() => {
-    const m = new Map<string, Row[]>(); for (const r of rows) if (r.physical > 0.5 || r.balance > 0.5) m.set(r.b, [...(m.get(r.b) || []), r]);
+    const m = new Map<string, Row[]>(); for (const r of rows) if (r.physical > 0.5 || r.balance > 0.5) { const b = buyerName(r.b); m.set(b, [...(m.get(b) || []), r]); }
     return [...m].map(([name, list]) => ({ name, stock: sum(list, 'physical'), required: sum(list, 'required'), received: sum(list, 'received'), balance: sum(list, 'balance') })).sort((a, b) => b.stock - a.stock).slice(0, 6);
   }, [rows]);
   const places = [...new Set(racks.map((r) => r.place))], spot = (place: string) => racks.filter((r) => r.place === place).every((r) => r.shelves === 1);
@@ -86,7 +87,7 @@ function Found({ rows, left, onShelf, onJob, onLine }: { rows: Row[]; left: Left
     <div className="tv-list">
       {!jobs.length && !left.length && <p className="tv-none">Nothing found</p>}
       {jobs.slice(0, count).map(({ k, list, stock, balance }) => <article key={k} className="tv-result">
-        <button type="button" onClick={() => onJob(list[0].j)}><strong>{list[0].j}</strong><span>{list[0].b}</span><b className={balance <= 0.5 ? 'is-done' : stock > 0.5 ? 'is-mid' : 'is-due'}>{balance <= 0.5 ? 'All received' : stock > 0.5 ? 'Partly received' : 'To come'}</b></button>
+        <button type="button" onClick={() => onJob(list[0].j)}><strong>{list[0].j}</strong><span>{buyerName(list[0].b)}</span><b className={balance <= 0.5 ? 'is-done' : stock > 0.5 ? 'is-mid' : 'is-due'}>{balance <= 0.5 ? 'All received' : stock > 0.5 ? 'Partly received' : 'To come'}</b></button>
         <p>{[list[0].sl && `Lot ${list[0].sl}`, list[0].ship && `Ship ${fmtDate(list[0].ship)}`, list[0].mr].filter(Boolean).join(' · ')}</p>
         {list.map((r) => <div key={r.id} className="tv-item" role="button" tabIndex={0} onClick={() => onLine(r)} onKeyDown={(e) => e.key === 'Enter' && onLine(r)}>
           <div><span>{r.c} · {r.fabric}</span>{r.at.map((x: any) => <b key={x.k} className="is-place">{shelfName(x.k)}</b>)}{!r.at.length && r.physical > 0.5 && <b>No shelf</b>}</div>
@@ -95,6 +96,6 @@ function Found({ rows, left, onShelf, onJob, onLine }: { rows: Row[]; left: Left
       </article>)}
       {jobs.length > count && <button type="button" className="tv-more" onClick={() => setMore({ rows, count: count + PAGE })}>{fmtNum(jobs.length - count)} more jobs</button>}
     </div></>}
-    {left.length > 0 && <><h3>Left over · {fmtNum(Math.round(sum(left, 'kg')))} kg</h3><div className="tv-list">{left.slice(0, PAGE).map((r) => <button key={r.id} type="button" className="tv-wait" disabled={!r.keys.length} onClick={() => onShelf(r.keys[0])}><span><strong>{r.j}</strong> {r.b} · {r.c} · {r.fabric}</span><span>{r.shelf}</span><b className="is-mid">{fmtNum(Math.round(r.kg))} kg</b></button>)}{left.length > PAGE && <p>{fmtNum(left.length - PAGE)} more</p>}</div></>}
+    {left.length > 0 && <><h3>Left over · {fmtNum(Math.round(sum(left, 'kg')))} kg</h3><div className="tv-list">{left.slice(0, PAGE).map((r) => <button key={r.id} type="button" className="tv-wait" disabled={!r.keys.length} onClick={() => onShelf(r.keys[0])}><span><strong>{r.j}</strong> {buyerName(r.b)} · {r.c} · {r.fabric}</span><span>{r.shelf}</span><b className="is-mid">{fmtNum(Math.round(r.kg))} kg</b></button>)}{left.length > PAGE && <p>{fmtNum(left.length - PAGE)} more</p>}</div></>}
   </>;
 }

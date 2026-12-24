@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { buyerName } from '../../lib/buyer';
 import { Bar as RBar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -19,14 +20,15 @@ type P = { desk: Desk; racks: Rack[]; onClose: () => void; onDone: (text: string
 const STOCK: StatusMap = { Negative: ['Negative stock', 'red'], 'QC hold': ['QC hold', 'amber'], 'Partly received': ['Partly received', 'blue'], 'In stock': ['In stock', 'green'], 'Knitting balance': ['Knitting balance', 'amber'], 'Not received': ['Not received', null], Issued: ['Issued', null], 'Sent to reuse': ['Sent to reuse', 'blue'] };
 const CHALLAN: StatusMap = { Pending: ['To receive', 'amber'], 'QC pending': ['QC pending', 'amber'], Accepted: ['Received', 'green'], Rejected: ['Rejected', 'red'], Cancelled: ['Cancelled', null] };
 const REQUEST: StatusMap = { Open: ['Open', 'amber'], Done: ['Delivered', 'green'], Closed: ['Closed', null] };
-const lineText = (r: Row) => `${r.b} ${r.j} · ${r.c}`;
+const lineText = (r: Row) => `${buyerName(r.b)} ${r.j} · ${r.c}`;
 const num = (key: string, header: string, f?: (r: Row) => number, width = 100): GridColumn<Row> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f ? f(r) : N(r[key])) });
 const text = (key: string, header: string, width = 110, f?: (r: Row) => string): GridColumn<Row> => ({ key, header, width, value: f || ((r) => r[key] || '') });
 const date = (key: string, header: string, f?: (r: Row) => string): GridColumn<Row> => ({ key, header, width: 90, value: (r) => { const v = f ? f(r) : r[key]; return v ? fmtDate(v) : ''; } });
 const stat = (map: StatusMap, key = 'status', header = 'Status', width = 130): GridColumn<Row> => ({ key, header, width, value: (r) => statusText(map, r[key]), render: (r) => <Status map={map} value={r[key]} /> });
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
 const sum = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + f(r), 0);
-const top = (rows: Row[], f: (r: Row) => number) => { const m = new Map<string, number>(); for (const r of rows) if (f(r) > 0.5) m.set(r.b, (m.get(r.b) || 0) + f(r)); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, v]) => ({ name, kg: Math.round(v) })); };
+const top = (rows: Row[], f: (r: Row) => number) => { const m = new Map<string, number>(); for (const r of rows) if (f(r) > 0.5) { const b = buyerName(r.b); m.set(b, (m.get(b) || 0) + f(r)); }; return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, v]) => ({ name, kg: Math.round(v) })); };
+const buyer = text('b', 'Buyer', 110, (r) => buyerName(r.b));
 const SHARED: GridColumn<Row>[] = [text('shelf', 'Shelf', 130), date('ship', 'Shipment'), text('mr', 'Merchandiser', 125)];
 /** Filters above the tabs: they change the figures, the charts and every list. */
 function Filters({ rows, filter, setFilter }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void }) {
@@ -36,12 +38,12 @@ type SharedOpen = { kind: 'count' } | { kind: 'shelf'; key: string } | { kind: '
 function SharedPanels({ open, kind, places, rows, shown, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; shown: Row[]; left?: LeftOver[] }) {
   if (open.kind === 'shelf') return <ShelfPanel key={open.key} kind={kind} {...p} rows={rows} left={left} shelf={open.key} />;
   if (open.kind === 'count') return <CountPanel kind={kind} {...p} rows={rows} shown={shown} />;
-  if (open.kind === 'layout') return <LayoutPanel kind={kind} {...p} places={places} buyers={[...new Set(rows.map((r) => r.b))].sort()} />;
+  if (open.kind === 'layout') return <LayoutPanel kind={kind} {...p} places={places} buyers={[...new Set(rows.map((r) => buyerName(r.b)))].sort()} />;
   return <EmptyPanel kind={kind} {...p} rows={open.rows} />;
 }
 const usedKg = (kind: StoreKind, desk: Desk) => { const m = new Map<string, number>(); for (const x of onShelves(kind, Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data]))).values()) for (const [k, v] of x) if (v > 0.5) m.set(k, (m.get(k) || 0) + v); return m; };
 /** Rows for the right side of the layout while nothing is filtered. */
-const boardRows = (rows: Row[], right: (r: Row) => string, tone?: string) => rows.map((r) => ({ id: r.id, line: r.j, sub: `${r.b} · ${r.c}`, right: right(r), tone, row: r }));
+const boardRows = (rows: Row[], right: (r: Row) => string, tone?: string) => rows.map((r) => ({ id: r.id, line: r.j, sub: `${buyerName(r.b)} · ${r.c}`, right: right(r), tone, row: r }));
 const bulk = (desk: Desk, kind: StoreKind, openEmpty: (rows: Row[]) => void) => (desk.can(storeRole(kind)) ? (sel: Row[]) => { const has = sel.filter((r) => r.physical > 0.5); return has.length ? <Button size="sm" onClick={() => openEmpty(has)}>No longer in the store</Button> : null; } : undefined);
 /** Taking back a wrong receipt, or cancelling a challan that was never sent. */
 function useUndo(row: Row, desk: Desk, store: string, from: string, slice: 'kdel' | 'ddel', onDone: (t: string) => void) {
@@ -75,9 +77,9 @@ function Greige() {
   const loading = !desk.boot && !desk.error;
   const age = useMemo(() => [['0 to 15 days', 0, 15], ['16 to 30', 16, 30], ['31 to 60', 31, 60], ['61 to 90', 61, 90], ['Over 90', 91, 1e9]].map(([name, a, b]) => ({ name: name as string, kg: Math.round(sum(rows.filter((r) => r.age !== null && r.age >= a && r.age <= b), (r) => r.stock)) })), [rows]);
   const done = (t: string) => { show(t); setOpen(null); };
-  const stock: GridColumn<Row>[] = [text('b', 'Buyer', 110), text('j', 'Job', 100), text('sl', 'Lot', 60), text('c', 'Colour', 170), text('ft', 'Fabric', 150), text('gsm', 'GSM', 65), text('dia', 'Dia', 65), text('kc', 'Knitted by', 110), num('required', 'Required'), num('received', 'Received'), num('balance', 'Knitting balance', undefined, 125), num('issued', 'Issued'), num('stock', 'Stock'), num('qc', 'QC hold', undefined, 90), { key: 'age', header: 'Age (days)', width: 95, numeric: true, value: (r) => r.age }, ...SHARED, date('de', 'Dyeing end'), text('sdf', 'Dyeing at', 100), stat(STOCK)];
-  const inCols: GridColumn<Row>[] = [text('ch', 'Challan', 110), date('d', 'Date'), text('src', 'Knitted by', 120), text('b', 'Buyer', 110), text('j', 'Job', 100), text('c', 'Colour', 170), text('ft', 'Fabric', 150), num('kg', 'Challan qty', undefined, 110), num('got', 'Weighed', (r) => N(r.acc?.kg)), num('diff', 'Difference', (r) => (r.acc ? N(r.acc.kg) - N(r.kg) : 0)), text('loc', 'Location', 140, placeOf), text('rej', 'Remarks', 170, (r) => r.rej || r.acc?.n || ''), stat(CHALLAN)];
-  const outCols: GridColumn<Row>[] = [text('no', 'Request', 100), date('d', 'Date'), text('type', 'For', 130), text('ref', 'Batch / work order', 150), text('fac', 'Factory', 100), text('b', 'Buyer', 110), text('j', 'Job', 100), text('c', 'Colour', 170), num('kg', 'Requested'), num('del', 'Delivered', (r) => sum((s.giss || []).filter((x: Row) => x.req === r.id), (x) => N(x.kg))), num('open', 'Balance'), stat(REQUEST)];
+  const stock: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('sl', 'Lot', 60), text('c', 'Colour', 170), text('ft', 'Fabric', 150), text('gsm', 'GSM', 65), text('dia', 'Dia', 65), text('kc', 'Knitted by', 110), num('required', 'Required'), num('received', 'Received'), num('balance', 'Knitting balance', undefined, 125), num('issued', 'Issued'), num('stock', 'Stock'), num('qc', 'QC hold', undefined, 90), { key: 'age', header: 'Age (days)', width: 95, numeric: true, value: (r) => r.age }, ...SHARED, date('de', 'Dyeing end'), text('sdf', 'Dyeing at', 100), stat(STOCK)];
+  const inCols: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('ch', 'Challan', 110), date('d', 'Date'), text('src', 'Knitted by', 120), text('c', 'Colour', 170), text('ft', 'Fabric', 150), num('kg', 'Challan qty', undefined, 110), num('got', 'Weighed', (r) => N(r.acc?.kg)), num('diff', 'Difference', (r) => (r.acc ? N(r.acc.kg) - N(r.kg) : 0)), text('loc', 'Location', 140, placeOf), text('rej', 'Remarks', 170, (r) => r.rej || r.acc?.n || ''), stat(CHALLAN)];
+  const outCols: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('no', 'Request', 100), date('d', 'Date'), text('type', 'For', 130), text('ref', 'Batch / work order', 150), text('fac', 'Factory', 100), text('c', 'Colour', 170), num('kg', 'Requested'), num('del', 'Delivered', (r) => sum((s.giss || []).filter((x: Row) => x.req === r.id), (x) => N(x.kg))), num('open', 'Balance'), stat(REQUEST)];
   return (
     <div className="fl-page">
       <Tools>
@@ -143,7 +145,7 @@ function GreigeReceive({ desk, racks, row, onClose, onDone }: P & { row: Row }) 
   };
   return (
     <SidePanel title={`Challan ${row.ch}`} onClose={onClose} onSave={toReceive || toCheck || undo.on ? save : undefined} tone={reject || undo.on ? 'danger' : 'primary'} saveLabel={undo.on ? undo.label : reject ? 'Reject' : toReceive ? 'Receive' : 'Save'} extra={<>{toReceive && <Button type="button" onClick={() => setReject(!reject)}>{reject ? 'Back' : 'Reject'}</Button>}{undo.button}</>}>
-      <Facts rows={[['Job', `${row.b} ${row.j}`], ['Colour', row.c], ['Fabric', row.ft], ['Knitted by', row.src], ['Challan', `${kg(row.kg)} kg`], ['Weighed', row.acc && `${kg(row.acc.kg)} kg`], ['Location', placeOf(row)], ['4-point', row.qc?.p100 != null && `${row.qc.p100} per 100 yd²`], ['Status', statusText(CHALLAN, row.st)], ['Remarks', row.rej || row.acc?.n || row.undo?.why]]} />
+      <Facts rows={[['Buyer', buyerName(row.b)], ['Job', row.j], ['Colour', row.c], ['Fabric', row.ft], ['Knitted by', row.src], ['Challan', `${kg(row.kg)} kg`], ['Weighed', row.acc && `${kg(row.acc.kg)} kg`], ['Location', placeOf(row)], ['4-point', row.qc?.p100 != null && `${row.qc.p100} per 100 yd²`], ['Status', statusText(CHALLAN, row.st)], ['Remarks', row.rej || row.acc?.n || row.undo?.why]]} />
       {undo.field}
       {toReceive && !reject && <><Field label="Weighed (kg)"><Num required value={f.kg} onText={(v) => setF({ ...f, kg: v })} /></Field><Field label="Rolls"><Num step={1} value={f.rolls} onText={(rolls) => setF({ ...f, rolls })} /></Field><ShelfPick racks={racks} used={used} value={f.shelf} onChange={(shelf) => setF({ ...f, shelf })} /></>}
       {toReceive && <Field label={reject ? 'Reason' : 'Remarks'} wide><Text required={reject} value={f.n} onText={(v) => setF({ ...f, n: v })} /></Field>}
@@ -164,7 +166,7 @@ function GreigeDeliver({ desk, row, line, onClose, onDone }: P & { row: Row; lin
   };
   return (
     <SidePanel title={row.no} onClose={onClose} onSave={can ? save : undefined} saveLabel={close ? 'Close balance' : 'Deliver'} tone={close ? 'danger' : 'primary'} extra={can && <Button type="button" onClick={() => setClose(!close)}>{close ? 'Back' : 'Close balance'}</Button>}>
-      <Facts rows={[['Job', `${row.b} ${row.j}`], ['Colour', row.c], [row.type === 'In-house batch' ? 'Batch card' : 'Work order', row.ref], ['Factory', row.fac], ['Requested', `${kg(row.kg)} kg`], ['Balance', `${kg(row.open)} kg`], ['In stock', `${kg(available)} kg`]]} />
+      <Facts rows={[['Buyer', buyerName(row.b)], ['Job', row.j], ['Colour', row.c], [row.type === 'In-house batch' ? 'Batch card' : 'Work order', row.ref], ['Factory', row.fac], ['Requested', `${kg(row.kg)} kg`], ['Balance', `${kg(row.open)} kg`], ['In stock', `${kg(available)} kg`]]} />
       {can && !close && <><Field label="Deliver (kg)"><Num required value={f.kg} onText={(v) => { setF({ ...f, kg: v }); take.reset(); }} /></Field><Field label="Rolls"><Num step={1} value={f.rolls} onText={(rolls) => setF({ ...f, rolls })} /></Field>{take.field}</>}
     </SidePanel>
   );
@@ -175,7 +177,7 @@ function GreigeLine({ desk, racks, s, row, onClose, onDone }: P & { row: Row; s:
   const save = async () => {
     const said: string[] = [];
     await desk.save((x) => { const out = lineChanges('greige', row, form, x, said); if (f.st) { out.reuse = { ...x.reuse, [row.i]: { st: f.st, kg: N(f.kg), loc: f.loc, why: f.why, d: todayDhaka(), by: 'Greige Store' } }; said.push(`${kg(f.kg)} kg: ${f.st.toLowerCase()}`); } if (!Object.keys(out).length) throw new Error('Nothing changed'); return out; });
-    onDone(`${row.b} ${row.j}: ${said.join(', ')}`);
+    onDone(`${buyerName(row.b)} ${row.j}: ${said.join(', ')}`);
   };
   const cancel = async (no: string, why: string) => {
     await desk.save((x) => { const was = x.giss.find((g: Row) => g.no === no), q = N(x.gseq) + 1, req = x.req.find((r: Row) => r.id === was.req); return { gseq: q, giss: [...x.giss, { ...was, no: docNo('GD', q), kg: -was.kg, ...(was.from ? { from: was.from.map((t: Row) => ({ k: t.k, kg: -t.kg })) } : {}), rev: no, why, d: todayDhaka(), by: 'Greige Store' }], ...(req?.st === 'Done' ? { req: x.req.map((r: Row) => (r.id === req.id ? { ...r, st: 'Open' } : r)) } : {}) }; });
@@ -217,9 +219,9 @@ function Finished() {
   const issues: Row[] = useMemo(() => [...(s.cut || []).map((x: Row) => ({ ...all[x.i], ...x, id: x.no, kind: x.rev ? 'Cancelled' : 'Issue', qty: tri(x) })), ...(s.ret || []).map((x: Row, k: number) => ({ ...all[x.i], ...x, id: `ret${k}`, kind: 'Return', lot: x.n || '', qty: -N(x.kg) }))].filter((x) => shown.has(x.i)).sort((a, b) => String(b.d).localeCompare(a.d)), [s, all, shown]);
   const pending = challans.filter((d) => d.st === 'Pending'), today = todayDhaka(), loading = !desk.boot && !desk.error;
   const done = (t: string) => { show(t); setOpen(null); };
-  const stock: GridColumn<Row>[] = [text('b', 'Buyer', 110), text('j', 'Job', 100), text('sl', 'Lot', 60), text('st', 'Style', 110), text('c', 'Colour', 180), text('f', 'Fabric', 160), text('gsm', 'GSM', 65), text('dia', 'Dia', 65), num('required', 'Required'), num('received', 'Received'), num('balance', 'Balance'), num('issued', 'To cutting'), num('returned', 'Returned', undefined, 95), num('stock', 'Stock'), ...SHARED, date('tpe', 'T&A end'), text('cuttingOk', 'Cutting OK', 100, (r) => (r.cuttingOk ? 'OK' : '')), stat(STOCK)];
-  const inCols: GridColumn<Row>[] = [text('ch', 'Challan', 110), date('d', 'Date'), text('b', 'Buyer', 110), text('j', 'Job', 100), text('c', 'Colour', 180), text('f', 'Fabric', 160), num('body', 'Body'), num('lrib', 'Lycra rib'), num('sj', 'S. jersey'), num('total', 'Challan qty', tri, 110), num('got', 'Weighed', (r) => tri(r.acc)), text('loc', 'Location', 130, placeOf), text('rej', 'Remarks', 160, (r) => r.rej || r.acc?.n || ''), stat(CHALLAN)];
-  const cutCols: GridColumn<Row>[] = [text('kind', 'Type', 80), text('no', 'No.', 100), date('d', 'Date'), text('b', 'Buyer', 110), text('j', 'Job', 100), text('c', 'Colour', 180), text('f', 'Fabric', 160), text('lot', 'Cutting lot / remarks', 170), num('body', 'Body'), num('lrib', 'Lycra rib'), num('sj', 'S. jersey'), num('qty', 'Net issue')];
+  const stock: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('sl', 'Lot', 60), text('st', 'Style', 110), text('c', 'Colour', 180), text('f', 'Fabric', 160), text('gsm', 'GSM', 65), text('dia', 'Dia', 65), num('required', 'Required'), num('received', 'Received'), num('balance', 'Balance'), num('issued', 'To cutting'), num('returned', 'Returned', undefined, 95), num('stock', 'Stock'), ...SHARED, date('tpe', 'T&A end'), text('cuttingOk', 'Cutting OK', 100, (r) => (r.cuttingOk ? 'OK' : '')), stat(STOCK)];
+  const inCols: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('ch', 'Challan', 110), date('d', 'Date'), text('c', 'Colour', 180), text('f', 'Fabric', 160), num('body', 'Body'), num('lrib', 'Lycra rib'), num('sj', 'S. jersey'), num('total', 'Challan qty', tri, 110), num('got', 'Weighed', (r) => tri(r.acc)), text('loc', 'Location', 130, placeOf), text('rej', 'Remarks', 160, (r) => r.rej || r.acc?.n || ''), stat(CHALLAN)];
+  const cutCols: GridColumn<Row>[] = [buyer, text('j', 'Job', 100), text('kind', 'Type', 80), text('no', 'No.', 100), date('d', 'Date'), text('c', 'Colour', 180), text('f', 'Fabric', 160), text('lot', 'Cutting lot / remarks', 170), num('body', 'Body'), num('lrib', 'Lycra rib'), num('sj', 'S. jersey'), num('qty', 'Net issue')];
   return (
     <div className="fl-page">
       <Tools>
@@ -274,7 +276,7 @@ function FinishedReceive({ desk, racks, row, onClose, onDone }: P & { row: Row }
   };
   return (
     <SidePanel title={`Challan ${row.ch}`} onClose={onClose} onSave={can || undo.on ? save : undefined} saveLabel={undo.on ? undo.label : reject ? 'Reject' : 'Receive'} tone={reject || undo.on ? 'danger' : 'primary'} extra={<>{can && <Button type="button" onClick={() => setReject(!reject)}>{reject ? 'Back' : 'Reject'}</Button>}{undo.button}</>}>
-      <Facts rows={[['Job', `${row.b} ${row.j}`], ['Colour', row.c], ['Fabric', row.f], ['Challan', `${kg(tri(row))} kg`], ['Weighed', row.acc && `${kg(tri(row.acc))} kg`], ['Location', placeOf(row)], ['Status', statusText(CHALLAN, row.st)], ['Remarks', row.rej || row.acc?.n || row.undo?.why]]} />
+      <Facts rows={[['Buyer', buyerName(row.b)], ['Job', row.j], ['Colour', row.c], ['Fabric', row.f], ['Challan', `${kg(tri(row))} kg`], ['Weighed', row.acc && `${kg(tri(row.acc))} kg`], ['Location', placeOf(row)], ['Status', statusText(CHALLAN, row.st)], ['Remarks', row.rej || row.acc?.n || row.undo?.why]]} />
       {undo.field}
       {can && !reject && <><PartFields value={parts} onChange={setParts} /><Field label="Rolls"><Num step={1} value={f.rolls} onText={(rolls) => setF({ ...f, rolls })} /></Field><ShelfPick racks={racks} used={used} value={f.shelf} onChange={(shelf) => setF({ ...f, shelf })} /></>}
       {can && <Field label={reject ? 'Reason' : 'Remarks'} wide><Text required={reject} value={f.n} onText={(v) => setF({ ...f, n: v })} /></Field>}
@@ -295,7 +297,7 @@ function FinishedLine({ desk, racks, s: now, row, onClose, onDone }: P & { row: 
       if (!Object.keys(out).length) throw new Error('Nothing changed');
       return out;
     });
-    onDone(`${row.b} ${row.j}: ${said.join(', ')}`);
+    onDone(`${buyerName(row.b)} ${row.j}: ${said.join(', ')}`);
   };
   const cancel = async (no: string, why: string) => {
     await desk.save((s) => { const was = s.cut.find((x: Row) => x.no === no), k = N(s.cseq) + 1; return { cseq: k, cut: [...s.cut, { ...was, no: docNo('FI', k), body: -N(was.body), lrib: -N(was.lrib), sj: -N(was.sj), ...(was.from ? { from: was.from.map((t: Row) => ({ k: t.k, kg: -t.kg })) } : {}), rev: no, why, d: todayDhaka(), by: 'Finished Fabric Store' }] }; });
