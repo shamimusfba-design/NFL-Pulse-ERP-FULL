@@ -1665,6 +1665,7 @@ model ProductionEntry {
   hour          Int?     // SEW only: production hour of the day, 1-16
   tableCode     String?  // CUT only: cutting table
   fabricKg      Decimal? @db.Decimal(12, 2) // CUT only: fabric laid
+  cartons       Int?     // PACK and SHIP only
   party         String?  // printer / embroiderer, or forwarder on SHIP
   challanNo     String?
   remarks       String?

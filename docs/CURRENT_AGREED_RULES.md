@@ -180,3 +180,13 @@ Code: `apps/api/src/production/sewing.controller.ts`, `line.load.ts`, `apps/web/
 - A wrong hour is reversed with a reason; the hour is then empty and typed again.
 - Reject % = rejected ÷ (good + rejected). DHU from line checks only, by the lines and jobs on the screen.
 - **Will miss ship date**: at the average output of the last 14 days (before that, the plan's target) sewing ends after the ship date. The board lists only jobs that are on the lines.
+
+## Finishing, packing and shipment (2026-12-24)
+Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps/web/lib/packing.ts`, `apps/web/components/packing`.
+- To finish = sewn − finished − finishing rejects; to pack = finished − packed; packed stock = packed − shipped. Always by job and colour. "Days here" follows first in, first out.
+- **Purchase orders**: a shipment names the job and colour, not the PO. Shipped pieces fill the POs of the job by ship date, earliest first; packed stock is promised the same way. A PO counts as shipped at 97% of its quantity (same share as the T&A steps: *assumed, not confirmed*).
+- **On time %** = pieces that left on or before the ship date of their PO ÷ shipped pieces with a ship date.
+- **Final audit**: a failed audit stops the shipment until a passed re-audit or a written release by Quality. No audit gives a warning only. Goods with a failed audit do not count as packed for a PO.
+- Colours: red = ship date passed or within 2 days, amber = within 7 days (*assumed, not confirmed*).
+- Day entry and New challan save many rows together, or none. Pieces finished on the sheet can be packed on the same sheet. Cartons are optional.
+- PO numbers that the plan import made up (`REF-…`, `IMPORT-MASTER`) are not shown.

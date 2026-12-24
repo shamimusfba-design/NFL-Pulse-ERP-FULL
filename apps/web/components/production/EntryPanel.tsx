@@ -15,7 +15,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   const [style, setStyle] = useState<StyleHit | null>(initial || null);
   const [color, setColor] = useState(start?.color || '');
   const [date, setDate] = useState(todayDhaka());
-  const [f, setF] = useState({ qty: '', rejectQty: '', table: start?.table || '', fabricKg: '', lineId: start?.lineId || '', hour: '', party: party || '', challanNo: '', remarks: '' });
+  const [f, setF] = useState({ qty: '', rejectQty: '', table: start?.table || '', fabricKg: '', lineId: start?.lineId || '', hour: '', cartons: '', party: party || '', challanNo: '', remarks: '' });
   const [sizes, setSizes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -46,12 +46,12 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
     setBusy(true); setError('');
     try {
       const entry = {
-        process, date, styleId: style.styleId, color, qty, rejectQty: num(f.rejectQty), lineId: f.lineId || undefined, table: f.table || undefined, fabricKg: f.fabricKg ? Number(f.fabricKg) : undefined, hour: f.hour ? Number(f.hour) : undefined,
+        process, date, styleId: style.styleId, color, qty, rejectQty: num(f.rejectQty), lineId: f.lineId || undefined, table: f.table || undefined, fabricKg: f.fabricKg ? Number(f.fabricKg) : undefined, hour: f.hour ? Number(f.hour) : undefined, cartons: def.cartons && num(f.cartons) ? num(f.cartons) : undefined,
         party: f.party || undefined, challanNo: f.challanNo || undefined, remarks: f.remarks || undefined, sizes: useSizes && sizeTotal ? Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, num(v)])) : undefined,
       };
       const res = await api('/production/entries', { method: 'POST', body: JSON.stringify({ entries: [entry] }) });
       onSaved([`${def.label}: ${fmtNum(qty)} pcs saved`, ...(res.warnings || [])].join('. '));
-      setF((x) => ({ ...x, qty: '', rejectQty: '', fabricKg: '', remarks: '', hour: x.hour ? String(Math.min(16, Number(x.hour) + 1)) : '' }));
+      setF((x) => ({ ...x, qty: '', rejectQty: '', fabricKg: '', cartons: '', remarks: '', hour: x.hour ? String(Math.min(16, Number(x.hour) + 1)) : '' }));
       setSizes({});
       const fresh = await api(`/production/styles?q=${encodeURIComponent(style.jobNo)}&process=${process}`).catch(() => []);
       const same = Array.isArray(fresh) && fresh.find((s: StyleHit) => s.styleId === style.styleId);
@@ -99,6 +99,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
               <input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={useSizes && sizeTotal ? sizeTotal : f.qty} readOnly={useSizes && sizeTotal > 0} onWheel={(e) => e.currentTarget.blur()} onChange={set('qty')} max={picked?.available ?? undefined} />
             </label>
             {def.table && <label className="fl-f">Fabric used (kg)<input className="fl-input fl-num" type="number" min={0} step="any" inputMode="decimal" value={f.fabricKg} onWheel={(e) => e.currentTarget.blur()} onChange={set('fabricKg')} /></label>}
+            {def.cartons && <label className="fl-f">Cartons<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={f.cartons} onWheel={(e) => e.currentTarget.blur()} onChange={set('cartons')} /></label>}
             {def.reject && <label className="fl-f">Reject (pcs)<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={f.rejectQty} onWheel={(e) => e.currentTarget.blur()} onChange={set('rejectQty')} /></label>}
             {picked?.holders && <div className="fl-f fl-wide">{def.party} with these pieces
               {picked.holders.length ? <div className="fl-chips">{picked.holders.map((h) => <button type="button" key={h.party} aria-pressed={f.party === h.party} onClick={() => setF((x) => ({ ...x, party: h.party }))}>{h.party}<small>{fmtNum(h.qty)} pcs</small></button>)}</div> : <b>None</b>}

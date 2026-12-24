@@ -169,6 +169,7 @@ export function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
     try { await api(`/production/entries/${row.id}/reverse`, { method: 'POST', body: JSON.stringify({ reason }) }); onSaved('Entry reversed'); onClose(); } catch (err: any) { setError(err.message); setBusy(false); }

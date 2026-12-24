@@ -28,6 +28,8 @@ class EntryDto {
   /** cutting only: table and fabric laid */
   @IsOptional() @IsString() @MaxLength(20) table?: string;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100_000) fabricKg?: number;
+  /** packing and shipment only */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) cartons?: number;
   @IsOptional() @IsString() @MaxLength(120) party?: string;
   @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
@@ -221,7 +223,7 @@ export class ProductionController {
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,
-          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
+          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, cartons: (e.process === 'PACK' || e.process === 'SHIP') && e.cartons ? e.cartons : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
         });
       });
 
@@ -255,7 +257,7 @@ export class ProductionController {
       }
       const { id: _id, createdAt: _at, sizes, ...rest } = found;
       const negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
-      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
+      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, cartons: found.cartons ? -found.cartons : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
       await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', found.styleId, found, row);
       return row;
     });
