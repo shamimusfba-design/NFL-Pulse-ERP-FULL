@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dyeingRows } from '../components/fabric/desk';
+import { dyeingRows, suggestBatches } from '../components/fabric/desk';
 import { Card, cutLines, dyeChoices, entryRows, flowOf, kgOf, limitsOf, linesOf, loadPct, machineTiles, onTimePct, outside, reportOf, sheetRows, stages, within } from './dyeing';
 import { NO_FILTER } from './quality';
 
@@ -49,4 +49,8 @@ test('the day sheet stops what cannot be right', () => {
 test('reversed entries stay in the list and do not count', () => {
   const l = build(), rows = entryRows(l, { a: [{ id: 'e1', t: 'dye', d: '2026-10-05', q: 5 }] }, { a: [{ id: 'e2', t: 'dye', d: '2026-10-05', q: 9, x: { by: 'x', at: '', rs: 'wrong' } }, { id: 'e3', t: 'dye', d: '2026-10-04', q: 9, x: { by: 'x', at: '', rs: '', inc: true } }] }, '2026-10-01', '2026-10-31');
   assert.deepEqual(rows.map((r) => [r.id, r.state]), [['e1', 'SAVED'], ['e2', 'REVERSED'], ['e3', 'REPORT']]);
+});
+test('auto plan leaves a colour that is not confirmed', () => {
+  const lines = ['Black', 'TBC'].map((c, i) => ({ id: String(i), b: 'OVS', j: '1', c, rb: 200, rt: 200, gb: 200 })), s = { plan: { 0: { route: 'In-house', fac: 'NFL' }, 1: { route: 'In-house', fac: 'NFL' } }, labdip: { '1|Black': { st: 'Approved' }, '1|TBC': { st: 'Approved' } } };
+  assert.deepEqual(suggestBatches(dyeingRows(lines, s, {}, '2026-10-05'), [], [{ id: 'M', cap: 300, brand: '' }], {}, '2026-10-05', () => 'x').made.map((b) => b.c), ['Black']);
 });

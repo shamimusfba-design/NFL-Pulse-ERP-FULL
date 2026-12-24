@@ -10,7 +10,7 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
-import { Batch, buyerOf, canDeliver, colourGroup, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, PROCESSES, suggestBatches } from './desk';
+import { Batch, buyerOf, canDeliver, colourGroup, colourKnown, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, PROCESSES, suggestBatches } from './desk';
 import '../quality/quality.css';
 import { Tools, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
 
@@ -215,7 +215,7 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
   const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today);
   const planner = desk.can('Dyeing Planner') && !batch?.conf, maxl = N(s.set?.maxl) || 85;
   const free = (r: DyeRow) => Math.max(0, greigeToDye(r, N(s.set?.allow) || 12) - r.allocated + (batch?.parts.filter((p) => p.i === r.id).reduce((a, p) => a + p.kg, 0) || 0));
-  const ready = rows.filter((r) => r.status === 'Loading pending' && r.labdip === 'Approved' && free(r) > 0.5);
+  const ready = rows.filter((r) => r.status === 'Loading pending' && r.labdip === 'Approved' && colourKnown(r) && free(r) > 0.5);
   const first = parts[0] && byId.get(parts[0].i), group = first ? ready.filter((r) => colourGroup(r) === colourGroup(first) && !parts.some((p) => p.i === r.id)) : [];
   const total = parts.reduce((a, p) => a + N(p.kg), 0), machine = machines.find((x) => x.id === m);
   const dyed = batch ? isDyed(batch, s.ent || {}) : false, cancel = Boolean(batch?.conf) && !dyed && desk.can('Dyeing Planner');
