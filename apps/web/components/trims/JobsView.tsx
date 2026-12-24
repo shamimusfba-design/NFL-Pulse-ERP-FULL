@@ -4,7 +4,7 @@ import { Plus, Upload } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn } from '../ui';
 import { allocateJobs, checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
 import type { JobPreset } from './Dashboard';
-import { CHECKLIST, InHouseBadge, Progress, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
+import { CHECKLIST, InHouseBadge, Progress, QC, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
 
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -21,6 +21,9 @@ export const PRESETS: { key: JobPreset; label: string }[] = [
 ];
 
 const noQty = (j: TrimsJob) => j.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+
+/** A job is passed until one of its goods fails. */
+const jobQc = (j: TrimsJob) => QC[j.items.some((it) => it.qualityStatus === 'FAIL') ? 'FAIL' : 'PASS'];
 
 export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boolean {
   switch (preset) {
@@ -58,6 +61,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
     { key: 'noQty', header: 'Qty missing', width: 110, numeric: true, total: true, value: noQty },
     { key: 'pct', header: 'Received', width: 125, filterable: false, value: (j) => Math.round((1 - shortItems(j).length / Math.max(1, j.items.length)) * 100), render: (j) => <Progress done={j.items.filter((it) => it.receivedQty > 0 && it.receivedQty >= it.totalOrderQty).length} total={j.items.length} /> },
     { key: 'state', header: 'Trims', width: 125, value: (j) => STATE[inHouseState(j)].label, render: (j) => <InHouseBadge job={j} /> },
+    { key: 'qc', header: 'Inspection', width: 110, value: (j) => jobQc(j).label, render: (j) => <Badge tone={jobQc(j).tone}>{jobQc(j).label}</Badge> },
     { key: 'checklist', header: 'Checklist', width: 110, value: (j) => CHECKLIST[j.checklistStatus].label, render: (j) => <Badge tone={CHECKLIST[j.checklistStatus].tone}>{CHECKLIST[j.checklistStatus].label}</Badge> },
     { key: 'sewingLine', header: 'Line', width: 90, hiddenByDefault: true },
     { key: 'itemDescription', header: 'Description', width: 200, hiddenByDefault: true },

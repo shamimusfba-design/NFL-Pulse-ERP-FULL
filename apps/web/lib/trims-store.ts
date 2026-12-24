@@ -4,6 +4,8 @@ import {
   classifyTrimsCategory,
   composeItemName,
   roundQty,
+  storeBuyer,
+  withPlay,
   type ParsedTrimsChecklistRecord,
   type ParsedTrimsItem,
   type PresentJobStatus,
@@ -145,7 +147,7 @@ export function defaultRacks(): StoreRack[] {
   return masterRacks.map(([rackId, dedicatedBuyer]) => ({
     rackId,
     side: getRackSide(rackId),
-    dedicatedBuyer,
+    dedicatedBuyer: storeBuyer(dedicatedBuyer),
     zone: getRackZone(rackId),
     shelves: Array.from({ length: SHELVES_PER_RACK }, (_, i) => ({ shelfNo: i + 1 })),
   }));
@@ -245,6 +247,15 @@ export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> 
   return map;
 }
 
+/** The goods of one rack by shelf, each job's goods together: what is there and what is still to come. */
+export function rackGoods(rack: StoreRack, contents: Map<string, ShelfContent>): { shelfNo: number; lines: ShelfLine[] }[] {
+  return rack.shelves.flatMap(({ shelfNo }) => {
+    const c = contents.get(shelfKey(rack.rackId, shelfNo));
+    const lines = c ? [...c.stored, ...c.due].sort((a, b) => a.buyer.localeCompare(b.buyer) || a.jobNo.localeCompare(b.jobNo) || a.jobId.localeCompare(b.jobId)) : [];
+    return lines.length > 0 ? [{ shelfNo, lines }] : [];
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Receive, issue, reuse
 // ---------------------------------------------------------------------------
@@ -311,7 +322,8 @@ export function applyReceive(
     const shelfNo = !chosen ? it.shelfNo : placed ? e.shelfNo! : '';
     const locationConfirmed = chosen ? placed : Boolean(it.locationConfirmed);
     const moved = rackNo !== it.rackNo || shelfNo !== it.shelfNo || locationConfirmed !== Boolean(it.locationConfirmed);
-    const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks || it.failRemarks : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
+    // A note from the workbook is no reason: a new fail carries only what the person wrote.
+    const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks?.trim() || (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined) : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
     if (added === 0 && !moved && e.qualityStatus === it.qualityStatus && remarks === it.failRemarks) return it;
     if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: slip.challan, party: it.supplierName }));
     if (e.qualityStatus === 'FAIL') failed.push(it.itemName);
@@ -460,7 +472,7 @@ export function returnToSupplier(job: TrimsJob, itemId: string): { job: TrimsJob
     const qty = inStockQty(it);
     if (it.id !== itemId || it.qualityStatus !== 'FAIL' || qty <= 0) return it;
     movements.push(movement('RETURN', job, it, -qty, { party: it.supplierName, note: it.failRemarks }));
-    return { ...withQty(it, it.receivedQty - qty), qualityStatus: 'PENDING' as const, failRemarks: undefined, stockEntry: 'CORRECTED' as const };
+    return { ...withQty(it, it.receivedQty - qty), qualityStatus: 'PASS' as const, failRemarks: undefined, stockEntry: 'CORRECTED' as const };
   });
   return { job: movements.length > 0 ? withItems(job, items) : job, movements };
 }
@@ -631,7 +643,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
     const orderQty = formNumber(form.orderQty);
     return withQty(
       {
-        ...(prev ?? { id: newItemId(base, added++), receivedQty: 0, deliveredQty: 0, qualityStatus: 'PENDING' as const, consumptionSource: 'MERCHANDISER' as const, balanceQty: 0, deliveryBalance: 0 }),
+        ...(prev ?? { id: newItemId(base, added++), receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS' as const, consumptionSource: 'MERCHANDISER' as const, balanceQty: 0, deliveryBalance: 0 }),
         itemName,
         baseName: l.baseName.trim(),
         colour: l.colour.trim() || undefined,
@@ -655,9 +667,9 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
   const job: TrimsJob = {
     id,
     jobNo: form.jobNo.replace(/\s+/g, ' ').trim(),
-    buyer: form.buyer.trim().toUpperCase(),
+    buyer: storeBuyer(form.buyer),
     styleNo: form.styleNo.trim() || '—',
-    itemDescription: form.itemDescription.trim(),
+    itemDescription: withPlay(form.buyer, form.itemDescription.trim()),
     orderQty: formNumber(form.orderQty),
     merchandiser: form.merchandiser.trim(),
     shipmentDate: form.shipmentDate,
@@ -769,7 +781,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
         deliveredQty: prev.deliveredQty,
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
-        qualityStatus: prev.receivedQty > 0 || prev.stockEntry ? prev.qualityStatus : it.qualityStatus,
+        qualityStatus: prev.qualityStatus,
         stockEntry: prev.stockEntry,
         lastUpdated: prev.stockEntry && (prev.lastUpdated ?? '') > (it.lastUpdated ?? '') ? prev.lastUpdated : it.lastUpdated,
         leftoverQty: prev.leftoverQty,
@@ -827,7 +839,6 @@ export function migrateV13Jobs(saved: TrimsJob[], defaults: TrimsJob[]): TrimsJo
           ...it,
           category: classifyTrimsCategory(it.itemName),
           balanceQty: roundQty(Math.max(0, it.totalOrderQty - it.receivedQty)),
-          qualityStatus: it.receivedQty <= 0 && it.qualityStatus === 'PASS' ? 'PENDING' : it.qualityStatus,
           rackNo: byHand ? it.rackNo : '',
           shelfNo: byHand ? it.shelfNo : '',
           locationConfirmed: byHand,
@@ -848,6 +859,27 @@ export function withBoardLayout(data: StoreData): StoreData {
   const racks = isOld ? defaultRacks() : data.racks.map((r) => ({ ...r, shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })) }));
   const jobs = data.jobs.map((j) => ({ ...j, items: j.items.map((it) => (it.locationConfirmed ? it : { ...it, rackNo: '', shelfNo: '' })) }));
   return { ...data, racks, jobs: allocateJobs(jobs, racks) };
+}
+
+/**
+ * Saved data under the present rules: every buyer by one name, and goods without a result count as passed. What is
+ * already right stays the same object. A job whose number already stands under the right buyer keeps its old name, so
+ * that no job is lost.
+ */
+export function tidyStore(data: StoreData): StoreData {
+  const each = <T,>(list: T[], fix: (x: T) => T): T[] => { const next = list.map(fix); return next.some((x, i) => x !== list[i]) ? next : list; };
+  const taken = new Set(data.jobs.map(jobKey));
+  const jobs = each(data.jobs, (j) => {
+    const items = each(j.items, (it) => (it.qualityStatus === 'PASS' || it.qualityStatus === 'FAIL' ? it : { ...it, qualityStatus: 'PASS' as const }));
+    const buyer = storeBuyer(j.buyer), key = jobKey({ ...j, buyer });
+    const rename = buyer !== j.buyer && (key === jobKey(j) || !taken.has(key));
+    if (rename) taken.add(key);
+    return rename ? { ...j, buyer, itemDescription: withPlay(j.buyer, j.itemDescription), items } : items === j.items ? j : { ...j, items };
+  });
+  const held = new Set(jobs.map(jobKey));
+  const line = <T extends { jobNo: string; buyer: string }>(x: T): T => { const buyer = storeBuyer(x.buyer); return buyer === x.buyer || held.has(jobKey(x)) ? x : { ...x, buyer }; };
+  const next = { jobs, racks: each(data.racks, (r) => { const b = storeBuyer(r.dedicatedBuyer); return b === r.dedicatedBuyer ? r : { ...r, dedicatedBuyer: b }; }), gatePasses: each(data.gatePasses, line), movements: each(data.movements, line) };
+  return next.jobs === data.jobs && next.racks === data.racks && next.gatePasses === data.gatePasses && next.movements === data.movements ? data : { ...data, ...next };
 }
 
 /** What an import would do, shown before anything is changed. */

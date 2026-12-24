@@ -72,8 +72,8 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       {leaving && <Alert tone="warn" action={<><Button size="sm" onClick={() => setLeaving(false)}>Keep editing</Button><Button size="sm" variant="danger" onClick={onClose}>Discard</Button></>}>Changes are not saved.</Alert>}
       {errors.length > 0 && <div className="ts-errors" role="alert">{errors.slice(0, 5).map((e) => <p key={e}>{e}</p>)}</div>}
       <div className="ts-form">
-        {text('Job No *', 'jobNo', { autoFocus: !job })}
-        {text('Buyer *', 'buyer', { list: 'ts-buyers' })}
+        {text('Buyer *', 'buyer', { list: 'ts-buyers', autoFocus: !job })}
+        {text('Job No *', 'jobNo')}
         {text('Style', 'styleNo')}
         {text('Order pcs', 'orderQty', { inputMode: 'numeric' })}
         {text('Merchandiser', 'merchandiser', { list: 'ts-merch' })}

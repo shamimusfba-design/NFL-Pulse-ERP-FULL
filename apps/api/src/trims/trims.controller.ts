@@ -145,7 +145,7 @@ function jobOut({ createdRevision: _c, sortNo: _s, revision: _r, items, ...j }: 
     })),
   };
 }
-const stockOf = (j: JobRow) => ({ id: j.id, jobNo: j.jobNo, items: j.items.map((i) => ({ id: i.id, itemName: i.itemName, receivedQty: Number(i.receivedQty), deliveredQty: Number(i.deliveredQty), qualityStatus: i.qualityStatus })) });
+const stockOf = (j: JobRow) => ({ id: j.id, jobNo: j.jobNo, items: j.items.map((i) => ({ id: i.id, itemName: i.itemName, receivedQty: Number(i.receivedQty), deliveredQty: Number(i.deliveredQty), qualityStatus: i.qualityStatus, failRemarks: i.failRemarks })) });
 
 /** Trims & Accessories Store: jobs, shelves, gate passes and the stock ledger, shared by every computer and the TV. */
 @Controller('trims')

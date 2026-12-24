@@ -1,6 +1,6 @@
 // How the Trims Store on a screen and the store in the database are kept the same. Free of React and of the network.
 import { classifyTrimsCategory, roundQty } from './trims-workbook-parser';
-import { computeJobStatus, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
+import { computeJobStatus, tidyStore, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
 
 /** RESTORE replaces the whole store; IMPORT may raise received stock without a ledger line. */
 export type ChangeKind = 'CHANGE' | 'IMPORT' | 'RESTORE';
@@ -104,17 +104,17 @@ export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind 
 
 /** Brings the data of a screen up to the server's. New jobs, gate passes and movements go on top, newest first. */
 export function applyDelta(data: StoreData | null, delta: StoreDelta): StoreData {
-  if (delta.full || !data) return { jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean) };
+  if (delta.full || !data) return tidyStore({ jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean) });
   const merge = <T,>(list: T[], news: T[], id: (x: T) => string, gone: string[] = []): T[] => {
     if (news.length === 0 && gone.length === 0) return list;
     const changed = new Map(news.map((x) => [id(x), x]));
     const had = new Set(list.map(id));
     return [...news.filter((x) => !had.has(id(x))), ...list.filter((x) => changed.has(id(x)) || !gone.includes(id(x))).map((x) => changed.get(id(x)) ?? x)];
   };
-  return {
+  return tidyStore({
     jobs: merge(data.jobs, delta.jobs.map(readJob), (j) => j.id, delta.deletedJobIds),
     racks: merge(data.racks, delta.racks, (r) => r.rackId),
     gatePasses: merge(data.gatePasses, delta.gatePasses, (p) => p.no),
     movements: merge(data.movements, delta.movements.map(clean), (m) => m.id),
-  };
+  });
 }

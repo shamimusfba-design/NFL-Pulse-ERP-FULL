@@ -4,7 +4,7 @@ import type { TickerLine } from '../../lib/trims-store';
 
 const SPEED = 80; // px per second
 
-/** News strip that travels left to right. The list is laid out in reverse so the first news enters first. */
+/** News strip that travels right to left, so every line is read from its first word. */
 export default function TvTicker({ lines, onJob }: { lines: TickerLine[]; onJob: (jobNo: string) => void }) {
   const viewRef = useRef<HTMLDivElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
@@ -21,10 +21,9 @@ export default function TvTicker({ lines, onJob }: { lines: TickerLine[]; onJob:
     return () => ro.disconnect();
   }, []);
   const duration = size.copy / SPEED;
-  const items = [...lines].reverse();
   const copy = (hidden: boolean) => (
     <div className="tv-news-copy" ref={hidden ? undefined : copyRef} aria-hidden={hidden || undefined} style={{ minWidth: size.view || undefined }}>
-      {items.map((l, i) => {
+      {lines.map((l, i) => {
         const body = <><b className={`is-${l.tone}`}>{l.label}</b>{l.text}</>;
         return l.jobNo
           ? <button key={i} type="button" tabIndex={hidden ? -1 : 0} onClick={() => onJob(l.jobNo!)}>{body}</button>
@@ -34,8 +33,7 @@ export default function TvTicker({ lines, onJob }: { lines: TickerLine[]; onJob:
   );
   return (
     <div className="tv-news" ref={viewRef} aria-label="Store news">
-      {/* The delay starts the strip with the first news already on screen. */}
-      <div className="tv-news-track" style={duration ? { animationDuration: `${duration}s`, animationDelay: `-${size.view / SPEED}s` } : undefined}>
+      <div className="tv-news-track" style={duration ? { animationDuration: `${duration}s` } : undefined}>
         {copy(false)}
         {copy(true)}
       </div>

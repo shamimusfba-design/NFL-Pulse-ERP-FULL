@@ -16,6 +16,7 @@ import {
   isSuggested,
   itemPlace,
   localDay,
+  rackGoods,
   shelfKey,
   shortItems,
   searchJobs,
@@ -30,6 +31,7 @@ import {
   type TrimsJob,
 } from '../../lib/trims-store';
 import { FilterBar, NO_FILTER, isFiltered, shelfTone } from './shared';
+import TvRack from './TvRack';
 import TvResults, { ItemLine, STATES } from './TvResults';
 import TvTicker from './TvTicker';
 import './tv-board.css';
@@ -51,6 +53,9 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   const boardRef = useRef<HTMLDivElement>(null);
   const fx = useFxScope<HTMLDivElement>();
   const [query, setQuery] = useState('');
+  const [rackId, setRackId] = useState<string | null>(null);
+  /** A new search takes the side panel back from a chosen rack. */
+  const search = (text: string) => { setQuery(text); setRackId(null); };
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15000);
@@ -81,6 +86,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
     }
     return map;
   }, [job]);
+  const rack = racks.find((r) => r.rackId === rackId) ?? null;
   const placeList = places
     ? [...places].sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : x.location.localeCompare(y.location)))
     : [];
@@ -107,12 +113,12 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => search(e.target.value)}
             placeholder="Job No or item"
             aria-label="Search job or item"
           />
           {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={18} /></button>
+            <button type="button" onClick={() => search('')} aria-label="Clear search"><X size={18} /></button>
           )}
         </label>
         <div className="tv-filter">
@@ -166,23 +172,23 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
                   const isDue = !places && r.shelves.some((s) => light(shelfKey(r.rackId, s.shelfNo)).due.length > 0);
                   const hit = places ? r.shelves.some((s) => places.has(shelfKey(r.rackId, s.shelfNo))) : false;
                   return (
-                    <div key={r.rackId} className={`tv-rack ${places ? (hit ? 'is-hit' : 'is-dim') : lit ? (isLit ? 'is-lit' : isDue ? '' : 'is-dim') : ''}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties}>
-                      <div className="tv-rack-name">{r.rackId.replace('RACK-', '')}</div>
-                      <div className="tv-rack-buyer" title={r.dedicatedBuyer}>{r.dedicatedBuyer.replace(/^BS-/, '')}</div>
-                      <div className="tv-shelves">
+                    <button key={r.rackId} type="button" aria-pressed={r.rackId === rackId} onClick={() => setRackId(r.rackId === rackId ? null : r.rackId)} className={`tv-rack ${r.rackId === rackId ? 'is-open' : ''} ${places ? (hit ? 'is-hit' : 'is-dim') : lit ? (isLit ? 'is-lit' : isDue ? '' : 'is-dim') : ''}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties}>
+                      <span className="tv-rack-name">{r.rackId.replace('RACK-', '')}</span>
+                      <span className="tv-rack-buyer" title={r.dedicatedBuyer}>{r.dedicatedBuyer}</span>
+                      <span className="tv-shelves">
                         {r.shelves.map((s) => {
                           const key = shelfKey(r.rackId, s.shelfNo);
                           const c = (places || !lit ? contents : lit).get(key) ?? EMPTY_SHELF;
                           const isHit = places?.has(key);
                           const state = isHit ? 'is-hit' : c.stored.length > 0 ? (lit && !places ? `is-lit ${shelfTone(c) === 'is-suggested' ? 'is-unsure' : ''}` : shelfTone(c)) : shelfTone(c);
                           return (
-                            <div key={s.shelfNo} className={`tv-shelf ${state}`} title={`${r.rackId} shelf ${s.shelfNo}: ${c.stored.length} in stock, ${c.due.length} due`}>
+                            <span key={s.shelfNo} className={`tv-shelf ${state}`} title={`${r.rackId} shelf ${s.shelfNo}: ${c.stored.length} in stock, ${c.due.length} due`}>
                               {s.shelfNo}
-                            </div>
+                            </span>
                           );
                         })}
-                      </div>
-                    </div>
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -198,11 +204,11 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
         </section>
 
         <aside className="tv-panel">
-          {job ? (
+          {rack ? <TvRack key={rack.rackId} rack={rack} shelves={rackGoods(rack, !job && lit ? lit : contents)} onJob={search} onClose={() => setRackId(null)} /> : job ? (
             <>
-              <h3>Job {job.jobNo}</h3>
+              <h3>{job.buyer} · Job {job.jobNo}</h3>
               <p>
-                {job.buyer} · {job.styleNo} · {fmtNum(job.orderQty)} pcs
+                {job.styleNo} · {fmtNum(job.orderQty)} pcs
                 {job.shipmentDate && <> · Ship {fmtDate(job.shipmentDate)}</>}
                 {job.merchandiser && <> · {job.merchandiser}</>}
                 {' · '}<b className={STATES[inHouseState(job)].tone}>{STATES[inHouseState(job)].label}</b>
@@ -216,7 +222,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
                 ))}
               </div>
             </>
-          ) : found ? <TvResults jobs={found} onJob={setQuery} /> : (
+          ) : found ? <TvResults jobs={found} onJob={search} /> : (
             <>
               <h3>Pending by merchandiser</h3>
               <div className="tv-merch">
@@ -234,8 +240,8 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
                   const days = daysToShip(j, today)!;
                   const short = shortItems(j).length;
                   return (
-                    <button key={j.id} type="button" className="tv-wait" onClick={() => setQuery(j.jobNo)}>
-                      <span><strong>{j.jobNo}</strong> {j.buyer}</span>
+                    <button key={j.id} type="button" className="tv-wait" onClick={() => search(j.jobNo)}>
+                      <span>{j.buyer} <strong>{j.jobNo}</strong></span>
                       <span>{short === 0 ? (checklistDue(j) ? 'No checklist' : 'No quantity') : `${short} ${short === 1 ? 'item' : 'items'} due`}</span>
                       <b className={days < 0 ? 'is-due' : 'is-mid'}>{days < 0 ? `${-days} days late` : days === 0 ? 'Today' : `${days} days left`}</b>
                     </button>
@@ -246,7 +252,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
           )}
         </aside>
       </div>
-      <TvTicker lines={news} onJob={setQuery} />
+      <TvTicker lines={news} onJob={search} />
     </div>
   );
 }

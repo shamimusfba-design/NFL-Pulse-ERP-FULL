@@ -57,7 +57,7 @@ async function putInStore(tx: Tx, orderId: string, revision: number) {
     merchandiser: '', ...header, id, jobNo: order.jobNo, buyer: order.buyer.name.toUpperCase(), itemDescription: (order.styles[0].itemDescription ?? '').slice(0, 500), tnaSlot: '', sewingLine: '',
     requestDate: new Date(`${factoryToday()}T00:00:00.000Z`), createdRevision: revision, sortNo: 0,
   } });
-  const stock = { receivedQty: 0, deliveredQty: 0, qualityStatus: 'PENDING', supplierName: '' };
+  const stock = { receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS', supplierName: '' };
   const items = [...fromList.map(({ old: was, item }) => ({ ...(was ?? stock), ...item })), ...others];
   await tx.trimsItem.deleteMany({ where: { jobId: id } });
   await tx.trimsItem.createMany({ data: items.map((it, sortNo) => ({ ...it, jobId: id, sortNo })) });

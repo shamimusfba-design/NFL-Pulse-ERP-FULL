@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { buyerName } from './buyer';
 
 export type TrimsCategory =
   | 'LABEL'
@@ -15,7 +16,8 @@ export type TrimsCategory =
 
 export type TrimsUnit = 'PCS' | 'METER' | 'YARDS' | 'CM' | 'CONES' | 'GROSS' | 'ROLL' | 'KG';
 
-export type QualityStatus = 'PASS' | 'FAIL' | 'PENDING';
+/** Goods count as passed until a person fails them, and a fail needs its reason in `failRemarks`. */
+export type QualityStatus = 'PASS' | 'FAIL';
 export type ChecklistStatus = 'PENDING_REVIEW' | 'REVIEW_REQUESTED' | 'ACCEPTED';
 export type PresentJobStatus =
   | 'Order Confirmed'
@@ -155,13 +157,18 @@ export function composeItemName(base: string, colour = '', size = ''): string {
   return name;
 }
 
-/** One spelling per buyer: "Bestseller (Name it)" and "GBX Trading(Sains buey's)" become NAME IT and SAINSBURYS. */
-export function buyerName(raw: string): string {
-  const text = cleanCellText(raw);
-  const name = (text.match(/\(([^)]+)\)/)?.[1] ?? text).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
-  if (/^SAINS/.test(name)) return 'SAINSBURYS';
-  if (/^OVS\b/.test(name)) return 'OVS';
-  return name;
+/** One name per buyer, in capitals: "Bestseller (Name it)" becomes NAME IT, and ONLY PLAY belongs to ONLY. */
+export function storeBuyer(raw: string): string {
+  const text = cleanCellText(raw).replace(/\s+/g, ' ').trim();
+  const known = buyerName(text);
+  if (known !== text) return known.toUpperCase();
+  const name = (text.match(/\(([^)]+)\)/)?.[1] ?? text).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim();
+  return (/^SAINS/i.test(name) ? "Sainsbury's" : /^OVS\b/i.test(name) ? 'OVS' : buyerName(name)).toUpperCase();
+}
+
+/** ONLY PLAY is counted under ONLY; its own name stays readable in the job's description. */
+export function withPlay(rawBuyer: string, description: string): string {
+  return /only\W*play/i.test(rawBuyer) && !/only\W*play/i.test(description) ? ['ONLY PLAY', description].filter(Boolean).join(' · ') : description;
 }
 
 /** The day goods came in, written beside the line; a day that has not come yet is a typing slip. */
@@ -416,7 +423,8 @@ function parseFlatTableSheet(
       continue;
     }
 
-    const buyer = buyerName(cleanCellText(getCell(row, map.buyer)) || sheetName.split('-')[0]) || 'GENERAL';
+    const rawBuyer = cleanCellText(getCell(row, map.buyer)) || sheetName.split('-')[0];
+    const buyer = storeBuyer(rawBuyer) || 'GENERAL';
     const styleNo = cleanCellText(getCell(row, map.styleNo));
     const orderQty = parseNumber(getCell(row, map.orderQty));
     const colour = cleanCellText(getCell(row, map.colour));
@@ -459,7 +467,7 @@ function parseFlatTableSheet(
         jobNo: effectiveJobNo,
         buyer,
         styleNo: styleNo || '—',
-        itemDescription: poNo && poNo !== '—' && poNo !== '-' ? `PO: ${poNo}` : itemBase,
+        itemDescription: withPlay(rawBuyer, poNo && poNo !== '—' && poNo !== '-' ? `PO: ${poNo}` : itemBase),
         orderQty: orderQty || 0,
         merchandiser,
         shipmentDate,
@@ -516,7 +524,7 @@ function parseFlatTableSheet(
       rackNo: hasPlace ? rackOverride.toUpperCase() : '',
       shelfNo: hasPlace ? `S-${shelfDigits.padStart(2, '0')}` : '',
       locationConfirmed: hasPlace,
-      qualityStatus: receivedQty > 0 ? 'PASS' : 'PENDING',
+      qualityStatus: 'PASS',
       failRemarks: remarksNoteParts.length > 0 ? remarksNoteParts.join(' | ') : undefined,
       supplierName: supplier,
       lotBatchNo: `LOT-${job.jobNo.split(/\s+/)[0]}-${itemIdx + 1}`,
@@ -536,6 +544,7 @@ function parseVerticalFormSheet(
   const jobs: ParsedTrimsChecklistRecord[] = [];
   let current: (ParsedTrimsChecklistRecord & { supplier: string; updateDate: string }) | null = null;
   let inItemsTable = false;
+  let rawBuyer = '';
   let lastItemName = '';
   let lastUnit: TrimsUnit = 'PCS';
   let jobSeq = jobSeedStart;
@@ -545,6 +554,7 @@ function parseVerticalFormSheet(
       current.items.forEach((it, idx) => {
         it.id = `T-IMP-${current!.jobNo.replace(/[^a-zA-Z0-9]+/g, '-')}-${idx + 1}`;
       });
+      current.itemDescription = withPlay(rawBuyer, current.itemDescription);
       jobs.push(current);
       jobSeq++;
     }
@@ -561,10 +571,11 @@ function parseVerticalFormSheet(
     if (buyerIdx !== -1 && !inItemsTable) {
       flushCurrent();
       const buyerVal = row.slice(buyerIdx + 1).find((c) => c.length > 0) || sheetName.split('-')[0].trim() || 'GENERAL';
+      rawBuyer = buyerVal;
       current = {
         id: `CHK-IMP-V-${jobSeq}-${r}`,
         jobNo: '',
-        buyer: buyerName(buyerVal),
+        buyer: storeBuyer(buyerVal),
         styleNo: '—',
         itemDescription: '',
         orderQty: 0,
@@ -587,10 +598,11 @@ function parseVerticalFormSheet(
       if (jobIdx !== -1) {
         const jobVal = row.slice(jobIdx + 1).find((c) => c.length > 0) || '';
         if (jobVal) {
+          rawBuyer = sheetName;
           current = {
             id: `CHK-IMP-V-${jobSeq}-${r}`,
             jobNo: jobVal,
-            buyer: buyerName(sheetName.split('-')[0]) || 'GENERAL',
+            buyer: storeBuyer(sheetName.split('-')[0]) || 'GENERAL',
             styleNo: '—',
             itemDescription: '',
             orderQty: 0,
@@ -688,7 +700,7 @@ function parseVerticalFormSheet(
         deliveryBalance: recvQty,
         rackNo: '',
         shelfNo: '',
-        qualityStatus: recvQty > 0 ? 'PASS' : 'PENDING',
+        qualityStatus: 'PASS',
         failRemarks: note || undefined,
         supplierName: current.supplier,
         lastUpdated: receiveDay(remarks, row[10] || '') || current.updateDate || undefined,

@@ -44,9 +44,8 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
     const receiveQty = Number(e.qty || 0);
     return {
       receiveQty,
-      // Goods entered now count as passed unless the person says otherwise.
-      qualityStatus: e.qc ?? (receiveQty > 0 && it.qualityStatus === 'PENDING' ? 'PASS' : it.qualityStatus),
-      failRemarks: e.remarks ?? it.failRemarks,
+      qualityStatus: e.qc ?? it.qualityStatus,
+      failRemarks: e.remarks ?? (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined),
       ...(e.rackNo === undefined ? {} : { rackNo: e.rackNo, shelfNo: e.shelfNo ?? '' }),
     };
   };
@@ -83,7 +82,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
       </div>
       <div className="ts-scroll is-tall">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Order</th><th>Received</th><th>Balance</th><th>Receive now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th>Item</th><th>Unit</th><th>Required</th><th>Received</th><th>Balance</th><th>Receive now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {items.map((it) => {
               const e = entryOf(it);
@@ -97,9 +96,9 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
                   <td><input type="number" min={0} step="any" inputMode="decimal" aria-label={`Receive ${it.itemName}`} className="is-qty" value={draft[it.id]?.qty ?? ''} onChange={(ev) => set(it.id, { qty: ev.target.value })} /></td>
                   <td>
                     <select aria-label={`Inspection ${it.itemName}`} data-qc={e.qualityStatus} value={e.qualityStatus} onChange={(ev) => set(it.id, { qc: ev.target.value as QualityStatus })}>
-                      <option value="PENDING">Pending</option><option value="PASS">Pass</option><option value="FAIL">Fail</option>
+                      <option value="PASS">Pass</option><option value="FAIL">Fail</option>
                     </select>
-                    {e.qualityStatus === 'FAIL' && <input type="text" aria-label={`Fail reason ${it.itemName}`} placeholder="Reason" value={e.failRemarks ?? ''} onChange={(ev) => set(it.id, { qc: 'FAIL', remarks: ev.target.value })} />}
+                    {e.qualityStatus === 'FAIL' && <input type="text" aria-label={`Fail reason ${it.itemName}`} placeholder="Fail reason" className={e.failRemarks?.trim() ? '' : 'is-missing'} value={e.failRemarks ?? ''} onChange={(ev) => set(it.id, { qc: 'FAIL', remarks: ev.target.value })} />}
                   </td>
                   <td><PlaceSelect racks={data.racks} rackNo={e.rackNo ?? (it.locationConfirmed ? it.rackNo : '')} shelfNo={e.shelfNo ?? (it.locationConfirmed ? it.shelfNo : '')} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
                 </tr>

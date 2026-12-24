@@ -12,7 +12,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
   const [rackNo, setRack] = useState(item.locationConfirmed ? item.rackNo : '');
   const [shelfNo, setShelf] = useState(item.locationConfirmed ? item.shelfNo : '');
   const [qc, setQc] = useState<QualityStatus>(item.qualityStatus);
-  const [reason, setReason] = useState(item.failRemarks ?? '');
+  const [reason, setReason] = useState(item.qualityStatus === 'FAIL' ? item.failRemarks ?? '' : '');
   const [count, setCount] = useState('');
   const [countNote, setCountNote] = useState('');
   const moves = data.movements.filter((m) => (m.itemId && m.jobId ? m.jobId === job.id && m.itemId === item.id : m.jobNo === job.jobNo && m.itemName === item.itemName));
@@ -38,16 +38,16 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       footer={canWrite && <><span className="spacer" /><Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button></>}
     >
       <Facts items={[
-        ['Order', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
-        ['Issued', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['In stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
+        ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
+        ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
       ]} />
-      {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.failRemarks]]} />}
+      {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.qualityStatus === 'FAIL' && item.failRemarks]]} />}
       {canWrite && <>
       <div className="ts-field"><span>Rack / shelf{isSuggested(item) && ` (suggested ${itemPlace(item)})`}</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
       <label className="ts-field"><span>Inspection</span>
         <select value={qc} data-qc={qc} onChange={(e) => setQc(e.target.value as QualityStatus)}>{(Object.keys(QC) as QualityStatus[]).map((k) => <option key={k} value={k}>{QC[k].label}</option>)}</select>
       </label>
-      {qc === 'FAIL' && <label className="ts-field"><span>Fail reason</span><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
+      {qc === 'FAIL' && <label className="ts-field"><span>Fail reason *</span><input type="text" className={reason.trim() ? '' : 'is-missing'} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
       {item.qualityStatus === 'FAIL' && stock > 0 && <Button variant="danger" onClick={() => change((j) => returnToSupplier(j, item.id), `${fmtNum(stock)} ${item.unit} returned to supplier`, onClose)}>Return {fmtNum(stock)} {item.unit} to supplier</Button>}
       <h3>Stock count</h3>
       <div className="ts-inline">

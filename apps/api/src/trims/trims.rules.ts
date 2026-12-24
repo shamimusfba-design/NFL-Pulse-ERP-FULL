@@ -7,7 +7,7 @@ export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_
 /** Ledger lines that change the issued quantity. The others change the received quantity. */
 const ISSUE_SIDE = ['ISSUE', 'DELIVERED', 'LINE_RETURN', 'CANCEL'];
 
-export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string }
+export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string; failRemarks?: string | null }
 export interface JobStock { id: string; jobNo: string; items: ItemStock[] }
 export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string }
 export interface GatePassRef { no: string; lines: { itemId: string; qty: number }[] }
@@ -40,6 +40,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
   for (const gone of before.values()) if (!ids.has(gone.id) && (kind === 'IMPORT' ? gone.deliveredQty > 0 : gone.receivedQty > 0)) return `${at} ${gone.itemName}: received goods cannot be removed`;
   for (const it of next.items) {
     const was = before.get(it.id);
+    if (it.qualityStatus === 'FAIL' && !it.failRemarks?.trim() && (was?.qualityStatus !== 'FAIL' || was.failRemarks?.trim())) return `${at} ${it.itemName}: a fail needs its reason`;
     const received = round(it.receivedQty - (was?.receivedQty ?? 0)), issued = round(it.deliveredQty - (was?.deliveredQty ?? 0));
     const mine = moves.filter((m) => m.itemId === it.id);
     const sum = (list: MovementLine[]) => round(list.reduce((s, m) => s + m.qty, 0));

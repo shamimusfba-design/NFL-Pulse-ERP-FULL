@@ -21,6 +21,14 @@ test('impossible stock is refused in every kind of save', () => {
   assert.match(checkJob('CHANGE', job(10), job(10), [move('RECEIVE', 5, { itemId: 'X' })])!, /item not found/);
 });
 
+test('a fail needs its reason', () => {
+  const failed = (failRemarks?: string) => ({ ...job(10), items: [{ ...job(10).items[0], qualityStatus: 'FAIL', failRemarks }] });
+  assert.match(checkJob('CHANGE', job(10), failed(' '), [])!, /needs its reason/);
+  assert.equal(checkJob('CHANGE', job(10), failed('Wrong shade'), []), null);
+  assert.match(checkJob('CHANGE', failed('Wrong shade'), failed(), [])!, /needs its reason/);
+  assert.equal(checkJob('CHANGE', failed(), failed(), []), null); // saved before the rule
+});
+
 test('a workbook may raise received stock without a ledger line, never the issued', () => {
   assert.equal(checkJob('IMPORT', job(10), job(25), []), null);
   assert.match(checkJob('IMPORT', job(10), job(10, 2), [])!, /issued quantity/);

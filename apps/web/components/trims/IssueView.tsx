@@ -4,7 +4,7 @@ import { Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { applyIssue, applyLineReturn, cancelGatePass, deliverAll, deliveredBefore, inHouseState, inStockQty, issuableQty, jobOfPass, undoDelivery, type GatePass, type TrimsJob } from '../../lib/trims-store';
-import { BackButton, Facts, InHouseBadge, Place, QC, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
+import { BackButton, Facts, InHouseBadge, Place, QcBadge, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
 
 export default function IssueView({ data, jobs, shows, today, update, canWrite, openJob, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
   const [printing, setPrinting] = useState<GatePass | null>(null);
@@ -62,10 +62,10 @@ export default function IssueView({ data, jobs, shows, today, update, canWrite, 
     { key: 'stock', header: 'Items in stock', width: 130, numeric: true, total: true, value: (j) => j.items.filter((it) => issuableQty(it) > 0).length },
   ], [before]);
   const columns = useMemo((): GridColumn<GatePass>[] => [
-    { key: 'no', header: 'Gate pass', width: 230 },
-    { key: 'day', header: 'Date', width: 100, value: (g) => fmtDate(g.issuedAt) },
     { key: 'buyer', header: 'Buyer', width: 130 },
     jobColumn((g) => g.jobNo),
+    { key: 'no', header: 'Gate pass', width: 230 },
+    { key: 'day', header: 'Date', width: 100, value: (g) => fmtDate(g.issuedAt) },
     { key: 'sewingLine', header: 'Line', width: 110 },
     { key: 'receivedBy', header: 'Received by', width: 150 },
     { key: 'lines', header: 'Items', width: 90, numeric: true, total: true, value: (g) => g.lines.length },
@@ -90,7 +90,7 @@ export default function IssueView({ data, jobs, shows, today, update, canWrite, 
         ? <DataGrid key="delivered" columns={deliveredColumns} rows={delivered} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => openJob(j.id)} selectable={canWrite} bulkActions={(picked) => <Button size="sm" onClick={() => undo(picked)}>Undo</Button>} storageKey="trims-delivered" exportName="trims-delivered" />
         : list !== 'PASSES'
         ? <DataGrid key={list} columns={list === 'READY' ? readyColumns : returnColumns} rows={list === 'READY' ? ready : issued} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable={canWrite && list === 'READY'} bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => deliver(picked)}>Delivery all</Button>} storageKey={list === 'READY' ? 'trims-ready' : 'trims-line-return'} exportName={list === 'READY' ? 'trims-ready-to-issue' : 'trims-with-the-line'} emptyText={list === 'READY' ? 'No stock to issue' : 'Nothing issued yet'} />
-        : <DataGrid key="passes" columns={columns} rows={passes} rowKey={(g) => g.no} onRowClick={(g) => setOpened(g.no)} storageKey="trims-passes" exportName="trims-gate-passes" emptyText="No gate pass yet" />}
+        : <DataGrid key="passes" columns={columns} rows={passes} rowKey={(g) => g.no} frozenColumns={2} onRowClick={(g) => setOpened(g.no)} storageKey="trims-passes" exportName="trims-gate-passes" emptyText="No gate pass yet" />}
       {pass && <PassPanel key={pass.no} pass={pass} update={update} notify={notify} onClose={() => setOpened(null)} onPrint={() => setPrinting(pass)} onJob={() => { const j = jobOfPass(data, pass); if (j) openJob(j.id); }} />}
       {printing && (
         <div className="trims-gate-pass-print">
@@ -147,14 +147,14 @@ function IssueForm({ job, lines, update, notify, openJob, onIssued, onDeliverAll
       </div>
       <div className="ts-scroll is-tall">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Issued</th><th>In stock</th><th>Issue now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th>Item</th><th>Unit</th><th>Delivered</th><th>Stock</th><th>Issue now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {stock.map((it) => (
               <tr key={it.id} className={Number(qtys[it.id] || 0) > 0 ? 'is-entered' : ''}>
                 <td>{it.itemName}</td><td>{it.unit}</td>
                 <td>{fmtNum(it.deliveredQty)}</td><td className="is-done">{fmtNum(inStockQty(it))}</td>
                 <td><input type="number" min={0} max={issuableQty(it)} step="any" inputMode="decimal" className="is-qty" aria-label={`Issue ${it.itemName}`} disabled={issuableQty(it) <= 0} value={qtys[it.id] ?? ''} onChange={(e) => setQtys((q) => ({ ...q, [it.id]: e.target.value }))} /></td>
-                <td><Badge tone={QC[it.qualityStatus].tone}>{QC[it.qualityStatus].label}</Badge></td>
+                <td><QcBadge item={it} /></td>
                 <td><Place item={it} /></td>
               </tr>
             ))}
@@ -207,7 +207,7 @@ function ReturnForm({ job, update, notify, openJob, onBack }: { job: TrimsJob; o
       </div>
       <div className="ts-scroll is-tall">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Issued</th><th>In stock</th><th>Return now</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th>Item</th><th>Unit</th><th>Delivered</th><th>Stock</th><th>Return now</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {issued.map((it) => (
               <tr key={it.id} className={Number(qtys[it.id] || 0) > 0 ? 'is-entered' : ''}>

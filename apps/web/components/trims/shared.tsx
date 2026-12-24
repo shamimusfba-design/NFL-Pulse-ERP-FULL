@@ -37,8 +37,13 @@ export const CHECKLIST = {
 export const QC = {
   PASS: { label: 'Pass', tone: 'done' },
   FAIL: { label: 'Fail', tone: 'balance' },
-  PENDING: { label: 'Pending', tone: 'mid' },
 } as const;
+
+/** The inspection result; a fail carries its reason. */
+export function QcBadge({ item }: { item: TrimsItem }) {
+  const qc = QC[item.qualityStatus];
+  return <><Badge tone={qc.tone}>{qc.label}</Badge>{item.qualityStatus === 'FAIL' && item.failRemarks && <small title={item.failRemarks}>{item.failRemarks}</small>}</>;
+}
 
 export function InHouseBadge({ job }: { job: TrimsJob }) {
   const s = STATE[inHouseState(job)];
@@ -137,7 +142,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
         <div className="ts-picker-list" role="listbox">
           {hits.map((j, i) => (
             <button key={j.id} type="button" role="option" aria-selected={i === active} className={i === active ? 'is-active' : ''} onClick={() => pick(j)}>
-              <strong>{j.jobNo}</strong><span>{j.buyer}</span><span>{j.styleNo}</span>
+              <span>{j.buyer}</span><strong>{j.jobNo}</strong><span>{j.styleNo}</span>
             </button>
           ))}
           {hits.length === 0 && <p>No job found</p>}

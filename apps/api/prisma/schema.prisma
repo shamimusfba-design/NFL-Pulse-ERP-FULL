@@ -1875,7 +1875,7 @@ model TrimsItem {
   rackNo            String
   shelfNo           String
   locationConfirmed Boolean   @default(false)
-  qualityStatus     String    // PASS | FAIL | PENDING
+  qualityStatus     String    // PASS | FAIL (needs failRemarks); PENDING on old rows counts as PASS
   failRemarks       String?
   supplierName      String
   lotBatchNo        String?

@@ -1,3 +1,5 @@
+import { buyerName } from '../lib/buyer';
+
 /** Shelves on every rack. A shelf has only a number: any goods may be kept on any shelf. */
 export const SHELVES_PER_RACK = 18;
 
@@ -59,19 +61,11 @@ export function getMasterRackBuyerColor(buyer: string): string {
   return '#64748B';
 }
 
-export function doesBuyerMatchRack(csvBuyer: string, rackBuyer: string): boolean {
-  const cb = (csvBuyer || '').trim().toUpperCase();
-  const rb = (rackBuyer || '').trim().toUpperCase();
-  if (!cb || !rb) return false;
-  if (rb === 'BS-ONLY & SONS') return cb.includes('ONLY & SONS') || cb.includes('ONS');
-  if (rb === 'BS-ONLY') return cb.includes('ONLY') && !cb.includes('ONLY & SONS') && !cb.includes('ONS');
-  if (rb === 'BS-NAME IT') return cb.includes('NAME IT') || cb.includes('NMT');
-  if (rb === 'OVS SPA') return cb.includes('OVS');
-  if (rb === 'UTG') return cb.includes('UTG');
-  if (rb === 'MAURICES') return cb.includes('MAURICE');
-  if (rb === 'NEW LOOK') return cb.includes('NEW LOOK');
-  if (rb === 'ASOS / MISS SELFRIDGE') return cb.includes('ASOS') || cb.includes('SELFRIDGE');
-  return cb === rb;
+/** A rack may be kept for two buyers: "Asos / Miss Selfridge". */
+export function doesBuyerMatchRack(jobBuyer: string, rackBuyer: string): boolean {
+  const name = (v: string) => buyerName(v).toUpperCase();
+  const buyer = name(jobBuyer || '');
+  return buyer !== '' && [rackBuyer, ...rackBuyer.split('/')].some((r) => name(r) === buyer);
 }
 
 export function getRackSide(rackId: string): 'A' | 'B' {

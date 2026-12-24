@@ -13,20 +13,19 @@ export const STATES: Record<InHouseState, { label: string; tone: string }> = {
 /** One item with its quantities, all in the item's own unit. */
 export function ItemLine({ item, showPlace = false }: { item: TrimsItem; showPlace?: boolean }) {
   const stock = inStockQty(item);
-  const due = Math.max(0, item.totalOrderQty - item.receivedQty);
-  return (
+    return (
     <div className="tv-item">
       <div>
         <span>{item.itemName}</span>
-        {item.qualityStatus === 'FAIL' && <b className="is-due">QC fail</b>}
+        {item.qualityStatus === 'FAIL' && <b className="is-due">Fail</b>}
         {showPlace && (isSuggested(item) ? <b className="is-suggested">Suggested {itemPlace(item)}</b> : <b className={stock > 0 && item.rackNo ? 'is-place' : ''}>{itemPlace(item) || 'No place'}</b>)}
       </div>
       <dl>
-        <div><dt>Order</dt><dd>{item.totalOrderQty > 0 ? fmtNum(item.totalOrderQty) : '-'}</dd></div>
+        <div><dt>Required</dt><dd>{item.totalOrderQty > 0 ? fmtNum(item.totalOrderQty) : '-'}</dd></div>
         <div><dt>Received</dt><dd>{fmtNum(item.receivedQty)}</dd></div>
-        <div><dt>Issued</dt><dd>{fmtNum(item.deliveredQty)}</dd></div>
-        <div><dt>In stock</dt><dd className={stock > 0 ? 'is-done' : ''}>{fmtNum(stock)}</dd></div>
-        <div><dt>Due</dt><dd className={due > 0 ? 'is-due' : ''}>{item.totalOrderQty > 0 ? fmtNum(due) : '-'}</dd></div>
+        <div><dt>Stock</dt><dd className={stock > 0 ? 'is-done' : ''}>{fmtNum(stock)}</dd></div>
+        <div><dt>Delivered</dt><dd>{fmtNum(item.deliveredQty)}</dd></div>
+        <div><dt>Balance</dt><dd className={item.balanceQty > 0 ? 'is-due' : ''}>{item.totalOrderQty > 0 ? fmtNum(item.balanceQty) : '-'}</dd></div>
         <div><dt>Unit</dt><dd>{item.unit}</dd></div>
       </dl>
     </div>
@@ -54,7 +53,7 @@ export default function TvResults({ jobs, onJob }: { jobs: TrimsJob[]; onJob: (j
           const state = STATES[inHouseState(job)];
           return (
             <article key={job.id} className="tv-result">
-              <button type="button" onClick={() => onJob(job.jobNo)}><strong>{job.jobNo}</strong><span>{job.buyer}</span><b className={state.tone}>{state.label}</b></button>
+              <button type="button" onClick={() => onJob(job.jobNo)}><span>{job.buyer}</span><strong>{job.jobNo}</strong><b className={state.tone}>{state.label}</b></button>
               <p>{[job.styleNo, job.orderQty > 0 && `${fmtNum(job.orderQty)} pcs`, job.shipmentDate && `Ship ${fmtDate(job.shipmentDate)}`, job.merchandiser].filter(Boolean).join(' · ')}</p>
               {job.items.map((it) => <ItemLine key={it.id} item={it} showPlace />)}
             </article>
