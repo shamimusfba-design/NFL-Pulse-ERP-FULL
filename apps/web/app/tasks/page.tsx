@@ -8,6 +8,7 @@ import { Badge, DataGrid, GridColumn, RecordPanel, RecordSection } from '../../c
 import { api } from '../../lib/api';
 import { buyerShortCode, displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { TASK_MODULE } from '../../lib/task-modules';
 
 interface WorkflowTaskRow {
   id: string;
@@ -31,6 +32,7 @@ interface WorkflowTaskRow {
 function resolveTaskDepartment(t: WorkflowTaskRow): string {
   return (
     t.department ||
+    TASK_MODULE[t.module]?.[0] ||
     (t.module === 'cad'
       ? 'CAD Section'
       : t.module === 'ie-bulletin'
@@ -196,7 +198,7 @@ function TasksContent() {
         value: (t) => t.module,
         render: (t) => (
           <Link
-            href={`/modules/${t.module}`}
+            href={TASK_MODULE[t.module]?.[1] ?? `/modules/${t.module}`}
             onClick={(e) => e.stopPropagation()}
             style={{ color: '#0369a1', textDecoration: 'none', fontWeight: 600, fontSize: '12px' }}
           >

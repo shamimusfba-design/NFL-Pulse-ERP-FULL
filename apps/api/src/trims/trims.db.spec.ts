@@ -5,6 +5,7 @@ import 'reflect-metadata';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
+import { BulkMerchController } from '../merch/bulk-merch.controller';
 import { TrimsController } from './trims.controller';
 
 const skip = !process.env.TRIMS_DB_TEST;
@@ -33,7 +34,7 @@ before(async () => {
 });
 after(async () => {
   if (skip) return;
-  if (mine) { await wipe(); await db.auditLog.deleteMany({ where: { userId: user.id } }); await db.user.delete({ where: { id: user.id } }); }
+  if (mine) { await wipe(); await db.order.deleteMany({ where: { createdById: user.id } }); await db.sampleStyle.deleteMany({ where: { buyer: { code: { contains: tag } } } }); await db.buyer.deleteMany({ where: { code: { contains: tag } } }); await db.factory.deleteMany({ where: { code: { contains: tag } } }); await db.auditLog.deleteMany({ where: { userId: user.id } }); await db.user.delete({ where: { id: user.id } }); }
   await db.$disconnect();
 });
 
@@ -107,4 +108,61 @@ test('restore: only an admin replaces a store in use; open screens reload all of
   assert.deepEqual([r.full, r.jobs.map((x) => x.id), r.movements.map((m) => m.by), r.movements[0].at.toISOString().slice(0, 4)], [true, ['J5'], ['Rahim', null], '2020']);
   // A screen that has not seen the restore yet cannot add its old jobs to the new store.
   await refused(api.save({ base: old, clientRef: `late-${tag}`, kind: 'CHANGE', jobs: [job('J1')], deletedJobIds: [], racks: [], gatePasses: [], movements: [] }, store()), /at the same time/);
+});
+
+test('a gate pass is cancelled with its ledger lines, once', { skip }, async () => {
+  const j = job('J6', {}, [item({ receivedQty: 50 })]);
+  await send({ jobs: [j], movements: [move(j, 'RECEIVE', 50)] });
+  const out = job('J6', {}, [item({ receivedQty: 50, deliveredQty: 20 })]), slip = pass(out, 20), no = slip.gatePasses[0].no;
+  await send({ jobs: [out], ...slip });
+  const undo = () => ({ jobs: [j], cancelledPasses: [{ no, reason: 'Wrong line' }], movements: [move(j, 'CANCEL', 20, { ref: no })] });
+  await refused(send({ ...undo(), movements: [move(j, 'CANCEL', 19, { ref: no })], jobs: [job('J6', {}, [item({ receivedQty: 50, deliveredQty: 1 })])] }), /does not match the ledger/);
+  const seen = rev;
+  await send(undo());
+  const r = await api.changes(String(seen), store());
+  assert.deepEqual([r.gatePasses[0].no, r.gatePasses[0].cancelReason, r.gatePasses[0].cancelledBy, !!r.gatePasses[0].cancelledAt, r.jobs[0].items[0].deliveredQty], [no, 'Wrong line', 'Tester', true, 0]);
+  await refused(send({ cancelledPasses: [{ no, reason: 'Again' }] }), /already cancelled/);
+});
+
+test('the trims list goes from merchandising to the store and the receipts come back', { skip }, async () => {
+  const merch = new BulkMerchController(db), m = as('MERCH_BULK');
+  const buyer = await db.buyer.create({ data: { name: `Buyer ${tag}`, code: `B${tag}` } }), factory = await db.factory.create({ data: { name: `F ${tag}`, code: `F${tag}` } });
+  const no = String(Date.now() % 100000 + 100000);
+  const order = await db.order.create({ data: { jobNo: no, factoryId: factory.id, buyerId: buyer.id, totalQty: 1000, createdById: user.id, merchandiserId: user.id, styles: { create: { styleNo: `S-${tag}`, quantity: 1000 } } }, include: { styles: true } });
+  const style = order.styles[0].id, tasks = async () => (await db.task.findMany({ where: { orderId: order.id, status: 'PENDING', title: { contains: 'rims list' } } })).map((t) => t.title.split(':')[0]);
+  const find = async () => (await api.changes('0', store())).jobs.find((j) => j.jobNo === no);
+  const list = (lines) => merch.saveChecklist(style, { lines }, m).then((c) => merch.checklistReady(style, m).then(() => c.lines));
+
+  const seen = rev;
+  const [label] = await list([{ name: 'Main label', spec: 'Woven', unit: 'pcs', perPc: 1, wastePct: 3 }, { name: 'Poly bag', unit: 'pcs', perPc: 1, wastePct: 0 }]);
+  const news = await api.changes(String(seen), store());
+  rev = news.revision;
+  assert.deepEqual([news.jobs.map((j) => [j.jobNo, j.checklistStatus, j.orderQty]), news.jobs[0].items.map((i) => [i.itemName, i.totalOrderQty])], [[[no, 'PENDING_REVIEW', 1000]], [['Main label - Woven', 1030], ['Poly bag', 1000]]]);
+  assert.deepEqual(await tasks(), ['Accept trims list']);
+
+  const save = async (over, moves = []) => { const j = await find(); return send({ jobs: [{ ...j, storeReviewNote: undefined, ...over(j) }], movements: moves }); };
+  const wire = (x) => JSON.parse(JSON.stringify(x), (_k, v) => v ?? undefined);
+  await save((j) => wire({ ...j, checklistStatus: 'REVIEW_REQUESTED', storeReviewNote: 'Size missing' }));
+  assert.deepEqual(await tasks(), ['Trims list sent back']);
+  assert.deepEqual([(await merch.detail(style, m)).trimsStore.status, (await merch.detail(style, m)).trimsStore.note], ['REVIEW_REQUESTED', 'Size missing']);
+  await refused(send({ deletedJobIds: [(await find()).id] }), /Send the list back/);
+
+  await list([{ id: label.id, name: 'Main label', spec: 'Woven 2 cm', unit: 'pcs', perPc: 1, wastePct: 3 }]);
+  rev = (await api.changes('0', store())).revision;
+  let j = await find();
+  assert.deepEqual([j.checklistStatus, j.items.map((i) => i.itemName)], ['PENDING_REVIEW', ['Main label - Woven 2 cm']]);
+
+  const id = j.items[0].id;
+  await save((x) => wire({ ...x, checklistStatus: 'ACCEPTED', items: [{ ...x.items[0], checklistLineId: undefined, receivedQty: 400, qualityStatus: 'PASS' }] }), [move({ ...j, id: j.id }, 'RECEIVE', 400, { itemId: id })]);
+  assert.deepEqual(await tasks(), []);
+  const seenBy = await merch.detail(style, m), row = (await merch.list(m, no, undefined, undefined, undefined, '1', '1')).rows[0];
+  assert.deepEqual([seenBy.style.trimsChecklist.lines.map((l) => [l.receivedQty, l.orderStatus]), row.trims.inHouse, seenBy.trimsStore.inHouse], [[[400, 'ORDERED']], 'PARTLY_RECEIVED', 0]);
+  await refused(merch.saveChecklist(style, { lines: [{ name: 'Other', perPc: 1 }] }, m), /already received|already ordered/);
+});
+
+test('a store that starts later gets the lists that are waiting', { skip }, async () => {
+  await wipe(); rev = 0;
+  const row = await db.order.findFirst({ where: { createdById: user.id } });
+  const r = await send({ kind: 'RESTORE', jobs: [job('J7', { jobNo: `${row.jobNo} 1st`, buyer: 'X', checklistStatus: 'ACCEPTED' }, [item({ id: 'M', itemName: 'Main Label', receivedQty: 7 })])] });
+  assert.deepEqual(r.jobs.map((j) => [j.id, j.checklistStatus, j.items.map((i) => [i.id, i.itemName, i.receivedQty])]), [['J7', 'PENDING_REVIEW', [['M', 'Main label - Woven 2 cm', 7]]]]);
 });

@@ -4,9 +4,9 @@ import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
 import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
-  allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
-  inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
+  allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
+  inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
+  matchesSearch, returnToSupplier, shelfKey, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -240,4 +240,37 @@ test('a job whose number is corrected keeps its movements and gate passes', () =
   const data = withPresentJobs({ jobs: [{ ...first.job, jobNo: '99005', buyer: 'ONLY' }], racks: [], gatePasses: [first.pass!], movements: [...first.movements, other] });
   assert.deepEqual([data.movements[0].jobNo, data.movements[0].buyer, data.gatePasses[0].jobNo, data.gatePasses[0].no], ['99005', 'ONLY', '99005', first.pass!.no]);
   assert.equal(data.movements[1].jobNo, '99001'); // an old entry without a job id stays as written
+});
+
+test('goods back from the line are stock again and free for another job, without making their own job short', () => {
+  const issued = applyIssue(job([item({ id: 'a', receivedQty: 100, qualityStatus: 'PASS' })], { id: 'J1' }), { a: 100 }, { line: 'L1', receivedBy: '' }).job;
+  const { job: back, movements } = applyLineReturn(issued, { a: 30 }, { line: 'L1', note: '' });
+  assert.deepEqual([back.items[0].deliveredQty, inStockQty(back.items[0]), movements[0].type, movements[0].qty], [70, 30, 'LINE_RETURN', 30]);
+  assert.equal(applyLineReturn(issued, { a: 500 }, { line: '', note: '' }).job.items[0].deliveredQty, 0); // never more than was issued
+  const other = job([], { id: 'J2', jobNo: '2' });
+  const [line] = surplusLines([back, other]);
+  assert.equal(line.availableQty, 30);
+  const moved = moveSurplus([back, other], line, 'J2', 20).jobs;
+  assert.deepEqual([moved[0].items[0].balanceQty, inStockQty(moved[0].items[0]), surplusLines([moved[0]])[0].availableQty, moved[1].items[0].receivedQty], [0, 10, 10, 20]);
+  const again = applyIssue(moved[0], { a: 10 }, { line: 'L1', receivedBy: '' }).job;
+  assert.deepEqual([surplusLines([again]).length, again.items[0].leftoverQty], [0, 0]);
+});
+
+test('surplus above the order is given away before what came back from the line', () => {
+  const j = job([item({ id: 'a', receivedQty: 110, deliveredQty: 95, leftoverQty: 5, qualityStatus: 'PASS' })], { id: 'J1' });
+  const [line] = surplusLines([j]);
+  const [from] = moveSurplus([j, job([], { id: 'J2' })], line, 'J2', 12).jobs;
+  assert.deepEqual([line.availableQty, from.items[0].receivedQty, from.items[0].deliveredQty, from.items[0].leftoverQty], [15, 100, 97, 3]);
+});
+
+test('a wrong gate pass is cancelled once: goods are back and it no longer counts as issued', () => {
+  const start = job([item({ id: 'a', receivedQty: 100, qualityStatus: 'PASS' })], { id: 'J1' });
+  const out = applyIssue(start, { a: 40 }, { line: 'L1', receivedBy: '' });
+  const data = { jobs: [{ ...out.job, jobNo: 'renamed' }], racks: [], gatePasses: [out.pass!], movements: out.movements };
+  const undone = cancelGatePass(data, out.pass!.no, 'Wrong line')!;
+  assert.deepEqual([undone.jobs[0].items[0].deliveredQty, undone.movements[0].type, undone.movements[0].qty, undone.gatePasses[0].cancelReason], [0, 'CANCEL', 40, 'Wrong line']);
+  assert.equal(storeSummary(undone.jobs, undone.gatePasses, localDay()).issuedToday.length, 0);
+  assert.equal(cancelGatePass(undone, out.pass!.no, 'x'), null);
+  const partBack = applyLineReturn(out.job, { a: 1 }, { line: '', note: '' });
+  assert.equal(cancelGatePass({ ...data, jobs: [partBack.job] }, out.pass!.no, 'x'), null);
 });

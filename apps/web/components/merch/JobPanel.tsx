@@ -26,7 +26,7 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   if (tab === 'colour') return <Colours key={d.style.breakdowns.length} {...props} />;
   if (tab === 'labdip') return <LabDips {...props} />;
-  if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join()} {...props} />;
+  if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join() + (d.trimsStore?.status || '')} {...props} />;
   if (tab === 'cost') return <Cost {...props} />;
   return <Job key={d.style.quantity} {...props} />;
 }
@@ -113,12 +113,12 @@ function LabDips({ d, can, saved, onClose, title, tabs }: P) {
 }
 
 function Trims({ d, can, saved, onClose, title, tabs }: P) {
-  const s = d.style, cl = s.trimsChecklist, ordered = !!cl?.lines.some((l: any) => l.orderStatus === 'ORDERED'), ready = cl?.status === 'READY';
-  const [edit, setEdit] = useState(!cl || !ready), [error, setError] = useState('');
+  const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ordered = !sentBack && !!cl?.lines.some((l: any) => l.orderStatus === 'ORDERED'), ready = cl?.status === 'READY';
+  const [edit, setEdit] = useState(!cl || !ready || sentBack), [error, setError] = useState('');
   const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : START.map((name) => ({ name, spec: '', unit: 'pcs', perPc: name === 'Carton' ? '0.05' : '1', wastePct: '3' }))));
   const set = (i: number, c: Partial<Trim>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...c } : l)));
   const base = `/merch/bulk/jobs/${s.id}/checklist`;
-  const save = async () => { await post(base, { lines: lines.filter((l) => l.name.trim()).map((l) => ({ name: l.name, spec: l.spec, unit: l.unit, perPc: N(l.perPc), wastePct: N(l.wastePct) })) }, 'PUT'); await post(`${base}/ready`); await saved('Trims list saved'); };
+  const save = async () => { await post(base, { lines: lines.filter((l) => l.name.trim()).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: N(l.perPc), wastePct: N(l.wastePct) })) }, 'PUT'); await post(`${base}/ready`); await saved('Trims list saved'); };
   const run = async (label: string, path: string, body: unknown, method: string) => { try { await post(path, body, method); setError(''); await saved(label); } catch (e: any) { setError(e.message); } };
   const editing = can && edit && !ordered;
   return (
@@ -126,6 +126,7 @@ function Trims({ d, can, saved, onClose, title, tabs }: P) {
       {tabs}
       <div className="fl-wide mj-wide fl-scroll">
         {error && <p className="mj-bad">{error}</p>}
+        {store && <p className={sentBack ? 'mj-bad' : undefined}>{sentBack ? `Sent back by the store: ${store.note || ''}` : `Store: ${store.status === 'ACCEPTED' ? 'accepted' : 'not accepted yet'} · ${fmtNum(store.inHouse)} of ${fmtNum(store.items)} items in-house`}</p>}
         <table className="mj-table">
           <thead><tr><th>Item</th><th>Details</th><th>Unit</th><th className="n">Per pc</th><th className="n">Extra %</th><th className="n">Required</th>{!editing && <><th className="n">Received</th><th>Order</th></>}{editing && <th />}</tr></thead>
           <tbody>{lines.map((l, i) => editing ? <tr key={i}>

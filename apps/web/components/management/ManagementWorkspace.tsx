@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { TASK_MODULE } from '../../lib/task-modules';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { kg, Kpis, LoadError, statusText, Tabs, useLists } from '../fabric/kit';
@@ -16,7 +17,6 @@ const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
 const k = (v: unknown) => (Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v));
 const month = (m: string) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 const SHORT: Record<string, string> = { NOT_STARTED: 'To start', FABRIC_READY: 'Fabric in', PART_SHIPPED: 'Part ship' };
-const MODULE: Record<string, [string, string]> = { SAMPLE: ['Sample', '/merchandising-sample'], MERCH: ['Merchandising', '/order-workflow'], MERCHANDISING: ['Merchandising', '/order-workflow'], KNITTING: ['Knitting', '/modules/knitting'], YARN: ['Yarn', '/modules/yarn'], PROCUREMENT: ['Yarn purchase', '/modules/yarn'], CUTTING: ['Cutting', '/modules/cutting/entry'], DYEING: ['Dyeing', '/modules/dyeing/entry'], SEWING: ['Sewing', '/modules/sewing/entry'], FINISHING: ['Finishing', '/modules/finishing'], STORE: ['Store', '/modules/trims'], PLANNING: ['Planning', '/modules/planning-approvals'], 'T&A': ['T&A', '/modules/ta'], SHIPMENT: ['Shipment', '/modules/shipment'] };
 
 /** Owner's screen: orders, material, floor, quality and what waits for a decision, all from the departments' own entries. */
 export default function ManagementWorkspace({ title }: { title: string }) {
@@ -37,7 +37,7 @@ export default function ManagementWorkspace({ title }: { title: string }) {
   const buyers = (o?.buyers || []).slice(0, 10).map((b: any) => ({ name: b.name, shipped: b.shipped, left: Math.max(0, b.order - b.shipped) }));
   const waiting: { name: string; href: string; count: number; oldest: string | null }[] = [];
   for (const t of o?.waiting || []) {
-    const [name, href] = MODULE[t.module] || [t.module, '/my-pending-work'], same = waiting.find((x) => x.name === name);
+    const [name, href] = TASK_MODULE[t.module] || [t.module, '/my-pending-work'], same = waiting.find((x) => x.name === name);
     if (same) { same.count += t.count; if (t.oldest && (!same.oldest || t.oldest < same.oldest)) same.oldest = t.oldest; } else waiting.push({ name, href, count: t.count, oldest: t.oldest });
   }
   // The company-wide figures are for management; other staff get the job list.

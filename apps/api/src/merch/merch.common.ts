@@ -4,7 +4,7 @@ import { buyerKey } from './sample.rules';
 import { canAct, defaultSteps, recompute, Step, StepMap, STEPS, STEP_TASK_ROLE, STEP_TASK_TITLE } from './merch.rules';
 
 export type Actor = { id: string; name?: string; roles: string[] };
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 
 export const toJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null)) as Prisma.InputJsonValue;
 export const actorOf = (req: any): Actor => ({ id: req.user.id, name: req.user.name, roles: req.user.roles || [] });

@@ -8,7 +8,9 @@ import { dateCell, jobColumn, type ViewProps } from './shared';
 export const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'info' | 'balance' | 'mid' | 'quiet' }> = {
   RECEIVE: { label: 'Received', tone: 'done' },
   ISSUE: { label: 'Issued', tone: 'info' },
-  RETURN: { label: 'Returned', tone: 'balance' },
+  LINE_RETURN: { label: 'Back from line', tone: 'done' },
+  CANCEL: { label: 'Pass cancelled', tone: 'quiet' },
+  RETURN: { label: 'To supplier', tone: 'balance' },
   TRANSFER: { label: 'Transfer', tone: 'mid' },
   COUNT: { label: 'Stock count', tone: 'quiet' },
 };

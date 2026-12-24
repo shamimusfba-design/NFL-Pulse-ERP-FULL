@@ -52,9 +52,12 @@ export interface GatePass {
   issuedAt: string; // ISO timestamp
   receivedBy?: string;
   lines: { itemId: string; itemName: string; qty: number; unit: string; location: string }[];
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelReason?: string;
 }
 
-export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'TRANSFER' | 'COUNT';
+export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT';
 
 /** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
 export interface Movement {
@@ -432,7 +435,8 @@ export function applyIssue(
     if (qty <= 0) return it;
     lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: itemLocation(it) });
     movements.push(movement('ISSUE', job, it, -qty, { day: localDay(now), ref: no, party: slip.line }));
-    return withQty(it, it.receivedQty, it.deliveredQty + qty);
+    const next = withQty(it, it.receivedQty, it.deliveredQty + qty);
+    return { ...next, leftoverQty: Math.min(it.leftoverQty ?? 0, inStockQty(next)) };
   });
   if (lines.length === 0) return { job, pass: null, movements };
   return {
@@ -448,6 +452,41 @@ export function applyIssue(
       issuedAt: now.toISOString(),
       lines,
     },
+  };
+}
+
+/** Goods the line did not use come back to their shelf. */
+export function applyLineReturn(job: TrimsJob, qtys: Record<string, number>, slip: { line: string; note: string }): { job: TrimsJob; movements: Movement[] } {
+  const movements: Movement[] = [];
+  const items = job.items.map((it) => {
+    const qty = roundQty(Math.min(it.deliveredQty, Math.max(0, Number(qtys[it.id]) || 0)));
+    if (qty <= 0) return it;
+    movements.push(movement('LINE_RETURN', job, it, qty, { party: slip.line, note: slip.note || undefined }));
+    return { ...withQty(it, it.receivedQty, it.deliveredQty - qty), leftoverQty: roundQty((it.leftoverQty ?? 0) + qty) };
+  });
+  return { job: movements.length > 0 ? withItems(job, items) : job, movements };
+}
+
+/** The job a gate pass was made for, also after its number was corrected. */
+export function jobOfPass(data: StoreData, pass: GatePass): TrimsJob | undefined {
+  const id = data.movements.find((m) => m.type === 'ISSUE' && m.ref === pass.no)?.jobId;
+  return data.jobs.find((j) => (id ? j.id === id : j.jobNo === pass.jobNo && j.buyer === pass.buyer));
+}
+
+/** Undoes a wrong gate pass: all its goods are back in stock and the pass stays in the list as cancelled. null when some already came back. */
+export function cancelGatePass(data: StoreData, no: string, reason: string): StoreData | null {
+  const pass = data.gatePasses.find((g) => g.no === no);
+  const job = pass && !pass.cancelledAt ? jobOfPass(data, pass) : undefined;
+  if (!pass || !job) return null;
+  const back = new Map(pass.lines.map((l) => [l.itemId, l.qty]));
+  if (pass.lines.some((l) => (job.items.find((it) => it.id === l.itemId)?.deliveredQty ?? 0) < l.qty)) return null;
+  const movements = job.items.filter((it) => back.has(it.id)).map((it) => movement('CANCEL', job, it, back.get(it.id)!, { ref: no, party: pass.sewingLine, note: reason }));
+  const next = withItems(job, job.items.map((it) => (back.has(it.id) ? withQty(it, it.receivedQty, it.deliveredQty - back.get(it.id)!) : it)));
+  return {
+    ...data,
+    jobs: data.jobs.map((j) => (j === job ? next : j)),
+    gatePasses: data.gatePasses.map((g) => (g === pass ? { ...g, cancelledAt: new Date().toISOString(), cancelReason: reason } : g)),
+    movements: [...movements, ...data.movements],
   };
 }
 
@@ -484,12 +523,15 @@ export interface SurplusLine {
   availableQty: number;
 }
 
-/** Passed goods received above the order quantity and still in the store. */
+/** Received above the order quantity. */
+const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty - it.totalOrderQty) : 0);
+
+/** Passed goods in the store that their job does not need: received above the order, or left over from the line. */
 export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
   return jobs.flatMap((job) =>
     job.items.flatMap((item) => {
-      if (item.qualityStatus !== 'PASS' || item.totalOrderQty <= 0) return [];
-      const availableQty = roundQty(Math.min(item.receivedQty - item.totalOrderQty, inStockQty(item)));
+      if (item.qualityStatus !== 'PASS') return [];
+      const availableQty = roundQty(Math.min(excessQty(item) + (item.leftoverQty ?? 0), inStockQty(item)));
       return availableQty > 0
         ? [{ id: `${job.id}|${item.id}`, jobId: job.id, originJobNo: job.jobNo, buyer: job.buyer, item, availableQty }]
         : [];
@@ -503,6 +545,8 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
   const origin = jobs.find((j) => j.id === line.jobId);
   if (!target || !origin || target === origin || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
   const itemId = newItemId(target);
+  // What came back from the line counts as used by its own job, so that job does not look short again.
+  const leftover = roundQty(Math.max(0, qty - excessQty(line.item)));
   const movements = [
     movement('TRANSFER', origin, line.item, -qty, { party: `Job ${target.jobNo}` }),
     movement('TRANSFER', target, line.item, qty, { itemId, party: `Job ${origin.jobNo}` }),
@@ -510,9 +554,9 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
   return {
     movements,
     jobs: jobs.map((job) => {
-      if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - qty), stockEntry: 'CORRECTED' as const } : it)));
+      if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - (qty - leftover), it.deliveredQty + leftover), leftoverQty: roundQty((it.leftoverQty ?? 0) - leftover), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
-      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0 }, qty, 0);
+      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined }, qty, 0);
       return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, locationConfirmed: true, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
@@ -671,7 +715,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
   return { ...job, presentStatus: computeJobStatus(job) };
 }
 
-const PASTE_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL'];
+export const TRIMS_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
 
 const isBlankLine = (l: JobFormLine) => !l.id && !l.baseName.trim() && !l.colour.trim() && !l.size.trim() && !l.requiredQty.trim() && !l.wastagePct.trim() && !l.supplierName.trim();
 
@@ -693,7 +737,7 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
       baseName,
       colour,
       size,
-      unit: PASTE_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
+      unit: TRIMS_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
       requiredQty: requiredQty.replace(/,/g, ''),
       wastagePct: wastagePct.replace('%', ''),
       supplierName,
@@ -735,6 +779,8 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
         qualityStatus: prev.receivedQty > 0 || prev.stockEntry ? prev.qualityStatus : it.qualityStatus,
         stockEntry: prev.stockEntry,
+        leftoverQty: prev.leftoverQty,
+        checklistLineId: prev.checklistLineId,
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
         ...(it.locationConfirmed ? {} : { rackNo: prev.rackNo, shelfNo: prev.shelfNo, locationConfirmed: prev.locationConfirmed }),
       };
@@ -914,7 +960,7 @@ export function storeSummary(jobs: TrimsJob[], gatePasses: GatePass[], today: st
     due7: jobs.filter((j) => tnaState(j, today) === 'DUE_7').sort(byShipDate),
     shipToday: jobs.filter((j) => j.shipmentDate === today),
     receivedToday: jobs.filter((j) => j.items.some((it) => it.receivedQty > 0 && it.lastUpdated === today)),
-    issuedToday: gatePasses.filter((g) => localDay(new Date(g.issuedAt)) === today),
+    issuedToday: gatePasses.filter((g) => !g.cancelledAt && localDay(new Date(g.issuedAt)) === today),
   };
 }
 

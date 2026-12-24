@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Pencil } from 'lucide-react';
 import { Alert, Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
-import { inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { CHECKLIST, Facts, InHouseBadge, Place, QC, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
 
 interface Props {
@@ -24,10 +24,11 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
   const waiting = job.checklistStatus !== 'ACCEPTED';
-  const untouched = !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
+  // A list from merchandising is sent back, not deleted.
+  const untouched = !job.items.some((it) => it.checklistLineId) && !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
 
   const setStatus = async (status: 'ACCEPTED' | 'REVIEW_REQUESTED') => {
-    if (await update((d) => ({ ...d, jobs: d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)) }))) {
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks) }))) {
       notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist marked as sent back');
       setAsking(null);
     }

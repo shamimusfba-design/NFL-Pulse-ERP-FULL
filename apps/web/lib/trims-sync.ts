@@ -1,6 +1,6 @@
 // How the Trims Store on a screen and the store in the database are kept the same. Free of React and of the network.
+import { classifyTrimsCategory, roundQty } from './trims-workbook-parser';
 import { computeJobStatus, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
-import { roundQty } from './trims-workbook-parser';
 
 /** RESTORE replaces the whole store; IMPORT may raise received stock without a ledger line. */
 export type ChangeKind = 'CHANGE' | 'IMPORT' | 'RESTORE';
@@ -16,6 +16,7 @@ export interface StoreChange {
   racks: StoreRack[];
   gatePasses: GatePass[];
   movements: Movement[];
+  cancelledPasses: { no: string; reason: string }[];
 }
 
 /** Answer of GET and POST /trims/changes: what changed after the revision that was asked for. */
@@ -41,6 +42,7 @@ function wireItem(it: TrimsItem): WireItem {
     receivedQty: roundQty(it.receivedQty), deliveredQty: roundQty(it.deliveredQty), rackNo: it.rackNo, shelfNo: it.shelfNo,
     locationConfirmed: Boolean(it.locationConfirmed), qualityStatus: it.qualityStatus, failRemarks: it.failRemarks, supplierName: it.supplierName,
     lotBatchNo: it.lotBatchNo, lastUpdated: it.lastUpdated || undefined, stockEntry: it.stockEntry,
+    leftoverQty: roundQty(it.leftoverQty ?? 0), checklistLineId: it.checklistLineId,
   });
 }
 
@@ -57,6 +59,7 @@ const wireMovement = (m: Movement): Movement => clean({ id: m.id, at: m.at, day:
 const wirePass = (p: GatePass): GatePass => clean({
   no: p.no, jobNo: p.jobNo, buyer: p.buyer, styleNo: p.styleNo, sewingLine: p.sewingLine, issuedAt: p.issuedAt, receivedBy: p.receivedBy,
   lines: p.lines.map((l) => ({ itemId: l.itemId, itemName: l.itemName, qty: roundQty(l.qty), unit: l.unit, location: l.location })),
+  cancelledAt: p.cancelledAt, cancelledBy: p.cancelledBy, cancelReason: p.cancelReason,
 });
 const wireRack = (r: StoreRack): StoreRack => ({
   rackId: r.rackId, side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone,
@@ -67,7 +70,7 @@ function readJob(j: WireJob): TrimsJob {
   const job = clean({
     ...j,
     presentStatus: 'Checklist Due' as const,
-    items: j.items.map((it) => clean({ ...it, balanceQty: roundQty(Math.max(0, it.totalOrderQty - it.receivedQty)), deliveryBalance: roundQty(Math.max(0, it.receivedQty - it.deliveredQty)) })),
+    items: j.items.map((it) => clean({ ...it, category: it.category || classifyTrimsCategory(it.baseName ?? it.itemName), balanceQty: roundQty(Math.max(0, it.totalOrderQty - it.receivedQty)), deliveryBalance: roundQty(Math.max(0, it.receivedQty - it.deliveredQty)) })),
   });
   return { ...job, presentStatus: computeJobStatus(job) };
 }
@@ -76,11 +79,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** What `after` changed. null when nothing did. */
 export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind = 'CHANGE'): StoreChange | null {
-  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement) };
+  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement), cancelledPasses: [] };
   const jobs = new Map(before.jobs.map((j) => [j.id, j]));
   const racks = new Map(before.racks.map((r) => [r.rackId, r]));
   const kept = new Set(after.jobs.map((j) => j.id));
-  const passes = new Set(before.gatePasses.map((p) => p.no));
+  const passes = new Map(before.gatePasses.map((p) => [p.no, p]));
   const moves = new Set(before.movements.map((m) => m.id));
   const change: StoreChange = {
     kind,
@@ -94,6 +97,7 @@ export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind 
     racks: after.racks.filter((r) => { const old = racks.get(r.rackId); return old !== r && !(old && same(wireRack(old), wireRack(r))); }).map(wireRack),
     gatePasses: after.gatePasses.filter((p) => !passes.has(p.no)).map(wirePass),
     movements: after.movements.filter((m) => !moves.has(m.id)).map(wireMovement),
+    cancelledPasses: after.gatePasses.filter((p) => p.cancelledAt && passes.get(p.no)?.cancelledAt == null && passes.has(p.no)).map((p) => ({ no: p.no, reason: p.cancelReason ?? '' })),
   };
   return change.jobs.length + change.deletedJobIds.length + change.racks.length + change.gatePasses.length + change.movements.length > 0 ? change : null;
 }
