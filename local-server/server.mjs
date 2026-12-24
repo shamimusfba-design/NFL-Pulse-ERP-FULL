@@ -316,7 +316,8 @@ async function startApps(app, c) {
   await waitFor('web', `http://127.0.0.1:${c.webPort}/login`);
 }
 
-const addresses = (c) => [os.hostname(), ...Object.values(os.networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')).map((n) => n.address)].map((h) => `http://${h}:${c.webPort}`);
+// The addresses to type on other PCs. vEthernet is a virtual network inside this PC (Docker, WSL).
+const addresses = (c) => [os.hostname(), ...Object.entries(os.networkInterfaces()).filter(([name]) => !name.startsWith('vEthernet')).flatMap(([, list]) => list).filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')).map((n) => n.address)].map((h) => `http://${h}:${c.webPort}`);
 
 // ---------- run ----------
 async function runServer() {
