@@ -215,3 +215,11 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Machine colours: red when a batch of an earlier day is not dyed, amber when a card of today is not issued, green when issued or dyed.
 - "Late" is counted to the report date, or to the last entry when that is newer.
 - **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.
+
+## Orders: entry, POs, board (2026-12-24)
+- An order needs buyer, style number and, for every PO, number, pcs and CCD. Nothing is filled in for the user and an incomplete order is refused (`order.rules.ts`; the form checks the same in `lib/order-entry.ts`). The style quantity is the sum of its POs.
+- Colour × size may come later. When it is given it must be exactly the quantity, for the style or per PO; with a table for every PO, the style is their sum.
+- A buyer's file (PDF, Excel, CSV) is only read into the form (`POST /orders/import/preview`); the user checks it and saves with the same `POST /orders`. What the file does not say stays empty. The same file, or the same PO of the same style and buyer, is refused.
+- Job numbers are one running number. The next one starts after the highest job in the system, imported jobs included. A repeat is the same number with the next lot (2nd, 3rd).
+- POs are added, changed or cancelled in the job panel with a reason (`PUT /orders/styles/:id/pos`); the history stays. A PO cannot go below its production lots, nor the style below the shipped pieces. A new quantity also changes the fabric need of the CAD step and the trims that are not ordered yet, and gives CAD a re-check task; a new first CCD gives Planning a T&A task. The trims store gets the list again.
+- The board counts "still to ship" jobs in the work lists (45 days or less and not in production, lab dip, trims, missing data). Jobs whose ship date has passed are counted apart. A job is shipped at 97%.

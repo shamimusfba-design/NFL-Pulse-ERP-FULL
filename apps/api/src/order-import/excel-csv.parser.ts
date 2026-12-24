@@ -162,18 +162,22 @@ export class ExcelCsvParser {
     if (headerRowIdx === -1) return;
 
     // 2. Parse data rows
+    let lastStyle = '', lastPo = '';
+    const missing = new Set<string>();
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r];
       if (!row || !row.length) continue;
 
-      const styleNo = normalizeSpace(String(this.getColVal(row, colIndices.style) || sheetName || 'STYLE-1'));
-      if (!styleNo || /^total/i.test(styleNo)) continue;
-
-      const poNo = normalizeSpace(String(this.getColVal(row, colIndices.po) || `PO-${styleNo}`));
+      const cell = (idx?: number) => normalizeSpace(String(this.getColVal(row, idx) ?? ''));
+      if ([colIndices.style, colIndices.po, colIndices.color, 0].some((i) => /^(grand|sub)?[ -]?total/i.test(cell(i)))) continue;
+      // In a merged cell only the first row has the style or the PO; the rows below belong to it.
+      const newStyle = cell(colIndices.style), styleNo = newStyle || lastStyle, poNo = cell(colIndices.po) || (newStyle && newStyle !== lastStyle ? '' : lastPo);
+      if (!styleNo && !poNo && !cell(colIndices.color)) continue;
+      lastStyle = styleNo; lastPo = poNo;
       const description = normalizeSpace(String(this.getColVal(row, colIndices.description) || ''));
       const season = normalizeSpace(String(this.getColVal(row, colIndices.season) || ''));
       const collection = normalizeSpace(String(this.getColVal(row, colIndices.collection) || ''));
-      const colorName = normalizeSpace(String(this.getColVal(row, colIndices.color) || 'STANDARD'));
+      const colorName = normalizeSpace(String(this.getColVal(row, colIndices.color) || ''));
       const colorCode = normalizeSpace(String(this.getColVal(row, colIndices.colorCode) || ''));
       const destination = normalizeSpace(String(this.getColVal(row, colIndices.destination) || ''));
       const dateVal = this.getColVal(row, colIndices.date);
@@ -190,7 +194,7 @@ export class ExcelCsvParser {
           }
         }
       } else if (colIndices.size !== undefined && colIndices.qty !== undefined) {
-        const sizeName = normalizeSpace(String(row[colIndices.size] || 'M')).toUpperCase();
+        const sizeName = normalizeSpace(String(row[colIndices.size] || '')).toUpperCase();
         const singleQty = toInt(String(row[colIndices.qty] || '0'));
         if (singleQty > 0) {
           sizeBreakdown.push({ size: sizeName, qty: singleQty });
@@ -239,16 +243,17 @@ export class ExcelCsvParser {
       }
 
       // Add to reference colors
-      const colorSizes = sizeBreakdown.length ? sizeBreakdown : [{ size: 'M', qty: effectiveQty }];
-      refEntry.colors.push({
+      if (!styleNo) missing.add('style number'); if (!poNo) missing.add('PO number'); if (!deliveryDate) missing.add('CCD'); if (!colorName) missing.add('colour'); if (!sizeBreakdown.length) missing.add('size');
+      if (colorName && sizeBreakdown.length) refEntry.colors.push({
         color: colorName,
         colorCode: colorCode || undefined,
         totalQty: effectiveQty,
-        sizes: colorSizes
+        sizes: sizeBreakdown
       });
       refEntry.totalQty += effectiveQty;
       styleEntry.totalQty += effectiveQty;
     }
+    if (missing.size) warnings.push(`${sheetName}: some rows have no ${[...missing].join(', ')}`);
   }
 
   private mapHeaderColumns(headers: string[]): Record<string, number> {

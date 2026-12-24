@@ -75,8 +75,10 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'],
     subItems: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Entry', href: '/modules/order-entry' },
       { name: 'Order Workflow', href: '/order-workflow' },
       { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
+      { name: 'Production Lots', href: '/modules/production-lots' },
       { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ]
   },

@@ -17,7 +17,7 @@ export class UtgParser implements BuyerPoParser {
     const itemMatch = text.match(/^\s*Item No\.\s+(\S+)\s+(.+?)\s*$/mi);
     const itemNo = normalizeSpace(itemMatch?.[1] || '');
     const styleDescription = normalizeSpace(itemMatch?.[2] || '');
-    const styleNo = itemNo || orderNo || productionCardNo || 'UNKNOWN_STYLE';
+    const styleNo = itemNo || orderNo || productionCardNo || '';
     const tariffNo = normalizeSpace(text.match(/^\s*Tariff No\.\s+([^\s]+)/mi)?.[1] || '');
     const plannedStart = parseDateToIso(text.match(/Planned Start\s+([0-9.\/-]+)/i)?.[1]);
     const plannedEnd = parseDateToIso(text.match(/Planned End\s+([0-9.\/-]+)/i)?.[1]);

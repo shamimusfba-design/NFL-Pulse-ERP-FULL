@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
+import { sumBreakdowns } from '../order.rules';
 import { isDay } from '../production/production.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { draftPlan, finishCad, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
@@ -34,7 +35,7 @@ class MerchFieldsDto {
   @IsOptional() @IsString() @MaxLength(500) imageUrl?: string;
 }
 class AssignDto { @IsArray() @ArrayNotEmpty() @IsString({ each: true }) styleIds!: string[]; @IsString() merchandiserId!: string; }
-class BreakdownDto { @IsArray() @ArrayMaxSize(1000) rows!: Array<{ color: string; colorCode?: string; size: string; qty: number }>; }
+class BreakdownDto { @IsArray() @ArrayMaxSize(1000) rows!: Array<{ color: string; colorCode?: string; size: string; qty: number }>; /** colour and size of one PO instead of the whole job */ @IsOptional() @IsString() poId?: string; }
 class ChecklistDto { @IsArray() lines!: Array<{ id?: string; name: string; spec?: string; unit?: string; perPc: number; wastePct?: number }>; }
 class LineOrderDto { @IsIn(['NOT_ORDERED', 'ORDERED']) status!: string; }
 
@@ -60,10 +61,11 @@ export class BulkMerchController {
     if (q) where.AND.push({ OR: [{ styleNo: { contains: q, mode: 'insensitive' } }, { order: { jobNo: { contains: q, mode: 'insensitive' } } }] });
     const rows = await this.prisma.style.findMany({
       where, orderBy: { order: { createdAt: 'desc' } },
-      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true } } } } },
+      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-    const store = await readStore(this.prisma, rows);
+    const [store, sent] = await Promise.all([readStore(this.prisma, rows), this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SHIP' }, _sum: { qty: true } })]);
+    const shipped = new Map(sent.map((x) => [x.styleId, x._sum.qty || 0]));
     const out = rows.map((s) => {
       const steps = stepMapOf(s.merchSteps);
       const ship = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
@@ -71,7 +73,7 @@ export class BulkMerchController {
       const fob = fobOf(s);
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
+        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: shipped.get(s.id) || 0, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
@@ -110,9 +112,26 @@ export class BulkMerchController {
     const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Colour and size');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      let rows; try { rows = cleanBreakdown(dto.rows, s.quantity); } catch (e: any) { throw new BadRequestException(e.message); }
+      const po = dto.poId ? s.purchaseOrders.find((p) => p.id === dto.poId) : null;
+      if (dto.poId && !po) throw new BadRequestException('This PO is not in the job any more');
+      let given; try { given = cleanBreakdown(dto.rows, po ? po.totalQty : s.quantity); } catch (e: any) { throw new BadRequestException(e.message); }
       const lots = await tx.productionLot.count({ where: { styleId: id, status: { not: 'CANCELLED' } } });
       if (lots) throw new BadRequestException('This job has production lots. Cancel the lots before changing colour and size');
+      // Barcodes from the buyer's file stay with their colour and size.
+      const codes = new Map([...s.breakdowns, ...(po?.breakdowns || [])].filter((b) => b.ean).map((b) => [`${b.color}|${b.size}`.toLowerCase(), b.ean!]));
+      given = given.map((r) => { const ean = r.ean || codes.get(`${r.color}|${r.size}`.toLowerCase()); return ean ? { ...r, ean } : r; });
+      // The table of the job is the sum of its POs once every PO has its own.
+      const own = s.purchaseOrders.map((p) => ({ id: p.id, breakdowns: p.id === po?.id ? given : p.breakdowns.map(({ color, colorCode, size, qty, ean }) => ({ color, colorCode, size, qty, ...(ean ? { ean } : {}) })) }));
+      const sum = po ? sumBreakdowns(own) : given, rows = sum.length ? sum : null;
+      const setPo = async (id: string, list: typeof given) => { await tx.purchaseOrderBreakdown.deleteMany({ where: { purchaseOrderId: id } }); await tx.purchaseOrderBreakdown.createMany({ data: list.map((r) => ({ ...r, purchaseOrderId: id })) }); };
+      if (po) await setPo(po.id, given);
+      else if (own.length === 1) await setPo(own[0].id, given);
+      else {
+        // A new table of the whole job takes away the PO tables that no longer add up to it.
+        const text = (l: typeof given) => l.filter((r) => r.qty).map((r) => `${r.color}|${r.size}|${r.qty}`.toLowerCase()).sort().join();
+        if (text(sumBreakdowns(own)) !== text(given)) await tx.purchaseOrderBreakdown.deleteMany({ where: { purchaseOrder: { styleId: id } } });
+      }
+      if (!rows) { await audit(tx, a, 'MERCH_BREAKDOWN', 'STYLE', id, null, { po: po!.poNumber, rows: given.map((r) => [r.color, r.size, r.qty]) }); return { colors: 0, rows: given.length }; }
       const keep = new Set(rows.map((r) => r.color)), gone = [...new Set(s.breakdowns.map((b) => b.color))].filter((c) => !keep.has(c));
       const used = gone.length ? await tx.productionEntry.findFirst({ where: { styleId: id, color: { in: gone } }, select: { color: true } }) : null;
       if (used) throw new BadRequestException(`${used.color} already has production entries and must stay`);

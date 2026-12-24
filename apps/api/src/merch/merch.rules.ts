@@ -122,7 +122,7 @@ export function checklistInHouse(lines: Array<{ orderStatus: string; requiredQty
 }
 
 // ---------- colour × size ----------
-export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number };
+export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number; ean?: string | null };
 /** Checks a colour × size table against the order qty and drops empty cells. */
 export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): BreakdownRow[] {
   const seen = new Set<string>(), out: BreakdownRow[] = [], spelling = new Map<string, string>();
@@ -133,7 +133,7 @@ export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): Breakdow
     if (!Number.isInteger(qty) || qty < 0) throw new Error(`${typed} ${size}: quantity must be a whole number`);
     const low = typed.toLowerCase(), color = spelling.get(low) || typed, key = `${low}|${size}`; spelling.set(low, color);
     if (seen.has(key)) throw new Error(`${color} ${size} is written twice`);
-    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty });
+    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty, ...(r.ean ? { ean: r.ean } : {}) });
   }
   const total = out.reduce((a, r) => a + r.qty, 0);
   if (!out.length) throw new Error('Enter the colour and size quantities');

@@ -10,7 +10,6 @@ import { PrismaClient } from '@prisma/client';
 import { OrdersController } from '../orders';
 import { CadController } from '../cad';
 import { PlanningController } from '../planning';
-import { persistImportedOrder } from '../order-import/order-import.persist';
 import { ProductionController } from '../production/production.controller';
 import { PlanningApprovalsController } from '../planning-approvals/planning-approvals.controller';
 import { BulkMerchController } from './bulk-merch.controller';
@@ -119,10 +118,8 @@ test('a PO without samples gets its own row; it can be joined to the sampled sty
 
 test('an imported PO opens the same work; the T&A saved in its own screen is the T&A of the workflow; a returned sample order is sent again', { skip: !RUN, timeout: 60000 }, async () => {
   const buyer = await db.buyer.findFirst({ where: { code: `ONL${tag}` } }), styleNo = `I${tag}`;
-  const colors2 = [{ color: 'Blue', totalQty: 100, sizes: [{ size: 'M', qty: 100 }] }];
-  await persistImportedOrder({ prisma: db, buyerId: buyer.id, userId: U.merch.id, merchandiserId: U.merch.id, approveNeedReview: true, preview: {
-    parserFamily: 'BESTSELLER', parserVersion: '1', sourceFileName: 'po.pdf', warnings: [], validation: { status: 'VALIDATED', checks: [] },
-    styles: [{ styleNo, totalQty: 100, colors: colors2, orderReferences: [{ reference: `R${tag}`, referenceType: 'PO', totalQty: 100, ccd: later(80), colors: colors2 }] }] } });
+  const blue = [{ color: 'Blue', size: 'M', qty: 100 }];
+  await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', source: { fileName: 'po.pdf', parserFamily: 'BESTSELLER' }, styles: [{ styleNo, quantity: 100, breakdowns: [], pos: [{ poNumber: `R${tag}`, totalQty: 100, ccd: later(80), breakdowns: blue }] }] }, as('merch'));
   const s = await db.style.findFirst({ where: { styleNo }, include: { order: true } });
   assert.deepEqual((await db.task.findMany({ where: { orderId: s.orderId, status: 'PENDING' } })).map((t) => t.ownerRoleCode).sort(), ['CAD', 'IE', 'MERCH_BULK']);
 

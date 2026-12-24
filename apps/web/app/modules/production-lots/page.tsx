@@ -25,7 +25,7 @@ function matrix(rows:AllocationRow[]){
 function ReferenceSizeMatrix({rows}:{rows:any[]}){
   const normalized=(rows||[]).map((r:any)=>({purchaseOrderId:r.purchaseOrderId||'',color:r.color,colorCode:r.colorCode,size:r.size,qty:Number(r.qty||0),remainingQty:Number(r.remainingQty??r.qty??0),reference:''}));
   const m=matrix(normalized);
-  if(!m.colors.length)return <div className="muted" style={{marginTop:6,fontSize:12}}>No size-wise breakdown stored.</div>;
+  if(!m.colors.length)return <div className="muted" style={{marginTop:6,fontSize:12}}>No colour and size yet</div>;
   return <div className="wide-table-wrap" style={{marginTop:8}}><table className="table lot-matrix compact-matrix"><thead><tr><th>Color</th>{m.sizes.map(s=><th key={s}>{s}</th>)}<th>Total</th></tr></thead><tbody>{m.colors.map(c=><tr key={`${c.color}-${c.colorCode||''}`}><td>{c.colorCode?`${c.colorCode} · `:''}{c.color}</td>{m.sizes.map(size=><td key={size}>{n(c.sizes[size]||0)}</td>)}<td><strong>{n(c.totalQty)}</strong></td></tr>)}</tbody></table></div>;
 }
 
@@ -69,14 +69,13 @@ export default function ProductionLotsPage(){
   }
   async function setStatus(lot:any,status:string){if(!canEdit){setMessage('Read-only view. Merchandising controls Production Lot status.');return;}try{await api(`/production-lots/${lot.id}/status`,{method:'PATCH',body:JSON.stringify({status})});setMessage(`${lot.code} → ${status}`);await refresh();}catch(e:any){setMessage(e.message)}}
 
-  return <Shell title="PO / Market Production Lots" eyebrow="Merchandising · Group 1 order foundation">
-    <section className="module-hero lot-hero"><div><span className="status-pill">Group 1 · Live</span><h2>Select shipment scope before Planning / IE / Cutting</h2></div><div className="module-actions">{canEdit&&<a className="btn btn-secondary" href="/orders/new">Order Entry / Import</a>}{canEdit&&<a className="btn btn-secondary" href="/modules/forms-print">Company Forms</a>}{!canEdit&&<span className="status-pill neutral">Read-only scope view</span>}</div></section>
+  return <Shell title="Production Lots">
     {message&&<div className="notice">{message}</div>}
     <div className="lot-layout">
       <aside className="card lot-jobs"><div className="panel-title">Jobs / Styles</div><input className="form-control" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search Job, Style, Buyer"/><div className="lot-job-list">{visible.map((r:any)=><button key={r.style.id} className={`lot-job ${selectedStyle?.style.id===r.style.id?'active':''}`} onClick={()=>openStyle(r)}><strong>{displayJobNo(r.order.jobNo,r.order.buyer)}</strong><span>{r.style.styleNo}</span><small>{r.order.buyer?.name} · {n(r.style.quantity)} pcs</small></button>)}</div></aside>
       <main className="lot-main">
-        {!selectedStyle&&<div className="card empty-state"><strong>Select a Job / Style</strong><span>Then choose PO / Market references and build a production lot.</span></div>}
-        {loading&&<div className="card">Loading allocation position…</div>}
+        {!selectedStyle&&<div className="card empty-state"><strong>Select a job</strong></div>}
+        {loading&&<div className="card">Loading…</div>}
         {overview&&!loading&&<>
           <section className="card"><div className="lot-summary-head"><div><div className="eyebrow">{overview.style.buyer?.name} · {overview.style.jobNo}</div><h3>{overview.style.styleNo} — {overview.style.itemDescription||'Style'}</h3></div><div className="lot-kpis"><div><span>Style Qty</span><strong>{n(overview.style.quantity)}</strong></div><div><span>Allocated</span><strong>{n(overview.allocatedQty)}</strong></div><div><span>Remaining</span><strong>{n(overview.remainingQty)}</strong></div></div></div></section>
 

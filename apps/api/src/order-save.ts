@@ -1,0 +1,74 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { resolveJobNumber } from './job-number';
+import { Actor, audit, ensureWorkflow, Tx, toJson } from './merch/merch.common';
+import { cleanOrder, fabricFor, StyleInput, trimsFor } from './order.rules';
+import { PrismaService } from './prisma.service';
+
+export type OrderSource = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: Record<string, unknown> };
+type NewOrder = { buyerId: string; merchandiserId?: string; jobType?: 'NEW' | 'REPEAT'; repeatBaseJobNo?: string; repeatLotNo?: string; styles: StyleInput[]; /** the buyer's file, when the order came from one */ source?: OrderSource };
+const date = (v?: string) => (v ? new Date(v) : undefined);
+
+/** Saves an order, typed or read from the buyer's file: job number, styles, POs, colour × size, and the first tasks of CAD and IE. */
+export async function saveOrder(prisma: PrismaService, a: Actor, dto: NewOrder) {
+  let styles: StyleInput[]; try { styles = cleanOrder(dto.styles); } catch (e: any) { throw new BadRequestException(e.message); }
+  return prisma.$transaction(async (tx) => {
+    // Customer orders are received in NFL's name. Which factory sews them is decided in Planning.
+    const [factory, buyer] = await Promise.all([tx.factory.findUnique({ where: { code: 'NFL' } }), tx.buyer.findUnique({ where: { id: dto.buyerId } })]);
+    if (!factory) throw new BadRequestException('NFL factory master is missing');
+    if (!buyer) throw new BadRequestException('Select the buyer');
+    if (dto.merchandiserId && !(await tx.user.count({ where: { id: dto.merchandiserId, active: true } }))) throw new BadRequestException('Select an active merchandiser');
+    if (dto.source?.fileSha256) {
+      const file = await tx.order.findFirst({ where: { buyerId: buyer.id, source: 'IMPORT', sourceMetadata: { path: ['sourceFileSha256'], equals: dto.source.fileSha256 } }, select: { jobNo: true } });
+      if (file) throw new BadRequestException(`This file is already job ${file.jobNo}`);
+    }
+    // The same PO of the same style is never two jobs. Markets and collections are names that come back every season.
+    for (const s of styles) for (const p of s.pos.filter((x) => (x.referenceType || 'PO') === 'PO')) {
+      const old = await tx.purchaseOrder.findFirst({ where: { poNumber: { equals: p.poNumber, mode: 'insensitive' }, referenceType: 'PO', style: { styleNo: { equals: s.styleNo, mode: 'insensitive' }, order: { buyer: { name: buyer.name } } } }, select: { style: { select: { order: { select: { jobNo: true } } } } } });
+      if (old) throw new BadRequestException(`PO ${p.poNumber} of style ${s.styleNo} is already in job ${old.style.order.jobNo}`);
+    }
+    const job = await resolveJobNumber(tx, factory.id, dto, buyer.code || buyer.name), totalQty = styles.reduce((n, s) => n + s.quantity, 0);
+    const order = await tx.order.create({
+      data: {
+        jobNo: job.jobNo, factoryId: factory.id, buyerId: buyer.id, merchandiserId: dto.merchandiserId || null, source: dto.source ? 'IMPORT' : 'MANUAL', totalQty, createdById: a.id,
+        sourceMetadata: toJson({ jobType: job.jobType, baseJobNo: job.baseJobNo, lotNo: job.lotNo, buyerShortCode: job.buyerShortCode, ...(dto.source ? { sourceFileName: dto.source.fileName, sourceFileSha256: dto.source.fileSha256, parserFamily: dto.source.parserFamily, parserVersion: dto.source.parserVersion, warnings: dto.source.warnings, sourceMetadata: dto.source.metadata } : {}) }),
+        styles: {
+          create: styles.map((s) => ({
+            styleNo: s.styleNo, itemDescription: s.itemDescription, quantity: s.quantity, collection: s.collection, season: s.season, imageUrl: s.itemImageUrl || null, fob: s.fobPrice || null,
+            sourceMetadata: toJson({ ...s.metadata, itemImageUrl: s.itemImageUrl || null, fobPrice: s.fobPrice ?? null }),
+            breakdowns: { create: s.breakdowns },
+            purchaseOrders: { create: s.pos.map((p) => ({ poNumber: p.poNumber, referenceType: p.referenceType || 'PO', totalQty: p.totalQty, ccd: date(p.ccd), shipmentDate: date(p.shipmentDate || p.ccd), cancelDate: date(p.cancelDate), destination: p.destination, market: p.market, ...(p.metadata ? { sourceMetadata: toJson(p.metadata) } : {}), breakdowns: { create: p.breakdowns || [] } })) },
+          })),
+        },
+      },
+      include: { buyer: true, factory: true, styles: { include: { breakdowns: true, purchaseOrders: { include: { breakdowns: true } } } } },
+    });
+    const [ie, cad] = await Promise.all(['IE', 'CAD'].map((code) => tx.user.findFirst({ where: { active: true, roles: { some: { role: { code } } } } })));
+    await tx.task.createMany({ data: [
+      ...order.styles.map((s) => ({ title: `Complete IE / Operation Bulletin for ${job.jobNo} / ${s.styleNo}`, module: 'IE', entityType: 'STYLE', entityId: s.id, orderId: order.id, ownerUserId: ie?.id, ownerRoleCode: 'IE', priority: 'HIGH' as const })),
+      { title: `CAD consumption required for ${job.jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cad?.id, ownerRoleCode: 'CAD', priority: 'HIGH' as const },
+    ] });
+    for (const s of order.styles) await ensureWorkflow(tx, a, { ...s, order, merchSteps: [] }, true);
+    await audit(tx, a, dto.source ? 'ORDER_IMPORTED' : 'ORDER_CREATED', 'ORDER', order.id, null, { jobNo: job.jobNo, totalQty, jobType: job.jobType, file: dto.source?.fileName });
+    return order;
+  }, { timeout: 30_000 });
+}
+
+type Revised = Prisma.StyleGetPayload<{ include: { order: true; breakdowns: true; purchaseOrders: true; merchSteps: true; trimsChecklist: { include: { lines: true } } } }>;
+/** A new quantity of a style: history, order total, fabric and trims that follow the quantity, and a re-check by CAD. */
+export async function reviseQty(tx: Tx, a: Actor, s: Revised, qty: number, reason: string, poTotal: number) {
+  const breakdownTotal = s.breakdowns.reduce((n, r) => n + r.qty, 0), meta = (s.sourceMetadata || {}) as Record<string, any>, at = new Date().toISOString();
+  const revision = { oldQuantity: s.quantity, newQuantity: qty, reason, breakdownTotalAtRevision: breakdownTotal, poTotalAtRevision: poTotal, detailsAligned: (!breakdownTotal || breakdownTotal === qty) && poTotal === qty, revisedByUserId: a.id, revisedByName: a.name, revisedAt: at };
+  await tx.style.update({ where: { id: s.id }, data: { quantity: qty, sourceMetadata: toJson({ ...meta, qtyRevisionHistory: [...(Array.isArray(meta.qtyRevisionHistory) ? meta.qtyRevisionHistory : []), revision], qtyRevisionReviewRequired: !revision.detailsAligned, qtyRevisionLastAt: at }) } });
+  const all = await tx.style.aggregate({ where: { orderId: s.orderId }, _sum: { quantity: true } });
+  await tx.order.update({ where: { id: s.orderId }, data: { totalQty: all._sum.quantity || 0 } });
+  const cadStep = s.merchSteps.find((m) => m.step === 'CAD'), finishKg = fabricFor((cadStep?.data as any)?.parts, qty);
+  if (cadStep && finishKg !== null) await tx.merchStep.update({ where: { id: cadStep.id }, data: { data: toJson({ ...(cadStep.data as object), finishKg }) } });
+  const lines = s.trimsChecklist?.lines || [];
+  for (const l of lines.filter((x) => x.orderStatus !== 'ORDERED')) await tx.trimsChecklistLine.update({ where: { id: l.id }, data: { requiredQty: trimsFor(l, qty) } });
+  const cad = await tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }), name = `${s.order.jobNo} / ${s.styleNo} (${s.quantity} → ${qty})`, base = { entityType: 'STYLE', entityId: s.id, orderId: s.orderId, priority: 'HIGH' as const };
+  await tx.task.create({ data: { ...base, title: `CAD consumption re-check: ${name}`, module: 'CAD', ownerUserId: cad?.id, ownerRoleCode: 'CAD' } });
+  if (lines.some((l) => l.orderStatus === 'ORDERED')) await tx.task.create({ data: { ...base, title: `Trims already ordered, check the quantity: ${name}`, module: 'MERCHANDISING', ownerUserId: s.order.merchandiserId, ownerRoleCode: 'MERCH_BULK' } });
+  await audit(tx, a, 'ORDER_QTY_REVISED', 'STYLE', s.id, { quantity: s.quantity, breakdownTotal, poTotal }, revision);
+  return revision;
+}

@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { useJobFilter } from '../planning/parts';
+import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { JobWorkflowPanel, STEP_KEYS, STEP_LABEL } from './JobWorkflowPanel';
@@ -45,7 +46,7 @@ function List({ mode }: { mode: 'orders' | 'approvals' }) {
   const groups = useMemo(() => { const m = new Map<string, { jobs: number; qty: number }>(); for (const r of f.shown) { const g = m.get(r.stage) || { jobs: 0, qty: 0 }; g.jobs += 1; g.qty += r.qty; m.set(r.stage, g); } return [...m]; }, [f.shown]);
   const shown = group ? f.shown.filter((r) => r.stage === group) : f.shown;
   const close = useCallback(() => setOpen(null), []);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDhaka();
 
   const columns: GridColumn<Row>[] = [
     { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) },
