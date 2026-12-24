@@ -153,10 +153,14 @@ function prepareDatabase(app, c) {
   fs.writeFileSync(prepared, app.id);
 }
 
-/** Master data, logins and the factory's own report files. Runs once on a new server; every step can be repeated safely. */
+/** Master data, logins and the factory's own report files on a new server; only new logins on an update. */
 function firstData(app, c) {
   const done = path.join(DATA, 'first-data.txt');
-  if (fs.existsSync(done)) return;
+  if (fs.existsSync(done)) {
+    // A new version can bring logins for a new department. Accounts that exist are not changed.
+    must('Adding new logins', inApi(app, c, [npmBin(app, 'tsx'), 'prisma/seed.ts'], { SEED_ACCOUNTS_ONLY: '1', SEED_PASSWORDS_FILE: FIRST_LOGIN }));
+    return;
+  }
   if (!fs.existsSync(FIRST_LOGIN)) fs.writeFileSync(FIRST_LOGIN, 'NFL ERP - first passwords. Keep this file private.\r\n\r\n', { mode: 0o600 });
   for (const step of ['seed', 'reference-values-seed', 'master-cleanup', 'gantt-sept-nov-seed', 'dyeing-report-seed', 'reuse-stock-seed', 'stores-seed']) {
     log(`Loading first data: ${step}`);

@@ -71,6 +71,9 @@ async function main() {
     });
   }
 
+  // SEED_ACCOUNTS_ONLY=1 (an update of the local server): add new roles and logins, leave the factory's master data as it is.
+  if (process.env.SEED_ACCOUNTS_ONLY === '1') { console.log('Accounts are up to date.'); return; }
+
   const nfl = await prisma.factory.upsert({ where: { code: 'NFL' }, update: { name: 'Northern Fashions Limited', active: true }, create: { code: 'NFL', name: 'Northern Fashions Limited' } });
   const ncl = await prisma.factory.upsert({ where: { code: 'NCL' }, update: { name: 'Northern Clothing Limited', active: true }, create: { code: 'NCL', name: 'Northern Clothing Limited' } });
 

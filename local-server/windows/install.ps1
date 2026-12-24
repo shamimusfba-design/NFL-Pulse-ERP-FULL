@@ -158,13 +158,13 @@ try {
   Copy-Item (Join-Path $app 'local-server\windows\tools.ps1') $ErpRoot -Force
   foreach ($tool in 'BACKUP-NOW', 'RESTORE-BACKUP', 'RESET-ADMIN-PASSWORD', 'STATUS') { Copy-Item (Join-Path $app 'local-server\windows\tool.bat') (Join-Path $ErpRoot "$tool.bat") -Force }
   Set-Content $current $id -NoNewline -Encoding ASCII
+  # Written here once: the server account may not create files in the main folder itself.
+  $login = Join-Path $ErpRoot 'FIRST-LOGIN.txt'
+  if (-not (Test-Path $login)) {
+    Set-Content $login "NFL ERP - first passwords. Keep this file private.`r`n" -Encoding ASCII
+    Native 'Setting file rights' { icacls $login /grant "*${ServiceSid}:M" /Q | Out-Null }
+  }
   if (-not $update) {
-    # Written here once: the server account may not create files in the main folder itself.
-    $login = Join-Path $ErpRoot 'FIRST-LOGIN.txt'
-    if (-not (Test-Path $login)) {
-      Set-Content $login "NFL ERP - first passwords. Keep this file private.`r`n" -Encoding ASCII
-      Native 'Setting file rights' { icacls $login /grant "*${ServiceSid}:M" /Q | Out-Null }
-    }
     # A second disk, when there is one, gets a copy of every backup.
     $config = Join-Path $ErpRoot 'data\config.json'
     if (-not (Test-Path $config)) {
