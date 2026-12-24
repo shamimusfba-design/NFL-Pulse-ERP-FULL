@@ -27,6 +27,7 @@ const knittingExecution = knittingExecutionMasterRaw as any;
 // Set NEST_API_URL when the API does not run on this machine at the default port.
 const NEST_PREFIXES = [
   'auth',
+  'accounts',
   'production',
   'orders',
   'masters',

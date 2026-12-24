@@ -46,6 +46,15 @@ export class ManagementController {
     return out;
   }
 
+  /** How much of the dyed fabric a job needs has reached cutting, in %, by style. Jobs without a dyeing line are left out. */
+  async fabricByStyle() {
+    const ent = await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } });
+    const [fabric, styles] = await Promise.all([this.fabricByJob((ent?.data as any) || {}), this.prisma.style.findMany({ select: { id: true, order: { select: { jobNo: true } } } })]);
+    const out = new Map<string, number>();
+    for (const s of styles) { const f = fabric.get(jobKey(s.order.jobNo)); if (f?.required) out.set(s.id, Math.min(100, Math.round((f.delivered / f.required) * 100))); }
+    return out;
+  }
+
   private async totals(styleId?: string) {
     const rows = await this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: styleId ? { styleId } : {}, _sum: { qty: true, rejectQty: true } });
     const out = new Map<string, Map<string, Totals>>();

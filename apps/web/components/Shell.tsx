@@ -62,8 +62,8 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'quality', name: 'Garments Quality', href: '/quality', matchPrefixes: ['/quality', '/modules/garment-quality', '/modules/quality-history'] },
   { id: 'ie', name: 'Industrial & Production Engineering', href: '/modules/ie-overview', matchPrefixes: ['/modules/ie-overview', '/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-reports'] },
   { id: 'mis-it', name: 'MIS & IT', href: '/modules/mis-it', matchPrefixes: ['/modules/mis-it', '/floor-display', '/modules/reports', '/modules/data-import', '/modules/maintenance'] },
-  { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access'] },
-  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'] },
+  { id: 'admin-access', name: 'Admin Access Control', href: '/modules/admin-access', matchPrefixes: ['/modules/admin-access', '/modules/masters'] },
+  { id: 'hr-compliance', name: 'HR Admin & Compliance', href: '/modules/hr-admin-compliance', matchPrefixes: ['/modules/hr-admin-compliance'] },
 ];
 
 // Global Department Top Sub-Navigation configuration
@@ -156,7 +156,8 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     matchPrefixes: ['/modules/cutting'],
     subItems: [
       { name: 'Entry & Balance', href: '/modules/cutting/entry' },
-      { name: 'Cutting Sheet', href: '/modules/cutting' },
+      { name: 'Cutting Plan', href: '/modules/cutting' },
+      { name: 'Lay Plan', href: '/modules/cutting/lay' },
     ]
   },
   {
@@ -204,22 +205,17 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
   {
     deptId: 'admin-access',
     deptName: 'Admin Access Control',
-    matchPrefixes: ['/modules/admin-access'],
+    matchPrefixes: ['/modules/admin-access', '/modules/masters'],
     subItems: [
-      { name: 'Access Overview', href: '/modules/admin-access' },
-      { name: 'Role & User Permissions', href: '/modules/admin-access' },
-      { name: 'Audit Logs', href: '/modules/admin-access' },
+      { name: 'Users', href: '/modules/admin-access' },
+      { name: 'Masters', href: '/modules/masters' },
     ]
   },
   {
     deptId: 'hr-compliance',
     deptName: 'HR Admin & Compliance',
-    matchPrefixes: ['/modules/hr-admin-compliance', '/modules/administration', '/modules/masters'],
-    subItems: [
-      { name: 'Overview', href: '/modules/hr-admin-compliance' },
-      { name: 'Users & Permissions', href: '/modules/administration' },
-      { name: 'Masters & Config', href: '/modules/masters' },
-    ]
+    matchPrefixes: ['/modules/hr-admin-compliance'],
+    subItems: []
   }
 ];
 

@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
       { source: '/greige-store', destination: '/modules/greige-store', permanent: false },
       { source: '/finished-fabric', destination: '/modules/finished-fabric', permanent: false },
       { source: '/dyeing', destination: '/modules/dyeing', permanent: false },
+      { source: '/modules/administration', destination: '/modules/admin-access', permanent: false },
+      { source: '/modules/lab', destination: '/modules/testing-lab/entry', permanent: false },
     ];
   },
 };

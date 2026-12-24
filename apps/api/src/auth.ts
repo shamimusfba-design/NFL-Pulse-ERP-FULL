@@ -10,6 +10,8 @@ export class LoginDto {
   @IsString() @MinLength(8) password!: string;
 }
 
+export class ForgotDto { @IsEmail() email!: string; }
+
 export class RefreshDto {
   @IsString() refreshToken!: string;
 }
@@ -48,6 +50,16 @@ export class AuthService {
   async logout(token: string) {
     await this.prisma.refreshToken.updateMany({ where: { tokenHash: hash(token), revokedAt: null }, data: { revokedAt: new Date() } });
     return { ok: true };
+  }
+
+  /** Puts "reset the password" on the administrator's task list. The answer never tells whether the account exists. */
+  async forgot(email: string) {
+    const user = await this.prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    if (user?.active) {
+      const open = await this.prisma.task.findFirst({ where: { module: 'ACCOUNTS', entityId: user.id, status: { in: ['PENDING', 'IN_PROGRESS'] } } });
+      if (!open) await this.prisma.task.create({ data: { title: `Reset password: ${user.name}`, module: 'ACCOUNTS', entityType: 'USER', entityId: user.id, ownerRoleCode: 'ADMIN' } });
+    }
+    return { sent: true };
   }
 
   private async issue(user: { id: string; email: string; name: string; roles: Array<{ role: { code: string } }> }) {
@@ -100,6 +112,7 @@ export class AuthController {
   constructor(private auth: AuthService) {}
   @Post('login') login(@Body() dto: LoginDto) { return this.auth.login(dto); }
   @Post('refresh') refresh(@Body() dto: RefreshDto) { return this.auth.refresh(dto.refreshToken); }
+  @Post('forgot') forgot(@Body() dto: ForgotDto) { return this.auth.forgot(dto.email); }
   @Post('logout') logout(@Body() dto: RefreshDto) { return this.auth.logout(dto.refreshToken); }
   @Get('me') @UseGuards(JwtAuthGuard) me(@Req() req: any) { return { user: req.user }; }
 }

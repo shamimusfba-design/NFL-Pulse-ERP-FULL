@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
+import { isDay } from '../production/production.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { draftPlan, finishCad, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { checklistInHouse, checklistRequiredQty, finishFabricKg, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
@@ -75,6 +76,28 @@ export class BulkMerchController {
     return { total: out.length, page: p, pageSize: size, rows: out.slice((p - 1) * size, p * size) };
   }
 
+  /** The technical department's list: every job from file handover to PP meeting, with its planned dates. Finished jobs stay for 60 days. */
+  @Get('technical')
+  async technical() {
+    const since = new Date(Date.now() - 60 * 86400_000);
+    const rows = await this.prisma.style.findMany({
+      where: { AND: [{ merchSteps: { some: { step: 'FILE_HANDOVER', status: { in: ['READY', 'DONE'] } } } }, { NOT: { merchSteps: { some: { step: 'PP_MEETING', status: 'DONE', doneAt: { lt: since } } } } }] },
+      include: { order: { include: { buyer: true } }, merchSteps: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, jobFiles: { where: { kind: 'SIZE_SET' }, select: { id: true } } }, take: 2000,
+    });
+    return rows.map((s) => {
+      const steps = stepMapOf(s.merchSteps), data = (k: Step) => stepDataOf(s.merchSteps, k), plan = data('TNA').rows || {}, g = (s.sourceMetadata as any)?.ganttPlan || {};
+      const checks = sizeSetChecks(s.printEmbType), done = data('SIZE_SET').checks || {}, meeting = data('PP_MEETING');
+      return {
+        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, printEmb: s.printEmbType || 'None',
+        shipDate: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null, steps, stage: stage(steps),
+        handedOverAt: ymd(s.merchSteps.find((m) => m.step === 'FILE_HANDOVER')?.doneAt), sizeDue: plan.size?.s || null, ppDue: plan.pp?.s || null,
+        checksDone: steps.SIZE_SET === 'DONE' ? checks.length : checks.filter((k) => done[k]).length, checks: checks.length, nextCheck: steps.SIZE_SET === 'READY' ? checks.find((k) => !done[k]) || 'Report' : null, reports: s.jobFiles.length,
+        meeting: steps.PP_MEETING === 'DONE' ? { date: meeting.date, time: meeting.time, held: true } : meeting.planned ? { ...meeting.planned, held: false } : null,
+        line: g.lineCode || null, sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null,
+      };
+    });
+  }
+
   @Get('jobs/:styleId')
   async detail(@Param('styleId') styleId: string, @Req() req: any) {
     const a = actorOf(req);
@@ -89,7 +112,7 @@ export class BulkMerchController {
     const files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId }, { sampleStyle: { styleId } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
     const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order);
     // Which forms the screen shows this user. The same rules are checked again on every save.
-    const can = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
+    const can = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
     return {
       can,
       files, sizeSetChecks: sizeSetChecks(s.printEmbType), line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
@@ -312,10 +335,26 @@ export class BulkMerchController {
     });
   }
 
+  /** Calls the meeting for a day. It is held when the merchandiser saves it. */
+  @Put('jobs/:styleId/pp-meeting/plan')
+  async planPpMeeting(@Param('styleId') id: string, @Body() dto: PpMeetingDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES], 'PP meeting');
+    if (!isDay(dto.date)) throw new BadRequestException('Enter the meeting date');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await loadStyle(tx, id), steps = stepMapOf(s.merchSteps);
+      if (steps.FILE_HANDOVER !== 'DONE') throw new BadRequestException('The file is not handed over yet');
+      if (steps.PP_MEETING === 'DONE') throw new BadRequestException('The PP meeting is already held');
+      const before = stepDataOf(s.merchSteps, 'PP_MEETING'), planned = { date: dto.date, time: dto.time || '', note: dto.note || '', by: a.name };
+      await tx.merchStep.upsert({ where: { styleId_step: { styleId: id, step: 'PP_MEETING' } }, update: { data: toJson({ ...before, planned }) }, create: { styleId: id, step: 'PP_MEETING', status: steps.PP_MEETING, data: toJson({ planned }) } });
+      await audit(tx, a, 'MERCH_PP_MEETING_PLANNED', 'STYLE', id, before.planned, planned);
+      return { planned };
+    });
+  }
+
   @Post('jobs/:styleId/pp-meeting')
   async ppMeeting(@Param('styleId') id: string, @Body() dto: PpMeetingDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, STEP_ROLES.PP_MEETING, 'PP meeting');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.date)) throw new BadRequestException('Enter the meeting date');
+    if (!isDay(dto.date)) throw new BadRequestException('Enter the meeting date');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       if (stepMapOf(s.merchSteps).PP_MEETING !== 'READY') throw new BadRequestException('PP meeting is due after the size set report and the thread consumption');

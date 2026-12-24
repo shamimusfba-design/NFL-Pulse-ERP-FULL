@@ -234,6 +234,8 @@ model Style {
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
   planningRecords   PlanningRecord[]
+  cuttingPlanLines  CuttingPlanLine[]
+  layPlan           LayPlan?
   sampleStyle       SampleStyle?
   jobFiles          JobFile[]
   @@unique([orderId, styleNo])
@@ -1696,4 +1698,41 @@ model PlanningRecord {
   updatedAt     DateTime @updatedAt
   @@unique([kind, recordKey])
   @@index([styleId])
+}
+
+/// One job and colour on one cutting table on one day. RELAX = fabric resting before cutting, CUT = the day's target.
+model CuttingPlanLine {
+  id            String   @id @default(cuid())
+  kind          String   // RELAX | CUT
+  planDate      DateTime @db.Date
+  tableCode     String
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  color         String
+  qty           Int
+  fabricIn      Boolean  @default(false) // RELAX: the fabric has reached the relaxation area
+  updatedById   String
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([kind, planDate, tableCode, styleId, color])
+  @@index([styleId])
+}
+
+/// Cuttings of a style: ratio per size and plies, colour by colour.
+model LayPlan {
+  id             String    @id @default(cuid())
+  styleId        String    @unique
+  style          Style     @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  revision       Int       @default(1)
+  version        Int       @default(1) // grows with every save, so two people cannot overwrite each other
+  status         String    @default("DRAFT") // DRAFT | APPROVED
+  data           Json
+  approvedByName String?
+  approvedAt     DateTime?
+  updatedById    String
+  updatedByName  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }

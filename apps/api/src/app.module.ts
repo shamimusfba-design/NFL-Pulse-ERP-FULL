@@ -34,11 +34,14 @@ import { ReuseController } from './reuse/reuse.controller';
 import { StoresController } from './stores/stores.controller';
 import { ProductionController } from './production/production.controller';
 import { PlanningRecordsController } from './planning-records/planning-records.controller';
+import { CuttingController } from './cutting/cutting.controller';
 import { ManagementController } from './management/management.controller';
+import { MastersSetupController } from './masters-setup';
+import { AccountsController } from './accounts/accounts.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
-  controllers: [HealthController, AuthController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, PlanningRecordsController, ManagementController],
+  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, PlanningRecordsController, ManagementController, AccountsController, CuttingController],
   providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
 })
 export class AppModule {}
