@@ -10,12 +10,12 @@ export type LineOption = { id: string; label: string };
 const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
 
 /** One production entry. After saving, the job stays selected so the next colour, hour or challan is quick to type. */
-export function EntryPanel({ process, lines, initial, onClose, onSaved }: { process: Process; lines: LineOption[]; initial?: StyleHit | null; onClose: () => void; onSaved: (text: string) => void }) {
+export function EntryPanel({ process, lines, initial, party, onClose, onSaved }: { process: Process; lines: LineOption[]; initial?: StyleHit | null; party?: string; onClose: () => void; onSaved: (text: string) => void }) {
   const def = PROCESS[process];
   const [style, setStyle] = useState<StyleHit | null>(initial || null);
   const [color, setColor] = useState('');
   const [date, setDate] = useState(todayDhaka());
-  const [f, setF] = useState({ qty: '', rejectQty: '', lineId: '', hour: '', party: '', challanNo: '', remarks: '' });
+  const [f, setF] = useState({ qty: '', rejectQty: '', lineId: '', hour: '', party: party || '', challanNo: '', remarks: '' });
   const [sizes, setSizes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -23,6 +23,9 @@ export function EntryPanel({ process, lines, initial, onClose, onSaved }: { proc
 
   useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
   useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : ''); setSizes({}); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [parties, setParties] = useState<string[]>([]);
+  useEffect(() => { if (def.party) api(`/production/parties?process=${process}`).then((r) => Array.isArray(r) && setParties(r)).catch(() => {}); }, [def.party, process]);
 
   const useSizes = Boolean(def.sizes && style?.sizes.length);
   const sizeTotal = useMemo(() => Object.values(sizes).reduce((s, v) => s + num(v), 0), [sizes]);
@@ -86,7 +89,7 @@ export function EntryPanel({ process, lines, initial, onClose, onSaved }: { proc
               <input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={useSizes && sizeTotal ? sizeTotal : f.qty} readOnly={useSizes && sizeTotal > 0} onWheel={(e) => e.currentTarget.blur()} onChange={set('qty')} max={picked?.available ?? undefined} />
             </label>
             {def.reject && <label className="fl-f">Reject (pcs)<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={f.rejectQty} onWheel={(e) => e.currentTarget.blur()} onChange={set('rejectQty')} /></label>}
-            {def.party && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} /></label>}
+            {def.party && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
             {def.challan && <label className="fl-f">{def.challan}<input className="fl-input" value={f.challanNo} onChange={set('challanNo')} required /></label>}
             <label className="fl-f fl-wide">Remarks<input className="fl-input" value={f.remarks} onChange={set('remarks')} maxLength={300} /></label>
           </>}

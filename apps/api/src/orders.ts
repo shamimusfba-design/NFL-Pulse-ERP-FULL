@@ -107,12 +107,8 @@ export class OrdersController {
   }
 
   @Get('repeat-bases')
-  async repeatBases(@Req() req: any) {
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
+  async repeatBases() {
     const rows = await this.prisma.order.findMany({
-      where: isMerch && !canSeeTeam ? { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] } : undefined,
       select: { jobNo: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -120,19 +116,15 @@ export class OrdersController {
   }
 
   @Get()
-  list(@Req() req: any) {
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
+  list() {
     return this.prisma.order.findMany({
-      where: isMerch && !canSeeTeam ? { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] } : undefined,
       include: { buyer: true, factory: true, styles: { include: { purchaseOrders: { include: { breakdowns: true } }, breakdowns: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
 
   @Get(':id')
-  async getOne(@Param('id') id: string, @Req() req: any) {
+  async getOne(@Param('id') id: string) {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
@@ -142,12 +134,6 @@ export class OrdersController {
       },
     });
     if (!order) throw new BadRequestException('Order not found');
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
-    if (isMerch && !canSeeTeam && order.merchandiserId !== req.user.id && !(order.merchandiserId === null && order.createdById === req.user.id)) {
-      throw new ForbiddenException('You can view only your assigned jobs');
-    }
     return order;
   }
 

@@ -167,7 +167,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     subItems: [
       { name: 'Production Entry', href: '/modules/sewing/entry' },
       { name: 'Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
-      { name: 'Sewing Operations Overview', href: '/modules/sewing' },
+      { name: 'Sewing Lines Today', href: '/modules/sewing' },
       { name: 'Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Shipment', href: '/modules/shipment' },
