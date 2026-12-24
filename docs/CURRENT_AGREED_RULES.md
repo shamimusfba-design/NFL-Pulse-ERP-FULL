@@ -242,3 +242,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A new order quantity opens a re-check of that style; the kg follow the quantity at once.
 - Late: more than 2 days at CAD (assumed). Urgent: ships within 60 days (assumed). Cutting is over when it uses more than 2% above the consumption.
 - Imported jobs that never went through the workflow are counted as "Old jobs", not as work to do. Saving a consumption for one opens its workflow.
+
+## Technical: size set, PP meeting, points (2026-12-24)
+- Pre-production: a department ticks that it has the file; Planning can tick any department.
+- Each check of the size set is OK or a problem. A problem needs a note, holds the size set open, and stays in the record with the day it was solved.
+- Measurements are optional: sheet and garment per size with a tolerance. Outside the tolerance the size set ends only when it is written who accepted it.
+- A PP meeting is called for a day and saved when it was held, with the departments that were there, the decisions and the points. A point has a department and a date, and is a task of that department: closing it on the task page or in the Technical panel is the same.
+- A size set can be taken back with a reason until the meeting is held, the meeting until something is cut. Its open points are then cancelled.
+- Urgent on the board: past the T&A date, or sewing within 7 days without a meeting (assumed). Held meetings stay 180 days for the report.
+- Data: `MerchStep` (SIZE_SET, PP_MEETING) and `Task`; code in `src/technical`, `lib/technical.ts`.

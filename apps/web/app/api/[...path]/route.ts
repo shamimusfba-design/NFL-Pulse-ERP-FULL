@@ -33,6 +33,7 @@ const NEST_PREFIXES = [
   'masters',
   'planning',
   'cad',
+  'technical',
   'ie',
   'ie-ops',
   'ie-floor',

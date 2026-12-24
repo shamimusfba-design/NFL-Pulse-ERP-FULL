@@ -6,6 +6,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Badge, Button } from '../ui';
 import '../production/production.css';
 import { CadPanel } from '../cad/CadPanel';
+import { TechPanel } from '../technical/TechPanel';
 import { Files } from '../sample/Files';
 import { SamplePanel } from '../sample/SamplePanel';
 import type { JobFile, SampleRow } from '../sample/sample';
@@ -22,7 +23,7 @@ const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
-type Detail = { can: Record<string, boolean>; files: JobFile[]; sizeSetChecks: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+type Detail = { can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */
@@ -30,7 +31,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cad, setCad] = useState(false);
+  const [cad, setCad] = useState(false), [tech, setTech] = useState(false);
   const [sample, setSample] = useState<SampleRow | null>(null);
   const load = useCallback(async () => {
     try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps || !x.can) throw new Error('The ERP server is not connected'); setD(x); } catch (e: any) { setError(e.message); }
@@ -48,6 +49,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const openSample = async () => { setBusy(true); setError(''); try { setSample(await api(`/merch/samples/jobs/${styleId}`, { method: 'POST' })); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   if (sample) return <SamplePanel key={`${sample.stage}|${sample.state}|${sample.sheets.length}`} row={sample} onClose={() => { setSample(null); load(); }} onDone={(t, row) => { onChanged(t); setSample(row); }} onReload={async () => { const row = await api(`/merch/samples/${sample.id}`); setSample(row); return row; }} />;
 
+  if (tech) return <TechPanel styleId={styleId} onClose={() => { setTech(false); load(); }} onSaved={onChanged} />;
   if (cad) return <CadPanel styleId={styleId} onClose={() => setCad(false)} onSaved={(t) => { setCad(false); onChanged(t); load(); }} />;
 
   return (
@@ -73,9 +75,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} />}
             {w.FILE_HANDOVER === 'READY' && can.FILE_HANDOVER && <HandoverForm {...common} />}
             {w.PRE_PRODUCTION === 'READY' && can.PRE_PRODUCTION && <PreProductionForm {...common} />}
-            {w.SIZE_SET === 'READY' && can.SIZE_SET && <SizeSetForm {...common} />}
-            {w.FILE_HANDOVER === 'DONE' && w.PP_MEETING !== 'DONE' && can.PLAN_MEETING && <PlanMeeting {...common} />}
-            {w.PP_MEETING === 'READY' && can.PP_MEETING && <NoteForm {...common} title="PP meeting" button="Meeting held" path={`${bulk}/pp-meeting`} withDate />}
+            {(w.SIZE_SET === 'READY' || w.SIZE_SET === 'DONE') && <Section title="Size set and PP meeting"><Button variant={w.PP_MEETING === 'DONE' ? 'secondary' : 'primary'} onClick={() => setTech(true)}>Open</Button></Section>}
             {d.stage === 'In production' && <Alert tone="info">All steps are done. The job is in production.</Alert>}
             {d.history.length > 0 && <Section title="History">{d.history.slice(0, 12).map((h, i) => <div key={i} className="wf-hist"><span>{h.action.replace(/^(MERCH_STEP_|MERCH_|PLANNING_)/, '').replace(/_/g, ' ').toLowerCase()}</span><span>{h.by || ''} · {fmtDate(h.at)}</span></div>)}</Section>}
           </>}
@@ -214,46 +214,13 @@ function HandoverForm({ d, busy, send, bulk, reload }: P) {
     </Section>
   );
 }
-function SizeSetForm({ d, busy, send, bulk, reload }: P) {
-  const x = d.stepData.SIZE_SET || {};
-  const [done, setDone] = useState<Record<string, boolean>>(x.checks || {});
-  const [note, setNote] = useState(x.note || '');
-  const all = d.sizeSetChecks.every((k) => done[k]);
-  return (
-    <Section title="Size set">
-      <div className="fl-chips">{d.sizeSetChecks.map((k) => <button type="button" key={k} aria-pressed={!!done[k]} onClick={() => setDone({ ...done, [k]: !done[k] })}>{k}</button>)}</div>
-      <textarea className="fl-input" rows={3} placeholder="Report" aria-label="Report" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-      <Files files={d.files.filter((f) => f.kind === 'SIZE_SET')} owner={{ styleId: d.style.id }} readOnly={!d.can.FILES} kinds={[['SIZE_SET', 'Size set report']]} onChange={reload} />
-      <Button variant="primary" disabled={busy || (all && !note.trim())} onClick={() => send(all ? 'Size set finished' : 'Size set saved', `${bulk}/size-set`, { checks: done, note })}>{all ? 'Finish size set' : 'Save'}</Button>
-    </Section>
-  );
-}
 function PreProductionForm({ d, busy, send, bulk }: P) {
   const depts: string[] = d.stepData.FILE_HANDOVER?.departments || [];
   const [done, setDone] = useState<Record<string, boolean>>(d.stepData.PRE_PRODUCTION?.done || {});
   return (
     <Section title="Pre-production">
-      <div className="fl-chips">{depts.map((x) => <button type="button" key={x} aria-pressed={!!done[x]} onClick={() => setDone({ ...done, [x]: !done[x] })}>{x}</button>)}</div>
+      <div className="fl-chips">{depts.map((x) => <button type="button" key={x} disabled={!d.preDepts.includes(x)} aria-pressed={!!done[x]} onClick={() => setDone({ ...done, [x]: !done[x] })}>{x}</button>)}</div>
       <Button variant="primary" disabled={busy} onClick={() => send('Pre-production saved', `${bulk}/pre-production`, { done })}>Save</Button>
-    </Section>
-  );
-}
-function PlanMeeting({ d, busy, send, bulk }: P) {
-  const p = d.stepData.PP_MEETING?.planned;
-  const [f, setF] = useState({ date: p?.date || '', time: p?.time || '' });
-  return (
-    <Section title="PP meeting call">
-      <div className="wf-row wf-three"><input className="fl-input" type="date" aria-label="Meeting day" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /><input className="fl-input" type="time" aria-label="Meeting time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
-        <Button disabled={busy || !f.date || (f.date === p?.date && f.time === (p?.time || ''))} onClick={() => send('PP meeting called', `${bulk}/pp-meeting/plan`, f, 'PUT')}>{p ? 'Change' : 'Call'}</Button></div>
-    </Section>
-  );
-}
-function NoteForm({ busy, send, title, button, path, withDate }: P & { title: string; button: string; path: string; withDate?: boolean }) {
-  const [f, setF] = useState({ date: '', time: '', note: '' });
-  return (
-    <Section title={title}>
-      <div className="wf-row">{withDate && <><input className="fl-input" type="date" aria-label="Date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /><input className="fl-input" type="time" aria-label="Time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></>}<input className="fl-input" placeholder="Note" aria-label="Note" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
-      <Button variant="primary" disabled={busy || (withDate && !f.date)} onClick={() => send(`${title} saved`, path, withDate ? f : { note: f.note })}>{button}</Button>
     </Section>
   );
 }

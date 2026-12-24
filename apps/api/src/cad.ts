@@ -20,14 +20,14 @@ export class CadController {
   async jobs(@Req() req: any) {
     const [styles, tasks, users, cut, sent, files] = await Promise.all([
       this.prisma.style.findMany({ include: { ...HEAD, cadVersions: { orderBy: { version: 'desc' }, take: 1 } }, orderBy: { order: { createdAt: 'desc' } } }),
-      this.prisma.task.findMany({ where: { module: 'CAD', status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] } }, select: { title: true, entityId: true, orderId: true, createdAt: true }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.task.findMany({ where: { module: 'CAD', status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] } }, select: { title: true, entityType: true, entityId: true, orderId: true, createdAt: true }, orderBy: { createdAt: 'desc' } }),
       this.prisma.user.findMany({ select: { id: true, name: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'CUT', fabricKg: { not: null } }, _sum: { fabricKg: true, qty: true, rejectQty: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SHIP' }, _sum: { qty: true } }),
       this.prisma.jobFile.groupBy({ by: ['styleId'], where: { kind: { in: ['PATTERN', 'MARKER'] }, styleId: { not: null } }, _count: true }),
     ]);
     const names = new Map(users.map((u) => [u.id, u.name])), used = new Map(cut.map((c) => [c.styleId, c._sum])), shipped = new Map(sent.map((x) => [x.styleId, x._sum.qty || 0])), papers = new Map(files.map((f) => [f.styleId, f._count]));
-    const recheck = new Map(tasks.filter((t) => t.title.startsWith(RECHECK)).map((t) => [t.entityId, t])), asked = new Map(tasks.filter((t) => !t.title.startsWith(RECHECK)).map((t) => [t.orderId, t.createdAt]));
+    const recheck = new Map(tasks.filter((t) => t.title.startsWith(RECHECK)).map((t) => [t.entityId, t])), asked = new Map(tasks.filter((t) => t.entityType === 'ORDER').map((t) => [t.orderId, t.createdAt]));
     const rows = styles.map((s) => {
       const step = s.merchSteps.find((m) => m.step === 'CAD'), again = recheck.get(s.id), state = cadState(step?.status || null, !!again), data = (step?.data || {}) as any, parts: CadPart[] = step?.status === 'DONE' ? data.parts || [] : [], last = s.cadVersions[0], u = used.get(s.id), pcs = (u?.qty || 0) + (u?.rejectQty || 0), sheet = s.merchSteps.find((m) => m.step === 'FABRIC_SHEET');
       return {

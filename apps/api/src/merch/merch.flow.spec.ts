@@ -6,6 +6,7 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { TechnicalController } from '../technical/technical.controller';
 import { BulkMerchController } from './bulk-merch.controller';
 import { PlanningApprovalsController } from '../planning-approvals/planning-approvals.controller';
 
@@ -54,7 +55,7 @@ const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH
 
 test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → handover → pre-production → size set → PP meeting', async () => {
   const { db, style, tasks, audits, knitJobs } = fakeDb();
-  const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db);
+  const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db), t = new TechnicalController(db);
   const st = () => Object.fromEntries(style.merchSteps.map((x: any) => [x.step, x.status]));
 
   await assert.rejects(c.cad('S1', { parts: [{ part: 'Body', consKgDz: 3.9 }] }, IE), /not allowed/);
@@ -121,15 +122,15 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   assert.equal((half as any).complete, false); assert.equal(st().PRE_PRODUCTION, 'READY');
   await c.preProduction('S1', { done: { Cutting: true, 'Sewing / IE': true } }, PLAN);
   assert.equal(st().SIZE_SET, 'READY');
-  await assert.rejects(c.ppMeeting('S1', { date: '2026-11-20' }, MERCH), /after the size set/);
-  const part = await c.sizeSet('S1', { checks: { 'Test cutting': true } }, TECH);
+  await assert.rejects(t.meeting('S1', { date: '2026-11-20' }, MERCH), /after the size set/);
+  const part = await t.sizeSet('S1', { checks: { 'Test cutting': { result: 'OK' } } }, TECH);
   assert.equal((part as any).complete, false); assert.equal(st().SIZE_SET, 'READY');
-  const checks = { 'Test cutting': true, 'Test print': true, 'Test sewing': true, Finishing: true, 'Measurement check': true };
-  await assert.rejects(c.sizeSet('S1', { checks }, TECH), /report/);
-  await c.sizeSet('S1', { checks, note: 'Fit OK' }, TECH);
+  const ok = { result: 'OK' }, checks = { 'Test cutting': ok, 'Test print': ok, 'Test sewing': ok, Finishing: ok, 'Measurement check': ok };
+  await assert.rejects(t.sizeSet('S1', { checks, finish: true }, TECH), /report/);
+  await t.sizeSet('S1', { checks, note: 'Fit OK', finish: true }, TECH);
   assert.equal(st().PP_MEETING, 'WAIT'); // thread consumption is still open
   await c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE);
-  await c.ppMeeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
+  await t.meeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
   assert.equal(st().PP_MEETING, 'DONE');
 
   const open = tasks.filter((t) => t.status === 'PENDING' && t.module === 'MERCH').map((t) => t.title); // the knitting planner's own task stays open for Knitting

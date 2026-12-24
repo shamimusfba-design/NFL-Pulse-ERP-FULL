@@ -6,12 +6,12 @@ import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
 import { sumBreakdowns } from '../order.rules';
-import { isDay } from '../production/production.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
 import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { DEPARTMENT } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, sizeSetChecks, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
+import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
@@ -24,9 +24,7 @@ class TnaRowsDto { @IsObject() rows!: Record<string, { s: string; e: string; d?:
 class DescriptionsDto { @IsOptional() @IsString() @MaxLength(300) itemDescription?: string; @IsOptional() @IsString() @MaxLength(300) printEmbDescription?: string; }
 class HandoverDto { @IsArray() departments!: string[]; @IsArray() @IsString({ each: true }) documents!: string[]; @IsOptional() @IsBoolean() commentsDone?: boolean; }
 class PreProductionDto { @IsObject() done!: Record<string, boolean>; }
-class SizeSetDto { @IsObject() checks!: Record<string, boolean>; @IsOptional() @IsString() @MaxLength(2000) note?: string; }
 class WaiveDto { @IsString() @MaxLength(300) reason!: string; }
-class PpMeetingDto { @IsString() date!: string; @IsOptional() @IsString() time?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class LabDipDto { @IsIn(LAB_DIP_STATUS as unknown as string[]) status!: string; }
 class MerchFieldsDto {
   @IsOptional() @IsIn(['None', 'Print', 'Embroidery', 'Print + Embroidery']) printEmbType?: string;
@@ -143,28 +141,6 @@ export class BulkMerchController {
     });
   }
 
-  /** The technical department's list: every job from file handover to PP meeting, with its planned dates. Finished jobs stay for 60 days. */
-  @Get('technical')
-  async technical() {
-    const since = new Date(Date.now() - 60 * 86400_000);
-    const rows = await this.prisma.style.findMany({
-      where: { AND: [{ merchSteps: { some: { step: 'FILE_HANDOVER', status: { in: ['READY', 'DONE'] } } } }, { NOT: { merchSteps: { some: { step: 'PP_MEETING', status: 'DONE', doneAt: { lt: since } } } } }] },
-      include: { order: { include: { buyer: true } }, merchSteps: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, jobFiles: { where: { kind: 'SIZE_SET' }, select: { id: true } } }, take: 2000,
-    });
-    return rows.map((s) => {
-      const steps = stepMapOf(s.merchSteps), data = (k: Step) => stepDataOf(s.merchSteps, k), plan = data('TNA').rows || {}, g = (s.sourceMetadata as any)?.ganttPlan || {};
-      const checks = sizeSetChecks(s.printEmbType), done = data('SIZE_SET').checks || {}, meeting = data('PP_MEETING');
-      return {
-        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, printEmb: s.printEmbType || 'None',
-        shipDate: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null, steps, stage: stage(steps),
-        handedOverAt: ymd(s.merchSteps.find((m) => m.step === 'FILE_HANDOVER')?.doneAt), sizeDue: plan.size?.s || null, ppDue: plan.pp?.s || null,
-        checksDone: steps.SIZE_SET === 'DONE' ? checks.length : checks.filter((k) => done[k]).length, checks: checks.length, nextCheck: steps.SIZE_SET === 'READY' ? checks.find((k) => !done[k]) || 'Report' : null, reports: s.jobFiles.length,
-        meeting: steps.PP_MEETING === 'DONE' ? { date: meeting.date, time: meeting.time, held: true } : meeting.planned ? { ...meeting.planned, held: false } : null,
-        line: g.lineCode || null, sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null,
-      };
-    });
-  }
-
   @Get('jobs/:styleId')
   async detail(@Param('styleId') styleId: string, @Req() req: any) {
     const a = actorOf(req);
@@ -180,10 +156,11 @@ export class BulkMerchController {
     const files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId }, { sampleStyle: { styleId } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
     const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order);
     // Which forms the screen shows this user. The same rules are checked again on every save.
-    const can = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), EDIT: own && canAct(a.roles, MERCH_EDIT_ROLES), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
+    const can: Record<string, boolean> = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), EDIT: own && canAct(a.roles, MERCH_EDIT_ROLES), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
+    const preDepts = ((stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || []) as string[]).filter((d) => can.PRE_PRODUCTION || a.roles.includes(DEPARTMENT[d]?.role)); // a department ticks its own file
     return {
-      can,
-      files, sizeSetChecks: sizeSetChecks(s.printEmbType), line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
+      can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
+      files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
       style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, stage: stage(steps),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
@@ -364,12 +341,13 @@ export class BulkMerchController {
 
   @Post('jobs/:styleId/pre-production')
   async preProduction(@Param('styleId') id: string, @Body() dto: PreProductionDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, STEP_ROLES.PRE_PRODUCTION, 'Pre-production update');
+    const a = actorOf(req), planning = canAct(a.roles, STEP_ROLES.PRE_PRODUCTION), mine = (d: string) => planning || a.roles.includes(DEPARTMENT[d]?.role);
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).PRE_PRODUCTION !== 'READY') throw new BadRequestException('Pre-production is not open for this job');
       const depts: string[] = stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || [];
-      const done = Object.fromEntries(depts.map((d) => [d, !!dto.done[d]]));
+      if (!depts.some(mine)) requireRole(a, STEP_ROLES.PRE_PRODUCTION, 'Pre-production update');
+      const was = stepDataOf(s.merchSteps, 'PRE_PRODUCTION').done || {}, done = Object.fromEntries(depts.map((d) => [d, mine(d) && dto.done[d] !== undefined ? !!dto.done[d] : !!was[d]]));
       const all = depts.length > 0 && depts.every((d) => done[d]);
       if (!all) {
         await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'PRE_PRODUCTION' } }, data: { data: toJson({ done }) } });
@@ -377,50 +355,6 @@ export class BulkMerchController {
         return { done, complete: false };
       }
       return { ...(await changeStep(tx, a, s, 'PRE_PRODUCTION', 'DONE', { done })), complete: true };
-    });
-  }
-
-  @Post('jobs/:styleId/size-set')
-  async sizeSet(@Param('styleId') id: string, @Body() dto: SizeSetDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, STEP_ROLES.SIZE_SET, 'Size set');
-    return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id);
-      if (stepMapOf(s.merchSteps).SIZE_SET !== 'READY') throw new BadRequestException('Size set opens after pre-production is finished');
-      const checks = Object.fromEntries(sizeSetChecks(s.printEmbType).map((k) => [k, !!dto.checks[k]])), note = (dto.note || '').trim();
-      if (!Object.values(checks).every(Boolean)) {
-        await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'SIZE_SET' } }, data: { data: toJson({ checks, note }) } });
-        await audit(tx, a, 'MERCH_SIZE_SET_PROGRESS', 'STYLE', id, null, checks);
-        return { checks, complete: false };
-      }
-      if (!note) throw new BadRequestException('Write the size set report');
-      return { ...(await changeStep(tx, a, s, 'SIZE_SET', 'DONE', { checks, note })), complete: true };
-    });
-  }
-
-  /** Calls the meeting for a day. It is held when the merchandiser saves it. */
-  @Put('jobs/:styleId/pp-meeting/plan')
-  async planPpMeeting(@Param('styleId') id: string, @Body() dto: PpMeetingDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES], 'PP meeting');
-    if (!isDay(dto.date)) throw new BadRequestException('Enter the meeting date');
-    return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id), steps = stepMapOf(s.merchSteps);
-      if (steps.FILE_HANDOVER !== 'DONE') throw new BadRequestException('The file is not handed over yet');
-      if (steps.PP_MEETING === 'DONE') throw new BadRequestException('The PP meeting is already held');
-      const before = stepDataOf(s.merchSteps, 'PP_MEETING'), planned = { date: dto.date, time: dto.time || '', note: dto.note || '', by: a.name };
-      await tx.merchStep.upsert({ where: { styleId_step: { styleId: id, step: 'PP_MEETING' } }, update: { data: toJson({ ...before, planned }) }, create: { styleId: id, step: 'PP_MEETING', status: steps.PP_MEETING, data: toJson({ planned }) } });
-      await audit(tx, a, 'MERCH_PP_MEETING_PLANNED', 'STYLE', id, before.planned, planned);
-      return { planned };
-    });
-  }
-
-  @Post('jobs/:styleId/pp-meeting')
-  async ppMeeting(@Param('styleId') id: string, @Body() dto: PpMeetingDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, STEP_ROLES.PP_MEETING, 'PP meeting');
-    if (!isDay(dto.date)) throw new BadRequestException('Enter the meeting date');
-    return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      if (stepMapOf(s.merchSteps).PP_MEETING !== 'READY') throw new BadRequestException('PP meeting is due after the size set report and the thread consumption');
-      return changeStep(tx, a, s, 'PP_MEETING', 'DONE', { date: dto.date, time: dto.time || '', note: dto.note || '' });
     });
   }
 
