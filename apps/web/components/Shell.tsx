@@ -56,7 +56,7 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric/entry', matchPrefixes: ['/modules/finished-fabric'] },
   { id: 'cad', name: 'CAD', href: '/modules/cad', matchPrefixes: ['/modules/cad'] },
   { id: 'technical', name: 'Technical', href: '/modules/technical', matchPrefixes: ['/modules/technical'] },
-  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting/entry', matchPrefixes: ['/modules/cutting'] },
+  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting', matchPrefixes: ['/modules/cutting'] },
   { id: 'printing', name: 'Printing', href: '/modules/printing', matchPrefixes: ['/modules/printing'] },
   { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery', matchPrefixes: ['/modules/embroidery'] },
   { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'] },
@@ -159,8 +159,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Cutting & Input Management',
     matchPrefixes: ['/modules/cutting'],
     subItems: [
-      { name: 'Entry & Balance', href: '/modules/cutting/entry' },
-      { name: 'Cutting Plan', href: '/modules/cutting' },
+      { name: 'Cutting & Input', href: '/modules/cutting' },
       { name: 'Lay Plan', href: '/modules/cutting/lay' },
     ]
   },

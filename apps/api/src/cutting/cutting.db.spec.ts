@@ -37,7 +37,7 @@ test('day plan against what was cut', { skip }, async () => {
   await db.productionEntry.create({ data: { entryDate: new Date(today), process: 'CUT', styleId: style.id, color: 'Black', qty: 550, createdById: user.id } });
   let { lines, job } = await mine();
   assert.deepEqual(lines.map((l) => [l.table, l.qty, l.cut]).sort(), [['T1', 500, 500], ['T2', 100, 50]]);
-  assert.deepEqual([job.balance, job.planned], [450, 600]);
+  assert.deepEqual([job.balance, job.planned], [450, 50]); // what is cut of today's plan is no longer planned
   await api.edit(lines.find((l) => l.table === 'T2').id, { table: 'T1' }, me()); // same job on the same table: one line
   ({ lines } = await mine()); assert.deepEqual(lines.map((l) => [l.table, l.qty]), [['T1', 600]]);
   await api.edit(lines[0].id, { date: next }, me()); ({ lines } = await mine()); assert.equal(lines[0].date, next);
@@ -68,3 +68,24 @@ test('lay plan: solve, approve, new revision, no overwriting', { skip }, async (
 });
 
 test('auto plan answers without saving', { skip }, async () => { const r = await api.auto(today, '7', '2500'); assert.ok(Array.isArray(r.slots) && Array.isArray(r.left)); console.log('slots', r.slots.length, 'left', JSON.stringify(r.left.reduce((m, l) => ({ ...m, [l.why]: (m[l.why] || 0) + 1 }), {}))); });
+
+test('from cutting to the line: table, fabric, sizes, outside work and input in hand', { skip }, async () => {
+  const { ProductionController } = await import('../production/production.controller'); const pro = new ProductionController(db);
+  const sewing = await db.line.findFirst({ where: { active: true, floor: { section: { code: { not: 'SEW-TNA' }, factory: { code: 'NFL' } } } } });
+  const o = await db.order.create({ data: { jobNo: `D${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 300, styles: { create: { styleNo: 'S2', quantity: 300, printEmbType: 'PRINT', breakdowns: { create: [{ color: 'Navy', size: 'M', qty: 200 }, { color: 'Navy', size: 'L', qty: 100 }] } } } }, include: { styles: true } }), id = o.styles[0].id;
+  const send = (e, who = me()) => pro.create({ entries: [{ date: today, styleId: id, color: 'navy', ...e }] }, who);
+  const row = async () => (await api.plan(me(), today, today)).jobs.find((j) => j.styleId === id);
+  try {
+    await refused(send({ process: 'CUT', qty: 5, table: 'T99' }), /T99/);
+    await send({ process: 'CUT', qty: 300, sizes: { M: 200, L: 100 }, table: 't2', fabricKg: 61.5 });
+    await send({ process: 'PRINT_SEND', qty: 250, party: 'Printer X', challanNo: '1', date: '2026-12-01' }); await send({ process: 'PRINT_RECEIVE', qty: 145, rejectQty: 5, party: 'printer x', challanNo: '9' });
+    let j = await row(); assert.deepEqual([j.cut, j.balance, j.atPrint, j.ready, j.outSince], [300, 0, 100, 145, '2026-12-01']);
+    if (sewing) {
+      await send({ process: 'INPUT', qty: 100, sizes: { M: 100 }, lineId: sewing.id });
+      const p = await api.plan(me(), today, today), l = p.sewing.find((x) => x.line === sewing.name && x.jobs.some((k) => k.styleId === id)); assert.equal(l.jobs.find((k) => k.styleId === id).wip, 100); assert.ok(p.jobs.find((k) => k.styleId === id).on.includes(l.key));
+      const cut = p.flow.find((f) => f.styleId === id && f.process === 'CUT'); assert.deepEqual([cut.table, cut.kg, cut.kgPcs], ['T2', 61.5, 300]); assert.ok(p.loose.some((c) => c.styleId === id && c.table === 'T2'));
+      const s = await api.job(id); assert.deepEqual(s.sizes, ['M', 'L']); assert.deepEqual([s.colors[0].order, s.colors[0].cut.bySize, s.colors[0].input.bySize], [[200, 100], [200, 100], [100, 0]]); assert.deepEqual([s.party[0].sent, s.party[0].back, s.party[0].reject], [250, 150, 5]);
+      const mineOnly = await db.productionEntry.findFirst({ where: { styleId: id, process: 'INPUT' } }); await pro.reverse(mineOnly.id, { reason: 'test' }, me()); j = await row(); assert.equal(j.wip, 0);
+    }
+  } finally { await db.productionEntry.deleteMany({ where: { styleId: id } }); await db.order.delete({ where: { id: o.id } }); }
+});

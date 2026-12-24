@@ -6,7 +6,7 @@ export const TASK_MODULE: Record<string, [string, string]> = {
   KNITTING: ['Knitting', '/modules/knitting'],
   YARN: ['Yarn', '/modules/yarn'],
   PROCUREMENT: ['Yarn purchase', '/modules/yarn'],
-  CUTTING: ['Cutting', '/modules/cutting/entry'],
+  CUTTING: ['Cutting', '/modules/cutting'],
   DYEING: ['Dyeing', '/modules/dyeing/entry'],
   SEWING: ['Sewing', '/modules/sewing/entry'],
   FINISHING: ['Finishing', '/modules/finishing'],

@@ -10,6 +10,39 @@ export const DEFAULT_TABLES: CuttingTable[] = [
 ];
 export const tableOf = (value: string): CuttingTable => { const [code, ...floor] = value.split('·').map((x) => x.trim()); return { code, floor: floor.join(' · ') }; };
 
+// ---------- plan against cut ----------
+export type Planned = { id: string; date: string; table: string; styleId: string; color: string; qty: number };
+export type Cut = { date: string; table: string | null; styleId: string; color: string; qty: number };
+/** An order without a colour breakdown is planned as one row; the pieces cut in every colour count for it. */
+export const ALL = 'ALL';
+/**
+ * Pieces cut for every planned line. Pieces entered with a table belong to that table; pieces without one fill the lines of that
+ * job and day in order, and what is left over stays with the last line. `loose` = cut without a plan, by day and table.
+ */
+export function shareCut(plan: Planned[], cuts: Cut[]) {
+  const done = new Map(plan.map((p) => [p.id, 0])), loose: Cut[] = [];
+  const same = (p: Planned, c: Cut) => p.date === c.date && p.styleId === c.styleId && (p.color === ALL || p.color.toLowerCase() === c.color.toLowerCase());
+  const add = (p: Planned, q: number) => done.set(p.id, done.get(p.id)! + q);
+  for (const c of [...cuts].sort((a, b) => Number(!a.table) - Number(!b.table))) { // with a table first
+    const own = plan.filter((p) => same(p, c) && (!c.table || p.table === c.table));
+    if (!own.length) { loose.push(c); continue; }
+    let rest = c.qty;
+    for (const p of own) { const q = Math.min(rest, Math.max(0, p.qty - done.get(p.id)!)); add(p, q); rest -= q; }
+    if (rest) add(own[own.length - 1], rest); // more than planned, or a correction below zero
+  }
+  return { done, loose };
+}
+
+// ---------- input to the sewing lines ----------
+/** Date of the oldest pieces that are still at the printer or embroiderer: what came back closes the oldest challans first. */
+export function outSince(sent: { date: string; qty: number }[], back: number) {
+  let left = back;
+  for (const s of [...sent].sort((a, b) => a.date.localeCompare(b.date))) { left -= s.qty; if (left < 0) return s.date; }
+  return null;
+}
+/** Day target of a line: IE's target of today, else the running line plan, else its own average output. */
+export const dayTarget = (ie: number, plan: number, average: number) => (ie > 0 ? { qty: ie, from: 'IE' as const } : plan > 0 ? { qty: plan, from: 'PLAN' as const } : average > 0 ? { qty: Math.round(average), from: 'AVERAGE' as const } : null);
+
 // ---------- automatic day plan ----------
 export type Need = { styleId: string; color: string; qty: number; floor: string | null; sewingStart: string | null; ccd: string | null; blocked: string | null };
 export type Slot = { styleId: string; color: string; date: string; table: string; qty: number };

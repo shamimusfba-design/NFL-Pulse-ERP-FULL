@@ -2,8 +2,8 @@
 export type Process = 'CUT' | 'PRINT_SEND' | 'PRINT_RECEIVE' | 'EMB_SEND' | 'EMB_RECEIVE' | 'INPUT' | 'SEW' | 'FINISH' | 'PACK' | 'SHIP';
 export type BalanceKey = 'inCutting' | 'readyForInput' | 'atPrint' | 'atEmb' | 'sewingWip' | 'finishingWip' | 'packingWip' | 'packedStock';
 
-export const PROCESS: Record<Process, { label: string; color: string; sizes?: boolean; reject?: boolean; line?: boolean; hour?: boolean; party?: string; challan?: string }> = {
-  CUT: { label: 'Cutting', color: '#2563eb', sizes: true },
+export const PROCESS: Record<Process, { label: string; color: string; sizes?: boolean; table?: boolean; reject?: boolean; line?: boolean; hour?: boolean; party?: string; challan?: string }> = {
+  CUT: { label: 'Cutting', color: '#2563eb', sizes: true, table: true },
   PRINT_SEND: { label: 'Print send', color: '#d97706', party: 'Printer', challan: 'Challan no.' },
   PRINT_RECEIVE: { label: 'Print receive', color: '#16a34a', reject: true, party: 'Printer', challan: 'Challan no.' },
   EMB_SEND: { label: 'Embroidery send', color: '#d97706', party: 'Embroiderer', challan: 'Challan no.' },
@@ -41,7 +41,7 @@ export type SummaryRow = Record<Process, number> & Record<`${Process}_REJECT`, n
 };
 export type EntryRow = {
   id: string; date: string; process: Process; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; qty: number; rejectQty: number;
-  lineName: string | null; hour: number | null; party: string | null; challanNo: string | null; remarks: string | null; reversalOfId: string | null; reversed: boolean; createdByName: string | null;
+  lineId: string | null; lineName: string | null; tableCode: string | null; fabricKg: string | number | null; hour: number | null; party: string | null; challanNo: string | null; remarks: string | null; reversalOfId: string | null; reversed: boolean; createdByName: string | null;
 };
 export type Overview = { date: string; trend: Array<{ date: string } & Record<Process, number>>; lines: { lineId: string; line: string; output: number; target: number | null; hours: Record<string, number> }[]; dhu: number | null; oql: number | null };
 
@@ -50,7 +50,7 @@ export const todayDhaka = (shift = 0) => new Date(Date.now() + 6 * 3600_000 + sh
 
 const HEADERS: Record<string, string[]> = {
   date: ['date', 'entry date', 'production date'], jobNo: ['job', 'job no', 'job no.', 'job number'], styleNo: ['style', 'style no', 'style no.'], color: ['color', 'colour'], qty: ['qty', 'quantity', 'good qty', 'pcs'],
-  rejectQty: ['reject', 'reject qty'], line: ['line', 'line no', 'line no.'], hour: ['hour'], party: ['supplier', 'printer', 'embroiderer', 'forwarder', 'vendor'], challanNo: ['challan', 'challan no', 'challan no.', 'invoice', 'invoice no', 'challan / invoice no.'], remarks: ['remarks', 'remark'],
+  rejectQty: ['reject', 'reject qty'], line: ['line', 'line no', 'line no.'], table: ['table', 'cutting table', 'table no', 'table no.'], fabricKg: ['fabric', 'fabric kg', 'fabric (kg)', 'kg'], hour: ['hour'], party: ['supplier', 'printer', 'embroiderer', 'forwarder', 'vendor'], challanNo: ['challan', 'challan no', 'challan no.', 'invoice', 'invoice no', 'challan / invoice no.'], remarks: ['remarks', 'remark'],
 };
 const cellDate = (v: unknown) => {
   if (v instanceof Date) return new Date(v.getTime() + 12 * 3600_000).toISOString().slice(0, 10);
@@ -70,14 +70,16 @@ export function sheetToEntries(rows: unknown[][], process: Process) {
     cols.forEach((k, i) => {
       const v = r[i];
       if (!k || v === null || v === undefined || String(v).trim() === '') return;
-      e[k] = k === 'date' ? cellDate(v) : ['qty', 'rejectQty', 'hour'].includes(k) ? Number(String(v).replace(/,/g, '')) : String(v).trim();
+      e[k] = k === 'date' ? cellDate(v) : ['qty', 'rejectQty', 'hour', 'fabricKg'].includes(k) ? Number(String(v).replace(/,/g, '')) : String(v).trim();
     });
     for (const [k, name] of [['date', 'Date'], ['jobNo', 'Job No'], ['color', 'Colour'], ['qty', 'Qty']]) if (e[k] === undefined) problems.push(`Row ${row}: ${name} is empty`);
     if (e.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(e.date)) problems.push(`Row ${row}: ${e.date} is not a date`);
     for (const [k, name] of [['qty', 'Qty'], ['rejectQty', 'Reject'], ['hour', 'Hour']]) if (e[k] !== undefined && (!Number.isInteger(e[k]) || e[k] < 0)) problems.push(`Row ${row}: ${name} must be a whole number`);
+    if (e.fabricKg !== undefined && !(e.fabricKg >= 0)) problems.push(`Row ${row}: Fabric kg must be a number`);
+    if (!PROCESS[process].table) { delete e.table; delete e.fabricKg; }
     return e;
   });
   if (problems.length) throw new Error(problems.slice(0, 10).join('. ') + (problems.length > 10 ? `. ${problems.length - 10} more` : ''));
   return entries;
 }
-export const TEMPLATE_COLUMNS = (p: Process) => ['Date', 'Job No', 'Style No', 'Colour', 'Qty', ...(PROCESS[p].reject ? ['Reject'] : []), ...(PROCESS[p].line ? ['Line'] : []), ...(PROCESS[p].hour ? ['Hour'] : []), ...(PROCESS[p].party ? [PROCESS[p].party!] : []), ...(PROCESS[p].challan ? ['Challan No'] : []), 'Remarks'];
+export const TEMPLATE_COLUMNS = (p: Process) => ['Date', 'Job No', 'Style No', 'Colour', 'Qty', ...(PROCESS[p].reject ? ['Reject'] : []), ...(PROCESS[p].table ? ['Table', 'Fabric kg'] : []), ...(PROCESS[p].line ? ['Line'] : []), ...(PROCESS[p].hour ? ['Hour'] : []), ...(PROCESS[p].party ? [PROCESS[p].party!] : []), ...(PROCESS[p].challan ? ['Challan No'] : []), 'Remarks'];

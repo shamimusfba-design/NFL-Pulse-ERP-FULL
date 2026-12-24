@@ -186,7 +186,7 @@ function Hourly({ overview }: { overview: Overview }) {
   );
 }
 
-function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose: () => void; onSaved: (t: string) => void }) {
+export function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose: () => void; onSaved: (t: string) => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

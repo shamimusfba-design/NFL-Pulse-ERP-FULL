@@ -144,3 +144,12 @@ Assumed, not confirmed by the factory: operators, helpers and finishing people a
 | Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
 | Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
 | Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |
+
+## Cutting and input: plan, cut, input in hand (2026-12-24)
+Code: `apps/api/src/cutting`, `apps/web/lib/cutting.ts`, `apps/web/components/cutting`.
+- A cutting entry can carry its **table** and the **fabric laid (kg)**. Pieces with a table count for that table; pieces without one fill the plan of that job and day in order. Cut without a plan is shown, but does not raise "Plan reached" (sum of min(cut, plan) ÷ plan).
+- "Planned" of a job is only what is still to be cut: pieces cut today are taken off today's plan, so the auto plan no longer plans too little.
+- **Input in hand** of a sewing line = (input − sewn − sewing rejects on that line) ÷ day target. Target: IE's released target of today, else the running line plan, else the line's average output of the last 14 days. Red under 0.5 day, amber under 1 day: *assumed, not confirmed*.
+- **Late to cut**: pieces left to cut while sewing has started or starts within 3 days. Print and embroidery outside more than 7 days is red (*assumed*); returns close the oldest challans first.
+- Fabric against CAD: kg of the entries with a weight ÷ (CAD kg per dozen × their pieces ÷ 12).
+- Not built: bundle cards.

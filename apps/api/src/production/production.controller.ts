@@ -1,9 +1,10 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
+import { cuttingTables } from '../cutting/tables';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
 import { auditStates, stateFor } from './quality.rules';
@@ -23,6 +24,9 @@ class EntryDto {
   @IsOptional() @IsString() lineId?: string;
   @IsOptional() @IsString() @MaxLength(40) line?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(16) hour?: number;
+  /** cutting only: table and fabric laid */
+  @IsOptional() @IsString() @MaxLength(20) table?: string;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100_000) fabricKg?: number;
   @IsOptional() @IsString() @MaxLength(120) party?: string;
   @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
@@ -149,6 +153,7 @@ export class ProductionController {
       await this.lock(tx, ids);
       const totals = await this.totals(tx, ids);
       const rows: Prisma.ProductionEntryCreateManyInput[] = [];
+      const tables = dto.entries.some((e) => e.table) ? await cuttingTables(tx) : [];
       const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
@@ -171,6 +176,8 @@ export class ProductionController {
         if (['PRINT_SEND', 'EMB_SEND', 'PRINT_RECEIVE', 'EMB_RECEIVE'].includes(e.process) && (!e.party?.trim() || !e.challanNo?.trim())) return fail('Supplier and challan no. are required');
         if (e.process === 'SHIP' && !e.challanNo?.trim()) return fail('Challan / invoice no. is required');
 
+        const table = e.process === 'CUT' && e.table?.trim() ? tables.find((t) => t.code.toUpperCase() === e.table!.trim().toUpperCase()) : undefined;
+        if (e.process === 'CUT' && e.table?.trim() && !table) return fail(`Cutting table ${e.table} is not in the list`);
         if (e.process === 'CUT' && waiting.has(style.id)) {
           if (waiting.get(style.id)) return fail(`Job ${info.jobNo}: hold the PP meeting before bulk cutting`);
           warnings.push(`${at}Job ${info.jobNo}: the PP meeting is not recorded`);
@@ -188,7 +195,7 @@ export class ProductionController {
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,
-          hour: e.process === 'SEW' ? e.hour : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
+          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
         });
       });
 
@@ -218,7 +225,7 @@ export class ProductionController {
       if (blocked) throw new BadRequestException(blocked);
       const { id: _id, createdAt: _at, sizes, ...rest } = found;
       const negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
-      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
+      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
       await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', found.styleId, found, row);
       return row;
     });
