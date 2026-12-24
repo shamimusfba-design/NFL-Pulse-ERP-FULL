@@ -74,6 +74,27 @@ export function checkEntry(before: Totals, needs: Needs, e: { process: Process; 
   return take > have ? `${PROCESS_LABEL[e.process]}: only ${have.toLocaleString('en-US')} pcs ${src.text}, entry is ${take.toLocaleString('en-US')} pcs` : null;
 }
 
+// ---------- pieces outside, by supplier ----------
+/** What a supplier holds of one job and colour: sent, minus good and rejected pieces that came back. Spelling and spaces of the name do not matter. */
+export const partyKey = (v: string | null | undefined) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export type Holder = { party: string; qty: number };
+export function holders(rows: { process: string; party: string | null; qty: number; rejectQty: number }[], kind: 'PRINT' | 'EMB') {
+  const m = new Map<string, Holder>();
+  for (const r of rows) {
+    if (!r.process.startsWith(`${kind}_`)) continue;
+    const k = partyKey(r.party), h = m.get(k) || { party: r.party || '', qty: 0 };
+    h.qty += r.process.endsWith('SEND') ? r.qty : -(r.qty + r.rejectQty); m.set(k, h);
+  }
+  return m;
+}
+/** A supplier cannot return more than it holds. */
+export function checkReceive(held: Map<string, Holder>, process: Process, party: string, take: number) {
+  const have = Math.max(0, held.get(partyKey(party))?.qty || 0);
+  if (take <= have) return null;
+  const others = [...held.values()].filter((h) => h.qty > 0 && partyKey(h.party) !== partyKey(party)).map((h) => `${h.party} ${h.qty.toLocaleString('en-US')}`);
+  return `${PROCESS_LABEL[process]}: ${party} has ${have.toLocaleString('en-US')} pcs, entry is ${take.toLocaleString('en-US')} pcs${others.length ? ` (at ${others.join(', ')})` : ''}`;
+}
+
 /** A reversal is refused when later steps have already used the pieces. */
 export function checkReversal(before: Totals, needs: Needs, row: { process: Process; qty: number; rejectQty: number }) {
   const after = JSON.parse(JSON.stringify(before)) as Totals;

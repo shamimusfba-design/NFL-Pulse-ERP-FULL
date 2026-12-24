@@ -34,7 +34,7 @@ export type DeskId = keyof typeof DESKS;
 
 export type StyleHit = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; orderQty: number; ccd: string | null;
-  needs: { print: boolean; emb: boolean }; colors: { color: string; qty: number; available: number | null }[]; sizes: string[];
+  needs: { print: boolean; emb: boolean }; colors: { color: string; qty: number; available: number | null; holders?: { party: string; qty: number }[] }[]; sizes: string[];
 };
 export type SummaryRow = Record<Process, number> & Record<`${Process}_REJECT`, number> & Record<BalanceKey, number> & {
   id: string; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; orderQty: number | null; styleOrderQty: number; ccd: string | null; lastEntry: string | null;

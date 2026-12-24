@@ -34,3 +34,6 @@
 @media(max-width:1100px){.ct-charts{grid-template-columns:minmax(0,1fr)}}
 .ct-tv .tv-card strong{font-size:clamp(18px,1.4vw,32px)}
 .ct-tv .qc-line dl{flex-wrap:wrap}
+.qc-tv .qc-line strong.ct-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.qc-tv .qc-line .is-bad b{color:var(--tv-due)}
+@media print{.fl-page:has(>.trims-gate-pass-print)>:not(.trims-gate-pass-print){display:none!important}}

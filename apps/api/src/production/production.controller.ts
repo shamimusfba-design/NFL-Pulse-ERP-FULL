@@ -5,10 +5,11 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsI
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
 import { cuttingTables } from '../cutting/tables';
+import { group } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
 import { auditStates, stateFor } from './quality.rules';
-import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
+import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
 class EntryDto {
   @IsDateString() date!: string;
@@ -48,6 +49,7 @@ type StyleRow = Prisma.StyleGetPayload<{ select: typeof STYLE_SELECT }>;
 
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
+const isOutside = (p: string) => /^(PRINT|EMB)_/.test(p), kindOf = (p: string) => (p.startsWith('PRINT') ? 'PRINT' : 'EMB') as 'PRINT' | 'EMB';
 const keyOf = (styleId: string, color: string) => `${styleId}|${color}`;
 /** Today in Dhaka (UTC+6, no daylight saving). */
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -77,11 +79,12 @@ export class ProductionController {
       select: STYLE_SELECT, orderBy: { order: { jobNo: 'desc' } }, take: 30,
     });
     const totals = await this.totals(this.prisma, rows.map((r) => r.id));
+    const receive = process === 'PRINT_RECEIVE' || process === 'EMB_RECEIVE', held = receive ? await this.held(this.prisma, rows.map((r) => r.id), kindOf(process)) : null;
     return rows.map((r) => {
       const info = styleInfo(r);
       const known = new Set(info.colors.map((c) => c.color));
       for (const k of totals.keys()) { const [id, color] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; if (id === r.id && !known.has(color)) info.colors.push({ color, qty: 0 }); }
-      return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null })) };
+      return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null, ...(held ? { holders: [...(held.get(keyOf(r.id, c.color))?.values() || [])].filter((h) => h.qty > 0) } : {}) })) };
     });
   }
 
@@ -154,6 +157,9 @@ export class ProductionController {
       const totals = await this.totals(tx, ids);
       const rows: Prisma.ProductionEntryCreateManyInput[] = [];
       const tables = dto.entries.some((e) => e.table) ? await cuttingTables(tx) : [];
+      const kinds = [...new Set(dto.entries.filter((e) => isOutside(e.process)).map((e) => kindOf(e.process)))];
+      const held = new Map(await Promise.all(kinds.map(async (kind) => [kind, await this.held(tx, ids, kind)] as const)));
+      const challans = new Set(kinds.length ? (await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party', 'challanNo'], where: { styleId: { in: ids }, party: { not: null }, challanNo: { not: null } }, _sum: { qty: true, rejectQty: true } })).filter((r) => r._sum.qty || r._sum.rejectQty).map((r) => `${keyOf(r.styleId, r.color)}|${r.process}|${partyKey(r.party)}|${r.challanNo!.toUpperCase()}`) : []);
       const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
@@ -190,6 +196,16 @@ export class ProductionController {
         const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
         if (short) return fail(`Job ${info.jobNo} ${color}. ${short}`);
+        const outside = isOutside(e.process) ? held.get(kindOf(e.process)) : undefined;
+        if (outside) {
+          const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
+          const wrong = back ? checkReceive(at, e.process, party, e.qty + rejectQty) : null;
+          if (wrong) return fail(`Job ${info.jobNo} ${color}. ${wrong}`);
+          const h = at.get(pk) || { party, qty: 0 }; h.qty += back ? -(e.qty + rejectQty) : e.qty; at.set(pk, h); outside.set(k, at);
+          const seen = `${k}|${e.process}|${pk}|${e.challanNo!.trim().toUpperCase()}`;
+          if (challans.has(seen)) warnings.push(`${many ? `Row ${i + 1}: ` : ''}Challan ${e.challanNo!.trim()} of ${party} is already entered for job ${info.jobNo} ${color}`);
+          challans.add(seen);
+        }
         totals.set(k, addRow(t, { process: e.process, qty: e.qty, rejectQty }));
         const order = info.colors.find((c) => c.color === color)?.qty ?? null;
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
@@ -223,6 +239,10 @@ export class ProductionController {
       const t = (await this.totals(tx, [found.styleId])).get(keyOf(found.styleId, found.color)) || emptyTotals();
       const blocked = checkReversal(t, needsOf(style), { process, qty: found.qty, rejectQty: found.rejectQty });
       if (blocked) throw new BadRequestException(blocked);
+      if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
+        const left = (await this.held(tx, [found.styleId], kindOf(process))).get(keyOf(found.styleId, found.color))?.get(partyKey(found.party))?.qty || 0;
+        if (left < found.qty) throw new BadRequestException(`${found.party} has already returned these pieces. Reverse the receive entry first.`);
+      }
       const { id: _id, createdAt: _at, sizes, ...rest } = found;
       const negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
       const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
@@ -265,6 +285,12 @@ export class ProductionController {
   /** Two people saving for the same style wait for each other, so both cannot use the same pieces. */
   private async lock(tx: Prisma.TransactionClient, styleIds: string[]) {
     for (const id of styleIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+  }
+
+  /** Pieces that every supplier holds, by job and colour. */
+  private async held(tx: Pick<Prisma.TransactionClient, 'productionEntry'>, styleIds: string[], kind: 'PRINT' | 'EMB') {
+    const rows = await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party'], where: { styleId: { in: styleIds }, process: { startsWith: `${kind}_` } }, _sum: { qty: true, rejectQty: true }, orderBy: { party: 'asc' } });
+    return new Map([...group(rows, (r) => keyOf(r.styleId, r.color))].map(([k, l]) => [k, holders(l.map((r) => ({ process: r.process, party: r.party, qty: r._sum.qty || 0, rejectQty: r._sum.rejectQty || 0 })), kind)] as const));
   }
 
   private async totals(tx: Pick<Prisma.TransactionClient, 'productionEntry'>, styleIds?: string[]) {

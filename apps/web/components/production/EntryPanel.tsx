@@ -34,11 +34,15 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   const sizeTotal = useMemo(() => Object.values(sizes).reduce((s, v) => s + num(v), 0), [sizes]);
   const qty = useSizes && sizeTotal ? sizeTotal : num(f.qty);
   const picked = style?.colors.find((c) => c.color === color);
+  // Goods come back from a supplier that holds them; with one holder there is nothing to choose.
+  const held = picked?.holders, one = held?.length === 1 ? held[0].party : '';
+  useEffect(() => { if (one) setF((x) => ({ ...x, party: one })); }, [one]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!style) return setError('Select the job');
     if (!color.trim()) return setError('Select the colour');
+    if (picked?.holders?.length && !picked.holders.some((h) => h.party === f.party)) return setError(`Select the ${def.party!.toLowerCase()}`);
     setBusy(true); setError('');
     try {
       const entry = {
@@ -96,7 +100,10 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
             </label>
             {def.table && <label className="fl-f">Fabric used (kg)<input className="fl-input fl-num" type="number" min={0} step="any" inputMode="decimal" value={f.fabricKg} onWheel={(e) => e.currentTarget.blur()} onChange={set('fabricKg')} /></label>}
             {def.reject && <label className="fl-f">Reject (pcs)<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={f.rejectQty} onWheel={(e) => e.currentTarget.blur()} onChange={set('rejectQty')} /></label>}
-            {def.party && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
+            {picked?.holders && <div className="fl-f fl-wide">{def.party} with these pieces
+              {picked.holders.length ? <div className="fl-chips">{picked.holders.map((h) => <button type="button" key={h.party} aria-pressed={f.party === h.party} onClick={() => setF((x) => ({ ...x, party: h.party }))}>{h.party}<small>{fmtNum(h.qty)} pcs</small></button>)}</div> : <b>None</b>}
+            </div>}
+            {def.party && !picked?.holders?.length && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
             {def.challan && <label className="fl-f">{def.challan}<input className="fl-input" value={f.challanNo} onChange={set('challanNo')} required /></label>}
             <label className="fl-f fl-wide">Remarks<input className="fl-input" value={f.remarks} onChange={set('remarks')} maxLength={300} /></label>
           </>}

@@ -139,3 +139,24 @@ test('limits are changed by the management, the defect list by Quality', { skip 
     assert.deepEqual([q.limits, q.defects], [{ dhu: 3, oql: 4.5 }, ['Hole', 'Needle mark']]);
   } finally { await db.qualitySetting.deleteMany({}); if (old) await db.qualitySetting.create({ data: old }); }
 });
+
+test('print: goods come back only from the supplier that has them, and the desk shows who holds what', { skip }, async () => {
+  const { OutsideController } = await import('./outside.controller'); const out = new OutsideController(db);
+  const o = await db.order.create({ data: { jobNo: `PR${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 600, styles: { create: { styleNo: `PR${tag}`, quantity: 600, printEmbType: 'Print', breakdowns: { create: [{ color: 'Red', size: 'S', qty: 600 }] } } } }, include: { styles: true } }), id = o.styles[0].id;
+  const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), P = `Sky ${tag}`, Q = `Star ${tag}`;
+  const send = (e) => api.create({ entries: [{ date: today, styleId: id, color: 'Red', ...e }] }, as('PRINTING', 'CUTTING')), read = async (roles = ['PRINTING']) => { const d = await out.outside(as(...roles), 'PRINT', today, today); return { ...d, jobs: d.jobs.filter((j) => j.styleId === id), holding: d.holding.filter((h) => h.styleId === id), flow: d.flow.filter((f) => f.styleId === id) }; };
+  try {
+    await send({ process: 'CUT', qty: 500 });
+    let d = await read(); assert.deepEqual([d.jobs[0].cut, d.jobs[0].toSend, d.jobs[0].needed], [500, 500, true]);
+    await send({ process: 'PRINT_SEND', qty: 300, party: P, challanNo: '1', date: '2026-12-01' }); const star = await send({ process: 'PRINT_SEND', qty: 100, party: Q, challanNo: '2' }); assert.deepEqual(star.warnings, []);
+    assert.match((await send({ process: 'PRINT_SEND', qty: 10, party: P.toUpperCase(), challanNo: '1' })).warnings.join(), /already entered/);
+    await refused(send({ process: 'PRINT_RECEIVE', qty: 150, party: Q, challanNo: '9' }), /Star .* has 100 pcs/);
+    await send({ process: 'PRINT_RECEIVE', qty: 200, rejectQty: 5, party: P, challanNo: '8' }); await send({ process: 'PRINT_RECEIVE', qty: 100, party: Q, challanNo: '9' });
+    await db.planningRecord.create({ data: { kind: 'SUBCONTRACT', recordKey: `WO${tag}`, styleId: id, updatedById: user.id, data: { workOrderNo: `WO${tag}`, vendorName: P, processType: 'PRINTING', orderQty: 400, sentDate: '2026-12-01', expectedReturnDate: '2026-12-20' } } });
+    d = await read(); const sky = d.holding.find((h) => h.party === P);
+    assert.deepEqual([sky.out, sky.since, sky.due, sky.workOrderNo], [105, '2026-12-01', '2026-12-20', `WO${tag}`]); assert.equal(d.holding.find((h) => h.party === Q).out, 0); assert.deepEqual([d.jobs[0].toSend, d.jobs[0].out, d.jobs[0].reject], [90, 105, 5]);
+    assert.equal(d.flow.reduce((a, f) => a + f.back, 0), 300); assert.deepEqual([d.canSend, d.canReceive, d.canOrder], [true, true, true]); assert.equal((await read(['SEWING'])).canSend, false);
+    const pick = (await api.styles(`PR${tag}`, 'PRINT_RECEIVE'))[0]; assert.deepEqual(pick.colors[0].holders.map((h) => h.qty), [105]);
+    const sent = await db.productionEntry.findFirst({ where: { styleId: id, party: Q, process: 'PRINT_SEND' } }); await refused(api.reverse(sent.id, { reason: 'x' }, as('PRINTING')), /already returned/);
+  } finally { await db.planningRecord.deleteMany({ where: { styleId: id } }); await db.productionEntry.deleteMany({ where: { styleId: id } }); await db.order.delete({ where: { id: o.id } }); }
+});

@@ -153,3 +153,11 @@ Code: `apps/api/src/cutting`, `apps/web/lib/cutting.ts`, `apps/web/components/cu
 - **Late to cut**: pieces left to cut while sewing has started or starts within 3 days. Print and embroidery outside more than 7 days is red (*assumed*); returns close the oldest challans first.
 - Fabric against CAD: kg of the entries with a weight ÷ (CAD kg per dozen × their pieces ÷ 12).
 - Not built: bundle cards.
+
+## Print and embroidery: suppliers, challans, return dates (2026-12-24)
+Code: `apps/api/src/production/outside.controller.ts`, `apps/web/lib/outside.ts`, `apps/web/components/outside`.
+- A supplier returns only what it holds of that job and colour (sent − good − rejected). A send challan cannot be reversed after its pieces came back. The spelling of a supplier name does not matter. A challan number entered twice for the same job, colour and supplier gives a warning.
+- **Due back** = return date of the open work order of that job and supplier, else challan date + 7 days: *assumed, not confirmed*. Late = due date passed with pieces still outside.
+- **To send** = cut − sent, for jobs marked Print, Embroidery or both in the order. Red when sewing has started, amber when it starts within 3 days.
+- Reject % = rejected ÷ (good + rejected) that came back; red above 2%: *assumed, not confirmed*.
+- Days of work = pieces a supplier holds ÷ good pieces on its return days of the last 14 days (at least 3 such days).

@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma.service';
 import { ALL, autoPlan, Cut, dayTarget, Goal, GOALS, LayInput, layIssues, layProblem, layStats, Need, outSince, shareCut, solveLay, targetOf } from './cutting.rules';
 import { cuttingTables } from './tables';
 import { jobHeads } from '../production/job.heads';
+import { group, lineKey, Places, sewingPlaces } from '../production/places';
 
 class PlanLineDto {
   @IsIn(['RELAX', 'CUT']) kind!: string;
@@ -35,8 +36,6 @@ const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 const addDays = (s: string, n: number) => ymd(new Date(day(s).getTime() + n * 86400_000))!;
-const lineKey = (factory?: string | null, line?: string | null) => `${(factory || 'NFL').toUpperCase()}|${String(line || '').replace(/\s+/g, '').toUpperCase()}`;
-const group = <T>(rows: T[], key: (r: T) => string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = key(r), l = m.get(k); if (l) l.push(r); else m.set(k, [r]); } return m; };
 const spell = (color: string, known: string[]) => { const c = color.trim(); return known.length ? known.find((k) => k.toLowerCase() === c.toLowerCase()) || null : c.toUpperCase() || ALL; };
 
 /** Relaxation, day plan and lay plan of the cutting section (base /api/production/cutting). What was cut comes from the production entries. */
@@ -55,7 +54,7 @@ export class CuttingController {
   async plan(@Req() req: any, @Query('from') from?: string, @Query('to') to?: string) {
     const today = factoryToday(), start = isDay(from) ? from : today, end = isDay(to) && to >= start ? to : addDays(start, 6);
     if (day(end).getTime() - day(start).getTime() > 92 * 86400_000) throw new BadRequestException('Choose up to three months');
-    const place = await this.places();
+    const place = await sewingPlaces(this.prisma);
     const [tables, { lines, loose }, jobs, flow, sewing] = await Promise.all([this.tables(), this.lines(start, end), this.openJobs(place), this.flow(start, end, place), this.sewing(place)]);
     // Jobs that are finished here but were cut, planned or given in this period: the screen needs their names for the filters.
     const open = new Set(jobs.map((j) => j.styleId)), others = Object.fromEntries(await jobHeads(this.prisma, [...new Set([...lines, ...loose, ...flow, ...sewing.flatMap((l) => l.jobs)].map((r) => r.styleId))].filter((id) => !open.has(id))));
@@ -81,7 +80,7 @@ export class CuttingController {
   }
 
   /** What was cut, sent, received and given to sewing, by day. */
-  private async flow(from: string, to: string, place: Awaited<ReturnType<CuttingController['places']>>) {
+  private async flow(from: string, to: string, place: Places) {
     const rows = await this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId', 'color', 'lineId', 'tableCode'], where: { process: { in: ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT'] }, entryDate: { gte: day(from), lte: day(to) } }, _sum: { qty: true, rejectQty: true, fabricKg: true } });
     // Pieces of entries that carry a fabric weight, so consumption is never divided by pieces without one.
     const weighed = await this.prisma.productionEntry.groupBy({ by: ['entryDate', 'styleId', 'color', 'tableCode'], where: { process: 'CUT', fabricKg: { not: null }, entryDate: { gte: day(from), lte: day(to) } }, _sum: { qty: true } });
@@ -89,23 +88,8 @@ export class CuttingController {
     return rows.filter((r) => r._sum.qty || r._sum.rejectQty).map((r) => ({ date: ymd(r.entryDate)!, process: r.process, styleId: r.styleId, color: r.color, sewLine: r.lineId ? place.byId.get(r.lineId)?.key || null : null, table: r.tableCode, qty: r._sum.qty || 0, reject: r._sum.rejectQty || 0, kg: r.process === 'CUT' ? Number(r._sum.fabricKg || 0) : 0, kgPcs: r.process === 'CUT' ? weighedBy.get(k(r)) || 0 : 0 }));
   }
 
-  /** Sewing lines, and the way from a planned line name to them. "A1A" and "A1B" are the two shifts of line A1. */
-  private async places() {
-    const rows = await this.prisma.line.findMany({ where: { active: true, floor: { section: { code: { not: 'SEW-TNA' } } } }, select: { id: true, name: true, floor: { select: { name: true, section: { select: { factory: { select: { code: true } } } } } } } });
-    const by = new Map<string, { key: string; line: string; floor: string; factory: string; ids: string[] }>();
-    for (const r of rows) { const factory = r.floor.section.factory.code, key = lineKey(factory, r.name), l = by.get(key); if (l) l.ids.push(r.id); else by.set(key, { key, line: r.name, floor: r.floor.name, factory, ids: [r.id] }); }
-    const byId = new Map([...by.values()].flatMap((l) => l.ids.map((id) => [id, l] as const)));
-    const find = (factory?: string, line?: string) => {
-      const name = String(line || '').split('+')[0].replace(/[\s/]+/g, '').toUpperCase(); if (!name) return null;
-      const one = by.get(lineKey(factory, name)) || by.get(lineKey(factory, name.replace(/[AB]$/, ''))); if (one) return { floor: one.floor, key: one.key as string | null, line: one.line };
-      const floors = new Set([...by.values()].filter((l) => l.key.startsWith(lineKey(factory, name))).map((l) => l.floor)); // "K" = lines K1 and K2, on one floor
-      return floors.size === 1 ? { floor: [...floors][0], key: null, line: name } : null;
-    };
-    return { by, byId, find };
-  }
-
   /** Pieces that wait on every sewing line, and for how long they last at the line's day target. */
-  private async sewing(place: Awaited<ReturnType<CuttingController['places']>>) {
+  private async sewing(place: Places) {
     const today = factoryToday();
     const [flow, last, ie, plans] = await Promise.all([
       this.prisma.productionEntry.groupBy({ by: ['lineId', 'styleId', 'process'], where: { process: { in: ['INPUT', 'SEW'] }, lineId: { not: null } }, _sum: { qty: true, rejectQty: true }, _max: { entryDate: true } }),
@@ -130,7 +114,7 @@ export class CuttingController {
   }
 
   /** Every job and colour that still has pieces to cut, to send, to get back, to give to sewing or on a line. */
-  private async openJobs(place: Awaited<ReturnType<CuttingController['places']>>) {
+  private async openJobs(place: Places) {
     const today = factoryToday();
     const [styles, made, sent, ahead, relaxed, stock, sewn] = await Promise.all([
       this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: ['ORDER', 'PP_MEETING', 'CAD'] } }, select: { step: true, status: true, data: true } }, layPlan: { select: { status: true } } } }),
@@ -186,7 +170,7 @@ export class CuttingController {
   @Get('auto')
   async auto(@Query('from') from?: string, @Query('days') days = '7', @Query('capacity') capacity = '2500') {
     const start = isDay(from) ? from : factoryToday(), count = Math.min(14, Math.max(1, parseInt(days, 10) || 7)), cap = Math.min(50_000, Math.max(100, parseInt(capacity, 10) || 2500));
-    const [tables, jobs, { lines }] = await Promise.all([this.tables(), this.places().then((p) => this.openJobs(p)), this.lines(start, addDays(start, count - 1))]);
+    const [tables, jobs, { lines }] = await Promise.all([this.tables(), sewingPlaces(this.prisma).then((p) => this.openJobs(p)), this.lines(start, addDays(start, count - 1))]);
     const used = new Map<string, number>(); for (const l of lines) if (l.kind === 'CUT') used.set(`${l.date}|${l.table}`, (used.get(`${l.date}|${l.table}`) || 0) + l.qty);
     // Only jobs with a sewing date: without one there is no reason to cut now.
     const needs: Need[] = jobs.filter((j) => j.sewingStart && j.balance > j.planned).map((j) => ({
