@@ -168,7 +168,7 @@ export function storeBuyer(raw: string): string {
 
 /** ONLY PLAY is counted under ONLY; its own name stays readable in the job's description. */
 export function withPlay(rawBuyer: string, description: string): string {
-  return /only\W*play/i.test(rawBuyer) && !/only\W*play/i.test(description) ? ['ONLY PLAY', description].filter(Boolean).join(' · ') : description;
+  return /only?\W*play/i.test(rawBuyer) && !/only?\W*play/i.test(description) ? ['ONLY PLAY', description].filter(Boolean).join(' · ') : description;
 }
 
 /** The day goods came in, written beside the line; a day that has not come yet is a typing slip. */
