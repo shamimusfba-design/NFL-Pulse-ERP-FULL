@@ -4,10 +4,12 @@ import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } f
 import { api } from '../../lib/api';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import { isWeek, weekEnd, weekOf } from '../../lib/quality';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { Batch, buyerOf, canDeliver, colourGroup, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, PROCESSES, suggestBatches } from './desk';
+import '../quality/quality.css';
 import { Tools, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
 
 type Row = Record<string, any>;
@@ -257,6 +259,18 @@ const TITLE: Record<Check, string> = { 'dyeing-lab': 'Dyeing Lab', 'testing-lab'
 const TESTS = ['Shrinkage', 'GSM', 'Wash fastness', 'Rubbing fastness', 'pH', 'Spirality'];
 const LOOKS: [string, string][] = [['sh', 'Shade'], ['gs', 'GSM'], ['wd', 'Width / dia'], ['hf', 'Handfeel']];
 type KeyRow = Row & { key: string; row: DyeRow };
+/** Filters above the lab and inspection lists: they change the figures and the list. */
+type LabFilter = { week: string; mr: string; buyer: string; f: string; q: string };
+const NO_LAB: LabFilter = { week: '', mr: '', buyer: '', f: '', q: '' };
+const LAB_KEY: Record<Exclude<keyof LabFilter, 'q'>, (r: KeyRow) => string> = { week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
+const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
+  const on = (Object.keys(LAB_KEY) as (keyof typeof LAB_KEY)[]).filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${r.buyer} ${r.job} ${r.colour} ${r.f} ${r.shade}`.toLowerCase().includes(w))) : rows;
+};
+function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
+  const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[k] ? 'is-on' : ''}`} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
+  return <div className="qc-filter"><Text aria-label="Search job or colour" placeholder="Job or colour" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+}
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {
   const { show } = useToast();
@@ -264,22 +278,24 @@ function Checks({ kind }: { kind: Check }) {
   const lab = kind === 'dyeing-lab', slice = lab ? 'labdip' : kind === 'testing-lab' ? 'tests' : 'fqc';
   const [tab, setTab] = useState<'todo' | 'all' | 'rft'>('todo'); const [open, setOpen] = useState<KeyRow | 'rft' | null>(null);
   const done = (t: string) => { show(t); setOpen(null); };
-  const keys = useMemo(() => {
+  const [filter, setFilter] = useState(NO_LAB);
+  const allKeys = useMemo(() => {
     const m = new Map<string, KeyRow>();
     for (const r of rows) {
       if (r.status === 'Item' || r.status === 'No quantity') continue;
       const k = m.get(r.key), rec = s[slice]?.[r.key] || {};
-      if (!k) m.set(r.key, { key: r.key, row: r, buyer: r.buyer, job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: r.dyed, offered: r.offered, delivered: r.delivered, tpe: r.tpe || '', open: r.status !== 'Delivered', labdip: r.labdip, test: r.test, inspection: r.inspection, round: rec.rd || null, d: rec.d || '', note: rec.n || rec.find || '' });
+      if (!k) m.set(r.key, { key: r.key, row: r, buyer: r.buyer, mr: r.mr || '', job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: r.dyed, offered: r.offered, delivered: r.delivered, tpe: r.tpe || '', open: r.status !== 'Delivered', labdip: r.labdip, test: r.test, inspection: r.inspection, round: rec.rd || null, d: rec.d || '', note: rec.n || rec.find || '' });
       else { k.required += r.required; k.dyed += r.dyed; k.offered += r.offered; k.delivered += r.delivered; k.open = k.open || r.status !== 'Delivered'; if (r.tpe && (!k.tpe || r.tpe < k.tpe)) k.tpe = r.tpe; if (r.f && !k.f.includes(r.f)) k.f += `, ${r.f}`; }
     }
     return [...m.values()].sort((a, b) => b.offered - a.offered || (a.tpe || '9').localeCompare(b.tpe || '9'));
   }, [rows, s, slice]);
+  const keys = useMemo(() => labRows(allKeys, filter), [allKeys, filter]);
   const field = lab ? 'labdip' : kind === 'testing-lab' ? 'test' : 'inspection';
   const todo = keys.filter((k) => (lab ? k.open && !k.dyed && !k.delivered && k.labdip !== 'Approved' : k.open && (k.dyed > 0 || k.offered > 0) && k[field] !== 'Pass'));
   const count = (v: string) => keys.filter((k) => k[field] === v).length;
   const rft: Row[] = useMemo(() => (s.rft || []).map((x: Row, i: number) => ({ ...x, id: String(i) })).reverse(), [s]);
   const right = rft.filter((x) => x.res === 'RFT').length;
-  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), date('d', 'Checked'), text('note', 'Findings', 220)];
+  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
   const rftCols: GridColumn<Row>[] = [date('d', 'Date'), text('b', 'Batch', 140), text('jc', 'Job and colour', 260), stat('res', 'Result', RESULT, 90), text('rs', 'Reason', 180), text('a', 'Action', 150), text('n', 'Findings', 220)];
   const canRft = desk.can('Dyeing Lab', 'Testing Lab');
   return (
@@ -289,6 +305,7 @@ function Checks({ kind }: { kind: Check }) {
         <span className="spacer" />
         <Tabs value={tab} onChange={setTab} items={[['todo', 'To do', todo.length], ['all', 'All colours'], ...(lab ? [['rft', 'Bulk shade'] as ['rft', string]] : [])]} />
       </Tools>
+      {tab !== 'rft' && <LabFilters rows={allKeys} filter={filter} setFilter={setFilter} />}
       <LoadError error={desk.error} retry={desk.load} />
       <Kpis items={lab
         ? [{ label: 'Waiting for lab dip', value: todo.length, unit: 'colours', tone: 'red' }, { label: 'Submitted', value: count('Submitted'), unit: 'colours', tone: 'amber' }, { label: 'Approved', value: count('Approved'), unit: 'colours', tone: 'green' }, { label: 'Rejected', value: count('Rejected'), unit: 'colours', tone: 'red' }, { label: 'Right first time', value: rft.length ? `${Math.round((right / rft.length) * 1000) / 10}%` : '—', tone: 'blue' }]

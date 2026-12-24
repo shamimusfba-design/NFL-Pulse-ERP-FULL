@@ -77,6 +77,10 @@ This document captures the current confirmed design rules so future implementati
 - If work has been released to the next section, the previous stage can show released/pass automatically; responsible users mainly record exceptions, holds, rework and remarks rather than repeatedly typing Pass.
 - Section/floor remark access is permission controlled.
 - Planning only needs quality impact/release/delay; full defect detail belongs in Quality History.
+- Garment quality (2026-12-24, `production/quality.rules.ts`): DHU = defects / checked from line checks only; OQL = defective / audited from final audits only. DHU stays below 4%, an audit passes at OQL 4.5% or less. The limits are in Quality → Settings: the management changes them, Quality keeps the defect list.
+- A line check has an hour. An audit above the OQL limit always fails; within the limit the auditor can still fail it with a remark.
+- Every line-day at or above the DHU limit and every failed audit needs a cause, action, person and date (Follow-up).
+- **Assumed, to confirm:** a colour whose last final audit failed cannot be shipped until a re-audit passes or Quality writes a release (who approved, and why). A colour with no audit can be shipped, with a warning. Amber starts at 75% of the DHU limit.
 
 ## Management
 - Management Dashboard uses the chart/visual best suited to each metric: line for trends, bar for comparison, heatmap for capacity, Pareto for defects, Gantt for planning, etc.
