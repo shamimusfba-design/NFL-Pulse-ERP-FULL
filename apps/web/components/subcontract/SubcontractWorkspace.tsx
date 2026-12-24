@@ -1,17 +1,17 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { OrderRow } from '../../lib/outside';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
+import { OrderRow, SupplierLoad, supplierLoads } from '../../lib/outside';
+import { filterQuality, isFiltered, QualityFilter, startFilter } from '../../lib/quality';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { EntryPanel } from '../production/EntryPanel';
-import type { EntryRow, Process, StyleHit } from '../production/floor';
+import { type EntryRow, type Process, type StyleHit, todayDhaka } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import '../quality/quality.css';
 import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Board, FilterBar, Found, Selects, SideLine, SideList, tone } from '../yarnknit/shared';
 
 type Row = OrderRow;
 const STATUS: StatusMap = { NOT_SENT: ['Not sent', null], SENT_TO_VENDOR: ['With supplier', 'amber'], IN_PROGRESS: ['Partly back', 'blue'], DELAYED: ['Late', 'red'], COMPLETED: ['Completed', 'green'], NO_WORK_ORDER: ['No work order', 'amber'] };
@@ -43,19 +43,34 @@ function Workspace() {
   const all = useMemo<Row[]>(() => data.list?.rows || [], [data.list]);
   const found = useMemo(() => filterQuality(all, filter).filter((r) => !party || same(r.vendorName, party)), [all, filter, party]);
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const kind = (t: string, rows: Row[]) => (t === 'ALL' ? rows : t === 'OTHER' ? rows.filter((r) => !MOVES[r.processType]) : rows.filter((r) => r.processType === t)), rows = kind(tab, found);
+  const kind = (t: string, rows: Row[]) => (t === 'ALL' || t === 'BOARD' ? rows : t === 'OTHER' ? rows.filter((r) => !MOVES[r.processType]) : rows.filter((r) => r.processType === t)), rows = kind(tab, found);
   const parties = [...new Map(kind(tab, all).map((r) => [r.vendorName.toUpperCase().replace(/[^A-Z0-9]/g, ''), r.vendorName])).values()].sort();
-  const select = (key: 'week' | 'mr' | 'buyer', label: string, any: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
+  const lists = <><Selects pool={all} filter={filter} setFilter={setFilter} extra={[]} /><select aria-label="Supplier" className={`fl-input ${party ? 'is-on' : ''}`} value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{parties.map((p) => <option key={p} value={p}>{p}</option>)}</select></>;
+  const change = (f: QualityFilter) => { setFilter(f); if (!isFiltered(f)) setParty(''); };
+  const tabs = <Tabs value={tab} onChange={setTab} items={[['ALL', 'All', found.length], ['PRINTING', 'Printing', kind('PRINTING', found).length], ['EMBROIDERY', 'Embroidery', kind('EMBROIDERY', found).length], ['OTHER', 'Other', kind('OTHER', found).length], ['BOARD', 'Board']]} />;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <div className="qc-filter">
-        <Text aria-label="Search job or style" placeholder="Job or style" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}
-        <select aria-label="Supplier" className={`fl-input ${party ? 'is-on' : ''}`} value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{parties.map((p) => <option key={p} value={p}>{p}</option>)}</select>
-        {(isFiltered(filter) || party) && <Button size="sm" variant="quiet" onClick={() => { setFilter(NO_FILTER); setParty(''); }}>Clear</Button>}
-      </div>
-      <WorkOrders rows={rows} can={!!data.list?.can} onSaved={(t) => { toast(t); load(); }} tabs={<Tabs value={tab} onChange={setTab} items={[['ALL', 'All', found.length], ['PRINTING', 'Printing', kind('PRINTING', found).length], ['EMBROIDERY', 'Embroidery', kind('EMBROIDERY', found).length], ['OTHER', 'Other', kind('OTHER', found).length]]} />} />
+      {tab === 'BOARD' ? <><Tools>{tabs}</Tools><SupplierBoard rows={found} filter={filter} setFilter={change} lists={lists} party={party} setParty={setParty} /></> : <>
+        <FilterBar filter={filter} setFilter={change} hint="Job or style" after={party && !isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setParty('')}>Clear</Button>}>{lists}</FilterBar>
+        <WorkOrders rows={rows} can={!!data.list?.can} onSaved={(t) => { toast(t); load(); }} tabs={tabs} />
+      </>}
     </div>
+  );
+}
+
+/** Suppliers on the left with the pieces they hold, late and next goods on the right. */
+function SupplierBoard({ rows, filter, setFilter, lists, party, setParty }: { rows: Row[]; filter: QualityFilter; setFilter: (f: QualityFilter) => void; lists: React.ReactNode; party: string; setParty: (v: string) => void }) {
+  const today = todayDhaka(), loads = supplierLoads(rows, today), add = (k: 'out' | 'late' | 'back') => loads.reduce((a, x) => a + x[k], 0), out = rows.filter((r) => r.balanceQty > 0).sort((a, b) => (a.expectedReturnDate || '9').localeCompare(b.expectedReturnDate || '9'));
+  const late = out.filter((r) => r.status === 'DELAYED'), next = out.filter((r) => r.status !== 'DELAYED'), bad = rows.reduce((a, r) => a + r.rejectQty, 0), pct = add('back') + bad ? Math.round((bad / (add('back') + bad)) * 1000) / 10 : null;
+  const due = (r: Row) => (r.expectedReturnDate ? fmtDate(r.expectedReturnDate) : 'No date'), line = (r: Row) => <SideLine key={r.id} name={displayJobNo(r.jobNo, r.buyer)} sub={`${r.buyer} · ${label(r.processType)}`} mid={due(r)} right={fmtNum(r.balanceQty)} color={r.status === 'DELAYED' ? 'due' : ''} onClick={() => setFilter({ ...filter, q: r.jobNo })} />;
+  const tile = (x: SupplierLoad) => <button type="button" key={x.party} className={`qc-line ${tone(x.tone)}`} aria-pressed={same(x.party, party)} onClick={() => setParty(same(x.party, party) ? '' : x.party)}><span><strong className="ct-name">{x.party}</strong><em>{fmtNum(x.out)}</em></span><i className="ct-meter" title={`${fmtNum(x.back)} of ${fmtNum(x.ordered)} back`}><i style={{ width: `${x.ordered ? Math.min(100, (x.back / x.ordered) * 100) : 0}%` }} /></i><dl><span>Back <b>{fmtNum(x.back)}</b>{x.rejectPct ? ` · reject ${x.rejectPct}%` : ''}</span><span className={x.late ? 'is-bad' : ''}><b>{x.late ? `${fmtNum(x.late)} late` : x.out && x.next ? fmtDate(x.next) : ''}</b></span></dl></button>;
+  return (
+    <Board name="Sub-contract" section="Sub-contract" period={fmtDate(today)} hint="Job or style" filter={filter} setFilter={setFilter} filters={lists} legend={[['due', 'Late'], ['mid', 'Due by tomorrow'], ['done', 'In time'], ['', 'Nothing out']]}
+      cards={[['With suppliers', fmtNum(add('out')), 'pcs', ''], ['Late', fmtNum(add('late')), `pcs, ${late.length} orders`, late.length ? 'due' : 'done'], ['Back', fmtNum(add('back')), 'good pcs', 'done'], ['Reject', pct === null ? '-' : `${pct}%`, `${fmtNum(bad)} pcs`, bad ? 'mid' : ''], ['No work order', fmtNum(rows.filter((r) => r.status === 'NO_WORK_ORDER').length), 'sent without', rows.some((r) => r.status === 'NO_WORK_ORDER') ? 'mid' : '']]}
+      side={isFiltered(filter) || party ? <Found list={rows} one="order" many="orders">{(r) => <article key={r.id} className="tv-result"><button type="button" onClick={() => setFilter({ ...filter, q: r.jobNo })}><strong>{displayJobNo(r.jobNo, r.buyer)}</strong><span>{r.buyer}</span><b className={tone(r.status === 'DELAYED' ? 'due' : r.balanceQty ? 'mid' : 'done')}>{r.balanceQty ? `${fmtNum(r.balanceQty)} out` : statusText(STATUS, r.status)}</b></button><p>{[label(r.processType), r.vendorName, `sent ${fmtNum(r.sentQty)}`, `back ${fmtNum(r.receivedQty)}`, r.balanceQty > 0 && `due ${due(r)}`].filter(Boolean).join(' · ')}</p></article>}</Found> : <><SideList title="Late" items={late.map(line)} /><SideList title="Next to come back" items={next.map(line)} /></>}>
+      <div><h3>Suppliers, pcs they hold</h3>{!loads.length && <p className="tv-none">Nothing sent out</p>}<div className="qc-lines">{loads.slice(0, 36).map(tile)}</div></div>
+    </Board>
   );
 }
 
@@ -78,7 +93,7 @@ export function WorkOrders({ rows: shown, can, onSaved, tabs, process, canMove =
         { label: 'Sent without work order', value: shown.filter((r) => r.status === 'NO_WORK_ORDER').length, tone: 'blue' },
       ]} />
       <Tools>{tabs}<span className="spacer" />{can && <Button variant="primary" onClick={() => setOpen('new')}>+ Work order</Button>}</Tools>
-      <DataGrid storageKey="subcontract" exportName="subcontract" rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={setOpen} emptyText="No work orders or challans" />
+      <DataGrid storageKey="subcontract" exportName="subcontract" rows={shown} columns={columns} rowKey={(r) => r.id} onRowClick={setOpen} emptyText="No work orders or challans" />
       {open && <OrderPanel key={open === 'new' ? 'new' : open.id} row={open === 'new' ? null : open} can={can} onMove={move} onClose={() => setOpen(null)} onSaved={(t) => { setOpen(null); onSaved(t); }} process={process} canMove={canMove} />}
       {entry && <EntryPanel process={entry.process} lines={[]} initial={entry.style} party={entry.row.vendorName} onClose={closeEntry} onSaved={onSaved} />}
     </>

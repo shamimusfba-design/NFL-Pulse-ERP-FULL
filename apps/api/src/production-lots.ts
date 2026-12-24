@@ -48,6 +48,22 @@ function aggregateMatrix(rows: Array<{ color: string; colorCode?: string | null;
 export class ProductionLotsController {
   constructor(private prisma: PrismaService) {}
 
+  /** All lots, and the jobs whose colour and size quantities are not yet all in a lot. */
+  @Get()
+  async list(@Req() req: any) {
+    const can = (req.user.roles || []).some((r: string) => MERCH_EDIT_ROLES.includes(r));
+    const [lots, styles] = await Promise.all([
+      this.prisma.productionLot.findMany({ include: { allocations: { select: { color: true, size: true, qty: true, purchaseOrder: { select: { poNumber: true } } } } }, orderBy: { createdAt: 'desc' }, take: 3000 }),
+      this.prisma.style.findMany({ where: { OR: [{ breakdowns: { some: {} } }, { purchaseOrders: { some: { breakdowns: { some: {} } } } }, { productionLots: { some: {} } }] }, select: { id: true, styleNo: true, itemDescription: true, quantity: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, order: { select: { jobNo: true, merchandiserId: true, createdById: true, buyer: { select: { name: true } } } } } }),
+    ]);
+    const ids = [...new Set(styles.map((s) => s.order.merchandiserId).filter((x): x is string => !!x))], names = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    const about = new Map(styles.map((s) => [s.id, { styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription || '', qty: s.quantity, pos: s.purchaseOrders.length, ccd: s.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter((x): x is string => !!x).sort()[0] || null, merchandiser: names.get(s.order.merchandiserId || '') || null, mine: can && this.owns(s, req) }]));
+    const inLots = new Map<string, number>(); for (const l of lots) if (l.status !== 'CANCELLED') inLots.set(l.styleId, (inLots.get(l.styleId) || 0) + l.totalQty);
+    return {
+      lots: lots.filter((l) => about.has(l.styleId)).map(({ allocations, ...l }) => ({ ...about.get(l.styleId)!, id: l.id, code: l.code, name: l.name, status: l.status, lotQty: l.totalQty, shipDate: ymd(l.shipmentDate), notes: l.notes, createdAt: l.createdAt, createdBy: l.createdByName, approvedBy: l.approvedByName, refs: [...new Set(allocations.map((a) => a.purchaseOrder.poNumber))], matrix: aggregateMatrix(allocations) })),
+      jobs: [...about.values()].map((s) => ({ ...s, inLots: inLots.get(s.styleId) || 0 })).filter((s) => s.inLots < s.qty),
+    };
+  }
 
   @Get('styles')
   async searchStyles(@Query('q') qRaw: string | undefined, @Req() req: any) {
@@ -157,8 +173,14 @@ export class ProductionLotsController {
     allocations?: RequestedAllocation[];
   }, @Req() req: any) {
     this.assertEdit(req);
-    const style = await this.loadStyle(styleId);
+    // Two people on the same style wait for each other, so a piece can never go into two lots.
+    return this.prisma.$transaction(async (tx) => { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lot:${styleId}`}))`; return this.createIn(tx, styleId, body, req); }, { timeout: 20_000 });
+  }
+  private async createIn(tx: Prisma.TransactionClient, styleId: string, body: { code?: string; name?: string; shipmentDate?: string; notes?: string; purchaseOrderIds?: string[]; allocations?: RequestedAllocation[] }, req: any) {
+    const style = await this.loadStyle(styleId, tx);
     this.assertOwn(style, req);
+    if (body.shipmentDate && (!/^\d{4}-\d{2}-\d{2}$/.test(body.shipmentDate) || Number.isNaN(Date.parse(body.shipmentDate)))) throw new BadRequestException('The shipment date is not right');
+    if (Array.isArray(body.allocations) && body.allocations.some((x) => x && !(Number.isInteger(Number(x.qty)) && Number(x.qty) >= 0))) throw new BadRequestException('Quantities must be whole pieces');
 
     const selectedIds = Array.from(new Set((body.purchaseOrderIds || []).filter(Boolean)));
     const customRaw = Array.isArray(body.allocations) ? body.allocations.filter(x => x && x.purchaseOrderId && x.color && x.size && Number(x.qty) > 0) : [];
@@ -175,7 +197,7 @@ export class ProductionLotsController {
     const ids = Array.from(new Set([...selectedIds, ...custom.map(x => x.purchaseOrderId)]));
     for (const id of ids) if (!poMap.has(id)) throw new BadRequestException('Selected PO / Market does not belong to this style');
 
-    const existingAllocations = await this.prisma.productionLotAllocation.findMany({
+    const existingAllocations = await tx.productionLotAllocation.findMany({
       where: { purchaseOrderId: { in: ids }, lot: { status: { in: [...ACTIVE_LOT_STATUSES] as any } } },
       select: { purchaseOrderId: true, color: true, size: true, qty: true },
     });
@@ -231,7 +253,7 @@ export class ProductionLotsController {
     const totalQty = allocations.reduce((s, x) => s + x.qty, 0);
     const matrix = aggregateMatrix(allocations);
 
-    const lot = await this.prisma.productionLot.create({
+    const lot = await tx.productionLot.create({
       data: {
         styleId,
         code,
@@ -246,7 +268,7 @@ export class ProductionLotsController {
       },
       include: { allocations: true },
     });
-    await this.prisma.auditLog.create({
+    await tx.auditLog.create({
       data: { userId: req.user.id, action: 'PRODUCTION_LOT_CREATED', entityType: 'PRODUCTION_LOT', entityId: lot.id, after: jsonValue({ styleId, code, totalQty, shipmentDate, referenceIds: ids, matrix }) },
     });
     return { ...lot, shipmentDate: ymd(lot.shipmentDate), matrix };
@@ -287,6 +309,7 @@ export class ProductionLotsController {
     if (!roles.some(r => MERCH_EDIT_ROLES.includes(r))) throw new ForbiddenException('Production Lot update is not allowed for this user');
   }
 
+  private owns(style: any, req: any) { try { this.assertOwn(style, req); return true; } catch { return false; } }
   private assertOwn(style: any, req: any) {
     const roles: string[] = req.user.roles || [];
     const isMerch = roles.some(r => MERCH_ROLES.includes(r));
@@ -296,8 +319,8 @@ export class ProductionLotsController {
     }
   }
 
-  private async loadStyle(styleId: string) {
-    const style = await this.prisma.style.findUnique({
+  private async loadStyle(styleId: string, db: Prisma.TransactionClient = this.prisma) {
+    const style = await db.style.findUnique({
       where: { id: styleId },
       include: {
         breakdowns: true,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { api } from '../../../../../lib/api';
 
@@ -8,22 +8,30 @@ function fmt(v:any){if(!v)return '';const d=new Date(v);return Number.isNaN(d.ge
 function n(v:any){const x=Number(v);return Number.isFinite(x)&&v!==''?x.toLocaleString():'';}
 function sum(rows:any[],key:string){return rows.reduce((s,r)=>s+Number(r?.[key]||0),0);}
 
+/** formId: a saved form, "live-TNA_PLAN" filled from the saved work, or "sample" for a sample order sheet (styleId is then the sheet). */
+function source(id:string,form:string){
+  if(form==='sample')return `/documents/samples/${id}`;
+  if(!form.startsWith('live-'))return `/documents/styles/${id}/forms/${form}`;
+  const lot=new URLSearchParams(window.location.search).get('lot');
+  return `/documents/styles/${id}/live/${form.slice(5)}${lot?`?lot=${encodeURIComponent(lot)}`:''}`;
+}
+
 export default function CompanyFormPrint(){
-  const p=useParams<{styleId:string;formId:string}>();const [payload,setPayload]=useState<any>(null),[error,setError]=useState('');
-  useEffect(()=>{if(p.styleId&&p.formId){api(`/documents/styles/${p.styleId}/forms/${p.formId}`).then(setPayload).catch(e=>setError(e.message));}},[p.styleId,p.formId]);
+  const p=useParams<{styleId:string;formId:string}>();const [payload,setPayload]=useState<any>(null),[error,setError]=useState(''),[edit,setEdit]=useState(false);
+  useEffect(()=>{if(p.styleId&&p.formId){api(source(p.styleId,p.formId)).then(setPayload).catch(e=>setError(e.message));}},[p.styleId,p.formId]);
   if(error)return <div className="print-loading">{error}</div>;if(!payload)return <div className="print-loading">Loading company form…</div>;
   const form=payload.form||payload;
   if(!form||!form.type)return <div className="print-loading">Document format not found.</div>;
   const data=form.data||{};
-  return <><div className="print-toolbar no-print"><button onClick={()=>window.print()}>Print A4</button><button onClick={()=>window.close()}>Close</button></div>
+  return <><div className="print-toolbar no-print"><button onClick={()=>window.print()}>Print A4</button><button aria-pressed={edit} onClick={()=>setEdit(!edit)}>{edit?'Stop editing':'Edit this print'}</button><button onClick={()=>window.close()}>Close</button>{edit&&<span>Only on this paper, not saved</span>}</div><div contentEditable={edit} suppressContentEditableWarning>
     {form.type==='SMS_SAMPLE_ORDER'&&<SmsPrint data={data} form={form}/>} 
     {form.type==='TNA_PLAN'&&<TnaPrint data={data} form={form}/>} 
     {form.type==='BULK_FABRIC_ORDER'&&<BulkPrint data={data} form={form}/>} 
-  </>;
+  </div></>;
 }
 
 function Header({title}:{title:string}){return <><div className="cf-brand"><img src="/branding/northern-fashions-logo.jpg" alt="Northern Fashions Limited"/><div className="cf-company">NORTHERN FASHIONS LIMITED</div></div><div className="cf-title">{title}</div></>}
-function DocStamp({form}:{form:any}){return <div className="cf-doc-stamp no-print">{form?.templateVersion||'v1.2 Company Standard'} · {(form?.status||'DRAFT').replace(/_/g,' ')} · Rev {form?.revision??1}</div>}
+function DocStamp({form}:{form:any}){return <div className="cf-doc-stamp no-print">{(form?.status||'DRAFT').replace(/_/g,' ')}</div>}
 
 function SmsPrint({data,form}:{data:any;form:any}){
  const orders=data.buyerSampleOrders||[],rows=data.fabricRows||[],ta=data.sampleTa||[];
@@ -34,7 +42,7 @@ function SmsPrint({data,form}:{data:any;form:any}){
    <div className="cf-route-labels"><span>Knitting</span><span>Dyeing-Finishing</span><span>Sample</span></div>
    <table className="cf-grid cf-sms-main"><thead><tr><th>Sl No</th><th>Style/Ref. No./<br/>Style Name</th><th>Part</th><th>GSM & Fabric<br/>Description</th><th>Fabric Composition</th><th>Color/Code</th><th>Garment Description</th><th>Body<br/>Fabric</th><th>Total<br/>Kgs</th><th>Size</th><th>Qty in<br/>Pcs</th><th>Ex-Fcty.<br/>Delivery Dt.</th><th>Remarks</th></tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i}><td>{i+1}</td><td><b>{r.styleRef||data.styleNo}</b><br/>{r.styleName||data.styleName}</td><td>{r.part}</td><td>{r.gsmFabricDescription}</td><td>{r.composition}</td><td>{r.colorCode}</td><td>{r.garmentDescription||data.garmentDescription}</td><td>{r.bodyFabricQty}</td><td>{r.totalKgs}</td><td>{r.size}</td><td>{r.sampleQty}</td><td>{fmt(r.exFactoryDate)}</td><td>{r.remarks}</td></tr>)}</tbody><tfoot><tr><td colSpan={7}></td><th>Total</th><th>{n(kg)}</th><td></td><th>{n(sampleQty)}</th><td colSpan={2}></td></tr></tfoot></table>
    <div className="cf-instructions"><b>Specific Instructions:</b><br/>{data.specificInstructions}</div>
-   <div className="cf-bottom-grid"><table className="cf-grid cf-sample-ta"><thead><tr><th colSpan={ta.length}>Sample T&A</th></tr><tr>{ta.map((x:any)=><th key={x.activity}>{x.activity}</th>)}</tr></thead><tbody><tr><th>Start</th>{ta.slice(1).map((x:any)=><td key={x.activity}>{fmt(x.start)}</td>)}</tr><tr><th>End</th>{ta.slice(1).map((x:any)=><td key={x.activity}>{fmt(x.end)}</td>)}</tr></tbody></table><div className="cf-signatures"><div><span>Prepared By</span><b>{data.preparedBy||data.merchandiser||''}</b><small>Merchandising</small></div><div><span>Checked By</span><b>{data.checkedBy||''}</b><small>Team Leader</small></div><div><span>Authorised By</span><b>{data.authorisedBy||''}</b><small>DGM (IE&P)</small></div></div></div>
+   <div className="cf-bottom-grid"><table className="cf-grid cf-sample-ta"><thead><tr><th colSpan={ta.length+1}>Sample T&A</th></tr><tr><th></th>{ta.map((x:any)=><th key={x.activity}>{x.activity}</th>)}</tr></thead><tbody><tr><th>Start</th>{ta.map((x:any)=><td key={x.activity}>{fmt(x.start)}</td>)}</tr><tr><th>End</th>{ta.map((x:any)=><td key={x.activity}>{fmt(x.end)}</td>)}</tr></tbody></table><div className="cf-signatures"><div><span>Prepared By</span><b>{data.preparedBy||data.merchandiser||''}</b><small>Merchandising</small></div><div><span>Checked By</span><b>{data.checkedBy||''}</b><small>Team Leader</small></div><div><span>Authorised By</span><b>{data.authorisedBy||''}</b><small>DGM (IE&P)</small></div></div></div>
  </main>;
 }
 
@@ -60,7 +68,7 @@ function BulkPrint({data,form}:{data:any;form:any}){
    <div className="cf-bulk-top"><div className="cf-meta-lines"><div><b>Date of Issue :</b><span>{fmt(data.dateOfIssue)}</span></div><div><b>Buyer :</b><span>{data.buyer}</span><b>COLL:</b><span>{data.collection||data.collNo}</span></div><div><b>Job Number :</b><span>{data.jobNo}{data.orderBasis==='STOCK_FABRIC'?' - Stock Fabric':data.orderBasis==='FINISHED_GOODS'?' - Finished Goods':''}</span></div><div><b>Buyer Style/Ref. :</b><span>{data.styleNo}</span></div><div><b>Style Name :</b><span>{data.styleName}</span></div></div><div className="cf-meta-lines"><div><b>Garment Description :</b><span>{data.garmentDescription}</span></div><div><b>Delivery Closing Date :</b><span>{fmt(data.deliveryClosingDate)}</span></div><div><b>PO Rcvd. Date :</b><span>{fmt(data.poReceivedDate)}</span></div></div></div>
    <div className="cf-to">To : {data.toDepartment||'Knitting & Dyeing'}</div>
    <table className="cf-grid cf-po-table"><thead><tr><th>Buyer P.O No. / Market</th><th>Qty in Pcs</th><th>S/Dt.</th></tr></thead><tbody>{pos.map((r:any,i:number)=><tr key={i}><td>{r.reference||r.poNumber||r.market}</td><td>{n(r.qty)}</td><td>{fmt(r.shipDate)}</td></tr>)}<tr><th>Total</th><th>{n(totalPo||data.totalOrderQty)}</th><td></td></tr></tbody></table>
-   <div className="cf-bulk-note"></div>
+   <div className="cf-bulk-note">{[data.specificInstructions,data.finishing?.length?`Finishing: ${data.finishing.join(', ')}`:'',data.greyKg?`Grey fabric: ${n(data.greyKg)} kg${data.lossPct!==''?`, process loss ${data.lossPct}%`:''}`:''].filter(Boolean).join(' · ')}</div>
    <table className="cf-grid cf-fabric-table dynamic"><thead><tr><th>Part</th><th>GSM & Fabric<br/>Description</th><th>Composition</th><th>Color / Code</th>{widthCols.map((c:any)=><th key={c.key}>{c.width?<>Open Width finish : {c.width}<br/>{c.cm&&<small>({c.cm})</small>}<br/></>:<>Finish Width<br/></>}{c.requirement||'Fabric Req. (Kgs)'}</th>)}<th>Total Fabric Qty<br/>(in Kgs)</th></tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i}><td>{r.part}</td><td>{r.gsmFabricDescription}</td><td>{r.composition}</td><td>{r.colorCode}</td>{widthCols.map((c:any)=><td key={c.key}>{n(widthVal(r,c))}</td>)}<td>{n(r.totalKg)}</td></tr>)}</tbody><tfoot><tr><td colSpan={4} className="right"><b>Total</b></td>{widthCols.map((c:any)=><td key={c.key}>{n(widthTotals[c.key])}</td>)}<td>{n(totalFabric)}</td></tr></tfoot></table>
    <table className="cf-grid cf-size-table"><thead><tr><th rowSpan={2}>Color / Code</th><th colSpan={sizes.length}>Size</th><th rowSpan={2}>Total</th><th rowSpan={2}>Packing Assort</th></tr><tr>{sizes.map((sz:string)=><th key={sz}>{sz}</th>)}</tr></thead><tbody>{breakdown.map((r:any,i:number)=><tr key={i}><td>{r.colorCode}</td>{sizes.map((sz:string)=><td key={sz}>{n(r.sizes?.[sz])}</td>)}<td>{n(r.total)}</td><td>{r.packingAssort}</td></tr>)}<tr><th>Grand Total</th>{sizes.map((sz:string)=><th key={sz}>{sizeTotals[sz]?n(sizeTotals[sz]):''}</th>)}<th>{breakdown.some((r:any)=>r.total!==''&&r.total!==undefined)?n(breakdown.reduce((a:number,r:any)=>a+Number(r.total||0),0)):''}</th><th></th></tr></tbody></table>
    <table className="cf-grid cf-consumption"><thead><tr><th>Consumption in<br/>Kg / Dz</th><th>All Body</th><th>Neck Tape</th><th>Neck binding</th><th>Avg. Consumpt.</th></tr></thead><tbody><tr><td></td><td>{data.consumption?.allBody}</td><td>{data.consumption?.neckTape}</td><td>{data.consumption?.neckBinding}</td><td>{data.consumption?.avgConsumption}</td></tr></tbody></table>

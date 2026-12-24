@@ -54,6 +54,8 @@
     "test:desk:db": "DESK_DB_TEST=1 tsx --test src/merch/desk.db.spec.ts",
     "test:hr": "tsx --test src/hr/hr.rules.spec.ts",
     "test:tasks": "tsx --test src/tasks/tasks.rules.spec.ts",
+    "test:imports:db": "IMPORTS_DB_TEST=1 tsx --test src/imports.db.spec.ts",
+    "test:lots:db": "LOTS_DB_TEST=1 tsx --test src/production-lots.db.spec.ts",
     "test:tasks:db": "TASKS_DB_TEST=1 tsx --test src/tasks/tasks.db.spec.ts",
     "test:settings:db": "SETTINGS_DB_TEST=1 tsx --test src/settings/settings.db.spec.ts",
     "test:hr:db": "HR_DB_TEST=1 tsx --test src/hr/hr.db.spec.ts",

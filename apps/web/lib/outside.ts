@@ -47,3 +47,14 @@ export function stateOf(j: OutJob, holding: Holding[], today: string): OutState 
 }
 export const byStyle = (jobs: OutJob[]) => [...group(jobs, (j) => j.styleId).values()].map((l) => ({ ...l[0], colors: l, orderQty: sum(l, (j) => j.orderQty), cut: sum(l, (j) => j.cut), toSend: sum(l, (j) => j.toSend), sent: sum(l, (j) => j.sent), back: sum(l, (j) => j.back), reject: sum(l, (j) => j.reject), out: sum(l, (j) => j.out) }));
 export type Filtered = Filterable & { styleId: string };
+
+export type SupplierLoad = { party: string; orders: number; ordered: number; back: number; out: number; late: number; next: string | null; rejectPct: number | null; tone: Tone };
+const partyKey = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Work orders of all outside work, by supplier: what each holds and what of it is late. */
+export function supplierLoads(rows: OrderRow[], today: string): SupplierLoad[] {
+  return [...group(rows, (r) => partyKey(r.vendorName))].map(([, l]) => {
+    const has = l.filter((r) => r.balanceQty > 0), late = sum(has.filter((r) => r.status === 'DELAYED'), (r) => r.balanceQty), next = has.map((r) => r.expectedReturnDate).filter(Boolean).sort()[0] || null, back = sum(l, (r) => r.receivedQty), out = sum(has, (r) => r.balanceQty);
+    const tone: Tone = late ? 'due' : !out ? '' : next && next <= after(today, 1) ? 'mid' : 'done';
+    return { party: l[0].vendorName, orders: l.length, ordered: sum(l, (r) => r.sentQty), back, out, late, next, rejectPct: rejectPct({ back, reject: sum(l, (r) => r.rejectQty) }), tone };
+  }).sort((a, b) => b.late - a.late || b.out - a.out || a.party.localeCompare(b.party));
+}

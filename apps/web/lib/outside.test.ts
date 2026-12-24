@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bySupplier, dueOf, Holding, isLate, OutJob, placed, placeJobs, rejectPct, startTone, stateOf, waiting } from './outside';
+import { bySupplier, dueOf, Holding, isLate, OrderRow, OutJob, placed, placeJobs, rejectPct, startTone, stateOf, supplierLoads, waiting } from './outside';
 
 const T = '2026-12-24';
 const job = (o: Partial<OutJob> = {}): OutJob => ({ id: 'a|Red', styleId: 'a', jobNo: '100', buyer: 'Only', styleNo: 'S', merchandiser: null, ccd: null, orderQty: 500, item: null, artwork: null, needed: true, both: false, floor: null, lineId: null, lineName: null, sewingStart: '2026-12-26', color: 'Red', cut: 500, toSend: 0, sent: 500, back: 500, reject: 0, out: 0, ...o });
@@ -19,4 +19,10 @@ test('what waits to be sent, the nearest sewing start first', () => {
 });
 test('the state of a job is the first thing that still has to happen', () => {
   assert.deepEqual([stateOf(job(), [], T), stateOf(job({ cut: 0, back: 0 }), [], T), stateOf(job({ toSend: 5 }), [], T), stateOf(job({ toSend: 5, out: 100 }), [hold()], T), stateOf(job({ out: 100 }), [hold({ due: '2026-12-01' })], T), stateOf(job({ back: 480 }), [], T)], ['DONE', 'CUT', 'SEND', 'OUT', 'LATE', 'SHORT']);
+});
+
+test('suppliers: late first, one supplier written two ways is one', () => {
+  const row = (vendorName: string, sentQty: number, receivedQty: number, rejectQty: number, status: string, expectedReturnDate = '') => ({ vendorName, sentQty, receivedQty, rejectQty, balanceQty: sentQty - receivedQty - rejectQty, status, expectedReturnDate }) as OrderRow;
+  const l = supplierLoads([row('Star Print', 100, 0, 0, 'SENT_TO_VENDOR', '2026-12-25'), row('A Wash', 100, 90, 10, 'COMPLETED'), row('Moon', 50, 10, 0, 'DELAYED', '2026-12-20'), row('STAR-PRINT', 100, 95, 5, 'COMPLETED')], '2026-12-24');
+  assert.deepEqual(l.map((x) => [x.party, x.orders, x.out, x.late, x.tone, x.rejectPct]), [['Moon', 1, 40, 40, 'due', 0], ['Star Print', 2, 100, 0, 'mid', 5], ['A Wash', 1, 0, 0, '', 10]]);
 });

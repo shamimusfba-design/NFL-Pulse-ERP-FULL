@@ -290,3 +290,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
 - Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.
 - Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens).
+
+## Production Lots, Forms & Print, Excel Import, Sub-contract (2026-12-24)
+
+- **Lots**: a job is divided by PO, colour and size; no piece goes into two lots. One lot has one ship date. Draft, approved, released; a cancelled lot gives its pieces back. Only the merchandiser of the job, the merchandising head or admin makes and moves lots.
+- **Forms & Print** has no forms to fill in any more. Every paper (CAD consumption, fabric order sheet, T&A plan, size set and PP meeting, sample order sheet) is printed from the saved work, whole job or one lot. "Edit this print" changes only the paper, not the ERP. Papers saved in the old forms can still be opened.
+- **Excel Import** knows four reports: order master, T&A plan and execution, cutting/print/input, IE bulletins. The Finish Fabric report is imported on the Dyeing page. Who may import: `IMPORT_ROLES` in `apps/api/src/imports.ts` (assumed: Planning and Management all; merchandising head the first two; Cutting and IE their own).
+- A file is first read and checked: new jobs, jobs to update, rows left out. Saving is all or nothing, one import at a time. Orders made by an import belong to the user who saved it.
+- **Taking an import back** puts back what it changed. A job that was changed or worked on afterwards stays as it is and is named; nobody's work is deleted.
+- **Sub-contract** board: suppliers with the pieces they hold; red = past the return date, amber = due by tomorrow.
