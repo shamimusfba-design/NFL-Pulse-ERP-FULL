@@ -19,24 +19,18 @@ import {
   AlertCircle,
   X,
   KeyRound,
-  Mail,
-  ShieldAlert,
-  Sparkles
 } from 'lucide-react';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('admin@nflbd.com');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Forgot password modal state
   const [showForgotModal, setShowForgotModal] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotSubmitted, setForgotSubmitted] = useState(false);
 
   // Remember me persistence
   useEffect(() => {
@@ -52,7 +46,7 @@ export default function LoginPage() {
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Please provide your Work Email or Employee ID and password.');
+      setError('Please provide your Work Email and password.');
       return;
     }
 
@@ -83,10 +77,16 @@ export default function LoginPage() {
           const parsed = await res.json().catch(() => null);
           if (res.ok && parsed?.accessToken) {
             data = parsed;
+          } else {
+            // The server answered and refused: never open a session.
+            setLoading(false);
+            setIsUnlocking(false);
+            setError(parsed?.message || 'Invalid email or password');
+            return;
           }
         }
       } catch (networkErr) {
-        // Fallback for static hosting below
+        // Static hosting has no login server: preview session below
       }
 
       // If backend API is not responding with JSON (e.g. Firebase static hosting CDN)
@@ -395,7 +395,7 @@ export default function LoginPage() {
             {/* Input 1: Work Email / Employee ID */}
             <div>
               <label className="block text-[11.5px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Work Email or Employee ID
+                Work Email
               </label>
               <div className="relative">
                 <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -403,7 +403,7 @@ export default function LoginPage() {
                   id="login-email"
                   type="text"
                   required
-                  placeholder="admin@nflbd.com"
+                  placeholder="name@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={loading}
@@ -527,12 +527,10 @@ export default function LoginPage() {
                 <span className="text-slate-700 font-semibold">Remember me</span>
               </label>
 
-              {/* World-Class Forgot Password Link */}
+              {/* Forgot password */}
               <button
                 type="button"
                 onClick={() => {
-                  setForgotEmail(email);
-                  setForgotSubmitted(false);
                   setShowForgotModal(true);
                 }}
                 style={{
@@ -640,214 +638,38 @@ export default function LoginPage() {
       {/* =========================================================================
           WORLD-CLASS FORGOT PASSWORD MODAL (Enterprise IT Security Desk)
          ========================================================================= */}
-      {showForgotModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            background: 'rgba(7, 31, 66, 0.75)',
-            backdropFilter: 'blur(8px)'
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              background: '#FFFFFF',
-              borderRadius: '20px',
-              boxShadow: '0 25px 60px -15px rgba(2, 6, 23, 0.5), 0 0 1px 1px rgba(226, 232, 240, 0.8)',
-              overflow: 'hidden',
-              animation: 'fadeIn 0.2s ease-out'
-            }}
-          >
-            {/* Modal Top Decorative Accent Bar */}
-            <div style={{ height: '5px', background: 'linear-gradient(90deg, #0F274E 0%, #2563EB 50%, #A4D92C 100%)' }} />
+      {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
+    </div>
+  );
+}
 
-            <div style={{ padding: '24px 28px' }}>
-              {/* Header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      borderRadius: '12px',
-                      background: 'linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)',
-                      border: '1px solid #BFDBFE',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#1D4ED8'
-                    }}
-                  >
-                    <KeyRound size={22} />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: '17px', fontWeight: 900, color: '#0F172A', margin: 0 }}>
-                      Reset ERP Password
-                    </h3>
-                    <p style={{ fontSize: '12px', color: '#64748B', margin: '2px 0 0 0' }}>
-                      Northern Fashions Limited · IT Security Dispatch
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(false)}
-                  style={{
-                    width: '30px',
-                    height: '30px',
-                    borderRadius: '8px',
-                    background: '#F1F5F9',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#64748B',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {forgotSubmitted ? (
-                /* Success Confirmation */
-                <div style={{ textAlign: 'center', padding: '16px 8px 8px 8px' }}>
-                  <div
-                    style={{
-                      width: '56px',
-                      height: '56px',
-                      borderRadius: '50%',
-                      background: '#DCFCE7',
-                      color: '#15803D',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      margin: '0 auto 14px auto'
-                    }}
-                  >
-                    <CheckCircle2 size={32} />
-                  </div>
-                  <h4 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: '0 0 6px 0' }}>
-                    Reset Ticket Dispatched
-                  </h4>
-                  <p style={{ fontSize: '13px', color: '#475569', lineHeight: 1.5, margin: 0 }}>
-                    A high-priority password reset ticket has been forwarded to the IT &amp; HR Administrator for <strong>{forgotEmail}</strong>. You will receive emergency credentials shortly.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotModal(false)}
-                    style={{
-                      marginTop: '20px',
-                      padding: '10px 24px',
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      color: '#FFFFFF',
-                      background: '#059669',
-                      borderRadius: '10px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 12px rgba(5, 150, 105, 0.35)'
-                    }}
-                  >
-                    Return to Sign In
-                  </button>
-                </div>
-              ) : (
-                /* Input Form */
-                <div>
-                  <div
-                    style={{
-                      background: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
-                      borderRadius: '10px',
-                      padding: '12px 14px',
-                      marginBottom: '16px',
-                      fontSize: '12.5px',
-                      color: '#334155',
-                      lineHeight: 1.45
-                    }}
-                  >
-                    For internal apparel manufacturing security, employee passwords are encrypted. Enter your registered work email or Employee ID to generate an administrative reset authorization.
-                  </div>
-
-                  <div style={{ marginBottom: '18px' }}>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 800, color: '#0F172A', marginBottom: '6px' }}>
-                      Registered Work Email or Employee ID *
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <Mail size={16} color="#64748B" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
-                      <input
-                        type="text"
-                        value={forgotEmail}
-                        onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="e.g. admin@nflbd.com or NFL-1042"
-                        style={{
-                          width: '100%',
-                          padding: '10px 14px 10px 38px',
-                          fontSize: '13.5px',
-                          fontWeight: 650,
-                          borderRadius: '10px',
-                          border: '1.5px solid #CBD5E1',
-                          outline: 'none',
-                          color: '#0F172A'
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowForgotModal(false)}
-                      style={{
-                        padding: '10px 18px',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: '#475569',
-                        background: '#F1F5F9',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: '9px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (forgotEmail.trim()) {
-                          setForgotSubmitted(true);
-                        }
-                      }}
-                      style={{
-                        padding: '10px 22px',
-                        fontSize: '13px',
-                        fontWeight: 800,
-                        color: '#FFFFFF',
-                        background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
-                        border: 'none',
-                        borderRadius: '9px',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
-                      }}
-                    >
-                      Dispatch Reset Ticket
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+/** Asks the administrator for a new password: it becomes a task on their list. */
+function ForgotPassword({ email: typed, onClose }: { email: string; onClose: () => void }) {
+  const [email, setEmail] = useState(typed);
+  const [state, setState] = useState<'ask' | 'busy' | 'sent'>('ask');
+  const [error, setError] = useState('');
+  async function send(e: FormEvent) {
+    e.preventDefault(); setState('busy'); setError('');
+    try {
+      const res = await fetch('/api/auth/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.sent !== true) throw new Error(body?.message ? String(body.message) : 'The ERP server is not connected');
+      setState('sent');
+    } catch (err: any) { setError(err.message); setState('ask'); }
+  }
+  return (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form onSubmit={send} role="dialog" aria-modal="true" aria-label="Forgot password" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex items-center justify-between"><h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><KeyRound size={18} />Forgot password</h3><button type="button" aria-label="Close" onClick={onClose} className="border-0 bg-transparent p-1 text-slate-500"><X size={18} /></button></div>
+        {state === 'sent'
+          ? <p className="mt-4 flex items-start gap-2 text-sm font-medium text-emerald-700"><CheckCircle2 size={18} />Request sent to the administrator.</p>
+          : <label className="mt-4 block text-sm font-semibold text-slate-700">Email<input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900" /></label>}
+        {error && <p className="mt-3 text-sm font-medium text-rose-700">{error}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-lg border border-solid border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Close</button>
+          {state !== 'sent' && <button type="submit" disabled={state === 'busy'} className="rounded-lg border-0 bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Send request</button>}
         </div>
-      )}
+      </form>
     </div>
   );
 }

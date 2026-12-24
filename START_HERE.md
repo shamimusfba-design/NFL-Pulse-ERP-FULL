@@ -1,5 +1,7 @@
 # NFL Pulse ERP — START HERE
 
+**To use the ERP in the factory (one server PC, other PCs and the TV over the network), run `INSTALL-NFL-ERP.bat`: see [local-server/README.md](local-server/README.md).** The steps below are only for a programmer's own PC.
+
 ## Already-installed Windows PC
 
 After a restart:

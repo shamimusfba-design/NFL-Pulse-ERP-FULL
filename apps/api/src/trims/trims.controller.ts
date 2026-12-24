@@ -1,0 +1,276 @@
+import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { JwtAuthGuard } from '../auth';
+import { Actor, actorOf, audit, requireRole, toJson } from '../merch/merch.common';
+import { canAct } from '../merch/merch.rules';
+import { PrismaService } from '../prisma.service';
+import { checkGatePasses, checkJob, checkMovement, factoryToday, Kind, KINDS, MOVEMENT_TYPES, TRIMS_ROLES } from './trims.rules';
+
+const DAY = /^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
+const QTY = { maxDecimalPlaces: 4 };
+
+class ItemDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @IsString() @MinLength(1) @MaxLength(300) itemName!: string;
+  @IsOptional() @IsString() @MaxLength(200) baseName?: string;
+  @IsOptional() @IsString() @MaxLength(120) colour?: string;
+  @IsOptional() @IsString() @MaxLength(120) size?: string;
+  @IsString() @MaxLength(20) category!: string;
+  @IsIn(['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL']) unit!: string;
+  @IsNumber(QTY) @Min(0) @Max(1e9) consumption!: number;
+  @IsString() @MaxLength(40) consumptionUnit!: string;
+  @IsString() @MaxLength(20) consumptionSource!: string;
+  @IsNumber(QTY) @Min(0) @Max(1e9) requiredQty!: number;
+  @IsNumber(QTY) @Min(0) @Max(1000) wastagePct!: number;
+  @IsNumber(QTY) @Min(0) @Max(1e10) totalOrderQty!: number;
+  @IsNumber(QTY) @Min(0) @Max(1e10) receivedQty!: number;
+  @IsNumber(QTY) @Min(0) @Max(1e10) deliveredQty!: number;
+  @IsString() @MaxLength(20) rackNo!: string;
+  @IsString() @MaxLength(20) shelfNo!: string;
+  @IsOptional() @IsBoolean() locationConfirmed?: boolean;
+  @IsIn(['PASS', 'FAIL', 'PENDING']) qualityStatus!: string;
+  @IsOptional() @IsString() @MaxLength(500) failRemarks?: string;
+  @IsString() @MaxLength(200) supplierName!: string;
+  @IsOptional() @IsString() @MaxLength(80) lotBatchNo?: string;
+  @IsOptional() @Matches(DAY) lastUpdated?: string;
+  @IsOptional() @IsIn(['RECEIVED', 'CORRECTED']) stockEntry?: string;
+}
+class JobDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @IsString() @MinLength(1) @MaxLength(60) jobNo!: string;
+  @IsString() @MinLength(1) @MaxLength(80) buyer!: string;
+  @IsString() @MaxLength(200) styleNo!: string;
+  @IsString() @MaxLength(500) itemDescription!: string;
+  @IsInt() @Min(0) @Max(100_000_000) orderQty!: number;
+  @IsString() @MaxLength(120) merchandiser!: string;
+  @IsOptional() @Matches(DAY) shipmentDate?: string;
+  @IsOptional() @Matches(DAY) ccd?: string;
+  @IsString() @MaxLength(40) tnaSlot!: string;
+  @IsString() @MaxLength(80) sewingLine!: string;
+  @IsOptional() @Matches(DAY) requestDate?: string;
+  @IsIn(['PENDING_REVIEW', 'REVIEW_REQUESTED', 'ACCEPTED']) checklistStatus!: string;
+  @IsOptional() @IsString() @MaxLength(500) storeReviewNote?: string;
+  @IsOptional() @Matches(DAY) reviewRequestedAt?: string;
+  @IsOptional() @Matches(DAY) acceptedAt?: string;
+  @IsOptional() @IsString() @MaxLength(120) acceptedBy?: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ItemDto) items!: ItemDto[];
+}
+class ShelfDto {
+  @IsInt() @Min(1) @Max(99) shelfNo!: number;
+  @IsString() @MaxLength(20) assignedCategory!: string;
+  @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(80, { each: true }) plannedItems!: string[];
+}
+class RackDto {
+  @IsString() @MinLength(1) @MaxLength(20) rackId!: string;
+  @IsIn(['A', 'B']) side!: string;
+  @IsString() @MaxLength(80) dedicatedBuyer!: string;
+  @IsString() @MaxLength(80) zone!: string;
+  @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => ShelfDto) shelves!: ShelfDto[];
+}
+class PassLineDto {
+  @IsString() @MaxLength(80) itemId!: string;
+  @IsString() @MaxLength(300) itemName!: string;
+  @IsNumber(QTY) @Min(0) qty!: number;
+  @IsString() @MaxLength(20) unit!: string;
+  @IsString() @MaxLength(60) location!: string;
+}
+class GatePassDto {
+  @IsString() @MinLength(1) @MaxLength(120) no!: string;
+  @IsString() @MaxLength(60) jobNo!: string;
+  @IsString() @MaxLength(80) buyer!: string;
+  @IsString() @MaxLength(200) styleNo!: string;
+  @IsString() @MaxLength(80) sewingLine!: string;
+  @IsOptional() @IsString() @MaxLength(120) receivedBy?: string;
+  @IsISO8601() issuedAt!: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => PassLineDto) lines!: PassLineDto[];
+}
+class MovementDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @IsISO8601() at!: string;
+  @Matches(DAY) @MinLength(10) day!: string;
+  @IsIn(MOVEMENT_TYPES as unknown as string[]) type!: string;
+  @IsOptional() @IsString() @MaxLength(80) jobId?: string;
+  @IsOptional() @IsString() @MaxLength(80) itemId?: string;
+  @IsString() @MaxLength(60) jobNo!: string;
+  @IsString() @MaxLength(80) buyer!: string;
+  @IsString() @MaxLength(300) itemName!: string;
+  @IsNumber(QTY) qty!: number;
+  @IsString() @MaxLength(20) unit!: string;
+  @IsString() @MaxLength(120) ref!: string;
+  @IsString() @MaxLength(200) party!: string;
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+  @IsOptional() @IsString() @MaxLength(120) by?: string;
+}
+export class ChangeDto {
+  /** Revision of the data the change was made on. */
+  @IsInt() @Min(0) base!: number;
+  @IsString() @MinLength(8) @MaxLength(80) clientRef!: string;
+  @IsIn(KINDS as unknown as string[]) kind!: Kind;
+  @IsArray() @ArrayMaxSize(20_000) @ValidateNested({ each: true }) @Type(() => JobDto) jobs!: JobDto[];
+  @IsArray() @ArrayMaxSize(20_000) @IsString({ each: true }) deletedJobIds!: string[];
+  @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => RackDto) racks!: RackDto[];
+  @IsArray() @ArrayMaxSize(50_000) @ValidateNested({ each: true }) @Type(() => GatePassDto) gatePasses!: GatePassDto[];
+  @IsArray() @ArrayMaxSize(200_000) @ValidateNested({ each: true }) @Type(() => MovementDto) movements!: MovementDto[];
+}
+
+type Tx = Prisma.TransactionClient;
+const day = (s?: string | null) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
+const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
+const ITEMS = { items: { orderBy: { sortNo: 'asc' as const } } };
+type JobRow = Prisma.TrimsJobGetPayload<{ include: { items: true } }>;
+/** A first load sends the newest history only; older lines stay in the database. */
+const HISTORY = 20_000;
+
+/** Same shape as the screens use. Balances and job status are worked out there from these figures. */
+function jobOut({ createdRevision: _c, sortNo: _s, revision: _r, items, ...j }: JobRow) {
+  return {
+    ...j, shipmentDate: ymd(j.shipmentDate) ?? '', ccd: ymd(j.ccd), requestDate: ymd(j.requestDate) ?? '', reviewRequestedAt: ymd(j.reviewRequestedAt), acceptedAt: ymd(j.acceptedAt),
+    items: items.map(({ jobId: _j, sortNo: _n, ...it }) => ({
+      ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty),
+      receivedQty: Number(it.receivedQty), deliveredQty: Number(it.deliveredQty), lastUpdated: ymd(it.lastUpdated),
+    })),
+  };
+}
+const stockOf = (j: JobRow) => ({ id: j.id, jobNo: j.jobNo, items: j.items.map((i) => ({ id: i.id, itemName: i.itemName, receivedQty: Number(i.receivedQty), deliveredQty: Number(i.deliveredQty), qualityStatus: i.qualityStatus })) });
+
+/** Trims & Accessories Store: jobs, shelves, gate passes and the stock ledger, shared by every computer and the TV. */
+@Controller('trims')
+@UseGuards(JwtAuthGuard)
+export class TrimsController {
+  constructor(private prisma: PrismaService) {}
+
+  /** Everything that changed after revision `since`; the whole store for 0. Screens ask every few seconds. */
+  @Get('changes')
+  async changes(@Query('since') since: string | undefined, @Req() req: any) {
+    const from = Math.max(0, Math.trunc(Number(since)) || 0);
+    return this.prisma.$transaction((tx) => this.delta(tx, from, actorOf(req)), { isolationLevel: 'RepeatableRead', timeout: 30_000 });
+  }
+
+  /** One save: all of it or nothing. 409 = someone else changed the same job or rack first; the screen applies its change again on the new data. */
+  @Post('changes')
+  async save(@Body() dto: ChangeDto, @Req() req: any) {
+    const a = actorOf(req);
+    requireRole(a, TRIMS_ROLES, 'Trims Store entry');
+    return this.prisma.$transaction(async (tx) => {
+      // One save at a time: revisions stay in order and two people can never use the same stock.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('trims-store'))`;
+      if (await tx.trimsChange.findUnique({ where: { clientRef: dto.clientRef } })) return this.delta(tx, dto.base, a);
+      const revision = await this.revision(tx) + 1;
+      if (dto.base >= revision) throw new ConflictException('The store data was replaced. Reload the page.');
+
+      if (dto.kind === 'RESTORE') await this.clear(tx, a, revision);
+      const ids = dto.jobs.map((j) => j.id);
+      if (new Set([...ids, ...dto.deletedJobIds]).size !== ids.length + dto.deletedJobIds.length) throw new BadRequestException('A job is listed twice');
+      const old = new Map((await tx.trimsJob.findMany({ where: { id: { in: [...ids, ...dto.deletedJobIds] } }, include: ITEMS })).map((j) => [j.id, j]));
+      await this.checkFresh(tx, dto, old);
+      this.check(dto, old);
+      await this.write(tx, dto, old, revision, a);
+      await tx.trimsChange.create({ data: { revision, clientRef: dto.clientRef, kind: dto.kind, deletedJobIds: dto.deletedJobIds, createdById: a.id, createdByName: a.name } });
+      return this.delta(tx, dto.base, a);
+    }, { timeout: 60_000, maxWait: 15_000 });
+  }
+
+  private async revision(tx: Tx) { return (await tx.trimsChange.aggregate({ _max: { revision: true } }))._max.revision ?? 0; }
+
+  private async delta(tx: Tx, since: number, a: Actor) {
+    const revision = await this.revision(tx);
+    const canWrite = canAct(a.roles, TRIMS_ROLES);
+    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [] };
+    if (since === revision && revision > 0) return none;
+    const later = await tx.trimsChange.findMany({ where: { revision: { gt: since } }, select: { kind: true, deletedJobIds: true } });
+    // After a restore, or when the browser is ahead of a database brought back from a backup, only the whole store is right.
+    const full = since === 0 || since > revision || later.some((c) => c.kind === 'RESTORE');
+    const where = full ? {} : { revision: { gt: since } };
+    const [jobs, racks, gatePasses, movements] = [
+      await tx.trimsJob.findMany({ where, include: ITEMS, orderBy: [{ createdRevision: 'desc' }, { sortNo: 'asc' }] }),
+      await tx.trimsRack.findMany({ where, orderBy: { sortNo: 'asc' } }),
+      await tx.trimsGatePass.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
+      await tx.trimsMovement.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
+    ];
+    return {
+      ...none, full, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
+      racks: racks.map(({ revision: _r, sortNo: _s, ...r }) => r),
+      gatePasses: gatePasses.map(({ revision: _r, sortNo: _s, ...p }) => p),
+      movements: movements.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...m }) => ({ ...m, day: ymd(m.day), qty: Number(m.qty), by: createdByName })),
+    };
+  }
+
+  /** A restore replaces the whole store. The store may do it only to start; later it needs an admin. */
+  private async clear(tx: Tx, a: Actor, revision: number) {
+    if (revision > 1) requireRole(a, ['ADMIN'], 'Replacing all Trims Store data');
+    const [jobs, movements] = [await tx.trimsJob.count(), await tx.trimsMovement.count()];
+    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany();
+    await audit(tx, a, 'TRIMS_STORE_RESTORED', 'TRIMS_STORE', String(revision), { jobs, movements }, null);
+  }
+
+  private async checkFresh(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>) {
+    if (dto.kind === 'RESTORE') return;
+    const stale = () => { throw new ConflictException('Someone else changed this at the same time. Try again.'); };
+    if ([...old.values()].some((j) => j.revision > dto.base)) stale();
+    if (await tx.trimsChange.count({ where: { revision: { gt: dto.base }, kind: 'RESTORE' } })) stale();
+    if (dto.racks.length && await tx.trimsRack.count({ where: { rackId: { in: dto.racks.map((r) => r.rackId) }, revision: { gt: dto.base } } })) stale();
+    if (dto.gatePasses.length && await tx.trimsGatePass.count({ where: { no: { in: dto.gatePasses.map((p) => p.no) } } })) stale();
+    const missing = [...dto.jobs.map((j) => j.id), ...dto.deletedJobIds].filter((id) => !old.has(id));
+    if (missing.length && await tx.trimsChange.count({ where: { revision: { gt: dto.base }, deletedJobIds: { hasSome: missing } } })) stale();
+    const twin = await tx.trimsJob.findFirst({
+      where: { id: { notIn: [...dto.jobs.map((j) => j.id), ...dto.deletedJobIds] }, OR: dto.jobs.filter((j) => { const o = old.get(j.id); return !o || o.jobNo !== j.jobNo || o.buyer !== j.buyer; }).map((j) => ({ jobNo: { equals: j.jobNo, mode: 'insensitive' as const }, buyer: { equals: j.buyer, mode: 'insensitive' as const } })) },
+      select: { jobNo: true, revision: true },
+    });
+    if (twin && twin.revision > dto.base) stale();
+    if (twin) throw new BadRequestException(`Job ${twin.jobNo} already exists`);
+  }
+
+  private check(dto: ChangeDto, old: Map<string, JobRow>) {
+    const fail = (m: string | null | undefined) => { if (m) throw new BadRequestException(m); };
+    const seen = new Set<string>();
+    for (const j of dto.jobs) {
+      const key = `${j.buyer}|${j.jobNo}`.toUpperCase();
+      if (seen.has(key)) fail(`Job ${j.jobNo} is listed twice`);
+      seen.add(key);
+    }
+    const moves = dto.kind === 'RESTORE' ? [] : dto.movements;
+    if (dto.kind === 'IMPORT' && moves.length) fail('An import cannot carry stock movements');
+    const today = factoryToday();
+    for (const m of moves) { fail(checkMovement(m, today)); if (!seen.has(`${m.buyer}|${m.jobNo}`.toUpperCase())) fail(`${m.itemName}: job ${m.jobNo} is not in this save`); }
+    for (const j of dto.jobs) { const row = old.get(j.id); fail(checkJob(dto.kind, row ? stockOf(row) : null, j, moves.filter((m) => m.jobId === j.id))); }
+    const known = new Set(dto.jobs.map((j) => j.id));
+    if (moves.some((m) => !known.has(m.jobId!))) fail('A stock movement has no job');
+    if (dto.kind !== 'RESTORE') fail(checkGatePasses(dto.gatePasses, moves));
+    for (const id of dto.deletedJobIds) { const j = old.get(id); if (j && stockOf(j).items.some((i) => i.receivedQty > 0)) fail(`Job ${j.jobNo}: received goods, cannot be deleted`); }
+  }
+
+  private async write(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>, revision: number, a: Actor) {
+    const chunks = <T,>(list: T[]) => Array.from({ length: Math.ceil(list.length / 1000) }, (_, i) => list.slice(i * 1000, i * 1000 + 1000));
+    if (dto.deletedJobIds.length) {
+      await tx.trimsJob.deleteMany({ where: { id: { in: dto.deletedJobIds } } });
+      for (const id of dto.deletedJobIds) if (old.has(id)) await audit(tx, a, 'TRIMS_JOB_DELETED', 'TRIMS_JOB', id, jobOut(old.get(id)!), null);
+    }
+    const header = ({ items: _i, id: _id, ...j }: JobDto) => {
+      const acceptedNow = dto.kind === 'CHANGE' && j.checklistStatus === 'ACCEPTED' && old.get(_id)?.checklistStatus !== 'ACCEPTED';
+      return {
+        ...j, storeReviewNote: j.storeReviewNote ?? null, acceptedBy: acceptedNow ? a.name ?? j.acceptedBy ?? null : j.acceptedBy ?? null,
+        shipmentDate: day(j.shipmentDate), ccd: day(j.ccd), requestDate: day(j.requestDate), reviewRequestedAt: day(j.reviewRequestedAt), acceptedAt: day(j.acceptedAt), revision,
+      };
+    };
+    const fresh = dto.jobs.map((j, i) => ({ j, i })).filter(({ j }) => !old.has(j.id));
+    for (const part of chunks(fresh)) await tx.trimsJob.createMany({ data: part.map(({ j, i }) => ({ id: j.id, ...header(j), createdRevision: revision, sortNo: i })) });
+    for (const j of dto.jobs) if (old.has(j.id)) await tx.trimsJob.update({ where: { id: j.id }, data: header(j) });
+    await tx.trimsItem.deleteMany({ where: { jobId: { in: dto.jobs.filter((j) => old.has(j.id)).map((j) => j.id) } } });
+    const items = dto.jobs.flatMap((j) => j.items.map((it, sortNo) => ({ ...it, jobId: j.id, sortNo, lastUpdated: day(it.lastUpdated) })));
+    for (const part of chunks(items)) await tx.trimsItem.createMany({ data: part });
+
+    for (const [i, r] of dto.racks.entries()) {
+      const data = { side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone, shelves: toJson(r.shelves), revision };
+      await tx.trimsRack.upsert({ where: { rackId: r.rackId }, create: { rackId: r.rackId, sortNo: i, ...data }, update: data });
+    }
+    const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));
+    for (const part of chunks(dto.gatePasses.map((p, sortNo) => ({ ...p, issuedAt: restore ? new Date(p.issuedAt) : now, lines: toJson(p.lines), revision, sortNo })))) await tx.trimsGatePass.createMany({ data: part });
+    const moves = dto.movements.map(({ by, ...m }, sortNo) => ({
+      ...m, jobId: m.jobId && known.has(m.jobId) ? m.jobId : null, at: restore ? new Date(m.at) : now, day: day(m.day)!, revision, sortNo,
+      createdById: restore ? null : a.id, createdByName: restore ? by ?? null : a.name ?? null,
+    }));
+    for (const part of chunks(moves)) await tx.trimsMovement.createMany({ data: part });
+  }
+}

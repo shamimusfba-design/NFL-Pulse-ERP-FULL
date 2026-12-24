@@ -4,7 +4,7 @@
  */
 
 // ---------- bulk workflow ----------
-export const STEPS = ['ORDER', 'CAD', 'IE', 'THREAD', 'FABRIC_SHEET', 'TNA', 'FILE_HANDOVER', 'PRE_PRODUCTION', 'SIZE_SET', 'PP_MEETING'] as const;
+export const STEPS = ['ORDER', 'CAD', 'IE', 'PP_SAMPLE', 'THREAD', 'FABRIC_SHEET', 'TNA', 'FILE_HANDOVER', 'PRE_PRODUCTION', 'SIZE_SET', 'PP_MEETING'] as const;
 export type Step = (typeof STEPS)[number];
 export type StepStatus = 'WAIT' | 'READY' | 'SENT' | 'DONE' | 'REVIEW';
 export type StepMap = Record<Step, StepStatus>;
@@ -14,6 +14,7 @@ export const STEP_ROLES: Record<Step, string[]> = {
   ORDER: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   CAD: ['CAD'],
   IE: ['IE'],
+  PP_SAMPLE: ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   THREAD: ['IE'],
   FABRIC_SHEET: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // approval: PLANNING
   TNA: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // generate/approve: PLANNING
@@ -22,52 +23,75 @@ export const STEP_ROLES: Record<Step, string[]> = {
   SIZE_SET: ['SAMPLE'], // ASSUMPTION: technical / size-set team uses the SAMPLE role until a TECHNICAL role exists
   PP_MEETING: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
 };
+/** Steps only the job's own merchandiser (or the merchandising head) saves. */
+export const OWNER_STEPS = ['FABRIC_SHEET', 'TNA', 'FILE_HANDOVER', 'PP_MEETING'];
 export const PLANNING_ROLES = ['PLANNING'];
 export const MERCH_ROLES = ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 export const MERCH_EDIT_ROLES = ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 
 /** Task owner role created when a step becomes READY (or SENT for the planning side). */
 export const STEP_TASK_ROLE: Partial<Record<Step, string>> = {
-  CAD: 'CAD', IE: 'IE', THREAD: 'IE', FABRIC_SHEET: 'MERCH_BULK', TNA: 'MERCH_BULK', FILE_HANDOVER: 'MERCH_BULK',
+  CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'MERCH_BULK', THREAD: 'IE', FABRIC_SHEET: 'MERCH_BULK', TNA: 'PLANNING', FILE_HANDOVER: 'MERCH_BULK',
   PRE_PRODUCTION: 'PLANNING', SIZE_SET: 'SAMPLE', PP_MEETING: 'MERCH_BULK',
 };
 export const STEP_TASK_TITLE: Partial<Record<Step, string>> = {
-  CAD: 'Fabric consumption', IE: 'IE bulletin', THREAD: 'Thread consumption', FABRIC_SHEET: 'Fabric order sheet',
-  TNA: 'TNA sheet', FILE_HANDOVER: 'Production file handover', PRE_PRODUCTION: 'Pre-production work', SIZE_SET: 'Size set', PP_MEETING: 'Call PP meeting',
+  CAD: 'Fabric consumption', IE: 'IE bulletin', PP_SAMPLE: 'PP sample', THREAD: 'Thread consumption', FABRIC_SHEET: 'Fabric order sheet',
+  TNA: 'Generate and approve TNA', FILE_HANDOVER: 'Production file handover', PRE_PRODUCTION: 'Pre-production work', SIZE_SET: 'Size set', PP_MEETING: 'Call PP meeting',
 };
 
 export function defaultSteps(): StepMap {
-  return { ORDER: 'DONE', CAD: 'READY', IE: 'READY', THREAD: 'WAIT', FABRIC_SHEET: 'WAIT', TNA: 'WAIT', FILE_HANDOVER: 'WAIT', PRE_PRODUCTION: 'WAIT', SIZE_SET: 'WAIT', PP_MEETING: 'WAIT' };
+  return { ORDER: 'DONE', CAD: 'READY', IE: 'READY', PP_SAMPLE: 'READY', THREAD: 'WAIT', FABRIC_SHEET: 'WAIT', TNA: 'WAIT', FILE_HANDOVER: 'WAIT', PRE_PRODUCTION: 'WAIT', SIZE_SET: 'WAIT', PP_MEETING: 'WAIT' };
 }
 
-/** Opens the next steps after a change. Returns the steps that changed from WAIT to READY. */
+/**
+ * What must be finished before a step opens (told by the factory on 2026-12-24). To change the order of work, change only this table.
+ * ASSUMPTIONS: thread consumption follows the IE bulletin and holds only the PP meeting; every job needs an approved PP sample
+ * before the file is handed over (the merchandising head can waive it).
+ */
+export const NEEDS: Record<Step, Step[]> = {
+  ORDER: [], CAD: ['ORDER'], IE: ['ORDER'], PP_SAMPLE: ['ORDER'], THREAD: ['IE'],
+  FABRIC_SHEET: ['CAD'],
+  TNA: ['FABRIC_SHEET', 'IE'],
+  FILE_HANDOVER: ['FABRIC_SHEET', 'TNA', 'PP_SAMPLE'],
+  PRE_PRODUCTION: ['FILE_HANDOVER'], SIZE_SET: ['PRE_PRODUCTION'], PP_MEETING: ['SIZE_SET', 'THREAD'],
+};
+/** Planning makes the TNA while it checks the fabric order sheet, so a sheet sent to Planning is enough for this step. */
+const ready = (w: StepMap, step: Step, need: Step) => w[need] === 'DONE' || (step === 'TNA' && need === 'FABRIC_SHEET' && w[need] === 'SENT');
+
+/** Opens the next steps after a change. Returns the steps that were waiting before. The TNA opens at Planning's desk. */
 export function recompute(w: StepMap): Step[] {
-  const opened: Step[] = [];
-  const open = (s: Step) => { if (w[s] === 'WAIT') { w[s] = 'READY'; opened.push(s); } };
-  if (w.ORDER === 'DONE') { open('CAD'); open('IE'); }
-  if (w.IE === 'DONE') open('THREAD');
-  if (w.CAD === 'DONE' && w.IE === 'DONE' && w.THREAD === 'DONE') { open('FABRIC_SHEET'); open('TNA'); }
-  if (w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE') open('FILE_HANDOVER');
-  if (w.FILE_HANDOVER === 'DONE') open('PRE_PRODUCTION');
-  if (w.PRE_PRODUCTION === 'DONE') open('SIZE_SET');
-  if (w.SIZE_SET === 'DONE') open('PP_MEETING');
+  const opened = STEPS.filter((s) => w[s] === 'WAIT' && NEEDS[s].every((x) => ready(w, s, x)));
+  for (const s of opened) w[s] = s === 'TNA' ? 'SENT' : 'READY';
   return opened;
 }
 
 export function stage(w: StepMap): string {
   if (w.ORDER !== 'DONE') return 'Order review';
   if (w.CAD !== 'DONE' || w.IE !== 'DONE') return 'CAD / IE work';
-  if (w.THREAD !== 'DONE') return 'Thread consumption';
-  if (w.FABRIC_SHEET !== 'DONE' || w.TNA !== 'DONE') return (w.FABRIC_SHEET === 'SENT' || w.TNA === 'SENT') ? 'With Planning' : 'Fabric sheet + TNA';
-  if (w.FILE_HANDOVER !== 'DONE') return w.FILE_HANDOVER === 'READY' ? 'File handover due' : 'Awaiting file date';
+  if (w.FABRIC_SHEET !== 'DONE' || w.TNA !== 'DONE') return (w.FABRIC_SHEET === 'READY' || w.TNA === 'READY') ? 'Fabric sheet + TNA' : 'With Planning';
+  if (w.FILE_HANDOVER !== 'DONE') return w.PP_SAMPLE !== 'DONE' ? 'PP sample' : 'File handover due';
   if (w.PRE_PRODUCTION !== 'DONE') return 'Pre-production';
   if (w.SIZE_SET !== 'DONE') return 'Size set';
-  if (w.PP_MEETING !== 'DONE') return 'PP meeting';
+  if (w.PP_MEETING !== 'DONE') return w.THREAD !== 'DONE' ? 'Thread consumption' : 'PP meeting';
   return 'In production';
 }
 
 export function canAct(roles: string[], allowed: string[]) {
   return roles.includes('ADMIN') || roles.some((r) => allowed.includes(r));
+}
+
+// ---------- file handover and size set ----------
+/** Papers that must go with the file. Buyer comments on the PP sample must be corrected first. Returns what is missing, or null. */
+export function handoverMissing(job: { printEmbType?: string | null; comments?: string | null }, documents: string[], commentsDone: boolean): string | null {
+  if (!documents.includes('MEASUREMENT')) return 'Add the measurement sheet';
+  if (job.printEmbType && job.printEmbType !== 'None' && !documents.includes('ARTWORK')) return 'Add the artwork';
+  if (job.comments && !commentsDone) return 'Correct the file by the buyer comments first';
+  return null;
+}
+/** The technical department tries each process once before the PP meeting. */
+export function sizeSetChecks(printEmbType?: string | null) {
+  const pe = String(printEmbType || '').toLowerCase();
+  return ['Test cutting', ...(/print/.test(pe) ? ['Test print'] : []), ...(/emb/.test(pe) ? ['Test embroidery'] : []), 'Test sewing', 'Finishing', 'Measurement check'];
 }
 
 // ---------- fabric ----------
@@ -83,46 +107,6 @@ export function greyFabricKg(finishKg: number, lossPct: number) {
   return round(finishKg / (1 - lossPct / 100), 1);
 }
 
-// ---------- TNA by company standard (planning.ts bands) ----------
-export type TnaRow = { s: string; e: string; d: number };
-export const TNA_ACTIVITIES: Array<[string, string]> = [
-  ['yd', 'Yarn Dyeing (Y/D)'], ['knit', 'Knitting'], ['dye', 'Dyeing – Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'],
-  ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cut', 'Cutting'], ['print', 'Printing'], ['emb', 'Stone Attach / Embroidery / Sequence'],
-  ['sew', 'Sewing, Ironing, Folding, Packing & Finishing'], ['wash', 'Garment Washing / Dyeing'], ['carton', 'Cartoning'], ['prefinal', 'Pre-final Inspection'], ['final', 'Final Inspection'], ['exf', 'Ex-Factory Date'],
-];
-const fabricBand = (kg: number) => kg <= 1000 ? { knit: 4, dye: 10, kS: 2, dS: 1 } : kg <= 5000 ? { knit: 7, dye: 15, kS: 3, dS: 2 } : { knit: 13, dye: 23, kS: 4, dS: 3 };
-const garmentBand = (q: number) => q <= 5000 ? { cut: 2, print: 3, emb: 3, sew: 3, fin: 2 } : q <= 15000 ? { cut: 3, print: 4, emb: 4, sew: 6, fin: 3 } : q <= 30000 ? { cut: 4, print: 5, emb: 6, sew: 8, fin: 4 } : { cut: 5, print: 7, emb: 8, sew: 13, fin: 5 };
-export function addDays(iso: string, k: number) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); }
-export function daysBetween(a: string, b: string) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
-
-export function generateTna(input: { poReceived: string; finishKg: number; qty: number; printEmb?: string }): Record<string, TnaRow> & { total: number } {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.poReceived)) throw new Error('PO received date is required (YYYY-MM-DD)');
-  const kg = input.finishKg > 0 ? input.finishKg : input.qty * 0.35;
-  const fb = fabricBand(kg), gb = garmentBand(input.qty);
-  const pe = String(input.printEmb || '').toLowerCase();
-  const R: Record<string, TnaRow> = {};
-  let cur = input.poReceived;
-  const dur = (k: string, d: number, slack = 0) => { const s = addDays(cur, slack), e = addDays(s, Math.max(0, d - 1)); R[k] = { s, e, d }; cur = addDays(e, 1); return e; };
-  dur('knit', fb.knit, 0);
-  const dyeEnd = dur('dye', fb.dye, fb.kS);
-  const trims = addDays(dyeEnd, fb.dS);
-  R.slack = { s: addDays(dyeEnd, 1), e: trims, d: fb.dS };
-  R.trims = { s: addDays(input.poReceived, 1), e: trims, d: daysBetween(addDays(input.poReceived, 1), trims) + 1 };
-  R.file = { s: trims, e: trims, d: 1 };
-  R.pp = { s: addDays(trims, 1), e: addDays(trims, 1), d: 1 };
-  cur = addDays(trims, 2);
-  dur('cut', gb.cut, 1);
-  if (/print/.test(pe)) dur('print', gb.print, 1);
-  if (/emb/.test(pe)) dur('emb', gb.emb, /print/.test(pe) ? 0 : 1);
-  dur('sew', gb.sew + gb.fin, 1);
-  dur('carton', 1, 0);
-  dur('prefinal', 1, 1);
-  dur('final', 1, 1);
-  const exf = addDays(cur, 1);
-  R.exf = { s: exf, e: exf, d: 1 };
-  return Object.assign(R, { total: daysBetween(input.poReceived, exf) + 1 });
-}
-
 // ---------- trims & accessories checklist ----------
 export function checklistRequiredQty(orderQty: number, perPc: number, wastePct: number, unit = 'pcs') {
   if (orderQty < 0 || perPc < 0 || wastePct < 0) throw new Error('Quantities cannot be negative');
@@ -135,6 +119,26 @@ export function checklistInHouse(lines: Array<{ orderStatus: string; requiredQty
   const orderedState = ordered.length === 0 ? 'NOT_STARTED' : ordered.length === lines.length ? 'ORDERED' : 'ORDERING';
   const inHouse = need === 0 ? 'NOT_RECEIVED' : rec >= need && ordered.length === lines.length ? 'ALL_RECEIVED' : rec > 0 ? 'PARTLY_RECEIVED' : 'NOT_RECEIVED';
   return { ordered: orderedState, inHouse, orderedLines: ordered.length, lines: lines.length };
+}
+
+// ---------- colour × size ----------
+export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number };
+/** Checks a colour × size table against the order qty and drops empty cells. */
+export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): BreakdownRow[] {
+  const seen = new Set<string>(), out: BreakdownRow[] = [], spelling = new Map<string, string>();
+  for (const r of rows) {
+    const typed = String(r.color || '').trim().replace(/\s+/g, ' '), size = String(r.size || '').trim().toUpperCase(), qty = Number(r.qty);
+    if (!qty) continue;
+    if (!typed || !size) throw new Error('Every quantity needs a colour and a size');
+    if (!Number.isInteger(qty) || qty < 0) throw new Error(`${typed} ${size}: quantity must be a whole number`);
+    const low = typed.toLowerCase(), color = spelling.get(low) || typed, key = `${low}|${size}`; spelling.set(low, color);
+    if (seen.has(key)) throw new Error(`${color} ${size} is written twice`);
+    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty });
+  }
+  const total = out.reduce((a, r) => a + r.qty, 0);
+  if (!out.length) throw new Error('Enter the colour and size quantities');
+  if (total !== orderQty) throw new Error(`Colour and size total is ${total.toLocaleString('en-US')} pcs, order qty is ${orderQty.toLocaleString('en-US')} pcs`);
+  return out;
 }
 
 // ---------- lab dip ----------

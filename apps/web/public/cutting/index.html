@@ -1291,7 +1291,7 @@ function exportXL(p){const go=()=>{try{const rs=p.colours.map(i=>L[i]),T=targets
     add('Balance Verification',[['Colour','Size','Target','Planned','Short','Overcut'],...rs.flatMap(r=>{const s=stats(p.rows.filter(x=>x.i===r.i),T[r.i].map(x=>x.t));return SZ.map((z,k)=>[r.c,z,T[r.i][k].t,s.plan[k],Math.max(0,T[r.i][k].t-s.plan[k]),Math.max(0,s.plan[k]-T[r.i][k].t)])})]);
     add('Approval History',[['When','User','Change','From','To','Reason','Revision','Status'],...p.audit.map(a=>[a.at,a.by,a.what,String(a.prev),String(a.next),a.reason,a.rev,a.status])]);
     XLSX.writeFile(wb,`Cut plan ${L[p.colours[0]].j} rev${p.rev}.xlsx`);toast('Excel created')}catch(e){toast('Excel export is not available on this preview page')}};
-  if(window.XLSX)return go();const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=go;s.onerror=()=>toast('Could not load the Excel library');document.head.appendChild(s)}
+  if(window.XLSX)return go();const s=document.createElement('script');s.src='/vendor/xlsx.full.min.js';s.onload=go;s.onerror=()=>toast('Could not load the Excel library');document.head.appendChild(s)}
 
 /* ================= INPUT MANAGEMENT & SHIPMENT FOLLOW-UP =================
    Source: Sewing Line Plan & Execution (one row per job on a line). Two views share one table:

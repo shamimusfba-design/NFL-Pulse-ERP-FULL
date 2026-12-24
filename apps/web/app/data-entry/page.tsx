@@ -1,23 +1,7 @@
 'use client';
+import dynamic from 'next/dynamic';
+import LiveOrPreview from '../../components/management/LiveOrPreview';
+import ImportCentre from '../../components/reports/ImportCentre';
 
-import React, { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import Shell from '../../components/Shell';
-import LiveDataEntrySheetCenter from '../../components/LiveDataEntrySheetCenter';
-import { OperationalSheetKey } from '../../lib/store/operational-store';
-
-function DataEntryPageInner() {
-  const searchParams = useSearchParams();
-  const sheetParam = (searchParams?.get('sheet') as OperationalSheetKey) || 'orders';
-  return <LiveDataEntrySheetCenter initialSheet={sheetParam} />;
-}
-
-export default function DataEntryPage() {
-  return (
-    <Shell title="Live Data Entry & Master Sheet Workspace">
-      <Suspense fallback={<div style={{ padding: 24 }}>Loading Master Sheet Workspace...</div>}>
-        <DataEntryPageInner />
-      </Suspense>
-    </Shell>
-  );
-}
+const Preview = dynamic(() => import('../../components/preview/DataEntryPreview'), { ssr: false });
+export default function Page() { return <LiveOrPreview title="Excel Import" live={<ImportCentre />} preview={<Preview />} />; }

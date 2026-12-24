@@ -1,5 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { api, signOut } from '../../lib/api';
 import Shell from '../../components/Shell';
 import { Card, Button, Badge, CommandBar, DataGrid, GridColumn, RecordPanel, useToast } from '../../components/ui';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -49,6 +51,8 @@ export default function SettingsPage() {
   const [selectedUser, setSelectedUser] = useState<CompanyUserAccount | null>(null);
   const [addingUser, setAddingUser] = useState(false);
   const [isAdmin, setIsAdmin] = useState(true);
+  const [live, setLive] = useState(false); // with a server, company lists and users are kept in the database on their own screens
+  useEffect(() => { api('/management/ping').then((r) => setLive(r?.ok === true)).catch(() => {}); }, []);
 
   useEffect(() => {
     setCompany(loadCompanySettings());
@@ -153,7 +157,8 @@ export default function SettingsPage() {
             >
               My Settings (Personal)
             </Button>
-            {isAdmin && (
+            {isAdmin && live && <><Link className="nos-btn nos-btn-secondary" href="/modules/admin-access">Users</Link><Link className="nos-btn nos-btn-secondary" href="/modules/masters">Masters</Link></>}
+            {isAdmin && !live && (
               <Button
                 variant={level === 'company' ? 'primary' : 'secondary'}
                 onClick={() => setLevel('company')}
@@ -335,6 +340,8 @@ export default function SettingsPage() {
               </div>
             </div>
           </Card>
+
+          {live && <OwnPassword />}
 
           <Card title="Recent Settings Change History" style={{ gridColumn: '1 / -1' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -970,5 +977,34 @@ export default function SettingsPage() {
         }
       />
     </Shell>
+  );
+}
+
+function OwnPassword() {
+  const { show } = useToast();
+  const [form, setForm] = useState({ current: '', password: '', again: '' });
+  const [error, setError] = useState('');
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setError('');
+    if (form.password !== form.again) { setError('The two new passwords are different'); return; }
+    try {
+      await api('/accounts/me/password', { method: 'POST', body: JSON.stringify({ current: form.current, password: form.password }) });
+      setForm({ current: '', password: '', again: '' }); show('Password changed. Sign in again with the new password.');
+      setTimeout(signOut, 1500);
+    } catch (err: any) { setError(err.message); }
+  }
+  const input = (key: keyof typeof form, label: string, autoComplete: string) => (
+    <label style={{ display: 'grid', gap: 4, fontSize: 'var(--fs-meta)', color: 'var(--nos-ink-2)' }}>{label}
+      <input className="nos-slicer-select" type="password" required minLength={key === 'current' ? 1 : 8} autoComplete={autoComplete} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </label>
+  );
+  return (
+    <Card title="Password">
+      <form onSubmit={save} style={{ display: 'grid', gap: 10 }}>
+        {input('current', 'Current password', 'current-password')}{input('password', 'New password', 'new-password')}{input('again', 'New password again', 'new-password')}
+        {error && <span role="alert" style={{ color: 'var(--nos-balance)', fontSize: 'var(--fs-sm)' }}>{error}</span>}
+        <div><Button type="submit" variant="primary">Change password</Button></div>
+      </form>
+    </Card>
   );
 }

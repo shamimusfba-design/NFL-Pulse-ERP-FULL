@@ -1,0 +1,96 @@
+'use client';
+import React, { useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Pencil } from 'lucide-react';
+import { Alert, Badge, Button } from '../ui';
+import { fmtNum } from '../../lib/format';
+import { inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { CHECKLIST, Facts, InHouseBadge, Place, QC, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
+
+interface Props {
+  job: TrimsJob;
+  data: StoreData;
+  today: string;
+  update: ViewProps['update'];
+  canWrite: boolean;
+  notify: ViewProps['notify'];
+  onClose: () => void;
+  onEdit: () => void;
+  onReceive: () => void;
+  onIssue: () => void;
+  onItem: (item: TrimsItem) => void;
+}
+
+export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem }: Props) {
+  const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
+  const [note, setNote] = useState('');
+  const waiting = job.checklistStatus !== 'ACCEPTED';
+  const untouched = !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
+
+  const setStatus = async (status: 'ACCEPTED' | 'REVIEW_REQUESTED') => {
+    if (await update((d) => ({ ...d, jobs: d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)) }))) {
+      notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist marked as sent back');
+      setAsking(null);
+    }
+  };
+  const remove = async () => {
+    if (await update((d) => ({ ...d, jobs: d.jobs.filter((j) => j.id !== job.id) }))) { notify(`Job ${job.jobNo} deleted`); onClose(); }
+  };
+
+  return (
+    <SidePanel
+      wide
+      title={`Job ${job.jobNo}`}
+      subtitle={`${job.buyer} · ${job.styleNo}`}
+      onClose={onClose}
+      footer={canWrite &&
+        <>
+          {untouched && <Button variant="quiet" onClick={() => setAsking('delete')}>Delete</Button>}
+          <span className="spacer" />
+          <Button onClick={onEdit}><Pencil size={15} />Edit</Button>
+          {waiting && job.items.length > 0 && job.checklistStatus === 'PENDING_REVIEW' && <Button onClick={() => setAsking('review')}>Send back</Button>}
+          {waiting && job.items.length > 0 && <Button variant="primary" onClick={() => setStatus('ACCEPTED')}>Accept checklist</Button>}
+          {!waiting && <Button onClick={onIssue}><ArrowUpFromLine size={15} />Issue</Button>}
+          {!waiting && <Button variant="primary" onClick={onReceive}><ArrowDownToLine size={15} />Receive</Button>}
+        </>
+      }
+    >
+      {asking === 'delete' && <Alert tone="danger" action={<><Button size="sm" onClick={() => setAsking(null)}>Cancel</Button><Button size="sm" variant="danger" onClick={remove}>Delete</Button></>}>Delete job {job.jobNo}?</Alert>}
+      {asking === 'review' && (
+        <div className="ts-inline">
+          <input type="text" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What must the merchandiser correct" aria-label="Correction needed" />
+          <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
+          <Button size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
+        </div>
+      )}
+      {job.storeReviewNote && waiting && <Alert tone="warn">{job.storeReviewNote}</Alert>}
+      <div className="ts-badges">
+        <InHouseBadge job={job} />
+        <ShipBadge job={job} today={today} />
+        <Badge tone={CHECKLIST[job.checklistStatus].tone}>Checklist {CHECKLIST[job.checklistStatus].label.toLowerCase()}</Badge>
+      </div>
+      <Facts items={[
+        ['Order', `${fmtNum(job.orderQty)} pcs`], ['Merchandiser', personName(job.merchandiser)], ['Ship date', dateCell(job.shipmentDate)],
+        ['CCD', dateCell(job.ccd)], ['Line', job.sewingLine], ['Description', job.itemDescription],
+      ]} />
+      <div className="ts-scroll">
+        <table className="ts-table" data-no-export="true">
+          <thead><tr><th>Item</th><th>Rack / shelf</th><th>Unit</th><th>Order</th><th>Received</th><th>Balance</th><th>In stock</th><th>Inspection</th></tr></thead>
+          <tbody>
+            {job.items.map((it) => (
+              <tr key={it.id}>
+                <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{it.itemName}</button></td>
+                <td><Place item={it} /></td><td>{it.unit}</td>
+                <td>{it.totalOrderQty > 0 ? fmtNum(it.totalOrderQty) : <Badge tone="mid">Missing</Badge>}</td>
+                <td>{fmtNum(it.receivedQty)}</td>
+                <td className={it.balanceQty > 0 ? 'is-balance' : ''}>{fmtNum(it.balanceQty)}</td>
+                <td className="is-done">{fmtNum(inStockQty(it))}</td>
+                <td><Badge tone={QC[it.qualityStatus].tone}>{QC[it.qualityStatus].label}</Badge></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {job.items.length === 0 && <p className="ts-none">No items</p>}
+      </div>
+    </SidePanel>
+  );
+}

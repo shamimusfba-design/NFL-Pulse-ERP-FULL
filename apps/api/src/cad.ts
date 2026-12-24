@@ -4,6 +4,8 @@ import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf } from './merch/merch.common';
+import { finishCad } from './merch/tna.link';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
@@ -138,6 +140,10 @@ export class CadController {
             }),
           },
         });
+        const byFabric = new Map<string, { fabric: string; gsm?: number; qty: number; kg: number }>();
+        for (const r of styleRows) { const k = `${r.fabricDescription}|${r.gsm || ''}`, x = byFabric.get(k) || { fabric: r.fabricDescription, gsm: r.gsm, qty: 0, kg: 0 }; x.qty += r.orderQty; x.kg += Number(r.requiredKg || 0); byFabric.set(k, x); }
+        const parts = [...byFabric.values()].filter((x) => x.kg > 0 && x.qty > 0).map((x) => ({ part: x.fabric, fabric: x.fabric, gsm: x.gsm, consKgDz: Math.round((x.kg / x.qty) * 12 * 1000) / 1000 }));
+        if (parts.length) await finishCad(tx, actorOf(req), style.id, parts, Math.round(fabricRequired * 10) / 10);
       }
 
       await tx.task.updateMany({

@@ -148,7 +148,7 @@ export function DataGrid<T>({
     if (!active.length) return rows;
     return rows.filter(r => active.every(([k, f]) => {
       const col = columns.find(c => c.key === k);
-      return col ? f.picked.has(txt(valueOf(col, r))) : true;
+      return col ? f.picked.has(txt(valueOf(col, r)) || '—') : true;
     }));
   }, [rows, filters, columns, valueOf]);
 
@@ -199,7 +199,8 @@ export function DataGrid<T>({
     const recalc = () => {
       const sc = scrollerRef.current; if (!sc) return;
       const first = Math.floor(sc.scrollTop / rowH) - OVERSCAN;
-      const count = Math.ceil(sc.clientHeight / rowH) + OVERSCAN * 2;
+      // Before its height is set, the box is as tall as the whole table. Without this limit every row is drawn once.
+      const count = Math.ceil(Math.min(sc.clientHeight, window.innerHeight * 2) / rowH) + OVERSCAN * 2;
       const from = Math.max(0, first);
       setWin({ from, to: Math.min(sorted.length, from + count) });
     };

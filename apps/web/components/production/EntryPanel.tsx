@@ -1,0 +1,102 @@
+'use client';
+import React, { useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import { fmtNum } from '../../lib/format';
+import { Alert, Button } from '../ui';
+import { PROCESS, Process, StyleHit, todayDhaka } from './floor';
+import { StylePicker } from './StylePicker';
+
+export type LineOption = { id: string; label: string };
+const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
+
+/** One production entry. After saving, the job stays selected so the next colour, hour or challan is quick to type. */
+export function EntryPanel({ process, lines, initial, party, onClose, onSaved }: { process: Process; lines: LineOption[]; initial?: StyleHit | null; party?: string; onClose: () => void; onSaved: (text: string) => void }) {
+  const def = PROCESS[process];
+  const [style, setStyle] = useState<StyleHit | null>(initial || null);
+  const [color, setColor] = useState('');
+  const [date, setDate] = useState(todayDhaka());
+  const [f, setF] = useState({ qty: '', rejectQty: '', lineId: '', hour: '', party: party || '', challanNo: '', remarks: '' });
+  const [sizes, setSizes] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
+  useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : ''); setSizes({}); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [parties, setParties] = useState<string[]>([]);
+  useEffect(() => { if (def.party) api(`/production/parties?process=${process}`).then((r) => Array.isArray(r) && setParties(r)).catch(() => {}); }, [def.party, process]);
+
+  const useSizes = Boolean(def.sizes && style?.sizes.length);
+  const sizeTotal = useMemo(() => Object.values(sizes).reduce((s, v) => s + num(v), 0), [sizes]);
+  const qty = useSizes && sizeTotal ? sizeTotal : num(f.qty);
+  const picked = style?.colors.find((c) => c.color === color);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!style) return setError('Select the job');
+    if (!color.trim()) return setError('Select the colour');
+    setBusy(true); setError('');
+    try {
+      const entry = {
+        process, date, styleId: style.styleId, color, qty, rejectQty: num(f.rejectQty), lineId: f.lineId || undefined, hour: f.hour ? Number(f.hour) : undefined,
+        party: f.party || undefined, challanNo: f.challanNo || undefined, remarks: f.remarks || undefined, sizes: useSizes && sizeTotal ? Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, num(v)])) : undefined,
+      };
+      const res = await api('/production/entries', { method: 'POST', body: JSON.stringify({ entries: [entry] }) });
+      onSaved([`${def.label}: ${fmtNum(qty)} pcs saved`, ...(res.warnings || [])].join('. '));
+      setF((x) => ({ ...x, qty: '', rejectQty: '', remarks: '', hour: x.hour ? String(Math.min(16, Number(x.hour) + 1)) : '' }));
+      setSizes({});
+      const fresh = await api(`/production/styles?q=${encodeURIComponent(style.jobNo)}&process=${process}`).catch(() => []);
+      const same = Array.isArray(fresh) && fresh.find((s: StyleHit) => s.styleId === style.styleId);
+      if (same) setStyle(same);
+    } catch (err: any) {
+      setError(err.message || 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="fl-panel" onSubmit={save} role="dialog" aria-modal="true" aria-label={def.label}>
+        <header><h2>{def.label}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
+        <div className="body">
+          <StylePicker value={style} onChange={setStyle} process={process} />
+          {style && <>
+            <div className="fl-f fl-wide">Colour
+              {style.colors.length > 0 && (
+                <div className="fl-chips">
+                  {style.colors.map((c) => (
+                    <button type="button" key={c.color} aria-pressed={c.color === color} onClick={() => setColor(c.color)}>{c.color}<small>{c.available === null ? (c.qty ? `${fmtNum(c.qty)} ordered` : '') : `${fmtNum(c.available)} available`}</small></button>
+                  ))}
+                </div>
+              )}
+              {!style.sizes.length && <input className="fl-input" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Colour" />}
+            </div>
+            <label className="fl-f">Date<input className="fl-input" type="date" max={todayDhaka()} value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+            {def.line && <label className="fl-f">Line
+              <select className="fl-input" value={f.lineId} onChange={set('lineId')} required><option value="">Select</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+            </label>}
+            {def.hour && <label className="fl-f">Hour
+              <select className="fl-input" value={f.hour} onChange={set('hour')}><option value="">Full day</option>{Array.from({ length: 16 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select>
+            </label>}
+            {useSizes && (
+              <div className="fl-f fl-wide">Sizes
+                <div className="fl-sizes">{style.sizes.map((s) => <label key={s} className="fl-f">{s}<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={sizes[s] || ''} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => setSizes((x) => ({ ...x, [s]: e.target.value }))} /></label>)}</div>
+              </div>
+            )}
+            <label className="fl-f">Quantity (pcs)
+              <input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={useSizes && sizeTotal ? sizeTotal : f.qty} readOnly={useSizes && sizeTotal > 0} onWheel={(e) => e.currentTarget.blur()} onChange={set('qty')} max={picked?.available ?? undefined} />
+            </label>
+            {def.reject && <label className="fl-f">Reject (pcs)<input className="fl-input fl-num" type="number" min={0} inputMode="numeric" value={f.rejectQty} onWheel={(e) => e.currentTarget.blur()} onChange={set('rejectQty')} /></label>}
+            {def.party && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
+            {def.challan && <label className="fl-f">{def.challan}<input className="fl-input" value={f.challanNo} onChange={set('challanNo')} required /></label>}
+            <label className="fl-f fl-wide">Remarks<input className="fl-input" value={f.remarks} onChange={set('remarks')} maxLength={300} /></label>
+          </>}
+          {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
+        </div>
+        <footer><Button type="button" onClick={onClose}>Close</Button><Button type="submit" variant="primary" disabled={busy || !style}>{busy ? 'Saving…' : 'Save'}</Button></footer>
+      </form>
+    </div>
+  );
+}

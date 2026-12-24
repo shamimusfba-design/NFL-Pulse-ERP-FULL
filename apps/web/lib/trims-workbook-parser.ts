@@ -1,5 +1,4 @@
 import * as XLSX from 'xlsx';
-import { findBestMasterRackShelf } from '../data/trims-master-racks';
 
 export type TrimsCategory =
   | 'LABEL'
@@ -32,7 +31,11 @@ export type PresentJobStatus =
 
 export interface ParsedTrimsItem {
   id: string;
+  /** Full line name shown everywhere: item, colour and size. Build it with composeItemName(). */
   itemName: string;
+  baseName?: string;
+  colour?: string;
+  size?: string;
   category: TrimsCategory;
   unit: TrimsUnit;
   consumption: number;
@@ -47,11 +50,15 @@ export interface ParsedTrimsItem {
   deliveryBalance: number;
   rackNo: string;
   shelfNo: string;
+  /** True when a person or the workbook gave the place; the automatic allocation never moves it. */
+  locationConfirmed?: boolean;
   qualityStatus: QualityStatus;
   failRemarks?: string;
   supplierName: string;
   lotBatchNo?: string;
   lastUpdated?: string;
+  /** Set once the store moved this stock in the ERP; CORRECTED means a workbook must not raise the quantity again. */
+  stockEntry?: 'RECEIVED' | 'CORRECTED';
 }
 
 export interface ParsedTrimsChecklistRecord {
@@ -63,6 +70,8 @@ export interface ParsedTrimsChecklistRecord {
   orderQty: number;
   merchandiser: string;
   shipmentDate: string;
+  /** Cargo closing date, the buyer's shipping deadline. */
+  ccd?: string;
   tnaSlot: string;
   sewingLine: string;
   requestDate: string;
@@ -131,6 +140,15 @@ export function parseNumber(val: unknown): number {
   const stripped = s.replace(/[^0-9.-]/g, '');
   const fallback = Number(stripped);
   return Number.isFinite(fallback) ? roundQty(fallback) : 0;
+}
+
+export function composeItemName(base: string, colour = '', size = ''): string {
+  const has = (v: string) => name.toLowerCase().includes(v.toLowerCase());
+  const real = (v: string) => v && v.toLowerCase() !== 'all' && v !== '—';
+  let name = base;
+  if (real(colour) && !has(colour)) name += ` - ${colour}`;
+  if (real(size) && !has(size)) name += ` (${size})`;
+  return name;
 }
 
 function excelSerialToIso(serial: number): string {
@@ -231,39 +249,15 @@ export function classifyTrimsCategory(itemName: string): TrimsCategory {
   if (s.includes('thread') || s.includes('50/2') || s.includes('40/2') || s.includes('cone') || s.includes('spum') || s.includes('spun')) return 'THREAD';
   if (s.includes('carton') || s.includes('ctn') || s.includes('corrugat')) return 'CARTON';
   if (s.includes('poly') || s.includes('bag')) return 'POLY';
-  if (s.includes('hang tag') || s.includes('hangtag') || s.includes('oeko') || s.includes('gots') || s.includes('glitter tag') || s.includes('organic tag') || s.includes('wash tag') || s.includes('price tag') || s.includes('string') || s.includes('sticker')) return 'HANGTAG';
+  if (s.includes('drawstring') || s.includes('drawcord')) return 'TAPE';
+  if (s.includes('hang tag') || s.includes('hangtag') || s.includes('oeko') || s.includes('gots') || s.includes('glitter tag') || s.includes('organic tag') || s.includes('wash tag') || s.includes('price tag') || s.includes('string') || s.includes('sticker') || /\btag\b/.test(s)) return 'HANGTAG';
   if (s.includes('label') || s.includes('mane') || s.includes('rfid') || s.includes('badge') || s.includes('care') || s.includes('heat seal')) return 'LABEL';
-  if (s.includes('elastic')) return 'ELASTIC';
+  if (s.includes('elastic') || s.includes('elasatic')) return 'ELASTIC';
   if (s.includes('zipper') || s.includes('zip')) return 'ZIPPER';
   if (s.includes('button') || s.includes('snap') || s.includes('rivet') || s.includes('eyelet')) return 'BUTTON';
   if (s.includes('tape') || s.includes('drawstring') || s.includes('drawcord') || s.includes('cord') || s.includes('twill') || s.includes('mobilon') || s.includes('hanger loop') || s.includes('herringbone')) return 'TAPE';
   if (s.includes('box') || s.includes('tissue') || s.includes('board') || s.includes('clip') || s.includes('pin') || s.includes('pack')) return 'PACKAGING';
   return 'OTHER';
-}
-
-export function assignRackByBuyer(buyer: string, seed: number, itemName = ''): string {
-  return findBestMasterRackShelf(buyer, itemName, seed).rackNo;
-}
-
-export function computeImportedJobStatus(job: ParsedTrimsChecklistRecord): PresentJobStatus {
-  if (job.checklistStatus !== 'ACCEPTED') return 'Checklist Due';
-  const hasFail = job.items.some((it) => it.qualityStatus === 'FAIL');
-  if (hasFail) return 'Inspection Fail';
-
-  const totalRecv = job.items.reduce((s, it) => s + (it.receivedQty || 0), 0);
-  const totalDeliv = job.items.reduce((s, it) => s + (it.deliveredQty || 0), 0);
-  if (totalRecv <= 0) return 'Ordering Due';
-
-  const allItemsFullyReceived = job.items.every((it) => {
-    const target = it.totalOrderQty || it.requiredQty;
-    if (target <= 0) return true;
-    return it.receivedQty >= target;
-  });
-
-  if (allItemsFullyReceived && totalDeliv >= totalRecv && totalRecv > 0) return 'Delivery Done';
-  if (totalDeliv > 0) return 'Delivery Running';
-  if (allItemsFullyReceived) return 'Receive OK';
-  return 'Partial Received Due';
 }
 
 interface FlatHeaderMap {
@@ -421,28 +415,16 @@ function parseFlatTableSheet(
       }
     }
 
-    let itemName = itemBase;
-    if (colour && colour.toLowerCase() !== 'all' && colour !== '—' && !itemName.toLowerCase().includes(colour.toLowerCase())) {
-      itemName += ` - ${colour}`;
-    }
-    if (size && size.toLowerCase() !== 'all' && size !== '—' && !itemName.toLowerCase().includes(size.toLowerCase())) {
-      itemName += ` (${size})`;
-    }
+    const itemName = composeItemName(itemBase, colour, size);
 
     const requiredQty = parseNumber(getCell(row, map.requiredQty));
     const challanQty = parseNumber(getCell(row, map.challanQty));
     const receivedQty = parseNumber(getCell(row, map.receivedQty));
-    const rawBalance = getCell(row, map.balanceQty);
-    const parsedBalance = rawBalance !== '' && rawBalance !== null && rawBalance !== undefined
-      ? parseNumber(rawBalance)
-      : roundQty(Math.max(0, requiredQty - receivedQty));
-    const balanceQty = Math.max(0, parsedBalance);
-
     const remarksRaw = getCell(row, map.remarks);
     const remarks = cleanCellText(remarksRaw);
     const supplier = cleanCellText(getCell(row, map.supplier)) || 'Factory Sourcing';
     const updateDate = parseFlexibleDate(getCell(row, map.updateDate));
-    const shipmentDate = parseFlexibleDate(getCell(row, map.shipmentDate)) || '2026-11-30';
+    const shipmentDate = parseFlexibleDate(getCell(row, map.shipmentDate)) ;
     const merchandiser = cleanCellText(getCell(row, map.merchandiser)) || 'Store Team';
     const ccd = parseFlexibleDate(getCell(row, map.ccd));
     const rawMonth = cleanCellText(getCell(row, map.month));
@@ -461,8 +443,9 @@ function parseFlatTableSheet(
         orderQty: orderQty || 0,
         merchandiser,
         shipmentDate,
+        ccd: ccd || undefined,
         tnaSlot,
-        sewingLine: `Line ${String((jobSeq % 24) + 1).padStart(2, '0')}`,
+        sewingLine: '',
         requestDate: updateDate || ccd || new Date().toISOString().slice(0, 10),
         checklistStatus: 'ACCEPTED',
         presentStatus: 'Receive OK',
@@ -481,13 +464,11 @@ function parseFlatTableSheet(
     const itemIdx = job.items.length;
     const rackOverride = cleanCellText(getCell(row, map.rack));
     const shelfOverride = cleanCellText(getCell(row, map.shelf));
-    const autoLoc = findBestMasterRackShelf(buyer, itemBase, jobSeq + itemIdx);
-    const rackNo = rackOverride || autoLoc.rackNo;
-    const shelfNo = shelfOverride
-      ? shelfOverride.startsWith('S-') ? shelfOverride : `S-${String(shelfOverride).replace(/^S-?/i, '').padStart(2, '0')}`
-      : autoLoc.shelfNo;
+    const shelfDigits = shelfOverride.replace(/\D+/g, '');
+    const hasPlace = Boolean(rackOverride && shelfDigits);
 
     const totalOrderQty = requiredQty > 0 ? requiredQty : challanQty;
+    const balanceQty = roundQty(Math.max(0, totalOrderQty - receivedQty));
     const isOverReceived = totalOrderQty > 0 && receivedQty > totalOrderQty;
     const remarksNoteParts: string[] = [];
     if (remarks && !/^\d{5}$/.test(remarks)) remarksNoteParts.push(remarks);
@@ -497,6 +478,9 @@ function parseFlatTableSheet(
     job.items.push({
       id: `T-IMP-${job.jobNo.replace(/[^a-zA-Z0-9]+/g, '-')}-${itemIdx + 1}`,
       itemName,
+      baseName: itemBase,
+      colour: colour || undefined,
+      size: size || undefined,
       category: classifyTrimsCategory(itemBase),
       unit,
       consumption: job.orderQty > 0 && requiredQty > 0 ? roundQty(requiredQty / job.orderQty) : 1,
@@ -509,9 +493,10 @@ function parseFlatTableSheet(
       balanceQty,
       deliveredQty: 0,
       deliveryBalance: receivedQty,
-      rackNo,
-      shelfNo,
-      qualityStatus: 'PASS',
+      rackNo: hasPlace ? rackOverride.toUpperCase() : '',
+      shelfNo: hasPlace ? `S-${shelfDigits.padStart(2, '0')}` : '',
+      locationConfirmed: hasPlace,
+      qualityStatus: receivedQty > 0 ? 'PASS' : 'PENDING',
       failRemarks: remarksNoteParts.length > 0 ? remarksNoteParts.join(' | ') : undefined,
       supplierName: supplier,
       lotBatchNo: `LOT-${job.jobNo.split(/\s+/)[0]}-${itemIdx + 1}`,
@@ -520,10 +505,6 @@ function parseFlatTableSheet(
   }
 
   const jobs = Array.from(jobMap.values());
-  jobs.forEach((j) => {
-    j.presentStatus = computeImportedJobStatus(j);
-  });
-
   return { jobs, skippedBlankJobRows, inferredItemRows };
 }
 
@@ -542,12 +523,8 @@ function parseVerticalFormSheet(
   const flushCurrent = () => {
     if (current && current.jobNo && current.items.length > 0) {
       current.items.forEach((it, idx) => {
-        const autoLoc = findBestMasterRackShelf(current!.buyer, it.itemName, jobSeq + idx);
         it.id = `T-IMP-${current!.jobNo.replace(/[^a-zA-Z0-9]+/g, '-')}-${idx + 1}`;
-        it.rackNo = autoLoc.rackNo;
-        it.shelfNo = autoLoc.shelfNo;
       });
-      current.presentStatus = computeImportedJobStatus(current);
       jobs.push(current);
       jobSeq++;
     }
@@ -574,9 +551,9 @@ function parseVerticalFormSheet(
         supplier: 'Factory Sourcing',
         updateDate: '',
         merchandiser: sheetName.split('-')[1]?.trim() || 'Store Team',
-        shipmentDate: '2026-11-30',
+        shipmentDate: '',
         tnaSlot: 'Nov 26',
-        sewingLine: `Line ${String((jobSeq % 24) + 1).padStart(2, '0')}`,
+        sewingLine: '',
         requestDate: new Date().toISOString().slice(0, 10),
         checklistStatus: 'ACCEPTED',
         presentStatus: 'Receive OK',
@@ -600,9 +577,9 @@ function parseVerticalFormSheet(
             supplier: 'Factory Sourcing',
             updateDate: '',
             merchandiser: sheetName.split('-')[1]?.trim() || 'Store Team',
-            shipmentDate: '2026-11-30',
+            shipmentDate: '',
             tnaSlot: 'Nov 26',
-            sewingLine: `Line ${String((jobSeq % 24) + 1).padStart(2, '0')}`,
+            sewingLine: '',
             requestDate: new Date().toISOString().slice(0, 10),
             checklistStatus: 'ACCEPTED',
             presentStatus: 'Receive OK',
@@ -666,13 +643,14 @@ function parseVerticalFormSheet(
       if (unitRaw) lastUnit = normalizeTrimsUnit(unitRaw);
       if (!resolvedBase && reqQty === 0 && recvQty === 0) continue;
 
-      let itemName = resolvedBase;
-      if (colour && colour.toLowerCase() !== 'all' && !itemName.toLowerCase().includes(colour.toLowerCase())) itemName += ` - ${colour}`;
-      if (size && size.toLowerCase() !== 'all' && !itemName.toLowerCase().includes(size.toLowerCase())) itemName += ` (${size})`;
+      const itemName = composeItemName(resolvedBase, colour, size);
 
       current.items.push({
         id: '',
         itemName,
+        baseName: resolvedBase,
+        colour: colour || undefined,
+        size: size || undefined,
         category: classifyTrimsCategory(resolvedBase),
         unit: unitRaw ? normalizeTrimsUnit(unitRaw) : lastUnit,
         consumption: 1,
@@ -685,9 +663,9 @@ function parseVerticalFormSheet(
         balanceQty: roundQty(Math.max(0, reqQty - recvQty)),
         deliveredQty: 0,
         deliveryBalance: recvQty,
-        rackNo: 'R-01',
-        shelfNo: 'S-01',
-        qualityStatus: 'PASS',
+        rackNo: '',
+        shelfNo: '',
+        qualityStatus: recvQty > 0 ? 'PASS' : 'PENDING',
         failRemarks: remarks || undefined,
         supplierName: current.supplier,
         lastUpdated: current.updateDate || undefined,

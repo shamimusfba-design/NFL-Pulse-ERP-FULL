@@ -13,7 +13,7 @@ interface TechnicalState {
   lastUpdated?: string;
 }
 
-const stateFilePath = path.join(process.cwd(), 'apps', 'web', 'data', 'technical-state.json');
+const stateFilePath = process.env.TECHNICAL_STATE_FILE || path.join(process.cwd(), 'apps', 'web', 'data', 'technical-state.json');
 
 // Memory store initialized from file if present
 let memoryState: TechnicalState = {

@@ -24,7 +24,7 @@ export class UploadsController {
     mkdirSync(uploadRoot, { recursive: true });
     const filename = `${randomUUID()}${safeExt === '.jpeg' ? '.jpg' : safeExt}`;
     writeFileSync(join(uploadRoot, filename), file.buffer);
-    const base = process.env.API_PUBLIC_URL || `http://localhost:${process.env.API_PORT || 4000}`;
+    const base = process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.API_PORT || 4000}`;
     return { url: `${base}/api/uploads/items/${filename}` };
   }
 

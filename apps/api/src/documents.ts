@@ -66,10 +66,7 @@ export class DocumentsController {
   @Get('styles')
   async searchStyles(@Query('q') qRaw: string | undefined, @Req() req: any) {
     const q = text(qRaw).trim();
-    const roles: string[] = req.user.roles || [];
-    const ownOnly = roles.some(r => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD') && !roles.includes('ADMIN');
     const where: any = {};
-    if (ownOnly) where.order = { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] };
     if (q) {
       const or = [
         { styleNo: { contains: q, mode: 'insensitive' } },
@@ -116,7 +113,6 @@ export class DocumentsController {
   @Get('styles/:styleId/forms')
   async listForms(@Param('styleId') styleId: string, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
     const sm = (style.sourceMetadata || {}) as Record<string, any>;
     return { style: this.context(style), forms: Array.isArray(sm.companyForms) ? sm.companyForms : [] };
   }
@@ -124,7 +120,6 @@ export class DocumentsController {
   @Get('styles/:styleId/forms/:formId')
   async getForm(@Param('styleId') styleId: string, @Param('formId') id: string, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
     const sm = (style.sourceMetadata || {}) as Record<string, any>;
     const form = (Array.isArray(sm.companyForms) ? sm.companyForms : []).find((x: any) => x.id === id);
     if (!form) throw new BadRequestException('Company form not found');
@@ -134,7 +129,7 @@ export class DocumentsController {
   @Post('styles/:styleId/forms')
   async createForm(@Param('styleId') styleId: string, @Body() dto: CreateFormDto, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
+    this.assertOwn(style, req);
     const roles: string[] = req.user.roles || [];
     if (!roleAllowed(roles, dto.type)) throw new ForbiddenException('This document type is not available for your role');
 
@@ -165,7 +160,7 @@ export class DocumentsController {
   @Post('styles/:styleId/forms/:formId/sync-order-data')
   async syncOrderData(@Param('styleId') styleId: string, @Param('formId') id: string, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
+    this.assertOwn(style, req);
     const sm = (style.sourceMetadata || {}) as Record<string, any>;
     const forms: StoredForm[] = Array.isArray(sm.companyForms) ? sm.companyForms : [];
     const index = forms.findIndex(x => x.id === id);
@@ -202,7 +197,7 @@ export class DocumentsController {
   @Patch('styles/:styleId/forms/:formId')
   async updateForm(@Param('styleId') styleId: string, @Param('formId') id: string, @Body() dto: UpdateFormDto, @Req() req: any) {
     const style = await this.loadStyle(styleId);
-    this.assertView(style, req);
+    this.assertOwn(style, req);
     const sm = (style.sourceMetadata || {}) as Record<string, any>;
     const forms: StoredForm[] = Array.isArray(sm.companyForms) ? sm.companyForms : [];
     const index = forms.findIndex(x => x.id === id);
@@ -227,11 +222,11 @@ export class DocumentsController {
     return nextForm;
   }
 
-  private assertView(style: any, req: any) {
+  private assertOwn(style: any, req: any) {
     const roles: string[] = req.user.roles || [];
     const ownOnly = roles.some(r => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD') && !roles.includes('ADMIN');
     if (ownOnly && style.order.merchandiserId !== req.user.id && !(style.order.merchandiserId === null && style.order.createdById === req.user.id)) {
-      throw new ForbiddenException('You can access only your assigned jobs');
+      throw new ForbiddenException('You can change only your assigned jobs');
     }
   }
 

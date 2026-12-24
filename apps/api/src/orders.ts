@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf, ensureWorkflow } from './merch/merch.common';
 import { resolveJobNumber } from './job-number';
 
 function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
@@ -106,12 +107,8 @@ export class OrdersController {
   }
 
   @Get('repeat-bases')
-  async repeatBases(@Req() req: any) {
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
+  async repeatBases() {
     const rows = await this.prisma.order.findMany({
-      where: isMerch && !canSeeTeam ? { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] } : undefined,
       select: { jobNo: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -119,19 +116,15 @@ export class OrdersController {
   }
 
   @Get()
-  list(@Req() req: any) {
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
+  list() {
     return this.prisma.order.findMany({
-      where: isMerch && !canSeeTeam ? { OR: [{ merchandiserId: req.user.id }, { merchandiserId: null, createdById: req.user.id }] } : undefined,
       include: { buyer: true, factory: true, styles: { include: { purchaseOrders: { include: { breakdowns: true } }, breakdowns: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
 
   @Get(':id')
-  async getOne(@Param('id') id: string, @Req() req: any) {
+  async getOne(@Param('id') id: string) {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
@@ -141,12 +134,6 @@ export class OrdersController {
       },
     });
     if (!order) throw new BadRequestException('Order not found');
-    const roles: string[] = req.user.roles || [];
-    const isMerch = roles.some((role) => MERCH_ROLES.includes(role));
-    const canSeeTeam = roles.includes('ADMIN') || roles.includes('MERCH_HEAD');
-    if (isMerch && !canSeeTeam && order.merchandiserId !== req.user.id && !(order.merchandiserId === null && order.createdById === req.user.id)) {
-      throw new ForbiddenException('You can view only your assigned jobs');
-    }
     return order;
   }
 
@@ -371,16 +358,15 @@ export class OrdersController {
         include: { buyer: true, factory: true, styles: { include: { breakdowns: true, purchaseOrders: true } } },
       });
 
-      const [ieUser, cadUser, planningUser] = await Promise.all([
+      const [ieUser, cadUser] = await Promise.all([
         tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'IE' } } } } }),
         tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }),
-        tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'PLANNING' } } } } }),
       ]);
       await tx.task.createMany({ data: [
         ...order.styles.map((style) => ({ title: `Complete IE / Operation Bulletin for ${job.jobNo} / ${style.styleNo}`, module: 'IE', entityType: 'STYLE', entityId: style.id, orderId: order.id, ownerUserId: ieUser?.id, ownerRoleCode: 'IE', priority: 'HIGH' as const })),
         { title: `CAD consumption required for ${job.jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cadUser?.id, ownerRoleCode: 'CAD', priority: 'HIGH' },
-        { title: `Generate / approve T&A for ${job.jobNo}`, module: 'T&A', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: planningUser?.id, ownerRoleCode: 'PLANNING', priority: 'HIGH' },
       ] });
+      for (const style of order.styles) await ensureWorkflow(tx, actorOf(req), { ...style, order, merchSteps: [] }, true);
       await tx.auditLog.create({
         data: { userId: req.user.id, action: 'ORDER_CREATED', entityType: 'ORDER', entityId: order.id, after: toPrismaJson({ jobNo: job.jobNo, totalQty, jobType: job.jobType, baseJobNo: job.baseJobNo, lotNo: job.lotNo }) },
       });

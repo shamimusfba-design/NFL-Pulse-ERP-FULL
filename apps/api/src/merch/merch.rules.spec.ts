@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcCost, generateTna, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, canAct } from './merch.rules';
+import { cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -16,34 +16,32 @@ test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)'
   assert.equal(r.fob.toFixed(2), '3.43');
 });
 
-test('workflow opens steps in the agreed order', () => {
+test('workflow opens steps in the factory order', () => {
   const w = defaultSteps();
-  assert.deepEqual(recompute(w), []);
-  assert.equal(stage(w), 'CAD / IE work');
-  w.CAD = 'DONE'; w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD']);
-  w.THREAD = 'DONE'; assert.deepEqual(recompute(w), ['FABRIC_SHEET', 'TNA']);
-  w.FABRIC_SHEET = 'DONE'; assert.deepEqual(recompute(w), []); // file handover waits for TNA too
-  w.TNA = 'DONE'; assert.deepEqual(recompute(w), ['FILE_HANDOVER']);
+  assert.deepEqual([w.CAD, w.IE, w.PP_SAMPLE], ['READY', 'READY', 'READY']); // all three start with the PO
+  assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'CAD / IE work');
+  w.CAD = 'DONE'; assert.deepEqual(recompute(w), ['FABRIC_SHEET']);
+  w.FABRIC_SHEET = 'SENT'; assert.deepEqual(recompute(w), []); // Planning cannot plan without the bulletin
+  w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD', 'TNA']); assert.equal(w.TNA, 'SENT'); assert.equal(stage(w), 'With Planning');
+  w.FABRIC_SHEET = 'DONE'; w.TNA = 'DONE'; assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'PP sample');
+  w.PP_SAMPLE = 'DONE'; assert.deepEqual(recompute(w), ['FILE_HANDOVER']);
   w.FILE_HANDOVER = 'DONE'; assert.deepEqual(recompute(w), ['PRE_PRODUCTION']);
   w.PRE_PRODUCTION = 'DONE'; assert.deepEqual(recompute(w), ['SIZE_SET']);
-  w.SIZE_SET = 'DONE'; assert.deepEqual(recompute(w), ['PP_MEETING']);
+  w.SIZE_SET = 'DONE'; assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'Thread consumption');
+  w.THREAD = 'DONE'; assert.deepEqual(recompute(w), ['PP_MEETING']);
   w.PP_MEETING = 'DONE'; assert.equal(stage(w), 'In production');
+});
+test('file handover papers and size set checks', () => {
+  assert.match(handoverMissing({}, [], false)!, /measurement/); assert.equal(handoverMissing({ printEmbType: 'None' }, ['MEASUREMENT'], false), null);
+  assert.match(handoverMissing({ printEmbType: 'Print' }, ['MEASUREMENT'], false)!, /artwork/);
+  assert.match(handoverMissing({ comments: 'Neck 1 cm up' }, ['MEASUREMENT'], false)!, /comments/); assert.equal(handoverMissing({ comments: 'x' }, ['MEASUREMENT'], true), null);
+  assert.deepEqual(sizeSetChecks('Embroidery').filter((x) => /print|emb/.test(x)), ['Test embroidery']);
 });
 
 test('fabric quantities', () => {
   assert.equal(finishFabricKg([{ part: 'Body', consKgDz: 3.9 }, { part: 'Rib', consKgDz: 0.31 }], 2400), 842);
   assert.equal(greyFabricKg(1000, 12), 1136.4);
   assert.throws(() => greyFabricKg(1000, 100));
-});
-
-test('TNA follows the planning bands and skips print/emb when not needed', () => {
-  const t = generateTna({ poReceived: '2026-10-01', finishKg: 842, qty: 2400, printEmb: 'None' });
-  assert.equal(t.knit.s, '2026-10-01'); assert.equal(t.knit.d, 4);
-  assert.equal(t.dye.d, 10); assert.equal(t.print, undefined); assert.equal(t.emb, undefined);
-  assert.ok(t.exf.s > t.final.s);
-  const p = generateTna({ poReceived: '2026-10-01', finishKg: 6000, qty: 20000, printEmb: 'Print + Embroidery' });
-  assert.equal(p.knit.d, 13); assert.equal(p.print.d, 5); assert.equal(p.emb.d, 6);
-  assert.throws(() => generateTna({ poReceived: '', finishKg: 1, qty: 1 }));
 });
 
 test('trims checklist quantities and status', () => {
@@ -63,4 +61,13 @@ test('lab dip summary, lots, quota, sheet no, roles', () => {
   assert.equal(quotaCheck(9, 10, 2).over, true);
   assert.equal(sampleSheetNo(7, new Date('2026-10-28T00:00:00Z')), 'SMP-2610-0007');
   assert.equal(canAct(['ADMIN'], ['CAD']), true); assert.equal(canAct(['IE'], ['CAD']), false);
+});
+
+test('colour and size quantities must add up to the order qty', () => {
+  const rows = [{ color: ' Black ', size: 's', qty: 40 }, { color: 'BLACK', size: 'M', qty: 60 }, { color: 'White', size: 'M', qty: 0 }];
+  assert.deepEqual(cleanBreakdown(rows, 100), [{ color: 'Black', colorCode: null, size: 'S', qty: 40 }, { color: 'Black', colorCode: null, size: 'M', qty: 60 }]);
+  assert.throws(() => cleanBreakdown(rows, 120), /total is 100 pcs, order qty is 120/);
+  assert.throws(() => cleanBreakdown([...rows, { color: 'black', size: 'S', qty: 1 }], 101), /twice/);
+  assert.throws(() => cleanBreakdown([{ color: '', size: 'S', qty: 1 }], 1), /colour and a size/);
+  assert.throws(() => cleanBreakdown([{ color: 'A', size: 'S', qty: 1.5 }], 2), /whole number/);
 });

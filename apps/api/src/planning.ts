@@ -1,9 +1,12 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
+import { actorOf } from './merch/merch.common';
+import { syncTnaStep } from './merch/tna.link';
+import { planningFollowUp } from './planning-records/planning-records.controller';
 import {
   TA_DATE_FIELDS,
   type TaDateField,
@@ -31,6 +34,14 @@ import {
   computeCriticalPathAndRisk,
   buildSectionTasksForApprovedTa,
   validateGanttFloorCapacity,
+  addWorkingDays,
+  workingDays,
+  dropReferenceCopies,
+  overlappingPlans,
+  sameLinePlans,
+  pushLaterPlans,
+  T_AND_A_SECTION,
+  type LinePlan,
 } from './planning.rules';
 
 export {
@@ -49,11 +60,32 @@ function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
+/** Dated tasks for every department, made once when the T&A of a style is approved. Returns how many were new. */
+export async function createSectionTasks(tx: Prisma.TransactionClient, order: { id: string; jobNo: string }, style: { id: string; styleNo: string }, planning: Record<string, any>) {
+  let created = 0;
+  // In the order workflow, file handover and size set have their own tasks.
+  const inWorkflow = await tx.merchStep.count({ where: { styleId: style.id } });
+  for (const { dueDate, ...task } of buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: style.id, styleNo: style.styleNo }, planning)) {
+    if (inWorkflow && /^Complete (File Handover|Test Cutting)/.test(task.title)) continue;
+    if (await tx.task.findFirst({ where: { orderId: order.id, entityId: style.id, module: task.module, title: task.title } })) continue;
+    await tx.task.create({ data: { title: task.title, module: task.module, ownerRoleCode: task.ownerRoleCode, orderId: task.orderId, entityType: task.entityType, entityId: task.entityId, dueAt: dueDate, priority: task.priority, status: 'PENDING' } });
+    created += 1;
+  }
+  return created;
+}
+
 const PLANNING_ROLES = ['ADMIN', 'PLANNING'];
 const NFL_SHIFTING_LINES = new Set(['D1', 'D2', 'E1', 'E2', 'F', 'G1', 'G2', 'H1', 'H2', 'U', 'V1', 'V2', 'W1', 'W2', 'ZA1', 'ZA2']);
 
 class TaStylePlanDto {
   @IsString() styleId!: string;
+  @IsOptional() @IsDateString() orderConfirmDate?: string;
+  @IsOptional() @IsDateString() yarnInhouseDate?: string;
+  @IsOptional() @IsDateString() ppSampleApprovalDate?: string;
+  @IsOptional() @IsObject() applicableProcesses?: Record<string, boolean>;
+  /** per process: made outside, and by whom. Sets the print / embroidery outside flags used by Merchandising and the heatmap. */
+  @IsOptional() @IsObject() outsideProcesses?: Record<string, { outside?: boolean; vendor?: string }>;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) fabricRequiredKg?: number;
   @IsOptional() @IsDateString() yarnDyeingStart?: string;
   @IsOptional() @IsDateString() yarnDyeingEnd?: string;
   @IsOptional() @IsDateString() knittingStart?: string;
@@ -122,6 +154,10 @@ class GanttUpdateDto {
   @IsOptional() @IsDateString() startDate?: string;
   @IsOptional() @IsDateString() finishDate?: string;
   @IsOptional() @IsBoolean() skipSunday?: boolean;
+  /** keep the plan's number of working days and work out the finish date from the new start */
+  @IsOptional() @IsBoolean() keepWorkingDays?: boolean;
+  /** what to do when another plan uses the line on the same days */
+  @IsOptional() @IsIn(['REFUSE', 'PUSH', 'ALLOW']) onOverlap?: 'REFUSE' | 'PUSH' | 'ALLOW';
   @IsOptional() @IsBoolean() locked?: boolean;
   @IsOptional() @IsString() shiftProfile?: string;
   @IsOptional() @IsString() planningStatus?: string;
@@ -179,6 +215,15 @@ function cleanPlan(input: TaStylePlanDto) {
   for (const field of TA_DATE_FIELDS) {
     const value = input[field as TaDateField];
     if (value) result[field] = new Date(value).toISOString();
+  }
+  if (input.applicableProcesses) result.applicableProcesses = input.applicableProcesses;
+  if (input.fabricRequiredKg !== undefined) result.fabricRequiredKg = input.fabricRequiredKg;
+  if (input.outsideProcesses) {
+    result.outsideProcesses = input.outsideProcesses;
+    const { printing, embroidery } = input.outsideProcesses;
+    input.printOutsidePlan = Boolean(printing?.outside);
+    input.embroideryOutsidePlan = Boolean(embroidery?.outside);
+    input.outsideVendor = [printing?.outside && printing.vendor, embroidery?.outside && embroidery.vendor].filter(Boolean).join(' / ') || undefined;
   }
   result.printOutsidePlan = Boolean(input.printOutsidePlan);
   result.embroideryOutsidePlan = Boolean(input.embroideryOutsidePlan);
@@ -254,7 +299,7 @@ function dedupePhysicalLines(lines: any[]): any[] {
     const nextDate = new Date(line?.effectiveFrom || 0).getTime() || 0;
     if (nextMachines > prevMachines || (nextMachines === prevMachines && nextDate > prevDate)) map.set(key, line);
   }
-  return Array.from(map.values());
+  return dropReferenceCopies(Array.from(map.values()));
 }
 
 @Controller('planning')
@@ -272,7 +317,7 @@ export class PlanningController {
     if (!roles.some((r) => [...PLANNING_ROLES, 'MANAGEMENT'].includes(r))) throw new ForbiddenException('Planning / management view access is required');
   }
 
-  private async capacityPolicies() {
+  async capacityPolicies() {
     const latest = await this.prisma.auditLog.findFirst({
       where: { entityType: 'SYSTEM_SETTING', entityId: 'CAPACITY_POLICIES', action: 'CAPACITY_POLICIES_UPDATED' },
       orderBy: { createdAt: 'desc' },
@@ -396,11 +441,13 @@ export class PlanningController {
     };
   }
 
-  private async autoLoadGanttForOrder(orderId: string, user: any) {
+  async autoLoadGanttForOrder(orderId: string, user: any) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { buyer: true, styles: { include: { purchaseOrders: true } } } });
     if (!order) return;
+    const holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
+    // New plans go to physical lines only, never to the T&A workbook's reference names.
     const lineRows = dedupePhysicalLines(await this.prisma.line.findMany({
-      where: { active: true, floor: { active: true, section: { active: true, code: { startsWith: 'SEW' }, factory: { active: true } } } },
+      where: { active: true, floor: { active: true, section: { active: true, code: { startsWith: 'SEW', not: T_AND_A_SECTION }, factory: { active: true } } } },
       include: { machinePools: true, floor: { include: { section: { include: { factory: true } } } } },
     }));
     const lineNumber = (v: string) => Number(String(v || '').match(/(\d+)/)?.[1] || 999);
@@ -419,9 +466,8 @@ export class PlanningController {
       if (!g?.finishDate) continue;
       let lineId = g.lineId as string | undefined;
       if (!lineId || !availability.has(lineId)) {
-        const factoryCode = g.factoryCode || 'NFL';
-        const n = lineNumber(g.lineCode);
-        lineId = lineRows.find((line: any) => line.floor.section.factory.code === factoryCode && lineNumber(line.code || line.name) === n)?.id;
+        const key = `${String(g.factoryCode || 'NFL').toUpperCase()}|${String(g.lineCode || '').trim().toUpperCase()}`;
+        lineId = lineRows.find((line: any) => `${line.floor.section.factory.code}|${normalizedPhysicalLineName(line)}` === key)?.id;
       }
       if (!lineId || !availability.has(lineId)) continue;
       const end = new Date(g.finishDate);
@@ -436,13 +482,13 @@ export class PlanningController {
       const preferred = p.sewingStartDate ? new Date(p.sewingStartDate) : addDays(firstCcd(style) || new Date(), -16);
       const sorted = lineRows.map((line: any) => ({ line, free: availability.get(line.id)! })).sort((a: any, b: any) => a.free.getTime() - b.free.getTime());
       const choice = sorted.find((x: any) => x.free < preferred) || sorted[0];
-      const start = choice.free >= preferred ? addDays(choice.free, 1) : preferred;
+      const start = addWorkingDays(choice.free >= preferred ? addDays(choice.free, 1) : preferred, 1, holidays);
       const ie = sm.ieBulletin || {};
       const baseDailyTarget = Math.max(500, Number(ie.dailyTarget || sm.sectionData?.sewing?.target || 1400));
       const workingHours = 8;
       const effectiveDailyTarget = Math.round(baseDailyTarget * workingHours / 8);
       const days = Math.max(1, Math.ceil(Number(style.quantity || 0) / effectiveDailyTarget));
-      const finish = addDays(start, days - 1);
+      const finish = addWorkingDays(start, days, holidays);
       const ccd = firstCcd(style);
       const bufferDays = ccd ? Math.floor((ccd.getTime() - finish.getTime()) / 86400000) : null;
       const line: any = choice.line;
@@ -462,18 +508,22 @@ export class PlanningController {
   @Get('ta/workqueue')
   async workqueue(@Req() req: any) {
     this.ensurePlanning(req);
-    const orders = await this.prisma.order.findMany({ include: { buyer: true, styles: { include: { purchaseOrders: true, breakdowns: true } } }, orderBy: { createdAt: 'desc' } });
-    const tasks = await this.prisma.task.findMany({ where: { module: 'T&A', status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] }, OR: [{ ownerUserId: req.user.id }, { ownerRoleCode: 'PLANNING' }] }, orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }] });
-    const taskByOrder = new Map(tasks.filter((t) => t.orderId).map((t) => [t.orderId as string, t]));
-    return orders.map((order) => {
-      const styles = order.styles.map((style) => {
-        const sm = (style.sourceMetadata || {}) as Record<string, any>;
-        const cp = computeCriticalPathAndRisk(style);
-        return { ...style, planning: sm.planning || {}, ganttPlan: sm.ganttPlan || null, criticalPathSummary: cp };
-      });
-      const approved = styles.length > 0 && styles.every((s) => s.planning?.taStatus === 'APPROVED');
-      const draft = styles.some((s) => s.planning?.taStatus === 'DRAFT');
-      return { ...order, styles, taStatus: approved ? 'APPROVED' : draft ? 'DRAFT' : 'PENDING', taTask: taskByOrder.get(order.id) || null };
+    // List view only: job, buyer, styles, first dates and T&A status. The full plan is loaded per job from ta/orders/:orderId.
+    const rows = await this.prisma.$queryRaw<Array<any>>`
+      SELECT o.id AS "orderId", o."jobNo", b.name AS buyer, b.code AS "buyerCode", s.id, s."styleNo", s."itemDescription", s.quantity,
+        s."sourceMetadata"->'planning'->>'taStatus' AS "taStatus", COALESCE((s."sourceMetadata"->'planning'->>'taVersion')::int, 1) AS "taVersion",
+        (SELECT min(COALESCE(p.ccd, p."shipmentDate")) FROM "PurchaseOrder" p WHERE p."styleId" = s.id) AS ccd
+      FROM "Order" o JOIN "Buyer" b ON b.id = o."buyerId" JOIN "Style" s ON s."orderId" = o.id
+      ORDER BY o."createdAt" DESC, o."jobNo" DESC, s."styleNo"`;
+    const orders = new Map<string, any>();
+    for (const r of rows) {
+      let item = orders.get(r.orderId);
+      if (!item) orders.set(r.orderId, (item = { orderId: r.orderId, order: { id: r.orderId, jobNo: r.jobNo, buyer: { name: r.buyer, code: r.buyerCode }, styles: [] } }));
+      item.order.styles.push({ id: r.id, styleNo: r.styleNo, itemDescription: r.itemDescription, quantity: r.quantity, purchaseOrders: r.ccd ? [{ ccd: r.ccd }] : [], sourceMetadata: { planning: { taStatus: r.taStatus, taVersion: r.taVersion } } });
+    }
+    return [...orders.values()].map((item) => {
+      const st = item.order.styles.map((x: any) => x.sourceMetadata.planning.taStatus);
+      return { ...item, taStatus: st.every((x: string) => x === 'APPROVED') ? 'APPROVED' : st.some(Boolean) ? 'DRAFT' : 'PENDING' };
     });
   }
 
@@ -606,7 +656,7 @@ export class PlanningController {
 
     const now = new Date();
     const nowIso = now.toISOString();
-    const status = dto.approve ? 'APPROVED' : 'DRAFT';
+    let status: 'APPROVED' | 'DRAFT' = 'APPROVED';
     let createdTasksCount = 0;
 
     await this.prisma.$transaction(async (tx) => {
@@ -634,6 +684,9 @@ export class PlanningController {
           throw new BadRequestException(`Style ${current.styleNo}: Re-plan reason is required when changing planned dates (${changedFields.join(', ')}) on an approved T&A.`);
         }
 
+        // Actual dates, notes and vendors can be saved on an approved T&A. Only a changed planned date needs approval again.
+        const styleStatus = dto.approve || (wasApproved && !changedFields.length) ? 'APPROVED' : 'DRAFT';
+        if (styleStatus === 'DRAFT') status = 'DRAFT';
         const prevVersion = Number(before.taVersion || 1);
         const nextVersion = wasApproved && changedFields.length > 0 ? prevVersion + 1 : prevVersion;
         const baselinePlan = before.baselinePlan || (dto.approve || wasApproved ? TA_DATE_FIELDS.reduce((acc, f) => {
@@ -657,7 +710,7 @@ export class PlanningController {
         const nextPlanning = {
           ...before,
           ...clean,
-          taStatus: status,
+          taStatus: styleStatus,
           taVersion: nextVersion,
           baselinePlan,
           replanHistory,
@@ -668,6 +721,7 @@ export class PlanningController {
           ...(dto.approve ? { taApprovedAt: nowIso, taApprovedByUserId: req.user.id, taApprovedByName: req.user.name, capacityOverride: Boolean(dto.capacityOverride) } : {}),
         };
         await tx.style.update({ where: { id: input.styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: nextPlanning }) } });
+        await syncTnaStep(tx, actorOf(req), input.styleId, nextPlanning, styleStatus === 'APPROVED');
         await tx.auditLog.create({
           data: {
             userId: req.user.id,
@@ -681,28 +735,7 @@ export class PlanningController {
 
         // Gap 10: Auto-create section tasks on T&A approval
         if (dto.approve) {
-          const sectionTasks = buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: current.id, styleNo: current.styleNo }, nextPlanning);
-          for (const st of sectionTasks) {
-            const exists = await tx.task.findFirst({
-              where: { orderId: order.id, entityId: current.id, module: st.module, title: st.title },
-            });
-            if (!exists) {
-              await tx.task.create({
-                data: {
-                  title: st.title,
-                  module: st.module,
-                  ownerRoleCode: st.ownerRoleCode,
-                  orderId: st.orderId,
-                  entityType: st.entityType,
-                  entityId: st.entityId,
-                  dueAt: st.dueDate,
-                  priority: st.priority,
-                  status: 'PENDING',
-                },
-              });
-              createdTasksCount += 1;
-            }
-          }
+          createdTasksCount += await createSectionTasks(tx, order, current, nextPlanning);
         }
       }
       const orderMeta = (order.sourceMetadata || {}) as Record<string, any>;
@@ -718,7 +751,7 @@ export class PlanningController {
       ganttDraftAutoLoaded: Boolean(dto.approve),
       message: dto.approve
         ? `T&A approved and released. ${createdTasksCount} downstream section tasks created and Sewing Gantt draft auto-loaded.`
-        : 'T&A draft saved. Merchandising will not see draft dates until approval.',
+        : status === 'APPROVED' ? 'T&A saved.' : 'T&A draft saved. Merchandising will not see draft dates until approval.',
     };
   }
 
@@ -741,6 +774,10 @@ export class PlanningController {
           styleNo: style.styleNo,
           buyer: order.buyer?.name || 'Buyer',
           quantity: style.quantity,
+          orderQty: style.quantity,
+          ccd: cp.ccdDate,
+          plannedExFactoryDate: dateOnly(p.exFactoryDate),
+          bottleneckActivity: cp.failedActivities[0]?.label || cp.delayedActivities[0]?.label || '',
           taStatus: p.taStatus || 'DRAFT',
           taVersion: Number(p.taVersion || 1),
           ccdDate: cp.ccdDate,
@@ -755,7 +792,7 @@ export class PlanningController {
         };
       }),
     );
-    return { riskList };
+    return { riskList: riskList.filter((r) => r.riskLevel !== 'ON_TRACK'), onTrack: riskList.filter((r) => r.riskLevel === 'ON_TRACK').length, ...(await planningFollowUp(this.prisma)) };
   }
 
   @Get('gantt')
@@ -877,7 +914,27 @@ export class PlanningController {
       }
       autoFinish = cursor;
     }
-    const finishDate = dto.finishDate ? new Date(dto.finishDate) : autoFinish;
+    const holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
+    const finishDate = dto.keepWorkingDays && before.startDate && before.finishDate
+      ? addWorkingDays(startDate, workingDays(new Date(before.startDate), new Date(before.finishDate), holidays), holidays)
+      : dto.finishDate ? new Date(dto.finishDate) : autoFinish;
+    if (finishDate < startDate) throw new BadRequestException('Finish date is before the start date');
+    const lineCode = dto.lineCode ?? before.lineCode;
+    const moved = lineCode !== before.lineCode || effectiveFactory !== String(before.factoryCode || 'NFL').toUpperCase() || dateOnly(startDate) !== dateOnly(before.startDate) || dateOnly(finishDate) !== dateOnly(before.finishDate);
+    const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [];
+    let others: LinePlan[] | null = null;
+    if (moved && dto.onOverlap !== 'ALLOW') {
+      others = await this.plansOnLine(effectiveFactory, lineCode, styleId);
+      const clash = overlappingPlans(others, iso(startDate), iso(finishDate));
+      if (clash.length && dto.onOverlap !== 'PUSH') {
+        throw new ConflictException({ code: 'GANTT_OVERLAP', message: `Line ${lineCode} is already planned on these days`, clashes: clash.slice(0, 20).map((c) => ({ jobNo: c.jobNo, startDate: dateOnly(c.startDate), finishDate: dateOnly(c.finishDate) })), total: clash.length });
+      }
+      if (clash.length) {
+        const res = pushLaterPlans(others, iso(startDate), iso(finishDate), holidays);
+        if (res.blockedBy) throw new BadRequestException(`Job ${res.blockedBy.jobNo} ${res.blockedBy.locked ? 'is locked' : 'is already running'} on line ${lineCode} until ${dateOnly(res.blockedBy.finishDate)}. Start after that date.`);
+        push.push(...res.moved);
+      }
+    }
     const splitPlan = dto.splitPlanJson !== undefined ? (() => { try { return JSON.parse(dto.splitPlanJson || '[]'); } catch { return []; } })() : before.splitPlan || [];
     const next = {
       ...before,
@@ -894,9 +951,32 @@ export class PlanningController {
     const bufferDays = ccd && finish ? Math.floor((ccd.getTime() - finish.getTime()) / 86400000) : null;
     next.bufferDays = bufferDays;
     next.risk = bufferDays === null ? 'UNKNOWN' : bufferDays < 0 ? 'CRITICAL' : bufferDays <= 2 ? 'RISK' : 'ON_TRACK';
-    await this.prisma.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: next }) } });
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(before), after: toPrismaJson(next) } });
-    return next;
+    await this.prisma.$transaction(async (tx) => {
+      // One change per line at a time: a plan another planner saved after our check would otherwise overlap unnoticed.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`gantt:${effectiveFactory}:${String(lineCode).toUpperCase()}`}))`;
+      if (others && !sameLinePlans(others, await this.plansOnLine(effectiveFactory, lineCode, styleId, tx))) throw new ConflictException('Another planner has just changed this line. Reload and try again.');
+      await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: next }) } });
+      await tx.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(before), after: toPrismaJson(next) } });
+      for (const p of push) {
+        const other = await tx.style.findUniqueOrThrow({ where: { id: p.styleId }, include: { purchaseOrders: true } });
+        const om = (other.sourceMetadata || {}) as any, otherCcd = firstCcd(other);
+        const buffer = otherCcd ? Math.floor((otherCcd.getTime() - p.newFinish.getTime()) / 86400000) : null;
+        const plan = { ...om.ganttPlan, startDate: iso(p.newStart), finishDate: iso(p.newFinish), status: 'REVIEWED', bufferDays: buffer, risk: buffer === null ? 'UNKNOWN' : buffer < 0 ? 'CRITICAL' : buffer <= 2 ? 'RISK' : 'ON_TRACK', pushedByStyleId: styleId, reviewedAt: new Date().toISOString(), reviewedByUserId: req.user.id, reviewedByName: req.user.name };
+        await tx.style.update({ where: { id: p.styleId }, data: { sourceMetadata: toPrismaJson({ ...om, ganttPlan: plan }) } });
+        await tx.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: p.styleId, before: toPrismaJson(om.ganttPlan), after: toPrismaJson(plan) } });
+      }
+    }, { timeout: 30_000 });
+    return { ...next, pushedPlans: push.length };
+  }
+
+  /** Dated plans on one line (by name, so plans imported under the T&A reference copy of the line are included). */
+  private async plansOnLine(factoryCode: string, lineCode: string, exceptStyleId: string, db: Prisma.TransactionClient = this.prisma): Promise<LinePlan[]> {
+    const rows = await db.$queryRaw<Array<any>>`
+      SELECT s.id AS "styleId", o."jobNo", g->>'startDate' AS "startDate", g->>'finishDate' AS "finishDate", (g->>'locked')::boolean AS locked
+      FROM (SELECT id, "orderId", "sourceMetadata"->'ganttPlan' AS g FROM "Style") s JOIN "Order" o ON o.id = s."orderId"
+      WHERE s.id <> ${exceptStyleId} AND upper(g->>'lineCode') = ${String(lineCode).toUpperCase()} AND upper(COALESCE(g->>'factoryCode', 'NFL')) = ${factoryCode}
+        AND g->>'startDate' IS NOT NULL AND g->>'finishDate' IS NOT NULL`;
+    return rows;
   }
 
   @Get('gantt/styles/:styleId/history')
