@@ -47,3 +47,6 @@ html[data-theme="dark"] .fl-seg button[aria-pressed="true"]{color:#0b1220}
   .fl-input{font-size:16px}
   .fl-bar{gap:6px}
 }
+
+/* An entry panel opened from a board stands above its full screen. */
+html.tv-is-full .fl-back{z-index:9100}

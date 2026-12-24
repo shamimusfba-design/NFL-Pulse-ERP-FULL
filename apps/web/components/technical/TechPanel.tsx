@@ -15,7 +15,7 @@ import './technical.css';
 
 type Check = { result: '' | 'OK' | 'PROBLEM'; note?: string; on?: string };
 export type TechJob = {
-  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; sizes: string[]; colours: string[]; departments: string[]; files: JobFile[]; imageUrl: string | null; steps: Record<string, string>;
+  styleId: string; updatedAt?: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; sizes: string[]; colours: string[]; departments: string[]; files: JobFile[]; imageUrl: string | null; steps: Record<string, string>;
   size: { checks: Record<string, Check>; log: Found[]; measure: { point: string; tol: number; spec: Record<string, number>; got: Record<string, number> }[]; accepted?: string; note?: string }; sizeBy: string | null; sizeOn: string | null;
   call: { date: string; time?: string; note?: string } | null; meeting: { date: string | null; time: string; note: string; people: string[]; by: string | null } | null; points: Point[];
   can: { size: boolean; call: boolean; meet: boolean; points: boolean; file: boolean; roles: string[]; backSize: boolean; backMeet: boolean };

@@ -1,11 +1,11 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { atStage, audited, ColorRow, Cut, dayText, dueTone, made, notPacked, onTime, PackData, pct, PoRow, rejectPct, shipWeeks, Stage, StageJob, sum } from '../../lib/packing';
 import { isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
@@ -20,8 +20,7 @@ type CardT = [string, string, string, string];
 export default function PackingBoard({ desk, data, cut, weekPos, period, filter, setFilter, filters, onJob }: {
   desk: 'finishing' | 'shipment'; data: PackData; cut: Cut; /** without the week filter */ weekPos: PoRow[]; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onJob: (styleId: string) => void;
 }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date()), { today, pace } = data, ship = desk === 'shipment', name = ship ? 'Shipment' : 'Finishing & Packing';
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const { today, pace } = data, ship = desk === 'shipment', name = ship ? 'Shipment' : 'Finishing & Packing';
   const s = useMemo(() => {
     const c = cut.colors, at = (stage: Stage, only?: (r: ColorRow) => boolean) => atStage(c, stage, today, only);
     return { finish: at('toFinish'), pack: at('toPack'), stock: at('stock'), audit: at('stock', (r) => !audited(r)), ready: at('stock', audited), failed: at('stock', (r) => r.audit === 'FAILED') };
@@ -51,14 +50,10 @@ export default function PackingBoard({ desk, data, cut, weekPos, period, filter,
   const riskList = list(ship ? 'Ships soon, not ready' : 'Ships soon, not packed', risk.map((p) => line(p.id, p, p.no && `PO ${p.no}`, `${fmtNum(p.left - p.ready)} short`, dayText(p.ccd, today), dueTone(p.ccd, today))));
   const failedList = list('Final audit failed', s.failed.map((j) => line(j.styleId, j, j.buyer, `${fmtNum(j.qty)} pcs`, j.due ? short(j.due) : '—', 'due')));
   return (
-    <div className="tv-board qc-tv ie-tv ct-tv pk-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: 'Sewing & Finishing' }} /><h2>{name}</h2></div>
+    <TvBoard className="qc-tv ie-tv ct-tv pk-tv" section="Sewing & Finishing" title={name} period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job, style or PO" aria-label="Search job, style or PO on the board" /></label>
         <div className="tv-filter">{filters}{found && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label={name}>
@@ -82,7 +77,7 @@ export default function PackingBoard({ desk, data, cut, weekPos, period, filter,
           {list('Waiting longest', longest.map(({ j, step }) => line(j.styleId + step, j, step, `${fmtNum(j.qty)} pcs`, `${j.days} d`, j.days! > LIMIT.packLong * 2 ? 'due' : 'mid')))}
         </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 

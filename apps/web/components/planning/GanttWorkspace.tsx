@@ -199,8 +199,11 @@ export default function SewingPlanningPage(){
  const selectedRecommendations=useMemo(()=>editorTab==='ADVANCED'&&selected?lineRecommendations(selected):[],[editorTab,selected,lines,capacityIndex,wStart,windowDays]);
  const selectedChangeover=useMemo(()=>selected?changeoverDelta(selected):{old:null,rows:[]},[selected,planned]);
 
+ // On paper all days shown have to fit across one A4 landscape page.
+ const shell=useRef<HTMLElement>(null);
+ useEffect(()=>{const fit=()=>{const el=shell.current;if(el)el.style.setProperty('--print-zoom',String(Math.min(1,1040/el.scrollWidth)))};window.addEventListener('beforeprint',fit);return()=>window.removeEventListener('beforeprint',fit)},[]);
  const ganttGrid=useMemo(()=>(
-<section className="gantt-shell gantt-daily-grid panel" onClick={()=>setSelected(null)}>
+<section ref={shell} className="gantt-shell gantt-daily-grid panel" onClick={()=>setSelected(null)}>
    <div className="gantt-axis daily" style={{gridTemplateColumns:`210px ${timelineWidth}px`}}><div className="gantt-line-label sticky-head">Factory / Floor / Line</div><div className="gantt-date-axis daily" style={{gridTemplateColumns:`repeat(${dates.length},${DAY_W}px)`}}>{dates.map(dt=><div key={dateInput(dt)} className={dt.getDay()===0?'gantt-day sunday':'gantt-day'}><strong>{dt.getDate()}</strong><span>{dt.toLocaleDateString('en-GB',{month:'short'})}</span><small>{dt.toLocaleDateString('en-GB',{weekday:'short'})}</small></div>)}</div></div>
    {shownLines.map((line,lineIndex)=><Fragment key={line.id}>
     {isFirstFloorLine(line,lineIndex)&&<div className="gantt-floor-load-row daily" style={{gridTemplateColumns:`210px ${timelineWidth}px`}}><div className="gantt-floor-label"><strong>{masterFactory(line)} · {line.floor.name}</strong><span>Machine load · Max {floorCapacity(masterFactory(line),line.floor.code)||'not configured'}</span></div><div className="gantt-floor-load-cells" style={{gridTemplateColumns:`repeat(${dates.length},${DAY_W}px)`}}>{dates.map(dt=>{const used=floorUsedOnDate(masterFactory(line),line.floor.code,dt);const cap=floorCapacity(masterFactory(line),line.floor.code);const pct=cap?used/cap*100:0;const cls=!cap?'unknown':pct>100?'over':pct>=90?'near':'ok';return <div key={`${floorKey(line)}-${dateInput(dt)}`} className={`floor-machine-cell ${cls} heatmap-on`} title={`${line.floor.name} · ${fmtFull(dt)} · ${used}${cap?` / ${cap}`:''} machines`}><strong>{used}</strong><small>{cap?`/${cap}`:'/—'}</small></div>})}</div></div>}

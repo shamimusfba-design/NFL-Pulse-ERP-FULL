@@ -1,11 +1,11 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { byJob, bySewingLine, byTable, CuttingData, daysSince, filterLines, Flow, Info, Job, Joined, lateJobs, Loose, outside, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
@@ -19,8 +19,7 @@ const STATE = { LATE: ['Late', 'due'], OPEN: ['To cut', 'mid'], PART: ['Cutting'
 export default function CuttingBoard({ data, info, jobs, plan, loose, flow, period, filter, setFilter, table, setTable, filters, onJob }: {
   data: CuttingData; info: Map<string, Info>; jobs: Joined<Job>[]; plan: Joined<PlanLine>[]; loose: Joined<Loose>[]; flow: Joined<Flow>[]; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; table: string | null; setTable: (t: string | null) => void; filters: React.ReactNode; onJob: (styleId: string) => void;
 }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date()), { today } = data;
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const { today } = data;
   // The rows come without the line filter, so a pressed line filters figures and the right side while the other lines stay on the board.
   const tables = useMemo(() => byTable(data.tables, plan, loose, today), [data.tables, plan, loose, today]), lines = useMemo(() => bySewingLine(data.sewing, data.jobs), [data.sewing, data.jobs]);
   const onBoard = useMemo(() => filterLines(lines, info, filter, 'line'), [lines, info, filter]), own = filter.line ? onBoard.filter((l) => l.key === filter.line) : onBoard;
@@ -37,14 +36,10 @@ export default function CuttingBoard({ data, info, jobs, plan, loose, flow, peri
   ];
   const clear = () => { setFilter(NO_FILTER); setTable(null); }, floors = [...new Set(onBoard.map((l) => l.floor))];
   return (
-    <div className="tv-board qc-tv ie-tv ct-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name: 'Cutting & Input' }} /><h2>Cutting and input</h2></div>
+    <TvBoard className="qc-tv ie-tv ct-tv" section="Cutting & Input" title="Cutting and input" period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or line" aria-label="Search job or line on the board" /></label>
         <div className="tv-filter">{filters}{found && <button type="button" onClick={clear} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label="Cutting tables and sewing lines">
@@ -77,7 +72,7 @@ export default function CuttingBoard({ data, info, jobs, plan, loose, flow, peri
           <div className="tv-list">{!out.length && <p>None</p>}{out.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.buyer}</span><span>{fmtNum(j.qty)} pcs</span><b className={(j.days || 0) > 7 ? 'is-due' : 'is-mid'}>{j.days === null ? '' : `${j.days} d`}</b></button>)}</div>
         </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 

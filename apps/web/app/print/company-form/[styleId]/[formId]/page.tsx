@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import PrintHead from '../../../../../components/print/PrintHead';
 import { api } from '../../../../../lib/api';
 
 function fmt(v:any){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'2-digit'}).replace(/ /g,'-');}
@@ -23,20 +24,19 @@ export default function CompanyFormPrint(){
   const form=payload.form||payload;
   if(!form||!form.type)return <div className="print-loading">Document format not found.</div>;
   const data=form.data||{};
-  return <><div className="print-toolbar no-print"><button onClick={()=>window.print()}>Print A4</button><button aria-pressed={edit} onClick={()=>setEdit(!edit)}>{edit?'Stop editing':'Edit this print'}</button><button onClick={()=>window.close()}>Close</button>{edit&&<span>Only on this paper, not saved</span>}</div><div contentEditable={edit} suppressContentEditableWarning>
+  return <><style>{'@page{size:A4 portrait;margin:0}'}</style><div className="print-toolbar no-print"><button onClick={()=>window.print()}>Print A4</button><button aria-pressed={edit} onClick={()=>setEdit(!edit)}>{edit?'Stop editing':'Edit this print'}</button><button onClick={()=>window.close()}>Close</button>{edit&&<span>Only on this paper, not saved</span>}</div><div contentEditable={edit} suppressContentEditableWarning>
     {form.type==='SMS_SAMPLE_ORDER'&&<SmsPrint data={data} form={form}/>} 
     {form.type==='TNA_PLAN'&&<TnaPrint data={data} form={form}/>} 
     {form.type==='BULK_FABRIC_ORDER'&&<BulkPrint data={data} form={form}/>} 
   </div></>;
 }
 
-function Header({title}:{title:string}){return <><div className="cf-brand"><img src="/branding/northern-fashions-logo.jpg" alt="Northern Fashions Limited"/><div className="cf-company">NORTHERN FASHIONS LIMITED</div></div><div className="cf-title">{title}</div></>}
 function DocStamp({form}:{form:any}){return <div className="cf-doc-stamp no-print">{(form?.status||'DRAFT').replace(/_/g,' ')}</div>}
 
 function SmsPrint({data,form}:{data:any;form:any}){
  const orders=data.buyerSampleOrders||[],rows=data.fabricRows||[],ta=data.sampleTa||[];
  const orderQty=orders.reduce((s:number,r:any)=>s+Number(r.qty||0),0),kg=rows.reduce((s:number,r:any)=>s+Number(r.totalKgs||0),0),sampleQty=rows.reduce((s:number,r:any)=>s+Number(r.sampleQty||0),0);
- return <main className="company-form-print cf-sms"><DocStamp form={form}/><Header title="SAMPLE FABRIC & SAMPLE GARMENT ORDER SHEET"/>
+ return <main className="company-form-print cf-sms"><DocStamp form={form}/><PrintHead title="Sample Fabric and Garment Order Sheet" no={data.jobNo} updated={form.updatedAt || undefined}/>
    <div className="cf-sms-top"><div className="cf-meta-lines"><div><b>Date of Issue :</b><span>{fmt(data.dateOfIssue)}</span></div><div><b>Buyer :</b><span>{data.buyer}</span></div><div><b>Job No. :</b><span>{data.jobNo}</span></div><div><b>Sample Type:</b><span>{data.sampleType}</span></div><div><b>Coll #</b><span>{data.collection||data.collNo}</span></div></div>
    <table className="cf-mini-table"><thead><tr><th>Ord. Rcvd Dt.</th><th>Buyer Sample Order No</th><th>Qty in Pcs</th></tr></thead><tbody>{orders.map((r:any,i:number)=><tr key={i}><td>{fmt(r.receivedDate)}</td><td>{r.orderNo}</td><td>{n(r.qty)}</td></tr>)}<tr><td></td><th>Total</th><th>{n(orderQty)}</th></tr></tbody></table><div className="cf-received">Received By<br/><br/>{data.receivedBy||''}</div></div>
    <div className="cf-route-labels"><span>Knitting</span><span>Dyeing-Finishing</span><span>Sample</span></div>
@@ -48,7 +48,7 @@ function SmsPrint({data,form}:{data:any;form:any}){
 
 function TnaPrint({data,form}:{data:any;form:any}){
  const pos=data.poRows||[],rows=data.planRows||[];const totalPo=pos.reduce((s:number,r:any)=>s+Number(r.qty||0),0);
- return <main className="company-form-print cf-tna"><DocStamp form={form}/><Header title="Time & Action Plan (T & A)"/>
+ return <main className="company-form-print cf-tna"><DocStamp form={form}/><PrintHead title="Time and Action Plan" no={data.jobNo} updated={form.updatedAt || undefined}/>
    <div className="cf-tna-meta"><div><b>Date of Issue :</b><span>{fmt(data.dateOfIssue)}</span></div><div className="wide"><b>Garment Description :</b><span>{data.garmentDescription}</span></div><div><b>Buyer :</b><span>{data.buyer}</span></div><div><b>Coll#</b><span>{data.collection||data.collNo}</span></div><div className="wide"><b>Print/EMB:</b><span>{data.printEmb}</span></div><div><b>PO Rcvd Dt. :</b><span>{fmt(data.poReceivedDate)}</span></div><div className="wide"><b>Fabric description :</b><span>{data.fabricDescription}</span></div><div><b>Job Number :</b><span>{data.jobNo}{data.orderBasis==='STOCK_FABRIC'?' - Stock Fabric':' - Finished Goods'}</span></div><div className="wide"><b>Total Gmt. Order Qty (in pcs) :</b><span>{n(data.totalOrderQty)}</span></div><div><b>Buyer Style/Ref. :</b><span>{data.styleNo}</span></div><div className="wide"><b>Total Fab Qty (in Kgs) :</b><span>{n(data.totalFabricQtyKg)}</span></div><div><b>Style Name :</b><span>{data.styleName}</span></div></div>
    <table className="cf-grid cf-po-table"><thead><tr><th>Buyer P.O No. / Market</th><th>Qty in Pc</th><th>S/Dt.</th></tr></thead><tbody>{pos.map((r:any,i:number)=><tr key={i}><td>{r.reference||r.poNumber||r.market}</td><td>{n(r.qty)}</td><td>{fmt(r.shipDate)}</td></tr>)}<tr><th>Total</th><th>{n(totalPo||data.totalOrderQty)}</th><td></td></tr></tbody></table>
    <div className="cf-tna-space"></div>
@@ -64,7 +64,7 @@ function BulkPrint({data,form}:{data:any;form:any}){
  const widthVal=(r:any,c:any)=>r.widthQty?.[c.key]??(c.legacy?r[c.legacy]:'')??'';
  const widthTotals=Object.fromEntries(widthCols.map((c:any)=>[c.key,rows.reduce((a:number,r:any)=>a+Number(widthVal(r,c)||0),0)]));
  const sizeTotals=Object.fromEntries(sizes.map((sz:string)=>[sz,breakdown.reduce((a:number,r:any)=>a+Number(r.sizes?.[sz]||0),0)]));
- return <main className="company-form-print cf-bulk"><DocStamp form={form}/>
+ return <main className="company-form-print cf-bulk"><DocStamp form={form}/><PrintHead title="Fabric Order Sheet" no={data.jobNo} updated={form.updatedAt || undefined}/>
    <div className="cf-bulk-top"><div className="cf-meta-lines"><div><b>Date of Issue :</b><span>{fmt(data.dateOfIssue)}</span></div><div><b>Buyer :</b><span>{data.buyer}</span><b>COLL:</b><span>{data.collection||data.collNo}</span></div><div><b>Job Number :</b><span>{data.jobNo}{data.orderBasis==='STOCK_FABRIC'?' - Stock Fabric':data.orderBasis==='FINISHED_GOODS'?' - Finished Goods':''}</span></div><div><b>Buyer Style/Ref. :</b><span>{data.styleNo}</span></div><div><b>Style Name :</b><span>{data.styleName}</span></div></div><div className="cf-meta-lines"><div><b>Garment Description :</b><span>{data.garmentDescription}</span></div><div><b>Delivery Closing Date :</b><span>{fmt(data.deliveryClosingDate)}</span></div><div><b>PO Rcvd. Date :</b><span>{fmt(data.poReceivedDate)}</span></div></div></div>
    <div className="cf-to">To : {data.toDepartment||'Knitting & Dyeing'}</div>
    <table className="cf-grid cf-po-table"><thead><tr><th>Buyer P.O No. / Market</th><th>Qty in Pcs</th><th>S/Dt.</th></tr></thead><tbody>{pos.map((r:any,i:number)=><tr key={i}><td>{r.reference||r.poNumber||r.market}</td><td>{n(r.qty)}</td><td>{fmt(r.shipDate)}</td></tr>)}<tr><th>Total</th><th>{n(totalPo||data.totalOrderQty)}</th><td></td></tr></tbody></table>

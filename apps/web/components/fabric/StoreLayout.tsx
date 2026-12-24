@@ -1,10 +1,11 @@
 'use client';
 import { buyerName } from '../../lib/buyer';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { useFxScope } from '../fx';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
+import { useWidthStep } from '../tv/useTvFull';
 import '../trims/tv-board.css';
 import { FabricFilterBar } from './StoreParts';
 import { FabricFilter, filterRows, isFiltered, LeftOver, NO_FABRIC_FILTER, Rack, shelfKeys, shelfName } from './shelves';
@@ -17,13 +18,14 @@ const colorOf = (name: string) => { let h = 0; for (const c of name) h = (h * 31
 const sum = (rows: Row[], k: string) => rows.reduce((a, r) => a + (r[k] || 0), 0);
 const PAGE = 40;
 
+/** How much room a row of racks has for its shelf numbers. */
+const RACK_SIZES = [[850, 'is-tiny'], [1130, 'is-narrow'], [1260, 'is-tight']] as const;
+
 /** The store as it stands: racks and shelves, lit by the filter, with the fabric found on the right. Made for a TV and for the store PC. */
 export default function StoreLayout({ title, all, filter, setFilter, racks, left = [], cards, lists, onShelf, onLine }: {
   title: string; all: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void; racks: Rack[]; left?: LeftOver[]; cards: (rows: Row[]) => BoardCard[]; lists: BoardList[]; onShelf: (key: string) => void; onLine: (r: Row) => void;
 }) {
-  const board = useRef<HTMLDivElement>(null), fx = useFxScope<HTMLDivElement>();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const fx = useFxScope<HTMLDivElement>(), racksRef = useRef<HTMLDivElement>(null), rackSize = useWidthStep(racksRef, RACK_SIZES, '');
   const on = isFiltered(filter), rows = useMemo(() => filterRows(all, filter), [all, filter]);
   const old = useMemo(() => filterRows(left, filter), [left, filter]);
   const full = useMemo(() => byShelf(all), [all]), kept = useMemo(() => new Set(left.flatMap((r) => r.keys)), [left]), lit = useMemo(() => (on ? new Set([...byShelf(rows).keys(), ...old.flatMap((r) => r.keys)]) : null), [on, rows, old]);
@@ -36,14 +38,10 @@ export default function StoreLayout({ title, all, filter, setFilter, racks, left
   const sides = [...places.filter((x) => !spot(x)).map((x) => ({ name: x, spots: false, racks: racks.filter((r) => r.place === x) })), ...(places.some(spot) ? [{ name: 'Places', spots: true, racks: racks.filter((r) => spot(r.place)) }] : [])];
   const figures: BoardCard[] = [...cards(rows), ...(left.length ? [{ label: 'Left over', value: sum(old, 'kg'), tone: 'is-mid' as const }] : [])];
   return (
-    <div className="tv-board fb-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath /><h2>{title}</h2></div>
+    <TvBoard className="fb-tv" title={title} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job, colour or shelf" aria-label="Search job, colour or shelf" />{filter.q && <button type="button" onClick={() => setFilter({ ...filter, q: '' })} aria-label="Clear search"><X size={18} /></button>}</label>
         <div className="tv-filter"><FabricFilterBar rows={all} filter={filter} setFilter={setFilter} />{on && <button type="button" onClick={() => setFilter(NO_FABRIC_FILTER)} aria-label="Clear filters"><X size={18} /></button>}</div>
-        <time>{fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards" style={{ '--n': figures.length } as React.CSSProperties}>{figures.map((c) => <div key={c.label} className={`tv-card ${c.tone || ''}`}><span>{c.label}</span><strong>{fmtNum(Math.round(c.value))}</strong><small>{c.unit || 'kg'}</small></div>)}</section>
       <section className="tv-buyers" aria-label="Buyers" ref={fx.ref} data-fx={fx['data-fx']}>
         {buyers.map((b, i) => <div key={b.name} className="tv-buyer">
@@ -54,7 +52,7 @@ export default function StoreLayout({ title, all, filter, setFilter, racks, left
       </section>
       <div className="tv-body">
         <section className="tv-map" aria-label="Store layout">
-          {sides.map((side) => <div key={side.name} className={`tv-side ${side.spots && sides.length > 1 ? 'is-spots' : ''}`}><div className="tv-side-name">{side.name}</div><div className="tv-racks">
+          {sides.map((side) => <div key={side.name} className={`tv-side ${side.spots && sides.length > 1 ? 'is-spots' : ''}`}><div className="tv-side-name">{side.name}</div><div className={`tv-racks ${rackSize}`} ref={side === sides[0] ? racksRef : undefined}>
             {side.racks.map((r) => {
               const keys = shelfKeys(r), shine = lit ? keys.some((k) => lit.has(k)) : false;
               return <div key={r.id} className={`tv-rack ${lit ? (shine ? 'is-lit' : 'is-dim') : ''}`} style={{ '--buyer': r.buyer ? colorOf(r.buyer) : '#64748b' } as React.CSSProperties}>
@@ -70,7 +68,7 @@ export default function StoreLayout({ title, all, filter, setFilter, racks, left
           <div className="tv-list">{!l.rows.length && <p>None</p>}{l.rows.slice(0, PAGE).map((x) => <button key={x.id} type="button" className="tv-wait" onClick={() => onLine(x.row)}><span><strong>{x.line}</strong> {x.sub}</span><span /><b className={x.tone || ''}>{x.right}</b></button>)}</div>
         </React.Fragment>)}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 function byShelf(rows: Row[]) { const m = new Map<string, number>(); for (const r of rows) for (const x of r.at) m.set(x.k, (m.get(x.k) || 0) + x.kg); return m; }

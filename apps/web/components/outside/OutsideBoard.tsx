@@ -1,12 +1,12 @@
 'use client';
-import { Maximize2, Search, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { daysSince, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { bySupplier, byStyle, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, rejectPct, startTone, waiting } from '../../lib/outside';
 import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
-import { PagePath } from '../PagePath';
+import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
@@ -19,8 +19,7 @@ const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : '');
 export default function OutsideBoard({ name, data, jobs, holding, flow, period, filter, setFilter, party, setParty, filters, onJob }: {
   name: string; data: OutsideData; jobs: OutJob[]; holding: (Placed & Holding)[]; flow: (Placed & OutFlow)[]; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; party: string; setParty: (p: string) => void; filters: React.ReactNode; onJob: (styleId: string) => void;
 }) {
-  const board = useRef<HTMLDivElement>(null), [now, setNow] = useState(() => new Date()), { today } = data;
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  const { today } = data;
   const suppliers = useMemo(() => bySupplier(holding, data.pace, today).filter((s) => s.out || s.sent), [holding, data.pace, today]);
   // A pressed supplier filters the figures and the right side; the other suppliers stay on the board.
   const held = useMemo(() => (party ? holding.filter((h) => h.partyKey === party) : holding), [holding, party]), moved = party ? flow.filter((f) => f.partyKey === party) : flow;
@@ -32,14 +31,10 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
     ['Back', fmtNum(t.back), 'good pcs', ''], ['Reject', showPct(pct), `${fmtNum(t.reject)} pcs`, pct === null ? '' : pct > LIMIT.outReject ? 'due' : 'done'], ['Sewing waits', String(risky.length), 'jobs outside', risky.length ? 'due' : 'done'], ['Not cut yet', fmtNum(sum(shown.filter((j) => j.needed), (j) => Math.max(0, j.orderQty - j.cut))), 'pcs', ''],
   ];
   return (
-    <div className="tv-board qc-tv ie-tv ct-tv" ref={board} data-fx-ignore>
-      <header className="tv-head">
-        <div><PagePath section={{ name }} /><h2>{name}</h2></div>
+    <TvBoard className="qc-tv ie-tv ct-tv" section={name} title={name} period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or style" aria-label="Search job or style on the board" /></label>
         <div className="tv-filter">{filters}{found && <button type="button" onClick={() => { setFilter(NO_FILTER); setParty(''); }} aria-label="Clear board filters"><X size={18} /></button>}</div>
-        <time>{period} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void board.current?.requestFullscreen?.(); }} aria-label="Full screen"><Maximize2 size={18} /></button>
-      </header>
+      </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">
         <section className="qc-map" aria-label="Suppliers and jobs to send">
@@ -68,7 +63,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
           <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.lineName ? `line ${j.lineName}` : j.buyer}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDate(j.sewingStart).slice(0, 5)}</b></button>)}</div>
         </>}</aside>
       </div>
-    </div>
+    </TvBoard>
   );
 }
 

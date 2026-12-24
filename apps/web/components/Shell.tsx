@@ -8,6 +8,7 @@ import { displayJobNo } from '../lib/display';
 import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import GlobalStickyScrollbar from './GlobalStickyScrollbar';
 import { COMPANY, PageNameContext, PagePath } from './PagePath';
+import { PagePrintHead } from './print/PagePrint';
 
 interface SidebarItem {
   id: string;
@@ -670,6 +671,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
 
       {/* Main Content Area */}
       <main className="main">
+        <PagePrintHead title={[header.section?.name, header.page].filter(Boolean).join(': ')} />
         {/* Standardized Global Top Header */}
         <header className="topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
