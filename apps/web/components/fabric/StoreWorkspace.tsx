@@ -7,7 +7,7 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
-import { FabricFilter, filterRows, isFiltered, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
+import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
 import StoreLayout from './StoreLayout';
 import { EmptyPanel, FabricFilterBar, History, LayoutPanel, lineChanges, lineForm, LineStoreFields, ShelfPanel, ShelfPick, storeRole, useTake } from './StoreParts';
 import { Tools, docNo, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
@@ -32,8 +32,8 @@ function Filters({ rows, filter, setFilter }: { rows: Row[]; filter: FabricFilte
   return <div className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar className="fl-input" rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</div>;
 }
 type SharedOpen = { kind: 'shelf'; key: string } | { kind: 'layout' } | { kind: 'empty'; rows: Row[] };
-function SharedPanels({ open, kind, places, rows, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[] }) {
-  if (open.kind === 'shelf') return <ShelfPanel key={open.key} kind={kind} {...p} rows={rows} shelf={open.key} />;
+function SharedPanels({ open, kind, places, rows, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; left?: LeftOver[] }) {
+  if (open.kind === 'shelf') return <ShelfPanel key={open.key} kind={kind} {...p} rows={rows} left={left} shelf={open.key} />;
   if (open.kind === 'layout') return <LayoutPanel kind={kind} {...p} places={places} buyers={[...new Set(rows.map((r) => r.b))].sort()} />;
   return <EmptyPanel kind={kind} {...p} rows={open.rows} />;
 }
@@ -104,7 +104,7 @@ function Greige() {
     </div>
   );
 }
-const placeOf = (r: Row) => (r.acc ? [r.acc.shelf ? shelfName(r.acc.shelf) : r.acc.rack, r.acc.loc].filter(Boolean).join(' · ') : '');
+const placeOf = (r: Row) => (r.acc ? [r.acc.shelf ? shelfName(r.acc.shelf) : r.acc.rack, r.acc.loc].filter((x, k, l) => x && l.indexOf(x) === k).join(' · ') : '');
 const rackPlace = (racks: Rack[], shelf: string, other: string) => racks.find((r) => shelf.startsWith(`${r.id}-S`))?.place || other;
 function GreigeChallan({ desk, rows, onClose, onDone }: P & { rows: Row[] }) {
   const [l, setL] = useState<Row | null>(null); const [f, setF] = useState({ ch: '', src: 'NFL', kg: '', rolls: '' });
@@ -209,7 +209,7 @@ function Finished() {
   const [open, setOpen] = useState<FinishedOpen | null>(null);
   const s = useMemo(() => Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data])), [desk.state]);
   const all = useMemo(() => (desk.boot ? withShelves('finished', finishedRows(desk.boot.lines.F, s), s, desk.boot.jobs || {}) : []), [desk.boot, s]);
-  const rows = useMemo(() => filterRows(all, filter), [all, filter]), shown = useMemo(() => new Set(rows.map((r) => r.i)), [rows]), racks = useMemo(() => racksOf('finished', s), [s]);
+  const rows = useMemo(() => filterRows(all, filter), [all, filter]), shown = useMemo(() => new Set(rows.map((r) => r.i)), [rows]), racks = useMemo(() => racksOf('finished', s), [s]), left = useMemo(() => leftOvers(desk.boot?.lines.R || [], racks), [desk.boot, racks]);
   const challans: Row[] = useMemo(() => (s.ddel || []).filter((d: Row) => shown.has(d.i)).map((d: Row) => ({ ...all[d.i], ...d, status: d.st })).reverse(), [s, all, shown]);
   const issues: Row[] = useMemo(() => [...(s.cut || []).map((x: Row) => ({ ...all[x.i], ...x, id: x.no, kind: x.rev ? 'Cancelled' : 'Issue', qty: tri(x) })), ...(s.ret || []).map((x: Row, k: number) => ({ ...all[x.i], ...x, id: `ret${k}`, kind: 'Return', lot: x.n || '', qty: -N(x.kg) }))].filter((x) => shown.has(x.i)).sort((a, b) => String(b.d).localeCompare(a.d)), [s, all, shown]);
   const pending = challans.filter((d) => d.st === 'Pending'), today = todayDhaka(), loading = !desk.boot && !desk.error;
@@ -226,7 +226,7 @@ function Finished() {
         <Tabs value={tab} onChange={setTab} items={[['stock', 'Stock'], ['layout', 'Layout'], ['in', 'Receive', pending.length], ['cut', 'Cutting issues']]} />
       </Tools>
       <LoadError error={desk.error} retry={desk.load} />
-      {tab === 'layout' && <StoreLayout title="Finished Fabric Store" all={all} filter={filter} setFilter={setFilter} racks={racks} onShelf={(key) => setOpen({ kind: 'shelf', key })} onLine={(row) => setOpen({ kind: 'line', row })}
+      {tab === 'layout' && <StoreLayout title="Finished Fabric Store" left={left} all={all} filter={filter} setFilter={setFilter} racks={racks} onShelf={(key) => setOpen({ kind: 'shelf', key })} onLine={(row) => setOpen({ kind: 'line', row })}
         cards={(x) => [{ label: 'In store', value: sum(x, (r) => r.physical), tone: 'is-done' }, { label: 'Jobs in store', value: new Set(x.filter((r) => r.physical > 0.5).map((r) => `${r.b}|${r.j}`)).size, unit: 'jobs' }, { label: 'No shelf', value: sum(x, (r) => r.noShelf), tone: 'is-mid' }, { label: 'To receive', value: sum(pending, tri), tone: 'is-mid' }, { label: 'Received today', value: sum(challans.filter((d) => d.acc?.d === today), (d) => tri(d.acc)) }, { label: 'Issued today', value: sum(issues.filter((i) => i.kind !== 'Return' && i.d === today), (i) => i.qty) }, { label: 'To come', value: sum(x, (r) => r.balance), tone: 'is-due' }, { label: 'T&A late', value: new Set(x.filter((r) => r.balance > r.required * 0.02 && r.tpe && r.tpe < today).map((r) => `${r.b}|${r.j}`)).size, unit: 'jobs', tone: 'is-due' }]}
         lists={[{ title: 'Waiting to receive', rows: boardRows(pending.map((d) => ({ ...all[d.i], open: tri(d) })), (r) => `${kg(r.open)} kg`, 'is-mid') }, { title: 'Shipment next, fabric to come', rows: boardRows(all.filter((r) => r.ship >= today && r.balance > r.required * 0.02).sort((a, b) => a.ship.localeCompare(b.ship)), (r) => `${kg(r.balance)} kg · ${fmtDate(r.ship)}`, 'is-due') }]} />}
       {tab !== 'layout' && <Filters rows={all} filter={filter} setFilter={setFilter} />}
@@ -238,7 +238,7 @@ function Finished() {
       {open?.kind === 'issue' && <FinishedForm desk={desk} racks={racks} rows={all.filter((r) => r.stock > 0.5)} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'receive' && <FinishedReceive desk={desk} racks={racks} row={open.row} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'line' && <FinishedLine desk={desk} racks={racks} s={s} row={all[open.row.i]} onClose={() => setOpen(null)} onDone={done} />}
-      {(open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="finished" desk={desk} racks={racks} rows={all} places={FINISHED_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
+      {(open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="finished" desk={desk} racks={racks} rows={all} left={left} places={FINISHED_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
 }

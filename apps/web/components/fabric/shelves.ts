@@ -8,11 +8,15 @@ export type StoreKind = 'greige' | 'finished';
 export type Rack = { id: string; place: string; shelves: number; buyer?: string };
 export type Take = { k: string; kg: number };
 
-export const defaultRacks = (kind: StoreKind): Rack[] => Array.from({ length: kind === 'finished' ? 20 : 12 }, (_, k) => ({ id: `R${String(k + 1).padStart(2, '0')}`, place: kind === 'finished' ? FINISHED_LOCATIONS[0] : GREIGE_LOCATIONS[Math.floor(k / 4)], shelves: kind === 'finished' ? 20 : 10 }));
+/** The factory's own racks, until the store changes them; the same list is in stores.rules.ts. A place without racks is one spot. */
+const F_ST = [...Array.from({ length: 12 }, (_, k) => String(k + 1)), ...'ABCDEFGHI'.split('').map((b) => `13${b}`), '14'];
+export const defaultRacks = (kind: StoreKind): Rack[] => (kind === 'finished'
+  ? [...F_ST.map((id) => ({ id, place: 'F.ST', shelves: 3 })), ...['NCL ST', 'CB', 'Tin Shed'].map((id) => ({ id, place: id, shelves: 1 }))]
+  : [['NCL Main', GREIGE_LOCATIONS[0]], ['Tin Shed', GREIGE_LOCATIONS[1]], ['Store Bldg', GREIGE_LOCATIONS[2]]].map(([id, place]) => ({ id, place, shelves: 1 })));
 export const racksOf = (kind: StoreKind, s: Row): Rack[] => (s.racks?.length ? s.racks : defaultRacks(kind));
 export const shelfKey = (rack: string, shelf: number) => `${rack}-S${String(shelf).padStart(2, '0')}`;
-/** "R01-S05" as staff say it: R01-05 */
-export const shelfName = (key: string) => key.replace(/-S(\d+)$/, '-$1');
+/** As the store writes it: rack 10 shelf 3 is 10.3, bay 13C shelf 3 is 13C3, and a place without racks is just its name. */
+export const shelfName = (key: string) => { const m = /^(.+)-S(\d+)$/.exec(key); if (!m) return key; const [, id, no] = m; return /^\d+$/.test(id) ? `${id}.${+no}` : /^\d+[A-Z]$/.test(id) ? `${id}${+no}` : /\d/.test(id) || +no > 1 ? `${id}-${no}` : id; };
 export const shelfKeys = (r: Rack) => Array.from({ length: r.shelves }, (_, k) => shelfKey(r.id, k + 1));
 
 /** line → shelf → kg */
@@ -38,6 +42,26 @@ export function withShelves(kind: StoreKind, rows: Row[], s: Row, jobs: Record<s
   });
 }
 
+/** "11.2/13B3", "2.1+2", "13/E3/A2": the store's own way of writing shelves. A part that is not clear is left out, so nothing is put on a wrong shelf. */
+export function readShelves(rack: string, loc: string, racks: Rack[]): string[] {
+  const out = new Set<string>(), put = (id: string, no: number) => { const r = racks.find((x) => x.id === id); if (r && no >= 1 && no <= r.shelves) out.add(shelfKey(id, no)); };
+  const at = `${loc || ''}`.toUpperCase(), inFst = /F\.?ST/.test(at) || /^\d/.test(at);
+  if (/NCL/.test(at)) put('NCL ST', 1);
+  if (/\bCB\b/.test(at)) put('CB', 1);
+  if (/\bT\.?S\b/.test(at)) put('Tin Shed', 1);
+  if (!inFst) return [...out];
+  for (const part of `${rack || (/^\d/.test(at) ? at : '')}`.toUpperCase().replace(/^13 ?\/ ?/, '13').replace(/([A-I]) ?\/ ?(\d)(?=\/|$)/, '$1$2').split('/')) {
+    const m = /^\s*(?:(\d{1,2})\.(\d)|(?:13)?[ .]?([A-I]) ?(\d))((?:\+\d)*)\s*$/.exec(part); if (!m) continue;
+    const id = m[1] || `13${m[3]}`; for (const no of [m[2] || m[4], ...m[5].split('+').filter(Boolean)]) put(id, +no);
+  }
+  return [...out];
+}
+/** Left-over fabric of the store's inventory with the shelves written there. The kg is of the whole row: the inventory does not say how much lies on which shelf. */
+export type LeftOver = Row & { id: string; b: string; j: string; c: string; fabric: string; kg: number; keys: string[]; shelf: string };
+export const leftOvers = (lines: Row[], racks: Rack[]): LeftOver[] => lines.map((r, i) => {
+  const name = String(r.b || ''), code = /name it/i.test(name) ? 'BS-NMT' : /only & sons/i.test(name) ? 'BS-ONS' : /only/i.test(name) ? 'BS-ONL' : /^OVS/i.test(name) ? 'OVS' : /UTG/.test(name) ? 'UTG' : name, keys = readShelves(r.rack, r.loc, racks);
+  return { id: `R${i}`, b: code, j: String(r.j || '').replace(/^BS ?-?(ONL|ONS|NMT)\s*/i, ''), c: r.c || '', fabric: r.f || '', st: r.st || '', kg: n(r.ex), src: r.src || '', keys, shelf: keys.map(shelfName).join(', ') || [r.loc, r.rack].filter(Boolean).join(' ') };
+}).filter((r) => r.kg > 0);
 
 // ---------- filters ----------
 export type FabricFilter = { week: string; mr: string; fabric: string; buyer: string; q: string };
@@ -48,7 +72,7 @@ const DAY = 864e5, NO_DATE = 'none';
 export const weekOf = (d: string) => { if (!d) return NO_DATE; const t = Date.parse(d.slice(0, 10)); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10); };
 export const weekName = (w: string) => (w === NO_DATE ? 'No shipment date' : `${fmtDate(w)} to ${fmtDate(new Date(Date.parse(w) + 6 * DAY).toISOString().slice(0, 10))}`);
 const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => r.b || '' };
-export function filterRows(rows: Row[], f: FabricFilter, skip?: keyof FabricFilter) {
+export function filterRows<T extends Row>(rows: T[], f: FabricFilter, skip?: keyof FabricFilter): T[] {
   const words = skip === 'q' ? [] : f.q.toLowerCase().split(/\s+/).filter(Boolean), keys = (Object.keys(KEY) as (keyof typeof KEY)[]).filter((k) => k !== skip && f[k]);
   return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!words.length || words.every((w) => `${r.j} ${r.b} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
 }

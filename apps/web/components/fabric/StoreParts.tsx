@@ -4,7 +4,7 @@ import { fmtDate } from '../../lib/format';
 import { todayDhaka } from '../production/floor';
 import { Button } from '../ui';
 import { Facts, Field, kg, LinePicker, N, newId, Num, Pick, SidePanel, Text, useDesk } from './kit';
-import { FabricFilter, filterOptions, Rack, shelfKeys, shelfName, StoreKind, suggestTake, Take, weekName } from './shelves';
+import { FabricFilter, filterOptions, LeftOver, Rack, shelfKeys, shelfName, StoreKind, suggestTake, Take, weekName } from './shelves';
 
 type Row = Record<string, any>;
 type Desk = ReturnType<typeof useDesk<Record<string, Row[]>>>;
@@ -19,9 +19,10 @@ export function FabricFilterBar({ rows, filter, setFilter, className }: { rows: 
 /** Rack, then shelf. An empty choice means the fabric has no shelf yet. */
 export function ShelfPick({ racks, value, onChange, used, required }: { racks: Rack[]; value: string; onChange: (k: string) => void; used?: Map<string, number>; required?: boolean }) {
   const [rack, setRack] = useState(value.replace(/-S\d+$/, '')), r = racks.find((x) => x.id === rack);
+  const choose = (id: string) => { const next = racks.find((x) => x.id === id); setRack(id); onChange(next?.shelves === 1 ? shelfKeys(next)[0] : ''); };
   return <>
-    <Field label="Rack"><Pick value={rack} required={required} empty={required ? 'Select' : 'No shelf yet'} onText={(v) => { setRack(v); onChange(''); }} options={racks.map((x) => [x.id, `${x.id} · ${x.place}${x.buyer ? ` · ${x.buyer}` : ''}`])} /></Field>
-    <Field label="Shelf"><Pick value={value} required={Boolean(rack)} disabled={!r} empty="Select" onText={onChange} options={r ? shelfKeys(r).map((k, i) => [k, `${String(i + 1).padStart(2, '0')}${used?.get(k) ? ` · ${kg(used.get(k))} kg` : ''}`]) : []} /></Field>
+    <Field label="Rack"><Pick value={rack} required={required} empty={required ? 'Select' : 'No shelf yet'} onText={choose} options={racks.map((x) => [x.id, `${x.id}${x.place === x.id ? '' : ` · ${x.place}`}${x.buyer ? ` · ${x.buyer}` : ''}`])} /></Field>
+    {r?.shelves !== 1 && <Field label="Shelf"><Pick value={value} required={Boolean(rack)} disabled={!r} empty="Select" onText={onChange} options={r ? shelfKeys(r).map((k) => [k, `${shelfName(k)}${used?.get(k) ? ` · ${kg(used.get(k))} kg` : ''}`]) : []} /></Field>}
   </>;
 }
 
@@ -40,8 +41,8 @@ type P = { kind: StoreKind; desk: Desk; racks: Rack[]; onClose: () => void; onDo
 const by = (kind: StoreKind) => ({ d: todayDhaka(), by: storeRole(kind) });
 
 /** One shelf: what lies on it, put fabric on it, move fabric away. */
-export function ShelfPanel({ kind, desk, racks, rows, shelf, onClose, onDone }: P & { rows: Row[]; shelf: string }) {
-  const can = desk.can(storeRole(kind)), here = rows.flatMap((r) => r.at.filter((x: Take) => x.k === shelf).map((x: Take) => ({ r, kg: x.kg })));
+export function ShelfPanel({ kind, desk, racks, rows, left = [], shelf, onClose, onDone }: P & { rows: Row[]; left?: LeftOver[]; shelf: string }) {
+  const can = desk.can(storeRole(kind)), old = left.filter((l) => l.keys.includes(shelf)), here = rows.flatMap((r) => r.at.filter((x: Take) => x.k === shelf).map((x: Take) => ({ r, kg: x.kg })));
   const [l, setL] = useState<Row | null>(null), [q, setQ] = useState(''), [out, setOut] = useState<{ r: Row; kg: number } | null>(null), [to, setTo] = useState(''), rack = racks.find((r) => shelfKeys(r).includes(shelf));
   const save = async () => {
     const m = out ? { i: out.r.i, from: shelf, ...(to ? { to } : {}), kg: N(q) } : { i: l!.i, to: shelf, kg: N(q) };
@@ -53,6 +54,7 @@ export function ShelfPanel({ kind, desk, racks, rows, shelf, onClose, onDone }: 
       <Facts rows={[['Place', rack?.place], ['Buyer', rack?.buyer], ['On this shelf', `${kg(here.reduce((a, x) => a + x.kg, 0))} kg`]]} />
       {out ? <><Facts rows={[['Job', `${out.r.b} ${out.r.j}`], ['Colour', out.r.c], ['On this shelf', `${kg(out.kg)} kg`]]} /><Field label="Move (kg)" wide><Num required max={out.kg} value={q} onText={setQ} /></Field><ShelfPick racks={racks} value={to} onChange={setTo} /></> : <>
         {here.length > 0 && <div className="fl-wide fb-lines">{here.map((x) => <div key={x.r.id} className="fb-here"><span><b>{x.r.b} {x.r.j}</b><br />{x.r.c} · {x.r.fabric}</span><b>{kg(x.kg)} kg</b>{can && <Button type="button" size="sm" onClick={() => { setOut(x); setL(null); setQ(String(x.kg)); setTo(''); }}>Move</Button>}</div>)}</div>}
+        {old.length > 0 && <><h3 className="fb-h fl-wide">Left over · {old[0].src}</h3><div className="fl-wide fb-lines">{old.map((x) => <div key={x.id} className="fb-here"><span><b>{x.b} {x.j}</b><br />{x.c} · {x.fabric}{x.keys.length > 1 && <><br />On {x.shelf} together</>}</span><b>{kg(x.kg)} kg</b></div>)}</div></>}
         {can && <><LinePicker label="Put fabric here" rows={rows.filter((r) => r.noShelf > 0)} value={l} onPick={(r) => { setL(r); setQ(r ? String(Math.round(r.noShelf * 100) / 100) : ''); }} id={(r) => r.id} text={(r) => `${r.b} ${r.j} · ${r.c}`} sub={(r) => `${r.fabric || ''} · ${kg(r.noShelf)} kg without a shelf`} />{l && <Field label="Quantity (kg)" wide><Num required max={l.noShelf} value={q} onText={setQ} /></Field>}</>}
       </>}
     </SidePanel>

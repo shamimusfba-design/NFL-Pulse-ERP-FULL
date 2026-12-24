@@ -39,9 +39,11 @@ const byKey = (a: any[], k: string) => new Map((a || []).map((x: any, i: number)
 
 /* ---------- shelves ---------- */
 export type Rack = { id: string; place: string; shelves: number; buyer?: string };
-const PLACES: Record<Desk, string[]> = { GREIGE: ['NCL-Main Building', 'Tin Shed', 'Store Building-1st'], FINISHED: ['F.ST', 'NCL ST', 'Tin Shed'] };
-/** Until the store sets its own layout. */
-export const defaultRacks = (desk: Desk): Rack[] => Array.from({ length: desk === 'FINISHED' ? 20 : 12 }, (_, k) => ({ id: `R${String(k + 1).padStart(2, '0')}`, place: desk === 'FINISHED' ? PLACES.FINISHED[0] : PLACES.GREIGE[Math.floor(k / 4)], shelves: desk === 'FINISHED' ? 20 : 10 }));
+/** The factory's own racks, until the store changes them. Finished: rack 1 to 12 and 14, and rack 13 with bays A to I, three shelves each, as written in the store's inventory. The other places have no racks: each is one spot. The same list is in the web app (shelves.ts). */
+const F_ST = [...Array.from({ length: 12 }, (_, k) => String(k + 1)), ...'ABCDEFGHI'.split('').map((b) => `13${b}`), '14'];
+export const defaultRacks = (desk: Desk): Rack[] => (desk === 'FINISHED'
+  ? [...F_ST.map((id) => ({ id, place: 'F.ST', shelves: 3 })), ...['NCL ST', 'CB', 'Tin Shed'].map((id) => ({ id, place: id, shelves: 1 }))]
+  : [['NCL Main', 'NCL-Main Building'], ['Tin Shed', 'Tin Shed'], ['Store Bldg', 'Store Building-1st']].map(([id, place]) => ({ id, place, shelves: 1 })));
 export const racksOf = (desk: Desk, s: any): Rack[] => (Array.isArray(s.racks) && s.racks.length ? s.racks : defaultRacks(desk));
 export const shelfKey = (rack: string, shelf: number) => `${rack}-S${String(shelf).padStart(2, '0')}`;
 const shelfExists = (key: string, racks: Rack[]) => { const m = /^(.+)-S(\d+)$/.exec(String(key || '')), r = m && racks.find((x) => x.id === m[1]); return Boolean(r && +m![2] >= 1 && +m![2] <= r.shelves); };

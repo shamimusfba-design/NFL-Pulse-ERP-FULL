@@ -86,15 +86,15 @@ test('one order: planning → knitting → greige store → dyeing → finished 
   assert.equal(ch.kg, 50); assert.equal(ch.st, 'Pending'); assert.match(ch.ch, /^KD-/);
   const put = (desk, who, slices) => api.save(desk, as(who), { slices });
   const edit = (id, patch) => g.state.kdel.data.map((d) => (d.id === id ? { ...d, ...patch } : d));
-  await put('greige', 'gstore', { kdel: { version: g.state.kdel.version, data: edit(ch.id, { st: 'Accepted', acc: { kg: 49, d: today, shelf: 'R01-S01' } }) } });
+  await put('greige', 'gstore', { kdel: { version: g.state.kdel.version, data: edit(ch.id, { st: 'Accepted', acc: { kg: 49, d: today, shelf: 'Tin Shed-S01' } }) } });
   const ent = async () => (await db.dyeingStateSlice.findUnique({ where: { slice: 'ent' } })).data[dl.id].map((e) => [e.t, e.q]);
   assert.deepEqual(await ent(), [['grcv', 49]]);
   g = await api.bootstrap('greige', as('gstore'));
   const q = { id: `q${tag}`, no: 'GR-T', type: 'In-house batch', ref: 'B-1', i: gi, kg: 49, fac: 'NFL', d: today, st: 'Open' };
   await put('greige', 'dplan', { req: { version: g.state.req.version, data: [...g.state.req.data, q] } });
-  const out = { no: `GD-T${tag}`, req: q.id, i: gi, ref: 'B-1', kg: 40, from: [{ k: 'R01-S01', kg: 40 }], d: today };
+  const out = { no: `GD-T${tag}`, req: q.id, i: gi, ref: 'B-1', kg: 40, from: [{ k: 'Tin Shed-S01', kg: 40 }], d: today };
   await fails(put('greige', 'gstore', { giss: { version: g.state.giss.version, data: [...g.state.giss.data, { ...out, from: undefined }] } }), 400, /Choose the shelf/);
   await put('greige', 'gstore', { giss: { version: g.state.giss.version, data: [...g.state.giss.data, out] } });
-  await put('greige', 'gstore', { giss: { version: g.state.giss.version + 1, data: [...g.state.giss.data, out, { ...out, no: `${out.no}C`, kg: -40, from: [{ k: 'R01-S01', kg: -40 }], rev: out.no, why: 'wrong batch' }] } });
+  await put('greige', 'gstore', { giss: { version: g.state.giss.version + 1, data: [...g.state.giss.data, out, { ...out, no: `${out.no}C`, kg: -40, from: [{ k: 'Tin Shed-S01', kg: -40 }], rev: out.no, why: 'wrong batch' }] } });
   assert.deepEqual(await ent(), [['grcv', 49], ['giss', 40], ['giss', -40]]);
 });
