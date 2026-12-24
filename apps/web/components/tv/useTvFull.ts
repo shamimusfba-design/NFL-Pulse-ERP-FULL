@@ -2,9 +2,8 @@
 // Full screen for the boards on a TV. The browser of many TVs has no full screen for a page, so the board covers the
 // window by itself and asks the browser for more on top. It is drawn at one design size and scaled to the window, so it
 // fits every TV without scrolling. Back on the remote leaves it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { useBackLayer } from '../../lib/back-layers';
-import './tv-stage.css';
 
 type FullDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
 type FullElement = HTMLElement & { webkitRequestFullscreen?: () => void; webkitRequestFullScreen?: () => void };
@@ -24,27 +23,32 @@ function leaveNative() {
 /** `?full=1` opens the board in full screen: a TV can keep that address as its start page. */
 const address = (full: boolean) => { const url = new URL(window.location.href); if (full) url.searchParams.set('full', '1'); else url.searchParams.delete('full'); return url.toString(); };
 
+/** Drawn at once in the right size: measuring first would lay out the whole board twice, seconds on a slow TV. */
+const fitTo = (w: number, h: number, width: number, height: number) => {
+  const k = Math.min(w / width, h / height);
+  return k > 0 ? { w: Math.floor(w / k), h: Math.floor(h / k), k } : null;
+};
+
+const askedFull = () => new URLSearchParams(window.location.search).has('full');
+
 export interface TvFull {
   full: boolean;
   toggle: () => void;
-  /** For the element around the board. */
-  stage: { ref: React.RefObject<HTMLDivElement | null>; className: string };
-  /** For the board itself. */
+  /** For the board itself, inside <TvStage full={full}>. */
   boardStyle: CSSProperties | undefined;
 }
 
 /** `width` and `height`: the smallest size at which the board shows everything. */
 export function useTvFull({ width, height }: { width: number; height: number }): TvFull {
-  const ref = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
-  const [fit, setFit] = useState<{ w: number; h: number; k: number } | null>(null);
+  const [full, setFull] = useState(() => typeof window !== 'undefined' && askedFull());
+  const [fit, setFit] = useState(() => (full ? fitTo(window.innerWidth, window.innerHeight, width, height) : null));
+  const open = useCallback(() => { setFit(fitTo(window.innerWidth, window.innerHeight, width, height)); setFull(true); }, [width, height]);
   const close = useCallback(() => { leaveNative(); setFull(false); }, []);
   useBackLayer(full, close, () => address(true));
 
-  useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('full')) return;
-    window.history.replaceState(window.history.state, '', address(false));
-    setFull(true);
+  useLayoutEffect(() => {
+    // The entry below full screen, for Back
+    if (askedFull()) window.history.replaceState(window.history.state, '', address(false));
   }, []);
 
   useEffect(() => {
@@ -64,22 +68,19 @@ export function useTvFull({ width, height }: { width: number; height: number }):
   }, [full, close]);
 
   useLayoutEffect(() => {
-    const stage = ref.current;
-    if (!full || !stage) return;
+    if (!full) return;
     const measure = () => {
-      const k = Math.min(stage.clientWidth / width, stage.clientHeight / height);
-      if (k > 0) setFit({ w: Math.floor(stage.clientWidth / k), h: Math.floor(stage.clientHeight / k), k });
+      const next = fitTo(window.innerWidth, window.innerHeight, width, height);
+      if (next) setFit((was) => (was && was.w === next.w && was.h === next.h && was.k === next.k ? was : next));
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(stage);
-    return () => ro.disconnect();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, [full, width, height]);
 
   return {
     full,
-    toggle: () => { if (full) close(); else { enterNative(); setFull(true); } },
-    stage: { ref, className: `tv-stage ${full ? 'is-full' : ''}` },
+    toggle: () => { if (full) close(); else { enterNative(); open(); } },
     boardStyle: full && fit ? { width: fit.w, height: fit.h, transform: `scale(${fit.k})` } : undefined,
   };
 }

@@ -33,6 +33,13 @@ Requirements" document.
   extra rules.
 - One date format: `01.07.26`. Numbers always with thousands commas and a unit (t, kg, pcs).
 
+## Print
+- Every print uses `components/print`: `PrintView` (paper choice, then the printer), `PrintSheet`, `PrintHead`. White paper and black text, also in night mode; company, document name, print date and last update on top; nothing else of the screen.
+
+## TV boards
+- Full screen uses `components/tv`: `useTvFull` (one design size, scaled to any screen; Back and Escape leave it; `?full=1` opens it), `TvStage` and `TvHeadline`.
+- A TV is about ten times slower than a PC. In full screen the board stands outside `.main`, because the `.main [class*=…]` styles make drawing slow. No endless animation except movement (`transform`).
+
 ## Charts
 - Not cards-only: pick the chart for the data (time → trend line; compare items → column/bar; 2–5 parts → donut/pie;
   vs target → progress bar; day × line → heatmap). Only the important charts, compact, no lopsided empty space.

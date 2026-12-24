@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSX from 'xlsx';
 import { storeBuyer, withPlay } from './trims-buyer';
 
 export { storeBuyer, withPlay };
@@ -700,7 +700,7 @@ function parseVerticalFormSheet(
   return { jobs, skippedBlankJobRows: 0, inferredItemRows: 0 };
 }
 
-export function parseTrimsWorkbook(wb: XLSX.WorkBook): TrimsWorkbookParseResult {
+export function parseTrimsWorkbook(wb: XLSX.WorkBook, utils: typeof XLSX.utils): TrimsWorkbookParseResult {
   const allJobs: ParsedTrimsChecklistRecord[] = [];
   const sheets: SheetImportStat[] = [];
   const warnings: string[] = [];
@@ -711,7 +711,7 @@ export function parseTrimsWorkbook(wb: XLSX.WorkBook): TrimsWorkbookParseResult 
   wb.SheetNames.forEach((sheetName) => {
     const ws = wb.Sheets[sheetName];
     if (!ws) return;
-    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+    const matrix = utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
     if (!matrix || matrix.length === 0) return;
 
     // Prioritize flat tabular format when a clear multi-column header row exists!
@@ -794,16 +794,18 @@ export function combineWorkbooks(results: TrimsWorkbookParseResult[]): TrimsWork
 }
 
 export async function parseTrimsFile(file: File): Promise<TrimsWorkbookParseResult> {
+  // Loaded only for an import: it is too big for the TV and the phone.
+  const xlsx = await import('xlsx');
   const lower = file.name.toLowerCase();
   let wb: XLSX.WorkBook;
   if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
     const rawText = await file.text();
     const cleanedText = rawText.replace(/^\uFEFF/, '');
     // raw: true prevents SheetJS from misinterpreting DD.MM.YYYY as MM/DD/YYYY
-    wb = XLSX.read(cleanedText, { type: 'string', raw: true });
+    wb = xlsx.read(cleanedText, { type: 'string', raw: true });
   } else {
     const buffer = await file.arrayBuffer();
-    wb = XLSX.read(buffer, { type: 'array', cellDates: false });
+    wb = xlsx.read(buffer, { type: 'array', cellDates: false });
   }
-  return parseTrimsWorkbook(wb);
+  return parseTrimsWorkbook(wb, xlsx.utils);
 }

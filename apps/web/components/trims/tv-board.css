@@ -40,8 +40,9 @@
 .tv-shelf.is-hit{background:var(--tv-hit);color:#071f42;font-size:15px;font-weight:900}
 /* Goods the filter asks for: their racks and shelves shine, the rest goes dark. */
 .tv-board .tv-rack.is-lit{border-color:#ffe45c;background:rgba(255,228,92,.14);box-shadow:0 0 14px 1px rgba(255,228,92,.55)}
-.tv-shelf.is-lit{background:#ffe45c;color:#071f42;font-weight:900;box-shadow:0 0 9px 2px rgba(255,228,92,.8);animation:tv-glow 1.8s ease-in-out infinite alternate}
-@keyframes tv-glow{from{box-shadow:0 0 4px 1px rgba(255,228,92,.5)}to{box-shadow:0 0 12px 4px rgba(255,228,92,.95)}}
+.tv-shelf.is-lit{background:#ffe45c;color:#071f42;font-weight:900;box-shadow:0 0 9px 2px rgba(255,228,92,.8);animation:tv-glow 2s step-end infinite}
+/* In steps: a soft glow on hundreds of shelves is painted again for every frame, too much for a TV. */
+@keyframes tv-glow{0%{box-shadow:0 0 4px 1px rgba(255,228,92,.5)}50%{box-shadow:0 0 12px 4px rgba(255,228,92,.95)}}
 .tv-filter{display:flex;gap:8px;flex:1 1 0;min-width:0}
 .tv-board .tv-filter select{flex:0 1 190px;min-width:0;padding:7px 8px;border:1px solid var(--tv-line);border-radius:8px;background:#0d2c57;color:#fff;font:inherit;font-size:14px;font-weight:600;text-overflow:ellipsis}
 .tv-board .tv-filter select.is-on{border-color:#ffe45c;color:#ffe45c}

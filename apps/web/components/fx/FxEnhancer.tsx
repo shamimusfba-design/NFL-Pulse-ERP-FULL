@@ -210,7 +210,8 @@ export default function FxEnhancer() {
       return null;
     };
     let pending = 0;
-    const safeAutoScan = () => { try { autoScan(); } catch (err) { pending = 0; console.warn('[fx] auto scan skipped', err); } };
+    // A TV board has no such effects, and this scan would hold up the slow processor of a TV on every change.
+    const safeAutoScan = () => { if (document.querySelector('[data-fx-off]')) { pending = 0; return; } try { autoScan(); } catch (err) { pending = 0; console.warn('[fx] auto scan skipped', err); } };
     const autoScan = () => {
       pending = 0;
       document.querySelectorAll<HTMLElement>('div[style*="width"], div[style*="height"], i[style*="width"], i[style*="height"], span[style*="height"]').forEach(detectBar);
