@@ -20,7 +20,7 @@ export async function linePlan({ prisma, jobs }: Ctx) {
 
 export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const by = { createdById: admin.id, createdByName: admin.name };
-  const entries: any[] = [], checks: any[] = [];
+  const entries: any[] = [], checks: any[] = [], cutToday: any[] = [];
   let challan = 1000;
   for (const [i, job] of jobs.entries()) {
     await prisma.style.update({ where: { id: job.styleId }, data: { printEmbType: job.print && job.emb ? 'Print + Embroidery' : job.print ? 'Print' : job.emb ? 'Embroidery' : 'None' } });
@@ -37,8 +37,9 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
       for (const [n, step] of STEPS.entries()) {
         const total = Math.floor(qty * Math.min(1, share[step] ?? 0));
         if (total < 50) continue;
-        const last = step === 'CUT' ? -2 : 0, days = Array.from({ length: 10 }, (_, d) => last - d).filter((at) => at === 0 || date(at).getUTCDay() !== 0); // Sunday is closed
+        const last = step === 'CUT' && i % 4 ? -2 : 0, days = Array.from({ length: 10 }, (_, d) => last - d).filter((at) => at === 0 || date(at).getUTCDay() !== 0); // Sunday is closed
         const part = Math.floor(total / days.length);
+        if (step === 'CUT' && last === 0) cutToday.push({ styleId: job.styleId, color, qty: Math.ceil((part * (1.04 + rnd(i, n) * 0.2)) / 50) * 50 });
         for (const at of days) {
           const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(step) ? Math.floor(part * 0.004) : 0;
           const row = {
@@ -60,8 +61,11 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   }
   await prisma.productionEntry.createMany({ data: entries });
   await prisma.qualityCheck.createMany({ data: checks });
+  // Tables: today's plan is a little more than what is cut so far, the jobs after it follow from tomorrow
+  const planner = { updatedById: admin.id, updatedByName: admin.name };
+  await prisma.cuttingPlanLine.createMany({ data: cutToday.map((row, i) => ({ ...row, kind: 'CUT', planDate: date(0), tableCode: `T${(i % 6) + 1}`, ...planner })) });
   const toCut = jobs.filter((j) => j.progress < 0.5).slice(0, 14);
-  await prisma.cuttingPlanLine.createMany({ data: toCut.flatMap((job, i) => ['RELAX', 'CUT'].map((kind) => ({ kind, planDate: date((i % 5) + (kind === 'CUT' ? 1 : 0)), tableCode: `T${(i % 6) + 1}`, styleId: job.styleId, color: job.colors[0].color, qty: Math.min(4000, job.colors[0].qty), fabricIn: kind === 'RELAX' && i % 5 < 2, updatedById: admin.id, updatedByName: admin.name }))) });
+  await prisma.cuttingPlanLine.createMany({ data: toCut.flatMap((job, i) => ['RELAX', 'CUT'].map((kind) => ({ kind, planDate: date((i % 5) + (kind === 'CUT' ? 1 : 0)), tableCode: `T${(i % 6) + 1}`, styleId: job.styleId, color: job.colors[0].color, qty: Math.min(4000, job.colors[0].qty), fabricIn: kind === 'RELAX' && i % 5 < 2, ...planner }))) });
 }
 
 export async function lines({ prisma, jobs, api }: Ctx) {
