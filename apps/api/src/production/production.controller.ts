@@ -161,6 +161,11 @@ export class ProductionController {
       const held = new Map(await Promise.all(kinds.map(async (kind) => [kind, await this.held(tx, ids, kind)] as const)));
       const challans = new Set(kinds.length ? (await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party', 'challanNo'], where: { styleId: { in: ids }, party: { not: null }, challanNo: { not: null } }, _sum: { qty: true, rejectQty: true } })).filter((r) => r._sum.qty || r._sum.rejectQty).map((r) => `${keyOf(r.styleId, r.color)}|${r.process}|${partyKey(r.party)}|${r.challanNo!.toUpperCase()}`) : []);
       const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
+      // Input minus output of each line, job and colour: output on a line that did not get these pieces is probably the wrong line.
+      const sewLine = new Map<string, number>(), onLine = (styleId: string, color: string, line: string) => `${keyOf(styleId, color)}|${line}`;
+      if (dto.entries.some((e) => e.process === 'SEW')) for (const r of await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'lineName', 'process'], where: { styleId: { in: ids }, process: { in: ['INPUT', 'SEW'] } }, _sum: { qty: true, rejectQty: true } })) {
+        const k = onLine(r.styleId, r.color, r.lineName || ''); sewLine.set(k, (sewLine.get(k) || 0) + (r.process === 'INPUT' ? r._sum.qty || 0 : -(r._sum.qty || 0) - (r._sum.rejectQty || 0)));
+      }
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
       dto.entries.forEach((e, i) => {
@@ -207,6 +212,11 @@ export class ProductionController {
           challans.add(seen);
         }
         totals.set(k, addRow(t, { process: e.process, qty: e.qty, rejectQty }));
+        if (e.process === 'INPUT' || e.process === 'SEW') {
+          const lk = onLine(style.id, color, line!.name), had = sewLine.get(lk) || 0, left = had + (e.process === 'INPUT' ? e.qty : -e.qty - rejectQty);
+          sewLine.set(lk, left);
+          if (e.process === 'SEW' && left < 0 && had >= 0) warnings.push(`${at}Job ${info.jobNo} ${color}: line ${line!.name} has output of ${(-left).toLocaleString('en-US')} pcs more than its input`);
+        }
         const order = info.colors.find((c) => c.color === color)?.qty ?? null;
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
         rows.push({

@@ -169,9 +169,9 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Sewing & Finishing',
     matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'],
     subItems: [
-      { name: 'Production Entry', href: '/modules/sewing/entry' },
+      { name: 'Hourly Sewing Entry', href: '/modules/sewing/entry' },
       { name: 'Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
-      { name: 'Sewing Lines Today', href: '/modules/sewing' },
+      { name: 'Sewing Board', href: '/modules/sewing' },
       { name: 'Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Shipment', href: '/modules/shipment' },

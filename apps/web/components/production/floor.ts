@@ -21,12 +21,11 @@ export const BALANCE: Record<BalanceKey, { label: string; tone: 'blue' | 'green'
   sewingWip: { label: 'Sewing WIP', tone: 'amber' }, finishingWip: { label: 'Finishing WIP', tone: 'amber' }, packingWip: { label: 'Packing WIP', tone: 'amber' }, packedStock: { label: 'Packed stock', tone: 'green' },
 };
 
-export type Desk = { title: string; entry: Process[]; columns: Process[]; balances: BalanceKey[]; hourly?: boolean };
+export type Desk = { title: string; entry: Process[]; columns: Process[]; balances: BalanceKey[] };
 export const DESKS = {
   cutting: { title: 'Cutting & Input', entry: ['CUT', 'INPUT', 'PRINT_SEND', 'EMB_SEND'], columns: ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT'], balances: ['readyForInput', 'atPrint', 'atEmb'] },
   printing: { title: 'Printing', entry: ['PRINT_SEND', 'PRINT_RECEIVE'], columns: ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE'], balances: ['atPrint', 'readyForInput'] },
   embroidery: { title: 'Embroidery', entry: ['EMB_SEND', 'EMB_RECEIVE'], columns: ['CUT', 'EMB_SEND', 'EMB_RECEIVE'], balances: ['atEmb', 'readyForInput'] },
-  sewing: { title: 'Sewing Production', entry: ['SEW', 'INPUT'], columns: ['INPUT', 'SEW'], balances: ['readyForInput', 'sewingWip'], hourly: true },
   finishing: { title: 'Finishing & Packing', entry: ['FINISH', 'PACK'], columns: ['SEW', 'FINISH', 'PACK'], balances: ['finishingWip', 'packingWip', 'packedStock'] },
   shipment: { title: 'Shipment', entry: ['SHIP'], columns: ['PACK', 'SHIP'], balances: ['packedStock'] },
 } satisfies Record<string, Desk>;

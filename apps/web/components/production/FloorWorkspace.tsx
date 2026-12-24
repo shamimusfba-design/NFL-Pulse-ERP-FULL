@@ -118,7 +118,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
               </BarChart>
             </ResponsiveContainer>
           </Card>
-          {desk.hourly ? <Hourly overview={overview} /> : <StageBalance rows={summary} own={desk.balances} />}
+          <StageBalance rows={summary} own={desk.balances} />
         </div>
       )}
 
@@ -161,27 +161,6 @@ function StageBalance({ rows, own }: { rows: SummaryRow[]; own: string[] }) {
           </Bar>
         </BarChart>
       </ResponsiveContainer>
-    </Card>
-  );
-}
-
-/** Output of every line by hour against the sewing plan's day target. */
-function Hourly({ overview }: { overview: Overview }) {
-  const hours = [...new Set(overview.lines.flatMap((l) => Object.keys(l.hours).map(Number)))].sort((a, b) => a - b);
-  const made = overview.lines.filter((l) => l.output > 0);
-  return (
-    <Card title={`Hourly output, ${fmtDate(overview.date)}`}>
-      {!made.length ? <div className="nos-empty">No output on this day</div> : (
-        <div className="fl-scroll" style={{ maxHeight: 210, overflowY: 'auto' }}>
-          <table className="fl-hours">
-            <thead><tr><th>Line</th>{hours.map((h) => <th key={h}>{h}</th>)}<th>Total</th><th>Target</th><th>%</th></tr></thead>
-            <tbody>{made.map((l) => {
-              const pct = l.target ? Math.round((l.output / l.target) * 100) : null;
-              return <tr key={l.lineId}><td>{l.line}</td>{hours.map((h) => <td key={h}>{l.hours[h] ? fmtNum(l.hours[h]) : '—'}</td>)}<td><b>{fmtNum(l.output)}</b></td><td>{l.target ? fmtNum(l.target) : '—'}</td><td className={pct === null ? '' : pct >= 100 ? 'g' : pct >= 80 ? 'a' : 'r'}>{pct === null ? '—' : `${pct}%`}</td></tr>;
-            })}</tbody>
-          </table>
-        </div>
-      )}
     </Card>
   );
 }

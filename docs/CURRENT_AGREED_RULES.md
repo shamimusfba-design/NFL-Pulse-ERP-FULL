@@ -170,3 +170,13 @@ Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/com
 - **Capacity**: a job is spread over the working days of its step in ten-day slots. Sewing follows the line plan, before that the T&A. Steps without a date are counted apart, work given outside loads nothing. A T&A over the red limit is approved only with a reason.
 - Dates calculated from the ship date do not fall on Sundays or closed days (knitting runs on Sundays).
 - Everybody reads the board, T&A and capacity; only Planning changes them.
+
+## Sewing: board, hourly entry, jobs (2026-12-24)
+Code: `apps/api/src/production/sewing.controller.ts`, `line.load.ts`, `apps/web/lib/sewing.ts`, `apps/web/components/sewing`.
+- **Target of a line**: IE's released target, with the hours due so far (same figure as the IE screen). Where IE released none, the running line plan: day target ÷ normal hours × last hour entered, the full target on a past day. Two plans that meet on a day are one day of work (the larger target). No plan on Sundays and closed days.
+- **Hours not entered**: gaps up to the last hour that any line has entered, at most the normal hours. A line with one figure for the whole day has none.
+- **On the line** = input − sewn − rejects of that line, by job and colour. Input in hand uses the same limits as Cutting (red under half a day: *assumed, not confirmed*).
+- Output on a line that did not get those pieces is saved with a warning. More than the pieces on the sewing floor is refused.
+- A wrong hour is reversed with a reason; the hour is then empty and typed again.
+- Reject % = rejected ÷ (good + rejected). DHU from line checks only, by the lines and jobs on the screen.
+- **Will miss ship date**: at the average output of the last 14 days (before that, the plan's target) sewing ends after the ship date. The board lists only jobs that are on the lines.
