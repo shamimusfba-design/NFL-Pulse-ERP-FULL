@@ -1,0 +1,20 @@
+/* Yarn and knitting. The boards use .tv-* (trims/tv-board.css), .qc-* (quality.css), .ie-*, .ct-* and .pk-*. */
+.yk-tv .tv-cards{grid-template-columns:repeat(8,minmax(0,1fr))}
+.yk-tv .tv-card strong{font-size:clamp(19px,1.6vw,30px)}
+.yk-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+.yk-tv .qc-line em small{display:inline;font-size:.6em;color:inherit}
+.yk-tv .qc-line dl+dl{margin-top:-1px}
+.yk-tv .tv-panel p{line-height:1.35}
+.yk-tv button.qc-line:disabled{cursor:default;opacity:1}
+.qc-tv.yk-tv .qc-line .yk-none{color:#94a3b8;font-size:14px;font-weight:600}
+@media(min-width:1700px){.yk-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(248px,1fr))}}
+@media(max-width:1100px){.yk-tv .tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.yk-tv .tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.yk-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+.fb-bar.is-dim{opacity:.18}
+.yk-sheet :is(th,td):nth-child(-n+4){text-align:left}
+.yk-sheet :is(th,td):nth-child(2){font-weight:700}
+.qc-tv.yk-tv .qc-line:not(.is-done,.is-mid,.is-due) em{color:#fff}
+.yk-sheet td small{display:none}
+@media(max-width:760px){.pk-sheet.yk-sheet :is(th,td):is(:nth-child(1),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)){display:none}.yk-sheet td:nth-child(2){min-width:104px;white-space:normal}.yk-sheet td small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--muted,#64748b)}}
+/* A short list takes only its own height, so the long ones get the room. */
+.yk-tv .tv-panel .tv-list:not(:has(>:nth-child(5))){flex:none}

@@ -39,14 +39,31 @@ export function parseCount(code: string) {
 }
 
 // ---------- stock status ----------
-export type CountState = { phys: number; moq: number; pipe: number; overduePipe: number; need: number };
-/** below = stock under MOQ; pipelineLow = stock + pipeline under MOQ; urgent = open knitting need + MOQ − (stock + on-time pipeline). */
+/** stock without rejected yarn · need = yarn that the open knitting lines still take from the store · pipeJob / pipeBase = on order for a merchandiser's requisition / for the safety stock; overdue deliveries are not counted as cover. */
+export type CountState = { stock: number; moq: number; pipeJob: number; pipeBase: number; overdueJob: number; overdueBase: number; need: number };
+/** Two demands that are never set off against each other: what jobs are short of, and what the safety stock is short of once the jobs have taken theirs. */
 export function countStatus(c: CountState) {
-  const below = c.moq > 0 && c.phys < c.moq;
-  const pipelineLow = c.moq > 0 && c.phys + c.pipe < c.moq;
-  const urgent = r2(Math.max(0, c.need + c.moq - c.phys - (c.pipe - c.overduePipe)));
-  const status = !c.moq ? 'NO_MOQ' : pipelineLow ? 'PIPELINE_LOW' : below ? 'BELOW_MOQ_COVERED' : 'OK';
-  return { below, pipelineLow, urgent, status, gap: r2(c.phys - c.moq) };
+  const reserved = r2(Math.min(c.need, Math.max(0, c.stock))), free = r2(c.stock - reserved);
+  const jobShort = r2(Math.max(0, c.need - reserved - (c.pipeJob - c.overdueJob))), baseShort = r2(Math.max(0, c.moq - free - (c.pipeBase - c.overdueBase)));
+  const status = jobShort + baseShort > 0 ? 'PIPELINE_LOW' : c.need > reserved || free < c.moq ? 'BELOW_MOQ_COVERED' : c.moq ? 'OK' : 'NO_MOQ';
+  return { reserved, free, jobShort, baseShort, urgent: r2(jobShort + baseShort), below: c.moq > 0 && free < c.moq, status };
+}
+/** Yarn count of a knitting line. A program from the sheet has only text such as "30/1 Combed BCI": it gets a count only when that text leaves one choice. */
+export function countOf(codes: string[], countType?: string | null, text?: string | null): string | null {
+  if (countType) return countType;
+  const t = String(text || '').toUpperCase().trim(); if (!t) return null;
+  const same = codes.find((c) => c.toUpperCase() === t); if (same) return same;
+  const m = t.match(/(\d+)\s*(?:D\b|S\b|'S|\/1)/); if (!m) return null;
+  const denier = /\d+\s*D\b/.test(m[0]), base = codes.filter((c) => c.toUpperCase().startsWith(denier ? `${m[1]}D` : `${m[1]}/1`));
+  const tag = ['ORG', 'BCI', 'CVC', 'SLUB'].find((x) => t.includes(x)) || (/MEL|\bGM\b/.test(t) ? 'GM' : /VIS/.test(t) ? 'VIS' : /\bPC\b/.test(t) ? 'PC' : ''), hits = tag ? base.filter((c) => c.toUpperCase().includes(tag)) : base;
+  return hits.length === 1 ? hits[0] : null;
+}
+/** Yarn a line still takes from the store: what is already knitted or already issued is not needed again. */
+export const yarnNeed = (orderKg: number, openingKg: number, knittedKg: number, issuedKg: number) => r2(Math.max(0, orderKg - openingKg - Math.max(knittedKg, issuedKg)));
+/** Yarn above 110% of the line's knitting quantity cannot be knitted for it. */
+export function lineIssueCheck(orderKg: number, openingKg: number, issuedKg: number, kg: number) {
+  const left = Math.max(0, orderKg - openingKg - issuedKg);
+  return kg > left + (orderKg - openingKg) * 0.1 + 1 ? `This program needs ${r2(left)} kg more; more than 10% over is not possible` : null;
 }
 export function idleClass(idleDays: number | null, slow = 90, dead = 180) {
   if (idleDays == null) return 'NO_DATE';
@@ -96,9 +113,26 @@ export function productionCheck(orderKg: number, knittedSoFar: number, delivered
   return null;
 }
 
+/** Rejected fabric is part of the knitted kg and does not go to the greige store. */
+export function sheetRowCheck(orderKg: number, sofar: { knitted: number; delivered: number; rejected: number }, row: { knitted: number; delivered: number; rejected: number }) {
+  const err = productionCheck(orderKg, sofar.knitted, sofar.delivered, row.knitted, row.delivered); if (err) return err;
+  if (row.rejected < 0) return 'Kg cannot be negative';
+  if (row.rejected > row.knitted + 1e-9) return 'Rejected kg cannot be more than knitted kg';
+  const ready = r2(sofar.knitted + row.knitted - sofar.rejected - row.rejected - sofar.delivered);
+  return row.delivered > ready + 1e-9 ? `Only ${Math.max(0, ready)} kg is knitted, not rejected and not yet delivered` : null;
+}
+
 // ---------- machine queue schedule ----------
 export type QItem = { id: string; balKg: number; notBefore?: string | null };
 export type Slot = { machineId: string; s: number; e: number; start: string; finish: string; days: number; position: string; kg: number };
+/** Share of a full day that a machine runs: two shifts, one on Sunday. */
+export const dayShare = (iso: string) => (new Date(iso + 'T00:00:00Z').getUTCDay() === 0 ? 0.5 : 1);
+/** Day offset at which `work` full days are done, when the work starts at day offset `s`. */
+export function runUntil(s: number, work: number, today: string) {
+  const weeks = Math.floor(work / 6.5); let t = s + weeks * 7, left = work - weeks * 6.5;
+  while (left > 1e-9) { const d = Math.floor(t + 1e-9), share = dayShare(addDays(today, d)), room = (d + 1 - t) * share; if (left <= room + 1e-9) return t + left / share; left -= room; t = d + 1; }
+  return t;
+}
 /** Jobs run one after another on each machine. s/e are day offsets from `today` (fractional). */
 export function schedule(machines: Array<{ id: string; capKgDay: number }>, queues: Record<string, QItem[]>, today: string) {
   const out: Record<string, Slot> = {};
@@ -106,7 +140,7 @@ export function schedule(machines: Array<{ id: string; capKgDay: number }>, queu
     let t = 0;
     (queues[m.id] || []).forEach((q, i) => {
       const nb = q.notBefore ? Math.max(0, (Date.parse(q.notBefore) - Date.parse(today)) / DAY) : 0;
-      const s = Math.max(t, nb), e = s + Math.max(0, q.balKg) / Math.max(1, m.capKgDay);
+      const s = Math.max(t, nb), e = runUntil(s, Math.max(0, q.balKg) / Math.max(1, m.capKgDay), today);
       out[q.id] = { machineId: m.id, s, e, start: addDays(today, Math.floor(s + 1e-9)), finish: addDays(today, Math.floor(Math.max(s, e - 1e-6) + 1e-9)), days: e - s, position: i === 0 ? 'RUN' : String(i + 1), kg: q.balKg };
       t = e;
     });
@@ -135,7 +169,7 @@ export function moveInQueue(queues: Record<string, QItem[]>, sched: Record<strin
 }
 export function dayLoad(sched: Record<string, Slot>, caps: Record<string, number>, date: string, today: string) {
   const d = (Date.parse(date) - Date.parse(today)) / DAY;
-  return Object.entries(sched).map(([id, s]) => ({ id, machineId: s.machineId, kg: r2(Math.max(0, Math.min(s.e, d + 1) - Math.max(s.s, d)) * (caps[s.machineId] || 0)) })).filter((x) => x.kg > 0);
+  return Object.entries(sched).map(([id, s]) => ({ id, machineId: s.machineId, kg: r2(Math.max(0, Math.min(s.e, d + 1) - Math.max(s.s, d)) * (caps[s.machineId] || 0) * dayShare(date)) })).filter((x) => x.kg > 0);
 }
 export const sameDia = (a: string, b: string) => { const f = (d: string) => { const m = String(d || '').match(/(\d+)\D+(\d+)/); return m ? m[1] + '-' + m[2] : ''; }; return f(a) !== '' && f(a) === f(b); };
 

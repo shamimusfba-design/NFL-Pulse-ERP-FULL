@@ -1325,6 +1325,8 @@ model YarnReceipt {
   qcStatus       String
   clientRef      String?  @unique
   createdById    String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt      DateTime @default(now())
 }
 
@@ -1344,8 +1346,12 @@ model YarnIssue {
   challanNo   String?
   clientRef   String?  @unique
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
   @@index([jobCode])
+  @@index([knitLineId])
+  @@index([lotId])
 }
 
 model YarnReturn {
@@ -1354,12 +1360,15 @@ model YarnReturn {
   date        DateTime
   lotId       String
   party       String
+  knitLineId  String?
   jobCode     String?
   programNo   String?
   kg          Decimal  @db.Decimal(14, 2)
   reason      String?
   clientRef   String?  @unique
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
 }
 
@@ -1484,6 +1493,8 @@ model KnitProduction {
   deliveredKg Decimal  @default(0) @db.Decimal(14, 2)
   rejectedKg  Decimal  @default(0) @db.Decimal(14, 2)
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
   @@index([knitLineId])
   @@index([date])
@@ -1518,6 +1529,8 @@ model KnitInspection {
   decision    String
   remarks     String?
   createdById String
+  voidedAt    DateTime?
+  voidReason  String?
   createdAt   DateTime @default(now())
   @@index([date])
   @@index([knitLineId])

@@ -190,3 +190,16 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Colours: red = ship date passed or within 2 days, amber = within 7 days (*assumed, not confirmed*).
 - Day entry and New challan save many rows together, or none. Pieces finished on the sheet can be packed on the same sheet. Cartons are optional.
 - PO numbers that the plan import made up (`REF-…`, `IMPORT-MASTER`) are not shown.
+
+## Yarn and knitting: stock, need, day sheet (2026-12-24)
+
+- A program needs yarn for what is still to knit: `to knit − yarn given (net of returns)`. Yarn may go at most 10% over a program. Only a lot with QC passed and enough balance can be issued.
+- A count has stock, reserved (what the programs still need) and free yarn. "Order for jobs" is what the programs lack after stock and orders on the way. "Order for safety" is what the safety stock (MOQ) lacks. The two are shown apart and never cancel each other.
+- A saved receipt, issue, return, production entry or inspection is not deleted: it is reversed with a reason and stays in the list. Production that the greige store has taken in cannot be reversed.
+- A stock count sets the balance of a lot and needs a reason when it differs.
+- Rejected kg cannot be delivered to the greige store. Production may go at most 10% over the program.
+- Machine plan: programs of one machine follow each other by kg per day. On Sunday the knitting section runs one shift.
+- Importing the knitting program again updates the lines that are there and adds the new ones; it reports open lines that the file does not have and leaves them alone.
+- Dates are the factory's day (Dhaka); a date in the future is refused.
+- Colours of a machine: red when a program ends after its T&A date or all of it is on hold, amber when it is free within 2 days, green otherwise, grey without a program.
+- **Assumed, to be confirmed by the factory:** the 10% limits, one shift on Sunday, 2% reject as the red limit, 180 days as dead stock.
