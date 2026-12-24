@@ -33,10 +33,14 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+/** Set at logout: NFL Live keeps its own sign-in in this browser, and the next user must not work under it. */
+export const NFL_LIVE_SIGN_OUT = 'nos-nfl-live-sign-out';
+
 export async function signOut() {
   const refreshToken = localStorage.getItem('nfl_refresh_token');
   if (refreshToken) await fetch(`${API}/auth/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) }).catch(() => {});
   SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
+  localStorage.setItem(NFL_LIVE_SIGN_OUT, '1');
   window.location.href = '/login';
 }
 
