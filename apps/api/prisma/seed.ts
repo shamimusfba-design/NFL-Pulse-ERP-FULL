@@ -48,8 +48,7 @@ async function main() {
   // SEED_RESET_PASSWORDS=1 puts existing accounts back to the default password (scripts/repair-login.ps1).
   const passwordsFile = process.env.SEED_PASSWORDS_FILE;
   const resetPasswords = process.env.SEED_RESET_PASSWORDS === '1';
-  // SEED_PASSWORD (used by the online test site): the owner's own choice instead of the default, which is public in this repository.
-  const defaultHash = await bcrypt.hash(process.env.SEED_PASSWORD || 'ChangeMe123!', 12);
+  const defaultHash = await bcrypt.hash('ChangeMe123!', 12);
   const users: Array<[string,string,string]> = [
     ['admin@nfl.local','NFL Pulse Admin','ADMIN'], ['planning@nfl.local','Central Planning','PLANNING'], ['ie@nfl.local','IE User','IE'], ['cad@nfl.local','CAD User','CAD'], ['quality@nfl.local','Quality User','QUALITY'],
     ['merch@nfl.local','Bulk Merchandising User','MERCH_BULK'], ['imran.k@northernfashions.com','Md. Imran','MERCH_BULK'], ['basir.h@northernfashions.com','Basir Hossain','MERCH_BULK'], ['samplemerch@nfl.local','Sample Merchandising User','MERCH_SAMPLE'], ['bothmerch@nfl.local','Sample + Bulk Merchandising User','MERCH_BOTH'], ['merchhead@nfl.local','Merchandising Head','MERCH_HEAD'], ['sample@nfl.local','Sample User','SAMPLE'], ['yarn@nfl.local','Yarn Management User','YARN_MANAGEMENT'], ['scm@nfl.local','Procurement / SCM User','PROCUREMENT'],
