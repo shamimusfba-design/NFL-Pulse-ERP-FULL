@@ -1,6 +1,5 @@
 'use client';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 import PackingWorkspace from '../../../components/packing/PackingWorkspace';
-import FloorWorkspace from '../../../components/production/FloorWorkspace';
 
-export default function Page() { return <LiveOrPreview title="Shipment" live={<PackingWorkspace desk="shipment" />} preview={<FloorWorkspace desk="shipment" />} />; }
+export default function Page() { return <ServerGate title="Shipment"><PackingWorkspace desk="shipment" /></ServerGate>; }

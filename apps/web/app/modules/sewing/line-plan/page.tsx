@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
-import LiveOrPreview from '../../../../components/management/LiveOrPreview';
+import ServerGate from '../../../../components/ServerGate';
 import LinePlanWorkspace from '../../../../components/sewing/LinePlanWorkspace';
 
-const Preview = dynamic(() => import('../../../../components/preview/LinePlanPreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="Line Plan & Shipment Follow-up" live={<LinePlanWorkspace />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="Line Plan & Shipment Follow-up"><LinePlanWorkspace /></ServerGate>; }

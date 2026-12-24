@@ -11,9 +11,9 @@ import factoryDataRaw from '../../../data/dyeing-factory-data.json';
 import factoryKpiMasterRaw from '../../../data/factory-kpi-master.json';
 import yarnStockMasterRaw from '../../../data/yarn-stock-master.json';
 import knittingExecutionMasterRaw from '../../../data/knitting-execution-master.json';
-import greigeBootstrapRaw from '../../../public/data/greige-bootstrap.json';
-import finishedBootstrapRaw from '../../../public/data/finished-bootstrap.json';
-import dyeingBootstrapRaw from '../../../public/data/dyeing-bootstrap.json';
+import greigeBootstrapRaw from '../../../data/greige-bootstrap.json';
+import finishedBootstrapRaw from '../../../data/finished-bootstrap.json';
+import dyeingBootstrapRaw from '../../../data/dyeing-bootstrap.json';
 
 const masterJobs = (demo2000DataRaw as any)?.jobs || [];
 const factoryData = factoryDataRaw as any;

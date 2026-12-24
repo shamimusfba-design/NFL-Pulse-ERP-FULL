@@ -1,6 +1,5 @@
 'use client';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 import OutsideWorkspace from '../../../components/outside/OutsideWorkspace';
-import FloorWorkspace from '../../../components/production/FloorWorkspace';
 
-export default function Page() { return <LiveOrPreview title="Embroidery" live={<OutsideWorkspace kind="EMB" />} preview={<FloorWorkspace desk="embroidery" />} />; }
+export default function Page() { return <ServerGate title="Embroidery"><OutsideWorkspace kind="EMB" /></ServerGate>; }

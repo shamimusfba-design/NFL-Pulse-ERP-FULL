@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 import TnaWorkspace from '../../../components/planning/TnaWorkspace';
 
-const Preview = dynamic(() => import('../../../components/preview/TaPreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="T&amp;A Plan" live={<TnaWorkspace />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="T&amp;A Plan"><TnaWorkspace /></ServerGate>; }
