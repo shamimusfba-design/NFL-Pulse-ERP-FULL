@@ -1,0 +1,20 @@
+.mg-seq{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--sp-3)}
+.mg-seq a{display:block;text-decoration:none;color:var(--nos-ink);background:var(--nos-card);border:1px solid var(--nos-line);border-left:4px solid var(--fl-c,var(--nos-line-strong));border-radius:var(--r-md);padding:10px 12px;min-width:0}
+.mg-seq a:hover{background:var(--nos-inset)}
+.mg-seq span{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)} .mg-seq strong{font-size:var(--fs-xl,20px);font-variant-numeric:tabular-nums} .mg-seq small{font-size:var(--fs-xs);color:var(--nos-ink-3);margin-left:4px}
+.mg-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-3)}
+.mg-list{display:grid;gap:2px}
+.mg-list a,.mg-list div{display:flex;justify-content:space-between;gap:10px;padding:7px 2px;border-bottom:1px solid var(--nos-line);font-size:var(--fs-sm);color:var(--nos-ink);text-decoration:none}
+.mg-cols{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:28px}
+.mg-list b{font-variant-numeric:tabular-nums}
+.mg-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;font-size:var(--fs-sm);color:var(--nos-ink-2)}
+.mg-head h2{margin:0;font-size:var(--fs-xl,20px);color:var(--nos-ink)}
+.mg-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.mg-step{border:1px solid var(--nos-line);border-radius:var(--r-sm);padding:8px 10px;background:var(--nos-card);min-width:0}
+.mg-step span{font-size:var(--fs-xs);color:var(--nos-ink-2)} .mg-step b{display:block;font-size:var(--fs-md);color:var(--nos-ink);font-variant-numeric:tabular-nums} .mg-step small{color:var(--nos-ink-3);font-size:var(--fs-xs)}
+.mg-bar{height:6px;border-radius:3px;background:var(--nos-inset);margin-top:6px;overflow:hidden} .mg-bar i{display:block;height:100%;background:var(--nos-mid)} .mg-bar i.ok{background:var(--nos-done)}
+.mg-table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.mg-table th,.mg-table td{padding:6px 8px;border-bottom:1px solid var(--nos-line);text-align:right;white-space:nowrap;color:var(--nos-ink)}
+.mg-table th{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-2)} .mg-table .l{text-align:left}
+@media (max-width:1100px){.mg-seq{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px){.mg-two,.mg-cols{grid-template-columns:minmax(0,1fr)} .mg-seq{grid-template-columns:1fr 1fr;gap:var(--sp-2)}}

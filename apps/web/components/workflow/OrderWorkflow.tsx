@@ -1,0 +1,76 @@
+'use client';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import { displayJobNo } from '../../lib/display';
+import { fmtDate, fmtNum } from '../../lib/format';
+import Shell from '../Shell';
+import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
+import { JobWorkflowPanel, STEP_KEYS, STEP_LABEL } from './JobWorkflowPanel';
+
+type Row = { styleId: string; jobNo: string; buyer: string; styleNo: string; qty: number; shipDate: string | null; stage: string; steps?: Record<string, string>; nextAction?: string; ageDays?: number; finishKg?: number | null };
+const TONE: Record<string, string> = { 'CAD / IE work': 'fl-blue', 'Thread consumption': 'fl-blue', 'Fabric sheet + TNA': 'fl-blue', 'With Planning': 'fl-amber', 'File handover due': 'fl-amber', 'Pre-production': 'fl-amber', 'Size set': 'fl-amber', 'PP meeting': 'fl-amber', 'In production': 'fl-green' };
+
+/** mode "orders": every order and its step. mode "approvals": only what waits for Central Planning. */
+export default function OrderWorkflow({ mode }: { mode: 'orders' | 'approvals' }) {
+  return <Shell title={mode === 'orders' ? 'Order Workflow' : 'Planning Approvals'}><ToastProvider><List mode={mode} /></ToastProvider></Shell>;
+}
+
+function List({ mode }: { mode: 'orders' | 'approvals' }) {
+  const { show: toast } = useToast();
+  const [rows, setRows] = useState<Row[]>([]);
+  const [group, setGroup] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      if (mode === 'approvals') {
+        const d = await api('/planning/approvals/queue');
+        if (!Array.isArray(d?.bulk)) throw new Error('The ERP server is not connected');
+        setRows(d.bulk.map((b: any) => ({ ...b, stage: b.nextAction, finishKg: b.fabric?.finishKg })));
+      } else {
+        const d = await api(`/merch/bulk/jobs?all=1&q=${encodeURIComponent(q)}`);
+        if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected');
+        setRows(d.rows);
+      }
+      setError('');
+    } catch (e: any) { setError(e.message); } finally { setLoading(false); }
+  }, [mode, q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+
+  const groups = useMemo(() => { const m = new Map<string, { jobs: number; qty: number }>(); for (const r of rows) { const g = m.get(r.stage) || { jobs: 0, qty: 0 }; g.jobs += 1; g.qty += r.qty; m.set(r.stage, g); } return [...m]; }, [rows]);
+  const shown = group ? rows.filter((r) => r.stage === group) : rows;
+  const close = useCallback(() => setOpen(null), []);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const columns: GridColumn<Row>[] = [
+    { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) },
+    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
+    { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer },
+    { key: 'qty', header: 'Order qty', width: 105, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty },
+    { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && r.stage !== 'In production' ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate) || '—'}</span> },
+    ...(mode === 'orders'
+      ? [{ key: 'steps', header: 'Steps', width: 190, value: (r: Row) => STEP_KEYS.filter((k) => r.steps?.[k] === 'DONE').length, filterable: false, render: (r: Row) => <span className="wf-dots">{STEP_KEYS.map((k) => <i key={k} className={r.steps?.[k]} title={STEP_LABEL[k]} />)}</span> }]
+      : [{ key: 'finishKg', header: 'Finish fabric', width: 115, numeric: true, total: true, unit: 'kg', value: (r: Row) => r.finishKg ?? 0 }, { key: 'ageDays', header: 'Waiting (days)', width: 120, numeric: true, value: (r: Row) => r.ageDays ?? 0, render: (r: Row) => <span style={(r.ageDays || 0) > 3 ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{r.ageDays}</span> }]),
+    { key: 'stage', header: mode === 'orders' ? 'Stage' : 'Next action', width: 210, value: (r) => r.stage, render: (r) => <Badge tone={r.stage === 'In production' ? 'done' : TONE[r.stage] === 'fl-blue' ? 'info' : 'mid'}>{r.stage}</Badge> },
+  ];
+
+  return (
+    <div className="fl-page">
+      {error && <Alert tone="danger" action={<Button size="sm" onClick={load}>Retry</Button>}>{error}</Alert>}
+      <div className="fl-kpis">
+        {groups.map(([name, g]) => (
+          <button type="button" key={name} className={`fl-kpi ${TONE[name] || 'fl-amber'}`} aria-pressed={group === name} style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', outline: group === name ? '2px solid var(--nos-required)' : undefined }} onClick={() => setGroup(group === name ? null : name)}>
+            <span>{name}</span><strong data-fx-count>{fmtNum(g.jobs)}</strong><small>jobs · {fmtNum(g.qty)} pcs</small>
+          </button>
+        ))}
+      </div>
+      <DataGrid storageKey={`workflow-${mode}`} exportName={`workflow-${mode}`} rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} loading={loading}
+        emptyText={mode === 'orders' ? 'No orders' : 'Nothing is waiting for Planning'} onRowClick={(r) => setOpen(r.styleId)}
+        toolbarLeft={mode === 'orders' ? <input className="fl-input" style={{ width: 200 }} placeholder="Job or style" aria-label="Job or style" value={q} onChange={(e) => setQ(e.target.value)} /> : undefined} />
+      {open && <JobWorkflowPanel key={open} styleId={open} onClose={close} onChanged={(t) => { toast(t); load(); }} />}
+    </div>
+  );
+}

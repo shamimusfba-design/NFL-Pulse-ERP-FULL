@@ -114,14 +114,8 @@ function TasksContent() {
     setBusyTaskId(task.id);
     setSuccessMsg('');
     try {
-      await api('/tasks/update', {
-        method: 'POST',
-        body: JSON.stringify({
-          taskId: task.id,
-          status: 'COMPLETED'
-        })
-      });
-      setSuccessMsg(`✓ Task "${task.title}" marked as COMPLETED and workflow advanced.`);
+      await api(`/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'COMPLETED' }) });
+      setSuccessMsg(`${task.title}: completed`);
       loadTasks();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to update task');

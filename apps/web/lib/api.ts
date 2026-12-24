@@ -5,16 +5,54 @@ export function getToken() {
   return localStorage.getItem('nfl_access_token') || '';
 }
 
-export async function api(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers || {});
-  if (!(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const token = getToken();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  
-  const res = await fetch(`${API}${path}`, { ...init, headers, cache: 'no-store' });
+const SESSION_KEYS = ['nfl_access_token', 'nfl_refresh_token', 'nfl_user', 'nos_active_persona', 'nos-active-persona-id', 'nos-user-role'];
 
-  if (res.status === 401 && typeof window !== 'undefined') {
-    if (window.location.pathname !== '/login' && !path.includes('/auth/')) {
+let refreshing: Promise<boolean> | null = null;
+/** Gets a new access token with the refresh token. Parallel callers share one request, because each refresh token works once. */
+export function refreshSession(): Promise<boolean> {
+  if (refreshing) return refreshing;
+  const used = localStorage.getItem('nfl_refresh_token');
+  if (!used) return Promise.resolve(false);
+  refreshing = (async () => {
+    try {
+      const res = await fetch(`${API}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: used }), cache: 'no-store' });
+      const data = res.ok ? await res.json() : null;
+      if (data?.accessToken) {
+        localStorage.setItem('nfl_access_token', data.accessToken);
+        localStorage.setItem('nfl_refresh_token', data.refreshToken);
+        return true;
+      }
+      // Another tab may have used this token first and stored the new pair.
+      return localStorage.getItem('nfl_refresh_token') !== used;
+    } catch {
+      return false;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+export async function signOut() {
+  const refreshToken = localStorage.getItem('nfl_refresh_token');
+  if (refreshToken) await fetch(`${API}/auth/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) }).catch(() => {});
+  SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
+  window.location.href = '/login';
+}
+
+export async function api(path: string, init: RequestInit = {}) {
+  const send = () => {
+    const headers = new Headers(init.headers || {});
+    if (!(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+    const token = getToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return fetch(`${API}${path}`, { ...init, headers, cache: 'no-store' });
+  };
+
+  let res = await send();
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) {
+    if (await refreshSession()) res = await send();
+    if (res.status === 401 && window.location.pathname !== '/login') {
       localStorage.removeItem('nfl_access_token');
       window.location.href = '/login';
     }
@@ -31,9 +69,12 @@ export async function api(path: string, init: RequestInit = {}) {
   }
 
   if (!res.ok) {
-    const details = Array.isArray(data?.details) ? ` ${data.details.join(' ')}` : '';
+    const details = Array.isArray(data?.details) ? data.details.filter((d: unknown) => d !== data.message).map((d: unknown) => ` ${d}`).join('') : '';
     throw new Error(`${data?.message || data?.error || `Request failed: ${res.status}`}${details}`);
   }
+
+  // Static hosting answers every address with a web page: a write that gets a page back was not saved anywhere.
+  if (init.method && init.method !== 'GET' && /^\s*<(!doctype|html)/i.test(rawText)) throw new Error('The ERP server is not connected. Nothing was saved.');
 
   return data;
 }

@@ -57,6 +57,7 @@ interface SubcontractWorkOrderRow {
   balanceQty?: number;
   status: 'SENT_TO_VENDOR' | 'IN_PROGRESS' | 'DELAYED' | 'COMPLETED' | string;
   remarks?: string;
+  isNew?: boolean;
 }
 
 function fmt(n: number | string | null | undefined) {
@@ -238,14 +239,15 @@ function SubcontractPageContent() {
 
   function openNewModal() {
     setEditingOrder({
-      workOrderNo: `WO-PRT-${Math.floor(2610 + Math.random() * 90)}`,
-      jobNo: '48085',
-      styleNo: '13251506',
-      buyer: 'ONLY',
+      isNew: true,
+      buyer: '',
+      workOrderNo: '',
+      jobNo: '',
+      styleNo: '',
       processType: 'PRINTING',
-      vendorName: 'Apex Screen Print & Graphics Ltd.',
+      vendorName: '',
       sentDate: new Date().toISOString().slice(0, 10),
-      sentQty: 5000,
+      sentQty: 0,
       expectedReturnDate: '',
       receivedDate: '',
       receivedQty: 0,
@@ -266,7 +268,7 @@ function SubcontractPageContent() {
         method: 'POST',
         body: JSON.stringify(editingOrder),
       });
-      setMessage(`Sub-contract work order ${editingOrder.workOrderNo} saved and synced with T&A.`);
+      setMessage(`Sub-contract work order ${editingOrder.workOrderNo} saved.`);
       setEditingOrder(null);
       await loadData();
     } catch (e: any) {
@@ -317,8 +319,7 @@ function SubcontractPageContent() {
 
   return (
     <Shell
-      title="5. Print, Embroidery & Wash Sub-Contract Follow-up"
-      eyebrow="Central Planning • Outside Work Order Dispatch & Return Tracker"
+      title="Sub-contract"
     >
       <div className="erp-page-entrance" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Module Header Bar */}
@@ -374,7 +375,7 @@ function SubcontractPageContent() {
               gap: '6px',
             }}
           >
-            <Plus size={14} /> Issue Work Order / Challan
+            <Plus size={14} /> New work order
           </button>
         </div>
 
@@ -874,18 +875,6 @@ function SubcontractPageContent() {
                         name: 'Challan, Dates & Quantities',
                         fields: [
                           { key: 'challanNo', label: 'Delivery Challan No.', value: activeWo.challanNo ?? '', type: 'text' },
-                          {
-                            key: 'status',
-                            label: 'Status',
-                            value: activeWo.status,
-                            type: 'select',
-                            options: [
-                              { value: 'SENT_TO_VENDOR', label: 'SENT_TO_VENDOR' },
-                              { value: 'IN_PROGRESS', label: 'IN_PROGRESS' },
-                              { value: 'DELAYED', label: 'DELAYED' },
-                              { value: 'COMPLETED', label: 'COMPLETED' },
-                            ],
-                          },
                           { key: 'sentDate', label: 'Sent Date', value: activeWo.sentDate, type: 'date' },
                           { key: 'expectedReturnDate', label: 'Expected Return Date', value: activeWo.expectedReturnDate, type: 'date' },
                           { key: 'sentQty', label: 'Sent Qty (pcs)', value: activeWo.sentQty, type: 'number', min: 0, unit: 'pcs' },
@@ -904,7 +893,6 @@ function SubcontractPageContent() {
                   processType: String(vals.processType ?? activeWo.processType),
                   vendorName: String(vals.vendorName ?? activeWo.vendorName),
                   challanNo: String(vals.challanNo ?? activeWo.challanNo ?? ''),
-                  status: String(vals.status ?? activeWo.status),
                   sentDate: String(vals.sentDate ?? activeWo.sentDate),
                   expectedReturnDate: String(vals.expectedReturnDate ?? activeWo.expectedReturnDate),
                   sentQty: Number(vals.sentQty ?? activeWo.sentQty),
@@ -916,7 +904,7 @@ function SubcontractPageContent() {
                   method: 'POST',
                   body: JSON.stringify(next),
                 });
-                setMessage(`Sub-contract work order ${next.workOrderNo} saved and synced with T&A.`);
+                setMessage(`Sub-contract work order ${next.workOrderNo} saved.`);
                 await loadData();
               }}
             />
@@ -979,7 +967,7 @@ function SubcontractPageContent() {
                   <input
                     type="text"
                     value={editingOrder.jobNo}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, jobNo: e.target.value, styleId: `s-${e.target.value}` })}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, jobNo: e.target.value, styleId: undefined })}
                     style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
                   />
                 </div>
@@ -988,7 +976,7 @@ function SubcontractPageContent() {
                   <input
                     type="text"
                     value={editingOrder.styleNo}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, styleNo: e.target.value })}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, styleNo: e.target.value, styleId: undefined })}
                     style={{ width: '100%', padding: '5px 8px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
                   />
                 </div>

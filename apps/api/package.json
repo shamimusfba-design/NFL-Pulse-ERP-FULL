@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
-    "start": "node dist/main.js",
+    "start": "node dist/src/main.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
@@ -17,7 +17,8 @@
     "prisma:dyeing-seed": "tsx prisma/dyeing-report-seed.ts",
     "prisma:reuse-seed": "tsx prisma/reuse-stock-seed.ts",
     "prisma:stores-seed": "tsx prisma/stores-seed.ts",
-    "test:merch": "tsx --test src/merch/merch.rules.spec.ts src/merch/merch.flow.spec.ts",
+    "test:merch": "tsx --test src/merch/merch.rules.spec.ts src/merch/sample.rules.spec.ts src/merch/merch.flow.spec.ts",
+    "test:merch:db": "MERCH_DB_TEST=1 tsx --test src/merch/sample.db.spec.ts",
     "test:yk": "tsx --test src/yarn-knit/yk.rules.spec.ts",
     "test:yk:db": "YK_DB_TEST=1 tsx --test src/yarn-knit/yk.db.spec.ts",
     "test:pa": "tsx --test src/planning-approvals/pa.rules.spec.ts",
@@ -27,6 +28,10 @@
     "test:reuse": "tsx --test src/reuse/reuse.rules.spec.ts",
     "test:reuse:db": "REUSE_DB_TEST=1 tsx --test src/reuse/reuse.db.spec.ts",
     "test:stores": "tsx --test src/stores/stores.rules.spec.ts",
+    "test:planning": "tsx --test src/planning.spec.ts src/planning-records/planning-records.spec.ts",
+    "test:production": "tsx --test src/production/production.rules.spec.ts",
+    "test:production:db": "PRODUCTION_DB_TEST=1 tsx --test src/production/production.db.spec.ts",
+    "test:management": "tsx --test src/management/management.rules.spec.ts",
     "test:stores:db": "STORES_DB_TEST=1 tsx --test src/stores/stores.db.spec.ts"
   },
   "dependencies": {

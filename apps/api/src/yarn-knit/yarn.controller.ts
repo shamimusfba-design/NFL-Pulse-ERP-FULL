@@ -42,7 +42,7 @@ class IssueDto {
   @IsString() @MaxLength(60) party!: string; @IsString() @MaxLength(40) programNo!: string; @Matches(D) date!: string;
   @Type(() => Number) @IsNumber() kg!: number; @IsOptional() @Type(() => Number) @IsNumber() bags?: number; @IsOptional() @Type(() => Number) @IsNumber() cones?: number; @IsOptional() @IsString() challanNo?: string; @IsOptional() @IsString() clientRef?: string;
 }
-class ReturnDto { @IsString() lotId!: string; @IsString() party!: string; @IsOptional() @IsString() jobCode?: string; @IsOptional() @IsString() programNo?: string; @Matches(D) date!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; @IsOptional() @IsString() reason?: string; }
+class ReturnDto { @IsString() lotId!: string; @IsString() party!: string; @IsOptional() @IsString() jobCode?: string; @IsOptional() @IsString() programNo?: string; @Matches(D) date!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; @IsOptional() @IsString() reason?: string; @IsOptional() @IsString() clientRef?: string; }
 class QcDto { @IsIn(['PASSED', 'PENDING', 'HOLD', 'REJECTED']) qcStatus!: string; }
 class DeadDto { @IsIn(['REVIEW', 'REALLOCATE', 'RETURN_TO_SUPPLIER', 'SELL', 'WRITE_OFF', 'KEEP']) action!: string; @IsOptional() @IsString() note?: string; }
 class ImportDto { @IsOptional() @IsArray() counts?: Array<{ code: string; moqKg: number; yarnType?: string }>; @IsOptional() @IsArray() lots?: Array<{ yarnDesc: string; countCode?: string; supplier?: string; lotNo: string; lpNo?: string; receivedAt?: string; lcNo?: string; location?: string; closingKg: number }>; @Matches(D) asOf!: string; }
@@ -231,15 +231,23 @@ export class YarnController {
   @Post('returns')
   async yarnReturn(@Body() dto: ReturnDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, R.STORE, 'Yarn return');
+    // A second try with the same reference: the first one was saved but its answer was lost.
+    const saved = async () => {
+      const dup = dto.clientRef ? await this.prisma.yarnReturn.findUnique({ where: { clientRef: dto.clientRef } }) : null; if (!dup) return null;
+      const same = n(dup.kg) === n(dto.kg) && dup.party === dto.party && dup.lotId === dto.lotId && ymd(dup.date) === dto.date && (dup.jobCode || '') === (dto.jobCode || '') && (dup.programNo || '') === (dto.programNo || '') && (dup.reason || '') === (dto.reason || '');
+      if (!same) throw new BadRequestException(`${dup.returnNo} is already saved: ${n(dup.kg)} kg from ${dup.party} on ${ymd(dup.date)}`);
+      return { duplicate: true, return: dup };
+    };
+    const before = await saved(); if (before) return before;
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.yarnLot.findUnique({ where: { id: dto.lotId } }); if (!lot) throw new NotFoundException('Lot not found');
       const issued = await tx.yarnIssue.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } }); const returned = await tx.yarnReturn.aggregate({ where: { lotId: lot.id, party: dto.party }, _sum: { kg: true } });
       if (n(dto.kg) > n(issued._sum.kg) - n(returned._sum.kg) + 1e-9) throw new BadRequestException(`${dto.party} has only ${r2(n(issued._sum.kg) - n(returned._sum.kg))} kg of this lot to return`);
       const returnNo = await nextNo(tx, 'yarnReturn', 'returnNo', 'RET');
-      const rt = await tx.yarnReturn.create({ data: { returnNo, date: day(dto.date)!, lotId: lot.id, party: dto.party, jobCode: dto.jobCode || null, programNo: dto.programNo || null, kg: n(dto.kg), reason: dto.reason || null, createdById: a.id } });
+      const rt = await tx.yarnReturn.create({ data: { returnNo, date: day(dto.date)!, lotId: lot.id, party: dto.party, jobCode: dto.jobCode || null, programNo: dto.programNo || null, kg: n(dto.kg), reason: dto.reason || null, clientRef: dto.clientRef || null, createdById: a.id } });
       await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'RETURN', kg: n(dto.kg), date: day(dto.date)!, refType: 'YARN_RETURN', refId: rt.id, createdById: a.id } });
       await audit(tx, a, 'YARN_RETURNED', 'YARN_RETURN', rt.id, null, dto); return rt;
-    });
+    }).catch(async (e) => { const dup = e?.code === 'P2002' ? await saved() : null; if (dup) return dup; throw e; }); // both tries came at once
   }
 
   // ---------- import (opening data from the store and MOQ sheets) ----------

@@ -1,0 +1,25 @@
+import type { StatusMap } from '../fabric/kit';
+
+export type Sheet = {
+  id: string; sheetNo: string; kind: string; round: number; status: string; returnReason: string | null; requiredDate: string | null; plannedDelivery: string | null; tna: Record<string, { s?: string; e?: string }> | null;
+  fabric: string[][] | null; instructions: string | null; qty: number; colors: { color: string; qty: number }[]; sentAt: string | null; sentQty: number | null; sentRef: string | null; result: string | null; resultAt: string | null; comments: string | null;
+};
+export type JobFile = { id: string; kind: string; name: string; size: number };
+export type SampleRow = {
+  id: string; buyerId: string; buyer: string; subBrand: string | null; styleNo: string; styleName: string | null; season: string | null; rounds: string[]; techPackDate: string | null; requiredDate: string | null; designer: string | null; designDoneAt: string | null;
+  decision: string | null; decisionQty: number | null; decisionNote: string | null; decidedAt: string | null; styleId: string | null; jobNo: string | null; orderQty: number | null; ppWaived: string | null;
+  stage: string; kind: string | null; state: string | null; next: string; dueDate: string | null; sheets: Sheet[]; files: JobFile[];
+  can: { merch: boolean; make: boolean; plan: boolean; file: boolean };
+};
+
+export const STAGE: StatusMap = {
+  DESIGN: ['Design', 'blue'], PROTO: ['Proto', 'blue'], SALESMAN: ['Salesman sample', 'blue'], DECISION: ['Buyer decision', 'amber'], WAITING_PO: ['Waiting for PO', 'amber'], PP_SAMPLE: ['PP sample', 'blue'], APPROVED: ['PP approved', 'green'], DROPPED: ['Dropped', 'red'],
+};
+export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_PO', 'PP_SAMPLE'];
+export const STATE: StatusMap = {
+  TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Make again', 'red'], APPROVED: ['Approved', 'green'],
+};
+export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'Salesman', PP: 'PP' };
+export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['OTHER', 'Other']];
+export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
+export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);

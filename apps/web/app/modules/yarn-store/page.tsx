@@ -1,7 +1,3 @@
-'use client';
+import YarnWorkspace from '../../../components/fabric/YarnWorkspace';
 
-import YarnModulePage from '../yarn/page';
-
-export default function YarnStorePage() {
-  return <YarnModulePage />;
-}
+export default function YarnStorePage() { return <YarnWorkspace view="store" />; }
