@@ -6,7 +6,7 @@ import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser'
 import {
   allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, type TrimsItem, type TrimsJob,
+  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -214,4 +214,22 @@ test('editing a rack keeps what another window changed on it', () => {
   const other = editRack(rack, { plans: { 1: 'Zipper' } });
   const saved = editRack(other, { buyer: 'OVS', plans: { 2: 'Button, Elastic' } });
   assert.deepEqual([saved.dedicatedBuyer, saved.shelves[0].plannedItems, saved.shelves[1].plannedItems], ['OVS', ['Zipper'], ['Button', 'Elastic']]);
+});
+
+test('the layout is the tracking board: 40 racks of 18 shelves, and older data moves onto it once', () => {
+  const racks = defaultRacks();
+  assert.deepEqual([racks.length, new Set(racks.map((r) => r.rackId)).size, racks.every((r) => r.shelves.length === 18)], [40, 40, true]);
+  const older = racks.filter((r) => r.rackId !== 'RACK-20A').map((r) => ({ ...r, dedicatedBuyer: 'General' }));
+  const auto = item({ id: 'a', itemName: 'Elastic', rackNo: 'RACK-13A', shelfNo: 'S-02' });
+  const byHand = item({ id: 'b', rackNo: 'RACK-13A', shelfNo: 'S-02', locationConfirmed: true });
+  const moved = withBoardLayout({ jobs: [job([auto, byHand], { buyer: 'OVS' })], racks: older, gatePasses: [], movements: [] });
+  assert.equal(moved.racks.length, 40);
+  assert.notEqual(moved.jobs[0].items[0].rackNo, 'RACK-13A'); // UTG's rack on the board
+  assert.equal(moved.jobs[0].items[1].rackNo, 'RACK-13A'); // put there by a person
+  assert.equal(withBoardLayout(moved), moved);
+});
+
+test('gum tape goes to the buyer\'s own shelf first, else to the gum tape rack', () => {
+  const place = (buyer: string) => allocateJobs([job([item({ itemName: 'Gum Tape' })], { buyer })], defaultRacks())[0].items[0].rackNo;
+  assert.deepEqual([place('NEW LOOK'), place('OVS')], ['RACK-01B', 'RACK-15B']);
 });

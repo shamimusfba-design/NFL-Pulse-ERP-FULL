@@ -1,6 +1,6 @@
 // The Trims Store kept in this browser's IndexedDB: used only where the ERP runs without its server (the online preview).
 // Every change is one read-change-write transaction, so two open windows never overwrite each other.
-import { allocateJobs, defaultRacks, migrateV13Jobs, migrateV13Racks, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, defaultRacks, migrateV13Jobs, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
 
 const DB = 'nfl-trims-store';
 const STORE = 'kv';
@@ -27,7 +27,7 @@ export async function transact(initial: StoreData | null, change?: (d: StoreData
       let result: StoreData | null = null;
       let failure: unknown = null;
       read.onsuccess = () => {
-        result = (read.result as StoreData | undefined) ?? initial;
+        result = read.result ? withBoardLayout(read.result as StoreData) : initial;
         if (!change || !result) return;
         try {
           const next = change(result);
@@ -65,10 +65,8 @@ export async function workbookData(): Promise<StoreData> {
 /** First start on this browser: data saved by the previous release, else the store's own workbook. */
 export async function firstData(): Promise<StoreData> {
   const base = await workbookData();
-  const oldRacks = readLocal<Parameters<typeof migrateV13Racks>[0][number]>('nfl_trims_racks_v13');
   const oldJobs = readLocal<TrimsJob>('nfl_trims_checklists_v13');
-  const racks = oldRacks ? migrateV13Racks(oldRacks) : base.racks;
-  return { ...base, racks, jobs: oldJobs ? allocateJobs(migrateV13Jobs(oldJobs, base.jobs), racks) : base.jobs };
+  return oldJobs ? { ...base, jobs: allocateJobs(migrateV13Jobs(oldJobs, base.jobs), base.racks) } : base;
 }
 
 /** What a person entered in this browser before the store moved to the server; null when there is nothing. */
