@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Pencil } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Pencil, Printer } from 'lucide-react';
 import { Alert, Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
@@ -18,9 +18,12 @@ interface Props {
   onReceive: () => void;
   onIssue: () => void;
   onItem: (item: TrimsItem) => void;
+  /** Prints the present stock of the job. */
+  onPrint: () => void;
+  onBinCards: () => void;
 }
 
-export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem }: Props) {
+export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem, onPrint, onBinCards }: Props) {
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
   const waiting = job.checklistStatus !== 'ACCEPTED';
@@ -43,15 +46,19 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
       title={`Job ${job.jobNo}`}
       subtitle={`${job.buyer} · ${job.styleNo}`}
       onClose={onClose}
-      footer={canWrite &&
+      footer={
         <>
-          {untouched && <Button variant="quiet" onClick={() => setAsking('delete')}>Delete</Button>}
+          {job.items.length > 0 && <Button onClick={onPrint}><Printer size={15} />Print stock</Button>}
+          {job.items.length > 0 && <Button onClick={onBinCards}><Printer size={15} />Bin cards</Button>}
           <span className="spacer" />
+          {canWrite && <>
+          {untouched && <Button variant="quiet" onClick={() => setAsking('delete')}>Delete</Button>}
           <Button onClick={onEdit}><Pencil size={15} />Edit</Button>
           {waiting && job.items.length > 0 && job.checklistStatus === 'PENDING_REVIEW' && <Button onClick={() => setAsking('review')}>Send back</Button>}
           {waiting && job.items.length > 0 && <Button variant="primary" onClick={() => setStatus('ACCEPTED')}>Accept checklist</Button>}
           {!waiting && <Button onClick={onIssue}><ArrowUpFromLine size={15} />Issue</Button>}
           {!waiting && <Button variant="primary" onClick={onReceive}><ArrowDownToLine size={15} />Receive</Button>}
+          </>}
         </>
       }
     >

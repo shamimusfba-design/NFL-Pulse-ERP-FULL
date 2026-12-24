@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { applyReceive, checklistDue, personName, shortItems, type ReceiveEntry, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
@@ -8,7 +9,7 @@ import { InHouseBadge, PlaceSelect, ShipBadge, dateCell, BackButton, jobColumn, 
 
 type Draft = Record<string, { qty?: string; qc?: QualityStatus; remarks?: string; rackNo?: string; shelfNo?: string }>;
 
-export default function ReceiveView({ data, jobs, today, update, openJob, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
+export default function ReceiveView({ data, jobs, today, update, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
   const job = data.jobs.find((j) => j.id === jobId) ?? null;
   const waiting = useMemo(() => jobs.filter((j) => shortItems(j).length > 0).sort((a, b) => (a.shipmentDate || '9').localeCompare(b.shipmentDate || '9')), [jobs]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
@@ -24,13 +25,13 @@ export default function ReceiveView({ data, jobs, today, update, openJob, notify
   return (
     <div className="ts-stack">
       {job
-        ? <ReceiveForm key={job.id} job={job} data={data} today={today} update={update} notify={notify} openJob={openJob} onBack={() => setJobId(null)} />
+        ? <ReceiveForm key={job.id} job={job} data={data} today={today} update={update} notify={notify} openJob={openJob} printBin={printBin} onBack={() => setJobId(null)} />
         : <DataGrid columns={columns} rows={waiting} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} storageKey="trims-receive" exportName="trims-waiting" emptyText="No goods waiting" />}
     </div>
   );
 }
 
-function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { job: TrimsJob; onBack: () => void } & Pick<ViewProps, 'data' | 'today' | 'update' | 'notify' | 'openJob'>) {
+function ReceiveForm({ job, data, today, update, notify, openJob, printBin, onBack }: { job: TrimsJob; onBack: () => void } & Pick<ViewProps, 'data' | 'today' | 'update' | 'notify' | 'openJob' | 'printBin'>) {
   const [draft, setDraft] = useState<Draft>({});
   const [day, setDay] = useState(today);
   const [challan, setChallan] = useState('');
@@ -55,10 +56,12 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
   const noShelf = job.items.filter((it) => entryOf(it).rackNo && !entryOf(it).shelfNo);
   const entered = job.items.filter((it) => entryOf(it).receiveQty > 0).length;
   const dirty = Object.keys(draft).length > 0;
+  const blocked = !dirty || saving || bad.length > 0 || failNoReason.length > 0 || noShelf.length > 0;
   const items = dueOnly ? job.items.filter((it) => it.balanceQty > 0 || draft[it.id]) : job.items;
 
-  const save = async () => {
+  const save = async (print = false) => {
     setSaving(true);
+    const got = job.items.filter((it) => entryOf(it).receiveQty > 0).map((it) => ({ jobId: job.id, itemId: it.id }));
     const entries = Object.fromEntries(Object.keys(draft).flatMap((id) => { const it = job.items.find((x) => x.id === id); return it ? [[id, entryOf(it)]] : []; }));
     const ok = await update((d) => {
       const current = d.jobs.find((j) => j.id === job.id);
@@ -67,7 +70,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
       return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements] };
     });
     setSaving(false);
-    if (ok) { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); setChallan(''); notify(entered > 0 ? `${entered} items received for job ${job.jobNo}` : `Job ${job.jobNo} saved`); }
+    if (ok) { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); setChallan(''); notify(entered > 0 ? `${entered} items received for job ${job.jobNo}` : `Job ${job.jobNo} saved`); if (print) printBin(got); }
   };
 
   return (
@@ -113,7 +116,8 @@ function ReceiveForm({ job, data, today, update, notify, openJob, onBack }: { jo
         </span>
         <span className="spacer" />
         <Button disabled={!dirty || saving} onClick={() => { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); }}>Clear</Button>
-        <Button variant="primary" disabled={!dirty || saving || bad.length > 0 || failNoReason.length > 0 || noShelf.length > 0} onClick={save}>Save receive</Button>
+        <Button disabled={blocked} onClick={() => save()}>Save receive</Button>
+        <Button variant="primary" disabled={blocked || entered === 0} onClick={() => save(true)}><Printer size={15} />Save and print bin cards</Button>
       </div>
     </Card>
   );

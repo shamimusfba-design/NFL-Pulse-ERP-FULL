@@ -1,0 +1,10 @@
+/* The board over the whole window, also where the browser has no full screen of its own. */
+.tv-stage.is-full{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9000;overflow:hidden;background:#071f42}
+.tv-stage.is-full>*{transform-origin:0 0}
+html.tv-is-full,html.tv-is-full body{overflow:hidden}
+.tv-headline{display:flex;align-items:center;gap:22px;flex:none;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.2);color:#fff;white-space:nowrap}
+/* The logo file has a wide white border and the name below; only the mark is shown. */
+.tv-headline .tv-logo{flex:none;width:121px;height:64px;border-radius:8px;background:#fff url(/branding/northern-fashions-logo.jpg) 50% 34%/196% auto no-repeat}
+.tv-stage .tv-headline h1{margin:0;color:#fff;font-size:44px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
+.tv-stage .tv-headline p{margin:0;padding-left:22px;border-left:3px solid #6cc04a;color:#dbeafe;font-size:34px;font-weight:600;line-height:1.2}
+.tv-headline time{margin-left:auto;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}

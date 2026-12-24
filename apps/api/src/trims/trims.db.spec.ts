@@ -178,3 +178,14 @@ test('a store that starts later gets the lists that are waiting', { skip }, asyn
   const r = await send({ kind: 'RESTORE', jobs: [job('J7', { jobNo: `${row.jobNo} 1st`, buyer: 'X', checklistStatus: 'ACCEPTED' }, [item({ id: 'M', itemName: 'Main Label', receivedQty: 7 })])] });
   assert.deepEqual(r.jobs.map((j) => [j.id, j.checklistStatus, j.items.map((i) => [i.id, i.itemName, i.receivedQty])]), [['J7', 'PENDING_REVIEW', [['M', 'Main label - Woven 2 cm', 7]]]]);
 });
+
+test('an issue keeps the receipt it was taken from', { skip }, async () => {
+  const stock = (receivedQty, deliveredQty) => job('J20', { checklistStatus: 'ACCEPTED' }, [item({ receivedQty, deliveredQty })]);
+  rev = (await api.changes('0', store())).revision;
+  await send({ jobs: [stock(0, 0)] });
+  const receipt = move(stock(5, 0), 'RECEIVE', 5), slip = pass(stock(5, 5), 5), [line] = slip.movements;
+  await send({ jobs: [stock(5, 0)], movements: [receipt] });
+  const seen = rev;
+  await send({ jobs: [stock(5, 5)], ...slip, movements: [{ ...line, qty: -2, lotId: receipt.id }, { ...line, id: `${line.id}b`, qty: -3 }] });
+  assert.deepEqual((await api.changes(String(seen), store())).movements.map((m) => [m.qty, m.lotId ?? null]).sort((a, b) => b[0] - a[0]), [[-2, receipt.id], [-3, null]]);
+});

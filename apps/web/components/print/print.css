@@ -1,0 +1,76 @@
+/* Pages to print. The id-weight selectors beat the night-mode colours: a print is always black on white. */
+.nf-print{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9500;display:flex;flex-direction:column;background:#64748b;outline:0}
+.nf-print.is-now{opacity:0;pointer-events:none}
+.nf-print-bar{display:flex;align-items:center;gap:var(--sp-2);flex:none;padding:10px 16px;border-bottom:1px solid var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink)}
+.nf-print-bar h2{flex:1;margin:0;font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--nos-ink)}
+.nf-print-bar select{height:36px;padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit}
+.nf-print-close{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);cursor:pointer}
+.nf-print-pages{flex:1;min-height:0;overflow:auto;padding:20px}
+.nf-sheet{box-sizing:border-box;width:var(--paper-w);min-height:var(--paper-h);margin:0 auto 20px;padding:var(--paper-m);font-family:Arial,Helvetica,sans-serif;font-size:10pt;line-height:1.3;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.nf-sheet:not(#_):not(#_),.nf-sheet *:not(#_):not(#_){background:#fff!important;border-color:#000!important;color:#000!important;-webkit-text-fill-color:#000!important}
+.nf-sheet-head{display:flex;align-items:center;gap:4mm;padding-bottom:2.5mm;border-bottom:.5mm solid #000}
+.nf-sheet-head>div{flex:1;min-width:0}
+.nf-sheet-head strong{display:block;font-size:14pt;font-weight:700}
+.nf-sheet-head h1{margin:.5mm 0 0;font-size:12pt;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+.nf-sheet-head h1 small{margin-left:3mm;font-size:10pt;text-transform:none;letter-spacing:0}
+.nf-sheet-head dl{margin:0;font-size:8.5pt}
+.nf-sheet-head dl div{display:flex;justify-content:flex-end;gap:2mm}
+.nf-sheet-head dt::after{content:':'}
+.nf-sheet-head dd{margin:0;font-weight:700;white-space:nowrap}
+/* The logo file has a wide white border and the name below; only the mark is shown. */
+.nf-logo{position:relative;flex:none;overflow:hidden;width:23mm;height:12.2mm}
+.nf-logo img{position:absolute;left:-11.3mm;top:-5.4mm;width:45.1mm;max-width:none;height:auto}
+.nf-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:3mm 0;border:1px solid #000;border-width:1px 0 0 1px}
+.nf-facts div{padding:1mm 2mm;border:1px solid #000;border-width:0 1px 1px 0}
+.nf-facts div.is-wide,.nf-facts div:has(>dd.is-wide){grid-column:span 2}
+.nf-facts dt{font-size:7.5pt}
+.nf-facts dd{margin:0;font-weight:700;overflow-wrap:anywhere;white-space:pre-wrap}
+.nf-sheet table{width:100%;margin:3mm 0 0;border-collapse:collapse;font-size:9pt}
+.nf-sheet thead{display:table-header-group}
+.nf-sheet tr{break-inside:avoid;page-break-inside:avoid}
+.nf-sheet th,.nf-sheet td{padding:1.2mm 1.6mm;border:1px solid #000;text-align:left;vertical-align:top;overflow-wrap:break-word}
+.nf-sheet th{font-weight:700}
+.nf-sheet .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow-wrap:normal}
+.nf-sheet .nw{white-space:nowrap}
+.nf-sheet .wrap{overflow-wrap:anywhere}
+.nf-sheet .is-blank td{height:6.5mm}
+.nf-signs{display:flex;justify-content:space-between;gap:8mm;margin-top:18mm;break-inside:avoid}
+.nf-signs span{min-width:32mm;padding-top:1mm;border-top:1px solid #000;font-size:9pt;text-align:center}
+.is-A5 .nf-sheet{font-size:9pt}
+.is-A5 .nf-sheet table{font-size:8pt}
+.is-A6 .nf-sheet,.is-sticker .nf-sheet{font-size:7.5pt}
+.is-A6 .nf-sheet table,.is-sticker .nf-sheet table{margin-top:2mm;font-size:6.8pt}
+.is-A6 .nf-sheet th,.is-A6 .nf-sheet td,.is-sticker .nf-sheet th,.is-sticker .nf-sheet td{padding:.6mm .9mm}
+.is-A6 .nf-sheet-head,.is-sticker .nf-sheet-head{gap:2mm;padding-bottom:1.2mm;border-bottom-width:.35mm}
+.is-A6 .nf-logo,.is-sticker .nf-logo{display:none}
+.is-A6 .nf-sheet-head strong,.is-sticker .nf-sheet-head strong{font-size:10pt}
+.is-A6 .nf-sheet-head h1,.is-sticker .nf-sheet-head h1{font-size:8.5pt}
+.is-A6 .nf-sheet-head dl,.is-sticker .nf-sheet-head dl{font-size:6.3pt}
+.is-A6 .nf-facts,.is-sticker .nf-facts{margin:1.5mm 0}
+.is-A6 .nf-facts div,.is-sticker .nf-facts div{padding:.5mm 1mm}
+.is-A6 .nf-facts dt,.is-sticker .nf-facts dt{font-size:5.8pt}
+.is-A6 .nf-signs{margin-top:9mm}
+.is-A6 .is-blank td{height:5mm}
+.is-sticker .nf-sheet{height:var(--paper-h);overflow:hidden}
+.is-S50 .nf-sheet-head strong{font-size:8.5pt;white-space:nowrap}
+.is-S50 .nf-sheet-head h1{font-size:7pt}
+.is-S50 .nf-sheet-head dl{font-size:5.6pt}
+@media screen and (max-width:760px){
+  .nf-print-bar h2{font-size:var(--fs-md)}
+  .nf-print-bar select{min-width:0;max-width:130px}
+  .nf-print-pages{padding:10px}
+  .nf-sheet{zoom:.45}
+  .is-A4L .nf-sheet{zoom:.32}
+  .is-A5 .nf-sheet{zoom:.64}
+  .is-A6 .nf-sheet,.is-sticker .nf-sheet{zoom:.9}
+}
+@media print{
+  html,body.nf-printing{height:auto!important;margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important}
+  body.nf-printing::before,body.nf-printing::after{display:none!important}
+  body.nf-printing>*:not(.nf-print){display:none!important}
+  .nf-print,.nf-print-pages{position:static;display:block;overflow:visible;padding:0;background:#fff!important;opacity:1!important}
+  .nf-print-bar{display:none!important}
+  .nf-sheet{width:auto;min-height:0;margin:0;padding:0 .4mm;box-shadow:none}
+  .nf-sheet+.nf-sheet{break-before:page;page-break-before:always}
+  .is-sticker .nf-sheet{height:calc(var(--paper-h) - 2*var(--paper-m) - .5mm)}
+}
