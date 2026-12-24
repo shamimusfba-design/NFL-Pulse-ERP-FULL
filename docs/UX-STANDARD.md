@@ -5,7 +5,7 @@ Owner-approved rules (Nov 2026). Every new or corrected page must follow them. R
 Requirements" document.
 
 ## Header & navigation
-- One compact header on every page: page title only (no eyebrow / descriptive line), job search, user, Day/Night.
+- One compact header on every page: "Northern Fashions Ltd. › Section" on one small line, then the page name (no other descriptive line), job search, user, Day/Night. TV screens show the same line. Code: `components/PagePath.tsx`.
   The header and the module sub-menu scroll away; they are not frozen.
 - One hamburger menu only (in the header). The sidebar has no menu button of its own.
 - Dashboard pages: the page's section buttons stay frozen while scrolling, highlight left→right with the current
