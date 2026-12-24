@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import PrintHead from '../../../../components/print/PrintHead';
+import '../../../../components/print/paper.css';
 import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 

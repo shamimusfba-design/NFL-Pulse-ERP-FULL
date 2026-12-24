@@ -3,6 +3,7 @@ import { useParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import type { TechJob } from '../../../../components/technical/TechPanel';
 import PrintHead from '../../../../components/print/PrintHead';
+import '../../../../components/print/paper.css';
 import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 import { fmtDate, fmtNum } from '../../../../lib/format';

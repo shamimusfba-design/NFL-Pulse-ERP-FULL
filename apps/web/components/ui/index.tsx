@@ -35,22 +35,24 @@ export function KpiCard({ label, value, unit, sub, tone, delta, deltaDirection, 
   }, [series]);
   return (
     <div
-      className="nos-card nos-kpi"
+      className="nos-kpi"
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter') e.currentTarget.click(); } : undefined}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       data-tone={tone}
-      style={onClick || onDoubleClick ? { cursor: 'pointer' } : undefined}
     >
       <span className="nos-kpi-l">{label}</span>
       <span className="nos-kpi-v">{value}{unit ? <span className="u">{unit}</span> : null}</span>
-      <span className="nos-kpi-f">
+      {(delta || sub || points) && <span className="nos-kpi-f">
         <span className={dir === 'up' ? 'nos-up' : dir === 'down' ? 'nos-down' : 'nos-flat'}>{delta ?? sub ?? ''}</span>
         {points && (
           <svg width="80" height="24" viewBox="0 0 80 24" aria-hidden="true">
             <polyline points={points} fill="none" stroke={colour} strokeWidth="1.6" />
           </svg>
         )}
-      </span>
+      </span>}
     </div>
   );
 }
@@ -142,43 +144,4 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 export { default as DataGrid } from './DataGrid';
 export type { GridColumn, GridFold, DataGridProps, Align } from './DataGrid';
-export { default as RecordPanel } from './RecordPanel';
-export type { Field, RecordSection, RecordHistoryEntry, RecordPanelProps } from './RecordPanel';
-export {
-  CrossFilterProvider,
-  useCrossFilter,
-  CrossFilterChips,
-  SlicerBar,
-  getDefaultSlicerState,
-  DrillPopup,
-  useChartDrillGesture,
-  ChartBox,
-  NOS_CHART_COLORS,
-  ActiveFiltersBar,
-  CrossFilterBar,
-  rechartsClick,
-  rechartsChartClick,
-} from './DashboardKit';
-export type {
-  CrossFilterItem,
-  SlicerState,
-  SlicerBarProps,
-  DrillBreakdownDimension,
-  DrillDatum,
-  DrillPopupTarget,
-  DrillTarget,
-  DrillBreakdown,
-  DrillChartKind,
-  DrillColour,
-  DrillSlice,
-  DrillJobRow,
-  DrillSourceFilter,
-  DrillPopupSpec,
-} from './DashboardKit';
-export { default as SectionNav } from './SectionNav';
-export type { SectionNavItem, SectionNavProps } from './SectionNav';
-export { DataImportModal } from './DataImportModal';
-export type { DataImportModalProps } from './DataImportModal';
-export { EditableSheetGrid } from './EditableSheetGrid';
-export type { SheetColumn, SheetColumnType, EditableSheetGridProps } from './EditableSheetGrid';
-
+export { default as FilterSelect } from './FilterSelect';

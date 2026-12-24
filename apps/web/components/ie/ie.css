@@ -1,6 +1,6 @@
 /* IE screens. The board uses the .tv-* classes of components/trims/tv-board.css and the line tiles of components/quality/quality.css. */
-.ie-tv .qc-line dl{display:flex;justify-content:space-between;gap:6px;margin:0;font-size:12.5px;color:#cbd5e1}
-.ie-tv .qc-line dl b{color:#fff;font-variant-numeric:tabular-nums}
+.ie-tv .qc-line dl{display:flex;justify-content:space-between;gap:6px;margin:0;font-size:12.5px;color:var(--tv-ink-2)}
+.ie-tv .qc-line dl b{color:var(--tv-ink);font-variant-numeric:tabular-nums}
 .ie-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3)}
 .ie-jobs{display:grid;gap:10px}
 .ie-job{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm)}

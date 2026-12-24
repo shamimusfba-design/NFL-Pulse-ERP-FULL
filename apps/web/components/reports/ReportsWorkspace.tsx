@@ -8,7 +8,7 @@ import { byDayBuyer, Cut, cutRows, isCut, NO_CUT, picks, QualityRow, qualitySum,
 import { Kpis, LoadError, Tabs, Text, Tools } from '../fabric/kit';
 import { PROCESS, PROCESSES, todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable } from '../ui';
+import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 import { AMBER, BLUE, Chart, GREEN, RED, sumBy } from './charts';
@@ -33,7 +33,7 @@ export default function ReportsWorkspace({ report = 'production', title = 'Repor
   useEffect(() => { load(); }, [load]);
   // The production report has no jobs, so the search word stays for the other two.
   const all = data?.tab === tab ? data.rows : null, used = useMemo(() => (tab === 'production' ? { ...cut, q: '' } : cut), [tab, cut]), rows = useMemo(() => cutRows(all || NONE, used), [all, used]);
-  const pick = (key: 'buyer' | 'mr', label: string, any: string) => <select aria-label={label} className={`fl-input ${cut[key] ? 'is-on' : ''}`} value={cut[key]} onChange={(e) => setCut({ ...cut, [key]: e.target.value })}><option value="">{any}</option>{picks(all || NONE, used, key).map((v) => <option key={v}>{v}</option>)}</select>;
+  const pick = (key: 'buyer' | 'mr', label: string, any: string) => <FilterSelect aria-label={label} value={cut[key]} onChange={(e) => setCut({ ...cut, [key]: e.target.value })}><option value="">{any}</option>{picks(all || NONE, used, key).map((v) => <option key={v}>{v}</option>)}</FilterSelect>;
   return (
     <Shell title={title}>
       <div className="fl-page">

@@ -6,14 +6,14 @@ import { byDay, bySewingLine, byTable, CuttingData, daysSince, fabricUse, Flow, 
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
-import { Kpis, LoadError, Pick, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { Kpis, LoadError, PickList, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
 import { DESKS, EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import CuttingBoard from './CuttingBoard';
 import JobPanel from './JobPanel';
 import { AutoPanel, colour, Kind, pe, PlanBoard, PlanPanel, PlanTarget, PP, shift } from './PlanBoard';
@@ -68,8 +68,8 @@ function Workspace({ start }: { start: CuttingTab }) {
   const names = useMemo(() => new Map(data?.sewing.map((l) => [l.key, l.line])), [data]);
   // Every line on the board can be chosen, also one that has no open job yet.
   const pool = useMemo<Filterable[]>(() => [...(all ? [...all.jobs, ...all.plan, ...all.flow] : []), ...(data?.sewing || []).map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line }))], [all, data]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
-  const filters = <>{tab !== 'plan' && <Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
 
   return (

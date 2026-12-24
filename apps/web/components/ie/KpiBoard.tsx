@@ -4,7 +4,7 @@ import history from '../../data/factory-kpi-master.json';
 import { api } from '../../lib/api';
 import { KPI_DEPARTMENTS, KPI_METRICS_BY_DEPARTMENT, KpiMetricDefinition } from '../../lib/factoryKpiMaster';
 import { fmtNum } from '../../lib/format';
-import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Text, Tools } from '../fabric/kit';
+import { Facts, Field, LoadError, N, Num, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, SkeletonTable, ToastProvider, useToast } from '../ui';
@@ -36,7 +36,7 @@ function Board() {
   const total = (d: KpiMetricDefinition) => { const v = MONTHS.flatMap((_, i) => { const c = cells.get(d, i + 1); return c ? [c.value] : []; }); return v.length ? v.reduce((a, x) => a + x, 0) / (SUM.has(d.unit) && !/productivity/i.test(d.particular) ? 1 : v.length) : null; };
   return (
     <div className="fl-page">
-      <Tools><Pick aria-label="Year" value={String(year)} onText={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map(String)} /><div className="fl-seg" style={{ flexWrap: 'wrap' }}><button type="button" aria-pressed={!section} onClick={() => setSection('')}>All</button>{KPI_DEPARTMENTS.map((d) => <button type="button" key={d} aria-pressed={section === d} onClick={() => setSection(d)}>{d}</button>)}</div></Tools>
+      <Tools><PickList aria-label="Year" value={String(year)} onText={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map(String)} /><div className="fl-seg" style={{ flexWrap: 'wrap' }}><button type="button" aria-pressed={!section} onClick={() => setSection('')}>All</button>{KPI_DEPARTMENTS.map((d) => <button type="button" key={d} aria-pressed={section === d} onClick={() => setSection(d)}>{d}</button>)}</div></Tools>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={10} /> : <div className="ie-scroll"><table className="ie-kpi">
         <thead><tr><th>KPI</th><th>Target</th>{MONTHS.map((m) => <th key={m}>{m[0].toUpperCase() + m.slice(1)}</th>)}<th>Year</th></tr></thead>

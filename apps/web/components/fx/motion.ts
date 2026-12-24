@@ -1,14 +1,14 @@
 // NOS chart & card motion standard — single source of truth.
 // Every chart, KPI number and card in the app takes its timing from here (and from the
-// matching --fx-* variables in globals.css). Change it once, the whole app follows.
+// matching --fx-* variables in components/fx/fx.css). Change it once, the whole app follows.
 
 export const FX = {
   /** Main chart draw / grow duration (ms) */
-  duration: 1100,
+  duration: 600,
   /** Delay between sibling elements, e.g. bars / donut segments (ms) */
-  stagger: 70,
+  stagger: 40,
   /** Count-up duration for KPI numbers (ms) */
-  countDuration: 1200,
+  countDuration: 500,
   /** CSS easing used by Recharts animations */
   easing: 'ease-out' as const,
   /** Fraction of the chart that must be visible before it plays */

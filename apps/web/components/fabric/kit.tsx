@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { Alert, Badge, Button } from '../ui';
+import { Alert, Badge, Button, FilterSelect } from '../ui';
 import '../production/production.css';
 import './fabric.css';
 
@@ -33,6 +33,10 @@ export function Text({ onText, className = '', ...p }: InputProps) { return <inp
 export function Num(p: InputProps) { return <Text type="number" min={0} step="any" inputMode="decimal" {...p} />; }
 export function Pick({ value, onText, options, empty, ...p }: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & { onText: (v: string) => void; options: (string | [string, string])[]; empty?: string }) {
   return <select {...p} className="fl-input" value={value} onChange={(e) => onText(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</select>;
+}
+/** The same list for the bar above a page: it looks and works like every other filter. */
+export function PickList({ value, onText, options, empty, 'aria-label': label }: { value: string; onText: (v: string) => void; options: (string | [string, string])[]; empty?: string; 'aria-label': string }) {
+  return <FilterSelect aria-label={label} value={value} onChange={(e) => onText(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect>;
 }
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   return <dl className="fb-facts fl-wide">{rows.filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;

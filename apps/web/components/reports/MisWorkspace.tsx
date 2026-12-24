@@ -10,7 +10,7 @@ import { sum } from '../../lib/yarn';
 import { LoadError, Tabs, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, DataGrid, SkeletonTable } from '../ui';
+import { Badge, DataGrid, FilterSelect, SkeletonTable } from '../ui';
 import { Board, CardT, FilterBar, SideLine, SideList, tone } from '../yarnknit/shared';
 import './mis.css';
 
@@ -25,7 +25,7 @@ export default function MisWorkspace() {
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
   // The shared filter bar: "floor" is the section here and "line" is the state.
   const pick = useMemo(() => ({ ...NO_PICK, section: filter.floor, state: filter.line as State | '', q: filter.q }), [filter]), desks = useMemo(() => cutDesks(data?.desks || [], pick), [data, pick]), people = useMemo(() => cutPeople(data?.people || [], data?.desks || [], pick), [data, pick]);
-  const select = (key: 'floor' | 'line', label: string, any: string, options: [string, string][]) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select>;
+  const select = (key: 'floor' | 'line', label: string, any: string, options: [string, string][]) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</FilterSelect>;
   const selects = <>{select('floor', 'Section', 'All sections', [...new Set((data?.desks || []).map((d) => d.section))].map((s) => [s, s]))}{select('line', 'Status', 'Every status', Object.entries(STATE_NAME))}</>;
   return (
     <Shell title="Entry Status">

@@ -8,7 +8,7 @@ import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, w
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import '../quality/quality.css';
 import './ie.css';
 
@@ -28,7 +28,7 @@ function Workspace() {
   const all = useMemo(() => (rows || []).map((r) => ({ ...r, lineId: r.line, lineName: r.line })), [rows]), found = useMemo(() => filterQuality(all, filter), [all, filter]), count = (s: Bulletin['status']) => found.filter((r) => r.status === s).length;
   const shown = tab === 'open' ? found.filter((r) => r.status !== 'RELEASED') : tab === 'released' ? found.filter((r) => r.status === 'RELEASED') : found;
   const soon = new Date(Date.parse(todayDhaka()) + 14 * 86400_000).toISOString().slice(0, 10), urgent = found.filter((r) => r.status !== 'RELEASED' && r.start && r.start <= soon && r.start >= todayDhaka(-30)).length;
-  const select = (key: 'week' | 'mr' | 'buyer' | 'line', label: string, none: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{none}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
+  const select = (key: 'week' | 'mr' | 'buyer' | 'line', label: string, none: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{none}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const done = (text: string) => { toast(text); setOpen(null); setExcel(false); load(); };
   const columns: GridColumn<Bulletin>[] = [
     { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'status', header: 'Bulletin', width: 135, value: (r) => statusText(STATUS, r.status), render: (r) => <Status map={STATUS} value={r.status} /> }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 150, value: (r) => r.item || '' },

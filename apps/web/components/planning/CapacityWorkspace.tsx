@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { CapacityData, cells, Head, loadPct, loadTone, slotDays } from '../../lib/planning';
-import { Field, Kpis, LoadError, Pick, post, SidePanel, Text, Tools } from '../fabric/kit';
+import { Field, Kpis, LoadError, Pick, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
 import Shell from '../Shell';
 import { Button, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { jobText, percentText, useJobFilter } from './parts';
@@ -27,7 +27,7 @@ function Workspace() {
   return (
     <div className="fl-page">
       <Tools>
-        <Button aria-label="Earlier" onClick={() => setFrom(addMonth(from, -Number(months)))}>←</Button><Text type="month" aria-label="From month" value={from} onText={(v) => /^\d{4}-\d{2}$/.test(v) && setFrom(v)} style={{ width: 160 }} /><Pick aria-label="Months" value={months} onText={setMonths} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months']]} /><Button aria-label="Later" onClick={() => setFrom(addMonth(from, Number(months)))}>→</Button>
+        <Button aria-label="Earlier" onClick={() => setFrom(addMonth(from, -Number(months)))}>←</Button><Text type="month" aria-label="From month" value={from} onText={(v) => /^\d{4}-\d{2}$/.test(v) && setFrom(v)} style={{ width: 160 }} /><PickList aria-label="Months" value={months} onText={setMonths} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months']]} /><Button aria-label="Later" onClick={() => setFrom(addMonth(from, Number(months)))}>→</Button>
         <span className="spacer" />{data?.can && <Button onClick={() => setSettings(true)}>Settings</Button>}
       </Tools>
       {f.bar()}

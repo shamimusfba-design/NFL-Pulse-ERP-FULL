@@ -7,13 +7,13 @@ import { addDays, Breakdown, breakReport, By, Change, changes, cutMachines, isOp
 import { monthName } from '../../lib/merch';
 import { choices, isFiltered, QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
-import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
+import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import '../management/management.css';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar } from '../yarnknit/shared';
 import MachineBoard, { HINT } from './MachineBoard';
 import { ImportPanel, RepairPanel, ReportPanel, stamp, TypePanel } from './MachinePanels';
@@ -31,7 +31,7 @@ function Workspace() {
   const all = useMemo(() => (data ? typeRows(data, today) : []), [data, today]), shown = useMemo(() => (data ? cutMachines(data, all, filter) : { types: [], plans: [], breakdowns: [] }), [data, all, filter]), moves = useMemo(() => changes(data?.plans || [], today).filter((m) => shown.plans.some((p) => p.styleId === m.id)), [data, shown, today]);
   const pool = useMemo(() => [...all.map((t) => ({ buyer: t.factory, lineId: t.name, lineName: t.name })), ...(data?.plans || []).flatMap((p) => p.machines.map((m) => { const name = all.find((t) => t.row === `${p.factory}|${m.key}`)?.name; return { buyer: p.factory, floor: p.floor, lineId: name, lineName: name }; })), ...(data?.breakdowns || []).map((b) => ({ buyer: b.factory, floor: b.floor, lineId: b.type, lineName: b.type }))], [all, data]);
   if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const plain = { ...filter, q: '' }, select = (key: 'buyer' | 'floor' | 'line', label: string, any: string) => { const l = choices(pool, plain, key); return l.length < 2 && !filter[key] ? null : <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v}>{v}</option>)}</select>; };
+  const plain = { ...filter, q: '' }, select = (key: 'buyer' | 'floor' | 'line', label: string, any: string) => { const l = choices(pool, plain, key); return l.length < 2 && !filter[key] ? null : <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v}>{v}</option>)}</FilterSelect>; };
   const selects = <>{select('buyer', 'Factory', 'All factories')}{select('floor', 'Floor', 'All floors')}{select('line', 'Machine type', 'All machines')}</>, close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, p = { data, onClose: close, onDone: done };
   return (
     <div className="fl-page">
@@ -86,7 +86,7 @@ function ReportTab({ rows, today }: { rows: Breakdown[]; today: string }) {
   const time = (key: 'wait' | 'repair', header: string) => ({ key, header, width: 130, numeric: true, value: (r: Report) => r[key], render: (r: Report) => (r[key] === null ? '' : spent(r[key])) }), n = (key: 'count' | 'open' | 'stop' | 'lost', header: string, width: number) => ({ key, header, width, numeric: true, total: true, value: (r: Report) => r[key], render: (r: Report) => fmtNum(r[key]) });
   return <>
     <Kpis items={[{ label: 'Breakdowns', value: t.count, unit: `${fmtNum(t.open)} open`, tone: 'red' }, { label: 'Waiting', value: spent(t.wait), unit: 'on average', tone: 'amber' }, { label: 'Repair', value: spent(t.repair), unit: 'on average', tone: 'blue' }, { label: 'Lines stopped', value: t.stop, unit: 'min', tone: 'red' }, { label: 'Lost time', value: Math.round(t.lost / 60), unit: 'person hours', tone: 'red' }]} />
-    <Tools><Tabs value={by} onChange={setBy} items={(Object.keys(NAME) as By[]).map((b) => [b, NAME[b]])} /><span className="spacer" /><Pick aria-label="Period" value={days} onText={setDays} options={[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 180 days']]} /></Tools>
+    <Tools><Tabs value={by} onChange={setBy} items={(Object.keys(NAME) as By[]).map((b) => [b, NAME[b]])} /><span className="spacer" /><PickList aria-label="Period" value={days} onText={setDays} options={[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 180 days']]} /></Tools>
     <div className="mg-two"><Chart title={`Breakdowns by ${NAME[by].toLowerCase()}`} rows={chart} k="count" color="#dc2626" unit="breakdowns" /><Chart title="Lines stopped (min)" rows={chart} k="stop" color="#d97706" unit="min" /></div>
     <DataGrid storageKey={`machine-report-${by}`} exportName={`breakdowns-by-${by}`} rows={list} rowKey={(r) => r.id} emptyText="No breakdown in this period" columns={[{ key: 'name', header: NAME[by], width: 200, value: nameOf }, n('count', 'Breakdowns', 110), n('open', 'Open', 80), time('wait', 'Average waiting'), time('repair', 'Average repair'), n('stop', 'Line stopped, min', 140), n('lost', 'Lost minutes', 120)]} />
   </>;

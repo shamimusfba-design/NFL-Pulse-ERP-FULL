@@ -10,9 +10,10 @@
  * The page keeps ONE vertical scroll: the grid never puts the table in its own
  * scroll box, so rows are never half cut and no empty space is left underneath.
  */
+import { Bookmark, ChevronDown, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import './datagrid.css';
 
 export type Align = 'left' | 'right' | 'center';
@@ -92,6 +93,11 @@ const num = (v: unknown): number => {
 const DEFAULT_COL_W = 130;
 const WINDOW_FROM = 150;   // below this, draw every row
 const OVERSCAN = 12;       // rows kept ready above and below the screen
+/** 42480 → "42,480"; 3.5942 → "3.59". Text and codes stay as they are. */
+const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): string => {
+  if (!c.numeric || !/^-?\d+(\.\d+)?$/.test(txt(v))) return txt(v);
+  return Number(v).toLocaleString('en-US', { maximumFractionDigits: c.decimals ?? 2 });
+};
 const fmtN = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function DataGrid<T>({
@@ -107,6 +113,7 @@ export function DataGrid<T>({
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(columns.filter(c => c.hiddenByDefault).map(c => c.key)));
   const [density, setDensity] = useState<'compact' | 'comfortable'>('comfortable');
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
@@ -226,7 +233,7 @@ export function DataGrid<T>({
   const allOpen = Boolean(folds?.size) && [...folds!.keys()].every(isOpen);
 
   /* ---- only draw the rows on screen: 5,000-row tables stay instant ---- */
-  const rowH = density === 'compact' ? 25 : 31;
+  const rowH = density === 'compact' ? 27 : 34;
   const [printing, setPrinting] = useState(false);
   const windowed = !groupBy && !printing && lines.length > WINDOW_FROM;
 
@@ -273,14 +280,14 @@ export function DataGrid<T>({
   const syncFromTable = () => { if (scrollerRef.current && proxyRef.current) proxyRef.current.scrollLeft = scrollerRef.current.scrollLeft; };
 
   useEffect(() => {
-    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest('.nos-dg-menu,.nos-dg-fbtn')) setOpenMenu(null); };
+    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest('.nos-dg-menu,.nos-dg-fbtn,.nos-dg-tool')) setOpenMenu(null); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenu(null); };
     document.addEventListener('click', close); document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', esc); };
   }, []);
 
-  /* ---- left offset for frozen columns ---- */
-  const colW = useCallback((c: GridColumn<T>) => c.width ?? DEFAULT_COL_W, []);
+  /* ---- widths (a header is never cut) and the left offset of frozen columns ---- */
+  const colW = useCallback((c: GridColumn<T>) => Math.max(c.width ?? DEFAULT_COL_W, Math.round(c.header.length * 7.4) + (c.filterable === false ? 22 : 40)), []);
   const leftOffsets = useMemo(() => {
     const offs: number[] = []; let acc = selectable ? 36 : 0;
     visibleCols.forEach((c, i) => { offs[i] = acc; if (i < frozenColumns) acc += colW(c); });
@@ -296,7 +303,7 @@ export function DataGrid<T>({
   const exportCsv = () => {
     const head = visibleCols.map(c => `"${c.header}"`).join(',');
     const body = sorted.map(r => visibleCols.map(c => `"${txt(valueOf(c, r)).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([`${head}\n${body}`], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([`\ufeff${head}\n${body}`], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `${exportName}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
@@ -329,12 +336,11 @@ export function DataGrid<T>({
         <Link
           href={`/jobs?q=${encodeURIComponent(txt(valueOf(c, r)))}`}
           onClick={e => e.stopPropagation()}
-          style={{ color: '#0284C7', fontWeight: 700, textDecoration: 'none' }}
-          className="nos-dg-joblink hover:underline"
+          className="nos-dg-joblink"
         >
           {txt(valueOf(c, r))}
         </Link>
-      ) : txt(valueOf(c, r))}
+      ) : shownValue(c, valueOf(c, r))}
     </td>
   ));
 
@@ -352,7 +358,7 @@ export function DataGrid<T>({
               onClick={e => { e.stopPropagation(); setUnfolded(u => { const n = new Set(u); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}
             >{isOpen(k) ? '▾' : '▸'}</button>
           )}
-          {fold!.cells?.[c.key] ? fold!.cells[c.key](inside) : fold!.once.includes(c.key) ? (c.render ? c.render(inside[0]) : txt(valueOf(c, inside[0]))) : null}
+          {fold!.cells?.[c.key] ? fold!.cells[c.key](inside) : fold!.once.includes(c.key) ? (c.render ? c.render(inside[0]) : shownValue(c, valueOf(c, inside[0]))) : null}
         </td>
       ))}
     </tr>
@@ -374,23 +380,25 @@ export function DataGrid<T>({
 
   return (
     <div className="nos-dg" data-nos>
-      {/* toolbar: filters chips, group by, columns, density, views, export */}
+      {/* toolbar: what is shown, then group by, columns, row height, views, export */}
       <div className="nos-dg-bar">
         {toolbarLeft}
-        <label className="nos-dg-ctl">
-          Group by
-          <select value={groupBy ?? ''} onChange={e => setGroupBy(e.target.value || null)}>
-            <option value="">None</option>
-            {columns.filter(c => !c.numeric && c.key !== fold?.arrow).map(c => <option key={c.key} value={c.key}>{c.header}</option>)}
-          </select>
-        </label>
-
+        <span className="nos-dg-count">{folds && `${fmtN(folds.size)} ${fold!.name} · `}{sorted.length === rows.length ? `${fmtN(rows.length)} rows` : `${fmtN(sorted.length)} of ${fmtN(rows.length)} rows`}</span>
+        <span className="spacer" />
         <div className="nos-dg-menu-wrap">
-          <button type="button" className="nos-btn nos-btn-secondary nos-btn-sm nos-dg-fbtn" onClick={() => setOpenMenu(openMenu === '__cols' ? null : '__cols')}>
-            Columns ({visibleCols.length}/{columns.length})
-          </button>
+          <button type="button" className={`nos-dg-tool ${groupBy ? 'is-on' : ''}`} aria-expanded={openMenu === '__group'} title="Group rows" aria-label="Group rows" onClick={() => setOpenMenu(openMenu === '__group' ? null : '__group')}><Group size={16} aria-hidden /><span>{groupBy ? columns.find(c => c.key === groupBy)?.header : 'Group'}</span></button>
+          {openMenu === '__group' && (
+            <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
+              {[{ key: '', header: 'No groups' }, ...columns.filter(c => !c.numeric && c.key !== fold?.arrow)].map(c => (
+                <label key={c.key} className="nos-dg-opt"><input type="radio" name="nos-dg-group" checked={(groupBy ?? '') === c.key} onChange={() => { setGroupBy(c.key || null); setOpenMenu(null); }} /><span>{c.header}</span></label>
+              ))}
+            </div></div>
+          )}
+        </div>
+        <div className="nos-dg-menu-wrap">
+          <button type="button" className={`nos-dg-tool ${visibleCols.length < columns.length ? 'is-on' : ''}`} aria-expanded={openMenu === '__cols'} title="Choose columns" aria-label="Choose columns" onClick={() => setOpenMenu(openMenu === '__cols' ? null : '__cols')}><Columns3 size={16} aria-hidden /><span>Columns</span></button>
           {openMenu === '__cols' && (
-            <div className="nos-dg-menu">
+            <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
               {columns.map(c => (
                 <label key={c.key} className="nos-dg-opt">
                   <input
@@ -405,23 +413,13 @@ export function DataGrid<T>({
                   <span>{c.header}</span>
                 </label>
               ))}
-            </div>
+            </div></div>
           )}
         </div>
-
-        <label className="nos-dg-ctl">
-          Rows
-          <select value={density} onChange={e => { const d = e.target.value as 'compact' | 'comfortable'; setDensity(d); persist({ density: d }); }}>
-            <option value="comfortable">Comfortable</option>
-            <option value="compact">Compact</option>
-          </select>
-        </label>
-
+        <button type="button" className="nos-dg-tool" title={density === 'compact' ? 'Taller rows' : 'Shorter rows'} aria-label={density === 'compact' ? 'Taller rows' : 'Shorter rows'} onClick={() => { const d = density === 'compact' ? 'comfortable' : 'compact'; setDensity(d); persist({ density: d }); }}>{density === 'compact' ? <Rows3 size={16} aria-hidden /> : <Rows4 size={16} aria-hidden />}</button>
         {storageKey && (
           <div className="nos-dg-menu-wrap">
-            <button type="button" className="nos-btn nos-btn-secondary nos-btn-sm nos-dg-fbtn" onClick={() => setOpenMenu(openMenu === '__views' ? null : '__views')}>
-              Views{views.length ? ` (${views.length})` : ''}
-            </button>
+            <button type="button" className="nos-dg-tool" aria-expanded={openMenu === '__views'} title="Saved views" aria-label="Saved views" onClick={() => setOpenMenu(openMenu === '__views' ? null : '__views')}><Bookmark size={16} aria-hidden />{views.length > 0 && <span>{views.length}</span>}</button>
             {openMenu === '__views' && (
               <div className="nos-dg-menu">
                 {views.length === 0 && <div className="nos-dg-opt" style={{ color: 'var(--nos-ink-3)' }}>No saved views yet</div>}
@@ -439,10 +437,7 @@ export function DataGrid<T>({
             )}
           </div>
         )}
-
-        <span className="spacer" />
-        <span className="nos-dg-count">{folds && `${fmtN(folds.size)} ${fold!.name} · `}{fmtN(sorted.length)} of {fmtN(rows.length)} rows</span>
-        <button type="button" className="nos-btn nos-btn-secondary nos-btn-sm" onClick={exportCsv}>Export CSV</button>
+        <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>
       </div>
 
       {/* active filter chips */}
@@ -452,11 +447,11 @@ export function DataGrid<T>({
             const col = columns.find(c => c.key === k);
             return (
               <button key={k} type="button" className="nos-dg-chip" onClick={() => { const next = { ...filters }; delete next[k]; setFilters(next); }}>
-                {col?.header}: {f.picked.size === 1 ? [...f.picked][0] : `${f.picked.size} picked`} ✕
+                {col?.header}: {f.picked.size === 1 ? [...f.picked][0] : `${f.picked.size} picked`} <X size={12} aria-hidden />
               </button>
             );
           })}
-          {sort && <button type="button" className="nos-dg-chip" onClick={() => setSort(null)}>Sorted by {columns.find(c => c.key === sort.key)?.header} ✕</button>}
+          {sort && <button type="button" className="nos-dg-chip" onClick={() => setSort(null)}>Sorted by {columns.find(c => c.key === sort.key)?.header} <X size={12} aria-hidden /></button>}
           {activeChips.length > 0 && <button type="button" className="nos-dg-chip" onClick={() => setFilters({})}>Clear all</button>}
         </div>
       )}
@@ -514,22 +509,15 @@ export function DataGrid<T>({
                           className={`nos-dg-fbtn ${picked.size ? 'on' : ''}`}
                           aria-label={`Filter ${c.header}`}
                           title={picked.size ? `Filter active (${picked.size} selected) - click to change` : `Filter by ${c.header}`}
-                          onClick={e => { e.stopPropagation(); setOpenMenu(openMenu === c.key ? null : c.key); }}
+                          onClick={e => { e.stopPropagation(); setAnchor(e.currentTarget.closest('th')!.getBoundingClientRect()); setOpenMenu(openMenu === c.key ? null : c.key); }}
                         >
-                          {picked.size ? (
-                            <svg className="nos-dg-ficon" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z" />
-                            </svg>
-                          ) : (
-                            <svg className="nos-dg-ficon" viewBox="0 0 20 20" fill="currentColor">
-                              <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                            </svg>
-                          )}
+                          {picked.size ? <Filter size={12} fill="currentColor" aria-hidden /> : <ChevronDown size={14} aria-hidden />}
                         </button>
                       )}
                     </span>
-                    {openMenu === c.key && (
+                    {openMenu === c.key && anchor && (
                       <ColumnFilterMenu
+                        anchor={anchor}
                         header={c.header}
                         options={opts}
                         picked={picked}
@@ -653,7 +641,9 @@ export function DataGrid<T>({
 }
 
 /* ---------------- Excel-style column filter ---------------- */
-function ColumnFilterMenu({ header, options, picked, onApply, onSort }: {
+function ColumnFilterMenu({ anchor, header, options, picked, onApply, onSort }: {
+  /** the header cell the menu opens under */
+  anchor: DOMRect;
   header: string;
   options: [string, number][];
   picked: Set<string>;
@@ -668,8 +658,11 @@ function ColumnFilterMenu({ header, options, picked, onApply, onSort }: {
   );
   const allShownPicked = shown.length > 0 && shown.every(([v]) => local.has(v));
 
-  return (
-    <div className="nos-dg-menu nos-dg-filter" onClick={e => e.stopPropagation()}>
+  // As in Excel: with a search typed, only the values in sight are taken.
+  const apply = () => onApply(search ? new Set(shown.map(([v]) => v).filter(v => local.has(v))) : local);
+
+  return createPortal(
+    <div className="nos-dg-menu nos-dg-filter is-column" style={{ left: Math.max(8, Math.min(anchor.left, window.innerWidth - 268)), top: Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 350)) }} data-nos>
       <div className="nos-dg-sortrow">
         <button type="button" className="nos-dg-linkbtn" onClick={() => onSort('asc')}>Sort A → Z</button>
         <button type="button" className="nos-dg-linkbtn" onClick={() => onSort('desc')}>Z → A</button>
@@ -702,10 +695,9 @@ function ColumnFilterMenu({ header, options, picked, onApply, onSort }: {
       </div>
       <div className="nos-dg-actions">
         <button type="button" className="nos-btn nos-btn-quiet nos-btn-sm" onClick={() => onApply(new Set())}>Clear</button>
-        <button type="button" className="nos-btn nos-btn-primary nos-btn-sm" onClick={() => onApply(local)}>Apply</button>
+        <button type="button" className="nos-btn nos-btn-primary nos-btn-sm" onClick={apply}>Apply</button>
       </div>
-    </div>
-  );
+    </div>, document.body);
 }
 
 export default DataGrid;

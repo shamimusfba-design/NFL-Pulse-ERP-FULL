@@ -5,11 +5,11 @@ import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'rec
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, Tone, weekEnd } from '../../lib/quality';
-import { Facts, Field, Pick, post, SidePanel, Text } from '../fabric/kit';
+import { Facts, Field, PickList, post, SidePanel, Text } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import TvBoard from '../tv/TvBoard';
 import { todayDhaka } from '../production/floor';
-import { Button, Card } from '../ui';
+import { Button, Card, FilterSelect } from '../ui';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -27,7 +27,7 @@ export function usePeriod() {
   const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() });
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   return {
-    from, to, label: from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, pick: <Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />,
+    from, to, label: from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, pick: <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />,
     dates: period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>,
   };
 }
@@ -44,7 +44,7 @@ export function useDeskPeriod<T>(path: string, isReal: (d: any) => boolean) {
 type Key = 'week' | 'mr' | 'buyer' | 'floor' | 'line';
 const ANY: Record<Key, [string, string]> = { week: ['Shipment week', 'All shipment weeks'], mr: ['Merchandiser', 'All merchandisers'], buyer: ['Buyer', 'All buyers'], floor: ['', ''], line: ['', ''] };
 export function Selects({ pool, filter, setFilter, extra, week = ANY.week }: { /** name of the week list when it is not the shipment week */ week?: [string, string]; pool: Filterable[]; filter: QualityFilter; setFilter: (f: QualityFilter) => void; /** the lists that this page has besides week, merchandiser and buyer */ extra: ['floor' | 'line', string, string][] }) {
-  return <>{(['week', 'mr', 'buyer', ...extra.map((e) => e[0])] as Key[]).map((key) => { const own = extra.find((e) => e[0] === key), [label, any] = own ? [own[1], own[2]] : key === 'week' ? week : ANY[key]; return <select key={key} aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{key !== 'week' ? v : isWeek(v) ? `${fmtDate(v)} to ${fmtDate(weekEnd(v))}` : week === ANY.week ? 'No shipment date' : 'No date'}</option>)}</select>; })}</>;
+  return <>{(['week', 'mr', 'buyer', ...extra.map((e) => e[0])] as Key[]).map((key) => { const own = extra.find((e) => e[0] === key), [label, any] = own ? [own[1], own[2]] : key === 'week' ? week : ANY[key]; return <FilterSelect key={key} aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{key !== 'week' ? v : isWeek(v) ? `${fmtDate(v)} to ${fmtDate(weekEnd(v))}` : week === ANY.week ? 'No shipment date' : 'No date'}</option>)}</FilterSelect>; })}</>;
 }
 export function FilterBar({ filter, setFilter, hint, children, after }: { filter: QualityFilter; setFilter: (f: QualityFilter) => void; hint: string; children: React.ReactNode; after?: React.ReactNode }) {
   return <div className="qc-filter"><Text aria-label={`Search ${hint}`} placeholder={hint} className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{children}{after}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>;

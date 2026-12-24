@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { buyerName } from '../../lib/buyer';
 import { fmtDate } from '../../lib/format';
 import { todayDhaka } from '../production/floor';
-import { Button } from '../ui';
+import { Button, FilterSelect } from '../ui';
 import { Facts, Field, kg, LinePicker, N, newId, Num, Pick, SidePanel, Text, useDesk } from './kit';
 import { FabricFilter, filterOptions, LeftOver, Rack, shelfKeys, shelfName, StoreKind, suggestTake, Take, weekName } from './shelves';
 
@@ -13,7 +13,7 @@ export const storeRole = (kind: StoreKind) => (kind === 'greige' ? 'Greige Store
 
 export function FabricFilterBar({ rows, filter, setFilter, className }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void; className?: string }) {
   const o = useMemo(() => filterOptions(rows, filter), [rows, filter]);
-  const select = (key: 'week' | 'mr' | 'fabric' | 'buyer', label: string, all: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`${className || ''} ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{o[key].map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
+  const select = (key: 'week' | 'mr' | 'fabric' | 'buyer', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} className={className} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{o[key].map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   return <>{select('week', 'Shipment week', 'All shipment weeks', weekName)}{select('mr', 'Merchandiser', 'All merchandisers')}{select('fabric', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}</>;
 }
 

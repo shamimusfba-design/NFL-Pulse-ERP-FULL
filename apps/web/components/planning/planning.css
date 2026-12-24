@@ -2,7 +2,7 @@
 .pl-steps{display:flex;gap:2px;height:12px;min-width:90px}
 .pl-steps i{flex:1;max-width:14px;border-radius:2px;background:var(--nos-line-strong)}
 .pl-steps i.is-done{background:var(--nos-done)} .pl-steps i.is-mid{background:var(--nos-mid)} .pl-steps i.is-due{background:var(--nos-balance)}
-.tv-board .pl-steps{height:8px;margin-top:6px} .tv-board .pl-steps i{max-width:none;background:rgba(255,255,255,.16)}
+.tv-board .pl-steps{height:8px;margin-top:6px} .tv-board .pl-steps i{max-width:none;background:rgb(var(--tv-w)/.16)}
 .tv-board .pl-steps i.is-done{background:var(--tv-done)} .tv-board .pl-steps i.is-mid{background:var(--tv-mid)} .tv-board .pl-steps i.is-due{background:var(--tv-due)}
 .qc-tv .qc-line strong.pl-week{font-size:14px;white-space:nowrap} .qc-tv .qc-line strong.pl-week+em{font-size:17px}
 .fl-panel:has(.pl-ta){width:min(920px,100vw)}
@@ -40,9 +40,6 @@
 .pl-rows.is-caps>div{grid-template-columns:minmax(0,1fr) 110px 40px 80px}
 @media(max-width:1100px){.pl-cap{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.pl-rows.is-acts>div{grid-template-columns:1fr 1fr}.pl-rows>div{grid-template-columns:1fr 1fr}}
-.gantt-daily-grid{min-height:420px}
-.gantt-daily-grid .gantt-line-row.daily:nth-child(-n+5) .gantt-hover-card{top:52px!important;bottom:auto!important}
-.gantt-shell.gantt-daily-grid{min-width:0;max-width:100%}
 /* On a TV the tiles use the width of the screen. */
 @media(min-width:1700px){.pl-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px}.pl-tv .qc-line{gap:6px;padding:14px 16px}.qc-tv.pl-tv .qc-line strong{font-size:20px}.qc-tv.pl-tv .qc-line strong+em{font-size:26px}.pl-tv .qc-line :is(dl,small){font-size:15px}}
 @media(min-width:1700px){.qc-tv.pl-tv .qc-line strong.pl-week{font-size:17px}.qc-tv.pl-tv .qc-line strong.pl-week+em{font-size:21px}}

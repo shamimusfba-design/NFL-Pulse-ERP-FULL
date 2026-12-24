@@ -3,7 +3,7 @@
 .cd-row{display:grid;gap:8px;align-items:end;grid-template-columns:1fr 1.4fr 1.4fr .6fr .7fr} .cd-row .fl-input{width:100%;min-width:0}
 .cd-kg{display:flex;flex-wrap:wrap} .cd-kg .fl-f{flex:0 1 118px}
 .cd-kg output{display:grid;margin-left:auto;text-align:right;font-variant-numeric:tabular-nums} .cd-kg output span{font-size:var(--fs-xs);color:var(--nos-ink-2)}
-.cd-act{display:flex;gap:4px} .cd-act [aria-pressed=true]{background:var(--nos-accent,#2563eb);color:#fff}
+.cd-act{display:flex;gap:4px} .cd-act [aria-pressed=true]{background:var(--nos-accent);color:var(--nos-on-accent)}
 .cd-total{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums} .cd-total>span:first-of-type{flex:1} .cd-total strong{font-size:var(--fs-lg)}
 .cd-pic{max-width:160px;max-height:160px;object-fit:contain;border:1px solid var(--nos-line);border-radius:8px}
 @media (max-width:700px){.cd-row{grid-template-columns:1fr 1fr} .cd-kg output{width:100%;margin:0;text-align:left}}

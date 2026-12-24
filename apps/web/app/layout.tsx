@@ -1,5 +1,6 @@
 import './globals.css';
 import '../components/ui/tokens.css';
+import '../components/fx/fx.css';
 import TableExportEnhancer from '../components/TableExportEnhancer';
 import FxEnhancer from '../components/fx/FxEnhancer';
 import { PaperMode } from '../components/print/PagePrint';
@@ -20,7 +21,7 @@ export const metadata = {
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0f274e',
+  themeColor: '#23262b',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -20,7 +20,7 @@
 .ct-goals small{color:var(--nos-ink-3)}
 @media print{.ct-noprint{display:none!important}}
 /* Board: meters of the tiles. Tiles are .qc-line, the board is .tv-board. */
-.ct-meter{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.ct-meter{display:block;height:7px;border-radius:4px;background:rgb(var(--tv-w)/.12);overflow:hidden}
 .ct-meter i{display:block;height:100%;border-radius:4px;background:var(--c)}
 .qc-tv .qc-line em sub{vertical-align:baseline;font-size:12px;font-weight:600}
 .qc-tv .qc-line .ct-go{color:var(--tv-done)}

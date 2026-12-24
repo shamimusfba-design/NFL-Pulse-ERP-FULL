@@ -13,7 +13,7 @@ import '../management/management.css';
 import { jobText } from '../merch/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 import CadBoard, { HINT } from './CadBoard';
 import { CadPanel } from './CadPanel';
@@ -29,7 +29,7 @@ function Page() {
   const rows = d?.rows || NONE, [filter, setF] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>(''), setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutCad(part, filter), [part, filter]), pool = useMemo(() => cadPool(part), [part]), has = useMemo(() => { const l = cutCad(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} /><select aria-label="What it needs" className={`fl-input ${need ? 'is-on' : ''}`} value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</select></>;
+  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />

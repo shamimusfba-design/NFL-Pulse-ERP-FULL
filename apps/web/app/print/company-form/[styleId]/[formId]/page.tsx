@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import PrintHead from '../../../../../components/print/PrintHead';
+import '../../../../../components/print/paper.css';
 import { api } from '../../../../../lib/api';
 
 function fmt(v:any){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'2-digit'}).replace(/ /g,'-');}
