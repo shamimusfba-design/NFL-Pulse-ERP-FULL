@@ -1,13 +1,14 @@
 'use client';
 import React, { useMemo } from 'react';
-import { Badge, DataGrid, type GridColumn } from '../ui';
+import { Badge, DataGrid, type GridColumn, type GridFold } from '../ui';
 import { fmtNum } from '../../lib/format';
 import type { Movement, MovementType } from '../../lib/trims-store';
-import { dateCell, jobColumn, type ViewProps } from './shared';
+import { countText, dateCell, jobColumn, type ViewProps } from './shared';
 
-export const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'info' | 'balance' | 'mid' | 'quiet' }> = {
+const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'info' | 'balance' | 'mid' | 'quiet' }> = {
   RECEIVE: { label: 'Received', tone: 'done' },
   ISSUE: { label: 'Issued', tone: 'info' },
+  DELIVERED: { label: 'Delivery all', tone: 'info' },
   LINE_RETURN: { label: 'Back from line', tone: 'done' },
   CANCEL: { label: 'Pass cancelled', tone: 'quiet' },
   RETURN: { label: 'To supplier', tone: 'balance' },
@@ -15,21 +16,36 @@ export const MOVE_LABEL: Record<MovementType, { label: string; tone: 'done' | 'i
   COUNT: { label: 'Stock count', tone: 'quiet' },
 };
 
+const showQty = (m: Movement) => <span className={m.qty < 0 ? 'is-balance' : 'is-done'}>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty, Number.isInteger(m.qty) ? 0 : 2)}</span>;
+
+/** Said on the entry when all its lines say the same. */
+const shared = (list: Movement[], of: (m: Movement) => string | undefined) => (list.every((m) => of(m) === of(list[0])) ? of(list[0]) : null);
+
+/** The name of a stock movement; goods brought back by undoing "Delivery all" say so. */
+export const moveLabel = (m: Movement) => (m.type === 'DELIVERED' && m.qty > 0 ? { label: 'Delivery undone', tone: 'quiet' as const } : MOVE_LABEL[m.type]);
+
 export default function HistoryView({ data, shows, openJob }: ViewProps) {
   const rows = useMemo(() => data.movements.filter((m) => shows(m, [m.itemId])), [data.movements, shows]);
   const columns = useMemo((): GridColumn<Movement>[] => [
+    { key: 'buyer', header: 'Buyer', width: 120 },
+    jobColumn((m) => m.jobNo),
     { key: 'day', header: 'Date', width: 100, value: (m) => dateCell(m.day) },
     { key: 'time', header: 'Time', width: 75, filterable: false, value: (m) => new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) },
-    { key: 'type', header: 'Type', width: 120, value: (m) => MOVE_LABEL[m.type].label, render: (m) => <Badge tone={MOVE_LABEL[m.type].tone}>{MOVE_LABEL[m.type].label}</Badge> },
-    jobColumn((m) => m.jobNo),
-    { key: 'buyer', header: 'Buyer', width: 120 },
     { key: 'itemName', header: 'Item', width: 280 },
-    { key: 'qty', header: 'Quantity', width: 110, numeric: true, value: (m) => m.qty, render: (m) => <span className={m.qty < 0 ? 'is-balance' : 'is-done'}>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty, Number.isInteger(m.qty) ? 0 : 2)}</span> },
+    { key: 'type', header: 'Type', width: 145, value: (m) => moveLabel(m).label, render: (m) => <Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge> },
+    { key: 'qty', header: 'Quantity', width: 110, numeric: true, value: (m) => m.qty, render: showQty },
     { key: 'unit', header: 'Unit', width: 80 },
     { key: 'ref', header: 'Challan / gate pass', width: 210 },
     { key: 'party', header: 'From / to', width: 180 },
     { key: 'note', header: 'Reason', width: 180 },
     { key: 'by', header: 'Entered by', width: 140 },
   ], []);
-  return <DataGrid columns={columns} rows={rows} rowKey={(m) => m.id} onRowClick={(m) => { const j = data.jobs.find((x) => x.jobNo === m.jobNo && x.buyer === m.buyer); if (j) openJob(j.id); }} storageKey="trims-history" exportName="trims-history" emptyText="No stock movements yet" />;
+  // One row per entry: everything received on one challan, or issued on one gate pass, stands together.
+  const fold = useMemo((): GridFold<Movement> => ({
+    name: 'entries', arrow: 'jobNo', once: ['day', 'time', 'buyer', 'jobNo', 'type', 'ref', 'by'],
+    keyOf: (m) => [m.day, m.at.slice(0, 16), m.type, m.jobId ?? `${m.buyer} ${m.jobNo}`, m.ref, m.qty > 0].join('|'),
+    onClick: (list) => { const j = data.jobs.find((x) => x.id === list[0].jobId) ?? data.jobs.find((x) => x.jobNo === list[0].jobNo && x.buyer === list[0].buyer); if (j) openJob(j.id); },
+    cells: { itemName: (list) => (list.length === 1 ? list[0].itemName : countText(list.length, 'item')), qty: (list) => list.length === 1 && showQty(list[0]), unit: (list) => list.length === 1 && list[0].unit, party: (list) => shared(list, (m) => m.party), note: (list) => shared(list, (m) => m.note) },
+  }), [data.jobs, openJob]);
+  return <DataGrid fold={fold} columns={columns} rows={rows} rowKey={(m) => m.id} frozenColumns={2} onRowClick={(m) => { const j = data.jobs.find((x) => x.jobNo === m.jobNo && x.buyer === m.buyer); if (j) openJob(j.id); }} storageKey="trims-history" exportName="trims-history" emptyText="No stock movements yet" />;
 }

@@ -2,12 +2,12 @@
 export const TRIMS_ROLES = ['TRIMS_STORE'];
 export const KINDS = ['CHANGE', 'IMPORT', 'RESTORE'] as const;
 export type Kind = (typeof KINDS)[number];
-export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
+export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
 
 /** Ledger lines that change the issued quantity. The others change the received quantity. */
-const ISSUE_SIDE = ['ISSUE', 'LINE_RETURN', 'CANCEL'];
+const ISSUE_SIDE = ['ISSUE', 'DELIVERED', 'LINE_RETURN', 'CANCEL'];
 
-export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string }
+export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string; failRemarks?: string | null }
 export interface JobStock { id: string; jobNo: string; items: ItemStock[] }
 export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string }
 export interface GatePassRef { no: string; lines: { itemId: string; qty: number }[] }
@@ -40,6 +40,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
   for (const gone of before.values()) if (!ids.has(gone.id) && (kind === 'IMPORT' ? gone.deliveredQty > 0 : gone.receivedQty > 0)) return `${at} ${gone.itemName}: received goods cannot be removed`;
   for (const it of next.items) {
     const was = before.get(it.id);
+    if (it.qualityStatus === 'FAIL' && !it.failRemarks?.trim() && (was?.qualityStatus !== 'FAIL' || was.failRemarks?.trim())) return `${at} ${it.itemName}: a fail needs its reason`;
     const received = round(it.receivedQty - (was?.receivedQty ?? 0)), issued = round(it.deliveredQty - (was?.deliveredQty ?? 0));
     const mine = moves.filter((m) => m.itemId === it.id);
     const sum = (list: MovementLine[]) => round(list.reduce((s, m) => s + m.qty, 0));
@@ -48,7 +49,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
     const given = -sum(mine.filter(isOut)), issuedMore = round(issued + sum(mine.filter(isIssue)));
     if (issuedMore < -0.005 || round(issuedMore - given) > 0.005) return `${at} ${it.itemName}: issued quantity does not match the ledger`;
     if (kind === 'CHANGE' && !same(received, sum(mine.filter((m) => !isIssue(m) && !isOut(m))) - (given - issuedMore))) return `${at} ${it.itemName}: stock does not match the ledger`;
-    if (mine.some((m) => m.type === 'ISSUE') && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
+    if (mine.some((m) => m.type === 'ISSUE' || (m.type === 'DELIVERED' && m.qty < 0)) && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
   }
   const lost = moves.find((m) => !ids.has(m.itemId!));
   return lost ? `${at} ${lost.itemName}: item not found` : null;
