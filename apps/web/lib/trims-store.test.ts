@@ -6,7 +6,7 @@ import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser'
 import {
   allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
+  matchesSearch, returnToSupplier, searchJobs, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -300,4 +300,13 @@ test('filters: with an item chosen the figures are about those goods only', () =
 test('the ticker says so when goods are held up by a missing order quantity', () => {
   const late = job([item({ totalOrderQty: 0 })], { shipmentDate: '2026-12-01' });
   assert.ok(tickerLines([late], [], '2026-12-24').some((l) => l.text.endsWith('order quantity not entered')));
+});
+
+test('a TV search on an item keeps only that item of each job', () => {
+  const jobs = [job([item({ id: 'a', itemName: 'Care Label' }), item({ id: 'b', itemName: 'Zipper' })], { id: '1', jobNo: '48552 1st' }), job([item({ id: 'c', itemName: 'Zipper' })], { id: '2', jobNo: '48552 2nd', buyer: 'OVS' })];
+  const ids = (q: string) => searchJobs(jobs, q).map((j) => [j.id, ...j.items.map((i) => i.id)].join());
+  assert.deepEqual(ids('care'), ['1,a']);
+  assert.deepEqual(ids('48552'), ['1,a,b', '2,c']);
+  assert.deepEqual(ids('ovs zipper'), ['2,c']);
+  assert.deepEqual([ids('ovs care'), searchJobs(jobs, ' ').length], [[], 2]);
 });

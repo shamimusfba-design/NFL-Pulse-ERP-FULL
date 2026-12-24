@@ -1051,6 +1051,18 @@ export function matchesSearch(job: TrimsJob, query: string): boolean {
   return words.every((w) => text.includes(w));
 }
 
+/** The jobs a search finds. A word that is not about the job itself (an item, supplier or rack) keeps only the items it fits. */
+export function searchJobs(jobs: TrimsJob[], query: string): TrimsJob[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return jobs.flatMap((job) => {
+    const head = [job.jobNo, job.buyer, job.styleNo, job.itemDescription, job.merchandiser, job.sewingLine].join(' ').toLowerCase();
+    const rest = words.filter((w) => !head.includes(w));
+    if (rest.length === 0) return [job];
+    const items = job.items.filter((it) => { const text = [it.itemName, it.supplierName, it.rackNo].join(' ').toLowerCase(); return rest.every((w) => text.includes(w)); });
+    return items.length === 0 ? [] : [items.length === job.items.length ? job : withItems(job, items)];
+  });
+}
+
 export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_REQUESTED', today: string, note = ''): TrimsJob {
   const next: TrimsJob = status === 'ACCEPTED'
     ? { ...job, checklistStatus: status, acceptedAt: today, acceptedBy: 'Trims Store', storeReviewNote: undefined, reviewRequestedAt: undefined }

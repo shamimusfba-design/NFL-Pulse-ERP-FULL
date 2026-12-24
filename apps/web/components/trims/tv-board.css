@@ -88,8 +88,25 @@
 .tv-place.is-none{border-color:var(--tv-line)}
 .tv-place>strong{font-size:19px;font-weight:900;color:var(--tv-hit)}
 .tv-place.is-none>strong{color:#cbd5e1}
-.tv-line{display:flex;justify-content:space-between;gap:10px;margin-top:3px;font-size:13.5px}
-.tv-line b{white-space:nowrap}
+.tv-item{padding-top:7px;margin-top:7px;border-top:1px solid var(--tv-line);font-size:14px}
+.tv-item>div{display:flex;align-items:baseline;gap:8px}
+.tv-item>div>span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.tv-item>div>b{white-space:nowrap}
+.tv-item b.is-place{padding:1px 7px;border-radius:4px;background:#ffe45c;color:#071f42}
+.tv-item dl{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr)) minmax(min-content,42px);gap:2px 6px;margin:3px 0 0}
+.tv-item dl div{display:flex;flex-direction:column}
+.tv-item dt{font-size:11.5px;color:#94a3b8}
+.tv-item dd{margin:0;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.tv-item .is-done,.tv-result .is-done,.tv-panel p .is-done{color:var(--tv-done)}
+.tv-item .is-mid,.tv-result .is-mid,.tv-panel p .is-mid{color:var(--tv-mid)}
+.tv-item .is-due,.tv-result .is-due,.tv-panel p .is-due{color:var(--tv-due)}
+.tv-result{flex:none;padding:8px 10px;border:1px solid var(--tv-line);border-radius:6px;content-visibility:auto;contain-intrinsic-size:auto 160px}
+.tv-board .tv-result>button{display:flex;align-items:baseline;gap:8px;width:100%;padding:0;border:0;background:transparent;color:#fff;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.tv-result>button strong{font-size:18px;font-weight:900}
+.tv-result>button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-result>button b{white-space:nowrap}
+.tv-board .tv-more{flex:none;padding:9px;border:1px solid var(--tv-line);border-radius:6px;background:rgba(255,255,255,.12);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.tv-result p{margin:2px 0 0;font-size:12.5px;color:#cbd5e1}
 .tv-board .tv-wait{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;width:100%;padding:6px 4px;border:0;border-bottom:1px solid var(--tv-line);background:transparent;color:#fff;font-size:13px;text-align:left;cursor:pointer}
 /* Too narrow for 18 readable numbers per rack: keep the colours, number only the searched job's shelves. */
 @container(max-width:1150px){.tv-shelf{font-size:0}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:10px}.tv-rack{padding:3px 2px}.tv-rack-name{font-size:13px}.tv-rack-buyer{font-size:9px;text-overflow:clip}}

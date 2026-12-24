@@ -12,16 +12,15 @@ import {
   daysToShip,
   findJob,
   inHouseState,
-  inStockQty,
   itemLocation,
   localDay,
   shelfKey,
   shortItems,
+  searchJobs,
   shownLines,
   storeSummary,
   tickerLines,
   type GatePass,
-  type InHouseState,
   type ShelfContent,
   type StoreFilter,
   type StoreRack,
@@ -29,14 +28,9 @@ import {
   type TrimsJob,
 } from '../../lib/trims-store';
 import { FilterBar, NO_FILTER, isFiltered } from './shared';
+import TvResults, { ItemLine, STATES } from './TvResults';
 import TvTicker from './TvTicker';
 import './tv-board.css';
-
-const STATES: { key: InHouseState; label: string }[] = [
-  { key: 'IN_HOUSE', label: 'In-house' },
-  { key: 'PARTIAL', label: 'Partial in-house' },
-  { key: 'NOT_RECEIVED', label: 'Not in-house' },
-];
 
 interface Props {
   allJobs: TrimsJob[];
@@ -63,7 +57,6 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   const today = localDay(now);
 
   const filtered = isFiltered(filter);
-  const lit = useMemo(() => (filtered ? buildShelfContents(jobs) : null), [filtered, jobs]);
   const passes = useMemo(() => { const shows = shownLines(jobs, Boolean(filter.item)); return gatePasses.filter((g) => shows(g, g.lines.map((l) => l.itemId))); }, [gatePasses, jobs, filter.item]);
   const s = useMemo(() => storeSummary(jobs, passes, today), [jobs, passes, today]);
   const news = useMemo(() => tickerLines(jobs, passes, today), [jobs, passes, today]);
@@ -71,6 +64,9 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   const pending = s.merchandisers.filter((m) => m.pending > 0);
 
   const job = useMemo(() => findJob(allJobs, query), [allJobs, query]);
+  // A search that is not one job number narrows the filter's result further, on the map and in the panel.
+  const found = useMemo(() => (job || (!filtered && !query.trim()) ? null : searchJobs(jobs, query)), [job, filtered, jobs, query]);
+  const lit = useMemo(() => (found ? buildShelfContents(found) : null), [found]);
   const places = useMemo(() => {
     if (!job) return null;
     const map = new Map<string, { location: string; items: TrimsItem[] }>();
@@ -108,8 +104,8 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Job No"
-            aria-label="Search job number"
+            placeholder="Job No or item"
+            aria-label="Search job or item"
           />
           {query && (
             <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={18} /></button>
@@ -203,34 +199,20 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
               <p>
                 {job.buyer} · {job.styleNo} · {fmtNum(job.orderQty)} pcs
                 {job.shipmentDate && <> · Ship {fmtDate(job.shipmentDate)}</>}
-                {' · '}{STATES.find((x) => x.key === inHouseState(job))!.label}
+                {job.merchandiser && <> · {job.merchandiser}</>}
+                {' · '}<b className={STATES[inHouseState(job)].tone}>{STATES[inHouseState(job)].label}</b>
               </p>
               <div className="tv-list">
                 {placeList.map(([key, place]) => (
                   <div key={key || 'none'} className={`tv-place ${key ? '' : 'is-none'}`}>
                     <strong>{place.location}</strong>
-                    {place.items.map((it) => {
-                      const stock = inStockQty(it);
-                      return (
-                        <div key={it.id} className="tv-line">
-                          <span>{it.itemName}</span>
-                          {it.qualityStatus === 'FAIL'
-                            ? <b className="is-due">QC fail</b>
-                            : stock > 0
-                              ? <b className="is-done">{fmtNum(stock)} {it.unit}</b>
-                              : it.receivedQty > 0
-                                ? <b>Issued</b>
-                                : <b className="is-mid">Due</b>}
-                        </div>
-                      );
-                    })}
+                    {place.items.map((it) => <ItemLine key={it.id} item={it} />)}
                   </div>
                 ))}
               </div>
             </>
-          ) : (
+          ) : found ? <TvResults jobs={found} onJob={setQuery} /> : (
             <>
-              {query.trim() !== '' && <p className="tv-none">No job {query}</p>}
               <h3>Pending by merchandiser</h3>
               <div className="tv-merch">
                 {pending.map((m) => (
