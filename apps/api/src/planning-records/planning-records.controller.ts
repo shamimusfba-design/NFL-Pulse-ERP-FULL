@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
+import { LEDGER, subcontractRows } from './subcontract';
 
 export type RecordKind = 'SUBCONTRACT' | 'FABRIC_TRIMS' | 'SAMPLE_PLAN' | 'SHIPMENT_MEETING';
 type StyleHead = { id: string; styleNo: string; quantity: number; order: { jobNo: string; buyer: { name: string } } };
@@ -30,13 +31,14 @@ export function buildRecord(kind: RecordKind, b: Record<string, any>, styleId: s
     const workOrderNo = text(b.workOrderNo, 60), vendorName = text(b.vendorName, 120);
     if (!workOrderNo) throw new BadRequestException('Work order no. is required');
     if (!vendorName) throw new BadRequestException('Vendor is required');
+    const processType = text(b.processType, 30).toUpperCase() || 'PRINTING', orderQty = amount(b.orderQty ?? b.sentQty, 'Order qty');
+    if (orderQty <= 0) throw new BadRequestException('Order qty must be more than 0');
+    const common = { workOrderNo, vendorName, processType, orderQty, sentDate: isoDay(b.sentDate, 'Order date') || today(), expectedReturnDate: isoDay(b.expectedReturnDate, 'Expected return'), remarks: text(b.remarks) };
+    // Print and embroidery pieces are counted from the challans of the floor, never typed here a second time.
+    if (LEDGER[processType]) return { key: workOrderNo.toUpperCase(), data: common };
     const sentQty = amount(b.sentQty, 'Sent qty'), receivedQty = amount(b.receivedQty, 'Received qty'), rejectQty = amount(b.rejectQty, 'Reject qty');
-    if (sentQty <= 0) throw new BadRequestException('Sent qty must be more than 0');
     if (receivedQty + rejectQty > sentQty) throw new BadRequestException(`Received and reject (${receivedQty + rejectQty}) are more than sent (${sentQty})`);
-    return { key: workOrderNo.toUpperCase(), data: {
-      workOrderNo, vendorName, processType: text(b.processType, 30) || 'PRINTING', sentDate: isoDay(b.sentDate, 'Sent date') || today(), sentQty, expectedReturnDate: isoDay(b.expectedReturnDate, 'Expected return'),
-      receivedDate: isoDay(b.receivedDate, 'Received date'), receivedQty, rejectQty, challanNo: text(b.challanNo, 60), remarks: text(b.remarks),
-    } };
+    return { key: workOrderNo.toUpperCase(), data: { ...common, sentQty, receivedDate: isoDay(b.receivedDate, 'Received date'), receivedQty, rejectQty, challanNo: text(b.challanNo, 60) } };
   }
   if (kind === 'FABRIC_TRIMS') {
     const required = amount(b.fabricRequiredKg, 'Required kg'), received = amount(b.fabricReceivedKg, 'Received kg');
@@ -57,10 +59,10 @@ export function buildRecord(kind: RecordKind, b: Record<string, any>, styleId: s
   } };
 }
 
-/** Work order status follows the quantities and dates. */
-export function subcontractView(d: Record<string, any>, now = today()) {
-  const balanceQty = d.sentQty - d.receivedQty - d.rejectQty;
-  return { ...d, balanceQty, status: balanceQty <= 0 ? 'COMPLETED' : d.expectedReturnDate && d.expectedReturnDate < now ? 'DELAYED' : d.receivedQty > 0 ? 'IN_PROGRESS' : 'SENT_TO_VENDOR' };
+/** Adds job, style and buyer to rows that know only the style. */
+async function withJob<T extends { styleId: string }>(prisma: PrismaService, rows: T[]) {
+  const styles = new Map((await prisma.style.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.styleId))] } }, select: HEAD })).map((s) => [s.id, s]));
+  return rows.map((r) => { const s = styles.get(r.styleId)!; return { ...r, jobNo: s.order.jobNo, styleNo: s.styleNo, buyer: s.order.buyer.name, jobQty: s.quantity }; });
 }
 
 /** Follow-up lists shown in the planning control tower. */
@@ -90,7 +92,7 @@ export async function planningFollowUp(prisma: PrismaService) {
   const quotas = await prisma.sampleQuota.findMany({ where: { month }, orderBy: { line: 'asc' } });
   const sheets = await prisma.sampleOrderSheet.groupBy({ by: ['subBrand', 'buyerName'], where: { createdAt: { gte: new Date(`${month}-01T00:00:00Z`) } }, _count: true });
   return {
-    subcontractOrders: of('SUBCONTRACT').map((r) => ({ ...head(r.style), ...subcontractView(r.data as any), updatedAt: r.updatedAt, updatedByName: r.updatedByName })),
+    subcontractOrders: await withJob(prisma, await subcontractRows(prisma, today())),
     fabricTrimsTracker,
     samplePlanning: of('SAMPLE_PLAN').map((r) => ({ id: r.id, ...head(r.style), ...(r.data as any) })),
     shipmentMeetings: of('SHIPMENT_MEETING').map((r) => ({ ...head(r.style), ...(r.data as any), id: r.recordKey, recordedBy: r.updatedByName })),
@@ -98,12 +100,17 @@ export async function planningFollowUp(prisma: PrismaService) {
   };
 }
 
+const SUBCONTRACT_ROLES = ['PLANNING', 'PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
+
 @Controller('planning')
 @UseGuards(JwtAuthGuard)
 export class PlanningRecordsController {
   constructor(private prisma: PrismaService) {}
 
-  @Post('subcontract') subcontract(@Body() b: any, @Req() req: any) { return this.save('SUBCONTRACT', b, req, ['PLANNING', 'PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD']); }
+  /** Work orders with the pieces sent and received, from the challans of the floor. */
+  @Get('subcontract')
+  async subcontracts(@Req() req: any) { return { rows: await withJob(this.prisma, await subcontractRows(this.prisma, today())), can: canAct(actorOf(req).roles, SUBCONTRACT_ROLES) }; }
+  @Post('subcontract') subcontract(@Body() b: any, @Req() req: any) { return this.save('SUBCONTRACT', b, req, SUBCONTRACT_ROLES); }
   @Post('fabric-trims-followup') fabricTrims(@Body() b: any, @Req() req: any) { return this.save('FABRIC_TRIMS', b, req, ['PLANNING', 'FINISHED_FABRIC_STORE', 'TRIMS_STORE']); }
   @Post('sample-planning') samplePlan(@Body() b: any, @Req() req: any) { return this.save('SAMPLE_PLAN', b, req, ['PLANNING', 'SAMPLE', 'MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD']); }
   @Post('shipment-meetings') meeting(@Body() b: any, @Req() req: any) { return this.save('SHIPMENT_MEETING', b, req, ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT']); }
@@ -129,6 +136,7 @@ export class PlanningRecordsController {
     return this.prisma.$transaction(async (tx) => {
       const before = await tx.planningRecord.findUnique({ where: { kind_recordKey: { kind, recordKey: key } } });
       if (kind === 'SUBCONTRACT' && before && (b.isNew || before.styleId !== style.id)) throw new BadRequestException(`Work order ${data.workOrderNo} already exists`);
+      if (kind === 'SUBCONTRACT' && LEDGER[data.processType] && (before?.data as any)?.sentDate) data.sentDate = (before!.data as any).sentDate; // the day the order was given stays
       const who = { updatedById: a.id, updatedByName: a.name || null };
       const row = await tx.planningRecord.upsert({ where: { kind_recordKey: { kind, recordKey: key } }, update: { styleId: style.id, data: toJson(data), ...who }, create: { kind, recordKey: key, styleId: style.id, data: toJson(data), ...who } });
       await audit(tx, a, `PLANNING_RECORD_${kind}`, 'STYLE', style.id, before?.data ?? null, data);

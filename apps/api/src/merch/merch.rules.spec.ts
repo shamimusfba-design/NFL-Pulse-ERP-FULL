@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
+import { cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -61,4 +61,13 @@ test('lab dip summary, lots, quota, sheet no, roles', () => {
   assert.equal(quotaCheck(9, 10, 2).over, true);
   assert.equal(sampleSheetNo(7, new Date('2026-10-28T00:00:00Z')), 'SMP-2610-0007');
   assert.equal(canAct(['ADMIN'], ['CAD']), true); assert.equal(canAct(['IE'], ['CAD']), false);
+});
+
+test('colour and size quantities must add up to the order qty', () => {
+  const rows = [{ color: ' Black ', size: 's', qty: 40 }, { color: 'BLACK', size: 'M', qty: 60 }, { color: 'White', size: 'M', qty: 0 }];
+  assert.deepEqual(cleanBreakdown(rows, 100), [{ color: 'Black', colorCode: null, size: 'S', qty: 40 }, { color: 'Black', colorCode: null, size: 'M', qty: 60 }]);
+  assert.throws(() => cleanBreakdown(rows, 120), /total is 100 pcs, order qty is 120/);
+  assert.throws(() => cleanBreakdown([...rows, { color: 'black', size: 'S', qty: 1 }], 101), /twice/);
+  assert.throws(() => cleanBreakdown([{ color: '', size: 'S', qty: 1 }], 1), /colour and a size/);
+  assert.throws(() => cleanBreakdown([{ color: 'A', size: 'S', qty: 1.5 }], 2), /whole number/);
 });

@@ -1,6 +1,6 @@
 # Sample Room module
 
-Status: prototype UI agreed with the sample team owner (27 Oct 2026). Data is kept in the browser only; nothing is saved to PostgreSQL yet.
+Status (24 Dec 2026): the live screens are `/modules/sample-room` (sample stage) and `/modules/sample-room/schedule` (monthly schedule), saved in PostgreSQL. The October 2026 schedule loads with `npm run prisma:sample-schedule-seed` in `apps/api`; later months come in with Import Excel. The browser prototype described below is shown only when no server is connected.
 
 - Screen: `apps/web/public/sample-room/index.html`, opened from `/modules/sample-room`
 - Replaces the earlier Sample Follow-up module (`/modules/sample-merchandising`), which has been removed

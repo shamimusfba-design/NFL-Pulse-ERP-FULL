@@ -27,6 +27,7 @@ const knittingExecution = knittingExecutionMasterRaw as any;
 // Set NEST_API_URL when the API does not run on this machine at the default port.
 const NEST_PREFIXES = [
   'auth',
+  'accounts',
   'production',
   'orders',
   'masters',
@@ -49,7 +50,8 @@ const NEST_PREFIXES = [
   'production-lots',
   'documents',
   'domain',
-  'merch'
+  'merch',
+  'hr'
 ];
 function isNestPath(pathStr: string) { return NEST_PREFIXES.some((p) => pathStr === p || pathStr.startsWith(p + '/')); }
 const NOT_SAVED = 'This action is not connected to the database yet. Nothing was saved.';

@@ -317,7 +317,7 @@ export class PlanningController {
     if (!roles.some((r) => [...PLANNING_ROLES, 'MANAGEMENT'].includes(r))) throw new ForbiddenException('Planning / management view access is required');
   }
 
-  private async capacityPolicies() {
+  async capacityPolicies() {
     const latest = await this.prisma.auditLog.findFirst({
       where: { entityType: 'SYSTEM_SETTING', entityId: 'CAPACITY_POLICIES', action: 'CAPACITY_POLICIES_UPDATED' },
       orderBy: { createdAt: 'desc' },

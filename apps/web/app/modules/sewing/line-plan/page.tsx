@@ -1,17 +1,7 @@
 'use client';
-// Dedicated route for Line Plan & Shipment Follow-up
+import dynamic from 'next/dynamic';
+import LiveOrPreview from '../../../../components/management/LiveOrPreview';
+import LinePlanWorkspace from '../../../../components/sewing/LinePlanWorkspace';
 
-import React from 'react';
-import Shell from '../../../../components/Shell';
-import { SewingLinePlanDashboard } from '../../../../components/SewingLinePlanDashboard';
-
-export default function SewingLinePlanPage() {
-  return (
-    <Shell
-      title="Line Plan & Shipment Follow-up"
-      eyebrow="Real-time Sewing Line Execution, Cutting Gate Input Tracking, & Shipment Delivery"
-    >
-      <SewingLinePlanDashboard />
-    </Shell>
-  );
-}
+const Preview = dynamic(() => import('../../../../components/preview/LinePlanPreview'), { ssr: false });
+export default function Page() { return <LiveOrPreview title="Line Plan & Shipment Follow-up" live={<LinePlanWorkspace />} preview={<Preview />} />; }

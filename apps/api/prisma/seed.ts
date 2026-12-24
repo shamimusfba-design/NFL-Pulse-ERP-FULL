@@ -1,7 +1,15 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { randomInt } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 
 const prisma = new PrismaClient();
+
+/** Easy to read out and type: no 0/O, 1/l/I. */
+function newPassword() {
+  const pick = (set: string, n: number) => Array.from({ length: n }, () => set[randomInt(set.length)]).join('');
+  return `${pick('ABCDEFGHJKMNPQRSTUVWXYZ', 1)}${pick('abcdefghjkmnpqrstuvwxyz', 4)}-${pick('23456789', 5)}`;
+}
 
 async function main() {
   const permissions = [
@@ -17,7 +25,7 @@ async function main() {
     ['YARN_MANAGEMENT', 'Yarn Management'], ['PROCUREMENT', 'Procurement / SCM'], ['YARN_STORE', 'Yarn Store'], ['YARN_DYEING', 'Yarn Dyeing'], ['KNITTING', 'Knitting'], ['GREIGE_STORE', 'Greige Fabric Store'],
     ['KNIT_PLANNER', 'Knitting Planner'], ['KNIT_REPORTER', 'Knitting Reporter'], ['KNIT_INCHARGE', 'Knitting Production Incharge'], ['KNIT_QUALITY', 'Knitting Quality'],
     ['DYEING', 'Dyeing'], ['DYEING_PLANNER', 'Dyeing Planner'], ['DYEING_LAB', 'Dyeing Lab'], ['LAB', 'Lab & Testing'], ['FABRIC_FINISHING', 'Fabric Finishing'], ['FINISHED_FABRIC_STORE', 'Finished Fabric Store'], ['CUTTING', 'Cutting'], ['PRINTING', 'Printing'], ['EMBROIDERY', 'Embroidery'],
-    ['SEWING', 'Sewing'], ['FINISHING', 'Finishing & Packing'], ['QUALITY', 'Quality Management'], ['TRIMS_STORE', 'Trims & Accessories Store'], ['SHIPMENT', 'Shipment & Commercial'], ['MAINTENANCE', 'Maintenance & Engineering'],
+    ['SEWING', 'Sewing'], ['FINISHING', 'Finishing & Packing'], ['QUALITY', 'Quality Management'], ['TRIMS_STORE', 'Trims & Accessories Store'], ['SHIPMENT', 'Shipment & Commercial'], ['MAINTENANCE', 'Maintenance & Engineering'], ['HR', 'HR & Compliance'],
   ];
   const roles = new Map<string, any>();
   for (const [code, name] of roleDefs) roles.set(code, await prisma.role.upsert({ where: { code }, update: { name }, create: { code, name } }));
@@ -36,7 +44,11 @@ async function main() {
   await grant('QUALITY',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
   await grant('KNIT_QUALITY',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
 
-  const passwordHash = await bcrypt.hash('ChangeMe123!', 12);
+  // SEED_PASSWORDS_FILE (used by the local server): every new account gets its own random password, written to that file.
+  // SEED_RESET_PASSWORDS=1 puts existing accounts back to the default password (scripts/repair-login.ps1).
+  const passwordsFile = process.env.SEED_PASSWORDS_FILE;
+  const resetPasswords = process.env.SEED_RESET_PASSWORDS === '1';
+  const defaultHash = await bcrypt.hash('ChangeMe123!', 12);
   const users: Array<[string,string,string]> = [
     ['admin@nfl.local','NFL Pulse Admin','ADMIN'], ['planning@nfl.local','Central Planning','PLANNING'], ['ie@nfl.local','IE User','IE'], ['cad@nfl.local','CAD User','CAD'], ['quality@nfl.local','Quality User','QUALITY'],
     ['merch@nfl.local','Bulk Merchandising User','MERCH_BULK'], ['imran.k@northernfashions.com','Md. Imran','MERCH_BULK'], ['basir.h@northernfashions.com','Basir Hossain','MERCH_BULK'], ['samplemerch@nfl.local','Sample Merchandising User','MERCH_SAMPLE'], ['bothmerch@nfl.local','Sample + Bulk Merchandising User','MERCH_BOTH'], ['merchhead@nfl.local','Merchandising Head','MERCH_HEAD'], ['sample@nfl.local','Sample User','SAMPLE'], ['yarn@nfl.local','Yarn Management User','YARN_MANAGEMENT'], ['scm@nfl.local','Procurement / SCM User','PROCUREMENT'],
@@ -45,10 +57,22 @@ async function main() {
     ['sewing@nfl.local','Sewing User','SEWING'], ['finishing@nfl.local','Finishing User','FINISHING'], ['trims@nfl.local','Trims Store User','TRIMS_STORE'], ['shipment@nfl.local','Shipment User','SHIPMENT'], ['maintenance@nfl.local','Maintenance User','MAINTENANCE'],
   ];
   for (const [email,name,roleCode] of users) {
-    const user = await prisma.user.upsert({ where: { email }, update: { name, passwordHash, active: true }, create: { email, name, passwordHash } });
-    const role = roles.get(roleCode)!;
-    await prisma.userRole.upsert({ where: { userId_roleId: { userId: user.id, roleId: role.id } }, update: {}, create: { userId: user.id, roleId: role.id } });
+    // Running the seed again never changes the password, status or roles of an account that already exists.
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      if (resetPasswords) await prisma.user.update({ where: { email }, data: { passwordHash: defaultHash, active: true } });
+      continue;
+    }
+    const password = passwordsFile ? newPassword() : null;
+    // Written before the account is made, so a password is never lost.
+    if (password) appendFileSync(passwordsFile!, `${email.padEnd(34)} ${password}    ${name}\r\n`);
+    await prisma.user.create({
+      data: { email, name, passwordHash: password ? await bcrypt.hash(password, 12) : defaultHash, roles: { create: { roleId: roles.get(roleCode)!.id } } },
+    });
   }
+
+  // SEED_ACCOUNTS_ONLY=1 (an update of the local server): add new roles and logins, leave the factory's master data as it is.
+  if (process.env.SEED_ACCOUNTS_ONLY === '1') { console.log('Accounts are up to date.'); return; }
 
   const nfl = await prisma.factory.upsert({ where: { code: 'NFL' }, update: { name: 'Northern Fashions Limited', active: true }, create: { code: 'NFL', name: 'Northern Fashions Limited' } });
   const ncl = await prisma.factory.upsert({ where: { code: 'NCL' }, update: { name: 'Northern Clothing Limited', active: true }, create: { code: 'NCL', name: 'Northern Clothing Limited' } });
@@ -133,6 +157,6 @@ async function main() {
     await prisma.buyer.upsert({ where: { code }, update: { name, active: true }, create: { code, name, active: true } });
   }
 
-  console.log('Seed complete. Main users: admin, planning, ie, cad, merch, quality and section users @nfl.local / ChangeMe123!');
+  console.log('Seed complete.');
 }
 main().finally(() => prisma.$disconnect());

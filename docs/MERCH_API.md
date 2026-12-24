@@ -3,20 +3,17 @@
 Backend for the Bulk and Sample merchandising pages. NestJS + Prisma, same auth as the rest of the API (`Authorization: Bearer <token>`, global prefix `/api`).
 
 ## Status
-| Part | State |
-|---|---|
-| Business rules (`src/merch/merch.rules.ts`) | Tested: `npm run test:merch` (cost sheet = company sheet, FOB 3.43; workflow order; TNA bands; checklist; quota) |
-| Bulk workflow controller | Tested against an in-memory stand-in (full CAD → PP meeting flow, roles, tasks). **Not yet run on PostgreSQL.** |
-| Sample, cost controllers | Type-checked only. **Not yet run.** |
-| Migration `20261029090000_merch_api` | Schema validated with Prisma's validator. **Not yet applied to a database.** |
-| Frontend pages (`apps/web/public/merchandising`) | Still use browser storage. Wiring them to this API is the next step. |
+Rules: `npm run test:merch`. On PostgreSQL: `npm run test:merch:db` (sample stage) and `npm run test:desk:db` (merchandiser's desk, sub-contract, monthly sample schedule, HR, reports). The web screens (`/order-workflow`, `/merchandising-bulk`, `/merchandising-sample`, `/modules/merchandising-overview`) use this API.
 
 ## Bulk merchandising — `/api/merch/bulk`
 Workflow steps (stored in `MerchStep`): ORDER opens CAD, IE and PP_SAMPLE at once; CAD → FABRIC_SHEET; IE → THREAD; sheet sent + IE → TNA; sheet, TNA and PP_SAMPLE done → FILE_HANDOVER → PRE_PRODUCTION → SIZE_SET; SIZE_SET + THREAD → PP_MEETING → bulk cutting. The order is the `NEEDS` table in `merch.rules.ts`. Each step change writes `AuditLog`, opens the next steps, creates `Task`s for the owner role and completes the finished step's task.
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
-| GET | `/jobs?q&buyer&stage&month&page` | any | Merchandisers see own jobs; head / admin / other departments see all |
+| GET | `/jobs?q&buyer&stage&month&page` | any | every signed-in user sees every job; `mine` marks the caller's own. Only the job merchandiser (or head / admin) changes a job |
+| GET | `/merchandisers` | any | who can be given jobs |
+| PUT | `/assign` | MERCH_HEAD | `{styleIds, merchandiserId}` |
+| PUT | `/jobs/:styleId/breakdown` | job merchandiser | `{rows:[{color,colorCode,size,qty}]}`; total must equal the order quantity, a colour with production stays |
 | GET | `/jobs/:styleId` | any | Opens the workflow on first view by a merchandiser |
 | POST | `/jobs/:styleId/cad` | CAD | `{parts:[{part,fabric,gsm,comp,consKgDz}]}` → finish fabric kg |
 | POST | `/jobs/:styleId/ie` | IE | `{smv,operations,machines,sampleCollected}` |

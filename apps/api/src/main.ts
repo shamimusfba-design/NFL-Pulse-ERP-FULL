@@ -23,6 +23,9 @@ async function bootstrap() {
     credentials: true,
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
-  await app.listen(Number(process.env.API_PORT || 4000));
+  const port = Number(process.env.API_PORT || 4000);
+  // The local server sets API_HOST=127.0.0.1: other PCs reach the API only through the web app.
+  if (process.env.API_HOST) await app.listen(port, process.env.API_HOST);
+  else await app.listen(port);
 }
 bootstrap();
