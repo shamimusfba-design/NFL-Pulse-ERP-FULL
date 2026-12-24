@@ -1,0 +1,25 @@
+/* A page printed straight from the screen: company head on top, white paper, black text, no menus or buttons. */
+.page-print-head{display:none}
+@page{size:A4 landscape;margin:9mm 9mm 12mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Arial,sans-serif;color:#444}}
+@media print{
+  html,body{background:#fff!important}
+  .page-print-head{display:block;margin-bottom:10px}
+  .sidebar,.topbar,.global-dept-subnav,.module-actions,.no-print,.fl-bar,.qc-filter,.nos-cmdbar,.fl-seg,[data-table-export-toolbar],.global-sticky-hscroll-container{display:none!important}
+  .main :is(.btn,.nos-btn,.nos-dg-tools,.tv-head,th button,tr[aria-hidden]),.main :is(input,select,textarea):not(td *){display:none!important}
+  .main td :is(input,select,textarea){border:0!important;padding:0!important;appearance:none}
+  .shell,.main{display:block!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important}
+  /* Colour stays only where it is the information: charts, and bars and dots without text. */
+  .main :not(svg,svg *,canvas,img,.gantt-bar,.gantt-bar *):not(#_):not(#_){color:#111!important;box-shadow:none!important;text-shadow:none!important}
+  .main :not(svg,svg *,canvas,img,.gantt-bar,.gantt-bar *,:empty):not(#_):not(#_){background:none!important}
+  .main :empty,.gantt-bar{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .main *{animation:none!important;transition:none!important}
+  .main :has(>table){overflow:visible!important;max-height:none!important;height:auto!important}
+  .main :is(thead,th,td){position:static!important}
+  .main table{width:100%!important}
+  .main thead{display:table-header-group}
+  .main tr,.fl-kpi{break-inside:avoid}
+  /* The line plan: only lines that have work, small enough for the days shown. */
+  .main .gantt-line-row:not(:has(.gantt-bar)){display:none!important}
+  .main .gantt-line-row{break-inside:avoid}
+  .main .gantt-shell{zoom:var(--print-zoom,.6)}
+}

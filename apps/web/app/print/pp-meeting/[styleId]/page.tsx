@@ -2,6 +2,7 @@
 import { useParams } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import type { TechJob } from '../../../../components/technical/TechPanel';
+import PrintHead from '../../../../components/print/PrintHead';
 import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 import { fmtDate, fmtNum } from '../../../../lib/format';
@@ -15,7 +16,7 @@ export default function PpMeetingPrint() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print"><button onClick={() => window.print()}>Print</button><button onClick={() => window.close()}>Close</button></div>
-      <header className="print-header"><div className="print-brand"><img src="/branding/northern-fashions-logo.jpg" alt="Northern Fashions Limited" /><div><h1>NORTHERN FASHIONS LIMITED</h1><p>Plot 16-18, Dakhin Panishail, EPZ Road, Kashimpur, Gazipur, Bangladesh</p></div></div><div className="print-doc-title">SIZE SET AND PP MEETING</div></header>
+      <PrintHead title="Size Set and PP Meeting" no={displayJobNo(j.jobNo, j.buyer)} updated={j.updatedAt || undefined} />
       <section className="print-meta-grid">{([['Job No', displayJobNo(j.jobNo, j.buyer)], ['Style', j.styleNo], ['Buyer', j.buyer], ['Item', j.item], ['Order qty', `${fmtNum(j.qty)} pcs`], ['Print / emb', j.printEmb], ['Ship date', fmtDate(j.shipDate)], ['Size set finished', j.sizeOn ? `${fmtDate(j.sizeOn)} ${j.sizeBy || ''}` : ''], ['PP meeting', j.meeting ? `${fmtDate(j.meeting.date)} ${j.meeting.time}` : ''], ['Colours', j.colours.join(', ')]] as [string, React.ReactNode][]).map(([k, v]) => <div key={k}><span>{k}</span><strong>{v || '—'}</strong></div>)}</section>
       <table className="print-table"><thead><tr><th>Check</th><th>Result</th><th>Date</th><th>Note</th></tr></thead><tbody>{Object.entries(j.size.checks).map(([k, c]) => <tr key={k}><td>{k}</td><td>{c.result === 'OK' ? 'OK' : c.result ? 'Problem' : ''}</td><td>{fmtDate(c.on)}</td><td>{[c.note, ...j.size.log.filter((l) => l.check === k && l.fixedOn).map((l) => `${l.problem} (solved ${fmtDate(l.fixedOn)})`)].filter(Boolean).join('; ')}</td></tr>)}</tbody></table>
       {m.length > 0 && <table className="print-table"><thead><tr><th>Measurement, cm</th><th>Tol.</th>{sizes.map((s) => <th key={s}>{s}, sheet / garment</th>)}</tr></thead><tbody>{m.map((x) => <tr key={x.point}><td>{x.point}</td><td>{x.tol ? `± ${x.tol}` : ''}</td>{sizes.map((s) => <td key={s} style={bad(x, s) ? { fontWeight: 700 } : undefined}>{x.spec[s] || ''}{x.got[s] ? ` / ${x.got[s]}${bad(x, s) ? ' !' : ''}` : ''}</td>)}</tr>)}</tbody></table>}

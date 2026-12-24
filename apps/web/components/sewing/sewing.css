@@ -5,7 +5,7 @@
 .sw-wall{min-height:100vh;background:#071f42}
 .sw-tv.is-wall{height:100vh;border-radius:0}
 .sw-tv.is-wall .page-path{display:block}
-.sw-tv.is-wall:not(:fullscreen) .tv-filter,.sw-tv.is-wall:not(:fullscreen) .tv-search{display:flex}
+.sw-tv.is-wall:not(.is-full) .tv-filter,.sw-tv.is-wall:not(.is-full) .tv-search{display:flex}
 /* One floor on one TV: tiles that are read from the other end of the floor */
 @media(min-width:1300px){.sw-tv.is-one .qc-lines{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
 .sw-tv.is-one .qc-line{gap:7px;padding:12px 14px}.sw-tv.is-one .qc-line strong{font-size:28px}.sw-tv.is-one .qc-line em{font-size:36px}
