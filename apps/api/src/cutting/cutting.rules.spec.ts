@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlan, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, solveLay, tableOf, targetOf } from './cutting.rules';
+import { autoPlan, dayTarget, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, outSince, shareCut, solveLay, tableOf, targetOf, sizeOrder } from './cutting.rules';
 
 const base: LayInput = { sizes: ['S', 'M', 'L', 'XL'], qty: { Black: [170, 330, 310, 190] }, allowance: { mode: 'pct', value: 2 }, maxPly: 80, minPly: 10, maxGarments: 6, tolerancePct: 3, goal: 'balanced', ratio: [1, 2, 2, 1], rows: [] };
 
@@ -53,4 +53,26 @@ test('auto plan: earliest sewing first, table of the floor, capacity respected, 
   assert.deepEqual(r.slots.map((s) => [s.styleId, s.date, s.table, s.qty]), [['first', 'd1', 'T5', 1000], ['first', 'd1', 'T6', 1500], ['first', 'd2', 'T5', 1500], ['late', 'd2', 'T6', 1500]]);
   assert.deepEqual(r.left.map((l) => [l.styleId, l.qty, l.why]), [['noFab', 10, 'No fabric'], ['late', 1500, 'Tables are full'], ['noFloor', 10, 'No cutting table for this floor']]);
   assert.deepEqual(tableOf('T9 · Sewing-04'), { code: 'T9', floor: 'Sewing-04' });
+});
+
+test('cut pieces go to the table they were entered with, the rest fills the plan in order', () => {
+  const plan = [{ id: 'a', table: 'T1', qty: 300 }, { id: 'b', table: 'T2', qty: 200 }].map((p) => ({ ...p, date: '2026-12-24', styleId: 's', color: 'Black' })), cut = (table: string | null, qty: number, more = {}) => ({ date: '2026-12-24', styleId: 's', color: 'BLACK', table, qty, ...more });
+  assert.deepEqual([...shareCut(plan, [cut(null, 350)]).done.values()], [300, 50]);
+  assert.deepEqual([...shareCut(plan, [cut(null, 250), cut('T2', 150)]).done.values()], [250, 150]);
+  assert.deepEqual([...shareCut(plan, [cut(null, 600)]).done.values()], [300, 300], 'more than planned stays with the last line');
+  const r = shareCut(plan, [cut('T5', 80), cut(null, 40, { color: 'Navy' })]); assert.deepEqual([...r.done.values()], [0, 0]); assert.equal(r.loose.length, 2);
+  assert.deepEqual([...shareCut([{ ...plan[0], color: 'ALL' }], [cut(null, 40), cut(null, 60, { color: 'Navy' })]).done.values()], [100]);
+});
+
+test('the oldest challan is closed first', () => {
+  const sent = [{ date: '2026-12-10', qty: 100 }, { date: '2026-12-15', qty: 50 }];
+  assert.deepEqual([outSince(sent, 0), outSince(sent, 99), outSince(sent, 100), outSince(sent, 150)], ['2026-12-10', '2026-12-10', '2026-12-15', null]);
+});
+
+test('day target of a line: IE, then the line plan, then its own average', () => {
+  assert.deepEqual([dayTarget(900, 800, 700)?.from, dayTarget(0, 800, 700)?.from, dayTarget(0, 0, 700.4)], ['IE', 'PLAN', { qty: 700, from: 'AVERAGE' }]); assert.equal(dayTarget(0, 0, 0), null);
+});
+test('sizes run from small to large, whatever order they were saved in', () => {
+  assert.deepEqual(sizeOrder(['L', 'XXL', 'M', 'S', 'M', 'XS']), ['XS', 'S', 'M', 'L', 'XXL']);
+  assert.deepEqual(sizeOrder(['146/152', '98/104', '10Y', '2Y', 'One size']), ['2Y', '10Y', '98/104', '146/152', 'One size']);
 });

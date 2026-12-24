@@ -1,4 +1,5 @@
 import { canon } from '../stores/stores.rules';
+import { LIMIT } from '../settings/limits';
 /**
  * Dyeing & Finishing desk — pure rules (no database) so they can be unit-tested.
  *
@@ -38,15 +39,16 @@ export function uiRolesOf(codes: string[]): string[] {
   return Object.entries(UI_ROLES).filter(([, c]) => c.some((x) => codes.includes(x))).map(([k]) => k);
 }
 
-export const SLICES = ['ent', 'hold', 'plan', 'edit', 'wos', 'woSeq', 'rowWo', 'labdip', 'tests', 'fqc', 'cond', 'rft', 'batches', 'bcSeq', 'shadeOv', 'set'] as const;
+export const SLICES = ['ent', 'hold', 'plan', 'edit', 'wos', 'woSeq', 'rowWo', 'labdip', 'tests', 'fqc', 'cond', 'rft', 'batches', 'bcSeq', 'shadeOv', 'set', 'mc', 'rev', 'rep'] as const;
 export type Slice = (typeof SLICES)[number];
-export const EMPTY: Record<Slice, unknown> = { ent: {}, hold: {}, plan: {}, edit: {}, wos: [], woSeq: 0, rowWo: {}, labdip: {}, tests: {}, fqc: {}, cond: {}, rft: [], batches: [], bcSeq: 0, shadeOv: {}, set: {} };
+export const EMPTY: Record<Slice, unknown> = { ent: {}, hold: {}, plan: {}, edit: {}, wos: [], woSeq: 0, rowWo: {}, labdip: {}, tests: {}, fqc: {}, cond: {}, rft: [], batches: [], bcSeq: 0, shadeOv: {}, set: {}, mc: [], rev: {}, rep: {} };
 
 /** Who may change each slice. Entries, work orders and the board have finer checks below. */
 const SLICE_ROLES: Record<Slice, string[]> = {
   ent: [], wos: [], batches: ['Dyeing Planner'], bcSeq: ['Dyeing Planner'],
   hold: ['Dyeing Planner', 'Dyeing Production', 'Finishing QC', 'Testing Lab'],
   plan: ['Dyeing Planner'], edit: ['Dyeing Planner'], woSeq: ['Dyeing Planner'], rowWo: ['Dyeing Planner'], shadeOv: ['Dyeing Planner'], set: ['Dyeing Planner'],
+  mc: ['Dyeing Planner', 'Management'], rev: ['the server'], rep: ['the server'], // reversed entries and the last report: written by desk.controller.ts only
   labdip: ['Dyeing Lab', 'Merchandiser'], tests: ['Testing Lab'], fqc: ['Finishing QC'], cond: ['Merchandiser', 'Management'], rft: ['Dyeing Lab', 'Testing Lab'],
 };
 
@@ -63,28 +65,69 @@ export type Ctx = {
   lineKey: (lineId: string) => string | null;    // job|colour for a line id, null when the line does not exist
   state: Record<string, any>;                    // full state AFTER this save (for gates)
   sms: Record<string, string>;                   // lab dips approved in merchandising (job|colour → Approved)
+  line?: (lineId: string) => any;                // report line with the corrections of the planner
+  today?: string;                                // factory day; entries after it are refused
 };
 
 const has = (c: Ctx, roles: string[]) => roles.some((r) => c.ui.includes(r));
 const same = (a: unknown, b: unknown) => canon(a) === canon(b); // key order free: PostgreSQL JSONB does not keep key order
 const isDay = (d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const n0 = (v: unknown) => Number(v) || 0;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
 const changedKeys = (o: any, n: any) => [...new Set([...Object.keys(o || {}), ...Object.keys(n || {})])].filter((k) => !same(o?.[k], n?.[k]));
 
 export function labdipApproved(key: string, state: Record<string, any>, sms: Record<string, string>) {
   return state.labdip?.[key]?.st === 'Approved' || (!state.labdip?.[key]?.st && sms[key] === 'Approved');
 }
+// ---------- quantities of one line ----------
+export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; ref?: string };
+export type Figures = { required: number; greige: number; sub: number; back: number; dyed: number; offered: number; delivered: number; process: Record<string, { sent: number; back: number }> };
+/** Report line + entries. The report gives the opening figures; the entries of the ERP come on top. */
+export function figuresOf(line: any, entries: Entry[] = []): Figures {
+  const inHouse = line.df === 'NFL', f: Figures = { required: n0(line.rb) + n0(line.rl) + n0(line.rs) || n0(line.rt), greige: n0(line.gb) + n0(line.gl) + n0(line.gs), sub: n0(line.sq), back: inHouse ? 0 : n0(line.dt), dyed: n0(line.dt), offered: 0, delivered: n0(line.vt), process: {} };
+  for (const k of PROCS) if (Array.isArray(line[k])) f.process[k] = { sent: n0(line[k][3]), back: n0(line[k][6]) };
+  for (const e of entries) {
+    const q = n0(e.q), p = e.k ? (f.process[e.k] ||= { sent: 0, back: 0 }) : null;
+    if (e.t === 'grcv') f.greige += q; else if (e.t === 'gsub') f.sub += q; else if (e.t === 'dye') f.dyed += q; else if (e.t === 'drcv') { f.dyed += q; f.back += q; }
+    else if (e.t === 'offer') f.offered += q; else if (e.t === 'dlv') { f.delivered += q; f.offered = Math.max(0, f.offered - q); } else if (e.t === 'psend' && p) p.sent += q; else if (e.t === 'prcv' && p) p.back += q;
+  }
+  return f;
+}
+const kgText = (v: number) => `${Math.round(Math.max(0, v)).toLocaleString('en-US')} kg`;
+/** Most that may be dyed for a line: half as much again as the order needs, or the greige it has when that is more. */
+export const dyeLimit = (f: Figures) => Math.max((f.required * LIMIT.dyeMost) / 100, f.greige * 1.05) + 5;
+/** A quantity that cannot be right. Weights change in the process, so there is a margin. */
+export function checkQuantity(f: Figures, e: Entry): string | null {
+  const q = n0(e.q);
+  if ((e.t === 'dye' || e.t === 'drcv') && f.required && f.dyed + q > dyeLimit(f)) return `${kgText(f.dyed)} of ${kgText(f.required)} is dyed; ${kgText(q)} more is too much`;
+  if (e.t === 'drcv' && f.back + q > f.sub * 1.1 + 5) return f.sub > 0 ? `Only ${kgText(f.sub - f.back)} is still at the factory` : 'No greige was sent to a subcontract factory';
+  if (e.t === 'offer' && f.delivered + f.offered + q > f.dyed * 1.1 + 5) return `Only ${kgText(f.dyed - f.delivered - f.offered)} is dyed and not offered yet`;
+  if (e.t === 'dlv' && f.delivered + q > f.dyed * 1.1 + 5) return `Only ${kgText(f.dyed - f.delivered)} is dyed and not delivered yet`;
+  const p = f.process[e.k || ''] || { sent: 0, back: 0 };
+  if (e.t === 'psend' && p.sent + q > f.dyed * 1.1 + 5) return `Only ${kgText(f.dyed - p.sent)} is dyed and not sent to this process yet`;
+  if (e.t === 'prcv' && p.back + q > p.sent * 1.1 + 5) return p.sent > 0 ? `Only ${kgText(p.sent - p.back)} is still at the process` : 'Nothing was sent to this process';
+  return null;
+}
+/** Machines of the board: the list kept by the planner, or the factory's profile until there is one. */
+export const machinesOf = (state: Record<string, any>): { id: string; cap: number; brand: string; off?: boolean }[] => (state.mc?.length ? state.mc : MACHINES);
+/** The day of the figures: the report, or the last entry when that is newer. */
+export function asOfDay(report: string, ent: Record<string, Entry[]>, today: string) {
+  let last = report;
+  for (const l of Object.values(ent || {})) for (const e of l) if (e.d > last && e.d <= today) last = e.d;
+  return last;
+}
+
 /** Delivery gate: testing lab pass + final inspection pass, or a written conditional release. */
 export function canDeliver(key: string, state: Record<string, any>) {
   return (state.tests?.[key]?.res === 'Pass' && state.fqc?.[key]?.res === 'Pass') || !!state.cond?.[key];
 }
 
-function checkEntry(e: any, lineId: string, c: Ctx, errs: string[]) {
+export function checkEntry(e: any, lineId: string, c: Ctx, errs: string[]) {
   const who = ENTRY_TYPES[e?.t];
   if (!who) return errs.push(`Unknown entry type "${e?.t}"`);
   if (!has(c, [who, 'Dyeing Planner'])) return errs.push(`${who} makes "${e.t}" entries`);
   if (!(num(e.q) > 0)) errs.push('Entry qty must be more than 0');
-  if (!isDay(e.d)) errs.push('Entry date must be YYYY-MM-DD');
+  if (!isDay(e.d)) errs.push('Entry date must be YYYY-MM-DD'); else if (c.today && e.d > c.today) errs.push('The date is in the future');
   if ((e.t === 'psend' || e.t === 'prcv') && !PROCS.includes(e.k)) errs.push('Choose the process');
   if ((e.t === 'gsub' || e.t === 'gheat' || e.t === 'psend') && !String(e.f || '').trim()) errs.push('Enter the factory');
   if (e.t === 'dlv') {
@@ -104,10 +147,9 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
     for (const id of changedKeys(oldData, newData)) {
       if (c.lineKey(id) == null) { errs.push(`Line ${id} does not exist`); continue; }
       const o: any[] = oldData?.[id] || [], n: any[] = newData?.[id] || [];
-      const keep = Math.min(o.length, n.length); let p = 0;
-      while (p < keep && same(o[p], n[p])) p++;
-      for (const e of o.slice(p)) if (!has(c, [ENTRY_TYPES[e?.t], 'Dyeing Planner'])) errs.push(`Only ${ENTRY_TYPES[e?.t]} can remove its "${e?.t}" entry`);
-      for (const e of n.slice(p)) checkEntry(e, id, c, errs);
+      if (o.some((e, i) => !same(e, n[i]))) { errs.push('A saved entry cannot be changed or removed; reverse it with a reason'); continue; }
+      const line = c.line?.(id);
+      n.slice(o.length).forEach((e, i) => { checkEntry(e, id, c, errs); const wrong = line && checkQuantity(figuresOf(line, n.slice(0, o.length + i)), e); if (wrong) errs.push(wrong); });
     }
   } else if (slice === 'wos') {
     const o = new Map<string, any>((oldData || []).map((w: any) => [w.no, w])), n = new Map<string, any>((newData || []).map((w: any) => [w.no, w]));
@@ -147,9 +189,12 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
   } else if (slice === 'batches') {
     const maxl = num(c.state.set?.maxl) > 0 ? num(c.state.set?.maxl) : 85;
     const oldById = new Map<string, any>((oldData || []).map((b: any) => [b.id, b]));
-    const cards = new Set<string>();
+    const cards = new Set<string>(), machines = machinesOf(c.state), load = new Map<string, number>(), touched = new Set<string>();
     for (const b of newData || []) {
-      const m = MACHINES.find((x) => x.id === b.m);
+      const m = machines.find((x) => x.id === b.m), before = oldById.get(b.id);
+      if (m?.off && (!before || before.m !== b.m || before.d !== b.d)) errs.push(`${b.m} is out of use`);
+      if ((before?.dn || '') !== (b.dn || '')) errs.push('A batch is marked dyed on the batch itself');
+      for (const p of b.parts || []) { if (!(num(p.kg) > 0)) errs.push('Every job in a batch needs a quantity'); load.set(p.i, (load.get(p.i) || 0) + n0(p.kg)); if (!before || !same(before.parts, b.parts)) touched.add(p.i); }
       if (!m) { errs.push(`Machine ${b.m} does not exist`); continue; }
       const kg = (b.parts || []).reduce((a: number, p: any) => a + (num(p.kg) || 0), 0);
       if (kg > m.cap * maxl / 100 + 0.5) errs.push(`${b.m}: ${Math.round(kg)} kg is over the safe load (${maxl}% of ${m.cap} kg)`);
@@ -163,11 +208,19 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
       }
       if (b.card) { if (cards.has(b.card)) errs.push(`Batch card ${b.card} is used twice`); cards.add(b.card); }
     }
+    for (const i of touched) { const line = c.line?.(i), f = line && figuresOf(line); if (f?.required && load.get(i)! > dyeLimit(f)) errs.push(`${(c.lineKey(i) || '').replace('|', ' · ')}: ${kgText(load.get(i)!)} in batches is more than the order needs (${kgText(f.required)})`); }
     for (const was of oldData || []) {
       if (!was.conf) continue;
       const now = (newData || []).find((b: any) => b.id === was.id);
       if (!now || now.card !== was.card || now.m !== was.m || now.d !== was.d || !same(now.parts, was.parts)) errs.push(`Batch card ${was.card} is already issued and cannot be changed`);
     }
+  } else if (slice === 'mc') {
+    const seen = new Set<string>(), list: any[] = Array.isArray(newData) ? newData : [];
+    if (!list.some((m) => !m.off)) errs.push('Keep at least one machine');
+    for (const m of list) { const id = String(m.id || '').trim(); if (!id) errs.push('Every machine needs a number'); else if (seen.has(id)) errs.push(`${id} is there twice`); seen.add(id); if (!(num(m.cap) > 0)) errs.push(`${id}: enter the capacity in kg`); }
+    for (const id of new Set((c.state.batches || []).map((b: any) => b.m as string))) if (!seen.has(id as string)) errs.push(`${id} has batches; mark it out of use`);
+  } else if (slice === 'set') {
+    const v = newData || {}; for (const [k, lo, hi, name] of [['maxl', 30, 100, 'Safe load'], ['cyc', 1, 6, 'Batches a day'], ['minf', 0, 100, 'Lowest load'], ['allow', 0, 60, 'Process allowance'], ['days', 1, 30, 'Days to plan'], ['win', 0, 60, 'T&A days together']] as [string, number, number, string][]) if (v[k] !== undefined && !(num(v[k]) >= lo && num(v[k]) <= hi)) errs.push(`${name} must be ${lo} to ${hi}`);
   } else if (slice === 'woSeq' || slice === 'bcSeq') {
     if (!(num(newData) >= num(oldData ?? 0))) errs.push(`${slice} cannot go back`);
   }

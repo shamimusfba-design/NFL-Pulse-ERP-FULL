@@ -1,12 +1,15 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
+import { cuttingTables } from '../cutting/tables';
+import { group } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
-import { addRow, available, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
+import { auditStates, stateFor } from './quality.rules';
+import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
 class EntryDto {
   @IsDateString() date!: string;
@@ -22,6 +25,11 @@ class EntryDto {
   @IsOptional() @IsString() lineId?: string;
   @IsOptional() @IsString() @MaxLength(40) line?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(16) hour?: number;
+  /** cutting only: table and fabric laid */
+  @IsOptional() @IsString() @MaxLength(20) table?: string;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100_000) fabricKg?: number;
+  /** packing and shipment only */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) cartons?: number;
   @IsOptional() @IsString() @MaxLength(120) party?: string;
   @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
@@ -32,19 +40,6 @@ class EntriesDto {
   @IsOptional() @IsBoolean() dryRun?: boolean;
 }
 class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
-class DefectDto { @IsString() @MaxLength(80) name!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
-class CheckDto {
-  @IsDateString() date!: string;
-  @IsIn(['IN_LINE', 'END_LINE', 'AUDIT']) checkType!: string;
-  @IsString() styleId!: string;
-  @IsOptional() @IsString() @MaxLength(80) color?: string;
-  @IsOptional() @IsString() lineId?: string;
-  @Type(() => Number) @IsInt() @Min(1) checkedQty!: number;
-  @Type(() => Number) @IsInt() @Min(0) defectiveQty!: number;
-  @IsArray() @ValidateNested({ each: true }) @Type(() => DefectDto) defects!: DefectDto[];
-  @IsOptional() @IsIn(['PASS', 'FAIL']) result?: string;
-  @IsOptional() @IsString() @MaxLength(300) remarks?: string;
-}
 
 const STYLE_SELECT = {
   id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true,
@@ -56,6 +51,7 @@ type StyleRow = Prisma.StyleGetPayload<{ select: typeof STYLE_SELECT }>;
 
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
+const isOutside = (p: string) => /^(PRINT|EMB)_/.test(p), kindOf = (p: string) => (p.startsWith('PRINT') ? 'PRINT' : 'EMB') as 'PRINT' | 'EMB';
 const keyOf = (styleId: string, color: string) => `${styleId}|${color}`;
 /** Today in Dhaka (UTC+6, no daylight saving). */
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -70,7 +66,7 @@ function styleInfo(s: StyleRow) {
   };
 }
 
-/** Floor production entries, balances and garment quality checks. */
+/** Floor production entries and balances. Garment quality is in quality.controller.ts. */
 @Controller('production')
 @UseGuards(JwtAuthGuard)
 export class ProductionController {
@@ -85,11 +81,12 @@ export class ProductionController {
       select: STYLE_SELECT, orderBy: { order: { jobNo: 'desc' } }, take: 30,
     });
     const totals = await this.totals(this.prisma, rows.map((r) => r.id));
+    const receive = process === 'PRINT_RECEIVE' || process === 'EMB_RECEIVE', held = receive ? await this.held(this.prisma, rows.map((r) => r.id), kindOf(process)) : null;
     return rows.map((r) => {
       const info = styleInfo(r);
       const known = new Set(info.colors.map((c) => c.color));
       for (const k of totals.keys()) { const [id, color] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; if (id === r.id && !known.has(color)) info.colors.push({ color, qty: 0 }); }
-      return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null })) };
+      return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null, ...(held ? { holders: [...(held.get(keyOf(r.id, c.color))?.values() || [])].filter((h) => h.qty > 0) } : {}) })) };
     });
   }
 
@@ -161,6 +158,16 @@ export class ProductionController {
       await this.lock(tx, ids);
       const totals = await this.totals(tx, ids);
       const rows: Prisma.ProductionEntryCreateManyInput[] = [];
+      const tables = dto.entries.some((e) => e.table) ? await cuttingTables(tx) : [];
+      const kinds = [...new Set(dto.entries.filter((e) => isOutside(e.process)).map((e) => kindOf(e.process)))];
+      const held = new Map(await Promise.all(kinds.map(async (kind) => [kind, await this.held(tx, ids, kind)] as const)));
+      const challans = new Set(kinds.length ? (await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party', 'challanNo'], where: { styleId: { in: ids }, party: { not: null }, challanNo: { not: null } }, _sum: { qty: true, rejectQty: true } })).filter((r) => r._sum.qty || r._sum.rejectQty).map((r) => `${keyOf(r.styleId, r.color)}|${r.process}|${partyKey(r.party)}|${r.challanNo!.toUpperCase()}`) : []);
+      const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
+      // Input minus output of each line, job and colour: output on a line that did not get these pieces is probably the wrong line.
+      const sewLine = new Map<string, number>(), onLine = (styleId: string, color: string, line: string) => `${keyOf(styleId, color)}|${line}`;
+      if (dto.entries.some((e) => e.process === 'SEW')) for (const r of await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'lineName', 'process'], where: { styleId: { in: ids }, process: { in: ['INPUT', 'SEW'] } }, _sum: { qty: true, rejectQty: true } })) {
+        const k = onLine(r.styleId, r.color, r.lineName || ''); sewLine.set(k, (sewLine.get(k) || 0) + (r.process === 'INPUT' ? r._sum.qty || 0 : -(r._sum.qty || 0) - (r._sum.rejectQty || 0)));
+      }
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
       dto.entries.forEach((e, i) => {
@@ -182,19 +189,41 @@ export class ProductionController {
         if (['PRINT_SEND', 'EMB_SEND', 'PRINT_RECEIVE', 'EMB_RECEIVE'].includes(e.process) && (!e.party?.trim() || !e.challanNo?.trim())) return fail('Supplier and challan no. are required');
         if (e.process === 'SHIP' && !e.challanNo?.trim()) return fail('Challan / invoice no. is required');
 
+        const table = e.process === 'CUT' && e.table?.trim() ? tables.find((t) => t.code.toUpperCase() === e.table!.trim().toUpperCase()) : undefined;
+        if (e.process === 'CUT' && e.table?.trim() && !table) return fail(`Cutting table ${e.table} is not in the list`);
         if (e.process === 'CUT' && waiting.has(style.id)) {
           if (waiting.get(style.id)) return fail(`Job ${info.jobNo}: hold the PP meeting before bulk cutting`);
           warnings.push(`${at}Job ${info.jobNo}: the PP meeting is not recorded`);
         }
+        if (e.process === 'SHIP') {
+          const audit = stateFor(audits!, style.id, color);
+          if (audit === 'FAILED') return fail(`Job ${info.jobNo} ${color}: the final audit failed. It ships after a passed re-audit or a written release by Quality`);
+          if (audit === 'NONE') warnings.push(`${at}Job ${info.jobNo} ${color}: no final audit is recorded`);
+        }
         const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
         if (short) return fail(`Job ${info.jobNo} ${color}. ${short}`);
+        const outside = isOutside(e.process) ? held.get(kindOf(e.process)) : undefined;
+        if (outside) {
+          const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
+          const wrong = back ? checkReceive(at, e.process, party, e.qty + rejectQty) : null;
+          if (wrong) return fail(`Job ${info.jobNo} ${color}. ${wrong}`);
+          const h = at.get(pk) || { party, qty: 0 }; h.qty += back ? -(e.qty + rejectQty) : e.qty; at.set(pk, h); outside.set(k, at);
+          const seen = `${k}|${e.process}|${pk}|${e.challanNo!.trim().toUpperCase()}`;
+          if (challans.has(seen)) warnings.push(`${many ? `Row ${i + 1}: ` : ''}Challan ${e.challanNo!.trim()} of ${party} is already entered for job ${info.jobNo} ${color}`);
+          challans.add(seen);
+        }
         totals.set(k, addRow(t, { process: e.process, qty: e.qty, rejectQty }));
+        if (e.process === 'INPUT' || e.process === 'SEW') {
+          const lk = onLine(style.id, color, line!.name), had = sewLine.get(lk) || 0, left = had + (e.process === 'INPUT' ? e.qty : -e.qty - rejectQty);
+          sewLine.set(lk, left);
+          if (e.process === 'SEW' && left < 0 && had >= 0) warnings.push(`${at}Job ${info.jobNo} ${color}: line ${line!.name} has output of ${(-left).toLocaleString('en-US')} pcs more than its input`);
+        }
         const order = info.colors.find((c) => c.color === color)?.qty ?? null;
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,
-          hour: e.process === 'SEW' ? e.hour : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
+          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, cartons: (e.process === 'PACK' || e.process === 'SHIP') && e.cartons ? e.cartons : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
         });
       });
 
@@ -222,9 +251,13 @@ export class ProductionController {
       const t = (await this.totals(tx, [found.styleId])).get(keyOf(found.styleId, found.color)) || emptyTotals();
       const blocked = checkReversal(t, needsOf(style), { process, qty: found.qty, rejectQty: found.rejectQty });
       if (blocked) throw new BadRequestException(blocked);
+      if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
+        const left = (await this.held(tx, [found.styleId], kindOf(process))).get(keyOf(found.styleId, found.color))?.get(partyKey(found.party))?.qty || 0;
+        if (left < found.qty) throw new BadRequestException(`${found.party} has already returned these pieces. Reverse the receive entry first.`);
+      }
       const { id: _id, createdAt: _at, sizes, ...rest } = found;
       const negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
-      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
+      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, cartons: found.cartons ? -found.cartons : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
       await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', found.styleId, found, row);
       return row;
     });
@@ -260,58 +293,16 @@ export class ProductionController {
     };
   }
 
-  // ---------- garment quality ----------
-  @Get('quality')
-  async quality(@Query('from') from?: string, @Query('to') to?: string) {
-    const rows = await this.prisma.qualityCheck.findMany({
-      where: { checkDate: { ...(isDay(from) ? { gte: day(from) } : {}), ...(isDay(to) ? { lte: day(to) } : {}) } },
-      include: { style: { select: { styleNo: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } } }, orderBy: [{ checkDate: 'desc' }, { createdAt: 'desc' }], take: 2000,
-    });
-    const live = rows.filter((r) => !r.voidedAt);
-    return {
-      dhu: dhu(live.filter((r) => r.checkType !== 'AUDIT')), oql: oql(live.filter((r) => r.checkType === 'AUDIT')),
-      rows: rows.map(({ style, checkDate, ...r }) => ({ ...r, date: ymd(checkDate), jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo })),
-    };
-  }
-
-  @Post('quality')
-  async addCheck(@Body() dto: CheckDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality entry');
-    if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
-    const totalDefects = dto.defects.reduce((s, d) => s + d.qty, 0);
-    if (dto.defectiveQty > dto.checkedQty) throw new BadRequestException('Defective pieces cannot be more than checked pieces');
-    if (totalDefects < dto.defectiveQty) throw new BadRequestException('Every defective piece needs at least one defect');
-    if (totalDefects > 0 && dto.defectiveQty === 0) throw new BadRequestException('Write how many pieces are defective');
-    if (dto.checkType === 'AUDIT' && !dto.result) throw new BadRequestException('Select Pass or Fail');
-    if (!(await this.prisma.style.findUnique({ where: { id: dto.styleId }, select: { id: true } }))) throw new BadRequestException('Select the job');
-    const line = dto.lineId ? await this.prisma.line.findUnique({ where: { id: dto.lineId } }) : null;
-    if (dto.checkType !== 'AUDIT' && !line) throw new BadRequestException('Select the sewing line');
-    return this.prisma.qualityCheck.create({
-      data: {
-        checkDate: day(dto.date), checkType: dto.checkType, styleId: dto.styleId, color: dto.color?.trim() || null, lineId: line?.id, lineName: line?.name, checkedQty: dto.checkedQty, defectiveQty: dto.defectiveQty, totalDefects,
-        defects: dto.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })), result: dto.checkType === 'AUDIT' ? dto.result : null, remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
-      },
-    });
-  }
-
-  /** A wrong check stays in the history but leaves DHU and OQL. */
-  @Post('quality/:id/void')
-  async voidCheck(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction');
-    if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
-    return this.prisma.$transaction(async (tx) => {
-      const done = await tx.qualityCheck.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidReason: dto.reason.trim() } });
-      if (!done.count) throw new BadRequestException('This check is not open for correction');
-      const row = await tx.qualityCheck.findUniqueOrThrow({ where: { id } });
-      await audit(tx, a, 'QUALITY_CHECK_VOIDED', 'STYLE', row.styleId, null, row);
-      return row;
-    });
-  }
-
   // ---------- helpers ----------
   /** Two people saving for the same style wait for each other, so both cannot use the same pieces. */
   private async lock(tx: Prisma.TransactionClient, styleIds: string[]) {
     for (const id of styleIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+  }
+
+  /** Pieces that every supplier holds, by job and colour. */
+  private async held(tx: Pick<Prisma.TransactionClient, 'productionEntry'>, styleIds: string[], kind: 'PRINT' | 'EMB') {
+    const rows = await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party'], where: { styleId: { in: styleIds }, process: { startsWith: `${kind}_` } }, _sum: { qty: true, rejectQty: true }, orderBy: { party: 'asc' } });
+    return new Map([...group(rows, (r) => keyOf(r.styleId, r.color))].map(([k, l]) => [k, holders(l.map((r) => ({ process: r.process, party: r.party, qty: r._sum.qty || 0, rejectQty: r._sum.rejectQty || 0 })), kind)] as const));
   }
 
   private async totals(tx: Pick<Prisma.TransactionClient, 'productionEntry'>, styleIds?: string[]) {

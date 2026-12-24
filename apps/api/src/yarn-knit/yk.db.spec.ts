@@ -10,9 +10,10 @@ import assert from 'node:assert/strict';
 import { YarnController } from './yarn.controller';
 import { KnittingController } from './knitting.controller';
 import { KnitQualityController } from './knit-quality.controller';
+import { YarnKnitDeskController } from './desk.controller';
 
 const RUN = !!process.env.YK_DB_TEST;
-let db: any, yarn: YarnController, knit: KnittingController, qc: KnitQualityController;
+let db: any, yarn: YarnController, knit: KnittingController, qc: KnitQualityController, desk: YarnKnitDeskController;
 const U: Record<string, any> = {};
 const as = (k: string) => ({ user: U[k] });
 const today = new Date().toISOString().slice(0, 10);
@@ -26,7 +27,7 @@ before(async () => {
   for (const [k, role] of [['admin', 'ADMIN'], ['store', 'YARN_STORE'], ['merch', 'MERCH_BULK'], ['proc', 'PROCUREMENT'], ['central', 'PLANNING'], ['plan', 'KNIT_PLANNER'], ['rep', 'KNIT_REPORTER'], ['pic', 'KNIT_INCHARGE'], ['qc', 'KNIT_QUALITY']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@test.local`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
-  yarn = new YarnController(db); knit = new KnittingController(db); qc = new KnitQualityController(db);
+  yarn = new YarnController(db); knit = new KnittingController(db); qc = new KnitQualityController(db); desk = new YarnKnitDeskController(db);
 });
 after(async () => { if (db) await db.$disconnect(); });
 
@@ -124,4 +125,41 @@ test('knitting: program import → plan → move → report → quantity → pro
   const s: any = await qc.summary({ from: today, to: today, buyer: 'BS-NMT' });
   assert.ok(s.inspectedKg >= 400); assert.ok(s.holdKg >= 400);
   const L2 = (await knit.lines(undefined, `BS-NMT ${tag}`)).find((l: any) => l.id === body.id); assert.equal(L2.remarksCount, 1);
+});
+
+test('corrections: every wrong entry is reversed once, never below zero', { skip: !RUN }, async () => {
+  const c = `40/1 CVC ${tag}`; await yarn.import({ asOf: today, counts: [{ code: c, moqKg: 500 }], lots: [{ yarnDesc: `40s CVC ${tag}`, countCode: c, lotNo: 'C1', closingKg: 1000 }] } as any, as('admin'));
+  const again: any = await yarn.import({ asOf: today, counts: [], lots: [{ yarnDesc: `40s CVC ${tag}`, countCode: c, lotNo: 'C1', closingKg: 1000 }] } as any, as('admin')); assert.equal(again.known, 1); assert.equal(again.lotsWithOpening, 0);
+  const lot = (await yarn.lots('0')).find((l: any) => l.countCode === c), bal = async () => (await yarn.lots('0')).find((l: any) => l.id === lot.id).balanceKg;
+  const job = await knit.createJob({ jobCode: `BS-ONL ${tag}`, buyer: 'BS-ONL', lines: [{ colour: 'Red', fabric: 'S/J', countType: c, finishKg: 460 }] } as any, as('central'));
+  const [l] = await knit.planJob(job.id, { lines: [{ index: 0, mode: 'OUTSOURCE' }] } as any, as('plan')); assert.equal(Number(l.orderKg), 500);
+  const count = async () => (await yarn.counts()).find((x: any) => x.code === c);
+  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [500, 500, 0]);
+  await rejects(yarn.issue({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', programNo: 'P1', date: today, kg: 600 } as any, as('store')), /500 kg more/);
+  const i: any = await yarn.issue({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', programNo: 'P1', date: today, kg: 500 } as any, as('store'));
+  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [0, 500, 0]); // the issued yarn is not asked for again
+  const ret: any = await yarn.yarnReturn({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', date: today, kg: 100 } as any, as('store')); assert.equal((await count()).need, 100);
+  await rejects(yarn.reverse('issues', i.id, { reason: 'Wrong job' }, as('store')), /return first/); await rejects(yarn.reverse('issues', i.id, { reason: 'x' }, as('rep')), /not allowed/);
+  await yarn.reverse('returns', ret.id, { reason: 'Not returned' }, as('store')); const two = await Promise.allSettled([1, 2].map(() => yarn.reverse('issues', i.id, { reason: 'Wrong job' }, as('store')))); assert.equal(two.filter((x) => x.status === 'fulfilled').length, 1);
+  assert.equal(await bal(), 1000); assert.equal((await count()).need, 500);
+  assert.equal((await yarn.countLot(lot.id, { kg: 990, reason: 'Counted' }, as('store')) as any).diff, -10); assert.equal(await bal(), 990);
+  const d: any = await desk.yarnDesk(as('store')); assert.equal(d.moves.filter((m: any) => m.lotId === lot.id).length, 5); assert.equal(d.moves.find((m: any) => m.id === i.id).reversed, true); assert.equal(d.outside.filter((x: any) => x.lotId === lot.id).length, 0);
+});
+
+test('knitting day sheet: all or nothing, once; corrections; the program sheet can be sent again', { skip: !RUN }, async () => {
+  const M = `S1-${tag}`, row = (colour: string, order: number, prod: number, pos: string) => ({ mc: M, buyer: 'OVS', job: `ovs-${tag}`, fabric: 'S/J', colour, order, prod, pos }), machines = [{ id: M, dia: '30"24G', capKgDay: 300 }];
+  const first: any = await knit.import({ machines, program: [row('A', 1000, 0, 'RUN'), row('B', 500, 0, '2')] } as any, as('admin')); assert.equal(first.added, 2);
+  const lines = async () => (await desk.knitDesk(as('rep')) as any).lines.filter((l: any) => l.machineId === M).sort((x: any, y: any) => x.colour.localeCompare(y.colour)), [A, B] = await lines(), post = (rows: any[], clientRef: string) => desk.sheet({ date: today, clientRef, rows } as any, as('rep'));
+  await rejects(post([{ lineId: A.id, machineId: M, knittedKg: 300, deliveredKg: 100, rejectedKg: 10 }, { lineId: B.id, knittedKg: 900 }], `s1-${tag}`), /B: More than 10% over/); assert.equal((await lines())[0].knittedKg, 0);
+  await post([{ lineId: A.id, machineId: M, knittedKg: 300, deliveredKg: 100, rejectedKg: 10 }, { lineId: B.id, knittedKg: 50 }], `s2-${tag}`); assert.equal((await post([{ lineId: A.id, knittedKg: 300 }], `s2-${tag}`) as any).duplicate, true);
+  const [a1, b1] = await lines(); assert.deepEqual([a1.knittedKg, a1.toDeliverKg, b1.knittedKg], [300, 190, 50]); await rejects(post([{ lineId: A.id, deliveredKg: 195 }], `s3-${tag}`), /Only 190 kg/);
+  const flow = (await desk.knitDesk(as('rep')) as any).flow, e = flow.find((f: any) => f.lineId === A.id);
+  await db.storeSlice.upsert({ where: { desk_slice: { desk: 'GREIGE', slice: 'kdel' } }, create: { desk: 'GREIGE', slice: 'kdel', data: [{ id: `p${e.id}`, ch: 'KD-1', st: 'Accepted' }], version: 1, updatedById: U.rep.id }, update: { data: [{ id: `p${e.id}`, ch: 'KD-1', st: 'Accepted' }] } });
+  await rejects(desk.reverse(e.id, { reason: 'Typed twice' }, as('rep')), /already taken in/); await db.storeSlice.update({ where: { desk_slice: { desk: 'GREIGE', slice: 'kdel' } }, data: { data: [{ id: `p${e.id}`, ch: 'KD-1', st: 'Pending' }] } });
+  await desk.reverse(e.id, { reason: 'Typed twice' }, as('rep')); await rejects(desk.reverse(e.id, { reason: 'x' }, as('rep')), /already corrected/); assert.deepEqual((await db.storeSlice.findUnique({ where: { desk_slice: { desk: 'GREIGE', slice: 'kdel' } } })).data, []);
+  assert.equal((await lines())[0].knittedKg, 0);
+  const next: any = await knit.import({ machines, program: [row('B', 600, 80, 'RUN'), row('C', 200, 0, '2')] } as any, as('admin')); assert.equal(next.added, 1); assert.ok(next.missing >= 1);
+  const [a2, b2, c2] = await lines(); assert.deepEqual([a2.position, b2.position, c2.position], ['3', 'RUN', '2']); assert.equal(b2.id, B.id); assert.deepEqual([b2.reqKg, b2.knittedKg], [600, 80]); // 80 in the sheet holds the 50 entered here
+  await rejects(qc.create({ lineId: B.id, date: today, inspectedKg: 100, defect: 'No defect', defectKg: 0, rejectedKg: 0, decision: 'PASS' } as any, as('qc')), /Only 80 kg/);
+  const q = await qc.create({ lineId: B.id, date: today, inspectedKg: 80, defect: 'No defect', defectKg: 0, rejectedKg: 0, decision: 'PASS' } as any, as('qc')); await qc.voidOne(q.id, { reason: 'Wrong line' }, as('qc')); assert.equal((await qc.inspections({} as any)).some((x: any) => x.id === q.id), false);
 });

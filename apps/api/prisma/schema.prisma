@@ -38,6 +38,7 @@ model User {
   tasks         Task[]         @relation("TaskOwner")
   ordersCreated Order[]        @relation("OrderCreator")
   auditLogs     AuditLog[]
+  buyers        UserBuyer[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 }
@@ -153,9 +154,39 @@ model MaintenanceMachine {
   active        Boolean                   @default(true)
   factory       Factory                   @relation(fields: [factoryId], references: [id], onDelete: Cascade)
   dailyRows     MaintenanceDailyMachine[]
+  breakdowns    MachineBreakdown[]
   createdAt     DateTime                  @default(now())
   updatedAt     DateTime                  @updatedAt
   @@unique([factoryId, normalizedKey])
+}
+
+/// One machine that broke down. Open until it is fixed or the report is cancelled.
+model MachineBreakdown {
+  id             String             @id @default(cuid())
+  machineId      String
+  machine        MaintenanceMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+  machineNo      String?
+  floor          String
+  lineCode       String?
+  problem        String
+  reportedAt     DateTime           @db.Timestamptz(3)
+  reportedById   String
+  reportedByName String?
+  mechanic       String?
+  startedAt      DateTime?          @db.Timestamptz(3)
+  fixedAt        DateTime?          @db.Timestamptz(3)
+  work           String?
+  parts          String?
+  stopMinutes    Int?
+  people         Int?
+  nptId          String?            // the line stoppage written for IE
+  cancelledAt    DateTime?          @db.Timestamptz(3)
+  cancelReason   String?
+  updatedByName  String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@index([machineId])
+  @@index([reportedAt])
 }
 
 model MaintenanceDailyMachine {
@@ -187,6 +218,18 @@ model Buyer {
   orders    Order[]
   createdAt DateTime @default(now())
   sampleStyles SampleStyle[]
+  users     UserBuyer[]
+}
+
+/// The buyers whose orders a buyer login may read.
+model UserBuyer {
+  userId  String
+  buyerId String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buyer   Buyer  @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, buyerId])
+  @@index([buyerId])
 }
 
 model Order {
@@ -233,10 +276,12 @@ model Style {
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
+  qualityActions QualityAction[]
   planningRecords   PlanningRecord[]
   cuttingPlanLines  CuttingPlanLine[]
   layPlan           LayPlan?
   sampleStyle       SampleStyle?
+  cadVersions       CadVersion[]
   jobFiles          JobFile[]
   @@unique([orderId, styleNo])
 }
@@ -358,6 +403,11 @@ model Task {
   dueAt         DateTime?
   blockedReason String?
   completedAt   DateTime?
+  createdById   String?
+  createdByName String?
+  /// who closed it by hand; empty when the finished work closed it
+  closedByName  String?
+  closeNote     String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([ownerUserId, status])
@@ -533,6 +583,13 @@ model IeNptRecord {
   waitingMinutes    Float?
   repairMinutes     Float?
   remarks           String?
+  stopMinutes       Float?   // how long the line stood; totalMinutes = stopMinutes x peopleAffected
+  peopleAffected    Int?
+  hour              Int?
+  styleId           String?
+  createdByName     String?
+  voidedAt          DateTime?
+  voidReason        String?
   sourceFileName    String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -576,6 +633,11 @@ model IeQcoRecord {
   failureReason         String?
   responsibleDeptPerson String?
   remarks               String?
+  styleId               String?
+  previousJob           String?
+  createdByName         String?
+  voidedAt              DateTime?
+  voidReason            String?
   sourceFileName        String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -732,6 +794,9 @@ model IeActualAssignment {
   actualTarget       Int      @default(0)
   remarks            String?
   sourceFileName     String?
+  overtimePeople     Int?     // people after the normal hours; empty = the same people
+  workedHours        Float?   // written only when it differs from the hours that have output
+  updatedByName      String?
   raw                Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -1126,6 +1191,12 @@ model SampleOrderSheet {
   result          String? // APPROVED, REVISE
   resultAt        DateTime?          @db.Date
   comments        String?
+  makeStage       String? // where the sample is in the sample room
+  sewnQty         Int                @default(0)
+  sewnOn          DateTime?          @db.Date
+  place           String?
+  delayReason     String?
+  makeNote        String?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
@@ -1309,6 +1380,8 @@ model YarnReceipt {
   qcStatus       String
   clientRef      String?  @unique
   createdById    String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt      DateTime @default(now())
 }
 
@@ -1328,8 +1401,12 @@ model YarnIssue {
   challanNo   String?
   clientRef   String?  @unique
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
   @@index([jobCode])
+  @@index([knitLineId])
+  @@index([lotId])
 }
 
 model YarnReturn {
@@ -1338,12 +1415,15 @@ model YarnReturn {
   date        DateTime
   lotId       String
   party       String
+  knitLineId  String?
   jobCode     String?
   programNo   String?
   kg          Decimal  @db.Decimal(14, 2)
   reason      String?
   clientRef   String?  @unique
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
 }
 
@@ -1468,6 +1548,8 @@ model KnitProduction {
   deliveredKg Decimal  @default(0) @db.Decimal(14, 2)
   rejectedKg  Decimal  @default(0) @db.Decimal(14, 2)
   createdById String
+  reversalOfId String? @unique
+  reversalReason String?
   createdAt   DateTime @default(now())
   @@index([knitLineId])
   @@index([date])
@@ -1502,6 +1584,8 @@ model KnitInspection {
   decision    String
   remarks     String?
   createdById String
+  voidedAt    DateTime?
+  voidReason  String?
   createdAt   DateTime @default(now())
   @@index([date])
   @@index([knitLineId])
@@ -1647,6 +1731,9 @@ model ProductionEntry {
   lineId        String?
   lineName      String?
   hour          Int?     // SEW only: production hour of the day, 1-16
+  tableCode     String?  // CUT only: cutting table
+  fabricKg      Decimal? @db.Decimal(12, 2) // CUT only: fabric laid
+  cartons       Int?     // PACK and SHIP only
   party         String?  // printer / embroiderer, or forwarder on SHIP
   challanNo     String?
   remarks       String?
@@ -1675,6 +1762,11 @@ model QualityCheck {
   defects       Json     // [{ "name": "Broken stitch", "qty": 3 }]
   result        String?  // AUDIT only: PASS | FAIL
   remarks       String?
+  hour          Int?     // IN_LINE and END_LINE: production hour of the day, 1-16
+  lotQty        Int?     // AUDIT: pieces offered for the audit
+  releasedAt    DateTime? // failed audit: written release for shipment
+  releaseNote   String?
+  releasedByName String?
   voidedAt      DateTime?
   voidReason    String?
   createdById   String
@@ -1682,6 +1774,53 @@ model QualityCheck {
   createdAt     DateTime @default(now())
   @@index([checkDate, checkType])
   @@index([styleId])
+}
+/// What is done about a line-day above the DHU limit or a failed final audit. One per problem.
+model QualityAction {
+  id            String    @id @default(cuid())
+  refKey        String    @unique // LINE|2026-12-24|<lineId> or AUDIT|<checkId>
+  kind          String    // LINE | AUDIT
+  problemDate   DateTime  @db.Date
+  styleId       String?
+  style         Style?    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  lineId        String?
+  lineName      String?
+  cause         String
+  action        String
+  owner         String
+  dueDate       DateTime  @db.Date
+  doneAt        DateTime?
+  doneNote      String?
+  doneByName    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  @@index([doneAt, problemDate])
+  @@index([styleId])
+}
+/// A limit that Management changed; a limit without a row has its default from limits.ts.
+model FactoryLimit {
+  key           String   @id
+  value         Float
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+}
+
+/// How one user wants the screens: text size, day or night, first page.
+model UserPreference {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
+/// One row, id "NFL". Missing row = the factory's present limits in quality.rules.ts.
+model QualitySetting {
+  id        String   @id
+  dhuLimit  Float
+  oqlLimit  Float
+  defects   Json     // ["Broken stitch", ...]
+  updatedAt DateTime @updatedAt
 }
 
 // Planning follow-up sheets that belong to a Job: SUBCONTRACT | FABRIC_TRIMS | SAMPLE_PLAN | SHIPMENT_MEETING.
@@ -1721,6 +1860,23 @@ model CuttingPlanLine {
 }
 
 /// Cuttings of a style: ratio per size and plies, colour by colour.
+/// Every confirmed fabric consumption of a style. The order workflow uses the newest one.
+model CadVersion {
+  id            String   @id @default(cuid())
+  styleId       String
+  style         Style    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  version       Int
+  qty           Int
+  kgDz          Decimal  @db.Decimal(10, 3)
+  finishKg      Decimal  @db.Decimal(14, 1)
+  parts         Json
+  remarks       String?
+  reason        String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  @@unique([styleId, version])
+}
 model LayPlan {
   id             String    @id @default(cuid())
   styleId        String    @unique
@@ -1783,6 +1939,10 @@ model HrAttendance {
   onRoll        Int
   present       Int
   leave         Int      @default(0)
+  late          Int      @default(0) // came late, counted in present
+  otHours       Float    @default(0) // overtime hours of all people together
+  joined        Int      @default(0)
+  quit          Int      @default(0)
   remarks       String?
   updatedById   String
   updatedByName String?
@@ -1796,11 +1956,13 @@ model HrAttendance {
 model ComplianceRecord {
   id            String    @id @default(cuid())
   factoryCode   String
+  kind          String    @default("LICENCE") // LICENCE | CERTIFICATE | AUDIT
   name          String
   authority     String?
   referenceNo   String?
   issuedOn      DateTime? @db.Date
   expiresOn     DateTime? @db.Date
+  appliedOn     DateTime? @db.Date // renewal asked for
   responsible   String?
   note          String?
   active        Boolean   @default(true)
@@ -1808,8 +1970,28 @@ model ComplianceRecord {
   updatedByName String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  findings      ComplianceFinding[]
 
   @@index([expiresOn])
+}
+
+/// A point that an audit left open, until it is done.
+model ComplianceFinding {
+  id            String           @id @default(cuid())
+  recordId      String
+  record        ComplianceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  point         String
+  department    String
+  responsible   String?
+  dueOn         DateTime         @db.Date
+  doneOn        DateTime?        @db.Date
+  doneNote      String?
+  doneByName    String?
+  createdByName String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([recordId])
 }
 
 // ---------- Trims & Accessories Store ----------
@@ -1948,4 +2130,15 @@ model TrimsMovement {
   @@index([revision, sortNo])
   @@index([jobId, itemId])
   @@index([day])
+}
+
+model IeSetting {
+  id             String   @id
+  countHelpers   Boolean  @default(true)
+  countFinishing Boolean  @default(true)
+  normalHours    Int      @default(8)
+  shortBelow     Int      @default(200)
+  shortFactor    Float    @default(2)
+  stopTypes      Json     // ["Machine breakdown", ...]
+  updatedAt      DateTime @updatedAt
 }

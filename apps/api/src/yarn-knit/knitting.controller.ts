@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { buyerName } from '../buyer-name';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
@@ -7,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { openFinishLines, openGreigeLines, postKnitChallan } from '../stores/fabric.link';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { addDays, buyerCode, dayLoad, finalKgCheck, moveInQueue, n, productionCheck, QItem, r2, R, sameDia, schedule, Slot, suggestedKnitKg, ymd } from './yk.rules';
+import { factoryToday } from '../trims/trims.rules';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s?: string | null) => (s ? new Date(s + 'T00:00:00Z') : null);
@@ -43,7 +45,7 @@ export class KnittingController {
   private async lossOf(tx: Tx | PrismaService, fabricType: string) { const r = await tx.knitLossRule.findUnique({ where: { fabricType } }); return r ? n(r.lossPct) : DEFAULT_LOSS[fabricType] ?? DEFAULT_LOSS.Other; }
   /** Builds the machine queues and the schedule from the database (holds excluded). */
   private async plan(tx: Tx | PrismaService) {
-    const today = ymd(new Date());
+    const today = factoryToday();
     const [machines, items, prod] = await Promise.all([tx.knitMachine.findMany({ where: { active: true }, orderBy: { id: 'asc' } }), tx.knitQueueItem.findMany({ include: { line: true }, orderBy: [{ machineId: 'asc' }, { position: 'asc' }] }), tx.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } })]);
     const P = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)]));
     const queues: Record<string, QItem[]> = {};
@@ -110,7 +112,7 @@ export class KnittingController {
     const { today, machines, items, sched } = await this.plan(this.prisma);
     return { today, machines: machines.map((m) => ({ id: m.id, dia: m.dia, capKgDay: n(m.capKgDay), loadDays: r2(Math.max(0, ...Object.values(sched).filter((s) => s.machineId === m.id).map((s) => s.e))) })),
       lines: items.map((i) => { const s: Slot | undefined = sched[i.knitLineId]; const l = i.line; const late = !!(s && l.taClose && s.finish > iso(l.taClose)!);
-        return { lineId: l.id, machineId: i.machineId, position: i.hold ? (i.holdReason || 'HOLD') : s?.position, hold: i.hold, buyer: buyerCode(l.buyer), jobCode: l.jobCode, colour: l.colour, fabric: l.fabric, gsm: l.gsm, finishWidth: l.finishWidth, stitchLength: l.stitchLength, yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, orderKg: orderOf(l), balanceKg: s ? r2(s.kg) : null, start: s?.start ?? null, finish: s?.finish ?? null, startOffset: s?.s ?? null, endOffset: s?.e ?? null, taClose: iso(l.taClose), shipDate: iso(l.shipDate), programNo: l.programNo, remarks: l.remarks, late, delayDays: late ? Math.round((Date.parse(s!.finish) - Date.parse(iso(l.taClose)!)) / 864e5) : 0 }; }) };
+        return { lineId: l.id, machineId: i.machineId, position: i.hold ? (i.holdReason || 'HOLD') : s?.position, hold: i.hold, buyer: buyerName(l.buyer), jobCode: l.jobCode, colour: l.colour, fabric: l.fabric, gsm: l.gsm, finishWidth: l.finishWidth, stitchLength: l.stitchLength, yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, orderKg: orderOf(l), balanceKg: s ? r2(s.kg) : null, start: s?.start ?? null, finish: s?.finish ?? null, startOffset: s?.s ?? null, endOffset: s?.e ?? null, taClose: iso(l.taClose), shipDate: iso(l.shipDate), programNo: l.programNo, remarks: l.remarks, late, delayDays: late ? Math.round((Date.parse(s!.finish) - Date.parse(iso(l.taClose)!)) / 864e5) : 0 }; }) };
   }
 
   @Post('plan/move')
@@ -198,7 +200,7 @@ export class KnittingController {
   async remark(@Param('id') id: string, @Body() dto: RemarkDto, @Req() req: any) {
     const a = actorOf(req); if (a.roles.length === 1 && a.roles[0] === 'MANAGEMENT') throw new BadRequestException('Management view cannot add remarks');
     if (dto.type !== 'DELAY_REASON' && !dto.text?.trim()) throw new BadRequestException('Write the remark'); if (dto.type === 'DELAY_REASON' && !dto.reason) throw new BadRequestException('Choose the delay reason');
-    return this.prisma.$transaction(async (tx) => { if (!(await tx.knitLine.findUnique({ where: { id } }))) throw new NotFoundException('Line not found'); const r = await tx.knitRemark.create({ data: { knitLineId: id, date: day(ymd(new Date()))!, dept: dto.dept, type: dto.type, reason: dto.reason || null, text: dto.text || null, createdById: a.id } }); await audit(tx, a, 'KNIT_REMARK', 'KNIT_LINE', id, null, dto); return r; });
+    return this.prisma.$transaction(async (tx) => { if (!(await tx.knitLine.findUnique({ where: { id } }))) throw new NotFoundException('Line not found'); const r = await tx.knitRemark.create({ data: { knitLineId: id, date: day(factoryToday())!, dept: dto.dept, type: dto.type, reason: dto.reason || null, text: dto.text || null, createdById: a.id } }); await audit(tx, a, 'KNIT_REMARK', 'KNIT_LINE', id, null, dto); return r; });
   }
 
   // ---------- reports ----------
@@ -206,15 +208,16 @@ export class KnittingController {
   async lines(@Query('stage') stage?: string, @Query('jobCode') jobCode?: string) {
     const { sched } = await this.plan(this.prisma);
     const [L, prod, remarks, qitems] = await Promise.all([this.prisma.knitLine.findMany({ where: { ...(stage ? { stage } : {}), ...(jobCode ? { jobCode } : {}) }, include: { outside: true } }), this.prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true, deliveredKg: true, rejectedKg: true } }), this.prisma.knitRemark.findMany({ orderBy: { createdAt: 'asc' } }), this.prisma.knitQueueItem.findMany()]);
-    const P = new Map(prod.map((p) => [p.knitLineId, p._sum])); const Q = new Map(qitems.map((q) => [q.knitLineId, q])); const today = ymd(new Date());
-    return L.map((l) => { const p = P.get(l.id); const knit = n(l.openingKnitKg) + n(p?.knittedKg); const order = orderOf(l); const s = sched[l.id]; const q = Q.get(l.id); const rm = remarks.filter((r) => r.knitLineId === l.id); const delay = rm.filter((r) => r.type === 'DELAY_REASON').pop();
+    const R0 = new Map<string, typeof remarks>(); for (const r of remarks) { const l = R0.get(r.knitLineId); if (l) l.push(r); else R0.set(r.knitLineId, [r]); }
+    const P = new Map(prod.map((p) => [p.knitLineId, p._sum])); const Q = new Map(qitems.map((q) => [q.knitLineId, q])); const today = factoryToday();
+    return L.map((l) => { const p = P.get(l.id); const knit = n(l.openingKnitKg) + n(p?.knittedKg); const order = orderOf(l); const s = sched[l.id]; const q = Q.get(l.id); const rm = R0.get(l.id) || []; const delay = rm.filter((r) => r.type === 'DELAY_REASON').pop();
       const finish = s?.finish || iso(l.outside?.endDate) || null; const bal = r2(Math.max(0, order - knit)); const late = bal > 0 && !!((finish && finish < today) || (s && l.taClose && s.finish > iso(l.taClose)!));
-      return { ...l, buyerCode: buyerCode(l.buyer), knitReqKg: order, knittedKg: r2(knit), balanceKg: bal, deliveredKg: r2(n(l.openingKnitKg) + n(p?.deliveredKg)), deliveryBalanceKg: r2(Math.max(0, knit - n(l.openingKnitKg) - n(p?.deliveredKg))), rejectedKg: r2(n(p?.rejectedKg)), factory: l.mode === 'IN_HOUSE' ? 'NFL (in-house)' : l.outside?.factory || 'Not assigned', machineId: q?.machineId || null, position: q ? (q.hold ? q.holdReason || 'HOLD' : s?.position) : null, start: s?.start || iso(l.outside?.startDate), finish, late, delayReason: delay?.reason || null, remarksCount: rm.length,
+      return { ...l, buyerCode: buyerCode(l.buyer), knitReqKg: order, knittedKg: r2(knit), balanceKg: bal, deliveredKg: r2(n(l.openingKnitKg) + n(p?.deliveredKg)), deliveryBalanceKg: r2(Math.max(0, knit - n(l.openingKnitKg) - n(p?.rejectedKg) - n(p?.deliveredKg))), rejectedKg: r2(n(p?.rejectedKg)), factory: l.mode === 'IN_HOUSE' ? 'NFL (in-house)' : l.outside?.factory || 'Not assigned', machineId: q?.machineId || null, position: q ? (q.hold ? q.holdReason || 'HOLD' : s?.position) : null, start: s?.start || iso(l.outside?.startDate), finish, late, delayReason: delay?.reason || null, remarksCount: rm.length,
         extraPct: l.finishKg ? r2((order / n(l.finishKg) - 1) * 100) : null, status: bal === 0 ? 'DONE' : q?.hold ? 'ON_HOLD' : late ? 'LATE' : knit > 0 ? 'RUNNING' : 'NOT_STARTED' }; });
   }
   @Get('day-plan')
   async dayPlan(@Query('date') date?: string) {
-    const d = date && D.test(date) ? date : ymd(new Date()); const { today, machines, sched } = await this.plan(this.prisma);
+    const d = date && D.test(date) ? date : factoryToday(); const { today, machines, sched } = await this.plan(this.prisma);
     const caps = Object.fromEntries(machines.map((m) => [m.id, n(m.capKgDay)])); const rows = dayLoad(sched, caps, d, today);
     const actual = await this.prisma.knitProduction.groupBy({ by: ['knitLineId', 'machineId'], where: { date: day(d)! }, _sum: { knittedKg: true } });
     const lines = await this.prisma.knitLine.findMany({ where: { id: { in: rows.map((r) => r.id) } } }); const LL = new Map(lines.map((l) => [l.id, l]));
@@ -222,7 +225,7 @@ export class KnittingController {
   }
   @Get('capacity')
   async capacity(@Query('date') date?: string) {
-    const d = date && D.test(date) ? date : ymd(new Date()); const { today, machines, sched } = await this.plan(this.prisma);
+    const d = date && D.test(date) ? date : factoryToday(); const { today, machines, sched } = await this.plan(this.prisma);
     const caps = Object.fromEntries(machines.map((m) => [m.id, n(m.capKgDay)])); const inHouse = dayLoad(sched, caps, d, today).reduce((s, x) => s + x.kg, 0);
     const [book, alloc, prod] = await Promise.all([this.prisma.knitFactoryBooking.findMany(), this.prisma.knitOutsideAllocation.findMany({ include: { line: true } }), this.prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } })]);
     const P = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)])); const load: Record<string, number> = {};
@@ -238,15 +241,27 @@ export class KnittingController {
     return this.prisma.$transaction(async (tx) => {
       for (const m of dto.machines || []) await tx.knitMachine.upsert({ where: { id: m.id }, update: { dia: m.dia, capKgDay: n(m.capKgDay) }, create: { id: m.id, dia: m.dia, capKgDay: n(m.capKgDay) } });
       const known = new Set((await tx.knitMachine.findMany()).map((m) => m.id)); const order = (p?: string) => (p === 'RUN' ? 0 : /^\d+$/.test(p || '') ? +p! - 1 : null);
-      let lines = 0, queued = 0, held = 0; const byM: Record<string, Array<{ id: string; o: number }>> = {};
+      let queued = 0, held = 0, added = 0; const byM: Record<string, Array<{ id: string; o: number }>> = {};
+      // The factory sends the same sheet again every few days: a line that is already here is updated, never added twice.
+      const old = await tx.knitLine.findMany({ where: { source: 'MACHINE_PROGRAM' }, include: { queue: true } }), made = new Map((await tx.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } })).map((x) => [x.knitLineId, n(x._sum.knittedKg)])), key = (x: { jobCode: string; colour: string; fabric: string; gsm: string | null }) => [x.jobCode, x.colour, x.fabric, x.gsm || ''].join('|').toUpperCase(), used = new Set<string>(), by = new Map<string, typeof old>();
+      for (const l of old) by.set(key(l), [...(by.get(key(l)) || []), l]);
       for (const p of dto.program) {
         if (!known.has(p.mc)) throw new BadRequestException(`Unknown machine ${p.mc}`);
-        const l = await tx.knitLine.create({ data: { source: 'MACHINE_PROGRAM', buyer: p.buyer, jobCode: /^[A-Z]/.test(p.job) ? p.job : `${buyerCode(p.buyer)} ${p.job}`, colour: p.colour || '—', fabric: p.fabric, fabricType: fabricTypeOf(p.fabric), gsm: p.gsm || null, dia: null, yarnCount: p.count || null, brand: p.brand || null, yarnLot: p.lot || null, finishWidth: p.fwid || null, stitchLength: p.sl || null, orderKg: n(p.order), openingKnitKg: n(p.prod), mode: 'IN_HOUSE', stage: 'ACTIVE', taClose: day(p.ta), shipDate: day(p.ship), programNo: p.prog || null, programRcvDate: day(p.progRcv), remarks: p.remark || null } });
-        lines++; const o = order(p.pos);
-        if (o === null) { await tx.knitQueueItem.create({ data: { knitLineId: l.id, machineId: p.mc, position: 9999, hold: true, holdReason: p.pos || 'NOT_SEQUENCED' } }); held++; } else (byM[p.mc] = byM[p.mc] || []).push({ id: l.id, o });
+        const data = { buyer: p.buyer, jobCode: /^[A-Z]/.test(p.job) ? p.job : `${buyerCode(p.buyer)} ${p.job}`, colour: p.colour || '—', fabric: p.fabric, fabricType: fabricTypeOf(p.fabric), gsm: p.gsm || null, yarnCount: p.count || null, brand: p.brand || null, yarnLot: p.lot || null, finishWidth: p.fwid || null, stitchLength: p.sl || null, orderKg: n(p.order), taClose: day(p.ta), shipDate: day(p.ship), programNo: p.prog || null, programRcvDate: day(p.progRcv), remarks: p.remark || null };
+        const free = (by.get(key(data)) || []).filter((l) => !used.has(l.id)), had = free.find((l) => l.queue?.machineId === p.mc) || free[0];
+        // Knitted kg of the sheet is the total. What was entered here since then is part of it.
+        const l = had ? await tx.knitLine.update({ where: { id: had.id }, data: { ...data, openingKnitKg: Math.max(0, r2(n(p.prod) - (made.get(had.id) || 0))) } }) : await tx.knitLine.create({ data: { ...data, source: 'MACHINE_PROGRAM', dia: null, openingKnitKg: n(p.prod), mode: 'IN_HOUSE', stage: 'ACTIVE' } });
+        if (!had) added++; used.add(l.id); const o = order(p.pos), hold = { machineId: p.mc, position: 9999, hold: true, holdReason: p.pos || 'NOT_SEQUENCED' };
+        if (o === null) { await tx.knitQueueItem.upsert({ where: { knitLineId: l.id }, update: hold, create: { knitLineId: l.id, ...hold } }); held++; } else (byM[p.mc] = byM[p.mc] || []).push({ id: l.id, o });
       }
-      for (const [m, L] of Object.entries(byM)) { const last = await tx.knitQueueItem.aggregate({ where: { machineId: m, hold: false }, _max: { position: true } }); let base = (last._max.position ?? -1) + 1; for (const x of L.sort((p, q) => p.o - q.o)) { await tx.knitQueueItem.create({ data: { knitLineId: x.id, machineId: m, position: base++ } }); queued++; } }
-      await audit(tx, a, 'KNIT_PROGRAM_IMPORT', 'KNIT', 'program', null, { lines, queued, held }); return { lines, queued, held };
+      // The sheet decides the order on its machines; lines that are not in it come after them.
+      for (const [m, L] of Object.entries(byM)) {
+        const rest = await tx.knitQueueItem.findMany({ where: { machineId: m, hold: false, knitLineId: { notIn: L.map((x) => x.id) } }, orderBy: { position: 'asc' } }); let at = 0;
+        for (const x of L.sort((p, q) => p.o - q.o)) { const item = { machineId: m, position: at++, hold: false, holdReason: null }; await tx.knitQueueItem.upsert({ where: { knitLineId: x.id }, update: item, create: { knitLineId: x.id, ...item } }); queued++; }
+        for (const x of rest) await tx.knitQueueItem.update({ where: { knitLineId: x.knitLineId }, data: { position: at++ } });
+      }
+      const lines = used.size, missing = old.filter((l) => !used.has(l.id) && n(l.orderKg) - n(l.openingKnitKg) - (made.get(l.id) || 0) > 0).length;
+      await audit(tx, a, 'KNIT_PROGRAM_IMPORT', 'KNIT', 'program', null, { lines, added, queued, held, missing }); return { lines, added, queued, held, missing };
     }, { timeout: 120000 });
   }
 }

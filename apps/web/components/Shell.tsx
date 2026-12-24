@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { api, refreshSession, signOut } from '../lib/api';
 import { displayJobNo } from '../lib/display';
-import { applyUserSettingsToDocument, loadUserSettings } from '../lib/settings';
+import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import GlobalStickyScrollbar from './GlobalStickyScrollbar';
 import { COMPANY, PageNameContext, PagePath } from './PagePath';
 
@@ -32,7 +32,7 @@ interface DepartmentNavConfig {
 }
 
 // Main Navigation items
-const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
+export const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'management', name: 'Management Dashboard', href: '/management', requiresManagement: true },
   { id: 'executive', name: 'Executive Dashboard', href: '/' },
   { id: 'job360', name: 'Job 360', href: '/jobs' },
@@ -42,9 +42,9 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
 ];
 
 // Exactly the 18 Department Navigation items in exact requested order
-const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
+export const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'] },
-  { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room', matchPrefixes: ['/modules/sample-room'] },
+  { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
   { id: 'central-planning', name: 'Central Planning', href: '/modules/planning-approvals', matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'] },
   { id: 'yarn-knitting', name: 'Yarn Store & Knitting', href: '/modules/yarn-store', matchPrefixes: ['/modules/yarn-knitting', '/modules/yarn', '/modules/yarn-store', '/modules/knitting'] },
@@ -56,7 +56,7 @@ const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric/entry', matchPrefixes: ['/modules/finished-fabric'] },
   { id: 'cad', name: 'CAD', href: '/modules/cad', matchPrefixes: ['/modules/cad'] },
   { id: 'technical', name: 'Technical', href: '/modules/technical', matchPrefixes: ['/modules/technical'] },
-  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting/entry', matchPrefixes: ['/modules/cutting'] },
+  { id: 'cutting', name: 'Cutting & Input Management', href: '/modules/cutting', matchPrefixes: ['/modules/cutting'] },
   { id: 'printing', name: 'Printing', href: '/modules/printing', matchPrefixes: ['/modules/printing'] },
   { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery', matchPrefixes: ['/modules/embroidery'] },
   { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'] },
@@ -75,8 +75,10 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'],
     subItems: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Entry', href: '/modules/order-entry' },
       { name: 'Order Workflow', href: '/order-workflow' },
       { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
+      { name: 'Production Lots', href: '/modules/production-lots' },
       { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ]
   },
@@ -85,6 +87,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Sample Room',
     matchPrefixes: ['/modules/sample-room'],
     subItems: [
+      { name: 'Dashboard', href: '/modules/sample-room/board' },
       { name: 'Samples', href: '/modules/sample-room' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
     ]
@@ -100,6 +103,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Central Planning',
     matchPrefixes: ['/modules/central-planning', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'],
     subItems: [
+      { name: 'Planning Board', href: '/modules/central-planning' },
       { name: '1. Approval and Release', href: '/modules/planning-approvals' },
       { name: '2. TNA Plan', href: '/modules/ta' },
       { name: '3. Capacity Plan', href: '/modules/capacity' },
@@ -159,8 +163,7 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Cutting & Input Management',
     matchPrefixes: ['/modules/cutting'],
     subItems: [
-      { name: 'Entry & Balance', href: '/modules/cutting/entry' },
-      { name: 'Cutting Plan', href: '/modules/cutting' },
+      { name: 'Cutting & Input', href: '/modules/cutting' },
       { name: 'Lay Plan', href: '/modules/cutting/lay' },
     ]
   },
@@ -169,9 +172,9 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
     deptName: 'Sewing & Finishing',
     matchPrefixes: ['/modules/sewing', '/modules/finishing', '/modules/shipment'],
     subItems: [
-      { name: 'Production Entry', href: '/modules/sewing/entry' },
+      { name: 'Hourly Sewing Entry', href: '/modules/sewing/entry' },
       { name: 'Line Plan & Shipment Follow-up', href: '/modules/sewing/line-plan' },
-      { name: 'Sewing Lines Today', href: '/modules/sewing' },
+      { name: 'Sewing Board', href: '/modules/sewing' },
       { name: 'Sewing Line Gantt Chart', href: '/modules/sewing-planning' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Shipment', href: '/modules/shipment' },
@@ -195,7 +198,14 @@ const DEPARTMENT_TOP_NAVS: DepartmentNavConfig[] = [
       '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility',
       '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'
     ],
-    subItems: []
+    subItems: [
+      { name: 'Lines & Targets', href: '/modules/ie-overview' },
+      { name: 'Bulletin', href: '/modules/ie-bulletin' },
+      { name: 'Skill Matrix', href: '/modules/ie-skill-matrix' },
+      { name: 'Responsible People', href: '/modules/ie-responsibility' },
+      { name: 'Kaizen', href: '/modules/kaizen' },
+      { name: 'Factory KPI', href: '/modules/kpi-board' },
+    ]
   },
   {
     deptId: 'mis-it',
@@ -237,6 +247,8 @@ const PERSONAS = [
   { id: 'user-planning', name: 'Shahidul Alam', role: 'PLANNING_HEAD', assignedBuyer: 'ALL', tag: '📅 Central Planning Head', desc: 'T&A Approval & Mill Dispatch' }
 ];
 
+if (typeof window !== 'undefined') readStoredLimits();
+
 export default function Shell({ children, title, eyebrow }: { children: React.ReactNode; title: string; eyebrow?: string }) {
   const pathname = usePathname();
   const [pageName, setPageName] = useState<string | null>(null);
@@ -244,6 +256,8 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   /** true when the name and roles came from the server, not from this browser */
   const [serverUser, setServerUser] = useState(false);
   const [query, setQuery] = useState('');
+  /** A new round draws the page again with the limits that the server just sent. */
+  const [limitsRound, setLimitsRound] = useState(0);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -273,13 +287,20 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   useEffect(() => {
     let t: 'light' | 'dark' = 'light';
     try {
-      t = localStorage.getItem('nos-theme') === 'dark' ? 'dark' : 'light';
-      const usrSettings = loadUserSettings();
-      applyUserSettingsToDocument({ ...usrSettings, theme: t });
+      const display = loadDisplay();
+      t = display.theme;
+      applyDisplay(display);
     } catch {}
     setTheme(t);
     syncThemeToFrames(t);
-    const timer = setTimeout(() => syncThemeToFrames(t), 600);
+    const timer = setTimeout(() => syncThemeToFrames(loadDisplay().theme), 600);
+    // The server knows the limits of the factory and the display of this user on every computer.
+    let here = true;
+    syncSettings().then(({ limits, display }) => {
+      if (!here) return;
+      if (limits) setLimitsRound((n) => n + 1);
+      if (display) { applyDisplay(display); setTheme(display.theme); syncThemeToFrames(display.theme); }
+    });
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'nos-theme') {
@@ -290,6 +311,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     };
     window.addEventListener('storage', handleStorage);
     return () => {
+      here = false;
       clearTimeout(timer);
       window.removeEventListener('storage', handleStorage);
     };
@@ -299,9 +321,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     const t = theme === 'dark' ? 'light' : 'dark';
     setTheme(t);
     syncThemeToFrames(t);
-    try {
-      localStorage.setItem('nos-theme', t);
-    } catch {}
+    saveDisplay({ ...loadDisplay(), theme: t }).catch(() => undefined);
   };
 
   // Sidebar Collapse Persistence
@@ -450,18 +470,9 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
 
   // Fetch pending tasks count (only logged-in user's own pending work)
   useEffect(() => {
-    api('/tasks/my')
-      .then((data: any) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const pending = data.filter((t: any) => t.status === 'PENDING' || !t.status).length;
-          setPendingTasksCount(pending);
-        } else {
-          setPendingTasksCount(0);
-        }
-      })
-      .catch(() => {
-        setPendingTasksCount(0);
-      });
+    let on = true;
+    api('/tasks/count').then((r: any) => (typeof r?.open === 'number' ? r.open : api('/tasks/my').then((l: any) => (Array.isArray(l) ? l.length : 0)))).catch(() => 0).then((n: number) => { if (on) setPendingTasksCount(n); });
+    return () => { on = false; };
   }, [pathname]);
 
   // Live debounce search
@@ -490,6 +501,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   useEffect(() => {
     api('/auth/me').then((data: any) => {
       if (data?.user) {
+        if (data.user.roles?.includes('BUYER')) { window.location.replace('/buyer'); return; } // the server refuses a buyer everything else
         setUser(data.user);
         setServerUser(true);
         // Pages read the role from storage: keep it equal to the server's.
@@ -963,7 +975,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
           </nav>
         )}
 
-        <div key={pathname} className="erp-page-entrance erp-stagger-container">
+        <div key={`${pathname} ${limitsRound}`} className="erp-page-entrance erp-stagger-container">
           <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </div>
       </main>

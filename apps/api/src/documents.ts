@@ -1,41 +1,9 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { IsIn, IsObject, IsOptional, IsString } from 'class-validator';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 
-const FORM_TYPES = ['SMS_SAMPLE_ORDER','TNA_PLAN','BULK_FABRIC_ORDER'] as const;
-type CompanyFormType = typeof FORM_TYPES[number];
-const FORM_STATUSES = ['DRAFT','PLANNING_PENDING','READY_TO_PRINT','APPROVED'] as const;
-const MERCH_ROLES = ['MERCH_SAMPLE','MERCH_BULK','MERCH_BOTH','MERCH_HEAD'];
+type CompanyFormType = 'SMS_SAMPLE_ORDER' | 'TNA_PLAN' | 'BULK_FABRIC_ORDER';
 
-type StoredForm = {
-  id: string;
-  type: CompanyFormType;
-  templateVersion: string;
-  status: typeof FORM_STATUSES[number];
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-  createdByUserId?: string;
-  createdByName?: string;
-  updatedByUserId?: string;
-  updatedByName?: string;
-  data: Record<string, any>;
-};
-
-class CreateFormDto {
-  @IsIn(FORM_TYPES) type!: CompanyFormType;
-  @IsOptional() @IsString() productionLotId?: string;
-}
-class UpdateFormDto {
-  @IsOptional() @IsIn(FORM_STATUSES) status?: typeof FORM_STATUSES[number];
-  @IsOptional() @IsObject() data?: Record<string, any>;
-}
-
-function jsonValue(value: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-}
 function ymd(v: any) {
   if (!v) return '';
   const d = new Date(v);
@@ -44,18 +12,10 @@ function ymd(v: any) {
 }
 function text(v: any) { return v === null || v === undefined ? '' : String(v); }
 function num(v: any) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
-function formId() {
-  return `FORM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-}
-function roleAllowed(userRoles: string[], type: CompanyFormType, editing = false) {
-  if (userRoles.includes('ADMIN') || userRoles.includes('MERCH_HEAD')) return true;
-  if (type === 'SMS_SAMPLE_ORDER') return userRoles.includes('MERCH_SAMPLE') || userRoles.includes('MERCH_BOTH');
-  if (type === 'BULK_FABRIC_ORDER') return userRoles.includes('MERCH_BULK') || userRoles.includes('MERCH_BOTH');
-  if (type === 'TNA_PLAN') {
-    if (userRoles.includes('PLANNING')) return true;
-    return userRoles.includes('MERCH_BULK') || userRoles.includes('MERCH_BOTH');
-  }
-  return !editing;
+/** Days of every activity, and the days until the next one starts. */
+export function withDays(rows: { activity: string; start: string; end: string }[]) {
+  const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400_000);
+  return rows.map((r, i) => { const next = rows.slice(i + 1).find((x) => x.start); return { ...r, processingDays: r.start && r.end && r.start !== r.end ? days(r.start, r.end) + 1 : '', slackDays: r.end && next ? days(r.end, next.start) - 1 : '' }; });
 }
 
 @Controller('documents')
@@ -63,171 +23,59 @@ function roleAllowed(userRoles: string[], type: CompanyFormType, editing = false
 export class DocumentsController {
   constructor(private prisma: PrismaService) {}
 
-  @Get('styles')
-  async searchStyles(@Query('q') qRaw: string | undefined, @Req() req: any) {
-    const q = text(qRaw).trim();
-    const where: any = {};
-    if (q) {
-      const or = [
-        { styleNo: { contains: q, mode: 'insensitive' } },
-        { itemDescription: { contains: q, mode: 'insensitive' } },
-        { order: { jobNo: { contains: q, mode: 'insensitive' } } },
-        { order: { buyer: { name: { contains: q, mode: 'insensitive' } } } },
-      ];
-      where.AND = [{ OR: or }];
-    }
-    const rows = await this.prisma.style.findMany({
-      where,
-      include: {
-        order: { include: { buyer: true, factory: true } },
-        purchaseOrders: { include: { breakdowns: true } },
-        productionLots: { where: { status: { not: 'CANCELLED' } }, select: { id: true, code: true, name: true, totalQty: true, shipmentDate: true, status: true }, orderBy: { createdAt: 'asc' } },
-        breakdowns: true,
-      },
-      orderBy: { order: { createdAt: 'desc' } },
-      take: q ? 50 : 30,
-    });
-    return rows.map(style => ({
-      id: style.id,
-      styleNo: style.styleNo,
-      itemDescription: style.itemDescription,
-      quantity: style.quantity,
-      collection: style.collection,
-      season: style.season,
-      sourceMetadata: style.sourceMetadata,
-      breakdowns: style.breakdowns,
-      purchaseOrders: style.purchaseOrders,
-      productionLots: style.productionLots,
-      order: {
-        id: style.order.id,
-        jobNo: style.order.jobNo,
-        totalQty: style.order.totalQty,
-        merchandiserId: style.order.merchandiserId,
-        sourceMetadata: style.order.sourceMetadata,
-        buyer: style.order.buyer,
-        factory: style.order.factory,
-      },
-    }));
+  /** Every job and sample order with the papers that can be printed now. */
+  @Get()
+  async list() {
+    const [styles, sheets, users] = await Promise.all([
+      this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, sourceMetadata: true, merchSteps: { where: { step: { in: ['CAD', 'FABRIC_SHEET', 'TNA', 'SIZE_SET', 'PP_MEETING'] } }, select: { step: true, status: true } }, productionLots: { where: { status: { not: 'CANCELLED' } }, select: { id: true, code: true, totalQty: true }, orderBy: { code: 'asc' } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, order: { select: { jobNo: true, merchandiserId: true, sourceMetadata: true, buyer: { select: { name: true } } } } }, orderBy: { order: { createdAt: 'desc' } } }),
+      this.prisma.sampleOrderSheet.findMany({ include: { colors: true }, orderBy: { createdAt: 'desc' }, take: 2000 }),
+      this.prisma.user.findMany({ select: { id: true, name: true } }),
+    ]);
+    const name = new Map(users.map((u) => [u.id, u.name]));
+    return {
+      jobs: styles.map((s) => {
+        const step = Object.fromEntries(s.merchSteps.map((x) => [x.step, x.status])), p = (s.sourceMetadata as any)?.planning || {}, cad = ((s.order.sourceMetadata as any)?.cadConsumption?.rows || []).some((x: any) => x.styleId === s.id);
+        return {
+          styleId: s.id, orderId: s.orderId, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, qty: s.quantity, merchandiser: name.get(s.order.merchandiserId || '') || null, ccd: s.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null,
+          cad: cad ? 'READY' : 'NONE', fabric: !cad ? 'NONE' : step.FABRIC_SHEET === 'DONE' ? 'APPROVED' : step.FABRIC_SHEET === 'SENT' ? 'SENT' : 'DRAFT', tna: p.taStatus === 'APPROVED' ? 'APPROVED' : p.sewingStartDate || p.cuttingStart ? 'DRAFT' : 'NONE', meeting: step.PP_MEETING === 'DONE' ? 'APPROVED' : step.SIZE_SET === 'DONE' ? 'DRAFT' : 'NONE',
+          lots: s.productionLots,
+        };
+      }),
+      samples: sheets.map((x) => ({ id: x.id, sheetNo: x.sheetNo, buyer: x.buyerName, styleNo: x.styleNo, sampleType: x.sampleType, qty: x.colors.reduce((a, c) => a + c.qty, 0), merchandiser: name.get(x.merchandiserId || '') || null, requiredOn: ymd(x.requiredDate) || null, tna: x.status === 'APPROVED' ? 'APPROVED' : 'DRAFT' })),
+    };
   }
 
-  @Get('styles/:styleId/forms')
-  async listForms(@Param('styleId') styleId: string, @Req() req: any) {
-    const style = await this.loadStyle(styleId);
-    const sm = (style.sourceMetadata || {}) as Record<string, any>;
-    return { style: this.context(style), forms: Array.isArray(sm.companyForms) ? sm.companyForms : [] };
+  /** The company form filled from what the departments saved, for the whole style or one production lot. */
+  @Get('styles/:styleId/live/:type')
+  async live(@Param('styleId') styleId: string, @Param('type') type: string, @Query('lot') lotId?: string) {
+    if (type !== 'TNA_PLAN' && type !== 'BULK_FABRIC_ORDER') throw new BadRequestException('Unknown document');
+    const style = await this.loadStyle(styleId), lot = lotId ? style.productionLots.find((x) => x.id === lotId) : undefined; if (lotId && !lot) throw new BadRequestException('Production lot not found');
+    const user = style.order.merchandiserId ? await this.prisma.user.findUnique({ where: { id: style.order.merchandiserId }, select: { name: true } }) : null, step = (k: string) => style.merchSteps.find((x) => x.step === k);
+    const data: Record<string, any> = this.defaultData(style, type, lot), sheet = step('FABRIC_SHEET'), saved = (sheet?.data || {}) as any, planning = ((style.sourceMetadata || {}) as any).planning || {};
+    if (user) data.merchandiser = data.preparedBy = data.merchandiserSign = user.name;
+    if (type === 'TNA_PLAN') return { form: { type, status: planning.taStatus === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { ...data, planRows: withDays(data.planRows), planningDepartment: planning.taApprovedByName || '' } } };
+    const codes = (saved.colorCodes || {}) as Record<string, string>, code = (c: string) => codes[c] || c;
+    return { form: { type, status: sheet?.status === 'DONE' ? 'APPROVED' : 'DRAFT', data: { ...data, orderBasis: '', specificInstructions: saved.instructions || '', finishing: saved.finishing || [], greyKg: saved.greyKg || '', lossPct: saved.lossPct ?? '', fabricRows: data.fabricRows.map((x: any) => ({ ...x, colorCode: code(x.colorCode) })), sizeBreakdown: data.sizeBreakdown.map((x: any) => ({ ...x, colorCode: codes[x.color] || x.colorCode })) } } };
   }
 
+  /** The sample order sheet that the merchandiser gave, with the dates of the sample room. */
+  @Get('samples/:id')
+  async sample(@Param('id') id: string) {
+    const s = await this.prisma.sampleOrderSheet.findUnique({ where: { id }, include: { colors: true } }); if (!s) throw new BadRequestException('Sample order not found');
+    const user = s.merchandiserId ? await this.prisma.user.findUnique({ where: { id: s.merchandiserId }, select: { name: true } }) : null, tna = (s.tna || {}) as Record<string, { s: string; e: string }>;
+    const fabric = (Array.isArray(s.fabric) ? s.fabric : []) as string[][], qty = s.colors.reduce((a, c) => a + c.qty, 0), n = Math.max(fabric.length, s.colors.length, 1);
+    const fabricRows = Array.from({ length: n }, (_, i) => ({ styleRef: s.styleNo, styleName: s.styleName || '', part: fabric[i]?.[0] || '', gsmFabricDescription: fabric[i]?.[1] || '', composition: '', bodyFabricQty: fabric[i]?.[2] || '', totalKgs: fabric[i]?.[3] || '', colorCode: s.colors[i]?.color || '', sampleQty: s.colors[i]?.qty ?? '', garmentDescription: s.styleName || '', size: '', exFactoryDate: i ? '' : ymd(s.plannedDelivery || s.requiredDate), remarks: '' }));
+    return { form: { type: 'SMS_SAMPLE_ORDER', status: s.status === 'APPROVED' ? 'APPROVED' : 'DRAFT', data: { dateOfIssue: ymd(s.createdAt), buyer: s.buyerName, jobNo: s.sheetNo, styleNo: s.styleNo, styleName: s.styleName || '', sampleType: s.sampleType, collection: s.coll || '', buyerSampleOrders: [{ receivedDate: ymd(s.createdAt), orderNo: s.sheetNo, qty }], fabricRows, sampleTa: Object.entries(tna).map(([activity, d]) => ({ activity, start: d?.s || '', end: d?.e || '' })), specificInstructions: s.instructions || '', preparedBy: user?.name || '' } } };
+  }
+
+  /** A form that was filled by hand before the papers came from the saved work. */
   @Get('styles/:styleId/forms/:formId')
-  async getForm(@Param('styleId') styleId: string, @Param('formId') id: string, @Req() req: any) {
+  async getForm(@Param('styleId') styleId: string, @Param('formId') id: string) {
     const style = await this.loadStyle(styleId);
     const sm = (style.sourceMetadata || {}) as Record<string, any>;
     const form = (Array.isArray(sm.companyForms) ? sm.companyForms : []).find((x: any) => x.id === id);
     if (!form) throw new BadRequestException('Company form not found');
     return { style: this.context(style), form };
-  }
-
-  @Post('styles/:styleId/forms')
-  async createForm(@Param('styleId') styleId: string, @Body() dto: CreateFormDto, @Req() req: any) {
-    const style = await this.loadStyle(styleId);
-    this.assertOwn(style, req);
-    const roles: string[] = req.user.roles || [];
-    if (!roleAllowed(roles, dto.type)) throw new ForbiddenException('This document type is not available for your role');
-
-    if (dto.productionLotId && !style.productionLots.some((x: any) => x.id === dto.productionLotId)) throw new BadRequestException('Production Lot not found for this style');
-    const sm = (style.sourceMetadata || {}) as Record<string, any>;
-    const existing: StoredForm[] = Array.isArray(sm.companyForms) ? sm.companyForms : [];
-    const now = new Date().toISOString();
-    const form: StoredForm = {
-      id: formId(),
-      type: dto.type,
-      templateVersion: 'NFL-COMPANY-STANDARD-2026.09',
-      status: 'DRAFT',
-      revision: 1,
-      createdAt: now,
-      updatedAt: now,
-      createdByUserId: req.user.id,
-      createdByName: req.user.name,
-      updatedByUserId: req.user.id,
-      updatedByName: req.user.name,
-      data: this.defaultData(style, dto.type, dto.productionLotId ? style.productionLots.find((x: any) => x.id === dto.productionLotId) : undefined),
-    };
-    const next = [...existing, form];
-    await this.prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: jsonValue({ ...sm, companyForms: next }) } });
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'COMPANY_FORM_CREATED', entityType: 'STYLE', entityId: style.id, after: jsonValue(form) } });
-    return form;
-  }
-
-  @Post('styles/:styleId/forms/:formId/sync-order-data')
-  async syncOrderData(@Param('styleId') styleId: string, @Param('formId') id: string, @Req() req: any) {
-    const style = await this.loadStyle(styleId);
-    this.assertOwn(style, req);
-    const sm = (style.sourceMetadata || {}) as Record<string, any>;
-    const forms: StoredForm[] = Array.isArray(sm.companyForms) ? sm.companyForms : [];
-    const index = forms.findIndex(x => x.id === id);
-    if (index < 0) throw new BadRequestException('Company form not found');
-    const before = forms[index];
-    const roles: string[] = req.user.roles || [];
-    if (!roleAllowed(roles, before.type, true)) throw new ForbiddenException('You cannot update this document type');
-
-    const productionLotId = text(before.data?.productionLotId);
-    const productionLot = productionLotId ? style.productionLots.find((x: any) => x.id === productionLotId) : undefined;
-    const fresh = this.defaultData(style, before.type, productionLot);
-    // Only refresh fields owned by Order Entry / Production Lot. Document-specific manual fields remain untouched.
-    const autoKeys = [
-      'buyer','buyerCode','jobNo','styleNo','styleName','garmentDescription','collection','season','merchandiser',
-      'totalOrderQty','productionLotId','productionLotCode','productionLotName','poRows','sizeColumns','sizeBreakdown',
-    ];
-    const nextData = { ...(before.data || {}) } as Record<string, any>;
-    for (const key of autoKeys) nextData[key] = (fresh as any)[key];
-    const now = new Date().toISOString();
-    const nextForm: StoredForm = {
-      ...before,
-      data: nextData,
-      revision: before.revision + 1,
-      updatedAt: now,
-      updatedByUserId: req.user.id,
-      updatedByName: req.user.name,
-    };
-    const nextForms = forms.map((x, i) => i === index ? nextForm : x);
-    await this.prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: jsonValue({ ...sm, companyForms: nextForms }) } });
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'COMPANY_FORM_ORDER_DATA_SYNCED', entityType: 'STYLE', entityId: style.id, before: jsonValue(before), after: jsonValue(nextForm) } });
-    return nextForm;
-  }
-
-  @Patch('styles/:styleId/forms/:formId')
-  async updateForm(@Param('styleId') styleId: string, @Param('formId') id: string, @Body() dto: UpdateFormDto, @Req() req: any) {
-    const style = await this.loadStyle(styleId);
-    this.assertOwn(style, req);
-    const sm = (style.sourceMetadata || {}) as Record<string, any>;
-    const forms: StoredForm[] = Array.isArray(sm.companyForms) ? sm.companyForms : [];
-    const index = forms.findIndex(x => x.id === id);
-    if (index < 0) throw new BadRequestException('Company form not found');
-    const before = forms[index];
-    const roles: string[] = req.user.roles || [];
-    if (!roleAllowed(roles, before.type, true)) throw new ForbiddenException('You cannot update this document type');
-
-    const now = new Date().toISOString();
-    const nextForm: StoredForm = {
-      ...before,
-      status: dto.status || before.status,
-      data: dto.data ? { ...before.data, ...dto.data } : before.data,
-      revision: before.revision + 1,
-      updatedAt: now,
-      updatedByUserId: req.user.id,
-      updatedByName: req.user.name,
-    };
-    const nextForms = forms.map((x, i) => i === index ? nextForm : x);
-    await this.prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: jsonValue({ ...sm, companyForms: nextForms }) } });
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'COMPANY_FORM_UPDATED', entityType: 'STYLE', entityId: style.id, before: jsonValue(before), after: jsonValue(nextForm) } });
-    return nextForm;
-  }
-
-  private assertOwn(style: any, req: any) {
-    const roles: string[] = req.user.roles || [];
-    const ownOnly = roles.some(r => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD') && !roles.includes('ADMIN');
-    if (ownOnly && style.order.merchandiserId !== req.user.id && !(style.order.merchandiserId === null && style.order.createdById === req.user.id)) {
-      throw new ForbiddenException('You can change only your assigned jobs');
-    }
   }
 
   private async loadStyle(styleId: string) {
@@ -238,6 +86,7 @@ export class DocumentsController {
         purchaseOrders: { include: { breakdowns: true } },
         productionLots: { include: { allocations: true }, orderBy: { createdAt: 'asc' } },
         breakdowns: true,
+        merchSteps: true,
       },
     });
     if (!style) throw new BadRequestException('Style not found');
@@ -303,7 +152,7 @@ export class DocumentsController {
       productionLotId: productionLot?.id || '',
       productionLotCode: productionLot?.code || '',
       productionLotName: productionLot?.name || '',
-      totalFabricQtyKg: num(production.fabricRequired),
+      totalFabricQtyKg: Math.round(cadRows.reduce((a: number, x: any) => a + num(x.requiredKg), 0)) || num(production.fabricRequired),
       fabricDescription: fabricProfile.fabricDescription || '',
       gsm: fabricProfile.gsm || '',
       widthDia: fabricProfile.widthDia || '',
@@ -387,8 +236,9 @@ export class DocumentsController {
     const fabricRows = cadRows.length ? cadRows.map((r: any) => { const col=widthMeta(r.dia,r.fabricType); return {
       part: r.fabricType || '', gsmFabricDescription: [r.gsm, r.fabricDescription].filter(Boolean).join(' '), composition: '', colorCode: r.color || '', widthQty: { [col.key]: num(r.requiredKg) || '' }, totalKg: num(r.requiredKg) || ''
     }}) : [{ part: 'Body', gsmFabricDescription: [fabricProfile.gsm, fabricProfile.fabricDescription].filter(Boolean).join(' '), composition: '', colorCode: fabricProfile.color || '', widthQty: { [fabricWidthColumns[0]?.key || 'W1']: '' }, totalKg: num(production.fabricRequired) || '' }];
-    const allBodyCons = cadRows.filter((r: any) => /body/i.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.consumptionValue), 0);
-    const neckTapeCons = cadRows.filter((r: any) => /neck|tape/i.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.consumptionValue), 0);
+    // Kg per dozen of a part over the whole order, whatever unit the row was typed in; the colours are not added up.
+    const cons = (part: RegExp) => { const kg = cadRows.filter((r: any) => part.test(text(r.fabricType))).reduce((s: number, r: any) => s + num(r.requiredKg), 0); return style.quantity > 0 ? Math.round((kg * 12000) / style.quantity) / 1000 : 0; };
+    const allBodyCons = cons(/body/i), neckTapeCons = cons(/neck|tape/i);
     return {
       ...common,
       orderBasis: 'STOCK_FABRIC',

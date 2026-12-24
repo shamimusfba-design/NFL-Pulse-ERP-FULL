@@ -3,11 +3,12 @@ import type { StatusMap } from '../fabric/kit';
 export type Sheet = {
   id: string; sheetNo: string; kind: string; round: number; status: string; returnReason: string | null; requiredDate: string | null; plannedDelivery: string | null; tna: Record<string, { s?: string; e?: string }> | null;
   fabric: string[][] | null; instructions: string | null; qty: number; colors: { color: string; qty: number }[]; sentAt: string | null; sentQty: number | null; sentRef: string | null; result: string | null; resultAt: string | null; comments: string | null;
+  makeStage: string; sewnQty: number; sewnOn: string | null; place: string | null; delayReason: string | null; makeNote: string | null; labDipStatus: string; trimsStatus: string; yarnReqStatus: string; costingStatus: string; fob: number | null;
 };
 export type JobFile = { id: string; kind: string; name: string; size: number };
 export type SampleRow = {
   id: string; buyerId: string; buyer: string; subBrand: string | null; styleNo: string; styleName: string | null; season: string | null; rounds: string[]; techPackDate: string | null; requiredDate: string | null; designer: string | null; designDoneAt: string | null;
-  decision: string | null; decisionQty: number | null; decisionNote: string | null; decidedAt: string | null; styleId: string | null; jobNo: string | null; orderQty: number | null; ppWaived: string | null;
+  decision: string | null; decisionQty: number | null; decisionNote: string | null; decidedAt: string | null; styleId: string | null; jobNo: string | null; orderQty: number | null; ppWaived: string | null; merchandiserId: string | null; merchandiser: string | null; back: string | null;
   stage: string; kind: string | null; state: string | null; next: string; dueDate: string | null; sheets: Sheet[]; files: JobFile[];
   can: { merch: boolean; make: boolean; plan: boolean; file: boolean };
 };
@@ -19,7 +20,11 @@ export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_
 export const STATE: StatusMap = {
   TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Make again', 'red'], APPROVED: ['Approved', 'green'],
 };
+/** What is taken back, in the words of the button's question. */
+export const BACK: Record<string, string> = { DECISION: "Buyer's decision", RESULT: "Buyer's answer", SENT: 'Sent to buyer', DATES: 'Approved dates', ORDER: 'Sample order', DESIGN: 'Design done' };
+export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['With buyer', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], NOT_NEEDED: ['Not needed', null] };
+export const TRIMS: StatusMap = { NOT_STARTED: ['Not started', null], ORDERED: ['Ordered', 'blue'], PARTLY_IN_HOUSE: ['Partial in-house', 'amber'], IN_HOUSE: ['In-house', 'green'], NOT_NEEDED: ['Not needed', null] };
 export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'Salesman', PP: 'PP' };
-export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['OTHER', 'Other']];
+export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canDeliver, checkSlice, labdipApproved, uiRolesOf } from './dyeing.rules';
+import { asOfDay, canDeliver, checkQuantity, checkSlice, figuresOf, labdipApproved, machinesOf, uiRolesOf } from './dyeing.rules';
 
 const keys: Record<string, string> = { L1: '48104|Black', L2: '48110|Black', L3: '48651|White' };
 const ctx = (ui: string[], state: Record<string, any> = {}, sms: Record<string, string> = {}) => ({ ui, lineKey: (id: string) => keys[id] ?? null, state, sms });
@@ -73,4 +73,25 @@ test('records read back from PostgreSQL (keys re-ordered) are not seen as change
   const fromDb = { apBy: 'Planning & Control', fac: 'NFL', no: 'DWO-26-0001', route: 'In-house', rows: ['L1'], st: 'Approved' };
   const wo2 = { no: 'DWO-26-0002', route: 'Subcontract', fac: 'Newage', rows: ['L2'], st: 'Awaiting approval' };
   assert.deepEqual(checkSlice('wos', [fromDb], [wo, wo2], ctx(['Dyeing Planner'])), []);
+});
+
+test('quantities: report plus entries, and what cannot be right', () => {
+  const line = { rb: 400, rt: 400, gb: 420, df: 'NFL', dt: 100, vt: 50, aop: ['Prime', '', '', 80, '', '', 30, 0] }, f = figuresOf(line, [{ t: 'dye', d: day, q: 200 }, { t: 'offer', d: day, q: 150 }, { t: 'dlv', d: day, q: 100 }]);
+  assert.deepEqual([f.required, f.dyed, f.offered, f.delivered, f.process.aop], [400, 300, 50, 150, { sent: 80, back: 30 }]);
+  const bad = (t: string, q: number, k = '') => checkQuantity(f, { t, d: day, q, k });
+  assert.equal(bad('dye', 300), null); assert.match(bad('dye', 400)!, /too much/); assert.equal(bad('dlv', 150), null); assert.match(bad('dlv', 200)!, /not delivered yet/); assert.match(bad('offer', 200)!, /not offered yet/);
+  assert.match(bad('drcv', 10)!, /No greige was sent/); assert.equal(bad('prcv', 50, 'aop'), null); assert.match(bad('prcv', 90, 'aop')!, /still at the process/); assert.match(bad('prcv', 10, 'brush')!, /Nothing was sent/);
+});
+test('saved entries are never changed or removed on the desk', () => {
+  const e = { t: 'dye', d: day, q: 5 };
+  assert.match(checkSlice('ent', { L1: [e] }, {}, ctx(['Dyeing Planner'])).join(), /./); assert.match(checkSlice('ent', { L1: [e] }, { L1: [{ ...e, q: 6 }] }, ctx(['Dyeing Planner'])).join(), /./);
+  assert.deepEqual(checkSlice('ent', { L1: [e] }, { L1: [e, e] }, ctx(['Dyeing Planner'])), []);
+});
+test('machines and rules: only the planner or management, only sensible values', () => {
+  assert.equal(machinesOf({}).length, 20); assert.equal(machinesOf({ mc: [{ id: 'A', cap: 5 }] }).length, 1);
+  assert.match(checkSlice('mc', [], [{ id: 'A', cap: 500, brand: '' }], ctx(['Testing Lab'])).join(), /Dyeing Planner/); assert.notDeepEqual(checkSlice('mc', [], [{ id: 'A', cap: 0, brand: '' }], ctx(['Dyeing Planner'])), []);
+  assert.notDeepEqual(checkSlice('set', {}, { maxl: 150 }, ctx(['Dyeing Planner'])), []); assert.notDeepEqual(checkSlice('rev', {}, { L1: [] }, ctx(['Dyeing Planner', 'Management'])), []);
+});
+test('the figures are as new as the last entry, never in the future', () => {
+  assert.deepEqual([asOfDay('2026-09-29', {}, '2026-12-24'), asOfDay('2026-09-29', { a: [{ t: 'dye', d: '2026-12-20', q: 1 }, { t: 'dye', d: '2027-01-20', q: 1 }] }, '2026-12-24')], ['2026-09-29', '2026-12-20']);
 });

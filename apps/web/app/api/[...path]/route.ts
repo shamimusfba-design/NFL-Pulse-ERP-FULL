@@ -1,3 +1,4 @@
+import { refuseSample } from '../../../lib/sampleGate';
 import { NEST_API_URL, NEST_CONFIGURED } from '../../../lib/nest';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -28,13 +29,18 @@ const knittingExecution = knittingExecutionMasterRaw as any;
 const NEST_PREFIXES = [
   'auth',
   'accounts',
+  'settings',
   'production',
   'orders',
   'masters',
   'planning',
   'cad',
+  'technical',
   'ie',
   'ie-ops',
+  'ie-floor',
+  'ie-excel',
+  'ie-bulletins',
   'yarn',
   'knitting',
   'dyeing',
@@ -51,7 +57,8 @@ const NEST_PREFIXES = [
   'documents',
   'domain',
   'merch',
-  'hr'
+  'hr',
+  'buyer'
 ];
 function isNestPath(pathStr: string) { return NEST_PREFIXES.some((p) => pathStr === p || pathStr.startsWith(p + '/')); }
 const NOT_SAVED = 'This action is not connected to the database yet. Nothing was saved.';
@@ -1753,6 +1760,7 @@ function getAllConsolidatedStyles(): any[] {
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   { const { path: _p } = await params; const _ps = _p.join('/'); if (isNestPath(_ps)) { const _res = await proxyToNest(request, _ps); if (_res) return _res; } }
+  const refused = await refuseSample(request.headers.get('authorization')); if (refused) return refused;
   const { path } = await params;
   const pathStr = path.join('/');
   const url = new URL(request.url);
@@ -4636,6 +4644,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   { const { path: _p } = await params; const _ps = _p.join('/'); if (isNestPath(_ps)) { const _res = await proxyToNest(request, _ps); if (_res) return _res; } }
+  const refused = await refuseSample(request.headers.get('authorization')); if (refused) return refused;
   const { path } = await params;
   const pathStr = path.join('/');
 
@@ -6422,6 +6431,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   { const { path: _p } = await params; const _ps = _p.join('/'); if (isNestPath(_ps)) { const _res = await proxyToNest(request, _ps); if (_res) return _res; } }
+  const refused = await refuseSample(request.headers.get('authorization')); if (refused) return refused;
   const { path } = await params;
   const pathStr = path.join('/');
   const body = await request.json().catch(() => ({}));
@@ -6449,11 +6459,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   { const { path: _p } = await params; const _ps = _p.join('/'); if (isNestPath(_ps)) { const _res = await proxyToNest(request, _ps); if (_res) return _res; } }
+  const refused = await refuseSample(request.headers.get('authorization')); if (refused) return refused;
   return NextResponse.json({ success: true });
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   { const { path: _p } = await params; const _ps = _p.join('/'); if (isNestPath(_ps)) { const _res = await proxyToNest(request, _ps); if (_res) return _res; } }
+  const refused = await refuseSample(request.headers.get('authorization')); if (refused) return refused;
   const { path } = await params;
   const pathStr = path.join('/');
   const body = await request.json().catch(() => ({}));

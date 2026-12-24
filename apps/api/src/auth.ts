@@ -1,4 +1,4 @@
-import { Body, CanActivate, Controller, ExecutionContext, Get, Injectable, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, Post, Req, SetMetadata, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
@@ -84,6 +84,11 @@ export class AuthService {
   }
 }
 
+export const BUYER_ROLE = 'BUYER';
+const BUYER_ALLOWED = 'nfl:buyer-allowed';
+/** Opens a controller or a route to buyer logins. Without it a buyer is refused, so a new route is closed to buyers by itself. */
+export const BuyerAllowed = () => SetMetadata(BUYER_ALLOWED, true);
+
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(private jwt: JwtService, private prisma: PrismaService) {}
@@ -100,10 +105,12 @@ export class JwtAuthGuard implements CanActivate {
       });
       if (!user?.active) throw new Error('inactive');
       req.user = { id: user.id, email: user.email, name: user.name, roles: user.roles.map((x) => x.role.code) };
-      return true;
     } catch {
       throw new UnauthorizedException('Invalid or expired token');
     }
+    const open = [context.getHandler(), context.getClass()].some((t) => Reflect.getMetadata(BUYER_ALLOWED, t));
+    if (req.user.roles.includes(BUYER_ROLE) && !open) throw new ForbiddenException('A buyer login can only read its own orders');
+    return true;
   }
 }
 
@@ -114,5 +121,5 @@ export class AuthController {
   @Post('refresh') refresh(@Body() dto: RefreshDto) { return this.auth.refresh(dto.refreshToken); }
   @Post('forgot') forgot(@Body() dto: ForgotDto) { return this.auth.forgot(dto.email); }
   @Post('logout') logout(@Body() dto: RefreshDto) { return this.auth.logout(dto.refreshToken); }
-  @Get('me') @UseGuards(JwtAuthGuard) me(@Req() req: any) { return { user: req.user }; }
+  @Get('me') @UseGuards(JwtAuthGuard) @BuyerAllowed() me(@Req() req: any) { return { user: req.user }; }
 }

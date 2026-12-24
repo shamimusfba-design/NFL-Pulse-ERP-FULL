@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
 import { Alert, Button } from '../ui';
@@ -7,6 +7,7 @@ import { PROCESS, Process, sheetToEntries, TEMPLATE_COLUMNS } from './floor';
 
 /** Excel import: every row is checked by the server first; Save is possible only when all rows are correct. */
 export function ImportPanel({ processes, onClose, onSaved }: { processes: Process[]; onClose: () => void; onSaved: (text: string) => void }) {
+  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
   const [process, setProcess] = useState<Process>(processes[0]);
   const [entries, setEntries] = useState<Record<string, any>[]>([]);
   const [check, setCheck] = useState<{ valid: number; errors: string[]; warnings: string[] } | null>(null);

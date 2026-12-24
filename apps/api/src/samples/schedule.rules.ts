@@ -1,5 +1,9 @@
 /** Monthly sample schedule, pure rules. The sheet is read in the browser; the server checks every line again. */
 export const STAGES = ['Pattern due', 'Fabric due', 'Trims due', 'Fabric ok', 'Need cut', 'Ready for sewing', 'Print / Emb out', 'Sewing running', 'Sewing ok', 'Comments due', 'Approved', 'Revised', 'In stock', 'Cancelled'] as const;
+/** Where a sample is while the sample room works on it. */
+export const MAKE_STAGES: readonly string[] = STAGES.slice(0, 9);
+/** The buyer has approved it, or the piece is there already: nothing left to make or deliver. */
+const CLOSED: readonly string[] = ['Approved', 'In stock'];
 export const CATEGORIES = ['SMS', 'PP', 'OTHERS'] as const;
 export type ScheduleInput = {
   category: string; buyer: string; brand?: string | null; merchandiser?: string | null; styleNo: string; types: string[]; color: string; coll?: string | null; finish?: string | null; qty: number; receivedOn?: string | null; dyeClose?: string | null; sewStart?: string | null; sewClose?: string | null; dueOn?: string | null;
@@ -27,10 +31,28 @@ export function scheduleLines(rows: ScheduleInput[]) {
   return { lines, errors };
 }
 
-export type DeliveryState = 'CANCELLED' | 'DELIVERED' | 'PARTLY' | 'LATE' | 'PENDING';
+export type DeliveryState = 'CANCELLED' | 'CLOSED' | 'DELIVERED' | 'PARTLY' | 'LATE' | 'PENDING';
 export function deliveryState(r: { stage: string; qty: number; deliveredQty: number; dueOn: string | null }, today: string): DeliveryState {
   if (r.stage === 'Cancelled') return 'CANCELLED';
   if (r.deliveredQty >= r.qty) return 'DELIVERED';
+  if (CLOSED.includes(r.stage)) return 'CLOSED';
   if (r.dueOn && r.dueOn < today) return 'LATE';
   return r.deliveredQty > 0 ? 'PARTLY' : 'PENDING';
 }
+
+/** One line per sample ordered in the ERP, in the same shape as a line of the schedule. */
+export type OrderedSheet = {
+  id: string; sampleStyleId: string | null; sheetNo: string; buyerName: string; subBrand: string | null; styleNo: string; sampleType: string; coll: string | null; status: string; createdAt: Date; requiredDate: Date | null; plannedDelivery: Date | null; tna: unknown; fabric: unknown; makeStage: string | null; sewnQty: number; sewnOn: Date | null; place: string | null; delayReason: string | null; makeNote: string | null;
+  sentAt: Date | null; sentQty: number | null; result: string | null; updatedAt: Date; colors: { color: string; qty: number }[];
+};
+export const firstStage = (sampleType: string) => (sampleType === 'Proto' ? 'Pattern due' : 'Fabric due');
+export function orderedLine(s: OrderedSheet, merchandiser: string | null) {
+  const plan = (s.tna || {}) as Record<string, { s?: string; e?: string }>, at = (v?: string) => date(v), qty = s.colors.reduce((t, c) => t + c.qty, 0), due = s.plannedDelivery || s.requiredDate;
+  return {
+    id: `order-${s.id}`, sampleStyleId: s.sampleStyleId, sheetNo: s.sheetNo, month: (due || s.createdAt).toISOString().slice(0, 7), category: s.sampleType === 'SMS' ? 'SMS' : s.sampleType === 'PP' ? 'PP' : 'OTHERS', buyer: s.buyerName, brand: s.subBrand, merchandiser, styleNo: s.styleNo, types: s.sampleType.split('+').map((t) => t.trim()),
+    color: s.colors.map((c) => c.color).join(', '), coll: s.coll, finish: null, qty, receivedOn: s.createdAt, dyeClose: at(plan.Dyeing?.e), sewStart: at(plan.Sewing?.s), sewClose: at(plan.Sewing?.e), dueOn: due,
+    sewnQty: s.sentAt ? qty : Math.min(qty, s.sewnQty), sewnOn: s.sewnOn, deliveredQty: s.sentAt ? qty : 0, deliveredOn: s.sentAt, stage: s.result === 'APPROVED' ? 'Approved' : s.result === 'REVISE' ? 'Revised' : s.makeStage || (s.sentAt ? 'Sewing ok' : firstStage(s.sampleType)), place: s.place, delayReason: s.delayReason, note: s.makeNote, updatedByName: null, editedAt: null,
+  };
+}
+/** A sample that is ordered in the ERP and also stands in that month's Excel counts once: the ERP's own is kept. */
+export const sampleKeys = (r: { month: string; styleNo: string; types: string[] }) => r.types.map((t) => `${r.month}|${r.styleNo.trim().toLowerCase()}|${t.toLowerCase()}`);

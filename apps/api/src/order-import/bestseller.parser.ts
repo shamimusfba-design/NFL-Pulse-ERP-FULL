@@ -37,8 +37,8 @@ export class BestsellerParser implements BuyerPoParser {
       const block = text.slice(anchor.blockStart, end);
       const firstPage = block.slice(0, Math.min(block.length, 14000));
 
-      const styleNo = this.parseStyleNo(firstPage) || 'UNKNOWN_STYLE';
-      if (styleNo === 'UNKNOWN_STYLE') warnings.push(`${anchor.poNumber}: style number could not be read automatically`);
+      const styleNo = this.parseStyleNo(firstPage) || '';
+      if (styleNo === '') warnings.push(`${anchor.poNumber}: style number could not be read automatically`);
 
       const qty = toInt(firstPage.match(/Quantity:\s*([\d,]+)\s*PCS/i)?.[1]);
       const collection = normalizeSpace(firstPage.match(/Collection\s+([^\n]+)/i)?.[1] || '');
