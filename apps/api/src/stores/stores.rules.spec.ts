@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSlice, Ctx, uiRolesOf } from './stores.rules';
+import { asOfDay, checkSlice, Ctx, uiRolesOf } from './stores.rules';
 
 const G = [{ b: 'OVS', j: '47742', c: 'Lilac', ft: 'S/J', rq: 500, iq: 100, gq: 900 }, { b: 'OVS', j: '47743', c: 'Navy', ft: 'S/J', rq: 0, iq: 0, gq: 400 }];
 const F = [{ b: 'BS-NMT', j: '48104', c: 'Black', f: 'S/J', vb: 300, vl: 0, vs: 0 }];
@@ -84,4 +84,14 @@ test('stock count and layout', () => {
   const racks = [{ id: 'A1', place: 'F.ST', shelves: 4 }];
   assert.deepEqual(checkSlice('racks', null, racks, fctx(ST, { racks })), []);
   assert.match(checkSlice('racks', null, racks, fctx(ST, { racks, ddel: [got] })).join(), /1-S03 still has fabric/);
+});
+test('the figures carry the day of the last entry', () => {
+  assert.equal(asOfDay('2026-09-28', {}, '2026-12-24'), '2026-09-28');
+  assert.equal(asOfDay('2026-09-28', { kdel: [{ d: '2026-12-01', acc: { d: '2026-12-03' } }], giss: [{ d: '2027-01-01' }], adj: [{ d: '2026-12-20', demo: true }] }, '2026-12-24'), '2026-12-03');
+});
+test('a count of the whole store is checked in time', () => {
+  const n = 6000, F = Array.from({ length: n }, (_, i) => ({ b: 'B', j: String(i), vb: 100 })), adj = F.map((_, i) => ({ id: `a${i}`, i, kg: -40, why: 'count' })), mv = F.map((_, i) => ({ id: `m${i}`, i, to: '1-S01', kg: 60 }));
+  const c = { ...fctx(ST, { adj, mv }), lines: { F, R: [] } }, t = Date.now();
+  assert.deepEqual([...checkSlice('adj', [], adj, c), ...checkSlice('mv', [], mv, c)], []); assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+  assert.match(checkSlice('mv', [], [{ ...mv[0], kg: 61 }], { ...c, state: { ...c.state, mv: [{ ...mv[0], kg: 61 }] } }).join(), /More than this line has/);
 });

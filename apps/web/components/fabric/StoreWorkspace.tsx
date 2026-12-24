@@ -8,6 +8,7 @@ import Shell from '../Shell';
 import { Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
 import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
+import CountPanel from './StockCount';
 import StoreLayout from './StoreLayout';
 import { EmptyPanel, FabricFilterBar, History, LayoutPanel, lineChanges, lineForm, LineStoreFields, ShelfPanel, ShelfPick, storeRole, useTake } from './StoreParts';
 import { Tools, docNo, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
@@ -31,9 +32,10 @@ const SHARED: GridColumn<Row>[] = [text('shelf', 'Shelf', 130), date('ship', 'Sh
 function Filters({ rows, filter, setFilter }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void }) {
   return <div className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar className="fl-input" rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</div>;
 }
-type SharedOpen = { kind: 'shelf'; key: string } | { kind: 'layout' } | { kind: 'empty'; rows: Row[] };
-function SharedPanels({ open, kind, places, rows, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; left?: LeftOver[] }) {
+type SharedOpen = { kind: 'count' } | { kind: 'shelf'; key: string } | { kind: 'layout' } | { kind: 'empty'; rows: Row[] };
+function SharedPanels({ open, kind, places, rows, shown, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; shown: Row[]; left?: LeftOver[] }) {
   if (open.kind === 'shelf') return <ShelfPanel key={open.key} kind={kind} {...p} rows={rows} left={left} shelf={open.key} />;
+  if (open.kind === 'count') return <CountPanel kind={kind} {...p} rows={rows} shown={shown} />;
   if (open.kind === 'layout') return <LayoutPanel kind={kind} {...p} places={places} buyers={[...new Set(rows.map((r) => r.b))].sort()} />;
   return <EmptyPanel kind={kind} {...p} rows={open.rows} />;
 }
@@ -81,6 +83,7 @@ function Greige() {
       <Tools>
         {desk.can('Knitting') && <Button variant="primary" onClick={() => setOpen({ kind: 'challan' })}>+ Knitting challan</Button>}
         {desk.can('Dyeing Planner') && <Button onClick={() => setOpen({ kind: 'request' })}>+ Dyeing request</Button>}
+        {tab === 'stock' && desk.can('Greige Store') && <Button onClick={() => setOpen({ kind: 'count' })}>Stock count</Button>}
         {tab === 'layout' && desk.can('Greige Store') && <Button onClick={() => setOpen({ kind: 'layout' })}>Racks</Button>}
         <span className="spacer" />
         <Tabs value={tab} onChange={setTab} items={[['stock', 'Stock'], ['layout', 'Layout'], ['in', 'Receive', pending.length], ['out', 'Deliver', openReq.length]]} />
@@ -100,7 +103,7 @@ function Greige() {
       {open?.kind === 'receive' && <GreigeReceive desk={desk} racks={racks} row={open.row} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'deliver' && <GreigeDeliver desk={desk} racks={racks} row={open.row} line={all[open.row.i]} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'line' && <GreigeLine desk={desk} racks={racks} s={s} row={all[open.row.i]} onClose={() => setOpen(null)} onDone={done} />}
-      {(open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="greige" desk={desk} racks={racks} rows={all} places={GREIGE_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
+      {(open?.kind === 'count' || open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="greige" desk={desk} racks={racks} rows={all} shown={rows} places={GREIGE_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
 }
@@ -221,6 +224,7 @@ function Finished() {
     <div className="fl-page">
       <Tools>
         {desk.can('Finished Fabric Store') && <Button variant="primary" onClick={() => setOpen({ kind: 'issue' })}>+ Issue to cutting</Button>}
+        {tab === 'stock' && desk.can('Finished Fabric Store') && <Button onClick={() => setOpen({ kind: 'count' })}>Stock count</Button>}
         {tab === 'layout' && desk.can('Finished Fabric Store') && <Button onClick={() => setOpen({ kind: 'layout' })}>Racks</Button>}
         <span className="spacer" />
         <Tabs value={tab} onChange={setTab} items={[['stock', 'Stock'], ['layout', 'Layout'], ['in', 'Receive', pending.length], ['cut', 'Cutting issues']]} />
@@ -238,7 +242,7 @@ function Finished() {
       {open?.kind === 'issue' && <FinishedForm desk={desk} racks={racks} rows={all.filter((r) => r.stock > 0.5)} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'receive' && <FinishedReceive desk={desk} racks={racks} row={open.row} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'line' && <FinishedLine desk={desk} racks={racks} s={s} row={all[open.row.i]} onClose={() => setOpen(null)} onDone={done} />}
-      {(open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="finished" desk={desk} racks={racks} rows={all} left={left} places={FINISHED_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
+      {(open?.kind === 'count' || open?.kind === 'shelf' || open?.kind === 'layout' || open?.kind === 'empty') && <SharedPanels open={open} kind="finished" desk={desk} racks={racks} rows={all} shown={rows} left={left} places={FINISHED_LOCATIONS} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
 }

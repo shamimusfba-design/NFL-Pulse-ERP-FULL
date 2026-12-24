@@ -5,11 +5,12 @@ import { PrismaService } from '../prisma.service';
 import { actorOf, toJson } from '../merch/merch.common';
 import { fabConstruction, fabType, numOf } from '../reuse/reuse.rules';
 import { GreigeEvent, greigeOf, postToDyeing } from './fabric.link';
-import { canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
+import { asOfDay, canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
 
 class SaveDto { @IsObject() slices!: Record<string, { version: number; data: unknown }>; }
 const DESKS: Record<string, Desk> = { greige: 'GREIGE', finished: 'FINISHED' };
 const KINDS: Record<Desk, string[]> = { GREIGE: ['G', 'A'], FINISHED: ['F', 'R'] };
+/** Days of the factory reports loaded by prisma/stores-seed.ts. */
 const AS_OF: Record<Desk, string> = { GREIGE: '2026-09-28', FINISHED: '2026-09-29' };
 
 /**
@@ -62,7 +63,7 @@ export class StoresController {
   async bootstrap(@Param('desk') d: string, @Req() req: any) {
     const desk = this.desk(d); const { a, ui } = this.roles(req, desk);
     const [lines, state, jobs] = await Promise.all([this.lines(this.prisma, desk), this.slices(this.prisma, desk), this.jobs()]);
-    return { jobs, user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: AS_OF[desk], lines, state };
+    return { jobs, user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: asOfDay(AS_OF[desk], Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.data])), new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), lines, state };
   }
 
   @Get(':desk/state')
@@ -120,7 +121,7 @@ export class StoresController {
       if (desk === 'GREIGE') await postToDyeing(tx, this.greigeEvents(names, current, after, ctx.lines.G), a);
       await this.syncReuse(tx, desk, names, current, after, ctx.lines, a.id);
       return { ok: true, versions };
-    });
+    }, { timeout: 30_000 });
   }
 
   /** What this save received into or gave out of the greige store. */

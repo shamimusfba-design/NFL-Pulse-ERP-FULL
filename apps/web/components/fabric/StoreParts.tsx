@@ -75,7 +75,7 @@ export const lineForm = (r: Row): LineForm => ({ put: r.noShelf > 0 ? String(Mat
 export function lineChanges(kind: StoreKind, row: Row, f: LineForm, s: Row, said: string[]): Row {
   const out: Row = {};
   if (f.count !== '') {
-    const diff = Math.round((N(f.count) - row.physical) * 100) / 100;
+    const diff = Math.round((N(f.count) - row.booked) * 100) / 100; // a line that was below zero is first brought back to zero
     if (Math.abs(diff) < 0.01) throw new Error('The count is the same as the stock');
     // Less than expected: the goods without a shelf go first, then the shelves.
     const short = diff < 0 ? Math.max(0, -diff - row.noShelf) : 0;

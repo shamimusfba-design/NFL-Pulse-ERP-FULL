@@ -47,6 +47,8 @@ export const defaultRacks = (desk: Desk): Rack[] => (desk === 'FINISHED'
 export const racksOf = (desk: Desk, s: any): Rack[] => (Array.isArray(s.racks) && s.racks.length ? s.racks : defaultRacks(desk));
 export const shelfKey = (rack: string, shelf: number) => `${rack}-S${String(shelf).padStart(2, '0')}`;
 const shelfExists = (key: string, racks: Rack[]) => { const m = /^(.+)-S(\d+)$/.exec(String(key || '')), r = m && racks.find((x) => x.id === m[1]); return Boolean(r && +m![2] >= 1 && +m![2] <= r.shelves); };
+/** A stock count checks thousands of lines against the same records, so what is added up per line is kept for that check. */
+function once<T>(make: (s: any, desk: Desk) => T) { const kept = new WeakMap<object, T>(); return (s: any, desk: Desk) => { let v = kept.get(s); if (v === undefined) { v = make(s, desk); kept.set(s, v); } return v; }; }
 /** Kg of every line on every shelf: line position → shelf → kg. */
 export function onShelves(desk: Desk, s: any) {
   const out = new Map<number, Map<string, number>>();
@@ -58,7 +60,9 @@ export function onShelves(desk: Desk, s: any) {
   for (const x of s.adj || []) take(x, 1);
   return out;
 }
-const adjusted = (i: number, s: any) => (s.adj || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + num(x.kg), 0);
+const shelvesOf = once((s, desk) => onShelves(desk, s));
+const perLine = once((s) => { const m = new Map<number, number>(); for (const x of s.adj || []) m.set(x.i, (m.get(x.i) || 0) + num(x.kg)); return m; });
+const adjusted = (i: number, c: Ctx) => perLine(c.state, c.desk).get(i) || 0;
 /** Fabric that is physically in the store: also what is on QC hold or kept for reuse. */
 export function physical(i: number, c: Ctx) {
   const s = c.state;
@@ -68,7 +72,7 @@ export function physical(i: number, c: Ctx) {
 }
 /** No shelf below zero, and never more on the shelves than the line has in the store. */
 function checkShelves(i: number, c: Ctx, errs: string[]) {
-  const m = onShelves(c.desk, c.state).get(i); if (!m) return;
+  const m = shelvesOf(c.state, c.desk).get(i); if (!m) return;
   let placed = 0;
   for (const [k, v] of m) { placed += v; if (v < -0.5) errs.push(`Shelf ${k} does not have that much of this fabric`); }
   if (placed > Math.max(0, physical(i, c)) + 0.5) errs.push('Choose the shelf the fabric is taken from');
@@ -89,6 +93,14 @@ function isReversal(x: any, all: any[], errs: string[], kgOf: (r: any) => number
   return true;
 }
 
+/** The day of the figures: the loaded report, or the last entry when that is newer. */
+export function asOfDay(report: string, s: any, today: string) {
+  let last = report;
+  const see = (d: unknown) => { if (typeof d === 'string' && d > last && d <= today) last = d; };
+  for (const k of ['kdel', 'giss', 'ddel', 'cut', 'ret', 'mv', 'adj']) for (const x of s[k] || []) if (!x.demo) { see(x.d); see(x.acc?.d); }
+  return last;
+}
+
 /* ---------- stock (same formulas as the pages) ---------- */
 export function greigeAvail(i: number, c: Ctx) {
   const r = c.lines.G[i] || {}, s = c.state;
@@ -97,7 +109,7 @@ export function greigeAvail(i: number, c: Ctx) {
   const qc = acc.filter((d: any) => d.st === 'QC pending').reduce((a: number, d: any) => a + num(d.acc?.kg), 0);
   const iss = num(r.iq) + (s.giss || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + num(x.kg), 0);
   const reuse = s.reuse?.[i]?.st === 'In reuse' ? num(s.reuse[i].kg) : 0;
-  return recv - iss - qc - reuse + adjusted(i, s);
+  return recv - iss - qc - reuse + adjusted(i, c);
 }
 export function finishedStock(i: number, c: Ctx) {
   const r = c.lines.F[i] || {}, s = c.state;
@@ -105,7 +117,7 @@ export function finishedStock(i: number, c: Ctx) {
   const cut = (s.cut || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + tri(x), 0);
   const ret = (s.ret || []).filter((x: any) => x.i === i).reduce((a: number, x: any) => a + num(x.kg), 0);
   const fre = s.fre?.[i] ? num(s.fre[i].kg) : 0;
-  return recv - cut + ret - fre + adjusted(i, s);
+  return recv - cut + ret - fre + adjusted(i, c);
 }
 function reuseKg(rid: string, c: Ctx) {
   const k = +rid.slice(1);
@@ -272,7 +284,7 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
       if (!(num(x.kg) > 0)) errs.push('Enter the kg');
       if ((!x.from && !x.to) || x.from === x.to) errs.push('Choose the shelf');
       if ([x.from, x.to].some((k) => k && !shelfExists(k, racks))) errs.push('Unknown shelf');
-      const placed = [...(onShelves(c.desk, c.state).get(x.i)?.values() || [])].reduce((a, v) => a + v, 0);
+      const placed = [...(shelvesOf(c.state, c.desk).get(x.i)?.values() || [])].reduce((a, v) => a + v, 0);
       if (placed > physical(x.i, c) + 0.5) errs.push('More than this line has in the store');
       else checkShelves(x.i, c, errs);
     }

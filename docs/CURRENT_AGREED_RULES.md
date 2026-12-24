@@ -93,6 +93,8 @@ This document captures the current confirmed design rules so future implementati
 - Entries are not changed or deleted. A wrong issue is cancelled by a second entry with a reason; a wrong receipt goes back to "To receive" with a reason. A stock count writes the difference with a reason.
 - Shipment date and merchandiser in the filters come from the order with the same job number.
 - Racks are the factory's own (told 2026-12-24: the racks, shelves and locations it has now are right). Finished store, read from its inventory of Jan-26: racks 1 to 12 and 14, and rack 13 with bays A to I, each with shelves 1 to 3, written `10.3` and `13C3`; NCL ST, CB and Tin Shed are places without racks. The greige store's data has three places and no racks. The store changes this in Layout → Racks.
+- Stock count with Excel (`fabric/stock-count.ts`): the count sheet holds the lines the filter shows, one row per shelf. An empty "Counted" means not counted, or 0 kg when "Blank rows are no longer in the store" is ticked. A line on several shelves needs all its rows filled. A row with an unknown shelf or a changed job is refused, nothing is guessed.
+- The figures of a store carry the day of its last entry (`asOfDay`), so stock age keeps growing once the store works in the ERP.
 - Left-over fabric of the inventory is shown on the shelf written there. A shelf text that is not clear (`13.3`, `A7 UP/7 L3`) is not guessed.
 - **Open:** the finished store's opening stock is what dyeing delivered in the report of 29.09.26. The report has no issues to cutting, so the stock is too high until the store marks the jobs that are cut (select lines → "No longer in the store") or counts.
 

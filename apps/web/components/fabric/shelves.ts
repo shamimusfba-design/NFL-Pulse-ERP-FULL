@@ -36,9 +36,9 @@ export function withShelves(kind: StoreKind, rows: Row[], s: Row, jobs: Record<s
   const shelves = onShelves(kind, s);
   return rows.map((r) => {
     const at: Take[] = [...(shelves.get(r.i) || [])].filter(([, v]) => v > 0.5).map(([k, kg]) => ({ k, kg })).sort((a, b) => a.k.localeCompare(b.k));
-    const placed = at.reduce((a, x) => a + x.kg, 0), kept = kind === 'finished' ? n(s.fre?.[r.i]?.kg) : 0, physical = Math.max(0, r.stock + kept), noShelf = Math.max(0, physical - placed);
+    const placed = at.reduce((a, x) => a + x.kg, 0), kept = kind === 'finished' ? n(s.fre?.[r.i]?.kg) : 0, booked = r.stock + kept, physical = Math.max(0, booked), noShelf = Math.max(0, physical - placed);
     const no = String(r.j || '').trim().toUpperCase(), job = jobs[no] || jobs[`${no} ${String(r.sl || '').toUpperCase()}`] || {};
-    return { ...r, fabric: kind === 'greige' ? r.ft : r.f, at, placed, physical, noShelf: noShelf > 0.5 ? noShelf : 0, ship: job.ship || r.ship || '', mr: r.mr || job.mr || '', shelf: at.map((x) => shelfName(x.k)).join(', ') };
+    return { ...r, fabric: kind === 'greige' ? r.ft : r.f, at, placed, booked, physical, noShelf: noShelf > 0.5 ? noShelf : 0, ship: job.ship || r.ship || '', mr: r.mr || job.mr || '', shelf: at.map((x) => shelfName(x.k)).join(', ') };
   });
 }
 
