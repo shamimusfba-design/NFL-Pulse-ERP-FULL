@@ -1,30 +1,58 @@
 /* Added to every page of the demo site. Requests to /api wait until the demo's server in this browser is there. */
 (function () {
   if (!('serviceWorker' in navigator)) return;
+  var here = location.pathname;
+  // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
+  var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
+  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the Trims board.
+  if (window.top === window) {
+    if (here === '/login') {
+      var from = document.referrer ? new URL(document.referrer) : null;
+      if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') sessionStorage.setItem('demo-back', from.pathname + from.search);
+    } else if (here === '/' || here === '/management') {
+      var back = sessionStorage.getItem('demo-back');
+      sessionStorage.removeItem('demo-back');
+      if (tv && (!back || back === '/management')) back = '/modules/trims?tab=TV';
+      if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
+    }
+  }
   // The Trims Store keeps its own data in this browser (see sw.ts). This mark would make it wait for a server instead.
   localStorage.removeItem('nfl-trims-server');
   var worker = navigator.serviceWorker;
-  var ready = worker.controller ? Promise.resolve() : new Promise(function (done) {
-    worker.addEventListener('controllerchange', function () { done(); });
-    // After a forced reload the page has no service worker until it asks for one
-    worker.register('/sw.js').then(function () { return worker.ready; }).then(function (r) { r.active.postMessage('DEMO_CLAIM'); }).catch(done);
+  // Ready when the worker of this very release answers. One of an earlier release is not asked for data: it is about to go.
+  var ready = new Promise(function (done) {
+    var ask = function () { if (worker.controller) worker.controller.postMessage('DEMO_BUILD'); };
+    worker.addEventListener('message', function (e) { if (e.data && e.data.demoBuild === '__BUILD__') done(); });
+    worker.startMessages();
+    worker.addEventListener('controllerchange', ask);
+    ask();
+    worker.register('/sw.js', { updateViaCache: 'none' }).then(function () { return worker.ready; }).then(function (r) {
+      // After a forced reload the page has no service worker until it asks for one
+      if (!worker.controller) r.active.postMessage('DEMO_CLAIM');
+    }).catch(done);
     setTimeout(done, 30000);
   });
+  var start = function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); };
   var realFetch = window.fetch;
   window.fetch = function (input, init) {
     var url = new URL(typeof input === 'string' ? input : input.url || input, location.href);
     if (url.origin !== location.origin || url.pathname.indexOf('/api/') !== 0) return realFetch.call(window, input, init);
-    return ready.then(function () { return realFetch.call(window, input, init); }).then(function (res) {
-      // A new release starts with a new database that does not know the old sign-in. Any password opens the demo, so the
-      // same person is signed in again: a TV or phone that was open stays on its page.
+    return ready.then(function () {
+      var request = new Request(input, init);
+      request.headers.set('x-demo-page', window.top === window ? location.pathname : here);
+      return realFetch.call(window, request);
+    }).then(function (res) {
+      if (res.ok && url.pathname === '/api/auth/login' && !tv && !/^\/modules\/trims/.test(sessionStorage.getItem('demo-back') || '')) start();
+      // A sign-in from before this release may not be known any more. Any password opens the demo, so the same person is
+      // signed in again: a TV or phone that was open stays on its page.
       if (res.ok || url.pathname !== '/api/auth/refresh') return res;
       var email;
       try { email = JSON.parse(localStorage.getItem('nfl_user')).email; } catch (e) { return res; }
       return realFetch.call(window, '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: 'demo' }) });
     });
   };
-  ready.then(function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); });
   if (window.top !== window) return;
+  if (here !== '/' && here !== '/login' && here.indexOf('/modules/trims') !== 0) ready.then(start);
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');

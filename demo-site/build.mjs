@@ -29,7 +29,7 @@ const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sq
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
 await bundle('sample/index.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const sample = await createRequire(import.meta.url)(at('dist/sample.cjs')).makeSample(root);
+const { sample, users } = await createRequire(import.meta.url)(at('dist/sample.cjs')).makeSample(root);
 
 // 3. into the site. File names carry a mark of their content, so a browser never mixes two versions.
 fs.mkdirSync(path.join(site, 'demo'), { recursive: true });
@@ -39,19 +39,24 @@ const put = (name, data) => {
   fs.writeFileSync(path.join(site, file), data);
   return `/${file}`;
 };
+const browser = { format: 'iife', platform: 'browser' };
+await bundle('heavy.ts', at('dist/server.js'), { ...browser, define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis', 'import.meta.url': '"https://demo.invalid/"' } });
 const DEMO = {
   build: Date.now().toString(36),
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),
   sample: put('sample.bin', sample),
+  server: put('server.js', fs.readFileSync(at('dist/server.js'))),
+  users,
 };
-await bundle('sw.ts', at('dist/server.js'), { format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis', DEMO: JSON.stringify(DEMO), 'import.meta.url': '"https://demo.invalid/"' } });
-const server = put('server.js', fs.readFileSync(at('dist/server.js')));
+// sw.ts stays small: it runs on every device, also on a TV that never needs the rest
+await bundle('sw.ts', at('dist/worker.js'), { ...browser, inject: [], define: { DEMO: JSON.stringify(DEMO) } });
+const start = put('worker.js', fs.readFileSync(at('dist/worker.js')));
 const worker = path.join(site, 'sw.js');
-fs.writeFileSync(worker, `importScripts('${server}');\n${fs.readFileSync(worker, 'utf8')}`);
+fs.writeFileSync(worker, `importScripts('${start}');\n${fs.readFileSync(worker, 'utf8')}`);
 
-const script = `<script src="${put('page.js', fs.readFileSync(at('page.js')))}"></script>`;
+const script = `<script src="${put('page.js', fs.readFileSync(at('page.js'), 'utf8').replace('__BUILD__', DEMO.build))}"></script>`;
 let pages = 0;
 (function walk(dir) {
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {

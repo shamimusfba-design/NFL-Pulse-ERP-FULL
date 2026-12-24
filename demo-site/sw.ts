@@ -1,10 +1,9 @@
 // Service worker of the demo: answers /api/* with the ERP's own API on a sample database in this browser.
 // sw.js loads it, so pages, tabs and the older iframe screens all use the same database.
-import { startServer } from './server';
-import { files, onFile } from './node-shims';
+import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; pglite: string; pgdata: string; compiler: string; sample: string };
+declare const DEMO: { build: string; server: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[] };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -34,16 +33,26 @@ const store = async <T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => ID
 };
 const dropDatabase = (name: string) => new Promise<void>((done) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => done(); });
 
+/** "ready" is written last. Without it the first start was cut off. A database of an earlier release or a cut-off start is thrown away. */
+let tidied: Promise<string | undefined> | null = null;
+const tidy = () => (tidied ??= (async () => {
+  const ready = await store<string | undefined>('readonly', (s) => s.get('ready'));
+  if (ready?.split('/')[0] === DEMO.build) return ready;
+  for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
+  await store('readwrite', (s) => s.clear());
+  return undefined;
+})());
+
+/** heavy.ts: about 4 MB of code. A small device that only shows the Trims Store never gets here. */
+async function loadServer() {
+  if (!self.__demoServer) (0, eval)(await (await asset(DEMO.server)).text());
+  return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } };
+}
+
 async function start() {
-  const [compiler, wasmModule, fsBundle] = await Promise.all([compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
+  const [{ startServer, files, onFile }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
   (globalThis as any).__queryCompiler = compiler;
-  // "ready" is written last. Without it the first start was cut off, and the half-made database is thrown away.
-  let ready = await store<string | undefined>('readonly', (s) => s.get('ready'));
-  if (ready?.split('/')[0] !== DEMO.build) {
-    for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
-    await store('readwrite', (s) => s.clear());
-    ready = undefined;
-  }
+  const ready = await tidy();
   const name = ready ?? `${DEMO.build}/${Date.now()}`;
   const server = await startServer({
     dataDir: `idb://${DB_PREFIX}${name.replace('/', '-')}`, wasmModule, fsBundle, relaxedDurability: true,
@@ -85,30 +94,63 @@ async function bringUpToDate(db: any) {
 
 let server: ReturnType<typeof start> | null = null;
 /** The browser stops an idle service worker; the next request starts the server again on the stored database. */
-const running = () => (server ??= start().catch((e) => { server = null; throw e; }));
+const running = () => (server ??= start().catch((e) => { server = tidied = null; throw e; }));
 
+const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { ...JSON_TYPE, 'cache-control': 'no-store' } });
+
+// ---------- sign-in ----------
+/** The accounts of the sample, or the list as it is after someone changed it on the accounts page. */
+async function account(email: unknown): Promise<DemoUser> {
+  const changed = await store<{ build: string; users: DemoUser[] } | undefined>('readonly', (s) => s.get('users')).catch(() => undefined);
+  const users = changed?.build === DEMO.build ? changed.users : DEMO.users, wanted = String(email ?? '').trim().toLowerCase();
+  return users.find((u) => u.email === wanted) ?? users.find((u) => u.email === 'admin@nfl.local') ?? DEMO.users[0];
+}
+const saveAccounts = async (db: any) => {
+  const { rows } = await db.query(`select u.id, u.email, u.name, coalesce(array_agg(r.code) filter (where r.code is not null), '{}') roles
+    from "User" u left join "UserRole" x on x."userId" = u.id left join "Role" r on r.id = x."roleId" where u.active group by u.id`);
+  await store('readwrite', (s) => s.put({ build: DEMO.build, users: rows }, 'users'));
+};
 /** The demo holds nothing to protect: any password opens it. A department's address gives that department's rights, any other address the administrator's. */
-async function anyLogin(db: any, request: Request) {
-  const { email } = await request.json().catch(() => ({}));
-  const known = (await db.query('select email from "User" where email = $1 and active', [String(email ?? '').trim().toLowerCase()])).rows[0];
-  return new Request(request.url, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ email: known?.email ?? 'admin@nfl.local', password: 'ChangeMe123!' }) });
+async function signIn(path: string, request: Request) {
+  if (path === '/api/auth/logout') return json(201, { ok: true });
+  const body = await request.json().catch(() => ({}));
+  if (path === '/api/auth/login') return json(201, session(await account(body.email)));
+  const known = verify(String(body.refreshToken), ACCESS_SECRET);
+  return known?.type === 'refresh' ? json(201, session(await account(known.email))) : json(401, { message: 'Session expired. Please sign in again.', statusCode: 401 });
 }
 
+// ---------- the Trims Store ----------
 /**
  * The Trims Store is not part of the demo: it is in use with the store's own jobs. On "not found" the screen works from its
  * browser copy (apps/web/components/trims/browserStore.ts), which holds those jobs and is not touched by a new release or a reset.
  */
 const OWN_DATA = '/api/trims/changes';
+/**
+ * What the page frame asks for while only the Trims Store is open. Answered here, because a TV with 1 to 2 GB of memory stops
+ * responding when it has to start the database.
+ */
+function withoutServer(path: string, request: Request) {
+  if (path === '/api/auth/me') {
+    const user = verify((request.headers.get('authorization') ?? '').slice(7), ACCESS_SECRET);
+    return user ? json(200, { user: { id: user.sub, email: user.email, name: user.name, roles: user.roles } }) : json(401, { message: 'Invalid or expired token', statusCode: 401 });
+  }
+  if (path === '/api/tasks/my' || path === '/api/management/search') return json(200, []);
+  return json(404, { message: 'Not available in the Trims Store of this site.', statusCode: 404 });
+}
 
 async function answer(request: Request): Promise<Response> {
-  if (new URL(request.url).pathname === OWN_DATA) return new Response(JSON.stringify({ message: 'The Trims Store of this site keeps its data in this browser.' }), { status: 404, headers: JSON_TYPE });
+  const path = new URL(request.url).pathname;
+  if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
+  if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
+  if (!server && request.headers.get('x-demo-page')?.startsWith('/modules/trims')) return withoutServer(path, request);
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
-    return new Response(JSON.stringify({ message: 'The demo could not start in this browser. Reload the page, or try Chrome.' }), { status: 503, headers: JSON_TYPE });
+    return json(503, { message: 'The demo could not start in this browser. Reload the page, or try Chrome.' });
   }
-  const response = await s.handle(new URL(request.url).pathname === '/api/auth/login' ? await anyLogin(s.db, request) : request);
+  const response = await s.handle(request);
   if (request.method !== 'GET') await s.save();
+  if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
   return response;
 }
 
@@ -116,14 +158,17 @@ self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url);
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(answer(event.request));
 });
+// Space first: the database of the earlier release goes as soon as this one takes over
+self.addEventListener('activate', (event: any) => event.waitUntil(tidy().catch(() => { tidied = null; })));
 self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
+  if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
   if (event.data === 'DEMO_START') event.waitUntil(running().catch(() => undefined));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
     await store('readwrite', (s) => s.clear());
-    server = null;
+    server = tidied = null;
     await running();
     event.source.postMessage('DEMO_RESET_DONE');
   })());
