@@ -12,7 +12,7 @@
     } else if (here === '/' || here === '/management') {
       var back = sessionStorage.getItem('demo-back');
       sessionStorage.removeItem('demo-back');
-      if (tv && (!back || back === '/management')) back = '/modules/trims?tab=TV';
+      if (tv && (!back || back === '/management')) back = '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
       if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
     }
   }
