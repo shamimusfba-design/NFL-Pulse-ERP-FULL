@@ -172,32 +172,35 @@ export function editRack(rack: StoreRack, edit: RackEdit): StoreRack {
 
 /**
  * The shelf labels an item may be kept under, best first. Each inner list is one step: every shelf carrying any
- * label of that step is equally good. Cartons, hangers and similar bulky goods have no shelf in the store layout.
+ * label of that step is equally good. Cartons have no shelf in the store layout.
  */
 export function shelfLabelsFor(itemName: string): string[][] {
   const s = itemName.toLowerCase().replace(/\s+/g, ' ');
-  const labels = ['main label', 'care label', 'size label'];
-  const stickers = ['sticker', 'price sticker', 'size sticker', 'numbering sticker'];
+  const labels = ['main label', 'care label', 'size label', 'label'];
+  const stickers = ['sticker', 'price sticker', 'size sticker', 'numbering sticker', 'barcode sticker', 'adhesive sticker', 'ecom sticker', 'ending sticker', 'u sticker', 'h. sticker', 'odd sticker'];
+  const tapes = ['h-bone tape', 'h-tape', 'back neck tape', 'twist tape', 'braided tape', 'velvet tape', 'lurex tape', 'proper tape'];
   if (/gum tape/.test(s)) return [['gum tape']];
-  if (/carton sticker/.test(s)) return [stickers, ['hang tag']];
+  if (/carton sticker/.test(s)) return [['carton sticker'], stickers, ['hang tag']];
   if (/carton|\bctn\b|shipping mark/.test(s)) return [];
   if (/\bpoly\b|poly ?bag|\bbag\b/.test(s)) return [['poly bag']];
   if (/lurex.*thread/.test(s)) return [['lurex thread'], ['sewing thread', 'thread']];
   if (/thread|sp[uo][mn]\b/.test(s)) return [['sewing thread', 'thread']];
   if (/tube.*(draw ?string|draw ?cord)/.test(s)) return [['tube drawstring'], ['drawstring']];
-  if (/draw ?string|draw ?cord/.test(s)) return [['drawstring', 'tube drawstring']];
-  if (/ela?sa?tic|mobilon/.test(s)) return [['elastic']];
+  if (/draw ?string|draw ?cord/.test(s)) return [['drawstring', 'tube drawstring', 'lurex drawstring']];
+  if (/mobilon/.test(s)) return [['mobilon tape'], ['elastic']];
+  if (/ela?sa?tic/.test(s)) return [['elastic']];
   if (/zip/.test(s)) return [['zipper']];
-  if (/hanger loop/.test(s)) return [['h-tape', 'back neck tape'], ['elastic']];
-  if (/hanger/.test(s)) return [];
+  if (/hanger loop/.test(s)) return [['hanger loop'], tapes, ['elastic']];
+  if (/hanger/.test(s)) return [['hanger']];
   if (/snap button/.test(s)) return [['snap button'], ['button', 'plastic button']];
   if (/button/.test(s)) return [['button', 'plastic button'], ['snap button']];
   if (/eyelet/.test(s)) return [['eyelet']];
   if (/rfid/.test(s)) return [['rfid label'], labels];
   if (/heat (seal|transfer)|\bhtl\b/.test(s)) return [['heat seal label', 'htl label'], labels];
-  if (/ma(in|ne)\b.*label|badge label/.test(s)) return [['main label'], ['size label', 'care label']];
-  if (/size label/.test(s)) return [['size label'], ['main label', 'care label']];
-  if (/label/.test(s)) return [['care label'], ['main label', 'size label']];
+  if (/badge label/.test(s)) return [['badge label'], ['main label'], labels];
+  if (/ma(in|ne)\b.*label/.test(s)) return [['main label'], labels];
+  if (/size label/.test(s)) return [['size label'], labels];
+  if (/label/.test(s)) return [['care label'], labels];
   if (/tag ?pin/.test(s) && !/tag with/.test(s)) return [['tag pin'], ['hang tag']];
   if (/security\s+tag/.test(s)) return [['security tag'], ['hang tag']];
   if (/price ticket/.test(s)) return [['price ticket'], stickers, ['hang tag']];
@@ -205,7 +208,7 @@ export function shelfLabelsFor(itemName: string): string[][] {
   if (/\btag\b|hangtag|oeko|gots/.test(s)) return [['hang tag']];
   if (/string/.test(s)) return [['string'], ['hang tag']];
   if (/lace/.test(s)) return [['lace']];
-  if (/neck tape|herringbone|h-tape|twill|\btape\b/.test(s)) return [['h-tape', 'back neck tape'], ['drawstring', 'elastic']];
+  if (/neck tape|herringbone|h-tape|twill|\btape\b/.test(s)) return [tapes, ['drawstring', 'elastic']];
   if (/me?a?sh/.test(s)) return [['mesh fabric', 'mesh'], ['fabric']];
   if (/fabric|\brib\b/.test(s)) return [['fabric'], ['mesh fabric']];
   if (/tissue/.test(s)) return [['tissue']];
@@ -240,12 +243,13 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
   /** Best step of the item's labels that this buyer's racks can offer. */
   const options = (buyer: string, itemName: string): { label: string; shelves: { rackNo: string; shelfNo: number }[] } | null => {
     for (const step of shelfLabelsFor(itemName)) {
-      const pool = step.includes('gum tape') ? racks.filter((r) => r.dedicatedBuyer === 'Gum Tape') : racksFor(buyer);
-      const shelves = pool.flatMap((r) =>
+      const matching = (pool: StoreRack[]) => pool.flatMap((r) =>
         r.shelves
           .filter((s) => s.plannedItems.some((p) => step.includes(p.trim().toLowerCase())))
           .map((s) => ({ rackNo: r.rackId, shelfNo: s.shelfNo }))
       );
+      let shelves = matching(racksFor(buyer));
+      if (shelves.length === 0 && step.includes('gum tape')) shelves = matching(racks.filter((r) => r.dedicatedBuyer === 'Gum Tape'));
       if (shelves.length > 0) return { label: step[0], shelves };
     }
     return null;
@@ -783,27 +787,11 @@ export function migrateV13Jobs(saved: TrimsJob[], defaults: TrimsJob[]): TrimsJo
   });
 }
 
-/** Keeps buyers and shelf descriptions that were changed on the old "Customize" screen. */
-export function migrateV13Racks(saved: { rackId: string; dedicatedBuyer: string; shelves: { shelfNo: number; assignedCategory: TrimsCategory; itemSummary?: string }[] }[]): StoreRack[] {
-  const byId = new Map(saved.map((r) => [r.rackId, r]));
-  return defaultRacks().map((rack) => {
-    const old = byId.get(rack.rackId);
-    if (!old) return rack;
-    return {
-      ...rack,
-      dedicatedBuyer: old.dedicatedBuyer || rack.dedicatedBuyer,
-      shelves: rack.shelves.map((s) => {
-        const prev = old.shelves?.find((x) => x.shelfNo === s.shelfNo);
-        const text = (prev?.itemSummary || '').split(' • Live:')[0].trim();
-        if (!prev || !text) return s;
-        return {
-          ...s,
-          assignedCategory: prev.assignedCategory,
-          plannedItems: text === 'Empty / Nil' ? ['Nil'] : text.split(',').map((x) => x.trim()).filter(Boolean),
-        };
-      }),
-    };
-  });
+/** The first layout without RACK-20A was typed from an older list. The store's Master Tracking Board replaces it. */
+export function withBoardLayout(data: StoreData): StoreData {
+  if (data.racks.some((r) => r.rackId === 'RACK-20A')) return data;
+  const racks = defaultRacks();
+  return { ...data, racks, jobs: allocateJobs(data.jobs, racks) };
 }
 
 /** What an import would do, shown before anything is changed. */

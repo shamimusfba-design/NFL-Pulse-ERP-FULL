@@ -3,7 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { Alert, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
-import { allocateJobs, importPreview, mergeJobs, type StoreData } from '../../lib/trims-store';
+import { allocateJobs, importPreview, mergeJobs, withBoardLayout, type StoreData } from '../../lib/trims-store';
 import { parseTrimsFile, type TrimsWorkbookParseResult } from '../../lib/trims-workbook-parser';
 import { SidePanel, type ViewProps } from './shared';
 
@@ -24,7 +24,7 @@ export default function ImportPanel({ data, update, notify, onClose }: { data: S
       if (/\.json$/i.test(file.name)) {
         const saved = JSON.parse(await file.text()) as StoreData;
         if (![saved.jobs, saved.racks, saved.gatePasses, saved.movements].every(Array.isArray)) throw new Error('not a backup');
-        setBackup({ name: file.name, data: saved });
+        setBackup({ name: file.name, data: withBoardLayout(saved) });
         return;
       }
       const result = await parseTrimsFile(file);
