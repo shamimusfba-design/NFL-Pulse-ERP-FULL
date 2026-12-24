@@ -48,3 +48,40 @@ test('finished: cutting OK + shipment passed before reuse; cutting issue limited
   assert.match(checkSlice('fre', {}, { 0: { kg: 50, ship: '2026-12-01' } }, fctx(['Finished Fabric Store'], ok)).join(), /not passed/);
   assert.match(checkSlice('cutok', {}, { 'BS-NMT|48104': { d: 'x' } }, fctx(['Finished Fabric Store'])).join(), /Cutting confirms/);
 });
+
+const ST = ['Finished Fabric Store'];
+const got = { id: 'd1', i: 0, ch: 'D-1', body: 200, st: 'Accepted', acc: { body: 200, shelf: 'R01-S05' } };
+test('shelves: placing, moving and issuing never takes more than a shelf or the store has', () => {
+  // 300 kg from the report without a shelf + 200 kg received on R01-S05
+  const mv = (x: object, rest: any = {}) => { const m = { id: 'm1', i: 0, ...x }; return checkSlice('mv', [], [m], fctx(ST, { ddel: [got], mv: [m], ...rest })).join(); };
+  assert.equal(mv({ to: 'R02-S01', kg: 300 }), '');
+  assert.match(mv({ to: 'R02-S01', kg: 301 }), /More than this line has/);
+  assert.equal(mv({ from: 'R01-S05', to: 'R02-S01', kg: 200 }), '');
+  assert.match(mv({ from: 'R01-S05', to: 'R02-S01', kg: 201 }), /does not have that much/);
+  assert.match(mv({ to: 'R21-S01', kg: 5 }), /Unknown shelf/);
+  assert.match(checkSlice('mv', [], [{ i: 0, to: 'R02-S01', kg: 5 }], fctx(['Cutting'], { mv: [{ i: 0, to: 'R02-S01', kg: 5 }] })).join(), /places fabric/);
+  const cut = (x: object) => { const k = { no: 'FI-1', i: 0, lot: 'L', ...x }; return checkSlice('cut', [], [k], fctx(ST, { ddel: [got], cut: [k] })).join(); };
+  assert.equal(cut({ body: 150, from: [{ k: 'R01-S05', kg: 150 }] }), '');
+  assert.equal(cut({ body: 300 }), '', 'from the goods without a shelf');
+  assert.match(cut({ body: 350 }), /Choose the shelf/);
+  assert.match(cut({ body: 210, from: [{ k: 'R01-S05', kg: 210 }] }), /does not have that much/);
+});
+test('a wrong issue is cancelled once, with a reason; a wrong receipt goes back to waiting', () => {
+  const a = { no: 'FI-1', i: 0, lot: 'L', body: 100 }, b = { no: 'FI-2', i: 0, lot: 'L', body: -100, rev: 'FI-1', why: 'wrong lot' };
+  const go = (list: any[]) => checkSlice('cut', [a], list, fctx(ST, { cut: list })).join();
+  assert.equal(go([a, b]), '');
+  assert.match(go([a, { ...b, why: '' }]), /Write why/);
+  assert.match(go([a, { ...b, body: -50 }]), /same quantity/);
+  assert.match(go([a, b, { ...b, no: 'FI-3' }]), /already cancelled/);
+  const back = { id: 'd1', i: 0, ch: 'D-1', body: 200, st: 'Pending', undo: { why: 'weighed wrong' } };
+  assert.deepEqual(checkSlice('ddel', [got], [back], fctx(ST, { ddel: [back] })), []);
+  assert.match(checkSlice('ddel', [got], [back], fctx(ST, { ddel: [back], cut: [{ i: 0, body: 450 }] })).join(), /already been given out/);
+  assert.match(checkSlice('ddel', [got], [{ ...back, undo: undefined }], fctx(ST, { ddel: [back] })).join(), /Write why/);
+});
+test('stock count and layout', () => {
+  const adj = (x: object) => { const k = { i: 0, why: 'count', ...x }; return checkSlice('adj', [], [k], fctx(ST, { adj: [k] })).join(); };
+  assert.equal(adj({ kg: -300 }), ''); assert.match(adj({ kg: -301 }), /More than the stock/); assert.match(adj({ kg: 5, why: '' }), /reason/);
+  const racks = [{ id: 'A1', place: 'F.ST', shelves: 4 }];
+  assert.deepEqual(checkSlice('racks', null, racks, fctx(ST, { racks })), []);
+  assert.match(checkSlice('racks', null, racks, fctx(ST, { racks, ddel: [got] })).join(), /R01-S05 still has fabric/);
+});

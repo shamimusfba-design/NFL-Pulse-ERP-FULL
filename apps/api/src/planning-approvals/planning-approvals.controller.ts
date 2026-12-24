@@ -7,6 +7,7 @@ import { actorOf, audit, changeStep, loadStyle, requireRole, stepDataOf, stepMap
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
 import { styleReuse } from '../reuse/reuse.controller';
+import { openFinishLines } from '../stores/fabric.link';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
@@ -157,6 +158,7 @@ export class PlanningApprovalsController {
         shipDate: s.purchaseOrders[0]?.ccd || null, taClose: knitEnd ? new Date(knitEnd) : null, approvedAt: new Date(), status: 'PENDING_PLANNING',
         lines: toJson(lines.map((l) => ({ colour: l.colour, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, colourCode: l.colourCode, finishKg: l.finishKg }))), createdById: a.id,
       } });
+      await openFinishLines(tx, { knitJobId: job.id, job: job.jobCode, buyer: job.buyer, style: job.style, merchandiser: s.order.merchandiserId ? (await tx.user.findUnique({ where: { id: s.order.merchandiserId }, select: { name: true } }))?.name : null, ship: job.shipDate, dye: td.rows?.dye || null, lines });
       await tx.task.create({ data: { title: `Plan knitting: ${job.jobCode} / ${s.styleNo}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: job.id, orderId: s.orderId, ownerRoleCode: 'KNIT_PLANNER' } });
       const release = { at: new Date().toISOString(), byId: a.id, by: a.name || null, knitJobId: job.id, totalFinishKg: chk.total, lines: lines.length, warnings: chk.warnings };
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'FABRIC_SHEET' } }, data: { data: toJson({ ...fd, release }) } });

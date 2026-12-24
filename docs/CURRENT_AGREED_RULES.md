@@ -120,3 +120,11 @@ Built this way, not confirmed by the factory yet:
 | Reports, entry status | `/management/reports/*` | `src/management/reports.controller.ts` |
 | Sample schedule | `/merch/sample-schedule` | `src/samples` |
 | Attendance, licences | `/hr/*` | `src/hr` |
+
+## Fabric stores: greige and finished (2026-12-24)
+- One order, typed once (`stores/fabric.link.ts`): releasing a job to knitting opens its colours in dyeing and in the finished fabric store ("to come"); the knitting plan opens the greige store lines. Fabric entered as delivered in the knitting report is a challan waiting in the greige store. Greige received and delivered by the store is written into the dyeing line. A line from the old report is matched only when job, colour and fabric point to one line.
+- Shelves: a receipt, issue, return, move or stock count names the shelf (`R01-S05`). No shelf can go below zero, and what lies on shelves is never more than the line has in the store. Fabric without a shelf is shown as "No shelf".
+- Entries are not changed or deleted. A wrong issue is cancelled by a second entry with a reason; a wrong receipt goes back to "To receive" with a reason. A stock count writes the difference with a reason.
+- Shipment date and merchandiser in the filters come from the order with the same job number.
+- **Assumed, to confirm:** 20 racks of 20 shelves in the finished store (F.ST) and 12 racks of 10 shelves in the greige store, 4 in each of the three places. The store changes this itself: Layout → Racks.
+- **Open:** the finished store's opening stock is what dyeing delivered in the report of 29.09.26. The report has no issues to cutting, so the stock is too high until the store marks the jobs that are cut (select lines → "No longer in the store") or counts.

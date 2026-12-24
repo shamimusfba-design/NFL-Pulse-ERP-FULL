@@ -18,7 +18,8 @@ before(async () => {
   if (!RUN) return;
   if (process.env.STORES_TEST_CLIENT) { const { PrismaClient } = require(process.env.STORES_TEST_CLIENT); const { PrismaPg } = require(process.env.STORES_PG_ADAPTER!); db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), errorFormat: 'minimal' }); }
   else { const { PrismaClient } = require('@prisma/client'); db = new PrismaClient(); }
-  await db.storeChange.deleteMany(); await db.storeSlice.deleteMany();
+  await db.storeChange.deleteMany(); await db.storeSlice.deleteMany(); await db.dyeingLine.deleteMany({ where: { source: 'ORDER' } });
+  await db.storeLine.deleteMany({ where: { OR: [{ desk: 'GREIGE', kind: 'G', sourceRow: { gte: 8682 } }, { desk: 'FINISHED', kind: 'F', sourceRow: { gte: 5190 } }] } });
   const c = await seedStores(db); assert.equal(c['GREIGE.G'], 8682); assert.equal(c['FINISHED.R'], 688);
   for (const [k, role] of [['knit', 'KNITTING'], ['gstore', 'GREIGE_STORE'], ['kqc', 'KNIT_QUALITY'], ['dplan', 'DYEING_PLANNER'], ['dye', 'DYEING'], ['fstore', 'FINISHED_FABRIC_STORE'], ['cut', 'CUTTING'], ['sew', 'SEWING']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@st.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
@@ -69,4 +70,31 @@ test('finished: demo once → dyeing challan → accept → cut → cutting OK �
   const rs = await db.reuseStock.findUnique({ where: { ref: `FINISHED:F:${i}` } });
   assert.equal(rs.source, 'LEFT_AFTER_CUTTING'); assert.equal(Number(rs.kg), 40);
   assert.ok((await api.changes('finished', as('fstore'), '20')).length >= 6);
+});
+
+test('one order: planning → knitting → greige store → dyeing → finished store, typed once', { skip: !RUN }, async () => {
+  const { KnittingController } = require('../yarn-knit/knitting.controller');
+  const knit = new KnittingController(db), admin = { user: { ...U.gstore, roles: ['ADMIN'] } }, job = `T${tag}`;
+  const j = await knit.createJob({ jobCode: job, buyer: 'OVS', style: 'ST-1', shipDate: '2027-01-30', lines: [{ colour: 'Black', fabric: 'S/J', gsm: '160', finishKg: 100 }, { colour: 'Black', part: 'Neck', fabric: '1x1 Rib', finishKg: 10 }] }, admin);
+  let fin = await api.bootstrap('finished', as('fstore')); const fi = fin.lines.F.findIndex((x) => x.j === job);
+  assert.equal(fi, fin.lines.F.length - 1); assert.deepEqual([fin.lines.F[fi].rb, fin.lines.F[fi].rl], [100, 10]);
+  const dl = await db.dyeingLine.findFirst({ where: { jobNo: job } }); assert.equal(dl.data.ol, j.id);
+  await db.knitMachine.upsert({ where: { id: 'TEST-M' }, update: {}, create: { id: 'TEST-M', dia: '30', capKgDay: 300 } });
+  const [k1] = await knit.planJob(j.id, { lines: [0, 1].map((index) => ({ index, mode: 'IN_HOUSE', machineId: 'TEST-M' })) }, admin);
+  await knit.production({ lineId: k1.id, date: today, knittedKg: 60, deliveredKg: 50 }, admin);
+  let g = await api.bootstrap('greige', as('gstore')); const gi = g.lines.G.findIndex((x) => x.kl === k1.id), ch = g.state.kdel.data.find((d) => d.i === gi);
+  assert.equal(ch.kg, 50); assert.equal(ch.st, 'Pending'); assert.match(ch.ch, /^KD-/);
+  const put = (desk, who, slices) => api.save(desk, as(who), { slices });
+  const edit = (id, patch) => g.state.kdel.data.map((d) => (d.id === id ? { ...d, ...patch } : d));
+  await put('greige', 'gstore', { kdel: { version: g.state.kdel.version, data: edit(ch.id, { st: 'Accepted', acc: { kg: 49, d: today, shelf: 'R01-S01' } }) } });
+  const ent = async () => (await db.dyeingStateSlice.findUnique({ where: { slice: 'ent' } })).data[dl.id].map((e) => [e.t, e.q]);
+  assert.deepEqual(await ent(), [['grcv', 49]]);
+  g = await api.bootstrap('greige', as('gstore'));
+  const q = { id: `q${tag}`, no: 'GR-T', type: 'In-house batch', ref: 'B-1', i: gi, kg: 49, fac: 'NFL', d: today, st: 'Open' };
+  await put('greige', 'dplan', { req: { version: g.state.req.version, data: [...g.state.req.data, q] } });
+  const out = { no: `GD-T${tag}`, req: q.id, i: gi, ref: 'B-1', kg: 40, from: [{ k: 'R01-S01', kg: 40 }], d: today };
+  await fails(put('greige', 'gstore', { giss: { version: g.state.giss.version, data: [...g.state.giss.data, { ...out, from: undefined }] } }), 400, /Choose the shelf/);
+  await put('greige', 'gstore', { giss: { version: g.state.giss.version, data: [...g.state.giss.data, out] } });
+  await put('greige', 'gstore', { giss: { version: g.state.giss.version + 1, data: [...g.state.giss.data, out, { ...out, no: `${out.no}C`, kg: -40, from: [{ k: 'R01-S01', kg: -40 }], rev: out.no, why: 'wrong batch' }] } });
+  assert.deepEqual(await ent(), [['grcv', 49], ['giss', 40], ['giss', -40]]);
 });
