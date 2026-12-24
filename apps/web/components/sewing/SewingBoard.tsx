@@ -1,4 +1,5 @@
 'use client';
+import { PagePath } from '../PagePath';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -55,7 +56,7 @@ export default function SewingBoard({ tv = false }: { tv?: boolean }) {
   );
   if (tv) return (
     <main className="sb-tv">
-      <header><h1>{floor || 'All floors'}</h1><Pick aria-label="Floor" value={floor} onText={setFloor} empty="All floors" options={floors} /><Button onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}))}>Full screen</Button><span>{fmtDate(data?.date)} · {at}</span></header>
+      <header><div><PagePath section={{ name: 'Sewing & Finishing' }} /><h1>Sewing Lines Today</h1></div><Pick aria-label="Floor" value={floor} onText={setFloor} empty="All floors" options={floors} /><Button onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}))}>Full screen</Button><span>{fmtDate(data?.date)} · {at}</span></header>
       <LoadError error={error} retry={() => load(true)} />{kpis}{tiles}
     </main>
   );

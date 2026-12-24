@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Tv, X } from 'lucide-react';
+import { usePageName } from '../../../components/PagePath';
 import Shell from '../../../components/Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../../../components/ui';
 import Dashboard, { type JobPreset } from '../../../components/trims/Dashboard';
@@ -54,6 +55,7 @@ function TrimsStoreScreen() {
   const { data: stored, state, staleSince, canWrite, update } = useTrimsStore((message) => toast.show(message, 'err'));
   const data = useMemo(() => stored && withPresentJobs(stored), [stored]);
   const [tab, setTab] = useState<Tab>('DASHBOARD');
+  usePageName(TABS.find((t) => t.key === tab)!.label);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(NO_FILTER);
   const [preset, setPreset] = useState<JobPreset>('ALL');

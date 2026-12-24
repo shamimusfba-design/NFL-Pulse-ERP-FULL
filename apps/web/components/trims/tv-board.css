@@ -7,6 +7,9 @@
 .tv-board b.is-due,.tv-card.is-due strong{color:var(--tv-due)}
 .tv-head{display:flex;align-items:center;gap:16px}
 .ts .tv-head h2{font-size:22px;font-weight:800;white-space:nowrap}
+.tv-board:not(:fullscreen) .page-path{display:none}
+.tv-board .page-path{font-size:15px;white-space:nowrap}
+.tv-board .page-path b{color:#8ec5ff}
 .tv-head time{margin-left:auto;font-size:18px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tv-search{display:flex;align-items:center;gap:8px;flex:0 1 240px;min-width:0;padding:6px 12px;border:2px solid var(--tv-hit);border-radius:8px;background:rgba(255,255,255,.06);color:var(--tv-hit)}
 .tv-board .tv-search input{flex:1;min-width:0;padding:2px;border:0;outline:0;background:transparent;color:#fff;font-size:20px;font-weight:800}
