@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
-import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
+import { buyerName, combineWorkbooks, normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
   allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
@@ -309,4 +309,37 @@ test('a TV search on an item keeps only that item of each job', () => {
   assert.deepEqual(ids('48552'), ['1,a,b', '2,c']);
   assert.deepEqual(ids('ovs zipper'), ['2,c']);
   assert.deepEqual([ids('ovs care'), searchJobs(jobs, ' ').length], [[], 2]);
+});
+
+const formSheet = (upDate: string, jobNo: string, lines: unknown[][]) => XLSX.utils.aoa_to_sheet([
+  ['Northern Fashions Ltd'], ['Inventory Report'], ['Buyer', '', 'Bestseller (Name it)'], ['Job No.   ', '', jobNo], ['Style No', '', 'S-1'], ['Po/Order No', '', 'P-1'], ['Quantity', '', 1000],
+  ['Invoice No.'], ['Challan No.'], ['Supply Name', '', 'Clotex'], ['Merchandiser Name', '', 'Mr. X'], ['', '', '', '', '', '', '', '', 'Up-Date', upDate],
+  ['S/L', 'Name of Item', 'Colour', 'Size ', 'Unit', 'Required Qty', 'Challan Qty', 'Received Qty', 'Balance Qty', 'Remarks'], ['', 'Trims'], ...lines, ['Prepared By', '', 'Store Keeper'],
+]);
+const book = (ws: XLSX.WorkSheet) => parseTrimsWorkbook({ SheetNames: ['NMT-X'], Sheets: { 'NMT-X': ws } });
+
+test("the store's monthly form: buyer names, continued lines, receive dates and notes", () => {
+  const { jobs } = book(formSheet('03.11.2026', '48001', [
+    [1, 'Sewing Thread 50/2 (Minimum 4000 Meter Per Cone)', 'Black', 'All', 'Cone', 10, 10, 10, 0, '13.04.2026'],
+    ['', '', 'White', 'All', 'Cone', 5, 5, 4, -1, 'job-1/2'],
+    ['', '', '', '150/D', 'Cone', 7, 7, 7, 0, '', '09.05.2099'],
+    ['', 'Finishing Accessoris'], [2, 'Carton', 'All', 'All', 'Pcs', '', '', '', 0, 'ok'], [3], [4],
+  ]));
+  assert.deepEqual([jobs.length, jobs[0].buyer, jobs[0].orderQty], [1, 'NAME IT', 1000]);
+  assert.deepEqual(jobs[0].items.map((i) => [i.itemName, i.receivedQty, i.lastUpdated, i.failRemarks]), [
+    ['Sewing Thread 50/2 - Black', 10, '2026-04-13', undefined],
+    ['Sewing Thread 50/2 - White', 4, '2026-11-03', 'job-1/2 | Challan: 5'],
+    ['Sewing Thread 50/2 (150/D)', 7, '2026-11-03', undefined],
+    ['Carton', 0, '2026-11-03', undefined],
+  ]);
+  assert.deepEqual(['Bestseller (Only )', 'OVS SPA', "GBX Trading(Sains buey's)", 'GBX Trading(New Look)', 'UTG', 'ONLY & SONS'].map(buyerName), ['ONLY', 'OVS', 'SAINSBURYS', 'NEW LOOK', 'UTG', 'ONLY & SONS']);
+});
+
+test('two monthly files: an open job stands in both and counts once, with the newest form', () => {
+  const line = (rec: number) => [[1, 'Main Label', 'All', 'All', 'Pcs', 100, rec, rec, 0]];
+  const [nov, dec, other] = [book(formSheet('03.11.2026', '48001', line(20))), book(formSheet('05.12.2026', '48001', line(90))), book(formSheet('03.11.2026', '48002', line(1)))];
+  for (const order of [[nov, dec, other], [other, dec, nov]]) {
+    const { jobs, totalItems } = combineWorkbooks(order);
+    assert.deepEqual([totalItems, ...jobs.map((j) => `${j.jobNo}:${j.items[0].receivedQty}`).sort()], [2, '48001:90', '48002:1']);
+  }
 });
