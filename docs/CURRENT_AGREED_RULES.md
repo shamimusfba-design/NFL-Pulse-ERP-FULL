@@ -269,3 +269,10 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Job 360 is `/jobs`: a board and a list of all jobs with stage, ship date, merchandiser, buyer and week filters. The old page with made-up jobs is gone; its address opens the real one.
 - Entry status reads who saved what from each department's own tables and the change history. A department with daily work is behind after 2 days without an entry, the others after 7 (assumed).
 - Reports can be cut by buyer and merchandiser. DHU and OQL are worked out again from the pieces of the chosen jobs.
+
+## HR: attendance, licences, audits (2026-12-24)
+- One sheet a day, all departments: roll, present, leave, late, overtime hours of all people together, joined, left. The roll comes from the last entry. A department saved with roll 0 is closed. The daily Excel is read with a preview, one sheet per day.
+- Absent = roll − present − leave. Amber from 5%, red from 8% of the roll; overtime above 2 hours for one person is red (all assumed). Sunday is not counted as "not entered".
+- People HR counted in sewing are shown next to the people IE counted on the lines.
+- A licence is due 60 days before it ends; "Renewed" writes the new number and dates and keeps the old ones. An audit has points with a department and a date, open until what was done is written.
+- Tables: `HrAttendance`, `ComplianceRecord`, `ComplianceFinding`; code in `src/hr`, `lib/hr.ts`. Everyone reads, role `HR` writes.

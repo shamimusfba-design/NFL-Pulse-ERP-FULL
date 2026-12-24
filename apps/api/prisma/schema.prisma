@@ -1906,6 +1906,10 @@ model HrAttendance {
   onRoll        Int
   present       Int
   leave         Int      @default(0)
+  late          Int      @default(0) // came late, counted in present
+  otHours       Float    @default(0) // overtime hours of all people together
+  joined        Int      @default(0)
+  quit          Int      @default(0)
   remarks       String?
   updatedById   String
   updatedByName String?
@@ -1919,11 +1923,13 @@ model HrAttendance {
 model ComplianceRecord {
   id            String    @id @default(cuid())
   factoryCode   String
+  kind          String    @default("LICENCE") // LICENCE | CERTIFICATE | AUDIT
   name          String
   authority     String?
   referenceNo   String?
   issuedOn      DateTime? @db.Date
   expiresOn     DateTime? @db.Date
+  appliedOn     DateTime? @db.Date // renewal asked for
   responsible   String?
   note          String?
   active        Boolean   @default(true)
@@ -1931,8 +1937,28 @@ model ComplianceRecord {
   updatedByName String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  findings      ComplianceFinding[]
 
   @@index([expiresOn])
+}
+
+/// A point that an audit left open, until it is done.
+model ComplianceFinding {
+  id            String           @id @default(cuid())
+  recordId      String
+  record        ComplianceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  point         String
+  department    String
+  responsible   String?
+  dueOn         DateTime         @db.Date
+  doneOn        DateTime?        @db.Date
+  doneNote      String?
+  doneByName    String?
+  createdByName String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([recordId])
 }
 
 // ---------- Trims & Accessories Store ----------
