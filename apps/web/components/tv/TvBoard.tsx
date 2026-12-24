@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { fmtDate } from '../../lib/format';
 import { PagePath } from '../PagePath';
+import TvStage from './TvStage';
 import TvHeadline from './TvHeadline';
 import { useTvFull, useWidthStep } from './useTvFull';
 import '../trims/tv-board.css';
@@ -24,7 +25,7 @@ export default function TvBoard({ className, section, title, period, tools, chil
     <button type="button" className="tv-full" onClick={tv.toggle} aria-label={label} title={label}>{tv.full ? <Minimize2 size={22} /> : <Maximize2 size={22} />}</button>
   </>;
   return (
-    <div {...tv.stage}>
+    <TvStage full={tv.full}>
       <div className={`tv-board ${className} ${size} ${tv.full ? 'is-full' : ''}`} style={tv.boardStyle} ref={board} data-fx-ignore>
         {tv.full && <TvHeadline title={title}>{clock}</TvHeadline>}
         <header className="tv-head">
@@ -34,6 +35,6 @@ export default function TvBoard({ className, section, title, period, tools, chil
         </header>
         {children}
       </div>
-    </div>
+    </TvStage>
   );
 }
