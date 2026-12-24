@@ -1811,3 +1811,127 @@ model ComplianceRecord {
 
   @@index([expiresOn])
 }
+
+// ---------- Trims & Accessories Store ----------
+// Every save is one TrimsChange. Its revision is written on each row it touched, so a screen asks only for what
+// changed after the revision it already has.
+model TrimsChange {
+  revision        Int      @id
+  clientRef       String   @unique // the same save sent twice is stored once
+  kind            String   // CHANGE | IMPORT | RESTORE
+  deletedJobIds   String[]
+  createdById     String
+  createdByName   String?
+  createdAt       DateTime @default(now())
+}
+
+model TrimsJob {
+  id                String      @id
+  jobNo             String
+  buyer             String
+  styleNo           String
+  itemDescription   String
+  orderQty          Int
+  merchandiser      String
+  shipmentDate      DateTime?   @db.Date
+  ccd               DateTime?   @db.Date
+  tnaSlot           String
+  sewingLine        String
+  requestDate       DateTime?   @db.Date
+  checklistStatus   String      // PENDING_REVIEW | REVIEW_REQUESTED | ACCEPTED
+  storeReviewNote   String?
+  reviewRequestedAt DateTime?   @db.Date
+  acceptedAt        DateTime?   @db.Date
+  acceptedBy        String?
+  createdRevision   Int
+  sortNo            Int
+  revision          Int
+  items             TrimsItem[]
+  movements         TrimsMovement[]
+  @@unique([buyer, jobNo])
+  @@index([jobNo])
+  @@index([revision])
+}
+
+model TrimsItem {
+  jobId             String
+  job               TrimsJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  id                String    // unique within the job
+  sortNo            Int
+  itemName          String
+  baseName          String?
+  colour            String?
+  size              String?
+  category          String
+  unit              String
+  consumption       Decimal   @db.Decimal(14, 4)
+  consumptionUnit   String
+  consumptionSource String
+  requiredQty       Decimal   @db.Decimal(14, 3)
+  wastagePct        Decimal   @db.Decimal(7, 3)
+  totalOrderQty     Decimal   @db.Decimal(14, 3)
+  receivedQty       Decimal   @db.Decimal(14, 3)
+  deliveredQty      Decimal   @db.Decimal(14, 3)
+  rackNo            String
+  shelfNo           String
+  locationConfirmed Boolean   @default(false)
+  qualityStatus     String    // PASS | FAIL | PENDING
+  failRemarks       String?
+  supplierName      String
+  lotBatchNo        String?
+  lastUpdated       DateTime? @db.Date
+  stockEntry        String?   // RECEIVED | CORRECTED
+  @@id([jobId, id])
+}
+
+model TrimsRack {
+  rackId         String @id
+  sortNo         Int
+  side           String
+  dedicatedBuyer String
+  zone           String
+  shelves        Json   // [{ shelfNo, assignedCategory, plannedItems[] }]
+  revision       Int
+  @@index([revision])
+}
+
+model TrimsGatePass {
+  no         String   @id
+  jobNo      String
+  buyer      String
+  styleNo    String
+  sewingLine String
+  receivedBy String?
+  issuedAt   DateTime
+  lines      Json     // the printed slip: [{ itemId, itemName, qty, unit, location }]
+  revision   Int
+  sortNo     Int
+  @@index([revision, sortNo])
+  @@index([jobNo])
+}
+
+// Store ledger, never edited. qty is signed: what the movement added to or took from stock.
+model TrimsMovement {
+  id            String    @id
+  at            DateTime
+  day           DateTime  @db.Date
+  type          String    // RECEIVE | ISSUE | RETURN | TRANSFER | COUNT
+  jobId         String?
+  job           TrimsJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  itemId        String?
+  jobNo         String
+  buyer         String
+  itemName      String
+  qty           Decimal   @db.Decimal(14, 3)
+  unit          String
+  ref           String
+  party         String
+  note          String?
+  createdById   String?
+  createdByName String?
+  revision      Int
+  sortNo        Int
+  @@index([revision, sortNo])
+  @@index([jobId, itemId])
+  @@index([day])
+}

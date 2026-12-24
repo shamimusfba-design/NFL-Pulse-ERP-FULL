@@ -30,6 +30,8 @@
     "test:reuse:db": "REUSE_DB_TEST=1 tsx --test src/reuse/reuse.db.spec.ts",
     "test:stores": "tsx --test src/stores/stores.rules.spec.ts",
     "test:planning": "tsx --test src/planning.spec.ts src/planning-records/planning-records.spec.ts",
+    "test:trims": "tsx --test src/trims/trims.rules.spec.ts",
+    "test:trims:db": "TRIMS_DB_TEST=1 tsx --test src/trims/trims.db.spec.ts",
     "test:production": "tsx --test src/production/production.rules.spec.ts",
     "test:production:db": "PRODUCTION_DB_TEST=1 tsx --test src/production/production.db.spec.ts",
     "test:cutting": "tsx --test src/cutting/cutting.rules.spec.ts",
