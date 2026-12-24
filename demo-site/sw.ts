@@ -94,7 +94,14 @@ async function anyLogin(db: any, request: Request) {
   return new Request(request.url, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ email: known?.email ?? 'admin@nfl.local', password: 'ChangeMe123!' }) });
 }
 
+/**
+ * The Trims Store is not part of the demo: it is in use with the store's own jobs. On "not found" the screen works from its
+ * browser copy (apps/web/components/trims/browserStore.ts), which holds those jobs and is not touched by a new release or a reset.
+ */
+const OWN_DATA = '/api/trims/changes';
+
 async function answer(request: Request): Promise<Response> {
+  if (new URL(request.url).pathname === OWN_DATA) return new Response(JSON.stringify({ message: 'The Trims Store of this site keeps its data in this browser.' }), { status: 404, headers: JSON_TYPE });
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
