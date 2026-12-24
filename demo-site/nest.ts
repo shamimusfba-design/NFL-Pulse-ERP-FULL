@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
-import { sha256 } from './node-shims';
+import { decode, sign, verify } from './token';
 
 type Ctor<T = any> = new (...args: any[]) => T;
 type Source = 'req' | 'res' | 'body' | 'param' | 'query' | 'file';
@@ -43,19 +43,16 @@ export class Logger { log() {} warn(...a: unknown[]) { console.warn(...a); } err
 export class ConfigModule { static forRoot() { return ConfigModule; } }
 export class JwtModule { static register() { return JwtModule; } }
 
-/** Sign-in tokens of the demo. They only have to look the same to the API: everything stays in this browser. */
+/** Sign-in tokens of the demo, see token.ts. */
 export class JwtService {
   async signAsync(payload: object, options: { secret: string; expiresIn: string }) {
     const [, n, unit] = /^(\d+)([smhd])$/.exec(options.expiresIn)!;
-    const exp = Math.floor(Date.now() / 1000) + Number(n) * { s: 1, m: 60, h: 3600, d: 86400 }[unit as 's' | 'm' | 'h' | 'd'];
-    const body = btoa(unescape(encodeURIComponent(JSON.stringify({ ...payload, exp }))));
-    return `demo.${body}.${sha256(options.secret + body)}`;
+    return sign(payload, options.secret, Number(n) * { s: 1, m: 60, h: 3600, d: 86400 }[unit as 's' | 'm' | 'h' | 'd']);
   }
-  decode(token: string) { try { return JSON.parse(decodeURIComponent(escape(atob(token.split('.')[1])))); } catch { return null; } }
+  decode(token: string) { return decode(token); }
   async verifyAsync(token: string, options: { secret: string }) {
-    const [, body, mark] = token.split('.');
-    const payload = this.decode(token);
-    if (!payload || mark !== sha256(options.secret + body) || payload.exp * 1000 < Date.now()) throw new Error('invalid token');
+    const payload = verify(token, options.secret);
+    if (!payload) throw new Error('invalid token');
     return payload;
   }
 }

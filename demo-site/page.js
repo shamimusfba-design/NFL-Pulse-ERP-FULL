@@ -1,21 +1,58 @@
 /* Added to every page of the demo site. Requests to /api wait until the demo's server in this browser is there. */
 (function () {
   if (!('serviceWorker' in navigator)) return;
+  var here = location.pathname;
+  // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
+  var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
+  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the Trims board.
+  if (window.top === window) {
+    if (here === '/login') {
+      var from = document.referrer ? new URL(document.referrer) : null;
+      if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') sessionStorage.setItem('demo-back', from.pathname + from.search);
+    } else if (here === '/' || here === '/management') {
+      var back = sessionStorage.getItem('demo-back');
+      sessionStorage.removeItem('demo-back');
+      if (tv && (!back || back === '/management')) back = '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
+      if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
+    }
+  }
+  // The Trims Store keeps its own data in this browser (see sw.ts). This mark would make it wait for a server instead.
+  localStorage.removeItem('nfl-trims-server');
   var worker = navigator.serviceWorker;
-  var ready = worker.controller ? Promise.resolve() : new Promise(function (done) {
-    worker.addEventListener('controllerchange', function () { done(); });
-    // After a forced reload the page has no service worker until it asks for one
-    worker.register('/sw.js').then(function () { return worker.ready; }).then(function (r) { r.active.postMessage('DEMO_CLAIM'); }).catch(done);
+  // Ready when the worker of this very release answers. One of an earlier release is not asked for data: it is about to go.
+  var ready = new Promise(function (done) {
+    var ask = function () { if (worker.controller) worker.controller.postMessage('DEMO_BUILD'); };
+    worker.addEventListener('message', function (e) { if (e.data && e.data.demoBuild === '__BUILD__') done(); });
+    worker.startMessages();
+    worker.addEventListener('controllerchange', ask);
+    ask();
+    worker.register('/sw.js', { updateViaCache: 'none' }).then(function () { return worker.ready; }).then(function (r) {
+      // After a forced reload the page has no service worker until it asks for one
+      if (!worker.controller) r.active.postMessage('DEMO_CLAIM');
+    }).catch(done);
     setTimeout(done, 30000);
   });
+  var start = function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); };
   var realFetch = window.fetch;
   window.fetch = function (input, init) {
     var url = new URL(typeof input === 'string' ? input : input.url || input, location.href);
     if (url.origin !== location.origin || url.pathname.indexOf('/api/') !== 0) return realFetch.call(window, input, init);
-    return ready.then(function () { return realFetch.call(window, input, init); });
+    return ready.then(function () {
+      var request = new Request(input, init);
+      request.headers.set('x-demo-page', window.top === window ? location.pathname : here);
+      return realFetch.call(window, request);
+    }).then(function (res) {
+      if (res.ok && url.pathname === '/api/auth/login' && !tv && !/^\/modules\/trims/.test(sessionStorage.getItem('demo-back') || '')) start();
+      // A sign-in from before this release may not be known any more. Any password opens the demo, so the same person is
+      // signed in again: a TV or phone that was open stays on its page.
+      if (res.ok || url.pathname !== '/api/auth/refresh') return res;
+      var email;
+      try { email = JSON.parse(localStorage.getItem('nfl_user')).email; } catch (e) { return res; }
+      return realFetch.call(window, '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: 'demo' }) });
+    });
   };
-  ready.then(function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); });
   if (window.top !== window) return;
+  if (here !== '/' && here !== '/login' && here.indexOf('/modules/trims') !== 0) ready.then(start);
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
@@ -24,11 +61,13 @@
     mark.title = 'Sample data. Entries stay in this browser only.';
     mark.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;font:700 11px/1 system-ui,sans-serif;letter-spacing:.08em;padding:6px 9px;border:0;border-radius:6px;background:#b45309;color:#fff;cursor:pointer;opacity:.92';
     mark.onclick = function () {
-      if (!confirm('Demo with sample data. Entries stay in this browser only and are not saved on a server.\n\nStart again with fresh sample data?')) return;
+      if (!confirm('Demo with sample data. Entries stay in this browser only and are not saved on a server.\n\nStart again with fresh sample data? The Trims Store keeps its data.')) return;
       mark.textContent = 'DEMO …';
-      worker.addEventListener('message', function (e) { if (e.data === 'DEMO_RESET_DONE') { localStorage.clear(); location.href = '/login'; } });
+      worker.addEventListener('message', function (e) { if (e.data === 'DEMO_RESET_DONE') { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('nfl_trims') !== 0) localStorage.removeItem(k); }); location.href = '/login'; } });
       worker.ready.then(function (r) { r.active.postMessage('DEMO_RESET'); });
     };
     document.documentElement.appendChild(mark);
+    // The Trims Store shows real jobs, so the mark would be wrong there
+    setInterval(function () { mark.hidden = location.pathname.indexOf('/modules/trims') === 0; }, 500);
   });
 })();

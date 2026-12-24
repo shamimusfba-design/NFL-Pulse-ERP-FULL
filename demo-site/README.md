@@ -5,7 +5,9 @@ The free Firebase plan serves files only: no server, no database. So the site br
 - `sw.ts` runs in the browser as a service worker and answers `/api/*`. It runs the real API of `apps/api` on PostgreSQL inside the browser (PGlite).
 - `sample/` fills that database at build time with made-up orders, buyers and people. The build stops if a buyer, job or person from the factory's own files is in it.
 - Entries stay in that one browser. Every page has a DEMO button at the bottom left: it says so, and it starts again with fresh sample data. A new release also starts fresh.
+- The Trims Store is not part of the demo. It shows the store's own jobs from the browser copy it has without a server, and what is entered or imported there stays in that browser, also after a new release and after a DEMO reset. The sample still has trims of its own for the other pages.
 - Any email and password open the demo. A department's address, such as `cutting@nfl.local`, gives that department's rights; any other address gives the administrator's.
+- A TV has 1 to 2 GB of memory and stops responding when it has to run the database. So `sw.ts` is small, signs people in by itself, and loads the big part (`heavy.ts`, the database) only when a page other than the Trims Store asks for data. On a TV the site opens the Trims board after signing in.
 - Nothing here is used by the local server or by a hosted server.
 
 Build, after `npm run build` and `node scripts/prepare-hosting.js`:
