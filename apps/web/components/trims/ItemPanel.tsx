@@ -1,13 +1,15 @@
 'use client';
 import React, { useState } from 'react';
+import { Printer } from 'lucide-react';
 import { Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { applyReceive, countStock, inStockQty, isSuggested, itemPlace, returnToSupplier, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { movesOf } from '../../lib/trims-lots';
 import type { QualityStatus } from '../../lib/trims-workbook-parser';
 import { moveLabel } from './HistoryView';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
-export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob }: { job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
+export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
   const stock = inStockQty(item);
   const [rackNo, setRack] = useState(item.locationConfirmed ? item.rackNo : '');
   const [shelfNo, setShelf] = useState(item.locationConfirmed ? item.shelfNo : '');
@@ -15,7 +17,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
   const [reason, setReason] = useState(item.qualityStatus === 'FAIL' ? item.failRemarks ?? '' : '');
   const [count, setCount] = useState('');
   const [countNote, setCountNote] = useState('');
-  const moves = data.movements.filter((m) => (m.itemId && m.jobId ? m.jobId === job.id && m.itemId === item.id : m.jobNo === job.jobNo && m.itemName === item.itemName));
+  const moves = movesOf(data.movements, job, item);
 
   const change = (fn: (j: TrimsJob) => { job: TrimsJob; movements: Movement[] }, message: string, done?: () => void) =>
     update((d) => {
@@ -35,7 +37,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       title={item.itemName}
       subtitle={<button type="button" className="ts-link" onClick={onJob}>Job {job.jobNo} · {job.buyer}</button>}
       onClose={onClose}
-      footer={canWrite && <><span className="spacer" /><Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button></>}
+      footer={<><Button onClick={onPrint}><Printer size={15} />Bin card</Button><span className="spacer" />{canWrite && <Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button>}</>}
     >
       <Facts items={[
         ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],

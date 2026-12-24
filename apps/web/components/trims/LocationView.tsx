@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { Badge, Button, Card } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { storeBuyer } from '../../lib/trims-workbook-parser';
@@ -12,7 +13,7 @@ const placeKey = (it: TrimsItem) => (it.rackNo ? `${shelfKey(it.rackNo, it.shelf
 
 type OpenItem = (jobId: string, itemId: string) => void;
 
-export default function LocationView({ data, jobs, filtered, update, canWrite, notify, openJob, openItem }: ViewProps & { filtered: boolean; openItem: OpenItem }) {
+export default function LocationView({ data, jobs, filtered, update, canWrite, notify, openJob, openItem, printBin }: ViewProps & { filtered: boolean; openItem: OpenItem }) {
   const [rackId, setRackId] = useState<string | null>(null);
   const [noPlace, setNoPlace] = useState(false);
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
@@ -30,7 +31,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
       </div>
       {found.map((job) => (
         <Card key={job.id} title={`${job.buyer} · Job ${job.jobNo}`}>
-          <GoodsTable onJob={openJob} onItem={openItem} groups={[...new Map(job.items.map((it) => [placeKey(it), it])).entries()].map(([key, first]) => ({
+          <GoodsTable onPrint={printBin} onJob={openJob} onItem={openItem} groups={[...new Map(job.items.map((it) => [placeKey(it), it])).entries()].map(([key, first]) => ({
             key: key || 'none',
             head: <strong className={key ? 'is-done' : ''}>{placeText(first) || 'No place'}</strong>,
             lines: job.items.filter((it) => placeKey(it) === key).map((item) => ({ jobId: job.id, jobNo: job.jobNo, buyer: job.buyer, item, inStock: inStockQty(item) })),
@@ -56,8 +57,8 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
           </div>
         </section>
       ))}
-      {noPlace && <SidePanel wide title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><GoodsTable groups={[{ key: 'none', lines: unplaced }]} onJob={openJob} onItem={openItem} /></SidePanel>}
-      {rack && <RackPanel canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onJob={openJob} onItem={openItem} onBuyer={async (buyer) => {
+      {noPlace && <SidePanel wide title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><GoodsTable groups={[{ key: 'none', lines: unplaced }]} onPrint={printBin} onJob={openJob} onItem={openItem} /></SidePanel>}
+      {rack && <RackPanel onPrint={printBin} canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onJob={openJob} onItem={openItem} onBuyer={async (buyer) => {
         const ok = await update((d) => {
           const racks = d.racks.map((r) => (r.rackId === rack.rackId ? { ...r, dedicatedBuyer: buyer } : r));
           return { ...d, racks, jobs: allocateJobs(d.jobs, racks) };
@@ -71,7 +72,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
   );
 }
 
-function RackPanel({ rack, contents, buyers, onClose, onJob, onItem, onBuyer, onConfirm, canWrite }: { onJob: (jobId: string) => void; canWrite: boolean; rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onBuyer: (buyer: string) => Promise<boolean>; onConfirm: (shelfNo: number) => void }) {
+function RackPanel({ onPrint, rack, contents, buyers, onClose, onJob, onItem, onBuyer, onConfirm, canWrite }: { onPrint: ViewProps['printBin']; onJob: (jobId: string) => void; canWrite: boolean; rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onBuyer: (buyer: string) => Promise<boolean>; onConfirm: (shelfNo: number) => void }) {
   const [buyer, setBuyer] = useState<string | null>(null);
   const goods = rackGoods(rack, contents);
   const save = async () => {
@@ -84,11 +85,11 @@ function RackPanel({ rack, contents, buyers, onClose, onJob, onItem, onBuyer, on
       title={`Rack ${rack.rackId.replace('RACK-', '')}`}
       subtitle={rack.dedicatedBuyer}
       onClose={onClose}
-      footer={<><span className="spacer" />{buyer !== null ? <><Button onClick={() => setBuyer(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : canWrite && <Button onClick={() => setBuyer(rack.dedicatedBuyer)}>Change buyer</Button>}</>}
+      footer={<>{goods.length > 0 && <Button onClick={() => onPrint(goods.flatMap((g) => g.lines.filter((l) => l.inStock > 0).map((l) => ({ jobId: l.jobId, itemId: l.item.id }))))}><Printer size={15} />Bin cards</Button>}<span className="spacer" />{buyer !== null ? <><Button onClick={() => setBuyer(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : canWrite && <Button onClick={() => setBuyer(rack.dedicatedBuyer)}>Change buyer</Button>}</>}
     >
       {buyer !== null && <label className="ts-field"><span>Buyer</span><input type="text" list="ts-rack-buyers" value={buyer} onChange={(e) => setBuyer(e.target.value)} /><datalist id="ts-rack-buyers">{buyers.map((b) => <option key={b} value={b} />)}</datalist></label>}
       {goods.length === 0 && <p className="ts-none">No goods</p>}
-      {goods.length > 0 && <GoodsTable onJob={onJob} onItem={onItem} groups={goods.map(({ shelfNo, lines }) => {
+      {goods.length > 0 && <GoodsTable onPrint={onPrint} onJob={onJob} onItem={onItem} groups={goods.map(({ shelfNo, lines }) => {
         const stored = lines.filter((l) => l.inStock > 0), suggested = stored.filter((l) => isSuggested(l.item)).length;
         return {
           key: String(shelfNo),

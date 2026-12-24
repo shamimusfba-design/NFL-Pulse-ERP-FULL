@@ -12,6 +12,7 @@
  */
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import './datagrid.css';
 
 export type Align = 'left' | 'right' | 'center';
@@ -226,7 +227,16 @@ export function DataGrid<T>({
 
   /* ---- only draw the rows on screen: 5,000-row tables stay instant ---- */
   const rowH = density === 'compact' ? 25 : 31;
-  const windowed = !groupBy && lines.length > WINDOW_FROM;
+  const [printing, setPrinting] = useState(false);
+  const windowed = !groupBy && !printing && lines.length > WINDOW_FROM;
+
+  // Paper needs every row, and the browser takes its picture right after beforeprint.
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true)), after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); };
+  }, []);
 
   useEffect(() => {
     if (!windowed) { setWin({ from: 0, to: lines.length }); return; }

@@ -58,7 +58,7 @@ export function wireJob(j: TrimsJob): WireJob {
   });
 }
 
-const wireMovement = (m: Movement): Movement => clean({ id: m.id, at: m.at, day: m.day, type: m.type, jobId: m.jobId, itemId: m.itemId, jobNo: m.jobNo, buyer: m.buyer, itemName: m.itemName, qty: roundQty(m.qty), unit: m.unit, ref: m.ref, party: m.party, note: m.note, by: m.by });
+export const wireMovement = (m: Movement): Movement => clean({ id: m.id, at: m.at, day: m.day, type: m.type, jobId: m.jobId, itemId: m.itemId, jobNo: m.jobNo, buyer: m.buyer, itemName: m.itemName, qty: roundQty(m.qty), unit: m.unit, ref: m.ref, party: m.party, note: m.note, lotId: m.lotId, by: m.by });
 const wirePass = (p: GatePass): GatePass => clean({
   no: p.no, jobNo: p.jobNo, buyer: p.buyer, styleNo: p.styleNo, sewingLine: p.sewingLine, issuedAt: p.issuedAt, receivedBy: p.receivedBy,
   lines: p.lines.map((l) => ({ itemId: l.itemId, itemName: l.itemName, qty: roundQty(l.qty), unit: l.unit, location: l.location })),

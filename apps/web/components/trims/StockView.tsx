@@ -1,6 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { Badge, DataGrid, type GridColumn, type GridFold } from '../ui';
+import { Printer } from 'lucide-react';
+import { Badge, Button, DataGrid, type GridColumn, type GridFold } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { inStockQty, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { Place, QC, dateCell, countText, foldedPlace, jobColumn, placeText, type ViewProps } from './shared';
@@ -18,7 +19,7 @@ const FILTERS = [
 
 const qty = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
 
-export default function StockView({ jobs, openItem, openJob }: ViewProps & { openItem: (jobId: string, itemId: string) => void }) {
+export default function StockView({ jobs, openItem, openJob, printBin }: ViewProps & { openItem: (jobId: string, itemId: string) => void }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('STOCK');
   const all = useMemo(() => jobs.flatMap((job) => job.items.map((item): StockRow => ({ key: `${job.id}|${item.id}`, job, item, stock: inStockQty(item) }))), [jobs]);
   const rows = useMemo(() => all.filter(FILTERS.find((f) => f.key === filter)!.test), [all, filter]);
@@ -55,7 +56,7 @@ export default function StockView({ jobs, openItem, openJob }: ViewProps & { ope
       <div className="ts-chips">
         {FILTERS.map((f) => <button key={f.key} type="button" className={f.key === filter ? 'is-on' : ''} aria-pressed={f.key === filter} onClick={() => setFilter(f.key)}>{f.label}<b>{fmtNum(all.filter(f.test).length)}</b></button>)}
       </div>
-      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.key} fold={fold} frozenColumns={2} onRowClick={(r) => openItem(r.job.id, r.item.id)} storageKey="trims-stock" exportName="trims-stock" />
+      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.key} fold={fold} frozenColumns={2} selectable bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => printBin(picked.map((r) => ({ jobId: r.job.id, itemId: r.item.id })))}><Printer size={15} />Bin cards</Button>} onRowClick={(r) => openItem(r.job.id, r.item.id)} storageKey="trims-stock" exportName="trims-stock" />
     </div>
   );
 }

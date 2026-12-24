@@ -78,6 +78,8 @@ export interface Movement {
   ref: string; // challan or gate pass number
   party: string; // supplier, line or other job
   note?: string;
+  /** The receipt these goods were taken from: the id of its ledger line, or OPENING for stock of the workbook. */
+  lotId?: string;
   /** Who entered it. Set by the server. */
   by?: string;
 }
@@ -353,7 +355,9 @@ export function issuableQty(it: TrimsItem): number {
 export function applyIssue(
   job: TrimsJob,
   qtys: Record<string, number>,
-  slip: { line: string; receivedBy: string; now?: Date }
+  slip: { line: string; receivedBy: string; now?: Date },
+  /** From which receipts each item is taken. */
+  lots: Record<string, { lotId: string; qty: number }[]> = {}
 ): { job: TrimsJob; pass: GatePass | null; movements: Movement[] } {
   const now = slip.now ?? new Date();
   const p = (n: number) => String(n).padStart(2, '0');
@@ -364,7 +368,14 @@ export function applyIssue(
     const qty = roundQty(Math.min(issuableQty(it), Math.max(0, Number(qtys[it.id]) || 0)));
     if (qty <= 0) return it;
     lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: it.locationConfirmed ? itemPlace(it) : '' });
-    movements.push(movement('ISSUE', job, it, -qty, { day: localDay(now), ref: no, party: slip.line }));
+    const from = (n: number, lotId?: string) => movements.push(movement('ISSUE', job, it, -n, { day: localDay(now), ref: no, party: slip.line, lotId }));
+    let rest = qty;
+    for (const lot of lots[it.id] ?? []) {
+      const n = roundQty(Math.min(rest, Math.max(0, lot.qty)));
+      if (n > 0) from(n, lot.lotId);
+      rest = roundQty(rest - n);
+    }
+    if (rest > 0) from(rest);
     const next = withQty(it, it.receivedQty, it.deliveredQty + qty);
     return { ...next, leftoverQty: Math.min(it.leftoverQty ?? 0, inStockQty(next)) };
   });
@@ -458,7 +469,13 @@ export function cancelGatePass(data: StoreData, no: string, reason: string): Sto
   if (!pass || !job) return null;
   const back = new Map(pass.lines.map((l) => [l.itemId, l.qty]));
   if (pass.lines.some((l) => (job.items.find((it) => it.id === l.itemId)?.deliveredQty ?? 0) < l.qty)) return null;
-  const movements = job.items.filter((it) => back.has(it.id)).map((it) => movement('CANCEL', job, it, back.get(it.id)!, { ref: no, party: pass.sewingLine, note: reason }));
+  // The goods go back to the receipts they were taken from.
+  const movements = job.items.filter((it) => back.has(it.id)).flatMap((it) => {
+    const issued = data.movements.filter((m) => m.type === 'ISSUE' && m.ref === no && m.itemId === it.id);
+    const whole = roundQty(issued.reduce((n, m) => n - m.qty, 0)) === back.get(it.id);
+    return (whole ? issued.map((m) => ({ qty: -m.qty, lotId: m.lotId })) : [{ qty: back.get(it.id)!, lotId: undefined }])
+      .map(({ qty, lotId }) => movement('CANCEL', job, it, qty, { ref: no, party: pass.sewingLine, note: reason, lotId }));
+  });
   const next = withItems(job, job.items.map((it) => (back.has(it.id) ? withQty(it, it.receivedQty, it.deliveredQty - back.get(it.id)!) : it)));
   return {
     ...data,

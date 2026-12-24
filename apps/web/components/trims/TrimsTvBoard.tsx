@@ -1,8 +1,7 @@
 'use client';
 
-import { PagePath } from '../PagePath';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Search, X } from 'lucide-react';
+import { Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useFxScope } from '../fx';
 import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -30,6 +29,10 @@ import {
   type TrimsItem,
   type TrimsJob,
 } from '../../lib/trims-store';
+import { useBackLayer } from '../../lib/back-layers';
+import TvHeadline from '../tv/TvHeadline';
+import TvStage from '../tv/TvStage';
+import { useTvFull, useWidthStep } from '../tv/useTvFull';
 import { FilterBar, NO_FILTER, isFiltered, shelfTone } from './shared';
 import TvRack from './TvRack';
 import TvResults, { ItemLine, STATES } from './TvResults';
@@ -49,13 +52,25 @@ interface Props {
   staleSince?: Date | null;
 }
 
+/** The board as it stands on a full HD TV. Other screens show the same picture, scaled. */
+const DESIGN = { width: 1920, height: 1060 };
+const SIZES = [[1240, 'is-s'], [1400, 'is-m'], [1700, 'is-l']] as const;
+/** How much room a rack has for its 18 shelf numbers. */
+const RACK_SIZES = [[850, 'is-tiny'], [1130, 'is-narrow'], [1260, 'is-tight']] as const;
+
 export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, contents, gatePasses, staleSince }: Props) {
   const boardRef = useRef<HTMLDivElement>(null);
+  const racksRef = useRef<HTMLDivElement>(null);
+  const tv = useTvFull(DESIGN);
+  const size = useWidthStep(boardRef, SIZES, 'is-xl');
+  const rackSize = useWidthStep(racksRef, RACK_SIZES, '');
   const fx = useFxScope<HTMLDivElement>();
   const [query, setQuery] = useState('');
   const [rackId, setRackId] = useState<string | null>(null);
   /** A new search takes the side panel back from a chosen rack. */
   const search = (text: string) => { setQuery(text); setRackId(null); };
+  // Back on the remote first closes the rack or job that is open, then the full screen.
+  useBackLayer(Boolean(rackId || query), () => { search(''); });
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15000);
@@ -103,10 +118,20 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
     { label: 'Issued today', value: new Set(s.issuedToday.map((g) => g.jobNo)).size },
   ];
 
+  const clock = (
+    <>
+    <time>{fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
+    <button type="button" className="tv-full" onClick={tv.toggle} aria-label={tv.full ? 'Leave full screen' : 'Full screen'} title={tv.full ? 'Leave full screen' : 'Full screen'}>
+      {tv.full ? <Minimize2 size={22} /> : <Maximize2 size={22} />}
+    </button>
+    </>
+  );
   return (
-    <div className="tv-board" ref={boardRef} data-fx-ignore>
+    <TvStage full={tv.full} className="ts">
+    <div className={`tv-board ${size} ${tv.full ? 'is-full' : ''}`} style={tv.boardStyle} ref={boardRef} data-fx-ignore>
+      {tv.full && <TvHeadline title="Trims & Accessories Store">{clock}</TvHeadline>}
       <header className="tv-head">
-        <div><PagePath /><h2>Trims Store</h2></div>
+        {!tv.full && <h2>Trims Store</h2>}
         {staleSince && <span className="tv-stale" role="alert">Server not connected. Data of {staleSince.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
         <label className="tv-search">
           <Search size={20} aria-hidden />
@@ -125,10 +150,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
           <FilterBar jobs={allJobs} filter={filter} setFilter={setFilter} />
           {filtered && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear filters"><X size={18} /></button>}
         </div>
-        <time>{fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
-        <button type="button" className="tv-full" onClick={() => { void boardRef.current?.requestFullscreen?.(); }} aria-label="Full screen">
-          <Maximize2 size={18} />
-        </button>
+        {!tv.full && clock}
       </header>
 
       <section className="tv-cards">
@@ -165,7 +187,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
           {(['A', 'B'] as const).map((side) => (
             <div key={side} className="tv-side">
               <div className="tv-side-name">Side {side}</div>
-              <div className="tv-racks">
+              <div className={`tv-racks ${rackSize}`} ref={side === 'A' ? racksRef : undefined}>
                 {racks.filter((r) => r.side === side).sort((a, b) => a.rackId.localeCompare(b.rackId)).map((r) => {
                   const light = (key: string) => lit?.get(key) ?? EMPTY_SHELF;
                   const isLit = !places && r.shelves.some((s) => light(shelfKey(r.rackId, s.shelfNo)).stored.length > 0);
@@ -254,5 +276,6 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
       </div>
       <TvTicker lines={news} onJob={search} />
     </div>
+    </TvStage>
   );
 }

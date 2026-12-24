@@ -9,7 +9,7 @@ import { computeJobStatus } from '../lib/trims-store';
 const csv = process.argv[2];
 if (!csv) throw new Error('Usage: build-trims-default.ts <file.csv>');
 const text = readFileSync(csv, 'utf8').replace(/^\uFEFF/, '');
-const result = parseTrimsWorkbook(XLSX.read(text, { type: 'string', raw: true }));
+const result = parseTrimsWorkbook(XLSX.read(text, { type: 'string', raw: true }), XLSX.utils);
 const jobs = result.jobs.map((j) => ({ ...j, presentStatus: computeJobStatus(j) }));
 const out = {
   sourceFile: basename(csv),

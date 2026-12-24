@@ -114,6 +114,8 @@ class MovementDto {
   @IsString() @MaxLength(120) ref!: string;
   @IsString() @MaxLength(200) party!: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** The receipt the goods were taken from. */
+  @IsOptional() @IsString() @MaxLength(80) lotId?: string;
   @IsOptional() @IsString() @MaxLength(120) by?: string;
 }
 class CommonItemDto {

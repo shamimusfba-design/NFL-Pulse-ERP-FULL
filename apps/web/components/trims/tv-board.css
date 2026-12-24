@@ -1,19 +1,18 @@
 /* Store TV board: always dark, sized to fill one TV screen without page scrolling. */
-.tv-board{container:tv/inline-size;--tv-done:#34d399;--tv-mid:#fbbf24;--tv-due:#f87171;--tv-hit:#a4d92c;--tv-line:rgba(255,255,255,.14);display:flex;flex-direction:column;gap:10px;height:calc(100vh - 130px);min-height:780px;padding:14px;border-radius:10px;background:#071f42;color:#fff;overflow:hidden}
-.tv-board:fullscreen{height:100vh;min-height:0;border-radius:0}
+.tv-board{--tv-done:#34d399;--tv-mid:#fbbf24;--tv-due:#f87171;--tv-hit:#a4d92c;--tv-line:rgba(255,255,255,.14);display:flex;flex-direction:column;gap:10px;height:calc(100vh - 130px);min-height:780px;padding:14px;border-radius:10px;background:#071f42;color:#fff;overflow:hidden}
+.tv-board.is-full{min-height:0;border-radius:0}
 .ts .tv-board h2,.ts .tv-board h3,.ts .tv-board p{margin:0;color:inherit}
 .tv-board b.is-done,.tv-card.is-done strong{color:var(--tv-done)}
 .tv-board b.is-mid,.tv-card.is-mid strong{color:var(--tv-mid)}
 .tv-board b.is-due,.tv-card.is-due strong{color:var(--tv-due)}
 .tv-head{display:flex;align-items:center;gap:16px}
 .ts .tv-head h2{font-size:22px;font-weight:800;white-space:nowrap}
-.tv-board:not(:fullscreen) .page-path{display:none}
-.tv-board .page-path{font-size:15px;white-space:nowrap}
-.tv-board .page-path b{color:#8ec5ff}
 .tv-head time{margin-left:auto;font-size:18px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tv-search{display:flex;align-items:center;gap:8px;flex:0 1 240px;min-width:0;padding:6px 12px;border:2px solid var(--tv-hit);border-radius:8px;background:rgba(255,255,255,.06);color:var(--tv-hit)}
 .tv-board .tv-search input{flex:1;min-width:0;padding:2px;border:0;outline:0;background:transparent;color:#fff;font-size:20px;font-weight:800}
 .tv-search:focus-within{box-shadow:0 0 0 3px rgba(164,217,44,.3)}
+.tv-board .tv-full{width:46px;height:42px}
+.tv-board button:focus-visible,.tv-board select:focus-visible{outline:3px solid #ffe45c;outline-offset:2px}
 .tv-search button,.tv-full{display:grid;place-items:center;padding:6px;border:0;border-radius:6px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
 .tv-cards{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px}
 .tv-card{display:grid;padding:8px 12px;border:1px solid var(--tv-line);border-radius:8px;background:rgba(255,255,255,.05)}
@@ -24,7 +23,7 @@
 .tv-map{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
 .tv-side{flex:1;min-height:0;display:flex;gap:6px}
 .tv-side-name{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;font-size:13px;font-weight:700;color:#93c5fd}
-.tv-racks{container-type:inline-size;flex:1;min-width:0;display:flex;gap:5px}
+.tv-racks{flex:1;min-width:0;display:flex;gap:5px}
 .tv-board .tv-rack{font:inherit;color:inherit;cursor:pointer}
 .tv-rack{flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding:4px 3px;border:1px solid var(--tv-line);border-top:4px solid var(--buyer);border-radius:6px;background:rgba(255,255,255,.04)}
 .tv-rack.is-dim{opacity:.35}
@@ -41,8 +40,9 @@
 .tv-shelf.is-hit{background:var(--tv-hit);color:#071f42;font-size:15px;font-weight:900}
 /* Goods the filter asks for: their racks and shelves shine, the rest goes dark. */
 .tv-board .tv-rack.is-lit{border-color:#ffe45c;background:rgba(255,228,92,.14);box-shadow:0 0 14px 1px rgba(255,228,92,.55)}
-.tv-shelf.is-lit{background:#ffe45c;color:#071f42;font-weight:900;box-shadow:0 0 9px 2px rgba(255,228,92,.8);animation:tv-glow 1.8s ease-in-out infinite alternate}
-@keyframes tv-glow{from{box-shadow:0 0 4px 1px rgba(255,228,92,.5)}to{box-shadow:0 0 12px 4px rgba(255,228,92,.95)}}
+.tv-shelf.is-lit{background:#ffe45c;color:#071f42;font-weight:900;box-shadow:0 0 9px 2px rgba(255,228,92,.8);animation:tv-glow 2s step-end infinite}
+/* In steps: a soft glow on hundreds of shelves is painted again for every frame, too much for a TV. */
+@keyframes tv-glow{0%{box-shadow:0 0 4px 1px rgba(255,228,92,.5)}50%{box-shadow:0 0 12px 4px rgba(255,228,92,.95)}}
 .tv-filter{display:flex;gap:8px;flex:1 1 0;min-width:0}
 .tv-board .tv-filter select{flex:0 1 190px;min-width:0;padding:7px 8px;border:1px solid var(--tv-line);border-radius:8px;background:#0d2c57;color:#fff;font:inherit;font-size:14px;font-weight:600;text-overflow:ellipsis}
 .tv-board .tv-filter select.is-on{border-color:#ffe45c;color:#ffe45c}
@@ -139,75 +139,78 @@
 .tv-board .tv-wait{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;width:100%;padding:6px 4px;border:0;border-bottom:1px solid var(--tv-line);background:transparent;color:#fff;font-size:13px;text-align:left;cursor:pointer}
 /* On a TV the figures and the side panel are read from across the room, so they get the larger share and larger type; the racks take what is left. */
 /* A small TV: name beside the figures, so that two rows of buyers stay low. */
-@container tv (min-width:1240px) and (max-width:1399px){
-  .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-  .tv-buyer{grid-template-columns:96px minmax(0,1fr);gap:4px 12px;padding:6px 10px}
-  .tv-buyer header{flex-direction:column;align-items:flex-start;gap:0}
-  .tv-buyer header strong{max-width:100%}
-  .tv-buyer .tv-bar{grid-column:1/-1}
-}
-@container tv (min-width:1400px){
-  .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
-  .tv-card span{font-size:15px;white-space:nowrap}
-  .tv-card strong{font-size:40px;line-height:1.05}
-  .tv-card small{font-size:13px}
-  .tv-merch{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
-  .tv-merch,.tv-board .tv-wait{font-size:15px}
-  .tv-goods{font-size:15px}
-  .tv-goods thead th{padding:5px 6px;font-size:13px}
-  .tv-goods td{padding:5px 6px}
-  .tv-item{font-size:15px}
-  .tv-item dd{font-size:16px}
-}
-@container tv (min-width:1700px){
-  .tv-body{grid-template-columns:minmax(0,1fr) minmax(0,34%)}
-  .tv-card{padding:10px 16px}
-  .tv-card span{font-size:18px}
-  .tv-card strong{font-size:54px;line-height:1.05}
-  .tv-card small{font-size:16px}
-  .tv-buyer{gap:7px;padding:9px 11px}
-  .tv-buyer header strong{font-size:18px}
-  .tv-buyer header span{font-size:13px}
-  .tv-buyer dt{font-size:13px}
-  .tv-buyer dl{gap:4px}
-  .tv-buyer dd{font-size:26px}
-  .tv-bar{height:9px}
-  .tv-panel{gap:12px;padding:16px}
-  .ts .tv-panel h3{font-size:24px}
-  .tv-panel>p{font-size:18px}
-  .tv-merch{gap:9px 26px;font-size:18px}
-  .tv-merch>div{grid-template-columns:158px minmax(0,1fr) 30px}
-  .tv-merch div div{height:18px}
-  .tv-board .tv-wait{padding:9px 4px;font-size:19px;gap:18px}
-  .tv-place{padding:12px 14px}
-  .tv-place>strong{font-size:25px}
-  .tv-result{padding:12px 14px;contain-intrinsic-size:auto 220px}
-  .tv-board .tv-result>button{font-size:19px}
-  .tv-result>button strong{font-size:26px}
-  .tv-result p{font-size:16px}
-  .tv-item{font-size:19px}
-  .tv-item dt{font-size:14px}
-  .tv-item dd{font-size:20px}
-}
+.tv-board.is-m .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.tv-board.is-m .tv-buyer{grid-template-columns:96px minmax(0,1fr);gap:4px 12px;padding:6px 10px}
+.tv-board.is-m .tv-buyer header{flex-direction:column;align-items:flex-start;gap:0}
+.tv-board.is-m .tv-buyer header strong{max-width:100%}
+.tv-board.is-m .tv-buyer .tv-bar{grid-column:1/-1}
+.tv-board.is-l .tv-buyers,.tv-board.is-xl .tv-buyers{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.tv-board.is-l .tv-card span,.tv-board.is-xl .tv-card span{font-size:15px;white-space:nowrap}
+.tv-board.is-l .tv-card strong,.tv-board.is-xl .tv-card strong{font-size:40px;line-height:1.05}
+.tv-board.is-l .tv-card small,.tv-board.is-xl .tv-card small{font-size:13px}
+.tv-board.is-l .tv-merch,.tv-board.is-xl .tv-merch{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+.tv-board.is-l .tv-merch,.tv-board.is-xl .tv-merch,.tv-board.is-l .tv-wait,.tv-board.is-xl .tv-wait{font-size:15px}
+.tv-board.is-l .tv-goods,.tv-board.is-xl .tv-goods{font-size:15px}
+.tv-board.is-l .tv-goods thead th,.tv-board.is-xl .tv-goods thead th{padding:5px 6px;font-size:13px}
+.tv-board.is-l .tv-goods td,.tv-board.is-xl .tv-goods td{padding:5px 6px}
+.tv-board.is-l .tv-item,.tv-board.is-xl .tv-item{font-size:15px}
+.tv-board.is-l .tv-item dd,.tv-board.is-xl .tv-item dd{font-size:16px}
+.tv-board.is-xl .tv-body{grid-template-columns:minmax(0,1fr) minmax(0,34%)}
+.tv-board.is-xl .tv-card{padding:10px 16px}
+.tv-board.is-xl .tv-card span{font-size:18px}
+.tv-board.is-xl .tv-card strong{font-size:54px;line-height:1.05}
+.tv-board.is-xl .tv-card small{font-size:16px}
+.tv-board.is-xl .tv-buyer{gap:7px;padding:9px 11px}
+.tv-board.is-xl .tv-buyer header strong{font-size:18px}
+.tv-board.is-xl .tv-buyer header span{font-size:13px}
+.tv-board.is-xl .tv-buyer dt{font-size:12.5px}
+.tv-board.is-xl .tv-buyer dl{gap:8px}
+.tv-board.is-xl .tv-buyer dd{font-size:24px}
+.tv-board.is-xl .tv-bar{height:9px}
+.tv-board.is-xl .tv-panel{gap:12px;padding:16px}
+.ts .tv-board.is-xl .tv-panel h3{font-size:24px}
+.tv-board.is-xl .tv-panel>p{font-size:18px}
+.tv-board.is-xl .tv-merch{gap:9px 26px;font-size:18px}
+.tv-board.is-xl .tv-merch>div{grid-template-columns:158px minmax(0,1fr) 30px}
+.tv-board.is-xl .tv-merch div div{height:18px}
+.tv-board.is-xl .tv-wait{padding:9px 4px;font-size:19px;gap:18px}
+.tv-board.is-xl .tv-place{padding:12px 14px}
+.tv-board.is-xl .tv-place>strong{font-size:25px}
+.tv-board.is-xl .tv-result{padding:12px 14px;contain-intrinsic-size:auto 220px}
+.tv-board.is-xl .tv-result>button{font-size:19px}
+.tv-board.is-xl .tv-result>button strong{font-size:26px}
+.tv-board.is-xl .tv-result p{font-size:16px}
+.tv-board.is-xl .tv-item{font-size:19px}
+.tv-board.is-xl .tv-item dt{font-size:14px}
+.tv-board.is-xl .tv-item dd{font-size:20px}
 /* Too narrow for 18 readable numbers per rack: keep the colours, number only the shelves that were asked for. */
-@container(max-width:1260px){.tv-shelf{font-size:11px;letter-spacing:-.3px}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:12px}.tv-rack{padding:3px 2px}.tv-rack-name{font-size:15px}.tv-rack-buyer{font-size:10px}}
-@container(max-width:1130px){.tv-shelf{font-size:0}.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:10px}.tv-rack-name{font-size:13px}.tv-rack-buyer{font-size:9px;text-overflow:clip}}
-@container(max-width:850px){.tv-shelf.is-hit,.tv-shelf.is-lit{font-size:0}}
-@media(max-width:1500px){.tv-head{flex-wrap:wrap}.tv-filter{order:4;flex:1 1 100%;flex-wrap:wrap}}
-@media(max-width:1100px){.tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.tv-board{height:auto;min-height:0;overflow:visible}.tv-body{grid-template-columns:minmax(0,1fr)}.tv-map{order:2;overflow-x:auto}.tv-side{flex:none;height:250px;min-width:1500px}.tv-panel{order:1}.tv-list{max-height:420px}}
-@media(max-width:760px){.tv-head{flex-wrap:wrap}.tv-search{order:3;flex:1 1 100%}.tv-full{display:none}.tv-board .tv-filter select{flex:1 1 40%;font-size:16px}.tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
-
-/* Gate pass slip: hidden on screen, the only thing printed while it is mounted. */
-.trims-gate-pass-print{display:none}
-@media print{
-  body:has(.trims-gate-pass-print) *{visibility:hidden}
-  .trims-gate-pass-print,.trims-gate-pass-print *{visibility:visible!important}
-  .trims-gate-pass-print{display:block;position:absolute;inset:0 0 auto 0;padding:10mm;background:#fff;color:#000;font-size:12px}
-  .trims-gate-pass-print table{width:100%;margin-top:8px;border-collapse:collapse}
-  .trims-gate-pass-print th,.trims-gate-pass-print td{padding:5px 8px;border:1px solid #000;text-align:left}
-  /* The id-weight selector beats the night-mode colours, so the slip is always black on white. */
-  .trims-gate-pass-print *:not(#_):not(#_){color:#000!important;background:#fff!important}
-  .trims-gate-pass-print .signatures{display:flex;justify-content:space-between;margin-top:22mm}
-  .trims-gate-pass-print .signatures span{padding-top:4px;border-top:1px solid #000}
+.tv-racks.is-tight .tv-shelf,.tv-racks.is-narrow .tv-shelf,.tv-racks.is-tiny .tv-shelf{font-size:11px;letter-spacing:-.3px}
+.tv-racks.is-tight .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-tight .tv-shelf.is-lit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:12px}
+.tv-racks.is-tight .tv-rack,.tv-racks.is-narrow .tv-rack,.tv-racks.is-tiny .tv-rack{padding:3px 2px}
+.tv-racks.is-tight .tv-rack-name,.tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:15px}
+.tv-racks.is-tight .tv-rack-buyer,.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:10px}
+.tv-racks.is-narrow .tv-shelf,.tv-racks.is-tiny .tv-shelf{font-size:0}
+.tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:10px}
+.tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:13px}
+.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:9px;text-overflow:clip}
+.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:0}
+@media(max-width:1500px){
+  .tv-board:not(.is-full) .tv-head{flex-wrap:wrap}
+  .tv-board:not(.is-full) .tv-filter{order:4;flex:1 1 100%;flex-wrap:wrap}
 }
-.ts .tv-board .tv-stale{padding:4px 12px;border-radius:var(--r-sm);background:var(--nos-balance);color:#fff;font-weight:var(--fw-semibold)}
+@media(max-width:1100px){
+  .tv-board:not(.is-full) .tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tv-board:not(.is-full){height:auto;min-height:0;overflow:visible}
+  .tv-board:not(.is-full) .tv-body{grid-template-columns:minmax(0,1fr)}
+  .tv-board:not(.is-full) .tv-map{order:2;overflow-x:auto}
+  .tv-board:not(.is-full) .tv-side{flex:none;height:250px;min-width:1500px}
+  .tv-board:not(.is-full) .tv-panel{order:1}
+  .tv-board:not(.is-full) .tv-list{max-height:420px}
+}
+@media(max-width:760px){
+  .tv-board:not(.is-full) .tv-head{flex-wrap:wrap}
+  .tv-board:not(.is-full) .tv-search{order:3;flex:1 1 100%}
+  .tv-board:not(.is-full) .tv-full{display:none}
+  .tv-board:not(.is-full) .tv-filter select{flex:1 1 40%;font-size:16px}
+  .tv-board:not(.is-full) .tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

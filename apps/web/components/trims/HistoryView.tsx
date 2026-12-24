@@ -22,7 +22,7 @@ const showQty = (m: Movement) => <span className={m.qty < 0 ? 'is-balance' : 'is
 const shared = (list: Movement[], of: (m: Movement) => string | undefined) => (list.every((m) => of(m) === of(list[0])) ? of(list[0]) : null);
 
 /** The name of a stock movement; goods brought back by undoing "Delivery all" say so. */
-export const moveLabel = (m: Movement) => (m.type === 'DELIVERED' && m.qty > 0 ? { label: 'Delivery undone', tone: 'quiet' as const } : MOVE_LABEL[m.type]);
+export const moveLabel = (m: Pick<Movement, 'type' | 'qty'>) => (m.type === 'DELIVERED' && m.qty > 0 ? { label: 'Delivery undone', tone: 'quiet' as const } : MOVE_LABEL[m.type]);
 
 export default function HistoryView({ data, shows, openJob }: ViewProps) {
   const rows = useMemo(() => data.movements.filter((m) => shows(m, [m.itemId])), [data.movements, shows]);
