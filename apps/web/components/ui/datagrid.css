@@ -154,3 +154,9 @@
   .nos-dg-table .nos-dg-frozen{left:0!important}
   .nos-dg-table .nos-dg-frozen:has(+ .nos-dg-frozen){left:auto!important}
 }
+/* On paper the whole table is printed, not only what its box shows. */
+@media print{
+  .nos-dg .nos-dg-scroller{max-height:none!important;height:auto!important;overflow:visible!important}
+  .nos-dg .nos-dg-hbar{display:none!important}
+  .nos-dg .nos-dg-table th,.nos-dg .nos-dg-table td{position:static!important}
+}

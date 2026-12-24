@@ -19,6 +19,8 @@ export interface ViewProps {
   /** False for staff who may look but not enter. */
   canWrite: boolean;
   openJob: (id: string) => void;
+  /** Opens the bin cards of these goods for printing. */
+  printBin: (goods: { jobId: string; itemId: string }[]) => void;
   notify: (text: string, tone?: 'ok' | 'err' | 'info') => void;
 }
 

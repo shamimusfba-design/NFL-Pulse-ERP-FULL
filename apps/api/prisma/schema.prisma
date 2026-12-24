@@ -1941,6 +1941,7 @@ model TrimsMovement {
   ref           String
   party         String
   note          String?
+  lotId         String?   // the receipt the goods were taken from: a TrimsMovement id, or OPENING for stock of the workbook
   createdById   String?
   createdByName String?
   revision      Int
