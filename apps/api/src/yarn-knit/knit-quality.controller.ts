@@ -1,11 +1,12 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { buyerName } from '../buyer-name';
 import { Type } from 'class-transformer';
 import { IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { nextNo } from './yk.data';
-import { buyerCode, inspectionCheck, n, qualitySummary, R, r2, ymd } from './yk.rules';
+import { inspectionCheck, n, qualitySummary, R, r2, ymd } from './yk.rules';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s: string) => new Date(s + 'T00:00:00Z');
@@ -21,8 +22,8 @@ export class KnitQualityController {
     if (q.from && D.test(q.from)) where.AND.push({ date: { gte: day(q.from) } }); if (q.to && D.test(q.to)) where.AND.push({ date: { lte: day(q.to) } });
     if (q.defect) where.AND.push({ defect: q.defect }); if (q.decision) where.AND.push({ decision: q.decision });
     const rows = await this.prisma.knitInspection.findMany({ where, include: { line: { include: { outside: true } } }, orderBy: { date: 'desc' }, take: 5000 });
-    return rows.map((r) => ({ id: r.id, inspNo: r.inspNo, date: ymd(r.date), lineId: r.knitLineId, jobCode: r.line.jobCode, buyer: buyerCode(r.line.buyer), colour: r.line.colour, fabric: r.line.fabric, fabricType: r.line.fabricType, factory: r.line.mode === 'IN_HOUSE' ? 'NFL (in-house)' : r.line.outside?.factory || 'Not assigned', machine: r.machine, rolls: r.rolls, inspectedKg: n(r.inspectedKg), defect: r.defect, defectKg: n(r.defectKg), rejectedKg: n(r.rejectedKg), decision: r.decision, remarks: r.remarks }))
-      .filter((r) => (!q.buyer || r.buyer === q.buyer) && (!q.factory || r.factory === q.factory) && (!q.fabricType || r.fabricType === q.fabricType));
+    return rows.map((r) => ({ id: r.id, inspNo: r.inspNo, date: ymd(r.date), lineId: r.knitLineId, jobCode: r.line.jobCode, buyer: buyerName(r.line.buyer), colour: r.line.colour, fabric: r.line.fabric, fabricType: r.line.fabricType, factory: r.line.mode === 'IN_HOUSE' ? 'NFL (in-house)' : r.line.outside?.factory || 'Not assigned', machine: r.machine, rolls: r.rolls, inspectedKg: n(r.inspectedKg), defect: r.defect, defectKg: n(r.defectKg), rejectedKg: n(r.rejectedKg), decision: r.decision, remarks: r.remarks }))
+      .filter((r) => (!q.buyer || r.buyer === buyerName(q.buyer)) && (!q.factory || r.factory === q.factory) && (!q.fabricType || r.fabricType === q.fabricType));
   }
   @Get('inspections') inspections(@Query() q: Record<string, string>) { return this.rows(q); }
   @Get('summary')

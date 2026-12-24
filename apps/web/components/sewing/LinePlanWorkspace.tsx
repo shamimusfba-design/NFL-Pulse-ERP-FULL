@@ -22,7 +22,7 @@ export default function LinePlanWorkspace() {
   const all: PlanJob[] = data.rows || EMPTY, f = useJobFilter(all), inFloor = f.shown;
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), soon = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
   const live = inFloor.filter((r) => (view === 'sewing' ? r.sewingStatus !== 'DONE' : r.stage !== 'SHIPPED')), shown = (state ? live.filter((r) => r.sewingStatus === state) : live).sort((a, b) => (a[view === 'sewing' ? 'start' : 'ccd'] || '9').localeCompare(b[view === 'sewing' ? 'start' : 'ccd'] || '9'));
-  const head: GridColumn<PlanJob>[] = [{ key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'line', header: 'Line', width: 135, value: lineOf }];
+  const head: GridColumn<PlanJob>[] = [{ key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'line', header: 'Line', width: 135, value: lineOf }];
   const ccd: GridColumn<PlanJob> = { key: 'ccd', header: 'CCD', width: 90, value: (r) => fmtDate(r.ccd), render: (r) => red(!!r.ccd && r.ccd < today, fmtDate(r.ccd)) };
   const status: GridColumn<PlanJob> = { key: 'sewingStatus', header: 'Sewing', width: 110, value: (r) => statusText(SEWING, r.sewingStatus), render: (r) => <Status map={SEWING} value={r.sewingStatus} /> };
   const columns: GridColumn<PlanJob>[] = view === 'sewing' ? [

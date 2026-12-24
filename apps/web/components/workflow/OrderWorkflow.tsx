@@ -49,9 +49,9 @@ function List({ mode }: { mode: 'orders' | 'approvals' }) {
   const today = todayDhaka();
 
   const columns: GridColumn<Row>[] = [
+    { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer },
     { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
-    { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer },
     { key: 'qty', header: 'Order qty', width: 105, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty },
     { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && r.stage !== 'In production' ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate) || '—'}</span> },
     ...(mode === 'orders'

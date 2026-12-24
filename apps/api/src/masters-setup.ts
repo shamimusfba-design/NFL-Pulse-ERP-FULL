@@ -1,3 +1,4 @@
+import { buyerName } from './buyer-name';
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from './auth';
@@ -87,7 +88,8 @@ export class MastersSetupController {
       const all = await tx.buyer.findMany();
       const was = id ? all.find((b) => b.id === id) : null;
       if (id && !was) throw new NotFoundException('Buyer not found');
-      const twin = all.find((b) => b.id !== id && (same(b.name, name) || same(b.code, code)));
+      // "ONLY PLAY" is ONLY: another spelling of a buyer in use is not a new buyer. Joined buyers stay in the list switched off and do not count.
+      const twin = all.find((b) => b.id !== id && (same(b.code, code) || (b.active && same(buyerName(b.name), buyerName(name)))));
       if (twin) throw new ConflictException(`${twin.name} (${twin.code}) is already in the list`);
       const data = { code, name, active: dto.active ?? was?.active ?? true };
       const row = id ? await tx.buyer.update({ where: { id }, data }) : await tx.buyer.create({ data });

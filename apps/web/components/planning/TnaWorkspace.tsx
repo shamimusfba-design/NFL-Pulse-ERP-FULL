@@ -45,12 +45,12 @@ function Workspace() {
   );
 }
 
-const HEAD: GridColumn<PlanRow>[] = [{ key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }];
+const HEAD: GridColumn<PlanRow>[] = [{ key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }];
 const shipDate = (today: string): GridColumn<PlanRow> => ({ key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd), render: (r) => <Red on={passed(r, today)}>{fmtDate(r.ccd)}</Red> });
 
 function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen: (id: string) => void }) {
   const columns = useMemo<GridColumn<PlanRow>[]>(() => [
-    { key: 'state', header: 'Status', width: 140, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, ...HEAD, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today),
+    ...HEAD, { key: 'state', header: 'Status', width: 140, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, ...HEAD, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today),
     { key: 'slip', header: 'Days over', width: 90, numeric: true, value: (r) => r.slip || '', render: (r) => <Red on={r.slip > 0}>{r.slip || ''}</Red> }, { key: 'steps', header: 'Steps', width: 170, filterable: false, value: (r) => planSteps(r).filter((s) => s.done).length, render: (r) => <StepBar job={r} today={today} /> },
     { key: 'next', header: 'Next step', width: 145, value: (r) => STEP_NAME[nextStep(r)?.key || ''] || '' }, { key: 'due', header: 'Due', width: 90, value: (r) => fmtDate(nextStep(r)?.end), render: (r) => { const s = nextStep(r); return s && <Red on={isLateStep(s, today)}>{fmtDate(s.end)}</Red>; } },
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'ta', header: 'T&A', width: 95, value: (r) => statusText(VERSION, r.ta), render: (r) => <Status map={VERSION} value={r.ta} /> }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
@@ -76,7 +76,7 @@ function Material({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onO
 function Meetings({ rows, today, onOpen }: { rows: Meeting[]; today: string; onOpen: (m: Meeting) => void }) {
   const open = (m: Meeting) => (m.actionItems || []).filter((a) => a.status !== 'DONE'), late = (m: Meeting) => open(m).filter((a) => a.dueDate && a.dueDate < today).length;
   const columns: GridColumn<Meeting>[] = [
-    { key: 'meetingDate', header: 'Date', width: 95, value: (r) => fmtDate(r.meetingDate) }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'bottleneck', header: 'Problem', width: 220, value: (r) => r.bottleneck || '' }, { key: 'decision', header: 'Decision', width: 260, value: (r) => r.decision },
+    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'meetingDate', header: 'Date', width: 95, value: (r) => fmtDate(r.meetingDate) }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'bottleneck', header: 'Problem', width: 220, value: (r) => r.bottleneck || '' }, { key: 'decision', header: 'Decision', width: 260, value: (r) => r.decision },
     { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, { key: 'rev', header: 'New ship date', width: 115, value: (r) => fmtDate(r.revisedCommitmentDate) }, { key: 'open', header: 'Open actions', width: 110, numeric: true, value: (r) => open(r).length || '' }, { key: 'late', header: 'Late actions', width: 105, numeric: true, value: (r) => late(r) || '', render: (r) => <Red on>{late(r) || ''}</Red> }, { key: 'by', header: 'Entered by', width: 130, value: (r) => r.recordedBy || '' },
   ];
   return <DataGrid storageKey="planning-meetings" exportName="shipment-meetings" rows={rows} columns={columns} rowKey={(r) => r.id} onRowClick={onOpen} emptyText="No meeting yet" />;

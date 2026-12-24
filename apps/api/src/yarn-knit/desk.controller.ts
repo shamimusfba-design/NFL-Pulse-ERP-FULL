@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { buyerName } from '../buyer-name';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -10,7 +11,7 @@ import { KnitQualityController } from './knit-quality.controller';
 import { KnittingController } from './knitting.controller';
 import { YarnController } from './yarn.controller';
 import { headsByCode, lockLine, nameOf, orderOf, yarnFigures } from './yk.data';
-import { buyerCode, jobCode, n, R, r2, sheetRowCheck, ymd } from './yk.rules';
+import { jobCode, n, R, r2, sheetRowCheck, ymd } from './yk.rules';
 
 const D = /^\d{4}-\d{2}-\d{2}$/, DAY = 864e5, day = (s: string) => new Date(s + 'T00:00:00Z');
 class RowDto {
@@ -41,7 +42,7 @@ export class YarnKnitDeskController {
     return { counts: fig.counts, lines: used.map((l) => {
       const h = head(l.jobCode), y = fig.need.get(l.id)!, start = l.start;
       return {
-        id: l.id, jobId: l.jobId, jobNo: jobCode(l.buyer, l.jobCode), buyer: buyerCode(l.buyer), styleId: h.styleId, styleNo: h.styleNo, merchandiser: h.merchandiser || nameOf(l.merchandiser, people), ccd: (l.shipDate && ymd(l.shipDate)) || h.ccd, colour: l.colour, part: l.part, fabric: l.fabric, fabricType: l.fabricType, gsm: l.gsm, dia: l.dia, finishWidth: l.finishWidth, stitchLength: l.stitchLength,
+        id: l.id, jobId: l.jobId, jobNo: jobCode(l.buyer, l.jobCode), buyer: buyerName(l.buyer), styleId: h.styleId, styleNo: h.styleNo, merchandiser: h.merchandiser || nameOf(l.merchandiser, people), ccd: (l.shipDate && ymd(l.shipDate)) || h.ccd, colour: l.colour, part: l.part, fabric: l.fabric, fabricType: l.fabricType, gsm: l.gsm, dia: l.dia, finishWidth: l.finishWidth, stitchLength: l.stitchLength,
         mode: l.mode, stage: l.stage, source: l.source, factory: l.factory, outside: l.outside ? { factory: l.outside.factory, programNo: l.outside.programNo, startDate: l.outside.startDate && ymd(l.outside.startDate), endDate: l.outside.endDate && ymd(l.outside.endDate) } : null, machineId: l.machineId, position: l.position, hold: l.status === 'ON_HOLD',
         finishKg: l.finishKg === null ? null : n(l.finishKg), orderKg: n(l.orderKg), reqKg: l.knitReqKg, knittedKg: l.knittedKg, balanceKg: l.balanceKg, deliveredKg: l.deliveredKg, toDeliverKg: l.deliveryBalanceKg, rejectedKg: l.rejectedKg, start, finish: l.finish, taClose: l.taClose && ymd(l.taClose), late: l.late, status: l.status, delayReason: l.delayReason,
         yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, programNo: l.programNo, remarks: l.remarks, countCode: y.count, yarnNeedKg: y.needKg, yarnIssuedKg: y.issuedKg,
@@ -75,7 +76,7 @@ export class YarnKnitDeskController {
     return {
       today: p.today, from: p.from, to: p.to, can: { plan: may(R.PLANNER), report: may(R.REPORTER), incharge: may(R.INCHARGE), quality: may(R.QUALITY), import: may([]) }, lines, plan, capacity, dayPlan, loss, inspections,
       machines: machines.map((m) => ({ id: m.id, dia: m.dia, capKgDay: n(m.capKgDay), active: m.active, loadDays: plan.machines.find((x) => x.id === m.id)?.loadDays || 0 })),
-      jobs: jobs.map((j) => { const h = head(j.jobCode, j.style); return { id: j.id, jobNo: jobCode(j.buyer, j.jobCode), buyer: buyerCode(j.buyer), styleNo: j.style || h.styleNo, merchandiser: h.merchandiser || nameOf(j.merchandiser, people), ccd: (j.shipDate && ymd(j.shipDate)) || h.ccd, taClose: j.taClose && ymd(j.taClose), approvedAt: j.approvedAt && ymd(j.approvedAt), status: j.status, lines: j.lines as any[] }; }),
+      jobs: jobs.map((j) => { const h = head(j.jobCode, j.style); return { id: j.id, jobNo: jobCode(j.buyer, j.jobCode), buyer: buyerName(j.buyer), styleNo: j.style || h.styleNo, merchandiser: h.merchandiser || nameOf(j.merchandiser, people), ccd: (j.shipDate && ymd(j.shipDate)) || h.ccd, taClose: j.taClose && ymd(j.taClose), approvedAt: j.approvedAt && ymd(j.approvedAt), status: j.status, lines: j.lines as any[] }; }),
       flow: prod.map((x) => ({ id: x.id, date: ymd(x.date), lineId: x.knitLineId, machineId: x.machineId, knittedKg: n(x.knittedKg), deliveredKg: n(x.deliveredKg), rejectedKg: n(x.rejectedKg), by: people.get(x.createdById) || null, reversalOfId: x.reversalOfId, reversed: undone.has(x.id), reason: x.reversalReason })),
     };
   }

@@ -3,12 +3,14 @@
  * The factory report gives the opening figures of a line; the entries made in the ERP are added on top.
  * The server checks every save with the same formulas (apps/api/src/stores/stores.rules.ts, src/dyeing/dyeing.rules.ts).
  */
+import { buyerName } from '../../lib/buyer';
+
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
 export const tri = (o: Row | undefined | null) => n(o?.body) + n(o?.lrib) + n(o?.sj);
 const add = (m: Map<any, number>, k: any, v: number) => m.set(k, (m.get(k) || 0) + v);
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
-export const buyerOf = (b: string) => String(b || '').replace(/-(Main|Sub)$/, '');
+export const buyerOf = buyerName;
 
 export const GREIGE_LOCATIONS = ['NCL-Main Building', 'Tin Shed', 'Store Building-1st'];
 export const FINISHED_LOCATIONS = ['F.ST', 'NCL ST', 'Tin Shed'];

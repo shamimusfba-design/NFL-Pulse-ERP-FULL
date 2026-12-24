@@ -42,12 +42,12 @@ function Workspace({ view }: { view: View }) {
   const changed = (text: string) => { show(text); load(); };
 
   const columns: GridColumn<SampleRow>[] = [
-    { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer },
+    { key: 'jobNo', header: 'Job', width: 115, value: (r) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '') },
+    { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'styleName', header: 'Style name', width: 170, value: (r) => r.styleName || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 125, value: (r) => r.merchandiser || '' },
     { key: 'season', header: 'Season', width: 90, value: (r) => r.season || '' },
-    { key: 'jobNo', header: 'Job', width: 115, value: (r) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '') },
     { key: 'stage', header: 'Stage', width: 135, value: (r) => statusText(STAGE, r.stage), render: (r) => <Status map={STAGE} value={r.stage} /> },
     { key: 'state', header: 'Sample', width: 165, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> },
     { key: 'make', header: 'Sample room', width: 135, value: (r) => (r.state === 'MAKING' ? newestSheet(r)?.makeStage || '' : '') },

@@ -251,3 +251,21 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A size set can be taken back with a reason until the meeting is held, the meeting until something is cut. Its open points are then cancelled.
 - Urgent on the board: past the T&A date, or sewing within 7 days without a meeting (assumed). Held meetings stay 180 days for the report.
 - Data: `MerchStep` (SIZE_SET, PP_MEETING) and `Task`; code in `src/technical`, `lib/technical.ts`.
+
+## Buyer: one name, first column (2026-12-24)
+- In every table that lists jobs, Buyer is the first column and Job the second. Sheets that are filled in per machine or sewing line keep that as their first column.
+- ONLY PLAY and the other ONLY lines are the buyer ONLY. Every spelling in the factory's sheets ("BS-ONL-Main", "GBX T.M Lewin", "UTG-AF") is read as one name of the approved list. The list is `apps/web/lib/buyer.ts`; `apps/api/src/buyer-name.ts` is the same file and a test compares them.
+- The migration `one_buyer_name` joins the double buyers of the orders. The name an order had stays in its `sourceMetadata.buyerBefore`, the other buyer rows are switched off, not deleted. A buyer that is only another spelling cannot be added again.
+- The sample schedule shows the line ("ONL-JRSY Kids") as the brand. Monthly sample limits still go by line.
+
+## Machines: list, need, breakdowns (2026-12-24)
+- Per factory and machine type: own, rented and broken. The need of a day comes from the released IE bulletins, or the line plan, of the jobs sewing that day; short is looked at 7 days ahead (assumed).
+- Anyone who works in production can report a broken machine. Maintenance starts and finishes the repair. Line-stop minutes × waiting people go to IE as lost time "Machine breakdown"; opening the repair again takes them back.
+- Broken is the larger of the last daily report and the open reports (assumed). Red when a machine waits more than 30 minutes (assumed).
+- The daily machine report Excel is read with a preview; the date in the sheet wins, and an older report does not change the quantity.
+- Tables: `MaintenanceMachine`, `MachineBreakdown`; code in `src/maintenance`, `lib/machines.ts`.
+
+## Job 360, entry status, reports (2026-12-24)
+- Job 360 is `/jobs`: a board and a list of all jobs with stage, ship date, merchandiser, buyer and week filters. The old page with made-up jobs is gone; its address opens the real one.
+- Entry status reads who saved what from each department's own tables and the change history. A department with daily work is behind after 2 days without an entry, the others after 7 (assumed).
+- Reports can be cut by buyer and merchandiser. DHU and OQL are worked out again from the pieces of the chosen jobs.

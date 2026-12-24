@@ -7,7 +7,7 @@
 .pk-sheet{overflow:auto;max-height:calc(100vh - 330px);min-height:240px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
 .pk-sheet table{border-collapse:separate;border-spacing:0;width:100%;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;color:var(--nos-ink)}
 .pk-sheet :is(th,td){padding:4px 8px;border-bottom:1px solid var(--nos-line);text-align:right;white-space:nowrap}
-.pk-sheet :is(th,td):nth-child(-n+3){text-align:left}
+.pk-sheet :is(th,td):nth-child(-n+4){text-align:left}
 .pk-sheet thead th{position:sticky;top:0;z-index:2;padding:7px 8px;background:var(--nos-inset);color:var(--nos-ink-2);font-weight:600}
 .pk-sheet tfoot td{position:sticky;bottom:0;z-index:2;padding:7px 8px;background:var(--nos-inset);font-weight:700}
 .pk-sheet :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--nos-card);font-weight:700}
@@ -19,5 +19,5 @@
 .pk-sheet button{padding:2px 6px;border:1px solid var(--nos-line);border-radius:4px;background:none;color:var(--nos-required);font:inherit;font-weight:600;cursor:pointer}
 .pk-sheet .r{color:var(--nos-balance);font-weight:600} .pk-sheet .a{color:var(--nos-mid);font-weight:600} .pk-sheet .g{color:var(--nos-done);font-weight:600}
 .pk-save{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;color:var(--nos-ink-2);font-size:var(--fs-sm)} .pk-save>span{margin-right:auto}
-@media(max-width:760px){.pk-sheet :is(th,td):is(:nth-child(3),:nth-child(4)){display:none}.pk-sheet td:nth-child(2){white-space:normal}.pk-sheet input{width:64px;font-size:16px;min-height:36px}.pk-sheet button{min-height:36px}.pk-head .fl-f{flex:1 1 45%}}
+@media(max-width:760px){.pk-sheet :is(th,td):is(:nth-child(1),:nth-child(4),:nth-child(5)){display:none}.pk-sheet td:nth-child(3){white-space:normal}.pk-sheet input{width:64px;font-size:16px;min-height:36px}.pk-sheet button{min-height:36px}.pk-head .fl-f{flex:1 1 45%}}
 .fl-panel:has(.pk-job){width:min(680px,100vw)} .fl-panel:has(.pk-job) .body{grid-auto-rows:max-content}

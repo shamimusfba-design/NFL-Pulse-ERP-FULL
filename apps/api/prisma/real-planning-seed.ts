@@ -1,3 +1,4 @@
+import { buyerName } from '../src/buyer-name';
 import { PrismaClient } from '@prisma/client';
 import { clearDemoData } from './demo-data';
 import { REAL_PLANNING_DATA, REAL_PLANNING_SOURCE } from './real-planning-data';
@@ -36,10 +37,9 @@ async function main(){
   if(oldIds.length) await prisma.order.deleteMany({where:{id:{in:oldIds}}});
 
   // Buyer master now follows the short-code rule used in every displayed Job No.
-  const buyerNames:Record<string,string>={ONL:'ONL',ONS:'ONS',NMT:'NMT',OVS:'OVS',UTG:'UTG',GBX:'GBX'};
   const buyers=new Map<string,any>();
   for(const code of Array.from(new Set(REAL_PLANNING_DATA.map(x=>x.buyerCode)))){
-    const buyer=await prisma.buyer.upsert({where:{code},update:{name:buyerNames[code]||code,active:true},create:{code,name:buyerNames[code]||code,active:true}});
+    const buyer=await prisma.buyer.upsert({where:{code},update:{name:buyerName(code),active:true},create:{code,name:buyerName(code),active:true}});
     buyers.set(code,buyer);
   }
   await prisma.buyer.updateMany({where:{code:{in:['ONLY','NAMEIT','ONLYSONS']}},data:{active:false}});

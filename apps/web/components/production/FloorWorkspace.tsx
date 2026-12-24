@@ -57,9 +57,9 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   const day = overview?.trend[overview.trend.length - 1];
 
   const balanceColumns = useMemo<GridColumn<SummaryRow>[]>(() => [
+    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
     { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
-    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
     { key: 'color', header: 'Colour', width: 130, value: (r) => r.color },
     { key: 'ccd', header: 'CCD', width: 95, value: (r) => fmtDate(r.ccd) },
     { key: 'orderQty', header: 'Order', width: 95, numeric: true, total: true, value: (r) => r.orderQty },
@@ -73,9 +73,10 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   ], [desk, id]);
 
   const entryColumns = useMemo<GridColumn<EntryRow>[]>(() => [
+    { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer },
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) },
     { key: 'process', header: 'Process', width: 140, value: (r) => PROCESS[r.process]?.label },
-    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'color', header: 'Colour', width: 120, value: (r) => r.color },
     { key: 'qty', header: 'Qty', width: 90, numeric: true, total: true, value: (r) => r.qty },

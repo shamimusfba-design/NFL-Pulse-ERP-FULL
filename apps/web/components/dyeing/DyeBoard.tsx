@@ -1,4 +1,5 @@
 'use client';
+import { displayJobNo } from '../../lib/display';
 import React, { useMemo } from 'react';
 import { Card, Entry, Flow, isOpen, kgOf, Line, loadPct, MachineTile, machineTiles, onTimePct, outside, Rules, stageOf, stages } from '../../lib/dyeing';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -27,7 +28,7 @@ export default function DyeBoard({ lines, pool, flow, machines, batches, ent, ru
     ['Ready to load', kg(sum(ready, (l) => readyKg(l))), 'kg', ready.length ? 'mid' : 'done'], ['Lab dip missing', kg(sum(dip, (l) => l.required)), `kg · ${fmtNum(dip.length)} colours`, dip.length ? 'mid' : 'done'],
     ['At QC', kg(sum(qc, (l) => l.offered)), 'kg', qc.length ? 'mid' : 'done'], ['Delivered', kg(gone), onTime === null ? 'kg' : `kg · ${showPct(onTime)} in time`, onTime === null ? '' : onTime >= 90 ? 'done' : onTime >= 70 ? 'mid' : 'due'],
   ];
-  const item = (l: Line, mid: string, right: string, c: Tone) => <SideLine key={l.id} name={`${l.buyer} ${l.job}`} sub={l.colour} mid={mid} right={right} color={c} onClick={() => onLine(l)} />;
+  const item = (l: Line, mid: string, right: string, c: Tone) => <SideLine key={l.id} name={displayJobNo(l.job, l.buyer)} sub={l.colour} mid={mid} right={right} color={c} onClick={() => onLine(l)} />;
   return (
     <Board name="Dyeing" section="Dyeing & Finishing" period={`${period} · report ${fmtDate(reportDate)}`} hint="Job, colour, fabric or batch" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'In time'], ['mid', 'Needs attention'], ['due', 'Late'], ['', 'Nothing planned']]}
       side={found ? <FoundLines lines={lines} onLine={onLine} /> : <>
@@ -56,7 +57,7 @@ export default function DyeBoard({ lines, pool, flow, machines, batches, ent, ru
 function FoundLines({ lines, onLine }: { lines: Line[]; onLine: (l: Line) => void }) {
   const list = useMemo(() => [...lines].filter((l) => l.status !== 'No quantity').sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || byDue(a, b)), [lines]);
   return <Found list={list} one="colour" many="colours">{(l) => { const c: Tone = l.late ? 'due' : l.status === 'Delivered' ? 'done' : l.status === 'Item' ? '' : 'mid'; return <article key={l.id} className="tv-result">
-    <button type="button" onClick={() => onLine(l)}><strong>{l.buyer} {l.job}</strong><span>{l.colour}</span><b className={tone(c)}>{stageOf(l.status)}</b></button>
+    <button type="button" onClick={() => onLine(l)}><strong>{displayJobNo(l.job, l.buyer)}</strong><span>{l.colour}</span><b className={tone(c)}>{stageOf(l.status)}</b></button>
     <p>{[l.f, l.factory, l.tpe && `T&A ${short(l.tpe)}${l.late ? `, ${fmtNum(l.late)} days late` : ''}`, l.ship && `Ship ${fmtDate(l.ship)}`, l.merch, ...l.out.map((o) => `${kg(o.kg)} kg at ${o.at}`)].filter(Boolean).join(' · ')}</p>
     <div className="tv-item"><dl><div><dt>Order</dt><dd>{kg(l.required)}</dd></div><div><dt>Greige</dt><dd>{kg(l.greige)}</dd></div><div><dt>Dyed</dt><dd>{kg(l.dyed)}</dd></div><div><dt>Delivered</dt><dd>{kg(l.delivered)}</dd></div></dl></div>
   </article>; }}</Found>;

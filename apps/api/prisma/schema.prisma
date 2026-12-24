@@ -153,9 +153,39 @@ model MaintenanceMachine {
   active        Boolean                   @default(true)
   factory       Factory                   @relation(fields: [factoryId], references: [id], onDelete: Cascade)
   dailyRows     MaintenanceDailyMachine[]
+  breakdowns    MachineBreakdown[]
   createdAt     DateTime                  @default(now())
   updatedAt     DateTime                  @updatedAt
   @@unique([factoryId, normalizedKey])
+}
+
+/// One machine that broke down. Open until it is fixed or the report is cancelled.
+model MachineBreakdown {
+  id             String             @id @default(cuid())
+  machineId      String
+  machine        MaintenanceMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+  machineNo      String?
+  floor          String
+  lineCode       String?
+  problem        String
+  reportedAt     DateTime           @db.Timestamptz(3)
+  reportedById   String
+  reportedByName String?
+  mechanic       String?
+  startedAt      DateTime?          @db.Timestamptz(3)
+  fixedAt        DateTime?          @db.Timestamptz(3)
+  work           String?
+  parts          String?
+  stopMinutes    Int?
+  people         Int?
+  nptId          String?            // the line stoppage written for IE
+  cancelledAt    DateTime?          @db.Timestamptz(3)
+  cancelReason   String?
+  updatedByName  String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@index([machineId])
+  @@index([reportedAt])
 }
 
 model MaintenanceDailyMachine {

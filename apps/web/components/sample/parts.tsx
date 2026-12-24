@@ -1,5 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buyerName } from '../../lib/buyer';
 import { api } from '../../lib/api';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { cutLines, cutStyles, linePool, Need, NEED, needs, NEEDS, stylePool } from '../../lib/sample-room';
@@ -14,13 +15,15 @@ export const monthName = (m: string) => `${NAMES[Number(m.slice(5)) - 1]} ${m.sl
 const WEEK: [string, string] = ['Due week', 'All due weeks'];
 export const HINT = 'Style, colour or buyer';
 
+/** The factory's sheet writes the line in place of the buyer ("ONL-JRSY Kids"): the buyer is ONLY and the line is shown as the brand. */
+const oneBuyer = (r: ScheduleRow): ScheduleRow => { const buyer = buyerName(r.buyer); return { ...r, buyer, brand: r.brand || (r.buyer.toLowerCase() === buyer.toLowerCase() ? null : r.buyer) }; };
 type Schedule = { month: string | null; months: { month: string; lines: number }[]; can: boolean; rows: ScheduleRow[] };
 /** The schedule of one month, or all that is still open. It is asked again every two minutes; a slow answer for an older choice is dropped. */
 export function useSchedule() {
   const [month, setMonth] = useState('open'), [data, setData] = useState<Schedule | null>(null), [error, setError] = useState(''), asked = useRef(0);
   const load = useCallback(async () => {
     const n = ++asked.current;
-    try { const d = await api(`/merch/sample-schedule?month=${month}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
+    try { const d = await api(`/merch/sample-schedule?month=${month}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData({ ...d, rows: d.rows.map(oneBuyer) }); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
   }, [month]);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   return { data, error, load, month, setMonth, label: month === 'open' ? 'All open' : monthName(month), pick: <Pick aria-label="Month" value={month} onText={setMonth} options={[['open', 'All open'], ...(data?.months || []).map((m) => [m.month, monthName(m.month)] as [string, string])]} style={{ width: 130 }} /> };

@@ -22,9 +22,9 @@ const label = (p: string) => PROCESS.find(([k]) => k === p)?.[1] || p;
 const same = (a: string | null, b: string) => String(a || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === b.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 const COLUMNS: GridColumn<Row>[] = [
-  { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'workOrderNo', header: 'Work order', width: 120, value: (r) => r.workOrderNo || '' },
-  { key: 'processType', header: 'Process', width: 115, value: (r) => label(r.processType) }, { key: 'vendorName', header: 'Supplier', width: 160, value: (r) => r.vendorName },
-  { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer },
+  { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
+  { key: 'workOrderNo', header: 'Work order', width: 120, value: (r) => r.workOrderNo || '' }, { key: 'processType', header: 'Process', width: 115, value: (r) => label(r.processType) },
+  { key: 'vendorName', header: 'Supplier', width: 160, value: (r) => r.vendorName }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
   { key: 'orderQty', header: 'Work order qty', width: 125, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'sentQty', header: 'Sent', width: 90, numeric: true, total: true, value: (r) => r.sentQty },
   { key: 'receivedQty', header: 'Received', width: 100, numeric: true, total: true, value: (r) => r.receivedQty }, { key: 'rejectQty', header: 'Reject', width: 85, numeric: true, total: true, value: (r) => r.rejectQty },
   { key: 'balanceQty', header: 'With supplier', width: 120, numeric: true, total: true, value: (r) => r.balanceQty, render: (r) => <b style={{ color: r.balanceQty ? 'var(--nos-mid)' : undefined }}>{fmtNum(r.balanceQty)}</b> },

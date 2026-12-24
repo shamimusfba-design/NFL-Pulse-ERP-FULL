@@ -1,3 +1,5 @@
+import { buyerName } from './buyer-name';
+
 export type CleanResult<T=string>={value:T|null; raw:string; corrected:boolean; rejected?:boolean; reason?:string};
 
 const text=(v:any)=>String(v??'').replace(/\s+/g,' ').trim();
@@ -8,20 +10,6 @@ export const APPROVED_BUYERS=[
   'Name It','ONLY','Only & Sons','OVS','UTG','New Look','T.M Lewin','Maurices','Miss Selfridge',"Sainsbury's","Anthony's",'Guess'
 ] as const;
 
-const BUYER_ALIASES:Record<string,string>={
-  'bs nmt':'Name It','nmt':'Name It','name it':'Name It','bestseller name it':'Name It',
-  'bs onl':'ONLY','onl':'ONLY','only':'ONLY','bs onl main':'ONLY','bs onl sub':'ONLY','onl only':'ONLY',
-  'bs ons':'Only & Sons','ons':'Only & Sons','only sons':'Only & Sons','only and sons':'Only & Sons','bestseller only sons':'Only & Sons',
-  'ovs':'OVS','ovs spa':'OVS',
-  'utg':'UTG','utg af':'UTG','utg even odd':'UTG','utg bonprix':'UTG',
-  'new look':'New Look','gbx new look':'New Look','gt new look':'New Look',
-  't m lewin':'T.M Lewin','tm lewin':'T.M Lewin','gbx tm lewin':'T.M Lewin','gt t m lewin':'T.M Lewin','gt tm lewin':'T.M Lewin',
-  'maurices':'Maurices','gbx maurices':'Maurices','gt maurices':'Maurices','maurice':'Maurices',
-  'miss selfridge':'Miss Selfridge','mis selfridge':'Miss Selfridge','miss shelfridge':'Miss Selfridge','gbx miss shelfridge':'Miss Selfridge','gt miss selfridge':'Miss Selfridge',
-  'sainsbury s':"Sainsbury's",'sainsburys':"Sainsbury's",'sainsburry s':"Sainsbury's",'sainsburry':"Sainsbury's",'saisburry':"Sainsbury's",'sainsburru s':"Sainsbury's",'gbx sainsbury s':"Sainsbury's",'gbx sainsburry s':"Sainsbury's",'gt sainsbury s':"Sainsbury's",
-  'anthony s':"Anthony's",'anthonys':"Anthony's",'gbx anthony s':"Anthony's",'gt anthony s':"Anthony's",
-  'guess':'Guess','gbx guess':'Guess','gt guess':'Guess'
-};
 
 export const APPROVED_MERCHANDISERS=[
   'Abid','Afroza Jannati','Basir','Bashir','Dalim','G.Sarwar','Hadia','Haider','Ifrat','Imran','Jafar','Jannati','Kamruzzaman','Khairul','Khalid','Mainul','Mannan','Masud Rana','Morad','Mosaddik','Rana','Rony','Sabikun','Salam','Sanaul','Sanaulla','Shakel','Shaker','Shaker Imran','Shamoly','Shofi','Shohag','Shovon','Sifat','Sirajul','Tomal','Zahirul'
@@ -78,7 +66,7 @@ export const APPROVED_PRINT_EMB=['Printing','Embroidery'] as const;
 
 export function cleanBuyer(v:any):CleanResult{
   const raw=text(v); if(!raw)return{value:null,raw,corrected:false,rejected:true,reason:'blank'};
-  const k=key(raw.replace(/^[-]+/,'')); const value=BUYER_ALIASES[k]||null;
+  const name=buyerName(raw); const value=(APPROVED_BUYERS as readonly string[]).includes(name)?name:null;
   return value?{value,raw,corrected:value!==raw}:{value:null,raw,corrected:false,rejected:true,reason:'not approved buyer'};
 }
 

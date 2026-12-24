@@ -40,7 +40,7 @@ export function ChallanPanel({ row, rows, canCorrect, onClose, onSaved }: { row:
       <h2>Northern Fashions Ltd</h2>
       <h3>Delivery Challan: {row.challanNo}</h3>
       <p>Date: {fmtDate(row.date)}{row.party ? ` · To: ${row.party}` : ''} · {ship ? 'Goods: packed garments for shipment' : `For: ${row.process.startsWith('PRINT') ? 'Printing' : 'Embroidery'} · Goods: cut panels, to be returned`}</p>
-      <table data-no-export="true"><thead><tr><th>SL</th><th>Job</th><th>Buyer</th><th>Style</th><th>Colour</th><th>Pcs</th>{ship && <th>Cartons</th>}<th>Remarks</th></tr></thead><tbody>{list.map((r, i) => <tr key={r.id}><td>{i + 1}</td><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.buyer}</td><td>{r.styleNo}</td><td>{r.color}</td><td>{fmtNum(r.qty)}</td>{ship && <td>{r.cartons ? fmtNum(r.cartons) : ''}</td>}<td>{r.remarks || ''}</td></tr>)}<tr><td colSpan={5}><b>Total</b></td><td><b>{fmtNum(total)}</b></td>{ship && <td><b>{fmtNum(cartons)}</b></td>}<td /></tr></tbody></table>
+      <table data-no-export="true"><thead><tr><th>SL</th><th>Buyer</th><th>Job</th><th>Style</th><th>Colour</th><th>Pcs</th>{ship && <th>Cartons</th>}<th>Remarks</th></tr></thead><tbody>{list.map((r, i) => <tr key={r.id}><td>{i + 1}</td><td>{r.buyer}</td><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.styleNo}</td><td>{r.color}</td><td>{fmtNum(r.qty)}</td>{ship && <td>{r.cartons ? fmtNum(r.cartons) : ''}</td>}<td>{r.remarks || ''}</td></tr>)}<tr><td colSpan={5}><b>Total</b></td><td><b>{fmtNum(total)}</b></td>{ship && <td><b>{fmtNum(cartons)}</b></td>}<td /></tr></tbody></table>
       <div className="signatures"><span>Prepared By</span><span>Security</span><span>Received By</span></div>
     </div>}
   </>;

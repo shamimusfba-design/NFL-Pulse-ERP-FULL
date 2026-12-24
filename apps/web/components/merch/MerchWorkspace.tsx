@@ -25,7 +25,7 @@ function Workspace() {
   const lists = useMemo(() => ({ all: rows, mine: rows.filter((r) => r.mine), open: rows.filter((r) => !r.merchandiser) }), [rows]);
   const today = todayDhaka(), f = useMerchFilter(lists[tab], today), shown = f.shown;
   const columns: GridColumn<MerchRow>[] = [
-    { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
+    { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 135, value: (r) => r.merchandiser || '' }, { key: 'po', header: 'PO', width: 130, value: (r) => r.pos.join(', ') }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) },
     { key: 'shipDate', header: 'CCD', width: 90, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && !isShipped(r) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate)}</span> },
     { key: 'stage', header: 'Stage', width: 150, value: (r) => r.stage, render: (r) => <Badge tone={r.stage === 'In production' ? 'done' : 'mid'}>{r.stage}</Badge> },

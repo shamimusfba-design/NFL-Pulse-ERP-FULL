@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { buyerName } from '../buyer-name';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
@@ -108,7 +109,7 @@ export class KnittingController {
     const { today, machines, items, sched } = await this.plan(this.prisma);
     return { today, machines: machines.map((m) => ({ id: m.id, dia: m.dia, capKgDay: n(m.capKgDay), loadDays: r2(Math.max(0, ...Object.values(sched).filter((s) => s.machineId === m.id).map((s) => s.e))) })),
       lines: items.map((i) => { const s: Slot | undefined = sched[i.knitLineId]; const l = i.line; const late = !!(s && l.taClose && s.finish > iso(l.taClose)!);
-        return { lineId: l.id, machineId: i.machineId, position: i.hold ? (i.holdReason || 'HOLD') : s?.position, hold: i.hold, buyer: buyerCode(l.buyer), jobCode: l.jobCode, colour: l.colour, fabric: l.fabric, gsm: l.gsm, finishWidth: l.finishWidth, stitchLength: l.stitchLength, yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, orderKg: orderOf(l), balanceKg: s ? r2(s.kg) : null, start: s?.start ?? null, finish: s?.finish ?? null, startOffset: s?.s ?? null, endOffset: s?.e ?? null, taClose: iso(l.taClose), shipDate: iso(l.shipDate), programNo: l.programNo, remarks: l.remarks, late, delayDays: late ? Math.round((Date.parse(s!.finish) - Date.parse(iso(l.taClose)!)) / 864e5) : 0 }; }) };
+        return { lineId: l.id, machineId: i.machineId, position: i.hold ? (i.holdReason || 'HOLD') : s?.position, hold: i.hold, buyer: buyerName(l.buyer), jobCode: l.jobCode, colour: l.colour, fabric: l.fabric, gsm: l.gsm, finishWidth: l.finishWidth, stitchLength: l.stitchLength, yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, orderKg: orderOf(l), balanceKg: s ? r2(s.kg) : null, start: s?.start ?? null, finish: s?.finish ?? null, startOffset: s?.s ?? null, endOffset: s?.e ?? null, taClose: iso(l.taClose), shipDate: iso(l.shipDate), programNo: l.programNo, remarks: l.remarks, late, delayDays: late ? Math.round((Date.parse(s!.finish) - Date.parse(iso(l.taClose)!)) / 864e5) : 0 }; }) };
   }
 
   @Post('plan/move')

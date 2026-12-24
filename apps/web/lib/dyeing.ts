@@ -1,4 +1,5 @@
 /** Figures of the dyeing screens, worked out from the program lines, the batches and the entries. */
+import { displayJobNo } from './display';
 import { buyerOf, DyeRow, Machine, Batch } from '../components/fabric/desk';
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
@@ -32,7 +33,7 @@ export function linesOf(rows: DyeRow[], ent: Record<string, Entry[]>, jobs: Reco
   });
 }
 /** In these lists the "floor" of the shared filter is the dyeing factory and the "line" is the stage. */
-const rowOf = (l: Line): Filterable & { row: Line } => ({ jobNo: `${l.buyer} ${l.job}`, buyer: l.buyer, styleNo: l.st || '', ccd: l.ship, merchandiser: l.merch, floor: l.factory || 'Not planned', lineId: stageOf(l.status), lineName: stageOf(l.status), color: [l.colour, l.f, l.bn, l.factory].filter(Boolean).join(' '), row: l });
+const rowOf = (l: Line): Filterable & { row: Line } => ({ jobNo: displayJobNo(l.job, l.buyer), buyer: l.buyer, styleNo: l.st || '', ccd: l.ship, merchandiser: l.merch, floor: l.factory || 'Not planned', lineId: stageOf(l.status), lineName: stageOf(l.status), color: [l.colour, l.f, l.bn, l.factory].filter(Boolean).join(' '), row: l });
 export const cutLines = (lines: Line[], f: QualityFilter) => filterQuality(lines.map(rowOf), f).map((x) => x.row);
 export const dyeChoices = (lines: Line[]): Filterable[] => lines.filter(isOpen).map(rowOf);
 
@@ -82,7 +83,7 @@ export const stages = (lines: Line[]) => OPEN_STAGES.map((status) => { const l =
 export type By = 'date' | 'factory' | 'buyer' | 'job' | 'shade' | 'merch';
 export type Report = { id: string; date: string; name: string; dyed: number; offered: number; delivered: number; onTime: number | null };
 export function reportOf(flow: Flow[], by: By): Report[] {
-  const key = (x: Flow) => (by === 'date' ? x.date : by === 'job' ? `${x.line.buyer} ${x.line.job}` : String(x.line[by] || '—'));
+  const key = (x: Flow) => (by === 'date' ? x.date : by === 'job' ? displayJobNo(x.line.job, x.line.buyer) : String(x.line[by] || '—'));
   return [...group(flow, key)].map(([id, l]) => ({ id, date: l[0].date, name: id, dyed: Math.round(kgOf(l, 'dyed')), offered: Math.round(kgOf(l, 'offered')), delivered: Math.round(kgOf(l, 'delivered')), onTime: onTimePct(l) })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.delivered - a.delivered || b.dyed - a.dyed));
 }
 

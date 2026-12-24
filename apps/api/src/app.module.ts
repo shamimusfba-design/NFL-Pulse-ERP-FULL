@@ -19,7 +19,7 @@ import { DemoController } from './demo';
 import { ImportsController } from './imports';
 import { DocumentsController } from './documents';
 import { ProductionLotsController } from './production-lots';
-import { MaintenanceController } from './maintenance';
+import { MaintenanceController } from './maintenance/maintenance.controller';
 import { IeBulletinController } from './ie/bulletin.controller';
 import { IeExcelController } from './ie/excel.controller';
 import { IeFloorController } from './ie/floor.controller';
