@@ -512,8 +512,8 @@ try{if(window.self!==window.top){document.documentElement.classList.add('embedde
 <div class="app on" id="app-sample"><div style="display:none"><select id="whoSel" class="topsel" aria-label="Logged in as"></select></div><main id="main"></main><div class="overlay" id="overlay"></div><div class="toast" id="toast" role="status"></div></div>
 <div class="app" id="app-bulk"><div style="display:none"><select id="whoSel" class="topsel" aria-label="Logged in as"></select></div><main id="main"></main><div class="overlay" id="overlay"></div><div class="toast" id="toast" role="status"></div></div>
 <div id="printArea"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="/vendor/pdf.min.js"></script>
+<script src="/vendor/xlsx.full.min.js"></script>
 <script>
 (() => {
   var __defProp = Object.defineProperty;
@@ -2477,7 +2477,7 @@ function setSizes(S,list){const old=S.sizes;S.sizes=list;S.pos.forEach(P=>{P.q=S
 // ---- reading files ----
 async function sha256(buf){try{const h=await crypto.subtle.digest('SHA-256',buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){let h=0;const u=new Uint8Array(buf);for(let i=0;i<u.length;i++)h=(h*31+u[i])|0;return 'weak-'+u.length+'-'+h}}
 async function pdfLayoutText(buf){const lib=window.pdfjsLib;if(!lib)throw new Error('The PDF reader could not be loaded. Check the internet connection and try again.');
- try{if(lib.GlobalWorkerOptions&&!lib.GlobalWorkerOptions.workerSrc)lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}catch(e){}
+ try{if(lib.GlobalWorkerOptions&&!lib.GlobalWorkerOptions.workerSrc)lib.GlobalWorkerOptions.workerSrc='/vendor/pdf.worker.min.js'}catch(e){}
  const pdf=await lib.getDocument({data:new Uint8Array(buf)}).promise;let out='';
  for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p);const c=await page.getTextContent({normalizeWhitespace:false,disableCombineTextItems:false});
   const items=c.items.map(i=>({text:String(i.str||'').trim(),x:Number(i.transform[4]||0),y:Number(i.transform[5]||0)})).filter(i=>i.text);
