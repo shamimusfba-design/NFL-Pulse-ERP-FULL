@@ -49,6 +49,9 @@ input[type="number"] {
 .topbar-hamburger-btn { width:34px; height:34px; display:grid; place-items:center; background:var(--card-bg,#ffffff); border:1px solid var(--border,#cbd5e1); border-radius:8px; color:#334155; cursor:pointer; font-size:16px; line-height:1; transition:all .15s ease; flex-shrink:0; padding:0; }
 .topbar-hamburger-btn:hover { background:#f1f5f9; border-color:#94a3b8; color:#0f172a; }
 html[data-theme="dark"] .topbar-hamburger-btn { background:#172338; border-color:#263247; color:#cbd5e1; }
+/* A small laptop or a TV: the buttons go under the page name instead of over it */
+@media(min-width:761px) and (max-width:1240px){.topbar{flex-wrap:wrap;gap:10px}.topbar .top-actions{flex-wrap:wrap}.topbar .top-actions>*{white-space:nowrap}}
+.topbar-logout{display:inline-flex;align-items:center;gap:6px;padding:6px 12px !important;font-size:13px;font-weight:650;border-radius:6px;white-space:nowrap}
 html[data-theme="dark"] .topbar-hamburger-btn:hover { background:#1f304c; color:#ffffff; }
 
 .sidebar-search { height:34px; display:flex; align-items:center; gap:8px; margin:0 2px 10px; padding:0 9px; border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.04); border-radius:8px; }
@@ -225,7 +228,7 @@ html[data-theme="dark"] .dept-subnav-btn.active { background:#2563eb; color:#fff
 .rule-list i.ok { width:20px; height:20px; display:grid; place-items:center; border-radius:6px; background:#e7f7ed; color:#169447; font-style:normal; font-weight:900; }
 
 @media (max-width:1280px){ .kpi-grid{grid-template-columns:repeat(3,1fr)} .quick-grid{grid-template-columns:repeat(2,1fr)} }
-@media (max-width:1020px){ .shell{grid-template-columns:230px minmax(0,1fr)} .sidebar{padding-left:10px;padding-right:10px} .two-col,.lower-grid,.module-grid{grid-template-columns:1fr} .kpi-grid{grid-template-columns:repeat(2,1fr)} .user-meta{display:none} }
+@media (max-width:1020px){ .shell{grid-template-columns:230px minmax(0,1fr)} .sidebar{width:230px;padding-left:10px;padding-right:10px} .two-col,.lower-grid,.module-grid{grid-template-columns:1fr} .kpi-grid{grid-template-columns:repeat(2,1fr)} .user-meta{display:none} }
 @media (max-width:760px){ .shell{grid-template-columns:1fr}.sidebar{display:none}.main{padding:15px}.topbar{align-items:flex-start}.top-actions{gap:6px}.user-chip{display:none}.dashboard-hero{align-items:flex-start;flex-direction:column}.kpi-grid{grid-template-columns:1fr 1fr}.quick-grid{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.module-hero{align-items:flex-start;flex-direction:column} }
 
 /* v0.3.1 correction pack: order entry + merchandising follow-up */
@@ -1572,7 +1575,6 @@ html:not([data-theme="dark"]) .main :is(th,thead td)[class*="bg-cyan-9"]{backgro
   .top-actions .topbar-search input{flex:1;min-width:0;width:100% !important}
   /* the pending button sits on its own line, never over the page title */
   .top-actions .topbar-pending-btn{order:-1;flex:0 0 auto;white-space:nowrap}
-  .top-actions .topbar-signout-label{display:none}
   .top-actions .user-badge{max-width:58vw;overflow:hidden}
   .global-dept-subnav{overflow-x:auto;flex-wrap:nowrap !important;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 

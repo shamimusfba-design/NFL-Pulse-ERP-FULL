@@ -48,7 +48,7 @@ export default function BuyerWorkspace() {
       <header className="by-head">
         <img src="/branding/northern-fashions-logo.jpg" alt="" />
         <div><PagePath section={several ? null : orders[0] ? { name: orders[0].buyer } : null} /><h1>My Orders</h1></div>
-        <span>{name}</span><Button onClick={signOut}>Sign out</Button>
+        <span>{name}</span><Button onClick={signOut}>Logout</Button>
       </header>
       <LoadError error={error} retry={load} />
       {!ready ? !error && <SkeletonTable rows={8} /> : <div className="fl-page">
