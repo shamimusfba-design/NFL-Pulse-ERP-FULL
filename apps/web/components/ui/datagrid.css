@@ -130,3 +130,11 @@
 }
 .nos-dg-list.is-tall{max-height:320px}
 @media(max-width:760px){.nos-dg-bar{flex-wrap:wrap}.nos-dg-tool{height:38px}.nos-dg-tool span{display:none}}
+/* ---- the user's own columns: width by dragging, order in the Columns menu ---- */
+.nos-dg-grip{position:absolute;top:0;right:0;z-index:2;width:8px;height:100%;cursor:col-resize;touch-action:none}
+.nos-dg-grip::after{content:"";position:absolute;top:6px;bottom:6px;right:0;width:2px;border-radius:1px;background:transparent}
+.nos-dg-grip:hover::after,.nos-dg-grip:active::after{background:var(--nos-accent)}
+.nos-dg-opt.is-col label{display:flex;flex:1;align-items:center;gap:7px;min-width:0;cursor:pointer} .nos-dg-opt.is-col span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nos-dg-x:disabled{opacity:.25;cursor:default}
+.nos-dg-reset{padding:8px 6px;border-top:1px solid var(--nos-line);text-align:left}
+@media print{.nos-dg-grip{display:none}}

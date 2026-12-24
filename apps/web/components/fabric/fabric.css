@@ -19,8 +19,8 @@
 .fb-bar.late{background:var(--nos-balance-fill)} .fb-bar.run{background:var(--nos-mid-fill)} .fb-bar.sel{outline:2px solid var(--nos-ink)}
 .fb-day{flex:0 0 172px;border-right:1px solid var(--nos-line);padding:5px;display:flex;flex-direction:column;gap:4px;min-height:44px}
 .fb-day.over{background:var(--nos-inset)}
-.fb-batch{border:0;border-radius:4px;box-shadow:inset 3px 0 0 var(--nos-required-fill);background:var(--nos-inset);color:var(--nos-ink);font:inherit;font-size:var(--fs-xs);text-align:left;padding:5px 7px;cursor:pointer}
-.fb-batch.ok{box-shadow:inset 3px 0 0 var(--nos-done-fill)}
+.fb-batch{border:1px solid var(--nos-required-fill);border-radius:4px;background:var(--nos-inset);color:var(--nos-ink);font:inherit;font-size:var(--fs-xs);text-align:left;padding:5px 7px;cursor:pointer}
+.fb-batch.ok{border-color:var(--nos-done-fill)}
 .fb-batch b{display:block}
 @media (max-width:760px){
   .fb-name{flex-basis:104px;padding:6px}

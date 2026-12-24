@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import useAddress from '../../../../../lib/useAddress';
 import PrintHead from '../../../../../components/print/PrintHead';
 import '../../../../../components/print/paper.css';
 import { api } from '../../../../../lib/api';
@@ -19,8 +19,8 @@ function source(id:string,form:string){
 }
 
 export default function CompanyFormPrint(){
-  const p=useParams<{styleId:string;formId:string}>();const [payload,setPayload]=useState<any>(null),[error,setError]=useState(''),[edit,setEdit]=useState(false);
-  useEffect(()=>{if(p.styleId&&p.formId){api(source(p.styleId,p.formId)).then(setPayload).catch(e=>setError(e.message));}},[p.styleId,p.formId]);
+  const [styleId,formId]=useAddress(2);const [payload,setPayload]=useState<any>(null),[error,setError]=useState(''),[edit,setEdit]=useState(false);
+  useEffect(()=>{if(styleId&&formId){api(source(styleId,formId)).then(setPayload).catch(e=>setError(e.message));}},[styleId,formId]);
   if(error)return <div className="print-loading">{error}</div>;if(!payload)return <div className="print-loading">Loading company form…</div>;
   const form=payload.form||payload;
   if(!form||!form.type)return <div className="print-loading">Document format not found.</div>;

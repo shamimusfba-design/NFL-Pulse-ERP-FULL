@@ -25,8 +25,8 @@
   /* meaning colours, locked: blue required, green done, red balance, amber in between. The first four are for text, the -fill ones for bars and marks. */
   --nos-required:#2158d6; --nos-done:#15803d; --nos-balance:#cc2424; --nos-mid:#b45309;
   --nos-required-fill:#2563eb; --nos-done-fill:#16a34a; --nos-balance-fill:#dc2626; --nos-mid-fill:#d97706;
-  /* side menu: charcoal of the logo, by day and by night */
-  --side-bg:#23262b; --side-ink:#d3d7de; --side-ink-2:#9aa1ad; --side-line:rgba(255,255,255,.10);
+  /* side menu: deep navy, the same ground as the boards on a TV */
+  --side-bg:#12213d; --side-ink:#d5dceb; --side-ink-2:#93a3c0; --side-line:rgba(255,255,255,.10);
 }
 html[data-theme="dark"]{
   --nos-page:#121417; --nos-card:#1b1e23; --nos-inset:#24282e; --nos-line:#30353d; --nos-line-strong:#4a515c;
@@ -34,7 +34,7 @@ html[data-theme="dark"]{
   --nos-accent:#7ab0ff; --nos-accent-2:#9cc4ff; --nos-on-accent:#0c1526; --nos-tint:rgba(122,176,255,.13); --nos-focus:#7ab0ff;
   --nos-required:#8fbcff; --nos-done:#66d697; --nos-balance:#ff9b9b; --nos-mid:#f7c65b;
   --nos-required-fill:#4f8df5; --nos-done-fill:#2fb463; --nos-balance-fill:#ef5a5a; --nos-mid-fill:#e39a24;
-  --side-bg:#0c0e10;
+  --side-bg:#0b1322;
   --sh-raised:0 4px 12px rgba(0,0,0,.45); --sh-overlay:0 16px 40px rgba(0,0,0,.6);
 }
 
@@ -45,7 +45,7 @@ html[data-theme="dark"]{
 .nos-card-hd > a,.nos-card-hd > button.nos-link{font-size:var(--fs-xs);color:var(--nos-accent);background:none;border:0;cursor:pointer;padding:0;text-decoration:none}
 
 /* ---- KPI: name with its colour, the figure, its unit. .fl-kpi and .nos-kpi are the same card. ---- */
-.fl-kpis,.ts-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-3)}
+.fl-kpis,.ts-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--sp-3)}
 .fl-kpi,.nos-kpi{--c:var(--nos-ink);--f:var(--nos-line-strong);display:flex;flex-wrap:wrap;align-content:flex-start;align-items:baseline;gap:2px 5px;min-width:0;padding:10px 14px 11px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card);color:var(--nos-ink);text-align:left}
 .fl-kpi>span:first-child,.nos-kpi-l{display:flex;align-items:center;gap:7px;flex:1 0 100%;min-width:0;font-size:var(--fs-sm);color:var(--nos-ink-2)}
 .fl-kpi>span:first-child::before,.nos-kpi-l::before{content:"";flex:none;width:8px;height:8px;border-radius:2px;background:var(--f)}

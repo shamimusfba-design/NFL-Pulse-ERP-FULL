@@ -19,7 +19,7 @@ export type IeData = { today: string; from: string; to: string; setting: Setting
 /** A row with its job facts, in the shape that the shared filter reads. */
 export type Joined<T> = T & Filterable & { jobNo: string; buyer: string; styleNo: string; ccd: string | null; merchandiser: string | null; smvOk: boolean };
 export function join<T extends Place & { styleId: string | null; jobText?: string | null }>(rows: T[], jobs: IeData['jobs']): Joined<T>[] {
-  return rows.map((r) => { const j = r.styleId ? jobs[r.styleId] : undefined; return { ...r, lineId: r.key, lineName: r.line, jobNo: j?.jobNo || r.jobText || '', buyer: j?.buyer || '', styleNo: j?.styleNo || '', ccd: j?.ccd || null, merchandiser: j?.merchandiser || null, smvOk: j?.smvOk ?? false }; });
+  return rows.map((r) => { const j = r.styleId ? jobs[r.styleId] : undefined; return { ...r, lineId: r.key, lineName: r.line, jobNo: j?.jobNo || r.jobText || '', buyer: j?.buyer || (r as { buyer?: string | null }).buyer || '', styleNo: j?.styleNo || '', ccd: j?.ccd || null, merchandiser: j?.merchandiser || null, smvOk: j?.smvOk ?? false }; });
 }
 
 const sum = <T,>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0);

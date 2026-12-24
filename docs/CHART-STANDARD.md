@@ -60,13 +60,9 @@ Tag the marks (all defined in `globals.css`):
 ### 3. KPI numbers
 Automatic for any standalone number with font-size ≥ 18px (e.g. `989 <span>Tons</span>`), and when the number sits in one of the known KPI containers (`FxEnhancer.tsx → KPI_SELECTORS`:
 `.ie-kpi-row strong`, `.overview-card-grid strong`, `.summary-metric-grid strong`, `.metric-value`, …).
-For a custom card add `data-fx-count` to the element that holds the number. In React code you can also
-use `<CountUp value={…} />`.
+For a custom card add `data-fx-count` to the element that holds the number.
 
-### 4. Cards / panels
-`<Reveal delay={n}>…</Reveal>` gives a staggered scroll-in. (Existing `.erp-chart-card`, `.metric-card`, `.panel` hover lift stays.)
-
-### 5. CSS-only bar lists
+### 4. CSS-only bar lists
 Use `.hbar-list > .hbar-row > div > i` (as in NPT Management). `FxEnhancer` animates them automatically.
 Any other block can opt in with `data-fx-scope`.
 
@@ -75,10 +71,9 @@ Any other block can opt in with `data-fx-scope`.
 Use `node scripts/check-chart-standard.mjs --strict` in CI to fail instead of warn.
 
 ## Files
-* `apps/web/components/fx/` — `motion.ts`, `useInView.ts`, `FxResponsiveContainer.tsx`, `Reveal.tsx`, `CountUp.tsx`, `FxEnhancer.tsx`
-* `apps/web/app/globals.css` — block "NOS CHART & CARD MOTION STANDARD"
+* `apps/web/components/fx/` — `motion.ts`, `useInView.ts`, `FxResponsiveContainer.tsx`, `FxEnhancer.tsx`
+* `apps/web/components/fx/fx.css`
 * `apps/web/scripts/check-chart-standard.mjs`
 
 ## Not covered (by design)
-Large data tables are never animated. Static HTML modules under `apps/web/public/*/index.html`
-(merchandising, sample-room, yarn-knitting) are separate pages and do not use these components.
+Large data tables are never animated.

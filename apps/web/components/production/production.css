@@ -27,7 +27,7 @@ textarea.fl-input{height:auto;min-height:72px;padding:8px 10px}
 .fl-panel header h2{margin:0;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
 .fl-panel .body{flex:1;overflow-y:auto;padding:var(--sp-4);display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);align-content:start}
 .fl-panel footer{padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--nos-line);display:flex;gap:var(--sp-2);justify-content:flex-end}
-.fl-f{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--fs-xs);color:var(--nos-ink-2)}
+.fl-f{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--fs-xs);color:var(--nos-ink-2)}
 .fl-wide{grid-column:1/-1}
 .fl-hits{border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);max-height:260px;overflow-y:auto}
 .fl-hits button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--nos-line);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);padding:8px 10px;cursor:pointer}
@@ -48,3 +48,5 @@ textarea.fl-input{height:auto;min-height:72px;padding:8px 10px}
 
 /* An entry panel opened from a board stands above its full screen. */
 html.tv-is-full .fl-back{z-index:9100}
+.fl-unsaved{margin-right:auto;align-self:center;font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--nos-balance)}
+.fl-panel .fl-f:has(>:is(input,select,textarea):required)::after{content:"*";position:absolute;top:0;right:2px;color:var(--nos-balance);font-size:13px;line-height:1}

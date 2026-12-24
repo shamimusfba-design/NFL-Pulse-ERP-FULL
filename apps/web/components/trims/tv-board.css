@@ -51,7 +51,7 @@ html:not([data-theme="dark"]) .tv-board:not(.is-full):not(.is-wall){--tv-w:20 28
 .tv-board .flt{border-color:var(--tv-line);background:var(--tv-pop);color:var(--tv-ink);font-size:14px}
 .tv-board .flt.is-on{border-color:var(--tv-lit);background:var(--tv-pop);color:var(--tv-lit)}
 .tv-board .flt :is(.flt-btn,.flt-x){padding-top:0;padding-bottom:0;border-radius:6px;background:none;color:inherit;font-weight:600}
-.tv-filter button{display:grid;place-items:center;padding:6px 8px;border:0;border-radius:6px;background:rgb(var(--tv-w)/.12);color:var(--tv-ink);cursor:pointer}
+.tv-filter button:not(.flt-btn,.flt-x){display:grid;place-items:center;padding:6px 8px;border:0;border-radius:6px;background:rgb(var(--tv-w)/.12);color:var(--tv-ink);cursor:pointer}
 .tv-shelf.is-lit.is-unsure{border:1px dashed var(--tv-lit);background:rgba(255,228,92,.16);color:var(--tv-lit)}
 .tv-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--tv-ink-2)}
 .tv-legend span{display:flex;align-items:center;gap:6px}

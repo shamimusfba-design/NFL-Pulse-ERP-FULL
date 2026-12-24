@@ -149,7 +149,9 @@ export default function SewingPlanningPage(){
  function jobsForLine(line:LineMaster){return jobsByLine.get(line.id)||[]}
  // A filter for jobs leaves only the lines that have such a job in these days.
  const jobFilter=buyer!=='ALL'||risk!=='ALL'||planStatus!=='ALL'||itemCategory!=='ALL'||!!week||!!mr||!!query.trim();
- const shownLines=jobFilter?visibleLines.filter(l=>jobsForLine(l).some(isVisible)):visibleLines;
+ const floorOf=(l:any)=>`${masterFactory(l)}|${l.floor.code}`,plannedFloors=new Set(visibleLines.filter(l=>jobsForLine(l).length).map(floorOf));
+ // Floors with a plan come first: an empty floor on top would hide the plan below the screen.
+ const shownLines=jobFilter?visibleLines.filter(l=>jobsForLine(l).some(isVisible)):[...visibleLines.filter(l=>plannedFloors.has(floorOf(l))),...visibleLines.filter(l=>!plannedFloors.has(floorOf(l)))];
  function isFirstFloorLine(line:LineMaster,index:number){return index===0||floorKey(shownLines[index-1])!==floorKey(line)}
  function isVisible(r:any){const s=d(r.ganttPlan?.startDate),f=d(r.ganttPlan?.finishDate);if(!s||!f)return false;return f>=wStart&&s<=addDays(wStart,windowDays-1)}
  function barStyle(r:any){const s=d(r.ganttPlan.startDate)!,f=d(r.ganttPlan.finishDate)!;const startIndex=daysBetween(wStart,s);const endIndex=daysBetween(wStart,f);const visibleStart=Math.max(0,startIndex);const visibleEnd=Math.min(windowDays-1,endIndex);const left=visibleStart*DAY_W;const width=Math.max(DAY_W,(visibleEnd-visibleStart+1)*DAY_W);return{left:`${left}px`,width:`${width}px`}}

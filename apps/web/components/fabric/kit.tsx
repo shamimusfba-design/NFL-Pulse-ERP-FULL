@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { Alert, Badge, Button, FilterSelect } from '../ui';
+import { Alert, Badge, Button, FilterSelect, useUnsaved } from '../ui';
 import '../production/production.css';
 import './fabric.css';
 
@@ -48,7 +48,7 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
+  const { leave, watch, ask } = useUnsaved(onClose, !!onSave);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!onSave || busy) return;
@@ -56,11 +56,11 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
     try { await onSave(); } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
   }
   return (
-    <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="fl-panel" onSubmit={submit} role="dialog" aria-modal="true" aria-label={title}>
-        <header><h2>{title}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
+    <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && leave()}>
+      <form className="fl-panel" onSubmit={submit} {...watch} role="dialog" aria-modal="true" aria-label={title}>
+        <header><h2>{title}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={leave}>✕</Button></header>
         <div className="body">{children}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}</div>
-        <footer>{extra}<span style={{ flex: 1 }} /><Button type="button" onClick={onClose}>Close</Button>{onSave && <Button type="submit" variant={tone} disabled={busy || disabled}>{busy ? 'Saving…' : saveLabel}</Button>}</footer>
+        <footer>{ask || <>{extra}<span style={{ flex: 1 }} /><Button type="button" onClick={leave}>Close</Button>{onSave && <Button type="submit" variant={tone} disabled={busy || disabled}>{busy ? 'Saving…' : saveLabel}</Button>}</>}</footer>
       </form>
     </div>
   );
@@ -126,7 +126,7 @@ export function LinePicker<T>({ rows, value, onPick, text, sub, id, label = 'Job
   for (const r of rows) { const t = `${text(r)} ${sub(r)}`.toLowerCase(); if (words.every((w) => t.includes(w))) hits.push(r); if (hits.length === 40) break; }
   return (
     <div className="fl-f fl-wide">{label}
-      <input className="fl-input" autoFocus aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" />
+      <input type="search" className="fl-input" autoFocus aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" />
       <div className="fl-hits">{hits.map((r) => <button type="button" key={id(r)} onClick={() => onPick(r)}><b>{text(r)}</b><span>{sub(r)}</span></button>)}{!hits.length && <button type="button" disabled>Nothing found</button>}</div>
     </div>
   );

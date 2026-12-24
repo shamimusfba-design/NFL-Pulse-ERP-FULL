@@ -1,8 +1,8 @@
 /* Sign in. Same colours, inputs and buttons as inside. */
 .login{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(420px,1fr);min-height:100vh;min-height:100dvh;background:var(--nos-card);color:var(--nos-ink)}
-.login-side{display:flex;align-items:flex-end;padding:48px;background:#23262b url(/branding/factory-login-clean.jpg) 70% 50%/cover no-repeat;color:#fff}
-.login-side div{padding:22px 26px;border-radius:var(--r-lg);background:rgba(24,27,31,.86)}
-.login-side :is(h1,p){margin:0} .login-side h1{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.2} .login-side p{margin-top:6px;font-size:16px;color:#d3d7de}
+.login-side{display:flex;align-items:flex-end;padding:48px;background:#12213d url(/branding/factory-login-clean.jpg) 70% 50%/cover no-repeat;color:#fff}
+.login-side div{padding:22px 26px;border-radius:var(--r-lg);background:rgba(18,33,61,.88)}
+.login-side :is(h1,p){margin:0} .login-side h1{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.2} .login-side p{margin-top:6px;font-size:16px;color:#d5dceb}
 .login-main{display:grid;place-items:center;padding:32px 24px}
 .login-form{display:grid;gap:18px;width:min(360px,100%)}
 .login-form h2{margin:0 0 4px;font-size:26px;font-weight:600;letter-spacing:-.02em}

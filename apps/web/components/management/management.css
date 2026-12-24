@@ -1,5 +1,5 @@
 .mg-seq{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--sp-3)}
-.mg-seq a{display:block;text-decoration:none;color:var(--nos-ink);background:var(--nos-card);border:1px solid var(--nos-line);border-left:4px solid var(--fl-c,var(--nos-line-strong));border-radius:var(--r-md);padding:10px 12px;min-width:0}
+.mg-seq a{display:block;text-decoration:none;color:var(--nos-ink);background:var(--nos-card);border:1px solid var(--nos-line);border-radius:var(--r-md);padding:10px 12px;min-width:0}
 .mg-seq a:hover{background:var(--nos-inset)}
 .mg-seq span{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)} .mg-seq strong{font-size:var(--fs-xl,20px);font-variant-numeric:tabular-nums} .mg-seq small{font-size:var(--fs-xs);color:var(--nos-ink-3);margin-left:4px}
 .mg-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-3)}

@@ -1,11 +1,11 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { api, refreshSession } from '../lib/api';
 import { sectionOf } from '../lib/navigation';
+import useAddress from '../lib/useAddress';
 import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
-import GlobalStickyScrollbar from './GlobalStickyScrollbar';
 import { PageNameContext } from './PagePath';
 import { PagePrintHead } from './print/PagePrint';
 import CommandPalette from './shell/CommandPalette';
@@ -80,11 +80,13 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     return () => { on = false; };
   }, [pathname]);
 
+  // The last known user first, so the menu does not jump when the server answers.
+  useLayoutEffect(() => { setUser(readStore('nfl_user', null)); }, []);
   useEffect(() => {
     api('/auth/me').then((data: any) => {
       if (data?.user) {
         if (data.user.roles?.includes('BUYER')) { window.location.replace('/buyer'); return; } // the server refuses a buyer everything else
-        setUser(data.user);
+        setUser((u) => (u && String(u.roles) === String(data.user.roles) ? { ...data.user, roles: u.roles } : data.user));
         // Pages read the role from storage: keep it equal to the server's.
         try {
           localStorage.setItem('nos-active-persona-id', data.user.id);
@@ -98,22 +100,21 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     return () => clearInterval(timer);
   }, []);
 
-  const section = useMemo(() => sectionOf(pathname), [pathname]);
+  const section = useMemo(() => sectionOf(pathname), [pathname]), [lastPart] = useAddress(1);
   // Header: company › section, then the page name. The section is left out where it would only repeat the page name.
   const header = useMemo((): { section: { name: string; href?: string } | null; page: string } => {
-    if (pathname.startsWith('/jobs/')) return { section: { name: 'Job 360', href: '/jobs' }, page: `Job ${decodeURIComponent(pathname.slice('/jobs/'.length))}` };
+    if (pathname.startsWith('/jobs/')) return { section: { name: 'Job 360', href: '/jobs' }, page: `Job ${lastPart || ''}` };
     const page = pageName ?? section?.pages?.find((x) => x.href === pathname)?.name ?? title;
     const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
     return { section: section && plain(section.name) !== plain(page) ? { name: section.name } : null, page };
-  }, [pathname, section, pageName, title]);
+  }, [pathname, section, pageName, title, lastPart]);
 
   useEffect(() => { rememberPage({ href: pathname, name: header.page }); }, [pathname, header.page]);
 
   return (
     <div className={`shell ${narrow ? 'is-narrow' : ''} ${drawer ? 'is-drawer' : ''}`}>
-      <GlobalStickyScrollbar />
       {drawer && <div className="side-back" onClick={() => setDrawer(false)} aria-hidden="true" />}
-      <Sidebar path={pathname} section={section} tasks={tasks} narrow={narrow && !drawer} />
+      <Sidebar path={pathname} section={section} roles={user?.roles} tasks={tasks} narrow={narrow && !drawer} />
       <main className="main">
         <PagePrintHead title={[header.section?.name, header.page].filter(Boolean).join(': ')} />
         <Topbar section={header.section} page={header.page} path={pathname} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />

@@ -55,19 +55,18 @@ export default function TableExportEnhancer() {
 
         const toolbar = document.createElement('div');
         toolbar.setAttribute('data-table-export-toolbar', 'true');
-        toolbar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;align-items:center;margin:6px 0;padding:2px 0;flex-wrap:wrap;';
+        toolbar.className = 'nos-dg-bar';
         const exportButton = document.createElement('button');
         exportButton.type = 'button';
-        exportButton.textContent = '⬇ Export CSV / Excel';
-        exportButton.title = 'Export this table to a CSV file compatible with Excel';
-        exportButton.style.cssText = 'border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;';
+        exportButton.textContent = 'Excel';
+        exportButton.className = 'nos-dg-tool';
         exportButton.addEventListener('click', () => exportTable(table));
         const count = document.createElement('span');
         count.textContent = table.tBodies.length
           ? table.tBodies[0].rows.length.toLocaleString() + ' rows'
           : Math.max(0, table.rows.length - 1).toLocaleString() + ' rows';
-        count.style.cssText = 'font-size:11px;color:#64748b;';
-        toolbar.append(exportButton, count);
+        count.style.cssText = 'margin-right:auto;font-size:var(--fs-sm);color:var(--nos-ink-2)';
+        toolbar.append(count, exportButton);
         table.parentElement?.insertBefore(toolbar, table);
       });
     };

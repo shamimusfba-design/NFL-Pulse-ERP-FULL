@@ -126,6 +126,28 @@ export function sectionOf(path: string): NavSection | null {
 }
 export const groupOf = (section: NavSection | null) => NAV_GROUPS.find((g) => section && g.sections.includes(section)) || null;
 
+/** The sections a role works in every day. A role that is not here (administrator, management) gets the full menu open. */
+const ROLE_SECTIONS: Record<string, string[]> = {
+  MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'trims'], MERCH_BOTH: ['merchandising', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'sample-room', 'trims'],
+  SAMPLE: ['sample-room'], CAD: ['cad'], PLANNING: ['central-planning'],
+  YARN_MANAGEMENT: ['yarn-knitting'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing'],
+  KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['yarn-knitting', 'fabric-quality'],
+  GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['fabric-quality', 'dyeing'],
+  FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
+  SEWING: ['sewing'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality'], IE: ['ie'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it'],
+};
+const SEES_USERS = ['ADMIN', 'MANAGEMENT', 'PLANNING', 'IE', 'MERCH_HEAD'];
+
+/** The menu of a user: the own department first. Nothing is taken away but the page that only some roles may open; the server guards every save. */
+export function menuFor(roles?: string[]): NavGroup[] {
+  if (!roles?.length || roles.includes('ADMIN')) return NAV_GROUPS;
+  const mine = new Set(roles.flatMap((r) => ROLE_SECTIONS[r] || [])), full = roles.includes('MANAGEMENT') || !mine.size;
+  const groups = NAV_GROUPS.map((g) => ({ ...g, sections: g.sections.filter((s) => (full || !mine.has(s.id)) && (s.id !== 'admin-access' || roles.some((r) => SEES_USERS.includes(r)))) }));
+  if (full) return groups;
+  const [overview, ...rest] = groups;
+  return [overview, { id: 'mine', name: 'My department', sections: SECTIONS.filter((s) => mine.has(s.id)) }, ...rest.filter((g) => g.sections.length)];
+}
+
 /** Every page once, for the search box. */
 export const ALL_PAGES: (NavPage & { section: string })[] = (() => {
   const seen = new Map<string, NavPage & { section: string }>();

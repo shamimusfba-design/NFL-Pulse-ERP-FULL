@@ -36,7 +36,7 @@ function Board() {
   const total = (d: KpiMetricDefinition) => { const v = MONTHS.flatMap((_, i) => { const c = cells.get(d, i + 1); return c ? [c.value] : []; }); return v.length ? v.reduce((a, x) => a + x, 0) / (SUM.has(d.unit) && !/productivity/i.test(d.particular) ? 1 : v.length) : null; };
   return (
     <div className="fl-page">
-      <Tools><PickList aria-label="Year" value={String(year)} onText={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map(String)} /><div className="fl-seg" style={{ flexWrap: 'wrap' }}><button type="button" aria-pressed={!section} onClick={() => setSection('')}>All</button>{KPI_DEPARTMENTS.map((d) => <button type="button" key={d} aria-pressed={section === d} onClick={() => setSection(d)}>{d}</button>)}</div></Tools>
+      <Tools><PickList aria-label="Year" value={String(year)} onText={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map(String)} /><div className="fl-seg"><button type="button" aria-pressed={!section} onClick={() => setSection('')}>All</button>{KPI_DEPARTMENTS.map((d) => <button type="button" key={d} aria-pressed={section === d} onClick={() => setSection(d)}>{d}</button>)}</div></Tools>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={10} /> : <div className="ie-scroll"><table className="ie-kpi">
         <thead><tr><th>KPI</th><th>Target</th>{MONTHS.map((m) => <th key={m}>{m[0].toUpperCase() + m.slice(1)}</th>)}<th>Year</th></tr></thead>

@@ -2,8 +2,8 @@
 
 import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { groupOf, NAV_GROUPS, NavSection } from '../../lib/navigation';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { menuFor, NavSection } from '../../lib/navigation';
 import { COMPANY } from '../PagePath';
 import { SECTION_ICON } from './icons';
 import { readStore, writeStore } from './store';
@@ -12,11 +12,14 @@ const CLOSED = 'nos-menu-closed';
 /** Every page draws its own menu, so the place of its scroll is kept here. */
 let scrolled = 0;
 
-export default function Sidebar({ path, section, tasks, narrow }: { path: string; section: NavSection | null; tasks: number; narrow: boolean }) {
-  const [closed, setClosed] = useState<string[]>([]);
+export default function Sidebar({ path, section, roles, tasks, narrow }: { path: string; section: NavSection | null; roles?: string[]; tasks: number; narrow: boolean }) {
+  const groups = useMemo(() => menuFor(roles), [roles]);
+  /** null: the user has not opened or closed a group yet. Then a department's user finds only the own one open. */
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const closed = useMemo(() => chosen ?? (groups.some((g) => g.id === 'mine') ? groups.slice(2).map((g) => g.id) : []), [chosen, groups]);
   const list = useRef<HTMLElement>(null);
-  const own = groupOf(section)?.id;
-  useEffect(() => { setClosed(readStore<string[]>(CLOSED, [])); }, []);
+  const own = groups.find((g) => section && g.sections.includes(section))?.id;
+  useEffect(() => { setChosen(readStore<string[] | null>(CLOSED, null)); }, []);
   useLayoutEffect(() => {
     const el = list.current; if (!el) return;
     el.scrollTop = scrolled;
@@ -24,13 +27,13 @@ export default function Sidebar({ path, section, tasks, narrow }: { path: string
     const top = here.offsetTop - el.offsetTop;
     if (top < el.scrollTop || top + here.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = top - el.clientHeight / 2;
   }, [path, closed]);
-  const toggle = (id: string) => setClosed((c) => { const next = c.includes(id) ? c.filter((x) => x !== id) : [...c, id]; writeStore(CLOSED, next); return next; });
+  const toggle = (id: string) => { const next = closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id]; writeStore(CLOSED, next); setChosen(next); };
 
   return (
     <aside className="sidebar">
       <Link className="side-brand" href="/" title={COMPANY}><i aria-hidden /><span><b>{COMPANY}</b><small>NFL Pulse ERP</small></span></Link>
       <nav ref={list} aria-label="Main menu" onScroll={(e) => { scrolled = e.currentTarget.scrollTop; }}>
-        {NAV_GROUPS.map((g) => {
+        {groups.map((g) => {
           const open = narrow || g.id === own || !closed.includes(g.id);
           return (
             <section key={g.id}>

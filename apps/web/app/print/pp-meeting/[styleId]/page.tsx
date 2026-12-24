@@ -1,5 +1,5 @@
 'use client';
-import { useParams } from 'next/navigation';
+import useAddress from '../../../../lib/useAddress';
 import React, { useEffect, useState } from 'react';
 import type { TechJob } from '../../../../components/technical/TechPanel';
 import PrintHead from '../../../../components/print/PrintHead';
@@ -10,8 +10,8 @@ import { fmtDate, fmtNum } from '../../../../lib/format';
 
 /** Size set report and PP meeting of one job on paper, for the signatures. */
 export default function PpMeetingPrint() {
-  const { styleId } = useParams<{ styleId: string }>(), [j, setJ] = useState<TechJob | null>(null), [error, setError] = useState('');
-  useEffect(() => { api(`/technical/jobs/${styleId}`).then(setJ).catch((e) => setError(e.message)); }, [styleId]);
+  const [styleId] = useAddress(1), [j, setJ] = useState<TechJob | null>(null), [error, setError] = useState('');
+  useEffect(() => { if (styleId) api(`/technical/jobs/${styleId}`).then(setJ).catch((e) => setError(e.message)); }, [styleId]);
   if (!j) return <div className="print-loading">{error || 'Loading document…'}</div>;
   const m = j.size.measure, sizes = [...new Set(m.flatMap((x) => Object.keys(x.spec)))], bad = (x: (typeof m)[number], s: string) => x.got[s] > 0 && x.spec[s] > 0 && Math.abs(x.got[s] - x.spec[s]) > x.tol + 1e-9;
   return (

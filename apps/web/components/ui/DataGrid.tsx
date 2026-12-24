@@ -10,7 +10,7 @@
  * The page keeps ONE vertical scroll: the grid never puts the table in its own
  * scroll box, so rows are never half cut and no empty space is left underneath.
  */
-import { Bookmark, ChevronDown, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
+import { Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -83,7 +83,7 @@ export type DataGridProps<T> = {
 
 type ColFilter = { picked: Set<string> };
 type SortState = { key: string; dir: 'asc' | 'desc' } | null;
-type SavedView = { name: string; filters: Record<string, string[]>; sort: SortState; groupBy: string | null; hidden: string[]; density: 'compact' | 'comfortable' };
+type SavedView = { name: string; filters: Record<string, string[]>; sort: SortState; groupBy: string | null; hidden: string[]; density: 'compact' | 'comfortable'; order?: string[] };
 
 const txt = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
 const num = (v: unknown): number => {
@@ -91,6 +91,8 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 const DEFAULT_COL_W = 130;
+/** A job number and a buyer's name are read whole on every page. */
+const MIN_W: Record<string, number> = { job: 112, jobNo: 112, buyer: 128 };
 const WINDOW_FROM = 150;   // below this, draw every row
 const OVERSCAN = 12;       // rows kept ready above and below the screen
 /** 42480 → "42,480"; 3.5942 → "3.59". Text and codes stay as they are. */
@@ -112,6 +114,8 @@ export function DataGrid<T>({
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(columns.filter(c => c.hiddenByDefault).map(c => c.key)));
   const [density, setDensity] = useState<'compact' | 'comfortable'>('comfortable');
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [order, setOrder] = useState<string[]>([]);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -151,6 +155,8 @@ export function DataGrid<T>({
         if (Array.isArray(s.hidden)) setHidden(new Set(s.hidden));
         if (s.density) setDensity(s.density);
         if (Array.isArray(s.views)) setViews(s.views);
+        if (s.widths) setWidths(s.widths);
+        if (Array.isArray(s.order)) setOrder(s.order);
       }
     } catch { /* first run */ }
   }, [storageKey]);
@@ -164,7 +170,19 @@ export function DataGrid<T>({
     } catch { /* storage off */ }
   }, [storageKey]);
 
-  const visibleCols = useMemo(() => columns.filter(c => !hidden.has(c.key)), [columns, hidden]);
+  // The frozen columns (Buyer, Job) keep their place; the others stand in the user's own order, new ones at the end.
+  const ordered = useMemo(() => {
+    if (!order.length) return columns;
+    const at = new Map(order.map((k, i) => [k, i])), rest = columns.slice(frozenColumns);
+    return [...columns.slice(0, frozenColumns), ...rest.map((c, i) => ({ c, i: at.get(c.key) ?? 1000 + i })).sort((a, b) => a.i - b.i).map(x => x.c)];
+  }, [columns, order, frozenColumns]);
+  const visibleCols = useMemo(() => ordered.filter(c => !hidden.has(c.key)), [ordered, hidden]);
+  const move = (key: string, by: -1 | 1) => {
+    const keys = ordered.slice(frozenColumns).map(c => c.key), i = keys.indexOf(key), j = i + by;
+    if (i < 0 || j < 0 || j >= keys.length) return;
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    setOrder(keys); persist({ order: keys });
+  };
   const valueOf = useCallback((c: GridColumn<T>, r: T) => (c.value ? c.value(r) : (r as Record<string, unknown>)[c.key]), []);
 
   /* ---- filtering: a column's own options are counted on the rows the OTHER filters leave ---- */
@@ -287,7 +305,18 @@ export function DataGrid<T>({
   }, []);
 
   /* ---- widths (a header is never cut) and the left offset of frozen columns ---- */
-  const colW = useCallback((c: GridColumn<T>) => Math.max(c.width ?? DEFAULT_COL_W, Math.round(c.header.length * 7.4) + (c.filterable === false ? 22 : 40)), []);
+  const colW = useCallback((c: GridColumn<T>) => widths[c.key] ?? Math.max(c.width ?? DEFAULT_COL_W, Math.round(c.header.length * 7.8) + (c.filterable === false ? 24 : 50), MIN_W[c.key] ?? 0, c.total ? 100 + (c.unit?.length ?? 0) * 8 : 0), [widths]);
+  /** Drag the right edge of a header; a double click gives the column its own width back. */
+  const startResize = (e: React.PointerEvent<HTMLElement>, c: GridColumn<T>) => {
+    e.preventDefault(); e.stopPropagation();
+    const grip = e.currentTarget, from = e.clientX, start = colW(c);
+    let next = widths;
+    grip.setPointerCapture(e.pointerId);
+    const onMove = (ev: PointerEvent) => { next = { ...widths, [c.key]: Math.round(Math.min(640, Math.max(56, start + ev.clientX - from))) }; setWidths(next); };
+    const done = () => { grip.removeEventListener('pointermove', onMove); grip.removeEventListener('pointerup', done); grip.removeEventListener('pointercancel', done); if (next !== widths) persist({ widths: next }); };
+    grip.addEventListener('pointermove', onMove); grip.addEventListener('pointerup', done); grip.addEventListener('pointercancel', done);
+  };
+  const ownWidth = (key: string) => { const { [key]: _gone, ...rest } = widths; setWidths(rest); persist({ widths: rest }); };
   const leftOffsets = useMemo(() => {
     const offs: number[] = []; let acc = selectable ? 36 : 0;
     visibleCols.forEach((c, i) => { offs[i] = acc; if (i < frozenColumns) acc += colW(c); });
@@ -314,14 +343,14 @@ export function DataGrid<T>({
     const v: SavedView = {
       name,
       filters: Object.fromEntries(Object.entries(filters).filter(([, f]) => f.picked.size).map(([k, f]) => [k, [...f.picked]])),
-      sort, groupBy, hidden: [...hidden], density,
+      sort, groupBy, hidden: [...hidden], density, order,
     };
     const next = [...views.filter(x => x.name !== name), v];
     setViews(next); persist({ views: next });
   };
   const applyView = (v: SavedView) => {
     setFilters(Object.fromEntries(Object.entries(v.filters).map(([k, vals]) => [k, { picked: new Set(vals) }])));
-    setSort(v.sort); setGroupBy(v.groupBy); setHidden(new Set(v.hidden)); setDensity(v.density);
+    setSort(v.sort); setGroupBy(v.groupBy); setHidden(new Set(v.hidden)); setDensity(v.density); if (v.order) setOrder(v.order);
   };
 
   const selectedRows = useMemo(() => sorted.filter(r => selected.has(rowKey(r))), [sorted, selected, rowKey]);
@@ -399,8 +428,9 @@ export function DataGrid<T>({
           <button type="button" className={`nos-dg-tool ${visibleCols.length < columns.length ? 'is-on' : ''}`} aria-expanded={openMenu === '__cols'} title="Choose columns" aria-label="Choose columns" onClick={() => setOpenMenu(openMenu === '__cols' ? null : '__cols')}><Columns3 size={16} aria-hidden /><span>Columns</span></button>
           {openMenu === '__cols' && (
             <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
-              {columns.map(c => (
-                <label key={c.key} className="nos-dg-opt">
+              {ordered.map((c, i) => (
+                <div key={c.key} className="nos-dg-opt is-col">
+                 <label>
                   <input
                     type="checkbox"
                     checked={!hidden.has(c.key)}
@@ -411,9 +441,16 @@ export function DataGrid<T>({
                     }}
                   />
                   <span>{c.header}</span>
-                </label>
+                 </label>
+                 {i >= frozenColumns && <>
+                  <button type="button" className="nos-dg-x" aria-label={`Move ${c.header} left`} title="Move left" disabled={i === frozenColumns} onClick={() => move(c.key, -1)}><ChevronUp size={15} aria-hidden /></button>
+                  <button type="button" className="nos-dg-x" aria-label={`Move ${c.header} right`} title="Move right" disabled={i === ordered.length - 1} onClick={() => move(c.key, 1)}><ChevronDown size={15} aria-hidden /></button>
+                 </>}
+                </div>
               ))}
-            </div></div>
+            </div>
+            {(order.length > 0 || hidden.size > 0 || Object.keys(widths).length > 0) && <button type="button" className="nos-dg-linkbtn nos-dg-reset" onClick={() => { const h = columns.filter(c => c.hiddenByDefault).map(c => c.key); setOrder([]); setWidths({}); setHidden(new Set(h)); persist({ order: [], widths: {}, hidden: h }); }}>Reset columns</button>}
+            </div>
           )}
         </div>
         <button type="button" className="nos-dg-tool" title={density === 'compact' ? 'Taller rows' : 'Shorter rows'} aria-label={density === 'compact' ? 'Taller rows' : 'Shorter rows'} onClick={() => { const d = density === 'compact' ? 'comfortable' : 'compact'; setDensity(d); persist({ density: d }); }}>{density === 'compact' ? <Rows3 size={16} aria-hidden /> : <Rows4 size={16} aria-hidden />}</button>
@@ -467,7 +504,7 @@ export function DataGrid<T>({
       )}
 
       {/* the table: page keeps one vertical scroll; only sideways scrolls here */}
-      <div className={`nos-dg-scroller ${density}`} ref={scrollerRef} onScroll={syncFromTable} style={{ height: scrollerH ? Math.min(scrollerH, Math.max(120, ((groupBy ? sorted.length : lines.length) + (hasTotals ? 2 : 1)) * rowH + 48)) : undefined, maxHeight: scrollerH }}>
+      <div className={`nos-dg-scroller ${density}`} ref={scrollerRef} onScroll={syncFromTable} style={{ height: scrollerH ? Math.min(scrollerH, Math.max(sorted.length ? 0 : 140, ((groupBy ? sorted.length : lines.length) + (hasTotals ? 2 : 1)) * rowH + 6)) : undefined, maxHeight: scrollerH }}>
         <table className="nos-dg-table" style={{ width: totalW, minWidth: '100%' }}>
           <colgroup>
             {selectable && <col style={{ width: 36 }} />}
@@ -515,6 +552,7 @@ export function DataGrid<T>({
                         </button>
                       )}
                     </span>
+                    <i className="nos-dg-grip" aria-hidden title="Drag to resize" onPointerDown={e => startResize(e, c)} onDoubleClick={() => ownWidth(c.key)} />
                     {openMenu === c.key && anchor && (
                       <ColumnFilterMenu
                         anchor={anchor}
@@ -545,7 +583,7 @@ export function DataGrid<T>({
 
             {!loading && sorted.length === 0 && (
               <tr><td colSpan={visibleCols.length + (selectable ? 1 : 0)}>
-                <div className="nos-empty"><b>{emptyLabel}</b><span>Change or clear the column filters above.</span></div>
+                <div className="nos-empty"><b>{emptyLabel}</b>{activeChips.length > 0 && <span>Change or clear the column filters above.</span>}</div>
               </td></tr>
             )}
 
