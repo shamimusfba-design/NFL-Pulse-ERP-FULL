@@ -191,6 +191,17 @@ model Buyer {
   users     UserBuyer[]
 }
 
+/// The buyers whose orders a buyer login may read.
+model UserBuyer {
+  userId  String
+  buyerId String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buyer   Buyer  @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, buyerId])
+  @@index([buyerId])
+}
+
 model Order {
   id             String       @id @default(cuid())
   jobNo          String       @unique
@@ -1942,15 +1953,4 @@ model TrimsMovement {
   @@index([revision, sortNo])
   @@index([jobId, itemId])
   @@index([day])
-}
-
-/// The buyers whose orders a buyer login may read.
-model UserBuyer {
-  userId  String
-  buyerId String
-  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  buyer   Buyer  @relation(fields: [buyerId], references: [id], onDelete: Cascade)
-
-  @@id([userId, buyerId])
-  @@index([buyerId])
 }
