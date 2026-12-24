@@ -17,7 +17,7 @@ function Lines({ lines, onItem }: { lines: ShelfLine[]; onItem: OpenItem }) {
         <li key={`${l.jobId}|${l.item.id}`}>
           <button type="button" className="ts-link" onClick={() => onItem(l.jobId, l.item.id)}>{l.jobNo}</button>
           <span>{l.item.itemName}</span>
-          {l.inStock > 0 ? <b className="is-done">{fmtNum(l.inStock)} {l.item.unit}</b> : <b className="is-mid">Due</b>}
+          {l.inStock > 0 ? <b className="is-done">{fmtNum(l.inStock)} {l.item.unit}</b> : l.item.receivedQty > 0 ? <b>Issued</b> : <b className="is-mid">Due</b>}
         </li>
       ))}
     </ul>

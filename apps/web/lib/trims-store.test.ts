@@ -6,7 +6,7 @@ import { normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser'
 import {
   allocateJobs, applyIssue, applyReceive, buildShelfContents, countStock, defaultRacks, editRack, findJob, formFromJob, groupJobs,
   inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, mergeJobs, migrateV13Jobs, moveSurplus, personName,
-  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, type TrimsItem, type TrimsJob,
+  matchesSearch, returnToSupplier, shelfKey, surplusLines, tickerLines, tnaState, validateJobForm, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
 const all = workbook.jobs as TrimsJob[];
@@ -232,4 +232,12 @@ test('the layout is the tracking board: 40 racks of 18 shelves, and older data m
 test('gum tape goes to the buyer\'s own shelf first, else to the gum tape rack', () => {
   const place = (buyer: string) => allocateJobs([job([item({ itemName: 'Gum Tape' })], { buyer })], defaultRacks())[0].items[0].rackNo;
   assert.deepEqual([place('NEW LOOK'), place('OVS')], ['RACK-01B', 'RACK-15B']);
+});
+
+test('a job whose number is corrected keeps its movements and gate passes', () => {
+  const first = applyIssue(job([item({ receivedQty: 100 })], { id: 'J1', jobNo: '99001' }), { i1: 40 }, { line: 'L-05', receivedBy: '' });
+  const other = { ...first.movements[0], id: 'old', jobId: undefined, ref: '' };
+  const data = withPresentJobs({ jobs: [{ ...first.job, jobNo: '99005', buyer: 'ONLY' }], racks: [], gatePasses: [first.pass!], movements: [...first.movements, other] });
+  assert.deepEqual([data.movements[0].jobNo, data.movements[0].buyer, data.gatePasses[0].jobNo, data.gatePasses[0].no], ['99005', 'ONLY', '99005', first.pass!.no]);
+  assert.equal(data.movements[1].jobNo, '99001'); // an old entry without a job id stays as written
 });

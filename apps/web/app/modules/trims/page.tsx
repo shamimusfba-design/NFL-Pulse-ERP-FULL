@@ -20,7 +20,7 @@ import TrimsTvBoard from '../../../components/trims/TrimsTvBoard';
 import StartStore from '../../../components/trims/StartStore';
 import { useTrimsStore } from '../../../components/trims/useTrimsStore';
 import { fmtNum } from '../../../lib/format';
-import { buildShelfContents, findJob, localDay, matchesSearch, personName } from '../../../lib/trims-store';
+import { buildShelfContents, findJob, localDay, matchesSearch, personName, withPresentJobs } from '../../../lib/trims-store';
 import '../../../components/trims/trims.css';
 
 const TABS = [
@@ -50,7 +50,8 @@ export default function TrimsStorePage() {
 
 function TrimsStoreScreen() {
   const toast = useToast();
-  const { data, state, staleSince, canWrite, update } = useTrimsStore((message) => toast.show(message, 'err'));
+  const { data: stored, state, staleSince, canWrite, update } = useTrimsStore((message) => toast.show(message, 'err'));
+  const data = useMemo(() => stored && withPresentJobs(stored), [stored]);
   const [tab, setTab] = useState<Tab>('DASHBOARD');
   const [search, setSearch] = useState('');
   const [buyer, setBuyer] = useState('');
@@ -108,7 +109,7 @@ function TrimsStoreScreen() {
 
   const backup = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(stored)], { type: 'application/json' }));
     a.download = `trims-store-${today}.json`;
     a.click();
     URL.revokeObjectURL(a.href);

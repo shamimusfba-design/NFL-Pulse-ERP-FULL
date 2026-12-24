@@ -301,6 +301,17 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
   }));
 }
 
+/** Movements and gate passes under the present number and buyer of their job, for when a job was corrected after them. */
+export function withPresentJobs(data: StoreData): StoreData {
+  const byId = new Map(data.jobs.map((j) => [j.id, j]));
+  const passJob = new Map(data.movements.flatMap((m) => (m.type === 'ISSUE' && m.ref && m.jobId ? [[m.ref, m.jobId] as const] : [])));
+  const present = <T extends { jobNo: string; buyer: string }>(line: T, jobId?: string): T => {
+    const job = jobId ? byId.get(jobId) : undefined;
+    return job && (job.jobNo !== line.jobNo || job.buyer !== line.buyer) ? { ...line, jobNo: job.jobNo, buyer: job.buyer } : line;
+  };
+  return { ...data, gatePasses: data.gatePasses.map((g) => present(g, passJob.get(g.no))), movements: data.movements.map((m) => present(m, m.jobId)) };
+}
+
 /** What sits on each shelf right now, keyed by shelfKey(). */
 export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> {
   const map = new Map<string, ShelfContent>();
