@@ -5,10 +5,8 @@ import { group } from './ie';
 import { daysTo } from './merch';
 import { Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
-export const SOON_DAYS = 7;
-/** Practical capacity of the sample room, from the agreed rules. */
-export const STYLES_A_MONTH = 800;
 export const STAGE_ORDER = ['Pattern due', 'Fabric due', 'Trims due', 'Comments due', 'Fabric ok', 'Need cut', 'Ready for sewing', 'Print / Emb out', 'Sewing running', 'Sewing ok', 'Revised'];
 const WAITING = ['Pattern due', 'Fabric due', 'Trims due', 'Comments due'];
 export const isOpen = (r: ScheduleRow) => r.delivery === 'LATE' || r.delivery === 'PENDING' || r.delivery === 'PARTLY';
@@ -18,12 +16,12 @@ export const leftOf = (r: ScheduleRow) => (isOpen(r) ? Math.max(0, r.qty - r.del
 export const readyOf = (r: ScheduleRow) => (isOpen(r) ? Math.max(0, r.sewnQty - r.deliveredQty) : 0);
 
 export type Need = 'late' | 'soon' | 'wait' | 'ready' | 'nodate';
-export const NEED: Record<Need, string> = { late: 'Late', soon: `Due in ${SOON_DAYS} days`, wait: 'Waiting for fabric, trims, pattern or comments', ready: 'Sewn, not delivered', nodate: 'No due date' };
+export const NEED: Record<Need, string> = { late: 'Late', get soon() { return `Due in ${LIMIT.sampleSoon} days`; }, wait: 'Waiting for fabric, trims, pattern or comments', ready: 'Sewn, not delivered', nodate: 'No due date' };
 export const NEEDS = Object.keys(NEED) as Need[];
 export function needs(r: ScheduleRow, need: Need, today: string): boolean {
   if (!isOpen(r)) return false;
   if (need === 'late') return r.delivery === 'LATE';
-  if (need === 'soon') { const d = daysTo(r.dueOn, today); return d !== null && d >= 0 && d <= SOON_DAYS; }
+  if (need === 'soon') { const d = daysTo(r.dueOn, today); return d !== null && d >= 0 && d <= LIMIT.sampleSoon; }
   return need === 'wait' ? WAITING.includes(r.stage) : need === 'ready' ? readyOf(r) > 0 : !r.dueOn;
 }
 export const lineTone = (r: ScheduleRow, today: string): Tone => (!isLive(r) ? '' : !isOpen(r) ? 'done' : r.delivery === 'LATE' ? 'due' : needs(r, 'soon', today) ? 'mid' : '');

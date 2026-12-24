@@ -1,5 +1,6 @@
 /** Figures of the IE floor screens. The server cuts every line-day into jobs; here the pieces are only added up, then divided once. */
 import type { Filterable } from './quality';
+import { LIMIT } from './limits';
 
 export type JobInfo = { jobNo: string; buyer: string; styleNo: string; orderQty: number; ccd: string | null; merchandiser: string | null; smv: number | null; smvOk: boolean; manpower: number | null; efficiency: number | null; machines: number | null };
 type Place = { key: string; line: string; floor: string };
@@ -38,7 +39,7 @@ export function totals(rows: Slice[]) {
 export type Totals = ReturnType<typeof totals>;
 export type Tone = 'done' | 'mid' | 'due' | '';
 /** The line colours of the factory's floor screens: 100% of the target due is green, from 80% amber, below it red. */
-export const toneOf = (achievement: number | null): Tone => (achievement === null ? '' : achievement >= 100 ? 'done' : achievement >= 80 ? 'mid' : 'due');
+export const toneOf = (achievement: number | null): Tone => (achievement === null ? '' : achievement >= LIMIT.lineGreen ? 'done' : achievement >= LIMIT.lineAmber ? 'mid' : 'due');
 export const showPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
 
 type Row = Joined<Slice>;

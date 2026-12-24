@@ -1,12 +1,13 @@
 'use client';
 import React, { useMemo } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { buyerTiles, byShip, daysTo, isComing, isPassed, isShipped, jobTone, MerchRow, Need, NEAR_DAYS, needs, STAGES, stageTiles, trimsOf, valueOf } from '../../lib/merch';
+import { buyerTiles, byShip, daysTo, isComing, isPassed, isShipped, jobTone, MerchRow, Need, needs, STAGES, stageTiles, trimsOf, valueOf } from '../../lib/merch';
 import { QualityFilter, Tone } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { statusText } from '../fabric/kit';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from '../yarnknit/shared';
 import { jobText, TRIMS } from './parts';
+import { LIMIT } from '../../lib/limits';
 
 const money = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e4 ? `$${Math.round(v / 1000)}k` : `$${fmtNum(Math.round(v))}`), pcs = (l: MerchRow[]) => fmtNum(sum(l, (r) => r.qty));
 const big = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : fmtNum(v)), GAP: [Need, string][] = [['size', 'colour/size'], ['fob', 'FOB'], ['mr', 'merchandiser']], gaps = (r: MerchRow, today: string) => GAP.filter(([n]) => needs(r, n, today)).map(([, name]) => name);
@@ -23,9 +24,9 @@ export default function MerchBoard({ rows, today, period, filter, setFilter, fil
   ];
   const line = (r: MerchRow, mid: string, right: string, c: Tone) => <SideLine key={r.styleId} name={jobText(r)} sub={r.styleNo} mid={mid} right={right} color={c} onClick={() => onJob(r)} />, ship = (r: MerchRow) => (r.shipDate ? short(r.shipDate) : 'No date'), t = (r: MerchRow): Tone => (needs(r, 'near', today) ? 'due' : 'mid');
   return (
-    <Board name="Order board" section="Sales & Merchandising" period={period} hint="Job, style, PO or buyer" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'In production'], ['mid', 'Work before production'], ['due', `Ship date in ${NEAR_DAYS} days or passed`]]}
+    <Board name="Order board" section="Sales & Merchandising" period={period} hint="Job, style, PO or buyer" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'In production'], ['mid', 'Work before production'], ['due', `Ship date in ${LIMIT.nearDays} days or passed`]]}
       side={found ? <FoundJobs rows={rows} today={today} need={need} onJob={onJob} /> : <>
-        <SideList title={`Ship in ${NEAR_DAYS} days, not in production`} items={near.map((r) => line(r, `${fmtNum(r.qty)} pcs · ${r.stage}`, `${daysTo(r.shipDate, today)} d`, 'due'))} />
+        <SideList title={`Ship in ${LIMIT.nearDays} days, not in production`} items={near.map((r) => line(r, `${fmtNum(r.qty)} pcs · ${r.stage}`, `${daysTo(r.shipDate, today)} d`, 'due'))} />
         <SideList title="Lab dip to approve" items={dip.map((r) => line(r, r.labDip === 'REJECTED' ? 'Rejected' : r.labDip.includes('/') ? `${r.labDip.replace('_APPROVED', '')} approved` : r.labDip === 'NOT_STARTED' ? 'Not sent' : 'With buyer', ship(r), r.labDip === 'REJECTED' ? 'due' : t(r)))} />
         <SideList title="Trims to order" items={trims.map((r) => line(r, statusText(TRIMS, trimsOf(r)), ship(r), trimsOf(r) === 'SENT_BACK' ? 'due' : t(r)))} />
         <SideList title="Data missing" items={missing.map((r) => line(r, gaps(r, today).join(', '), ship(r), t(r)))} />

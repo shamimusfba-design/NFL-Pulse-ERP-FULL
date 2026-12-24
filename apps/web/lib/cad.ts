@@ -3,6 +3,7 @@ import { group } from './ie';
 import { daysTo } from './merch';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
 export type Marker = { lengthM: number; widthIn: number; pcs: number };
 export type CadPart = { part: string; fabric?: string; comp?: string; gsm?: number; dia?: string; netKgDz?: number; wastePct?: number; consKgDz: number; colors?: string[]; marker?: Marker };
@@ -12,8 +13,6 @@ export type CadRow = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; colors: number; pos: string[]; shipDate: string | null; shipped: number; state: CadState; note: string | null; askedOn: string | null; doneOn: string | null; doneBy: string | null; version: number;
   kgDz: number | null; finishKg: number | null; importedKg: number | null; fabric: string; gsm: number | null; usedKg: number; usedPcs: number; sheet: string | null; sheetKg: number | null; files: number;
 };
-/** Days CAD has for a consumption, days a shipment may be away before a missing consumption is urgent, and how much cutting may use above it. */
-export const CAD_DAYS = 2, SHIP_NEAR = 60, OVER_PCT = 2;
 const num = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; }, r = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
 // ---------- entry: the same formulas as the server, so the screen shows what will be saved ----------
@@ -30,7 +29,7 @@ export const isUsed = (l: Line) => !!(l.part.trim() || num(l.net) || l.fabric.tr
 export const toPart = (l: Line) => ({ part: l.part, fabric: l.fabric, comp: l.comp, gsm: num(l.gsm), dia: l.dia, wastePct: num(l.waste), netKgDz: netOf(l), ...(l.colors.length ? { colors: l.colors } : {}), ...(l.byMarker ? { marker: { lengthM: num(l.lengthM), widthIn: num(l.widthIn), pcs: num(l.pcs) } } : {}) });
 
 // ---------- list ----------
-export const isShipped = (x: CadRow) => x.shipped > 0 && x.shipped >= x.qty * 0.97;
+export const isShipped = (x: CadRow) => x.shipped > 0 && x.shipped >= (x.qty * LIMIT.doneShare) / 100;
 export const isPassed = (x: CadRow, today: string) => !isShipped(x) && !!x.shipDate && x.shipDate < today;
 /** Work lists hold only the styles that still have their shipment in front of them. */
 export const isComing = (x: CadRow, today: string) => !isShipped(x) && !isPassed(x, today);
@@ -40,19 +39,19 @@ export const usedKgDz = (x: CadRow) => (x.usedPcs ? (x.usedKg * 12) / x.usedPcs 
 /** Fabric that cutting used against the consumption, in percent. */
 export const overPct = (x: CadRow) => { const u = usedKgDz(x); return u !== null && x.kgDz ? r((u / x.kgDz - 1) * 100, 1) : null; };
 export type Need = 'todo' | 'recheck' | 'late' | 'none' | 'sheet' | 'over' | 'file';
-export const NEED: Record<Need, string> = { todo: 'To do', recheck: 'Check again', late: `Waiting more than ${CAD_DAYS} days`, none: 'Old job without consumption', sheet: 'Fabric sheet has the old kg', over: `Cutting uses ${OVER_PCT}% more`, file: 'No pattern or marker file' };
+export const NEED: Record<Need, string> = { todo: 'To do', recheck: 'Check again', get late() { return `Waiting more than ${LIMIT.cadDays} days`; }, none: 'Old job without consumption', sheet: 'Fabric sheet has the old kg', get over() { return `Cutting uses ${LIMIT.cadOver}% more`; }, file: 'No pattern or marker file' };
 export const NEEDS = Object.keys(NEED) as Need[];
 export function needs(x: CadRow, n: Need, today: string): boolean {
-  if (n === 'over') return (overPct(x) ?? 0) > OVER_PCT;
+  if (n === 'over') return (overPct(x) ?? 0) > LIMIT.cadOver;
   if (!isComing(x, today)) return false;
   if (n === 'todo') return x.state === 'TODO';
   if (n === 'recheck') return x.state === 'RECHECK';
-  if (n === 'late') return (waitDays(x, today) ?? 0) > CAD_DAYS;
+  if (n === 'late') return (waitDays(x, today) ?? 0) > LIMIT.cadDays;
   if (n === 'none') return x.state === 'IMPORTED';
   if (n === 'file') return x.state === 'DONE' && !x.files;
   return x.state === 'DONE' && (x.sheet === 'SENT' || x.sheet === 'DONE') && !!x.sheetKg && Math.abs((x.finishKg || 0) - x.sheetKg) > Math.max(1, x.sheetKg * 0.01);
 }
-export const near = (x: CadRow, today: string) => { const d = daysTo(x.shipDate, today); return d !== null && d >= 0 && d <= SHIP_NEAR; };
+export const near = (x: CadRow, today: string) => { const d = daysTo(x.shipDate, today); return d !== null && d >= 0 && d <= LIMIT.cadNear; };
 export const cadTone = (x: CadRow, today: string): Tone => (x.state === 'DONE' ? 'done' : x.state === 'IMPORTED' ? '' : needs(x, 'late', today) || near(x, today) ? 'due' : 'mid');
 export const STATE_TEXT: Record<CadState, string> = { TODO: 'To do', RECHECK: 'Check again', DONE: 'Confirmed', IMPORTED: 'Not asked' };
 

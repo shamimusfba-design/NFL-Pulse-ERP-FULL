@@ -6,6 +6,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { byJob, byLine, counted, Joined, PlanRow, showPct, Slice, Stop, ToDo, TODO_NAME, toneOf, topReasons, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { PagePath } from '../PagePath';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 
 const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : '');
@@ -22,7 +23,7 @@ export default function FloorBoard({ rows, stops, plans, todo, period, filter, s
   const lost = Math.round(counted(standing).reduce((a, s) => a + s.lost, 0)), open = todo.filter((x) => !filter.line || x.key === filter.line), behind = lines.filter((l) => toneOf(l.total.achievement) === 'due').sort((a, b) => a.total.achievement! - b.total.achievement!), own = filter.line ? lines.filter((l) => l.key === filter.line) : lines;
   const cards: [string, string, string, string][] = [
     ['Output', fmtNum(t.output), 'pcs', ''], ['Target due', fmtNum(t.due), 'pcs', ''], ['Achievement', showPct(t.achievement), 'lines with a target', toneOf(t.achievement)], ['Efficiency', showPct(t.efficiency), t.smv ? `SMV ${t.smv}` : '', ''],
-    ['Lines sewing', String(t.lines), `${fmtNum(t.people)} people`, ''], ['Lines behind', String(own.filter((l) => toneOf(l.total.achievement) === 'due').length), 'below 80%', behind.length ? 'due' : 'done'], ['Stoppage', fmtNum(lost), 'minutes lost', lost ? 'mid' : 'done'], ['To enter', String(open.length), 'entries', open.length ? 'mid' : 'done'],
+    ['Lines sewing', String(t.lines), `${fmtNum(t.people)} people`, ''], ['Lines behind', String(own.filter((l) => toneOf(l.total.achievement) === 'due').length), `below ${LIMIT.lineAmber}%`, behind.length ? 'due' : 'done'], ['Stoppage', fmtNum(lost), 'minutes lost', lost ? 'mid' : 'done'], ['To enter', String(open.length), 'entries', open.length ? 'mid' : 'done'],
   ];
   return (
     <div className="tv-board qc-tv ie-tv" ref={board} data-fx-ignore>
@@ -45,7 +46,7 @@ export default function FloorBoard({ rows, stops, plans, todo, period, filter, s
               <small>{l.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ')}</small>
             </button>)}
           </div></div>)}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />80% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below 80%</span><span>Small boxes: hours of the day</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />{LIMIT.lineAmber}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below {LIMIT.lineAmber}%</span><span>Small boxes: hours of the day</span></div>
         </section>
         <aside className="tv-panel">{isFiltered(filter) ? <Found rows={shown} stops={standing} line={filter.line} onLine={onLine} /> : <>
           <h3>Behind the target</h3>

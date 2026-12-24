@@ -3,9 +3,10 @@ import { Maximize2, Search, X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { atStage, audited, ColorRow, Cut, dayText, dueTone, LONG, made, notPacked, onTime, PackData, pct, PoRow, rejectPct, shipWeeks, Stage, StageJob, sum } from '../../lib/packing';
+import { atStage, audited, ColorRow, Cut, dayText, dueTone, made, notPacked, onTime, PackData, pct, PoRow, rejectPct, shipWeeks, Stage, StageJob, sum } from '../../lib/packing';
 import { isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
 import { PagePath } from '../PagePath';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -28,8 +29,8 @@ export default function PackingBoard({ desk, data, cut, weekPos, period, filter,
   const weeks = useMemo(() => shipWeeks(weekPos, today), [weekPos, today]), risk = useMemo(() => notPacked(cut.pos, today), [cut, today]), found = isFiltered(filter), pcs = (l: StageJob[]) => sum(l, (j) => j.qty);
   const load = (step: 'FINISH' | 'PACK', qty: number) => (pace[step] && !found ? ` · ${days(Math.round((qty / pace[step]!) * 10) / 10)} of work` : '');
   const open = cut.pos.filter((p) => p.left > 0), soon = open.filter((p) => p.state !== 'PASSED' && ['due', 'mid'].includes(dueTone(p.ccd, today))), passed = open.filter((p) => p.state === 'PASSED'), late = passed.filter((p) => p.ready > 0).sort((a, b) => a.ccd!.localeCompare(b.ccd!)), reject = rejectPct(cut.flow), time = onTime(cut.parts), left = sum(soon, (p) => p.left);
-  const longest = [...s.finish.map((j) => ({ j, step: 'finishing' })), ...s.pack.map((j) => ({ j, step: 'packing' }))].filter((x) => (x.j.days || 0) >= LONG).sort((a, b) => b.j.days! - a.j.days!);
-  const riskCard: CardT = ['Ships in 7 days', fmtNum(left), `pcs · ${pct(sum(soon, (p) => p.ready), left) ?? 0}% ready`, soon.some((p) => p.ready < p.left) ? 'due' : soon.length ? 'mid' : 'done'];
+  const longest = [...s.finish.map((j) => ({ j, step: 'finishing' })), ...s.pack.map((j) => ({ j, step: 'packing' }))].filter((x) => (x.j.days || 0) >= LIMIT.packLong).sort((a, b) => b.j.days! - a.j.days!);
+  const riskCard: CardT = [`Ships in ${LIMIT.shipAmber} days`, fmtNum(left), `pcs · ${pct(sum(soon, (p) => p.ready), left) ?? 0}% ready`, soon.some((p) => p.ready < p.left) ? 'due' : soon.length ? 'mid' : 'done'];
   const cards: CardT[] = ship ? [
     riskCard, ['Ready to ship', fmtNum(pcs(s.ready)), `pcs · ${s.ready.length} jobs`, s.ready.length ? 'done' : ''], ['Not audited', fmtNum(pcs(s.audit) - pcs(s.failed)), 'pcs packed', pcs(s.audit) > pcs(s.failed) ? 'mid' : 'done'], ['Audit failed', fmtNum(pcs(s.failed)), 'pcs stopped', s.failed.length ? 'due' : 'done'],
     ['Shipped', fmtNum(made(cut.flow, 'SHIP')), `pcs · ${fmtNum(made(cut.flow, 'SHIP', 'cartons'))} cartons`, ''], ['On time', showPct(time), 'of shipped pcs', time === null ? '' : time >= 95 ? 'done' : time >= 80 ? 'mid' : 'due'], ['Date passed', fmtNum(passed.length), 'orders open', passed.length ? 'due' : 'done'], ['Packed stock', fmtNum(pcs(s.stock)), `pcs · ${fmtNum(sum(cut.colors, (c) => Math.max(0, c.cartons)))} cartons`, ''],
@@ -71,14 +72,14 @@ export default function PackingBoard({ desk, data, cut, weekPos, period, filter,
               </button>)}
             </div></div>
           </> : <>{tiles('To finish', s.finish, 'Nothing waits')}{tiles('To pack', s.pack, 'Nothing waits')}{tiles('Packed, final audit open', s.audit, 'Nothing waits', true)}</>}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Ships after more than 7 days</span><span><i style={{ background: 'var(--tv-mid)' }} />Within 7 days</span><span><i style={{ background: 'var(--tv-due)' }} />Within 2 days, late, or audit failed</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Ships after more than {LIMIT.shipAmber} days</span><span><i style={{ background: 'var(--tv-mid)' }} />Within {LIMIT.shipAmber} days</span><span><i style={{ background: 'var(--tv-due)' }} />Within {LIMIT.shipRed} days, late, or audit failed</span></div>
         </section>
         <aside className="tv-panel">{found ? <Found cut={cut} today={today} onJob={onJob} /> : ship ? <>
           {riskList}{failedList}
           {list('Date passed, goods are packed', late.map((p) => line(p.id, p, p.no && `PO ${p.no}`, `${fmtNum(p.ready)} pcs`, dayText(p.ccd, today), 'due')))}
         </> : <>
           {riskList}{failedList}
-          {list('Waiting longest', longest.map(({ j, step }) => line(j.styleId + step, j, step, `${fmtNum(j.qty)} pcs`, `${j.days} d`, j.days! > LONG * 2 ? 'due' : 'mid')))}
+          {list('Waiting longest', longest.map(({ j, step }) => line(j.styleId + step, j, step, `${fmtNum(j.qty)} pcs`, `${j.days} d`, j.days! > LIMIT.packLong * 2 ? 'due' : 'mid')))}
         </>}</aside>
       </div>
     </div>

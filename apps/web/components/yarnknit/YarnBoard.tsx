@@ -2,8 +2,9 @@
 import React, { useMemo } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isFiltered, QualityFilter, Tone } from '../../lib/quality';
-import { arrivals, countTone, isOpen, KnitRow, Lot, sum, TARGET, toIssue, YarnCount, YarnCut, YarnData } from '../../lib/yarn';
+import { arrivals, countTone, isOpen, KnitRow, Lot, sum, toIssue, YarnCount, YarnCut, YarnData } from '../../lib/yarn';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from './shared';
+import { LIMIT } from '../../lib/limits';
 
 const kg = (n: number) => fmtNum(Math.round(n)), ORDER: Record<Tone, number> = { due: 0, mid: 1, done: 2, '': 3 };
 type Props = { view: 'store' | 'purchase'; data: YarnData; cut: YarnCut; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onIssue: (l: KnitRow) => void; onLot: (l: Lot) => void; onPipe: (id: string) => void; onReq: (id: string) => void; onOrder: (c: YarnCount) => void };
@@ -14,11 +15,11 @@ export default function YarnBoard({ view, data, cut, period, filter, setFilter, 
   const stock = sum(lots, (l) => l.balanceKg), qc = lots.filter((l) => l.qcStatus !== 'PASSED'), late = open.filter((p) => p.overdue), onWay = sum(open, (p) => p.balanceKg), need = sum(cut.lines, (l) => l.yarnNeedKg), idle = lots.filter((l) => l.idleClass === 'DEAD'), moved = (k: string) => sum(cut.moves, (m) => (m.kind === k ? m.kg : 0));
   const reqs = cut.reqs.filter((r) => r.state === 'PENDING_STORE' || r.state === 'WITH_PURCHASE'), add = (f: (c: YarnCount) => number) => sum(counts, f), share = (n: number, target: number) => (found ? 'kg' : `kg · ${Math.round((n / target) * 100)}% of ${target / 1000} t`), byJob = add((c) => c.jobShort), byBase = add((c) => c.baseShort);
   const cards: CardT[] = store ? [
-    ['Stock', kg(stock), share(stock, TARGET.stock), ''], ['Reserved', kg(add((c) => c.reserved)), 'kg for knitting', ''], ['Free', kg(add((c) => c.free)), 'kg', ''], ['QC not passed', kg(sum(qc, (l) => l.balanceKg)), `kg · ${qc.length} lots`, qc.length ? 'mid' : 'done'],
+    ['Stock', kg(stock), share(stock, LIMIT.yarnStock * 1000), ''], ['Reserved', kg(add((c) => c.reserved)), 'kg for knitting', ''], ['Free', kg(add((c) => c.free)), 'kg', ''], ['QC not passed', kg(sum(qc, (l) => l.balanceKg)), `kg · ${qc.length} lots`, qc.length ? 'mid' : 'done'],
     ['Received', kg(moved('RECEIPT')), 'kg', 'done'], ['Issued', kg(moved('ISSUE')), 'kg', ''], ['To issue', kg(need), `kg · ${issue.length} programs`, issue.some((l) => l.cover < l.yarnNeedKg) ? 'mid' : ''], ['Dead stock', kg(sum(idle, (l) => l.balanceKg)), 'kg · 180+ days', idle.length ? 'due' : 'done'],
   ] : [
-    ['Order for jobs', kg(byJob), 'kg', byJob ? 'due' : 'done'], ['Order for safety', kg(byBase), 'kg', byBase ? 'due' : 'done'], ['On order', kg(onWay), share(onWay, TARGET.pipe), ''], ['Overdue', kg(sum(late, (p) => p.balanceKg)), `kg · ${late.length} orders`, late.length ? 'due' : 'done'],
-    ['Requisitions', kg(sum(reqs, (r) => Number(r.totalKg))), `kg · ${reqs.length}`, reqs.length ? 'mid' : 'done'], ['Stock', kg(stock), share(stock, TARGET.stock), ''], ['Knitting need', kg(need), 'kg', ''], ['Received', kg(moved('RECEIPT')), 'kg', 'done'],
+    ['Order for jobs', kg(byJob), 'kg', byJob ? 'due' : 'done'], ['Order for safety', kg(byBase), 'kg', byBase ? 'due' : 'done'], ['On order', kg(onWay), share(onWay, LIMIT.yarnPipe * 1000), ''], ['Overdue', kg(sum(late, (p) => p.balanceKg)), `kg · ${late.length} orders`, late.length ? 'due' : 'done'],
+    ['Requisitions', kg(sum(reqs, (r) => Number(r.totalKg))), `kg · ${reqs.length}`, reqs.length ? 'mid' : 'done'], ['Stock', kg(stock), share(stock, LIMIT.yarnStock * 1000), ''], ['Knitting need', kg(need), 'kg', ''], ['Received', kg(moved('RECEIPT')), 'kg', 'done'],
   ];
   const tiles = [...counts].filter((c) => found || c.phys || c.need || c.pipe || c.moq).sort((a, b) => ORDER[countTone(a)] - ORDER[countTone(b)] || (store ? b.need - a.need || b.phys - a.phys : b.urgent - a.urgent) || a.code.localeCompare(b.code));
   const late1 = (d: string | null): Tone => (d && d <= today ? 'due' : 'mid'), purchaseLine = (p: (typeof open)[number]) => <SideLine key={p.id} name={p.poNo} sub={p.countCode} mid={`${kg(p.balanceKg)} kg`} right={p.eta ? short(p.eta) : 'No date'} color={p.overdue ? 'due' : 'mid'} onClick={() => onPipe(p.id)} />;

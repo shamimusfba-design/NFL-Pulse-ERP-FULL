@@ -1,6 +1,7 @@
 /** Figures of the finishing, packing and shipment screens. The server gives pieces per job and colour, and the purchase orders with what was shipped against them. */
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
+import { LIMIT } from './limits';
 
 export type Audit = 'PASSED' | 'RELEASED' | 'FAILED' | 'NONE';
 export type PackColor = { color: string; orderQty: number | null; sewn: number; finished: number; reject: number; packed: number; shipped: number; toFinish: number; toPack: number; stock: number; cartons: number; finishSince: string | null; packSince: string | null; stockSince: string | null; audit: Audit };
@@ -17,12 +18,11 @@ export type PoRow = Head & Omit<Po, 'id'> & { id: string; color: string; left: n
 export type PoState = 'SHIPPED' | 'PASSED' | 'SHORT' | 'READY' | 'OPEN';
 
 const DAY = 86400_000;
-export const SOON = 7, LONG = 3; // days: ship date is near, and goods stand too long
 export const sum = <T,>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0);
 export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 export const daysTo = (d: string | null, today: string) => (d ? Math.round((Date.parse(d) - Date.parse(today)) / DAY) : null);
 /** Red: passed or within 2 days. Amber: within a week. */
-export const dueTone = (d: string | null, today: string): Tone => { const n = daysTo(d, today); return n === null ? '' : n <= 2 ? 'due' : n <= SOON ? 'mid' : 'done'; };
+export const dueTone = (d: string | null, today: string): Tone => { const n = daysTo(d, today); return n === null ? '' : n <= LIMIT.shipRed ? 'due' : n <= LIMIT.shipAmber ? 'mid' : 'done'; };
 export const dayText = (d: string | null, today: string) => { const n = daysTo(d, today); return n === null ? 'No date' : n < 0 ? `${-n} d late` : n === 0 ? 'Today' : `${n} d`; };
 /** Packed goods may leave when the final audit passed or Quality released them. */
 export const audited = (c: { audit: Audit }) => c.audit === 'PASSED' || c.audit === 'RELEASED';
@@ -39,7 +39,7 @@ export function poRows(jobs: PackJob[], today: string): PoRow[] {
     let stock = sum(colors, (c) => (c.audit === 'FAILED' ? 0 : c.stock)); const words = colors.map((c) => c.color).join(' ');
     return pos.map((p) => {
       const left = p.doneOn ? 0 : Math.max(0, p.qty - p.shipped), ready = Math.min(stock, left), n = daysTo(p.ccd, today); stock -= ready;
-      const state: PoState = p.doneOn ? 'SHIPPED' : n !== null && n < 0 ? 'PASSED' : left > 0 && ready >= left ? 'READY' : n !== null && n <= SOON ? 'SHORT' : 'OPEN';
+      const state: PoState = p.doneOn ? 'SHIPPED' : n !== null && n < 0 ? 'PASSED' : left > 0 && ready >= left ? 'READY' : n !== null && n <= LIMIT.shipAmber ? 'SHORT' : 'OPEN';
       return { ...h, ...p, id: p.id, color: `${p.no} ${words}`, left, ready, state, started: sewn > 0 || colors.length > 0 }; // the search reads the PO no. and the colours
     });
   });

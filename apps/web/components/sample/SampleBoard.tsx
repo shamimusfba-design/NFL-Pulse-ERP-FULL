@@ -3,13 +3,14 @@ import React, { useMemo } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { daysTo } from '../../lib/merch';
 import { QualityFilter } from '../../lib/quality';
-import { buyerTiles, byDue, isOpen, leftOf, lineTone, Need, needs, onTime, readyOf, SOON_DAYS, stageTiles, STYLES_A_MONTH, stylesOf, Tile, waiting } from '../../lib/sample-room';
+import { buyerTiles, byDue, isOpen, leftOf, lineTone, Need, needs, onTime, readyOf, stageTiles, stylesOf, Tile, waiting } from '../../lib/sample-room';
 import { sum } from '../../lib/yarn';
 import { statusText } from '../fabric/kit';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from '../yarnknit/shared';
 import { HINT } from './parts';
 import { KIND, SampleRow } from './sample';
 import { DELIVERY, ScheduleRow } from './schedule';
+import { LIMIT } from '../../lib/limits';
 
 /** Red is kept for a group in which half of the lines are late, so that the worst ones stand out. */
 const lateTone = (x: Tile) => tone(x.late * 2 >= x.lines ? 'due' : x.late ? 'mid' : 'done');
@@ -19,14 +20,14 @@ export default function SampleBoard({ rows, styles, today, period, filter, setFi
   const stage = useMemo(() => stageTiles(rows), [rows]), buyers = useMemo(() => buyerTiles(rows), [rows]), ask = styles.map((r) => ({ r, why: waiting(r) })).filter((x) => x.why), pct = onTime(rows), month = today.slice(0, 7), load = stylesOf(rows.filter((r) => r.dueOn?.startsWith(month) && r.delivery !== 'CANCELLED'));
   const pcs = (l: ScheduleRow[]) => fmtNum(sum(l, leftOf)), lines = (l: ScheduleRow[]) => `pcs · ${fmtNum(stylesOf(l))} styles`;
   const cards: CardT[] = [
-    ['To deliver', pcs(open), lines(open), ''], ['Late', pcs(late), lines(late), late.length ? 'due' : 'done'], [`Due in ${SOON_DAYS} days`, pcs(soon), lines(soon), soon.length ? 'mid' : 'done'], ['Waiting', pcs(wait), 'pcs, fabric, trims or comments', wait.length ? 'mid' : 'done'],
-    ['Sewing now', pcs(sewing), lines(sewing), sewing.length ? 'done' : ''], ['Sewn, not delivered', fmtNum(sum(ready, readyOf)), lines(ready), ready.length ? 'mid' : 'done'], ['Delivered on time', pct === null ? '—' : `${pct}%`, 'of delivered samples', pct === null ? '' : pct >= 90 ? 'done' : pct >= 70 ? 'mid' : 'due'], ['Due this month', fmtNum(load), `styles of ${fmtNum(STYLES_A_MONTH)} possible`, load > STYLES_A_MONTH ? 'due' : ''],
+    ['To deliver', pcs(open), lines(open), ''], ['Late', pcs(late), lines(late), late.length ? 'due' : 'done'], [`Due in ${LIMIT.sampleSoon} days`, pcs(soon), lines(soon), soon.length ? 'mid' : 'done'], ['Waiting', pcs(wait), 'pcs, fabric, trims or comments', wait.length ? 'mid' : 'done'],
+    ['Sewing now', pcs(sewing), lines(sewing), sewing.length ? 'done' : ''], ['Sewn, not delivered', fmtNum(sum(ready, readyOf)), lines(ready), ready.length ? 'mid' : 'done'], ['Delivered on time', pct === null ? '—' : `${pct}%`, 'of delivered samples', pct === null ? '' : pct >= 90 ? 'done' : pct >= 70 ? 'mid' : 'due'], ['Due this month', fmtNum(load), `styles of ${fmtNum(LIMIT.sampleMonth)} possible`, load > LIMIT.sampleMonth ? 'due' : ''],
   ];
   const line = (r: ScheduleRow, mid: string, right: string) => <SideLine key={r.id} name={r.styleNo} sub={r.color} mid={mid} right={right} color={r.delivery === 'LATE' ? 'due' : 'mid'} onClick={() => onLine(r)} />;
   return (
     <Board name="Sample board" section="Sample Room" period={`${fmtDate(today)} · ${period}`} hint={HINT} filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'Nothing late'], ['mid', 'Some late'], ['due', 'Half or more late']]}
       side={found ? <FoundLines rows={rows} today={today} need={need} onLine={onLine} /> : <>
-        <SideList title={`Due in ${SOON_DAYS} days`} items={soon.map((r) => line(r, `${fmtNum(leftOf(r))} pcs · ${r.stage}`, daysTo(r.dueOn, today) ? `${daysTo(r.dueOn, today)} d` : 'Today'))} />
+        <SideList title={`Due in ${LIMIT.sampleSoon} days`} items={soon.map((r) => line(r, `${fmtNum(leftOf(r))} pcs · ${r.stage}`, daysTo(r.dueOn, today) ? `${daysTo(r.dueOn, today)} d` : 'Today'))} />
         <SideList title="Late" items={late.map((r) => line(r, `${fmtNum(leftOf(r))} pcs · ${r.stage}`, `${fmtNum(-daysTo(r.dueOn, today)!)} d`))} />
         <SideList title="Sewn, not delivered" items={ready.map((r) => line(r, `${fmtNum(readyOf(r))} pcs`, r.dueOn ? short(r.dueOn) : 'No date'))} />
         <SideList title="Styles waiting" items={ask.map(({ r, why }) => <SideLine key={r.id} name={r.styleNo} sub={r.buyer} mid={`${r.kind ? `${KIND[r.kind]} · ` : ''}${why}`} right={r.dueDate ? short(r.dueDate) : ''} color={r.dueDate && r.dueDate < today && why !== 'With buyer' ? 'due' : 'mid'} onClick={() => onStyle(r)} />)} />

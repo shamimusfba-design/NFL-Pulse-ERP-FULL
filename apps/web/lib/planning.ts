@@ -1,5 +1,6 @@
 import { group, sum } from './cutting';
 import { Tone, weekOf } from './quality';
+import { LIMIT } from './limits';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
@@ -17,14 +18,13 @@ export const STEPS: [key: string, name: string, dept: string][] = [
   ['garmentWash', 'Garment wash', 'Wash'], ['finishing', 'Finishing', 'Finishing'], ['preFinal', 'Pre-final inspection', 'Quality'], ['final', 'Final inspection', 'Quality'], ['exFactory', 'Ex-factory', 'Shipment'],
 ];
 export const STEP_NAME = Object.fromEntries(STEPS.map(([k, n]) => [k, n])) as Record<string, string>;
-export const DUE_DAYS = 7;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400_000).toISOString().slice(0, 10);
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400_000);
 
 export const passed = (j: PlanRow, today: string) => !j.shipped && !!j.ccd && j.ccd < today;
 /** Late and due steps. A step stands for its last day. */
 export const isLateStep = (s: Step, today: string) => !s.done && s.end < today;
-export const isDueStep = (s: Step, today: string) => !s.done && s.end >= today && s.end <= addDays(today, DUE_DAYS);
+export const isDueStep = (s: Step, today: string) => !s.done && s.end >= today && s.end <= addDays(today, LIMIT.stepDue);
 export const planSteps = (j: PlanRow) => j.steps.filter((s) => STEP_NAME[s.key]);
 export const nextStep = (j: PlanRow) => (j.shipped ? null : planSteps(j).find((s) => !s.done) || null);
 export const stepTone = (s: Step, today: string): Tone => (s.done ? (s.days > 0 ? 'mid' : 'done') : isLateStep(s, today) ? 'due' : isDueStep(s, today) ? 'mid' : '');

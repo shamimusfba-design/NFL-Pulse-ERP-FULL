@@ -1,12 +1,13 @@
 'use client';
 import React, { useMemo } from 'react';
-import { buyerTiles, byUrgent, CAD_DAYS, CadRow, cadTone, isComing, isDue, merchTiles, Need, needs, overPct, STATE_TEXT, Tile, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
+import { buyerTiles, byUrgent, CadRow, cadTone, isComing, isDue, merchTiles, Need, needs, overPct, STATE_TEXT, Tile, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { daysTo } from '../../lib/merch';
 import { QualityFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { jobText } from '../merch/parts';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from '../yarnknit/shared';
+import { LIMIT } from '../../lib/limits';
 
 export const HINT = 'Job, style, PO, fabric or buyer';
 const signed = (v: number) => `${v > 0 ? '+' : ''}${v}%`;
@@ -16,7 +17,7 @@ export default function CadBoard({ rows, today, filter, setFilter, filters, foun
   const over = useMemo(() => rows.filter((r) => needs(r, 'over', today)).sort((a, b) => overPct(b)! - overPct(a)!), [rows, today]), use = useAgainst(rows), month = rows.filter((r) => r.doneOn?.slice(0, 7) === today.slice(0, 7)), buyers = useMemo(() => buyerTiles(coming, today), [coming, today]), people = useMemo(() => merchTiles(coming, today), [coming, today]);
   const pcs = (l: CadRow[]) => `styles · ${fmtNum(sum(l, (r) => r.qty))} pcs`;
   const cards: CardT[] = [
-    ['To do', fmtNum(todo.length), pcs(todo), todo.length ? 'mid' : 'done'], ['Check again', fmtNum(again.length), pcs(again), again.length ? 'mid' : 'done'], [`Over ${CAD_DAYS} days`, fmtNum(late.length), pcs(late), late.length ? 'due' : 'done'], ['Confirmed', fmtNum(done.length), pcs(done), 'done'],
+    ['To do', fmtNum(todo.length), pcs(todo), todo.length ? 'mid' : 'done'], ['Check again', fmtNum(again.length), pcs(again), again.length ? 'mid' : 'done'], [`Over ${LIMIT.cadDays} days`, fmtNum(late.length), pcs(late), late.length ? 'due' : 'done'], ['Confirmed', fmtNum(done.length), pcs(done), 'done'],
     ['Fabric needed', fmtNum(Math.round(sum(done, (r) => r.finishKg || 0))), 'kg finished fabric', ''], ['Confirmed this month', fmtNum(month.length), 'styles', ''], ['Cutting against CAD', use.pct === null ? '—' : signed(use.pct), 'fabric used', use.pct === null ? '' : use.pct > 2 ? 'due' : use.pct > 0 ? 'mid' : 'done'], ['Old jobs', fmtNum(old.length), 'styles without consumption', ''],
   ];
   const line = (r: CadRow, mid: string, right: string, c = cadTone(r, today)) => <SideLine key={r.styleId} name={jobText(r)} sub={r.styleNo} mid={mid} right={right} color={c} onClick={() => onJob(r)} />, ship = (r: CadRow) => (r.shipDate ? short(r.shipDate) : 'No date'), wait = (r: CadRow) => { const d = waitDays(r, today); return d === null ? '' : d < 1 ? ' · today' : ` · ${fmtNum(d)} d`; };

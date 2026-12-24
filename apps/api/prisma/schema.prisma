@@ -1781,6 +1781,21 @@ model QualityAction {
   @@index([doneAt, problemDate])
   @@index([styleId])
 }
+/// A limit that Management changed; a limit without a row has its default from limits.ts.
+model FactoryLimit {
+  key           String   @id
+  value         Float
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+}
+
+/// How one user wants the screens: text size, day or night, first page.
+model UserPreference {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
 /// One row, id "NFL". Missing row = the factory's present limits in quality.rules.ts.
 model QualitySetting {
   id        String   @id

@@ -1,3 +1,4 @@
+import { LIMIT } from '../settings/limits';
 import { txt } from '../maintenance/sheet.rules';
 
 export function attendanceProblem(r: { onRoll: number; present: number; leave: number; late?: number; otHours?: number }) {
@@ -6,12 +7,11 @@ export function attendanceProblem(r: { onRoll: number; present: number; leave: n
   if ((r.otHours || 0) > r.present * 16) return `overtime (${r.otHours} hours) is too much for ${r.present} people. Write the hours of all people together`;
   return null;
 }
-export const WARN_DAYS = 60;
-/** A licence needs attention 60 days before it ends. */
+/** A licence needs attention some days before it ends. */
 export function expiryState(expiresOn: string | null, today: string): { daysLeft: number | null; state: 'NONE' | 'VALID' | 'SOON' | 'EXPIRED' } {
   if (!expiresOn) return { daysLeft: null, state: 'NONE' };
   const daysLeft = Math.round((Date.parse(expiresOn) - Date.parse(today)) / 864e5);
-  return { daysLeft, state: daysLeft < 0 ? 'EXPIRED' : daysLeft <= WARN_DAYS ? 'SOON' : 'VALID' };
+  return { daysLeft, state: daysLeft < 0 ? 'EXPIRED' : daysLeft <= LIMIT.licenceDays ? 'SOON' : 'VALID' };
 }
 
 export type SheetDay = { department: string; onRoll: number; present: number; leave: number; late: number; otHours: number; joined: number; quit: number; remarks: string };

@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { daysSince, group, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, REJECT_LIMIT, rejectPct, stateOf } from '../../lib/outside';
+import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, rejectPct, stateOf } from '../../lib/outside';
 import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
 import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -17,6 +17,7 @@ import { WorkOrders } from '../subcontract/SubcontractWorkspace';
 import { Badge, Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import OutsideBoard from './OutsideBoard';
 import { ChallanPanel, JobPanel } from './OutsidePanels';
+import { LIMIT } from '../../lib/limits';
 import '../quality/quality.css';
 import '../cutting/cutting.css';
 
@@ -129,12 +130,12 @@ function Report({ data, holding, flow }: { data: OutsideData; holding: (Placed &
   type Row = (typeof rows)[number];
   const columns: GridColumn<Row>[] = [
     { key: 'party', header: 'Supplier', width: 170, value: (r) => r.party }, { key: 'ps', header: 'Sent', width: 90, numeric: true, total: true, value: (r) => r.periodSent || '' }, { key: 'pb', header: 'Back', width: 90, numeric: true, total: true, value: (r) => r.periodBack || '' }, { key: 'pr', header: 'Reject', width: 85, numeric: true, total: true, value: (r) => r.periodReject || '' },
-    { key: 'pct', header: 'Reject %', width: 95, align: 'right', value: (r) => (r.periodPct === null ? '' : showPct(r.periodPct)), render: (r) => (r.periodPct === null ? '' : <b style={{ color: `var(--nos-${r.periodPct > REJECT_LIMIT ? 'balance' : 'done'})` }}>{showPct(r.periodPct)}</b>) },
+    { key: 'pct', header: 'Reject %', width: 95, align: 'right', value: (r) => (r.periodPct === null ? '' : showPct(r.periodPct)), render: (r) => (r.periodPct === null ? '' : <b style={{ color: `var(--nos-${r.periodPct > LIMIT.outReject ? 'balance' : 'done'})` }}>{showPct(r.periodPct)}</b>) },
     { key: 'out', header: 'Holds now', width: 105, numeric: true, total: true, value: (r) => r.out }, { key: 'late', header: 'Late now', width: 95, numeric: true, total: true, value: (r) => r.late, render: (r) => <Bold v={r.late} tone="balance" /> }, { key: 'old', header: 'Oldest, days', width: 110, numeric: true, value: (r) => daysSince(r.oldest, data.today) ?? '' }, { key: 'pace', header: 'Back per day', width: 115, numeric: true, value: (r) => data.pace[r.key] ?? '' }, { key: 'days', header: 'Days of work', width: 115, numeric: true, value: (r) => r.days ?? '' },
   ];
   const chart = (title: string, list: object[], x: string, tick: (v: string) => string, bars: [string, string, string][]) => <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={list} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={x} tickFormatter={tick} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => tick(String(v))} formatter={(v) => fmtNum(Number(v))} /><Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />{bars.map(([d, name, fill]) => <Bar {...FX_BAR} key={d} dataKey={d} name={name} fill={fill} maxBarSize={24} />)}</BarChart></ResponsiveContainer></Card>;
   return <>
-    <Kpis items={[{ label: 'Sent', value: t.sent, unit: 'pcs', tone: 'blue' }, { label: 'Back', value: t.back, unit: 'good pcs', tone: 'green' }, { label: 'Reject', value: showPct(rejectPct(t)), unit: `${fmtNum(t.reject)} pcs`, tone: (rejectPct(t) || 0) > REJECT_LIMIT ? 'red' : 'green' }, { label: 'With suppliers now', value: sum(rows, (r) => r.out), unit: 'pcs', tone: 'amber' }, { label: 'Late now', value: sum(rows, (r) => r.late), unit: 'pcs', tone: 'red' }]} />
+    <Kpis items={[{ label: 'Sent', value: t.sent, unit: 'pcs', tone: 'blue' }, { label: 'Back', value: t.back, unit: 'good pcs', tone: 'green' }, { label: 'Reject', value: showPct(rejectPct(t)), unit: `${fmtNum(t.reject)} pcs`, tone: (rejectPct(t) || 0) > LIMIT.outReject ? 'red' : 'green' }, { label: 'With suppliers now', value: sum(rows, (r) => r.out), unit: 'pcs', tone: 'amber' }, { label: 'Late now', value: sum(rows, (r) => r.late), unit: 'pcs', tone: 'red' }]} />
     {(flow.length > 0 || rows.length > 0) && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (d) => fmtDate(d).slice(0, 5), [['sent', 'Sent', '#2563eb'], ['back', 'Back', '#16a34a'], ['reject', 'Reject', '#dc2626']])}{chart('With suppliers now (pcs)', rows.filter((r) => r.out).slice(0, 10), 'party', (v) => v, [['out', 'Holds', '#d97706'], ['late', 'Late', '#dc2626']])}</div>}
     <DataGrid storageKey="outside-report" exportName={`${KIND[data.kind].name.toLowerCase()}-suppliers`} rows={rows} columns={columns} rowKey={(r) => r.key} emptyText="No supplier has goods" />
   </>;

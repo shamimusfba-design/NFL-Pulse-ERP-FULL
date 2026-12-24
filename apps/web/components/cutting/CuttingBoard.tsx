@@ -6,6 +6,7 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { PagePath } from '../PagePath';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -65,7 +66,7 @@ export default function CuttingBoard({ data, info, jobs, plan, loose, flow, peri
               <small>{l.next[0] ? <>Next {displayJobNo(l.next[0].jobNo, l.next[0].buyer)}{l.next[0].ready ? <b className="ct-go"> {fmtNum(l.next[0].ready)} ready</b> : ' not ready'}</> : 'No next job'}</small>
             </button>)}
           </div></div>)}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Plan cut, or a full day of input</span><span><i style={{ background: 'var(--tv-mid)' }} />Cutting now, or under one day</span><span><i style={{ background: 'var(--tv-due)' }} />Short, or under half a day</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Plan cut, or enough input</span><span><i style={{ background: 'var(--tv-mid)' }} />Cutting now, or under {LIMIT.inputAmber} day of input</span><span><i style={{ background: 'var(--tv-due)' }} />Short, or under {LIMIT.inputRed} day of input</span></div>
         </section>
         <aside className="tv-panel">{found ? <Found jobs={shown} today={today} onJob={onJob} /> : <>
           <h3>Lines running dry</h3>

@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@ne
 import { JwtAuthGuard } from '../auth';
 import { outSince } from '../cutting/cutting.rules';
 import { actorOf } from '../merch/merch.common';
-import { DONE_SHARE } from '../planning-records/actuals.rules';
+import { doneShare } from '../planning-records/actuals.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from './job.heads';
 import { allocate } from './packing.rules';
@@ -42,7 +42,7 @@ export class PackingController {
       const got = allocate(pos, dated(own, 'SHIP')), names = [...new Set([...order.keys(), ...own.map((m) => m.color)])], shipped = add(own, 'SHIP');
       for (const p of got.parts) if (p.date >= start && p.date <= end) parts.push({ ...p, styleId: s.id });
       return {
-        styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, floor: at?.floor || g.floorName || g.floorCode || null, lineId: at && 'key' in at ? at.key : null, lineName: at?.line || g.lineCode || null, sewn: add(own, 'SEW'), shippedAll: s.quantity > 0 && shipped >= s.quantity * DONE_SHARE,
+        styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, floor: at?.floor || g.floorName || g.floorCode || null, lineId: at && 'key' in at ? at.key : null, lineName: at?.line || g.lineCode || null, sewn: add(own, 'SEW'), shippedAll: s.quantity > 0 && shipped >= s.quantity * doneShare(),
         pos: pos.map((p) => ({ ...p, shipped: got.pos.get(p.id)!.shipped, doneOn: got.pos.get(p.id)!.doneOn })),
         colors: names.map((color) => {
           const l = own.filter((m) => m.color === color), sewn = add(l, 'SEW'), finished = add(l, 'FINISH'), reject = add(l, 'FINISH', 'rejectQty'), packed = add(l, 'PACK'), out = add(l, 'SHIP');

@@ -1,8 +1,9 @@
 /** What the floor, the stores and the order workflow say about every step of the T&A, pure rules. */
+import { LIMIT } from '../settings/limits';
 import { dateOnly, HolidayEntry } from '../planning.rules';
 
-/** A step of the T&A counts as finished at 97% of the order. Assumed, not confirmed by the factory. */
-export const DONE_SHARE = 0.97;
+/** A step of the T&A, or a PO, counts as finished at this share of the order. */
+export const doneShare = () => LIMIT.doneShare / 100;
 export type Actual = { start?: string; finish?: string; done: boolean };
 export type Actuals = Record<string, Actual>;
 export type Facts = {
@@ -19,14 +20,14 @@ const BEFORE: [string, string[]][] = [
 ];
 
 export function actualsOf(f: Facts): Actuals {
-  const out: Actuals = {}, need = f.orderQty * DONE_SHARE, moves = [...f.moves].sort((a, b) => a.date.localeCompare(b.date));
+  const out: Actuals = {}, need = f.orderQty * doneShare(), moves = [...f.moves].sort((a, b) => a.date.localeCompare(b.date));
   for (const [key, process] of Object.entries(FLOOR)) {
     const own = moves.filter((m) => m.process === process), first = moves.find((m) => m.qty > 0 && (m.process === process || m.process === START[key]))?.date;
     let sum = 0, finish: string | undefined;
     for (const m of own) { sum += m.qty; if (need > 0 && sum >= need) finish ||= m.date; else finish = undefined; } // a later correction can open the step again
     if (first) out[key] = { start: first, finish, done: !!finish };
   }
-  if (f.fabricPct !== null && f.fabricPct >= DONE_SHARE * 100) out.dyeing = { done: true };
+  if (f.fabricPct !== null && f.fabricPct >= LIMIT.doneShare) out.dyeing = { done: true };
   if (f.trims?.items && f.trims.inHouse >= f.trims.items) out.trims = { done: true };
   for (const [key, date] of Object.entries(f.steps)) if (date) out[key] = { start: date, finish: date, done: true };
   if (f.auditPassed) out.final = { start: f.auditPassed, finish: f.auditPassed, done: true };

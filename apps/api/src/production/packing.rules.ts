@@ -1,5 +1,5 @@
 /** Shipments against purchase orders, pure rules. Entries name the job and colour; pieces fill the purchase orders of the job by ship date. */
-import { DONE_SHARE } from '../planning-records/actuals.rules';
+import { doneShare } from '../planning-records/actuals.rules';
 
 export type Po = { id: string; qty: number; ccd: string | null };
 export type PoState = { id: string; shipped: number; doneOn: string | null };
@@ -11,7 +11,7 @@ export function allocate<T extends Po>(pos: T[], ships: { date: string; qty: num
     list.forEach((p, i) => {
       const s = got.get(p.id)!, take = i === list.length - 1 ? left : Math.min(left, Math.max(0, p.qty - s.shipped)); if (left <= 0 || take <= 0) return; // more than ordered stays with the last order
       s.shipped += take; left -= take; parts.push({ date, qty: take, late: p.ccd ? date > p.ccd : null });
-      if (!s.doneOn && s.shipped >= p.qty * DONE_SHARE) s.doneOn = date;
+      if (!s.doneOn && s.shipped >= p.qty * doneShare()) s.doneOn = date;
     });
   }
   return { pos: got, parts };

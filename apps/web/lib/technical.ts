@@ -3,6 +3,7 @@ import { group } from './ie';
 import { daysTo } from './merch';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
 export type Point = { id: string; text: string; owner: string; due: string | null; done: boolean; doneOn: string | null };
 export type Found = { check: string; problem: string; foundOn: string; fixedOn: string | null };
@@ -12,8 +13,6 @@ export type TechRow = {
   call: { date: string; time: string } | null; heldOn: string | null; points: Point[]; line: string | null; sewingStart: string | null; cutStart: string | null;
 };
 export type Measure = { point: string; tol: string; spec: Record<string, string>; got: Record<string, string> };
-/** Sewing nearer than this needs the PP meeting now. */
-export const SEW_NEAR = 7;
 export const STAGES = ['PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting'];
 export const isHeld = (r: TechRow) => !!r.heldOn;
 export const openPoints = (r: TechRow) => r.points.filter((p) => !p.done);
@@ -24,9 +23,9 @@ export function due(r: TechRow): { what: string; date: string | null } | null {
   return r.steps.FILE_HANDOVER !== 'DONE' ? { what: 'File', date: r.fileDue } : r.steps.SIZE_SET !== 'DONE' ? { what: 'Size set', date: r.sizeDue } : { what: 'PP meeting', date: r.ppDue };
 }
 export const isLate = (r: TechRow, today: string) => { const d = due(r); return !!d?.date && d.date < today; };
-export const sewSoon = (r: TechRow, today: string) => { const d = daysTo(r.sewingStart, today); return !isHeld(r) && d !== null && d <= SEW_NEAR; };
+export const sewSoon = (r: TechRow, today: string) => { const d = daysTo(r.sewingStart, today); return !isHeld(r) && d !== null && d <= LIMIT.sewNear; };
 export type Need = 'late' | 'sew' | 'problem' | 'dept' | 'today' | 'call' | 'point' | 'pointLate';
-export const NEED: Record<Need, string> = { late: 'Late', sew: `Sewing in ${SEW_NEAR} days, no PP meeting`, problem: 'Size set has a problem', dept: 'File not received by all', today: 'Meeting today', call: 'Meeting to call', point: 'Open points', pointLate: 'Late points' };
+export const NEED: Record<Need, string> = { late: 'Late', get sew() { return `Sewing in ${LIMIT.sewNear} days, no PP meeting`; }, problem: 'Size set has a problem', dept: 'File not received by all', today: 'Meeting today', call: 'Meeting to call', point: 'Open points', pointLate: 'Late points' };
 export const NEEDS = Object.keys(NEED) as Need[];
 export function needs(r: TechRow, n: Need, today: string): boolean {
   if (n === 'late') return isLate(r, today);

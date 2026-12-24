@@ -6,6 +6,7 @@ import { isFiltered, QualityFilter, showPct, Tone } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { group } from '../../lib/ie';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from './shared';
+import { LIMIT } from '../../lib/limits';
 
 const kg = (n: number) => fmtNum(Math.round(n));
 const STATUS: Record<KnitRow['status'], [string, Tone]> = { NOT_STARTED: ['Not started', ''], RUNNING: ['Running', 'done'], LATE: ['Late', 'due'], ON_HOLD: ['On hold', 'mid'], DONE: ['Done', 'done'] };
@@ -22,7 +23,7 @@ export default function KnitBoard({ data, cut, period, filter, setFilter, filter
   const outside = [...group(open.filter((l) => l.mode === 'OUTSOURCE'), (l) => l.factory)].map(([name, l]) => ({ name, l, kg: sum(l, (x) => x.balanceKg), late: l.filter((x) => x.late).length, end: l.map((x) => x.finish).filter(Boolean).sort().pop() || null })).sort((a, b) => b.kg - a.kg);
   const item = (l: KnitRow, mid: string, right: string, c: Tone) => <SideLine key={l.id} name={l.jobNo} sub={`${l.colour} · ${l.machineId || l.factory}`} mid={mid} right={right} color={c} onClick={() => onLine(l)} />;
   return (
-    <Board name="Knitting" period={period} hint="Job, colour, fabric or lot" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'Running in time'], ['mid', 'Free within 2 days'], ['due', 'Late, or all on hold'], ['', 'No program']]}
+    <Board name="Knitting" period={period} hint="Job, colour, fabric or lot" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'Running in time'], ['mid', `Free within ${LIMIT.knitFree} days`], ['due', 'Late, or all on hold'], ['', 'No program']]}
       side={found ? <FoundLines lines={cut.lines} onLine={onLine} /> : <>
         <SideList title="Late against T&A" items={late.map((l) => item(l, `${kg(l.balanceKg)} kg`, l.taClose ? short(l.taClose) : short(l.finish), 'due'))} />
         <SideList title="Needs yarn in 3 days" items={noYarn.map((l) => item(l, `${kg(l.yarnNeedKg)} kg`, l.start! <= today ? 'Now' : short(l.start), l.start! <= today ? 'due' : 'mid'))} />

@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { api, refreshSession, signOut } from '../lib/api';
 import { displayJobNo } from '../lib/display';
-import { applyUserSettingsToDocument, loadUserSettings } from '../lib/settings';
+import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import GlobalStickyScrollbar from './GlobalStickyScrollbar';
 import { COMPANY, PageNameContext, PagePath } from './PagePath';
 
@@ -32,7 +32,7 @@ interface DepartmentNavConfig {
 }
 
 // Main Navigation items
-const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
+export const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'management', name: 'Management Dashboard', href: '/management', requiresManagement: true },
   { id: 'executive', name: 'Executive Dashboard', href: '/' },
   { id: 'job360', name: 'Job 360', href: '/jobs' },
@@ -42,7 +42,7 @@ const MAIN_NAVIGATION_ITEMS: SidebarItem[] = [
 ];
 
 // Exactly the 18 Department Navigation items in exact requested order
-const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
+export const DEPARTMENT_NAVIGATION_ITEMS: SidebarItem[] = [
   { id: 'merchandising', name: 'Sales & Merchandising', href: '/merchandising-bulk', matchPrefixes: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'] },
   { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', matchPrefixes: ['/modules/sample-room'] },
   { id: 'trims', name: 'Trims & Accessories Store', href: '/modules/trims', matchPrefixes: ['/modules/trims'] },
@@ -247,6 +247,8 @@ const PERSONAS = [
   { id: 'user-planning', name: 'Shahidul Alam', role: 'PLANNING_HEAD', assignedBuyer: 'ALL', tag: '📅 Central Planning Head', desc: 'T&A Approval & Mill Dispatch' }
 ];
 
+if (typeof window !== 'undefined') readStoredLimits();
+
 export default function Shell({ children, title, eyebrow }: { children: React.ReactNode; title: string; eyebrow?: string }) {
   const pathname = usePathname();
   const [pageName, setPageName] = useState<string | null>(null);
@@ -254,6 +256,8 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   /** true when the name and roles came from the server, not from this browser */
   const [serverUser, setServerUser] = useState(false);
   const [query, setQuery] = useState('');
+  /** A new round draws the page again with the limits that the server just sent. */
+  const [limitsRound, setLimitsRound] = useState(0);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [pendingTasksCount, setPendingTasksCount] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -283,13 +287,20 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
   useEffect(() => {
     let t: 'light' | 'dark' = 'light';
     try {
-      t = localStorage.getItem('nos-theme') === 'dark' ? 'dark' : 'light';
-      const usrSettings = loadUserSettings();
-      applyUserSettingsToDocument({ ...usrSettings, theme: t });
+      const display = loadDisplay();
+      t = display.theme;
+      applyDisplay(display);
     } catch {}
     setTheme(t);
     syncThemeToFrames(t);
-    const timer = setTimeout(() => syncThemeToFrames(t), 600);
+    const timer = setTimeout(() => syncThemeToFrames(loadDisplay().theme), 600);
+    // The server knows the limits of the factory and the display of this user on every computer.
+    let here = true;
+    syncSettings().then(({ limits, display }) => {
+      if (!here) return;
+      if (limits) setLimitsRound((n) => n + 1);
+      if (display) { applyDisplay(display); setTheme(display.theme); syncThemeToFrames(display.theme); }
+    });
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'nos-theme') {
@@ -300,6 +311,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     };
     window.addEventListener('storage', handleStorage);
     return () => {
+      here = false;
       clearTimeout(timer);
       window.removeEventListener('storage', handleStorage);
     };
@@ -309,9 +321,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
     const t = theme === 'dark' ? 'light' : 'dark';
     setTheme(t);
     syncThemeToFrames(t);
-    try {
-      localStorage.setItem('nos-theme', t);
-    } catch {}
+    saveDisplay({ ...loadDisplay(), theme: t }).catch(() => undefined);
   };
 
   // Sidebar Collapse Persistence
@@ -973,7 +983,7 @@ export default function Shell({ children, title, eyebrow }: { children: React.Re
           </nav>
         )}
 
-        <div key={pathname} className="erp-page-entrance erp-stagger-container">
+        <div key={`${pathname} ${limitsRound}`} className="erp-page-entrance erp-stagger-container">
           <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </div>
       </main>

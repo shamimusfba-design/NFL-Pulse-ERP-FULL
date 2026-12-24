@@ -2,6 +2,7 @@
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { KnitRow, sum } from './yarn';
+import { LIMIT } from './limits';
 
 export type { KnitRow };
 export type Machine = { id: string; dia: string; capKgDay: number; active: boolean; loadDays: number };
@@ -37,13 +38,12 @@ export const yarnState = (l: KnitRow): 'NONE' | 'PART' | 'OK' | '' => (l.yarnNee
 const place = (l: KnitRow) => (l.position === 'RUN' ? 0 : typeof l.position === 'number' ? l.position : Number(l.position) || 9999);
 export const byQueue = (a: KnitRow, b: KnitRow) => Number(!a.machineId) - Number(!b.machineId) || placeOf(a).localeCompare(placeOf(b), undefined, { numeric: true }) || place(a) - place(b);
 export type MachineTile = Machine & { run: KnitRow | null; next: KnitRow | null; queue: number; held: number; planned: number; knitted: number; tone: Tone; note: string };
-export const FREE_SOON = 2; // days of program left
 /** What every machine does now. Red: the running program ends after its T&A date, or everything waits. Amber: free soon. */
 export function machineTiles(machines: Machine[], all: KnitRow[], dayPlan: KnitData['dayPlan'], flow: KnitFlow[], today: string): MachineTile[] {
   const lines = group(all.filter((l) => l.machineId), (l) => l.machineId!), plan = group(dayPlan, (p) => p.machineId), made = group(flow.filter((x) => x.date === today && x.machineId), (x) => x.machineId!);
   return machines.map((m) => {
     const own = lines.get(m.id) || [], queue = own.filter((l) => !l.hold && l.balanceKg > 0).sort(byQueue), held = own.filter((l) => l.hold && l.balanceKg > 0).length, run = queue[0] || null;
-    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < FREE_SOON ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < FREE_SOON ? 'Free soon' : '';
+    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < LIMIT.knitFree ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < LIMIT.knitFree ? 'Free soon' : '';
     return { ...m, run, next: queue[1] || null, queue: queue.length, held, planned: sum(plan.get(m.id) || [], (p) => p.plannedKg), knitted: sum(made.get(m.id) || [], (x) => x.knittedKg), tone, note };
   }).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
@@ -69,7 +69,7 @@ export function sheetRows(lines: KnitRow[], typed: Typed) {
   const rows: { lineId: string; machineId?: string; knittedKg: number; rejectedKg: number; deliveredKg: number }[] = [], wrong: string[] = [];
   for (const l of lines) {
     const t = typed[l.id]; if (!t || !Object.values(t).some((v) => num(v))) continue; const k = num(t.knitted), r = num(t.rejected), d = num(t.delivered), name = `${l.jobNo} ${l.colour}`;
-    if (k > l.balanceKg * 1.1 + 1) wrong.push(`${name}: more than 10% over the balance`); else if (r > k) wrong.push(`${name}: rejected is more than knitted`); else if (d > canDeliver(l, t)) wrong.push(`${name}: only ${canDeliver(l, t)} kg can be delivered`);
+    if (k > l.balanceKg * (1 + LIMIT.knitOver / 100) + 1) wrong.push(`${name}: more than ${LIMIT.knitOver}% over the balance`); else if (r > k) wrong.push(`${name}: rejected is more than knitted`); else if (d > canDeliver(l, t)) wrong.push(`${name}: only ${canDeliver(l, t)} kg can be delivered`);
     rows.push({ lineId: l.id, machineId: l.machineId || undefined, knittedKg: k, rejectedKg: r, deliveredKg: d });
   }
   return { rows, wrong };

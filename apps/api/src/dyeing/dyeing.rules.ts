@@ -1,4 +1,5 @@
 import { canon } from '../stores/stores.rules';
+import { LIMIT } from '../settings/limits';
 /**
  * Dyeing & Finishing desk — pure rules (no database) so they can be unit-tested.
  *
@@ -94,7 +95,7 @@ export function figuresOf(line: any, entries: Entry[] = []): Figures {
 }
 const kgText = (v: number) => `${Math.round(Math.max(0, v)).toLocaleString('en-US')} kg`;
 /** Most that may be dyed for a line: half as much again as the order needs, or the greige it has when that is more. */
-export const dyeLimit = (f: Figures) => Math.max(f.required * 1.5, f.greige * 1.05) + 5;
+export const dyeLimit = (f: Figures) => Math.max((f.required * LIMIT.dyeMost) / 100, f.greige * 1.05) + 5;
 /** A quantity that cannot be right. Weights change in the process, so there is a margin. */
 export function checkQuantity(f: Figures, e: Entry): string | null {
   const q = n0(e.q);

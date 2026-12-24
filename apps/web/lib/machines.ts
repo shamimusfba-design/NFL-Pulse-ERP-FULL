@@ -3,14 +3,13 @@ import { fmtNum } from './format';
 import { group } from './ie';
 import { QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
 export type MachineType = { id: string; factory: string; name: string; key: string; total: number; rent: number; broken: number; used: number | null; remarks: string | null; reportOn: string | null; file: string | null };
 export type Plan = { styleId: string; jobNo: string; styleNo: string; buyer: string; factory: string; line: string; floor: string; start: string; finish: string; machines: { name: string; key: string; qty: number }[]; untyped: number; released: boolean };
 export type Breakdown = { id: string; machineId: string; type: string; factory: string; machineNo: string | null; floor: string; line: string | null; problem: string; reportedAt: string; reportedBy: string | null; reportedById: string; mechanic: string | null; startedAt: string | null; fixedAt: string | null; work: string | null; parts: string | null; stopMinutes: number | null; people: number | null; cancelledAt: string | null; cancelReason: string | null };
 export type MachineData = { me: string; can: { edit: boolean; report: boolean }; types: MachineType[]; plans: Plan[]; breakdowns: Breakdown[]; lines: { key: string; line: string; floor: string; factory: string }[]; factories: string[] };
 
-/** The board looks this many days ahead for machines that will be short. */
-export const NEAR = 7;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 export const isOpen = (b: Breakdown) => !b.fixedAt && !b.cancelledAt;
 export type State = 'WAITING' | 'REPAIR' | 'FIXED' | 'CANCELLED';
@@ -22,7 +21,7 @@ export const placeOf = (b: { line: string | null; floor: string }) => (b.line ? 
 
 export type TypeRow = MachineType & { row: string; listed: boolean; open: number; down: number; ready: number; need: number; idle: number; short: number; peak: number; peakOn: string | null; shortOn: string | null; most: number; lines: string[] };
 /** Every machine type with today's need and the highest need of the next days. Types that a job needs and the list does not have are added. */
-export function typeRows(d: Pick<MachineData, 'types' | 'plans' | 'breakdowns'>, today: string, days = NEAR): TypeRow[] {
+export function typeRows(d: Pick<MachineData, 'types' | 'plans' | 'breakdowns'>, today: string, days = LIMIT.machineLook): TypeRow[] {
   const out = group(d.breakdowns.filter(isOpen), (b) => b.machineId), rows = new Map(d.types.map((t) => [`${t.factory}|${t.key}`, { ...t, listed: true }]));
   const need = new Map<string, { plan: Plan; qty: number }[]>();
   for (const p of d.plans) for (const m of p.machines) { const k = `${p.factory}|${m.key}`; need.set(k, [...(need.get(k) || []), { plan: p, qty: m.qty }]); if (!rows.has(k)) rows.set(k, { id: '', factory: p.factory, name: m.name, key: m.key, total: 0, rent: 0, broken: 0, used: null, remarks: null, reportOn: null, file: null, listed: false }); }

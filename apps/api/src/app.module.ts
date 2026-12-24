@@ -51,11 +51,12 @@ import { SampleScheduleController } from './samples/schedule.controller';
 import { HrController } from './hr/hr.controller';
 import { MastersSetupController } from './masters-setup';
 import { AccountsController } from './accounts/accounts.controller';
+import { SettingsController } from './settings/settings.controller';
 import { TrimsController } from './trims/trims.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
-  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, TechnicalController, PlanningController, DemoController, IeBulletinController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeFloorController, IeExcelController, IeRegistersController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, YarnKnitDeskController, DyeingDeskController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, OutsideController, SewingController, PackingController, ProductionController, QualityController, PlanningRecordsController, PlanningBoardController, ReportsController, ManagementController, SampleScheduleController, HrController, AccountsController, CuttingController, TrimsController],
+  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, TechnicalController, PlanningController, DemoController, IeBulletinController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeFloorController, IeExcelController, IeRegistersController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, YarnKnitDeskController, DyeingDeskController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, OutsideController, SewingController, PackingController, ProductionController, QualityController, PlanningRecordsController, PlanningBoardController, ReportsController, ManagementController, SampleScheduleController, HrController, SettingsController, AccountsController, CuttingController, TrimsController],
   providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
 })
 export class AppModule {}

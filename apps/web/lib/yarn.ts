@@ -16,8 +16,6 @@ export type YarnMove = { id: string; kind: 'RECEIPT' | 'ISSUE' | 'RETURN' | 'COU
 export type Outside = { lotId: string; party: string; jobNo: string; lineId: string | null; kg: number };
 export type YarnData = { today: string; from: string; to: string; can: Record<'request' | 'approve' | 'store' | 'purchase' | 'qc' | 'import', boolean>; counts: YarnCount[]; lines: KnitRow[]; lots: Lot[]; reqs: Requisition[]; pipe: Pipe[]; outside: Outside[]; moves: YarnMove[] };
 
-/** The factory's base targets, kg: yarn in the store and yarn on order are looked at separately. */
-export const TARGET = { stock: 800_000, pipe: 700_000 };
 export const sum = <T,>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0);
 export const isOpen = (p: Pipe) => p.state !== 'CANCELLED' && p.balanceKg > 0;
 export const countTone = (c: Pick<YarnCount, 'status'>): Tone => (c.status === 'PIPELINE_LOW' ? 'due' : c.status === 'BELOW_MOQ_COVERED' ? 'mid' : c.status === 'OK' ? 'done' : '');

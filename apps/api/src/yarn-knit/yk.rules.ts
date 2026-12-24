@@ -1,3 +1,4 @@
+import { LIMIT } from '../settings/limits';
 /**
  * Yarn store, knitting and knitting quality business rules (pure functions, no database).
  * Covered by yk.rules.spec.ts.
@@ -108,7 +109,7 @@ export function productionCheck(orderKg: number, knittedSoFar: number, delivered
   if (knit < 0 || deliver < 0) return 'Kg cannot be negative';
   if (!(knit > 0 || deliver > 0)) return 'Enter knitted or delivered kg';
   const bal = Math.max(0, orderKg - knittedSoFar);
-  if (knit > bal * 1.1 + 1) return `More than 10% over the balance (${r2(bal)} kg)`;
+  if (knit > bal * (1 + LIMIT.knitOver / 100) + 1) return `More than ${LIMIT.knitOver}% over the balance (${r2(bal)} kg)`;
   if (deliver > knittedSoFar + knit - deliveredSoFar + 1e-9) return `Only ${r2(knittedSoFar + knit - deliveredSoFar)} kg is knitted and not yet delivered`;
   return null;
 }

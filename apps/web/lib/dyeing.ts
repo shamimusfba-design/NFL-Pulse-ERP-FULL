@@ -4,6 +4,7 @@ import { buyerOf, DyeRow, Machine, Batch } from '../components/fabric/desk';
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
 type Row = Record<string, any>;
 export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; x?: { by: string; at: string; rs: string; inc?: boolean } };
@@ -100,7 +101,7 @@ export const released = (r: Line) => (r.test === 'Pass' && r.inspection === 'Pas
 /** The same limits as on the server (dyeing.rules.ts), so a wrong figure is seen while typing. */
 export function limitsOf(l: Line, t: Typed[string] = {}) {
   const dyed = num(t.dyed), offered = num(t.offered), sub = l.route === 'Subcontract';
-  const most = l.required ? Math.max(l.required * 1.5, l.greige * 1.05) + 5 - l.dyed : Infinity;
+  const most = l.required ? Math.max((l.required * LIMIT.dyeMost) / 100, l.greige * 1.05) + 5 - l.dyed : Infinity;
   return { dyed: round(Math.max(0, sub ? Math.min(most, l.subMax) : most)), offered: round(Math.max(0, (l.dyed + dyed) * 1.1 + 5 - l.delivered - l.offered)), delivered: released(l) ? round(Math.max(0, (l.dyed + dyed) * 1.1 + 5 - l.delivered)) : 0, more: offered };
 }
 export function sheetRows(lines: Line[], typed: Typed) {

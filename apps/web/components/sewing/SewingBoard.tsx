@@ -7,6 +7,7 @@ import { byJob, showPct, toneOf, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { Built, dhuPct, hourText, isDry, lateOnLine, lineTiles, rejectPct, SewData, SewJob, sum } from '../../lib/sewing';
 import { PagePath } from '../PagePath';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -55,7 +56,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
               {l.next && <small>Next {jobText(l.next)} · {short(l.next.start)}</small>}
             </button>)}
           </div></div>; })}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />80% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below 80%</span><span>Bar: input in hand, red under half a day</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />{LIMIT.lineAmber}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below {LIMIT.lineAmber}%</span><span>Bar: input in hand, red under {LIMIT.inputRed} day</span></div>
         </section>
         <aside className="tv-panel">{found ? <Found rows={rows} line={filter.line} onJob={onJob} /> : <>
           <h3>Behind the target</h3>

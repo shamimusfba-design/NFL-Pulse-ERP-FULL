@@ -28,6 +28,7 @@ const knittingExecution = knittingExecutionMasterRaw as any;
 const NEST_PREFIXES = [
   'auth',
   'accounts',
+  'settings',
   'production',
   'orders',
   'masters',

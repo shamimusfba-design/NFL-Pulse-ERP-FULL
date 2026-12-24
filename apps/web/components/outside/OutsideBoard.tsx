@@ -4,9 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { daysSince, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { bySupplier, byStyle, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, REJECT_LIMIT, rejectPct, startTone, waiting } from '../../lib/outside';
+import { bySupplier, byStyle, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, rejectPct, startTone, waiting } from '../../lib/outside';
 import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
 import { PagePath } from '../PagePath';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -28,7 +29,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
   const t = { back: sum(moved, (f) => f.back), reject: sum(moved, (f) => f.reject) }, pct = rejectPct(t), found = isFiltered(filter) || !!party;
   const cards: [string, string, string, string][] = [
     ['To send', fmtNum(sum(wait, (j) => j.toSend)), `${fmtNum(wait.length)} jobs`, wait.some((j) => j.tone === 'due') ? 'due' : wait.length ? 'mid' : 'done'], ['Sent', fmtNum(sum(moved, (f) => f.sent)), 'pcs', ''], ['With suppliers', fmtNum(sum(out, (h) => h.out)), 'pcs', out.length ? 'mid' : 'done'], ['Late', fmtNum(sum(late, (h) => h.out)), 'pcs overdue', late.length ? 'due' : 'done'],
-    ['Back', fmtNum(t.back), 'good pcs', ''], ['Reject', showPct(pct), `${fmtNum(t.reject)} pcs`, pct === null ? '' : pct > REJECT_LIMIT ? 'due' : 'done'], ['Sewing waits', String(risky.length), 'jobs outside', risky.length ? 'due' : 'done'], ['Not cut yet', fmtNum(sum(shown.filter((j) => j.needed), (j) => Math.max(0, j.orderQty - j.cut))), 'pcs', ''],
+    ['Back', fmtNum(t.back), 'good pcs', ''], ['Reject', showPct(pct), `${fmtNum(t.reject)} pcs`, pct === null ? '' : pct > LIMIT.outReject ? 'due' : 'done'], ['Sewing waits', String(risky.length), 'jobs outside', risky.length ? 'due' : 'done'], ['Not cut yet', fmtNum(sum(shown.filter((j) => j.needed), (j) => Math.max(0, j.orderQty - j.cut))), 'pcs', ''],
   ];
   return (
     <div className="tv-board qc-tv ie-tv ct-tv" ref={board} data-fx-ignore>
@@ -46,7 +47,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
             {suppliers.map((s) => <button type="button" key={s.key} className={`qc-line ${s.out ? tone(s.tone) : ''}`} aria-pressed={party === s.key} onClick={() => setParty(party === s.key ? '' : s.key)}>
               <span><strong className="ct-name">{s.party}</strong><em>{fmtNum(s.out)}</em></span>
               <i className="ct-meter"><i style={{ width: `${Math.min(100, s.returned || 0)}%` }} /></i>
-              <dl><span>Back <b>{s.returned === null ? '—' : `${s.returned}%`}</b></span><span className={s.rejectPct !== null && s.rejectPct > REJECT_LIMIT ? 'is-bad' : ''}>Reject <b>{showPct(s.rejectPct)}</b></span></dl>
+              <dl><span>Back <b>{s.returned === null ? '—' : `${s.returned}%`}</b></span><span className={s.rejectPct !== null && s.rejectPct > LIMIT.outReject ? 'is-bad' : ''}>Reject <b>{showPct(s.rejectPct)}</b></span></dl>
               <small>{s.late ? `${fmtNum(s.late)} pcs late` : s.next ? `Next due ${fmtDate(s.next)}` : 'Nothing outside'}{s.days ? ` · ${s.days} ${s.days === 1 ? 'day' : 'days'} of work` : ''}</small>
               <small>{s.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ')}</small>
             </button>)}

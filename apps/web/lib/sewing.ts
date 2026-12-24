@@ -1,7 +1,8 @@
 /** Figures of the sewing screens. Output against target comes from the IE floor data; a line without an IE target is measured against its line plan. */
-import { DRY_DAYS, handTone, inHand } from './cutting';
+import { handTone, inHand } from './cutting';
 import { byLine, group, IeData, join, Joined, PlanRow, Slice, toneOf, totals } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
+import { LIMIT } from './limits';
 
 export type SewJob = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; orderQty: number; floor: string | null; lineId: string | null; lineName: string | null;
@@ -92,7 +93,7 @@ export function lineTiles(d: SewData, b: Built, missing: Map<string, number[]>, 
   }).sort((x, y) => x.floor.localeCompare(y.floor) || x.line.localeCompare(y.line, undefined, { numeric: true }));
 }
 export type Tile = ReturnType<typeof lineTiles>[number];
-export const isDry = (t: Tile) => t.days !== null && t.hand === 'due' && t.days < DRY_DAYS;
+export const isDry = (t: Tile) => t.days !== null && t.hand === 'due' && t.days < LIMIT.inputRed;
 
 /** Jobs on the lines whose sewing will end after the ship date at the present speed. */
 export const lateOnLine = (jobs: SewJob[]) => jobs.filter((j) => j.state === 'LATE' && (j.input || j.sewn)).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'));

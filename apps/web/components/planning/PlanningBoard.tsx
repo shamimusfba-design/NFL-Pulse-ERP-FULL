@@ -12,6 +12,7 @@ import { SkeletonTable, ToastProvider, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan } from './parts';
 import { TnaPanel } from './TnaPanel';
+import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
 import '../ie/ie.css';
 
@@ -43,7 +44,7 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
   const next = useMemo(() => live.flatMap((j) => { const s = nextStep(j); return s ? [{ j, s }] : []; }).sort((a, b) => a.s.end.localeCompare(b.s.end)), [live]);
   const cards: [string, string, string, string][] = [
     ['To ship', fmtNum(sum(live, toShip)), `pcs · ${fmtNum(live.length)} jobs`, ''], ['Ship in 14 days', fmtNum(sum(soon, toShip)), `pcs · ${soon.length} jobs`, soon.length ? 'mid' : 'done'], ['Will miss date', fmtNum(miss.length), 'jobs', miss.length ? 'due' : 'done'], ['Steps late', fmtNum(late), 'in jobs still open', late ? 'due' : 'done'],
-    ['Steps this week', fmtNum(sum(steps, (s) => s.due)), 'due in 7 days', ''], ['T&A to approve', fmtNum(wait.length), 'jobs', wait.length ? 'mid' : 'done'], ['No sewing line', fmtNum(noLine.length), 'jobs', noLine.length ? 'mid' : 'done'], ['Date passed', fmtNum(old.length), 'jobs', old.length ? 'due' : 'done'],
+    ['Steps this week', fmtNum(sum(steps, (s) => s.due)), `due in ${LIMIT.stepDue} days`, ''], ['T&A to approve', fmtNum(wait.length), 'jobs', wait.length ? 'mid' : 'done'], ['No sewing line', fmtNum(noLine.length), 'jobs', noLine.length ? 'mid' : 'done'], ['Date passed', fmtNum(old.length), 'jobs', old.length ? 'due' : 'done'],
   ];
   const row = (j: PlanRow, right: React.ReactNode, sub: React.ReactNode) => <button key={j.id} type="button" className="tv-wait" onClick={() => onJob(j.id)}><span><strong>{jobText(j)}</strong> {sub}</span>{right}</button>;
   return (
@@ -73,7 +74,7 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
               <small>{s.worst ? `Longest ${s.worst} days late` : s.next ? `Next ${fmtDate(s.next)}` : 'All done'}</small>
             </button>)}
           </div></div>
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />In time</span><span><i style={{ background: 'var(--tv-mid)' }} />Due in 7 days, or a step is late</span><span><i style={{ background: 'var(--tv-due)' }} />Late, or will miss the ship date</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />In time</span><span><i style={{ background: 'var(--tv-mid)' }} />Due in {LIMIT.stepDue} days, or a step is late</span><span><i style={{ background: 'var(--tv-due)' }} />Late, or will miss the ship date</span></div>
         </section>
         <aside className="tv-panel">{hits ? <><h3>{STEP_NAME[step]} · {fmtNum(hits.length)} jobs</h3><div className="tv-list">{!hits.length && <p>None</p>}{hits.slice(0, PAGE * 2).map(({ j, s }) => row(j, <><span>{fmtNum(j.orderQty)} pcs</span><b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{s.end < today ? `${s.days} d` : fmtDate(s.end).slice(0, 5)}</b></>, j.buyer))}</div></>
           : f.on ? <Found jobs={shown} today={today} onJob={onJob} /> : <>

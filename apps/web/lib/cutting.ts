@@ -1,4 +1,5 @@
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
+import { LIMIT } from './limits';
 
 export type PlanLine = { id: string; kind: 'CUT' | 'RELAX'; date: string; table: string; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; qty: number; fabricIn: boolean; cut: number; sewingStart: string | null };
 export type Job = {
@@ -13,8 +14,7 @@ export type CuttingData = { today: string; from: string; to: string; tables: { c
 export type Info = Head & { floor: string | null; lineId: string | null; lineName: string | null; kgDz: number | null };
 export type Joined<T> = T & Info;
 
-/** Days of input in hand: under half a day is red, under one day is amber. */
-export const DRY_DAYS = 0.5, LOW_DAYS = 1;
+/** Days of input in hand. */
 export const group = <T,>(rows: T[], key: (r: T) => string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = key(r), l = m.get(k); if (l) l.push(r); else m.set(k, [r]); } return m; };
 export const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
 export const percent = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
@@ -40,7 +40,7 @@ export function byTable(tables: CuttingData['tables'], lines: PlanLine[], loose:
 }
 
 export const inHand = (pieces: number, target: number | null) => (target ? Math.floor((Math.max(0, pieces) / target) * 10) / 10 : null); // rounded down: 0.46 days is red and must not read 0.5
-export const handTone = (pieces: number, target: number | null): Tone => (!target ? '' : pieces / target < DRY_DAYS ? 'due' : pieces / target < LOW_DAYS ? 'mid' : 'done');
+export const handTone = (pieces: number, target: number | null): Tone => (!target ? '' : pieces / target < LIMIT.inputRed ? 'due' : pieces / target < LIMIT.inputAmber ? 'mid' : 'done');
 /** Every sewing line with the pieces waiting on it, and the jobs that can go in next: ready pieces first, then the earliest sewing start. */
 export function bySewingLine(sewing: SewingLine[], jobs: Job[]) {
   const next = group(jobs.filter((j) => j.lineKey && (j.ready > 0 || j.balance > 0 || j.atPrint > 0 || j.atEmb > 0)), (j) => j.lineKey!);

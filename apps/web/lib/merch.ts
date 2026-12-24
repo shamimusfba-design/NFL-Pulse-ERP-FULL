@@ -2,6 +2,7 @@
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
+import { LIMIT } from './limits';
 
 export type MerchRow = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; itemDescription: string | null; qty: number; merchandiserId?: string | null; merchandiser: string | null; mine: boolean; colors: number; sized: number; pos: string[]; shipped: number; enteredOn: string | null; stage: string; labDip: string; checklist: string;
@@ -9,7 +10,7 @@ export type MerchRow = {
 };
 export const STAGES = ['Order review', 'CAD / IE work', 'Fabric sheet + TNA', 'With Planning', 'PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting', 'In production'];
 export const STAGE_SHORT: Record<string, string> = { 'Order review': 'Review', 'CAD / IE work': 'CAD / IE', 'Fabric sheet + TNA': 'Fabric sheet', 'With Planning': 'Planning', 'File handover due': 'Handover', 'Pre-production': 'Pre-prod.', 'Thread consumption': 'Thread', 'In production': 'Production' };
-export const NEAR_DAYS = 45, SHIPPED = 0.97, MADE = 'In production';
+export const MADE = 'In production';
 const DAY = 864e5;
 export const daysTo = (d: string | null, today: string) => (d ? Math.round((Date.parse(d) - Date.parse(today)) / DAY) : null);
 
@@ -17,17 +18,17 @@ export const daysTo = (d: string | null, today: string) => (d ? Math.round((Date
 const inStore = (s: NonNullable<MerchRow['trimsStore']>) => (s.items > 0 && s.inHouse === s.items ? 'ALL_RECEIVED' : s.received ? 'PARTLY_RECEIVED' : 'NOT_RECEIVED');
 export const trimsOf = (r: MerchRow) => (r.trimsStore?.status === 'REVIEW_REQUESTED' ? 'SENT_BACK' : r.checklist !== 'READY' && r.trimsStore ? inStore(r.trimsStore) : !r.trims ? 'NONE' : r.checklist !== 'READY' ? 'DRAFT' : r.trims.inHouse !== 'NOT_RECEIVED' ? r.trims.inHouse : r.trims.ordered === 'NOT_STARTED' ? 'TO_ORDER' : r.trims.ordered);
 
-export const isShipped = (r: MerchRow) => r.shipped > 0 && r.shipped >= r.qty * SHIPPED;
+export const isShipped = (r: MerchRow) => r.shipped > 0 && r.shipped >= (r.qty * LIMIT.doneShare) / 100;
 export const isPassed = (r: MerchRow, today: string) => !isShipped(r) && !!r.shipDate && r.shipDate < today;
 /** Jobs that still have their shipment in front of them. Work lists count these only, so a job of last year does not hide them. */
 export const isComing = (r: MerchRow, today: string) => !isShipped(r) && !isPassed(r, today);
 export type Need = 'passed' | 'near' | 'dip' | 'trims' | 'size' | 'fob' | 'mr';
-export const NEED: Record<Need, string> = { passed: 'Ship date passed', near: `${NEAR_DAYS} days or less, not in production`, dip: 'Lab dip to approve', trims: 'Trims to order', size: 'Colour and size missing', fob: 'FOB missing', mr: 'No merchandiser' };
+export const NEED: Record<Need, string> = { passed: 'Ship date passed', get near() { return `${LIMIT.nearDays} days or less, not in production`; }, dip: 'Lab dip to approve', trims: 'Trims to order', size: 'Colour and size missing', fob: 'FOB missing', mr: 'No merchandiser' };
 export const NEEDS = Object.keys(NEED) as Need[];
 export function needs(r: MerchRow, need: Need, today: string): boolean {
   if (need === 'passed') return isPassed(r, today);
   if (!isComing(r, today)) return false;
-  if (need === 'near') return r.stage !== MADE && (daysTo(r.shipDate, today) ?? 999) <= NEAR_DAYS;
+  if (need === 'near') return r.stage !== MADE && (daysTo(r.shipDate, today) ?? 999) <= LIMIT.nearDays;
   if (need === 'dip') return r.colors > 0 && r.labDip !== 'ALL_APPROVED';
   if (need === 'trims') return ['NONE', 'DRAFT', 'SENT_BACK', 'TO_ORDER', 'ORDERING'].includes(trimsOf(r));
   if (need === 'size') return r.sized !== r.qty;

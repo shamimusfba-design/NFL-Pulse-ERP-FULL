@@ -1,5 +1,6 @@
 import { group, percent, sum } from './cutting';
 import { Filterable, Tone } from './quality';
+import { LIMIT } from './limits';
 
 export type Head = { jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null };
 export type OutJob = Head & { id: string; styleId: string; orderQty: number; item: string | null; artwork: string | null; needed: boolean; both: boolean; floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null; color: string; cut: number; toSend: number; sent: number; back: number; reject: number; out: number };
@@ -12,13 +13,9 @@ export type OrderRow = Head & {
 export type OutsideData = { kind: 'PRINT' | 'EMB'; today: string; from: string; to: string; undecided: number; jobs: OutJob[]; holding: Holding[]; pace: Record<string, number>; orders: OrderRow[]; flow: OutFlow[]; canSend: boolean; canReceive: boolean; canOrder: boolean };
 export type Placed = Head & { floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null };
 
-/** Goods without a return date are late after this many days. */
-export const LATE_DAYS = 7;
-/** Rejects above this share are red. */
-export const REJECT_LIMIT = 2;
 const DAY = 86400_000, after = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 /** The day the goods must be back: the date of the work order, else the challan date and seven days. */
-export const dueOf = (h: Pick<Holding, 'due' | 'since'>) => h.due || (h.since ? after(h.since, LATE_DAYS) : null);
+export const dueOf = (h: Pick<Holding, 'due' | 'since'>) => h.due || (h.since ? after(h.since, LIMIT.outLate) : null);
 export const isLate = (h: Pick<Holding, 'due' | 'since' | 'out'>, today: string) => h.out > 0 && !!dueOf(h) && dueOf(h)! < today;
 export const rejectPct = (r: { back: number; reject: number }) => (r.back + r.reject > 0 ? Math.round((r.reject / (r.back + r.reject)) * 1000) / 10 : null);
 

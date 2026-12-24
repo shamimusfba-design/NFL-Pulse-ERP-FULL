@@ -1,0 +1,115 @@
+'use client';
+import Link from 'next/link';
+import React, { useEffect, useState } from 'react';
+import { api, signOut } from '../../lib/api';
+import { fmtDate } from '../../lib/format';
+import { DEFAULTS, LIMIT_KEYS, LimitKey, LIMITS, Limits, limitsProblem } from '../../lib/limits';
+import { applyDisplay, DEFAULT_DISPLAY, Display, keepLimits, loadDisplay, saveDisplay, syncSettings } from '../../lib/settings';
+import { Field, LoadError, Num, Pick, post, Tabs, Text, Tools, useLists } from '../fabric/kit';
+import { Change, ChangeTable } from '../setup/AccountsWorkspace';
+import Shell, { DEPARTMENT_NAVIGATION_ITEMS, MAIN_NAVIGATION_ITEMS } from '../Shell';
+import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
+import './settings.css';
+
+type Tab = 'MINE' | 'LIMITS' | 'HISTORY';
+type Saved = { can: boolean; values: Limits; changed: Partial<Record<LimitKey, { by: string | null; at: string }>> };
+const GROUPS = [...new Set(LIMIT_KEYS.map((k) => LIMITS[k][0]))];
+const COLOURS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#16a34a', '#db2777', '#0891b2', '#ea580c', '#64748b'];
+/** Settings that have a page of their own. */
+const OTHERS: [string, string][] = [['Quality', '/quality'], ['IE', '/modules/ie-overview'], ['Users', '/modules/admin-access'], ['Lines, buyers, lists', '/modules/masters']];
+
+export default function SettingsWorkspace() {
+  return <Shell title="Settings"><ToastProvider><Workspace /></ToastProvider></Shell>;
+}
+
+function Workspace() {
+  const [tab, setTab] = useState<Tab>('MINE');
+  const { data, ready, error, load } = useLists({ limits: '/settings/limits' });
+  const saved: Saved | undefined = data.limits;
+  const items: [Tab, string][] = [['MINE', 'My settings'], ['LIMITS', 'Rules and limits']]; if (saved?.can) items.push(['HISTORY', 'Change history']);
+  return (
+    <div className="fl-page">
+      <Tools><Tabs value={tab} onChange={setTab} items={items} /><span className="spacer" />{saved?.can && OTHERS.map(([label, href]) => <Link key={href} className="nos-btn nos-btn-secondary nos-btn-sm" href={href}>{label}</Link>)}</Tools>
+      {tab === 'MINE' && <Mine />}
+      {tab === 'LIMITS' && (ready && saved ? <LimitCards key={JSON.stringify(saved.values)} saved={saved} reload={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />)}
+      {tab === 'HISTORY' && <History />}
+    </div>
+  );
+}
+
+/** The day/night button in the header listens to this key. */
+const tellHeader = (theme: string) => window.dispatchEvent(new StorageEvent('storage', { key: 'nos-theme', newValue: theme }));
+
+function Mine() {
+  const { show: toast } = useToast();
+  const [d, setD] = useState<Display>(DEFAULT_DISPLAY);
+  useEffect(() => { setD(loadDisplay()); syncSettings(true).then(({ display }) => { if (display) { applyDisplay(display); tellHeader(display.theme); setD(display); } }); }, []);
+  async function change(part: Partial<Display>) {
+    const next = { ...d, ...part }; setD(next); applyDisplay(next);
+    if (part.theme) tellHeader(part.theme);
+    try { toast((await saveDisplay(next)) ? 'Saved for all your computers' : 'Saved on this computer'); } catch { toast('Saved on this computer only', 'err'); }
+  }
+  const pages = [...MAIN_NAVIGATION_ITEMS.filter((p) => p.id !== 'settings'), ...DEPARTMENT_NAVIGATION_ITEMS].map((p): [string, string] => [p.href, p.name]);
+  return (
+    <div className="st-cards">
+      <section className="st-card"><h2>Display</h2><div className="st-mine">
+        <div className="fl-f">Colours<Tabs value={d.theme} onChange={(theme) => change({ theme })} items={[['light', 'Day'], ['dark', 'Night']]} /></div>
+        <div className="fl-f">Text size<Tabs value={d.text} onChange={(text) => change({ text })} items={[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]} /></div>
+        <Field label="First page after sign-in"><Pick value={d.startPage} onText={(startPage) => change({ startPage })} empty="Dashboard" options={pages.filter(([href]) => href !== '/')} /></Field>
+      </div></section>
+      <Password />
+    </div>
+  );
+}
+
+function Password() {
+  const { show: toast } = useToast();
+  const [form, setForm] = useState({ current: '', password: '', again: '' }); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setError(''); if (form.password !== form.again) { setError('The two new passwords are different'); return; }
+    setBusy(true);
+    try { await post('/accounts/me/password', { current: form.current, password: form.password }); toast('Password changed. Sign in again.'); setTimeout(signOut, 1500); } catch (err: any) { setError(err.message); setBusy(false); }
+  }
+  const input = (key: keyof typeof form, label: string, autoComplete: string) => <Field label={label}><Text type="password" required minLength={key === 'current' ? 1 : 8} maxLength={72} autoComplete={autoComplete} value={form[key]} onText={(v) => setForm({ ...form, [key]: v })} /></Field>;
+  return (
+    <section className="st-card"><h2>Password</h2><form className="st-mine" onSubmit={save}>
+      {input('current', 'Current password', 'current-password')}{input('password', 'New password', 'new-password')}{input('again', 'New password again', 'new-password')}
+      {error && <Alert tone="danger">{error}</Alert>}<Button type="submit" variant="primary" disabled={busy}>Change password</Button>
+    </form></section>
+  );
+}
+
+function LimitCards({ saved, reload }: { saved: Saved; reload: () => void }) {
+  const { show: toast } = useToast();
+  const [typed, setTyped] = useState<Partial<Record<LimitKey, string>>>({}); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const text = (k: LimitKey) => typed[k] ?? String(saved.values[k]);
+  const value = (k: LimitKey) => (text(k).trim() === '' ? NaN : Number(text(k)));
+  const changed = LIMIT_KEYS.filter((k) => value(k) !== saved.values[k]);
+  const next = Object.fromEntries(LIMIT_KEYS.map((k) => [k, value(k)])) as Limits, problem = changed.length ? limitsProblem(next) : null;
+  async function save() {
+    setBusy(true); setError('');
+    try {
+      const r: Saved = await post('/settings/limits', { values: Object.fromEntries(changed.map((k) => [k, next[k]])) }, 'PUT');
+      keepLimits(r.values); toast('Saved. All pages use the new limits.'); reload();
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+  return <>
+    <div className="st-cards">{GROUPS.map((g, i) => (
+      <section className="st-card" key={g} style={{ '--st': COLOURS[i % COLOURS.length] } as React.CSSProperties}><h2>{g}</h2>
+        {LIMIT_KEYS.filter((k) => LIMITS[k][0] === g).map((k) => { const [, label, unit, , min, max] = LIMITS[k], who = saved.changed[k], own = value(k) !== DEFAULTS[k]; return (
+          <div className={`st-row${own ? ' is-own' : ''}`} key={k}>
+            <label htmlFor={`limit-${k}`}>{label}<small className="unit">{unit}</small>{who && <small>{[who.by, fmtDate(who.at)].filter(Boolean).join(', ')}</small>}</label>
+            <Num id={`limit-${k}`} min={min} max={max} disabled={!saved.can} value={text(k)} onText={(v) => setTyped({ ...typed, [k]: v })} />
+            <small>{unit}</small>
+            {saved.can && own ? <Button size="sm" variant="quiet" title={`Back to ${DEFAULTS[k]}`} aria-label={`${label}: back to ${DEFAULTS[k]}`} onClick={() => setTyped({ ...typed, [k]: String(DEFAULTS[k]) })}>↺</Button> : <span />}
+          </div>); })}
+      </section>))}</div>
+    {changed.length > 0 && <div className="st-save" role="status">{problem || error ? <Alert tone="danger">{problem || error}</Alert> : <span>{changed.length} changed</span>}<span style={{ flex: 1 }} /><Button onClick={() => { setTyped({}); setError(''); }}>Undo</Button><Button variant="primary" disabled={busy || !!problem} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></div>}
+  </>;
+}
+
+function History() {
+  const [rows, setRows] = useState<Change[] | null>(null); const [error, setError] = useState('');
+  useEffect(() => { let on = true; api('/settings/history').then((r) => on && setRows(Array.isArray(r) ? r : [])).catch((e) => on && setError(e.message)); return () => { on = false; }; }, []);
+  return error ? <Alert tone="danger">{error}</Alert> : <ChangeTable name="settings-history" rows={rows} empty="No changes yet" />;
+}

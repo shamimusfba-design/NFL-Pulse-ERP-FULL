@@ -276,3 +276,10 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - People HR counted in sewing are shown next to the people IE counted on the lines.
 - A licence is due 60 days before it ends; "Renewed" writes the new number and dates and keeps the old ones. An audit has points with a department and a date, open until what was done is written.
 - Tables: `HrAttendance`, `ComplianceRecord`, `ComplianceFinding`; code in `src/hr`, `lib/hr.ts`. Everyone reads, role `HR` writes.
+
+## Settings: limits and display (2026-12-24)
+- The numbers called "assumed" in this document that decide colours, lists and limits are on Settings → Rules and limits: 31 of them, from the ship-date colours to absence. Everyone reads them; Management and the administrator change them. Quality and IE keep their own settings on their own pages.
+- `apps/web/lib/limits.ts` holds names, units, defaults and borders; `apps/api/src/settings/limits.ts` is the same file and a test compares them. New code reads `LIMIT.x` when it needs the number, never a constant of its own.
+- Only a value that differs from the default is stored (`FactoryLimit`). A page asks for the limits when it opens, at most every five minutes; the server reads them at start and with each request for them.
+- Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
+- Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
