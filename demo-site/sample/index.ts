@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { startServer } from '../server';
+import type { DemoUser } from '../token';
 import { type Ctx, type Job } from './common';
 import { dyeingAndStores, yarnAndKnitting } from './fabric';
 import { floor, linePlan, lines } from './floor';
 import { hr, samples, trims, workflow } from './office';
 
-export async function makeSample(root: string): Promise<Buffer> {
+export async function makeSample(root: string): Promise<{ sample: Buffer; users: DemoUser[] }> {
   const { db, handle } = await startServer({});
   const migrations = path.join(root, 'apps/api/prisma/migrations');
   for (const name of fs.readdirSync(migrations).sort()) {
@@ -36,7 +37,8 @@ export async function makeSample(root: string): Promise<Buffer> {
   ]) await db.query(step);
   const [{ first, last }] = (await db.query<{ first: string; last: string }>(`select redo_wal_file first, pg_walfile_name(pg_current_wal_lsn()) last from pg_control_checkpoint()`)).rows;
   const dump = Buffer.from(await (await (db as any).dumpDataDir('none')).arrayBuffer());
-  return gzipSync(withoutOldLogs(dump, first, last), { level: 9 });
+  const users = (await prisma.user.findMany({ where: { active: true }, include: { roles: { include: { role: true } } } })).map((u: any) => ({ id: u.id, email: u.email, name: u.name, roles: u.roles.map((x: any) => x.role.code) }));
+  return { sample: gzipSync(withoutOldLogs(dump, first, last), { level: 9 }), users };
 }
 
 /** Leaves the log files out of the tar that the database no longer needs: they were most of the download. */
