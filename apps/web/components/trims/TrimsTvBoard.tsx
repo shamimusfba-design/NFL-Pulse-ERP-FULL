@@ -120,7 +120,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
 
   const clock = (
     <>
-    <time>{fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
+    <time>{fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>
     <button type="button" className="tv-full" onClick={tv.toggle} aria-label={tv.full ? 'Leave full screen' : 'Full screen'} title={tv.full ? 'Leave full screen' : 'Full screen'}>
       {tv.full ? <Minimize2 size={22} /> : <Maximize2 size={22} />}
     </button>

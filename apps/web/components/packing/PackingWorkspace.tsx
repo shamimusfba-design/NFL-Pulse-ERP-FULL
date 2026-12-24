@@ -7,7 +7,7 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { audited, By, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
 import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter } from '../../lib/quality';
-import { Facts, Kpis, LoadError, Pick, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { Facts, Kpis, LoadError, PickList, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
 import { EntryPanel } from '../production/EntryPanel';
@@ -15,7 +15,7 @@ import { EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../production/
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import PackingBoard from './PackingBoard';
 import PackSheet, { AUDIT, EMPTY_SHEET, Sheet } from './PackSheet';
 import '../quality/quality.css';
@@ -66,8 +66,8 @@ function Workspace({ desk }: { desk: Desk }) {
     setPanel({ kind: 'entry', process, style: Array.isArray(hits) ? hits.find((h: StyleHit) => h.styleId === j?.styleId) : null });
   };
   const names = useMemo(() => new Map(data?.jobs.map((j) => [j.lineId, j.lineName])), [data]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
-  const filters = <><Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const job = panel?.kind === 'job' ? data?.jobs.find((j) => j.styleId === panel.id) : undefined;
   return (
     <div className="fl-page">

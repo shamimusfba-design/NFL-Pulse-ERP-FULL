@@ -4,8 +4,8 @@ import { buyerName } from '../../lib/buyer';
 import { api } from '../../lib/api';
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { cutLines, cutStyles, linePool, Need, NEED, needs, NEEDS, stylePool } from '../../lib/sample-room';
-import { Pick } from '../fabric/kit';
-import { Button } from '../ui';
+import { PickList } from '../fabric/kit';
+import { Button, FilterSelect } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 import type { SampleRow } from './sample';
 import type { ScheduleRow } from './schedule';
@@ -26,7 +26,7 @@ export function useSchedule() {
     try { const d = await api(`/merch/sample-schedule?month=${month}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData({ ...d, rows: d.rows.map(oneBuyer) }); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
   }, [month]);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
-  return { data, error, load, month, setMonth, label: month === 'open' ? 'All open' : monthName(month), pick: <Pick aria-label="Month" value={month} onText={setMonth} options={[['open', 'All open'], ...(data?.months || []).map((m) => [m.month, monthName(m.month)] as [string, string])]} style={{ width: 130 }} /> };
+  return { data, error, load, month, setMonth, label: month === 'open' ? 'All open' : monthName(month), pick: <PickList aria-label="Month" value={month} onText={setMonth} options={[['open', 'All open'], ...(data?.months || []).map((m) => [m.month, monthName(m.month)] as [string, string])]} /> };
 }
 
 /** The filters of the schedule and its board: search, due week, merchandiser, buyer, status and what a sample needs. */
@@ -35,7 +35,7 @@ export function useLineFilter(rows: ScheduleRow[], today: string) {
   const setFilter = (f: QualityFilter) => { set(f); if (f === NO_FILTER) setNeed(''); };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutLines(part, filter), [part, filter]), pool = useMemo(() => linePool(part), [part]);
   const has = useMemo(() => { const l = cutLines(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);
-  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[['line', 'Status', 'All statuses']]} /><select aria-label="What it needs" className={`fl-input ${need ? 'is-on' : ''}`} value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</select></>;
+  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[['line', 'Status', 'All statuses']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
   return { filter, setFilter, need, shown, selects, on: isFiltered(filter) || !!need, bar: <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
 }
 

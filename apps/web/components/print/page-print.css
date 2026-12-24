@@ -4,8 +4,8 @@
 @media print{
   html,body{background:#fff!important}
   .page-print-head{display:block;margin-bottom:10px}
-  .sidebar,.topbar,.global-dept-subnav,.module-actions,.no-print,.fl-bar,.qc-filter,.nos-cmdbar,.fl-seg,[data-table-export-toolbar],.global-sticky-hscroll-container{display:none!important}
-  .main :is(.btn,.nos-btn,.nos-dg-tools,.tv-head,th button,tr[aria-hidden]),.main :is(input,select,textarea):not(td *){display:none!important}
+  .sidebar,.topbar,.page-tabs,.nos-dg-bar,.nos-dg-hbar,.nos-dg-chips,.fb-filter,.ts-bar,.flt,.no-print,.fl-bar,.qc-filter,.nos-cmdbar,.fl-seg,[data-table-export-toolbar]{display:none!important}
+  .main :is(.nos-btn,.tv-head,th button,tr[aria-hidden]),.main :is(input,select,textarea):not(td *){display:none!important}
   .main td :is(input,select,textarea){border:0!important;padding:0!important;appearance:none}
   .shell,.main{display:block!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important}
   /* Colour stays only where it is the information: charts, and bars and dots without text. */

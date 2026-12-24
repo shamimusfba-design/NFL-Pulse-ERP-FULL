@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 import { FabricCheckWorkspace } from '../../../components/fabric/DyeingWorkspace';
 
-const Preview = dynamic(() => import('../../../components/preview/DyeingLabPreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="Dyeing Lab" live={<FabricCheckWorkspace kind="dyeing-lab" />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="Dyeing Lab"><FabricCheckWorkspace kind="dyeing-lab" /></ServerGate>; }

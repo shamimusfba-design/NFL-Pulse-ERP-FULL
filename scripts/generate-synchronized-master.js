@@ -816,7 +816,7 @@ const finishedPayload = {
     lastSync: new Date().toISOString()
   }
 };
-const finishedPath = path.join(__dirname, '../apps/web/public/data/finished-bootstrap.json');
+const finishedPath = path.join(__dirname, '../apps/web/data/finished-bootstrap.json');
 fs.writeFileSync(finishedPath, JSON.stringify(finishedPayload, null, 2));
 
 // 3. Write cutting-production-master.json
@@ -827,7 +827,7 @@ const cuttingPath = path.join(__dirname, '../apps/web/data/cutting-production-ma
 fs.writeFileSync(cuttingPath, JSON.stringify(cuttingPayload, null, 2));
 
 // 4. Write dyeing-bootstrap.json
-const dyeingBootstrapPath = path.join(__dirname, '../apps/web/public/data/dyeing-bootstrap.json');
+const dyeingBootstrapPath = path.join(__dirname, '../apps/web/data/dyeing-bootstrap.json');
 let dyeingMachines = [];
 try {
   const existingDyeing = JSON.parse(fs.readFileSync(dyeingBootstrapPath, 'utf8'));
@@ -869,7 +869,7 @@ const dyeingPayload = {
 fs.writeFileSync(dyeingBootstrapPath, JSON.stringify(dyeingPayload));
 
 // 5. Write greige-bootstrap.json
-const greigeBootstrapPath = path.join(__dirname, '../apps/web/public/data/greige-bootstrap.json');
+const greigeBootstrapPath = path.join(__dirname, '../apps/web/data/greige-bootstrap.json');
 let greigeAdvanceLines = [];
 try {
   const existingGreige = JSON.parse(fs.readFileSync(greigeBootstrapPath, 'utf8'));

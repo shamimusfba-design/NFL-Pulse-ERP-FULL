@@ -178,7 +178,7 @@ for (let i = 5; i < rows.length; i++) {
   });
 }
 
-const outputPath = 'C:/Users/shamim/Documents/NFL Pulse/NFL-Pulse-ERP-FULL/apps/web/public/data/finished-bootstrap.json';
+const outputPath = 'C:/Users/shamim/Documents/NFL Pulse/NFL-Pulse-ERP-FULL/apps/web/data/finished-bootstrap.json';
 const payload = {
   user: "Northern Fashions Limited",
   asOf: new Date().toISOString(),

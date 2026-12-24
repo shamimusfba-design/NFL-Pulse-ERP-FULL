@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
 import BulletinWorkspace from '../../../components/ie/BulletinWorkspace';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 
-const Preview = dynamic(() => import('../../../components/preview/IeReadinessPreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="IE Bulletin" live={<BulletinWorkspace />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="IE Bulletin"><BulletinWorkspace /></ServerGate>; }

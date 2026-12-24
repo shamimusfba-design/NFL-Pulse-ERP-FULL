@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { Kpis, LoadError, Pick, Tabs, Tools, useLists } from '../fabric/kit';
+import { Kpis, LoadError, PickList, Tabs, Tools, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { DataGrid, GridColumn, SkeletonTable } from '../ui';
 import '../management/management.css';
@@ -31,7 +31,7 @@ export default function FabricReport({ kind }: { kind: 'dyeing' | 'finished' }) 
         <LoadError error={error} retry={load} />
         {!ready && !error && <SkeletonTable rows={8} />}
         {ready && <>
-          <Tools><Pick aria-label="Month" value={month} onText={setMonth} empty="All months" options={uniq('mk').map((m) => [m, monthName(m)])} style={{ width: 140 }} /><Pick aria-label="Buyer" value={buyer} onText={setBuyer} empty="All buyers" options={uniq('buyer')} style={{ width: 170 }} /><span className="spacer" /><Tabs value={state} onChange={setState} items={dyeing ? [['all', 'All', scope.length], ['open', 'To dye', scope.filter((r) => r.toDye > 0).length]] : [['all', 'All', scope.length], ['open', 'To come', scope.filter((r) => r.toCome > 0).length], ['stock', 'Not sent', scope.filter((r) => r.stock > 0).length]]} /></Tools>
+          <Tools><PickList aria-label="Month" value={month} onText={setMonth} empty="All months" options={uniq('mk').map((m) => [m, monthName(m)])} /><PickList aria-label="Buyer" value={buyer} onText={setBuyer} empty="All buyers" options={uniq('buyer')} /><span className="spacer" /><Tabs value={state} onChange={setState} items={dyeing ? [['all', 'All', scope.length], ['open', 'To dye', scope.filter((r) => r.toDye > 0).length]] : [['all', 'All', scope.length], ['open', 'To come', scope.filter((r) => r.toCome > 0).length], ['stock', 'Not sent', scope.filter((r) => r.stock > 0).length]]} /></Tools>
           <Kpis items={dyeing ? [{ label: 'Required', value: sum('required'), unit: 'kg', tone: 'blue' }, { label: 'Dyed', value: sum('dyed'), unit: 'kg', tone: 'green' }, { label: 'Delivered', value: sum('delivered'), unit: 'kg', tone: 'green' }, { label: 'To dye', value: sum('toDye'), unit: 'kg', tone: 'red' }, { label: 'Done', value: sum('required') ? `${Math.round((1 - sum('toDye') / sum('required')) * 100)}%` : '—', tone: 'amber' }]
             : [{ label: 'Required', value: sum('required'), unit: 'kg', tone: 'blue' }, { label: 'Received', value: sum('received'), unit: 'kg', tone: 'green' }, { label: 'To cutting and reuse', value: sum('issued'), unit: 'kg', tone: 'amber' }, { label: 'Not sent to cutting', value: sum('stock'), unit: 'kg', tone: 'blue' }, { label: 'To come', value: sum('toCome'), unit: 'kg', tone: 'red' }]} />
           <div className="mg-two"><Chart title="By month (kg)" stack data={months} series={series} /><Chart title="By buyer (kg)" stack data={by((r) => r.buyer)} series={series} />{third}<Chart title="By fabric (kg)" data={by((r) => r.fabric, 8)} series={[['required', 'Required', AMBER]]} /></div>

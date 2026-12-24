@@ -33,9 +33,9 @@ function check(file) {
 }
 
 // 4. calm hover: CSS must not dim the other marks on hover
-const css = readFileSync(join(root, 'app/globals.css'), 'utf8');
+const css = ['app/globals.css', 'components/fx/fx.css', 'components/ui/tokens.css'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
 const dim = css.match(/:has\([^)]*:hover\)[^{]*:not\(:hover\)[^{]*\{[^}]*opacity/g);
-if (dim) problems.push(`app/globals.css: hover rule dims other marks (causes flicker): ${dim[0].slice(0, 80)}`);
+if (dim) problems.push(`css: hover rule dims other marks (causes flicker): ${dim[0].slice(0, 80)}`);
 
 walk(join(root, 'app'));
 walk(join(root, 'components'));

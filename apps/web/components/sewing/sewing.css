@@ -1,8 +1,8 @@
 /* Sewing screens. The board uses .tv-* (trims/tv-board.css), .qc-* (quality.css), .ie-* and .ct-*. */
 .sw-tv .qc-hours{flex-wrap:wrap}
-.sw-tv .qc-hours i.is-none{background:transparent;border:1px dashed #94a3b8;color:#94a3b8}
+.sw-tv .qc-hours i.is-none{background:transparent;border:1px dashed var(--tv-ink-3);color:var(--tv-ink-3)}
 .sw-tv .ct-meter{height:5px}
-.sw-wall{min-height:100vh;background:#071f42}
+.sw-wall{min-height:100vh;background:var(--tv-bg)}
 .sw-tv.is-wall{height:100vh;border-radius:0}
 .sw-tv.is-wall .page-path{display:block}
 .sw-tv.is-wall:not(.is-full) .tv-filter,.sw-tv.is-wall:not(.is-full) .tv-search{display:flex}

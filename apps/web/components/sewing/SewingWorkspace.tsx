@@ -9,14 +9,14 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { group, IeData, showPct, toneOf, totals } from '../../lib/ie';
 import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
 import { build, Built, By, cut, dhuPct, hourRows, lateOnLine, missingHours, rejectPct, report, ReportRow, SewData, SewJob, sum } from '../../lib/sewing';
-import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
 import { EntryRow, PROCESS, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import HourGrid from './HourGrid';
 import JobPanel from './JobPanel';
 import SewingBoard from './SewingBoard';
@@ -75,8 +75,8 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
 
   const names = useMemo(() => new Map(data?.sew.lines.map((l) => [l.key, l.line])), [data]);
   const pool = useMemo<Filterable[]>(() => (all ? [...all.rows, ...all.waiting, ...all.flow, ...all.jobs.filter((j) => j.state !== 'DONE'), ...(tab === 'entries' ? seen : [])] : []), [all, tab, seen]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
-  const filters = <><Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const board = data && onBoard && <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} wall={wall} onJob={wall ? undefined : (id) => setPanel({ kind: 'job', id })} onMissing={wall ? undefined : (line) => { setFilter({ ...NO_FILTER, line }); setTab('hours'); }} />;
   if (wall) return <><LoadError error={error} retry={load} />{board || (!error && <SkeletonTable rows={8} />)}</>;
   const can = data?.sew, job = panel?.kind === 'job' ? byStyle.get(panel.id) : undefined;

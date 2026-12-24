@@ -9,7 +9,7 @@ import { CapacityPanel, DyeReport, Entries, EntryDetail, ENTRY_NAME, ImportPanel
 import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, canDeliver, colourGroup, colourKnown, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, PROCESSES, suggestBatches } from './desk';
 import '../quality/quality.css';
@@ -269,7 +269,7 @@ const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
   return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade}`.toLowerCase().includes(w))) : rows;
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
-  const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[k] ? 'is-on' : ''}`} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
+  const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   return <div className="qc-filter"><Text aria-label="Search job or colour" placeholder="Job or colour" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }

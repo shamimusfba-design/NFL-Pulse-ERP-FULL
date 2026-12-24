@@ -4,6 +4,23 @@ Owner-approved rules (Nov 2026). Every new or corrected page must follow them. R
 (chart motion), `MOBILE-STANDARD.md` (phone + PWA). Full requirement notes: the "NOS ERP — UX & Merchandising
 Requirements" document.
 
+## One design (Dec 2026)
+- Everything a page needs is in `components/ui` and `components/Shell`; a page never brings its own colours, buttons, tabs, filters or table.
+  | Part | Where |
+  |---|---|
+  | Colours, sizes, spacing, KPI card, buttons, badges, filters | `components/ui/tokens.css` (`--nos-*`, `--side-*`, `--ctl`, `--fs-*`) |
+  | Menu, top bar, page tabs, Ctrl+K search | `lib/navigation.ts` (the only list of pages) and `components/shell/` |
+  | Table with column filters, groups, views, Excel | `DataGrid` |
+  | Filter above a page | `FilterSelect` (`PickList` for a period or year), a drop-in for `<select>` |
+  | Views inside a page | `Tabs` |
+  | Side panel, fields, messages | `SidePanel`, `Field`, `Alert`, `useToast` |
+  | Chart colours and movement | `components/fx`, `CHART-STANDARD.md` |
+  | Boards, in the page and on a TV | `components/tv`, `--tv-*` in `components/trims/tv-board.css` |
+- Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour.
+- No gradients, no coloured bar on one side of a box, no emoji. Icons come from `lucide-react`.
+- A new page: add it to `lib/navigation.ts`; menu, tabs, title, search and start page follow from there.
+- Every API error is `{ statusCode, error, message, details? }` with a sentence the user can read (`apps/api/src/errors.ts`).
+
 ## Header & navigation
 - One compact header on every page: "Northern Fashions Ltd. › Section" on one small line, then the page name (no other descriptive line), job search, user, Day/Night. TV screens show the same line. Code: `components/PagePath.tsx`.
   The header and the module sub-menu scroll away; they are not frozen.
@@ -28,9 +45,7 @@ Requirements" document.
 ## Look
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).
 - Day mode: light surfaces, dark text. Night mode: dark surfaces, light text — cards and tables turn dark too.
-  Implemented in `app/globals.css` ("NOS READABILITY STANDARD" and "NOS NIGHT MODE STANDARD"). New pages should use
-  Tailwind slate/neutral classes or CSS variables instead of hard-coded inline colours, so both modes work without
-  extra rules.
+  Use the variables of `components/ui/tokens.css`, never a fixed colour, so both modes work without extra rules.
 - One date format: `01.07.26`. Numbers always with thousands commas and a unit (t, kg, pcs).
 
 ## Print

@@ -2,7 +2,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { fmtDate } from '../../lib/format';
-import { PagePath } from '../PagePath';
 import TvStage from './TvStage';
 import TvHeadline from './TvHeadline';
 import { useTvFull, useWidthStep } from './useTvFull';
@@ -13,8 +12,8 @@ const DESIGN = { width: 1920, height: 1060 };
 const SIZES = [[1240, 'is-s'], [1400, 'is-m'], [1700, 'is-l']] as const;
 
 /** Frame of a department board: name, search and filters, clock, and a full screen that fits every TV. */
-export default function TvBoard({ className, section, title, period, tools, children }: {
-  className: string; section?: string; title: string; /** The days the figures are for; without it today's date. */ period?: React.ReactNode; tools: React.ReactNode; children: React.ReactNode;
+export default function TvBoard({ className, title, period, tools, children }: {
+  className: string; /** The page header above the board already names the section. */ section?: string; title: string; /** The days the figures are for; without it today's date. */ period?: React.ReactNode; tools: React.ReactNode; children: React.ReactNode;
 }) {
   const board = useRef<HTMLDivElement>(null), tv = useTvFull(DESIGN), size = useWidthStep(board, SIZES, 'is-xl');
   const [now, setNow] = useState(() => new Date());
@@ -29,7 +28,7 @@ export default function TvBoard({ className, section, title, period, tools, chil
       <div className={`tv-board ${className} ${size} ${tv.full ? 'is-full' : ''}`} style={tv.boardStyle} ref={board} data-fx-ignore>
         {tv.full && <TvHeadline title={title}>{clock}</TvHeadline>}
         <header className="tv-head">
-          {!tv.full && <div>{section && <PagePath section={{ name: section }} />}<h2>{title}</h2></div>}
+          {!tv.full && <h2>{title}</h2>}
           {tools}
           {!tv.full && clock}
         </header>

@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
-import { Alert, Button } from '../ui';
+import { Alert, Button, useUnsaved } from '../ui';
 import { PROCESS, Process, StyleHit, todayDhaka } from './floor';
 import { StylePicker } from './StylePicker';
 
@@ -21,7 +21,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   const [error, setError] = useState('');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
-  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
+  const { leave, clean, watch, ask } = useUnsaved(onClose);
   useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : style && style === initial && start?.color ? start.color : ''); setSizes({}); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [parties, setParties] = useState<string[]>([]);
@@ -52,7 +52,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
       const res = await api('/production/entries', { method: 'POST', body: JSON.stringify({ entries: [entry] }) });
       onSaved([`${def.label}: ${fmtNum(qty)} pcs saved`, ...(res.warnings || [])].join('. '));
       setF((x) => ({ ...x, qty: '', rejectQty: '', fabricKg: '', cartons: '', remarks: '', hour: x.hour ? String(Math.min(16, Number(x.hour) + 1)) : '' }));
-      setSizes({});
+      setSizes({}); clean();
       const fresh = await api(`/production/styles?q=${encodeURIComponent(style.jobNo)}&process=${process}`).catch(() => []);
       const same = Array.isArray(fresh) && fresh.find((s: StyleHit) => s.styleId === style.styleId);
       if (same) setStyle(same);
@@ -64,9 +64,9 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   }
 
   return (
-    <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="fl-panel" onSubmit={save} role="dialog" aria-modal="true" aria-label={def.label}>
-        <header><h2>{def.label}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
+    <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && leave()}>
+      <form className="fl-panel" onSubmit={save} {...watch} role="dialog" aria-modal="true" aria-label={def.label}>
+        <header><h2>{def.label}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={leave}>✕</Button></header>
         <div className="body">
           <StylePicker value={style} onChange={setStyle} process={process} />
           {style && <>
@@ -110,7 +110,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
           </>}
           {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
         </div>
-        <footer><Button type="button" onClick={onClose}>Close</Button><Button type="submit" variant="primary" disabled={busy || !style}>{busy ? 'Saving…' : 'Save'}</Button></footer>
+        <footer>{ask || <><Button type="button" onClick={leave}>Close</Button><Button type="submit" variant="primary" disabled={busy || !style}>{busy ? 'Saving…' : 'Save'}</Button></>}</footer>
       </form>
     </div>
   );

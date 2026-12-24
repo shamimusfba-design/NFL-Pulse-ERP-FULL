@@ -3,7 +3,7 @@
 .hr-sheet tr.is-wrong .fl-input{border-color:var(--nos-balance)} .hr-sheet td:last-child{min-width:140px}
 .hr-scroll{overflow:auto;max-height:320px}
 .hr-h{display:flex;align-items:center;justify-content:space-between;margin:6px 0;font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--nos-ink)} .hr-none{color:var(--nos-ink-3);font-size:var(--fs-sm)}
-.hr-point{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--nos-line);border-left:4px solid var(--nos-mid);border-radius:var(--r-sm);font-size:var(--fs-sm)}
+.hr-point{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--nos-line);border-radius:var(--r-sm);font-size:var(--fs-sm)}
 .hr-point strong{flex:1 1 100%} .hr-point span{flex:1 1 180px;color:var(--nos-ink-2)} .hr-point .fl-input{flex:1 1 130px}
-.hr-point.is-new{border-left-color:var(--nos-info)} .hr-point.is-new .fl-input:first-child{flex-basis:100%} .hr-point.is-done{border-left-color:var(--nos-done)} .hr-point.is-late{border-left-color:var(--nos-balance)}
+.hr-point.is-new{border-color:var(--nos-info)} .hr-point.is-new .fl-input:first-child{flex-basis:100%} .hr-point.is-done{border-color:var(--nos-done)} .hr-point.is-late{border-color:var(--nos-balance)}
 .hr-tiles .qc-line .ct-name{font-size:clamp(13px,.9vw,17px)!important} .hr-tiles .qc-line em{font-size:clamp(16px,1.2vw,23px)!important}

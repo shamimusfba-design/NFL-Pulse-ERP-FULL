@@ -6,11 +6,11 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byDay, byFloor, Change, counted, group, IeData, join, Joined, newJobs, showPct, Slice, Stop, ToDo, toDo, topReasons, toneOf, totals } from '../../lib/ie';
 import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
-import { Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
+import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import FloorBoard from './FloorBoard';
 import { ChangePanel, CopyPanel, DayPanel, ExcelPanel, RowPanel, SettingsPanel, StopPanel } from './FloorPanels';
 import '../quality/quality.css';
@@ -55,8 +55,8 @@ function Workspace({ start }: { start: FloorTab }) {
   const pool = useMemo(() => [...days, ...stops, ...changes], [days, stops, changes]), names = useMemo(() => new Map(data?.lines.map((l) => [l.key, l.line])), [data]);
   // On the plan every line can be chosen, also one without a job yet.
   const places = useMemo(() => [...pool, ...(tab === 'plan' && data ? data.lines.map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line })) : [])], [pool, tab, data]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <select aria-label={label} className={`fl-input ${filter[key] ? 'is-on' : ''}`} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</select>;
-  const filters = <><Pick aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
   const openTodo = (t: ToDo) => {
     if (t.kind === 'SMV') { window.location.href = `/modules/ie-bulletin?job=${encodeURIComponent(data!.jobs[t.styleId!]?.jobNo || '')}`; return; }

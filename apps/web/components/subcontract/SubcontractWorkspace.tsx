@@ -10,7 +10,7 @@ import { EntryPanel } from '../production/EntryPanel';
 import { type EntryRow, type Process, type StyleHit, todayDhaka } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { Board, FilterBar, Found, Selects, SideLine, SideList, tone } from '../yarnknit/shared';
 
 type Row = OrderRow;
@@ -45,7 +45,7 @@ function Workspace() {
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const kind = (t: string, rows: Row[]) => (t === 'ALL' || t === 'BOARD' ? rows : t === 'OTHER' ? rows.filter((r) => !MOVES[r.processType]) : rows.filter((r) => r.processType === t)), rows = kind(tab, found);
   const parties = [...new Map(kind(tab, all).map((r) => [r.vendorName.toUpperCase().replace(/[^A-Z0-9]/g, ''), r.vendorName])).values()].sort();
-  const lists = <><Selects pool={all} filter={filter} setFilter={setFilter} extra={[]} /><select aria-label="Supplier" className={`fl-input ${party ? 'is-on' : ''}`} value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{parties.map((p) => <option key={p} value={p}>{p}</option>)}</select></>;
+  const lists = <><Selects pool={all} filter={filter} setFilter={setFilter} extra={[]} /><FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{parties.map((p) => <option key={p} value={p}>{p}</option>)}</FilterSelect></>;
   const change = (f: QualityFilter) => { setFilter(f); if (!isFiltered(f)) setParty(''); };
   const tabs = <Tabs value={tab} onChange={setTab} items={[['ALL', 'All', found.length], ['PRINTING', 'Printing', kind('PRINTING', found).length], ['EMBROIDERY', 'Embroidery', kind('EMBROIDERY', found).length], ['OTHER', 'Other', kind('OTHER', found).length], ['BOARD', 'Board']]} />;
   return (

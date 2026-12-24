@@ -11,38 +11,29 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts .spacer,.ts-panel .spacer{flex:1}
 
 /* tabs */
-.ts-tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--nos-line-strong)}
-.ts .ts-tabs button{display:inline-flex;align-items:center;gap:7px;padding:10px 14px;border:0;border-bottom:3px solid transparent;background:transparent;color:var(--nos-ink-2);font:inherit;font-size:var(--fs-md);font-weight:var(--fw-medium);white-space:nowrap;cursor:pointer}
+.ts-tabs{display:flex;gap:4px;margin:-14px -20px 0;padding:0 14px;border-bottom:1px solid var(--nos-line);background:var(--nos-card);overflow-x:auto;scrollbar-width:none}
+.ts .ts-tabs button{display:inline-flex;align-items:center;gap:7px;flex:none;padding:9px 10px 8px;border:0;border-bottom:2px solid transparent;background:none;color:var(--nos-ink-2);font:inherit;font-size:13px;font-weight:var(--fw-medium);white-space:nowrap;cursor:pointer}
 .ts .ts-tabs button:hover{color:var(--nos-ink)}
-.ts .ts-tabs button.is-on{border-bottom-color:var(--nos-required);color:var(--nos-required);font-weight:var(--fw-semibold)}
+.ts .ts-tabs button.is-on{border-bottom-color:var(--nos-accent);color:var(--nos-accent);font-weight:var(--fw-semibold)}
 
 /* filter row */
-.ts-bar{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
 .ts-bar .ts-chips,.ts-bar h3{flex:1}
 .ts-search,.ts-picker{position:relative;display:flex;align-items:center;gap:8px;flex:0 1 340px;min-width:200px;height:34px;padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-3)}
 .ts .ts-search input,.ts .ts-picker input,.ts-panel .ts-picker input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--nos-ink);font:inherit;font-size:var(--fs-md)}
 .ts-search:focus-within,.ts-picker:focus-within{border-color:var(--nos-focus);box-shadow:0 0 0 2px rgba(37,99,235,.2)}
-.ts .ts-bar select{max-width:190px;height:34px;padding:0 8px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit}
-.ts .ts-bar select.is-on{border-color:var(--nos-required);color:var(--nos-required)}
 .ts-count{color:var(--nos-ink-2);white-space:nowrap}
 .ts-picker-list{position:absolute;z-index:70;top:calc(100% + 4px);left:0;right:0;min-width:300px;padding:4px;border:1px solid var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-card);box-shadow:var(--sh-overlay)}
 .ts-picker-list button{display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;width:100%;padding:8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--nos-ink);font:inherit;text-align:left;cursor:pointer}
 .ts-picker-list button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nos-ink-2)}
-.ts-picker-list button.is-active,.ts-picker-list button:hover{background:rgba(37,99,235,.1)}
+.ts-picker-list button.is-active,.ts-picker-list button:hover{background:var(--nos-tint)}
 .ts-picker-list p{margin:0;padding:8px;color:var(--nos-ink-2)}
 .ts-chips{display:flex;flex-wrap:wrap;gap:6px}
-.ts .ts-chips button,.ts-chip-x{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--nos-line-strong);border-radius:999px;background:var(--nos-card);color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);cursor:pointer}
+.ts .ts-chips button,.ts-chip-x{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);cursor:pointer}
 .ts .ts-chips button b{color:var(--nos-ink);font-variant-numeric:tabular-nums}
-.ts .ts-chips button.is-on,.ts-chip-x{border-color:var(--nos-required);background:rgba(37,99,235,.1);color:var(--nos-required)}
+.ts .ts-chips button.is-on,.ts-chip-x{border-color:var(--nos-required);background:var(--nos-tint);color:var(--nos-required)}
 .ts .ts-chips button.is-on b{color:inherit}
 
 /* dashboard */
-.ts-kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-3)}
-.ts-kpis .nos-kpi-v{font-size:var(--fs-3xl);font-weight:var(--fw-semibold)}
-.ts-kpis [data-tone=done] .nos-kpi-v{color:var(--nos-done)}
-.ts-kpis [data-tone=mid] .nos-kpi-v{color:var(--nos-mid)}
-.ts-kpis [data-tone=balance] .nos-kpi-v{color:var(--nos-balance)}
-.ts-kpis [data-tone=plan] .nos-kpi-v{color:var(--nos-required)}
 .ts-charts{display:grid;grid-template-columns:1.1fr 1.5fr 1.2fr;gap:var(--sp-3)}
 .ts-charts>*,.ts-two>*{min-width:0}
 .ts-donut{display:grid;grid-template-columns:168px minmax(0,1fr);align-items:center;gap:var(--sp-3)}
@@ -124,7 +115,7 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-icon:disabled{opacity:.35;cursor:not-allowed}
 
 /* side panel */
-.ts-backdrop{position:fixed;inset:0;z-index:1200;display:flex;justify-content:flex-end;background:rgba(11,20,36,.48)}
+.ts-backdrop{position:fixed;inset:0;z-index:1200;display:flex;justify-content:flex-end;background:rgba(15,18,22,.45)}
 .ts-panel{display:flex;flex-direction:column;width:460px;max-width:100vw;height:100%;border-left:1px solid var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink);box-shadow:var(--sh-overlay);font-size:var(--fs-sm);outline:0;animation:ts-in .16s ease-out}
 .ts-panel.is-wide{width:min(980px,94vw)}
 .ts-panel>header,.ts-panel>footer{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--nos-line);background:var(--nos-inset)}
@@ -174,21 +165,19 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-goods td:nth-child(3){min-width:200px}
 .ts-goods .is-first td{border-top:1px solid var(--nos-line-strong)}
 .ts .ts-goods .is-item,.ts-panel .ts-goods .is-item{margin-right:8px;color:var(--nos-ink);font-weight:var(--fw-medium)}
-.ts-table .ts-goods-head th{position:static;padding:7px 10px;background:rgba(37,99,235,.1);color:var(--nos-ink);font-size:var(--fs-sm);text-align:left}
+.ts-table .ts-goods-head th{position:static;padding:7px 10px;background:var(--nos-tint);color:var(--nos-ink);font-size:var(--fs-sm);text-align:left}
 .ts-goods-head div{display:flex;align-items:center;gap:8px;min-height:28px}
 .ts-goods-head strong{font-size:var(--fs-md)}
 .ts-goods-head .nos-btn{margin-left:auto}
 .ts input.is-missing,.ts-panel input.is-missing{border-color:var(--nos-balance)!important}
 
-@media(max-width:1500px){.ts-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1200px){.ts-charts,.ts-two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){
-  .ts-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-2)}
+  .ts-tabs{margin:-14px -12px 0;padding:0 4px}
   .ts-search,.ts-picker{flex:1 1 100%}
   .ts-bar .ts-chips{flex:1 1 100%}
   .ts-chips{flex-wrap:nowrap;overflow-x:auto}
   .ts .ts-chips button{flex:none;white-space:nowrap}
-  .ts .ts-bar>select{flex:1 1 40%;min-width:0;max-width:none}
   .ts-form,.ts-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ts-form.is-slip .ts-field{width:calc(50% - 6px)}
   .ts-panel,.ts-panel.is-wide{width:100vw;border:0}

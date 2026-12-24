@@ -1,18 +1,17 @@
 /* Floor production and garment quality workspaces. Colours come from components/ui/tokens.css, so day and night both work. */
 .fl-page{display:flex;flex-direction:column;gap:var(--sp-3)}
-.fl-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-3)}
-.fl-kpi{background:var(--nos-card);border:1px solid var(--nos-line);border-top:3px solid var(--fl-c,var(--nos-line-strong));border-radius:var(--r-md);padding:10px 14px;min-width:0}
-.fl-kpi span{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)}
-.fl-kpi strong{font-size:var(--fs-2xl);font-weight:var(--fw-semibold);color:var(--fl-c,var(--nos-ink));line-height:1.3;font-variant-numeric:tabular-nums}
-.fl-kpi small{font-size:var(--fs-xs);color:var(--nos-ink-3);margin-left:4px}
-.fl-blue{--fl-c:var(--nos-required)} .fl-green{--fl-c:var(--nos-done)} .fl-amber{--fl-c:var(--nos-mid)} .fl-red{--fl-c:var(--nos-balance)}
 .fl-charts{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--sp-3)}
-.fl-seg{display:inline-flex;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);overflow:hidden}
-.fl-seg button{border:0;background:var(--nos-card);color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);padding:7px 14px;cursor:pointer}
-.fl-seg button[aria-pressed="true"]{background:var(--nos-required);color:#fff}
-html[data-theme="dark"] .fl-seg button[aria-pressed="true"]{color:#0b1220}
-.fl-input{width:100%;box-sizing:border-box;font:inherit;font-size:var(--fs-md);padding:8px 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink)}
-.fl-bar .fl-input{width:auto;padding:6px 8px;font-size:var(--fs-sm)}
+/* Views of one page: always at the left of the bar, the actions at the right. */
+.fl-seg{display:inline-flex;gap:2px;max-width:100%;height:var(--ctl);padding:3px;border-radius:var(--r-md);background:color-mix(in srgb,var(--nos-ink) 7%,transparent);overflow-x:auto;scrollbar-width:none}
+.fl-seg button{display:inline-flex;align-items:center;flex:none;border:0;border-radius:5px;background:none;color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);font-weight:var(--fw-medium);padding:0 12px;white-space:nowrap;cursor:pointer}
+.fl-seg button:hover{color:var(--nos-ink)}
+.fl-seg button[aria-pressed="true"]{background:var(--nos-card);color:var(--nos-accent);box-shadow:0 1px 2px rgba(20,24,31,.16)}
+.fl-bar>.fl-seg{order:-1;margin-right:auto} .fl-bar:has(>.fl-seg)>.spacer{display:none}
+.fl-input{width:100%;height:36px;font:inherit;font-size:var(--fs-sm);padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink)}
+textarea.fl-input{height:auto;min-height:72px;padding:8px 10px}
+.fl-bar .fl-input{width:auto;height:var(--ctl)}
+.fl-input:focus{border-color:var(--nos-focus);outline:2px solid var(--nos-tint);outline-offset:0}
+.fl-input:disabled{background:var(--nos-inset);color:var(--nos-ink-3)}
 .fl-num{text-align:right;font-variant-numeric:tabular-nums}
 .fl-hours{width:100%;border-collapse:collapse;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
 .fl-hours th,.fl-hours td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--nos-line);white-space:nowrap;color:var(--nos-ink)}
@@ -22,13 +21,13 @@ html[data-theme="dark"] .fl-seg button[aria-pressed="true"]{color:#0b1220}
 .fl-scroll{overflow-x:auto}
 
 /* right-side entry panel; bottom sheet on phones */
-.fl-back{position:fixed;inset:0;z-index:60;background:rgba(11,20,36,.45);display:flex;justify-content:flex-end}
+.fl-back{position:fixed;inset:0;z-index:60;background:rgba(15,18,22,.45);display:flex;justify-content:flex-end}
 .fl-panel{width:440px;max-width:100vw;background:var(--nos-card);color:var(--nos-ink);display:flex;flex-direction:column;box-shadow:var(--sh-overlay)}
 .fl-panel header{display:flex;align-items:center;justify-content:space-between;padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--nos-line)}
 .fl-panel header h2{margin:0;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
 .fl-panel .body{flex:1;overflow-y:auto;padding:var(--sp-4);display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);align-content:start}
 .fl-panel footer{padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--nos-line);display:flex;gap:var(--sp-2);justify-content:flex-end}
-.fl-f{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--fs-xs);color:var(--nos-ink-2)}
+.fl-f{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--fs-xs);color:var(--nos-ink-2)}
 .fl-wide{grid-column:1/-1}
 .fl-hits{border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);max-height:260px;overflow-y:auto}
 .fl-hits button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--nos-line);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);padding:8px 10px;cursor:pointer}
@@ -37,16 +36,17 @@ html[data-theme="dark"] .fl-seg button[aria-pressed="true"]{color:#0b1220}
 .fl-chips{display:flex;flex-wrap:wrap;gap:6px}
 .fl-chips button{border:1px solid var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink);border-radius:var(--r-sm);padding:6px 10px;font:inherit;font-size:var(--fs-sm);cursor:pointer;text-align:left}
 .fl-chips button small{display:block;color:var(--nos-ink-3)}
-.fl-chips button[aria-pressed="true"]{border-color:var(--nos-required);box-shadow:inset 0 0 0 1px var(--nos-required)}
+.fl-chips button[aria-pressed="true"]{border-color:var(--nos-accent);box-shadow:inset 0 0 0 1px var(--nos-accent)}
 .fl-sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
 @media (max-width:760px){
   .fl-charts{grid-template-columns:minmax(0,1fr)}
-  .fl-kpis{grid-template-columns:1fr 1fr;gap:var(--sp-2)}
   .fl-back{align-items:flex-end}
   .fl-panel{width:100vw;max-height:92vh;border-radius:12px 12px 0 0}
-  .fl-input{font-size:16px}
+  .fl-input{height:42px;font-size:16px}
   .fl-bar{gap:6px}
 }
 
 /* An entry panel opened from a board stands above its full screen. */
 html.tv-is-full .fl-back{z-index:9100}
+.fl-unsaved{margin-right:auto;align-self:center;font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--nos-balance)}
+.fl-panel .fl-f:has(>:is(input,select,textarea):required)::after{content:"*";position:absolute;top:0;right:2px;color:var(--nos-balance);font-size:13px;line-height:1}

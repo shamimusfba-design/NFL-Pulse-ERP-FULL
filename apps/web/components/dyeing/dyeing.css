@@ -1,5 +1,5 @@
 /* Dyeing. The board uses .tv-*, .qc-*, .ct-* and .yk-*; the day sheet .pk-sheet and .yk-sheet. */
-.qc-tv.yk-tv button.qc-line[aria-pressed=true]{outline:2px solid #fff;outline-offset:-2px}
+.qc-tv.yk-tv button.qc-line[aria-pressed=true]{outline:2px solid var(--tv-ink);outline-offset:-2px}
 .qc-tv .dy-stages .ct-meter{background:#1d4ed8}
 .qc-tv .dy-stages .ct-meter>i{background:var(--tv-due)}
 .dy-sheet td input[type=text]{width:84px;text-align:left}
@@ -7,15 +7,15 @@
 .fb-lines.dy-machines>div{display:grid;grid-template-columns:minmax(64px,.8fr) minmax(80px,1.2fr) 84px 72px;gap:6px}
 .dy-machines .is-off input{opacity:.5;text-decoration:line-through}
 .fb-batch.is-dim{opacity:.18}
-.fb-batch.done{box-shadow:inset 3px 0 0 var(--nos-done,#16a34a)}
-.fb-batch.behind{box-shadow:inset 3px 0 0 var(--nos-balance,#dc2626)}
+.fb-batch.done{border-color:var(--nos-done-fill)}
+.fb-batch.behind{border-color:var(--nos-balance-fill)}
 .fb-batch .fb-late{color:var(--nos-balance)}
 .dy-sheet td:is(:nth-child(3),:nth-child(4)){max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dy-sheet td input[type=number]{width:64px}
 .dy-sheet :is(th,td){padding-inline:6px}
-.dy-idle{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;color:#94a3b8;font-size:13px}
-.dy-idle button{padding:5px 9px;border:1px solid #334155;border-radius:6px;background:#132a4a;color:#cbd5e1;font:inherit;cursor:pointer}
+.dy-idle{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;color:var(--tv-ink-3);font-size:13px}
+.dy-idle button{padding:5px 9px;border:1px solid var(--tv-line);border-radius:6px;background:var(--tv-pop);color:var(--tv-ink-2);font:inherit;cursor:pointer}
 .dy-idle button:disabled{cursor:default}
-.dy-idle b{color:#fff}
+.dy-idle b{color:var(--tv-ink)}
 .qc-tv.yk-tv .dy-stages .ct-name{white-space:nowrap}
 @media(min-width:1700px){.qc-tv.yk-tv .dy-stages{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.qc-tv.yk-tv .dy-stages .qc-line>span{flex-direction:column;align-items:flex-start;gap:0}.dy-idle{font-size:15px}}

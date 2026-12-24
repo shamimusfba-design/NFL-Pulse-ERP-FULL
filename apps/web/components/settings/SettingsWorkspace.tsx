@@ -7,7 +7,8 @@ import { DEFAULTS, LIMIT_KEYS, LimitKey, LIMITS, Limits, limitsProblem } from '.
 import { applyDisplay, DEFAULT_DISPLAY, Display, keepLimits, loadDisplay, saveDisplay, syncSettings } from '../../lib/settings';
 import { Field, LoadError, Num, Pick, post, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { Change, ChangeTable } from '../setup/AccountsWorkspace';
-import Shell, { DEPARTMENT_NAVIGATION_ITEMS, MAIN_NAVIGATION_ITEMS } from '../Shell';
+import { NAV_GROUPS } from '../../lib/navigation';
+import Shell from '../Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
 import './settings.css';
 
@@ -49,7 +50,7 @@ function Mine() {
     if (part.theme) tellHeader(part.theme);
     try { toast((await saveDisplay(next)) ? 'Saved for all your computers' : 'Saved on this computer'); } catch { toast('Saved on this computer only', 'err'); }
   }
-  const pages = [...MAIN_NAVIGATION_ITEMS.filter((p) => p.id !== 'settings'), ...DEPARTMENT_NAVIGATION_ITEMS].map((p): [string, string] => [p.href, p.name]);
+  const pages = NAV_GROUPS.flatMap((g) => g.sections).filter((p) => p.id !== 'settings').map((p): [string, string] => [p.href, p.name]);
   return (
     <div className="st-cards">
       <section className="st-card"><h2>Display</h2><div className="st-mine">

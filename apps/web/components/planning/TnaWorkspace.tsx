@@ -5,7 +5,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { isLateStep, JobState, Meeting, nextStep, passed, planSteps, PlanRow, stateOf, STEP_NAME, STEPS } from '../../lib/planning';
 import { Kpis, LoadError, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, percentText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan } from './parts';
 import { TnaPanel } from './TnaPanel';
@@ -32,8 +32,8 @@ function Workspace() {
         <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['store', 'Fabric and trims'], ['meet', 'Meetings']]} />
       </Tools>
       {f.bar(tab === 'ta' && <>
-        <select aria-label="Status" className={`fl-input ${state ? 'is-on' : ''}`} value={state} onChange={(e) => setState(e.target.value as JobState | '')}><option value="">All status</option>{ORDER.filter((s) => counts[s] || s === state).map((s) => <option key={s} value={s}>{STATE[s][0]} ({fmtNum(counts[s] || 0)})</option>)}</select>
-        <select aria-label="Next step" className={`fl-input ${step ? 'is-on' : ''}`} value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+        <FilterSelect aria-label="Status" value={state} onChange={(e) => setState(e.target.value as JobState | '')}><option value="">All status</option>{ORDER.filter((s) => counts[s] || s === state).map((s) => <option key={s} value={s}>{STATE[s][0]} ({fmtNum(counts[s] || 0)})</option>)}</FilterSelect>
+        <FilterSelect aria-label="Next step" value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</FilterSelect>
       </>, !!state || !!step, () => { setState(''); setStep(''); })}
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
@@ -50,7 +50,7 @@ const shipDate = (today: string): GridColumn<PlanRow> => ({ key: 'ccd', header: 
 
 function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen: (id: string) => void }) {
   const columns = useMemo<GridColumn<PlanRow>[]>(() => [
-    ...HEAD, { key: 'state', header: 'Status', width: 140, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, ...HEAD, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today),
+    ...HEAD, { key: 'state', header: 'Status', width: 140, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today),
     { key: 'slip', header: 'Days over', width: 90, numeric: true, value: (r) => r.slip || '', render: (r) => <Red on={r.slip > 0}>{r.slip || ''}</Red> }, { key: 'steps', header: 'Steps', width: 170, filterable: false, value: (r) => planSteps(r).filter((s) => s.done).length, render: (r) => <StepBar job={r} today={today} /> },
     { key: 'next', header: 'Next step', width: 145, value: (r) => STEP_NAME[nextStep(r)?.key || ''] || '' }, { key: 'due', header: 'Due', width: 90, value: (r) => fmtDate(nextStep(r)?.end), render: (r) => { const s = nextStep(r); return s && <Red on={isLateStep(s, today)}>{fmtDate(s.end)}</Red>; } },
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'ta', header: 'T&A', width: 95, value: (r) => statusText(VERSION, r.ta), render: (r) => <Status map={VERSION} value={r.ta} /> }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },

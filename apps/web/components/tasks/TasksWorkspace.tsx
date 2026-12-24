@@ -10,7 +10,7 @@ import { byUrgency, cutTasks, deptTiles, isOpen, over, STATE_TONE, Task, TaskDat
 import { Facts, Field, LoadError, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { Board, CardT, FilterBar, Found, Selects, SideLine, SideList, tone } from '../yarnknit/shared';
 
 type Tab = 'mine' | 'all' | 'board' | 'done';
@@ -30,8 +30,8 @@ function Workspace() {
   const mine = data.rows.filter((t) => t.own && isOpen(t)).length, all = data.rows.filter(isOpen).length, current = data.rows.find((t) => t.id === open), done = (text: string) => { show(text); setOpen(null); load(); };
   const depts = [...new Set([...pool.map((t) => nameOf(t.role)), filter.floor])].filter(Boolean).sort();
   const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[]} />
-    {(depts.length > 1 || filter.floor) && <select aria-label="Department" className={`fl-input ${filter.floor ? 'is-on' : ''}`} value={filter.floor} onChange={(e) => setFilter({ ...filter, floor: e.target.value })}><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</select>}
-    {tab !== 'done' && <select aria-label="Status" className={`fl-input ${filter.line ? 'is-on' : ''}`} value={filter.line} onChange={(e) => setFilter({ ...filter, line: e.target.value })}><option value="">Any status</option>{(['BLOCKED', 'LATE', 'SOON', 'OPEN'] as TaskState[]).map((s) => <option key={s} value={s}>{STATE[s][0]}</option>)}</select>}</>;
+    {(depts.length > 1 || filter.floor) && <FilterSelect aria-label="Department" value={filter.floor} onChange={(e) => setFilter({ ...filter, floor: e.target.value })}><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</FilterSelect>}
+    {tab !== 'done' && <FilterSelect aria-label="Status" value={filter.line} onChange={(e) => setFilter({ ...filter, line: e.target.value })}><option value="">Any status</option>{(['BLOCKED', 'LATE', 'SOON', 'OPEN'] as TaskState[]).map((s) => <option key={s} value={s}>{STATE[s][0]}</option>)}</FilterSelect>}</>;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />

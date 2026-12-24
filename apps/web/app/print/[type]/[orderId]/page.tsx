@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'next/navigation';
+import useAddress from '../../../../lib/useAddress';
 import PrintHead from '../../../../components/print/PrintHead';
+import '../../../../components/print/paper.css';
 import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 
@@ -31,9 +32,7 @@ function num(v: any) { return Number(v || 0).toLocaleString(); }
 function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'Fabric Order Sheet' : type === 'ta-plan' ? 'Time and Action Plan' : 'Work Order'; }
 
 export default function PrintableJobDocument() {
-  const params = useParams<{ type: string; orderId: string }>();
-  const type = String(params.type || '');
-  const orderId = String(params.orderId || '');
+  const [type = '', orderId = ''] = useAddress(2);
   const [order, setOrder] = useState<any>(null);
   const [error, setError] = useState('');
   useEffect(() => { if (orderId) api(`/orders/${orderId}`).then(setOrder).catch(e => setError(e.message)); }, [orderId]);

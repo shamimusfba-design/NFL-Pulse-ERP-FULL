@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
-import { Badge, type GridColumn } from '../ui';
+import { Badge, FilterSelect, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
 import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
@@ -78,7 +78,7 @@ const TYPE_NAME: Record<string, string> = { LABEL: 'Labels', HANGTAG: 'Tags and 
 export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filter: StoreFilter; setFilter: (f: StoreFilter) => void }) {
   const options = useMemo(() => filterOptions(jobs, filter), [jobs, filter]);
   const select = (key: keyof StoreFilter, label: string, all: string, children: React.ReactNode) => (
-    <select aria-label={label} className={filter[key] ? 'is-on' : ''} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{children}</select>
+    <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{children}</FilterSelect>
   );
   return (
     <>

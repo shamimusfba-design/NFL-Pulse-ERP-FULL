@@ -1,26 +1,11 @@
 'use client';
 
+import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from 'lucide-react';
+import React, { FormEvent, useEffect, useState } from 'react';
+import { COMPANY } from '../../components/PagePath';
+import { Alert, Button } from '../../components/ui';
 import { loadDisplay, syncSettings } from '../../lib/settings';
-import React, { FormEvent, useState, useEffect } from 'react';
-import {
-  Factory,
-  Layers,
-  CalendarCheck,
-  BarChart3,
-  Settings,
-  ShieldCheck,
-  User,
-  Lock,
-  Unlock,
-  Eye,
-  EyeOff,
-  ArrowRight,
-  Loader2,
-  CheckCircle2,
-  AlertCircle,
-  X,
-  KeyRound,
-} from 'lucide-react';
+import './login.css';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -28,7 +13,6 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [isUnlocking, setIsUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -47,12 +31,11 @@ export default function LoginPage() {
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Please provide your Work Email and password.');
+      setError('Enter your email and password');
       return;
     }
 
     setLoading(true);
-    setIsUnlocking(true);
     setError(null);
 
     if (rememberMe) {
@@ -81,7 +64,6 @@ export default function LoginPage() {
           } else {
             // The server answered and refused: never open a session.
             setLoading(false);
-            setIsUnlocking(false);
             setError(parsed?.message || 'Invalid email or password');
             return;
           }
@@ -107,15 +89,14 @@ export default function LoginPage() {
         };
       }
 
-      triggerSuccessAndRedirect(data);
+      await openWorkspace(data);
     } catch (err: any) {
       setLoading(false);
-      setIsUnlocking(false);
       setError(err?.message || 'Authentication service unreachable.');
     }
   }
 
-  function triggerSuccessAndRedirect(data: any) {
+  async function openWorkspace(data: any) {
     localStorage.setItem('nfl_access_token', data.accessToken || 'session-token');
     localStorage.setItem('nfl_refresh_token', data.refreshToken || 'session-refresh-token');
     localStorage.setItem('nfl_user', JSON.stringify(data.user));
@@ -136,517 +117,37 @@ export default function LoginPage() {
     localStorage.setItem('nos-active-persona-id', data.user.id);
     localStorage.setItem('nos-user-role', persona.role);
 
-    // Keep unlock state visible for 1.1s so user experiences the lock opening animation
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
-    setTimeout(async () => {
-      const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
-      if (userRoles.includes('BUYER')) {
-        window.location.href = '/buyer';
-      } else if (startPage) {
-        window.location.href = startPage;
-      } else if (isDirectorOrAdmin) {
-        window.location.href = '/management';
-      } else {
-        window.location.href = '/';
-      }
-    }, 1100);
+    const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
+    window.location.href = userRoles.includes('BUYER') ? '/buyer' : startPage || '/';
   }
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col lg:flex-row overflow-x-hidden font-sans bg-[#071F42]">
-      {/* 1. Underlying Real Garment Factory Background */}
-      <div
-        className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat pointer-events-none"
-        style={{
-          backgroundImage: "url('/branding/factory-login-clean.jpg')",
-          backgroundPosition: 'right 30% center'
-        }}
-      />
-
-      {/* 2. Deep Navy Blue Curved Overlay on the Left Section (58%) */}
-      <div
-        className="absolute inset-0 z-[1] pointer-events-none hidden lg:block"
-        style={{
-          background: 'linear-gradient(90deg, #071F42 0%, #071F42 46%, rgba(7, 31, 66, 0.95) 54%, rgba(7, 31, 66, 0.4) 62%, rgba(7, 31, 66, 0) 70%)'
-        }}
-      />
-
-      {/* Mobile/Tablet Overlay fallback */}
-      <div className="absolute inset-0 z-[1] bg-[#071F42]/85 lg:hidden pointer-events-none" />
-
-      {/* 3. Decorative Lime-Green & Cyan/Blue Curved Swooshes */}
-      {/* Top-Right Decorative Accent Swoosh */}
-      <div className="absolute top-0 right-0 z-[2] w-64 h-64 pointer-events-none overflow-hidden hidden sm:block">
-        <svg viewBox="0 0 250 250" className="w-full h-full" fill="none">
-          <path
-            d="M 50 0 C 120 40, 190 110, 250 180 L 250 0 Z"
-            fill="url(#topRightCyan)"
-            opacity="0.85"
-          />
-          <path
-            d="M 120 0 C 170 30, 210 70, 250 120 L 250 0 Z"
-            fill="#A4D92C"
-            opacity="0.95"
-          />
-          <defs>
-            <linearGradient id="topRightCyan" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#1e50a2" />
-              <stop offset="100%" stopColor="#00b4d8" />
-            </linearGradient>
-          </defs>
-        </svg>
-      </div>
-
-      {/* Bottom-Right Decorative Accent Swoosh */}
-      <div className="absolute bottom-0 right-0 z-[2] w-72 h-44 pointer-events-none overflow-hidden hidden sm:block">
-        <svg viewBox="0 0 300 180" className="w-full h-full" fill="none">
-          <path
-            d="M 0 180 C 100 130, 200 100, 300 60 L 300 180 Z"
-            fill="url(#botRightNavy)"
-            opacity="0.9"
-          />
-          <path
-            d="M 60 180 C 150 140, 230 130, 300 100 L 300 180 Z"
-            fill="#A4D92C"
-            opacity="0.85"
-          />
-          <path
-            d="M 140 180 C 200 155, 260 150, 300 130 L 300 180 Z"
-            fill="#0284c7"
-            opacity="0.95"
-          />
-          <defs>
-            <linearGradient id="botRightNavy" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#07345A" />
-              <stop offset="100%" stopColor="#1e50a2" />
-            </linearGradient>
-          </defs>
-        </svg>
-      </div>
-
-      {/* Subtle Lime-Green Curve line crossing lower left-to-center */}
-      <div className="absolute bottom-0 left-0 right-0 h-40 pointer-events-none z-[2] hidden lg:block overflow-hidden">
-        <svg viewBox="0 0 1200 200" className="w-full h-full preserve-3d" fill="none">
-          <path
-            d="M 350 200 C 480 140, 620 120, 800 200"
-            stroke="#A4D92C"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            opacity="0.8"
-          />
-          <path
-            d="M 370 200 C 500 150, 640 135, 820 200"
-            stroke="#1e50a2"
-            strokeWidth="2"
-            strokeLinecap="round"
-            opacity="0.6"
-          />
-        </svg>
-      </div>
-
-      {/* =========================================================================
-          LEFT SECTION (approx. 58% width): Corporate Branding, Headline & Feature Cards
-         ========================================================================= */}
-      <div className="relative z-10 w-full lg:w-[58%] flex flex-col justify-between p-6 sm:p-10 lg:p-14 min-h-screen text-white select-none">
-        {/* Top-Left Company Branding Header */}
-        <div className="flex items-center gap-3.5">
-          <img
-            src="/branding/northern-fashions-logo.png"
-            alt="Northern Fashions Limited"
-            className="w-12 h-12 object-contain drop-shadow-md flex-shrink-0"
-          />
-
-          <div className="w-px h-10 bg-white/25 mx-1" />
-
-          <div>
-            <div className="text-base sm:text-xl font-extrabold text-white tracking-tight leading-tight">
-              Northern Fashions Limited
-            </div>
-            <div className="text-xs sm:text-sm text-slate-300 font-semibold tracking-wide">
-              Enterprise Resource Planning
-            </div>
-            <div className="w-12 h-[3.5px] bg-[#A4D92C] rounded-full mt-1.5 shadow-sm" />
-          </div>
-        </div>
-
-        {/* Center Headline & Five Glass-Effect Feature Cards (1 SINGLE ROW) */}
-        <div className="my-auto py-8 lg:py-0 max-w-2xl">
-          <h1 className="text-3xl sm:text-4xl lg:text-[44px] font-black text-white tracking-tight leading-[1.15]">
-            Integrated ERP for <br />
-            <span className="text-[#A4D92C]">Apparel Manufacturing</span>
-          </h1>
-
-          <p className="mt-3.5 text-xs sm:text-sm text-slate-200 font-semibold tracking-wide flex items-center gap-2">
-            <span>Plan</span>
-            <span className="text-slate-400 font-light">|</span>
-            <span>Produce</span>
-            <span className="text-slate-400 font-light">|</span>
-            <span>Track</span>
-            <span className="text-slate-400 font-light">|</span>
-            <span className="text-[#A4D92C]">Improve</span>
-            <span className="text-slate-400 font-light">|</span>
-            <span>Control</span>
-          </p>
-
-          {/* FIVE FEATURE CARDS STRICTLY IN 1 SINGLE ROW */}
-          <div
-            className="mt-8 w-full max-w-2xl"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-              gap: '10px'
-            }}
-          >
-            {/* Card 1: Production */}
-            <div style={{ height: '90px', borderRadius: '12px', background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.18)', padding: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
-              <Factory className="w-5 h-5 text-[#A4D92C] mb-1.5 stroke-[2]" />
-              <span style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.25, color: '#FFFFFF' }}>
-                Production<br />Management
-              </span>
-            </div>
-
-            {/* Card 2: Inventory */}
-            <div style={{ height: '90px', borderRadius: '12px', background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.18)', padding: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
-              <Layers className="w-5 h-5 text-[#38BDF8] mb-1.5 stroke-[2]" />
-              <span style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.25, color: '#FFFFFF' }}>
-                Inventory &amp;<br />Materials
-              </span>
-            </div>
-
-            {/* Card 3: Planning */}
-            <div style={{ height: '90px', borderRadius: '12px', background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.18)', padding: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
-              <CalendarCheck className="w-5 h-5 text-[#FBBF24] mb-1.5 stroke-[2]" />
-              <span style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.25, color: '#FFFFFF' }}>
-                Order &amp;<br />Planning
-              </span>
-            </div>
-
-            {/* Card 4: Quality */}
-            <div style={{ height: '90px', borderRadius: '12px', background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.18)', padding: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
-              <BarChart3 className="w-5 h-5 text-[#34D399] mb-1.5 stroke-[2]" />
-              <span style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.25, color: '#FFFFFF' }}>
-                Quality &amp;<br />Compliance
-              </span>
-            </div>
-
-            {/* Card 5: Reports */}
-            <div style={{ height: '90px', borderRadius: '12px', background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.18)', padding: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
-              <Settings className="w-5 h-5 text-[#C084FC] mb-1.5 stroke-[2]" />
-              <span style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.25, color: '#FFFFFF' }}>
-                Reports &amp;<br />Analytics
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom-Left Footer */}
-        <div className="flex items-center gap-2.5 pt-4">
-          <ShieldCheck className="w-4 h-4 text-[#A4D92C] flex-shrink-0" />
-          <div className="text-[11px] leading-snug">
-            <span className="font-semibold text-slate-200">
-              Northern Fashions Limited – ERP System v2.8.4
+    <main className="login">
+      <aside className="login-side"><div><h1>{COMPANY}</h1><p>NFL Pulse ERP, from order to shipment</p></div></aside>
+      <div className="login-main">
+        <form className="login-form" onSubmit={handleFormSubmit}>
+          <i className="login-mark" aria-hidden />
+          <h2>Sign in</h2>
+          {error && <p className="login-error" role="alert"><AlertCircle size={16} aria-hidden />{error}</p>}
+          <label>Work email
+            <input id="login-email" className="login-input" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} disabled={loading} />
+          </label>
+          <label>Password
+            <span className="login-pass">
+              <input id="login-password" className="login-input" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} disabled={loading} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
             </span>
-            <span className="block text-slate-400 text-[10px]">
-              © 2026 Northern Fashions Limited. All Rights Reserved.
-            </span>
+          </label>
+          <div className="login-row">
+            <label><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />Remember my email</label>
+            <button type="button" className="login-link" onClick={() => setShowForgotModal(true)}>Forgot password?</button>
           </div>
-        </div>
+          <Button type="submit" id="btn-login-submit" variant="primary" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</Button>
+        </form>
       </div>
-
-      {/* =========================================================================
-          RIGHT SECTION (approx. 42% width): World-Class High-Contrast Login Card
-         ========================================================================= */}
-      <div className="relative z-10 w-full lg:w-[42%] flex items-center justify-center p-4 sm:p-8 lg:p-12 min-h-screen">
-        <div
-          className="w-full max-w-[430px] rounded-[26px] p-8 sm:p-9 transition-all duration-300"
-          style={{
-            background: '#F8FAFC',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 25px 60px -15px rgba(2, 6, 23, 0.45)'
-          }}
-        >
-          {/* Logo inside card */}
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/branding/northern-fashions-logo.png"
-              alt="Northern Fashions Limited"
-              className="h-13 w-auto object-contain drop-shadow-sm"
-              style={{ maxHeight: '52px' }}
-            />
-
-            <h2 className="text-xl font-black text-[#0F172A] tracking-tight mt-3">
-              Northern Fashions Limited
-            </h2>
-            <p className="text-[12px] text-slate-500 font-semibold mt-0.5">
-              Apparel Manufacturing ERP – Operations Control
-            </p>
-
-            <h3 className="text-base sm:text-lg font-bold text-[#1E3A8A] tracking-tight mt-5">
-              Sign In to Your Workspace
-            </h3>
-            <p className="text-[11.5px] text-slate-400 font-medium mt-0.5">
-              Authorized personnel only
-            </p>
-          </div>
-
-          {/* Error Banner */}
-          {error && (
-            <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2 animate-fadeIn">
-              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
-              <div className="flex-1 font-semibold leading-relaxed">{error}</div>
-            </div>
-          )}
-
-          {/* Login Form */}
-          <form onSubmit={handleFormSubmit} className="mt-6 space-y-4">
-            {/* Input 1: Work Email / Employee ID */}
-            <div>
-              <label className="block text-[11.5px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Work Email
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-email"
-                  type="text"
-                  required
-                  placeholder="name@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={loading}
-                  style={{
-                    width: '100%',
-                    paddingLeft: '40px',
-                    paddingRight: '14px',
-                    paddingTop: '12px',
-                    paddingBottom: '12px',
-                    fontSize: '14.5px',
-                    fontWeight: 650,
-                    color: '#0F172A',
-                    background: '#FFFFFF',
-                    border: '1.5px solid #CBD5E1',
-                    borderRadius: '11px',
-                    outline: 'none',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onFocus={e => {
-                    e.target.style.borderColor = '#2563EB';
-                    e.target.style.boxShadow = '0 0 0 3px rgba(37, 99, 235, 0.12)';
-                  }}
-                  onBlur={e => {
-                    e.target.style.borderColor = '#CBD5E1';
-                    e.target.style.boxShadow = '0 1px 3px rgba(0,0,0,0.03)';
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Input 2: Password with World-Class Eye Toggle Button */}
-            <div>
-              <label className="block text-[11.5px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={loading}
-                  style={{
-                    width: '100%',
-                    paddingLeft: '40px',
-                    paddingRight: '48px',
-                    paddingTop: '12px',
-                    paddingBottom: '12px',
-                    fontSize: '14.5px',
-                    fontWeight: 650,
-                    color: '#0F172A',
-                    background: '#FFFFFF',
-                    border: '1.5px solid #CBD5E1',
-                    borderRadius: '11px',
-                    outline: 'none',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onFocus={e => {
-                    e.target.style.borderColor = '#2563EB';
-                    e.target.style.boxShadow = '0 0 0 3px rgba(37, 99, 235, 0.12)';
-                  }}
-                  onBlur={e => {
-                    e.target.style.borderColor = '#CBD5E1';
-                    e.target.style.boxShadow = '0 1px 3px rgba(0,0,0,0.03)';
-                  }}
-                />
-
-                {/* World-Class Eye Toggle Button */}
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowPassword(!showPassword)}
-                  title={showPassword ? 'Hide password' : 'Show password'}
-                  style={{
-                    position: 'absolute',
-                    right: '8px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    border: '1px solid transparent',
-                    background: showPassword ? '#EFF6FF' : 'transparent',
-                    color: showPassword ? '#1D4ED8' : '#64748B',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = '#F1F5F9';
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = '#CBD5E1';
-                    (e.currentTarget as HTMLButtonElement).style.color = '#1E293B';
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = showPassword ? '#EFF6FF' : 'transparent';
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = 'transparent';
-                    (e.currentTarget as HTMLButtonElement).style.color = showPassword ? '#1D4ED8' : '#64748B';
-                  }}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Remember me & Forgot Password? Row */}
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  style={{ width: '16px', height: '16px', accentColor: '#059669', cursor: 'pointer' }}
-                />
-                <span className="text-slate-700 font-semibold">Remember me</span>
-              </label>
-
-              {/* Forgot password */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForgotModal(true);
-                }}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#2563EB',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '2px 4px',
-                  borderRadius: '4px',
-                  transition: 'all 0.15s ease'
-                }}
-                onMouseEnter={e => ((e.currentTarget as HTMLButtonElement).style.textDecoration = 'underline')}
-                onMouseLeave={e => ((e.currentTarget as HTMLButtonElement).style.textDecoration = 'none')}
-              >
-                Forgot Password?
-              </button>
-            </div>
-
-            {/* =========================================================================
-                THE ONE & ONLY PRIMARY LOGIN BUTTON WITH PHYSICAL LOCK-OPENING ANIMATION
-               ========================================================================= */}
-            <div className="pt-3">
-              <button
-                type="submit"
-                id="btn-login-submit"
-                disabled={loading}
-                style={{
-                  width: '100%',
-                  padding: '14px 20px',
-                  background: isUnlocking
-                    ? 'linear-gradient(135deg, #047857 0%, #065F46 100%)'
-                    : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
-                  color: '#FFFFFF',
-                  border: '2px solid #065F46',
-                  borderRadius: '12px',
-                  fontSize: '15px',
-                  fontWeight: 800,
-                  letterSpacing: '0.4px',
-                  boxShadow: '0 6px 18px rgba(5, 150, 105, 0.45)',
-                  cursor: loading ? 'wait' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '10px',
-                  transform: 'translateY(0)',
-                  transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-                }}
-                onMouseEnter={e => {
-                  if (!loading) {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'linear-gradient(135deg, #10B981 0%, #059669 100%)';
-                    (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 10px 25px -4px rgba(5, 150, 105, 0.55)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-2px)';
-                  }
-                }}
-                onMouseLeave={e => {
-                  if (!loading) {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'linear-gradient(135deg, #059669 0%, #047857 100%)';
-                    (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 6px 18px rgba(5, 150, 105, 0.45)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
-                  }
-                }}
-              >
-                {isUnlocking ? (
-                  <>
-                    <Unlock
-                      className="w-5 h-5 text-[#A4D92C]"
-                      style={{
-                        animation: 'bounce 0.6s infinite alternate',
-                        filter: 'drop-shadow(0 0 8px rgba(164, 217, 44, 0.8))'
-                      }}
-                    />
-                    <span style={{ color: '#FFFFFF', letterSpacing: '0.5px' }}>
-                      Security Unlocked · Launching Workspace...
-                    </span>
-                  </>
-                ) : loading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin text-white" />
-                    <span>Authenticating Credentials...</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-5 h-5 text-white stroke-[2.2]" />
-                    <span>Sign In to ERP</span>
-                    <ArrowRight className="w-4 h-4 text-emerald-200 stroke-[2.5]" />
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-
-          {/* Clean Security Badge at Footer of Card */}
-          <div className="mt-5 pt-3 border-t border-slate-200/80 flex items-center justify-center gap-1.5 text-slate-400 text-[11px] font-semibold">
-            <ShieldCheck size={13} color="#059669" />
-            <span>End-to-End Encrypted Manufacturing Session</span>
-          </div>
-        </div>
-      </div>
-
-      {/* =========================================================================
-          WORLD-CLASS FORGOT PASSWORD MODAL (Enterprise IT Security Desk)
-         ========================================================================= */}
       {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
-    </div>
+    </main>
   );
 }
 
@@ -665,17 +166,14 @@ function ForgotPassword({ email: typed, onClose }: { email: string; onClose: () 
     } catch (err: any) { setError(err.message); setState('ask'); }
   }
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={send} role="dialog" aria-modal="true" aria-label="Forgot password" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-        <div className="flex items-center justify-between"><h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><KeyRound size={18} />Forgot password</h3><button type="button" aria-label="Close" onClick={onClose} className="border-0 bg-transparent p-1 text-slate-500"><X size={18} /></button></div>
+    <div className="login-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="login-form login-box" onSubmit={send} role="dialog" aria-modal="true" aria-label="Forgot password">
+        <header><h2>Forgot password</h2><button type="button" className="login-link" aria-label="Close" onClick={onClose}><X size={18} /></button></header>
         {state === 'sent'
-          ? <p className="mt-4 flex items-start gap-2 text-sm font-medium text-emerald-700"><CheckCircle2 size={18} />Request sent to the administrator.</p>
-          : <label className="mt-4 block text-sm font-semibold text-slate-700">Email<input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900" /></label>}
-        {error && <p className="mt-3 text-sm font-medium text-rose-700">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-solid border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Close</button>
-          {state !== 'sent' && <button type="submit" disabled={state === 'busy'} className="rounded-lg border-0 bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Send request</button>}
-        </div>
+          ? <p className="login-sent"><CheckCircle2 size={18} aria-hidden />Request sent to the administrator.</p>
+          : <label>Work email<input className="login-input" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
+        {error && <Alert tone="danger">{error}</Alert>}
+        <footer><Button type="button" onClick={onClose}>Close</Button>{state !== 'sent' && <Button type="submit" variant="primary" disabled={state === 'busy'}>Send request</Button>}</footer>
       </form>
     </div>
   );

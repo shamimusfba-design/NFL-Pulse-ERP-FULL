@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { By, cutStyles, daysToMake, isLive, leftOf, onTime, Report, sampleReport, stylesOf } from '../../lib/sample-room';
 import { sum } from '../../lib/yarn';
-import { Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Tabs, Tools, useLists } from '../fabric/kit';
+import { Field, Kpis, LoadError, N, Num, Pick, PickList, post, SidePanel, Tabs, Tools, useLists } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import '../management/management.css';
 import { todayDhaka } from '../production/floor';
@@ -75,7 +75,7 @@ function Quota() {
   return (
     <>
       <LoadError error={error} retry={load} />
-      <Tools><Pick aria-label="Limit month" value={month} onText={setMonth} options={months.map((m) => [m, monthName(m)])} style={{ width: 130 }} /><span className="spacer" />{d?.can && <Button variant="primary" onClick={() => setOpen({ line: '', odQuota: 0, smsQuota: 0, odUsed: 0, smsUsed: 0 })}>+ Limit</Button>}</Tools>
+      <Tools><PickList aria-label="Limit month" value={month} onText={setMonth} options={months.map((m) => [m, monthName(m)])} /><span className="spacer" />{d?.can && <Button variant="primary" onClick={() => setOpen({ line: '', odQuota: 0, smsQuota: 0, odUsed: 0, smsUsed: 0 })}>+ Limit</Button>}</Tools>
       <DataGrid storageKey="sample-quota" exportName={`sample-limits-${month}`} rows={d?.rows || []} rowKey={(r) => r.line} loading={!d && !error} emptyText="No sample order or limit this month" onRowClick={d?.can ? setOpen : undefined} columns={[{ key: 'line', header: 'Buyer / line', width: 200, value: (r) => r.line }, ...cols('od', 'Development'), ...cols('sms', 'SMS')]} />
       {open && d && <QuotaPanel row={open} lines={d.lines} month={month} onClose={() => setOpen(null)} onSaved={(t) => { show(t); setOpen(null); load(); }} />}
     </>

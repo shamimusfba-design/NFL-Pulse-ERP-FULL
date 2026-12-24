@@ -3,6 +3,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
+import { errorBody } from '../apps/api/src/errors';
 import { decode, sign, verify } from './token';
 
 type Ctor<T = any> = new (...args: any[]) => T;
@@ -34,6 +35,8 @@ export class HttpException extends Error {
     super(typeof message === 'string' ? message : message?.message || error);
     this.body = message && typeof message === 'object' && !Array.isArray(message) ? message : { message: message ?? error, ...(message === undefined ? {} : { error }), statusCode: status };
   }
+  getStatus() { return this.status; }
+  getResponse() { return this.body; }
 }
 const exception = (status: number, error: string) => class extends HttpException { constructor(message?: any) { super(status, error, message); } };
 export const BadRequestException = exception(400, 'Bad Request'), UnauthorizedException = exception(401, 'Unauthorized'), ForbiddenException = exception(403, 'Forbidden');
@@ -161,9 +164,9 @@ export function createApp(module: Ctor, read: (file: string) => Uint8Array | und
       if (hit.args.some((a) => a.source === 'res')) return new Response(reply.body, { status: reply.code, headers: reply.headers });
       return json(request.method === 'POST' ? 201 : 200, result);
     } catch (e) {
-      if (e instanceof HttpException) return json(e.status, e.body);
-      console.error('[demo server]', request.method, path, e);
-      return json(500, { statusCode: 500, message: 'Internal server error' });
+      const { body, unexpected } = errorBody(e, crypto.randomUUID().slice(0, 6).toUpperCase());
+      if (unexpected) console.error('[demo server]', request.method, path, e);
+      return json(body.statusCode, body);
     }
   };
 }

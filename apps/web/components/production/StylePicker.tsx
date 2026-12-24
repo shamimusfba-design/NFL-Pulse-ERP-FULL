@@ -30,7 +30,7 @@ export function StylePicker({ value, onChange, process }: { value: StyleHit | nu
   }
   return (
     <label className="fl-f fl-wide">Job / style / buyer
-      <input className="fl-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" />
+      <input type="search" className="fl-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" />
       {hits && (
         <span className="fl-hits">
           {hits.map((h) => (

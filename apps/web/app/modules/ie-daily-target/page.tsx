@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
 import IeWorkspace from '../../../components/ie/IeWorkspace';
-import LiveOrPreview from '../../../components/management/LiveOrPreview';
+import ServerGate from '../../../components/ServerGate';
 
-const Preview = dynamic(() => import('../../../components/preview/IeDailyTargetPreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="Lines &amp; Targets" live={<IeWorkspace tab="plan" />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="Lines &amp; Targets"><IeWorkspace tab="plan" /></ServerGate>; }

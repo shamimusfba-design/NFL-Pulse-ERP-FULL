@@ -1,7 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
-import LiveOrPreview from '../../components/management/LiveOrPreview';
+import ServerGate from '../../components/ServerGate';
 import SampleWorkspace from '../../components/sample/SampleWorkspace';
 
-const Preview = dynamic(() => import('../../components/preview/SamplePreview'), { ssr: false });
-export default function Page() { return <LiveOrPreview title="Sample Merchandising" live={<SampleWorkspace title="Sample Merchandising" view="styles" />} preview={<Preview />} />; }
+export default function Page() { return <ServerGate title="Sample Merchandising"><SampleWorkspace title="Sample Merchandising" view="styles" /></ServerGate>; }
