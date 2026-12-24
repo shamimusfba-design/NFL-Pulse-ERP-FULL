@@ -97,3 +97,26 @@ This document captures the current confirmed design rules so future implementati
 - Code: `sample.rules.ts` (samples), `NEEDS` in `merch.rules.ts` (order workflow).
 
 Assumed, not confirmed yet: thread consumption follows the IE bulletin and holds only the PP meeting; knitting and dyeing may start before the PP meeting; every buyer has the same samples (each style can leave one out, the merchandising head can skip the PP sample); T&A dates are planned back from the shipment.
+
+## Departments on the database (2026-12-24)
+Confirmed: job list, samples and files are visible to all staff; changing stays with the job's merchandiser and the department.
+
+Built this way, not confirmed by the factory yet:
+- **Merchandiser of a job**: only the merchandising head or admin gives jobs. Imported jobs start without one.
+- **Sub-contract**: print and embroidery quantities come only from the send / receive challans of the floor. A work order holds supplier, quantity and return date. Suppliers match on name without spaces, dots and capitals. Other processes are typed.
+- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; replace them in Masters (`CUTTING_TABLE`). Sundays and closed days are skipped.
+- **Lay plan**: 2% extra fabric, 10–80 plies, up to 6 garments a marker, 3% over-cut; approved by CUTTING.
+- **Sewing forecast**: pieces left ÷ average daily output of the last 14 days (plan target when there is none). "Will miss CCD" when that date is after the CCD.
+- **Line board**: green from 100% of target, amber from 80%, red below.
+- **Sample schedule**: importing a month again adds and updates lines, but keeps lines changed in the ERP.
+- **HR**: role `HR` enters attendance by department and licences; a licence warns 60 days before it ends.
+
+| Area | Endpoints (`/api`) | Code |
+|---|---|---|
+| Users, masters | `/accounts/*` | `src/accounts` |
+| Cutting and lay plan | `/production/cutting/*` | `src/cutting` |
+| Sub-contract | `/planning/subcontract`, `/production/parties` | `src/planning-records/subcontract.ts` |
+| Line plan, board | `/management/sewing-plan` | `src/management/sewing.rules.ts` |
+| Reports, entry status | `/management/reports/*` | `src/management/reports.controller.ts` |
+| Sample schedule | `/merch/sample-schedule` | `src/samples` |
+| Attendance, licences | `/hr/*` | `src/hr` |
