@@ -62,8 +62,18 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
 
 /* ---- NFL Live, a separate site, fills everything under the header ---- */
 .main>.page:has(>.live-frame){padding:0}
-.live-frame{height:calc(100vh - 60px);height:calc(100dvh - 60px);margin:0 -20px -40px;background:var(--nos-card)}
-.live-frame iframe{display:block;width:100%;height:100%;border:0}
+.live-frame{display:flex;flex-direction:column;height:calc(100vh - 60px);height:calc(100dvh - 60px);margin:0 -20px -40px;background:var(--nos-card)}
+.live-frame iframe{display:block;flex:1;width:100%;min-height:0;border:0}
+.live-menu{display:flex;align-items:center;gap:4px;flex:none;height:42px;padding:0 20px 0 12px;border-bottom:1px solid var(--nos-line);overflow-x:auto;scrollbar-width:none}
+.live-menu>*{flex:none}
+.live-menu>div>button{display:flex;align-items:center;gap:5px;height:32px;padding:0 10px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink-2);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer}
+.live-menu>div>button:is(:hover,[aria-expanded=true]){background:var(--nos-inset);color:var(--nos-ink)}
+.live-menu>span{flex:1;min-width:0;overflow:hidden;color:var(--nos-ink-3);font-size:12px;text-align:right;text-overflow:ellipsis;white-space:nowrap}
+.live-menu>.nos-btn{margin-left:8px}
+.live-menu em{min-width:18px;padding:0 5px;border-radius:9px;background:#dc2626;color:#fff;font-size:11px;font-style:normal;font-weight:600;line-height:18px;text-align:center}
+.live-list{position:fixed;z-index:54;width:260px;max-height:70vh;padding:6px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card);box-shadow:var(--sh-overlay);overflow-y:auto}
+.live-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:34px;padding:6px 10px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink);font-size:13px;text-align:left;cursor:pointer}
+.live-list button:is(:hover,:focus-visible){background:var(--nos-tint)}
 
 /* ---- search box, Ctrl K ---- */
 .cmd-back{position:fixed;inset:0;z-index:8000;display:flex;justify-content:center;align-items:flex-start;padding:10vh 16px 16px;background:rgba(15,18,22,.45);animation:page-in .12s}
@@ -95,6 +105,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
   .top-actions{gap:0} .top-user{display:none} .top-logout{margin:0 4px;padding:9px}
   .page-tabs{margin:0 -12px;padding:0 4px} .page-tabs a{padding:12px 10px 10px;font-size:14px}
   .live-frame{height:calc(100vh - 56px);height:calc(100dvh - 56px);margin:0 -12px -56px}
+  .live-menu{height:48px;padding:0 8px 0 4px} .live-menu>div>button{height:42px;padding:0 8px;font-size:14px} .live-menu>span{display:none} .live-menu>.nos-btn{position:sticky;right:0;width:42px;height:42px;margin-left:auto;padding:0;font-size:0;gap:0} .live-list button{min-height:44px;font-size:15px}
   .cmd-back{padding:8px} .cmd{max-height:88vh}
 }
 @media(prefers-reduced-motion:reduce){.page,.cmd-back{animation:none} .sidebar{transition:none}}
