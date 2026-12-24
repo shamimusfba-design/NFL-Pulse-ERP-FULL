@@ -13,7 +13,7 @@ export class OvsParser implements BuyerPoParser {
 
   parse(text: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
     const warnings: string[] = [];
-    const styleNo = normalizeSpace(text.match(/Style Code:\s*([^\s]+)/i)?.[1] || 'UNKNOWN_STYLE');
+    const styleNo = normalizeSpace(text.match(/Style Code:\s*([^\s]+)/i)?.[1] || '');
     const styleDescription = normalizeSpace(text.match(/Style Description:\s*(.*?)\s+Creation Season:/i)?.[1] || '');
     const season = normalizeSpace(text.match(/Creation Season:\s*([^\s]+)/i)?.[1] || '');
     const collectionStyle = normalizeSpace(text.match(/Style Coll Id:\s*(\d+)/i)?.[1] || text.match(/COLLECTION STYLE\s*:\s*(\d+)/i)?.[1] || '');

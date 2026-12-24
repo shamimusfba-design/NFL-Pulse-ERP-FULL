@@ -16,3 +16,6 @@
 .sm-panel .fl-panel{width:560px}
 @media (min-width:761px){.sm-kpis{grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}}
 @media (max-width:760px){.sm-panel .fl-panel{width:100vw}.sm-lines .f{grid-template-columns:1fr 1fr}}
+.sm-all{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--nos-ink);cursor:pointer} .sm-all input{width:16px;height:16px}
+.sm-lab{font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
+.sm-panel .fl-panel footer{flex-wrap:wrap;row-gap:8px}

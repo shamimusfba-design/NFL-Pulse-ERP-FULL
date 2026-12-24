@@ -1,5 +1,6 @@
 'use client';
 
+import { loadDisplay, syncSettings } from '../../lib/settings';
 import React, { FormEvent, useState, useEffect } from 'react';
 import {
   Factory,
@@ -136,8 +137,12 @@ export default function LoginPage() {
     localStorage.setItem('nos-user-role', persona.role);
 
     // Keep unlock state visible for 1.1s so user experiences the lock opening animation
-    setTimeout(() => {
-      if (isDirectorOrAdmin) {
+    const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
+    setTimeout(async () => {
+      const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
+      if (startPage) {
+        window.location.href = startPage;
+      } else if (isDirectorOrAdmin) {
         window.location.href = '/management';
       } else {
         window.location.href = '/';

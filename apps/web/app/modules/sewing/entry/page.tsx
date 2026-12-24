@@ -1,5 +1,5 @@
-import FloorWorkspace from '../../../../components/production/FloorWorkspace';
+'use client';
+import { Suspense } from 'react';
+import SewingWorkspace from '../../../../components/sewing/SewingWorkspace';
 
-export default function Page() {
-  return <FloorWorkspace desk="sewing" />;
-}
+export default function Page() { return <Suspense><SewingWorkspace tab="hours" /></Suspense>; }

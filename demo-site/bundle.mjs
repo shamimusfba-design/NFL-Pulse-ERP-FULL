@@ -51,7 +51,7 @@ export const bundle = (entry, outfile, extra = {}) => build({
   plugins: [{
     name: 'demo',
     setup(b) {
-      b.onResolve({ filter: /^(@nestjs\/|@prisma\/client$|crypto$|fs$|path$)/ }, (a) => (/apps\/api\/(dist|prisma|src)\//.test(a.importer) ? { path: replaced[a.path] ?? at('missing') } : undefined));
+      b.onResolve({ filter: /^(@nestjs\/|@prisma\/client$|(node:)?(crypto|fs|path)$)/ }, (a) => (/apps\/api\/(dist|prisma|src)\//.test(a.importer) ? { path: replaced[a.path.replace(/^node:/, '')] ?? at('missing') } : undefined));
       // Prisma's query compiler: the web assembly file is loaded from the site, see wasm.ts
       b.onResolve({ filter: /query_compiler_bg\.wasm/ }, () => ({ path: at('wasm.ts') }));
       // The API's own "load demo data" button must load the made-up version too

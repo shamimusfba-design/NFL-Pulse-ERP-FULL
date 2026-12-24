@@ -71,9 +71,10 @@ export class ManagementController {
   /** One row per job and style, with quantities from fabric to shipment. */
   private async jobRows(ent: Record<string, any[]>, today: string) {
     const [styles, totals, fabric] = await Promise.all([
-      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
+      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
       this.totals(), this.fabricByJob(ent),
     ]);
+    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(styles.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     return styles.map((s) => {
       const f = fabric.get(jobKey(s.order.jobNo)) || { required: 0, dyed: 0, delivered: 0 };
       const byColor = [...(totals.get(s.id)?.values() || [])], needs = needsOf(s);
@@ -82,7 +83,7 @@ export class ManagementController {
       const wip = byColor.map((t) => balances(t, needs)).reduce((a, b) => { for (const k of Object.keys(b) as (keyof typeof b)[]) a[k] = (a[k] || 0) + b[k]; return a; }, {} as Record<string, number>);
       const ccd = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
       const stage = jobStage({ orderQty: s.quantity, fabricRequired: f.required, fabricDelivered: f.delivered, fabricDyed: f.dyed, ...qty });
-      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
+      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null, line: (s.sourceMetadata as any)?.ganttPlan?.lineCode || null, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
     });
   }
 

@@ -1,4 +1,4 @@
-import QualityWorkspace from '../../components/production/QualityWorkspace';
+import QualityWorkspace from '../../components/quality/QualityWorkspace';
 
 export default function Page() {
   return <QualityWorkspace />;

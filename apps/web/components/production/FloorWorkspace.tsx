@@ -57,9 +57,9 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   const day = overview?.trend[overview.trend.length - 1];
 
   const balanceColumns = useMemo<GridColumn<SummaryRow>[]>(() => [
+    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
     { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
-    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
     { key: 'color', header: 'Colour', width: 130, value: (r) => r.color },
     { key: 'ccd', header: 'CCD', width: 95, value: (r) => fmtDate(r.ccd) },
     { key: 'orderQty', header: 'Order', width: 95, numeric: true, total: true, value: (r) => r.orderQty },
@@ -73,9 +73,10 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   ], [desk, id]);
 
   const entryColumns = useMemo<GridColumn<EntryRow>[]>(() => [
+    { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer },
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) },
     { key: 'process', header: 'Process', width: 140, value: (r) => PROCESS[r.process]?.label },
-    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'color', header: 'Colour', width: 120, value: (r) => r.color },
     { key: 'qty', header: 'Qty', width: 90, numeric: true, total: true, value: (r) => r.qty },
@@ -118,7 +119,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
               </BarChart>
             </ResponsiveContainer>
           </Card>
-          {desk.hourly ? <Hourly overview={overview} /> : <StageBalance rows={summary} own={desk.balances} />}
+          <StageBalance rows={summary} own={desk.balances} />
         </div>
       )}
 
@@ -165,31 +166,11 @@ function StageBalance({ rows, own }: { rows: SummaryRow[]; own: string[] }) {
   );
 }
 
-/** Output of every line by hour against the sewing plan's day target. */
-function Hourly({ overview }: { overview: Overview }) {
-  const hours = [...new Set(overview.lines.flatMap((l) => Object.keys(l.hours).map(Number)))].sort((a, b) => a - b);
-  const made = overview.lines.filter((l) => l.output > 0);
-  return (
-    <Card title={`Hourly output, ${fmtDate(overview.date)}`}>
-      {!made.length ? <div className="nos-empty">No output on this day</div> : (
-        <div className="fl-scroll" style={{ maxHeight: 210, overflowY: 'auto' }}>
-          <table className="fl-hours">
-            <thead><tr><th>Line</th>{hours.map((h) => <th key={h}>{h}</th>)}<th>Total</th><th>Target</th><th>%</th></tr></thead>
-            <tbody>{made.map((l) => {
-              const pct = l.target ? Math.round((l.output / l.target) * 100) : null;
-              return <tr key={l.lineId}><td>{l.line}</td>{hours.map((h) => <td key={h}>{l.hours[h] ? fmtNum(l.hours[h]) : '—'}</td>)}<td><b>{fmtNum(l.output)}</b></td><td>{l.target ? fmtNum(l.target) : '—'}</td><td className={pct === null ? '' : pct >= 100 ? 'g' : pct >= 80 ? 'a' : 'r'}>{pct === null ? '—' : `${pct}%`}</td></tr>;
-            })}</tbody>
-          </table>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose: () => void; onSaved: (t: string) => void }) {
+export function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose: () => void; onSaved: (t: string) => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
     try { await api(`/production/entries/${row.id}/reverse`, { method: 'POST', body: JSON.stringify({ reason }) }); onSaved('Entry reversed'); onClose(); } catch (err: any) { setError(err.message); setBusy(false); }

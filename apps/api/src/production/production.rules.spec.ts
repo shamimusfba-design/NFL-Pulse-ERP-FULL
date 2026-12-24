@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRow, balances, checkEntry, checkReversal, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
+import { addRow, balances, checkEntry, checkReceive, holders, checkReversal, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
 
 const none = { print: false, emb: false };
 const ledger = (...rows: Array<[Process, number, number?]>) => rows.reduce((t, [process, qty, rejectQty]) => addRow(t, { process, qty, rejectQty }), emptyTotals());
@@ -54,4 +54,13 @@ test('print / embroidery need comes from the order first, then the imported sect
 test('only real calendar dates are accepted', () => {
   for (const x of ['2026-12-24', '2028-02-29']) assert.equal(isDay(x), true);
   for (const x of ['2026-13-01', '2026-02-30', '24-12-2026', '', undefined]) assert.equal(isDay(x), false);
+});
+
+test('a supplier returns only what it holds; the spelling of its name does not matter', () => {
+  const r = (process: string, party: string, qty: number, rejectQty = 0) => ({ process, party, qty, rejectQty });
+  const h = holders([r('PRINT_SEND', 'Sky Print', 300), r('PRINT_SEND', 'Star', 100), r('PRINT_RECEIVE', 'SKY-PRINT', 140, 10), r('EMB_SEND', 'Sky Print', 999)], 'PRINT');
+  assert.deepEqual([...h.values()], [{ party: 'Sky Print', qty: 150 }, { party: 'Star', qty: 100 }]);
+  assert.equal(checkReceive(h, 'PRINT_RECEIVE', 'sky print', 150), null);
+  assert.match(checkReceive(h, 'PRINT_RECEIVE', 'Star', 120)!, /Star has 100 pcs, entry is 120 pcs \(at Sky Print 150\)/);
+  assert.match(checkReceive(h, 'PRINT_RECEIVE', 'New House', 1)!, /New House has 0 pcs/);
 });

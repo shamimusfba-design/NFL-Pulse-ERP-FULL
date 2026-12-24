@@ -46,6 +46,16 @@ export default function FxEnhancer() {
       return null;
     };
 
+    // Our own writes are taken out of the observer's queue, so every text change it reports is a real one.
+    // (Comparing texts is not enough: a real new value of 0 looks like the 0 a count starts with, and the old number came back.)
+    const write = (s: State, text: string) => {
+      const others = mo.takeRecords();
+      s.last = text;
+      s.node.nodeValue = text;
+      mo.takeRecords();
+      if (others.length) onMutations(others);
+    };
+
     const stop = (s: State) => { if (s.raf) cancelAnimationFrame(s.raf); s.raf = 0; };
 
     const play = (el: Element, from?: number) => {
@@ -60,16 +70,15 @@ export default function FxEnhancer() {
       const tick = (now: number) => {
         if (t0 < 0) {
           // browser was too busy to start in time: never flash 0 late — just keep the real value
-          if (now - requested > 900) { s.last = s.final; s.node.nodeValue = s.final; s.raf = 0; return; }
+          if (now - requested > 900) { s.raf = 0; write(s, s.final); return; }
           t0 = now;
         }
         if (s.last !== '' && s.node.nodeValue !== s.last) { s.raf = 0; return; } // someone else changed it
         const k = Math.min(1, (now - t0) / FX.countDuration);
         const v = start + (parsed.value - start) * easeOutExpo(k);
         const out = k >= 1 ? s.final : formatNumberLike(parsed, v);
-        s.last = out;
-        s.node.nodeValue = out;
         s.raf = k < 1 ? requestAnimationFrame(tick) : 0;
+        write(s, out);
       };
       s.last = '';
       s.raf = requestAnimationFrame(tick);
@@ -89,8 +98,7 @@ export default function FxEnhancer() {
             stop(s);
             const pz = parseNumberText(s.final);
             const zero = pz ? formatNumberLike(pz, 0) : s.final;
-            s.last = zero;
-            s.node.nodeValue = zero; // reset off-screen so the next entry counts up from 0
+            write(s, zero); // reset off-screen so the next entry counts up from 0
           }
         }
       },
@@ -242,7 +250,7 @@ export default function FxEnhancer() {
       queueAutoScan();
     };
 
-    const mo = new MutationObserver(muts => {
+    const onMutations = (muts: MutationRecord[]) => {
       for (const m of muts) {
         if (m.type === 'childList') {
           if (m.addedNodes.length) queueAutoScan();
@@ -259,15 +267,15 @@ export default function FxEnhancer() {
           const s = states.get(parent);
           if (!s) { if (parent.matches?.(KPI_SELECTORS)) register(parent); continue; }
           const now = (m.target as Text).nodeValue || '';
-          if (now === s.last) continue;           // our own write
-          if (s.raf && now !== s.final) { /* React rewrote it mid-animation */ }
           const prev = parseNumberText(s.final);
           s.node = m.target as Text;
           s.final = now;
+          stop(s);
           if (s.seen && parseNumberText(now)) play(parent, prev?.value ?? 0); // glide old → new
         }
       }
-    });
+    };
+    const mo = new MutationObserver(onMutations);
 
     scan(document);
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });

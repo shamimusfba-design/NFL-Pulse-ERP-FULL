@@ -2,20 +2,22 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { extname, join } from 'path';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
-import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf } from './merch.common';
-import { canAct, MERCH_ROLES } from './merch.rules';
+import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson } from './merch.common';
+import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
+import { firstStage, MAKE_STAGES } from '../samples/schedule.rules';
 import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
-import { DEFAULT_ROUNDS, latest, orderBlocked, SampleKind } from './sample.rules';
+import { Back, DEFAULT_ROUNDS, lastStep, latest, orderBlocked, SampleKind } from './sample.rules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const FILE_KIND = ['TECH_PACK', 'ARTWORK', 'MEASUREMENT', 'BUYER_COMMENTS', 'SIZE_SET', 'OTHER'];
-const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xlsx', '.xls', '.docx', '.doc', '.ai', '.eps', '.zip'];
+const FILE_KIND = ['TECH_PACK', 'ARTWORK', 'MEASUREMENT', 'BUYER_COMMENTS', 'SIZE_SET', 'PATTERN', 'MARKER', 'OTHER'];
+const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xlsx', '.xls', '.docx', '.doc', '.ai', '.eps', '.zip', '.dxf', '.plt', '.mrk'];
 const docRoot = join(process.cwd(), 'uploads', 'docs');
 const MAKERS = ['SAMPLE', ...MERCH_ROLES], FILERS = [...MAKERS, 'CAD', 'PLANNING'];
 
@@ -40,11 +42,19 @@ class OrderDto {
 class SendDto { @Matches(DAY) date!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; @IsOptional() @IsString() @MaxLength(80) reference?: string; }
 class ResultDto { @IsIn(['APPROVED', 'REVISE']) result!: string; @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(2000) comments?: string; }
 class DecisionDto { @IsIn(['ORDER', 'DROP']) decision!: string; @Matches(DAY) date!: string; @IsOptional() @Type(() => Number) @IsInt() @Min(1) qty?: number; @IsOptional() @IsString() @MaxLength(500) note?: string; }
+class ProgressDto {
+  @IsIn(MAKE_STAGES as string[]) stage!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) sewnQty?: number; @IsOptional() @Matches(DAY) sewnOn?: string;
+  @IsOptional() @IsString() @MaxLength(40) place?: string; @IsOptional() @IsString() @MaxLength(80) delayReason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+class BackDto { @IsString() @MaxLength(300) reason!: string; }
+class GiveDto { @IsString() merchandiserId!: string; }
 class LinkDto { @IsString() styleId!: string; }
 
 const day = (v?: string | null) => (v ? new Date(v) : null);
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
-const notFuture = (v: string) => { if (v > new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)) throw new BadRequestException('The date cannot be in the future'); };
+const factoryDay = () => new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10);
+const notFuture = (v: string) => { if (v > factoryDay()) throw new BadRequestException('The date cannot be in the future'); };
 
 /** Tech pack → proto → salesman sample → buyer's decision → PO → PP sample. Rules: sample.rules.ts. */
 @Controller('merch/samples')
@@ -59,22 +69,29 @@ export class SampleStyleController {
     requireRole(a, MERCH_ROLES, 'Sample work');
     if (!this.owns(a, d)) throw new ForbiddenException('Only the merchandiser of this style, merchandising head or admin can change it');
   }
-  private view(d: DevRow, a: Actor) {
-    const c = where(d), next = nextStep(d);
+  /** Who may take the last step back: the department that saved it. The PP sample stays when the file is already handed over. */
+  private back(d: DevRow, a: Actor): { what: Back; sheetId: string | null } | null {
+    const last = lastStep(d); if (!last) return null;
+    const ok = last.what === 'DATES' ? canAct(a.roles, SAMPLE_PLANNING) : last.what === 'SENT' || last.what === 'DESIGN' ? canAct(a.roles, MAKERS) : this.owns(a, d);
+    return ok ? { what: last.what, sheetId: last.sheet?.id || null } : null;
+  }
+  private view(d: DevRow, a: Actor, names: Map<string, string>) {
+    const c = where(d), next = nextStep(d), mr = d.merchandiserId || d.style?.order.merchandiserId || null;
     return {
       id: d.id, buyerId: d.buyerId, buyer: d.buyer.name, subBrand: d.subBrand, styleNo: d.styleNo, styleName: d.styleName, season: d.season, rounds: d.rounds, techPackDate: ymd(d.techPackDate), requiredDate: ymd(d.requiredDate),
       designer: d.designer, designDoneAt: ymd(d.designDoneAt), decision: d.decision, decisionQty: d.decisionQty, decisionNote: d.decisionNote, decidedAt: ymd(d.decidedAt),
       styleId: d.styleId, jobNo: d.style?.order.jobNo || null, orderQty: d.style?.quantity ?? null, ppStep: ppStep(d), ppWaived: (d.style?.merchSteps[0]?.data as any)?.waived || null,
-      stage: c.stage, kind: c.kind, state: c.state, next: next?.title || (c.state === 'PLANNING' ? 'Sample Planning sets the dates' : c.state === 'RETURNED' ? 'Correct the returned order' : c.state === 'TO_ORDER' ? 'Order the PP sample' : ''),
+      merchandiserId: mr, merchandiser: (mr && names.get(mr)) || null, back: this.back(d, a)?.what || null, stage: c.stage, kind: c.kind, state: c.state, next: next?.title || (c.state === 'PLANNING' ? 'Sample Planning sets the dates' : c.state === 'RETURNED' ? 'Correct the returned order' : c.state === 'TO_ORDER' ? 'Order the PP sample' : ''),
       dueDate: ymd(c.sheet && c.state === 'MAKING' ? c.sheet.plannedDelivery || c.sheet.requiredDate : c.sheet?.requiredDate || d.requiredDate),
-      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments })),
+      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
       files: d.files, can: { merch: this.owns(a, d), make: canAct(a.roles, MAKERS), plan: canAct(a.roles, SAMPLE_PLANNING), file: canAct(a.roles, FILERS) }, // which forms the screen shows this user
     };
   }
-  private async one(id: string, a: Actor) { return this.view(await loadDev(this.prisma, id), a); }
+  private async names() { return new Map((await this.prisma.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name])); }
+  private async one(id: string, a: Actor) { const [d, names] = await Promise.all([loadDev(this.prisma, id), this.names()]); return this.view(d, a, names); }
 
   @Get()
-  async list(@Req() req: any) { const a = actorOf(req); return (await this.prisma.sampleStyle.findMany({ include: DEV_INCLUDE, orderBy: { createdAt: 'desc' }, take: 5000 })).map((d) => this.view(d, a)); }
+  async list(@Req() req: any) { const a = actorOf(req), [rows, names] = await Promise.all([this.prisma.sampleStyle.findMany({ include: DEV_INCLUDE, orderBy: { createdAt: 'desc' }, take: 5000 }), this.names()]); return rows.map((d) => this.view(d, a, names)); }
 
   @Get(':id')
   async detail(@Param('id') id: string, @Req() req: any) { return this.one(id, actorOf(req)); }
@@ -134,13 +151,77 @@ export class SampleStyleController {
     return this.one(id, a);
   }
 
+  /** The sample room writes how far the sample is. Sending it to the buyer is a step of its own. */
+  @Post(':id/progress')
+  async progress(@Param('id') id: string, @Body() dto: ProgressDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, 'Sample room work'); if (dto.sewnOn) notFuture(dto.sewnOn);
+    await this.prisma.$transaction(async (tx) => {
+      const d = await loadDev(tx, id), c = where(d);
+      if (c.state !== 'MAKING' || !c.sheet) throw new BadRequestException('No sample of this style is in the sample room');
+      const s = c.sheet, qty = s.colors.reduce((t, x) => t + x.qty, 0), sewnQty = dto.sewnQty ?? (dto.stage === 'Sewing ok' ? qty : s.sewnQty);
+      if (sewnQty > qty) throw new BadRequestException(`Quantity cannot be more than ${qty} pcs`);
+      const data = { makeStage: dto.stage, sewnQty, sewnOn: sewnQty ? day(dto.sewnOn) || s.sewnOn || day(factoryDay()) : null, place: dto.place?.trim() || null, delayReason: dto.delayReason?.trim() || null, makeNote: dto.note?.trim() || null };
+      const done = await tx.sampleOrderSheet.updateMany({ where: { id: s.id, sentAt: null }, data }); if (!done.count) throw new BadRequestException('This sample is already sent');
+      await audit(tx, a, 'SAMPLE_PROGRESS', 'SAMPLE_STYLE', id, { stage: s.makeStage, sewnQty: s.sewnQty }, { ...data, sheetNo: s.sheetNo });
+    });
+    return this.one(id, a);
+  }
+
+  /** Takes the last step back when it was saved by mistake. The history keeps both, with the reason. */
+  @Post(':id/back')
+  async takeBack(@Param('id') id: string, @Body() dto: BackDto, @Req() req: any) {
+    const a = actorOf(req), reason = dto.reason.trim(); if (!reason) throw new BadRequestException('Write why it is taken back');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "SampleStyle" WHERE id = ${id} FOR UPDATE`;
+      const d = await loadDev(tx, id), last = lastStep(d); if (!last) throw new BadRequestException('There is nothing to take back');
+      const allowed = this.back(d, a); if (!allowed) throw new ForbiddenException('Only the department that saved this step can take it back');
+      const s = d.sheets.find((x) => x.id === last.sheet?.id), pp = s?.sampleType === 'PP' && !!d.styleId, edit = (data: object) => tx.sampleOrderSheet.update({ where: { id: s!.id }, data });
+      if (last.what === 'DECISION') {
+        await tx.sampleStyle.update({ where: { id }, data: { decision: null, decisionQty: null, decisionNote: null, decidedAt: null } });
+        // The order had answered the salesman sample; that answer goes with it.
+        const sms = latest(d.sheets, 'SMS'); if (d.decision === 'ORDER' && sms?.result === 'APPROVED' && !sms.comments && ymd(sms.resultAt) === ymd(d.decidedAt)) await tx.sampleOrderSheet.update({ where: { id: sms.id }, data: { result: null, resultAt: null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
+      } else if (last.what === 'RESULT') {
+        if (pp) await this.ppBack(tx, a, d, 'SENT', reason);
+        await edit({ result: null, resultAt: null, comments: null, merchStatus: 'WAITING_BUYER_COMMENTS' });
+      } else if (last.what === 'SENT') {
+        if (pp) await this.ppBack(tx, a, d, 'READY', reason);
+        await edit({ sentAt: null, sentQty: null, sentRef: null, merchStatus: 'ORDER_SHEET_SENT' });
+      } else if (last.what === 'DATES') {
+        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null });
+        await tx.task.create({ data: { title: `Sample TNA: ${s!.sheetNo} / ${s!.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: s!.id, ownerRoleCode: 'SAMPLE' } });
+      } else if (last.what === 'ORDER') {
+        if (await tx.yarnRequisition.count({ where: { sampleSheetId: s!.id, status: { notIn: ['RETURNED', 'CANCELLED'] } } })) throw new BadRequestException('Yarn is already requested for this sample. Ask the yarn store to return the requisition first');
+        await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: s!.id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
+        await tx.sampleOrderSheet.delete({ where: { id: s!.id } });
+      } else await tx.sampleStyle.update({ where: { id }, data: { designDoneAt: null, designer: null } });
+      await audit(tx, a, 'SAMPLE_TAKEN_BACK', 'SAMPLE_STYLE', id, toJson({ step: last.what, decision: d.decision, decisionQty: d.decisionQty, designDoneAt: d.designDoneAt, sheet: s || null }), { reason }); await refreshSampleTask(tx, id);
+    });
+    return this.one(id, a);
+  }
+
+  /** Gives the samples of a style to a merchandiser. */
+  @Put(':id/merchandiser')
+  async give(@Param('id') id: string, @Body() dto: GiveDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, ['MERCH_HEAD'], 'Giving a style to a merchandiser');
+    const user = await this.prisma.user.findFirst({ where: { id: dto.merchandiserId, active: true, roles: { some: { role: { code: { in: MERCH_ROLES } } } } }, select: { id: true, name: true } });
+    if (!user) throw new BadRequestException('Select an active merchandiser');
+    await this.prisma.$transaction(async (tx) => {
+      const d = await loadDev(tx, id), sheets = d.sheets.filter((s) => !s.result).map((s) => s.id);
+      await tx.sampleStyle.update({ where: { id }, data: { merchandiserId: user.id } });
+      await tx.sampleOrderSheet.updateMany({ where: { id: { in: sheets } }, data: { merchandiserId: user.id } });
+      await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: { in: sheets }, ownerUserId: { not: null }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { ownerUserId: user.id } });
+      await audit(tx, a, 'SAMPLE_MERCHANDISER', 'SAMPLE_STYLE', id, { merchandiserId: d.merchandiserId }, { merchandiserId: user.id, name: user.name }); await refreshSampleTask(tx, id);
+    });
+    return this.one(id, a);
+  }
+
   @Post(':id/send')
   async send(@Param('id') id: string, @Body() dto: SendDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, MAKERS, 'Sending a sample'); notFuture(dto.date);
     await this.prisma.$transaction(async (tx) => {
       const d = await loadDev(tx, id), c = where(d);
       if (c.state !== 'MAKING' || !c.sheet) throw new BadRequestException('No sample is ready to send. Sample Planning must approve the order first');
-      const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, sentAt: null }, data: { sentAt: day(dto.date), sentQty: dto.qty, sentRef: dto.reference?.trim() || null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
+      const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, sentAt: null }, data: { sentAt: day(dto.date), makeStage: 'Sewing ok', sentQty: dto.qty, sentRef: dto.reference?.trim() || null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
       if (!done.count) throw new BadRequestException('This sample is already sent');
       if (c.kind === 'PP') await this.pp(tx, a, d, 'SENT', { sheetNo: c.sheet.sheetNo, round: c.sheet.round, sentAt: dto.date });
       await audit(tx, a, 'SAMPLE_SENT', 'SAMPLE_STYLE', id, null, { ...dto, sheetNo: c.sheet.sheetNo }); await refreshSampleTask(tx, id);
@@ -211,8 +292,19 @@ export class SampleStyleController {
     const s = await loadStyle(tx, d.styleId!); if (!s.merchSteps.length || stepMapOf(s.merchSteps).PP_SAMPLE === 'DONE') return;
     await changeStep(tx, a, s, 'PP_SAMPLE', status, data);
   }
+  /** Opens the job's PP sample step again. The file handover waits again; after it, the approval stays. */
+  private async ppBack(tx: Prisma.TransactionClient, a: Actor, d: DevRow, status: 'SENT' | 'READY', reason: string) {
+    const s = await loadStyle(tx, d.styleId!); if (!s.merchSteps.length) return;
+    const now = stepMapOf(s.merchSteps); if (now.FILE_HANDOVER === 'DONE') throw new BadRequestException('The file of this job is already handed over');
+    await changeStep(tx, a, s, 'PP_SAMPLE', status, { takenBack: reason });
+    if (now.PP_SAMPLE !== 'DONE') return;
+    await tx.merchStep.updateMany({ where: { styleId: s.id, step: 'PP_SAMPLE' }, data: { doneAt: null, doneById: null } });
+    await tx.merchStep.updateMany({ where: { styleId: s.id, step: 'FILE_HANDOVER' }, data: { status: 'WAIT' } });
+    await tx.task.updateMany({ where: { module: 'MERCH', entityId: s.id, title: { startsWith: `${STEP_TASK_TITLE.FILE_HANDOVER}:` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
+    await this.actualDate(tx, s.id, null);
+  }
   /** Shows the approval on the T&A as the actual date. */
-  private async actualDate(tx: any, styleId: string, date: string) {
+  private async actualDate(tx: any, styleId: string, date: string | null) {
     const s = await loadStyle(tx, styleId), meta = (s.sourceMetadata || {}) as any, plan = meta.planning || {};
     await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: { ...meta, planning: { ...plan, actualDates: { ...(plan.actualDates || {}), ppSampleApprovalDate: date } } } } });
   }

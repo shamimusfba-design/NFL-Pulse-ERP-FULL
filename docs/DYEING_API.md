@@ -1,15 +1,7 @@
 # Dyeing & Finishing desk (Finish Fabric Plan & Execution)
 
-Page: `/dyeing/index.html` (old links `/modules/dyeing` and `/dyeing` redirect here).
+Page: `/modules/dyeing/entry` (Board, Day entry, Program, Machine loading, Work orders, Entries, Report) and the report dashboard `/modules/dyeing`.
 API: NestJS `/api/dyeing` (login required). The web app forwards `/api/dyeing/*` to Nest (`NEST_API_URL`, default `http://127.0.0.1:4000/api`) — see `NEST_PREFIXES` in `apps/web/app/api/[...path]/route.ts`.
-
-## Sections of the page
-| Section | Who works here |
-|---|---|
-| Finish Fabric Plan & Execution | everyone: cards, charts, filters, colour-wise / job-wise table (job separator line), daily entries |
-| Dyeing Planning | Dyeing Planner plans each colour in-house (NFL → machine loading) or subcontract (work order → Planning & Control approves) |
-| Machine Loading Plan | Dyeing Planner: suggested batches (same colour combined, safe load %, shade order White → Black), approve, today's plan + batch cards |
-| Quality | Dyeing Lab (lab dip / shade, bulk RFT), Testing Lab, Finishing QC (final inspection), Merchandiser / Management (conditional release) |
 
 ## Roles ("Logged in as" shows only the user's own desk roles; ADMIN sees all)
 | Desk role | ERP role code |
@@ -33,14 +25,18 @@ Seed users (password `ChangeMe123!`): `dyeplan@`, `dyelab@`, `greige@`, `fabricq
 | GET | `/dyeing/state` | working slices only |
 | PUT | `/dyeing/state` | `{ slices: { name: { version, data } } }` — only changed slices. Checked by `dyeing.rules.ts`; saved with compare-and-set on the version (409 if someone saved first) and written to `DyeingChange` |
 | GET | `/dyeing/changes?limit=` | change log (who changed which slice, when) |
+| POST | `/dyeing/entries` | the sheet of a day, all rows or none; the same `ref` is saved once; a delivery is put in the finished fabric store as a pending challan |
+| POST | `/dyeing/entries/:id/reverse` | takes an entry (or all jobs of a batch) back with a reason |
+| POST | `/dyeing/batches/:id/dyed`, `/cancel` | all jobs of a card dyed; an issued card taken back before that |
+| POST | `/dyeing/import` | a new Finish Fabric Plan & Execution report, read in the browser by `apps/web/lib/dyeing-import.ts` |
 
-Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, `rowWo`, `labdip`, `tests`, `fqc`, `cond`, `rft`, `batches`, `bcSeq`, `shadeOv`, `set`. Line-keyed slices use `DyeingLine.id`.
+Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, `rowWo`, `labdip`, `tests`, `fqc`, `cond`, `rft`, `batches`, `bcSeq`, `shadeOv`, `set`, `mc` (machines), `rev` (reversed entries, server only), `rep` (last import, server only). Line-keyed slices use `DyeingLine.id`.
 
 ## Rules enforced on the server (`apps/api/src/dyeing/dyeing.rules.ts`)
 - Entries belong to their section: greige receive / issue / subcontract / heat set → Greige Store; dyeing, subcontract receive, process send / receive, offer for QC, delivery → Dyeing Production (Dyeing Planner may enter any). Qty > 0, date required, factory for sends.
 - **Loading gate:** a batch may hold a colour only when its lab dip is approved (dyeing lab, or SMS-stage approval from merchandising).
 - **Delivery gate:** delivery to the finished fabric store needs testing lab Pass **and** final inspection Pass, or a written conditional release.
-- Batch kg ≤ machine capacity × safe load % (default 85). Issued batch cards cannot be changed or removed.
+- Batch kg ≤ machine capacity × safe load % (default 85). Issued batch cards cannot be changed or removed; they can be cancelled with a reason until they are dyed.
 - Work orders: Dyeing Planner creates; Planning & Control (or Dyeing Planner) approves; approved work orders cannot be changed or cancelled. In-house = NFL; subcontract needs a factory.
 - Tests / final inspection: not-Pass results need findings. Bulk RFT checks can only be added.
 
@@ -56,12 +52,9 @@ Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, 
 4. Web: set `NEST_API_URL` if the API is not on `127.0.0.1:4000`.
 
 ## Tests
-- `npm run test:dyeing -w @nfl/api` — 6 rule tests.
-- `npm run test:dyeing:db -w @nfl/api` with `DATABASE_URL` — 2 end-to-end tests on PostgreSQL (seed 5,581 lines; work order → approval → conflict → lab dip gate → safe load → issued card lock → delivery gate).
-- Verified 29 Oct 2026 in a browser against the compiled API on PostgreSQL 16 with real logins: planner plan, dyeing lab approvals, batch suggestion + approval + batch cards saved; wrong-role change refused (400); stale version refused (409).
+- `npm run test:dyeing -w @nfl/api`: rules and import.
+- `npm run test:dyeing:db -w @nfl/api` with `DATABASE_URL` of a disposable database: work order to delivery, day sheet, batch, import.
+- `npm test` in `apps/web`: figures of the board, day sheet, report file.
 
 ## Not done yet
-- Machine list is fixed in code (from DYEING PROFILE.xlsx); move it to the `DyeingMachine` table with an edit screen.
-- A new Finish Fabric Excel report is loaded with the seed script only; an upload screen is next.
 - Slices are stored as JSON documents with server checks; moving entries / work orders / batches into their own tables is the next step when reporting needs SQL queries.
-- Shipment week filter waits for PO shipment dates to be linked to the lines.

@@ -77,6 +77,10 @@ This document captures the current confirmed design rules so future implementati
 - If work has been released to the next section, the previous stage can show released/pass automatically; responsible users mainly record exceptions, holds, rework and remarks rather than repeatedly typing Pass.
 - Section/floor remark access is permission controlled.
 - Planning only needs quality impact/release/delay; full defect detail belongs in Quality History.
+- Garment quality (2026-12-24, `production/quality.rules.ts`): DHU = defects / checked from line checks only; OQL = defective / audited from final audits only. DHU stays below 4%, an audit passes at OQL 4.5% or less. The limits are in Quality → Settings: the management changes them, Quality keeps the defect list.
+- A line check has an hour. An audit above the OQL limit always fails; within the limit the auditor can still fail it with a remark.
+- Every line-day at or above the DHU limit and every failed audit needs a cause, action, person and date (Follow-up).
+- **Assumed, to confirm:** a colour whose last final audit failed cannot be shipped until a re-audit passes or Quality writes a release (who approved, and why). A colour with no audit can be shipped, with a warning. Amber starts at 75% of the DHU limit.
 
 ## Management
 - Management Dashboard uses the chart/visual best suited to each metric: line for trends, bar for comparison, heatmap for capacity, Pareto for defects, Gantt for planning, etc.
@@ -131,3 +135,178 @@ Built this way, not confirmed by the factory yet:
 | Reports, entry status | `/management/reports/*` | `src/management/reports.controller.ts` |
 | Sample schedule | `/merch/sample-schedule` | `src/samples` |
 | Attendance, licences | `/hr/*` | `src/hr` |
+
+## IE: lines, targets, efficiency (2026-12-24)
+Every figure comes from the hourly sewing entries, the day's people and the SMV. Code: `src/ie/floor.rules.ts`, `apps/web/lib/ie.ts`.
+- **Efficiency** = earned minutes (pieces × SMV) ÷ available minutes (people × minutes worked). For several lines or days both sides are added first and divided once. A line-day without people or SMV is left out of both sides.
+- **Target reached** = pieces ÷ target due up to now, only for lines with a target. No target shows "—", never 0% or 100%.
+- **Target** = people × 60 × efficiency ÷ SMV × hours, not above the pieces left. The SMV of a day's plan stays with that day when the bulletin is revised.
+- **Lost minutes** = minutes stopped × people waiting. The machine breakdown list of the NPT workbook is detail and is not added again.
+- **Changeover** = last piece of the job before to the first good piece, against the standard for the SMV. A line that starts another job is listed under "To enter" by itself.
+- **Bulletin**: a saved draft is not used for planning; a release raises the revision. An SMV that came with an imported job stays "Not confirmed" until IE releases it.
+- **KPI**: a typed value wins, then the factory's 2026 KPI sheet, then the ERP's own value (dotted line).
+- A wrong stoppage or changeover is cancelled with a reason, not deleted. The same Excel sent again replaces its own rows; typed rows stay.
+
+Assumed, not confirmed by the factory: operators, helpers and finishing people all count as manpower (Management changes it in Settings); green from 100%, amber from 80%; short lots under 200 pcs use SMV × 2 (from the earlier screen); normal day 8 hours.
+
+| Area | Endpoints (`/api`) | Code |
+|---|---|---|
+| Lines, targets, stoppages, changeovers, KPI values | `/ie-floor/*` | `src/ie/floor.controller.ts` |
+| Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
+| Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
+| Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |
+
+## Cutting and input: plan, cut, input in hand (2026-12-24)
+Code: `apps/api/src/cutting`, `apps/web/lib/cutting.ts`, `apps/web/components/cutting`.
+- A cutting entry can carry its **table** and the **fabric laid (kg)**. Pieces with a table count for that table; pieces without one fill the plan of that job and day in order. Cut without a plan is shown, but does not raise "Plan reached" (sum of min(cut, plan) ÷ plan).
+- "Planned" of a job is only what is still to be cut: pieces cut today are taken off today's plan, so the auto plan no longer plans too little.
+- **Input in hand** of a sewing line = (input − sewn − sewing rejects on that line) ÷ day target. Target: IE's released target of today, else the running line plan, else the line's average output of the last 14 days. Red under 0.5 day, amber under 1 day: *assumed, not confirmed*.
+- **Late to cut**: pieces left to cut while sewing has started or starts within 3 days. Print and embroidery outside more than 7 days is red (*assumed*); returns close the oldest challans first.
+- Fabric against CAD: kg of the entries with a weight ÷ (CAD kg per dozen × their pieces ÷ 12).
+- Not built: bundle cards.
+
+## Print and embroidery: suppliers, challans, return dates (2026-12-24)
+Code: `apps/api/src/production/outside.controller.ts`, `apps/web/lib/outside.ts`, `apps/web/components/outside`.
+- A supplier returns only what it holds of that job and colour (sent − good − rejected). A send challan cannot be reversed after its pieces came back. The spelling of a supplier name does not matter. A challan number entered twice for the same job, colour and supplier gives a warning.
+- **Due back** = return date of the open work order of that job and supplier, else challan date + 7 days: *assumed, not confirmed*. Late = due date passed with pieces still outside.
+- **To send** = cut − sent, for jobs marked Print, Embroidery or both in the order. Red when sewing has started, amber when it starts within 3 days.
+- Reject % = rejected ÷ (good + rejected) that came back; red above 2%: *assumed, not confirmed*.
+- Days of work = pieces a supplier holds ÷ good pieces on its return days of the last 14 days (at least 3 such days).
+
+## Planning: board, T&A against the floor, capacity (2026-12-24)
+Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/components/planning`.
+- **Actual dates come from the departments**: floor entries (cut, print and embroidery back, sewn, packed, shipped), fabric and trims stores, order workflow (file, size set, PP meeting) and the last passed audit. A date typed by Planning wins. A step is finished at 97% of the order: *assumed, not confirmed*. A finished step also finishes the steps before it.
+- **Days over the ship date** = delay of the last finished step or of the step that is overdue now. When no later step has a date, the spare days beyond the normal lead time are used up first. The day sewing will finish at its present speed counts too.
+- **Approval** needs the signed paper T&A. Changing a date of an approved T&A needs a reason and makes a new version; the first plan stays beside it.
+- **Capacity**: a job is spread over the working days of its step in ten-day slots. Sewing follows the line plan, before that the T&A. Steps without a date are counted apart, work given outside loads nothing. A T&A over the red limit is approved only with a reason.
+- Dates calculated from the ship date do not fall on Sundays or closed days (knitting runs on Sundays).
+- Everybody reads the board, T&A and capacity; only Planning changes them.
+
+## Sewing: board, hourly entry, jobs (2026-12-24)
+Code: `apps/api/src/production/sewing.controller.ts`, `line.load.ts`, `apps/web/lib/sewing.ts`, `apps/web/components/sewing`.
+- **Target of a line**: IE's released target, with the hours due so far (same figure as the IE screen). Where IE released none, the running line plan: day target ÷ normal hours × last hour entered, the full target on a past day. Two plans that meet on a day are one day of work (the larger target). No plan on Sundays and closed days.
+- **Hours not entered**: gaps up to the last hour that any line has entered, at most the normal hours. A line with one figure for the whole day has none.
+- **On the line** = input − sewn − rejects of that line, by job and colour. Input in hand uses the same limits as Cutting (red under half a day: *assumed, not confirmed*).
+- Output on a line that did not get those pieces is saved with a warning. More than the pieces on the sewing floor is refused.
+- A wrong hour is reversed with a reason; the hour is then empty and typed again.
+- Reject % = rejected ÷ (good + rejected). DHU from line checks only, by the lines and jobs on the screen.
+- **Will miss ship date**: at the average output of the last 14 days (before that, the plan's target) sewing ends after the ship date. The board lists only jobs that are on the lines.
+
+## Finishing, packing and shipment (2026-12-24)
+Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps/web/lib/packing.ts`, `apps/web/components/packing`.
+- To finish = sewn − finished − finishing rejects; to pack = finished − packed; packed stock = packed − shipped. Always by job and colour. "Days here" follows first in, first out.
+- **Purchase orders**: a shipment names the job and colour, not the PO. Shipped pieces fill the POs of the job by ship date, earliest first; packed stock is promised the same way. A PO counts as shipped at 97% of its quantity (same share as the T&A steps: *assumed, not confirmed*).
+- **On time %** = pieces that left on or before the ship date of their PO ÷ shipped pieces with a ship date.
+- **Final audit**: a failed audit stops the shipment until a passed re-audit or a written release by Quality. No audit gives a warning only. Goods with a failed audit do not count as packed for a PO.
+- Colours: red = ship date passed or within 2 days, amber = within 7 days (*assumed, not confirmed*).
+- Day entry and New challan save many rows together, or none. Pieces finished on the sheet can be packed on the same sheet. Cartons are optional.
+- PO numbers that the plan import made up (`REF-…`, `IMPORT-MASTER`) are not shown.
+
+## Yarn and knitting: stock, need, day sheet (2026-12-24)
+
+- A program needs yarn for what is still to knit: `to knit − yarn given (net of returns)`. Yarn may go at most 10% over a program. Only a lot with QC passed and enough balance can be issued.
+- A count has stock, reserved (what the programs still need) and free yarn. "Order for jobs" is what the programs lack after stock and orders on the way. "Order for safety" is what the safety stock (MOQ) lacks. The two are shown apart and never cancel each other.
+- A saved receipt, issue, return, production entry or inspection is not deleted: it is reversed with a reason and stays in the list. Production that the greige store has taken in cannot be reversed.
+- A stock count sets the balance of a lot and needs a reason when it differs.
+- Rejected kg cannot be delivered to the greige store. Production may go at most 10% over the program.
+- Machine plan: programs of one machine follow each other by kg per day. On Sunday the knitting section runs one shift.
+- Importing the knitting program again updates the lines that are there and adds the new ones; it reports open lines that the file does not have and leaves them alone.
+- Dates are the factory's day (Dhaka); a date in the future is refused.
+- Colours of a machine: red when a program ends after its T&A date or all of it is on hold, amber when it is free within 2 days, green otherwise, grey without a program.
+- **Assumed, to be confirmed by the factory:** the 10% limits, one shift on Sunday, 2% reject as the red limit, 180 days as dead stock.
+
+## Dyeing: board, day sheet, batches, report import (2026-12-24)
+
+- The Finish Fabric Plan & Execution report gives the opening figures of a line; the entries of the ERP come on top. Importing a newer report updates the lines that are there and keeps their work orders, batches and results. Entries up to the report date are then in its figures and are not counted twice; an entry on or before that date is refused.
+- An import removes lines that the factory took out of the report only when nobody worked on them here, and never more than 20% of the months in the file.
+- A saved entry is not changed or deleted: it is reversed with a reason and stays in the list. A delivery can be reversed until the finished fabric store takes it in; dyeing only when nothing of it is delivered.
+- Quantities that cannot be right are refused: dyed over 1.5 times the order (or over the greige received), more to QC or delivered than is dyed, more back than was sent. Weight changes in the process, so there is a margin of 10%.
+- Delivery needs a lab test pass and an inspection pass, or a written release. It waits in the finished fabric store at once under its challan no.
+- "Mark dyed" on a batch card books all its jobs. An issued card can be cancelled with a reason until it is dyed.
+- Machine colours: red when a batch of an earlier day is not dyed, amber when a card of today is not issued, green when issued or dyed.
+- "Late" is counted to the report date, or to the last entry when that is newer.
+- **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.
+
+## Orders: entry, POs, board (2026-12-24)
+- An order needs buyer, style number and, for every PO, number, pcs and CCD. Nothing is filled in for the user and an incomplete order is refused (`order.rules.ts`; the form checks the same in `lib/order-entry.ts`). The style quantity is the sum of its POs.
+- Colour × size may come later. When it is given it must be exactly the quantity, for the style or per PO; with a table for every PO, the style is their sum.
+- A buyer's file (PDF, Excel, CSV) is only read into the form (`POST /orders/import/preview`); the user checks it and saves with the same `POST /orders`. What the file does not say stays empty. The same file, or the same PO of the same style and buyer, is refused.
+- Job numbers are one running number. The next one starts after the highest job in the system, imported jobs included. A repeat is the same number with the next lot (2nd, 3rd).
+- POs are added, changed or cancelled in the job panel with a reason (`PUT /orders/styles/:id/pos`); the history stays. A PO cannot go below its production lots, nor the style below the shipped pieces. A new quantity also changes the fabric need of the CAD step and the trims that are not ordered yet, and gives CAD a re-check task; a new first CCD gives Planning a T&A task. The trims store gets the list again.
+- The board counts "still to ship" jobs in the work lists (45 days or less and not in production, lab dip, trims, missing data). Jobs whose ship date has passed are counted apart. A job is shipped at 97%.
+
+## Sample room: board, progress, schedule (2026-12-24)
+- One schedule holds the lines of the monthly Excel, the lines written by hand and the samples ordered in the ERP. A style and sample type that is in both the Excel and an ERP order of the same month is shown once, as the ERP order.
+- "All open" is every undelivered sample plus what was delivered in the last 60 days. A line with status Approved or In stock is finished and never late (assumed).
+- The sample room writes status, sewn quantity, place and delay reason of an ERP order on the Samples page; sending it to the buyer is a separate step. "Same for the other colours" changes all colours of a style; quantities follow only when the first colour is complete.
+- The last step of a style (design, order, dates, sent, answer, decision) can be taken back with a reason by the department that saved it. The PP approval can be taken back until the file is handed over.
+- Buyer limits are styles per month for development and SMS. An order above the limit is not refused: Sample Planning decides. Capacity on the board: 800 styles a month.
+- Yarn for a sample goes to the yarn store as a normal requisition.
+- Tables: `SampleOrderSheet` (makeStage, sewnQty and others), `SampleScheduleLine`. Code: `src/samples`, `src/merch/sample*`, `lib/sample-room.ts`.
+
+## CAD: consumption, versions, board (2026-12-24)
+- Consumption is given per style and part, in kg of finished fabric per dozen, either typed or worked out from the marker: length (m) × fabric width (inch × 0.0254) × GSM ÷ 1000 ÷ garments in the marker × 12. Wastage % is added on top. The server works out every figure again.
+- A part may belong to some colours only. The kg of the order, the release to knitting and the printed sheet then count only those colours.
+- There is one record. The CAD page and the job workflow save with the same function (`saveCad` in `src/merch/cad.link.ts`), which also fills the printed fabric order sheet and the fabric requirement that Planning reads.
+- Each style is confirmed by itself. The CAD task of the job closes with its last style.
+- A confirmed consumption is changed only with a reason. Every version is kept (`CadVersion`). When the fabric order sheet was already sent, the merchandiser and Planning get a task with the old and the new kg.
+- A new order quantity opens a re-check of that style; the kg follow the quantity at once.
+- Late: more than 2 days at CAD (assumed). Urgent: ships within 60 days (assumed). Cutting is over when it uses more than 2% above the consumption.
+- Imported jobs that never went through the workflow are counted as "Old jobs", not as work to do. Saving a consumption for one opens its workflow.
+
+## Technical: size set, PP meeting, points (2026-12-24)
+- Pre-production: a department ticks that it has the file; Planning can tick any department.
+- Each check of the size set is OK or a problem. A problem needs a note, holds the size set open, and stays in the record with the day it was solved.
+- Measurements are optional: sheet and garment per size with a tolerance. Outside the tolerance the size set ends only when it is written who accepted it.
+- A PP meeting is called for a day and saved when it was held, with the departments that were there, the decisions and the points. A point has a department and a date, and is a task of that department: closing it on the task page or in the Technical panel is the same.
+- A size set can be taken back with a reason until the meeting is held, the meeting until something is cut. Its open points are then cancelled.
+- Urgent on the board: past the T&A date, or sewing within 7 days without a meeting (assumed). Held meetings stay 180 days for the report.
+- Data: `MerchStep` (SIZE_SET, PP_MEETING) and `Task`; code in `src/technical`, `lib/technical.ts`.
+
+## Buyer: one name, first column (2026-12-24)
+- In every table that lists jobs, Buyer is the first column and Job the second. Sheets that are filled in per machine or sewing line keep that as their first column.
+- ONLY PLAY and the other ONLY lines are the buyer ONLY. Every spelling in the factory's sheets ("BS-ONL-Main", "GBX T.M Lewin", "UTG-AF") is read as one name of the approved list. The list is `apps/web/lib/buyer.ts`; `apps/api/src/buyer-name.ts` is the same file and a test compares them.
+- The migration `one_buyer_name` joins the double buyers of the orders. The name an order had stays in its `sourceMetadata.buyerBefore`, the other buyer rows are switched off, not deleted. A buyer that is only another spelling cannot be added again.
+- The sample schedule shows the line ("ONL-JRSY Kids") as the brand. Monthly sample limits still go by line.
+
+## Machines: list, need, breakdowns (2026-12-24)
+- Per factory and machine type: own, rented and broken. The need of a day comes from the released IE bulletins, or the line plan, of the jobs sewing that day; short is looked at 7 days ahead (assumed).
+- Anyone who works in production can report a broken machine. Maintenance starts and finishes the repair. Line-stop minutes × waiting people go to IE as lost time "Machine breakdown"; opening the repair again takes them back.
+- Broken is the larger of the last daily report and the open reports (assumed). Red when a machine waits more than 30 minutes (assumed).
+- The daily machine report Excel is read with a preview; the date in the sheet wins, and an older report does not change the quantity.
+- Tables: `MaintenanceMachine`, `MachineBreakdown`; code in `src/maintenance`, `lib/machines.ts`.
+
+## Job 360, entry status, reports (2026-12-24)
+- Job 360 is `/jobs`: a board and a list of all jobs with stage, ship date, merchandiser, buyer and week filters. The old page with made-up jobs is gone; its address opens the real one.
+- Entry status reads who saved what from each department's own tables and the change history. A department with daily work is behind after 2 days without an entry, the others after 7 (assumed).
+- Reports can be cut by buyer and merchandiser. DHU and OQL are worked out again from the pieces of the chosen jobs.
+
+## HR: attendance, licences, audits (2026-12-24)
+- One sheet a day, all departments: roll, present, leave, late, overtime hours of all people together, joined, left. The roll comes from the last entry. A department saved with roll 0 is closed. The daily Excel is read with a preview, one sheet per day.
+- Absent = roll − present − leave. Amber from 5%, red from 8% of the roll; overtime above 2 hours for one person is red (all assumed). Sunday is not counted as "not entered".
+- People HR counted in sewing are shown next to the people IE counted on the lines.
+- A licence is due 60 days before it ends; "Renewed" writes the new number and dates and keeps the old ones. An audit has points with a department and a date, open until what was done is written.
+- Tables: `HrAttendance`, `ComplianceRecord`, `ComplianceFinding`; code in `src/hr`, `lib/hr.ts`. Everyone reads, role `HR` writes.
+
+## Settings: limits and display (2026-12-24)
+- The numbers called "assumed" in this document that decide colours, lists and limits are on Settings → Rules and limits: 33 of them, from the ship-date colours to absence. Everyone reads them; Management and the administrator change them. Quality and IE keep their own settings on their own pages.
+- `apps/web/lib/limits.ts` holds names, units, defaults and borders; `apps/api/src/settings/limits.ts` is the same file and a test compares them. New code reads `LIMIT.x` when it needs the number, never a constant of its own.
+- Only a value that differs from the default is stored (`FactoryLimit`). A page asks for the limits when it opens, at most every five minutes; the server reads them at start and with each request for them.
+- Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
+- Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
+
+## Tasks (2026-12-24)
+- My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
+- A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
+- Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
+- Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.
+- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens).
+
+## Production Lots, Forms & Print, Excel Import, Sub-contract (2026-12-24)
+
+- **Lots**: a job is divided by PO, colour and size; no piece goes into two lots. One lot has one ship date. Draft, approved, released; a cancelled lot gives its pieces back. Only the merchandiser of the job, the merchandising head or admin makes and moves lots.
+- **Forms & Print** has no forms to fill in any more. Every paper (CAD consumption, fabric order sheet, T&A plan, size set and PP meeting, sample order sheet) is printed from the saved work, whole job or one lot. "Edit this print" changes only the paper, not the ERP. Papers saved in the old forms can still be opened.
+- **Excel Import** knows four reports: order master, T&A plan and execution, cutting/print/input, IE bulletins. The Finish Fabric report is imported on the Dyeing page. Who may import: `IMPORT_ROLES` in `apps/api/src/imports.ts` (assumed: Planning and Management all; merchandising head the first two; Cutting and IE their own).
+- A file is first read and checked: new jobs, jobs to update, rows left out. Saving is all or nothing, one import at a time. Orders made by an import belong to the user who saved it.
+- **Taking an import back** puts back what it changed. A job that was changed or worked on afterwards stays as it is and is named; nobody's work is deleted.
+- **Sub-contract** board: suppliers with the pieces they hold; red = past the return date, amber = due by tomorrow.

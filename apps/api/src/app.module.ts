@@ -6,21 +6,24 @@ import { HealthController } from './health';
 import { MastersController } from './masters';
 import { OrdersController } from './orders';
 import { PrismaService } from './prisma.service';
-import { TasksController } from './tasks';
+import { TasksController } from './tasks/tasks.controller';
 import { DomainController } from './domain/domain.controller';
 import { OrderImportController } from './order-import/order-import.controller';
 import { OrderImportService } from './order-import/order-import.service';
 import { PdfTextService } from './order-import/pdf-text.service';
 import { UploadsController } from './uploads';
 import { CadController } from './cad';
+import { TechnicalController } from './technical/technical.controller';
 import { PlanningController } from './planning';
 import { DemoController } from './demo';
-import { IeController } from './ie';
 import { ImportsController } from './imports';
 import { DocumentsController } from './documents';
 import { ProductionLotsController } from './production-lots';
-import { MaintenanceController } from './maintenance';
-import { IeOperationsController } from './ie-operations';
+import { MaintenanceController } from './maintenance/maintenance.controller';
+import { IeBulletinController } from './ie/bulletin.controller';
+import { IeExcelController } from './ie/excel.controller';
+import { IeFloorController } from './ie/floor.controller';
+import { IeRegistersController } from './ie/registers.controller';
 import { BulkMerchController } from './merch/bulk-merch.controller';
 import { JobFileController, SampleStyleController } from './merch/sample-style.controller';
 import { SampleMerchController } from './merch/sample-merch.controller';
@@ -28,12 +31,19 @@ import { CostController } from './merch/cost.controller';
 import { YarnController } from './yarn-knit/yarn.controller';
 import { KnittingController } from './yarn-knit/knitting.controller';
 import { KnitQualityController } from './yarn-knit/knit-quality.controller';
+import { YarnKnitDeskController } from './yarn-knit/desk.controller';
+import { DyeingDeskController } from './dyeing/desk.controller';
 import { PlanningApprovalsController } from './planning-approvals/planning-approvals.controller';
 import { DyeingController } from './dyeing/dyeing.controller';
 import { ReuseController } from './reuse/reuse.controller';
 import { StoresController } from './stores/stores.controller';
+import { OutsideController } from './production/outside.controller';
+import { PackingController } from './production/packing.controller';
+import { SewingController } from './production/sewing.controller';
 import { ProductionController } from './production/production.controller';
+import { QualityController } from './production/quality.controller';
 import { PlanningRecordsController } from './planning-records/planning-records.controller';
+import { PlanningBoardController } from './planning-records/board.controller';
 import { CuttingController } from './cutting/cutting.controller';
 import { ManagementController } from './management/management.controller';
 import { ReportsController } from './management/reports.controller';
@@ -41,11 +51,12 @@ import { SampleScheduleController } from './samples/schedule.controller';
 import { HrController } from './hr/hr.controller';
 import { MastersSetupController } from './masters-setup';
 import { AccountsController } from './accounts/accounts.controller';
+import { SettingsController } from './settings/settings.controller';
 import { TrimsController } from './trims/trims.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
-  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, PlanningController, DemoController, IeController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeOperationsController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, ProductionController, PlanningRecordsController, ReportsController, ManagementController, SampleScheduleController, HrController, AccountsController, CuttingController, TrimsController],
+  controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, TechnicalController, PlanningController, DemoController, IeBulletinController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeFloorController, IeExcelController, IeRegistersController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, YarnKnitDeskController, DyeingDeskController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, OutsideController, SewingController, PackingController, ProductionController, QualityController, PlanningRecordsController, PlanningBoardController, ReportsController, ManagementController, SampleScheduleController, HrController, SettingsController, AccountsController, CuttingController, TrimsController],
   providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
 })
 export class AppModule {}

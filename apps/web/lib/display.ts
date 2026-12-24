@@ -1,9 +1,11 @@
+import { buyerName } from './buyer';
+
 export function buyerShortCode(value?: string | null) {
-  const raw = String(value || '').trim().toUpperCase();
+  const raw = buyerName(value).toUpperCase();
   const compact = raw.replace(/\s+/g, '');
   const map: Record<string,string> = {
     ONLY:'ONL', ONL:'ONL', ONLYSONS:'ONS', 'ONLY & SONS':'ONS', ONS:'ONS',
-    NAMEIT:'NMT', 'NAME IT':'NMT', NMT:'NMT', OVS:'OVS', UTG:'UTG',
+    NAMEIT:'NMT', 'NAME IT':'NMT', NMT:'NMT', OVS:'OVS', UTG:'UTG', 'NEW LOOK':'NL', 'T.M LEWIN':'TML',
   };
   return map[raw] || map[compact] || raw.replace(/[^A-Z0-9]/g,'').slice(0,4) || 'JOB';
 }

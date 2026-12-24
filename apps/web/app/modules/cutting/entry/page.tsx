@@ -1,5 +1,7 @@
-import FloorWorkspace from '../../../../components/production/FloorWorkspace';
+'use client';
+import dynamic from 'next/dynamic';
+import CuttingWorkspace from '../../../../components/cutting/CuttingWorkspace';
+import LiveOrPreview from '../../../../components/management/LiveOrPreview';
 
-export default function Page() {
-  return <FloorWorkspace desk="cutting" />;
-}
+const Preview = dynamic(() => import('../../../../components/preview/CuttingPreview'), { ssr: false });
+export default function Page() { return <LiveOrPreview title="Cutting & Input" live={<CuttingWorkspace tab="jobs" />} preview={<Preview />} />; }

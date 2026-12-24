@@ -68,7 +68,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   await prisma.cuttingPlanLine.createMany({ data: toCut.flatMap((job, i) => ['RELAX', 'CUT'].map((kind) => ({ kind, planDate: date((i % 5) + (kind === 'CUT' ? 1 : 0)), tableCode: `T${(i % 6) + 1}`, styleId: job.styleId, color: job.colors[0].color, qty: Math.min(4000, job.colors[0].qty), fabricIn: kind === 'RELAX' && i % 5 < 2, ...planner }))) });
 }
 
-export async function lines({ prisma, jobs, api }: Ctx) {
+export async function lines({ prisma, admin, jobs, api }: Ctx) {
   const perLine = new Map(jobs.filter((j) => j.line).map((j) => [j.line!.name, j]));
   const all = await prisma.line.findMany({ where: { active: true, floor: { section: { factory: { code: 'NFL' }, code: { startsWith: 'SEW' } } } }, include: { floor: true }, orderBy: { code: 'asc' } });
   const perf: any[] = [], npt: any[] = [], qco: any[] = [], present: any[] = [], targets: any[] = [];
@@ -97,7 +97,10 @@ export async function lines({ prisma, jobs, api }: Ctx) {
   const IDEAS = [['Thread cone holder', 'Cones on the floor', 'Holder beside the machine'], ['Marked trolley places', 'Trolleys blocked the aisle', 'Painted places for trolleys'], ['Needle guard check card', 'Checked from memory', 'Card on every machine'], ['Bundle rack by size', 'Bundles mixed', 'Rack with size labels']];
   for (const [i, [title, beforeText, afterText]] of IDEAS.entries()) await api('POST', '/ie-ops/kaizen', { title, beforeText, afterText, category: 'Productivity', employeeName: pick(PEOPLE, i), department: 'Sewing', lineCode: 'A1', monthlySaving: 4000 + i * 2500, status: pick(['SUBMITTED', 'IMPLEMENTED', 'SUSTAINED'], i) });
   for (const [i, [type, qty]] of ([['Overlock', 620], ['Flatlock', 310], ['Plain', 540], ['Button hole', 24], ['Button stitch', 22], ['Bartack', 18]] as Array<[string, number]>).entries()) {
-    const machine = await api('POST', '/maintenance/master', { factoryCode: 'NFL', machineType: type, totalQty: qty });
-    for (let d = 0; d > -7; d--) await api('PUT', `/maintenance/daily/${machine.id}`, { date: day(d), breakdownQty: 1 + ((i - d) % 5), rentQty: 0, utilizedQty: Math.round(qty * 0.86), unusedQty: Math.round(qty * 0.1) });
+    const machine = await api('PUT', '/maintenance/types', { factory: 'NFL', name: type, total: qty, rent: i < 2 ? 10 : 0, broken: 1 + (i % 4) });
+    await prisma.maintenanceDailyMachine.createMany({ data: [1, 2, 3, 4, 5, 6].map((d) => ({ machineId: machine.id, date: date(-d), factoryTotalQty: qty, breakdownQty: 1 + ((i + d) % 5) })) });
+    // Breakdowns of the last days: the newest of each type is still open, one is waiting for the mechanic
+    const by = { reportedById: admin.id, reportedByName: pick(PEOPLE, i) }, at = (d: number, minutes: number) => new Date(date(-d).getTime() + (4 * 60 + minutes) * 60e3);
+    await prisma.machineBreakdown.createMany({ data: [1, 2, 3, 5].map((d, k) => { const line = all[(i * 5 + k) % all.length], wait = 8 + Math.round(rnd(i, d) * 30), repair = 15 + Math.round(rnd(i, d, 2) * 50), open = k === 0, waiting = open && i === 0; return { ...by, machineId: machine.id, machineNo: `${type.slice(0, 2).toUpperCase()}-${101 + i * 10 + k}`, floor: line.floor.name, lineCode: line.code, problem: pick(['Needle breaks', 'Thread cutter does not work', 'Oil leak', 'Loose tension'], i + k), reportedAt: at(d, 0), mechanic: waiting ? null : pick(PEOPLE, i + k + 2), startedAt: waiting ? null : at(d, wait), fixedAt: open ? null : at(d, wait + repair), work: open ? null : 'Set and tested', stopMinutes: open ? null : wait + repair }; }) });
   }
 }

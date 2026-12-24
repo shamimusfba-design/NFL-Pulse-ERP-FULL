@@ -1,71 +1,74 @@
 'use client';
-import React, { useCallback, useMemo, useState } from 'react';
-import { displayJobNo } from '../../lib/display';
-import { fmtDate } from '../../lib/format';
-import { LoadError, Tabs, Tools, useLists } from '../fabric/kit';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
+import { api } from '../../lib/api';
+import { fmtDate, fmtNum } from '../../lib/format';
+import { monthName } from '../../lib/merch';
+import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
+import { By, byDue, cutTech, due, isHeld, isLate, latePoints, Need, NEED, needs, NEEDS, openPoints, pace, problemReport, Report, sewSoon, stageOf, TechRow, techPool, techReport, techTone } from '../../lib/technical';
+import { sum } from '../../lib/yarn';
+import { Kpis, LoadError, Tabs, Tools } from '../fabric/kit';
+import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import '../management/management.css';
+import { jobText } from '../merch/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
+import { FilterBar, Selects } from '../yarnknit/shared';
+import TechBoard, { HINT } from './TechBoard';
+import { TechPanel } from './TechPanel';
 
-type Row = {
-  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; steps: Record<string, string>; stage: string; handedOverAt: string | null; sizeDue: string | null; ppDue: string | null;
-  checksDone: number; checks: number; nextCheck: string | null; reports: number; meeting: { date: string; time?: string; held: boolean } | null; line: string | null; sewingStart: string | null;
-};
-type Tab = 'SIZE_SET' | 'MEETING' | 'COMING' | 'DONE' | 'ALL';
+const NONE: TechRow[] = [], TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
+type Tab = 'board' | 'jobs' | 'report';
 
-export default function TechnicalWorkspace() {
-  return <Shell title="Technical"><ToastProvider><Workspace /></ToastProvider></Shell>;
-}
-
-const late = (due: string | null) => !!due && due < todayDhaka();
-const Due = ({ date, open }: { date: string | null; open: boolean }) => <span style={open && late(date) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(date) || '—'}</span>;
-
+export default function TechnicalWorkspace() { return <Shell title="Technical"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show: toast } = useToast();
-  const { data, ready, error, load } = useLists({ rows: '/merch/bulk/technical' });
-  const [tab, setTab] = useState<Tab>('SIZE_SET');
-  const [open, setOpen] = useState<string | null>(null);
-  const close = useCallback(() => setOpen(null), []);
-  const rows: Row[] = data.rows || [];
-  const groups = useMemo<Record<Tab, Row[]>>(() => ({
-    SIZE_SET: rows.filter((r) => r.steps.FILE_HANDOVER === 'DONE' && r.steps.SIZE_SET !== 'DONE'),
-    MEETING: rows.filter((r) => r.steps.SIZE_SET === 'DONE' && r.steps.PP_MEETING !== 'DONE'),
-    COMING: rows.filter((r) => r.steps.FILE_HANDOVER !== 'DONE'),
-    DONE: rows.filter((r) => r.steps.PP_MEETING === 'DONE'), ALL: rows,
-  }), [rows]);
-  const columns = useMemo<GridColumn<Row>[]>(() => [
-    { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) },
-    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
-    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
-    { key: 'item', header: 'Item', width: 170, value: (r) => r.item || '' },
-    { key: 'qty', header: 'Order qty', width: 105, numeric: true, total: true, value: (r) => r.qty },
-    { key: 'printEmb', header: 'Print / emb', width: 130, value: (r) => r.printEmb },
-    { key: 'stage', header: 'Stage', width: 140, value: (r) => r.stage, render: (r) => <Badge tone={r.steps.PP_MEETING === 'DONE' ? 'done' : r.steps.FILE_HANDOVER === 'DONE' ? 'mid' : 'info'}>{r.stage}</Badge> },
-    { key: 'handedOverAt', header: 'File received', width: 115, value: (r) => fmtDate(r.handedOverAt) },
-    { key: 'checksDone', header: 'Size set', width: 95, value: (r) => `${r.checksDone}/${r.checks}` },
-    { key: 'nextCheck', header: 'Next', width: 150, value: (r) => r.nextCheck || '' },
-    { key: 'sizeDue', header: 'Size set due', width: 115, value: (r) => fmtDate(r.sizeDue), render: (r) => <Due date={r.sizeDue} open={r.steps.SIZE_SET !== 'DONE'} /> },
-    { key: 'ppDue', header: 'PP meeting due', width: 125, value: (r) => fmtDate(r.ppDue), render: (r) => <Due date={r.ppDue} open={r.steps.PP_MEETING !== 'DONE'} /> },
-    { key: 'meeting', header: 'PP meeting', width: 150, value: (r) => (r.meeting ? `${fmtDate(r.meeting.date)} ${r.meeting.time || ''}`.trim() : ''), render: (r) => (r.meeting ? <Badge tone={r.meeting.held ? 'done' : 'info'}>{fmtDate(r.meeting.date)} {r.meeting.time}</Badge> : '—') },
-    { key: 'line', header: 'Line', width: 80, value: (r) => r.line || '' },
-    { key: 'sewingStart', header: 'Sewing start', width: 115, value: (r) => fmtDate(r.sewingStart), render: (r) => <Due date={r.sewingStart} open={r.steps.PP_MEETING !== 'DONE'} /> },
-    { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate) },
-  ], []);
-  if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const today = todayDhaka(), soon = todayDhaka(7);
-  const cards: [string, number, string, Tab][] = [
-    ['Size set running', groups.SIZE_SET.length, 'amber', 'SIZE_SET'], ['Size set late', groups.SIZE_SET.filter((r) => late(r.sizeDue)).length, 'red', 'SIZE_SET'],
-    ['PP meeting to hold', groups.MEETING.length, 'amber', 'MEETING'], ['Meetings today', rows.filter((r) => r.meeting && !r.meeting.held && r.meeting.date === today).length, 'blue', 'MEETING'],
-    ['Sewing in 7 days, no PP meeting', rows.filter((r) => r.steps.PP_MEETING !== 'DONE' && r.sewingStart && r.sewingStart <= soon).length, 'red', 'ALL'], ['PP meeting held', groups.DONE.length, 'green', 'DONE'],
-  ];
+  const { show } = useToast(), today = todayDhaka(), [rows, setRows] = useState<TechRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<TechRow | null>(null), [filter, setF] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
+  const load = useCallback(async () => { try { const x = await api('/technical/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setRows(x.rows); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
+  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  const all = rows || NONE, setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); }, part = useMemo(() => (need ? all.filter((r) => needs(r, need, today)) : all), [all, need, today]), shown = useMemo(() => cutTech(part, filter), [part, filter]), pool = useMemo(() => techPool(part), [part]), has = useMemo(() => { const l = cutTech(all, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [all, filter, need, today]);
+  if (!rows) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /><select aria-label="What it needs" className={`fl-input ${need ? 'is-on' : ''}`} value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</select></>;
+  const done = (t: string) => { show(t); load(); }, close = () => { setOpen(null); load(); };
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <div className="fl-kpis">{cards.map(([label, n, tone, to]) => <button type="button" key={label} className={`fl-kpi fl-${tone}`} style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit' }} onClick={() => setTab(to)}><span>{label}</span><strong data-fx-count>{n}</strong><small>jobs</small></button>)}</div>
-      <Tools><Tabs value={tab} onChange={setTab} items={[['SIZE_SET', 'Size set', groups.SIZE_SET.length], ['MEETING', 'PP meeting', groups.MEETING.length], ['COMING', 'File coming', groups.COMING.length], ['DONE', 'Finished', groups.DONE.length], ['ALL', 'All', rows.length]]} /></Tools>
-      <DataGrid storageKey="technical" exportName="technical" rows={groups[tab]} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} onRowClick={(r) => setOpen(r.styleId)} emptyText="No jobs here" />
-      {open && <JobWorkflowPanel key={open} styleId={open} onClose={close} onChanged={(t) => { toast(t); load(); }} />}
+      <Tools><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['jobs', 'Jobs', all.filter((r) => !isHeld(r)).length], ['report', 'Report']]} /></Tools>
+      <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar>
+      {tab === 'board' && <TechBoard rows={shown} today={today} filter={filter} setFilter={setFilter} filters={selects} found={isFiltered(filter) || !!need} need={need} onJob={setOpen} />}
+      {tab === 'jobs' && <Jobs rows={shown} today={today} onJob={setOpen} />}
+      {tab === 'report' && <ReportTab rows={shown} today={today} />}
+      {open && (open.steps.FILE_HANDOVER === 'DONE' && open.steps.PRE_PRODUCTION === 'DONE' ? <TechPanel key={open.styleId} styleId={open.styleId} onClose={close} onSaved={done} /> : <JobWorkflowPanel key={open.styleId} styleId={open.styleId} onClose={close} onChanged={done} />)}
     </div>
+  );
+}
+
+function Jobs({ rows, today, onJob }: { rows: TechRow[]; today: string; onJob: (r: TechRow) => void }) {
+  const list = useMemo(() => [...rows].sort((a, b) => Number(isHeld(a)) - Number(isHeld(b)) || byDue(a, b)), [rows]), red = (bad: boolean, text: string) => (bad ? <strong style={{ color: 'var(--nos-balance)' }}>{text}</strong> : text);
+  return <DataGrid storageKey="technical-jobs" exportName="technical" rows={list} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No job here" onRowClick={onJob} columns={[
+    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 115, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'stage', header: 'Stage', width: 150, value: stageOf, render: (r) => <Badge tone={TONE[techTone(r, today)]}>{stageOf(r)}</Badge> }, { key: 'item', header: 'Item', width: 160, value: (r) => r.item }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
+    { key: 'qty', header: 'Order', width: 90, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty }, { key: 'pe', header: 'Print / emb', width: 115, value: (r) => (r.printEmb === 'None' ? '' : r.printEmb) }, { key: 'file', header: 'File received', width: 115, value: (r) => r.fileOn, render: (r) => fmtDate(r.fileOn) }, { key: 'wait', header: 'Not received by', width: 150, value: (r) => r.preWait.join(', ') },
+    { key: 'size', header: 'Size set', width: 85, value: (r) => `${r.checksDone}/${r.checks}` }, { key: 'next', header: 'Next', width: 140, value: (r) => (r.problems.length ? `Problem: ${r.problems.map((p) => p.check).join(', ')}` : r.next), render: (r) => (r.problems.length ? red(true, r.problems.map((p) => p.note).join(', ')) : r.next) }, { key: 'sizeDue', header: 'Size set due', width: 110, value: (r) => r.sizeDue, render: (r) => red(isLate(r, today) && due(r)!.what === 'Size set', fmtDate(r.sizeDue)) }, { key: 'sizeOn', header: 'Size set done', width: 115, value: (r) => r.sizeOn, render: (r) => fmtDate(r.sizeOn) },
+    { key: 'ppDue', header: 'Meeting due', width: 110, value: (r) => r.ppDue, render: (r) => red(isLate(r, today) && due(r)!.what === 'PP meeting', fmtDate(r.ppDue)) }, { key: 'pp', header: 'PP meeting', width: 130, value: (r) => r.heldOn || r.call?.date, render: (r) => (r.heldOn ? <Badge tone="done">{fmtDate(r.heldOn)}</Badge> : r.call ? <Badge tone="info">{`${fmtDate(r.call.date)} ${r.call.time}`.trim()}</Badge> : '') },
+    { key: 'points', header: 'Open points', width: 100, numeric: true, value: (r) => openPoints(r).length || null, render: (r) => red(latePoints(r, today).length > 0, openPoints(r).length ? fmtNum(openPoints(r).length) : '') }, { key: 'line', header: 'Line', width: 75, value: (r) => r.line }, { key: 'sew', header: 'Sewing start', width: 110, value: (r) => r.sewingStart, render: (r) => red(sewSoon(r, today), fmtDate(r.sewingStart)) }, { key: 'ship', header: 'Ship date', width: 100, value: (r) => r.shipDate, render: (r) => fmtDate(r.shipDate) },
+  ]} />;
+}
+
+const NAME: Record<By, string> = { month: 'Meeting month', buyer: 'Buyer', merch: 'Merchandiser', stage: 'Stage' }, BYS = Object.keys(NAME) as By[], pct = (v: number | null) => (v === null ? '—' : `${v}%`);
+function Chart({ title, rows, k, color, unit }: { title: string; rows: Record<string, unknown>[]; k: string; color: string; unit: string }) {
+  const tilt = rows.length > 6;
+  return <Card title={title}>{rows.length ? <ResponsiveContainer width="100%" height={230}><BarChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} angle={tilt ? -30 : 0} textAnchor={tilt ? 'end' : 'middle'} height={tilt ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} allowDecimals={false} width={44} /><Tooltip formatter={(v) => `${fmtNum(Number(v))} ${unit}`} /><Bar {...FX_BAR} dataKey={k} name={title} fill={color} maxBarSize={44} /></BarChart></ResponsiveContainer> : <p className="tv-none">Nothing to show</p>}</Card>;
+}
+function ReportTab({ rows, today }: { rows: TechRow[]; today: string }) {
+  const [by, setBy] = useState<By>('buyer'), list = useMemo(() => techReport(rows, by, today), [rows, by, today]), problems = useMemo(() => problemReport(rows), [rows]), p = pace(rows), nameOf = (r: Report) => (by !== 'month' ? r.name : r.id === 'none' ? 'Not held yet' : monthName(r.id));
+  const n = (key: keyof Report, header: string, width = 100, unit = 'jobs') => ({ key: String(key), header, width, numeric: true, total: true, unit, value: (r: Report) => Number(r[key]) || null }), share = (key: 'sizeOnTime' | 'meetOnTime', header: string) => ({ key, header, width: 130, numeric: true, value: (r: Report) => r[key], render: (r: Report) => (r[key] === null ? '' : pct(r[key])) });
+  return (
+    <>
+      <Kpis items={[{ label: 'Meetings held', value: rows.filter(isHeld).length, unit: 'in 180 days', tone: 'green' }, { label: 'File to meeting', value: p.days === null ? '—' : fmtNum(p.days, 1), unit: p.days === null ? undefined : 'days on average', tone: 'blue' }, { label: 'Size set on time', value: pct(p.sizeOnTime), tone: 'green' }, { label: 'Meeting on time', value: pct(p.meetOnTime), tone: 'green' }, { label: 'Problems found', value: sum(rows, (r) => r.found.length), unit: `${fmtNum(sum(rows, (r) => r.problems.length))} open`, tone: 'red' }]} />
+      <Tools><Tabs value={by} onChange={setBy} items={BYS.map((b) => [b, NAME[b]])} /></Tools>
+      <div className="mg-two"><Chart title={`${NAME[by]}, jobs`} rows={list.slice(0, 12).map((r) => ({ name: nameOf(r), jobs: r.jobs }))} k="jobs" color="#2563eb" unit="jobs" /><Chart title="Problems of the size set" rows={problems} k="problems" color="#dc2626" unit="problems" /></div>
+      <DataGrid storageKey={`technical-report-${by}`} exportName={`technical-by-${by}`} rows={list} rowKey={(r) => r.id} emptyText="No job here" columns={[{ key: 'name', header: NAME[by], width: 180, value: nameOf }, n('jobs', 'Jobs', 80), n('qty', 'Order pcs', 110, 'pcs'), n('held', 'Meetings held', 120), n('late', 'Urgent', 85), n('problems', 'Problems', 95, ''), n('points', 'Points', 85, ''), n('open', 'Open points', 105, ''), { key: 'days', header: 'File to meeting, days', width: 160, numeric: true, value: (r) => r.days, render: (r) => (r.days === null ? '' : fmtNum(r.days, 1)) }, share('sizeOnTime', 'Size set on time'), share('meetOnTime', 'Meeting on time')]} />
+    </>
   );
 }

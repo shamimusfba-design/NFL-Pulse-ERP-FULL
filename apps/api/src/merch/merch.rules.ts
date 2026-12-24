@@ -95,12 +95,17 @@ export function sizeSetChecks(printEmbType?: string | null) {
 }
 
 // ---------- fabric ----------
-export type FabricPart = { part: string; fabric?: string; gsm?: number | string; comp?: string; consKgDz?: number | string };
+export type FabricPart = { part: string; fabric?: string; gsm?: number | string; comp?: string; consKgDz?: number | string; /** only these colours use the part; empty means all */ colors?: string[] };
 const n = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; };
 export const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 
-/** Finish fabric kg for an order qty: sum of consumption (kg/dozen) × qty / 12. */
-export function finishFabricKg(parts: FabricPart[], qty: number) { return round(parts.reduce((a, p) => a + n(p.consKgDz), 0) * qty / 12, 1); }
+const key = (c: string) => c.trim().toUpperCase();
+export const usesPart = (p: { colors?: string[] }, colour: string) => !p.colors?.length || p.colors.some((c) => key(c) === key(colour));
+/** Finish fabric kg for an order qty: sum of consumption (kg/dozen) × qty / 12. A part of some colours counts with the share of those colours. */
+export function finishFabricKg(parts: FabricPart[], qty: number, colours: { colour: string; qty: number }[] = []) {
+  const all = colours.reduce((a, c) => a + c.qty, 0), share = (p: FabricPart) => (p.colors?.length && all ? colours.filter((c) => usesPart(p, c.colour)).reduce((a, c) => a + c.qty, 0) / all : 1);
+  return round(parts.reduce((a, p) => a + n(p.consKgDz) * share(p), 0) * qty / 12, 1);
+}
 /** Grey (knitting) fabric kg from finish fabric and process-loss %. */
 export function greyFabricKg(finishKg: number, lossPct: number) {
   if (lossPct < 0 || lossPct >= 100) throw new Error('Process loss % must be between 0 and 99.9');
@@ -122,7 +127,7 @@ export function checklistInHouse(lines: Array<{ orderStatus: string; requiredQty
 }
 
 // ---------- colour × size ----------
-export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number };
+export type BreakdownRow = { color: string; colorCode?: string | null; size: string; qty: number; ean?: string | null };
 /** Checks a colour × size table against the order qty and drops empty cells. */
 export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): BreakdownRow[] {
   const seen = new Set<string>(), out: BreakdownRow[] = [], spelling = new Map<string, string>();
@@ -133,7 +138,7 @@ export function cleanBreakdown(rows: BreakdownRow[], orderQty: number): Breakdow
     if (!Number.isInteger(qty) || qty < 0) throw new Error(`${typed} ${size}: quantity must be a whole number`);
     const low = typed.toLowerCase(), color = spelling.get(low) || typed, key = `${low}|${size}`; spelling.set(low, color);
     if (seen.has(key)) throw new Error(`${color} ${size} is written twice`);
-    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty });
+    seen.add(key); out.push({ color, colorCode: String(r.colorCode || '').trim() || null, size, qty, ...(r.ean ? { ean: r.ean } : {}) });
   }
   const total = out.reduce((a, r) => a + r.qty, 0);
   if (!out.length) throw new Error('Enter the colour and size quantities');

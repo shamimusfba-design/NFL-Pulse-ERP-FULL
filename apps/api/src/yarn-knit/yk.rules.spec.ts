@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buyerCode, jobCode, parseCount, countStatus, idleClass, requisitionState, receiveCheck, issueCheck, suggestedKnitKg, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
+import { buyerCode, jobCode, parseCount, countStatus, countOf, yarnNeed, lineIssueCheck, sheetRowCheck, idleClass, requisitionState, receiveCheck, issueCheck, suggestedKnitKg, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
 
 test('codes', () => {
   assert.equal(buyerCode('BS ONS'), 'BS-ONS'); assert.equal(buyerCode('BS- NMT'), 'BS-NMT'); assert.equal(buyerCode('BS ONLY'), 'BS-ONL'); assert.equal(buyerCode('OVS SPA'), 'OVS'); assert.equal(buyerCode('TM LEWIN'), 'TML');
@@ -10,12 +10,26 @@ test('codes', () => {
 });
 
 test('MOQ, pipeline low and urgent need', () => {
-  const a = countStatus({ phys: 4000, moq: 10000, pipe: 3000, overduePipe: 0, need: 0 });
-  assert.equal(a.status, 'PIPELINE_LOW'); assert.equal(a.urgent, 3000);
-  const b = countStatus({ phys: 4000, moq: 10000, pipe: 8000, overduePipe: 5000, need: 2000 });
-  assert.equal(b.status, 'BELOW_MOQ_COVERED'); assert.equal(b.urgent, 5000); // overdue pipeline does not count as cover
-  assert.equal(countStatus({ phys: 12000, moq: 10000, pipe: 0, overduePipe: 0, need: 0 }).status, 'OK');
+  const z = { stock: 0, moq: 0, pipeJob: 0, pipeBase: 0, overdueJob: 0, overdueBase: 0, need: 0 };
+  const a = countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 3000 });
+  assert.equal(a.status, 'PIPELINE_LOW'); assert.equal(a.baseShort, 3000); assert.equal(a.jobShort, 0);
+  const b = countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 8000, overdueBase: 5000, need: 2000 });
+  assert.deepEqual([b.reserved, b.free, b.jobShort, b.baseShort], [2000, 2000, 0, 5000]); // an overdue delivery does not count as cover
+  assert.equal(countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 8000, need: 2000 }).status, 'BELOW_MOQ_COVERED');
+  assert.equal(countStatus({ ...z, stock: 12000, moq: 10000 }).status, 'OK'); assert.equal(countStatus({ ...z, stock: 5 }).status, 'NO_MOQ');
+  // yarn on order for the safety stock does not cover a job, and yarn on order for a job does not fill the safety stock
+  const c = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeBase: 5000 }); assert.deepEqual([c.jobShort, c.baseShort], [2000, 0]);
+  const d = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeJob: 5000 }); assert.deepEqual([d.jobShort, d.baseShort], [0, 500]);
   assert.equal(idleClass(200), 'DEAD'); assert.equal(idleClass(120), 'SLOW'); assert.equal(idleClass(null), 'NO_DATE');
+});
+
+test('yarn count and yarn need of a knitting line', () => {
+  const codes = ['30/1 BCI W', '30/1 BCI C', '30/1 ORG W', '20D', '26/1 W'];
+  assert.equal(countOf(codes, '30/1 ORG W', 'x'), '30/1 ORG W'); assert.equal(countOf(codes, null, '30/1 bci c'), '30/1 BCI C'); assert.equal(countOf(codes, null, '30S Organic'), '30/1 ORG W');
+  assert.equal(countOf(codes, null, '26/1 combed'), '26/1 W'); assert.equal(countOf(codes, null, '20D Lycra'), '20D');
+  assert.equal(countOf(codes, null, '30/1 combed'), null); assert.equal(countOf(codes, null, '30/1 BCI'), null); assert.equal(countOf(codes, null, ''), null); // more than one choice: nothing is guessed
+  assert.equal(yarnNeed(1000, 200, 300, 0), 500); assert.equal(yarnNeed(1000, 200, 300, 800), 0); assert.equal(yarnNeed(1000, 0, 0, 1050), 0);
+  assert.equal(lineIssueCheck(1000, 0, 900, 200), null); assert.match(lineIssueCheck(1000, 0, 900, 250)!, /100 kg more/);
 });
 
 test('requisition state follows purchase lines', () => {
@@ -42,6 +56,21 @@ test('knitting quantity and production checks', () => {
   assert.match(productionCheck(1000, 950, 900, 200, 0)!, /10% over/);
   assert.match(productionCheck(1000, 500, 500, 0, 10)!, /Only 0 kg/);
   assert.equal(productionCheck(1000, 500, 300, 100, 200), null);
+});
+
+test('day sheet: rejected fabric is not delivered', () => {
+  const none = { knitted: 0, delivered: 0, rejected: 0 };
+  assert.equal(sheetRowCheck(1000, none, { knitted: 400, delivered: 380, rejected: 20 }), null);
+  assert.match(sheetRowCheck(1000, none, { knitted: 400, delivered: 390, rejected: 20 })!, /Only 380 kg/);
+  assert.match(sheetRowCheck(1000, none, { knitted: 10, delivered: 0, rejected: 20 })!, /more than knitted/);
+  assert.match(sheetRowCheck(1000, none, { knitted: 1200, delivered: 0, rejected: 0 })!, /10% over/);
+});
+
+test('one shift on Sunday', () => {
+  const m = [{ id: 'M', capKgDay: 400 }], s = schedule(m, { M: [{ id: 'a', balKg: 800 }, { id: 'b', balKg: 5200 }] }, '2026-10-03'); // a Saturday
+  assert.equal(s.a.e, 2.5); assert.equal(s.a.finish, '2026-10-05'); // 400 on Saturday, 200 on Sunday, 200 on Monday
+  assert.equal(s.b.e, 16.5); // 13 working days are exactly two weeks
+  assert.deepEqual(dayLoad(s, { M: 400 }, '2026-10-04', '2026-10-03').map((x) => x.kg), [200]);
 });
 
 test('machine queue schedule, move and day load', () => {
