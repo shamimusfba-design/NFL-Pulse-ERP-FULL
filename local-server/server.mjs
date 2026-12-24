@@ -162,7 +162,7 @@ function firstData(app, c) {
     return;
   }
   if (!fs.existsSync(FIRST_LOGIN)) fs.writeFileSync(FIRST_LOGIN, 'NFL ERP - first passwords. Keep this file private.\r\n\r\n', { mode: 0o600 });
-  for (const step of ['seed', 'reference-values-seed', 'master-cleanup', 'gantt-sept-nov-seed', 'dyeing-report-seed', 'reuse-stock-seed', 'stores-seed', 'sample-schedule-seed']) {
+  for (const step of ['seed', 'reference-values-seed', 'master-cleanup', 'gantt-sept-nov-seed', 'dyeing-report-seed', 'reuse-stock-seed', 'stores-seed']) {
     log(`Loading first data: ${step}`);
     must(`Loading ${step}`, inApi(app, c, [npmBin(app, 'tsx'), `prisma/${step}.ts`], { SEED_PASSWORDS_FILE: FIRST_LOGIN }));
   }
