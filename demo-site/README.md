@@ -1,0 +1,16 @@
+# Demo on the free Firebase site
+
+The free Firebase plan serves files only: no server, no database. So the site brings its own.
+
+- `sw.ts` runs in the browser as a service worker and answers `/api/*`. It runs the real API of `apps/api` on PostgreSQL inside the browser (PGlite).
+- `sample/` fills that database at build time with made-up orders, buyers and people. The build stops if a buyer, job or person from the factory's own files is in it.
+- Entries stay in that one browser. Every page has a DEMO button at the bottom left: it says so, and it starts again with fresh sample data. A new release also starts fresh.
+- Any email and password open the demo. A department's address, such as `cutting@nfl.local`, gives that department's rights; any other address gives the administrator's.
+- Nothing here is used by the local server or by a hosted server.
+
+Build, after `npm run build` and `node scripts/prepare-hosting.js`:
+
+    npm ci --prefix demo-site
+    node demo-site/build.mjs
+
+When an API change breaks the sample, the "Demo site" check of the pull request fails and names the request that was refused. Fix it in `sample/`.

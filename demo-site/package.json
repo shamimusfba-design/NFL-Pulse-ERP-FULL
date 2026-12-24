@@ -1,0 +1,17 @@
+{
+  "name": "nfl-demo-site",
+  "private": true,
+  "description": "Runs the ERP's own API and a sample database inside the browser, for the free Firebase site",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@noble/hashes": "^1.8.2",
+    "@prisma/client": "6.19.3",
+    "buffer": "^6.0.3",
+    "esbuild": "0.28.2",
+    "pglite-prisma-adapter": "0.6.1",
+    "prisma": "6.19.3"
+  }
+}
