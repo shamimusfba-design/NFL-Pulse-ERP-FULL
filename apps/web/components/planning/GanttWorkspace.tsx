@@ -232,7 +232,7 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
   </div>
   <Tools>
    <Tabs value={planStatus} onChange={setPlanStatus} items={[['ALL','All',inStatus('ALL')],['DRAFT','Draft',inStatus('DRAFT')],['REVIEWED','Reviewed',inStatus('REVIEWED')],['APPROVED','Approved',inStatus('APPROVED')]]}/><span className="spacer"/>
-   <Pick aria-label="Text on the bars" value={view} onText={setView} options={[['JOB','Show job'],['STYLE','Show style'],['ITEM','Show item'],['BUYER','Show buyer'],['STATUS','Show status'],['LINE','Show line']]}/><Pick aria-label="Plan or actual" value={displayMode} onText={v=>setDisplayMode(v as any)} options={[['BOTH','Plan and sewn'],['PLAN','Plan only'],['ACTUAL','Sewn only']]}/>
+   <Pick aria-label="Text on the bars" value={view} onText={setView} options={[['JOB','Show job'],['STYLE','Show style'],['ITEM','Show item'],['BUYER','Show buyer'],['STATUS','Show status'],['LINE','Show line'],['RISK','Risk only']]}/><Pick aria-label="Plan or actual" value={displayMode} onText={v=>setDisplayMode(v as any)} options={[['BOTH','Plan and sewn'],['PLAN','Plan only'],['ACTUAL','Sewn only']]}/>
    <Button aria-pressed={showBaseline} variant={showBaseline?'primary':'secondary'} onClick={()=>setShowBaseline(v=>!v)}>First plan</Button>
   </Tools>
   </div>

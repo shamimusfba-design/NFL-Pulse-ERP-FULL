@@ -2,12 +2,12 @@ import { BadRequestException, Body, Controller, Get, NotFoundException, Param, P
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
+import { jobHeads } from '../production/job.heads';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, changeStep, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
 import { styleReuse } from '../reuse/reuse.controller';
-import { jobHeads } from '../production/job.heads';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
