@@ -54,6 +54,7 @@ export class BulkMerchController {
   @Get('jobs')
   async list(@Req() req: any, @Query('q') q?: string, @Query('buyer') buyer?: string, @Query('stage') stageF?: string, @Query('month') month?: string, @Query('page') page = '1', @Query('all') all?: string) {
     const a = actorOf(req);
+    const isMerch = a.roles.some((r) => MERCH_ROLES.includes(r));
     const where: any = { AND: [] as any[] };
     if (buyer) where.AND.push({ order: { buyer: { name: buyer } } });
     if (q) where.AND.push({ OR: [{ styleNo: { contains: q, mode: 'insensitive' } }, { order: { jobNo: { contains: q, mode: 'insensitive' } } }] });
@@ -69,7 +70,7 @@ export class BulkMerchController {
       const fob = fobOf(s);
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-        mine: (s.order.merchandiserId || s.order.createdById) === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, shipDate: ship,
+        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, shipDate: ship,
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));

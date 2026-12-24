@@ -1736,3 +1736,78 @@ model LayPlan {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 }
+
+/// One colour of one sample in the month's "Garments Sample Production & Delivery Schedule".
+model SampleScheduleLine {
+  id            String    @id @default(cuid())
+  month         String // 2026-10
+  rowKey        String // sheet, buyer, style, type, colour, coll and a running number
+  category      String // SMS | PP | OTHERS
+  buyer         String
+  brand         String?
+  merchandiser  String?
+  styleNo       String
+  types         String[]
+  color         String
+  coll          String?
+  finish        String?
+  qty           Int
+  receivedOn    DateTime? @db.Date
+  dyeClose      DateTime? @db.Date
+  sewStart      DateTime? @db.Date
+  sewClose      DateTime? @db.Date
+  dueOn         DateTime? @db.Date
+  sewnQty       Int       @default(0)
+  sewnOn        DateTime? @db.Date
+  deliveredQty  Int       @default(0)
+  deliveredOn   DateTime? @db.Date
+  stage         String
+  place         String?
+  delayReason   String?
+  note          String?
+  editedAt      DateTime? // changed in the ERP: a later import leaves this line alone
+  updatedById   String?
+  updatedByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([month, rowKey])
+}
+
+/// Head count of a department on one day.
+model HrAttendance {
+  id            String   @id @default(cuid())
+  day           DateTime @db.Date
+  factoryCode   String
+  department    String
+  onRoll        Int
+  present       Int
+  leave         Int      @default(0)
+  remarks       String?
+  updatedById   String
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([day, factoryCode, department])
+}
+
+/// Licences, certificates and audits with their expiry.
+model ComplianceRecord {
+  id            String    @id @default(cuid())
+  factoryCode   String
+  name          String
+  authority     String?
+  referenceNo   String?
+  issuedOn      DateTime? @db.Date
+  expiresOn     DateTime? @db.Date
+  responsible   String?
+  note          String?
+  active        Boolean   @default(true)
+  updatedById   String
+  updatedByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([expiresOn])
+}

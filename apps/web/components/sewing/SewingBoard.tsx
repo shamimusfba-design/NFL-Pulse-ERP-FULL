@@ -37,7 +37,7 @@ export default function SewingBoard({ tv = false }: { tv?: boolean }) {
   const perHour = hours.map((h) => shown.reduce((a, l) => a + (l.hours[h] || 0), 0)), best = Math.max(1, ...perHour);
   const kpis = <Kpis items={[
     { label: 'Output', value: out, unit: 'pcs', tone: 'green' }, { label: 'Target', value: target, unit: 'pcs', tone: 'blue' }, { label: 'Achievement', value: target ? `${Math.round((out / target) * 100)}%` : '—', tone: 'amber' }, { label: 'Lines with output', value: `${shown.filter((l) => l.output).length} / ${shown.length}`, tone: 'blue' },
-    ...(tv ? [] : [{ label: 'Below 80%', value: low, unit: 'lines', tone: 'red' as const }]), { label: 'DHU', value: data?.dhu == null ? '—' : `${data.dhu.toFixed(1)}%`, tone: 'red' }, { label: 'OQL', value: data?.oql == null ? '—' : `${data.oql.toFixed(1)}%`, tone: 'red' },
+    ...(tv ? [] : [{ label: 'Below 80%', value: low, unit: 'lines', tone: 'red' as const }]), { label: 'DHU', value: data?.dhu == null ? '—' : `${data.dhu.toFixed(1)}%`, tone: 'red' }, ...(tv ? [{ label: 'OQL', value: data?.oql == null ? '—' : `${data.oql.toFixed(1)}%`, tone: 'red' as const }] : []),
   ]} />;
   const tiles = (
     <div className="sb-tiles">{shown.map((l) => {
@@ -62,7 +62,7 @@ export default function SewingBoard({ tv = false }: { tv?: boolean }) {
   return (
     <Shell title="Sewing Lines">
       <div className="fl-page">
-        <Tools><Pick aria-label="Floor" value={floor} onText={setFloor} empty="All floors" options={floors} style={{ width: 170 }} /><input className="fl-input" type="date" aria-label="Day" value={day} max={todayDhaka()} onChange={(e) => e.target.value && setDay(e.target.value)} /><span className="spacer" /><Link className="nos-btn" href={`/floor-display${floor ? `?floor=${encodeURIComponent(floor)}` : ''}`} target="_blank">TV screen</Link></Tools>
+        <Tools><Pick aria-label="Floor" value={floor} onText={setFloor} empty="All floors" options={floors} style={{ width: 170 }} /><input className="fl-input" type="date" aria-label="Day" value={day} max={todayDhaka()} onChange={(e) => e.target.value && setDay(e.target.value)} /><span className="spacer" /><Link className="nos-btn nos-btn-secondary" href={`/floor-display${floor ? `?floor=${encodeURIComponent(floor)}` : ''}`} target="_blank">TV screen</Link></Tools>
         <LoadError error={error} retry={() => load(true)} />
         {!data && !error ? <SkeletonTable rows={8} /> : <>{kpis}
           {out > 0 && <div className="sb-total" data-fx-ignore>{perHour.map((v, i) => <i key={i}><b>{v ? fmtNum(v) : ''}</b><em style={{ height: `${Math.round((v / best) * 70)}px` }} />{hours[i]}</i>)}</div>}

@@ -47,7 +47,7 @@ export default function MerchDashboard() {
           <div className="mg-two">{chart('Orders by closing month', months)}{chart('Jobs by stage', stages, 'jobs')}{chart('Orders by buyer', buyers)}{chart('Orders by merchandiser', people)}</div>
           <DataGrid storageKey="merch-waiting" exportName="merch-waiting" rows={waiting} rowKey={(r) => r.styleId} emptyText="No job is waiting" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} toolbarLeft={<b>CCD near or passed, not in production</b>} columns={[
             { key: 'jobNo', header: 'Job', width: 120, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 150, value: (r) => r.styleNo }, { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer }, { key: 'merchandiser', header: 'Merchandiser', width: 150, value: (r) => r.merchandiser || '' },
-            { key: 'qty', header: 'Order qty', width: 110, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty }, { key: 'ccd', header: 'CCD', width: 100, value: (r) => fmtDate(r.shipDate) }, { key: 'stage', header: 'Stage', width: 170, value: (r) => r.stage, render: (r) => <Badge tone="mid">{r.stage}</Badge> },
+            { key: 'qty', header: 'Order qty', width: 110, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) }, { key: 'ccd', header: 'CCD', width: 100, value: (r) => fmtDate(r.shipDate) }, { key: 'stage', header: 'Stage', width: 170, value: (r) => r.stage, render: (r) => <Badge tone="mid">{r.stage}</Badge> },
           ]} />
         </>}
       </div>

@@ -9,7 +9,7 @@ import { Button, DataGrid, GridColumn, SkeletonTable } from '../ui';
 import { PlanJob, SEWING } from './sewing';
 
 type View = 'sewing' | 'shipment';
-const pcs = (key: keyof PlanJob, header: string, width = 95): GridColumn<PlanJob> => ({ key, header, width, numeric: true, total: true, unit: 'pcs', value: (r) => Number(r[key]) || 0 });
+const pcs = (key: keyof PlanJob, header: string, width = 95): GridColumn<PlanJob> => ({ key, header, width, numeric: true, total: true, unit: 'pcs', value: (r) => Number(r[key]) || 0, render: (r) => fmtNum(Number(r[key]) || 0) });
 const lineOf = (r: PlanJob) => (r.line ? [r.floor, r.line, ...r.otherLines].filter(Boolean).join(' · ') : '');
 const red = (on: boolean, v: React.ReactNode) => <span style={on ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{v}</span>;
 
