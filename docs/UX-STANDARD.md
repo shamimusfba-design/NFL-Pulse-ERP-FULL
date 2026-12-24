@@ -19,6 +19,7 @@ Requirements" document.
 - Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour.
 - No gradients, no coloured bar on one side of a box, no emoji. Icons come from `lucide-react`.
 - A new page: add it to `lib/navigation.ts`; menu, tabs, title, search and start page follow from there.
+- NFL Live (`/nfl-live`) is a separate software, repository `nfl_live`. The ERP shows its published site in a frame; correct it there, never copy it here.
 - Every API error is `{ statusCode, error, message, details? }` with a sentence the user can read (`apps/api/src/errors.ts`).
 
 ## Header & navigation

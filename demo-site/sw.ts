@@ -135,14 +135,15 @@ function withoutServer(path: string, request: Request) {
     return user ? json(200, { user: { id: user.sub, email: user.email, name: user.name, roles: user.roles } }) : json(401, { message: 'Invalid or expired token', statusCode: 401 });
   }
   if (path === '/api/tasks/my' || path === '/api/management/search') return json(200, []);
-  return json(404, { message: 'Not available in the Trims Store of this site.', statusCode: 404 });
+  return json(404, { message: 'Not available on this page of the site.', statusCode: 404 });
 }
 
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
-  if (!server && request.headers.get('x-demo-page')?.startsWith('/modules/trims')) return withoutServer(path, request);
+  // NFL Live brings its own data, so its page needs no database either
+  if (!server && /^\/(modules\/trims|nfl-live)/.test(request.headers.get('x-demo-page') ?? '')) return withoutServer(path, request);
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
