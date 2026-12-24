@@ -930,12 +930,12 @@ input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="tr
 
 
 .brand-logo{width:42px;height:42px;object-fit:contain;border-radius:8px;background:#fff;padding:2px;flex:0 0 auto}
-.brand-wrap .brand{font-size:14px;line-height:1.2;max-width:150px}
+.brand-wrap .brand{font-size:14px;line-height:1.2;max-width:none}
 .brand-wrap .brand-sub{font-size:10px;line-height:1.25;max-width:150px}
 .login-company-logo{display:block;width:min(260px,80%);height:auto;max-height:110px;object-fit:contain;margin:0 auto 14px}
 .cf-brand{display:flex;align-items:center;justify-content:center;gap:8px}.cf-brand img{width:38px;height:38px;object-fit:contain}.cf-brand .cf-company{text-align:left}
 .print-brand{display:flex;align-items:center;gap:9px}.print-brand img{width:42px;height:42px;object-fit:contain}.print-brand h1{margin:0}
-@media(max-width:720px){.brand-wrap .brand{font-size:13px;max-width:130px}.brand-wrap .brand-sub{font-size:9px;max-width:130px}.brand-logo{width:38px;height:38px}}
+@media(max-width:720px){.brand-wrap .brand{font-size:13px}.brand-wrap .brand-sub{font-size:9px;max-width:130px}.brand-logo{width:38px;height:38px}}
 
 /* ========================================================
    NOS — NORTHERN OPERATING SYSTEM COMMAND CENTER STYLES
@@ -2534,5 +2534,11 @@ html[data-theme="dark"] .recharts-cartesian-grid line{stroke:#2a3955 !important}
 html[data-theme="dark"] .recharts-label,html[data-theme="dark"] .recharts-label-list text,html[data-theme="dark"] .recharts-pie-label-text{fill:#e6edf7 !important}
 html[data-theme="dark"] .main svg text:is([fill="#0f172a" i],[fill="#1e293b" i],[fill="#334155" i],[fill="#475569" i],[fill="#64748b" i]){fill:#b3c0d1 !important}
 
-/* Header standard: title only — no eyebrow / descriptive line above it (docs/UX-STANDARD.md) */
-.topbar .page-eyebrow{display:none !important}
+/* Header standard: company and section on one small line, then the page name; no other text above it (docs/UX-STANDARD.md) */
+.page-path{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:12px;line-height:1.35;color:var(--text-muted)}
+.page-path b{font-weight:700;color:#2563eb}
+.page-path i{font-style:normal}
+.page-path a{color:inherit;text-decoration:none}
+.page-path a:hover{text-decoration:underline}
+html[data-theme="dark"] .page-path,html[data-theme="dark"] .topbar .page-path :is(span,i,a){color:#9fb0c6}
+html[data-theme="dark"] .page-path b{color:#8ec5ff}

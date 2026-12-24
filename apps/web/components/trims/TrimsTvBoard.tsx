@@ -1,5 +1,6 @@
 'use client';
 
+import { PagePath } from '../PagePath';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Search, X } from 'lucide-react';
 import { useFxScope } from '../fx';
@@ -96,7 +97,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   return (
     <div className="tv-board" ref={boardRef} data-fx-ignore>
       <header className="tv-head">
-        <h2>Trims Store</h2>
+        <div><PagePath /><h2>Trims Store</h2></div>
         {staleSince && <span className="tv-stale" role="alert">Server not connected. Data of {staleSince.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
         <label className="tv-search">
           <Search size={20} aria-hidden />
