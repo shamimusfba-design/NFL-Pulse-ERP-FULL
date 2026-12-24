@@ -2,10 +2,10 @@
 export const TRIMS_ROLES = ['TRIMS_STORE'];
 export const KINDS = ['CHANGE', 'IMPORT', 'RESTORE'] as const;
 export type Kind = (typeof KINDS)[number];
-export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
+export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
 
 /** Ledger lines that change the issued quantity. The others change the received quantity. */
-const ISSUE_SIDE = ['ISSUE', 'LINE_RETURN', 'CANCEL'];
+const ISSUE_SIDE = ['ISSUE', 'DELIVERED', 'LINE_RETURN', 'CANCEL'];
 
 export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string }
 export interface JobStock { id: string; jobNo: string; items: ItemStock[] }
@@ -48,7 +48,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
     const given = -sum(mine.filter(isOut)), issuedMore = round(issued + sum(mine.filter(isIssue)));
     if (issuedMore < -0.005 || round(issuedMore - given) > 0.005) return `${at} ${it.itemName}: issued quantity does not match the ledger`;
     if (kind === 'CHANGE' && !same(received, sum(mine.filter((m) => !isIssue(m) && !isOut(m))) - (given - issuedMore))) return `${at} ${it.itemName}: stock does not match the ledger`;
-    if (mine.some((m) => m.type === 'ISSUE') && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
+    if (mine.some((m) => m.type === 'ISSUE' || (m.type === 'DELIVERED' && m.qty < 0)) && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
   }
   const lost = moves.find((m) => !ids.has(m.itemId!));
   return lost ? `${at} ${lost.itemName}: item not found` : null;

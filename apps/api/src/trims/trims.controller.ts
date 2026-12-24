@@ -62,8 +62,9 @@ class JobDto {
 }
 class ShelfDto {
   @IsInt() @Min(1) @Max(99) shelfNo!: number;
-  @IsString() @MaxLength(20) assignedCategory!: string;
-  @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(80, { each: true }) plannedItems!: string[];
+  /** Sent by screens opened before shelves became plain numbers; not kept. */
+  @IsOptional() assignedCategory?: unknown;
+  @IsOptional() plannedItems?: unknown;
 }
 class RackDto {
   @IsString() @MinLength(1) @MaxLength(20) rackId!: string;
@@ -293,7 +294,7 @@ export class TrimsController {
     for (const part of chunks(items)) await tx.trimsItem.createMany({ data: part });
 
     for (const [i, r] of dto.racks.entries()) {
-      const data = { side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone, shelves: toJson(r.shelves), revision };
+      const data = { side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone, shelves: r.shelves.map((x) => ({ shelfNo: x.shelfNo })), revision };
       await tx.trimsRack.upsert({ where: { rackId: r.rackId }, create: { rackId: r.rackId, sortNo: i, ...data }, update: data });
     }
     const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));

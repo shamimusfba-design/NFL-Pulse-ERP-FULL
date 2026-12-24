@@ -13,6 +13,7 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 - Stock changes only with ledger lines (`TrimsMovement`) that add up to the change. Failed goods cannot be issued. A gate pass must match its issue lines. Time and user come from the server.
 - `kind`: `CHANGE` is normal work. `IMPORT` (Excel) may raise received stock without ledger lines, never the issued. `RESTORE` replaces the whole store: the store may do it once to start an empty database, later only an admin.
 
+- `DELIVERED` (Delivery all) takes out goods that had left before issues were entered here: no gate pass, and not an issue of today. A positive line undoes it.
 - What was issued goes down again with `LINE_RETURN` (goods back from the line) or `CANCEL` (a wrong gate pass, sent in `cancelledPasses` with a reason). The gate pass stays in the list as cancelled. Goods back from the line count as free for another job (`leftoverQty`).
 
 ## Trims list of merchandising

@@ -1,5 +1,5 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
-import { masterRackData, doesBuyerMatchRack, getRackSide, getRackZone, inferCategoryFromShelfItems } from '../data/trims-master-racks';
+import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
   classifyTrimsCategory,
   composeItemName,
@@ -17,8 +17,6 @@ export type TrimsJob = ParsedTrimsChecklistRecord;
 
 export interface StoreShelf {
   shelfNo: number;
-  assignedCategory: TrimsCategory;
-  plannedItems: string[];
 }
 
 export interface StoreRack {
@@ -57,7 +55,8 @@ export interface GatePass {
   cancelReason?: string;
 }
 
-export type MovementType = 'RECEIVE' | 'ISSUE' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT';
+/** DELIVERED: goods that had left before issues were entered here. It has no gate pass; a positive line undoes it. */
+export type MovementType = 'RECEIVE' | 'ISSUE' | 'DELIVERED' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT';
 
 /** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
 export interface Movement {
@@ -100,9 +99,13 @@ export function inStockQty(it: TrimsItem): number {
   return roundQty(Math.max(0, (it.receivedQty || 0) - (it.deliveredQty || 0)));
 }
 
-export function itemLocation(it: TrimsItem): string {
-  return it.rackNo && it.shelfNo ? `${it.rackNo} | ${it.shelfNo}` : 'Not assigned';
+/** "05A / 3": rack and shelf number as they stand on the rack. Empty without a place. */
+export function itemPlace(it: Pick<TrimsItem, 'rackNo' | 'shelfNo'>): string {
+  return it.rackNo && it.shelfNo ? `${it.rackNo.replace('RACK-', '')} / ${shelfNumber(it.shelfNo)}` : '';
 }
+
+/** A place worked out by the system that nobody has confirmed yet. */
+export const isSuggested = (it: TrimsItem): boolean => Boolean(it.rackNo && it.shelfNo && !it.locationConfirmed);
 
 export function shelfNumber(shelfNo: string): number {
   return parseInt(String(shelfNo || '').replace(/\D+/g, ''), 10) || 0;
@@ -139,169 +142,78 @@ export function findJob<T extends { jobNo: string }>(jobs: T[], query: string): 
 // ---------------------------------------------------------------------------
 
 export function defaultRacks(): StoreRack[] {
-  return masterRackData.map((def) => ({
-    rackId: def.rack_id,
-    side: getRackSide(def.rack_id),
-    dedicatedBuyer: def.buyer,
-    zone: getRackZone(def.rack_id),
-    shelves: Object.entries(def.shelves)
-      .map(([no, plannedItems]) => ({
-        shelfNo: parseInt(no, 10),
-        assignedCategory: inferCategoryFromShelfItems(plannedItems) as TrimsCategory,
-        plannedItems,
-      }))
-      .sort((a, b) => a.shelfNo - b.shelfNo),
+  return masterRacks.map(([rackId, dedicatedBuyer]) => ({
+    rackId,
+    side: getRackSide(rackId),
+    dedicatedBuyer,
+    zone: getRackZone(rackId),
+    shelves: Array.from({ length: SHELVES_PER_RACK }, (_, i) => ({ shelfNo: i + 1 })),
   }));
 }
 
-export interface RackEdit {
-  buyer?: string;
-  /** Shelf number to its new plan, comma separated. */
-  plans: Record<number, string>;
-}
-
-/** Changes only what was edited, so another window's change to the same rack stays. */
-export function editRack(rack: StoreRack, edit: RackEdit): StoreRack {
-  return {
-    ...rack,
-    dedicatedBuyer: edit.buyer?.trim() || rack.dedicatedBuyer,
-    shelves: rack.shelves.map((s) => {
-      if (edit.plans[s.shelfNo] === undefined) return s;
-      const items = edit.plans[s.shelfNo].split(',').map((x) => x.trim()).filter(Boolean);
-      return { ...s, plannedItems: items.length ? items : ['Nil'], assignedCategory: inferCategoryFromShelfItems(items) as TrimsCategory };
-    }),
-  };
-}
+/** Cartons stand on the floor in bulk, so no shelf is suggested for them. */
+const isCarton = (itemName: string) => /carton(?!.*sticker)|\bctn\b|shipping mark/i.test(itemName);
 
 /**
- * The shelf labels an item may be kept under, best first. Each inner list is one step: every shelf carrying any
- * label of that step is equally good. Cartons have no shelf in the store layout.
- */
-export function shelfLabelsFor(itemName: string): string[][] {
-  const s = itemName.toLowerCase().replace(/\s+/g, ' ');
-  const labels = ['main label', 'care label', 'size label', 'label'];
-  const stickers = ['sticker', 'price sticker', 'size sticker', 'numbering sticker', 'barcode sticker', 'adhesive sticker', 'ecom sticker', 'ending sticker', 'u sticker', 'h. sticker', 'odd sticker'];
-  const tapes = ['h-bone tape', 'h-tape', 'back neck tape', 'twist tape', 'braided tape', 'velvet tape', 'lurex tape', 'proper tape'];
-  if (/gum tape/.test(s)) return [['gum tape']];
-  if (/carton sticker/.test(s)) return [['carton sticker'], stickers, ['hang tag']];
-  if (/carton|\bctn\b|shipping mark/.test(s)) return [];
-  if (/\bpoly\b|poly ?bag|\bbag\b/.test(s)) return [['poly bag']];
-  if (/lurex.*thread/.test(s)) return [['lurex thread'], ['sewing thread', 'thread']];
-  if (/thread|sp[uo][mn]\b/.test(s)) return [['sewing thread', 'thread']];
-  if (/tube.*(draw ?string|draw ?cord)/.test(s)) return [['tube drawstring'], ['drawstring']];
-  if (/draw ?string|draw ?cord/.test(s)) return [['drawstring', 'tube drawstring', 'lurex drawstring']];
-  if (/mobilon/.test(s)) return [['mobilon tape'], ['elastic']];
-  if (/ela?sa?tic/.test(s)) return [['elastic']];
-  if (/zip/.test(s)) return [['zipper']];
-  if (/hanger loop/.test(s)) return [['hanger loop'], tapes, ['elastic']];
-  if (/hanger/.test(s)) return [['hanger']];
-  if (/snap button/.test(s)) return [['snap button'], ['button', 'plastic button']];
-  if (/button/.test(s)) return [['button', 'plastic button'], ['snap button']];
-  if (/eyelet/.test(s)) return [['eyelet']];
-  if (/rfid/.test(s)) return [['rfid label'], labels];
-  if (/heat (seal|transfer)|\bhtl\b/.test(s)) return [['heat seal label', 'htl label'], labels];
-  if (/badge label/.test(s)) return [['badge label'], ['main label'], labels];
-  if (/ma(in|ne)\b.*label/.test(s)) return [['main label'], labels];
-  if (/size label/.test(s)) return [['size label'], labels];
-  if (/label/.test(s)) return [['care label'], labels];
-  if (/tag ?pin/.test(s) && !/tag with/.test(s)) return [['tag pin'], ['hang tag']];
-  if (/security\s+tag/.test(s)) return [['security tag'], ['hang tag']];
-  if (/price ticket/.test(s)) return [['price ticket'], stickers, ['hang tag']];
-  if (/sticker/.test(s) && !/tag/.test(s)) return [stickers, ['hang tag']];
-  if (/\btag\b|hangtag|oeko|gots/.test(s)) return [['hang tag']];
-  if (/string/.test(s)) return [['string'], ['hang tag']];
-  if (/lace/.test(s)) return [['lace']];
-  if (/neck tape|herringbone|h-tape|twill|\btape\b/.test(s)) return [tapes, ['drawstring', 'elastic']];
-  if (/me?a?sh/.test(s)) return [['mesh fabric', 'mesh'], ['fabric']];
-  if (/fabric|\brib\b/.test(s)) return [['fabric'], ['mesh fabric']];
-  if (/tissue/.test(s)) return [['tissue']];
-  if (/pearl/.test(s)) return [['pearl']];
-  if (/back ?board/.test(s)) return [['back board']];
-  if (/clip/.test(s)) return [['plastic clip']];
-  return [];
-}
-
-/**
- * Puts every item without a valid place on a shelf that is planned for its buyer and item type.
- * - A place chosen by a person (or given in the workbook) is never changed.
- * - An automatic place is kept while the layout still allows it.
- * - Lines of one job that share a shelf label stay together, and new groups go to the emptiest matching shelf.
- * Items the layout has no shelf for keep an empty location and are listed as "Not assigned".
+ * Suggests a shelf for every item without a place. No item type belongs to a shelf: a job's goods are kept together,
+ * on the emptiest shelf of its buyer's racks. A suggestion is never a real place until a person confirms it
+ * (`locationConfirmed`); a confirmed place is never changed. A buyer without a rack gets no suggestion.
  */
 export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
   const load = new Map<string, number>();
   const rackLoad = new Map<string, number>();
-  const groupPlace = new Map<string, { rackNo: string; shelfNo: string }>();
+  const jobPlace = new Map<string, { rackNo: string; shelfNo: string }>();
   const buyerRacks = new Map<string, StoreRack[]>();
-
   const racksFor = (buyer: string): StoreRack[] => {
-    let list = buyerRacks.get(buyer);
-    if (!list) {
-      list = racks.filter((r) => doesBuyerMatchRack(buyer, r.dedicatedBuyer));
-      buyerRacks.set(buyer, list);
-    }
-    return list;
+    if (!buyerRacks.has(buyer)) buyerRacks.set(buyer, racks.filter((r) => doesBuyerMatchRack(buyer, r.dedicatedBuyer)));
+    return buyerRacks.get(buyer)!;
   };
-
-  /** Best step of the item's labels that this buyer's racks can offer. */
-  const options = (buyer: string, itemName: string): { label: string; shelves: { rackNo: string; shelfNo: number }[] } | null => {
-    for (const step of shelfLabelsFor(itemName)) {
-      const matching = (pool: StoreRack[]) => pool.flatMap((r) =>
-        r.shelves
-          .filter((s) => s.plannedItems.some((p) => step.includes(p.trim().toLowerCase())))
-          .map((s) => ({ rackNo: r.rackId, shelfNo: s.shelfNo }))
-      );
-      let shelves = matching(racksFor(buyer));
-      if (shelves.length === 0 && step.includes('gum tape')) shelves = matching(racks.filter((r) => r.dedicatedBuyer === 'Gum Tape'));
-      if (shelves.length > 0) return { label: step[0], shelves };
-    }
-    return null;
-  };
-
-  const cache = new Map<string, ReturnType<typeof options>>();
-  const cachedOptions = (buyer: string, itemName: string) => {
-    const key = `${buyer}|${itemName}`;
-    if (!cache.has(key)) cache.set(key, options(buyer, itemName));
-    return cache.get(key)!;
-  };
-
-  const occupy = (group: string, rackNo: string, shelfNo: string) => {
-    if (groupPlace.has(group)) return;
-    groupPlace.set(group, { rackNo, shelfNo });
-    const key = shelfKey(rackNo, shelfNo);
-    load.set(key, (load.get(key) || 0) + 1);
-    rackLoad.set(rackNo, (rackLoad.get(rackNo) || 0) + 1);
-  };
-
   const isKept = (job: TrimsJob, it: TrimsItem): boolean => {
     if (!it.rackNo || !it.shelfNo) return false;
     if (it.locationConfirmed) return true;
-    const opt = cachedOptions(job.buyer, it.itemName);
     const no = shelfNumber(it.shelfNo);
-    return Boolean(opt?.shelves.some((s) => s.rackNo === it.rackNo && s.shelfNo === no));
+    return !isCarton(it.itemName) && racksFor(job.buyer).some((r) => r.rackId === it.rackNo && r.shelves.some((s) => s.shelfNo === no));
   };
 
-  const groupOf = (job: TrimsJob, it: TrimsItem) =>
-    `${job.id}|${cachedOptions(job.buyer, it.itemName)?.label ?? it.itemName}`;
+  for (const job of jobs) {
+    const kept = job.items.filter((it) => isKept(job, it));
+    for (const key of new Set(kept.map((it) => shelfKey(it.rackNo, it.shelfNo)))) load.set(key, (load.get(key) || 0) + 1);
+    for (const rackNo of new Set(kept.map((it) => it.rackNo))) rackLoad.set(rackNo, (rackLoad.get(rackNo) || 0) + 1);
+    // New goods go where the job already is, best where a person has put it.
+    const at = kept.find((it) => it.locationConfirmed) ?? kept[0];
+    if (at) jobPlace.set(job.id, { rackNo: at.rackNo, shelfNo: at.shelfNo });
+  }
 
-  jobs.forEach((job) => job.items.forEach((it) => { if (isKept(job, it)) occupy(groupOf(job, it), it.rackNo, it.shelfNo); }));
+  const suggest = (job: TrimsJob): { rackNo: string; shelfNo: string } | null => {
+    if (!jobPlace.has(job.id)) {
+      const shelves = racksFor(job.buyer).flatMap((r) => r.shelves.map((s) => ({
+        rackNo: r.rackId,
+        shelfNo: s.shelfNo,
+        cost: (load.get(shelfKey(r.rackId, s.shelfNo)) || 0) * 1000 + (rackLoad.get(r.rackId) || 0),
+      })));
+      if (shelves.length === 0) return null;
+      const best = shelves.reduce((a, b) => (b.cost < a.cost ? b : a));
+      const key = shelfKey(best.rackNo, best.shelfNo);
+      load.set(key, (load.get(key) || 0) + 1);
+      rackLoad.set(best.rackNo, (rackLoad.get(best.rackNo) || 0) + 1);
+      jobPlace.set(job.id, { rackNo: best.rackNo, shelfNo: `S-${String(best.shelfNo).padStart(2, '0')}` });
+    }
+    return jobPlace.get(job.id)!;
+  };
 
   return jobs.map((job) => ({
     ...job,
     items: job.items.map((it) => {
       if (isKept(job, it)) return it;
-      const opt = cachedOptions(job.buyer, it.itemName);
-      if (!opt) return { ...it, rackNo: '', shelfNo: '' };
-      const group = groupOf(job, it);
-      if (!groupPlace.has(group)) {
-        const cost = (s: { rackNo: string; shelfNo: number }) =>
-          (load.get(shelfKey(s.rackNo, s.shelfNo)) || 0) * 1000 + (rackLoad.get(s.rackNo) || 0);
-        const best = opt.shelves.reduce((a, b) => (cost(b) < cost(a) ? b : a));
-        occupy(group, best.rackNo, `S-${String(best.shelfNo).padStart(2, '0')}`);
-      }
-      return { ...it, ...groupPlace.get(group)! };
+      return { ...it, ...((!isCarton(it.itemName) && suggest(job)) || { rackNo: '', shelfNo: '' }), locationConfirmed: false };
     }),
   }));
+}
+
+/** A person has seen the goods of this shelf there: its suggested places become real ones. */
+export function confirmShelf(jobs: TrimsJob[], rackId: string, shelfNo: number): TrimsJob[] {
+  const here = (it: TrimsItem) => !it.locationConfirmed && inStockQty(it) > 0 && it.rackNo === rackId && shelfNumber(it.shelfNo) === shelfNo;
+  return jobs.map((j) => (j.items.some(here) ? { ...j, items: j.items.map((it) => (here(it) ? { ...it, locationConfirmed: true } : it)) } : j));
 }
 
 /** Movements and gate passes under the present number and buyer of their job, for when a job was corrected after them. */
@@ -377,8 +289,9 @@ export interface ReceiveEntry {
   receiveQty: number;
   qualityStatus: QualityStatus;
   failRemarks?: string;
-  rackNo: string;
-  shelfNo: string;
+  /** The place a person chose. Left out, the item stays where it was. */
+  rackNo?: string;
+  shelfNo?: string;
 }
 
 export function applyReceive(
@@ -392,10 +305,12 @@ export function applyReceive(
     const e = entries[it.id];
     if (!e) return it;
     const added = Math.max(0, Number(e.receiveQty) || 0);
+    const chosen = e.rackNo !== undefined;
     const placed = Boolean(e.rackNo && e.shelfNo);
-    const rackNo = placed ? e.rackNo : '';
-    const shelfNo = placed ? e.shelfNo : '';
-    const moved = rackNo !== it.rackNo || shelfNo !== it.shelfNo;
+    const rackNo = !chosen ? it.rackNo : placed ? e.rackNo! : '';
+    const shelfNo = !chosen ? it.shelfNo : placed ? e.shelfNo! : '';
+    const locationConfirmed = chosen ? placed : Boolean(it.locationConfirmed);
+    const moved = rackNo !== it.rackNo || shelfNo !== it.shelfNo || locationConfirmed !== Boolean(it.locationConfirmed);
     const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks || it.failRemarks : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
     if (added === 0 && !moved && e.qualityStatus === it.qualityStatus && remarks === it.failRemarks) return it;
     if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: slip.challan, party: it.supplierName }));
@@ -406,7 +321,7 @@ export function applyReceive(
       failRemarks: remarks,
       rackNo,
       shelfNo,
-      locationConfirmed: placed && (added > 0 || moved || Boolean(it.locationConfirmed)),
+      locationConfirmed,
       lastUpdated: added > 0 ? slip.day : it.lastUpdated,
       stockEntry: added > 0 ? it.stockEntry ?? ('RECEIVED' as const) : it.stockEntry,
     };
@@ -433,7 +348,7 @@ export function applyIssue(
   const items = job.items.map((it) => {
     const qty = roundQty(Math.min(issuableQty(it), Math.max(0, Number(qtys[it.id]) || 0)));
     if (qty <= 0) return it;
-    lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: itemLocation(it) });
+    lines.push({ itemId: it.id, itemName: it.itemName, qty, unit: it.unit, location: it.locationConfirmed ? itemPlace(it) : '' });
     movements.push(movement('ISSUE', job, it, -qty, { day: localDay(now), ref: no, party: slip.line }));
     const next = withQty(it, it.receivedQty, it.deliveredQty + qty);
     return { ...next, leftoverQty: Math.min(it.leftoverQty ?? 0, inStockQty(next)) };
@@ -453,6 +368,54 @@ export function applyIssue(
       lines,
     },
   };
+}
+
+/** Picks out goods of a list on the screen. With an item filter on, a job shows only some of its goods. */
+const goodsOf = (picked: TrimsJob[]) => new Set(picked.flatMap((j) => j.items.map((it) => `${j.id}|${it.id}`)));
+
+/**
+ * Delivery all: everything in stock of these goods had already left. It is no issue of today and makes no gate pass.
+ * Failed goods stay: they go back to the supplier.
+ */
+export function deliverAll(data: StoreData, picked: TrimsJob[]): StoreData {
+  const goods = goodsOf(picked);
+  const movements: Movement[] = [];
+  const jobs = data.jobs.map((job) => {
+    const items = job.items.map((it) => {
+      const qty = goods.has(`${job.id}|${it.id}`) ? issuableQty(it) : 0;
+      if (qty <= 0) return it;
+      movements.push(movement('DELIVERED', job, it, -qty));
+      return { ...withQty(it, it.receivedQty, it.deliveredQty + qty), leftoverQty: 0 };
+    });
+    return items.some((it, i) => it !== job.items[i]) ? withItems(job, items) : job;
+  });
+  return movements.length > 0 ? { ...data, jobs, movements: [...movements, ...data.movements] } : data;
+}
+
+/** What "Delivery all" took out of stock and was not undone, by job and item. */
+export function deliveredBefore(movements: Movement[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const m of movements) if (m.type === 'DELIVERED') map.set(`${m.jobId}|${m.itemId}`, roundQty((map.get(`${m.jobId}|${m.itemId}`) ?? 0) - m.qty));
+  for (const [key, qty] of map) if (qty <= 0) map.delete(key);
+  return map;
+}
+
+/** Takes "Delivery all" back: the goods are in stock again. Later issues and returns stay. */
+export function undoDelivery(data: StoreData, picked: TrimsJob[]): StoreData {
+  const goods = goodsOf(picked);
+  const before = deliveredBefore(data.movements);
+  const movements: Movement[] = [];
+  const jobs = data.jobs.map((job) => {
+    const items = job.items.map((it) => {
+      const key = `${job.id}|${it.id}`;
+      const qty = goods.has(key) ? Math.min(before.get(key) ?? 0, it.deliveredQty) : 0;
+      if (qty <= 0) return it;
+      movements.push(movement('DELIVERED', job, it, qty, { note: 'Undone' }));
+      return withQty(it, it.receivedQty, it.deliveredQty - qty);
+    });
+    return items.some((it, i) => it !== job.items[i]) ? withItems(job, items) : job;
+  });
+  return movements.length > 0 ? { ...data, jobs, movements: [...movements, ...data.movements] } : data;
 }
 
 /** Goods the line did not use come back to their shelf. */
@@ -557,7 +520,7 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
       if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - (qty - leftover), it.deliveredQty + leftover), leftoverQty: roundQty((it.leftoverQty ?? 0) - leftover), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
       const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined }, qty, 0);
-      return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, locationConfirmed: true, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
+      return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
 }
@@ -665,8 +628,6 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
     const required = formNumber(l.requiredQty);
     const wastagePct = formNumber(l.wastagePct);
     const itemName = composeItemName(l.baseName.trim(), l.colour.trim(), l.size.trim());
-    // An automatic place is worked out again when the item changes type; one chosen by hand stays.
-    const keepPlace = prev && (prev.locationConfirmed || prev.itemName === itemName);
     const orderQty = formNumber(form.orderQty);
     return withQty(
       {
@@ -683,8 +644,8 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
         wastagePct,
         totalOrderQty: roundQty(required * (1 + wastagePct / 100)),
         supplierName: l.supplierName.trim(),
-        rackNo: keepPlace ? prev.rackNo : '',
-        shelfNo: keepPlace ? prev.shelfNo : '',
+        rackNo: prev?.rackNo ?? '',
+        shelfNo: prev?.shelfNo ?? '',
       },
       prev?.receivedQty ?? 0,
       prev?.deliveredQty ?? 0
@@ -750,7 +711,38 @@ export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit)
 
 const jobKey = (j: { buyer: string; jobNo: string }) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase()}`;
 
-/** Adds a workbook to the store without losing issues, inspection results or shelf places recorded in the ERP. */
+/** The same line however it is spaced or capitalised. */
+const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/**
+ * Finds the store's line for each line of a workbook: by name first, then a line whose colour or size was corrected in
+ * the workbook, when only one of that item is left on both sides.
+ */
+function matchItems(old: TrimsItem[], inc: TrimsItem[]): Map<TrimsItem, TrimsItem> {
+  const match = new Map<TrimsItem, TrimsItem>();
+  const taken = new Set<TrimsItem>();
+  const pair = (keyOf: (it: TrimsItem) => string, onlyOne: boolean) => {
+    const group = (list: TrimsItem[]) => {
+      const m = new Map<string, TrimsItem[]>();
+      list.forEach((it) => m.set(keyOf(it), [...(m.get(keyOf(it)) ?? []), it]));
+      return m;
+    };
+    const left = group(old.filter((it) => !taken.has(it)));
+    for (const [key, lines] of group(inc.filter((it) => !match.has(it)))) {
+      const free = left.get(key) ?? [];
+      if (onlyOne && (lines.length !== 1 || free.length !== 1)) continue;
+      lines.forEach((it, i) => { if (free[i]) { match.set(it, free[i]); taken.add(free[i]); } });
+    }
+  };
+  pair((it) => nameKey(it.itemName), false);
+  pair((it) => nameKey(it.baseName ?? it.itemName), true);
+  return match;
+}
+
+/**
+ * Brings a workbook into the store. It can be done again and again with newer copies of the same file: every job stands
+ * once, its lines follow the file, and what was entered in the ERP (receipts, issues, inspection, places) stays.
+ */
 export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[] {
   const merged = new Map(existing.map((j) => [jobKey(j), j]));
   const jobIds = new Set(existing.map((j) => j.id));
@@ -764,12 +756,12 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       merged.set(jobKey(inc), id === inc.id ? inc : { ...inc, id });
       continue;
     }
-    const pool = new Map<string, TrimsItem[]>();
-    old.items.forEach((it) => pool.set(it.itemName, [...(pool.get(it.itemName) || []), it]));
+    const match = matchItems(old.items, inc.items);
     const items = inc.items.map((it) => {
-      const prev = pool.get(it.itemName)?.shift();
+      const prev = match.get(it);
       if (!prev) return it;
-      const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.receivedQty);
+      // Without an entry in the ERP the file is right, also when a quantity in it was corrected downwards.
+      const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.stockEntry ? prev.receivedQty : prev.deliveredQty);
       return {
         ...it,
         id: prev.id,
@@ -779,6 +771,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
         qualityStatus: prev.receivedQty > 0 || prev.stockEntry ? prev.qualityStatus : it.qualityStatus,
         stockEntry: prev.stockEntry,
+        lastUpdated: prev.stockEntry && (prev.lastUpdated ?? '') > (it.lastUpdated ?? '') ? prev.lastUpdated : it.lastUpdated,
         leftoverQty: prev.leftoverQty,
         checklistLineId: prev.checklistLineId,
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
@@ -787,7 +780,8 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
     });
     const ids = new Set(items.map((it) => it.id));
     // Lines no longer in the workbook are dropped unless the store has already worked on them.
-    const kept = [...pool.values()].flat().filter((it) => it.deliveredQty > 0 || it.locationConfirmed || it.stockEntry);
+    const matched = new Set(match.values());
+    const kept = old.items.filter((it) => !matched.has(it) && (it.deliveredQty > 0 || it.stockEntry));
     let n = items.length;
     const unique = [...items, ...kept].map((it, i) => {
       const clash = i < items.length ? items.findIndex((x) => x.id === it.id) !== i : ids.has(it.id);
@@ -844,19 +838,28 @@ export function migrateV13Jobs(saved: TrimsJob[], defaults: TrimsJob[]): TrimsJo
   });
 }
 
-/** The first layout without RACK-20A was typed from an older list. The store's Master Tracking Board replaces it. */
+/**
+ * Brings saved data of an earlier release up to the present layout, once. The first layout without RACK-20A gives way
+ * to the store's board. Shelves used to be named after item types: the names go, and so do the places guessed from them.
+ */
 export function withBoardLayout(data: StoreData): StoreData {
-  if (data.racks.some((r) => r.rackId === 'RACK-20A')) return data;
-  const racks = defaultRacks();
-  return { ...data, racks, jobs: allocateJobs(data.jobs, racks) };
+  const isOld = !data.racks.some((r) => r.rackId === 'RACK-20A');
+  if (!isOld && !data.racks.some((r) => r.shelves.some((s) => 'plannedItems' in s))) return data;
+  const racks = isOld ? defaultRacks() : data.racks.map((r) => ({ ...r, shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })) }));
+  const jobs = data.jobs.map((j) => ({ ...j, items: j.items.map((it) => (it.locationConfirmed ? it : { ...it, rackNo: '', shelfNo: '' })) }));
+  return { ...data, racks, jobs: allocateJobs(jobs, racks) };
 }
 
 /** What an import would do, shown before anything is changed. */
 export function importPreview(existing: TrimsJob[], imported: TrimsJob[]) {
-  const known = new Set(existing.map(jobKey));
+  const known = new Map(existing.map((j) => [jobKey(j), j]));
+  const before = new Map(existing.flatMap((j) => j.items.map((it) => [`${j.id}|${it.id}`, it.receivedQty])));
+  const lower = mergeJobs(existing, imported).flatMap((j) => j.items.filter((it) => it.receivedQty < (before.get(`${j.id}|${it.id}`) ?? 0))).length;
   const items = imported.flatMap((j) => j.items);
   return {
     newJobs: imported.filter((j) => !known.has(jobKey(j))).length,
+    /** Received quantities the file puts lower than now: a correction, or an older file. */
+    lower,
     updatedJobs: imported.filter((j) => known.has(jobKey(j))).length,
     items: items.length,
     noQty: items.filter((it) => it.totalOrderQty <= 0).length,

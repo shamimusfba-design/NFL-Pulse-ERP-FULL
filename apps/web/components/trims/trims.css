@@ -79,6 +79,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-progress i{grid-area:1/1;height:7px;border-radius:4px;background:var(--nos-done)}
 .ts-progress b{font-size:var(--fs-xs);font-weight:var(--fw-medium);text-align:right}
 .ts-loc{font-weight:var(--fw-semibold);white-space:nowrap}
+.ts-loc.is-suggested{color:var(--nos-ink-2);font-weight:400}
+.ts-loc small,.ts .ts-table .ts-loc small,.ts-panel .ts-table .ts-loc small{display:inline;margin-left:6px;color:var(--nos-ink-3);font-size:var(--fs-xs)}
 .ts-none{margin:0;padding:var(--sp-4);text-align:center;color:var(--nos-ink-2)}
 
 /* forms */
@@ -87,7 +89,7 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-form.is-slip .ts-field{width:190px}
 .ts-field{display:grid;gap:4px}
 .ts-field>span:first-child{font-size:var(--fs-xs);color:var(--nos-ink-2)}
-.ts .ts-field input,.ts .ts-field select,.ts-panel .ts-field input,.ts-panel .ts-field select,.ts-inline input,.ts .ts-entry input,.ts .ts-entry select,.ts-panel .ts-entry input,.ts-panel .ts-entry select,.ts-shelf summary input{width:100%;height:34px;padding:0 9px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm)}
+.ts .ts-field input,.ts .ts-field select,.ts-panel .ts-field input,.ts-panel .ts-field select,.ts-inline input,.ts .ts-entry input,.ts .ts-entry select,.ts-panel .ts-entry input,.ts-panel .ts-entry select{width:100%;height:34px;padding:0 9px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm)}
 .ts .ts-field .ts-picker input,.ts-panel .ts-field .ts-picker input{height:100%;padding:0;border:0}
 .ts input:focus,.ts select:focus,.ts-panel input:focus,.ts-panel select:focus{outline:2px solid var(--nos-focus);outline-offset:-1px}
 .ts .ts-search input:focus,.ts .ts-picker input:focus,.ts-panel .ts-picker input:focus,.ts .tv-search input:focus{border:0!important;outline:0!important;box-shadow:none!important}
@@ -100,8 +102,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-panel .ts-entry td:first-child{min-width:190px}
 .ts-panel .ts-entry td{min-width:80px}
 .ts-panel .ts-entry td:nth-child(4){min-width:98px}
-.ts-place{display:grid;grid-template-columns:130px 150px;gap:5px}
-.ts-field .ts-place{grid-template-columns:1fr 1.4fr}
+.ts-place{display:grid;grid-template-columns:150px 84px;gap:5px}
+.ts-field .ts-place{grid-template-columns:minmax(130px,1.6fr) minmax(76px,1fr)}
 .ts-title{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-md)}
 .ts-actions{display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3)}
 .ts-inline{display:flex;align-items:center;gap:var(--sp-2)}
@@ -146,10 +148,12 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-cells{display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
 .ts-cells i,.ts-key i{display:grid;place-items:center;height:18px;border-radius:3px;background:var(--nos-inset);color:var(--nos-ink-3);font-size:12px;font-style:normal}
 .ts-cells i.is-stored,.ts-key i.is-stored{background:#0369a1;color:#fff}
+.ts-cells i.is-suggested,.ts-key i.is-suggested{border:1px dashed #0369a1;background:transparent;color:var(--nos-ink)}
 .ts-cells i.is-waiting,.ts-key i.is-waiting{background:rgba(217,119,6,.22);color:var(--nos-ink)}
 .ts-cells i.is-hit{background:var(--nos-done);color:var(--nos-card);font-weight:700}
 .ts .ts-rack.is-lit{border-color:#eab308;box-shadow:0 0 12px 2px rgba(250,204,21,.65)}
 .ts-cells i.is-lit,.ts-key i.is-lit{background:#fde047;color:#422006;font-weight:700;box-shadow:0 0 6px 1px rgba(250,204,21,.9)}
+.ts-cells i.is-lit.is-unsure{background:transparent;color:var(--nos-ink);border:1px dashed #ca8a04;box-shadow:0 0 6px 1px rgba(250,204,21,.6)}
 .ts-key{display:flex;gap:14px;color:var(--nos-ink-2)}
 .ts-key span{display:flex;align-items:center;gap:6px}
 .ts-key i{width:14px;height:14px;border:1px solid var(--nos-line)}

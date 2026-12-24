@@ -2,16 +2,13 @@
 
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { inHouseState, inStockQty, shelfNumber, type InHouseState, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { inHouseState, inStockQty, isSuggested, itemPlace, type InHouseState, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 
 export const STATES: Record<InHouseState, { label: string; tone: string }> = {
   IN_HOUSE: { label: 'In-house', tone: 'is-done' },
   PARTIAL: { label: 'Partial in-house', tone: 'is-mid' },
   NOT_RECEIVED: { label: 'Not in-house', tone: 'is-due' },
 };
-
-/** "13B-05", as it is written on the rack. */
-const place = (it: TrimsItem) => (it.rackNo && it.shelfNo ? `${it.rackNo.replace('RACK-', '')}-${String(shelfNumber(it.shelfNo)).padStart(2, '0')}` : '');
 
 /** One item with its quantities, all in the item's own unit. */
 export function ItemLine({ item, showPlace = false }: { item: TrimsItem; showPlace?: boolean }) {
@@ -22,7 +19,7 @@ export function ItemLine({ item, showPlace = false }: { item: TrimsItem; showPla
       <div>
         <span>{item.itemName}</span>
         {item.qualityStatus === 'FAIL' && <b className="is-due">QC fail</b>}
-        {showPlace && <b className={stock > 0 && place(item) ? 'is-place' : ''}>{place(item) || 'No place'}</b>}
+        {showPlace && (isSuggested(item) ? <b className="is-suggested">Suggested {itemPlace(item)}</b> : <b className={stock > 0 && item.rackNo ? 'is-place' : ''}>{itemPlace(item) || 'No place'}</b>)}
       </div>
       <dl>
         <div><dt>Order</dt><dd>{item.totalOrderQty > 0 ? fmtNum(item.totalOrderQty) : '-'}</dd></div>

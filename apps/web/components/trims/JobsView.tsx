@@ -45,8 +45,8 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
   const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
   const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
-    jobColumn((j) => j.jobNo),
     { key: 'buyer', header: 'Buyer', width: 120 },
+    jobColumn((j) => j.jobNo),
     { key: 'styleNo', header: 'Style', width: 130 },
     { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (j) => personName(j.merchandiser) },
     { key: 'orderQty', header: 'Order pcs', width: 110, numeric: true, total: true, render: (j) => j.orderQty.toLocaleString('en-US') },
@@ -84,7 +84,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
         columns={columns}
         rows={rows}
         rowKey={(j) => j.id}
-        frozenColumns={1}
+        frozenColumns={2}
         onRowClick={(j) => openJob(j.id)}
         selectable={canWrite}
         bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}

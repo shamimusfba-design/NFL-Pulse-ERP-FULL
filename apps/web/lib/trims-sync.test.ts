@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import workbook from '../data/trims-consolidated-default.json';
-import { allocateJobs, applyIssue, applyReceive, cancelGatePass, defaultRacks, editRack, mergeJobs, moveSurplus, surplusLines, type StoreData, type TrimsJob } from './trims-store';
+import { allocateJobs, applyIssue, applyReceive, cancelGatePass, defaultRacks, mergeJobs, moveSurplus, surplusLines, type StoreData, type TrimsJob } from './trims-store';
 import { applyDelta, diffStore, wireJob, type StoreChange, type StoreDelta } from './trims-sync';
 
-const start = (): StoreData => ({ jobs: workbook.jobs as TrimsJob[], racks: defaultRacks(), gatePasses: [], movements: [] });
+const start = (): StoreData => ({ jobs: allocateJobs(workbook.jobs as TrimsJob[], defaultRacks()), racks: defaultRacks(), gatePasses: [], movements: [] });
 const answer = (c: StoreChange, over: Partial<StoreDelta> = {}): StoreDelta => ({ ...c, revision: 2, canWrite: true, full: false, ...over });
 
 test('the workbook goes to the server and comes back the same', () => {
@@ -18,7 +18,7 @@ test('the workbook goes to the server and comes back the same', () => {
 test('placing goods again sends only the jobs that really moved', () => {
   const d = start();
   assert.equal(diffStore(d, { ...d, jobs: allocateJobs(d.jobs, d.racks) }), null);
-  const racks = d.racks.map((r, i) => (i === 0 ? editRack(r, { plans: {}, buyer: 'NEW' }) : r));
+  const racks = d.racks.map((r, i) => (i === 0 ? { ...r, dedicatedBuyer: 'NEW' } : r));
   assert.deepEqual(diffStore(d, { ...d, racks })!.racks.map((r) => r.rackId), [d.racks[0].rackId]);
 });
 

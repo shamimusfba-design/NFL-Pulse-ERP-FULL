@@ -42,6 +42,15 @@ test('a gate pass and the ledger must agree', () => {
   assert.match(checkGatePasses([], [move('ISSUE', -4)])!, /does not match/);
 });
 
+test('delivery all: goods that left before need no gate pass, failed goods stay, and it can be undone', () => {
+  assert.equal(checkJob('CHANGE', job(10, 4), job(10, 10), [move('DELIVERED', -6, { ref: '' })]), null);
+  assert.equal(checkJob('CHANGE', job(10, 10), job(10, 4), [move('DELIVERED', 6, { ref: '' })]), null);
+  assert.equal(checkGatePasses([], [move('DELIVERED', -6, { ref: '' })]), null);
+  assert.equal(checkMovement(move('DELIVERED', 6), '2026-12-24'), null);
+  assert.match(checkJob('CHANGE', job(10, 0, 'FAIL'), job(10, 10, 'FAIL'), [move('DELIVERED', -10)])!, /failed goods/);
+  assert.match(checkJob('CHANGE', job(10), job(10, 10), [move('DELIVERED', -6)])!, /issued quantity/);
+});
+
 test('goods back from the line and a cancelled gate pass lower the issued quantity', () => {
   assert.equal(checkJob('CHANGE', job(10, 6), job(10, 4), [move('LINE_RETURN', 2)]), null);
   assert.equal(checkJob('CHANGE', job(10, 6), job(10, 0), [move('CANCEL', 6)]), null);

@@ -66,6 +66,7 @@ export default function ImportPanel({ data, update, notify, onClose }: { data: S
         <ul className="ts-preview">
           <li><span>New jobs</span><b className="is-done">{fmtNum(preview.newJobs)}</b></li>
           <li><span>Jobs updated</span><b>{fmtNum(preview.updatedJobs)}</b></li>
+          {preview.lower > 0 && <li><span>Received quantity goes down</span><b className="is-balance">{fmtNum(preview.lower)}</b></li>}
           <li><span>Items</span><b>{fmtNum(preview.items)}</b></li>
           <li><span>Items without order quantity</span><b className={preview.noQty ? 'is-mid' : ''}>{fmtNum(preview.noQty)}</b></li>
           <li><span>Items received above order</span><b className={preview.overReceived ? 'is-mid' : ''}>{fmtNum(preview.overReceived)}</b></li>

@@ -2,15 +2,15 @@
 import React, { useState } from 'react';
 import { Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
-import { applyReceive, countStock, inStockQty, returnToSupplier, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { applyReceive, countStock, inStockQty, isSuggested, itemPlace, returnToSupplier, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import type { QualityStatus } from '../../lib/trims-workbook-parser';
-import { MOVE_LABEL } from './HistoryView';
+import { moveLabel } from './HistoryView';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
 export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob }: { job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
   const stock = inStockQty(item);
-  const [rackNo, setRack] = useState(item.rackNo);
-  const [shelfNo, setShelf] = useState(item.shelfNo);
+  const [rackNo, setRack] = useState(item.locationConfirmed ? item.rackNo : '');
+  const [shelfNo, setShelf] = useState(item.locationConfirmed ? item.shelfNo : '');
   const [qc, setQc] = useState<QualityStatus>(item.qualityStatus);
   const [reason, setReason] = useState(item.failRemarks ?? '');
   const [count, setCount] = useState('');
@@ -25,9 +25,10 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements] };
     }).then((ok) => { if (ok) { notify(message); done?.(); } });
 
-  const placeChanged = rackNo !== item.rackNo || shelfNo !== item.shelfNo;
+  // Only a confirmed place is filled in: a suggestion must be chosen by a person to become real.
+  const placeChanged = rackNo !== (item.locationConfirmed ? item.rackNo : '') || shelfNo !== (item.locationConfirmed ? item.shelfNo : '');
   const qcChanged = qc !== item.qualityStatus || (qc === 'FAIL' && reason !== (item.failRemarks ?? ''));
-  const saveDetails = () => change((j) => applyReceive(j, { [item.id]: { receiveQty: 0, qualityStatus: qc, failRemarks: reason, rackNo, shelfNo } }, { day: today, challan: '' }), 'Item saved');
+  const saveDetails = () => change((j) => applyReceive(j, { [item.id]: { receiveQty: 0, qualityStatus: qc, failRemarks: reason, ...(placeChanged ? { rackNo, shelfNo } : {}) } }, { day: today, challan: '' }), 'Item saved');
 
   return (
     <SidePanel
@@ -42,7 +43,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       ]} />
       {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.failRemarks]]} />}
       {canWrite && <>
-      <div className="ts-field"><span>Rack / shelf</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
+      <div className="ts-field"><span>Rack / shelf{isSuggested(item) && ` (suggested ${itemPlace(item)})`}</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
       <label className="ts-field"><span>Inspection</span>
         <select value={qc} data-qc={qc} onChange={(e) => setQc(e.target.value as QualityStatus)}>{(Object.keys(QC) as QualityStatus[]).map((k) => <option key={k} value={k}>{QC[k].label}</option>)}</select>
       </label>
@@ -57,7 +58,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       </>}
       {moves.length > 0 && <h3>History</h3>}
       <ul className="ts-moves">
-        {moves.map((m) => <li key={m.id}><Badge tone={MOVE_LABEL[m.type].tone}>{MOVE_LABEL[m.type].label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
+        {moves.map((m) => <li key={m.id}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
       </ul>
     </SidePanel>
   );

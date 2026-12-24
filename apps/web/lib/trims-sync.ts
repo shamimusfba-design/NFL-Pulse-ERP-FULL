@@ -63,7 +63,7 @@ const wirePass = (p: GatePass): GatePass => clean({
 });
 const wireRack = (r: StoreRack): StoreRack => ({
   rackId: r.rackId, side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone,
-  shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo, assignedCategory: s.assignedCategory, plannedItems: s.plannedItems })),
+  shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })),
 });
 
 function readJob(j: WireJob): TrimsJob {

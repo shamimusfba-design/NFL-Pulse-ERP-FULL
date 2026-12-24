@@ -3,10 +3,10 @@ import React, { useMemo, useState } from 'react';
 import { Badge, Button, Card } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
-import { EMPTY_SHELF, allocateJobs, buildShelfContents, editRack, inStockQty, shelfKey, type RackEdit, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
-import { SidePanel, placeText, type ViewProps } from './shared';
+import { EMPTY_SHELF, allocateJobs, buildShelfContents, confirmShelf, inStockQty, isSuggested, shelfKey, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
+import { SidePanel, countText, placeText, shelfTone, type ViewProps } from './shared';
 
-const placeKey = (it: TrimsItem) => (it.rackNo ? shelfKey(it.rackNo, it.shelfNo) : '');
+const placeKey = (it: TrimsItem) => (it.rackNo ? `${shelfKey(it.rackNo, it.shelfNo)}|${isSuggested(it)}` : '');
 
 type OpenItem = (jobId: string, itemId: string) => void;
 
@@ -37,7 +37,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
     <div className="ts-stack">
       <div className="ts-bar">
         <span className="spacer" />
-        <div className="ts-key"><span><i className={filtered ? 'is-lit' : 'is-stored'} />In stock</span><span><i className="is-waiting" />Goods due</span><span><i />Empty</span></div>
+        <div className="ts-key"><span><i className={filtered ? 'is-lit' : 'is-stored'} />In stock</span>{!filtered && <span><i className="is-suggested" />Suggested place</span>}<span><i className="is-waiting" />Goods due</span><span><i />Empty</span></div>
         <Button onClick={() => setNoPlace(true)}>No place <b>{fmtNum(unplaced.length)}</b></Button>
       </div>
       {found.map((job) => (
@@ -58,12 +58,13 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
           <div className="ts-racks">
             {data.racks.filter((r) => r.side === side).sort((a, b) => a.rackId.localeCompare(b.rackId)).map((r) => {
               const cells = r.shelves.map((s) => ({ s, c: contents.get(shelfKey(r.rackId, s.shelfNo)) ?? EMPTY_SHELF, hit: found.length > 0 && contents.has(shelfKey(r.rackId, s.shelfNo)) }));
-              const jobCount = new Set(cells.flatMap(({ c }) => c.stored.map((l) => l.jobId))).size;
+              const countJobs = (suggested: boolean) => new Set(cells.flatMap(({ c }) => c.stored.filter((l) => isSuggested(l.item) === suggested).map((l) => l.jobId))).size;
+              const real = countJobs(false), suggested = countJobs(true);
               return (
                 <button key={r.rackId} type="button" className={`ts-rack ${!filtered ? '' : cells.some(({ c }) => c.stored.length > 0) ? 'is-lit' : cells.some(({ c }) => c.due.length > 0) ? '' : 'is-dim'}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties} onClick={() => setRackId(r.rackId)}>
                   <span><strong>{r.rackId.replace('RACK-', '')}</strong><small>{r.dedicatedBuyer.replace(/^BS-/, '')}</small></span>
-                  <span className="ts-cells">{cells.map(({ s, c, hit }) => <i key={s.shelfNo} className={hit ? 'is-hit' : c.stored.length ? (filtered ? 'is-lit' : 'is-stored') : c.due.length ? 'is-waiting' : ''}>{s.shelfNo}</i>)}</span>
-                  <small>{jobCount} {jobCount === 1 ? 'job' : 'jobs'} in stock</small>
+                  <span className="ts-cells">{cells.map(({ s, c, hit }) => <i key={s.shelfNo} className={hit ? 'is-hit' : filtered && c.stored.length ? `is-lit ${shelfTone(c) === 'is-suggested' ? 'is-unsure' : ''}` : shelfTone(c)}>{s.shelfNo}</i>)}</span>
+                  <small>{real > 0 || !suggested ? `${countText(real, 'job')} in stock` : `${countText(suggested, 'job')} suggested`}</small>
                 </button>
               );
             })}
@@ -71,49 +72,48 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
         </section>
       ))}
       {noPlace && <SidePanel title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><Lines lines={unplaced} onItem={openItem} /></SidePanel>}
-      {rack && <RackPanel canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (edit) => {
+      {rack && <RackPanel canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onBuyer={async (buyer) => {
         const ok = await update((d) => {
-          const racks = d.racks.map((r) => (r.rackId === rack.rackId ? editRack(r, edit) : r));
+          const racks = d.racks.map((r) => (r.rackId === rack.rackId ? { ...r, dedicatedBuyer: buyer } : r));
           return { ...d, racks, jobs: allocateJobs(d.jobs, racks) };
         });
         if (ok) notify(`${rack.rackId} saved`);
         return ok;
+      }} onConfirm={async (shelfNo) => {
+        if (await update((d) => ({ ...d, jobs: confirmShelf(d.jobs, rack.rackId, shelfNo) }))) notify(`Shelf ${shelfNo} confirmed`);
       }} />}
     </div>
   );
 }
 
-function RackPanel({ rack, contents, buyers, onClose, onItem, onSave, canWrite }: { canWrite: boolean; rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (edit: RackEdit) => Promise<boolean> }) {
-  const [edit, setEdit] = useState<{ buyer: string; plans: string[]; was: StoreRack } | null>(null);
+function RackPanel({ rack, contents, buyers, onClose, onItem, onBuyer, onConfirm, canWrite }: { canWrite: boolean; rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onBuyer: (buyer: string) => Promise<boolean>; onConfirm: (shelfNo: number) => void }) {
+  const [buyer, setBuyer] = useState<string | null>(null);
   const save = async () => {
-    if (!edit) return;
-    const buyer = edit.buyer.trim().toUpperCase();
-    const changed = edit.was.shelves.flatMap((x, i) => (edit.plans[i] === x.plannedItems.join(', ') ? [] : [[x.shelfNo, edit.plans[i]] as const]));
-    const sameBuyer = !buyer || buyer === edit.was.dedicatedBuyer.toUpperCase();
-    if (sameBuyer && changed.length === 0) return setEdit(null);
-    const ok = await onSave({ buyer: sameBuyer ? undefined : buyer, plans: Object.fromEntries(changed) });
-    if (ok) setEdit(null);
+    const next = (buyer ?? '').trim().toUpperCase();
+    if (!next || next === rack.dedicatedBuyer.toUpperCase() || await onBuyer(next)) setBuyer(null);
   };
   return (
     <SidePanel
       wide
-      title={rack.rackId}
+      title={`Rack ${rack.rackId.replace('RACK-', '')}`}
       subtitle={rack.dedicatedBuyer}
       onClose={onClose}
-      footer={<><span className="spacer" />{edit ? <><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : canWrite && <Button onClick={() => setEdit({ was: rack, buyer: rack.dedicatedBuyer, plans: rack.shelves.map((s) => s.plannedItems.join(', ')) })}>Edit plan</Button>}</>}
+      footer={<><span className="spacer" />{buyer !== null ? <><Button onClick={() => setBuyer(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : canWrite && <Button onClick={() => setBuyer(rack.dedicatedBuyer)}>Change buyer</Button>}</>}
     >
-      {edit && <label className="ts-field"><span>Buyer</span><input type="text" list="ts-rack-buyers" value={edit.buyer} onChange={(e) => setEdit({ ...edit, buyer: e.target.value })} /><datalist id="ts-rack-buyers">{buyers.map((b) => <option key={b} value={b} />)}</datalist></label>}
-      {rack.shelves.map((s, i) => {
+      {buyer !== null && <label className="ts-field"><span>Buyer</span><input type="text" list="ts-rack-buyers" value={buyer} onChange={(e) => setBuyer(e.target.value)} /><datalist id="ts-rack-buyers">{buyers.map((b) => <option key={b} value={b} />)}</datalist></label>}
+      {rack.shelves.map((s) => {
         const c = contents.get(shelfKey(rack.rackId, s.shelfNo)) ?? EMPTY_SHELF;
+        const suggested = c.stored.filter((l) => isSuggested(l.item)).length;
+        const jobNos = [...new Set([...c.stored, ...c.due].map((l) => l.jobNo))];
         return (
           <details key={s.shelfNo} className="ts-shelf">
             <summary>
-              <strong>{String(s.shelfNo).padStart(2, '0')}</strong>
-              {edit
-                ? <input type="text" aria-label={`Shelf ${s.shelfNo} plan`} value={edit.plans[i]} onClick={(e) => e.preventDefault()} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => { if (e.key === ' ') e.preventDefault(); }} onChange={(e) => setEdit({ ...edit, plans: edit.plans.map((p, n) => (n === i ? e.target.value : p)) })} />
-                : <span>{s.plannedItems.join(', ')}</span>}
-              {c.stored.length > 0 && <Badge tone="info">{c.stored.length} in stock</Badge>}
+              <strong>{s.shelfNo}</strong>
+              <span>{jobNos.slice(0, 4).join(', ')}{jobNos.length > 4 && ` +${jobNos.length - 4}`}</span>
+              {c.stored.length > suggested && <Badge tone="info">{c.stored.length - suggested} in stock</Badge>}
+              {suggested > 0 && <Badge tone="quiet">{suggested} suggested</Badge>}
               {c.due.length > 0 && <Badge tone="mid">{c.due.length} due</Badge>}
+              {canWrite && suggested > 0 && <Button size="sm" onClick={(e: React.MouseEvent) => { e.preventDefault(); onConfirm(s.shelfNo); }}>Confirm</Button>}
             </summary>
             <Lines lines={[...c.stored, ...c.due]} onItem={onItem} />
           </details>

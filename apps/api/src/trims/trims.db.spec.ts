@@ -45,7 +45,7 @@ test('only the trims store writes; every signed-in user reads', { skip }, async 
 });
 
 test('job, receive, issue: another screen gets only what changed', { skip }, async () => {
-  const shelf = { rackId: 'RACK-01A', side: 'A', dedicatedBuyer: 'BUYER', zone: 'Z', shelves: [{ shelfNo: 1, assignedCategory: 'ZIPPER', plannedItems: ['Zipper'] }] };
+  const shelf = { rackId: 'RACK-01A', side: 'A', dedicatedBuyer: 'BUYER', zone: 'Z', shelves: [{ shelfNo: 1 }] };
   await send({ jobs: [job('J1'), job('J2')], racks: [shelf] });
   const seen = rev;
   const j = job('J1', { checklistStatus: 'ACCEPTED', acceptedAt: '2026-12-01' }, [item({ receivedQty: 60.5 })]);

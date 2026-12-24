@@ -56,10 +56,11 @@ function readLocal<T>(key: string): T[] | null {
   }
 }
 
-/** The store's own workbook, already on shelves. */
+/** The store's own workbook. It has no rack column, so its shelves are only suggested. */
 export async function workbookData(): Promise<StoreData> {
   const jobs = (await import('../../data/trims-consolidated-default.json')).default.jobs as TrimsJob[];
-  return { jobs, racks: defaultRacks(), gatePasses: [], movements: [] };
+  const racks = defaultRacks();
+  return { jobs: allocateJobs(jobs, racks), racks, gatePasses: [], movements: [] };
 }
 
 /** First start on this browser: data saved by the previous release, else the store's own workbook. */

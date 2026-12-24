@@ -39,6 +39,21 @@ export type GridColumn<T> = {
   hiddenByDefault?: boolean;
 };
 
+/** One row per job (or other key) with a small arrow that opens its own rows below it. Filters, sorting and export work on the rows inside. */
+export type GridFold<T> = {
+  keyOf: (row: T) => string;
+  /** what the folded rows are, for the row count: "jobs" */
+  name: string;
+  /** column that carries the arrow */
+  arrow: string;
+  /** columns said once, on the folded row, and not repeated below it */
+  once: string[];
+  /** what the other columns of the folded row show */
+  cells?: Record<string, (rows: T[]) => React.ReactNode>;
+  onClick?: (rows: T[]) => void;
+};
+type Line<T> = { fold: string; rows: T[] } | { row: T };
+
 export type DataGridProps<T> = {
   columns: GridColumn<T>[];
   rows: T[];
@@ -61,6 +76,7 @@ export type DataGridProps<T> = {
   /** extra controls shown on the toolbar's left */
   toolbarLeft?: React.ReactNode;
   loading?: boolean;
+  fold?: GridFold<T>;
 };
 
 type ColFilter = { picked: Set<string> };
@@ -81,7 +97,7 @@ export function DataGrid<T>({
   columns, rows, rowKey, frozenColumns = 0, stickyTop = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
-  toolbarLeft, loading = false,
+  toolbarLeft, loading = false, fold,
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
@@ -92,6 +108,7 @@ export function DataGrid<T>({
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [views, setViews] = useState<SavedView[]>([]);
   const scrollerRef = useRef<HTMLDivElement>(null);
   // The grid fills from its own top to the bottom of the screen: one scroll inside it,
@@ -189,12 +206,30 @@ export function DataGrid<T>({
   const grandTotals = useMemo(() => totalsFor(sorted), [totalsFor, sorted]);
   const hasTotals = visibleCols.some(c => c.total);
 
+  /* ---- one row per job: its own rows follow it while it is open ---- */
+  const folds = useMemo(() => {
+    if (!fold) return null;
+    const map = new Map<string, T[]>();
+    for (const r of sorted) { const k = fold.keyOf(r); const arr = map.get(k); if (arr) arr.push(r); else map.set(k, [r]); }
+    return map;
+  }, [fold, sorted]);
+  // A search that leaves one job shows its rows at once.
+  const isOpen = useCallback((k: string) => unfolded.has(k) !== (folds?.size === 1), [unfolded, folds]);
+  const linesOf = useCallback((list: T[]): Line<T>[] => {
+    if (!fold) return list.map(row => ({ row }));
+    const map = new Map<string, T[]>();
+    for (const r of list) { const k = fold.keyOf(r); const arr = map.get(k); if (arr) arr.push(r); else map.set(k, [r]); }
+    return [...map].flatMap(([k, inside]): Line<T>[] => [{ fold: k, rows: inside }, ...(isOpen(k) ? inside.map(row => ({ row })) : [])]);
+  }, [fold, isOpen]);
+  const lines = useMemo(() => (groupBy ? [] : linesOf(sorted)), [groupBy, linesOf, sorted]);
+  const allOpen = Boolean(folds?.size) && [...folds!.keys()].every(isOpen);
+
   /* ---- only draw the rows on screen: 5,000-row tables stay instant ---- */
   const rowH = density === 'compact' ? 25 : 31;
-  const windowed = !groupBy && sorted.length > WINDOW_FROM;
+  const windowed = !groupBy && lines.length > WINDOW_FROM;
 
   useEffect(() => {
-    if (!windowed) { setWin({ from: 0, to: sorted.length }); return; }
+    if (!windowed) { setWin({ from: 0, to: lines.length }); return; }
     // The grid scrolls inside its own box, so the row window follows that box, not the page.
     const recalc = () => {
       const sc = scrollerRef.current; if (!sc) return;
@@ -202,18 +237,18 @@ export function DataGrid<T>({
       // Before its height is set, the box is as tall as the whole table. Without this limit every row is drawn once.
       const count = Math.ceil(Math.min(sc.clientHeight, window.innerHeight * 2) / rowH) + OVERSCAN * 2;
       const from = Math.max(0, first);
-      setWin({ from, to: Math.min(sorted.length, from + count) });
+      setWin({ from, to: Math.min(lines.length, from + count) });
     };
     recalc();
     const sc = scrollerRef.current;
     sc?.addEventListener('scroll', recalc, { passive: true });
     window.addEventListener('resize', recalc);
     return () => { sc?.removeEventListener('scroll', recalc); window.removeEventListener('resize', recalc); };
-  }, [windowed, sorted.length, rowH, scrollerH]);
+  }, [windowed, lines.length, rowH, scrollerH]);
 
-  const shown = windowed ? sorted.slice(win.from, win.to) : sorted;
+  const shown = windowed ? lines.slice(win.from, win.to) : lines;
   const padTop = windowed ? win.from * rowH : 0;
-  const padBottom = windowed ? Math.max(0, (sorted.length - win.to) * rowH) : 0;
+  const padBottom = windowed ? Math.max(0, (lines.length - win.to) * rowH) : 0;
 
   /* ---- sticky bottom scrollbar, kept in step with the table ---- */
   useEffect(() => {
@@ -280,7 +315,7 @@ export function DataGrid<T>({
       className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric || c.align === 'right' ? 'ta-r' : c.align === 'center' ? 'ta-c' : ''}`}
       style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c), paddingLeft: inGroup && i === 0 ? 22 : undefined }}
     >
-      {c.render ? c.render(r) : (c.key === 'jobNo' || c.key === 'job') && valueOf(c, r) ? (
+      {fold?.once.includes(c.key) ? null : c.render ? c.render(r) : (c.key === 'jobNo' || c.key === 'job') && valueOf(c, r) ? (
         <Link
           href={`/jobs?q=${encodeURIComponent(txt(valueOf(c, r)))}`}
           onClick={e => e.stopPropagation()}
@@ -292,6 +327,26 @@ export function DataGrid<T>({
       ) : txt(valueOf(c, r))}
     </td>
   ));
+
+  const foldRow = (k: string, inside: T[]) => (
+    <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
+      {visibleCols.map((c, i) => (
+        <td
+          key={c.key}
+          className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric || c.align === 'right' ? 'ta-r' : c.align === 'center' ? 'ta-c' : ''}`}
+          style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c) }}
+        >
+          {c.key === fold!.arrow && (
+            <button
+              type="button" className="nos-dg-arrow" aria-expanded={isOpen(k)} aria-label={`${isOpen(k) ? 'Close' : 'Open'} ${txt(valueOf(c, inside[0]))}`}
+              onClick={e => { e.stopPropagation(); setUnfolded(u => { const n = new Set(u); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}
+            >{isOpen(k) ? '▾' : '▸'}</button>
+          )}
+          {fold!.cells?.[c.key] ? fold!.cells[c.key](inside) : fold!.once.includes(c.key) ? (c.render ? c.render(inside[0]) : txt(valueOf(c, inside[0]))) : null}
+        </td>
+      ))}
+    </tr>
+  );
 
   const subtotalRow = (key: string, list: T[]) => {
     const t = totalsFor(list);
@@ -316,7 +371,7 @@ export function DataGrid<T>({
           Group by
           <select value={groupBy ?? ''} onChange={e => setGroupBy(e.target.value || null)}>
             <option value="">None</option>
-            {columns.filter(c => !c.numeric).map(c => <option key={c.key} value={c.key}>{c.header}</option>)}
+            {columns.filter(c => !c.numeric && c.key !== fold?.arrow).map(c => <option key={c.key} value={c.key}>{c.header}</option>)}
           </select>
         </label>
 
@@ -376,7 +431,7 @@ export function DataGrid<T>({
         )}
 
         <span className="spacer" />
-        <span className="nos-dg-count">{fmtN(sorted.length)} of {fmtN(rows.length)} rows</span>
+        <span className="nos-dg-count">{folds && `${fmtN(folds.size)} ${fold!.name} · `}{fmtN(sorted.length)} of {fmtN(rows.length)} rows</span>
         <button type="button" className="nos-btn nos-btn-secondary nos-btn-sm" onClick={exportCsv}>Export CSV</button>
       </div>
 
@@ -407,7 +462,7 @@ export function DataGrid<T>({
       )}
 
       {/* the table: page keeps one vertical scroll; only sideways scrolls here */}
-      <div className={`nos-dg-scroller ${density}`} ref={scrollerRef} onScroll={syncFromTable} style={{ height: scrollerH ? Math.min(scrollerH, Math.max(120, (sorted.length + (hasTotals ? 2 : 1)) * rowH + 48)) : undefined, maxHeight: scrollerH }}>
+      <div className={`nos-dg-scroller ${density}`} ref={scrollerRef} onScroll={syncFromTable} style={{ height: scrollerH ? Math.min(scrollerH, Math.max(120, ((groupBy ? sorted.length : lines.length) + (hasTotals ? 2 : 1)) * rowH + 48)) : undefined, maxHeight: scrollerH }}>
         <table className="nos-dg-table" style={{ width: totalW, minWidth: '100%' }}>
           <colgroup>
             {selectable && <col style={{ width: 36 }} />}
@@ -439,6 +494,9 @@ export function DataGrid<T>({
                     style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c), top: stickyTop }}
                   >
                     <span className="nos-dg-th">
+                      {c.key === fold?.arrow && (
+                        <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === (folds!.size === 1) ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
+                      )}
                       <span className="nos-dg-htext" title={c.header}>{c.header}</span>
                       {c.filterable !== false && (
                         <button
@@ -508,8 +566,9 @@ export function DataGrid<T>({
                           </button>
                         </td>
                       </tr>
-                      {open && list.map(r => {
-                        const k = rowKey(r);
+                      {open && linesOf(list).map(line => {
+                        if ('fold' in line) return foldRow(line.fold, line.rows);
+                        const r = line.row, k = rowKey(r);
                         return (
                           <tr
                             key={k}
@@ -533,8 +592,9 @@ export function DataGrid<T>({
                     </React.Fragment>
                   );
                 })
-              : !loading && shown.map(r => {
-                  const k = rowKey(r);
+              : !loading && shown.map(line => {
+                  if ('fold' in line) return foldRow(line.fold, line.rows);
+                  const r = line.row, k = rowKey(r);
                   return (
                     <tr
                       key={k}

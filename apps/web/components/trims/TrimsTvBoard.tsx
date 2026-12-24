@@ -13,7 +13,8 @@ import {
   daysToShip,
   findJob,
   inHouseState,
-  itemLocation,
+  isSuggested,
+  itemPlace,
   localDay,
   shelfKey,
   shortItems,
@@ -28,7 +29,7 @@ import {
   type TrimsItem,
   type TrimsJob,
 } from '../../lib/trims-store';
-import { FilterBar, NO_FILTER, isFiltered } from './shared';
+import { FilterBar, NO_FILTER, isFiltered, shelfTone } from './shared';
 import TvResults, { ItemLine, STATES } from './TvResults';
 import TvTicker from './TvTicker';
 import './tv-board.css';
@@ -70,11 +71,13 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   const lit = useMemo(() => (found ? buildShelfContents(found) : null), [found]);
   const places = useMemo(() => {
     if (!job) return null;
-    const map = new Map<string, { location: string; items: TrimsItem[] }>();
+    const map = new Map<string, { location: string; suggested: boolean; items: TrimsItem[] }>();
     for (const it of job.items) {
       const key = it.rackNo ? shelfKey(it.rackNo, it.shelfNo) : '';
-      if (!map.has(key)) map.set(key, { location: itemLocation(it), items: [] });
-      map.get(key)!.items.push(it);
+      if (!map.has(key)) map.set(key, { location: itemPlace(it) || 'No place', suggested: true, items: [] });
+      const place = map.get(key)!;
+      place.items.push(it);
+      place.suggested &&= isSuggested(it);
     }
     return map;
   }, [job]);
@@ -171,10 +174,10 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
                           const key = shelfKey(r.rackId, s.shelfNo);
                           const c = (places || !lit ? contents : lit).get(key) ?? EMPTY_SHELF;
                           const isHit = places?.has(key);
-                          const state = isHit ? 'is-hit' : c.stored.length > 0 ? (lit && !places ? 'is-lit' : 'is-stored') : c.due.length > 0 ? 'is-waiting' : '';
+                          const state = isHit ? 'is-hit' : c.stored.length > 0 ? (lit && !places ? `is-lit ${shelfTone(c) === 'is-suggested' ? 'is-unsure' : ''}` : shelfTone(c)) : shelfTone(c);
                           return (
-                            <div key={s.shelfNo} className={`tv-shelf ${state}`} title={`${r.rackId} shelf ${s.shelfNo}: ${s.plannedItems.join(', ')} · ${c.stored.length} in stock, ${c.due.length} due`}>
-                              {String(s.shelfNo).padStart(2, '0')}
+                            <div key={s.shelfNo} className={`tv-shelf ${state}`} title={`${r.rackId} shelf ${s.shelfNo}: ${c.stored.length} in stock, ${c.due.length} due`}>
+                              {s.shelfNo}
                             </div>
                           );
                         })}
@@ -187,6 +190,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
           ))}
           <div className="tv-legend">
             <span><i className={`tv-shelf ${lit && !places ? 'is-lit' : 'is-stored'}`} />In stock</span>
+            {(!lit || places) && <span><i className="tv-shelf is-suggested" />Suggested place</span>}
             <span><i className="tv-shelf is-waiting" />Goods due</span>
             <span><i className="tv-shelf" />Empty</span>
             {places && <span><i className="tv-shelf is-hit" />Job {job!.jobNo}</span>}
@@ -206,7 +210,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
               <div className="tv-list">
                 {placeList.map(([key, place]) => (
                   <div key={key || 'none'} className={`tv-place ${key ? '' : 'is-none'}`}>
-                    <strong>{place.location}</strong>
+                    <strong>{place.location}{key && place.suggested && <small>Suggested</small>}</strong>
                     {place.items.map((it) => <ItemLine key={it.id} item={it} />)}
                   </div>
                 ))}

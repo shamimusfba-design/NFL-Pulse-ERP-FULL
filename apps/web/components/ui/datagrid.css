@@ -110,6 +110,11 @@
   pointer-events:none;
 }
 
+/* one row per job, opened by its arrow */
+.nos-dg-arrow{display:inline-grid;place-items:center;width:22px;height:22px;margin:0 4px 0 -6px;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-required);font:inherit;line-height:1;cursor:pointer}
+.nos-dg-arrow:hover{background:var(--nos-inset)}
+.nos-dg-scroller.compact .nos-dg-arrow{height:18px}
+
 /* group and totals rows */
 .nos-dg-group > td{background:var(--nos-inset);font-weight:var(--fw-medium)}
 .nos-dg-subtotal > td{background:var(--nos-inset);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
@@ -143,4 +148,9 @@
 @media (max-width:640px){
   .nos-dg-bar{gap:6px}
   .nos-dg-menu{max-width:min(300px,92vw)}
+  /* the grid scrolls in its own box, so its table keeps its full width */
+  .nos-dg .nos-dg-scroller .nos-dg-table{display:table;max-width:none;overflow:visible}
+  /* only the last frozen column (the job) stays in place: more would fill the screen */
+  .nos-dg-table .nos-dg-frozen{left:0!important}
+  .nos-dg-table .nos-dg-frozen:has(+ .nos-dg-frozen){left:auto!important}
 }

@@ -4,12 +4,12 @@ import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
 import { buyerName, combineWorkbooks, normalizeTrimsUnit, parseTrimsWorkbook } from './trims-workbook-parser';
 import {
-  allocateJobs, applyIssue, applyLineReturn, applyReceive, cancelGatePass, buildShelfContents, countStock, defaultRacks, editRack, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
-  inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
+  allocateJobs, applyIssue, applyLineReturn, deliverAll, deliveredBefore, undoDelivery, applyReceive, cancelGatePass, buildShelfContents, confirmShelf, countStock, defaultRacks, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
+  importPreview, inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
   matchesSearch, returnToSupplier, searchJobs, shelfKey, shipWeek, shownLines, storeSummary, surplusLines, tickerLines, tnaState, validateJobForm, weekLabel, withBoardLayout, withPresentJobs, type TrimsItem, type TrimsJob,
 } from './trims-store';
 
-const all = workbook.jobs as TrimsJob[];
+const all = allocateJobs(workbook.jobs as TrimsJob[], defaultRacks());
 const item = (over: Partial<TrimsItem> = {}): TrimsItem => ({
   id: 'i1', itemName: 'Sewing Thread - Black', category: 'THREAD', unit: 'CONES', consumption: 1, consumptionUnit: '',
   consumptionSource: 'MERCHANDISER', requiredQty: 100, wastagePct: 0, totalOrderQty: 100, receivedQty: 0, balanceQty: 100,
@@ -22,16 +22,23 @@ const job = (items: TrimsItem[], over: Partial<TrimsJob> = {}): TrimsJob => ({
 });
 const receive = { receiveQty: 0, qualityStatus: 'PASS' as const, rackNo: 'RACK-05A', shelfNo: 'S-01' };
 
-test('every rack whose buyer has goods holds items, each on a shelf planned for them', () => {
-  const contents = buildShelfContents(all);
-  const buyersInData = ['MAURICES', 'New Look', 'BS-ONLY', 'BS-Name It', 'OVS SPA', 'UTG'];
-  for (const rack of defaultRacks().filter((r) => buyersInData.includes(r.dedicatedBuyer))) {
-    assert.ok(rack.shelves.some((s) => contents.get(shelfKey(rack.rackId, s.shelfNo))?.stored.length), `${rack.rackId} is empty`);
+test('jobs are spread over all racks of their buyer, and no suggestion counts as a real place', () => {
+  for (const [buyer, rackBuyer] of [['OVS', 'OVS SPA'], ['MAURICES', 'MAURICES'], ['NAME IT', 'BS-Name It'], ['UTG', 'UTG']]) {
+    const racks = defaultRacks().filter((r) => r.dedicatedBuyer === rackBuyer).length;
+    const jobs = all.filter((j) => j.buyer === buyer);
+    assert.equal(new Set(jobs.flatMap((j) => j.items.map((it) => it.rackNo).filter(Boolean))).size, Math.min(racks, jobs.length), buyer);
   }
-  const thread = all.flatMap((j) => j.items).filter((it) => it.category === 'THREAD' && it.rackNo);
-  const planned = new Map(defaultRacks().flatMap((r) => r.shelves.map((s) => [shelfKey(r.rackId, s.shelfNo), s.plannedItems])));
-  assert.ok(thread.length > 400);
-  for (const it of thread) assert.match(planned.get(shelfKey(it.rackNo, it.shelfNo))!.join(), /thread/i);
+  assert.ok(all.every((j) => j.items.every((it) => !it.locationConfirmed)));
+});
+
+test('no item type belongs to a shelf: a job is kept together, next to what a person placed', () => {
+  const goods = [item(), item({ id: 'i2', itemName: 'Elastic' }), item({ id: 'i3', itemName: 'Main Label' })];
+  const place = (j: TrimsJob) => j.items.map((it) => `${it.rackNo}|${it.shelfNo}`);
+  const [a, b] = allocateJobs([job(goods), job(goods, { id: 'j2', jobNo: '50002' })], defaultRacks());
+  assert.equal(new Set(place(a)).size, 1);
+  assert.notEqual(place(a)[0], place(b)[0]);
+  const placed = job([{ ...goods[0], rackNo: 'RACK-20B', shelfNo: 'S-07', locationConfirmed: true }, goods[1]]);
+  assert.deepEqual(place(allocateJobs([placed], defaultRacks())[0]), ['RACK-20B|S-07', 'RACK-20B|S-07']);
 });
 
 test('re-allocating keeps valid places, and never moves a place chosen by hand', () => {
@@ -40,9 +47,23 @@ test('re-allocating keeps valid places, and never moves a place chosen by hand',
   assert.equal(allocateJobs([byHand], defaultRacks())[0].items[0].rackNo, 'RACK-20B');
 });
 
-test('goods with no shelf in the layout stay unassigned', () => {
-  const [j] = allocateJobs([job([item({ itemName: 'Carton' })])], defaultRacks());
-  assert.equal(j.items[0].rackNo, '');
+test('cartons and buyers without a rack get no suggestion', () => {
+  const [carton, other] = allocateJobs([job([item({ itemName: 'Carton' })]), job([item()], { id: 'j2', buyer: 'NOBODY' })], defaultRacks());
+  assert.deepEqual([carton.items[0].rackNo, other.items[0].rackNo], ['', '']);
+});
+
+test('a place becomes real only when a person chooses or confirms it', () => {
+  const [suggested] = allocateJobs([job([item({ receivedQty: 10 })])], defaultRacks());
+  const slip = { day: '2026-12-24', challan: '' };
+  const got = applyReceive(suggested, { i1: { receiveQty: 5, qualityStatus: 'PASS' } }, slip).job.items[0];
+  assert.deepEqual([got.receivedQty, got.rackNo, got.locationConfirmed], [15, suggested.items[0].rackNo, false]);
+  assert.equal(applyIssue(suggested, { i1: 1 }, { line: 'L', receivedBy: '' }).pass!.lines[0].location, '');
+  const chosen = applyReceive(suggested, { i1: { receiveQty: 0, qualityStatus: 'PENDING', rackNo: suggested.items[0].rackNo, shelfNo: suggested.items[0].shelfNo } }, slip).job.items[0];
+  assert.equal(chosen.locationConfirmed, true);
+  const { rackNo, shelfNo } = suggested.items[0];
+  const [seen] = confirmShelf([suggested], rackNo, Number(shelfNo.slice(2)));
+  assert.equal(seen.items[0].locationConfirmed, true);
+  assert.equal(confirmShelf([seen], rackNo, Number(shelfNo.slice(2)))[0], seen);
 });
 
 test('receiving adds to stock and never reduces an over-received quantity', () => {
@@ -201,6 +222,47 @@ test('goods received in the ERP stay when a newer workbook no longer lists them'
   assert.equal(mergeJobs([got], [job([item({ id: 'x', itemName: 'Elastic' })])])[0].items.length, 2);
 });
 
+test('a newer copy of the same month never doubles a line and keeps what the ERP knows', () => {
+  const placed = { rackNo: 'RACK-05A', shelfNo: 'S-03', locationConfirmed: true };
+  const old = job([
+    item({ id: 'a', itemName: 'Sewing Thread - Navy', baseName: 'Sewing Thread', receivedQty: 80, ...placed }),
+    item({ id: 'b', itemName: 'Elastic - White (2cm)', baseName: 'Elastic', receivedQty: 50, ...placed }),
+    item({ id: 'c', itemName: 'Main Label', receivedQty: 30, ...placed }),
+  ], { requestDate: '2026-12-10' });
+  const book = () => job([
+    item({ id: 'n1', itemName: 'Sewing thread -  Navy', baseName: 'Sewing thread', receivedQty: 60 }),
+    item({ id: 'n2', itemName: 'Elastic - Off White (2cm)', baseName: 'Elastic', receivedQty: 50 }),
+  ], { requestDate: '2026-12-10' });
+  const [once] = mergeJobs([old], [book()]);
+  assert.deepEqual(once.items.map((it) => [it.id, it.receivedQty, it.shelfNo, it.locationConfirmed]), [['a', 60, 'S-03', true], ['b', 50, 'S-03', true]]);
+  assert.deepEqual(mergeJobs([once], [book()]), [once]);
+  assert.deepEqual([importPreview([old], [book()]).lower, importPreview([once], [book()]).lower], [1, 0]);
+});
+
+test('delivery all empties the stock without a gate pass, survives a new workbook, and can be undone', () => {
+  const book = job([item({ receivedQty: 80, qualityStatus: 'PASS' }), item({ id: 'i2', itemName: 'Elastic', receivedQty: 10, qualityStatus: 'FAIL' }), item({ id: 'i3', itemName: 'Main Label' })]);
+  const other = job([item({ receivedQty: 5 })], { id: 'j2', jobNo: '50002' });
+  const start = { jobs: [applyIssue(book, { i1: 30 }, { line: 'L', receivedBy: '' }).job, other], racks: defaultRacks(), gatePasses: [], movements: [] };
+  const out = deliverAll(start, [book]);
+  assert.deepEqual(out.jobs[0].items.map(inStockQty), [0, 10, 0]); // failed goods stay
+  assert.equal(out.jobs[1], other);
+  assert.deepEqual([out.gatePasses.length, out.movements.map((m) => [m.type, m.qty])], [0, [['DELIVERED', -50]]]);
+  assert.equal(storeSummary(out.jobs, out.gatePasses, '2026-12-24').issuedToday.length, 0);
+  assert.equal(deliverAll(out, [book]), out);
+
+  const same = mergeJobs(out.jobs, [book]);
+  assert.deepEqual(same[0].items.map((it) => [it.receivedQty, it.deliveredQty]), [[80, 80], [10, 0], [0, 0]]);
+  const newer = mergeJobs(out.jobs, [job([item({ receivedQty: 95 })])]);
+  assert.deepEqual([newer[0].items[0].deliveredQty, inStockQty(newer[0].items[0])], [80, 15]); // only what came since is in stock
+  assert.equal(mergeJobs(out.jobs, [job([item({ receivedQty: 60 })])])[0].items[0].receivedQty, 80); // never below what has left
+
+  const back = undoDelivery(out, [book]);
+  assert.deepEqual([back.jobs[0].items[0].deliveredQty, deliveredBefore(back.movements).size], [30, 0]);
+  assert.equal(undoDelivery(back, [book]), back);
+  // With an item filter on, a job on the list shows only those goods.
+  assert.deepEqual(deliverAll(start, [{ ...book, items: [] }]), start);
+});
+
 test('pasting rows only replaces fully blank lines', () => {
   const blank = formFromJob(null).lines[0];
   const pasted = linesFromPaste('Elastic\tWhite', normalizeTrimsUnit);
@@ -209,29 +271,27 @@ test('pasting rows only replaces fully blank lines', () => {
   assert.deepEqual(insertLines([typed], pasted).map((l) => l.baseName), ['', 'Elastic']);
 });
 
-test('editing a rack keeps what another window changed on it', () => {
-  const [rack] = defaultRacks();
-  const other = editRack(rack, { plans: { 1: 'Zipper' } });
-  const saved = editRack(other, { buyer: 'OVS', plans: { 2: 'Button, Elastic' } });
-  assert.deepEqual([saved.dedicatedBuyer, saved.shelves[0].plannedItems, saved.shelves[1].plannedItems], ['OVS', ['Zipper'], ['Button', 'Elastic']]);
-});
-
 test('the layout is the tracking board: 40 racks of 18 shelves, and older data moves onto it once', () => {
   const racks = defaultRacks();
   assert.deepEqual([racks.length, new Set(racks.map((r) => r.rackId)).size, racks.every((r) => r.shelves.length === 18)], [40, 40, true]);
   const older = racks.filter((r) => r.rackId !== 'RACK-20A').map((r) => ({ ...r, dedicatedBuyer: 'General' }));
   const auto = item({ id: 'a', itemName: 'Elastic', rackNo: 'RACK-13A', shelfNo: 'S-02' });
   const byHand = item({ id: 'b', rackNo: 'RACK-13A', shelfNo: 'S-02', locationConfirmed: true });
-  const moved = withBoardLayout({ jobs: [job([auto, byHand], { buyer: 'OVS' })], racks: older, gatePasses: [], movements: [] });
+  const moved = withBoardLayout({ jobs: [job([auto], { buyer: 'OVS' }), job([byHand], { id: 'j2', buyer: 'OVS' })], racks: older, gatePasses: [], movements: [] });
   assert.equal(moved.racks.length, 40);
   assert.notEqual(moved.jobs[0].items[0].rackNo, 'RACK-13A'); // UTG's rack on the board
-  assert.equal(moved.jobs[0].items[1].rackNo, 'RACK-13A'); // put there by a person
+  assert.equal(moved.jobs[1].items[0].rackNo, 'RACK-13A'); // put there by a person
   assert.equal(withBoardLayout(moved), moved);
 });
 
-test('gum tape goes to the buyer\'s own shelf first, else to the gum tape rack', () => {
-  const place = (buyer: string) => allocateJobs([job([item({ itemName: 'Gum Tape' })], { buyer })], defaultRacks())[0].items[0].rackNo;
-  assert.deepEqual([place('NEW LOOK'), place('OVS')], ['RACK-01B', 'RACK-15B']);
+test('saved shelves named after item types become plain numbers, and only real places stay', () => {
+  const racks = defaultRacks().map((r) => ({ ...r, dedicatedBuyer: r.rackId === 'RACK-01A' ? 'NAME IT' : r.dedicatedBuyer, shelves: r.shelves.map((s) => ({ ...s, assignedCategory: 'ELASTIC', plannedItems: ['Elastic'] })) }));
+  const old = job([item({ rackNo: 'RACK-05A', shelfNo: 'S-04' }), item({ id: 'b', rackNo: 'RACK-06A', shelfNo: 'S-09', locationConfirmed: true })]);
+  const next = withBoardLayout({ jobs: [old], racks, gatePasses: [], movements: [] });
+  assert.deepEqual(next.racks[0].shelves[0], { shelfNo: 1 });
+  assert.equal(next.racks[0].dedicatedBuyer, 'NAME IT');
+  assert.deepEqual(next.jobs[0].items.map((it) => it.shelfNo), ['S-09', 'S-09']);
+  assert.equal(withBoardLayout(next), next);
 });
 
 test('a job whose number is corrected keeps its movements and gate passes', () => {
