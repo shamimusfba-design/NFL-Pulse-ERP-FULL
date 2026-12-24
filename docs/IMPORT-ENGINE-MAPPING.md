@@ -37,3 +37,11 @@ Full factory job value is retained, including ordinal suffixes/short forms (e.g.
 
 ## Row quality guard
 Only rows with a numeric-leading job number are treated as production rows. Summary/G.Total/factory/process rows do not become ERP masters.
+
+## Sewing line plan
+
+The factory's own monthly sheet, found by its columns (Line, Job, Style, Sewing Start Date, CCD, No of M/C or SMV), whatever the sheet is called.
+
+- It fills the Gantt: line, start, machines, SMV, target an hour at 100%, remarks. Days = quantity ÷ (target × efficiency × 10 hours), efficiency by machines: under 23 = 75%, 23 to 30 = 65%, 31 to 34 = 60%, 35 and more = 50%.
+- A job that already exists keeps its quantity, buyer and ship date. A locked plan is not changed. The T&A is not approved by this import.
+- A place such as "Sew-02 to Sew-01" is no line: the job goes to "No line yet" on the Gantt. One job on several lines is split in equal parts.

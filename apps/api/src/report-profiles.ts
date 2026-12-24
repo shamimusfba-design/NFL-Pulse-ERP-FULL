@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { approvedReferenceValues, isValidJobNo, jobBaseNo, normalizeJobNo, normalizeReportMasters } from './master-cleaner';
 
-export type ReportType = 'ERP_MASTER_IMPORT'|'TNA_PLAN_EXECUTION'|'CUTTING_PRINT_INPUT'|'FINISH_FABRIC_DYEING'|'IE_BULLETIN'|'GENERIC';
+export type ReportType = 'ERP_MASTER_IMPORT'|'TNA_PLAN_EXECUTION'|'SEWING_LINE_PLAN'|'CUTTING_PRINT_INPUT'|'FINISH_FABRIC_DYEING'|'IE_BULLETIN'|'GENERIC';
 export type ExtractedReportRow = {
   sourceType: ReportType;
   dataset: string;
@@ -47,7 +47,7 @@ function isDataJob(v:any){ return isValidJobNo(v); }
 function canonicalJob(v:any){ return normalizeJobNo(v); }
 function refsFromNormalized(n:any,categories:string[]) { return categories.flatMap(category=>approvedReferenceValues(category,n).map(value=>({category,value}))); }
 function sheetMatrix(ws:XLSX.WorkSheet){ return XLSX.utils.sheet_to_json<any[]>(ws,{header:1,defval:'',raw:true,blankrows:false}); }
-function headerObject(row:any[]){ const out:Record<string,number>={}; row.forEach((v,i)=>{const k=clean(v);if(k&&!out[k])out[k]=i}); return out; }
+function headerObject(row:any[]){ const out:Record<string,number>={}; row.forEach((v,i)=>{const k=clean(v);if(k&&out[k]===undefined)out[k]=i}); return out; }
 function at(row:any[], h:Record<string,number>, aliases:string[]){ for(const a of aliases){const idx=h[clean(a)]; if(idx!==undefined) return row[idx];} return ''; }
 function rawFromHeaders(row:any[], headers:any[]){ const out:Record<string,any>={}; headers.forEach((h,i)=>{const k=text(h)||`Column ${i+1}`; if(row[i]!==''&&row[i]!==null&&row[i]!==undefined) out[k]=row[i];}); return out; }
 
@@ -79,12 +79,49 @@ export function detectReportType(workbook:XLSX.WorkBook):ReportType{
   const names=workbook.SheetNames.map(x=>x.trim());
   if(findErpMasterSheetName(workbook)) return 'ERP_MASTER_IMPORT';
   if(names.some(x=>x.toLowerCase()==='central report') && names.some(x=>x.toLowerCase().includes('line execution'))) return 'TNA_PLAN_EXECUTION';
+  if(workbook.SheetNames.some(x=>linePlanHeader(sheetMatrix(workbook.Sheets[x]))>=0)) return 'SEWING_LINE_PLAN';
   if(names.some(x=>x.trim().toLowerCase()==='production') && names.some(x=>x.toLowerCase().includes('tracking'))) return 'CUTTING_PRINT_INPUT';
   if(names.some(x=>/september['-]?26/i.test(x)) && names.some(x=>/june['-]?26/i.test(x))) return 'FINISH_FABRIC_DYEING';
   const summaryName=names.find(x=>x.toLowerCase()==='summary');
   const summary=summaryName?workbook.Sheets[summaryName]:undefined;
   if(summary){ const m=sheetMatrix(summary).slice(0,4).flat().map(clean); if(m.includes('actual smv') && m.some(x=>x.includes('merchant name'))) return 'IE_BULLETIN'; }
   return 'GENERIC';
+}
+
+/** Row of the headers of the factory's own sewing line plan, or -1. The sheet name changes every month, so the columns tell. */
+function linePlanHeader(matrix:any[][]){
+  return matrix.slice(0,6).findIndex(row=>{const h=canonicalHeaderTokens(row);return ['line','job','style','sewing start date','ccd'].every(x=>h.has(x))&&(h.has('no of m c')||h.has('smv'))});
+}
+/** Efficiency by the number of machines, as in the "Require Days" column of the factory's sheet. */
+export const sheetEfficiency=(machines:number)=>machines<23?75:machines<=30?65:machines<35?60:50;
+/** A real line has a short name (A, D1, ZA1, 8A). "Sew-02 to Sew-01" is only a floor: such a job still needs a line. */
+export const isLineName=(v:any)=>/^[A-Z]{0,2}\d{0,2}[A-Z]?$/i.test(text(v))&&text(v)!=='';
+
+function extractLinePlan(workbook:XLSX.WorkBook):ExtractedReportRow[]{
+  const out:ExtractedReportRow[]=[];
+  for(const name of workbook.SheetNames){
+    const ws=workbook.Sheets[name],matrix=XLSX.utils.sheet_to_json<any[]>(ws,{header:1,defval:'',raw:true,blankrows:true}),at0=linePlanHeader(matrix); if(at0<0)continue;
+    const ncl=/\bNCL\b|northern clothing/i.test([name,...matrix.slice(0,at0).flat()].join(' '));
+    const headers=matrix[at0],h=headerObject(headers),lineCol=h.line,top=XLSX.utils.decode_range(ws['!ref']||'A1').s;
+    // A line written once over several rows (merged cells) counts for all of them.
+    for(const m of ws['!merges']||[]){const c=m.s.c-top.c;if(c===lineCol)for(let r=m.s.r+1;r<=m.e.r;r++)if(matrix[r-top.r])matrix[r-top.r][c]=matrix[m.s.r-top.r]?.[c]}
+    for(let i=at0+1;i<matrix.length;i++){
+      const row=matrix[i],jobNo=at(row,h,['Job']); if(!isDataJob(jobNo))continue;
+      const place=text(at(row,h,['Line'])),line=isLineName(place)?place.toUpperCase():'',floor=!line&&/\bsew-?0?(\d)\b/i.exec(place)?`Sewing-0${/\bsew-?0?(\d)\b/i.exec(place)![1]}`:'';
+      const n:any={
+        buyer:text(at(row,h,['Buyer'])),jobNo:canonicalJob(jobNo),jobBaseNo:jobBaseNo(jobNo),sourceJobNo:text(jobNo),styleNo:text(at(row,h,['Style'])),item:text(at(row,h,['Item'])),printEmbDescription:text(at(row,h,['Print & Emb Description'])),
+        factory:ncl||/^\d/.test(line)?'NCL':'NFL',floor,sewingStartDate:dateIso(at(row,h,['Sewing Start Date'])),cargoClosingDate:dateIso(at(row,h,['CCD'])),orderQty:int(at(row,h,['O.Qty','Order Qty'])),machineQty:int(at(row,h,['No of M/C'])),smv:num(at(row,h,['SMV'])),targetPerHour:num(at(row,h,['TGT'])),
+        presentStatus:text(at(row,h,['Present Status'])),ppStatus:text(at(row,h,['PP Status'])),merchandiser:text(at(row,h,['Merchant Name'])),delayText:text(at(row,h,['Plan Fail Reason'])),remarks:text(at(row,h,['Remarks'])),
+      };
+      // An empty lookup is written as 0 or #N/A in the sheet.
+      for(const k of ['merchandiser','delayText','remarks','presentStatus','ppStatus','printEmbDescription'])if(/^(0|#N\/A|#REF!|#VALUE!)$/i.test(n[k]))n[k]='';
+      normalizeReportMasters(n);
+      // The sheet's own line names stay: the ERP list has D1 and D2 where the sheet has D.
+      n.line=line;n.lineRaw=place;n.lineAssignments=line?[line]:[];
+      out.push({sourceType:'SEWING_LINE_PLAN',dataset:'sewing-line-plan',sheetName:name,rowNumber:i+1,rawData:rawFromHeaders(row,headers),normalizedData:n,targetModules:['sewing-planning','sewing'],references:refsFromNormalized(n,['BUYER','MERCHANDISER','PRESENT_STATUS'])});
+    }
+  }
+  return out;
 }
 
 function extractTna(workbook:XLSX.WorkBook):ExtractedReportRow[]{
@@ -293,6 +330,7 @@ export function extractWorkbook(workbook:XLSX.WorkBook, forced?:ReportType, sour
   let rows:ExtractedReportRow[]=[];
   if(reportType==='ERP_MASTER_IMPORT') rows=extractErpMaster(workbook);
   else if(reportType==='TNA_PLAN_EXECUTION') rows=extractTna(workbook);
+  else if(reportType==='SEWING_LINE_PLAN') rows=extractLinePlan(workbook);
   else if(reportType==='CUTTING_PRINT_INPUT') rows=extractCutting(workbook);
   else if(reportType==='FINISH_FABRIC_DYEING') rows=extractDyeing(workbook);
   else if(reportType==='IE_BULLETIN') rows=extractIe(workbook,sourceFileName);
@@ -300,5 +338,5 @@ export function extractWorkbook(workbook:XLSX.WorkBook, forced?:ReportType, sour
 }
 
 export const REPORT_TYPE_LABELS:Record<ReportType,string>={
-  ERP_MASTER_IMPORT:'Order master', TNA_PLAN_EXECUTION:'T&A plan and execution', CUTTING_PRINT_INPUT:'Cutting, print and input', FINISH_FABRIC_DYEING:'Finish Fabric report', IE_BULLETIN:'IE bulletins', GENERIC:'Unknown Excel'
+  ERP_MASTER_IMPORT:'Order master', TNA_PLAN_EXECUTION:'T&A plan and execution', SEWING_LINE_PLAN:'Sewing line plan', CUTTING_PRINT_INPUT:'Cutting, print and input', FINISH_FABRIC_DYEING:'Finish Fabric report', IE_BULLETIN:'IE bulletins', GENERIC:'Unknown Excel'
 };

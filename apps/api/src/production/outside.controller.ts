@@ -5,6 +5,8 @@ import { actorOf } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { SUBCONTRACT_ROLES } from '../planning-records/planning-records.controller';
 import { subcontractRows } from '../planning-records/subcontract';
+import { PlanningController } from '../planning';
+import { dateOnly, followDates } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from './job.heads';
 import { group, sewingPlaces } from './places';
@@ -41,11 +43,14 @@ export class OutsideController {
       const out = l.filter((r) => r.process === send), back = l.filter((r) => r.process === receive), sum = (x: typeof l, k: 'qty' | 'rejectQty') => x.reduce((a, r) => a + r[k], 0), sent = sum(out, 'qty'), good = sum(back, 'qty'), reject = sum(back, 'rejectQty'), w = dueBy.get(`${l[0].styleId}|${partyKey(l[0].party)}`);
       return sent || good || reject ? [{ styleId: l[0].styleId, color: l[0].color, party: l[0].party || '', partyKey: partyKey(l[0].party), sent, back: good, reject, out: sent - good - reject, since: outSince(out, good + reject), due: w?.due || null, workOrderNo: w?.workOrderNo || null }] : [];
     });
+    // The day the panels have to be back: the T&A date, moved with the line plan.
+    const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [];
+    const neededBy = (s: (typeof styles)[number], step: 'printing' | 'embroidery') => { const m = (s.sourceMetadata as any) || {}, moved = followDates(m.planning, m.ganttPlan?.startDate, {}, holidays).steps.find((x) => x.key === step); return moved?.end || dateOnly(m.planning?.[`${step}End`]); };
     const jobs = wanted.flatMap((s) => {
       const g = (s.sourceMetadata as any)?.ganttPlan || {}, at = place.find(g.factoryCode, g.lineCode), order = new Map<string, number>(); for (const b of s.breakdowns) order.set(b.color, (order.get(b.color) || 0) + b.qty);
       const made = cutBy.get(s.id) || [], mine = moved.get(s.id) || [], need = needsOf(s), info = {
         styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, artwork: s.printEmbDesc, needed: need[KIND[kind].need], both: need.print && need.emb,
-        floor: at?.floor || g.floorName || g.floorCode || null, lineId: at?.key || null, lineName: at?.line || g.lineCode || null, sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null,
+        floor: at?.floor || g.floorName || g.floorCode || null, lineId: at?.key || null, lineName: at?.line || g.lineCode || null, sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null, neededBy: neededBy(s, KIND[kind].type === 'PRINTING' ? 'printing' : 'embroidery'),
       };
       return [...new Set([...order.keys(), ...made.map((c) => c.color), ...mine.map((m) => m.color)])].map((color) => {
         const l = mine.filter((m) => m.color === color), t = (p: string, k: 'qty' | 'rejectQty') => l.filter((m) => m.process === p).reduce((a, m) => a + m[k], 0), cutQty = made.find((c) => c.color === color)?._sum.qty || 0, sent = t(send, 'qty'), back = t(receive, 'qty'), reject = t(receive, 'rejectQty');

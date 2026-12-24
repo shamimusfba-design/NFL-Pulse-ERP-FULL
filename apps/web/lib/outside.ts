@@ -3,7 +3,7 @@ import { Filterable, Tone } from './quality';
 import { LIMIT } from './limits';
 
 export type Head = { jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null };
-export type OutJob = Head & { id: string; styleId: string; orderQty: number; item: string | null; artwork: string | null; needed: boolean; both: boolean; floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null; color: string; cut: number; toSend: number; sent: number; back: number; reject: number; out: number };
+export type OutJob = Head & { id: string; styleId: string; orderQty: number; item: string | null; artwork: string | null; needed: boolean; both: boolean; floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null; neededBy?: string | null; color: string; cut: number; toSend: number; sent: number; back: number; reject: number; out: number };
 export type Holding = { styleId: string; color: string; party: string; partyKey: string; sent: number; back: number; reject: number; out: number; since: string | null; due: string | null; workOrderNo: string | null };
 export type OutFlow = { styleId: string; color: string; party: string; partyKey: string; date: string; sent: number; back: number; reject: number };
 export type OrderRow = Head & {
@@ -11,7 +11,7 @@ export type OrderRow = Head & {
   sentDate: string; receivedDate: string; expectedReturnDate: string; challanNo: string; remarks: string; status: string;
 };
 export type OutsideData = { kind: 'PRINT' | 'EMB'; today: string; from: string; to: string; undecided: number; jobs: OutJob[]; holding: Holding[]; pace: Record<string, number>; orders: OrderRow[]; flow: OutFlow[]; canSend: boolean; canReceive: boolean; canOrder: boolean };
-export type Placed = Head & { floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null };
+export type Placed = Head & { floor: string | null; lineId: string | null; lineName: string | null; sewingStart: string | null; neededBy?: string | null };
 
 const DAY = 86400_000, after = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 /** The day the goods must be back: the date of the work order, else the challan date and seven days. */
@@ -19,7 +19,7 @@ export const dueOf = (h: Pick<Holding, 'due' | 'since'>) => h.due || (h.since ? 
 export const isLate = (h: Pick<Holding, 'due' | 'since' | 'out'>, today: string) => h.out > 0 && !!dueOf(h) && dueOf(h)! < today;
 export const rejectPct = (r: { back: number; reject: number }) => (r.back + r.reject > 0 ? Math.round((r.reject / (r.back + r.reject)) * 1000) / 10 : null);
 
-export const placeJobs = (jobs: OutJob[]) => { const m = new Map<string, Placed>(); for (const j of jobs) if (!m.has(j.styleId)) m.set(j.styleId, { jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, floor: j.floor, lineId: j.lineId, lineName: j.lineName, sewingStart: j.sewingStart }); return m; };
+export const placeJobs = (jobs: OutJob[]) => { const m = new Map<string, Placed>(); for (const j of jobs) if (!m.has(j.styleId)) m.set(j.styleId, { jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, floor: j.floor, lineId: j.lineId, lineName: j.lineName, sewingStart: j.sewingStart, neededBy: j.neededBy }); return m; };
 export const placed = <T extends { styleId: string }>(rows: T[], places: Map<string, Placed>): (Placed & T)[] => rows.flatMap((r) => { const p = places.get(r.styleId); return p ? [{ ...p, ...r }] : []; });
 
 /** Every supplier with the goods it holds, what is late, its rejects, and how many days its load lasts at the pace of the last two weeks. */

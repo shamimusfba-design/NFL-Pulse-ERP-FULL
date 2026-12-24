@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   firstCcd,
   daysInSlot,
@@ -12,8 +14,10 @@ import {
   workingDays,
   dropReferenceCopies,
   pushLaterPlans,
-  sameLinePlans,
+  followDates,
+  shiftWorkingDays,
 } from './planning.rules';
+import { largestShare, runningPace, sewingDays } from './planning.curve';
 
 test('firstCcd picks the earliest CCD across multiple POs regardless of array order', () => {
   const style = {
@@ -233,9 +237,33 @@ test('pushing a line moves only the plans in the way and keeps their working day
   assert.equal(pushLaterPlans([plan('R', '2027-01-02', '2027-01-05')], '2027-01-04', '2027-01-07').blockedBy?.jobNo, 'R');
 });
 
-test('a line change by another planner is noticed, the order of the plans is not', () => {
-  const a = { styleId: 'a', jobNo: '1', startDate: '2026-05-01', finishDate: '2026-05-05' }, b = { styleId: 'b', jobNo: '2', startDate: '2026-05-06', finishDate: '2026-05-09' };
-  assert.equal(sameLinePlans([a, b], [b, a]), true);
-  assert.equal(sameLinePlans([a], [a, b]), false);
-  assert.equal(sameLinePlans([a, b], [a, { ...b, finishDate: '2026-05-10' }]), false);
+test('a new style gains speed day by day, and the changeover takes the first hours', () => {
+  const pace = { qty: 5000, fullTarget: 1300, startPct: 55, fullPct: 65, learningDays: 4 };
+  assert.deepEqual(sewingDays(pace), [1100, 1150, 1200, 1250, 300]);
+  assert.deepEqual(sewingDays({ ...pace, qty: 2600, learningDays: 0 }), [1300, 1300]);
+  assert.deepEqual(sewingDays({ ...pace, qty: 1300, learningDays: 0, changeoverDays: 0.5 }), [650, 650]);
+  assert.deepEqual(sewingDays({ ...pace, qty: 1300, learningDays: 0, changeoverDays: 1.5 }), [0, 650, 650]);
+  assert.deepEqual(sewingDays({ ...pace, qty: 1312, learningDays: 0 }), [1312]);
+  assert.deepEqual(sewingDays({ ...pace, qty: 0 }), [0]);
+  assert.equal(sewingDays({ ...pace, qty: 9999.5 }).reduce((a, b) => a + b, 0), 10000);
+  // After two days of work the rest starts at 60%, without a second changeover.
+  assert.deepEqual(sewingDays(runningPace({ ...pace, qty: 2700, changeoverDays: 1 }, 2)), [1200, 1250, 250]);
+  // Lines that share a job work at the same time.
+  assert.equal(largestShare([{ pct: 30 }]), 0.7); assert.equal(largestShare([{ pct: 60 }]), 0.6); assert.equal(largestShare([]), 1);
+});
+
+test('the web board calculates with the same curve', () => {
+  const code = (f: string) => readFileSync(join(__dirname, f), 'utf8').replace(/^\/\*\*[\s\S]*?\*\/\n/, '');
+  assert.equal(code('../../web/lib/planning-curve.ts'), code('./planning.curve.ts'));
+});
+
+test('steps before sewing follow the line plan by working days, finished steps stay', () => {
+  const ta = { cuttingStart: '2027-01-04', cuttingEnd: '2027-01-08', printingStart: '2027-01-09', printingEnd: '2027-01-12', trimsInhouseDate: '2027-01-02', sewingStartDate: '2027-01-14' };
+  // 10 and 17 January are Sundays.
+  const later = followDates(ta, '2027-01-18', { trims: 'DONE', cutting: 'RUNNING' });
+  assert.equal(later.days, 3);
+  assert.deepEqual(later.steps.map((s) => [s.key, s.start, s.end]), [['cutting', null, '2027-01-12'], ['printing', '2027-01-13', '2027-01-15']]);
+  assert.equal(followDates(ta, '2027-01-11').steps.find((s) => s.key === 'printing')!.start, '2027-01-06');
+  assert.deepEqual(followDates(ta, '2027-01-14'), { days: 0, steps: [] });
+  assert.equal(shiftWorkingDays(new Date('2027-01-11'), -1, [{ date: '2027-01-09', name: 'x', factor: 0 }]).toISOString().slice(0, 10), '2027-01-08');
 });
