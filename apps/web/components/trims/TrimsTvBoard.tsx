@@ -38,9 +38,11 @@ interface Props {
   racks: StoreRack[];
   contents: Map<string, ShelfContent>;
   gatePasses: GatePass[];
+  /** Set while the server cannot be reached: the time of the data shown. */
+  staleSince?: Date | null;
 }
 
-export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Props) {
+export default function TrimsTvBoard({ jobs, racks, contents, gatePasses, staleSince }: Props) {
   const boardRef = useRef<HTMLDivElement>(null);
   const fx = useFxScope<HTMLDivElement>();
   const [query, setQuery] = useState('');
@@ -87,6 +89,7 @@ export default function TrimsTvBoard({ jobs, racks, contents, gatePasses }: Prop
     <div className="tv-board" ref={boardRef} data-fx-ignore>
       <header className="tv-head">
         <h2>Trims Store</h2>
+        {staleSince && <span className="tv-stale" role="alert">Server not connected. Data of {staleSince.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
         <label className="tv-search">
           <Search size={20} aria-hidden />
           <input

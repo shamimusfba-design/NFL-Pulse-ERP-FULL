@@ -62,6 +62,9 @@ export interface Movement {
   at: string; // ISO timestamp of the entry
   day: string; // the day the goods moved, YYYY-MM-DD
   type: MovementType;
+  /** Missing on entries of the earlier releases. */
+  jobId?: string;
+  itemId?: string;
   jobNo: string;
   buyer: string;
   itemName: string;
@@ -70,6 +73,8 @@ export interface Movement {
   ref: string; // challan or gate pass number
   party: string; // supplier, line or other job
   note?: string;
+  /** Who entered it. Set by the server. */
+  by?: string;
 }
 
 /** Everything the module stores. */
@@ -322,6 +327,8 @@ function movement(type: MovementType, job: TrimsJob, it: TrimsItem, qty: number,
     at: now.toISOString(),
     day: localDay(now),
     type,
+    jobId: job.id,
+    itemId: it.id,
     jobNo: job.jobNo,
     buyer: job.buyer,
     itemName: it.itemName,
@@ -480,16 +487,17 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
   const target = jobs.find((j) => j.id === targetJobId);
   const origin = jobs.find((j) => j.id === line.jobId);
   if (!target || !origin || target === origin || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
+  const itemId = newItemId(target);
   const movements = [
     movement('TRANSFER', origin, line.item, -qty, { party: `Job ${target.jobNo}` }),
-    movement('TRANSFER', target, line.item, qty, { party: `Job ${origin.jobNo}` }),
+    movement('TRANSFER', target, line.item, qty, { itemId, party: `Job ${origin.jobNo}` }),
   ];
   return {
     movements,
     jobs: jobs.map((job) => {
       if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - qty), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
-      const added = withQty({ ...line.item, id: newItemId(job), requiredQty: 0, totalOrderQty: 0 }, qty, 0);
+      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0 }, qty, 0);
       return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, locationConfirmed: true, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
@@ -686,10 +694,15 @@ const jobKey = (j: TrimsJob) => `${j.buyer.toUpperCase()}|${j.jobNo.toUpperCase(
 /** Adds a workbook to the store without losing issues, inspection results or shelf places recorded in the ERP. */
 export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[] {
   const merged = new Map(existing.map((j) => [jobKey(j), j]));
+  const jobIds = new Set(existing.map((j) => j.id));
   for (const inc of imported) {
     const old = merged.get(jobKey(inc));
     if (!old) {
-      merged.set(jobKey(inc), inc);
+      // A workbook id comes from the job number, so a job that was renamed since may still hold it.
+      let id = inc.id;
+      for (let n = 2; jobIds.has(id); n++) id = `${inc.id}-${n}`;
+      jobIds.add(id);
+      merged.set(jobKey(inc), id === inc.id ? inc : { ...inc, id });
       continue;
     }
     const pool = new Map<string, TrimsItem[]>();

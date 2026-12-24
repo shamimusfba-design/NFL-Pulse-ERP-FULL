@@ -3,14 +3,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
 import { Badge, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
+import type { ChangeKind } from '../../lib/trims-sync';
 import { daysToShip, inHouseState, itemLocation, shelfNumber, tnaState, type InHouseState, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+
+export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
 
 export interface ViewProps {
   data: StoreData;
   /** Jobs left by the page's search and filters. */
   jobs: TrimsJob[];
   today: string;
-  update: (change: (d: StoreData) => StoreData) => Promise<boolean>;
+  update: Update;
+  /** False for staff who may look but not enter. */
+  canWrite: boolean;
   openJob: (id: string) => void;
   notify: (text: string, tone?: 'ok' | 'err' | 'info') => void;
 }

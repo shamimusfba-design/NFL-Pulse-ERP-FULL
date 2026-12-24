@@ -5,7 +5,7 @@ import { fmtNum } from '../../lib/format';
 import { moveSurplus, surplusLines, type SurplusLine } from '../../lib/trims-store';
 import { Facts, JobPicker, Place, SidePanel, jobColumn, placeText, type ViewProps } from './shared';
 
-export default function ReuseView({ data, jobs, update, notify }: ViewProps) {
+export default function ReuseView({ data, jobs, update, canWrite, notify }: ViewProps) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [qty, setQty] = useState('');
@@ -37,7 +37,7 @@ export default function ReuseView({ data, jobs, update, notify }: ViewProps) {
   };
   return (
     <>
-      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.id} frozenColumns={1} onRowClick={(r) => { setPickedId(r.id); setQty(String(r.availableQty)); setTarget(null); }} storageKey="trims-reuse" exportName="trims-surplus" emptyText="No surplus" />
+      <DataGrid columns={columns} rows={rows} rowKey={(r) => r.id} frozenColumns={1} onRowClick={(r) => { if (!canWrite) return; setPickedId(r.id); setQty(String(r.availableQty)); setTarget(null); }} storageKey="trims-reuse" exportName="trims-surplus" emptyText="No surplus" />
       {line && (
         <SidePanel title={line.item.itemName} subtitle={`Job ${line.originJobNo} · ${line.buyer}`} onClose={close} footer={<><span className="spacer" /><Button variant="primary" disabled={!to || to.id === line.jobId || !(Number(qty) > 0) || Number(qty) > line.availableQty} onClick={save}>Move to job</Button></>}>
           <Facts items={[['Surplus', `${fmtNum(line.availableQty)} ${line.item.unit}`], ['Rack / shelf', <Place key="p" item={line.item} />], ['Supplier', line.item.supplierName]]} />

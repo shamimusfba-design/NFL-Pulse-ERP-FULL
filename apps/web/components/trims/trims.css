@@ -182,3 +182,4 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
   .ts-donut{grid-template-columns:minmax(0,1fr)}
   .ts-inline{flex-wrap:wrap}
 }
+.ts-start{display:flex;flex-wrap:wrap;gap:10px;padding:4px 0}

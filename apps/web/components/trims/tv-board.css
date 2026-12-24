@@ -100,3 +100,4 @@
   .trims-gate-pass-print .signatures{display:flex;justify-content:space-between;margin-top:22mm}
   .trims-gate-pass-print .signatures span{padding-top:4px;border-top:1px solid #000}
 }
+.ts .tv-board .tv-stale{padding:4px 12px;border-radius:var(--r-sm);background:var(--nos-balance);color:#fff;font-weight:var(--fw-semibold)}

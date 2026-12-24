@@ -1,137 +1,166 @@
 'use client';
-// Saves the Trims Store in this browser's IndexedDB. Every change is one read-change-write transaction, so two open
-// windows (the store desk and the TV) never overwrite each other, and each hears about the other's changes.
+// The one place the Trims Store is read and written. With the ERP server the data lives in the database: every screen
+// asks for what changed every few seconds, and a save that meets someone else's save is applied again on the new data.
+// Without a server (the online preview) the data stays in this browser.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { allocateJobs, defaultRacks, migrateV13Jobs, migrateV13Racks, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { api } from '../../lib/api';
+import type { StoreData } from '../../lib/trims-store';
+import { applyDelta, diffStore, type StoreDelta } from '../../lib/trims-sync';
+import { CHANNEL, firstData, transact } from './browserStore';
+import type { Update } from './shared';
 
-const DB = 'nfl-trims-store';
-const STORE = 'kv';
-const KEY = 'data';
-const CHANNEL = 'nfl-trims-store';
+const POLL_MS = 5000;
+/** Set once this browser has met the server, so that a server that is down is never mistaken for a preview without one. */
+const SERVER_SEEN = 'nfl-trims-server';
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-/** Runs `change` on the newest saved data and stores the result; without `change` it only reads. */
-async function transact(initial: StoreData | null, change?: (d: StoreData) => StoreData): Promise<StoreData | null> {
-  const db = await openDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, change ? 'readwrite' : 'readonly');
-      const store = tx.objectStore(STORE);
-      const read = store.get(KEY);
-      let result: StoreData | null = null;
-      let failure: unknown = null;
-      read.onsuccess = () => {
-        result = (read.result as StoreData | undefined) ?? initial;
-        if (!change || !result) return;
-        try {
-          const next = change(result);
-          if (next !== result) store.put(next, KEY);
-          result = next;
-        } catch (err) {
-          failure = err;
-          tx.abort();
-        }
-      };
-      tx.oncomplete = () => resolve(result);
-      tx.onabort = () => reject(failure ?? tx.error);
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-function readLocal<T>(key: string): T[] | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(key) || 'null');
-    return Array.isArray(v) && v.length > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-async function workbookData(): Promise<StoreData> {
-  const jobs = (await import('../../data/trims-consolidated-default.json')).default.jobs as TrimsJob[];
-  return { jobs, racks: defaultRacks(), gatePasses: [], movements: [] };
-}
-
-/** First start on this browser: data saved by the previous release, else the store's own workbook. */
-async function firstData(): Promise<StoreData> {
-  const base = await workbookData();
-  const oldRacks = readLocal<Parameters<typeof migrateV13Racks>[0][number]>('nfl_trims_racks_v13');
-  const oldJobs = readLocal<TrimsJob>('nfl_trims_checklists_v13');
-  const racks = oldRacks ? migrateV13Racks(oldRacks) : base.racks;
-  return { ...base, racks, jobs: oldJobs ? allocateJobs(migrateV13Jobs(oldJobs, base.jobs), racks) : base.jobs };
-}
+/** EMPTY: the database has no store yet. OFFLINE: the server does not answer. BROWSER_FULL: a preview browser that cannot store. */
+export type StoreState = 'LOADING' | 'READY' | 'EMPTY' | 'OFFLINE' | 'BROWSER_FULL';
 
 export interface TrimsStore {
   data: StoreData | null;
-  /** Set while changes cannot be stored in this browser. */
-  saveError: boolean;
-  /** Applies a change to the newest data. Resolves to false when it could not be saved. */
-  update: (change: (d: StoreData) => StoreData) => Promise<boolean>;
+  state: StoreState;
+  /** When the server last answered. */
+  staleSince: Date | null;
+  canWrite: boolean;
+  /** Applies a change to the newest data. Resolves to false when it was not saved; onError has then been told why. */
+  update: Update;
 }
 
-export function useTrimsStore(): TrimsStore {
-  const [data, setData] = useState<StoreData | null>(null);
-  const [saveError, setSaveError] = useState(false);
-  const initial = useRef<StoreData | null>(null);
-  const saves = useRef(0);
+interface Snapshot { revision: number; data: StoreData | null; canWrite: boolean }
+const NOTHING: StoreData = { jobs: [], racks: [], gatePasses: [], movements: [] };
+const statusOf = (err: unknown) => (err as { status?: number }).status;
+/** No answer from the server itself: the save may or may not have arrived. */
+const isLost = (err: unknown) => { const s = statusOf(err); return s === undefined || s === 502 || s === 503 || s === 504; };
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function useTrimsStore(onError: (message: string) => void): TrimsStore {
+  const [shown, setShown] = useState<Snapshot>({ revision: 0, data: null, canWrite: false });
+  const [state, setState] = useState<StoreState>('LOADING');
+  const [staleSince, setStaleSince] = useState<Date | null>(null);
+  const now = useRef<Snapshot>(shown);
+  const mode = useRef<'SERVER' | 'BROWSER' | null>(null);
+  const lastAnswer = useRef<Date | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const channel = useRef<BroadcastChannel | null>(null);
+  const report = useRef(onError);
+  useEffect(() => { report.current = onError; });
+
+  const show = useCallback((next: Snapshot) => { now.current = next; setShown(next); }, []);
+  const answered = useCallback(() => {
+    lastAnswer.current = new Date();
+    setState(now.current.data ? 'READY' : 'EMPTY');
+  }, []);
+  const lost = useCallback(() => { setStaleSince(lastAnswer.current); setState('OFFLINE'); }, []);
+
+  /** Takes in an answer that was worked out from `from`. An answer older than the screen is dropped. */
+  const take = useCallback((from: Snapshot, delta: StoreDelta) => {
+    const resets = delta.full && from === now.current;
+    if (delta.revision < now.current.revision && !resets) return;
+    if (delta.revision !== now.current.revision || delta.canWrite !== now.current.canWrite || resets) {
+      const unchanged = delta.revision === from.revision && !delta.full;
+      show({ revision: delta.revision, canWrite: delta.canWrite, data: delta.revision === 0 ? null : unchanged ? from.data : applyDelta(from.data, delta) });
+    }
+    answered();
+  }, [answered, show]);
+
+  const pull = useCallback(async () => {
+    const from = now.current;
+    const delta = (await api(`/trims/changes?since=${from.revision}`)) as StoreDelta;
+    if (!Number.isInteger(delta?.revision)) throw Object.assign(new Error('No Trims Store on this server'), { status: 404 });
+    mode.current = 'SERVER';
+    localStorage.setItem(SERVER_SEEN, '1');
+    take(from, delta);
+  }, [take]);
+
+  const loadBrowser = useCallback(async () => {
+    try {
+      const data = (await transact(null)) ?? (await firstData());
+      show({ revision: 0, canWrite: true, data });
+      setState('READY');
+    } catch {
+      show({ revision: 0, canWrite: true, data: now.current.data ?? (await firstData().catch(() => null)) });
+      setState('BROWSER_FULL');
+    }
+  }, [show]);
 
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      try {
-        const before = saves.current;
-        const saved = await transact(null);
-        if (saves.current !== before) return void load(); // a save finished meanwhile; this read may be older
-        // Also kept as the starting point should the saved data be cleared while this window is open.
-        initial.current = saved ?? initial.current ?? (await firstData());
-        if (alive) setData(initial.current);
-      } catch {
-        if (!alive) return;
-        setSaveError(true);
-        initial.current ??= await firstData().catch(() => null);
-        setData((d) => d ?? initial.current);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      clearTimeout(timer);
+      if (!alive) return;
+      if (!document.hidden || mode.current === null) {
+        try {
+          await pull();
+        } catch (err) {
+          if (!alive) return;
+          if (mode.current === null && statusOf(err) === 404 && !localStorage.getItem(SERVER_SEEN)) {
+            mode.current = 'BROWSER';
+            void navigator.storage?.persist?.().catch(() => undefined);
+            channel.current = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
+            if (channel.current) channel.current.onmessage = () => void loadBrowser();
+            return void loadBrowser();
+          }
+          lost();
+        }
       }
+      if (alive) { clearTimeout(timer); timer = setTimeout(tick, POLL_MS); }
     };
-    void load();
-    // Ask the browser not to clear the store's data when the disk runs low.
-    void navigator.storage?.persist?.().catch(() => undefined);
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel.current = new BroadcastChannel(CHANNEL);
-      channel.current.onmessage = () => void load();
-    }
+    void tick();
+    const wake = () => { if (!document.hidden && mode.current !== 'BROWSER') void tick(); };
+    document.addEventListener('visibilitychange', wake);
     return () => {
       alive = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
       channel.current?.close();
     };
-  }, []);
+  }, [pull, lost, loadBrowser]);
 
-  const update = useCallback(async (change: (d: StoreData) => StoreData) => {
+  const saveToServer = useCallback<Update>(async (change, kind = 'CHANGE') => {
     try {
-      const next = await transact(initial.current ?? (await firstData()), change);
+      for (let attempt = 0; ; attempt++) {
+        const from = now.current;
+        const diff = diffStore(from.data ?? NOTHING, change(from.data ?? NOTHING), kind);
+        if (!diff) return true;
+        const body = JSON.stringify({ ...diff, base: from.revision, clientRef: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}` });
+        const send = () => api('/trims/changes', { method: 'POST', body }) as Promise<StoreDelta>;
+        try {
+          // Sent again with the same reference when the answer got lost: the server stores it once.
+          take(from, await send().catch(async (err) => { if (!isLost(err)) throw err; await wait(800); return send(); }));
+          return true;
+        } catch (err) {
+          if (statusOf(err) !== 409 || attempt >= 5) throw err;
+          await wait(100 + Math.random() * 400);
+          await pull();
+        }
+      }
+    } catch (err) {
+      if (isLost(err)) { lost(); report.current('Server not connected. Not saved.'); } else report.current((err as Error).message);
+      return false;
+    }
+  }, [lost, pull, take]);
+
+  const saveToBrowser = useCallback<Update>(async (change) => {
+    try {
+      const next = await transact(now.current.data ?? (await firstData()), change);
       if (!next) throw new Error('No store data to change');
-      saves.current++;
-      initial.current = next;
-      setSaveError(false);
-      setData(next);
+      show({ revision: 0, canWrite: true, data: next });
+      setState('READY');
       channel.current?.postMessage('changed');
       return true;
     } catch {
-      setSaveError(true);
+      setState('BROWSER_FULL');
       return false;
     }
-  }, []);
+  }, [show]);
 
-  return { data, saveError, update };
+  /** One save at a time, so the second starts from what the first left. */
+  const update = useCallback<Update>((change, kind) => {
+    const run = queue.current.then(() => (mode.current === 'BROWSER' ? saveToBrowser(change, kind) : saveToServer(change, kind)));
+    queue.current = run;
+    return run;
+  }, [saveToBrowser, saveToServer]);
+
+  return { data: shown.data, state, staleSince, canWrite: shown.canWrite, update };
 }

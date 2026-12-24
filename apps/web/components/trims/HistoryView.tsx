@@ -27,6 +27,7 @@ export default function HistoryView({ data, jobs, openJob }: ViewProps) {
     { key: 'ref', header: 'Challan / gate pass', width: 210 },
     { key: 'party', header: 'From / to', width: 180 },
     { key: 'note', header: 'Reason', width: 180 },
+    { key: 'by', header: 'Entered by', width: 140 },
   ], []);
   return <DataGrid columns={columns} rows={rows} rowKey={(m) => m.id} onRowClick={(m) => { const j = data.jobs.find((x) => x.jobNo === m.jobNo && x.buyer === m.buyer); if (j) openJob(j.id); }} storageKey="trims-history" exportName="trims-history" emptyText="No stock movements yet" />;
 }

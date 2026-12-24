@@ -11,6 +11,7 @@ interface Props {
   data: StoreData;
   today: string;
   update: ViewProps['update'];
+  canWrite: boolean;
   notify: ViewProps['notify'];
   onClose: () => void;
   onEdit: () => void;
@@ -19,7 +20,7 @@ interface Props {
   onItem: (item: TrimsItem) => void;
 }
 
-export default function JobPanel({ job, data, today, update, notify, onClose, onEdit, onReceive, onIssue, onItem }: Props) {
+export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem }: Props) {
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
   const waiting = job.checklistStatus !== 'ACCEPTED';
@@ -41,7 +42,7 @@ export default function JobPanel({ job, data, today, update, notify, onClose, on
       title={`Job ${job.jobNo}`}
       subtitle={`${job.buyer} · ${job.styleNo}`}
       onClose={onClose}
-      footer={
+      footer={canWrite &&
         <>
           {untouched && <Button variant="quiet" onClick={() => setAsking('delete')}>Delete</Button>}
           <span className="spacer" />

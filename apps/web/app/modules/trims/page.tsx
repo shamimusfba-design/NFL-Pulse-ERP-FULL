@@ -17,6 +17,7 @@ import ReceiveView from '../../../components/trims/ReceiveView';
 import ReuseView from '../../../components/trims/ReuseView';
 import StockView from '../../../components/trims/StockView';
 import TrimsTvBoard from '../../../components/trims/TrimsTvBoard';
+import StartStore from '../../../components/trims/StartStore';
 import { useTrimsStore } from '../../../components/trims/useTrimsStore';
 import { fmtNum } from '../../../lib/format';
 import { buildShelfContents, findJob, localDay, matchesSearch, personName } from '../../../lib/trims-store';
@@ -48,8 +49,8 @@ export default function TrimsStorePage() {
 }
 
 function TrimsStoreScreen() {
-  const { data, saveError, update } = useTrimsStore();
   const toast = useToast();
+  const { data, state, staleSince, canWrite, update } = useTrimsStore((message) => toast.show(message, 'err'));
   const [tab, setTab] = useState<Tab>('DASHBOARD');
   const [search, setSearch] = useState('');
   const [buyer, setBuyer] = useState('');
@@ -84,12 +85,14 @@ function TrimsStoreScreen() {
   const merchandisers = useMemo(() => [...new Set([...(all ?? []).map((j) => personName(j.merchandiser) || 'Not given'), merchandiser])].filter(Boolean).sort(), [all, merchandiser]);
   const contents = useMemo(() => buildShelfContents(all ?? []), [all]);
 
-  if (!data && saveError) return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The store data could not be loaded.</Alert>;
+  if (state === 'EMPTY') return <StartStore canWrite={canWrite} update={update} />;
+  if (!data && state === 'OFFLINE') return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The ERP server is not connected.</Alert>;
+  if (!data && state === 'BROWSER_FULL') return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The store data could not be loaded.</Alert>;
   if (!data) return <SkeletonTable rows={10} cols={6} />;
 
   const openJob = (jobId: string) => setPanel({ kind: 'job', jobId });
   const openItem = (jobId: string, itemId: string) => setPanel({ kind: 'item', jobId, itemId });
-  const view = { data, jobs, today, update, openJob, notify: toast.show };
+  const view = { data, jobs, today, update, canWrite, openJob, notify: toast.show };
   const job = panel && 'jobId' in panel ? data.jobs.find((j) => j.id === panel.jobId) ?? null : null;
   const item = panel?.kind === 'item' ? job?.items.find((it) => it.id === panel.itemId) : undefined;
   const filtered = Boolean(search || buyer || merchandiser);
@@ -114,11 +117,12 @@ function TrimsStoreScreen() {
   return (
     <div className="ts" data-nos>
       <nav className="ts-tabs" aria-label="Trims Store">
-        {TABS.map(({ key, label, Icon }) => (
+        {TABS.filter((t) => canWrite || (t.key !== 'RECEIVE' && t.key !== 'ISSUE')).map(({ key, label, Icon }) => (
           <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}</button>
         ))}
       </nav>
-      {saveError && <Alert tone="danger" action={<Button size="sm" onClick={backup}>Download data</Button>}>Not saved. This browser cannot store the data.</Alert>}
+      {state === 'OFFLINE' && tab !== 'TV' && <Alert tone="danger">Server not connected. Data of {staleSince?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Nothing can be saved now.</Alert>}
+      {state === 'BROWSER_FULL' && <Alert tone="danger" action={<Button size="sm" onClick={backup}>Download data</Button>}>Not saved. This browser cannot store the data.</Alert>}
       {tab !== 'TV' && !(tab === 'RECEIVE' && receiveJob) && !(tab === 'ISSUE' && issueJob) && (
         <div className="ts-bar">
           <label className="ts-search"><Search size={16} aria-hidden /><input type="text" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') openFound(); }} placeholder="Job, buyer, style, item, supplier" aria-label="Search the store" />{search && <button type="button" className="ts-link" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</label>
@@ -133,18 +137,18 @@ function TrimsStoreScreen() {
 
       {tab === 'DASHBOARD' && <Dashboard {...view} showJobs={showJobs} showTab={go} setBuyer={setBuyer} setMerchandiser={setMerchandiser} />}
       {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
-      {tab === 'RECEIVE' && <ReceiveView {...view} jobId={receiveJob} setJobId={setReceiveJob} />}
+      {tab === 'RECEIVE' && canWrite && <ReceiveView {...view} jobId={receiveJob} setJobId={setReceiveJob} />}
       {tab === 'STOCK' && <StockView {...view} openItem={openItem} />}
-      {tab === 'ISSUE' && <IssueView {...view} jobId={issueJob} setJobId={setIssueJob} />}
+      {tab === 'ISSUE' && canWrite && <IssueView {...view} jobId={issueJob} setJobId={setIssueJob} />}
       {tab === 'LOCATION' && <LocationView {...view} openItem={openItem} />}
       {tab === 'REUSE' && <ReuseView {...view} />}
       {tab === 'HISTORY' && <HistoryView {...view} />}
-      {tab === 'TV' && <TrimsTvBoard jobs={data.jobs} racks={data.racks} contents={contents} gatePasses={data.gatePasses} />}
+      {tab === 'TV' && <TrimsTvBoard jobs={data.jobs} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
 
       {panel?.kind === 'job' && job && (
-        <JobPanel key={job.id} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onReceive={() => { setReceiveJob(job.id); go('RECEIVE'); }} onIssue={() => { setIssueJob(job.id); go('ISSUE'); }} onItem={(it) => openItem(job.id, it.id)} />
+        <JobPanel key={job.id} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onReceive={() => { setReceiveJob(job.id); go('RECEIVE'); }} onIssue={() => { setIssueJob(job.id); go('ISSUE'); }} onItem={(it) => openItem(job.id, it.id)} />
       )}
-      {panel?.kind === 'item' && job && item && <ItemPanel key={item.id} job={job} item={item} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onJob={() => openJob(job.id)} />}
+      {panel?.kind === 'item' && job && item && <ItemPanel key={item.id} job={job} item={item} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onJob={() => openJob(job.id)} />}
       {panel?.kind === 'edit' && <JobEditor key={panel.jobId ?? 'new'} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onSaved={openJob} />}
       {panel?.kind === 'import' && <ImportPanel data={data} update={update} notify={toast.show} onClose={() => setPanel(null)} />}
     </div>

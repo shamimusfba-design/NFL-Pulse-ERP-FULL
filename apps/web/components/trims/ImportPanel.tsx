@@ -39,12 +39,15 @@ export default function ImportPanel({ data, update, notify, onClose }: { data: S
   };
   const save = async () => {
     if (backup) {
-      if (await update(() => backup.data)) { notify('Backup restored'); onClose(); }
+      setBusy(true);
+      const restored = await update(() => backup.data, 'RESTORE');
+      setBusy(false);
+      if (restored) { notify('Backup restored'); onClose(); }
       return;
     }
     if (!state) return;
     setBusy(true);
-    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks) }));
+    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks) }), 'IMPORT');
     setBusy(false);
     if (ok) { notify(`${fmtNum(state.result.jobs.length)} jobs imported`); onClose(); }
   };

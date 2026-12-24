@@ -24,7 +24,7 @@ function Lines({ lines, onItem }: { lines: ShelfLine[]; onItem: OpenItem }) {
   );
 }
 
-export default function LocationView({ data, jobs, update, notify, openItem }: ViewProps & { openItem: OpenItem }) {
+export default function LocationView({ data, jobs, update, canWrite, notify, openItem }: ViewProps & { openItem: OpenItem }) {
   const [rackId, setRackId] = useState<string | null>(null);
   const [noPlace, setNoPlace] = useState(false);
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
@@ -72,7 +72,7 @@ export default function LocationView({ data, jobs, update, notify, openItem }: V
         </section>
       ))}
       {noPlace && <SidePanel title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><Lines lines={unplaced} onItem={openItem} /></SidePanel>}
-      {rack && <RackPanel key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (edit) => {
+      {rack && <RackPanel canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onItem={openItem} onSave={async (edit) => {
         const ok = await update((d) => {
           const racks = d.racks.map((r) => (r.rackId === rack.rackId ? editRack(r, edit) : r));
           return { ...d, racks, jobs: allocateJobs(d.jobs, racks) };
@@ -84,7 +84,7 @@ export default function LocationView({ data, jobs, update, notify, openItem }: V
   );
 }
 
-function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (edit: RackEdit) => Promise<boolean> }) {
+function RackPanel({ rack, contents, buyers, onClose, onItem, onSave, canWrite }: { canWrite: boolean; rack: StoreRack; contents: ReturnType<typeof buildShelfContents>; buyers: string[]; onClose: () => void; onItem: OpenItem; onSave: (edit: RackEdit) => Promise<boolean> }) {
   const [edit, setEdit] = useState<{ buyer: string; plans: string[]; was: StoreRack } | null>(null);
   const save = async () => {
     if (!edit) return;
@@ -101,7 +101,7 @@ function RackPanel({ rack, contents, buyers, onClose, onItem, onSave }: { rack: 
       title={rack.rackId}
       subtitle={rack.dedicatedBuyer}
       onClose={onClose}
-      footer={<><span className="spacer" />{edit ? <><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : <Button onClick={() => setEdit({ was: rack, buyer: rack.dedicatedBuyer, plans: rack.shelves.map((s) => s.plannedItems.join(', ')) })}>Edit plan</Button>}</>}
+      footer={<><span className="spacer" />{edit ? <><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></> : canWrite && <Button onClick={() => setEdit({ was: rack, buyer: rack.dedicatedBuyer, plans: rack.shelves.map((s) => s.plannedItems.join(', ')) })}>Edit plan</Button>}</>}
     >
       {edit && <label className="ts-field"><span>Buyer</span><input type="text" list="ts-rack-buyers" value={edit.buyer} onChange={(e) => setEdit({ ...edit, buyer: e.target.value })} /><datalist id="ts-rack-buyers">{buyers.map((b) => <option key={b} value={b} />)}</datalist></label>}
       {rack.shelves.map((s, i) => {

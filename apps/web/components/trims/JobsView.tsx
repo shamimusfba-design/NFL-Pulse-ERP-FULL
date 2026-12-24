@@ -39,7 +39,7 @@ interface Props extends ViewProps {
   importFile: () => void;
 }
 
-export default function JobsView({ jobs, today, update, openJob, notify, preset, setPreset, newJob, importFile }: Props) {
+export default function JobsView({ jobs, today, update, canWrite, openJob, notify, preset, setPreset, newJob, importFile }: Props) {
   const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
   const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
@@ -75,8 +75,8 @@ export default function JobsView({ jobs, today, update, openJob, notify, preset,
             <button key={p.key} type="button" className={preset === p.key ? 'is-on' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
           ))}
         </div>
-        <Button onClick={importFile}><Upload size={15} />Import Excel</Button>
-        <Button variant="primary" onClick={newJob}><Plus size={15} />New job</Button>
+        {canWrite && <Button onClick={importFile}><Upload size={15} />Import Excel</Button>}
+        {canWrite && <Button variant="primary" onClick={newJob}><Plus size={15} />New job</Button>}
       </div>
       <DataGrid
         columns={columns}
@@ -84,7 +84,7 @@ export default function JobsView({ jobs, today, update, openJob, notify, preset,
         rowKey={(j) => j.id}
         frozenColumns={1}
         onRowClick={(j) => openJob(j.id)}
-        selectable
+        selectable={canWrite}
         bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}
         storageKey="trims-jobs"
         exportName="trims-jobs"
