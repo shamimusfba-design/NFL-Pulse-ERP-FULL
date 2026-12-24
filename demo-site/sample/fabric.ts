@@ -51,7 +51,9 @@ export async function dyeingAndStores({ prisma, jobs, api }: Ctx) {
   const old = Array.from({ length: 24 }, (_, i) => ({ b: jobs[i].buyer, j: `${jobs[i].jobNo.split(' ')[0]} ${880001 + i}`, c: jobs[i].colors[0].color, f: pick(FABRICS, i), gsm: 150 + (i % 4) * 30, dia: `${64 + (i % 4) * 2}"`, kg: 40 + Math.round(rnd(i, 77) * 400) }));
   const advance = old.map((o, i) => ({ t: pick(['Advance', 'Useable excess', 'Not useable'], i), b: o.b, j: o.j, c: o.c, ft: o.f, gsm: String(o.gsm), dia: o.dia, q: o.kg, rd: day(-60 - i), kc: 'NFL' }));
   const leftover = old.map((o, i) => ({ src: 'Demo stock', b: o.b, j: o.j, st: jobs[i].styleNo, f: o.f, comp: '100% Cotton', gsm: String(o.gsm), dia: o.dia, c: o.c, body: o.kg, loc: 'F.ST', rack: `${1 + (i % 9)}.${1 + (i % 4)}`, ex: o.kg }));
-  const lines = (desk: string, kind: string, list: any[]) => list.map((data, sourceRow) => ({ desk, kind, sourceRow, data }));
+  // Orders released above already opened lines in the stores: the sample rows go after them.
+  const used = await prisma.storeLine.groupBy({ by: ['desk', 'kind'], _max: { sourceRow: true } });
+  const lines = (desk: string, kind: string, list: any[]) => { const from = (used.find((u: any) => u.desk === desk && u.kind === kind)?._max.sourceRow ?? -1) + 1; return list.map((data, k) => ({ desk, kind, sourceRow: from + k, data })); };
   await prisma.storeLine.createMany({ data: [...lines('GREIGE', 'G', greige), ...lines('GREIGE', 'A', advance), ...lines('FINISHED', 'F', store), ...lines('FINISHED', 'R', leftover)] });
   const { fabType, fabConstruction } = require('../../apps/api/src/reuse/reuse.rules');
   await prisma.reuseStock.createMany({ data: old.map((o, i) => ({ store: i % 2 ? 'FINISHED' : 'GREIGE', source: i % 2 ? 'LEFT_AFTER_CUTTING' : 'LEFT_AFTER_DYEING', buyer: o.b, jobNo: o.j, fabric: o.f, fabricType: fabType(o.f), construction: fabConstruction(o.f), composition: '100% Cotton', gsm: o.gsm, dia: o.dia, colour: o.c, kg: o.kg, location: 'F.ST' })) });
