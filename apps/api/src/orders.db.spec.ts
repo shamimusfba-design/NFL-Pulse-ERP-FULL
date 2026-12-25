@@ -8,6 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { OrdersController } from './orders';
+import { CadController } from './cad';
 import { BulkMerchController } from './merch/bulk-merch.controller';
 
 const RUN = !!process.env.ORDERS_DB_TEST, opt = { skip: !RUN, timeout: 60000 };
@@ -40,6 +41,18 @@ test('an order is saved only when it is complete, and its PO and file only once'
   assert.equal(order.jobNo.split(' ').at(-1), String(top)); assert.equal(order.merchandiserId, U.merch.id); assert.equal(order.source, 'IMPORT'); assert.equal(order.totalQty, 300);
   await rejects(c.create({ buyerId: buyer.id, styles: [sheet()] }, as('merch')), /already in job/);
   await rejects(c.create({ buyerId: buyer.id, source: { fileName: 'po.pdf', fileSha256: tag }, styles: [sheet({ styleNo: `T${tag}` })] }, as('merch')), /This file is already job/);
+});
+test('fabric, labels and destinations of the buyer sheet are kept; they follow a changed PO', opt, async () => {
+  const deliveries = [{ lineNo: 1, destination: 'WHS Germany', qty: 60, ccd: later(60), pack: 'MIX 10', polybag: false, boxes: 6, perBox: 10, cells: [row('Red', 'M', 60)] }, { lineNo: 2, destination: 'E-COM', qty: 40, ccd: later(75) }];
+  const s = (await c.create({ buyerId: buyer.id, source: { fileName: 'sheet.pdf' }, styles: [sheet({ styleNo: `D${tag}`, quantity: 100, metadata: { sheet: { fabrics: [{ part: 'Shell', gsm: 210 }], trims: [{ name: 'Main Label' }] } }, pos: [{ poNumber: `D${tag}`, totalQty: 100, ccd: later(60), deliveries }] })] }, as('merch'))).order.styles[0];
+  const read = async () => (await bulk.detail(s.id, as('merch'))).style, day = (d: any) => new Date(d).toISOString().slice(0, 10);
+  let x = await read(); assert.equal(x.sourceMetadata.sheet.fabrics[0].gsm, 210);
+  assert.equal((await new CadController(db).job(s.id, as('cad'))).sheetFabrics[0].gsm, 210, 'CAD starts with the cloth of the sheet');
+  assert.deepEqual(x.purchaseOrders[0].deliveries.map((d: any) => [d.destination, d.qty, day(d.ccd), d.boxes, d.polybag]), [['WHS Germany', 60, later(60), 6, false], ['E-COM', 40, later(75), null, null]]);
+  const po = { id: x.purchaseOrders[0].id, poNumber: `D${tag}`, totalQty: 100, ccd: later(65) };
+  await c.savePos(s.id, { pos: [po], reason: 'New date' }, as('merch')); x = await read();
+  assert.deepEqual(x.purchaseOrders[0].deliveries.map((d: any) => day(d.ccd)), [later(65), later(75)], 'the destination with the old date moves along');
+  await c.savePos(s.id, { pos: [{ ...po, totalQty: 90 }], reason: 'Less' }, as('merch')); assert.equal((await read()).purchaseOrders[0].deliveries.length, 0, 'the old split is wrong now');
 });
 test('the running number starts after the imported jobs, and a repeat takes a free lot', opt, async () => {
   const f = await db.factory.findUnique({ where: { code: 'NFL' } }), top = (await c.jobSequence()).lastJobNo, base = String(Math.max(top, 40000) + 5);

@@ -3,6 +3,7 @@ import { Ruler, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { CadPart, CadState, Colour, EMPTY, grossOf, isUsed, kgOf, Line, netOf, toLine, toPart } from '../../lib/cad';
+import { cadLines, SheetFabric } from '../../lib/po-sheet';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { sum } from '../../lib/yarn';
@@ -14,7 +15,7 @@ import { Alert, Button } from '../ui';
 import './cad.css';
 
 type Version = { version: number; qty: number; kgDz: number; finishKg: number; parts: CadPart[]; reason: string | null; remarks: string | null; by: string | null; at: string };
-type Job = { can: boolean; canFile: boolean; orderId: string; imageUrl: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; shipDate: string | null; state: CadState; note: string | null; colours: Colour[]; parts: CadPart[]; remarks: string; finishKg: number | null; sheet: string | null; sheetKg: number | null; files: JobFile[]; versions: Version[]; like: { styleId: string; jobNo: string; buyer: string; styleNo: string; parts: CadPart[] }[] };
+type Job = { can: boolean; canFile: boolean; orderId: string; imageUrl: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; shipDate: string | null; state: CadState; note: string | null; colours: Colour[]; parts: CadPart[]; /** fabrics that the buyer's PO sheet names */ sheetFabrics?: SheetFabric[]; remarks: string; finishKg: number | null; sheet: string | null; sheetKg: number | null; files: JobFile[]; versions: Version[]; like: { styleId: string; jobNo: string; buyer: string; styleNo: string; parts: CadPart[] }[] };
 const PARTS = ['Body', 'Sleeve', 'Neck rib', 'Neck tape', 'Cuff', 'Waistband', 'Bottom rib', 'Pocket', 'Hood', 'Contrast', 'Lining'], KINDS: [string, string][] = [['MARKER', 'Marker'], ['PATTERN', 'Pattern'], ['MEASUREMENT', 'Measurement sheet'], ['OTHER', 'Other']];
 const d2 = (v: number) => (v ? fmtNum(v, 3) : '');
 
@@ -24,7 +25,7 @@ export function CadPanel({ styleId, fabrics = [], onClose, onSaved }: { styleId:
   const load = useCallback(async (keep = false) => {
     try {
       const x: Job = await api(`/cad/jobs/${styleId}`); if (!Array.isArray(x?.versions)) throw new Error('The ERP server is not connected'); setJ(x); setError(''); if (keep) return;
-      const l = x.parts.length ? x.parts.map((p) => toLine(p, x.colours)) : [{ ...EMPTY, part: 'Body' }]; setLines(l); setRemarks(x.remarks); setFirst(JSON.stringify(l.map(toPart)));
+      const from = x.parts.length ? x.parts : cadLines(x.sheetFabrics), l = from.length ? from.map((p) => toLine(p, x.colours)) : [{ ...EMPTY, part: 'Body' }]; setLines(l); setRemarks(x.remarks); setFirst(JSON.stringify(l.map(toPart)));
     } catch (e: any) { setError(e.message); }
   }, [styleId]);
   useEffect(() => { load(); }, [load]);
@@ -34,7 +35,7 @@ export function CadPanel({ styleId, fabrics = [], onClose, onSaved }: { styleId:
   const copy = (id: string) => { const from = id.startsWith('v') ? j.versions.find((v) => `v${v.version}` === id)?.parts : j.like.find((x) => x.styleId === id)?.parts; if (from) setLines(from.map((p) => toLine(p, j.colours))); };
   const sources: [string, string][] = [...j.versions.slice(1).map((v) => [`v${v.version}`, `Version ${v.version}, ${fmtDate(v.at)}`] as [string, string]), ...j.like.map((x) => [x.styleId, `${displayJobNo(x.jobNo, x.buyer)} · ${x.styleNo}`] as [string, string])];
   const save = async () => { const r = await post(`/cad/jobs/${styleId}`, { parts: used.map(toPart), remarks, ...(done && changed ? { reason } : {}) }, 'PUT'); onSaved(`${displayJobNo(j.jobNo, j.buyer)}: ${fmtNum(r.finishKg)} kg confirmed${r.sheetOutdated ? '. The fabric order sheet has the old kg' : ''}`); };
-  const head: [string, React.ReactNode][] = [['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.map((c) => `${c.colour} ${fmtNum(c.qty)}`).join(', ')]];
+  const head: [string, React.ReactNode][] = [['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.map((c) => `${c.colour} ${fmtNum(c.qty)}`).join(', ')], ['PO sheet', j.sheetFabrics?.map((f) => f.note).filter(Boolean).join(', ')]];
   return (
     <SidePanel title={`${displayJobNo(j.jobNo, j.buyer)} · ${j.styleNo}`} onClose={onClose} onSave={j.can ? save : undefined} saveLabel={j.state === 'RECHECK' && !changed ? 'Still right' : 'Confirm'} disabled={!used.length || (done && changed && !reason.trim())}
       extra={done ? <Button type="button" onClick={() => window.open(`/print/fabric-order-sheet/${j.orderId}`, '_blank')}>Print</Button> : null}>

@@ -28,6 +28,15 @@ test('one PO has the colours of the style; several POs add up to it', () => {
   assert.deepEqual(cleanOrder([s])[0].breakdowns.map((r) => [r.color, r.qty]), [['Red', 150], ['Blue', 150]]);
   assert.deepEqual(sumBreakdowns([{ breakdowns: [cell('Red', 'M', 1)] }, {}]), []);
 });
+test('the destinations of a PO add up to it, or the order is not saved', () => {
+  const one = (deliveries: any[]) => cleanOrder([style({ quantity: 100, pos: [{ poNumber: 'P1', totalQty: 100, ccd: '2027-01-10', deliveries }] })])[0].pos[0].deliveries;
+  const d = { lineNo: 7, destination: ' WHS  Germany ', qty: 60, ccd: '2027-01-10', cells: [{ color: 'Red', size: 'M', qty: 60 }] };
+  assert.deepEqual(one([d, { lineNo: 9, destination: 'E-COM', qty: 40 }])!.map((x) => [x.lineNo, x.destination, x.qty, x.ccd]), [[1, 'WHS Germany', 60, '2027-01-10'], [2, 'E-COM', 40, undefined]]);
+  assert.throws(() => one([d]), /destinations have 60 pcs, the PO has 100/);
+  assert.throws(() => one([d, { destination: '', qty: 40 }]), /destination 2/);
+  assert.throws(() => one([d, { destination: 'X', qty: 40, ccd: '2027-02-31' }]), /enter a date/);
+  assert.throws(() => one([{ ...d, cells: [{ color: 'Red', size: 'M', qty: 50 }] }, { destination: 'X', qty: 40 }]), /colour and size/);
+});
 test('changes of POs are listed; lots and foreign ids are protected', () => {
   const now = [{ id: 'a', poNumber: 'P1', totalQty: 100, ccd: '2027-01-10', allocated: 40 }, { id: 'b', poNumber: 'P2', totalQty: 200, ccd: '2027-01-20', allocated: 0 }];
   const a = { id: 'a', poNumber: 'P1', totalQty: 100, ccd: '2027-01-10' };

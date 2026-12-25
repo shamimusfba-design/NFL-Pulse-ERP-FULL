@@ -312,8 +312,30 @@ model PurchaseOrder {
   sourceMetadata Json?
   style          Style                    @relation(fields: [styleId], references: [id], onDelete: Cascade)
   breakdowns     PurchaseOrderBreakdown[]
+  deliveries     PurchaseOrderDelivery[]
   lotAllocations ProductionLotAllocation[]
   @@unique([styleId, poNumber])
+}
+
+/// One destination line of a PO. The lines add up to the PO; the CCD of the PO is the earliest of them.
+model PurchaseOrderDelivery {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  lineNo          Int
+  destination     String
+  qty             Int
+  ccd             DateTime?
+  cancelDate      DateTime?
+  port            String?
+  transport       String?
+  terms           String?
+  pack            String?
+  polybag         Boolean?
+  boxes           Int?
+  perBox          Int?
+  cells           Json?
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  @@unique([purchaseOrderId, lineNo])
 }
 
 model PurchaseOrderBreakdown {

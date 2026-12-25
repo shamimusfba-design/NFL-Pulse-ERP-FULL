@@ -10,6 +10,7 @@ import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
+import { hasSheet, PoSheetView, SheetPo } from './PoSheet';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
@@ -17,6 +18,14 @@ type Draft = { type: 'NEW' | 'REPEAT'; buyerId: string; merchandiserId: string; 
 type Base = { base: string; buyer: string; nextLot: string };
 const EMPTY = (): Draft => ({ type: 'NEW', buyerId: '', merchandiserId: '', base: '', lot: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || ''); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
+
+/** What the file says and the form has no box for. It is saved with the order. */
+function FromFile({ s }: { s: StyleForm }) {
+  const sheet = s.more?.metadata?.sheet, pos: SheetPo[] = s.pos.map((p, i) => { const off = Boolean(p.more?.deliveries && p.more.fileQty !== N(p.qty)); return { key: p.key, poNumber: p.poNumber || `PO ${i + 1}`, qty: N(p.qty), sheet: p.more?.metadata?.sheet, off, deliveries: off ? [] : p.more?.deliveries }; });
+  if (!hasSheet(sheet, pos)) return null;
+  const n = (k: number, one: string, more: string) => (k ? `${k} ${k === 1 ? one : more}` : ''), said = [n(sheet?.fabrics?.length || 0, 'fabric', 'fabrics'), n(sheet?.trims?.length || 0, 'label or trim', 'labels and trims'), n(pos.reduce((a, p) => a + (p.deliveries?.length || 0), 0), 'destination line', 'destination lines')].filter(Boolean).join(', ');
+  return <details className="oe-sheet"><summary>Also in the file{said && `: ${said}`}</summary><PoSheetView sheet={sheet} pos={pos} /></details>;
+}
 
 export default function OrderEntry() { return <Shell title="Order Entry"><Page /></Shell>; }
 function Page() {
@@ -95,6 +104,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
             {many && s.perPo ? s.pos.map((p, k) => <details key={p.key} className="oe-po" open={s.pos.length < 4 || undefined}><summary><b>{p.poNumber || `PO ${k + 1}`}</b> {fmtNum(N(p.qty))} pcs</summary><SizeTable cells={p.cells} of={N(p.qty)} onChange={(cells) => style(i, { pos: s.pos.map((x, j) => (j === k ? { ...x, cells } : x)) })} /></details>) : <SizeTable cells={s.cells} of={total} onChange={(cells) => style(i, { cells })} />}
           </section>
         </div>
+        <FromFile s={s} />
       </Card>; })}
       <div><Button type="button" onClick={() => set({ styles: [...d.styles, newStyle()] })}>+ Style</Button></div>
       {error && <Alert tone="danger">{error}</Alert>}
