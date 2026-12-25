@@ -34,7 +34,7 @@ Local endpoints:
 - API health: http://localhost:4000/api/health
 
 Development admin:
-- `admin@nfl.local`
+- `admin@nflbd.com`
 - `ChangeMe123!`
 
 ## Full consolidated update
