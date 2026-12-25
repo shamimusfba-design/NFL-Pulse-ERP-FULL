@@ -150,6 +150,9 @@ Every figure comes from the hourly sewing entries, the day's people and the SMV.
 - **Lost minutes** = minutes stopped × people waiting. The machine breakdown list of the NPT workbook is detail and is not added again.
 - **Changeover** = last piece of the job before to the first good piece, against the standard for the SMV. A line that starts another job is listed under "To enter" by itself.
 - **Bulletin**: a saved draft is not used for planning; a release raises the revision. An SMV that came with an imported job stays "Not confirmed" until IE releases it.
+- **Bulletin from Excel** (one file per job): every process comes with code, machine, SMV and people. Machine rows count as operators, the manual table as helpers, IR, QI and H/W rows as finishing people. It is released at once and ends the IE work of the job; sent again it is the next revision. It goes to the style that merchandising has and changes neither quantity, buyer nor line. A set (Top and Bottom sheets) is added up; of other sheets of one job the revised one is used, else the newest, and the page names the others. A file whose name and sheet say different jobs is not saved.
+- **SMV Data Bank**: one row per code. Hand work codes start with H, finishing codes with F, because the factory's three lists use the same numbers. "SMV in bulletins" is the average of the released bulletins with that code. An Excel sent again changes the codes in it; the others stay.
+- *Assumed*: O/L in a bulletin is a 4-thread overlock in the machine list; day target of an imported bulletin is for 8 hours unless the bulletin already had other hours.
 - **KPI**: a typed value wins, then the factory's 2026 KPI sheet, then the ERP's own value (dotted line).
 - A wrong stoppage or changeover is cancelled with a reason, not deleted. The same Excel sent again replaces its own rows; typed rows stay.
 
@@ -159,6 +162,7 @@ Assumed, not confirmed by the factory: operators, helpers and finishing people a
 |---|---|---|
 | Lines, targets, stoppages, changeovers, KPI values | `/ie-floor/*` | `src/ie/floor.controller.ts` |
 | Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
+| SMV data bank | `/ie-smv-bank` | `src/ie/smv-bank.controller.ts`, `src/ie/bulletin.sheet.ts` |
 | Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
 | Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |
 

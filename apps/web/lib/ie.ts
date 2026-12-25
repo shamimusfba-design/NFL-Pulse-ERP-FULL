@@ -97,7 +97,16 @@ export function planTarget(p: { smv: number; people: number; efficiency: number;
 export const standardFor = (smv: number | null, rules: Rule[]) => (smv ? [...rules].sort((a, b) => a.minSmv - b.minSmv).find((r) => r.maxSmv === null || smv <= r.maxSmv)?.standardMin ?? null : null);
 
 // ---------- bulletin ----------
-export type Operation = { operation: string; machineType: string; smv: number; manpower: number };
+export type Operation = { operation: string; machineType: string; smv: number; manpower: number; /** SMV data bank */ code?: string; note?: string };
+export type BankOperation = { id: string; code: string; part: 'SEWING' | 'HAND' | 'FINISHING'; groupName: string; operation: string; machineType: string; fabric: string; item: string; stitchLength: string; smv: number; estimated: boolean; studiedOn: string | null; remarks: string; by: string | null; used: number; average: number | null };
+/** Iron, inspection and hand work need people, not a sewing machine. */
+export const isMachine = (type: string) => { const t = type.toLowerCase().replace(/[^a-z]+/g, ' ').trim(); return !!t && !/^(ir|q ?i|h ?w)$|manual|helper|iron|hand ?work/.test(t); };
+/** Operations of the data bank for what was typed: a code first, then every word of the text. */
+export function findOperations(bank: BankOperation[], typed: string, take = 8) {
+  const q = typed.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean); if (!words.length) return [];
+  const byCode = bank.filter((o) => o.code.toLowerCase() === q || (/\d/.test(q) && o.code.toLowerCase().startsWith(q))), text = (o: BankOperation) => `${o.operation} ${o.machineType} ${o.fabric} ${o.item} ${o.groupName}`.toLowerCase();
+  return [...new Set([...byCode.sort((a, b) => Number(b.code.toLowerCase() === q) - Number(a.code.toLowerCase() === q)), ...bank.filter((o) => words.every((w) => text(o).includes(w)))])].slice(0, take);
+}
 export type Bulletin = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; orderQty: number; ccd: string | null; merchandiser: string | null; item: string | null; image: string | null; line: string | null; start: string | null; status: 'RELEASED' | 'DRAFT' | 'MISSING'; wait: number | null; steps: Record<string, string> | null;
   smv: number | null; operator: number | null; helper: number; finishing: number; manpower: number | null; machineQty: number | null; machines: { machineType: string; qty: number }[]; operations: Operation[]; efficiency: number | null; hours: number | null; dailyTarget: number | null; revision: number | null; releasedAt: string | null; by: string | null; sampleCollected: boolean; remarks: string | null; file: string | null;
@@ -105,5 +114,5 @@ export type Bulletin = {
 /** Line balance: the slowest operation decides how many pieces an hour gives. */
 export function balance(ops: Operation[]) {
   const list = ops.filter((o) => o.smv > 0 && o.manpower > 0), cycle = list.map((o) => o.smv / o.manpower), slowest = Math.max(0, ...cycle), people = sum(list, (o) => o.manpower), smv = sum(ops, (o) => o.smv || 0);
-  return { smv: Math.round(smv * 1000) / 1000, people, slow: slowest ? list[cycle.indexOf(slowest)] : null, perHour: slowest ? Math.floor(60 / slowest + 1e-9) : null, balance: slowest && list.length === ops.length ? pct(smv, slowest * people) : null };
+  return { smv: Math.round(smv * 1000) / 1000, people, slow: slowest ? list[cycle.indexOf(slowest)] : null, perHour: slowest ? Math.floor(60 / slowest + 1e-9) : null, balance: slowest && ops.every((o) => o.manpower > 0 || (o.smv > 0 && !o.machineType.trim() && o.operation.toLowerCase().startsWith('bundle'))) ? pct(sum(list, (o) => o.smv), slowest * people) : null };
 }

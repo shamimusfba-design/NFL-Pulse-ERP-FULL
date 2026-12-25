@@ -9,8 +9,10 @@ const SAME: [RegExp, string][] = [
   [/(^| )snls( |$)|single needle.*lock|1 ?needle.*lock|lock ?stitch/, 'snls'], [/4 ?t(hread)?.*over ?lock|over ?lock.*4 ?t(hread)?|(^| )4 ?t? ?ol( |$)/, '4t ol'], [/5 ?t(hread)?.*over ?lock|over ?lock.*5 ?t(hread)?|(^| )5 ?t? ?ol( |$)/, '5t ol'],
   [/flat ?lock|flatseam|flat seam/, 'flatlock'], [/kansai|multi ?needle|multi ?n/, 'kansai'], [/bar ?tack/, 'bartack'], [/button ?hole/, 'buttonhole'], [/button ?attach|button ?sew/, 'button attach'], [/zig ?zag/, 'zigzag'], [/feed.*arm|f o a/, 'feed off arm'],
 ];
+/** Short names of the factory's operation bulletin. It writes every overlock as O/L; its data bank has the 4-thread one. */
+const SHORT: Record<string, string> = { snd: 'snls', 'o l': '4t ol', 'f l': 'flatlock', btk: 'bartack', bth: 'buttonhole', bta: 'button attach' };
 /** One machine has many spellings in the bulletins and the reports. */
-export const machineKey = (v: unknown) => { const k = plain(v); return SAME.find(([re]) => re.test(k))?.[1] || k; };
+export const machineKey = (v: unknown) => { const k = plain(v); return SHORT[k] || SAME.find(([re]) => re.test(k))?.[1] || k; };
 
 const HEAD = ['machine', 'm c', 'break down', 'breakdown', 'factory utilize', 'factory total', 'unused', 'rent', 'sewing 01', 'sewing 02', 'sewing 03'];
 const iso = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) : null);

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { balance, Bulletin, Operation, showPct } from '../../lib/ie';
+import { balance, BankOperation, Bulletin, findOperations, isMachine, Operation, showPct } from '../../lib/ie';
 import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -58,22 +58,27 @@ function Workspace() {
   );
 }
 
-type OpDraft = { operation: string; machineType: string; smv: string; manpower: string };
-const EMPTY: OpDraft = { operation: '', machineType: '', smv: '', manpower: '' };
+type OpDraft = { code: string; operation: string; machineType: string; smv: string; manpower: string; note: string };
+const EMPTY: OpDraft = { code: '', operation: '', machineType: '', smv: '', manpower: '', note: '' };
 /** SMV, people, machines and operations of one job. The operations fill the SMV and the machines; both can still be typed. */
 function BulletinPanel({ row, canWrite, onClose, onDone }: { row: Bulletin; canWrite: boolean; onClose: () => void; onDone: (text: string) => void }) {
   const s = (v: number | null) => (v ? String(v) : '');
   const [f, setF] = useState({ smv: s(row.smv), operator: s(row.operator || row.manpower), helper: s(row.helper), finishing: s(row.finishing), efficiency: s(row.efficiency) || '60', hours: s(row.hours) || '8', machineQty: s(row.machineQty), dailyTarget: '', remarks: row.remarks || '' }), [sample, setSample] = useState(row.sampleCollected), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const [ops, setOps] = useState<OpDraft[]>([...row.operations.map((o) => ({ operation: o.operation, machineType: o.machineType || '', smv: String(o.smv || ''), manpower: String(o.manpower || '') })), EMPTY]), [machines, setMachines] = useState([...row.machines.map((m) => ({ machineType: m.machineType, qty: String(m.qty) })), { machineType: '', qty: '' }]);
+  const [ops, setOps] = useState<OpDraft[]>([...row.operations.map((o) => ({ code: o.code || '', note: o.note || '', operation: o.operation, machineType: o.machineType || '', smv: String(o.smv || ''), manpower: String(o.manpower || '') })), EMPTY]), [machines, setMachines] = useState([...row.machines.map((m) => ({ machineType: m.machineType, qty: String(m.qty) })), { machineType: '', qty: '' }]);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const list: Operation[] = ops.filter((o) => o.operation.trim()).map((o) => ({ operation: o.operation, machineType: o.machineType, smv: N(o.smv), manpower: N(o.manpower) })), b = balance(list), people = int(f.operator) + int(f.helper) + int(f.finishing);
+  const list: Operation[] = ops.filter((o) => o.operation.trim()).map((o) => ({ operation: o.operation, machineType: o.machineType, smv: N(o.smv), manpower: N(o.manpower), code: o.code || undefined, note: o.note || undefined })), b = balance(list), people = int(f.operator) + int(f.helper) + int(f.finishing);
   const perHour = N(f.smv) && people && N(f.efficiency) ? Math.floor((people * 60 * N(f.efficiency)) / 100 / N(f.smv) + 1e-9) : 0, target = Math.floor(perHour * N(f.hours));
+  const [bank, setBank] = useState<BankOperation[]>([]); useEffect(() => { if (canWrite) api('/ie-smv-bank').then((r) => Array.isArray(r) && setBank(r)).catch(() => {}); }, [canWrite]);
+  const total = (l: OpDraft[]) => set('smv')(String(Math.round(l.reduce((a, o) => a + N(o.smv), 0) * 1000) / 1000));
+  const known = (o: BankOperation) => ({ code: o.code, operation: o.operation, machineType: o.part === 'HAND' ? 'Manual' : o.machineType, smv: String(o.smv), note: o.estimated ? 'Estimated' : '' });
+  const addOp = (o: BankOperation) => { const next = [...ops.slice(0, -1), { ...EMPTY, ...known(o) }, EMPTY]; setOps(next); total(next); };
+  const typeCode = (i: number) => (v: string) => { const o = ops[i], hit = !o.operation.trim() && bank.find((x) => x.code === v.trim().toUpperCase()); const next = ops.map((x, n) => (n === i ? { ...x, code: v, ...(hit ? known(hit) : {}) } : x)); if (next[next.length - 1].operation) next.push(EMPTY); setOps(next); if (hit) total(next); };
   const changeOp = (i: number, k: keyof OpDraft) => (v: string) => {
     const next = ops.map((o, n) => (n === i ? { ...o, [k]: v } : o)); if (next[next.length - 1].operation) next.push(EMPTY); setOps(next);
-    if (k === 'smv') set('smv')(String(Math.round(next.reduce((a, o) => a + N(o.smv), 0) * 1000) / 1000));
+    if (k === 'smv') total(next);
   };
   const fromOps = () => {
-    const m = new Map<string, number>(); for (const o of list) { const t = o.machineType.trim(); if (t && !/manual|helper|iron/i.test(t)) m.set(t, (m.get(t) || 0) + Math.max(1, Math.ceil(o.manpower))); }
+    const m = new Map<string, number>(); for (const o of list) { const t = o.machineType.trim(); if (isMachine(t)) m.set(t, (m.get(t) || 0) + Math.max(1, Math.ceil(o.manpower))); }
     setMachines([...[...m].map(([machineType, qty]) => ({ machineType, qty: String(qty) })), { machineType: '', qty: '' }]); set('machineQty')(String([...m.values()].reduce((a, q) => a + q, 0)));
   };
   const changeMachine = (i: number, k: 'machineType' | 'qty') => (v: string) => { const next = machines.map((m, n) => (n === i ? { ...m, [k]: v } : m)); if (next[next.length - 1].machineType) next.push({ machineType: '', qty: '' }); setMachines(next); if (k === 'qty') set('machineQty')(String(next.reduce((a, m) => a + int(m.qty), 0))); };
@@ -87,14 +92,14 @@ function BulletinPanel({ row, canWrite, onClose, onDone }: { row: Bulletin; canW
       <Facts rows={[['Style', row.styleNo], ['Item', row.item], ['Buyer', row.buyer], ['Order', `${fmtNum(row.orderQty)} pcs`], ['Ship date', row.ccd && fmtDate(row.ccd)], ['Line', row.line && `${row.line}${row.start ? ` from ${fmtDate(row.start)}` : ''}`], ['Released', row.releasedAt && `${fmtDate(row.releasedAt)}, revision ${row.revision}${row.by ? `, ${row.by}` : ''}`]]} />
       {row.image && <img className="fl-wide ie-photo" src={row.image} alt={`Item of job ${row.jobNo}`} />}
       <fieldset disabled={!canWrite} style={{ display: 'contents' }}>
-        <div className="fl-f fl-wide">Operations<div className="ie-rows is-ops"><div className="is-head"><span>Operation</span><span>Machine</span><span>SMV</span><span>People</span></div>{ops.map((o, i) => <div key={i}><Text aria-label={`Operation ${i + 1}`} maxLength={120} placeholder={i === ops.length - 1 ? 'Add operation' : ''} value={o.operation} onText={changeOp(i, 'operation')} /><Text aria-label={`Machine of operation ${i + 1}`} maxLength={60} value={o.machineType} onText={changeOp(i, 'machineType')} /><Num aria-label={`SMV of operation ${i + 1}`} required={Boolean(o.operation)} min={0.001} value={o.smv} onText={changeOp(i, 'smv')} /><Num aria-label={`People of operation ${i + 1}`} value={o.manpower} onText={changeOp(i, 'manpower')} /><Button type="button" size="sm" variant="quiet" aria-label={`Remove operation ${i + 1}`} disabled={i === ops.length - 1} onClick={() => { const next = ops.filter((_, n) => n !== i); setOps(next); if (next.length > 1) set('smv')(String(Math.round(next.reduce((a, x) => a + N(x.smv), 0) * 1000) / 1000)); }}>✕</Button></div>)}</div></div>
+        <div className="fl-f fl-wide">Operations<div className="ie-rows is-ops"><div className="is-head"><span>Code</span><span>Operation</span><span>Machine</span><span>SMV</span><span>People</span><span>Pcs/hour</span><span>Remarks</span></div>{ops.map((o, i) => <div key={i}><Text aria-label={`Code of operation ${i + 1}`} maxLength={20} placeholder={i === ops.length - 1 ? 'Code' : ''} value={o.code} onText={typeCode(i)} /><Text aria-label={`Operation ${i + 1}`} maxLength={120} placeholder={i === ops.length - 1 ? 'Add operation' : ''} value={o.operation} onText={changeOp(i, 'operation')} /><Text aria-label={`Machine of operation ${i + 1}`} maxLength={60} value={o.machineType} onText={changeOp(i, 'machineType')} /><Num aria-label={`SMV of operation ${i + 1}`} required={Boolean(o.operation)} min={0.001} value={o.smv} onText={changeOp(i, 'smv')} /><Num aria-label={`People of operation ${i + 1}`} value={o.manpower} onText={changeOp(i, 'manpower')} /><span className="ie-hour">{N(o.smv) ? Math.floor(60 / N(o.smv) + 1e-9) : ''}</span><Text aria-label={`Remarks of operation ${i + 1}`} maxLength={120} value={o.note} onText={changeOp(i, 'note')} /><Button type="button" size="sm" variant="quiet" aria-label={`Remove operation ${i + 1}`} disabled={i === ops.length - 1} onClick={() => { const next = ops.filter((_, n) => n !== i); setOps(next); if (next.length > 1) total(next); }}>✕</Button></div>)}</div>{canWrite && bank.length > 0 && <BankSearch bank={bank} onPick={addOp} />}</div>
         {b.slow && <div className="fl-job fl-wide"><span>Slowest: <b>{b.slow.operation}</b>, {b.perHour} pcs/hour</span><b>{b.balance === null ? '' : `Balance ${showPct(b.balance)}`}</b></div>}
         <Field label="SMV"><Num required min={0.01} value={f.smv} onText={set('smv')} /></Field><Field label="Efficiency %"><Num required min={1} max={150} value={f.efficiency} onText={set('efficiency')} /></Field>
         <Field label="Operators"><Num required step={1} min={1} value={f.operator} onText={set('operator')} /></Field><Field label="Helpers"><Num step={1} value={f.helper} onText={set('helper')} /></Field>
         <Field label="Finishing"><Num step={1} value={f.finishing} onText={set('finishing')} /></Field><Field label="Hours a day"><Num required min={1} max={16} step={0.5} value={f.hours} onText={set('hours')} /></Field>
         <div className="fl-job fl-wide"><span>{people} people · {fmtNum(perHour)} pcs/hour</span><b>{fmtNum(int(f.dailyTarget) || target)} pcs/day</b></div>
         <Field label="Machines"><Num required step={1} min={1} value={f.machineQty} onText={set('machineQty')} /></Field><Field label="Other day target"><Num step={1} placeholder={String(target)} value={f.dailyTarget} onText={set('dailyTarget')} /></Field>
-        <div className="fl-f fl-wide">Machine types<div className="ie-rows is-machines">{machines.map((m, i) => <div key={i}><Text aria-label={`Machine type ${i + 1}`} maxLength={60} placeholder={i === machines.length - 1 ? 'Add machine' : ''} value={m.machineType} onText={changeMachine(i, 'machineType')} /><Num aria-label={`Quantity of machine ${i + 1}`} step={1} value={m.qty} onText={changeMachine(i, 'qty')} /><Button type="button" size="sm" variant="quiet" aria-label={`Remove machine ${i + 1}`} disabled={i === machines.length - 1} onClick={() => setMachines((l) => l.filter((_, n) => n !== i))}>✕</Button></div>)}{list.some((o) => o.machineType) && <Button type="button" size="sm" onClick={fromOps}>Take from operations</Button>}</div></div>
+        <div className="fl-f fl-wide">Machine types<div className="ie-rows is-machines">{machines.map((m, i) => <div key={i}><Text aria-label={`Machine type ${i + 1}`} maxLength={60} placeholder={i === machines.length - 1 ? 'Add machine' : ''} value={m.machineType} onText={changeMachine(i, 'machineType')} /><Num aria-label={`Quantity of machine ${i + 1}`} step={1} value={m.qty} onText={changeMachine(i, 'qty')} /><Button type="button" size="sm" variant="quiet" aria-label={`Remove machine ${i + 1}`} disabled={i === machines.length - 1} onClick={() => setMachines((l) => l.filter((_, n) => n !== i))}>✕</Button></div>)}{list.some((o) => isMachine(o.machineType)) && <Button type="button" size="sm" onClick={fromOps}>Take from operations</Button>}</div></div>
         <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={sample} onChange={(e) => setSample(e.target.checked)} />Physical sample collected</label>
         <Field label="Remarks" wide><Text maxLength={500} value={f.remarks} onText={set('remarks')} /></Field>
       </fieldset>
@@ -103,19 +108,35 @@ function BulletinPanel({ row, canWrite, onClose, onDone }: { row: Bulletin; canW
   );
 }
 
+/** Finds an operation of the SMV data bank by code or by words and adds it to the bulletin. */
+function BankSearch({ bank, onPick }: { bank: BankOperation[]; onPick: (o: BankOperation) => void }) {
+  const [q, setQ] = useState(''), found = findOperations(bank, q);
+  return <div className="ie-bank"><Text aria-label="Add from SMV data bank" placeholder="Add from SMV data bank: code or name" value={q} onText={setQ} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (found[0]) { onPick(found[0]); setQ(''); } } }} />
+    {q.trim() && (found.length ? found.map((o) => <button key={o.id} type="button" onClick={() => { onPick(o); setQ(''); }}><b>{o.code}</b><span>{o.operation}<small>{[o.machineType, o.fabric, o.item, o.stitchLength].filter(Boolean).join(' · ')}</small></span><b>{o.smv}</b></button>) : <span className="ie-none">No operation found</span>)}</div>;
+}
+
 /** The factory's bulletin workbooks, one or many. Each file is read and checked before it is saved. */
+type Read = { name: string; batchId?: string; rows: number; saved?: boolean; error?: string; jobs: { job: string; style: string; text: string; notes: string[] }[] };
+const readOf = (p: any): Read['jobs'] => (p.preview || []).filter((r: any) => !r.errors?.length).map(({ normalizedData: d }: any) => ({ job: d.jobNo, style: d.styleNo, notes: d.notes || [], text: [d.smv && `SMV ${d.smv}`, d.manpower && `${d.manpower} people`, d.machineQty && `${d.machineQty} machines`, d.operations?.length ? `${d.operations.length} operations` : ''].filter(Boolean).join(' · ') }));
 function ExcelPanel({ onClose, onDone }: { onClose: () => void; onDone: (text: string) => void }) {
-  const [files, setFiles] = useState<{ name: string; batchId?: string; rows?: number; error?: string }[]>([]), [busy, setBusy] = useState(false), good = files.filter((f) => f.batchId);
+  const [files, setFiles] = useState<Read[]>([]), [busy, setBusy] = useState(false), good = files.filter((f) => f.batchId && !f.saved), count = (l: Read[]) => l.reduce((a, f) => a + f.rows, 0);
   async function read(list: File[]) {
-    setBusy(true); const out: typeof files = [];
-    for (const file of list) { const body = new FormData(); body.append('file', file); body.append('reportType', 'IE_BULLETIN'); try { const p = await api('/imports/preview', { method: 'POST', body }); if (p.reportType !== 'IE_BULLETIN' || !p.validRows) throw new Error('No bulletin found in this file'); out.push({ name: file.name, batchId: p.batchId, rows: p.validRows }); } catch (e: any) { out.push({ name: file.name, error: e.message }); } setFiles([...out]); }
+    setBusy(true); const out: Read[] = [];
+    for (const file of list) { const body = new FormData(); body.append('file', file); body.append('reportType', 'IE_BULLETIN'); try { const p = await api('/imports/preview', { method: 'POST', body }); if (p.reportType !== 'IE_BULLETIN' || !p.validRows) throw new Error(p.preview?.[0]?.errors?.[0] || 'No bulletin found in this file'); out.push({ name: file.name, batchId: p.batchId, rows: p.validRows, jobs: readOf(p) }); } catch (e: any) { out.push({ name: file.name, rows: 0, jobs: [], error: e.message }); } setFiles([...out]); }
     setBusy(false);
   }
+  // A file that cannot be saved says why; the others are saved.
+  async function save() {
+    let now = files; const put = (name: string, more: Partial<Read>) => { now = now.map((f) => (f.name === name ? { ...f, ...more } : f)); setFiles(now); };
+    for (const f of good) try { await post(`/imports/${f.batchId}/commit`); put(f.name, { saved: true, error: undefined }); } catch (e: any) { put(f.name, { error: e.message }); }
+    const left = now.filter((f) => f.batchId && !f.saved).length; if (left) throw new Error(`${left} of ${now.length} files not saved`);
+    onDone(`${count(now.filter((f) => f.saved))} bulletins released`);
+  }
   return (
-    <SidePanel title="Bulletins from Excel" onClose={onClose} disabled={busy || !good.length} saveLabel={good.length ? `Save ${good.reduce((a, f) => a + f.rows!, 0)} bulletins` : 'Save'} onSave={async () => { for (const f of good) await post(`/imports/${f.batchId}/commit`); onDone(`${good.reduce((a, f) => a + f.rows!, 0)} bulletins released`); }}>
+    <SidePanel title="Bulletins from Excel" onClose={onClose} disabled={busy || !good.length} saveLabel={good.length ? `Save ${count(good)} bulletins` : 'Save'} onSave={save}>
       <label className="fl-f fl-wide">Files<input className="fl-input" type="file" multiple accept=".xls,.xlsx,.xlsm" onChange={(e) => read(Array.from(e.target.files || []))} /></label>
       {busy && <div className="fl-wide">Checking…</div>}
-      {files.map((f) => <div key={f.name} className="fl-job fl-wide"><span>{f.name}{f.error && <><br /><span style={{ color: 'var(--nos-balance)' }}>{f.error}</span></>}</span><b>{f.rows || ''}</b></div>)}
+      {files.map((f) => <div key={f.name} className="fl-job fl-wide ie-file"><span>{f.name}{f.jobs.slice(0, 5).map((j) => <small key={`${j.job}|${j.style}`}>{`${j.job} · ${j.style} · ${j.text}`}{j.notes.map((n) => <em key={n}>{n}</em>)}</small>)}{f.error && <small className="is-wrong">{f.error}</small>}</span><b>{f.saved ? 'Saved' : f.rows || ''}</b></div>)}
     </SidePanel>
   );
 }

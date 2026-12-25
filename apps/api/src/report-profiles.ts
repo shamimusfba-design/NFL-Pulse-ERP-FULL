@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { readBulletins } from './ie/bulletin.sheet';
 import { approvedReferenceValues, isValidJobNo, jobBaseNo, normalizeJobNo, normalizeReportMasters } from './master-cleaner';
 
 export type ReportType = 'ERP_MASTER_IMPORT'|'TNA_PLAN_EXECUTION'|'SEWING_LINE_PLAN'|'CUTTING_PRINT_INPUT'|'FINISH_FABRIC_DYEING'|'IE_BULLETIN'|'GENERIC';
@@ -248,9 +249,12 @@ function findIeHeaderIndex(matrix:any[][]){
   }
   return -1;
 }
+const round2=(v:number)=>Math.round(v*100)/100;
 function extractIe(workbook:XLSX.WorkBook,sourceFileName=''):ExtractedReportRow[]{
   const out:ExtractedReportRow[]=[];
-  for(const name of workbook.SheetNames){
+  // The "Summary" sheet is the running list of all jobs; the other sheets are older months and copies of it.
+  const running=workbook.SheetNames.filter(x=>x.trim().toLowerCase()==='summary'&&findIeHeaderIndex(sheetMatrix(workbook.Sheets[x]))>=0);
+  for(const name of running.length?running:workbook.SheetNames){
     const matrix=sheetMatrix(workbook.Sheets[name]); const headerIndex=findIeHeaderIndex(matrix); if(headerIndex<0)continue;
     const headers=matrix[headerIndex]||[]; const h=headerObject(headers);
     for(let i=headerIndex+1;i<matrix.length;i++){
@@ -261,9 +265,26 @@ function extractIe(workbook:XLSX.WorkBook,sourceFileName=''):ExtractedReportRow[
       const finishingManpower=int(at(row,h,['Finishing Manpower','Finishing','Ironman']));
       const explicitManpower=int(at(row,h,['Total Manpower','Manpower','MP']));
       const manpower=explicitManpower??((operator||0)+(helper||0)+(finishingManpower||0)||null);
-      const n:any={line:text(at(row,h,['Line'])),buyer:text(at(row,h,['Buyer'])),jobNo:canonicalJob(jobNo),jobBaseNo:jobBaseNo(jobNo),sourceJobNo:text(jobNo),styleNo:text(at(row,h,['Style','Style No'])),item:text(at(row,h,['Item'])),sewingStartDate:dateIso(at(row,h,['Sewing Start Date'])),orderQty:int(at(row,h,['O.Qty','Order Qty'])),machineQty:int(at(row,h,['No of M/C','Machine Qty','Total Machine']))??(machineRequirements.reduce((s,x)=>s+x.qty,0)||null),smv:num(at(row,h,['Actual SMV','SMV'])),dailyTarget:int(at(row,h,['TGT','Target','Daily Target'])),operator,helper,finishingManpower,manpower,efficiencyPct:num(at(row,h,['Efficiency','Efficiency %','Achievable Efficiency'])),revision:int(at(row,h,['Revision','Rev','Revision No'])),bulletinDate:dateIso(at(row,h,['Bulletin Date','IE Date','Date'])),machineRequirements,reducedSmv:num(at(row,h,['After Reduce 5%','After  Reduce 5%'])),revisedTarget:int(at(row,h,['After TGT','After  TGT'])),variancePcs:int(at(row,h,['Varience PCS','Variance PCS'])),remarks:text(at(row,h,['Remarks'])),presentStatus:text(at(row,h,['Remarks'])),merchandiser:text(at(row,h,['Merchant Name','Merchandiser'])),cuttingSmv:num(at(row,h,['Cutting SMV'])),cmPerDozen:num(at(row,h,['CM $/ dzn'])),costingSmv:num(at(row,h,['Costing SMV'])),costDevPerPcs:num(at(row,h,['Cost Dev/ Pcs']))};
+      const n:any={line:text(at(row,h,['Line'])),buyer:text(at(row,h,['Buyer'])),jobNo:canonicalJob(jobNo),jobBaseNo:jobBaseNo(jobNo),sourceJobNo:text(jobNo),styleNo:text(at(row,h,['Style','Style No'])),item:text(at(row,h,['Item'])),sewingStartDate:dateIso(at(row,h,['Sewing Start Date'])),orderQty:int(at(row,h,['O.Qty','Order Qty'])),machineQty:int(at(row,h,['No of M/C','Machine Qty','Total Machine']))||(machineRequirements.reduce((s,x)=>s+x.qty,0)||null),smv:num(at(row,h,['Actual SMV','SMV']))||null,targetPerHour:num(at(row,h,['TGT','Target']))||null,dailyTarget:int(at(row,h,['Daily Target']))||null,operator,helper,finishingManpower,manpower,efficiencyPct:num(at(row,h,['Efficiency','Efficiency %','Achievable Efficiency'])),revision:int(at(row,h,['Revision','Rev','Revision No'])),bulletinDate:dateIso(at(row,h,['Bulletin Date','IE Date','Date'])),machineRequirements,reducedSmv:num(at(row,h,['After Reduce 5%','After  Reduce 5%'])),revisedTarget:int(at(row,h,['After TGT','After  TGT'])),variancePcs:int(at(row,h,['Varience PCS','Variance PCS'])),remarks:text(at(row,h,['Remarks'])),presentStatus:text(at(row,h,['Remarks'])),merchandiser:text(at(row,h,['Merchant Name','Merchandiser'])),cuttingSmv:num(at(row,h,['Cutting SMV'])),cmPerDozen:num(at(row,h,['CM $/ dzn'])),costingSmv:num(at(row,h,['Costing SMV'])),costDevPerPcs:num(at(row,h,['Cost Dev/ Pcs']))};
       normalizeReportMasters(n);
+      // The sheet's own line names stay, as in the line plan. A place such as "Sew-02 to Sew-01" or "No Space" is no line yet.
+      const place=text(at(row,h,['Line']));n.line=isLineName(place)?place.toUpperCase():'';n.lineRaw=place;n.lineAssignments=n.line?[n.line]:[];n.planRow=!!n.sewingStartDate;
+      for(const key of ['item','styleNo','remarks','presentStatus'])if(n[key]==='0')n[key]='';
       out.push({sourceType:'IE_BULLETIN',dataset:'ie-summary',sheetName:name,rowNumber:i+1,rawData:rawFromHeaders(row,headers),normalizedData:n,targetModules:['ie-bulletin','sewing','sewing-planning','maintenance'],references:refsFromNormalized(n,['SEWING_LINE','BUYER','MERCHANDISER','PRESENT_STATUS'])});
+    }
+  }
+  if(out.length){
+    // The list goes back for years. Only jobs that sew from last month on are planned with it.
+    const now=new Date(),from=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString(),open=out.filter(x=>String(x.normalizedData.sewingStartDate||'')>=from);
+    return open.length?open:out;
+  }
+
+  // The factory's own operation bulletin: processes, people and machines of one job.
+  for(const b of readBulletins(workbook,sourceFileName)){
+    for(const styleNo of b.styles.length?b.styles:['UNSPECIFIED']){
+      const n:any={jobNo:canonicalJob(b.jobNo),jobBaseNo:jobBaseNo(b.jobNo),sourceJobNo:b.jobNo,styleNo,item:b.item,buyer:b.buyer,orderQty:b.quantity,smv:round2(b.smv),operator:b.operator,helper:b.helper,finishingManpower:b.finishing,manpower:b.operator+b.helper+b.finishing,machineQty:b.machines.reduce((s,m)=>s+m.qty,0),machineRequirements:b.machines,efficiencyPct:b.efficiency,bulletinDate:b.date,bulletinLine:b.line,changeoverMinutes:b.changeover,fabricDescription:b.fabric,operations:b.operations,notes:b.notes,problem:b.problem,variants:b.variants||[]};
+      normalizeReportMasters(n);
+      out.push({sourceType:'IE_BULLETIN',dataset:'ie-operation-bulletin',sheetName:b.sheet,rowNumber:out.length+1,rawData:{sourceFileName,sheet:b.sheet},normalizedData:n,targetModules:['ie-bulletin','sewing','sewing-planning','maintenance'],references:refsFromNormalized(n,['BUYER'])});
     }
   }
   if(out.length)return out;

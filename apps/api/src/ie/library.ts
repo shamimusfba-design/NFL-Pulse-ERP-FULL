@@ -1,0 +1,45 @@
+import { Prisma, PrismaClient } from '@prisma/client';
+import { Actor, toJson } from '../merch/merch.common';
+import { normalizeReportMasters } from '../master-cleaner';
+import type { SheetBulletin } from './bulletin.sheet';
+import { classify, titleOf } from './library.rules';
+
+type Tx = Prisma.TransactionClient;
+export type DocData = { operations: unknown[]; machines: { machineType: string; qty: number }[]; operator: number; helper: number; finishing: number; machineQty: number; efficiency: number | null; hours: number | null; changeover: number | null; fabric: string; line: string; preparedBy: string; remarks: string; date: string | null; orderQty: number | null };
+export type Doc = { jobNo: string; styleNo: string; variant: string; buyer: string; itemGroup: string; subItem: string; garment: string; title?: string; smv: number; manpower: number; processes: number; data: DocData };
+
+/** The library row of a bulletin that is typed on the screen. */
+export function docOf(d: { smv: number; operator: number; helper: number; finishingManpower: number; efficiency: number; hours: number; machineQty: number; machines: { machineType: string; qty: number }[]; operations: { operation: string }[]; garment?: string; itemGroup?: string; subItem?: string; fabric?: string; line?: string; changeover?: number; preparedBy?: string; remarks?: string }): Omit<Doc, 'jobNo' | 'styleNo' | 'variant' | 'buyer'> {
+  const own = classify(d.garment), itemGroup = d.itemGroup?.trim() || own.itemGroup;
+  return { itemGroup, subItem: d.itemGroup?.trim() ? d.subItem?.trim() || '' : own.subItem, garment: d.garment?.trim() || '', smv: d.smv, manpower: d.operator + d.helper + d.finishingManpower, processes: d.operations.length,
+    data: { operations: d.operations, machines: d.machines, operator: d.operator, helper: d.helper, finishing: d.finishingManpower, machineQty: d.machineQty, efficiency: d.efficiency, hours: d.hours, changeover: d.changeover ?? null, fabric: d.fabric?.trim() || '', line: d.line?.trim() || '', preparedBy: d.preparedBy?.trim() || '', remarks: d.remarks?.trim() || '', date: new Date().toISOString().slice(0, 10), orderQty: null } };
+}
+export async function saveDoc(tx: Tx | PrismaClient, d: Doc, by?: string | null, batchId?: string) {
+  const { jobNo, styleNo, variant, data, ...rest } = d, where = { jobNo_styleNo_variant: { jobNo, styleNo, variant } }, old = await tx.ieBulletinDoc.findUnique({ where });
+  const { previous, id, createdAt, updatedAt, ...before } = old || ({} as any), own = { ...rest, data: toJson(data), active: true, updatedByName: by || null, sourceBatchId: batchId || null };
+  // An import can be taken back, so it keeps the row that was here. The same file sent twice keeps the first one.
+  const keep = batchId ? (old ? (old.sourceBatchId === batchId ? undefined : toJson(before)) : undefined) : Prisma.DbNull;
+  return tx.ieBulletinDoc.upsert({ where, update: { ...own, previous: keep }, create: { ...own, jobNo, styleNo, variant } });
+}
+
+/** Every bulletin of an import goes to the library, with the other sheets of its file. Returns how many. */
+export async function importLibrary(tx: Tx, batchId: string, a: Actor) {
+  const batch = await tx.importBatch.findUnique({ where: { id: batchId } }); if (batch?.moduleSlug !== 'report:ie_bulletin') return 0;
+  const rows = await tx.importRow.findMany({ where: { batchId, status: 'COMMITTED' }, select: { normalizedData: true } }), title = titleOf(batch.sourceFileName); let count = 0;
+  for (const { normalizedData } of rows) {
+    const n = normalizedData as any; if (!n?.operations?.length || !n.jobNo) continue;
+    const doc = (s: SheetBulletin | null, variant: string): Doc => {
+      const v = s ? { smv: s.smv, operations: s.operations, machines: s.machines, operator: s.operator, helper: s.helper, finishing: s.finishing, efficiency: s.efficiency, changeover: s.changeover, fabric: s.fabric, line: s.line, date: s.date, item: s.item } : { smv: n.smv, operations: n.operations, machines: n.machineRequirements, operator: n.operator, helper: n.helper, finishing: n.finishingManpower, efficiency: n.efficiencyPct, changeover: n.changeoverMinutes, fabric: n.fabricDescription, line: n.bulletinLine, date: n.bulletinDate, item: n.item };
+      const { item, smv, date, ...data } = v;
+      return { jobNo: n.jobNo, styleNo: n.styleNo, variant, buyer: n.buyer || (n.buyerRaw ? normalizeReportMasters({ buyer: n.buyerRaw }).buyer || n.buyerRaw : ''), ...classify(item, title), garment: item || title, title, smv, manpower: v.operator + v.helper + v.finishing, processes: v.operations.length, data: { ...data, fabric: data.fabric || '', line: data.line || '', machineQty: v.machines.reduce((t: number, m: any) => t + m.qty, 0), hours: null, preparedBy: '', remarks: '', date: date ? String(date).slice(0, 10) : null, orderQty: n.orderQty ?? null } };
+    };
+    await saveDoc(tx, doc(null, ''), a.name, batchId); count++;
+    for (const s of (n.variants || []) as SheetBulletin[]) { await saveDoc(tx, doc(s, s.sheet.slice(0, 80)), a.name, batchId); count++; }
+  }
+  return count;
+}
+export async function takeBackLibrary(tx: Tx, batchId: string) {
+  for (const d of await tx.ieBulletinDoc.findMany({ where: { sourceBatchId: batchId } })) {
+    if (!d.previous) await tx.ieBulletinDoc.delete({ where: { id: d.id } }); else await tx.ieBulletinDoc.update({ where: { id: d.id }, data: { ...(d.previous as any), previous: Prisma.DbNull } });
+  }
+}

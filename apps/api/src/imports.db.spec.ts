@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import * as XLSX from 'xlsx';
+import { bulletinBook } from './ie/bulletin.sample';
 import { ImportsController } from './imports';
 import { PlanningController } from './planning';
 
@@ -60,4 +61,25 @@ test('the factory line plan sheet fills the Gantt and leaves the order as mercha
   const two = await g(24); assert.deepEqual([two.lineCode, two.splitPlan.map((x: any) => [x.lineCode, x.pct]), d(two.startDate), two.requiredDays], ['E', [['C', 50]], '2027-02-01', 1]);
   const shown = await new PlanningController(db).gantt(plan, undefined, undefined, undefined, job(23)); assert.equal(shown.length, 1); assert.equal(shown[0].taApproved, false);
   assert.equal((await c.rollback(p.batchId, plan)).back, 4); assert.equal(await order(21), null); assert.equal((await order(22)).totalQty, 1300);
+});
+test('an operation bulletin brings its processes to the job that is there and ends the IE work', opt, async () => {
+  const sheet = (n: number, more = {}) => ({ originalname: 'bulletin.xlsx', buffer: bulletinBook([{ name: 'IE BULETIN', job: job(n), style: `IMP-${job(n)}`, processes: [['Shoulder join', 0.4, 'O/L', 2, '1.10'], ['Bottom hem', 0.5, 'F/L', 2, 'Est'], ['Iron', 0.6, 'IR', 3, '']], manual: [['Thread cut', 0.2, 1, '1.4']], ...more }]) }), ask = { reportType: 'IE_BULLETIN' };
+  const orders = await c.preview(file([row(31, 5000), row(32, 700)]), {}, plan); await c.commit(orders.batchId, plan); const before = await order(31), style = before.styles[0];
+  await db.task.create({ data: { title: 'IE', module: 'IE', entityType: 'STYLE', entityId: style.id, orderId: before.id, ownerRoleCode: 'IE' } });
+  const p = await c.preview(sheet(31), ask, plan); assert.equal(p.preview[0].normalizedData.operations.length, 5); await c.commit(p.batchId, plan);
+  const after = await order(31), b = after.styles[0].sourceMetadata.ieBulletin;
+  assert.deepEqual([after.styles.length, after.totalQty, after.styles[0].quantity, b.status, b.revision, b.smv, b.operator, b.helper, b.finishingManpower, b.machineQty], [1, 5000, 5000, 'RELEASED', 1, 1.82, 4, 1, 3, 4], 'the 1,200 of the sheet does not touch the order');
+  assert.deepEqual([b.operations[0].code, b.operations.at(-1).code, b.dailyTarget, b.changeoverMinutes, after.styles[0].sourceMetadata.ganttPlan?.lineCode ?? null], ['1.10', 'H1.4', 1680, 100, style.sourceMetadata.ganttPlan?.lineCode ?? null]);
+  assert.equal((await db.task.findFirst({ where: { entityId: style.id, module: 'IE' } })).status, 'COMPLETED');
+  const again = await c.preview(sheet(31), ask, plan); await c.commit(again.batchId, plan); assert.equal((await order(31)).styles[0].sourceMetadata.ieBulletin.revision, 2);
+  assert.deepEqual((await c.rollback(again.batchId, plan)).kept, []); assert.equal((await order(31)).styles[0].sourceMetadata.ieBulletin.revision, 1);
+  const wrong = await c.preview({ ...sheet(32), originalname: `Job & Style # ${job(31)} & X.xlsx` }, ask, plan); assert.deepEqual([wrong.validRows, wrong.errorRows], [0, 1]); assert.match(wrong.preview[0].errors[0], /file name says job/);
+  await db.style.create({ data: { orderId: (await order(32)).id, styleNo: 'SECOND', quantity: 10 } }); const two = await c.preview(sheet(32, { style: 'THIRD' }), ask, plan); await rejects(c.commit(two.batchId, plan), /has the styles .*SECOND.* says THIRD/); assert.equal((await order(32)).styles.length, 2);
+});
+test('a bulletin of a job that is not in the ERP goes to the library with its other sheets', opt, async () => {
+  const p = (smv: number): [string, number, string, number, string][] => [['Shoulder join', smv, 'O/L', 2, '1.10'], ['Bottom hem', 0.5, 'F/L', 2, 'Est']], one = { job: job(41), style: `IMP-${job(41)}`, manual: [['Thread cut', 0.2, 1, '1.4']] as [string, number, number, string][] };
+  const sheet = (smv: number) => ({ originalname: `Job & Style # ${job(41)} & IMP SS V NK TEE.xlsx`, buffer: bulletinBook([{ ...one, name: 'SOLID', processes: p(smv), date: '05-03-2025' }, { ...one, name: 'YD', processes: p(0.9), date: '01-03-2025' }]) }), ask = { reportType: 'IE_BULLETIN' }, docs = () => db.ieBulletinDoc.findMany({ where: { jobNo: job(41) }, orderBy: { variant: 'asc' } });
+  const a = await c.preview(sheet(0.4), ask, plan), done: any = await c.commit(a.batchId, plan); assert.deepEqual([done.released, done.library, await order(41)], [0, 2, null]);
+  assert.deepEqual((await docs()).map((d: any) => [d.variant, d.itemGroup, d.subItem, d.smv, d.processes]), [['', 'T-shirt', 'SS V-neck', 1.18, 4], ['YD', 'T-shirt', 'SS V-neck', 1.68, 4]]);
+  const b = await c.preview(sheet(0.6), ask, plan); await c.commit(b.batchId, plan); assert.equal((await docs())[0].smv, 1.38); await c.rollback(b.batchId, plan); assert.equal((await docs())[0].smv, 1.18); await c.rollback(a.batchId, plan); assert.equal((await docs()).length, 0);
 });

@@ -9,6 +9,8 @@ import { IeBulletinController } from './bulletin.controller';
 import { IeExcelController } from './excel.controller';
 import { IeFloorController } from './floor.controller';
 import { IeRegistersController } from './registers.controller';
+import { smvBankBook } from './bulletin.sample';
+import { SmvBankController } from './smv-bank.controller';
 
 const RUN = !!process.env.IE_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase();
 const d1 = '2025-03-03', d2 = '2025-03-04';
@@ -116,4 +118,30 @@ test('kaizen numbers do not repeat, and only IE decides', { skip }, async () => 
 test('KPI months come from sums', { skip }, async () => {
   const k = await floor.kpi('2025'), eff = k.auto.find((x) => x.name === 'Factory Sewing Efficiency (%)' && x.month === 3);
   assert.equal(eff.value, 40); // 9,600 earned of 24,000 available
+});
+
+test('the SMV data bank keeps one row per code and counts the bulletins that use it', { skip }, async () => {
+  const bank = new SmvBankController(db), n = 100 + (Date.now() % 800), code = (k) => `${n}.${k}`, mineOf = async () => (await bank.list()).filter((r) => r.code.replace('H', '').startsWith(`${n}.`));
+  const file = (rows, hand) => ({ originalname: 'bank.xlsx', buffer: smvBankBook(rows, hand) });
+  await refused(bank.excel(file([[code(1), 'Join', 'O/L', 0.3]]), undefined, as('SEWING')), /not allowed/);
+  assert.deepEqual((({ added, changed, saved }) => [added, changed, saved])(await bank.excel(file([[code(1), 'Join', 'O/L', 0.3], [code(10), 'Tape', 'SND', 0.4]], [[code(1), 'Cut', 0.2]]), '1', as('IE'))), [3, 0, 0]);
+  await bank.excel(file([[code(1), 'Join', 'O/L', 0.3], [code(10), 'Tape', 'SND', 0.4]], [[code(1), 'Cut', 0.2]]), undefined, as('IE'));
+  const next = await bank.excel(file([[code(1), 'Join', 'O/L', 0.35], [code(10), 'Tape', 'SND', 0.4]]), undefined, as('IE')); assert.deepEqual([next.added, next.changed, next.changes[0].from, next.changes[0].to], [0, 1, 0.3, 0.35]);
+  await refused(bank.save({ part: 'SEWING', code: code(10), operation: 'Other', smv: 1 }, as('IE')), /is Tape/);
+  await bulletins.save(style.id, bulletin({ smv: 0.5, operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 1, code: code(1) }] }), as('IE'));
+  const rows = await mineOf(); assert.deepEqual(rows.map((r) => [r.code, r.smv, r.used, r.average]), [[code(1), 0.35, 1, 0.5], [code(10), 0.4, 0, null], [`H${code(1)}`, 0.2, 0, null]]);
+  await bank.remove(rows[1].id, as('IE')); assert.equal((await mineOf()).length, 2); await bank.save({ part: 'SEWING', code: code(10), operation: 'Tape again', smv: 0.6 }, as('IE')); assert.equal((await mineOf()).length, 3);
+  await db.ieOperation.deleteMany({ where: { id: { in: (await mineOf()).map((r) => r.id) } } });
+});
+
+test('the library offers every bulletin, also of a job that is not in the ERP', { skip }, async () => {
+  const mine = async () => (await bulletins.library()).filter((d) => d.jobNo.endsWith(tag)).map((d) => [d.jobNo, d.itemGroup, d.subItem, d.processes]).sort();
+  const work = { smv: 0.5, operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 1 }], garment: 'SS V Nk Tee' };
+  await bulletins.save(style.id, bulletin(work), as('IE')); assert.deepEqual(await mine(), [[`I${tag}`, 'T-shirt', 'SS V-neck', 1]]);
+  await db.ieBulletinDoc.deleteMany({ where: { jobNo: `I${tag}` } }); assert.equal((await mine()).length, 1, 'an older release comes in by itself');
+  const own = { ...bulletin(work), jobNo: `X${tag}`, styleNo: 'P1', buyer: 'Buyer', itemGroup: 'Polo', subItem: 'Own name' };
+  await refused(bulletins.saveLibrary(own, as('SEWING')), /not allowed/); const { id } = await bulletins.saveLibrary(own, as('IE')); await refused(bulletins.saveLibrary(own, as('IE')), /already has a bulletin/);
+  await bulletins.saveLibrary({ ...own, id, styleNo: 'P2' }, as('IE')); assert.deepEqual((await mine())[1], [`X${tag}`, 'Polo', 'Own name', 1]); assert.equal((await bulletins.libraryOne(id)).styleNo, 'P2');
+  assert.equal(await db.order.count({ where: { jobNo: `X${tag}` } }), 0); assert.equal((await bulletins.saveLibrary({ ...own, jobNo: `I${tag}`, styleNo: style.styleNo }, as('IE'))).status, 'RELEASED', 'a job of the ERP gets it itself');
+  await bulletins.removeLibrary(id, as('IE')); assert.equal((await mine()).length, 1); await db.ieBulletinDoc.deleteMany({ where: { jobNo: { endsWith: tag } } });
 });

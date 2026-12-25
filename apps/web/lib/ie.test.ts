@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { balance, byDay, byJob, byLine, IeData, join, newJobs, PlanRow, Slice, Stop, toDo, topReasons, totals, toneOf } from './ie';
+import { balance, byDay, byJob, byLine, findOperations, IeData, isMachine, join, newJobs, PlanRow, Slice, Stop, toDo, topReasons, totals, toneOf } from './ie';
 import { filterQuality, NO_FILTER } from './quality';
 
 const jobs = { a: { jobNo: '48515', buyer: 'ONLY', styleNo: 'A', ccd: '2027-01-06', merchandiser: 'Imran', smvOk: true }, b: { jobNo: '48600', buyer: 'OVS', styleNo: 'B', ccd: null, merchandiser: null, smvOk: false } } as unknown as IeData['jobs'];
@@ -43,4 +43,15 @@ test('cancelled stoppages and the machine details are not added', () => {
 test('line balance comes from the slowest operation', () => {
   const b = balance([{ operation: 'Shoulder', machineType: '4T', smv: 0.5, manpower: 1 }, { operation: 'Neck', machineType: 'FL', smv: 1.5, manpower: 2 }]);
   assert.deepEqual([b.smv, b.slow?.operation, b.perHour, b.balance], [2, 'Neck', 80, 88.9]);
+});
+
+test('bundle handling has no people of its own and does not hide the line balance', () => {
+  const ops = [{ operation: 'Shoulder', machineType: 'O/L', smv: 0.5, manpower: 1 }, { operation: 'Hem', machineType: 'F/L', smv: 0.5, manpower: 1 }];
+  assert.equal(balance([...ops, { operation: 'Bundle handling time', machineType: '', smv: 0.08, manpower: 0 }]).balance, 100); assert.equal(balance([...ops, { operation: 'Label', machineType: 'SND', smv: 0.2, manpower: 0 }]).balance, null);
+});
+test('an operation of the data bank is found by code first, then by its words', () => {
+  const op = (code: string, operation: string, machineType = 'O/L') => ({ id: code, code, part: 'SEWING' as const, groupName: '', operation, machineType, fabric: 'S/J 160', item: '', stitchLength: '', smv: 0.3, estimated: false, studiedOn: null, remarks: '', by: null, used: 0, average: null }), bank = [op('1.1', 'Shoulder join'), op('1.10', 'Shoulder tape', 'SND'), op('4.2', 'Side seam')];
+  assert.deepEqual(findOperations(bank, '1.10').map((o) => o.code), ['1.10']); assert.deepEqual(findOperations(bank, '1.1').map((o) => o.code), ['1.1', '1.10']);
+  assert.deepEqual(findOperations(bank, 'shoulder snd').map((o) => o.code), ['1.10']); assert.deepEqual(findOperations(bank, ' '), []);
+  assert.deepEqual(['SND', 'IR', 'Q.I', 'H/W', 'Manual', 'Ironman', ''].map(isMachine), [true, false, false, false, false, false, false]);
 });
