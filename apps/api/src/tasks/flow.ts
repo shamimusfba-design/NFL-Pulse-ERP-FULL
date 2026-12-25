@@ -68,20 +68,36 @@ async function loadFacts(prisma: PrismaService) {
   });
 }
 
+/** Why a task of a cancelled order was closed; the same note finds it when the order is opened again. */
+export const CANCEL_NOTE = 'Order cancelled';
+/** Closes the open work of cancelled orders, and brings it back when an order is opened again. Work given by hand stays: something may still have to be done. */
+async function followCancelled(tx: Prisma.TransactionClient) {
+  // Kept by the ship plan of the planning records: { cancelled: true } for a style.
+  const gone = new Set((await tx.planningRecord.findMany({ where: { kind: 'SHIP_DATE', data: { path: ['cancelled'], equals: true } }, select: { styleId: true } })).map((x) => x.styleId)), ids = [...gone].filter((x): x is string => !!x);
+  const orders = ids.length ? (await tx.order.findMany({ where: { styles: { some: { id: { in: ids } }, every: { id: { in: ids } } } }, select: { id: true } })).map((o) => o.id) : [];
+  // A task of one style follows the style; a task of the whole order stops when all its styles are cancelled.
+  const theirs: Prisma.TaskWhereInput = { OR: [{ entityType: 'STYLE', entityId: { in: ids } }, { entityType: { not: 'STYLE' }, orderId: { in: orders } }] };
+  const back = await tx.task.updateMany({ where: { status: 'CANCELLED', closeNote: CANCEL_NOTE, NOT: theirs }, data: { status: 'PENDING', closeNote: null, completedAt: null } });
+  const stop = ids.length ? await tx.task.updateMany({ where: { status: { in: OPEN }, module: { not: 'GENERAL' }, ...theirs }, data: { status: 'CANCELLED', closeNote: CANCEL_NOTE, completedAt: new Date() } }) : { count: 0 };
+  return { gone, changed: back.count + stop.count };
+}
+
 /** Brings the tasks of all sections in line with what the sections have entered. Returns how many tasks changed. */
 export async function syncFlow(prisma: PrismaService) {
   return prisma.$transaction(async (tx) => {
     // One at a time: two pages opened together must not make the same task twice.
     if (!(await tx.$queryRaw<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('task-flow')) AS ok`)[0]?.ok) return 0;
+    const { gone, changed: moved } = await followCancelled(tx);
     const [all, tasks, hand] = await Promise.all([
       loadFacts(tx as unknown as PrismaService),
       tx.task.findMany({ where: { entityType: 'STYLE', status: { in: OPEN }, OR: [{ flowKey: { not: null } }, ...FLOW.flatMap((s) => (s.old ? [{ title: { startsWith: s.old } }] : []))] }, select: { id: true, entityId: true, flowKey: true, title: true, readyQty: true, readyAt: true, fromSection: true } }),
       tx.task.findMany({ where: { entityType: 'STYLE', status: 'COMPLETED', flowKey: { not: null }, closedByName: { not: null } }, select: { entityId: true, flowKey: true } }),
     ]);
-    const open = new Map<string, OpenTask[]>(), byHand = new Map<string, string[]>(), now = new Date(), create: Prisma.TaskCreateManyInput[] = [], close: string[] = []; let changed = 0;
+    const open = new Map<string, OpenTask[]>(), byHand = new Map<string, string[]>(), now = new Date(), create: Prisma.TaskCreateManyInput[] = [], close: string[] = []; let changed = moved;
     for (const t of tasks) open.set(t.entityId, [...(open.get(t.entityId) || []), t]);
     for (const t of hand) byHand.set(t.entityId, [...(byHand.get(t.entityId) || []), t.flowKey!]);
     for (const { style: s, facts } of all) {
+      if (gone.has(s.id)) continue;
       const state = flowOf(facts), plan = planTasks(state, open.get(s.id) || [], byHand.get(s.id) || []), ta = (s.sourceMetadata as any)?.planning || {};
       close.push(...plan.close);
       for (const u of plan.update) {

@@ -306,6 +306,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
 - **From section to section** (asked for by the owner, 2026-12-25): what one section has finished is pending at the next one, with the quantity, and nobody types it: yarn → knitting → greige store → dyeing → test and inspection → finished fabric store → cutting → print → embroidery → input → sewing → finishing → final inspection → shipment. An approved T&A puts the dates on all of them; until the section before delivers, the work is under "Coming" and is not counted.
 - A task closes when the section has done its share. A corrected entry opens it again. Closed by hand it stays closed.
+- A cancelled order has no pending work; opened again, the same tasks come back. Work somebody gave by hand stays open.
 - Assumed, not confirmed: the trims list and the lab dips are merchandising's work from the day of the PO; input belongs to Cutting; shipment waits for a passed or released final inspection.
 - Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
 - Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.

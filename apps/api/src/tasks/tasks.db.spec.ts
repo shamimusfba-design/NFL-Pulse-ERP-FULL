@@ -50,3 +50,15 @@ test('work that has not arrived yet is not counted', opt, async () => {
   const before = (await c.count(sew)).open, t = await db.task.create({ data: { title: `Sewing: J${tag} / x`, module: 'SEWING', entityType: 'ORDER', entityId: 'x', flowKey: 'sewing', ownerRoleCode: 'SEWING' } });
   assert.equal((await c.count(sew)).open, before); await db.task.update({ where: { id: t.id }, data: { readyAt: new Date() } }); assert.equal((await c.count(sew)).open, before + 1);
 });
+test('a cancelled order has no pending work, and gets it back when it is opened again', opt, async () => {
+  const o = await db.order.create({ data: { jobNo: `X${tag}`, buyerId: (await db.order.findUnique({ where: { id: style.orderId } })).buyerId, factoryId: (await db.factory.findFirst()).id, createdById: cut.user.id, totalQty: 100, styles: { create: { styleNo: `X${tag}`, quantity: 100 } } }, include: { styles: true } }), id = o.styles[0].id;
+  await db.productionEntry.create({ data: { entryDate: new Date('2026-12-20'), process: 'CUT', styleId: id, color: 'Red', qty: 100, createdById: cut.user.id } });
+  const base = { orderId: o.id, ownerRoleCode: 'CUTTING' }, size = { ...base, title: `Size set: X${tag} / X`, module: 'MERCH', entityType: 'STYLE', entityId: id }, hand = { ...base, title: 'Sell the cut panels', module: 'GENERAL', entityType: 'ORDER', entityId: o.id }, whole = { ...base, title: 'IE work', module: 'IE', entityType: 'ORDER', entityId: o.id };
+  for (const data of [size, hand, whole]) await db.task.create({ data });
+  const open = async () => { entriesChanged(); return (await c.board(cut)).rows.filter((r) => r.jobNo === `X${tag}`).map((r) => r.flow || r.title.split(':')[0]).sort(); };
+  assert.deepEqual(await open(), ['IE work', 'Sell the cut panels', 'Size set', 'input']);
+  const cancel = (cancelled: boolean) => db.planningRecord.upsert({ where: { kind_recordKey: { kind: 'SHIP_DATE', recordKey: id } }, create: { kind: 'SHIP_DATE', recordKey: id, styleId: id, data: { cancelled }, updatedById: cut.user.id }, update: { data: { cancelled } } });
+  await cancel(true); assert.deepEqual(await open(), ['Sell the cut panels']); assert.deepEqual(await open(), ['Sell the cut panels'], 'nothing comes back by itself');
+  await cancel(false); assert.deepEqual(await open(), ['IE work', 'Sell the cut panels', 'Size set', 'input']);
+  assert.equal(await db.task.count({ where: { orderId: o.id } }), 4, 'the same tasks, not new ones'); 
+});
