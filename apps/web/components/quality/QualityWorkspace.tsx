@@ -5,13 +5,13 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, 
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, isWeek, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, weekEnd, startFilter } from '../../lib/quality';
+import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, isWeek, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, weekEnd, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import type { LineOption } from '../production/EntryPanel';
 import { StyleHit, todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import LineBoard from './LineBoard';
 import { ActionPanel, CheckPanel, CheckView, SettingsPanel, SheetPanel } from './Panels';
 import './quality.css';
@@ -59,7 +59,7 @@ function Workspace() {
   const pool = useMemo(() => [...live, ...(audits || [])], [live, audits]);
   const names = useMemo(() => new Map(live.flatMap((r) => (r.lineId ? [[r.lineId, r.lineName || ''] as const] : []))), [live]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? live : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const periodText = period === 'dates' ? `${fmtDate(dates.from)} to ${fmtDate(dates.to)}` : PERIODS.find(([v]) => v === period)![1];
   const openFollow = shownFollow.filter((f) => f.state !== 'DONE').length, toAudit = shownAudits.filter((a) => a.state === 'FAILED' || (a.state === 'NONE' && a.stock > 0)).length;
 

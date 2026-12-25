@@ -9,7 +9,7 @@ import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, T
 import { todayDhaka } from '../production/floor';
 import { Chart, BLUE, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 
@@ -43,7 +43,7 @@ function Workspace() {
       <div className="qc-filter">
         <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={f.q ? 'is-on' : ''} value={f.q} onText={set('q')} />
         <PickList aria-label="T&A month" value={f.period} onText={(period) => setF({ ...f, period, slot: '' })} options={[['now', 'This month and open'], ...months.map((m) => [m, monthText(m)] as [string, string]), ['all', 'All months']]} />
-        {pick('slot', 'Slot', 'All slots')}{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{pick('factory', factory, floor ? 'All floors' : 'All factories')}
+        {floor && <FactorySelect value={f.plant} onPick={(plant) => setF({ ...f, plant, factory: '' })} />}{pick('slot', 'Slot', 'All slots')}{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{pick('factory', factory, floor ? 'All floors' : 'All factories')}
         <FilterSelect aria-label="Status" value={f.state} onChange={(e) => set('state')(e.target.value)}><option value="">All status</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect>
         <Text type="date" aria-label="Day" max={today} value={on} onText={(v) => v && setOn(v)} />
         {changed && <Button size="sm" variant="quiet" onClick={() => setF(NO_EXEC)}>Clear</Button>}
@@ -68,7 +68,7 @@ function Lines({ section, rows, floor, unit, on, today, onOpen }: { section: Sec
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 120, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'state', header: 'Status', width: 150, value: (r) => statusText(STATE, taState(r, today)), render: (r) => <Status map={STATE} value={taState(r, today) as TaState} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo || '' },
     ...(floor ? [] : [{ key: 'color', header: 'Colour', width: 140, value: (r: ExecRow) => r.color || '' }, { key: 'item', header: 'Fabric', width: 150, value: (r: ExecRow) => r.item || '' }]),
     { key: 'due', header: 'T&A end', width: 95, value: (r) => fmtDate(r.due), render: (r) => <Red on={taState(r, today) === 'LATE'}>{fmtDate(r.due)}</Red> }, { key: 'doneOn', header: 'Completed', width: 100, value: (r) => fmtDate(r.doneOn) }, kg('order', `Order ${unit}`, (r) => r.order), kg('day', on === today ? 'Today' : fmtDate(on), (r) => r.day, 95), kg('made', `Made ${unit}`, (r) => r.made), kg('left', `Balance ${unit}`, leftOf, 120),
-    { key: 'factory', header: floor ? 'Floor' : 'Factory', width: 120, value: (r) => r.factory || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
+    ...(floor ? [{ key: 'plant', header: 'Factory', width: 85, value: (r: ExecRow) => r.plant || '' }] : []), { key: 'factory', header: floor ? 'Floor' : 'Factory', width: 120, value: (r) => r.factory || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ];
   return <DataGrid key={String(floor)} storageKey={`execution-lines-${floor ? 'floor' : 'fabric'}`} exportName={`${section}-execution`} rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={onOpen} emptyText="Nothing in this period" />;
 }

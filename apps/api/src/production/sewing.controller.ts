@@ -38,7 +38,7 @@ export class SewingController {
       jobs: plan.map((j) => {
         const l = j.line ? place.find(j.factory || undefined, j.line) : null, factory = l?.key?.split('|')[0] || j.factory || 'NFL';
         return {
-          styleId: j.id, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, orderQty: j.orderQty, floor: l ? `${factory} · ${l.floor}` : j.floor, lineId: l?.key || null, lineName: l?.line || j.line,
+          styleId: j.id, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, orderQty: j.orderQty, floor: l ? `${factory} · ${l.floor}` : j.floor, lineId: l?.key || null, lineName: l?.line || j.line,
           start: j.start, finish: j.finish, dailyTarget: j.dailyTarget, rate: j.rate, forecast: j.forecast, behind: j.behind, state: j.sewingStatus, started: j.actualStart, input: j.INPUT, sewn: j.SEW, wip: Math.max(0, j.sewingWip), ready: Math.max(0, j.readyForInput),
         };
       }),

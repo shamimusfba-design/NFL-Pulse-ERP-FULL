@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { ProductionController } from './production.controller';
 import { SewingController } from './sewing.controller';
+import { ReportsController } from '../management/reports.controller';
 
 const skip = !process.env.SEWING_DB_TEST, tag = Date.now().toString(36).toUpperCase(), today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 let db, api, entries, user, buyer, factory, floor, a, b, order, style;
@@ -33,9 +34,14 @@ test('pieces on the line, the plan as target, rejects and the job of the plan', 
   const res = await entries.create({ entries: [row('SEW', 40, a, { hour: 1 }), row('SEW', 50, a, { hour: 2, rejectQty: 5 })] }, as('SEWING')); assert.deepEqual(res.warnings, []);
   const d = await api.board(as('SEWING')), l = d.lines.find((x) => x.lineId === a.id), j = d.jobs.find((x) => x.styleId === style.id);
   assert.deepEqual([l.floor, l.target, l.targetFrom, l.jobs[0].colors], [`${factory.code} · Floor 1`, 400, 'PLAN', [{ color: 'Black', wip: 205 }]]);
+  assert.equal(j.factory, factory.code);
   assert.deepEqual([j.lineId, j.lineName, j.input, j.sewn, j.wip, j.ready], [l.key, 'X1', 300, 90, 205, 600]); // the plan names an old line id
   assert.deepEqual(d.flow.filter((f) => f.styleId === style.id && f.process === 'SEW').map((f) => [f.key, f.qty, f.reject]), [[l.key, 90, 5]]);
   assert.deepEqual([d.canSew, d.canInput, (await api.board(as('CUTTING'))).canSew], [true, true, false]);
+});
+test('the production report names the factory of the line, else the one of the plan', { skip }, async () => {
+  const { rows } = await new ReportsController(db).production(today, today), own = rows.filter((r) => r.buyer === buyer.name); // the cut has no line
+  assert.deepEqual(own.map((r) => [r.factory, r.CUT, r.INPUT, r.SEW]), [[factory.code, 900, 300, 90]]);
 });
 test('output on a line that did not get the pieces is saved with a warning', { skip }, async () => {
   const res = await entries.create({ entries: [row('SEW', 30, b, { hour: 1 })] }, as('SEWING')); assert.match(res.warnings[0], /line X2 has output of 30 pcs more than its input/);

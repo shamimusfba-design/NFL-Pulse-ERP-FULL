@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { planFactory } from './places';
 import { resultOf, sectionProblem, SectionInput, STAGES, sumChecks, One } from './section.rules';
 
 const c = (o: Partial<SectionInput>): SectionInput => ({ stage: 'CUT_PANEL', checkedQty: 100, defectiveQty: 2, defects: [{ name: 'Hole', qty: 3 }], ...o });
@@ -29,3 +30,4 @@ test('checks of the same day, job, colour and line are added up, with the hours 
   assert.equal(r.length, 2); assert.deepEqual([r[0].checks, r[0].checked, r[0].total, r[0].hours, r[0].defects], [3, 300, 7, { 1: [200, 6], 8: [100, 1] }, { 'Skip stitch': 6, Pleat: 1 }]); assert.deepEqual([r[1].passed, r[1].failed], [1, 1]);
 });
 test('every stage has its own defects and people', () => { for (const s of Object.values(STAGES)) { assert.ok(s.defects.length > 5 && s.roles.length); assert.equal(new Set(s.defects).size, s.defects.length); } });
+test('the factory of a line plan', () => { assert.deepEqual([{ factoryCode: 'ncl', lineCode: '1' }, { lineCode: 'A1' }, { factoryCode: null, lineCode: '' }, null].map(planFactory), ['NCL', 'NFL', null, null]); });

@@ -13,7 +13,7 @@ import '../management/management.css';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar } from '../yarnknit/shared';
 import MachineBoard, { HINT } from './MachineBoard';
 import { ImportPanel, RepairPanel, ReportPanel, stamp, TypePanel } from './MachinePanels';
@@ -32,7 +32,7 @@ function Workspace() {
   const pool = useMemo(() => [...all.map((t) => ({ buyer: t.factory, lineId: t.name, lineName: t.name })), ...(data?.plans || []).flatMap((p) => p.machines.map((m) => { const name = all.find((t) => t.row === `${p.factory}|${m.key}`)?.name; return { buyer: p.factory, floor: p.floor, lineId: name, lineName: name }; })), ...(data?.breakdowns || []).map((b) => ({ buyer: b.factory, floor: b.floor, lineId: b.type, lineName: b.type }))], [all, data]);
   if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const plain = { ...filter, q: '' }, select = (key: 'buyer' | 'floor' | 'line', label: string, any: string) => { const l = choices(pool, plain, key); return l.length < 2 && !filter[key] ? null : <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v}>{v}</option>)}</FilterSelect>; };
-  const selects = <>{select('buyer', 'Factory', 'All factories')}{select('floor', 'Floor', 'All floors')}{select('line', 'Machine type', 'All machines')}</>, close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, p = { data, onClose: close, onDone: done };
+  const selects = <><FactorySelect value={filter.buyer} onPick={(buyer) => setFilter({ ...filter, buyer, floor: '' })} />{select('floor', 'Floor', 'All floors')}{select('line', 'Machine type', 'All machines')}</>, close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, p = { data, onClose: close, onDone: done };
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />

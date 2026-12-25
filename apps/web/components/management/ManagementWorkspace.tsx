@@ -8,7 +8,7 @@ import { fmtDate } from '../../lib/format';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { kg, Kpis, LoadError, statusText, Tabs, useLists } from '../fabric/kit';
 import Shell from '../Shell';
-import { Card, DataGrid } from '../ui';
+import { Card, DataGrid, FactorySelect } from '../ui';
 import JobsWorkspace from './JobsWorkspace';
 import { JOB_COLUMNS, JobRow, STAGE, STAGE_ORDER } from './jobs';
 import './management.css';
@@ -21,7 +21,7 @@ const SHORT: Record<string, string> = { NOT_STARTED: 'To start', FABRIC_READY: '
 /** Owner's screen: orders, material, floor, quality and what waits for a decision, all from the departments' own entries. */
 export default function ManagementWorkspace({ title }: { title: string }) {
   const router = useRouter();
-  const { data, ready, error, load } = useLists({ o: '/management/overview' });
+  const [factory, setFactory] = useState(''), { data, ready, error, load } = useLists({ o: `/management/overview${factory ? `?factory=${factory}` : ''}` });
   const o = data.o;
   const [focus, setFocus] = useState<'late' | 'soon' | 'all'>('soon');
   const jobs: JobRow[] = o?.jobs || [];
@@ -45,6 +45,7 @@ export default function ManagementWorkspace({ title }: { title: string }) {
   return (
     <Shell title={title}>
       <div className="fl-page">
+        <div className="qc-filter"><FactorySelect keep={false} value={factory} onPick={setFactory} /></div>
         <LoadError error={error} retry={load} />
         {o && <>
           <Kpis items={[{ label: `Open orders, ${kg(o.orders.jobs)} jobs`, value: o.orders.qty, unit: 'pcs', tone: 'blue' }, { label: `Closing in 30 days, ${kg(o.orders.soonJobs)} jobs`, value: o.orders.soonQty, unit: 'pcs', tone: 'amber' }, { label: `CCD passed, not shipped, ${kg(o.orders.lateJobs)} jobs`, value: o.orders.lateQty, unit: 'pcs', tone: 'red' }, { label: 'Shipped', value: o.orders.shippedQty, unit: 'pcs', tone: 'green' }, { label: 'DHU, 14 days', value: pct(o.quality.dhu), tone: 'amber' }, { label: 'OQL, 14 days', value: pct(o.quality.oql), tone: 'red' }]} />

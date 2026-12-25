@@ -382,3 +382,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Shift B of a line is hour 9 to 16 of the same ERP line; it is not overtime.
 - Fields that a cutting, print or embroidery check in NFL Live (`quality_entries`) needs: `floor` (Cutting, Print or Embroidery), `lineId` (table or machine), `date`, `hourSlot`, `jobNo`, `checkedGarments`, `defectiveGarments`, `totalDefects`, `defects` (`defectType`, `count`), `timestamp`; helpful: `color`, `styleNo`, `lotQty`.
 - Code: `apps/api/src/nfl-live`.
+
+## Two factories: NFL and NCL (2026-12-25)
+- NFL is Northern Fashions Limited, NCL is Northern Clothing Limited. Each has its own cutting, sewing and finishing, with what those need: quality, IE, print and embroidery follow-up, machines, attendance, production reports. Everything else (merchandising, samples, CAD, technical, yarn, knitting, dyeing, laboratory, stores) is central and works for both.
+- Every page of those sections, and planning, shipment, follow-up, lead time, jobs and management, has the **Factory** filter (`components/ui/FactorySelect.tsx`), the first list before shipment week. Central pages do not have it.
+- A row belongs to the factory of the line or floor where its pieces are; without one, to the factory of its line plan (`factoryOf` in `lib/quality.ts`, `planFactory` in the API). A job without a line plan has no factory yet and shows only under All factories.
+- Another factory clears the chosen floor and line. The floor and line lists then hold only that factory's.
+- The choice stays on the device from one floor page to the next. Planning, bulletins, jobs, lead time and management always open with All factories, so that a job still waiting for a plan is not hidden there.
+- A floor TV keeps one factory with `/floor-display?factory=NCL`, one floor with `&floor=`.
+- On the management dashboard the filter covers orders, floor, quality and production. Fabric stock and waiting tasks stay for both factories together.

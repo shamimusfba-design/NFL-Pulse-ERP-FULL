@@ -7,7 +7,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { group, IeData, showPct, toneOf, totals } from '../../lib/ie';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, FACTORIES, factoryOf, inFactory } from '../../lib/quality';
 import { build, Built, By, cut, dhuPct, hourRows, lateOnLine, missingHours, rejectPct, report, ReportRow, SewData, SewJob, sum } from '../../lib/sewing';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -16,7 +16,7 @@ import { EntryRow, PROCESS, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import HourGrid from './HourGrid';
 import JobPanel from './JobPanel';
 import SewingBoard from './SewingBoard';
@@ -34,16 +34,16 @@ const MAX = 2000, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (
 const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => (on ? <b style={{ color: 'var(--nos-balance)' }}>{children}</b> : <>{children}</>);
 
 export default function SewingWorkspace({ tab = 'board' }: { tab?: SewingTab }) { return <Shell title="Sewing Lines"><ToastProvider><Workspace start={tab} /></ToastProvider></Shell>; }
-/** Wall screen of a sewing floor, without menus. ?floor= keeps one floor on one TV. */
+/** Wall screen of a sewing floor, without menus. ?factory= and ?floor= keep one factory or floor on one TV. */
 export function SewingWall() {
   useEffect(() => { let lock: any; (navigator as any).wakeLock?.request('screen').then((x: any) => { lock = x; }).catch(() => {}); return () => lock?.release?.(); }, []);
   return <main className="sw-wall"><ToastProvider><Workspace start="board" wall /></ToastProvider></main>;
 }
 
 function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
-  const { show: toast } = useToast(), asked = useRef(0), askedFloor = useSearchParams()?.get('floor') || '';
+  const { show: toast } = useToast(), asked = useRef(0), address = useSearchParams(), askedFloor = address?.get('floor') || '', askedFactory = address?.get('factory') || '';
   const [data, setData] = useState<{ sew: SewData; ie: IeData } | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<SewingTab>(start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>({ ...NO_FILTER, floor: askedFloor }), [sheet, setSheet] = useState<{ day: string; typed: Record<string, string> }>({ day: '', typed: {} });
+  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>({ ...NO_FILTER, floor: askedFloor, factory: FACTORIES.includes(askedFactory) ? askedFactory : '' }), [sheet, setSheet] = useState<{ day: string; typed: Record<string, string> }>({ day: '', typed: {} });
 
   const range = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const hourly = tab === 'hours', withEntries = hourly || tab === 'entries', to = range[1], from = hourly ? to : range[0]; // hours are typed for one day: the last day of the period
@@ -76,8 +76,8 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
   const names = useMemo(() => new Map(data?.sew.lines.map((l) => [l.key, l.line])), [data]);
   const pool = useMemo<Filterable[]>(() => (all ? [...all.rows, ...all.waiting, ...all.flow, ...all.jobs.filter((j) => j.state !== 'DONE'), ...(tab === 'entries' ? seen : [])] : []), [all, tab, seen]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
-  const board = data && onBoard && <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} wall={wall} onJob={wall ? undefined : (id) => setPanel({ kind: 'job', id })} onMissing={wall ? undefined : (line) => { setFilter({ ...NO_FILTER, line }); setTab('hours'); }} />;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const board = data && onBoard && <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} wall={wall} onJob={wall ? undefined : (id) => setPanel({ kind: 'job', id })} onMissing={wall ? undefined : (line) => { setFilter({ ...NO_FILTER, factory: filter.factory, line }); setTab('hours'); }} />;
   if (wall) return <><LoadError error={error} retry={load} />{board || (!error && <SkeletonTable rows={8} />)}</>;
   const can = data?.sew, output = !!can?.canSew && !can.liveOutput, job = panel?.kind === 'job' ? byStyle.get(panel.id) : undefined;
   return (
@@ -86,7 +86,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
         {output && <Button variant="primary" onClick={() => openEntry('SEW')}>+ Output</Button>}{can?.canInput && <Button onClick={() => openEntry('INPUT')}>+ Input</Button>}{can?.liveOutput && <Link className="nos-btn nos-btn-quiet" href="/nfl-live">Output: NFL Live</Link>}{output && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
         <span className="spacer" />
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['board', 'Board'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
-        <Link className="nos-btn nos-btn-quiet" href={`/floor-display${filter.floor ? `?floor=${encodeURIComponent(filter.floor)}` : ''}`} target="_blank">TV screen</Link>
+        <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target="_blank">TV screen</Link>
       </Tools>
       <div className="qc-filter">
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
@@ -122,7 +122,7 @@ function Jobs({ rows, onOpen }: { rows: SewJob[]; onOpen: (id: string) => void }
   const [state, setState] = useState(''), live = rows.filter((r) => r.state !== 'DONE'), on = rows.filter((r) => r.wip > 0 || (r.state !== 'DONE' && (r.input || r.sewn))), of = (s: string) => (s === 'ON' ? on : s === 'DONE' ? rows.filter((r) => r.state === 'DONE') : s ? live.filter((r) => r.state === s) : live);
   const shown = [...of(state)].sort((a, b) => Number(!(a.input || a.sewn)) - Number(!(b.input || b.sewn)) || (a.start || '9').localeCompare(b.start || '9'));
   const columns = useMemo<GridColumn<SewJob>[]>(() => [
-    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 170, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'floor', header: 'Floor', width: 130, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 80, value: (r) => r.lineName || '' },
+    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 170, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 130, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 80, value: (r) => r.lineName || '' },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'input', header: 'Input', width: 85, numeric: true, total: true, value: (r) => r.input }, { key: 'sewn', header: 'Sewn', width: 85, numeric: true, total: true, value: (r) => r.sewn }, { key: 'wip', header: 'On line', width: 95, numeric: true, total: true, value: (r) => r.wip }, { key: 'left', header: 'Left to sew', width: 115, numeric: true, total: true, value: (r) => Math.max(0, r.orderQty - r.sewn) }, { key: 'ready', header: 'Ready', width: 85, numeric: true, total: true, value: (r) => r.ready },
     { key: 'behind', header: 'Behind plan', width: 110, numeric: true, total: true, value: (r) => r.behind, render: (r) => <Red on={r.behind > 0}>{fmtNum(r.behind)}</Red> }, { key: 'dailyTarget', header: 'Target / day', width: 110, numeric: true, value: (r) => r.dailyTarget || '' }, { key: 'rate', header: 'Output / day', width: 115, numeric: true, value: (r) => r.rate ?? '' },
     { key: 'start', header: 'Plan start', width: 95, value: (r) => fmtDate(r.start) }, { key: 'finish', header: 'Plan finish', width: 100, value: (r) => fmtDate(r.finish) }, { key: 'started', header: 'Started', width: 95, value: (r) => fmtDate(r.started) }, { key: 'forecast', header: 'Will end', width: 95, value: (r) => fmtDate(r.forecast), render: (r) => <Red on={r.state === 'LATE'}>{fmtDate(r.forecast)}</Red> }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
@@ -137,21 +137,21 @@ function Jobs({ rows, onOpen }: { rows: SewJob[]; onOpen: (id: string) => void }
 
 function Entries({ rows, full, onOpen }: { rows: EntryLine[] | null; full: boolean; onOpen: (r: EntryLine) => void }) {
   const columns = useMemo<GridColumn<EntryLine>[]>(() => [
-    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) }, { key: 'process', header: 'Process', width: 130, value: (r) => PROCESS[r.process]?.label }, { key: 'floor', header: 'Floor', width: 130, value: (r) => r.floor || '' }, { key: 'entryLine', header: 'Line', width: 80, value: (r) => r.lineName || '' }, { key: 'hour', header: 'Hour', width: 80, align: 'right', value: (r) => r.hour ?? '' },
+    { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) }, { key: 'process', header: 'Process', width: 130, value: (r) => PROCESS[r.process]?.label }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 130, value: (r) => r.floor || '' }, { key: 'entryLine', header: 'Line', width: 80, value: (r) => r.lineName || '' }, { key: 'hour', header: 'Hour', width: 80, align: 'right', value: (r) => r.hour ?? '' },
     { key: 'color', header: 'Colour', width: 120, value: (r) => r.color }, { key: 'qty', header: 'Qty', width: 90, numeric: true, total: true, value: (r) => r.qty }, { key: 'rejectQty', header: 'Reject', width: 85, numeric: true, total: true, value: (r) => r.rejectQty }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'remarks', header: 'Remarks', width: 160, value: (r) => r.remarks || '' }, { key: 'by', header: 'Entered by', width: 130, value: (r) => r.createdByName || '' },
     { key: 'state', header: 'Status', width: 110, value: (r) => (r.reversalOfId ? 'Correction' : r.reversed ? 'Reversed' : 'Saved'), render: (r) => <Badge tone={r.reversalOfId ? 'mid' : r.reversed ? 'quiet' : 'done'}>{r.reversalOfId ? 'Correction' : r.reversed ? 'Reversed' : 'Saved'}</Badge> },
   ], []);
   return <DataGrid storageKey="sewing-entries" exportName="sewing-entries" rows={rows || []} columns={columns} rowKey={(r) => r.id} loading={!rows} emptyText="No entry in this period" toolbarLeft={full ? <Badge tone="mid">Newest {fmtNum(MAX)} entries</Badge> : undefined} onRowClick={(r) => { if (!r.reversalOfId && !r.reversed) onOpen(r); }} />;
 }
 
-const BY: [By, string][] = [['date', 'Day'], ['line', 'Line'], ['floor', 'Floor'], ['job', 'Job'], ['buyer', 'Buyer']];
+const BY: [By, string][] = [['date', 'Day'], ['factory', 'Factory'], ['line', 'Line'], ['floor', 'Floor'], ['job', 'Job'], ['buyer', 'Buyer']];
 /** Output against target, efficiency, rejects and DHU, added up in the way that is asked. */
 function Report({ rows, limit }: { rows: Built; limit: number }) {
   const [by, setBy] = useState<By>('date'), list = useMemo(() => report(rows, by), [rows, by]), t = totals(rows.rows), reject = rejectPct(rows.flow), dhu = dhuPct(rows.checks), days = useMemo(() => report(rows, 'date').reverse(), [rows]);
   const hours = useMemo(() => { const m = new Map<number, number>(); for (const r of rows.rows) for (const [h, q] of Object.entries(r.hours)) m.set(Number(h), (m.get(Number(h)) || 0) + q); return [...m].sort((a, b) => a[0] - b[0]).map(([hour, output]) => ({ hour: `Hour ${hour}`, output })); }, [rows]);
   const floors = useMemo(() => [...group(rows.rows, (r) => r.floor)].map(([floor, l]) => { const x = totals(l); return { floor, output: x.output, due: x.due }; }).sort((a, b) => a.floor.localeCompare(b.floor)), [rows]);
   const head: Record<By, GridColumn<ReportRow>[]> = {
-    date: [{ key: 'date', header: 'Date', width: 100, value: (r) => fmtDate(r.date) }], line: [{ key: 'line', header: 'Line', width: 90, value: (r) => r.line }, { key: 'floor', header: 'Floor', width: 140, value: (r) => r.floor }], floor: [{ key: 'floor', header: 'Floor', width: 160, value: (r) => r.floor || 'No line' }],
+    date: [{ key: 'date', header: 'Date', width: 100, value: (r) => fmtDate(r.date) }], factory: [{ key: 'factory', header: 'Factory', width: 160, value: (r) => r.factory || 'No factory' }], line: [{ key: 'line', header: 'Line', width: 90, value: (r) => r.line }, { key: 'floor', header: 'Floor', width: 140, value: (r) => r.floor }], floor: [{ key: 'floor', header: 'Floor', width: 160, value: (r) => r.floor || 'No line' }],
     job: [{ key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 110, value: jobText }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }], buyer: [{ key: 'buyer', header: 'Buyer', width: 160, value: (r) => r.buyer || 'No buyer' }],
   };
   const columns: GridColumn<ReportRow>[] = [...head[by],

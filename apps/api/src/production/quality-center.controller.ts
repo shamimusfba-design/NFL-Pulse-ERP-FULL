@@ -97,7 +97,7 @@ export class QualityCenterController {
     const floors = (await sewingPlaces(this.prisma)).byId;
     return sumChecks(rows).map(({ jobCode, buyerText, ...r }) => {
       const h = r.styleId ? heads.get(r.styleId) : undefined, l = r.lineId ? floors.get(r.lineId) : undefined;
-      return { ...r, lineId: l?.key || r.lineId, lineName: l?.line || r.lineName, floor: l ? `${l.factory} · ${l.floor}` : null, jobNo: h?.jobNo || jobCode || '', buyer: h?.buyer || buyerText || '', styleNo: h?.styleNo || '', merchandiser: h?.merchandiser || null, ccd: h?.ccd || null, orderQty: h?.orderQty ?? null };
+      return { ...r, lineId: l?.key || r.lineId, lineName: l?.line || r.lineName, floor: l ? `${l.factory} · ${l.floor}` : null, jobNo: h?.jobNo || jobCode || '', buyer: h?.buyer || buyerText || '', styleNo: h?.styleNo || '', merchandiser: h?.merchandiser || null, ccd: h?.ccd || null, factory: h?.factory || null, orderQty: h?.orderQty ?? null };
     });
   }
 

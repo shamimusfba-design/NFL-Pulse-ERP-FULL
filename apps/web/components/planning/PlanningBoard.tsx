@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { addDays, byStep, byWeek, nextStep, passed, PlanData, PlanRow, STATE_TONE, stateOf, STEP_NAME, toShip, withStep } from '../../lib/planning';
-import { filterQuality, weekEnd } from '../../lib/quality';
+import { filterQuality, NO_FILTER, weekEnd } from '../../lib/quality';
 import { LoadError } from '../fabric/kit';
 import TvBoard from '../tv/TvBoard';
 import Shell from '../Shell';
@@ -49,7 +49,7 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
   return (
     <TvBoard className="qc-tv ie-tv ct-tv pl-tv" section="Central Planning" title="Planning" period={fmtDate(today)} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or style" aria-label="Search job or style on the board" /></label>
-        <div className="tv-filter">{f.selects}{(f.on || step) && <button type="button" onClick={() => { setFilter({ week: '', mr: '', buyer: '', floor: '', line: '', q: '' }); setStep(''); }} aria-label="Clear board filters"><X size={18} /></button>}</div>
+        <div className="tv-filter">{f.selects}{(f.on || step) && <button type="button" onClick={() => { setFilter(NO_FILTER); setStep(''); }} aria-label="Clear board filters"><X size={18} /></button>}</div>
       </>}>
       <section className="tv-cards">{cards.map(([label, value, unit, c]) => <div key={label} className={`tv-card ${tone(c)}`}><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>)}</section>
       <div className="tv-body">

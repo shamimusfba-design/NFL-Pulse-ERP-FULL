@@ -10,14 +10,16 @@ const STEPS = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 
 /** Days a job has been on its line, so that a big order does not give a line more pieces than it can sew. */
 const daysOnLine = (job: Ctx['jobs'][number]) => Math.min(32, Math.max(10, Math.ceil((job.qty * Math.max(0, job.progress - 0.1)) / ((34 * 480 * 0.62) / (job.smv || 12)) / 0.85)));
 
-/** One line for every job. Jobs that are being sewn have a plan that runs today, the others start later. */
+const LINES = (factory: string) => ({ where: { active: true, floor: { section: { factory: { code: factory }, OR: [{ code: { startsWith: 'SEW' } }, { code: { startsWith: 'S-' } }] } } }, include: { floor: { include: { section: { include: { factory: true } } } } } });
+
+/** One line for every job, every third one in the second factory. Jobs that are being sewn have a plan that runs today, the others start later. */
 export async function linePlan({ prisma, jobs }: Ctx) {
-  const free = await prisma.line.findMany({ where: { active: true, floor: { section: { factory: { code: 'NFL' }, code: { startsWith: 'SEW' } } } }, include: { floor: true }, orderBy: [{ floor: { code: 'asc' } }, { code: 'asc' }] });
+  const order = [{ floor: { code: 'asc' as const } }, { code: 'asc' as const }], nfl = await prisma.line.findMany({ ...LINES('NFL'), orderBy: order }), ncl = await prisma.line.findMany({ ...LINES('NCL'), orderBy: order });
   for (const [i, job] of jobs.entries()) {
-    const line = free[i], style = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId } }), meta = style.sourceMetadata as any;
+    const line = i % 3 === 2 ? ncl[(i - 2) / 3] : nfl[i - Math.floor(i / 3)], factory = line.floor.section.factory, style = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId } }), meta = style.sourceMetadata as any;
     const running = job.progress > 0.2, span = daysOnLine(job), start = running ? -span - 1 : 4 + (i % 12), dailyTarget = running ? Math.round((job.qty * job.progress) / span * (0.95 + rnd(i, 4) * 0.2)) : Math.round(job.qty / 10);
     job.line = { id: line.id, name: line.name, floor: line.floor.code };
-    const ganttPlan = { ...meta.ganttPlan, status: 'REVIEWED', factoryCode: 'NFL', factoryName: 'Northern Fashions Limited', floorCode: line.floor.code, floorName: line.floor.name, lineId: line.id, lineCode: line.code, startDate: `${day(start)}T00:00:00.000Z`, finishDate: `${day(start + 16)}T00:00:00.000Z`, workingHours: 8, baseDailyTarget: dailyTarget, dailyTarget, splitPlan: [] };
+    const ganttPlan = { ...meta.ganttPlan, status: 'REVIEWED', factoryCode: factory.code, factoryName: factory.name, floorCode: line.floor.code, floorName: line.floor.name, lineId: line.id, lineCode: line.code, startDate: `${day(start)}T00:00:00.000Z`, finishDate: `${day(start + 16)}T00:00:00.000Z`, workingHours: 8, baseDailyTarget: dailyTarget, dailyTarget, splitPlan: [] };
     await prisma.style.update({ where: { id: job.styleId }, data: { sourceMetadata: { ...meta, ganttPlan } } });
   }
 }
@@ -101,11 +103,13 @@ async function quality({ prisma, admin, jobs }: Ctx) {
 
 export async function lines({ prisma, admin, jobs, api }: Ctx) {
   const perLine = new Map(jobs.filter((j) => j.line).map((j) => [j.line!.name, j]));
-  const all = await prisma.line.findMany({ where: { active: true, floor: { section: { factory: { code: 'NFL' }, code: { startsWith: 'SEW' } } } }, include: { floor: true }, orderBy: { code: 'asc' } });
+  const nfl = await prisma.line.findMany({ ...LINES('NFL'), orderBy: { code: 'asc' } }), used = new Set(jobs.map((j) => j.line?.id));
+  // Of the second factory only the lines that have a job, which keeps the sample small.
+  const ncl = (await prisma.line.findMany({ ...LINES('NCL'), orderBy: { code: 'asc' } })).filter((l) => used.has(l.id)), all = [...nfl, ...ncl];
   const perf: any[] = [], npt: any[] = [], qco: any[] = [], present: any[] = [], targets: any[] = [];
   const TYPES = ['Input shortage', 'Machine breakdown', 'Quality problem', 'Style changeover', 'Trims shortage'];
   for (const [i, line] of all.entries()) {
-    const job = perLine.get(line.name) ?? jobs[i % jobs.length], smv = job.smv, people = 30 + (i % 10), onLine = perLine.has(line.name) ? daysOnLine(job) : 10, at = { factoryCode: 'NFL', floorCode: line.floor.code, lineCode: line.code };
+    const job = perLine.get(line.name) ?? jobs[i % jobs.length], smv = job.smv, people = 30 + (i % 10), onLine = perLine.has(line.name) ? daysOnLine(job) : 10, at = { factoryCode: line.floor.section.factory.code, floorCode: line.floor.code, lineCode: line.code };
     for (let d = 0; d > -30; d--) {
       if (d < 0 && date(d).getUTCDay() === 0) continue; // Sunday is the weekly holiday
       // Before this job the line sewed one that is finished and not in the ERP.
@@ -130,7 +134,7 @@ export async function lines({ prisma, admin, jobs, api }: Ctx) {
   await prisma.ieActualAssignment.createMany({ data: present, skipDuplicates: true });
   await prisma.ieTargetEntry.createMany({ data: targets });
   const OPS = [['Shoulder join', 'Overlock'], ['Neck rib join', 'Overlock'], ['Sleeve hem', 'Flatlock'], ['Bottom hem', 'Flatlock'], ['Label attach', 'Plain']];
-  await prisma.ieSkillMatrix.createMany({ data: all.slice(0, 30).flatMap((line, i) => OPS.slice(0, 2 + (i % 3)).map(([operation, machineType], k) => ({ employeeId: `D-${1001 + i}`, employeeName: `${pick(PEOPLE, i)} ${i + 1}`, factoryCode: 'NFL', floorCode: line.floor.code, lineCode: line.code, operation, machineType, skillLevel: 2 + ((i + k) % 4), proficiencyPct: 60 + ((i * 7 + k * 5) % 40) }))) });
+  await prisma.ieSkillMatrix.createMany({ data: [...nfl.slice(0, 22), ...ncl.slice(0, 8)].flatMap((line, i) => OPS.slice(0, 2 + (i % 3)).map(([operation, machineType], k) => ({ employeeId: `D-${1001 + i}`, employeeName: `${pick(PEOPLE, i)} ${i + 1}`, factoryCode: line.floor.section.factory.code, floorCode: line.floor.code, lineCode: line.code, operation, machineType, skillLevel: 2 + ((i + k) % 4), proficiencyPct: 60 + ((i * 7 + k * 5) % 40) }))) });
   // SMV data bank with made-up minutes, and the operations of the bulletins that use it
   const BANK: [code: string, part: string, groupName: string, operation: string, machineType: string, smv: number, estimated?: boolean][] = [
     ['1.1', 'SEWING', 'Shoulder', 'Shoulder join', 'O/L', 0.4], ['1.2', 'SEWING', 'Shoulder', 'Shoulder tape attach', 'SND', 0.45], ['2.1', 'SEWING', 'Neck', 'Neck rib make', 'SND', 0.35], ['2.2', 'SEWING', 'Neck', 'Neck rib join', 'O/L', 0.5], ['2.3', 'SEWING', 'Neck', 'Neck top stitch', 'F/L', 0.4], ['3.1', 'SEWING', 'Sleeve', 'Sleeve hem', 'F/L', 0.55], ['3.2', 'SEWING', 'Sleeve', 'Sleeve join', 'O/L', 0.8], ['4.1', 'SEWING', 'Side seam', 'Side seam with care label', 'O/L', 0.9], ['5.1', 'SEWING', 'Bottom', 'Bottom hem', 'F/L', 0.5], ['6.1', 'SEWING', 'Label', 'Main label attach', 'SND', 0.3], ['7.1', 'SEWING', 'Pocket', 'Pocket attach', 'SND', 0.95, true], ['8.1', 'SEWING', 'Placket', 'Button hole, 3 points', 'BTH', 0.35], ['8.2', 'SEWING', 'Placket', 'Button attach, 3 points', 'BTA', 0.35],
@@ -167,6 +171,6 @@ export async function lines({ prisma, admin, jobs, api }: Ctx) {
     await prisma.maintenanceDailyMachine.createMany({ data: [1, 2, 3, 4, 5, 6].map((d) => ({ machineId: machine.id, date: date(-d), factoryTotalQty: qty, breakdownQty: 1 + ((i + d) % 5) })) });
     // Breakdowns of the last days: the newest of each type is still open, one is waiting for the mechanic
     const by = { reportedById: admin.id, reportedByName: pick(PEOPLE, i) }, at = (d: number, minutes: number) => new Date(date(-d).getTime() + (4 * 60 + minutes) * 60e3);
-    await prisma.machineBreakdown.createMany({ data: [1, 2, 3, 5].map((d, k) => { const line = all[(i * 5 + k) % all.length], wait = 8 + Math.round(rnd(i, d) * 30), repair = 15 + Math.round(rnd(i, d, 2) * 50), open = k === 0, waiting = open && i === 0; return { ...by, machineId: machine.id, machineNo: `${type.slice(0, 2).toUpperCase()}-${101 + i * 10 + k}`, floor: line.floor.name, lineCode: line.code, problem: pick(['Needle breaks', 'Thread cutter does not work', 'Oil leak', 'Loose tension'], i + k), reportedAt: at(d, 0), mechanic: waiting ? null : pick(PEOPLE, i + k + 2), startedAt: waiting ? null : at(d, wait), fixedAt: open ? null : at(d, wait + repair), work: open ? null : 'Set and tested', stopMinutes: open ? null : wait + repair }; }) });
+    await prisma.machineBreakdown.createMany({ data: [1, 2, 3, 5].map((d, k) => { const line = nfl[(i * 5 + k) % nfl.length], wait = 8 + Math.round(rnd(i, d) * 30), repair = 15 + Math.round(rnd(i, d, 2) * 50), open = k === 0, waiting = open && i === 0; return { ...by, machineId: machine.id, machineNo: `${type.slice(0, 2).toUpperCase()}-${101 + i * 10 + k}`, floor: line.floor.name, lineCode: line.code, problem: pick(['Needle breaks', 'Thread cutter does not work', 'Oil leak', 'Loose tension'], i + k), reportedAt: at(d, 0), mechanic: waiting ? null : pick(PEOPLE, i + k + 2), startedAt: waiting ? null : at(d, wait), fixedAt: open ? null : at(d, wait + repair), work: open ? null : 'Set and tested', stopMinutes: open ? null : wait + repair }; }) });
   }
 }

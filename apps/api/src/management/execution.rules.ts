@@ -4,7 +4,7 @@ import { doneShare } from '../planning-records/actuals.rules';
 export const SECTIONS = ['knitting', 'dyeing', 'cutting', 'printing', 'embroidery', 'input', 'sewing', 'finishing', 'shipment'] as const;
 export type Section = (typeof SECTIONS)[number];
 export type ExecRow = {
-  id: string; jobNo: string; buyer: string; merchandiser: string | null; styleNo: string | null; color: string | null; item: string | null; factory: string | null;
+  id: string; jobNo: string; buyer: string; merchandiser: string | null; styleNo: string | null; color: string | null; item: string | null; factory: string | null; /** NFL or NCL, for the floor sections */ plant?: string | null;
   /** T&A end */ due: string | null; order: number; made: number; /** the day it was complete */ doneOn: string | null; done: boolean; /** made on the asked day, and in the seven days before it */ day: number; week: number;
 };
 export type Move = { date: string; qty: number };

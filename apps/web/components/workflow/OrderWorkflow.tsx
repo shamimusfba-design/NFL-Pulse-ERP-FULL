@@ -22,7 +22,7 @@ function List({ mode }: { mode: 'orders' | 'approvals' }) {
   const { show: toast } = useToast();
   const [rows, setRows] = useState<Row[]>([]);
   const [group, setGroup] = useState<string | null>(null);
-  const f = useJobFilter(rows, false);
+  const f = useJobFilter(rows, false, false);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

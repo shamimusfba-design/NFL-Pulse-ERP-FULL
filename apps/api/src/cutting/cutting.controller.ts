@@ -14,7 +14,7 @@ import { ALL, autoPlan, Cut, Goal, GOALS, LayInput, layIssues, layProblem, laySt
 import { cuttingTables } from './tables';
 import { jobHeads } from '../production/job.heads';
 import { lineLoad } from '../production/line.load';
-import { group, Places, sewingPlaces } from '../production/places';
+import { group, Places, planFactory, sewingPlaces } from '../production/places';
 
 class PlanLineDto {
   @IsIn(['RELAX', 'CUT']) kind!: string;
@@ -121,7 +121,7 @@ export class CuttingController {
       const own = totals.get(s.id) || new Map<string, Totals>(), g = (s.sourceMetadata as any)?.ganttPlan || {}, needs = needsOf(s), at = place.find(g.factoryCode, g.lineCode);
       const strict = s.merchSteps.some((m) => m.step === 'ORDER' && (m.data as any)?.cutAfterPpMeeting), held = s.merchSteps.some((m) => m.step === 'PP_MEETING' && m.status === 'DONE'), parts: any[] = (s.merchSteps.find((m) => m.step === 'CAD')?.data as any)?.parts || [];
       const info = {
-        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: users.get(s.order.merchandiserId || '') || null, styleNo: s.styleNo, item: s.itemDescription, print: needs.print, emb: needs.emb,
+        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: users.get(s.order.merchandiserId || '') || null, factory: planFactory(g), styleNo: s.styleNo, item: s.itemDescription, print: needs.print, emb: needs.emb,
         ccd: s.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null, floor: at?.floor || g.floorName || g.floorCode || null, line: at?.line || g.lineCode || null, lineKey: at?.key || null, on: [...new Set((on.get(s.id) || []).map((r) => place.byId.get(r.lineId!)!.key))], sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null,
         ppMeeting: held ? 'HELD' : strict ? 'DUE' : 'NOT_RECORDED', fabricPct: stock.get(s.id) ?? null, layPlan: s.layPlan?.status || null, kgDz: kgPerDozen(parts, s.quantity, colourQty(s.breakdowns)) || null,
       };

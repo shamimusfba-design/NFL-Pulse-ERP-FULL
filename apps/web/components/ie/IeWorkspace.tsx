@@ -6,12 +6,12 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byDay, byFloor, Change, counted, group, IeData, join, Joined, newJobs, showPct, Slice, Stop, ToDo, toDo, topReasons, toneOf, totals } from '../../lib/ie';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import FloorBoard from './FloorBoard';
 import { ChangePanel, CopyPanel, DayPanel, ExcelPanel, RowPanel, SettingsPanel, StopPanel } from './FloorPanels';
 import '../quality/quality.css';
@@ -57,13 +57,13 @@ function Workspace({ start }: { start: FloorTab }) {
   // On the plan every line can be chosen, also one without a job yet.
   const places = useMemo(() => [...pool, ...(tab === 'plan' && data ? data.lines.map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line })) : [])], [pool, tab, data]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
   const live = (kind: string) => !!data?.live.includes(kind);
   const openTodo = (t: ToDo) => {
     if (t.kind === 'SMV') { window.location.href = `/modules/ie-bulletin?job=${encodeURIComponent(data!.jobs[t.styleId!]?.jobNo || '')}`; return; }
     if (t.kind === 'CHANGE') { if (floor) setPanel({ kind: 'change', start: { date: t.date, line: t.key, styleId: t.styleId!, before: t.text.split(' to ')[0] } }); return; }
-    setPeriod('dates'); setDates({ from: t.date, to: t.date }); setTab('plan'); setFilter({ ...NO_FILTER, line: t.key });
+    setPeriod('dates'); setDates({ from: t.date, to: t.date }); setTab('plan'); setFilter({ ...NO_FILTER, factory: filter.factory, line: t.key });
   };
   // The line panel works on one day: the last day of the period.
   const openLine = floor && !live('PLAN') ? (line: string) => setPanel({ kind: 'day', line }) : undefined, planned = new Set([...(data?.plans || []), ...(data?.people || [])].filter((p) => p.date === to).map((p) => p.key));
@@ -109,7 +109,7 @@ function DayPlan({ data, rows, date, filter, onOpen, copy }: { data: IeData; row
     return data.lines.flatMap((l): PlanLine[] => {
       const planned = plans.get(l.key) || [], own = slices.get(l.key) || [], ids = [...new Set([...planned.map((p) => p.styleId || ''), ...own.map((s) => s.styleId || '')])].filter((id) => data.jobs[id]), jobs = ids.map((id) => data.jobs[id]);
       const row = { ...l, lineId: l.key, lineName: l.line, state: planned.length ? 'PLANNED' : people.has(l.key) ? 'PEOPLE' : 'NONE', jobs: jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', '), buyer: [...new Set(jobs.map((j) => j.buyer))].join(', '), people: people.get(l.key) ?? null, planned, slices: own } as PlanLine;
-      const place = filterQuality([row], { ...NO_FILTER, floor: filter.floor, line: filter.line }).length, q = filter.q.toLowerCase();
+      const place = filterQuality([row], { ...NO_FILTER, factory: filter.factory, floor: filter.floor, line: filter.line }).length, q = filter.q.toLowerCase();
       return place && (!q || `${row.line} ${row.jobs}`.toLowerCase().includes(q)) && (!jobFilter || filterQuality(own, { ...filter, q: '' }).length) ? [row] : [];
     });
   }, [data, rows, date, filter]);

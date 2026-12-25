@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byLine, Check, choices, dhuTone, filterQuality, followUps, kpis, NO_FILTER, sheetToChecks } from './quality';
+import { byLine, Check, choices, dhuTone, factoryOf, filterQuality, inFactory, followUps, kpis, NO_FILTER, sheetToChecks } from './quality';
 
 let n = 0;
 const row = (x: Partial<Check>): Check => ({ id: `c${++n}`, date: '2026-12-24', checkType: 'END_LINE', styleId: 's1', jobNo: '48515', buyer: 'ONLY', styleNo: 'A', ccd: '2027-01-06', merchandiser: 'Imran', color: 'Black', lineId: 'l1', lineName: 'L1', floor: 'NFL · 1', hour: 1, lotQty: null, checkedQty: 200, defectiveQty: 4, totalDefects: 6, defects: [{ name: 'Hole', qty: 6 }], result: null, remarks: null, releasedAt: null, releaseNote: null, releasedByName: null, voidedAt: null, voidReason: null, createdByName: null, ...x });
@@ -20,6 +20,13 @@ test('a filter changes the rows, and offers only choices that exist', () => {
   assert.deepEqual(choices(rows, { ...NO_FILTER, buyer: 'OVS' }, 'line'), ['l2']);
   assert.equal(filterQuality(rows, { ...NO_FILTER, q: 'ovs l2' })[0].jobNo, '50001');
   assert.equal(byLine(rows).length, 2);
+});
+
+test('the factory is where the pieces are, else where the job is planned', () => {
+  assert.deepEqual([{ lineId: 'NCL|1', factory: 'NFL' }, { floor: 'NCL · S-01', factory: 'NFL' }, { lineId: 'cl9x', floor: 'S-01', factory: 'NCL' }, { factory: null }].map(factoryOf), ['NCL', 'NCL', 'NCL', '']);
+  const rows = [row({ lineId: 'NFL|A1', floor: 'NFL · Sewing-01' }), row({ lineId: 'NCL|1', floor: 'NCL · S-01' }), row({ lineId: null, floor: null })], ncl = { ...NO_FILTER, factory: 'NCL' };
+  assert.deepEqual([filterQuality(rows, ncl).map((r) => r.lineId), choices(rows, ncl, 'floor'), choices(rows, ncl, 'line')], [['NCL|1'], ['NCL · S-01'], ['NCL|1']]);
+  assert.deepEqual(inFactory({ ...ncl, buyer: 'ONLY', floor: 'NCL · S-01', line: 'NCL|1' }, 'NFL'), { ...NO_FILTER, factory: 'NFL', buyer: 'ONLY' });
 });
 
 test('a line-day at the limit and a failed audit ask for an action; an old open action stays', () => {

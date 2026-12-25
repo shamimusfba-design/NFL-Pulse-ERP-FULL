@@ -7,7 +7,7 @@ import { fmtNum } from '../../lib/format';
 import { IE_REPORTS, IeId, ieReport, IeSet } from '../../lib/ie-reports';
 import { IeData, join } from '../../lib/ie';
 import { PRODUCTION_REPORTS, ProductionRow, productionReport } from '../../lib/production-reports';
-import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, inFactory } from '../../lib/quality';
 import { QUALITY_REPORTS, QualityCenter, QualityId, qualityReport } from '../../lib/quality-reports';
 import { before, change, isNumber, isOver, Kpi, Period, PERIOD_NAME, Report, Row, show, Span, spanOf, spanText, step, totalOf, valueOf } from '../../lib/report-center';
 import { LoadError, Tabs, Text } from '../fabric/kit';
@@ -15,7 +15,7 @@ import { todayDhaka } from '../production/floor';
 import { AMBER, BLUE, Chart, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
 import SubMenu from '../shell/SubMenu';
-import { Alert, Button, DataGrid, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
+import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
 import '../quality/quality.css';
 import './report-center.css';
 import ReportSheet from './ReportSheet';
@@ -77,7 +77,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
 
   const names = useMemo(() => new Map((pool?.all || []).flatMap((r) => (r.lineId ? [[r.lineId, r.lineName || ''] as const] : []))), [pool]);
   const select = (k: 'buyer' | 'mr' | 'floor' | 'line', label: string, any: string) => { const l = choices(pool?.all || [], filter, k); return l.length > 0 && <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v} value={v}>{k === 'line' ? names.get(v) || v : v}</option>)}</FilterSelect>; };
-  const heading = `${item.name}, ${PERIOD_NAME[period].toLowerCase()}`, when = spanText(span), shown = [filter.buyer, filter.mr, filter.floor, names.get(filter.line) || '', filter.q].filter(Boolean).join(' · ');
+  const heading = `${item.name}, ${PERIOD_NAME[period].toLowerCase()}`, when = spanText(span), shown = [filter.factory, filter.buyer, filter.mr, filter.floor, names.get(filter.line) || '', filter.q].filter(Boolean).join(' · ');
   const columns = useMemo((): GridColumn<Row>[] => (report?.columns || []).map((c) => ({
     key: c.key, header: c.header, width: c.width, numeric: isNumber(c), decimals: c.loose ? undefined : c.dec, filterable: !c.narrow, value: (r) => { const v = valueOf(c, r); return c.type === 'date' ? show(c, v) : typeof v === 'number' ? Number(v.toFixed(c.dec ?? 0)) : v; },
     render: (r) => { const v = valueOf(c, r); return c.narrow && !v ? '' : isOver(c, v, r) ? <span className="rc-over">{show(c, v)}</span> : show(c, v); }, ...(report!.total && (c.type === 'sum' || c.type === 'ratio') ? { totalOf: (l: Row[]) => show(c, totalOf(c, l)) } : {}),
@@ -97,7 +97,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
             <span className="rc-span"><Button aria-label="Before" onClick={() => setOn(step(period, on, -1))}><ChevronLeft size={16} /></Button><Text type="date" aria-label="Date" value={on} max={today} onText={(v) => v && v <= today && setOn(v)} /><Button aria-label="Next" disabled={span.to >= today} onClick={() => { const d = step(period, on, 1); setOn(d > today ? today : d); }}><ChevronRight size={16} /></Button></span>
             <Button disabled={!report?.rows.length} onClick={excel}><FileSpreadsheet size={15} />Excel</Button><Button disabled={!report?.rows.length} onClick={() => setPaper(true)}><Printer size={15} />Print</Button>
           </div>
-          <div className="qc-filter"><Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('buyer', 'Buyer', 'All buyers')}{select('mr', 'Merchandiser', 'All merchandisers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines')}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>
+          <div className="qc-filter"><Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('buyer', 'Buyer', 'All buyers')}{select('mr', 'Merchandiser', 'All merchandisers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines')}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>
           <LoadError error={error} retry={load} />
           {held > 0 && <Alert tone="warn" action={<Button size="sm" onClick={() => router.push('/modules/nfl-live-data')}>Open</Button>}>{fmtNum(held)} entries of NFL Live wait for a job or line</Alert>}
           {!report && !error && <SkeletonTable rows={8} />}
