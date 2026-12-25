@@ -4,6 +4,7 @@ The free Firebase plan serves files only: no server, no database. So the site br
 
 - `sw.ts` runs in the browser as a service worker and answers `/api/*`. It runs the real API of `apps/api` on PostgreSQL inside the browser (PGlite).
 - `sample/` fills that database at build time with made-up orders, buyers and people. The build stops if a buyer, job or person from the factory's own files is in it.
+- The factory's own reports can take the place of the made-up data (`sample/real.ts`). They are never in the repository: `FACTORY_FILES=folder` reads them through the ERP's own import, `FACTORY_DATA=file` takes the database file of an earlier build and adds only the tables that are new. Dates of real data are not moved. When the site has real data, each release of GitHub takes it over from the site (`site-data.mjs`); it stops when it cannot read it, so made-up data never takes its place.
 - Entries stay in that one browser. Every page has a DEMO button at the bottom left: it says so, and it starts again with fresh sample data. A new release also starts fresh.
 - The Trims Store is not part of the demo. It shows the store's own jobs from the browser copy it has without a server, and what is entered or imported there stays in that browser, also after a new release and after a DEMO reset. The sample still has trims of its own for the other pages.
 - NFL Live is not part of the demo either: `/nfl-live` shows the real site nfllive.web.app, which has its own sign-in and data.

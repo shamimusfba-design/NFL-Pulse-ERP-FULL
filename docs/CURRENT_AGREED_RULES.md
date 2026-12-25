@@ -391,3 +391,16 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - The choice stays on the device from one floor page to the next. Planning, bulletins, jobs, lead time and management always open with All factories, so that a job still waiting for a plan is not hidden there.
 - A floor TV keeps one factory with `/floor-display?factory=NCL`, one floor with `&floor=`.
 - On the management dashboard the filter covers orders, floor, quality and production. Fabric stock and waiting tasks stay for both factories together.
+
+## The factory's own reports fill every section (2026-12-25)
+- **Factory Reports** (under Excel Import) takes the Excel reports that the sections keep, many files or a folder at once. A report is known by its form, not by its file name. **Update ERP** then joins all of them by job number and writes each part into its own section. Nothing is typed again.
+- The same reports again, tomorrow or in two months, bring every section up to date. Nothing doubles: rows that came from reports are written new each time, what somebody entered in the ERP stays and counts once. A file that is older than the one that is here is not used.
+- A job is taken when only one section has it. Lots are separate jobs, "50001 2nd".
+- Quantities: cutting, print and input from the Cutting, Print & Input Summary; sewing by day and line from the MIS; shipment from the export report, what left before it from the execution summary. A job with input and no sewing figure counts as sewn, but for one day's work of its line. No step has more than the step before it.
+- Work from before the daily reports begin stands as one entry, "Brought forward from the reports", on the day of the T&A; without one, a few days before the next step.
+- When only the fabric plan has the colours of a job, its pieces are shared over them by kg.
+- Merchandisers named in the reports become people of the ERP without a sign-in. Users & Masters can open it.
+- **Backup & clear** (administrator): the backup is downloaded first, then the job data goes out and the reports come in again. Trims Store, yarn, HR, users and masters stay. The backup can be put back.
+- Yarn stock, the knitting machine program and the CM chart are taken on the same page. A newer yarn stock corrects only lots without entries of their own.
+- **SMV & CM, Months**: orders by month of shipment or sewing in pieces, sewing hours and CM by the chart. A job without SMV counts with the average of its buyer, and the share of those pieces is shown.
+- Code: `apps/api/src/factory-files`.

@@ -4,6 +4,7 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, toJson } from '../merch/merch.common';
 import { fabConstruction, fabType, numOf } from '../reuse/reuse.rules';
+import { fileDay } from '../factory-files/apply';
 import { GreigeEvent, greigeOf, postToDyeing } from './fabric.link';
 import { asOfDay, canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
 
@@ -62,8 +63,8 @@ export class StoresController {
   @Get(':desk/bootstrap')
   async bootstrap(@Param('desk') d: string, @Req() req: any) {
     const desk = this.desk(d); const { a, ui } = this.roles(req, desk);
-    const [lines, state, jobs] = await Promise.all([this.lines(this.prisma, desk), this.slices(this.prisma, desk), this.jobs()]);
-    return { jobs, user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: asOfDay(AS_OF[desk], Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.data])), new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), lines, state };
+    const [lines, state, jobs, report] = await Promise.all([this.lines(this.prisma, desk), this.slices(this.prisma, desk), this.jobs(), fileDay(this.prisma, desk === 'GREIGE' ? 'KNITTING' : 'FABRIC')]);
+    return { jobs, user: { id: a.id, name: a.name, roles: a.roles, uiRoles: ui }, asOf: asOfDay(report || AS_OF[desk], Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v.data])), new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), lines, state };
   }
 
   @Get(':desk/state')

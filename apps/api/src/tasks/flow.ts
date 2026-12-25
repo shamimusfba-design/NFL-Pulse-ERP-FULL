@@ -59,7 +59,8 @@ async function loadFacts(prisma: PrismaService) {
     // The fabric desks know the job, not the style: a job with two styles has its fabric work once.
     const kg = first.has(s.orderId) ? noKg() : fabric.get(key) || noKg(); first.add(s.orderId);
     const facts: FlowFacts = {
-      ...kg, orderQty: s.quantity, needs: needsOf(s), actuals: a.actuals, trims: a.trims, fabricPct: a.fabricPct, workflow: s.merchSteps.length > 0,
+      ...kg, orderQty: s.quantity, needs: needsOf(s), actuals: a.actuals, trims: a.trims, fabricPct: a.fabricPct, // the trims lists and lab dips of jobs from the factory's own sheets are kept in those sheets
+      workflow: s.merchSteps.length > 0 && !(s.sourceMetadata as any)?.factoryFiles,
       ppDue: !!(step('ORDER')?.data as any)?.cutAfterPpMeeting && step('PP_MEETING')?.status !== 'DONE',
       trimsListSent: s.trimsChecklist?.status === 'READY' || stored.has(key), labDip: { colours: colours.length, approved: colours.filter((c) => s.labDips.some((l) => l.color === c && l.status === 'APPROVED')).length },
       floor: [...(floor.get(s.id) || [])].map(([color, totals]) => ({ totals, audit: stateFor(state, s.id, color) })),

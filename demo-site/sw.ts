@@ -77,6 +77,7 @@ async function start() {
 
 /** The sample was made on the day of the build. Moving every date by whole days keeps "late", "today" and "next week" true. */
 async function bringUpToDate(db: any) {
+  if ((await db.query(`select 1 from demo_info where key = 'real'`)).rows.length) return; // the factory's own dates stay as they are
   const made = (await db.query(`select value from demo_info where key = 'made'`)).rows[0].value as string;
   const today = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10); // Dhaka
   const days = Math.round((Date.parse(today) - Date.parse(made)) / 86400e3);

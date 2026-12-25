@@ -1,0 +1,50 @@
+// The factory's own reports in the place of the made-up data. Nothing of it is in the repository: the reports come from a folder outside it,
+// and a later release takes the database file that is on the site already. Runs in Node, at build time.
+import fs from 'node:fs';
+import path from 'node:path';
+import { startServer } from '../server';
+import { readOther } from '../../apps/web/components/imports/other-reports';
+import { type Made, migrate, pack, signIn } from './index';
+
+type Handle = (r: Request) => Promise<Response>;
+async function send(handle: Handle, token: () => Promise<string>, url: string, file: string) {
+  const form = new FormData(); form.append('file', new File([fs.readFileSync(file)], path.basename(file)));
+  const res = await handle(new Request(`http://demo/api${url}`, { method: 'POST', headers: { authorization: `Bearer ${await token()}` }, body: form })), text = await res.text();
+  if (!res.ok) throw new Error(`${path.basename(file)}: ${res.status} ${text.slice(0, 300)}`);
+  return JSON.parse(text);
+}
+async function tokenOf(handle: Handle) {
+  const res = await handle(new Request('http://demo/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@nfl.local', password: 'ChangeMe123!' }) }));
+  return (await res.json()).accessToken as string;
+}
+
+/** A new database: users and masters of the seed, then every report of the folder through the ERP's own import. */
+export async function makeReal(root: string, folder: string): Promise<Made> {
+  const { db, handle } = await startServer({});
+  await migrate(db, root);
+  await db.query(`insert into demo_info values ('real', $1), ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
+  const { PrismaClient } = require('../prisma-client'), prisma = new PrismaClient();
+  await require('../../apps/api/prisma/seed').default();
+  const token = await tokenOf(handle), api = await signIn(handle), files = fs.readdirSync(folder, { recursive: true }).map(String).filter((f) => /\.xls[xmb]?$/i.test(f) && !path.basename(f).startsWith('~$')).sort();
+  const cm = (f: string) => /SMV\s*&\s*CM/i.test(f), late: string[] = [];
+  const read = async (f: string) => {
+    const file = path.join(folder, f), name = path.basename(f), r = await send(handle, async () => token, cm(f) ? '/ie-cm/chart/excel' : '/factory-files/file', file);
+    if (cm(f)) return `${name}: CM chart, ${r.rows} garments`; if (r.known) return `${name}: ${r.reports.map((x: any) => `${x.name} ${x.to} ${x.rows}${x.older ? ' OLDER' : ''}`).join(', ')}`;
+    const other = await readOther(new File([fs.readFileSync(file)], name)); if (!other) return `${name}: not used`;
+    await api('POST', other.path, other.body); return `${name}: ${other.name} ${other.date} ${other.rows}`;
+  };
+  // The minutes for cutting and packing join a CM chart that is there already, so a file that is refused gets a second try.
+  for (const f of files) try { console.log(await read(f)); } catch { late.push(f); }
+  for (const f of late) console.log(await read(f));
+  const result = await api('POST', '/factory-files/apply', {}); console.log(JSON.stringify(result));
+  await api('GET', '/tasks/board');
+  return pack(db, prisma);
+}
+
+/** A newer release over the same data: only the tables that are new are added. */
+export async function carryOver(root: string, sample: Buffer): Promise<Made> {
+  const { db } = await startServer({ loadDataDir: new Blob([sample as any]) });
+  await migrate(db, root);
+  const { PrismaClient } = require('../prisma-client');
+  return pack(db, new PrismaClient());
+}

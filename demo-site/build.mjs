@@ -27,9 +27,11 @@ run(path.join(root, 'node_modules/typescript/bin/tsc'), ['-p', 'tsconfig.json'],
 // 2. sample database
 const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sql/pglite'));
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
-await bundle('sample/index.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
+await bundle('sample/make.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const { sample, users } = await createRequire(import.meta.url)(at('dist/sample.cjs')).makeSample(root);
+const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_DATA } = process.env;
+// FACTORY_FILES: a folder with the factory's own reports. FACTORY_DATA: a database file made from them earlier. Neither: made-up data.
+const { sample, users } = FACTORY_FILES ? await make.makeReal(root, FACTORY_FILES) : FACTORY_DATA ? await make.carryOver(root, fs.readFileSync(FACTORY_DATA)) : await make.makeSample(root);
 
 // 3. into the site. File names carry a mark of their content, so a browser never mixes two versions.
 fs.mkdirSync(path.join(site, 'demo'), { recursive: true });
@@ -55,13 +57,16 @@ if (!process.argv[2] && fs.existsSync(idFile)) {
     fs.copyFileSync(path.join(app, f), path.join(site, steps.base, f));
   }
 }
+const sampleFile = put('sample.bin', sample);
+// The next release asks the site for this: real data that is there has to stay (site-data.mjs)
+fs.writeFileSync(path.join(site, 'demo/data.json'), JSON.stringify({ file: sampleFile, real: !!(FACTORY_FILES || FACTORY_DATA) }));
 const DEMO = {
   steps,
   build: Date.now().toString(36),
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),
-  sample: put('sample.bin', sample),
+  sample: sampleFile,
   pdf: put('pdf.js', fs.readFileSync(at('dist/pdf.js'))),
   server: put('server.js', fs.readFileSync(at('dist/server.js'))),
   users,

@@ -270,15 +270,19 @@ export class YarnController {
   async import(@Body() dto: ImportDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, [], 'Yarn import'); // admin only
     return this.prisma.$transaction(async (tx) => {
-      let counts = 0, lots = 0, known = 0;
+      let counts = 0, lots = 0, known = 0, updated = 0; const there = new Set<string>();
       for (const c of dto.counts || []) { const pc = parseCount(c.code); await tx.yarnCount.upsert({ where: { code: c.code }, update: { moqKg: n(c.moqKg), yarnType: c.yarnType || undefined }, create: { code: c.code, cnt: pc.cnt || c.code, composition: pc.composition, shade: pc.shade, yarnType: c.yarnType || null, moqKg: n(c.moqKg) } }); counts++; }
       for (const l of dto.lots || []) {
         const lot = await tx.yarnLot.upsert({ where: { yarnDesc_lotNo_lpNo: { yarnDesc: l.yarnDesc, lotNo: l.lotNo, lpNo: l.lpNo || '' } }, update: {}, create: { yarnDesc: l.yarnDesc, countCode: l.countCode || null, supplier: l.supplier || null, lotNo: l.lotNo, lpNo: l.lpNo || '', receivedAt: day(l.receivedAt), lcNo: l.lcNo || null, location: l.location || null } });
-        const opening = await tx.yarnLedger.findFirst({ where: { lotId: lot.id, kind: 'OPENING' } });
+        there.add(lot.id); const opening = await tx.yarnLedger.findFirst({ where: { lotId: lot.id, kind: 'OPENING' } });
+        // A newer stock sheet corrects a lot that nobody has worked on in the ERP. A lot with entries of its own stays as it is.
+        if (opening?.refType === 'IMPORT' && opening.date < day(dto.asOf)! && !(await tx.yarnLedger.count({ where: { lotId: lot.id, id: { not: opening.id } } }))) { if (n(l.closingKg) !== 0) await tx.yarnLedger.update({ where: { id: opening.id }, data: { kg: n(l.closingKg), date: day(dto.asOf)!, refId: dto.asOf } }); else await tx.yarnLedger.delete({ where: { id: opening.id } }); updated++; continue; }
         if (!opening && n(l.closingKg) !== 0) { await tx.yarnLedger.create({ data: { lotId: lot.id, kind: 'OPENING', kg: n(l.closingKg), date: day(dto.asOf)!, refType: 'IMPORT', refId: dto.asOf, createdById: a.id } }); lots++; } else if (opening) known++;
       }
-      await audit(tx, a, 'YARN_IMPORT', 'YARN', dto.asOf, null, { counts, lots });
-      return { counts, lotsWithOpening: lots, known };
+      // Lots of an older sheet that are not in this one are used up.
+      if (dto.lots?.length) for (const o of await tx.yarnLedger.findMany({ where: { kind: 'OPENING', refType: 'IMPORT', date: { lt: day(dto.asOf)! }, lotId: { notIn: [...there] } } })) if (!(await tx.yarnLedger.count({ where: { lotId: o.lotId, id: { not: o.id } } }))) { await tx.yarnLedger.delete({ where: { id: o.id } }); updated++; }
+      await audit(tx, a, 'YARN_IMPORT', 'YARN', dto.asOf, null, { counts, lots, updated });
+      return { counts, lotsWithOpening: lots, updated, known };
     }, { timeout: 120000 });
   }
 }

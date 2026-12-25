@@ -6,16 +6,16 @@ import { byItem, Chart, ChartRow, CmData, cmGap, CmJob, over, tone, Wear } from 
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, PickList, post, SidePanel, Tabs, Tools, useLists } from '../fabric/kit';
-import { Alert, Badge, Button, DataGrid, GridColumn, SkeletonTable, useToast } from '../ui';
+import { Alert, Badge, Button, DataGrid, FactorySelect, GridColumn, SkeletonTable, useToast } from '../ui';
 import { Page, useFilters } from './Registers';
 
-type Tab = 'jobs' | 'items' | 'chart';
+type Tab = 'jobs' | 'items' | 'months' | 'chart';
 const WEAR: Record<Wear, string> = { CHILD: 'Children', ADULT: 'Men & women' }, has = (me: any, ...roles: string[]) => (me?.user?.roles || []).some((r: string) => r === 'ADMIN' || roles.includes(r));
 const two = (v: number | null | undefined) => (v === null || v === undefined ? '' : fmtNum(v, 2)), Over = ({ pct }: { pct: number | null }) => (pct === null ? null : <Badge tone={tone(pct)!}>{pct > 0 ? '+' : ''}{pct}%</Badge>);
 export default function SmvCmWorkspace() { return <Page title="SMV & CM"><Choose /></Page>; }
 function Choose() {
   const [days, setDays] = useState('90'), [tab, setTab] = useState<Tab>('jobs'), { data } = useLists({ me: '/auth/me' }), money = has(data.me, 'IE', 'MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD', 'MANAGEMENT');
-  return <div className="fl-page"><Tools>{tab !== 'chart' && <PickList aria-label="Sewn in" value={days} onText={setDays} options={[['30', 'Sewn in 30 days'], ['90', 'Sewn in 90 days'], ['180', 'Sewn in 180 days'], ['365', 'Sewn in a year']]} />}<span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={[['jobs', 'Jobs'], ['items', 'Items'], ...(money ? [['chart', 'CM chart'] as [Tab, string]] : [])]} /></Tools>{tab === 'chart' ? <CmChart canWrite={has(data.me, 'IE', 'MERCH_HEAD')} /> : <Compare key={days} days={days} tab={tab} canWrite={has(data.me, 'IE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD')} />}</div>;
+  return <div className="fl-page"><Tools>{(tab === 'jobs' || tab === 'items') && <PickList aria-label="Sewn in" value={days} onText={setDays} options={[['30', 'Sewn in 30 days'], ['90', 'Sewn in 90 days'], ['180', 'Sewn in 180 days'], ['365', 'Sewn in a year']]} />}<span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={[['jobs', 'Jobs'], ['items', 'Items'], ...(money ? [['months', 'Months'], ['chart', 'CM chart']] as [Tab, string][] : [])]} /></Tools>{tab === 'months' ? <Months /> : tab === 'chart' ? <CmChart canWrite={has(data.me, 'IE', 'MERCH_HEAD')} /> : <Compare key={days} days={days} tab={tab} canWrite={has(data.me, 'IE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD')} />}</div>;
 }
 
 /** The SMV of the bulletin against what the lines use and what the cost sheet pays for. */
@@ -32,6 +32,22 @@ function Compare({ days, tab, canWrite }: { days: string; tab: Tab; canWrite: bo
     {tab === 'items' ? <DataGrid storageKey="ie-cm-items" exportName="smv-by-item" rows={items} rowKey={(r) => r.item} emptyText="No job with a bulletin was sewn in this time" columns={[{ key: 'item', header: 'Item', width: 170, value: (r) => r.item }, { key: 'jobs', header: 'Jobs', width: 80, numeric: true, total: true, value: (r) => r.jobs }, { key: 'pcs', header: 'Sewn', width: 100, numeric: true, total: true, value: (r) => r.pcs }, { key: 'smv', header: 'Bulletin SMV', width: 120, numeric: true, decimals: 2, value: (r) => r.smv }, { key: 'actual', header: 'SMV on the line', width: 130, numeric: true, decimals: 2, value: (r) => r.actual }, { key: 'over', header: 'Line to bulletin', width: 130, numeric: true, value: (r) => r.over, render: (r) => <Over pct={r.over} /> }]} />
       : <DataGrid storageKey="ie-cm-jobs" exportName="smv-comparison" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job with a bulletin, a sewing entry or a cost sheet" onRowClick={setOpen} />}</>}
     {open && <JobPanel job={open} money={!!all?.money && all.hasChart} canWrite={canWrite} onClose={() => setOpen(null)} onDone={() => { show('CM saved'); setOpen(null); load(); }} />}</>;
+}
+
+type Month = { month: string; factory: string; jobs: number; pcs: number; left: number; hours: number; cm: number; cmLeft: number; guessed: number };
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** What each month holds in pieces, sewing hours and CM. A job without a bulletin counts with the average of its buyer. */
+function Months() {
+  const { data, ready, error, load } = useLists({ m: '/ie-cm/months' }), [by, setBy] = useState<'ship' | 'sew'>('ship'), [factory, setFactory] = useState(''), [open, setOpen] = useState(true), all: { hasChart: boolean; ship: Month[]; sew: Month[] } | undefined = data.m;
+  if (!ready || !all) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  const sums = new Map<string, Month>(); for (const r of all[by]) { if (factory && r.factory !== factory) continue; const x = sums.get(r.month); if (!x) sums.set(r.month, { ...r }); else for (const k of ['jobs', 'pcs', 'left', 'hours', 'cm', 'cmLeft', 'guessed'] as const) x[k] += r[k]; }
+  const now = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7), rows = [...sums.values()].filter((r) => !open || r.left > 0), left = rows.reduce((a, r) => ({ pcs: a.pcs + r.left, cm: a.cm + r.cmLeft, hours: a.hours + r.hours }), { pcs: 0, cm: 0, hours: 0 }), top = Math.max(1, ...rows.map((r) => r.pcs)), word = by === 'ship' ? 'ship' : 'sew';
+  return <><Tools><PickList aria-label="Month of" value={by} onText={(v) => setBy(v as 'ship' | 'sew')} options={[['ship', 'By shipment'], ['sew', 'By sewing']]} /><FactorySelect keep={false} value={factory} onPick={setFactory} /><PickList aria-label="Months shown" value={open ? 'open' : 'all'} onText={(v) => setOpen(v === 'open')} options={[['open', 'With work left'], ['all', 'All months']]} /></Tools><LoadError error={error} retry={load} />
+    {!all.hasChart && <Alert tone="info">Bring in the CM chart to see the CM</Alert>}
+    <Kpis items={[{ label: `Pcs left to ${word}`, value: left.pcs, tone: 'blue' }, { label: 'CM of them', value: `$${fmtNum(left.cm)}`, tone: 'blue' }, { label: 'Sewing hours', value: left.hours, tone: 'blue' }, { label: 'Late from earlier months', value: rows.filter((r) => r.month < now).reduce((a, r) => a + r.left, 0), unit: 'pcs', tone: 'amber' }]} />
+    <DataGrid storageKey="ie-cm-months" exportName="load-by-month" rows={rows} rowKey={(r) => r.month} emptyText="No orders" columns={[{ key: 'month', header: 'Month', width: 110, value: (r) => r.month, render: (r) => monthName(r.month) }, { key: 'jobs', header: 'Jobs', width: 80, numeric: true, total: true, value: (r) => r.jobs }, { key: 'pcs', header: 'Order pcs', width: 115, numeric: true, total: true, value: (r) => r.pcs },
+      { key: 'load', header: 'Load', width: 190, value: (r) => r.pcs, render: (r) => <span title={`${fmtNum(r.left)} left of ${fmtNum(r.pcs)}`} style={{ display: 'flex', width: `${Math.max(2, (r.pcs / top) * 100)}%`, height: 12, borderRadius: 3, overflow: 'hidden', background: 'var(--nos-done-fill)' }}><i style={{ marginLeft: 'auto', width: `${(r.left / r.pcs) * 100}%`, background: r.month < now ? 'var(--nos-balance-fill)' : 'var(--nos-accent)' }} /></span> },
+      { key: 'left', header: `Left to ${word}`, width: 115, numeric: true, total: true, value: (r) => r.left }, { key: 'hours', header: 'Sewing hours', width: 120, numeric: true, total: true, value: (r) => r.hours }, { key: 'cm', header: 'CM $', width: 115, numeric: true, total: true, value: (r) => r.cm }, { key: 'cmLeft', header: 'CM left $', width: 115, numeric: true, total: true, value: (r) => r.cmLeft }, { key: 'guess', header: 'Estimated without SMV', width: 170, numeric: true, value: (r) => (r.guessed ? `${Math.round((r.guessed / r.pcs) * 100)}%` : '') }]} /></>;
 }
 
 function JobPanel({ job, money, canWrite, onClose, onDone }: { job: CmJob; money: boolean; canWrite: boolean; onClose: () => void; onDone: () => void }) {
