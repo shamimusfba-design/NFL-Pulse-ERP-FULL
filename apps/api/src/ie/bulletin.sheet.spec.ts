@@ -41,3 +41,12 @@ test('short machine names of the bulletin meet the machine list', () => {
   assert.deepEqual(['SND', 'F/L', 'BTK', 'BTH', 'BTA', 'O/L'].map(machineKey), ['snls', 'flatlock', 'bartack', 'buttonhole', 'button attach', '4t ol']);
   assert.deepEqual(['SND', 'IR', 'QI', 'H/W', 'Manual', ''].map(isMachine), [true, false, false, false, false, false]);
 });
+
+test('a model bulletin carries the number of its chart garment and needs no job', () => {
+  const one = (more: Partial<SampleBulletin>, file: string) => readBulletins(read(bulletinBook([tee(more)])), file).map((b) => [b.standard, b.buyer, b.jobNo, b.styles[0], b.problem]);
+  assert.deepEqual(one({ garment: 22 }, 'Job & Style # 91001 & TEE-1 NAME - 22.xls'), [['22', 'TEST BUYER', '91001', 'TEE-1', '']]);
+  assert.deepEqual(one({ job: '' }, 'Job & Style #  & TEE-1 NAME SS TEE 7.20 - 1.xls'), [['1', 'TEST BUYER', '', 'TEE-1', '']]);
+  assert.equal(readBulletins(read(bulletinBook([tee()])), 'Job & Style # 91001 & TEE-1 NAME - 22.xls')[0].standard, undefined, 'a bulletin of a job stays one');
+  const [two] = readBulletins(read(bulletinBook([tee({ garment: 7, name: 'Solid' }), tee({ garment: 7, name: 'Revised' })]))); assert.deepEqual([two.sheet, two.variants?.map((v) => v.sheet)], ['Revised', ['Solid']]);
+  const [row] = extractWorkbook(read(bulletinBook([tee({ job: '', garment: 3 })])), 'IE_BULLETIN', 'x.xlsx').rows as any[]; assert.deepEqual([row.normalizedData.standard, row.normalizedData.jobNo], ['3', '']);
+});

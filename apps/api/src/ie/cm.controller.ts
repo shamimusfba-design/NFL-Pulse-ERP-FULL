@@ -8,7 +8,7 @@ import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct, MERCH_EDIT_ROLES, MERCH_ROLES } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { isReleased } from './bulletin.release';
-import { CmChart, CmChoice, cmOf, readCmChart, smvPaid } from './cm.rules';
+import { CmChart, CmChoice, cmOf, readCmChart, readCutPack, smvPaid } from './cm.rules';
 import { IeFloorController } from './floor.controller';
 import { classify } from './library.rules';
 
@@ -41,12 +41,16 @@ export class IeCmController {
     const a = actorOf(req); requireRole(a, ['IE', 'MERCH_HEAD'], 'CM chart');
     if (!file?.buffer) throw new BadRequestException('Choose the Excel file');
     let book: XLSX.WorkBook; try { book = XLSX.read(file.buffer, { type: 'buffer' }); } catch { throw new BadRequestException('The file cannot be opened as Excel'); }
-    const read = readCmChart(book); if (!read) throw new BadRequestException('No garment SMV and CM chart found in this file');
-    const { sheet, skipped, ...chart } = read;
+    const read = readCmChart(book), minutes = readCutPack(book); if (!read && !minutes) throw new BadRequestException('No garment SMV and CM chart found in this file');
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('cm-chart'))`;
-      const old = await tx.costRateSet.findUnique({ where: { id: CHART } }), have = new Map<string, string>(((old?.data as any)?.rows || []).map((r: any): [string, string] => [r.garment, JSON.stringify(r)]));
-      const result = { sheet, date: chart.date, bulkFrom: chart.bulkFrom, rows: chart.rows.length, extras: chart.extras.length, skipped, added: chart.rows.filter((r) => !have.has(r.garment)).length, changed: chart.rows.filter((r) => have.has(r.garment) && have.get(r.garment) !== JSON.stringify(r)).length, gone: [...have.keys()].filter((g) => !chart.rows.some((r) => r.garment === g)).length };
+      const old = await tx.costRateSet.findUnique({ where: { id: CHART } }), was = old?.data as unknown as CmChart | undefined;
+      if (!read && !was?.rows?.length) throw new BadRequestException('This file has minutes but no CM. Bring in the CM chart first');
+      // Cutting and packing minutes come in a file of their own: they join the garments of the chart that is there, by number. A new chart keeps the ones it does not bring.
+      const kept = new Map((was?.rows || []).map((r) => [r.garment, r.cutPack])), base = read || { ...was!, sheet: minutes!.sheet, skipped: 0 }, { sheet, skipped, ...plain } = base;
+      const chart: CmChart = { ...plain, rows: base.rows.map((r) => { const cutPack = minutes?.rows.get(r.no) || r.cutPack || kept.get(r.garment); return cutPack ? { ...r, cutPack } : r; }) };
+      const have = new Map<string, string>(((old?.data as any)?.rows || []).map((r: any): [string, string] => [r.garment, JSON.stringify(r)]));
+      const result = { sheet, cutPack: chart.rows.filter((r) => r.cutPack).length, date: chart.date, bulkFrom: chart.bulkFrom, rows: chart.rows.length, extras: chart.extras.length, skipped, added: chart.rows.filter((r) => !have.has(r.garment)).length, changed: chart.rows.filter((r) => have.has(r.garment) && have.get(r.garment) !== JSON.stringify(r)).length, gone: [...have.keys()].filter((g) => !chart.rows.some((r) => r.garment === g)).length };
       if (dryRun) return { ...result, saved: 0 };
       if (old) await tx.costRateSet.create({ data: { id: `${CHART} ${old.updatedAt.toISOString()}`, data: toJson(old.data), updatedById: old.updatedById } });
       const data = toJson({ ...chart, file: String(file.originalname).slice(0, 200) });

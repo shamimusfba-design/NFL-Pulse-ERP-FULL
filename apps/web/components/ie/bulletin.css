@@ -44,3 +44,14 @@
 .ie-form.is-print .ie-form-mid{margin:0 0 3mm 38%;grid-template-columns:42mm 45mm} .ie-form.is-print .ie-form-chart{margin-top:2.5mm;gap:3mm;break-inside:avoid} .ie-form.is-print .ie-form-chart svg{max-height:40mm} .ie-form.is-print .ie-form-signs{margin-top:3mm;font-size:8pt;break-inside:avoid}
 @media screen and (max-width:760px){.ie-form:not(.is-print){padding:12px 10px}.ie-form-facts{grid-template-columns:minmax(0,1fr)}.ie-form-facts dl div{grid-template-columns:128px minmax(0,1fr)}.ie-form-mid{grid-template-columns:minmax(0,1fr);margin-left:0;gap:12px}.ie-form-chart{grid-template-columns:minmax(0,1fr)}.ie-form-chart svg{min-width:0}.ie-form-signs{grid-template-columns:1fr 1fr}.ie-edit-add{grid-template-columns:minmax(0,1fr)}.ie-edit-set>.fl-f{flex:1 1 40%}.ie-form.is-print .ie-form-facts{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}.ie-form.is-print .ie-form-chart{grid-template-columns:12% minmax(0,1fr)}.ie-form.is-print .ie-form-mid{grid-template-columns:42mm 45mm;margin-left:38%}.ie-form.is-print .ie-form-signs{grid-template-columns:repeat(4,1fr)}}
 @media screen and (min-width:1900px){.ie-form:not(.is-print){--row:36px;max-width:1560px;font-size:17px}.ie-form:not(.is-print) .ie-form-facts dl div{grid-template-columns:190px minmax(0,1fr)}.ie-form-table button,.ie-form input{height:32px}}
+
+/* Bulletin Preparation: the job, its item and the bulletins to start from, above the form. */
+.ie-prep{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-card)}
+.ie-prep-job{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0} .ie-prep-job dt{font-size:var(--fs-xs);color:var(--nos-ink-3)} .ie-prep-job dd{margin:0;font-weight:600;color:var(--nos-ink)}
+.ie-prep .ie-edit-set>.fl-f{flex:0 1 260px}
+.ie-prep-none{margin:0;font-size:var(--fs-sm);color:var(--nos-mid)}
+.ie-prep-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:8px}
+.ie-prep-list button{display:flex;justify-content:space-between;gap:12px;padding:9px 11px;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;text-align:left;cursor:pointer}
+.ie-prep-list button:hover,.ie-prep-list button:focus-visible{border-color:var(--nos-required)} .ie-prep-list button[aria-pressed=true]{border-color:var(--nos-required);box-shadow:inset 0 0 0 1px var(--nos-required)}
+.ie-prep-list small{display:block;font-size:var(--fs-xs);color:var(--nos-ink-3)} .ie-prep-list .n{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+@media screen and (max-width:760px){.ie-prep .ie-edit-set>.fl-f{flex:1 1 100%}.ie-prep .ie-edit-set>button{width:100%}}

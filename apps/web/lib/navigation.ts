@@ -90,8 +90,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Quality Checks', href: '/quality' },
       { name: 'Quality History', href: '/modules/quality-history' },
     ] },
-    { id: 'ie', name: 'Industrial & Production Engineering', short: 'Industrial Engineering', href: '/modules/ie-overview', match: ['/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-smv-bank', '/modules/ie-plan', '/modules/ie-cm', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'], pages: [
+    { id: 'ie', name: 'Industrial & Production Engineering', short: 'Industrial Engineering', href: '/modules/ie-overview', match: ['/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-bulletin-prep', '/modules/ie-smv-bank', '/modules/ie-plan', '/modules/ie-cm', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'], pages: [
       { name: 'Lines & Targets', href: '/modules/ie-overview' },
+      { name: 'Bulletin Preparation', href: '/modules/ie-bulletin-prep' },
       { name: 'Bulletin', href: '/modules/ie-bulletin' },
       { name: 'SMV Data Bank', href: '/modules/ie-smv-bank' },
       { name: 'Line & Machine Plan', href: '/modules/ie-plan' },

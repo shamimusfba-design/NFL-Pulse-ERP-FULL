@@ -8,7 +8,7 @@ export type Sheet = { table: Line[]; manual: Line[]; /** typed bundle time; empt
 export const TYPES = ['O/L', 'SND', 'F/L', 'BTH', 'BTA', 'BTK', 'IR', 'QI', 'H/W'];
 /** Machines that the summary always names, in the order of the form. */
 const ALWAYS = ['SND', 'O/L', 'BTH', 'BTA', 'F/L', 'BTK'];
-export const ITEMS = ['T-shirt', 'Polo', 'Tank top', 'Sweatshirt', 'Hoodie / Jacket', 'Shirt', 'Shorts', 'Pant', 'Legging', 'Skirt', 'Dress', 'Bodysuit', 'Sunsuit / Romper', 'Set', 'Hat / Bib', 'Other'];
+export const ITEMS = ['T-shirt', 'Polo', 'Tank top', 'Shirt', 'Sweatshirt', 'Hoodie / Jacket', 'Cardigan', 'Pant', 'Shorts', 'Legging', 'Skirt', 'Dress', 'Bodysuit', 'Sunsuit / Romper', 'Night suit', 'Set', 'Hat / Bib', 'Other'];
 export const COMPANY = (line: string) => (/^ncl\b/i.test(line.trim()) ? 'Northern Clothing Limited' : 'Northern Fashion Limited');
 /** An SMV of the data bank is cut by this much in a bulletin: the factory's files use SMV x 0.945. */
 export const CUT = 5.5;
@@ -65,16 +65,16 @@ export const pcsPerHour = (smv: unknown) => (n(smv) ? Math.round(60 / n(smv)) : 
 export const changeoverOf = (h: Head, smv: number, rules: Rule[]) => n(h.changeover) || standardFor(smv, rules) || null;
 
 /** What still keeps the bulletin from being released. */
-export function missing(h: Head, s: Sheet, f: Figures): string[] {
+export function missing(h: Head, s: Sheet, f: Figures, model = false): string[] {
   const out: string[] = [], all = [...s.table, ...s.manual].filter((l) => l.operation.trim());
-  if (!h.buyer.trim()) out.push('Buyer'); if (!h.jobNo.trim()) out.push('Job'); if (!h.styleNo.trim()) out.push('Style');
+  if (!h.buyer.trim()) out.push('Buyer'); if (!h.jobNo.trim() && !model) out.push('Job'); if (!h.styleNo.trim()) out.push('Style');
   if (!s.table.some((l) => l.operation.trim())) out.push('Processes'); const bare = all.filter((l) => !n(l.smv)).length; if (bare) out.push(`SMV of ${bare} process${bare > 1 ? 'es' : ''}`);
   if (s.table.some((l) => l.operation.trim() && !l.machineType.trim())) out.push('Type of M/C'); if (!f.split.operator) out.push('Operators'); if (!n(h.efficiency)) out.push('Target efficiency');
   return out;
 }
 
 // ---------- start from an earlier bulletin ----------
-export type LibraryRow = { id: string; jobNo: string; styleNo: string; variant: string; buyer: string; itemGroup: string; subItem: string; garment: string; title: string; smv: number; manpower: number; processes: number; updatedByName: string | null; updatedAt: string };
+export type LibraryRow = { id: string; jobNo: string; styleNo: string; variant: string; buyer: string; itemGroup: string; subItem: string; garment: string; title: string; /** a model bulletin of the CM chart, with the number of its garment there */ standard?: string | null; wear?: 'CHILD' | 'ADULT'; smv: number; manpower: number; processes: number; updatedByName: string | null; updatedAt: string };
 export type LibraryFilter = { buyer: string; itemGroup: string; subItem: string; q: string };
 export function findBulletins(rows: LibraryRow[], f: LibraryFilter) {
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean), text = (r: LibraryRow) => `${r.jobNo} ${r.styleNo} ${r.variant} ${r.garment} ${r.title} ${r.itemGroup} ${r.subItem} ${r.buyer}`.toLowerCase();
@@ -82,6 +82,19 @@ export function findBulletins(rows: LibraryRow[], f: LibraryFilter) {
   const count = (l: string[]) => [...l.filter(Boolean).reduce((m, v) => m.set(v, (m.get(v) || 0) + 1), new Map<string, number>())].sort((a, b) => a[0].localeCompare(b[0]));
   return { rows: rows.filter((r) => pass(r, 2)), buyers: count(rows.map((r) => r.buyer)), items: count(rows.filter((r) => pass(r, 0)).map((r) => r.itemGroup)), subItems: count(rows.filter((r) => pass(r, 1)).map((r) => r.subItem)) };
 }
+/** What a job asks for: its item and sub item come from the description of the order. */
+export type Want = { itemGroup: string; subItem: string; buyer?: string; wear?: string; garment?: string; jobNo?: string; styleNo?: string };
+const jobBase = (v?: string) => (v || '').replace(/\D.*$/, '');
+const wordsOf = (v: string) => new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !/^(with|and|the|for|w)$/.test(w)));
+/** Bulletins of this item, the best first. `same`: the sub item is the same too. Then count the nearest sub item, men's or children's wear, the words of the description, a model bulletin, the buyer and the newest. The first lot of a repeat goes before the others; the job's own bulletin is left out. */
+export function suitable(rows: LibraryRow[], w: Want): { row: LibraryRow; same: boolean }[] {
+  if (!w.itemGroup) return [];
+  const parts = wordsOf(w.subItem), words = wordsOf(w.garment || ''), share = (a: Set<string>, b: Set<string>) => (a.size ? [...a].filter((x) => b.has(x)).length / a.size : 0);
+  const score = (r: LibraryRow) => (r.subItem === w.subItem ? 100 : share(parts, wordsOf(r.subItem)) * 40) + (w.wear && r.wear === w.wear ? 12 : 0) + share(words, wordsOf(`${r.garment} ${r.title}`)) * 8 + (typeof r.standard === 'string' ? 5 : 0) + (w.buyer && r.buyer === w.buyer ? 3 : 0) + (jobBase(w.jobNo) && jobBase(r.jobNo) === jobBase(w.jobNo) ? 30 : 0);
+  return rows.filter((r) => r.itemGroup === w.itemGroup && !(w.jobNo && r.jobNo === w.jobNo && r.styleNo === w.styleNo)).map((row) => ({ row, same: row.subItem === w.subItem, at: score(row) })).sort((a, b) => b.at - a.at || b.row.updatedAt.localeCompare(a.row.updatedAt)).map(({ row, same }) => ({ row, same }));
+}
+/** The bulletin that the ERP proposes by itself: only when item and sub item are both the same. An item that the words do not tell is not proposed. */
+export const suggestion = (rows: LibraryRow[], w: Want) => { const best = w.itemGroup !== 'Other' && suitable(rows, w)[0]; return best && best.same ? best.row : null; };
 /** What changed against the bulletin that was copied: added, left out, other SMV. */
 export function difference(before: Operation[], now: Operation[]) {
   const key = (o: Operation) => `${o.machineType === 'Manual' ? 'M' : 'T'}|${o.operation.trim().toLowerCase()}`, a = new Map(before.filter((o) => !isBundle(o)).map((o) => [key(o), o])), b = new Map(now.filter((o) => !isBundle(o)).map((o) => [key(o), o]));

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { readBulletins } from '../../api/src/ie/bulletin.sheet';
-import { changeoverOf, difference, figures, findBulletins, Head, missing, newLine, Sheet, toOperations, toSheet } from './bulletin';
+import { changeoverOf, difference, figures, findBulletins, Head, LibraryRow, missing, newLine, suggestion, suitable, Sheet, toOperations, toSheet } from './bulletin';
 import { bulletinBook } from './bulletin-xlsx';
 
 const row = (operation: string, machineType: string, smv: number, manpower: number, code = '', note = '') => newLine({ operation, machineType, smv: String(smv), manpower: String(manpower), code, note });
@@ -36,4 +36,13 @@ test('buyer, then item, then sub item narrow the library', () => {
   const r = (id: string, buyer: string, itemGroup: string, subItem: string) => ({ id, buyer, itemGroup, subItem, jobNo: id, styleNo: '', variant: '', garment: 'tee', title: '', smv: 5, manpower: 1, processes: 1, updatedByName: null, updatedAt: '' });
   const rows = [r('1', 'A', 'T-shirt', 'SS'), r('2', 'A', 'T-shirt', 'LS'), r('3', 'A', 'Polo', 'SS'), r('4', 'B', 'T-shirt', 'SS')], f = findBulletins(rows, { buyer: 'A', itemGroup: 'T-shirt', subItem: '', q: 'tee' });
   assert.deepEqual([f.rows.map((x) => x.id), f.buyers, f.items, f.subItems], [['1', '2'], [['A', 3], ['B', 1]], [['Polo', 1], ['T-shirt', 2]], [['LS', 1], ['SS', 1]]]);
+});
+
+test('a job is offered the bulletin of the same item and sub item, the nearest wear and words first', () => {
+  const row = (id: string, more: Partial<LibraryRow>): LibraryRow => ({ id, jobNo: id, styleNo: 'S', variant: '', buyer: 'A', itemGroup: 'T-shirt', subItem: 'SS O-neck', garment: 'SS Tee', title: '', smv: 6, manpower: 20, processes: 10, updatedByName: null, updatedAt: '2026-12-01', wear: 'ADULT', ...more });
+  const rows = [row('1', { updatedAt: '2026-12-09' }), row('2', { wear: 'CHILD' }), row('3', { subItem: 'SS O-neck, pocket' }), row('4', { subItem: 'LS placket' }), row('5', { itemGroup: 'Polo' }), row('', { id: '6', variant: 'Standard 1', standard: '1' }), row('70', {}), row('71 1st', { garment: 'Other words' })];
+  const ids = (w: any) => suitable(rows, { itemGroup: 'T-shirt', subItem: 'SS O-neck', ...w }).map((x) => `${x.row.id}${x.same ? '' : '?'}`);
+  assert.deepEqual(ids({ wear: 'ADULT' }), ['6', '1', '70', '71 1st', '2', '3?', '4?']); assert.equal(ids({ wear: 'CHILD' })[0], '2');
+  assert.equal(ids({ jobNo: '71 2nd', styleNo: 'S' })[0], '71 1st', 'the first lot of a repeat'); assert.ok(!ids({ jobNo: '70', styleNo: 'S' }).includes('70'), 'not its own');
+  assert.equal(suggestion(rows, { itemGroup: 'T-shirt', subItem: 'SS O-neck, pocket' })?.id, '3'); assert.equal(suggestion(rows, { itemGroup: 'T-shirt', subItem: 'SS V-neck' }), null, 'a near one is not proposed'); assert.equal(suitable(rows, { itemGroup: 'T-shirt', subItem: 'SS O-neck, zipper, pocket' })[0].row.id, '3');
 });

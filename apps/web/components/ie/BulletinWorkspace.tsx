@@ -1,5 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -25,6 +26,7 @@ const openOf = (): Open | null => { const q = new URLSearchParams(window.locatio
 export default function BulletinWorkspace() { return <Shell title="IE Bulletin"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 
 function Workspace() {
+  const router = useRouter();
   const { show: toast } = useToast();
   const [rows, setRows] = useState<Bulletin[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('open'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null), [doc, setDoc] = useState<LibraryDoc | null>(null), [library, setLibrary] = useState<LibraryRow[]>([]), [excel, setExcel] = useState(false), [me, setMe] = useState<{ name: string; ie: boolean } | null>(null), ie = !!me?.ie;
   const load = useCallback(async () => { try { const [r, l] = await Promise.all([api('/ie-bulletins'), api('/ie-bulletins/library')]); if (!Array.isArray(r)) throw new Error('The ERP server is not connected'); setLibrary(Array.isArray(l) ? l : []); setRows(r); setError(''); } catch (e: any) { setError(e.message); } }, []);
@@ -58,7 +60,7 @@ function Workspace() {
         <LoadError error={error} retry={load} />
         {!rows ? !error && <SkeletonTable rows={8} /> : <>
           <Kpis items={[{ label: 'No SMV', value: count('MISSING'), unit: 'jobs', tone: 'red' }, { label: 'SMV not confirmed', value: count('DRAFT'), unit: 'jobs', tone: 'amber' }, { label: 'Sewing within 14 days, not released', value: urgent, unit: 'jobs', tone: urgent ? 'red' : 'green' }, { label: 'Released', value: count('RELEASED'), unit: 'jobs', tone: 'green' }]} />
-          <DataGrid storageKey="ie-bulletins" exportName="ie-bulletins" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" onRowClick={(r) => go({ job: r.styleId })} />
+          <DataGrid storageKey="ie-bulletins" exportName="ie-bulletins" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" onRowClick={(r) => (ie && !r.operations.length ? router.push(`/modules/ie-bulletin-prep?sheet=${r.styleId}`) : go({ job: r.styleId }))} />
         </>}
       </>}
       {excel && <ExcelPanel onClose={() => setExcel(false)} onDone={done} />}
@@ -96,7 +98,7 @@ function ExcelPanel({ onClose, onDone }: { onClose: () => void; onDone: (text: s
 function Library({ rows, canWrite, onOpen, onDone }: { rows: LibraryRow[]; canWrite: boolean; onOpen: (r: LibraryRow) => void; onDone: (text: string) => void }) {
   const { shown, bar } = useFilters(rows, [['buyer', 'Buyer', (r) => r.buyer], ['item', 'Item', (r) => r.itemGroup], ['sub', 'Sub item', (r) => r.subItem]], (r) => `${r.jobNo} ${r.styleNo} ${r.variant} ${r.garment} ${r.title}`), [error, setError] = useState(''), [sure, setSure] = useState('');
   const columns: GridColumn<LibraryRow>[] = [
-    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 150, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 130, value: (r) => r.itemGroup }, { key: 'sub', header: 'Sub item', width: 190, value: (r) => r.subItem }, { key: 'garment', header: 'Garment', width: 230, value: (r) => r.garment }, { key: 'variant', header: 'Sheet', width: 100, value: (r) => r.variant },
+    { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 150, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 130, value: (r) => r.itemGroup }, { key: 'sub', header: 'Sub item', width: 190, value: (r) => r.subItem }, { key: 'garment', header: 'Garment', width: 230, value: (r) => r.garment }, { key: 'variant', header: 'Sheet', width: 150, value: (r) => r.variant },
     { key: 'smv', header: 'SMV', width: 80, numeric: true, decimals: 2, value: (r) => r.smv }, { key: 'processes', header: 'Processes', width: 95, numeric: true, value: (r) => r.processes }, { key: 'manpower', header: 'People', width: 85, numeric: true, value: (r) => r.manpower }, { key: 'updated', header: 'Changed', width: 95, value: (r) => fmtDate(r.updatedAt) }, { key: 'by', header: 'By', width: 120, value: (r) => r.updatedByName || '' },
     ...(canWrite ? [{ key: 'remove', header: '', width: 105, value: () => '', render: (r: LibraryRow) => <Button size="sm" variant="quiet" aria-label={`Remove bulletin of job ${r.jobNo}`} onClick={(e: React.MouseEvent) => { e.stopPropagation(); if (sure !== r.id) return setSure(r.id); post(`/ie-bulletins/library/${r.id}/remove`).then(() => onDone('Bulletin removed from the library')).catch((x) => setError(x.message)); }}>{sure === r.id ? 'Remove it?' : 'Remove'}</Button> } as GridColumn<LibraryRow>] : []),
   ];

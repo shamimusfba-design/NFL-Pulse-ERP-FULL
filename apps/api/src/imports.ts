@@ -185,7 +185,7 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
 
 const plainStyle=(v:unknown)=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
 async function upsertDomain(prisma:Db,run:Run,sourceType:ReportType,n:any){
-  const jobNo=text(n.jobNo); let styleNo=text(n.styleNo)||'UNSPECIFIED'; if(!jobNo)return null;
+  const jobNo=text(n.jobNo); let styleNo=text(n.styleNo)||'UNSPECIFIED'; if(!jobNo||typeof n.standard==='string')return null;
   // An operation bulletin belongs to a job that merchandising already has: it brings no quantity, buyer or item of its own there.
   const sheet=sourceType==='IE_BULLETIN'&&Array.isArray(n.operations)&&n.operations.length>0;
   // The IE bulletin summary says where and when a job is sewn, the same as the line plan sheet.
@@ -336,7 +336,8 @@ export async function rollbackReportBatch(tx:Prisma.TransactionClient,batchId:st
   return {back:orders.length-kept.length,kept:kept.sort()};
 }
 
-const rowErrors=(n:any)=>!text(n.jobNo)?['Job No is required']:text(n.problem)?[text(n.problem)]:[];
+const isModel=(n:any)=>typeof n.standard==='string'; // a model bulletin of the CM chart: it goes to the library and touches no job
+const rowErrors=(n:any)=>!text(n.jobNo)&&!isModel(n)?['Job No is required']:text(n.problem)?[text(n.problem)]:[];
 export async function stageWorkbook(prisma:Db,fileBuffer:Buffer,fileName:string,forcedReportType?:ReportType){
   const workbook=XLSX.read(fileBuffer,{type:'buffer',cellDates:true}); const extracted=extractWorkbook(workbook,forcedReportType,fileName); if(extracted.reportType==='GENERIC')throw new BadRequestException('This Excel is not one of the reports that the ERP knows');
   if(extracted.rows.length>30000)throw new BadRequestException('Maximum 30,000 detail rows per workbook.');

@@ -1,4 +1,5 @@
 // Cutting to shipment, garment quality, sewing lines and IE records.
+import { classify } from '../../apps/api/src/ie/library.rules';
 import { needsOf } from '../../apps/api/src/production/production.rules';
 import { type Ctx, date, day, pick, rnd } from './common';
 import { EMBROIDERER, PEOPLE, PRINTER } from './names';
@@ -112,6 +113,13 @@ export async function lines({ prisma, admin, jobs, api }: Ctx) {
     const sewing = people(/^(O|S|F|B)/), manpower = people(/./), perHour = Math.floor((manpower * 60 * 0.68) / job.smv), smv = Math.round(operations.reduce((t, o) => t + o.smv, 0) * 100) / 100, at = date(-30 - i).toISOString();
     const ieBulletin = { status: 'RELEASED', smv, operations, machineRequirements, machineQty: sewing, operator: sewing, helper: people(/^Manual/), finishingManpower: people(/^(IR|QI|H)/), manpower, achievableEfficiencyPct: 68, workingHours: 8, targetPerHour: perHour, dailyTarget: perHour * 8, revision: 1, releasedRevision: 1, releasedAt: at, bulletinDate: at, releasedByName: pick(PEOPLE, 1), preparedBy: pick(PEOPLE, i), garment, fabricDescription: i % 2 ? '100% cotton S/J 160 GSM' : '95% cotton 5% elastane S/J 180 GSM', source: 'IE' };
     await prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: { ...(style.sourceMetadata as any), ieBulletin } } });
+  }
+  // Standard bulletins, one for each garment, to start a new bulletin from
+  for (const [i, [garment, without]] of GARMENTS.entries()) {
+    const operations = BANK.filter(([code]) => !without.test(code)).map(([code, , , operation, machineType, smv]) => ({ code, operation, machineType, smv, manpower: Math.max(1, Math.round(smv * 4)), note: '' })).sort((x, y) => Number(x.machineType === 'Manual') - Number(y.machineType === 'Manual')), people = (re: RegExp) => operations.filter((o) => re.test(o.machineType)).reduce((t, o) => t + o.manpower, 0);
+    operations.splice(operations.findIndex((o) => o.machineType === 'Manual'), 0, { code: '', operation: 'Bundle handling time', machineType: '', smv: 0.5, manpower: 0, note: '' });
+    const machines = [...new Set(operations.map((o) => o.machineType))].filter((t) => /^(O|S|F|B)/.test(t)).map((machineType) => ({ machineType, qty: operations.filter((o) => o.machineType === machineType).reduce((t, o) => t + o.manpower, 0) }));
+    await prisma.ieBulletinDoc.create({ data: { jobNo: '', styleNo: `MODEL-${i + 1}`, variant: `Standard ${i + 1}`, standard: String(i + 1), buyer: '', ...classify(garment), garment, title: garment, smv: Math.round(operations.reduce((t, o) => t + o.smv, 0) * 100) / 100, manpower: people(/./), processes: operations.length, updatedByName: pick(PEOPLE, 1), data: { operations, machines, operator: people(/^(O|S|F|B)/), helper: people(/^Manual/), finishing: people(/^(IR|QI|H)/), machineQty: people(/^(O|S|F|B)/), efficiency: 80, hours: 8, changeover: null, fabric: '', line: '', preparedBy: '', remarks: '', date: null, orderQty: null } } });
   }
   // CM chart and cost sheets with invented prices
   const CHART: [string, number, number, number][] = [['SS T-shirt round neck', 7, 3.1, 0.4], ['SS T-shirt V-neck', 8.5, 3.8, 0.4], ['LS T-shirt round neck', 9, 4, 0.4], ['SS Polo shirt with placket', 14, 6.2, 0.6], ['LS Sweatshirt crew neck', 12, 5.2, 0.5], ['Shorts with pocket', 11, 4.9, 0.5], ['Legging basic', 6, 2.7, 0.3]];
