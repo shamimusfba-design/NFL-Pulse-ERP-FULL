@@ -129,6 +129,7 @@ export class ReportsController {
         SELECT kind, what, who, date_trunc('day', at + interval '6 hours') AS d, count(*)::int AS entries, max(at) AS last FROM (
           SELECT 'PROCESS' AS kind, process AS what, "createdAt" AS at, "createdByName" AS who FROM "ProductionEntry"
           UNION ALL SELECT 'DESK', 'Garments quality', "createdAt", "createdByName" FROM "QualityCheck"
+          UNION ALL SELECT 'DESK', 'Section quality', "createdAt", "createdByName" FROM "SectionCheck"
           UNION ALL SELECT 'DESK', CASE desk WHEN 'GREIGE' THEN 'Greige store' ELSE 'Finished fabric store' END, "createdAt", "actorName" FROM "StoreChange"
           UNION ALL SELECT 'DESK', 'Dyeing and lab', "createdAt", "actorName" FROM "DyeingChange"
           UNION ALL SELECT 'DESK', 'Trims store', "createdAt", "createdByName" FROM "TrimsChange" WHERE kind <> 'CHECKLIST'

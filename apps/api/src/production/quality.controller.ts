@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
+import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
 import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
@@ -80,7 +81,7 @@ export class QualityController {
     const floors = new Map(lines.map((l) => [l.id, `${l.floor.section.factory.code} · ${l.floor.name}`]));
     const live = rows.filter((r) => !r.voidedAt);
     return {
-      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, more: rows.length === MAX_ROWS,
+      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, live: Object.keys(await liveSince(this.prisma)), more: rows.length === MAX_ROWS,
       dhu: dhu(live.filter((r) => r.checkType !== 'AUDIT')), oql: oql(live.filter((r) => r.checkType === 'AUDIT')),
       rows: rows.map(({ checkDate, ...r }) => ({ ...r, date: ymd(checkDate), floor: (r.lineId && floors.get(r.lineId)) || null, ...heads.get(r.styleId)! })),
       actions: actions.map(({ problemDate, dueDate, ...a }) => ({ ...a, date: ymd(problemDate), dueDate: ymd(dueDate), floor: (a.lineId && floors.get(a.lineId)) || null, ...(a.styleId ? heads.get(a.styleId) : {}) })),
@@ -110,9 +111,10 @@ export class QualityController {
 
   /** Saves one or many checks together, or none of them. */
   private async save(checks: CheckDto[], req: any, dryRun: boolean, imported: boolean) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality entry');
+    const a = actorOf(req); requireRole(a, checks.some((c) => c.checkType === 'AUDIT') ? ['QUALITY'] : ['QUALITY', 'SEWING_QC'], 'Quality entry');
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
+      await onlyOnce(tx, checks.filter((c) => c.checkType !== 'AUDIT').map((c) => ({ kind: c.checkType as 'IN_LINE' | 'END_LINE', date: c.date })));
       // Two people importing the same file wait for each other, so the second one is told that the rows are already there.
       if (imported) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quality-import'))`;
       const jobs = [...new Set(checks.flatMap((c) => (!c.styleId && c.jobNo ? [c.jobNo.trim()] : [])))], dates = [...new Set(checks.map((c) => c.date.slice(0, 10)))];
@@ -206,7 +208,7 @@ export class QualityController {
   /** A wrong check stays in the history but leaves DHU and OQL. */
   @Post(':id/void')
   async voidCheck(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction');
+    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction'); notLive(id);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.qualityCheck.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidReason: dto.reason.trim() } });

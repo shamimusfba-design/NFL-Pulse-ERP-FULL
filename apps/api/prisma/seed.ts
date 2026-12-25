@@ -26,6 +26,7 @@ async function main() {
     ['KNIT_PLANNER', 'Knitting Planner'], ['KNIT_REPORTER', 'Knitting Reporter'], ['KNIT_INCHARGE', 'Knitting Production Incharge'], ['KNIT_QUALITY', 'Knitting Quality'],
     ['DYEING', 'Dyeing'], ['DYEING_PLANNER', 'Dyeing Planner'], ['DYEING_LAB', 'Dyeing Lab'], ['LAB', 'Lab & Testing'], ['FABRIC_FINISHING', 'Fabric Finishing'], ['FINISHED_FABRIC_STORE', 'Finished Fabric Store'], ['CUTTING', 'Cutting'], ['PRINTING', 'Printing'], ['EMBROIDERY', 'Embroidery'],
     ['SEWING', 'Sewing'], ['FINISHING', 'Finishing & Packing'], ['QUALITY', 'Quality Management'], ['TRIMS_STORE', 'Trims & Accessories Store'], ['SHIPMENT', 'Shipment & Commercial'], ['MAINTENANCE', 'Maintenance & Engineering'], ['HR', 'HR & Compliance'], ['BUYER', 'Buyer (read only)'],
+    ['CUTTING_QC', 'Cutting Quality'], ['PRINT_QC', 'Print & Embroidery Quality'], ['SEWING_QC', 'Sewing Line Quality'], ['FINISHING_QC', 'Finishing Quality'],
   ];
   const roles = new Map<string, any>();
   for (const [code, name] of roleDefs) roles.set(code, await prisma.role.upsert({ where: { code }, update: { name }, create: { code, name } }));
@@ -42,7 +43,7 @@ async function main() {
   await grant('CAD',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
   for (const r of ['SAMPLE','YARN_MANAGEMENT','PROCUREMENT','YARN_STORE','YARN_DYEING','KNITTING','GREIGE_STORE','DYEING','DYEING_PLANNER','DYEING_LAB','LAB','FABRIC_FINISHING','FINISHED_FABRIC_STORE','CUTTING','PRINTING','EMBROIDERY','SEWING','FINISHING','TRIMS_STORE','SHIPMENT','MAINTENANCE','KNIT_PLANNER','KNIT_REPORTER','KNIT_INCHARGE']) await grant(r,['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
   await grant('QUALITY',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
-  await grant('KNIT_QUALITY',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
+  for (const r of ['KNIT_QUALITY','CUTTING_QC','PRINT_QC','SEWING_QC','FINISHING_QC']) await grant(r,['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
 
   // SEED_PASSWORDS_FILE (used by the local server): every new account gets its own random password, written to that file.
   // SEED_RESET_PASSWORDS=1 puts existing accounts back to the default password (scripts/repair-login.ps1).
@@ -50,7 +51,7 @@ async function main() {
   const resetPasswords = process.env.SEED_RESET_PASSWORDS === '1';
   const defaultHash = await bcrypt.hash('ChangeMe123!', 12);
   const users: Array<[string,string,string]> = [
-    ['admin@nfl.local','NFL Pulse Admin','ADMIN'], ['planning@nfl.local','Central Planning','PLANNING'], ['ie@nfl.local','IE User','IE'], ['cad@nfl.local','CAD User','CAD'], ['quality@nfl.local','Quality User','QUALITY'],
+    ['admin@nfl.local','NFL Pulse Admin','ADMIN'], ['planning@nfl.local','Central Planning','PLANNING'], ['ie@nfl.local','IE User','IE'], ['cad@nfl.local','CAD User','CAD'], ['quality@nfl.local','Quality User','QUALITY'], ['cuttingqc@nfl.local','Cutting Quality','CUTTING_QC'], ['printqc@nfl.local','Print & Embroidery Quality','PRINT_QC'], ['sewingqc@nfl.local','Sewing Line Quality','SEWING_QC'], ['finishingqc@nfl.local','Finishing Quality','FINISHING_QC'],
     ['merch@nfl.local','Bulk Merchandising User','MERCH_BULK'], ['imran.k@northernfashions.com','Md. Imran','MERCH_BULK'], ['basir.h@northernfashions.com','Basir Hossain','MERCH_BULK'], ['samplemerch@nfl.local','Sample Merchandising User','MERCH_SAMPLE'], ['bothmerch@nfl.local','Sample + Bulk Merchandising User','MERCH_BOTH'], ['merchhead@nfl.local','Merchandising Head','MERCH_HEAD'], ['sample@nfl.local','Sample User','SAMPLE'], ['yarn@nfl.local','Yarn Management User','YARN_MANAGEMENT'], ['scm@nfl.local','Procurement / SCM User','PROCUREMENT'],
     ['yarnstore@nfl.local','Yarn Store User','YARN_STORE'], ['yarndyeing@nfl.local','Yarn Dyeing User','YARN_DYEING'], ['knitting@nfl.local','Knitting User','KNITTING'], ['knitplan@nfl.local','Knitting Planner','KNIT_PLANNER'], ['knitreport@nfl.local','Knitting Reporter','KNIT_REPORTER'], ['knitincharge@nfl.local','Knitting Production Incharge','KNIT_INCHARGE'], ['knitqc@nfl.local','Knitting Quality','KNIT_QUALITY'], ['dyeing@nfl.local','Dyeing User','DYEING'], ['dyeplan@nfl.local','Dyeing Planner','DYEING_PLANNER'], ['dyelab@nfl.local','Dyeing Lab User','DYEING_LAB'], ['greige@nfl.local','Greige Store User','GREIGE_STORE'], ['finishedstore@nfl.local','Finished Fabric Store User','FINISHED_FABRIC_STORE'], ['fabricqc@nfl.local','Fabric Finishing QC','FABRIC_FINISHING'], ['management@nfl.local','Management User','MANAGEMENT'],
     ['lab@nfl.local','Lab User','LAB'], ['cutting@nfl.local','Cutting User','CUTTING'], ['printing@nfl.local','Printing User','PRINTING'], ['embroidery@nfl.local','Embroidery User','EMBROIDERY'],

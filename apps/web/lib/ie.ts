@@ -14,7 +14,7 @@ export type PlanRow = { id: string; date: string; key: string; styleId: string |
 export type PeopleRow = { date: string; key: string; operators: number; helpers: number; finishing: number; overtimePeople: number | null; workedHours: number | null; counted: number };
 export type Setting = { countHelpers: boolean; countFinishing: boolean; normalHours: number; shortBelow: number; shortFactor: number; stopTypes: string[] };
 export type Rule = { minSmv: number; maxSmv: number | null; standardMin: number };
-export type IeData = { today: string; from: string; to: string; setting: Setting; rules: Rule[]; jobs: Record<string, JobInfo>; suggest: { key: string; styleId: string; wip: number }[]; lastMis: string | null; lines: (Place & { factory: string })[]; days: Slice[]; people: PeopleRow[]; plans: PlanRow[]; stops: Stop[]; changes: Change[] };
+export type IeData = { /** kinds that come from NFL Live */ live: string[]; today: string; from: string; to: string; setting: Setting; rules: Rule[]; jobs: Record<string, JobInfo>; suggest: { key: string; styleId: string; wip: number }[]; lastMis: string | null; lines: (Place & { factory: string })[]; days: Slice[]; people: PeopleRow[]; plans: PlanRow[]; stops: Stop[]; changes: Change[] };
 
 /** A row with its job facts, in the shape that the shared filter reads. */
 export type Joined<T> = T & Filterable & { jobNo: string; buyer: string; styleNo: string; ccd: string | null; merchandiser: string | null; smvOk: boolean };

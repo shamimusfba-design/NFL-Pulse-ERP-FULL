@@ -1,8 +1,10 @@
+import { GARMENT_DEFECTS } from './section.rules';
+
 /** Garment quality rules (no database), so they can be unit-tested. DHU and OQL themselves are in production.rules.ts. */
 export const QUALITY_DEFAULTS = {
   /** The factory's present limits: DHU must stay below, an audit passes at this OQL or less. */
   dhuLimit: 4, oqlLimit: 4.5,
-  defects: ['Broken stitch', 'Skip stitch', 'Open seam', 'Uneven stitch', 'Down stitch', 'Puckering', 'Raw edge', 'Loose thread', 'Oil spot', 'Dirty spot', 'Hole', 'Shade variation', 'Measurement out', 'Label mistake', 'Print defect', 'Embroidery defect'],
+  defects: GARMENT_DEFECTS,
 };
 export type CheckType = 'IN_LINE' | 'END_LINE' | 'AUDIT';
 export type CheckInput = { checkType: string; checkedQty: number; defectiveQty: number; defects: { name: string; qty: number }[]; result?: string; remarks?: string; lotQty?: number };

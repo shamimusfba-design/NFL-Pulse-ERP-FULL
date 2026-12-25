@@ -6,9 +6,10 @@
 export type IeSettings = { countHelpers: boolean; countFinishing: boolean; normalHours: number; shortBelow: number; shortFactor: number; stopTypes: string[] };
 export const IE_DEFAULTS: IeSettings = {
   countHelpers: true, countFinishing: true, normalHours: 8, shortBelow: 200, shortFactor: 2,
-  stopTypes: ['Machine breakdown', 'Input shortage', 'Trims shortage', 'Quality problem', 'Style changeover', 'Absent operator', 'Power or air failure', 'Waiting for decision', 'Other'],
+  // The lost time reasons of the factory's NPT workbook.
+  stopTypes: ['Machine breakdown', 'Waiting for machine', 'Waiting for folder', 'Technical problem', 'Machine start delay', 'Machine cleaning', 'Input shortage', 'Cutting problem', 'Shading problem', 'Trims shortage', 'Quality problem', 'Re-work', 'Rectify', 'Style changeover', 'Re-changeover', 'Colour change', 'Learning curve', 'Low capacity', 'Capacity loss', 'Absent operator', 'Supervision problem', 'Needle change', 'Broken needle', 'Power or air failure', 'Production meeting', 'Salary payment', 'Fire drill or training', 'Other'],
 };
-export type People = { operators: number; helpers: number; finishing: number; overtimePeople: number | null; workedHours: number | null };
+export type People = { operators: number; helpers: number; finishing: number; overtimePeople: number | null; workedHours: number | null; /** the hours after the normal ones are a second shift with its own people, not overtime */ secondShift?: boolean };
 export type Target = { styleId: string | null; jobNo: string; smv: number; manpower: number; plannedHours: number; targetPerHour: number; finalTarget: number };
 export type Sewn = { styleId: string; hour: number | null; qty: number };
 export type Slice = {
@@ -56,7 +57,7 @@ export function lineDay(d: { today: boolean; sewn: Sewn[]; targets: Target[]; pe
     if (slots.length && !loose) for (const h of slots) { const own = perHour.get(h); spread((at(h) * all) / slotMinutes, own && worked.includes(h) ? own : total); }
     else spread(all, total);
   }
-  const overtime = all === null ? 0 : (counted ? Math.max(0, counted - s.normalHours) : slots.filter((h) => h > s.normalHours).length) * 60 * late;
+  const overtime = all === null || d.people?.secondShift ? 0 : (counted ? Math.max(0, counted - s.normalHours) : slots.filter((h) => h > s.normalHours).length) * 60 * late;
 
   // Today only the hours up to the last entry are due. The jobs of a line run one after the other in the order of the plan.
   let left = d.today ? (worked.length ? Math.max(...worked) : 0) : Infinity;

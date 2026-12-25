@@ -6,13 +6,13 @@ import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from 
 import { Card } from '../ui';
 
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
-const short = (v: unknown) => { const x = Number(v); return x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : String(v); };
+const short = (v: unknown) => { const x = Number(v); return x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${x < 10_000 ? Number((x / 1000).toFixed(1)) : Math.round(x / 1000)}k` : String(v); };
 type Series = [key: string, name: string, color: string];
 export const BLUE = '#2563eb', GREEN = '#16a34a', AMBER = '#d97706', RED = '#dc2626';
 /** Column or line chart in the house style. Long names are cut on the axis and shown whole in the tooltip. */
 export function Chart({ title, data, series, line, stack, height = 230 }: { title: string; data: any[]; series: Series[]; line?: boolean; stack?: boolean; height?: number }) {
-  const many = !line && data.length > 5; // long names would run into each other
-  const common = <><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={line ? 'preserveStartEnd' : 0} minTickGap={12} angle={many ? -30 : 0} textAnchor={many ? 'end' : 'middle'} height={many ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={46} /><Tooltip formatter={(v: any) => fmtNum(Math.round(Number(v) * 10) / 10)} />{series.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}</>;
+  const days = !line && data.length > 16, many = !line && !days && (data.length > 5 || (data.length > 3 && data.some((d) => String(d.name).length > 10))); // long names would run into each other
+  const common = <><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={line || days ? 'preserveStartEnd' : 0} minTickGap={12} angle={many ? -30 : 0} textAnchor={many ? 'end' : 'middle'} height={many ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={46} /><Tooltip formatter={(v: any) => fmtNum(Math.round(Number(v) * 10) / 10)} />{series.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}</>;
   const margin = { top: 8, right: 12, left: 0, bottom: 0 };
   return (
     <Card title={title}><ResponsiveContainer width="100%" height={height}>{line

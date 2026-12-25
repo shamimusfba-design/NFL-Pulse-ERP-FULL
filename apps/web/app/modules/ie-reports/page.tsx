@@ -1,5 +1,6 @@
 'use client';
-import IeWorkspace from '../../../components/ie/IeWorkspace';
+import ReportCenter, { Area } from '../../../components/report-center/ReportCenter';
 import ServerGate from '../../../components/ServerGate';
 
-export default function Page() { return <ServerGate title="Lines &amp; Targets"><IeWorkspace tab="days" /></ServerGate>; }
+const AREAS: Area[] = ['ie'];
+export default function Page() { return <ServerGate title="IE Reports"><ReportCenter areas={AREAS} title="IE Reports" /></ServerGate>; }
