@@ -1,10 +1,11 @@
-// The factory's own reports in the place of the made-up data. Nothing of it is in the repository: the reports come from a folder outside it,
-// and a later release takes the database file that is on the site already. Runs in Node, at build time.
+// The factory's own reports in the place of the made-up data. The reports come from a folder outside the repository; only the locked
+// database file (lock.mjs) goes into it. Runs in Node, on the computer of whoever makes the file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../server';
 import { readOther } from '../../apps/web/components/imports/other-reports';
-import { type Made, migrate, pack, signIn } from './index';
+import { migrate } from '../migrate';
+import { type Made, migrationsOf, pack, signIn } from './index';
 
 type Handle = (r: Request) => Promise<Response>;
 async function send(handle: Handle, token: () => Promise<string>, url: string, file: string) {
@@ -21,7 +22,7 @@ async function tokenOf(handle: Handle) {
 /** A new database: users and masters of the seed, then every report of the folder through the ERP's own import. */
 export async function makeReal(root: string, folder: string): Promise<Made> {
   const { db, handle } = await startServer({});
-  await migrate(db, root);
+  await migrate(db, migrationsOf(root));
   await db.query(`insert into demo_info values ('real', $1), ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
   const { PrismaClient } = require('../prisma-client'), prisma = new PrismaClient();
   await require('../../apps/api/prisma/seed').default();
@@ -38,13 +39,6 @@ export async function makeReal(root: string, folder: string): Promise<Made> {
   for (const f of late) console.log(await read(f));
   const result = await api('POST', '/factory-files/apply', {}); console.log(JSON.stringify(result));
   await api('GET', '/tasks/board');
+  await db.query(`update "User" set "passwordHash" = '!'`); // the site does not use them
   return pack(db, prisma);
-}
-
-/** A newer release over the same data: only the tables that are new are added. */
-export async function carryOver(root: string, sample: Buffer): Promise<Made> {
-  const { db } = await startServer({ loadDataDir: new Blob([sample as any]) });
-  await migrate(db, root);
-  const { PrismaClient } = require('../prisma-client');
-  return pack(db, new PrismaClient());
 }

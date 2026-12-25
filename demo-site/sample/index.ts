@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { startServer } from '../server';
+import { type Migration, migrate } from '../migrate';
 import type { DemoUser } from '../token';
 import { type Ctx, type Job } from './common';
 import { dyeingAndStores, yarnAndKnitting } from './fabric';
@@ -10,21 +11,14 @@ import { floor, linePlan, lines } from './floor';
 import { hr, samples, trims, workflow } from './office';
 
 export type Made = { sample: Buffer; users: DemoUser[] };
-/** Runs the migrations that this database does not have yet, and remembers which it has. */
-export async function migrate(db: any, root: string) {
-  await db.exec(`create table if not exists demo_info (key text primary key, value text not null)`);
-  const done = new Set<string>(JSON.parse((await db.query(`select value from demo_info where key = 'migrations'`)).rows[0]?.value || '[]'));
-  const migrations = path.join(root, 'apps/api/prisma/migrations');
-  for (const name of fs.readdirSync(migrations).sort()) {
-    const file = path.join(migrations, name, 'migration.sql');
-    if (fs.existsSync(file) && !done.has(name)) { await db.exec(fs.readFileSync(file, 'utf8')); done.add(name); }
-  }
-  await db.query(`insert into demo_info values ('migrations', $1) on conflict (key) do update set value = excluded.value`, [JSON.stringify([...done])]);
+export function migrationsOf(root: string): Migration[] {
+  const dir = path.join(root, 'apps/api/prisma/migrations');
+  return fs.readdirSync(dir).sort().map((name) => ({ name, file: path.join(dir, name, 'migration.sql') })).filter((m) => fs.existsSync(m.file)).map((m) => ({ name: m.name, sql: fs.readFileSync(m.file, 'utf8') }));
 }
 
 export async function makeSample(root: string): Promise<Made> {
   const { db, handle } = await startServer({});
-  await migrate(db, root);
+  await migrate(db, migrationsOf(root));
   await db.query(`insert into demo_info values ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
   const { PrismaClient } = require('../prisma-client');
   const prisma = new PrismaClient();

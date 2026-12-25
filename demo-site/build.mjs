@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { bundle, here } from './bundle.mjs';
+import { lock } from './lock.mjs';
 
 const root = path.join(here, '..');
 const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(root, '.firebase/nfl-erp/hosting');
@@ -29,9 +30,16 @@ const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sq
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
 await bundle('sample/make.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_DATA } = process.env;
-// FACTORY_FILES: a folder with the factory's own reports. FACTORY_DATA: a database file made from them earlier. Neither: made-up data.
-const { sample, users } = FACTORY_FILES ? await make.makeReal(root, FACTORY_FILES) : FACTORY_DATA ? await make.carryOver(root, fs.readFileSync(FACTORY_DATA)) : await make.makeSample(root);
+const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA } = process.env, locked = at('data/factory.bin'), about = at('data/factory.json');
+const lockOf = () => (fs.existsSync(about) ? JSON.parse(fs.readFileSync(about, 'utf8')) : null);
+// FACTORY_FILES: a folder with the factory's own reports. They become data/factory.bin, locked with FACTORY_PASSWORD, and that file goes into the repository.
+if (FACTORY_FILES) {
+  const real = await make.makeReal(root, FACTORY_FILES), { bytes, lock: mine } = await lock(FACTORY_PASSWORD, real.sample, lockOf()?.lock);
+  fs.mkdirSync(at('data'), { recursive: true }); fs.writeFileSync(locked, bytes); fs.writeFileSync(about, JSON.stringify({ lock: mine, users: real.users }, null, 1));
+}
+// FACTORY_DATA=1: the site gets that locked file. Otherwise made-up data.
+const real = FACTORY_FILES || FACTORY_DATA ? { sample: fs.readFileSync(locked), ...lockOf() } : null;
+const { sample, users } = real || await make.makeSample(root);
 
 // 3. into the site. File names carry a mark of their content, so a browser never mixes two versions.
 fs.mkdirSync(path.join(site, 'demo'), { recursive: true });
@@ -57,16 +65,15 @@ if (!process.argv[2] && fs.existsSync(idFile)) {
     fs.copyFileSync(path.join(app, f), path.join(site, steps.base, f));
   }
 }
-const sampleFile = put('sample.bin', sample);
-// The next release asks the site for this: real data that is there has to stay (site-data.mjs)
-fs.writeFileSync(path.join(site, 'demo/data.json'), JSON.stringify({ file: sampleFile, real: !!(FACTORY_FILES || FACTORY_DATA) }));
 const DEMO = {
   steps,
   build: Date.now().toString(36),
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),
-  sample: sampleFile,
+  sample: put(real ? 'factory.bin' : 'sample.bin', sample),
+  // Nobody can bring a locked database up to date here, so the browser does it after opening it
+  ...(real && { lock: real.lock, migrations: put('migrations.json', JSON.stringify(make.migrationsOf(root))) }),
   pdf: put('pdf.js', fs.readFileSync(at('dist/pdf.js'))),
   server: put('server.js', fs.readFileSync(at('dist/server.js'))),
   users,
@@ -77,7 +84,7 @@ const start = put('worker.js', fs.readFileSync(at('dist/worker.js')));
 const worker = path.join(site, 'sw.js');
 fs.writeFileSync(worker, `importScripts('${start}');\n${fs.readFileSync(worker, 'utf8')}`);
 
-const script = `<script src="${put('page.js', fs.readFileSync(at('page.js'), 'utf8').replace('__BUILD__', DEMO.build))}"></script>`;
+const script = `<script src="${put('page.js', fs.readFileSync(at('page.js'), 'utf8').replace('__BUILD__', DEMO.build).replace('__REAL__', real ? 'real' : ''))}"></script>`;
 let pages = 0;
 (function walk(dir) {
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {

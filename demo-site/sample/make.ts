@@ -1,2 +1,2 @@
-export { makeSample } from './index';
-export { carryOver, makeReal } from './real';
+export { makeSample, migrationsOf } from './index';
+export { makeReal } from './real';
