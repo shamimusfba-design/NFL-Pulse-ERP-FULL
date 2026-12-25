@@ -4,7 +4,8 @@ import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit } from '../merch/merch.common';
 import { loadActuals } from '../planning-records/actuals';
 import { PrismaService } from '../prisma.service';
-import { closesItself, SECTION_TITLES, sectionDone } from './tasks.rules';
+import { freshFlow, READY } from './flow';
+import { closesItself, isOwn, Owned, SECTION_TITLES, sectionDone, workRoles } from './tasks.rules';
 
 const OPEN = ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as ('PENDING' | 'IN_PROGRESS' | 'BLOCKED')[];
 class TaskUpdateDto {
@@ -23,22 +24,20 @@ class TaskCreateDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) dueOn?: string;
   @IsOptional() @IsIn(['NORMAL', 'HIGH', 'CRITICAL']) priority?: 'NORMAL' | 'HIGH' | 'CRITICAL';
 }
-type Owned = { ownerUserId: string | null; ownerRoleCode: string | null };
-const isMine = (a: Actor, t: Owned) => t.ownerUserId === a.id || (!!t.ownerRoleCode && a.roles.includes(t.ownerRoleCode));
+const isMine = (a: Actor, t: Owned) => t.ownerUserId === a.id || (!!t.ownerRoleCode && workRoles(a.roles).includes(t.ownerRoleCode));
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 @Controller('tasks')
 @UseGuards(JwtAuthGuard)
 export class TasksController {
-  private swept = 0;
   constructor(private prisma: PrismaService) {}
 
   /** Open tasks this user has to do. The administrator sees every task, Management the urgent ones. */
   private own(a: Actor): any {
-    const base: any = { status: { in: OPEN } };
+    const base: any = { status: { in: OPEN }, AND: [READY] };
     if (a.roles.includes('ADMIN')) return base;
     if (a.roles.includes('MANAGEMENT')) return { ...base, priority: { in: ['HIGH', 'CRITICAL'] } };
-    return { ...base, OR: [{ ownerUserId: a.id }, { ownerRoleCode: { in: a.roles } }] };
+    return { ...base, OR: [{ ownerUserId: a.id }, { ownerRoleCode: { in: workRoles(a.roles) } }] };
   }
   @Get('my')
   my(@Req() req: any) {
@@ -51,11 +50,16 @@ export class TasksController {
   }
   /** The number in the page header: open work of this user and the own department. */
   @Get('count')
-  async count(@Req() req: any) { const a = actorOf(req); return { open: await this.prisma.task.count({ where: { status: { in: OPEN }, OR: [{ ownerUserId: a.id }, { ownerRoleCode: { in: a.roles } }] } }) }; }
+  async count(@Req() req: any) {
+    const a = actorOf(req); await this.fresh();
+    const rows = await this.prisma.task.findMany({ where: { status: { in: OPEN }, AND: [READY], OR: [{ ownerUserId: a.id }, { ownerRoleCode: { in: workRoles(a.roles) } }] }, select: { ownerUserId: true, ownerRoleCode: true } });
+    return { open: rows.filter((t) => isOwn(a, t)).length };
+  }
+  private fresh() { return freshFlow(this.prisma, () => this.closeFinished()); }
 
   /** Closes the dated T&A tasks whose work the departments have already entered. */
   async closeFinished() {
-    const tasks = await this.prisma.task.findMany({ where: { entityType: 'STYLE', status: { in: OPEN }, OR: SECTION_TITLES.map((t) => ({ title: { startsWith: t } })) }, select: { id: true, title: true, module: true, entityType: true, entityId: true } });
+    const tasks = await this.prisma.task.findMany({ where: { entityType: 'STYLE', flowKey: null, status: { in: OPEN }, OR: SECTION_TITLES.map((t) => ({ title: { startsWith: t } })) }, select: { id: true, title: true, module: true, entityType: true, entityId: true } });
     if (!tasks.length) return 0;
     const facts = await loadActuals(this.prisma, [...new Set(tasks.map((t) => t.entityId))]), done = tasks.filter((t) => { const f = facts.get(t.entityId); return f && sectionDone(t, f.actuals); });
     if (done.length) await this.prisma.task.updateMany({ where: { id: { in: done.map((t) => t.id) }, status: { in: OPEN } }, data: { status: 'COMPLETED', completedAt: new Date(), blockedReason: null } });
@@ -66,7 +70,7 @@ export class TasksController {
   @Get('board')
   async board(@Req() req: any) {
     const a = actorOf(req), admin = a.roles.includes('ADMIN');
-    if (Date.now() - this.swept > 120_000) { this.swept = Date.now(); await this.closeFinished(); }
+    await this.fresh();
     const since = new Date(Date.now() - 30 * 86400_000), scope: any = admin ? {} : { module: { not: 'ACCOUNTS' } };
     const include = { ownerUser: { select: { name: true } }, order: { select: { jobNo: true, buyer: { select: { name: true } }, merchandiserId: true, styles: { select: { id: true, styleNo: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } } } } };
     const [open, closed, roles, people] = await Promise.all([
@@ -84,7 +88,8 @@ export class TasksController {
         id: t.id, title: t.title, module: t.module, role: t.ownerRoleCode || deptOf.get(t.ownerUserId || '') || null, shared: !!t.ownerRoleCode, ownerId: t.ownerUserId, owner: t.ownerUser?.name || null, status: t.status, priority: t.priority, blockedReason: t.blockedReason,
         jobNo: t.order?.jobNo || '', buyer: t.order?.buyer.name || x?.buyer || '', styleNo: of.length === 1 ? of[0].styleNo : x?.style || '', merchandiser: mr.get(t.order?.merchandiserId || '') || null, ccd: dates.sort()[0] || null,
         dueOn: day(t.dueAt), createdAt: t.createdAt, completedAt: t.completedAt, by: t.createdByName, closedBy: t.closedByName, closeNote: t.closeNote,
-        mine: admin || isMine(a, t), own: isMine(a, t), auto: closesItself(t),
+        mine: admin || isMine(a, t), own: isOwn(a, t), auto: closesItself(t),
+        flow: t.flowKey, qty: t.flowKey ? t.readyQty : null, unit: t.readyUnit, from: t.fromSection, readyAt: t.readyAt,
       };
     });
     return { me: a.id, rows, roles, people: people.map((p) => ({ id: p.id, name: p.name, roles: p.roles.map((r) => r.role.code) })) };

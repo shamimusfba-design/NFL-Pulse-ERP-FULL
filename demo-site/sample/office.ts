@@ -39,8 +39,24 @@ export async function workflow({ prisma, admin, jobs, api }: Ctx) {
   await prisma.merchStep.deleteMany({ where: { styleId: { in: jobs.map((j) => j.styleId) } } });
   await prisma.merchStep.createMany({ data: jobs.flatMap((job, i) => {
     const done = job.progress > 0.4 ? STEPS.length : 2 + (i % 9), next = STEPS[done];
-    return STEPS.map((step, n) => ({ styleId: job.styleId, step, status: n < done ? 'DONE' : step === next ? (['FABRIC_SHEET', 'TNA'].includes(step) ? 'SENT' : 'READY') : 'WAIT', doneAt: n < done ? date(-20 + n) : null, doneById: n < done ? admin.id : null, data: step === 'PP_MEETING' ? { ...(n < done ? { date: day(-6), time: '11:00' } : { planned: { date: day(3 + (i % 5)), time: '11:00' } }) } : step === 'CAD' ? { parts: [{ part: 'Body', fabric: 'S/J', gsm: 160, comp: '100% Cotton', consKgDz: 2.1 }] } : step === 'IE' ? { smv: job.smv, operations: 18, machines: 26 } : step === 'FABRIC_SHEET' ? { lossPct: 8, colorCodes: Object.fromEntries(job.colors.map((c, k) => [c.color, `C-${k + 1}`])) } : {} }));
+    return STEPS.map((step, n) => ({ styleId: job.styleId, step, status: n < done ? 'DONE' : step === next || (step === 'TNA' && next === 'FABRIC_SHEET') ? (step === 'FABRIC_SHEET' && i % 2 ? 'SENT' : 'READY') : 'WAIT', doneAt: n < done ? date(-20 + n) : null, doneById: n < done ? admin.id : null, data: step === 'PP_MEETING' ? { ...(n < done ? { date: day(-6), time: '11:00' } : { planned: { date: day(3 + (i % 5)), time: '11:00' } }) } : step === 'CAD' ? { parts: [{ part: 'Body', fabric: 'S/J', gsm: 160, comp: '100% Cotton', consKgDz: 2.1 }] } : step === 'IE' ? { smv: job.smv, operations: 18, machines: 26 } : step === 'FABRIC_SHEET' ? { lossPct: 8, colorCodes: Object.fromEntries(job.colors.map((c, k) => [c.color, `C-${k + 1}`])) } : {} }));
   }) });
+  // The open steps are on somebody's list: the T&A is made by merchandising, and half of them are already with Planning.
+  const { createSectionTasks } = require('../../apps/api/src/planning');
+  const { openTask } = require('../../apps/api/src/merch/merch.common'), { APPROVAL_TITLE, STEP_TASK_ROLE, STEP_TASK_TITLE } = require('../../apps/api/src/merch/merch.rules');
+  for (const [i, job] of jobs.entries()) {
+    const style = await prisma.style.findUnique({ where: { id: job.styleId }, include: { order: true, merchSteps: true } });
+    // An approved T&A tells every section what is coming
+    if (style!.merchSteps.some((x: any) => x.step === 'TNA' && x.status === 'DONE')) await createSectionTasks(prisma, style!.order, style, (style!.sourceMetadata as any)?.planning || {});
+    for (const { step, status } of style!.merchSteps) {
+      if (status === 'READY') await openTask(prisma, style, STEP_TASK_TITLE[step], STEP_TASK_ROLE[step]);
+      if (status === 'SENT') await openTask(prisma, style, APPROVAL_TITLE[step], 'PLANNING');
+      if (step === 'TNA' && status === 'READY' && i % 2) {
+        await api('POST', `/merch/bulk/jobs/${job.styleId}/tna/generate`, {});
+        if (style!.merchSteps.some((x: any) => x.step === 'FABRIC_SHEET' && x.status === 'DONE')) await api('POST', `/merch/bulk/jobs/${job.styleId}/tna/send`, {});
+      }
+    }
+  }
   await prisma.labDip.createMany({ data: jobs.flatMap((job, i) => job.colors.map((c) => ({ styleId: job.styleId, color: c.color, status: job.progress > 0.4 || i % 3 ? 'APPROVED' : 'SUBMITTED', rounds: 1 + (i % 2) }))), skipDuplicates: true });
   for (const [i, job] of jobs.slice(0, 30).entries()) await prisma.trimsChecklist.create({ data: { styleId: job.styleId, status: 'READY', lines: { create: ['Main label', 'Care label', 'Sewing thread', 'Poly bag'].map((name, sortNo) => ({ sortNo, name, unit: name === 'Sewing thread' ? 'm' : 'pcs', perPc: name === 'Sewing thread' ? 120 : 1, wastePct: 3, requiredQty: job.qty * (name === 'Sewing thread' ? 123.6 : 1.03), orderStatus: (i + sortNo) % 5 ? 'ORDERED' : 'NOT_ORDERED', receivedQty: (i + sortNo) % 5 > 2 ? job.qty * (name === 'Sewing thread' ? 123.6 : 1.03) : 0 })) } } });
   for (const [i, job] of jobs.slice(0, 12).entries()) {

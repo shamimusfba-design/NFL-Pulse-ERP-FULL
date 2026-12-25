@@ -40,7 +40,7 @@ export function withProcesses(meta: any, printEmbType: string | null, finishing?
 }
 
 type TaStyle = { id: string; quantity: number; printEmbType: string | null; sourceMetadata: unknown; purchaseOrders: unknown[] };
-/** The dates Planning starts from: those already in the T&A, or a new schedule. */
+/** The dates merchandising starts from: those already in the T&A, or a new schedule. */
 export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Actor) {
   const meta = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType, finishing), before = meta.planning || {}, now = new Date().toISOString();
   if (before.taStatus === 'APPROVED' || before.cuttingStart) return { meta, planning: before };
@@ -51,11 +51,11 @@ export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Ac
 /** Brings the order workflow in line after the T&A screen saved or approved the plan. */
 export async function syncTnaStep(tx: Tx, a: Actor, styleId: string, plan: Record<string, any>, approved: boolean) {
   const step = await tx.merchStep.findUnique({ where: { styleId_step: { styleId, step: 'TNA' } } });
-  if (!step || !['SENT', 'DONE'].includes(step.status)) return;
+  if (!step || !['READY', 'SENT', 'DONE'].includes(step.status)) return;
   const data = { ...((step.data as any) || {}), rows: rowsFromPlan(plan) };
   await tx.merchStep.update({ where: { id: step.id }, data: { data: toJson(data) } });
   // The signed paper copy comes first; without it the approval stays open in Planning Approvals.
-  if (approved && step.status === 'SENT' && data.signedCopy) await changeStep(tx, a, await loadStyle(tx, styleId), 'TNA', 'DONE');
+  if (approved && step.status !== 'DONE' && data.signedCopy) await changeStep(tx, a, await loadStyle(tx, styleId), 'TNA', 'DONE');
 }
 
 /** IE bulletin finished in either screen. */

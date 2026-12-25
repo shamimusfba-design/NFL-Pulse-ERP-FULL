@@ -13,7 +13,7 @@ import type { JobFile, SampleRow } from '../sample/sample';
 import './workflow.css';
 
 export const STEP_LABEL: Record<string, string> = {
-  ORDER: 'Order', CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'PP sample', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'TNA', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting',
+  ORDER: 'Order', CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'PP sample', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'T&A', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting',
 };
 export const STEP_KEYS = Object.keys(STEP_LABEL);
 export const STEP_TONE: Record<string, 'quiet' | 'info' | 'mid' | 'done' | 'balance'> = { WAIT: 'quiet', READY: 'info', SENT: 'mid', DONE: 'done', REVIEW: 'balance' };
@@ -70,9 +70,13 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {['FABRIC_SHEET', 'TNA'].map((k) => data(k).returned && w[k] === 'READY' && <Alert key={k} tone="warn">{STEP_LABEL[k]} returned: {data(k).returned.reason}</Alert>)}
             {w.FABRIC_SHEET === 'READY' && can.FABRIC_SHEET && <FabricForm {...common} />}
             {w.FABRIC_SHEET === 'SENT' && can.PLANNING && <Approval {...common} doc="FABRIC_SHEET" />}
-            {w.TNA === 'READY' && can.TNA && <Section title="TNA"><Button variant="primary" disabled={busy} onClick={() => send('TNA sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button></Section>}
+            {w.TNA === 'READY' && can.TNA && <Approval {...common} doc="TNA" making />}
             {w.TNA === 'SENT' && can.PLANNING && <Approval {...common} doc="TNA" />}
             {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} />}
+            {(data('FABRIC_SHEET').finishKg || data('TNA').rows) && <Section title="Print"><div className="wf-actions">
+              {data('FABRIC_SHEET').finishKg && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-BULK_FABRIC_ORDER`}>Fabric order sheet</a>}
+              {data('TNA').rows && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-TNA_PLAN`}>T&A plan</a>}
+            </div></Section>}
             {w.FILE_HANDOVER === 'READY' && can.FILE_HANDOVER && <HandoverForm {...common} />}
             {w.PRE_PRODUCTION === 'READY' && can.PRE_PRODUCTION && <PreProductionForm {...common} />}
             {(w.SIZE_SET === 'READY' || w.SIZE_SET === 'DONE') && <Section title="Size set and PP meeting"><Button variant={w.PP_MEETING === 'DONE' ? 'secondary' : 'primary'} onClick={() => setTech(true)}>Open</Button></Section>}
@@ -132,18 +136,21 @@ function FabricForm({ d, busy, send, bulk }: P) {
   );
 }
 
-/** Planning's side of a sent document: signed copy first, then approve; or return with a reason. */
-function Approval({ d, busy, send, bulk, desk, doc }: P & { doc: 'FABRIC_SHEET' | 'TNA' }) {
+/** Planning's side of a sent document: signed copy first, then approve; or return with a reason. `making`: the merchandiser makes the T&A and sends it. */
+function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc: 'FABRIC_SHEET' | 'TNA'; making?: boolean }) {
   const x = d.stepData[doc] || {};
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
   const [rows, setRows] = useState<Record<string, { s: string; e: string; d?: number }>>(x.rows || {});
   useEffect(() => setRows(x.rows || {}), [x.rows]);
   const isTna = doc === 'TNA', path = isTna ? 'tna' : 'fabric-sheet';
-  const dated = Object.keys(TNA_LABEL).filter((k) => rows[k]).map((k) => [k, rows[k]] as const);
+  // Extra finishing on the fabric order sheet needs its own dates.
+  const extra = !!d.stepData.FABRIC_SHEET?.finishing?.length && !!x.rows;
+  const dated = Object.keys(TNA_LABEL).filter((k) => rows[k] || (k === 'aop' && extra)).map((k) => [k, rows[k] || { s: '', e: '' }] as const);
+  const sheetSent = ['SENT', 'DONE'].includes(d.steps.FABRIC_SHEET), empty = Object.values(rows).some((r) => !r.s || !r.e);
   const dirty = JSON.stringify(rows) !== JSON.stringify(x.rows || {});
   return (
-    <Section title={isTna ? 'TNA' : 'Fabric order sheet'}>
+    <Section title={isTna ? 'T&A plan' : 'Fabric order sheet'}>
       {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%{x.finishing?.length ? ` · ${x.finishing.join(', ')}` : ''}</div>}
       {isTna && dated.map(([k, r]) => (
         <div key={k} className="wf-row wf-three"><span>{TNA_LABEL[k]}</span>
@@ -152,12 +159,14 @@ function Approval({ d, busy, send, bulk, desk, doc }: P & { doc: 'FABRIC_SHEET' 
         </div>
       ))}
       <div className="wf-actions">
-        {isTna && !x.rows && <Button variant="primary" disabled={busy} onClick={() => send('TNA dates generated', `${bulk}/tna/generate`)}>Generate dates</Button>}
-        {isTna && x.rows && dirty && <Button variant="primary" disabled={busy} onClick={() => send('TNA dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
-        {(!isTna || x.rows) && !dirty && !x.signedCopy && <Button variant="primary" disabled={busy} onClick={() => send('Signed copy recorded', `${desk}/signed-copy`, { doc }, 'PUT')}>Signed copy received</Button>}
-        {x.signedCopy && !dirty && <Button variant="primary" disabled={busy} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`)}>Approve</Button>}
-        {!returning && <Button disabled={busy} onClick={() => setReturning(true)}>Return</Button>}
+        {isTna && !x.rows && <Button variant="primary" disabled={busy} onClick={() => send('T&A dates made', `${bulk}/tna/generate`)}>Make dates</Button>}
+        {isTna && x.rows && dirty && <Button variant="primary" disabled={busy || empty} onClick={() => send('T&A dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
+        {making && x.rows && !dirty && <Button variant="primary" disabled={busy || !sheetSent || (extra && !rows.aop)} onClick={() => send('T&A sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button>}
+        {!making && (!isTna || x.rows) && !dirty && !x.signedCopy && <Button variant="primary" disabled={busy} onClick={() => send('Signed copy recorded', `${desk}/signed-copy`, { doc }, 'PUT')}>Signed copy received</Button>}
+        {!making && x.signedCopy && !dirty && <Button variant="primary" disabled={busy} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`)}>Approve</Button>}
+        {!making && !returning && <Button disabled={busy} onClick={() => setReturning(true)}>Return</Button>}
       </div>
+      {making && x.rows && !sheetSent && <div className="wf-meta">The fabric order sheet goes first</div>}
       {x.signedCopy && <div className="wf-meta">Signed copy: {x.signedCopy.receivedBy} · {fmtDate(x.signedCopy.receivedAt)}</div>}
       {returning && <div className="wf-row wf-two"><input className="fl-input" autoFocus placeholder="Reason" aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} /><Button variant="danger" disabled={busy || !reason.trim()} onClick={() => send(`${STEP_LABEL[doc]} returned`, `${desk}/return`, { doc, reason })}>Return to merchandiser</Button></div>}
     </Section>

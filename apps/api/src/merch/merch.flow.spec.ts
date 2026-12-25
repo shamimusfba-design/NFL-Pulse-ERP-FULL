@@ -39,9 +39,11 @@ function fakeDb() {
     cadVersion: { findFirst: async () => null, create: async () => null },
     reuseStock: { findMany: async () => [] }, // no reuse fabric in this flow
     task: {
+      findMany: async () => [],
+      createMany: async ({ data }: any) => { tasks.push(...data.map((x: any) => ({ status: 'PENDING', ...x }))); },
       create: async ({ data }: any) => { tasks.push({ ...data, status: 'PENDING' }); },
       findFirst: async ({ where }: any) => tasks.find((t) => (where.title.startsWith ? t.title.startsWith(where.title.startsWith) : t.title === where.title)) || null,
-      updateMany: async ({ where, data }: any) => { let c = 0; for (const t of tasks) if ((where.title ? t.title.startsWith(where.title.startsWith) : t.module === where.module) && where.status.in.includes(t.status)) { Object.assign(t, data); c++; } return { count: c }; },
+      updateMany: async ({ where, data }: any) => { let c = 0; for (const t of tasks) if ((where.title ? t.title.startsWith(where.title.startsWith) : true) && (where.module?.in ? where.module.in.includes(t.module) : !where.module || t.module === where.module) && where.status.in.includes(t.status)) { Object.assign(t, data); c++; } return { count: c }; },
     },
     auditLog: { create: async ({ data }: any) => { audits.push(data); }, findMany: async () => [] },
     costSheet: { findUnique: async () => null },
@@ -55,9 +57,10 @@ function fakeDb() {
 const req = (id: string, roles: string[]) => ({ user: { id, name: id, roles } });
 const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH_BULK']), CAD = req('cad1', ['CAD']), IE = req('ie1', ['IE']), PLAN = req('plan1', ['PLANNING']), TECH = req('tech1', ['SAMPLE']);
 
-test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → handover → pre-production → size set → PP meeting', async () => {
+test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merchandising → Planning → handover → pre-production → size set → PP meeting', async () => {
   const { db, style, tasks, audits, knitJobs, fabricLines } = fakeDb();
   const c = new BulkMerchController(db), pa = new PlanningApprovalsController(db);
+  const has = (title: string, role: string) => tasks.some((t) => t.status === 'PENDING' && t.title.startsWith(`${title}:`) && t.ownerRoleCode === role);
   const st = () => Object.fromEntries(style.merchSteps.map((x: any) => [x.step, x.status]));
 
   await assert.rejects(c.cad('S1', { parts: [{ part: 'Body', consKgDz: 3.9 }] }, IE), /not allowed/);
@@ -67,14 +70,17 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   assert.equal(st().FABRIC_SHEET, 'READY'); assert.equal(st().TNA, 'WAIT'); // the sheet follows CAD, it does not wait for IE or thread
   await assert.rejects(c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE), /opens after the IE bulletin/);
   await c.ie('S1', { smv: 6.2, operations: 14, machines: 18 }, IE);
-  assert.equal(st().THREAD, 'READY'); assert.equal(st().TNA, 'WAIT');
+  // both have delivered: the merchandiser of the job has the fabric order sheet and the T&A to make, Planning has nothing yet
+  assert.equal(st().THREAD, 'READY'); assert.equal(st().TNA, 'READY');
+  assert.ok(has('Fabric order sheet', 'MERCH_BULK') && has('T&A plan', 'MERCH_BULK') && !tasks.some((t) => t.ownerRoleCode === 'PLANNING'));
+  assert.ok(tasks.filter((t) => t.ownerRoleCode === 'MERCH_BULK').every((t) => t.ownerUserId === 'merch1'));
+  await assert.rejects(c.tnaSend('S1', MERCH), /fabric order sheet first/);
 
   await assert.rejects(c.fabricSheet('S1', { colorCodes: { Black: 'C-N10' }, lossPct: 8 }, MERCH), /Cloud Dancer/);
   await assert.rejects(c.fabricSheet('S1', { colorCodes: { Black: 'x', 'Cloud Dancer': 'y' }, lossPct: 8 }, OTHER_MERCH), /Only the job merchandiser/);
   const fs = await c.fabricSheet('S1', { colorCodes: { Black: 'C-N10', 'Cloud Dancer': '11-4201 TCX' }, lossPct: 8 }, MERCH);
   assert.equal(st().FABRIC_SHEET, 'SENT');
-  assert.equal(st().TNA, 'SENT'); // opens at Planning's desk with the fabric order sheet
-  assert.ok(tasks.some((t) => t.title.startsWith('Generate and approve TNA:') && t.ownerRoleCode === 'PLANNING'));
+  assert.ok(!has('Fabric order sheet', 'MERCH_BULK') && has('Approve fabric order sheet', 'PLANNING')); // done here, pending there
   const fsData = style.merchSteps.find((x: any) => x.step === 'FABRIC_SHEET').data;
   assert.equal(fsData.finishKg, 842); assert.equal(fsData.greyKg, 915.2);
   await assert.rejects(c.approveFabric('S1', MERCH), /not allowed/);
@@ -82,6 +88,7 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   await assert.rejects(pa.returnDoc('S1', { doc: 'FABRIC_SHEET', reason: '  ' } as any, PLAN), /reason/);
   await pa.returnDoc('S1', { doc: 'FABRIC_SHEET', reason: 'Rib colour code missing' } as any, PLAN);
   assert.equal(st().FABRIC_SHEET, 'READY');
+  assert.ok(!has('Approve fabric order sheet', 'PLANNING'));
   assert.ok(tasks.some((t) => t.title.startsWith('Returned by Planning (fabric order sheet)') && t.ownerUserId === 'merch1'));
   await c.fabricSheet('S1', { colorCodes: { Black: 'C-N10', 'Cloud Dancer': '11-4201 TCX' }, lossPct: 8 }, MERCH);
   // agreed rule: no approval click before the signed physical copy is recorded
@@ -91,22 +98,29 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   await c.approveFabric('S1', PLAN);
   assert.equal(st().FABRIC_SHEET, 'DONE'); assert.equal(st().FILE_HANDOVER, 'WAIT'); // still waits for the TNA
 
-  await assert.rejects(c.tnaApprove('S1', PLAN), /Generate the TNA dates first/);
-  const g = await c.tnaGenerate('S1', PLAN);
+  await assert.rejects(c.tnaSend('S1', MERCH), /Make the T&A dates first/);
+  await assert.rejects(c.tnaGenerate('S1', PLAN), /not allowed/); await assert.rejects(c.tnaGenerate('S1', OTHER_MERCH), /Only the job merchandiser/);
+  const g = await c.tnaGenerate('S1', MERCH);
   const rows = g.rows as any;
   assert.ok(rows.knit.s <= rows.dye.s && rows.dye.s <= rows.file.s && rows.file.s <= rows.size.s && rows.size.s <= rows.pp.s && rows.pp.s <= rows.cut.s && rows.cut.s <= rows.print.s && rows.print.s <= rows.sew.s);
   assert.equal(style.sourceMetadata.planning.cuttingStart.slice(0, 10), rows.cut.s); // the same dates as the T&A screen
-  await c.tnaEdit('S1', { rows: { ...rows, exf: { s: rows.exf.s, e: rows.exf.s } } }, PLAN);
+  await c.tnaEdit('S1', { rows: { ...rows, exf: { s: rows.exf.s, e: rows.exf.s } } }, MERCH);
+  await c.tnaSend('S1', MERCH);
+  assert.equal(st().TNA, 'SENT'); assert.ok(!has('T&A plan', 'MERCH_BULK') && has('Approve T&A plan', 'PLANNING'));
+  await assert.rejects(c.tnaEdit('S1', { rows }, MERCH), /with Planning/);
+  await c.tnaEdit('S1', { rows }, PLAN); // Planning corrects a date
   await assert.rejects(c.tnaEdit('S1', { rows: { cut: { s: '2026-11-10', e: '2026-11-01' } } }, PLAN), /end must be on or after start/);
   await assert.rejects(c.tnaApprove('S1', PLAN), /signed physical TNA/);
   await pa.signed('S1', { doc: 'TNA' } as any, PLAN);
   await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 400 }] } as any, PLAN), /Approve both/);
   await c.tnaApprove('S1', PLAN);
+  assert.ok(!has('Approve T&A plan', 'PLANNING') && has('Release fabric to knitting', 'PLANNING'));
   assert.equal(st().TNA, 'DONE'); assert.equal(style.sourceMetadata.planning.taStatus, 'APPROVED');
   assert.equal(st().FILE_HANDOVER, 'WAIT'); // still waits for the PP sample
   // release to knitting: refused if far above the approved 842 kg, then released once
   await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 900 }] } as any, PLAN), /more than 5% above/);
   const rel = await pa.release('S1', { lines: [{ colour: 'Black', part: 'Body', fabric: 'S/J', finishKg: 421 }, { colour: 'Cloud Dancer', part: 'Body', fabric: 'S/J', finishKg: 421 }] } as any, PLAN);
+  assert.ok(!has('Release fabric to knitting', 'PLANNING'));
   assert.equal(knitJobs.length, 1); assert.equal(knitJobs[0].status, 'PENDING_PLANNING'); assert.equal(knitJobs[0].lines.length, 2);
   assert.ok(tasks.some((t) => t.title.startsWith('Plan knitting:') && t.ownerRoleCode === 'KNIT_PLANNER'));
   assert.equal(rel.release.totalFinishKg, 842);
@@ -137,7 +151,7 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet → TNA → hand
   await t.meeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
   assert.equal(st().PP_MEETING, 'DONE');
 
-  const open = tasks.filter((t) => t.status === 'PENDING' && t.module === 'MERCH').map((t) => t.title); // the knitting planner's own task stays open for Knitting
+  const open = tasks.filter((t) => t.status === 'PENDING' && ['MERCH', 'PLANNING'].includes(t.module)).map((t) => t.title); // the knitting planner's own task stays open for Knitting
   assert.deepEqual(open, [], 'every workflow task is completed at the end: ' + open.join(' | '));
   assert.ok(audits.length >= 12);
 });

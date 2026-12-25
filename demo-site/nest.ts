@@ -42,6 +42,8 @@ const exception = (status: number, error: string) => class extends HttpException
 export const BadRequestException = exception(400, 'Bad Request'), UnauthorizedException = exception(401, 'Unauthorized'), ForbiddenException = exception(403, 'Forbidden');
 export const NotFoundException = exception(404, 'Not Found'), ConflictException = exception(409, 'Conflict');
 
+/** Set by the API for every request; the demo does the same in server.ts. */
+export const APP_INTERCEPTOR = 'APP_INTERCEPTOR';
 export class Logger { log() {} warn(...a: unknown[]) { console.warn(...a); } error(...a: unknown[]) { console.error(...a); } }
 export class ConfigModule { static forRoot() { return ConfigModule; } }
 export class JwtModule { static register() { return JwtModule; } }

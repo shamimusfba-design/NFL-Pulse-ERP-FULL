@@ -56,7 +56,7 @@
     "test:buyer": "tsx --test src/buyer/buyer.rules.spec.ts",
     "test:buyer:db": "npm run build && BUYER_DB_TEST=1 node --test dist/src/buyer/buyer.db.spec.js",
     "test:hr": "tsx --test src/hr/hr.rules.spec.ts",
-    "test:tasks": "tsx --test src/tasks/tasks.rules.spec.ts",
+    "test:tasks": "tsx --test src/tasks/tasks.rules.spec.ts src/tasks/flow.rules.spec.ts",
     "test:imports:db": "IMPORTS_DB_TEST=1 tsx --test src/imports.db.spec.ts",
     "test:lots:db": "LOTS_DB_TEST=1 tsx --test src/production-lots.db.spec.ts",
     "test:tasks:db": "TASKS_DB_TEST=1 tsx --test src/tasks/tasks.db.spec.ts",
