@@ -96,7 +96,7 @@ export class IeFloorController {
   private async rules(): Promise<QcoRule[]> { return this.prisma.ieQcoRule.findMany({ where: { active: true }, orderBy: { minSmv: 'asc' }, select: { minSmv: true, maxSmv: true, standardMin: true } }).then((r) => (r.length ? r : QCO_DEFAULTS)); }
 
   /** Every line-day in the period, cut into jobs. The MIS workbook fills only the line-days that have no hourly entry. */
-  private async days(from: string, to: string) {
+  async days(from: string, to: string) {
     const range = { gte: day(from), lte: day(to) }, today = factoryToday();
     const [setting, lines, sewn, targets, present, mis] = await Promise.all([
       this.setting(), this.lines(),

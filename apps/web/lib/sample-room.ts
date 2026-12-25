@@ -6,8 +6,9 @@ import { daysTo } from './merch';
 import { Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
 import { sum } from './yarn';
 import { LIMIT } from './limits';
+import { slotOf } from './execution';
 
-export const STAGE_ORDER = ['Pattern due', 'Fabric due', 'Trims due', 'Comments due', 'Fabric ok', 'Need cut', 'Ready for sewing', 'Print / Emb out', 'Sewing running', 'Sewing ok', 'Revised'];
+export const STAGE_ORDER = ['Pattern due', 'Fabric due', 'Trims due', 'Comments due', 'Fabric ok', 'Need cut', 'Print / Emb due', 'Print / Emb out', 'Ready for sewing', 'Sewing running', 'Sewing ok', 'Revised'];
 const WAITING = ['Pattern due', 'Fabric due', 'Trims due', 'Comments due'];
 export const isOpen = (r: ScheduleRow) => r.delivery === 'LATE' || r.delivery === 'PENDING' || r.delivery === 'PARTLY';
 export const isLive = (r: ScheduleRow) => r.delivery !== 'CANCELLED';
@@ -56,15 +57,16 @@ export function daysToMake(rows: ScheduleRow[]): number | null {
 }
 
 export type Tile = { name: string; lines: number; styles: number; left: number; late: number };
+const colorsOf = (rows: ScheduleRow[]) => new Set(rows.flatMap((r) => r.color.split(',').map((c) => `${r.buyer}|${r.styleNo}|${c.trim().toLowerCase()}`))).size;
 const tile = (name: string, l: ScheduleRow[]): Tile => ({ name, lines: l.length, styles: stylesOf(l), left: sum(l, leftOf), late: l.filter((r) => r.delivery === 'LATE').length });
 export const stageTiles = (rows: ScheduleRow[]) => { const by = group(rows.filter(isOpen), (r) => r.stage); return STAGE_ORDER.filter((s) => by.has(s)).map((s) => tile(s, by.get(s)!)); };
 export const buyerTiles = (rows: ScheduleRow[]) => [...group(rows.filter(isOpen), (r) => r.buyer)].map(([k, l]) => tile(k, l)).sort((a, b) => b.late - a.late || b.left - a.left);
 
-export type By = 'week' | 'buyer' | 'merch' | 'type' | 'stage' | 'reason';
-export type Report = Tile & { id: string; qty: number; sewn: number; delivered: number; onTime: number | null; days: number | null };
+export type By = 'slot' | 'category' | 'coll' | 'finish' | 'week' | 'buyer' | 'merch' | 'type' | 'stage' | 'reason';
+export type Report = Tile & { id: string; /** style and colour */ colors: number; /** lines delivered or approved */ complete: number; qty: number; sewn: number; delivered: number; onTime: number | null; days: number | null };
 export function sampleReport(rows: ScheduleRow[], by: By): Report[] {
-  const live = rows.filter(isLive).filter((r) => by !== 'reason' || r.delayReason), key = (r: ScheduleRow) => (by === 'week' ? weekOf(r.dueOn) : by === 'buyer' ? r.buyer : by === 'merch' ? r.merchandiser || 'No merchandiser' : by === 'type' ? r.types.join(' + ') : by === 'stage' ? r.stage : r.delayReason!);
+  const live = rows.filter(isLive).filter((r) => by !== 'reason' || r.delayReason), key = (r: ScheduleRow) => (by === 'slot' ? slotOf(r.dueOn) : by === 'category' ? r.category : by === 'coll' ? r.coll || 'Not written' : by === 'finish' ? r.finish || 'Not written' : by === 'week' ? weekOf(r.dueOn) : by === 'buyer' ? r.buyer : by === 'merch' ? r.merchandiser || 'No merchandiser' : by === 'type' ? r.types.join(' + ') : by === 'stage' ? r.stage : r.delayReason!);
   const at = (s: string) => { const i = STAGE_ORDER.indexOf(s); return i < 0 ? 99 : i; };
-  return [...group(live, key)].map(([id, l]) => ({ ...tile(id, l), id, qty: sum(l, (r) => r.qty), sewn: sum(l, (r) => r.sewnQty), delivered: sum(l, (r) => r.deliveredQty), onTime: onTime(l), days: daysToMake(l) }))
-    .sort((a, b) => (by === 'week' ? a.id.localeCompare(b.id) : by === 'stage' ? at(a.id) - at(b.id) : b.lines - a.lines));
+  return [...group(live, key)].map(([id, l]) => ({ ...tile(id, l), id, colors: colorsOf(l), complete: l.filter((r) => !isOpen(r)).length, qty: sum(l, (r) => r.qty), sewn: sum(l, (r) => r.sewnQty), delivered: sum(l, (r) => r.deliveredQty), onTime: onTime(l), days: daysToMake(l) }))
+    .sort((a, b) => (by === 'week' || by === 'slot' ? a.id.localeCompare(b.id) : by === 'stage' ? at(a.id) - at(b.id) : b.lines - a.lines));
 }

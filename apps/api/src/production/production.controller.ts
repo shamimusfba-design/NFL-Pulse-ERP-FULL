@@ -8,6 +8,7 @@ import { cuttingTables } from '../cutting/tables';
 import { group } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
+import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
@@ -32,6 +33,9 @@ class EntryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) cartons?: number;
   @IsOptional() @IsString() @MaxLength(120) party?: string;
   @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
+  /** shipment only */
+  @IsOptional() @IsString() @MaxLength(60) poNo?: string;
+  @IsOptional() @IsString() @MaxLength(20) shipMode?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
 }
 class EntriesDto {
@@ -45,7 +49,7 @@ const STYLE_SELECT = {
   id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true,
   order: { select: { id: true, jobNo: true, buyer: { select: { name: true } } } },
   breakdowns: { select: { color: true, size: true, qty: true } },
-  purchaseOrders: { select: { ccd: true, shipmentDate: true }, orderBy: { ccd: 'asc' as const } },
+  purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true }, orderBy: { ccd: 'asc' as const } },
 } satisfies Prisma.StyleSelect;
 type StyleRow = Prisma.StyleGetPayload<{ select: typeof STYLE_SELECT }>;
 
@@ -86,7 +90,7 @@ export class ProductionController {
       const info = styleInfo(r);
       const known = new Set(info.colors.map((c) => c.color));
       for (const k of totals.keys()) { const [id, color] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; if (id === r.id && !known.has(color)) info.colors.push({ color, qty: 0 }); }
-      return { ...info, colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null, ...(held ? { holders: [...(held.get(keyOf(r.id, c.color))?.values() || [])].filter((h) => h.qty > 0) } : {}) })) };
+      return { ...info, ...(process === 'SHIP' ? { pos: r.purchaseOrders.map((p) => p.poNumber).filter((n) => !MADE_UP.test(n)) } : {}), colors: info.colors.map((c) => ({ ...c, available: process && PROCESSES.includes(process) ? available(process, balances(totals.get(keyOf(r.id, c.color)) || emptyTotals(), info.needs)) : null, ...(held ? { holders: [...(held.get(keyOf(r.id, c.color))?.values() || [])].filter((h) => h.qty > 0) } : {}) })) };
     });
   }
 
@@ -189,6 +193,9 @@ export class ProductionController {
         if (['PRINT_SEND', 'EMB_SEND', 'PRINT_RECEIVE', 'EMB_RECEIVE'].includes(e.process) && (!e.party?.trim() || !e.challanNo?.trim())) return fail('Supplier and challan no. are required');
         if (e.process === 'SHIP' && !e.challanNo?.trim()) return fail('Challan / invoice no. is required');
 
+        const po = e.process === 'SHIP' && e.poNo?.trim() ? style.purchaseOrders.find((p) => poKey(p.poNumber) === poKey(e.poNo)) : undefined, mode = e.process === 'SHIP' && e.shipMode?.trim() ? SHIP_MODES.find((m) => m === e.shipMode!.trim().toUpperCase().replace(/[^A-Z]+/g, '_')) : undefined;
+        if (e.process === 'SHIP' && e.poNo?.trim() && !po) return fail(`PO ${e.poNo.trim()} is not in job ${info.jobNo}`);
+        if (e.process === 'SHIP' && e.shipMode?.trim() && !mode) return fail(`Ship by ${e.shipMode.trim()} is not known. Write Sea, Air, Sea-Air or Road`);
         const table = e.process === 'CUT' && e.table?.trim() ? tables.find((t) => t.code.toUpperCase() === e.table!.trim().toUpperCase()) : undefined;
         if (e.process === 'CUT' && e.table?.trim() && !table) return fail(`Cutting table ${e.table} is not in the list`);
         if (e.process === 'CUT' && waiting.has(style.id)) {
@@ -223,7 +230,7 @@ export class ProductionController {
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,
-          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, cartons: (e.process === 'PACK' || e.process === 'SHIP') && e.cartons ? e.cartons : undefined, party: e.party?.trim() || null, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
+          hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, cartons: (e.process === 'PACK' || e.process === 'SHIP') && e.cartons ? e.cartons : undefined, party: e.party?.trim() || null, poNo: po?.poNumber, shipMode: mode, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
         });
       });
 

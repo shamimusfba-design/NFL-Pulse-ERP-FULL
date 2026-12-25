@@ -1,7 +1,8 @@
-import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { ManagementController } from '../management/management.controller';
-import { actorOf } from '../merch/merch.common';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { actorOf, requireRole } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { withProcesses } from '../merch/tna.link';
 import { PlanningController } from '../planning';
@@ -9,7 +10,12 @@ import { computeCriticalPathAndRisk, dateOnly } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
 import { sewingPlaces } from '../production/places';
+import { needsOf, PROCESSES } from '../production/production.rules';
 import { loadActuals } from './actuals';
+import { saveShipPlan, shipPlans, SHIP_REASONS } from './ship-plan';
+
+const SHIP_ROLES = ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT'], factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+class ShipDateDto { @IsString() styleId!: string; @IsOptional() @IsString() date?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; @IsOptional() @IsBoolean() cancelled?: boolean; }
 
 /** Every job with its T&A dates against what really happened, its line plan and its way to the shipment. Read by all staff; only Planning changes a plan. */
 @Controller('planning')
@@ -18,8 +24,31 @@ export class PlanningBoardController {
   constructor(private prisma: PrismaService) {}
 
   @Get('board')
-  async board(@Req() req: any) {
-    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), plans = await new ManagementController(this.prisma).sewingPlan();
+  board(@Req() req: any) { return this.jobs(req, false); }
+
+  /** One line per job from fabric to shipment, with the pieces of one day, the factory's own ship date and the cancelled orders. */
+  @Get('follow-up')
+  async followUp(@Req() req: any, @Query('date') date?: string) {
+    const on = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : factoryToday();
+    const [d, plans, day, sent] = await Promise.all([
+      this.jobs(req, true), shipPlans(this.prisma),
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'process'], where: { entryDate: new Date(`${on}T00:00:00Z`) }, _sum: { qty: true } }),
+      this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SHIP', qty: { gt: 0 } }, _max: { entryDate: true } }),
+    ]);
+    const made = new Map<string, Record<string, number>>(), last = new Map(sent.map((s) => [s.styleId, s._max.entryDate!.toISOString().slice(0, 10)]));
+    for (const m of day) made.set(m.styleId, { ...made.get(m.styleId), [m.process]: m._sum.qty || 0 });
+    return { today: d.today, date: on, reasons: SHIP_REASONS, can: canAct(actorOf(req).roles, SHIP_ROLES), jobs: d.jobs.map((j) => ({ ...j, day: made.get(j.id) || {}, shipPlan: plans.get(j.id) || null, lastShip: last.get(j.id) || null })) };
+  }
+
+  /** The factory's own ship date, a cancelled order, or back to the buyer's date. Every change stays in the history of the job. */
+  @Post('ship-date')
+  async shipDate(@Req() req: any, @Body() b: ShipDateDto) {
+    const a = actorOf(req); requireRole(a, SHIP_ROLES, 'Changing the ship date');
+    return this.prisma.$transaction((tx) => saveShipPlan(tx, a, b.styleId, b, factoryToday()));
+  }
+
+  private async jobs(req: any, all: boolean) {
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), plans = await new ManagementController(this.prisma).plan(all);
     const [facts, place, styles, meetings] = await Promise.all([
       loadActuals(this.prisma, undefined, new Map(plans.map((p) => [p.id, p.fabricPct]))), sewingPlaces(this.prisma),
       this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
@@ -35,7 +64,7 @@ export class PlanningBoardController {
         id: j.id, orderId: s.orderId, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, orderQty: j.orderQty, stage: j.stage, shipped: cp.shipped,
         ta: p.taStatus === 'APPROVED' ? 'APPROVED' : p.taStatus ? 'DRAFT' : 'NONE', version: Number(p.taVersion || 1), slip: cp.shipped ? 0 : slip, exFactory: dateOnly(p.exFactoryDate),
         floor: at?.floor || j.floor, lineId: at?.key || null, lineName: at?.line || j.line, planState: j.line ? g.status || 'DRAFT' : null, start: j.start, finish: j.finish, forecast: j.forecast, sewingStatus: j.sewingStatus,
-        fabricRequired: j.fabricRequired, fabricDelivered: j.fabricDelivered, fabricPct: j.fabricPct, trims: f.trims, cut: j.CUT, input: j.INPUT, sewn: j.SEW, packed: j.PACK, ship: j.SHIP,
+        fabricRequired: j.fabricRequired, fabricDelivered: j.fabricDelivered, fabricPct: j.fabricPct, trims: f.trims, cut: j.CUT, input: j.INPUT, sewn: j.SEW, packed: j.PACK, ship: j.SHIP, made: Object.fromEntries(PROCESSES.map((p) => [p, j[p]])), needs: needsOf(s),
         steps: cp.activities.flatMap((a) => (a.plannedEnd ? [{ key: a.key, start: a.plannedStart, end: a.plannedEnd, done: a.done, on: a.actualEnd, days: a.done && !a.actualEnd ? 0 : a.varianceDays, reason: a.delayReason || undefined }] : [])),
       };
     });

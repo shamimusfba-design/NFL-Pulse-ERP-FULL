@@ -9,16 +9,17 @@ import '../quality/quality.css';
 import './ie.css';
 
 type LineRow = { name: string; floor: { code: string; name: string; section: { code: string; factory: { code: string } } } };
-const isIe = (me: any) => (me?.user?.roles || []).some((r: string) => ['ADMIN', 'IE'].includes(r)), sorted = (v: (string | null | undefined)[]) => [...new Set(v.filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+export const isIe = (me: any) => (me?.user?.roles || []).some((r: string) => ['ADMIN', 'IE'].includes(r));
+export const sorted = (v: (string | null | undefined)[]) => [...new Set(v.filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 const useMasters = (lines: LineRow[] = []) => { const real = lines.filter((l) => l.floor.section.code !== 'SEW-TNA'); return { floors: sorted(real.map((l) => l.floor.code)), linesOf: (floor: string) => sorted(real.filter((l) => !floor || l.floor.code === floor).map((l) => l.name)) }; };
 /** One select per filter. A choice that would show nothing is not offered. */
-function useFilters<T>(rows: T[], keys: [string, string, (r: T) => string | null | undefined][], text: (r: T) => string) {
+export function useFilters<T>(rows: T[], keys: [string, string, (r: T) => string | null | undefined][], text: (r: T) => string) {
   const [f, setF] = useState<Record<string, string>>({}), [q, setQ] = useState(''), words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const pass = (r: T, skip?: string) => keys.every(([k, , get]) => k === skip || !f[k] || get(r) === f[k]) && words.every((w) => text(r).toLowerCase().includes(w)), on = q || Object.values(f).some(Boolean);
   const bar = <div className="qc-filter"><Text aria-label="Search" placeholder="Search" className={q ? 'is-on' : ''} value={q} onText={setQ} />{keys.map(([k, label, get]) => <FilterSelect key={k} aria-label={label} value={f[k] || ''} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">{label}: all</option>{sorted([...rows.filter((r) => pass(r, k)).map(get), f[k]]).map((v) => <option key={v}>{v}</option>)}</FilterSelect>)}{on && <Button size="sm" variant="quiet" onClick={() => { setF({}); setQ(''); }}>Clear</Button>}</div>;
   return { shown: rows.filter((r) => pass(r)), bar };
 }
-const Page = ({ title, children }: { title: string; children: React.ReactNode }) => <Shell title={title}><ToastProvider>{children}</ToastProvider></Shell>;
+export const Page = ({ title, children }: { title: string; children: React.ReactNode }) => <Shell title={title}><ToastProvider>{children}</ToastProvider></Shell>;
 type PanelProps<T> = { row: Partial<T>; canWrite: boolean; onClose: () => void; onDone: (t: string) => void };
 const remove = async (kind: string, id: string) => { await post(`/ie-ops/${kind}/${id}/remove`); };
 

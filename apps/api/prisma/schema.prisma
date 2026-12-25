@@ -629,6 +629,59 @@ model IeNptRecord {
   @@index([nptType])
 }
 
+/// Library of operation bulletins: every bulletin that was released here or came by Excel, also of jobs that are not in the ERP.
+/// A new bulletin starts as a copy of one of these. `variant` is the sheet of a job with several bulletins (solid, yarn dyed).
+model IeBulletinDoc {
+  id            String   @id @default(cuid())
+  jobNo         String
+  styleNo       String
+  variant       String   @default("")
+  buyer         String   @default("")
+  itemGroup     String   @default("")
+  subItem       String   @default("")
+  garment       String   @default("")
+  title         String   @default("")
+  /// set: a model bulletin of the CM chart, with the number of its garment there (or empty)
+  standard      String?
+  smv           Float
+  manpower      Int      @default(0)
+  processes     Int      @default(0)
+  data          Json
+  /// the row before the import that wrote it last, so that the import can be taken back
+  previous      Json?
+  sourceBatchId String?
+  active        Boolean  @default(true)
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([jobNo, styleNo, variant])
+  @@index([active, itemGroup, subItem])
+  @@index([sourceBatchId])
+}
+
+/// SMV data bank: the standard minutes of one operation. The code of hand work starts with H, of finishing with F.
+model IeOperation {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  part           String    @default("SEWING")
+  groupName      String    @default("")
+  operation      String
+  machineType    String    @default("")
+  fabric         String    @default("")
+  item           String    @default("")
+  stitchLength   String    @default("")
+  smv            Float
+  estimated      Boolean   @default(false)
+  studiedOn      DateTime?
+  remarks        String    @default("")
+  sourceFileName String?
+  active         Boolean   @default(true)
+  updatedByName  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  @@index([active, part])
+}
+
 model IeQcoRule {
   id            String   @id @default(cuid())
   minSmv        Float
@@ -1228,6 +1281,7 @@ model SampleOrderSheet {
   place           String?
   delayReason     String?
   makeNote        String?
+  track           Json? // day of every step, as on SampleScheduleLine
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
@@ -1766,6 +1820,8 @@ model ProductionEntry {
   fabricKg      Decimal? @db.Decimal(12, 2) // CUT only: fabric laid
   cartons       Int?     // PACK and SHIP only
   party         String?  // printer / embroiderer, or forwarder on SHIP
+  poNo          String?  // SHIP only: purchase order of the job
+  shipMode      String?  // SHIP only: SEA | AIR | SEA_AIR | ROAD
   challanNo     String?
   remarks       String?
   reversalOfId  String?  @unique
@@ -1952,6 +2008,7 @@ model SampleScheduleLine {
   place         String?
   delayReason   String?
   note          String?
+  track         Json? // day of every step: { fabric, cut, printOut, printIn, … }
   editedAt      DateTime? // changed in the ERP: a later import leaves this line alone
   updatedById   String?
   updatedByName String?

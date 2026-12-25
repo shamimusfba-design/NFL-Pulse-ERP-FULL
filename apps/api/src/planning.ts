@@ -1,3 +1,4 @@
+import { cancelledStyles } from './planning-records/ship-plan';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -351,7 +352,7 @@ export class PlanningController {
     const factor = (s: string) => Number(policies.bulk[s].sundayFactor ?? (s === 'knitting' ? 0.5 : 0));
     const slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
     const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
-    const styles = await this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } });
+    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
     const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), wanted = new Set(slots.map((s) => s.key)), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
     for (const style of styles) {
       const sm = (style.sourceMetadata || {}) as any, planning = plans.get(style.id) || sm.planning || {};

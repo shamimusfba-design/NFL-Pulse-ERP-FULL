@@ -33,23 +33,27 @@ export type DeskId = keyof typeof DESKS;
 
 export type StyleHit = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; orderQty: number; ccd: string | null;
-  needs: { print: boolean; emb: boolean }; colors: { color: string; qty: number; available: number | null; holders?: { party: string; qty: number }[] }[]; sizes: string[];
+  needs: { print: boolean; emb: boolean }; /** purchase orders, for a shipment */ pos?: string[]; colors: { color: string; qty: number; available: number | null; holders?: { party: string; qty: number }[] }[]; sizes: string[];
 };
 export type SummaryRow = Record<Process, number> & Record<`${Process}_REJECT`, number> & Record<BalanceKey, number> & {
   id: string; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; orderQty: number | null; styleOrderQty: number; ccd: string | null; lastEntry: string | null;
 };
 export type EntryRow = {
   id: string; date: string; process: Process; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; qty: number; rejectQty: number;
-  lineId: string | null; lineName: string | null; tableCode: string | null; fabricKg: string | number | null; hour: number | null; cartons: number | null; party: string | null; challanNo: string | null; remarks: string | null; reversalOfId: string | null; reversed: boolean; createdByName: string | null;
+  lineId: string | null; lineName: string | null; tableCode: string | null; fabricKg: string | number | null; hour: number | null; cartons: number | null; party: string | null; challanNo: string | null; poNo?: string | null; shipMode?: string | null; remarks: string | null; reversalOfId: string | null; reversed: boolean; createdByName: string | null;
 };
 export type Overview = { date: string; trend: Array<{ date: string } & Record<Process, number>>; lines: { lineId: string; line: string; output: number; target: number | null; hours: Record<string, number> }[]; dhu: number | null; oql: number | null };
+
+/** How goods leave the factory. */
+export const SHIP_MODE: [string, string][] = [['SEA', 'Sea'], ['AIR', 'Air'], ['SEA_AIR', 'Sea-Air'], ['ROAD', 'Road']];
+export const modeText = (m: string | null | undefined) => SHIP_MODE.find(([k]) => k === m)?.[1] || '';
 
 /** Calendar day in Dhaka, whatever the browser's time zone is. */
 export const todayDhaka = (shift = 0) => new Date(Date.now() + 6 * 3600_000 + shift * 86400_000).toISOString().slice(0, 10);
 
 const HEADERS: Record<string, string[]> = {
   date: ['date', 'entry date', 'production date'], jobNo: ['job', 'job no', 'job no.', 'job number'], styleNo: ['style', 'style no', 'style no.'], color: ['color', 'colour'], qty: ['qty', 'quantity', 'good qty', 'pcs'],
-  rejectQty: ['reject', 'reject qty'], line: ['line', 'line no', 'line no.'], table: ['table', 'cutting table', 'table no', 'table no.'], fabricKg: ['fabric', 'fabric kg', 'fabric (kg)', 'kg'], hour: ['hour'], cartons: ['carton', 'cartons', 'ctn', 'ctns', 'carton qty'], party: ['supplier', 'printer', 'embroiderer', 'forwarder', 'vendor'], challanNo: ['challan', 'challan no', 'challan no.', 'invoice', 'invoice no', 'challan / invoice no.'], remarks: ['remarks', 'remark'],
+  rejectQty: ['reject', 'reject qty'], line: ['line', 'line no', 'line no.'], table: ['table', 'cutting table', 'table no', 'table no.'], fabricKg: ['fabric', 'fabric kg', 'fabric (kg)', 'kg'], hour: ['hour'], cartons: ['carton', 'cartons', 'ctn', 'ctns', 'carton qty'], party: ['supplier', 'printer', 'embroiderer', 'forwarder', 'vendor'], challanNo: ['challan', 'challan no', 'challan no.', 'invoice', 'invoice no', 'challan / invoice no.'], poNo: ['po', 'po no', 'po no.', 'po number', 'order no', 'order no.'], shipMode: ['mode', 'ship mode', 'ship by', 'air/sea', 'sea/air', 'shipment mode'], remarks: ['remarks', 'remark'],
 };
 const cellDate = (v: unknown) => {
   if (v instanceof Date) return new Date(v.getTime() + 12 * 3600_000).toISOString().slice(0, 10);
@@ -77,9 +81,10 @@ export function sheetToEntries(rows: unknown[][], process: Process) {
     if (e.fabricKg !== undefined && !(e.fabricKg >= 0)) problems.push(`Row ${row}: Fabric kg must be a number`);
     if (!PROCESS[process].table) { delete e.table; delete e.fabricKg; }
     if (!PROCESS[process].cartons) delete e.cartons;
+    if (process !== 'SHIP') { delete e.poNo; delete e.shipMode; }
     return e;
   });
   if (problems.length) throw new Error(problems.slice(0, 10).join('. ') + (problems.length > 10 ? `. ${problems.length - 10} more` : ''));
   return entries;
 }
-export const TEMPLATE_COLUMNS = (p: Process) => ['Date', 'Job No', 'Style No', 'Colour', 'Qty', ...(PROCESS[p].reject ? ['Reject'] : []), ...(PROCESS[p].table ? ['Table', 'Fabric kg'] : []), ...(PROCESS[p].cartons ? ['Cartons'] : []), ...(PROCESS[p].line ? ['Line'] : []), ...(PROCESS[p].hour ? ['Hour'] : []), ...(PROCESS[p].party ? [PROCESS[p].party!] : []), ...(PROCESS[p].challan ? ['Challan No'] : []), 'Remarks'];
+export const TEMPLATE_COLUMNS = (p: Process) => ['Date', 'Job No', 'Style No', 'Colour', 'Qty', ...(PROCESS[p].reject ? ['Reject'] : []), ...(PROCESS[p].table ? ['Table', 'Fabric kg'] : []), ...(PROCESS[p].cartons ? ['Cartons'] : []), ...(PROCESS[p].line ? ['Line'] : []), ...(PROCESS[p].hour ? ['Hour'] : []), ...(PROCESS[p].party ? [PROCESS[p].party!] : []), ...(PROCESS[p].challan ? ['Challan No'] : []), ...(p === 'SHIP' ? ['PO No', 'Mode'] : []), 'Remarks'];

@@ -9,6 +9,12 @@ import { IeBulletinController } from './bulletin.controller';
 import { IeExcelController } from './excel.controller';
 import { IeFloorController } from './floor.controller';
 import { IeRegistersController } from './registers.controller';
+import { bulletinBook, cmChartBook, smvBankBook } from './bulletin.sample';
+import { importLibrary } from './library';
+import { commitReportBatch, stageWorkbook } from '../imports';
+import { SmvBankController } from './smv-bank.controller';
+import { IePlanController } from './plan.controller';
+import { IeCmController } from './cm.controller';
 
 const RUN = !!process.env.IE_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase();
 const d1 = '2025-03-03', d2 = '2025-03-04';
@@ -116,4 +122,70 @@ test('kaizen numbers do not repeat, and only IE decides', { skip }, async () => 
 test('KPI months come from sums', { skip }, async () => {
   const k = await floor.kpi('2025'), eff = k.auto.find((x) => x.name === 'Factory Sewing Efficiency (%)' && x.month === 3);
   assert.equal(eff.value, 40); // 9,600 earned of 24,000 available
+});
+
+test('the SMV data bank keeps one row per code and counts the bulletins that use it', { skip }, async () => {
+  const bank = new SmvBankController(db), n = 100 + (Date.now() % 800), code = (k) => `${n}.${k}`, mineOf = async () => (await bank.list()).filter((r) => r.code.replace('H', '').startsWith(`${n}.`));
+  const file = (rows, hand) => ({ originalname: 'bank.xlsx', buffer: smvBankBook(rows, hand) });
+  await refused(bank.excel(file([[code(1), 'Join', 'O/L', 0.3]]), undefined, as('SEWING')), /not allowed/);
+  assert.deepEqual((({ added, changed, saved }) => [added, changed, saved])(await bank.excel(file([[code(1), 'Join', 'O/L', 0.3], [code(10), 'Tape', 'SND', 0.4]], [[code(1), 'Cut', 0.2]]), '1', as('IE'))), [3, 0, 0]);
+  await bank.excel(file([[code(1), 'Join', 'O/L', 0.3], [code(10), 'Tape', 'SND', 0.4]], [[code(1), 'Cut', 0.2]]), undefined, as('IE'));
+  const next = await bank.excel(file([[code(1), 'Join', 'O/L', 0.35], [code(10), 'Tape', 'SND', 0.4]]), undefined, as('IE')); assert.deepEqual([next.added, next.changed, next.changes[0].from, next.changes[0].to], [0, 1, 0.3, 0.35]);
+  await refused(bank.save({ part: 'SEWING', code: code(10), operation: 'Other', smv: 1 }, as('IE')), /is Tape/);
+  await bulletins.save(style.id, bulletin({ smv: 0.5, operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 1, code: code(1) }] }), as('IE'));
+  const rows = await mineOf(); assert.deepEqual(rows.map((r) => [r.code, r.smv, r.used, r.average]), [[code(1), 0.35, 1, 0.5], [code(10), 0.4, 0, null], [`H${code(1)}`, 0.2, 0, null]]);
+  await bank.remove(rows[1].id, as('IE')); assert.equal((await mineOf()).length, 2); await bank.save({ part: 'SEWING', code: code(10), operation: 'Tape again', smv: 0.6 }, as('IE')); assert.equal((await mineOf()).length, 3);
+  await db.ieOperation.deleteMany({ where: { id: { in: (await mineOf()).map((r) => r.id) } } });
+});
+
+test('the library offers every bulletin, also of a job that is not in the ERP', { skip }, async () => {
+  const mine = async () => (await bulletins.library()).filter((d) => d.jobNo.endsWith(tag)).map((d) => [d.jobNo, d.itemGroup, d.subItem, d.processes]).sort();
+  const work = { smv: 0.5, operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 1 }], garment: 'SS V Nk Tee' };
+  await bulletins.save(style.id, bulletin(work), as('IE')); assert.deepEqual(await mine(), [[`I${tag}`, 'T-shirt', 'SS V-neck', 1]]);
+  await db.ieBulletinDoc.deleteMany({ where: { jobNo: `I${tag}` } }); assert.equal((await mine()).length, 1, 'an older release comes in by itself');
+  const own = { ...bulletin(work), jobNo: `X${tag}`, styleNo: 'P1', buyer: 'Buyer', itemGroup: 'Polo', subItem: 'Own name' };
+  await refused(bulletins.saveLibrary(own, as('SEWING')), /not allowed/); const { id } = await bulletins.saveLibrary(own, as('IE')); await refused(bulletins.saveLibrary(own, as('IE')), /already has a bulletin/);
+  await bulletins.saveLibrary({ ...own, id, styleNo: 'P2' }, as('IE')); assert.deepEqual((await mine())[1], [`X${tag}`, 'Polo', 'Own name', 1]); assert.equal((await bulletins.libraryOne(id)).styleNo, 'P2');
+  assert.equal(await db.order.count({ where: { jobNo: `X${tag}` } }), 0); assert.equal((await bulletins.saveLibrary({ ...own, jobNo: `I${tag}`, styleNo: style.styleNo }, as('IE'))).status, 'RELEASED', 'a job of the ERP gets it itself');
+  await bulletins.removeLibrary(id, as('IE')); assert.equal((await mine()).length, 1); await db.ieBulletinDoc.deleteMany({ where: { jobNo: { endsWith: tag } } });
+});
+
+test('a model bulletin goes to the library as a standard and touches no job', { skip }, async () => {
+  const file = bulletinBook([{ name: 'IE BULETIN', job: `I${tag}`, style: `M${tag}`, garment: 7, processes: [['Join', 0.4, 'O/L', 2, '1.1']], manual: [] }]), before = await db.style.findUnique({ where: { id: style.id } });
+  const { batchId } = await stageWorkbook(db, file, `Job & Style #  & M${tag} NAME SS POLO Rib Collar - 7 Men.xls`, 'IE_BULLETIN'); await commitReportBatch(db, batchId, user.id); assert.equal(await importLibrary(db, batchId, as('IE').user), 1);
+  const [d] = (await bulletins.library()).filter((x) => x.styleNo === `M${tag}`); assert.deepEqual([d.standard, d.variant, d.itemGroup, d.subItem, d.wear], ['7', 'Standard 7 men', 'Polo', 'SS rib collar', 'ADULT']);
+  assert.deepEqual((await db.style.findUnique({ where: { id: style.id } })).sourceMetadata, before.sourceMetadata);
+  await db.ieBulletinDoc.deleteMany({ where: { sourceBatchId: batchId } }); await db.importBatch.delete({ where: { id: batchId } });
+});
+
+test('the plan spreads a job over the days of its line, and a repeat lot takes the bulletin of the first', { skip }, async () => {
+  const jobNo = `9${String(Date.now()).slice(-6)}`, at = { startDate: '2035-02-05', finishDate: '2035-02-07', factoryCode: factory.code, lineCode: line.name, dailyTarget: 400, workingHours: 8 }; // 5 February 2035 is a Monday
+  const make = (no, meta) => db.order.create({ data: { jobNo: no, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 1000, styles: { create: { styleNo: `P${tag}`, quantity: 1000, sourceMetadata: meta } } }, include: { styles: true } });
+  const one = await make(jobNo, { ganttPlan: at }), two = await make(`${jobNo} 2nd`, { ganttPlan: { ...at, startDate: '2035-02-10', finishDate: '2035-02-13', dailyTarget: 500 } });
+  await bulletins.save(one.styles[0].id, bulletin({ smv: 0.9, machineQty: 3, machines: [{ machineType: 'O/L', qty: 2 }, { machineType: 'SND', qty: 1 }], operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 2 }, { operation: 'Tape', machineType: 'SND', smv: 0.4, manpower: 1 }] }), as('IE'));
+  await db.style.update({ where: { id: one.styles[0].id }, data: { sourceMetadata: { ...(await db.style.findUnique({ where: { id: one.styles[0].id } })).sourceMetadata, ganttPlan: at } } });
+  const { jobs, to } = await new IePlanController(db).plan('2035-02-05', '14'), of = (id) => jobs.find((j) => j.styleId === id), a = of(one.styles[0].id), b = of(two.styles[0].id); assert.equal(to, '2035-02-18');
+  assert.deepEqual([a.days, a.lines[0].line, a.machines.map((m) => [m.name, m.qty]), a.operations.map((o) => o.name), a.released, a.changeover], [[['2035-02-05', 400], ['2035-02-06', 400], ['2035-02-07', 200]], line.name, [['Overlock', 2], ['Single needle', 1]], ['Overlock', 'Single needle'], true, 60]);
+  assert.deepEqual([b.days, b.operationsOf, b.operations.length, b.released, b.smv], [[['2035-02-10', 500], ['2035-02-12', 500], ['2035-02-13', 0]], jobNo, 2, false, 0.9], 'Sunday is off');
+  for (const o of [one, two]) await db.order.delete({ where: { id: o.id } }); await db.ieBulletinDoc.deleteMany({ where: { jobNo } });
+});
+
+test('the CM chart prices the SMV of the bulletin, for those who may see prices', { skip }, async () => {
+  const cm = new IeCmController(db), before = await db.costRateSet.findMany(), file = (rows) => ({ originalname: 'cm.xlsx', buffer: cmChartBook(rows) }), mineOf = async (...roles) => (await cm.compare(as(...roles), '400')).jobs.find((j) => j.styleId === one.styles[0].id);
+  const one = await db.order.create({ data: { jobNo: `C${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 12000, styles: { create: { styleNo: `C${tag}`, itemDescription: 'SS V Nk Tee', quantity: 12000 } } }, include: { styles: true } }), id = one.styles[0].id;
+  try {
+    await refused(cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4]]), undefined, as('SEWING')), /not allowed/); await refused(cm.show(as('SEWING')), /not allowed/);
+    assert.deepEqual((({ rows, saved, extras, bulkFrom }) => [rows, saved, extras, bulkFrom])(await cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4], ['SS Polo', 9, 8, 7, 9, 8]]), '1', as('IE'))), [2, 0, 3, 12000]);
+    await cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4], ['SS Polo', 9, 8, 7, 9, 8]]), undefined, as('IE'));
+    await bulletins.save(id, bulletin({ smv: 8, garment: 'SS V Nk Tee' }), as('IE')); await db.costSheet.create({ data: { entityType: 'STYLE', entityId: id, data: { cm: '2.4' } } });
+    const a = await mineOf('IE'); assert.deepEqual([a.chart.garment, a.chart.bulk, a.chart.cm, a.costCm, a.paidSmv, a.used], ['SS T-shirt', true, 3.2, 2.4, 6, null]);
+    const hidden = await mineOf('SEWING'); assert.deepEqual([hidden.smv, hidden.chart, hidden.costCm], [8, null, null]);
+    await refused(cm.choose(id, { garment: 'Hat' }, as('IE')), /not in the CM chart/); await cm.choose(id, { wear: 'CHILD', extras: [{ name: 'LS', cm: 0.4 }] }, as('IE')); const b = await mineOf('MERCH_BULK'); assert.deepEqual([b.chart.cm, b.chart.chosen, b.paidSmv], [2.8, true, 6.67]);
+    await cm.choose(id, {}, as('IE')); assert.equal((await mineOf('IE')).chart.chosen, false);
+  } finally { await db.costSheet.deleteMany({ where: { entityId: id } }); await db.ieBulletinDoc.deleteMany({ where: { jobNo: `C${tag}` } }); await db.order.delete({ where: { id: one.id } }); await db.costRateSet.deleteMany({ where: { id: { startsWith: 'CM_CH' } } }); if (before.length) await db.costRateSet.createMany({ data: before.filter((r) => r.id.startsWith('CM_CH')) }); }
+});
+test('the minutes of the line stand beside the SMV of the bulletin', { skip }, async () => {
+  const { days } = floor, own = (await days.call(floor, d1, d1)).out.filter((s) => s.styleId === style.id && s.available), cm = new IeCmController(db);
+  const minutes = own.reduce((a, s) => a + s.available, 0) / own.reduce((a, s) => a + s.output, 0); assert.ok(minutes > 0);
+  cm.span = () => [d1, d1]; const j = (await cm.compare(as('IE'))).jobs.find((x) => x.styleId === style.id); assert.equal(j.used, minutes); assert.equal(Math.round(j.actualSmv * 1e6), Math.round((minutes * j.planned / 100) * 1e6));
 });

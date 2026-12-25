@@ -23,11 +23,12 @@ export async function samples({ prisma, jobs, api, admin }: Ctx) {
     await post(d.id, 'result', { result: 'APPROVED', date: day(-7), comments: 'Fit is good' });
     await round('SMS', 3, depth > 4);
   }
-  const STAGE = ['Fabric due', 'Need cut', 'Sewing running', 'Sewing ok', 'Approved', 'Trims due'];
+  const STAGE = ['Fabric due', 'Need cut', 'Sewing running', 'Sewing ok', 'Approved', 'Print / Emb out'];
   const { scheduleLines } = require('../../apps/api/src/samples/schedule.rules');
   const { lines, errors } = scheduleLines(jobs.flatMap((job, i) => job.colors.map((c, k) => {
-    const done = i % 6 >= 3, qty = 24 + (i % 5) * 12, due = (i % 20) - 8;
-    return { category: pick(['SMS', 'PP', 'OTHERS'], i), buyer: job.buyer, merchandiser: job.merch, styleNo: job.styleNo, types: [pick(['SMS', 'PP', 'Size set'], i)], color: c.color, qty, receivedOn: day(due - 20), dyeClose: day(due - 8), sewStart: day(due - 4), sewClose: day(due - 1), dueOn: day(due), sewnQty: done ? qty : 0, sewnOn: done ? day(Math.min(0, due - 1)) : null, deliveredQty: i % 6 === 4 ? qty : 0, deliveredOn: i % 6 === 4 ? day(Math.min(0, due)) : null, stage: STAGE[i % 6], place: 'Sample room', delayReason: due < 0 && !done ? 'Fabric Delay' : null, note: k ? null : 'Demo line' };
+    const done = i % 6 >= 3, qty = 24 + (i % 5) * 12, due = (i % 20) - 8, at = i % 6;
+    const last = Math.min(0, due), track = at === 0 ? {} : { fabric: day(last - 9), ...(at === 1 ? {} : { cut: day(last - 7) }), ...(at === 5 ? { printOut: day(-(i % 9)), printTo: 'Demo Print House' } : at > 1 && i % 3 ? { printOut: day(last - 6), printIn: day(last - 4), printTo: 'Demo Print House' } : {}), ...(at > 1 && at < 5 ? { sewStart: day(last - 2) } : {}) };
+    return { category: pick(['SMS', 'PP', 'OTHERS'], i), buyer: job.buyer, merchandiser: job.merch, styleNo: job.styleNo, types: [pick(['SMS', 'PP', 'Size set'], i)], color: c.color, qty, receivedOn: day(due - 20), dyeClose: day(due - 8), sewStart: day(due - 4), sewClose: day(due - 1), dueOn: day(due), sewnQty: done ? qty : 0, sewnOn: done ? day(Math.min(0, due - 1)) : null, deliveredQty: i % 6 === 4 ? qty : 0, deliveredOn: i % 6 === 4 ? day(Math.min(0, due)) : null, stage: STAGE[i % 6], coll: pick(['1st', '2nd', '3rd'], i), finish: pick(['Solid', 'Print', 'Emb.'], i), place: 'Sample room', track, delayReason: due < 0 && !done ? 'Fabric Delay' : null, note: k ? null : 'Demo line' };
   })));
   if (errors.length) throw new Error(errors[0]);
   await prisma.sampleScheduleLine.createMany({ data: lines.map((l: any) => ({ ...l, month: day().slice(0, 7), updatedById: admin.id })) });
@@ -59,6 +60,11 @@ export async function workflow({ prisma, admin, jobs, api }: Ctx) {
   }
   await prisma.labDip.createMany({ data: jobs.flatMap((job, i) => job.colors.map((c) => ({ styleId: job.styleId, color: c.color, status: job.progress > 0.4 || i % 3 ? 'APPROVED' : 'SUBMITTED', rounds: 1 + (i % 2) }))), skipDuplicates: true });
   for (const [i, job] of jobs.slice(0, 30).entries()) await prisma.trimsChecklist.create({ data: { styleId: job.styleId, status: 'READY', lines: { create: ['Main label', 'Care label', 'Sewing thread', 'Poly bag'].map((name, sortNo) => ({ sortNo, name, unit: name === 'Sewing thread' ? 'm' : 'pcs', perPc: name === 'Sewing thread' ? 120 : 1, wastePct: 3, requiredQty: job.qty * (name === 'Sewing thread' ? 123.6 : 1.03), orderStatus: (i + sortNo) % 5 ? 'ORDERED' : 'NOT_ORDERED', receivedQty: (i + sortNo) % 5 > 2 ? job.qty * (name === 'Sewing thread' ? 123.6 : 1.03) : 0 })) } } });
+  // Jobs that get a new ship date from the factory, and one that the buyer cancelled
+  const slow = jobs.filter((j) => j.progress > 0.1 && j.progress < 0.7), REASONS = ['Fabric delay', 'Print / embroidery delay', 'Buyer request', 'Trims delay'];
+  for (const [i, job] of slow.slice(0, 7).entries()) await api('POST', '/planning/ship-date', { styleId: job.styleId, date: day(Math.max(2, job.ship) + 5 + i), reason: pick(REASONS, i), note: i % 2 ? '' : 'Agreed with the buyer' });
+  const gone = jobs.filter((j) => j.progress < 0.02).at(-1);
+  if (gone) await api('POST', '/planning/ship-date', { styleId: gone.styleId, cancelled: true, reason: 'Buyer cancelled' });
   for (const [i, job] of jobs.slice(0, 12).entries()) {
     await api('POST', '/planning/fabric-trims-followup', { styleId: job.styleId, fabricRequiredKg: 4000, fabricReceivedKg: 1000 + i * 250 });
     if (i < 6) await api('POST', '/planning/sample-planning', { styleId: job.styleId, sampleType: 'PP', sampleQty: 6, targetDispatchDate: day(i * 2 - 3), remarks: '' });

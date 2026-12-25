@@ -1,4 +1,5 @@
 // Cutting to shipment, garment quality, sewing lines and IE records.
+import { classify } from '../../apps/api/src/ie/library.rules';
 import { needsOf } from '../../apps/api/src/production/production.rules';
 import { type Ctx, date, day, pick, rnd } from './common';
 import { EMBROIDERER, PEOPLE, PRINTER } from './names';
@@ -22,6 +23,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const by = { createdById: admin.id, createdByName: admin.name };
   const entries: any[] = [], checks: any[] = [], cutToday: any[] = [];
   let challan = 1000;
+  const poOf = new Map((await prisma.purchaseOrder.findMany({ where: { styleId: { in: jobs.map((j) => j.styleId) }, NOT: { poNumber: { startsWith: 'REF-' } } }, orderBy: { ccd: 'desc' } })).map((p) => [p.styleId, p.poNumber]));
   for (const [i, job] of jobs.entries()) {
     await prisma.style.update({ where: { id: job.styleId }, data: { printEmbType: job.print && job.emb ? 'Print + Embroidery' : job.print ? 'Print' : job.emb ? 'Embroidery' : 'None' } });
     const needs = needsOf({ printEmbType: job.print && job.emb ? 'both' : job.print ? 'print' : job.emb ? 'emb' : 'none' });
@@ -44,7 +46,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
           const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(step) ? Math.floor(part * 0.004) : 0;
           const row = {
             entryDate: date(at), process: step, styleId: job.styleId, color, ...by,
-            party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null,
+            party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null, ...(step === 'SHIP' ? { poNo: poOf.get(job.styleId), shipMode: pick(['SEA', 'SEA', 'SEA', 'AIR', 'SEA_AIR'], i) } : {}),
             ...(['INPUT', 'SEW'].includes(step) && job.line ? { lineId: job.line.id, lineName: job.line.name } : {}),
           };
           if (step === 'SEW' && at === 0) for (let hour = 1; hour <= 6; hour++) entries.push({ ...row, hour, qty: Math.floor((part - reject) / 6), rejectQty: hour === 6 ? reject : 0 });
@@ -94,6 +96,35 @@ export async function lines({ prisma, admin, jobs, api }: Ctx) {
   await prisma.ieTargetEntry.createMany({ data: targets });
   const OPS = [['Shoulder join', 'Overlock'], ['Neck rib join', 'Overlock'], ['Sleeve hem', 'Flatlock'], ['Bottom hem', 'Flatlock'], ['Label attach', 'Plain']];
   await prisma.ieSkillMatrix.createMany({ data: all.slice(0, 30).flatMap((line, i) => OPS.slice(0, 2 + (i % 3)).map(([operation, machineType], k) => ({ employeeId: `D-${1001 + i}`, employeeName: `${pick(PEOPLE, i)} ${i + 1}`, factoryCode: 'NFL', floorCode: line.floor.code, lineCode: line.code, operation, machineType, skillLevel: 2 + ((i + k) % 4), proficiencyPct: 60 + ((i * 7 + k * 5) % 40) }))) });
+  // SMV data bank with made-up minutes, and the operations of the bulletins that use it
+  const BANK: [code: string, part: string, groupName: string, operation: string, machineType: string, smv: number, estimated?: boolean][] = [
+    ['1.1', 'SEWING', 'Shoulder', 'Shoulder join', 'O/L', 0.4], ['1.2', 'SEWING', 'Shoulder', 'Shoulder tape attach', 'SND', 0.45], ['2.1', 'SEWING', 'Neck', 'Neck rib make', 'SND', 0.35], ['2.2', 'SEWING', 'Neck', 'Neck rib join', 'O/L', 0.5], ['2.3', 'SEWING', 'Neck', 'Neck top stitch', 'F/L', 0.4], ['3.1', 'SEWING', 'Sleeve', 'Sleeve hem', 'F/L', 0.55], ['3.2', 'SEWING', 'Sleeve', 'Sleeve join', 'O/L', 0.8], ['4.1', 'SEWING', 'Side seam', 'Side seam with care label', 'O/L', 0.9], ['5.1', 'SEWING', 'Bottom', 'Bottom hem', 'F/L', 0.5], ['6.1', 'SEWING', 'Label', 'Main label attach', 'SND', 0.3], ['7.1', 'SEWING', 'Pocket', 'Pocket attach', 'SND', 0.95, true], ['8.1', 'SEWING', 'Placket', 'Button hole, 3 points', 'BTH', 0.35], ['8.2', 'SEWING', 'Placket', 'Button attach, 3 points', 'BTA', 0.35],
+    ['H1.1', 'HAND', 'Thread cut', 'Thread cut and check', 'Manual', 0.45], ['H1.2', 'HAND', 'Mark', 'Label position mark', 'Manual', 0.15], ['F1.1', 'FINISHING', 'Iron', 'Iron, T-shirt', 'IR', 0.6], ['F2.1', 'FINISHING', 'Inspection', 'Final check', 'QI', 0.55], ['F3.1', 'FINISHING', 'Folding', 'Fold and poly', 'H/W', 0.5, true],
+  ];
+  await prisma.ieOperation.createMany({ data: BANK.map(([code, part, groupName, operation, machineType, smv, estimated], i) => ({ code, part, groupName, operation, machineType, smv, estimated: !!estimated, fabric: i % 3 ? 'S/J 160' : 'Interlock 200', item: 'T-shirt', studiedOn: estimated ? null : date(-200 - i * 9), updatedByName: pick(PEOPLE, 1) })) });
+  // Garments of the released bulletins: the codes that are left out, and the names that IE writes.
+  const GARMENTS: [string, RegExp][] = [['SS T-shirt O-neck', /^(3\.3|7|8)/], ['SS T-shirt V Nk', /^(2\.3|7|8)/], ['SS Polo shirt', /^(2\.1|7)/], ['LS T-shirt O-neck', /^(7|8)/], ['Sweat shorts with pocket', /^(1|2|3|8)/]];
+  for (const [i, style] of (await prisma.style.findMany({ where: { id: { in: jobs.map((j) => j.styleId) } }, select: { id: true, sourceMetadata: true, order: { select: { jobNo: true } } }, orderBy: { order: { jobNo: 'asc' } } })).entries()) {
+    const job = jobs.find((j) => j.styleId === style.id)!; if (i % 6 === 5 || !job.smv) continue; // these wait for IE
+    const [garment, without] = GARMENTS[i % GARMENTS.length], used = BANK.filter(([code]) => !without.test(code)).sort((x, y) => Number(x[1] === 'HAND') - Number(y[1] === 'HAND')), bundle = Math.round(used.filter((o) => o[1] !== 'HAND' && o[4] !== 'H/W').length * 4) / 100, scale = (job.smv - bundle) / used.reduce((t, o) => t + o[5], 0), each = job.people / job.smv;
+    const operations = used.map(([code, , , operation, machineType, smv, estimated]) => ({ code, operation, machineType, smv: Math.round(smv * scale * 1000) / 1000, manpower: Math.max(1, Math.round(smv * scale * each)), note: estimated ? 'Estimated' : '' }));
+    operations.splice(operations.findIndex((o) => o.machineType === 'Manual'), 0, { code: '', operation: 'Bundle handling time', machineType: '', smv: bundle, manpower: 0, note: '' });
+    const people = (re: RegExp) => operations.filter((o) => re.test(o.machineType)).reduce((t, o) => t + o.manpower, 0), machineRequirements = [...new Set(operations.map((o) => o.machineType))].filter((t) => /^(O|S|F|B)/.test(t)).map((machineType) => ({ machineType, qty: operations.filter((o) => o.machineType === machineType).reduce((t, o) => t + o.manpower, 0) }));
+    const sewing = people(/^(O|S|F|B)/), manpower = people(/./), perHour = Math.floor((manpower * 60 * 0.68) / job.smv), smv = Math.round(operations.reduce((t, o) => t + o.smv, 0) * 100) / 100, at = date(-30 - i).toISOString();
+    const ieBulletin = { status: 'RELEASED', smv, operations, machineRequirements, machineQty: sewing, operator: sewing, helper: people(/^Manual/), finishingManpower: people(/^(IR|QI|H)/), manpower, achievableEfficiencyPct: 68, workingHours: 8, targetPerHour: perHour, dailyTarget: perHour * 8, revision: 1, releasedRevision: 1, releasedAt: at, bulletinDate: at, releasedByName: pick(PEOPLE, 1), preparedBy: pick(PEOPLE, i), garment, fabricDescription: i % 2 ? '100% cotton S/J 160 GSM' : '95% cotton 5% elastane S/J 180 GSM', source: 'IE' };
+    await prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: { ...(style.sourceMetadata as any), ieBulletin } } });
+  }
+  // Standard bulletins, one for each garment, to start a new bulletin from
+  for (const [i, [garment, without]] of GARMENTS.entries()) {
+    const operations = BANK.filter(([code]) => !without.test(code)).map(([code, , , operation, machineType, smv]) => ({ code, operation, machineType, smv, manpower: Math.max(1, Math.round(smv * 4)), note: '' })).sort((x, y) => Number(x.machineType === 'Manual') - Number(y.machineType === 'Manual')), people = (re: RegExp) => operations.filter((o) => re.test(o.machineType)).reduce((t, o) => t + o.manpower, 0);
+    operations.splice(operations.findIndex((o) => o.machineType === 'Manual'), 0, { code: '', operation: 'Bundle handling time', machineType: '', smv: 0.5, manpower: 0, note: '' });
+    const machines = [...new Set(operations.map((o) => o.machineType))].filter((t) => /^(O|S|F|B)/.test(t)).map((machineType) => ({ machineType, qty: operations.filter((o) => o.machineType === machineType).reduce((t, o) => t + o.manpower, 0) }));
+    await prisma.ieBulletinDoc.create({ data: { jobNo: '', styleNo: `MODEL-${i + 1}`, variant: `Standard ${i + 1}`, standard: String(i + 1), buyer: '', ...classify(garment), garment, title: garment, smv: Math.round(operations.reduce((t, o) => t + o.smv, 0) * 100) / 100, manpower: people(/./), processes: operations.length, updatedByName: pick(PEOPLE, 1), data: { operations, machines, operator: people(/^(O|S|F|B)/), helper: people(/^Manual/), finishing: people(/^(IR|QI|H)/), machineQty: people(/^(O|S|F|B)/), efficiency: 80, hours: 8, changeover: null, fabric: '', line: '', preparedBy: '', remarks: '', date: null, orderQty: null } } });
+  }
+  // CM chart and cost sheets with invented prices
+  const CHART: [string, number, number, number][] = [['SS T-shirt round neck', 7, 3.1, 0.4], ['SS T-shirt V-neck', 8.5, 3.8, 0.4], ['LS T-shirt round neck', 9, 4, 0.4], ['SS Polo shirt with placket', 14, 6.2, 0.6], ['LS Sweatshirt crew neck', 12, 5.2, 0.5], ['Shorts with pocket', 11, 4.9, 0.5], ['Legging basic', 6, 2.7, 0.3]];
+  await prisma.costRateSet.create({ data: { id: 'CM_CHART', data: { date: '2026-11-30', bulkFrom: 12000, rows: CHART.map(([garment, smv, child, less], i) => ({ no: String(i + 1), garment, smv, child, childBulk: Math.round((child - less) * 100) / 100, adult: Math.round((child + 0.5) * 100) / 100, adultBulk: Math.round((child + 0.5 - less) * 100) / 100 })), extras: [{ name: 'LS', from: 0.3, to: 0.3 }, { name: 'Cut & Sew', from: 0.6, to: 1.2 }, { name: 'V-Neck or High Neck', from: 0.3, to: 0.3 }] } } });
+  for (const [i, job] of jobs.entries()) if (job.smv && i % 3 && !(await prisma.costSheet.count({ where: { entityType: 'STYLE', entityId: job.styleId } }))) await api('PUT', `/merch/cost/sheets/STYLE/${job.styleId}`, { data: { rate: 115, fabs: [{ yarns: [{ n: '30/S Cotton', p: 3.4, pc: 100 }], knit: 25, dye: 85, cons: 2.1 + (i % 4) * 0.2, cw: 12, wp: 12 }], cm: Math.round(job.smv * (0.42 + (i % 5) * 0.03) * 100) / 100, st: 0.3, ct: 0.3, ex: 10, com: 3, profit: 2, buy: 5 }, submit: true });
   const IDEAS = [['Thread cone holder', 'Cones on the floor', 'Holder beside the machine'], ['Marked trolley places', 'Trolleys blocked the aisle', 'Painted places for trolleys'], ['Needle guard check card', 'Checked from memory', 'Card on every machine'], ['Bundle rack by size', 'Bundles mixed', 'Rack with size labels']];
   for (const [i, [title, beforeText, afterText]] of IDEAS.entries()) await api('POST', '/ie-ops/kaizen', { title, beforeText, afterText, category: 'Productivity', employeeName: pick(PEOPLE, i), department: 'Sewing', lineCode: 'A1', monthlySaving: 4000 + i * 2500, status: pick(['SUBMITTED', 'IMPLEMENTED', 'SUSTAINED'], i) });
   for (const [i, [type, qty]] of ([['Overlock', 620], ['Flatlock', 310], ['Plain', 540], ['Button hole', 24], ['Button stitch', 22], ['Bartack', 18]] as Array<[string, number]>).entries()) {
