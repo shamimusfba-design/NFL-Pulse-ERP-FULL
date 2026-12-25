@@ -176,20 +176,12 @@ function receiveDay(...cells: string[]): string {
   return cells.map(parseFlexibleDate).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() ?? '';
 }
 
-/** The numbers of a cell that adds them up, such as =2754+600. */
-function partsOf(formula: string): number[] {
-  const f = formula.replace(/\s+/g, '').replace(/^=?\+?/, '');
-  return /^\d+(\.\d+)?(\+\d+(\.\d+)?)+$/.test(f) ? f.split('+').map(Number).map(roundQty).filter((n) => n > 0) : [];
-}
-
 /**
- * The store adds each arrival to the received cell: =2754+600 came in two lots. When the required cell is a sum too,
- * the parts are colours or sizes. The date beside a line says when the goods came only if they came once.
+ * The date beside a line says when the goods came. A received cell that adds numbers up, such as =2754+600, may be two
+ * arrivals or two colours: it stays one lot without a date, and the store splits it in the item panel.
  */
-export function lotsOfCell(received: string, required: string, qty: number, day: string): OpeningLot[] | undefined {
-  const parts = partsOf(required).length > 1 ? [] : partsOf(received);
-  if (parts.length > 1 && roundQty(parts.reduce((n, p) => n + p, 0)) === qty) return parts.map((p) => ({ qty: p }));
-  return day && qty > 0 ? [{ day, qty }] : undefined;
+export function lotsOfCell(received: string, qty: number, day: string): OpeningLot[] | undefined {
+  return day && qty > 0 && !/\d\s*\+\s*\d/.test(received) ? [{ day, qty }] : undefined;
 }
 
 function excelSerialToIso(serial: number): string {
@@ -721,7 +713,7 @@ function parseVerticalFormSheet(
         failRemarks: note || undefined,
         supplierName: current.supplier,
         lastUpdated: cameOn || current.updateDate || undefined,
-        openingLots: lotsOfCell(formulaAt(r, 7), formulaAt(r, 5), recvQty, cameOn),
+        openingLots: lotsOfCell(formulaAt(r, 7), recvQty, cameOn),
       });
     }
   }

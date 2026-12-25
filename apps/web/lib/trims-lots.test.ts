@@ -121,11 +121,10 @@ test('a workbook read again keeps the dates of the store and adds what came sinc
   assert.deepEqual(merged({ receivedQty: 125, openingLots: [{ qty: 30 }, { qty: 70 }, { qty: 25 }] })?.map((l) => l.day), ['2026-11-02', '2026-11-09', undefined]);
 });
 
-test('a received cell that adds up arrivals gives a lot for each', () => {
-  assert.deepEqual(lotsOfCell('2754+600', '3345', 3354, ''), [{ qty: 2754 }, { qty: 600 }]);
-  assert.deepEqual(lotsOfCell('2754+600', '3345', 3354, '2026-11-02'), [{ qty: 2754 }, { qty: 600 }]);
-  assert.equal(lotsOfCell('3218+32', '3218+32', 3250, ''), undefined);
-  assert.equal(lotsOfCell('386*12', '386*12', 4632, ''), undefined);
-  assert.equal(lotsOfCell('2754+600', '3345', 3000, ''), undefined);
-  assert.deepEqual(lotsOfCell('', '100', 100, '2026-11-02'), [{ day: '2026-11-02', qty: 100 }]);
+test('the date beside a line is the day of its lot; a cell that adds numbers up stays one lot without a date', () => {
+  assert.deepEqual(lotsOfCell('', 100, '2026-11-02'), [{ day: '2026-11-02', qty: 100 }]);
+  assert.deepEqual(lotsOfCell('386*12', 4632, '2026-11-02'), [{ day: '2026-11-02', qty: 4632 }]);
+  assert.equal(lotsOfCell('2754+600', 3354, '2026-11-02'), undefined);
+  assert.equal(lotsOfCell('2754+600', 3354, ''), undefined);
+  assert.equal(lotsOfCell('', 0, '2026-11-02'), undefined);
 });
