@@ -2065,6 +2065,7 @@ model TrimsItem {
   stockEntry        String?   // RECEIVED | CORRECTED
   leftoverQty       Decimal   @default(0) @db.Decimal(14, 3) // came back from the line and is still free for another job
   checklistLineId   String?   // the merchandiser's TrimsChecklistLine this item came from
+  openingLots       Json?     // how the stock of the workbook arrived, oldest first: [{ day?, qty, ref? }]
   @@id([jobId, id])
   @@index([checklistLineId])
 }

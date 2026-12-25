@@ -8,6 +8,7 @@ import {
   storeBuyer,
   withPlay,
   type ParsedTrimsChecklistRecord,
+  type OpeningLot,
   type ParsedTrimsItem,
   type PresentJobStatus,
   type QualityStatus,
@@ -551,7 +552,7 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
     jobs: jobs.map((job) => {
       if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - (qty - leftover), it.deliveredQty + leftover), leftoverQty: roundQty((it.leftoverQty ?? 0) - leftover), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
-      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined }, qty, 0);
+      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined, openingLots: undefined }, qty, 0);
       return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
@@ -809,6 +810,25 @@ function matchItems(old: TrimsItem[], inc: TrimsItem[]): Map<TrimsItem, TrimsIte
  * Brings a workbook into the store. It can be done again and again with newer copies of the same file: every job stands
  * once, its lines follow the file, and what was entered in the ERP (receipts, issues, inspection, places) stays.
  */
+/**
+ * The dates written in the ERP stay when the workbook is read again; what the file has on top of them came last.
+ */
+function mergeOpening(prev: OpeningLot[] | undefined, inc: TrimsItem): OpeningLot[] | undefined {
+  if (!prev?.some((l) => l.day || l.ref)) return inc.openingLots;
+  const file = inc.openingLots ?? [{ qty: inc.receivedQty }];
+  if (file.length >= prev.length && prev.every((l, i) => l.qty === file[i].qty)) return file.map((l, i) => ({ ...l, ...prev[i] }));
+  const rest = roundQty(inc.receivedQty - prev.reduce((n, l) => n + l.qty, 0));
+  if (rest <= 0) return prev;
+  const day = file.length === 1 && (file[0].day ?? '') > (prev.at(-1)!.day ?? '') ? file[0].day : undefined;
+  return [...prev, { ...(day ? { day } : {}), qty: rest }];
+}
+
+/** The store writes when the goods of the workbook came, and in how many lots. */
+export function setOpeningLots(job: TrimsJob, itemId: string, lots: OpeningLot[]): { job: TrimsJob; movements: Movement[] } {
+  const openingLots = [...lots].sort((a, b) => (a.day ?? '').localeCompare(b.day ?? ''));
+  return { job: { ...job, items: job.items.map((it) => (it.id === itemId ? { ...it, openingLots } : it)) }, movements: [] };
+}
+
 export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[] {
   const merged = new Map(existing.map((j) => [jobKey(j), j]));
   const jobIds = new Set(existing.map((j) => j.id));
@@ -839,6 +859,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         stockEntry: prev.stockEntry,
         lastUpdated: prev.stockEntry && (prev.lastUpdated ?? '') > (it.lastUpdated ?? '') ? prev.lastUpdated : it.lastUpdated,
         leftoverQty: prev.leftoverQty,
+        openingLots: prev.stockEntry === 'CORRECTED' ? prev.openingLots : mergeOpening(prev.openingLots, it),
         checklistLineId: prev.checklistLineId,
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
         ...(it.locationConfirmed ? {} : { rackNo: prev.rackNo, shelfNo: prev.shelfNo, locationConfirmed: prev.locationConfirmed }),

@@ -6,7 +6,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
-import { TrimsController } from './trims.controller';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { ChangeDto, TrimsController } from './trims.controller';
 
 const skip = !process.env.TRIMS_DB_TEST;
 const tag = Date.now().toString(36).toUpperCase();
@@ -188,4 +190,13 @@ test('an issue keeps the receipt it was taken from', { skip }, async () => {
   const seen = rev;
   await send({ jobs: [stock(5, 5)], ...slip, movements: [{ ...line, qty: -2, lotId: receipt.id }, { ...line, id: `${line.id}b`, qty: -3 }] });
   assert.deepEqual((await api.changes(String(seen), store())).movements.map((m) => [m.qty, m.lotId ?? null]).sort((a, b) => b[0] - a[0]), [[-2, receipt.id], [-3, null]]);
+});
+
+test('the lots of the workbook stock are saved with the item, and a wrong one is refused', { skip }, async () => {
+  const lots = [{ day: '2026-11-02', qty: 30, ref: 'C1' }, { qty: 70 }];
+  rev = (await api.changes('0', store())).revision;
+  const r = await send({ kind: 'IMPORT', jobs: [job('J21', { checklistStatus: 'ACCEPTED' }, [item({ receivedQty: 100, openingLots: lots })])] });
+  assert.deepEqual(r.jobs.find((j) => j.id === 'J21').items[0].openingLots, lots);
+  const errors = await validate(plainToInstance(ChangeDto, { base: 0, clientRef: 'x'.repeat(10), kind: 'CHANGE', jobs: [job('J21', {}, [item({ openingLots: [{ day: 'soon', qty: -1 }] })])], deletedJobIds: [], racks: [], gatePasses: [], movements: [] }));
+  assert.match(JSON.stringify(errors), /openingLots/);
 });
