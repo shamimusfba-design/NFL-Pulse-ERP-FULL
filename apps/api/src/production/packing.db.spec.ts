@@ -42,3 +42,12 @@ test('a shipment fills the earliest purchase order; a corrected one takes pieces
   const e = await db.productionEntry.findFirst({ where: { styleId: style.id, process: 'SHIP' } }); await floor.reverse(e.id, { reason: 'wrong job' }, as('SHIPMENT'));
   r = await get(); assert.deepEqual([r.j.colors[0].stock, r.j.colors[0].cartons, r.parts.length, r.j.pos[0].shipped], [400, 20, 0, 0]);
 });
+test('a challan that names its PO and mode', { skip }, async () => {
+  const bad = (more, re) => assert.rejects(save({ date: '2026-01-14', process: 'SHIP', qty: 10, challanNo: 'C2', ...more }), (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
+  await bad({ poNo: 'ZZ' }, /not in job/); await bad({ shipMode: 'boat' }, /not known/);
+  await save({ date: '2026-01-14', process: 'SHIP', qty: 200, challanNo: 'C2', poNo: `b${tag}`, shipMode: 'Sea-Air' });
+  const e = await db.productionEntry.findFirst({ where: { styleId: style.id, challanNo: 'C2' } }); assert.deepEqual([e.poNo, e.shipMode], [`B${tag}`, 'SEA_AIR']);
+  const list = await floor.entries('SHIP', undefined, undefined, style.id); assert.ok(list.some((x) => x.shipMode === 'SEA_AIR'));
+  let r = await get(); assert.deepEqual(r.j.pos.map((p) => p.shipped), [0, 200]);
+  await floor.reverse(e.id, { reason: 'wrong PO' }, as('SHIPMENT')); r = await get(); assert.deepEqual(r.j.pos.map((p) => p.shipped), [0, 0]);
+});

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyIssue, applyReceive, cancelGatePass, deliverAll, inStockQty, type Movement, type StoreData, type TrimsItem, type TrimsJob } from './trims-store';
-import { OPENING, lastUpdate, ledgerOf, lotsOf, movesOf, oldestFirst } from './trims-lots';
-import { wireMovement } from './trims-sync';
+import { applyIssue, applyReceive, cancelGatePass, deliverAll, inStockQty, mergeJobs, setOpeningLots, type Movement, type StoreData, type TrimsItem, type TrimsJob } from './trims-store';
+import { OPENING, isLocked, lastUpdate, ledgerOf, lotName, lotsOf, movesOf, oldestFirst, typeLot } from './trims-lots';
+import { lotsOfCell } from './trims-workbook-parser';
+import { wireJob, wireMovement } from './trims-sync';
 
 const item = (over: Partial<TrimsItem> = {}): TrimsItem => ({
   id: 'i1', itemName: 'Sewing Thread - Black', category: 'THREAD', unit: 'CONES', consumption: 1, consumptionUnit: '', consumptionSource: 'MERCHANDISER',
@@ -75,4 +76,55 @@ test('the bin card has one line per entry with the balance, one line for a gate 
 test('the receipt of an issue goes to the server', () => {
   const d = three(), out = issue(d, oldestFirst(lots(d), 45));
   assert.deepEqual(out.movements.slice(0, 2).map((m) => wireMovement(m).lotId).sort(), lots(d).slice(0, 2).map((l) => l.id).sort());
+});
+
+test('goods that came in three lots are the 1st, 2nd and 3rd lot, and a newer one opens when the older are taken', () => {
+  const list = lots(three());
+  assert.deepEqual(list.map((l) => lotName(l.no)), ['1st lot', '2nd lot', '3rd lot']);
+  assert.deepEqual([11, 12, 13, 21, 22, 23, 4].map(lotName), ['11th lot', '12th lot', '13th lot', '21st lot', '22nd lot', '23rd lot', '4th lot']);
+  const [a, b, c] = list;
+  assert.deepEqual(list.map((l) => isLocked(list, {}, l)), [false, true, true]);
+  let typed = typeLot(list, {}, a, '30');
+  assert.deepEqual([isLocked(list, typed, b), isLocked(list, typed, c)], [false, true]);
+  typed = typeLot(list, typed, b, '10');
+  assert.deepEqual(typed, { [a.id]: '30', [b.id]: '10' });
+  assert.deepEqual(typeLot(list, typed, a, '20'), { [a.id]: '20' });
+  const after = lots(issue(three(), [{ lotId: a.id, qty: 30 }]));
+  assert.deepEqual(after.map((l) => isLocked(after, {}, l)), [false, false, true]);
+});
+
+test('the lots of the workbook stock count as lots, with a date once the store writes it', () => {
+  const file = item({ receivedQty: 60, openingLots: [{ qty: 40 }, { qty: 20 }] });
+  const d = receive(empty(file), '2026-12-15', 40, 'C3');
+  assert.deepEqual(left(d), [['', '', 40, 40], ['', '', 20, 20], ['2026-12-15', 'C3', 40, 40]]);
+  const out = issue(d, oldestFirst(lots(d), 50));
+  assert.deepEqual(left(out).map((l) => l[3]), [0, 10, 40]);
+  // Written anew after goods left: what left still counts from the oldest.
+  const r = setOpeningLots(out.jobs[0], 'i1', [{ day: '2026-12-20', qty: 15 }, { day: '2026-11-02', qty: 45, ref: 'C1' }]);
+  assert.deepEqual(left({ ...out, jobs: [r.job] }), [['2026-11-02', 'C1', 45, 0], ['2026-12-15', 'C3', 40, 40], ['2026-12-20', '', 15, 10]]);
+  assert.deepEqual(ledger(d).map((l) => [l.inQty, l.balance]), [[40, 40], [20, 60], [40, 100]]);
+  assert.deepEqual(wireJob(r.job).items[0].openingLots, [{ day: '2026-11-02', qty: 45, ref: 'C1' }, { day: '2026-12-20', qty: 15 }]);
+});
+
+test('goods entered in the ERP that the workbook counts too are one lot', () => {
+  const d = receive(empty(item({ receivedQty: 60 })), '2026-12-15', 40, 'C3');
+  const again = { ...d, jobs: mergeJobs(d.jobs, [job(item({ receivedQty: 100, openingLots: [{ qty: 60 }, { qty: 40 }] }))]) };
+  assert.deepEqual(left(again), [['', '', 60, 60], ['2026-12-15', 'C3', 40, 40]]);
+});
+
+test('a workbook read again keeps the dates of the store and adds what came since', () => {
+  const dated = setOpeningLots(job(item({ receivedQty: 100 })), 'i1', [{ day: '2026-11-02', qty: 30 }, { day: '2026-11-09', qty: 70 }]).job;
+  const merged = (it: Partial<TrimsItem>) => mergeJobs([dated], [job(item(it))])[0].items[0].openingLots;
+  assert.deepEqual(merged({ receivedQty: 100 }), [{ day: '2026-11-02', qty: 30 }, { day: '2026-11-09', qty: 70 }]);
+  assert.deepEqual(merged({ receivedQty: 100, openingLots: [{ qty: 30 }, { qty: 70 }] }), [{ day: '2026-11-02', qty: 30 }, { day: '2026-11-09', qty: 70 }]);
+  assert.deepEqual(merged({ receivedQty: 125 }), [{ day: '2026-11-02', qty: 30 }, { day: '2026-11-09', qty: 70 }, { qty: 25 }]);
+  assert.deepEqual(merged({ receivedQty: 125, openingLots: [{ qty: 30 }, { qty: 70 }, { qty: 25 }] })?.map((l) => l.day), ['2026-11-02', '2026-11-09', undefined]);
+});
+
+test('the date beside a line is the day of its lot; a cell that adds numbers up stays one lot without a date', () => {
+  assert.deepEqual(lotsOfCell('', 100, '2026-11-02'), [{ day: '2026-11-02', qty: 100 }]);
+  assert.deepEqual(lotsOfCell('386*12', 4632, '2026-11-02'), [{ day: '2026-11-02', qty: 4632 }]);
+  assert.equal(lotsOfCell('2754+600', 3354, '2026-11-02'), undefined);
+  assert.equal(lotsOfCell('2754+600', 3354, ''), undefined);
+  assert.equal(lotsOfCell('', 0, '2026-11-02'), undefined);
 });

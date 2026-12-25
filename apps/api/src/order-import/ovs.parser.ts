@@ -1,18 +1,19 @@
-import { BuyerPoParser, ImportedColor, ImportedOrderReference, ImportedStyle, OrderImportPreview } from './order-import.types';
-import { escapeRegExp, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } from './parser-utils';
+import { BuyerPoParser, ImportedColor, ImportedFabric, ImportedOrderReference, ImportedStyle, ImportedTrim, OrderImportPreview, StyleSheet } from './order-import.types';
+import { clean, escapeRegExp, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } from './parser-utils';
 
 interface OvsOption { colorId: string; color: string; colorCode: string }
 
 export class OvsParser implements BuyerPoParser {
   readonly family = 'OVS' as const;
-  readonly version = '2.2.0-country-market-import';
+  readonly version = '2.3.0-bill-of-material';
 
   canParse(text: string) {
     return /Style Code:/i.test(text) && /OVS BD/i.test(text) && /Main Supplier:/i.test(text);
   }
 
-  parse(text: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
-    const warnings: string[] = [];
+  parse(source: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
+    const text = source.replace(/\t/g, '  '), warnings: string[] = [];
+    const cost = text.match(/Net Cost \(Local Currency\):\s*([\d.,]+)\s*([$€]|[A-Z]{3})/i);
     const styleNo = normalizeSpace(text.match(/Style Code:\s*([^\s]+)/i)?.[1] || '');
     const styleDescription = normalizeSpace(text.match(/Style Description:\s*(.*?)\s+Creation Season:/i)?.[1] || '');
     const season = normalizeSpace(text.match(/Creation Season:\s*([^\s]+)/i)?.[1] || '');
@@ -53,6 +54,9 @@ export class OvsParser implements BuyerPoParser {
         inStoreDate,
         meansOfTransport: meansOfTransport || undefined,
         departurePort: departurePort || undefined,
+        pricePerItem: cost ? Number(cost[1].replace(',', '.')) : undefined,
+        currency: cost ? ({ $: 'USD', '€': 'EUR' } as Record<string, string>)[cost[2]] || cost[2] : undefined,
+        sheet: this.sheet(source),
       },
     };
     const styles = [style];
@@ -62,6 +66,22 @@ export class OvsParser implements BuyerPoParser {
       sourceFileName, styles, warnings, validation,
       sourceMetadata: { ovsPoRule: 'Style Code is the style identifier. There is no traditional PO; Country/Market is the operational allocation selector.' },
     };
+  }
+
+  /** Fabrics come from the bill of material (it has the composition), labels and tags from the colourways page, where a name is on one line. */
+  private sheet(text: string): StyleSheet {
+    const part = (from: RegExp, to: RegExp) => { const rest = text.split(from)[1] || ''; return rest.split(to)[0].split(/\r?\n/).map((l) => l.match(/^\d+\t/) ? l.split('\t').map(normalizeSpace) : []).filter((c) => c.length > 1); };
+    const say = (re: RegExp) => normalizeSpace(text.match(re)?.[1] || '') || undefined;
+    const fabrics = part(/^BILL OF MATERIAL.*$/m, /^Colourways|^TECHNICAL INFORMATIONS/m).filter((c) => /Fabric$/i.test(c[1])).map((c) => {
+      const m = (c[2] || '').match(/^(?:[A-Z0-9]{8,}\s+)?(.*?)(?:\s+(\d{2,3}))?$/)!, rest = c.slice(3), composition = rest.find((x) => /\d\s*%/.test(x));
+      const use = rest[0] && rest[0] !== composition ? rest[0] : undefined;
+      return clean({ part: use || 'Main fabric', fabric: m[1], gsm: Number(m[2]) || undefined, composition, note: composition ? rest.slice(rest.indexOf(composition) + 1).pop() : undefined }) as ImportedFabric;
+    });
+    const trims = part(/^Colourways.*$/m, /^TECHNICAL INFORMATIONS|^COMPOSITION/m).filter((c) => !/Fabric$/i.test(c[1])).map((c) => {
+      const [name, place] = /^\d+ \w+$/.test(c[1]) ? [c[2] || c[1], c[3]] : [c[1], c[2]], m = name.match(/^((?=\D*\d)[A-Z0-9]{8,})\s+(.+)$/);
+      return clean({ name: m?.[2] || name, ref: [m?.[1], place].filter(Boolean).join(', ') }) as ImportedTrim;
+    });
+    return clean({ category: say(/Commodity:\s*(?:\d+\s+)?([^\t\n]+)/i), gender: say(/Department:\s*(?:\d+\s+)?([^\t\n]+)/i), fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined });
   }
 
   private parseTechnicalOptions(text: string): OvsOption[] {
@@ -167,8 +187,11 @@ export class OvsParser implements BuyerPoParser {
         warnings.push(`OVS ${market}: market heading found but Color × Size allocation could not be parsed.`);
         continue;
       }
-      const shipmentDate = parseDateToIso(section.match(/Shipment Date\s+([0-9]{1,2}\s+[A-Za-z]{3}\s+\d{4})/i)?.[1]) || defaultShipmentDate;
-      const marketInStoreDate = parseDateToIso(section.match(/In Store Date\s+([0-9]{1,2}\s+[A-Za-z]{3}\s+\d{4})/i)?.[1]);
+      const day = '([0-9]{1,2}\\s+[A-Za-z]{3}\\s+\\d{4})', row = [...section.matchAll(new RegExp(`[$€]\\s+(SEA|AIR|TRUCK|ROAD|RAIL)\\s+${day}\\s+${day}`, 'gi'))];
+      const earliest = (k: number) => row.map((r) => parseDateToIso(r[k])).filter(Boolean).sort()[0];
+      const shipmentDate = earliest(2) || parseDateToIso(section.match(new RegExp(`Shipment Date\\s+${day}`, 'i'))?.[1]) || defaultShipmentDate;
+      const marketInStoreDate = earliest(3) || parseDateToIso(section.match(new RegExp(`In Store Date\\s+${day}`, 'i'))?.[1]);
+      const port = normalizeSpace(section.match(/[$€]\s+\d{3}\s+([A-Z][A-Z ]*?)\s+\d{1,2}\s/i)?.[1] || '');
       const marketCommercialDate = parseDateToIso(section.match(/Commercial Date\s+([0-9]{1,2}\s+[A-Za-z]{3}\s+\d{4})/i)?.[1]);
       refs.push({
         reference: this.marketReferenceName(market),
@@ -179,7 +202,7 @@ export class OvsParser implements BuyerPoParser {
         shipmentDate,
         ccd: shipmentDate,
         colors,
-        metadata: { sourceRule: 'OVS Product Brief Country/Market allocation; not a traditional PO.', sourceMarketHeading: market, inStoreDate: marketInStoreDate, commercialDate: marketCommercialDate },
+        metadata: { sourceRule: 'OVS Product Brief Country/Market allocation; not a traditional PO.', sourceMarketHeading: market, inStoreDate: marketInStoreDate, commercialDate: marketCommercialDate, sheet: clean({ inStoreDate: marketInStoreDate, transport: row[0]?.[1]?.toUpperCase(), port }) },
       });
     }
 

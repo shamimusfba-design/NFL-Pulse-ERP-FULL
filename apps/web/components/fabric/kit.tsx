@@ -68,20 +68,23 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
 
 /** Loads several lists together. A reload keeps the old rows on screen until the new ones arrive. */
 export function useLists<T extends Record<string, string>>(paths: T) {
-  const ref = useRef(paths);
+  const ref = useRef(paths), asked = useRef(0), address = Object.values(paths).join(' '); // a changed address, such as another factory, is read again
+  ref.current = paths;
   const [data, setData] = useState<Partial<Record<keyof T, any>>>({});
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
+    const n = ++asked.current; // a slow answer for an older address is dropped
     try {
       const keys = Object.keys(ref.current) as (keyof T)[];
       const res = await Promise.all(keys.map((k) => api(ref.current[k])));
       // Hosting without the ERP server answers with a page or a sample reply.
       if (res.some((r) => !r || (!Array.isArray(r) && ((typeof r.message === 'string' && r.message.trimStart().startsWith('<')) || (r.status === 'ok' && r.path))))) throw new Error('The ERP server is not connected');
+      if (n !== asked.current) return;
       setData(Object.fromEntries(keys.map((k, i) => [k, res[i]])) as any); setError(''); setReady(true);
-    } catch (e: any) { setError(e.message || 'The ERP server is not connected'); }
+    } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, address]);
   return { data, ready, error, load };
 }
 export const LoadError = ({ error, retry }: { error: string; retry: () => void }) => (error ? <Alert tone="danger" action={<Button size="sm" onClick={retry}>Retry</Button>}>{error}</Alert> : null);

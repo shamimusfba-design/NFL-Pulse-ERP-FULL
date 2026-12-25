@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Post, Put, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
@@ -10,7 +10,7 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson } from './merch.common';
 import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
-import { firstStage, MAKE_STAGES } from '../samples/schedule.rules';
+import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/schedule.rules';
 import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
 import { Back, DEFAULT_ROUNDS, lastStep, latest, orderBlocked, SampleKind } from './sample.rules';
@@ -46,6 +46,7 @@ class ProgressDto {
   @IsIn(MAKE_STAGES as string[]) stage!: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) sewnQty?: number; @IsOptional() @Matches(DAY) sewnOn?: string;
   @IsOptional() @IsString() @MaxLength(40) place?: string; @IsOptional() @IsString() @MaxLength(80) delayReason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string;
+  /** days of the steps */ @IsOptional() @IsObject() track?: Record<string, string>;
 }
 class BackDto { @IsString() @MaxLength(300) reason!: string; }
 class GiveDto { @IsString() merchandiserId!: string; }
@@ -83,7 +84,7 @@ export class SampleStyleController {
       styleId: d.styleId, jobNo: d.style?.order.jobNo || null, orderQty: d.style?.quantity ?? null, ppStep: ppStep(d), ppWaived: (d.style?.merchSteps[0]?.data as any)?.waived || null,
       merchandiserId: mr, merchandiser: (mr && names.get(mr)) || null, back: this.back(d, a)?.what || null, stage: c.stage, kind: c.kind, state: c.state, next: next?.title || (c.state === 'PLANNING' ? 'Sample Planning sets the dates' : c.state === 'RETURNED' ? 'Correct the returned order' : c.state === 'TO_ORDER' ? 'Order the PP sample' : ''),
       dueDate: ymd(c.sheet && c.state === 'MAKING' ? c.sheet.plannedDelivery || c.sheet.requiredDate : c.sheet?.requiredDate || d.requiredDate),
-      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
+      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, track: s.track, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
       files: d.files, can: { merch: this.owns(a, d), make: canAct(a.roles, MAKERS), plan: canAct(a.roles, SAMPLE_PLANNING), file: canAct(a.roles, FILERS) }, // which forms the screen shows this user
     };
   }
@@ -155,12 +156,13 @@ export class SampleStyleController {
   @Post(':id/progress')
   async progress(@Param('id') id: string, @Body() dto: ProgressDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, 'Sample room work'); if (dto.sewnOn) notFuture(dto.sewnOn);
+    const wrong = dto.track && trackProblem(dto.track, factoryDay()); if (wrong) throw new BadRequestException(wrong);
     await this.prisma.$transaction(async (tx) => {
       const d = await loadDev(tx, id), c = where(d);
       if (c.state !== 'MAKING' || !c.sheet) throw new BadRequestException('No sample of this style is in the sample room');
       const s = c.sheet, qty = s.colors.reduce((t, x) => t + x.qty, 0), sewnQty = dto.sewnQty ?? (dto.stage === 'Sewing ok' ? qty : s.sewnQty);
       if (sewnQty > qty) throw new BadRequestException(`Quantity cannot be more than ${qty} pcs`);
-      const data = { makeStage: dto.stage, sewnQty, sewnOn: sewnQty ? day(dto.sewnOn) || s.sewnOn || day(factoryDay()) : null, place: dto.place?.trim() || null, delayReason: dto.delayReason?.trim() || null, makeNote: dto.note?.trim() || null };
+      const data = { makeStage: dto.stage, sewnQty, sewnOn: sewnQty ? day(dto.sewnOn) || s.sewnOn || day(factoryDay()) : null, place: dto.place?.trim() || null, delayReason: dto.delayReason?.trim() || null, makeNote: dto.note?.trim() || null, ...(dto.track ? { track: cleanTrack(dto.track, factoryDay()) ?? Prisma.DbNull } : {}) };
       const done = await tx.sampleOrderSheet.updateMany({ where: { id: s.id, sentAt: null }, data }); if (!done.count) throw new BadRequestException('This sample is already sent');
       await audit(tx, a, 'SAMPLE_PROGRESS', 'SAMPLE_STYLE', id, { stage: s.makeStage, sewnQty: s.sewnQty }, { ...data, sheetNo: s.sheetNo });
     });
@@ -187,7 +189,7 @@ export class SampleStyleController {
         if (pp) await this.ppBack(tx, a, d, 'READY', reason);
         await edit({ sentAt: null, sentQty: null, sentRef: null, merchStatus: 'ORDER_SHEET_SENT' });
       } else if (last.what === 'DATES') {
-        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null });
+        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null, track: Prisma.DbNull });
         await tx.task.create({ data: { title: `Sample TNA: ${s!.sheetNo} / ${s!.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: s!.id, ownerRoleCode: 'SAMPLE' } });
       } else if (last.what === 'ORDER') {
         if (await tx.yarnRequisition.count({ where: { sampleSheetId: s!.id, status: { notIn: ['RETURNED', 'CANCELLED'] } } })) throw new BadRequestException('Yarn is already requested for this sample. Ask the yarn store to return the requisition first');

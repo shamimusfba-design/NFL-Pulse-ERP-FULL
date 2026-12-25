@@ -1,3 +1,6 @@
-import ReportsWorkspace from '../../../components/reports/ReportsWorkspace';
+'use client';
+import ReportCenter, { Area } from '../../../components/report-center/ReportCenter';
+import ServerGate from '../../../components/ServerGate';
 
-export default function Page() { return <ReportsWorkspace />; }
+const AREAS: Area[] = ['production', 'quality', 'ie'];
+export default function Page() { return <ServerGate title="Reports"><ReportCenter areas={AREAS} title="Reports" /></ServerGate>; }

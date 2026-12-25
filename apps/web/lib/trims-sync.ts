@@ -46,6 +46,7 @@ function wireItem(it: TrimsItem): WireItem {
     locationConfirmed: Boolean(it.locationConfirmed), qualityStatus: it.qualityStatus, failRemarks: it.failRemarks, supplierName: it.supplierName,
     lotBatchNo: it.lotBatchNo, lastUpdated: it.lastUpdated || undefined, stockEntry: it.stockEntry,
     leftoverQty: roundQty(it.leftoverQty ?? 0), checklistLineId: it.checklistLineId,
+    openingLots: it.openingLots?.length ? it.openingLots.map((l) => clean({ day: l.day || undefined, qty: roundQty(l.qty), ref: l.ref || undefined })) : undefined,
   });
 }
 

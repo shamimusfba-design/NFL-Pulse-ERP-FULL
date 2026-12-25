@@ -41,7 +41,7 @@ This document captures the current confirmed design rules so future implementati
 
 ## Central Planning
 - Main category name is Central Planning; do not nest another duplicate Central Planning item underneath it.
-- Bulk and Sample T&A are issued by Central Planning.
+- The bulk T&A is made by the merchandiser and approved by Central Planning (told by the owner, 2026-12-25). Sample T&A is issued by Central Planning.
 - Pending Jobs can be bulk auto-generated into T&A drafts; Planning reviews and manually edits suggested dates before final approval.
 - T&A is calculated backward from the fixed Buyer CCD. Use job-specific lead time and applicable process steps; if a job has 60 days available rather than a 120-day standard, generate a compressed 60-day plan instead of blindly keeping 120 days.
 - No newly generated process start date may be earlier than the T&A generation date. If the fixed CCD and minimum practical durations cannot both be met, retain the CCD, flag the schedule as infeasible / Planning Review Required, and do not silently show past process dates as a valid plan.
@@ -111,7 +111,7 @@ This document captures the current confirmed design rules so future implementati
 ## Order of work, tech pack to bulk cutting (told by the factory, 2026-12-24)
 1. Tech pack received → design → **proto sample** (made again until the buyer approves) → **salesman sample** → the buyer orders or drops the style → PO.
 2. PO entry or import opens three jobs at once: CAD (consumption), IE (collect the sample, operation breakdown) and the **PP sample**.
-3. CAD done → merchandiser makes the fabric order sheet. Sheet with Planning and IE bulletin done → Planning makes the T&A, with extra finishing (AOP, peach, brush), sewing line, floor and factory.
+3. CAD done → merchandiser makes the fabric order sheet. CAD and IE done → merchandiser makes the T&A, with extra finishing (AOP, peach, brush). Both are printed and taken to Planning, who checks, corrects, approves or returns them, sets sewing line, floor and factory, and releases the fabric to knitting (changed by the owner, 2026-12-25).
 4. Fabric order sheet, T&A and PP sample approved → file handover with measurement sheet and artwork, corrected by the buyer's comments.
 5. Pre-production → size set (test cutting, print / embroidery, sewing, finishing, report) → PP meeting → bulk cutting.
 - There is one T&A per style. The order workflow and the T&A screen show the same dates.
@@ -150,6 +150,19 @@ Every figure comes from the hourly sewing entries, the day's people and the SMV.
 - **Lost minutes** = minutes stopped × people waiting. The machine breakdown list of the NPT workbook is detail and is not added again.
 - **Changeover** = last piece of the job before to the first good piece, against the standard for the SMV. A line that starts another job is listed under "To enter" by itself.
 - **Bulletin**: a saved draft is not used for planning; a release raises the revision. An SMV that came with an imported job stays "Not confirmed" until IE releases it.
+- **Bulletin from Excel** (one file per job): every process comes with code, machine, SMV and people. Machine rows count as operators, the manual table as helpers, IR, QI and H/W rows as finishing people. It is released at once and ends the IE work of the job; sent again it is the next revision. It goes to the style that merchandising has and changes neither quantity, buyer nor line. A set (Top and Bottom sheets) is added up; of other sheets of one job the revised one is used, else the newest, and the page names the others. A file whose name and sheet say different jobs is not saved.
+- **Bulletin form**: the page, its print (one A4) and its Excel are the factory's own form with the same formulas (`apps/web/lib/bulletin.ts`). Pitch time = sewing SMV ÷ processes up to the quality check; No. of M/C and Required H/W = SMV ÷ pitch time; bundle time = 0.04 a process unless typed; UCL = pitch ÷ 0.85, LCL = 2 × pitch − UCL; hourly target = people × 60 ÷ SMV × efficiency. An SMV taken from the data bank is cut by 5.5% (their files use × 0.945; the percentage can be changed on the page).
+- **Bulletin library** (`IeBulletinDoc`): every released or imported bulletin with item and sub item. A new one starts as a copy: buyer, then item, then sub item. The copied one stays as it was. A file of a job that is not in the ERP goes to the library only and creates no order.
+- **Bulletin Preparation** (`/modules/ie-bulletin-prep`): the job is found and opened first; Item and Sub item are filled from its description (`classify` in `library.rules.ts`); Apply shows the bulletins of that kind and puts the best into the form, where processes are added, left out or changed before the release. When item and sub item are both the same, the bulletin is proposed by itself; when only the item fits, the nearest are listed and nothing is filled in. Order of the list: same sub item, first lot of a repeat, wear (children or men & women), words of the description, standard bulletin, buyer, newest. The fabric of the other job is not taken over.
+- **Sub item** starts with the sleeve (LS, SS, Cap sleeve, Sleeveless), then neck or type, how the neck rib is closed, and the pocket. IE can write another one on the bulletin.
+- **Standard bulletin**: a model of a CM chart garment (`IeBulletinDoc.standard` = its number in the chart). In the factory's file the number stands beside "Buyer", or the file has no job number. It goes to the library only: it releases nothing and never takes the place of a job's own bulletin.
+- **Line & Machine Plan**: spread from the line plan and the released bulletins. Machines are those of the heaviest day of each week, two jobs on one line on one day share the machines; operators needed on a machine stand against the people of the line with skill level 3 and up. Without a machine list or skill entries nothing is called short. A repeat lot uses the bulletin of the first lot.
+- **Best operators** (Skills tab): each seat of a job is filled from the people of its line with level 3 and up, everybody once: first who knows the operation (rare operations first, highest level wins), then who knows the machine.
+- **SMV & CM**: SMV on the line = people-minutes used for one piece × planned efficiency; it stands against the bulletin SMV (green to 5% over, amber to 15%). The chart's SMV holds cutting and packing, the bulletin only sewing and finishing. CM by chart = CM of the chart ÷ its SMV × (bulletin SMV + cutting and packing SMV of the garment), plus the extras chosen for the job; from the chart's large quantity the lower price counts. SMV in the cost sheet = the SMV that its CM pays for.
+- **CM chart** comes from the factory's Excel (IE or merchandising head; hidden sheets are old charts and are not read; the cutting and packing minutes come in their own sheet and join the garments by number) and stays in the database (`CostRateSet`, ids `CM_…`), the replaced one beside it. Prices are seen only by IE, merchandising and Management; they never go into the repository, the job's own data or the audit log.
+- *Assumed*: garment of the chart = same item, then same sleeve, then nearest SMV; children's wear by the words of buyer and garment; extras such as LS or cut & sew are not added by themselves. All of it can be chosen per job.
+- **SMV Data Bank**: one row per code. Hand work codes start with H, finishing codes with F, because the factory's three lists use the same numbers. "SMV in bulletins" is the average of the released bulletins with that code. An Excel sent again changes the codes in it; the others stay.
+- *Assumed*: a process that passes less than 95% of the hourly target is named above the form; O/L in a bulletin is a 4-thread overlock in the machine list; day target of an imported bulletin is for 8 hours unless the bulletin already had other hours.
 - **KPI**: a typed value wins, then the factory's 2026 KPI sheet, then the ERP's own value (dotted line).
 - A wrong stoppage or changeover is cancelled with a reason, not deleted. The same Excel sent again replaces its own rows; typed rows stay.
 
@@ -159,6 +172,9 @@ Assumed, not confirmed by the factory: operators, helpers and finishing people a
 |---|---|---|
 | Lines, targets, stoppages, changeovers, KPI values | `/ie-floor/*` | `src/ie/floor.controller.ts` |
 | Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
+| Line & machine plan | `/ie-plan` | `src/ie/plan.controller.ts`, `apps/web/lib/ie-plan.ts` |
+| SMV comparison, CM chart | `/ie-cm` | `src/ie/cm.controller.ts`, `src/ie/cm.rules.ts`, `apps/web/lib/cm.ts` |
+| SMV data bank | `/ie-smv-bank` | `src/ie/smv-bank.controller.ts`, `src/ie/bulletin.sheet.ts` |
 | Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
 | Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |
 
@@ -237,6 +253,10 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - An order needs buyer, style number and, for every PO, number, pcs and CCD. Nothing is filled in for the user and an incomplete order is refused (`order.rules.ts`; the form checks the same in `lib/order-entry.ts`). The style quantity is the sum of its POs.
 - Colour × size may come later. When it is given it must be exactly the quantity, for the style or per PO; with a table for every PO, the style is their sum.
 - A buyer's file (PDF, Excel, CSV) is only read into the form (`POST /orders/import/preview`); the user checks it and saves with the same `POST /orders`. What the file does not say stays empty. The same file, or the same PO of the same style and buyer, is refused.
+- What a buyer's PDF says is kept with the order (2026-12-25). Style and PO facts are in `sourceMetadata.sheet` (fabric, composition, GSM, labels and suppliers, payment, packing notes); every destination of a PO is a row of `PurchaseOrderDelivery` with its own pcs, CCD, cancel date, transport, boxes and colour × size. ONLY, NAME IT and ONLY & SONS share one reader (`bestseller.parser.ts`); OVS and UTG have their own. What cannot be read or does not add up is said, never filled in.
+- The destinations must add up to the PO, and the CCD of the PO is the earliest of them. When the pcs of a PO change they are deleted, because the split is wrong; a new CCD moves the destinations that had the old one.
+- CAD starts with the fabrics of the sheet (consumption stays empty) and the trims list with its label numbers, suppliers and quantities (`apps/web/lib/po-sheet.ts`), until the department saves its own.
+- Real PO files and prices never go into the repository: tests use made-up sheets of the same layout.
 - Job numbers are one running number. The next one starts after the highest job in the system, imported jobs included. A repeat is the same number with the next lot (2nd, 3rd).
 - POs are added, changed or cancelled in the job panel with a reason (`PUT /orders/styles/:id/pos`); the history stays. A PO cannot go below its production lots, nor the style below the shipped pieces. A new quantity also changes the fabric need of the CAD step and the trims that are not ordered yet, and gives CAD a re-check task; a new first CCD gives Planning a T&A task. The trims store gets the list again.
 - The board counts "still to ship" jobs in the work lists (45 days or less and not in production, lab dip, trims, missing data). Jobs whose ship date has passed are counted apart. A job is shipped at 97%.
@@ -304,9 +324,13 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 ## Tasks (2026-12-24)
 - My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
 - A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
+- **From section to section** (asked for by the owner, 2026-12-25): what one section has finished is pending at the next one, with the quantity, and nobody types it: yarn → knitting → greige store → dyeing → test and inspection → finished fabric store → cutting → print → embroidery → input → sewing → finishing → final inspection → shipment. An approved T&A puts the dates on all of them; until the section before delivers, the work is under "Coming" and is not counted.
+- A task closes when the section has done its share. A corrected entry opens it again. Closed by hand it stays closed.
+- A cancelled order has no pending work; opened again, the same tasks come back. Work somebody gave by hand stays open.
+- Assumed, not confirmed: the trims list and the lab dips are merchandising's work from the day of the PO; input belongs to Cutting; shipment waits for a passed or released final inspection.
 - Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
 - Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.
-- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens).
+- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens). The steps, their department and date are one table: `FLOW` in `src/tasks/flow.rules.ts`.
 
 ## Production Lots, Forms & Print, Excel Import, Sub-contract (2026-12-24)
 
@@ -323,3 +347,47 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A slip or report that opens from a screen uses `PrintView`. Papers under `/print/...` are always in day colours. A page printed straight from the screen (Print button or Ctrl+P) gets its head from `PagePrintHead` in `Shell.tsx`; menus, buttons and filters are left out, colour stays only in charts and bars, and pages are numbered.
 - Company forms (fabric order, T&A, sample order) are A4 portrait, everything else A4 landscape. The sewing line Gantt prints only the lines with work, all shown days on one page width.
 - **Department boards** use `components/tv/TvBoard.tsx`. Full screen fits every TV and Back on the remote leaves it; `?full=1` at the end of the address opens the board in full screen.
+
+## Follow-up, execution summary, ship date, sample steps (2026-12-25)
+
+- **Production & Shipment Follow-up** (Central Planning): one line per job from fabric to shipment: balance, total and the pieces of one day at every stage, the stage it waits at, and the ship date.
+- **Factory ship date**: the buyer's date stays on the PO. Planning, Shipment, the merchandising head and Management can give the factory's own date, with a reason; every change stays in the history. A revised date from the shipment meeting is saved as this date. (Assumed: who may change it.)
+- **Cancelled order**: only before anything is shipped, with a reason. It leaves the planning board, capacity and shipment lists, stays in the follow-up under "Cancelled", and can be opened again.
+- **Execution Summary**: every section against its T&A end date by slot (day 1 to 10, 11 to 20, the rest), month, buyer, merchandiser and factory or floor. Knitting and dyeing in kg per job, colour and fabric; the others in pcs per job. Balance adds only what is short; an excess never hides another job's shortage. T&A passed = complete on or before the date; failed = complete later, or open after the date. "Needed a day" is the balance due up to the end of the slot over the days that are left.
+- **Shipment**: a challan names its mode (Sea, Air, Sea-Air, Road) and each row its PO. Pieces without a PO fill the POs by ship date, as before. The Challans tab is the daily export report; the Excel import reads "PO No" and "Mode".
+- **Sample steps**: pattern, fabric, trims, cut, sent to and back from print and embroidery (and where), sewing start. The dates give the status; a status that a person picks afterwards stays. The schedule import reads the notes of the sheet: "Fok 28.07." fabric, "Cut ok 30.06." cut, "P . S 02.08." print, "Emb . S 17.07." embroidery; a mock-up is not counted.
+- Code: `src/management/execution.*`, `src/planning-records/ship-plan.ts`, `lib/execution.ts`, `lib/follow-up.ts`, `lib/sample-track.ts`.
+
+## Quality of every section, floor entry, report centre, Quality 360, Job 360 (2026-12-25)
+- **Floor Entry** (`/modules/floor-entry`) is the page for the phone. A login sees only the forms of its section: Cutting QC, Print QC, Sewing QC and Finishing QC have their own roles; Quality enters everything; IE, Sewing and Maintenance enter stoppages. Everybody cancels only their own entries, with a reason; Quality can cancel any check.
+- Every check is kept once, with the job (`SectionCheck`, `QualityCheck`, `KnitInspection`, `NeedleLog`): knitting, fabric, cut panels, print, embroidery, cutting faults found in sewing, in line, in line by buyer, end line, line audit, finishing, pre-final, final inspection, broken needles. All reports, Quality 360 and Job 360 read these; nothing is typed twice.
+- The **line audit** (OQL on the line, per lot) is not the **final inspection**. Only the final inspection can stop a shipment. A lot of the line audit passes by AQL 1.5 (80 pieces: at most 3 defective), the rule that NFL Live already uses; pre-final and final inspection pass at the OQL limit of the settings (4.5%).
+- DHU = defects / checked. OQL = defective / checked. They are never mixed. The final fabric inspection entered on the phone also releases or holds the colour at the dyeing desk.
+- Defect names and the 28 lost time reasons are those of the factory's own sheets. Lost minutes = minutes the line stood × people.
+- **Reports** (`lib/report-center.ts`): one format for quality, IE and production: day, week (Monday to Sunday), month or year, the period before beside it, charts, table with totals, Excel and print with signatures. A new report is one function that returns figures, charts, columns and rows. Every rate is worked out from added-up pieces or minutes. A year is shown by month, and the running year is compared with the same part of the year before.
+- **Quality 360** shows one job, quality only. **Job 360** shows everything of one job: order and POs, the T&A plan beside the real start and end of every step, production of every day, sewing lines with target, efficiency, lost time and changeovers, fabric by day, lab dip and test results, quality, trims, samples and challans.
+- In the T&A list a date typed by Planning wins over the date from the entries. A step that is done without a known day shows no delay. The first plan stays visible, struck out, when an approved date was moved.
+- Output from the MIS file is marked "MIS file" in Job 360 and does not count in "Production by day".
+- **Cutting, print and embroidery** have one quality report each, their end line, in the shape of the sewing end line: table or machine, job, colour, checked, OK, defective, every defect in its column, DHU, and the hours of the day.
+- **Defects by stage** in Quality 360 and Job 360: every defect of a job and the stage that found it. It stays after the shipment.
+
+## Entered once: NFL Live feeds the ERP (2026-12-25)
+- What the garment floor enters in NFL Live is not typed in the ERP. The server reads NFL Live every five minutes and writes it into the same tables as the ERP's own forms, so all daily, weekly, monthly and yearly reports, Quality 360 and Job 360 follow by themselves. Nothing is ever written to NFL Live.
+- It is on when the server has a read-only key: the path of a Google service account file (role Cloud Datastore Viewer on the project of NFL Live) in `NFL_LIVE_KEY_FILE`. On the factory server the file `data\nfl-live-key.json` is enough (local-server/README.md). `NFL_LIVE_FROM` is the first day to read (default: first of this month). The key is never put in the repository. The free site has no server, so it has no feed.
+- Only the server reads, and only what changed, because the whole factory shares the free 50,000 reads a day of that database.
+- Hourly output, in line, end line, line audit, stoppages, targets, and cutting, print, embroidery, finishing and pre-final checks. A kind is taken from NFL Live from its first entry there; from that day the ERP refuses a second entry and its forms lead to NFL Live. **NFL Live Data** (under Settings and imports) can move a kind back to the ERP.
+- A line and day already typed by hand in the ERP keeps the hand entry; it is never counted twice. An entry is corrected in NFL Live, the ERP follows.
+- A job number that the ERP does not know waits on NFL Live Data until somebody chooses the job; the reports say how many entries wait.
+- NFL Live has no colour of the pieces: output goes to the colours of the job in the order of their input to the line. The total of the job is exact. When a record has `color`, that is used.
+- Shift B of a line is hour 9 to 16 of the same ERP line; it is not overtime.
+- Fields that a cutting, print or embroidery check in NFL Live (`quality_entries`) needs: `floor` (Cutting, Print or Embroidery), `lineId` (table or machine), `date`, `hourSlot`, `jobNo`, `checkedGarments`, `defectiveGarments`, `totalDefects`, `defects` (`defectType`, `count`), `timestamp`; helpful: `color`, `styleNo`, `lotQty`.
+- Code: `apps/api/src/nfl-live`.
+
+## Two factories: NFL and NCL (2026-12-25)
+- NFL is Northern Fashions Limited, NCL is Northern Clothing Limited. Each has its own cutting, sewing and finishing, with what those need: quality, IE, print and embroidery follow-up, machines, attendance, production reports. Everything else (merchandising, samples, CAD, technical, yarn, knitting, dyeing, laboratory, stores) is central and works for both.
+- Every page of those sections, and planning, shipment, follow-up, lead time, jobs and management, has the **Factory** filter (`components/ui/FactorySelect.tsx`), the first list before shipment week. Central pages do not have it.
+- A row belongs to the factory of the line or floor where its pieces are; without one, to the factory of its line plan (`factoryOf` in `lib/quality.ts`, `planFactory` in the API). A job without a line plan has no factory yet and shows only under All factories.
+- Another factory clears the chosen floor and line. The floor and line lists then hold only that factory's.
+- The choice stays on the device from one floor page to the next. Planning, bulletins, jobs, lead time and management always open with All factories, so that a job still waiting for a plan is not hidden there.
+- A floor TV keeps one factory with `/floor-display?factory=NCL`, one floor with `&floor=`.
+- On the management dashboard the filter covers orders, floor, quality and production. Fabric stock and waiting tasks stay for both factories together.

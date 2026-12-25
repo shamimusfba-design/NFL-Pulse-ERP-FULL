@@ -279,7 +279,7 @@ function Checks({ kind }: { kind: Check }) {
   const lab = kind === 'dyeing-lab', slice = lab ? 'labdip' : kind === 'testing-lab' ? 'tests' : 'fqc';
   const [tab, setTab] = useState<'todo' | 'all' | 'rft'>('todo'); const [open, setOpen] = useState<KeyRow | 'rft' | null>(null);
   const done = (t: string) => { show(t); setOpen(null); };
-  const [filter, setFilter] = useState(NO_LAB);
+  const [filter, setFilter] = useState(() => ({ ...NO_LAB, q: startFilter().q }));
   const allKeys = useMemo(() => {
     const m = new Map<string, KeyRow>();
     for (const r of rows) {

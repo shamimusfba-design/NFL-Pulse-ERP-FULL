@@ -4,8 +4,8 @@ import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, Validate
 import { JwtAuthGuard } from '../auth';
 import { jobHeads } from '../production/job.heads';
 import { PrismaService } from '../prisma.service';
-import { actorOf, audit, changeStep, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
-import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
+import { actorOf, audit, changeStep, closeTasks, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
+import { canAct, PLANNING_ROLES, RELEASE_TITLE } from '../merch/merch.rules';
 import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
 import { styleReuse } from '../reuse/reuse.controller';
 import { openFinishLines } from '../stores/fabric.link';
@@ -13,7 +13,6 @@ import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, Rel
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
 const DOC_NAME: Record<DocKey, string> = { FABRIC_SHEET: 'fabric order sheet', TNA: 'TNA' };
-const TNA_TASK = 'Generate and approve TNA:';
 
 class SignedDto { @IsIn(DOCS) doc!: DocKey; @IsOptional() @IsString() @MaxLength(200) note?: string; }
 class ReturnDto { @IsIn(DOCS) doc!: DocKey; @IsString() @MaxLength(300) reason!: string; }
@@ -125,7 +124,6 @@ export class PlanningApprovalsController {
       if (stepMapOf(s.merchSteps)[dto.doc] !== 'SENT') throw new BadRequestException(`No ${DOC_NAME[dto.doc]} is waiting with Planning`);
       const returned = { reason, byId: a.id, by: a.name || null, at: new Date().toISOString() };
       const res = await changeStep(tx, a, s, dto.doc, 'READY', { returned, signedCopy: null });
-      if (dto.doc === 'TNA') await tx.task.updateMany({ where: { module: 'MERCH', entityId: id, title: { startsWith: TNA_TASK }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
       await tx.task.create({ data: { title: `Returned by Planning (${DOC_NAME[dto.doc]}): ${s.order.jobNo} / ${s.styleNo} — ${reason}`.slice(0, 250), module: 'MERCH', entityType: 'STYLE', entityId: id, orderId: s.orderId, ownerUserId: s.order.merchandiserId || s.order.createdById } });
       return { ...res, returned };
     });
@@ -163,6 +161,7 @@ export class PlanningApprovalsController {
       await tx.task.create({ data: { title: `Plan knitting: ${job.jobCode} / ${s.styleNo}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: job.id, orderId: s.orderId, ownerRoleCode: 'KNIT_PLANNER' } });
       const release = { at: new Date().toISOString(), byId: a.id, by: a.name || null, knitJobId: job.id, totalFinishKg: chk.total, lines: lines.length, warnings: chk.warnings };
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'FABRIC_SHEET' } }, data: { data: toJson({ ...fd, release }) } });
+      await closeTasks(tx, id, [RELEASE_TITLE]);
       await audit(tx, a, 'PLANNING_RELEASED_TO_KNITTING', 'STYLE', id, null, { release, lines });
       return { release, knitJobId: job.id, warnings: chk.warnings };
     });

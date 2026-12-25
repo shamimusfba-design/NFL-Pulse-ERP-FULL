@@ -1,10 +1,11 @@
 'use client';
 
-import { ChevronDown, PencilLine } from 'lucide-react';
+import { ChevronDown, ChevronsDown, ChevronsUp, PencilLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NFL_LIVE_SIGN_OUT } from '../../lib/api';
 import { NFL_LIVE as SITE } from '../../lib/nfl-live';
 import { loadDisplay } from '../../lib/settings';
+import { useFold } from './SubMenu';
 
 /**
  * NFL Live is a separate software with its own repository, sign-in and database. The ERP shows the published site itself,
@@ -19,6 +20,7 @@ export default function NflLiveFrame() {
   const frame = useRef<HTMLIFrameElement>(null), strip = useRef<HTMLElement>(null);
   const [src, setSrc] = useState(''), [items, setItems] = useState<Item[]>([]), [user, setUser] = useState('');
   const [open, setOpen] = useState<{ group: string; left: number; top: number } | null>(null);
+  const [folded, fold] = useFold('nos-live-menu-folded');
   const groups = useMemo(() => [...new Set(items.filter((i) => !i.main).map((i) => i.group))], [items]), main = items.find((i) => i.main);
 
   useEffect(() => {
@@ -62,8 +64,8 @@ export default function NflLiveFrame() {
   return (
     <div className="live-frame">
       {items.length > 0 && (
-        <nav className="live-menu" aria-label="NFL Live" ref={strip}>
-          {groups.map((g) => {
+        <nav className={`live-menu${folded ? ' is-folded' : ''}`} aria-label="NFL Live" ref={strip}>
+          {!folded && <>{groups.map((g) => {
             const list = items.filter((i) => i.group === g && !i.main), count = list.find((i) => i.count)?.count, shown = open?.group === g;
             return (
               <div key={g}>
@@ -73,7 +75,8 @@ export default function NflLiveFrame() {
             );
           })}
           <span title={`Signed in to NFL Live as ${user}`}>{user}</span>
-          {main && <button type="button" className="nos-btn nos-btn-primary" title={main.name} aria-label={main.name} onClick={() => choose(main.id)}><PencilLine size={15} aria-hidden />{main.name}</button>}
+          {main && <button type="button" className="nos-btn nos-btn-primary" title={main.name} aria-label={main.name} onClick={() => choose(main.id)}><PencilLine size={15} aria-hidden />{main.name}</button>}</>}
+          <button type="button" className="live-fold" aria-expanded={!folded} aria-label={folded ? 'Show NFL Live menu' : 'Hide NFL Live menu'} title={folded ? 'Show NFL Live menu' : 'Hide NFL Live menu'} onClick={() => { setOpen(null); fold(); }}>{folded ? <ChevronsDown size={18} aria-hidden /> : <ChevronsUp size={18} aria-hidden />}</button>
         </nav>
       )}
       {src && <iframe ref={frame} src={src} title="NFL Live" allow="fullscreen; screen-wake-lock; clipboard-write; autoplay" />}

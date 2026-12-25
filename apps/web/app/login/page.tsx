@@ -1,12 +1,15 @@
 'use client';
 
-import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from 'lucide-react';
-import React, { FormEvent, useEffect, useState } from 'react';
-import { COMPANY } from '../../components/PagePath';
+import { AlertCircle, ArrowRight, CalendarDays, ChartColumnIncreasing, CheckCircle2, CircleCheckBig, Eye, EyeOff, LoaderCircle, Lock, Settings, ShieldCheck, UserRound, WifiOff, X, ZoomIn } from 'lucide-react';
+import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { Alert, Button } from '../../components/ui';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
+import { Scene, Style } from './Scene';
 import './login.css';
+
+const FEATURES = [['Plan', CalendarDays], ['Produce', Settings], ['Track', ChartColumnIncreasing], ['Analyse', ZoomIn], ['Improve', CircleCheckBig]] as const;
+const LOGO = <img className="np-logo" src="/branding/login/northern-group.webp" alt="Northern Group" width={800} height={526} />;
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -14,9 +17,43 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<{ email?: string; password?: string }>({});
+  const [ripple, setRipple] = useState<{ x: number; y: number; key: number } | null>(null);
+  const [capsLock, setCapsLock] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const page = useRef<HTMLElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
 
   const [showForgotModal, setShowForgotModal] = useState(false);
+
+  useEffect(() => {
+    const check = () => setOffline(!navigator.onLine);
+    check();
+    window.addEventListener('online', check); window.addEventListener('offline', check);
+    return () => { window.removeEventListener('online', check); window.removeEventListener('offline', check); };
+  }, []);
+
+  // The picture and the card follow the mouse a little. Not on a touch screen, a weak TV, or when the person wants less motion.
+  useEffect(() => {
+    const el = page.current!;
+    if ((navigator as { deviceMemory?: number }).deviceMemory! <= 2) { el.dataset.calm = ''; return; }
+    if (!matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) return;
+    let frame = 0;
+    const move = (e: globalThis.PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        el.style.setProperty('--mx', (e.clientX / innerWidth * 2 - 1).toFixed(3));
+        el.style.setProperty('--my', (e.clientY / innerHeight * 2 - 1).toFixed(3));
+      });
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('pointermove', move); };
+  }, []);
+
+  const seeCapsLock = (e: KeyboardEvent) => setCapsLock(e.getModifierState('CapsLock'));
 
   // Remember me persistence
   useEffect(() => {
@@ -25,14 +62,18 @@ export default function LoginPage() {
       if (savedEmail) {
         setEmail(savedEmail);
         setRememberMe(true);
+        passwordField.current?.focus();
       }
     } catch {}
   }, []);
 
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !password) {
-      setError('Enter your email or employee ID, and the password');
+    const empty = { email: email.trim() ? undefined : 'Enter your email or employee ID', password: password ? undefined : 'Enter your password' };
+    setMissing(empty);
+    if (empty.email || empty.password) {
+      setError(null);
+      (empty.email ? emailField : passwordField).current?.focus();
       return;
     }
 
@@ -81,25 +122,16 @@ export default function LoginPage() {
             return;
           }
         }
-      } catch (networkErr) {
-        // Static hosting has no login server: preview session below
+      } catch {
+        // No connection: data stays empty
       }
 
-      // If backend API is not responding with JSON (e.g. Firebase static hosting CDN)
-      if (!data || !data?.accessToken) {
-        const cleanEmail = email.trim().toLowerCase();
-        const isMD = cleanEmail === 'admin@nflbd.com' || cleanEmail.includes('admin') || cleanEmail.includes('gm') || cleanEmail === 'md' || cleanEmail === 'director';
-        data = {
-          accessToken: 'nfl-live-jwt-' + Date.now(),
-          refreshToken: 'nfl-live-refresh-' + Date.now(),
-          user: {
-            id: isMD ? 'USR-001' : 'USR-FACTORY',
-            name: isMD ? 'Managing Director / Factory Owner' : (cleanEmail.split('@')[0].toUpperCase()),
-            email: email.trim(),
-            roles: isMD ? ['DIRECTOR', 'ADMIN', 'MANAGEMENT_HEAD'] : ['MERCHANDISER', 'OPERATIONS'],
-            department: isMD ? 'Executive Management' : 'Plant Operations'
-          }
-        };
+      // Only an answer of the sign-in service opens the ERP
+      if (!data) {
+        void nflLive.then(forgetNflLive);
+        setLoading(false);
+        setError('The sign-in service does not answer. Try again, or tell the IT department.');
+        return;
       }
 
       await nflLive;
@@ -111,6 +143,7 @@ export default function LoginPage() {
   }
 
   async function openWorkspace(data: any) {
+    setOpened(true);
     localStorage.setItem('nfl_access_token', data.accessToken || 'session-token');
     localStorage.setItem('nfl_refresh_token', data.refreshToken || 'session-refresh-token');
     localStorage.setItem('nfl_user', JSON.stringify(data.user));
@@ -136,30 +169,61 @@ export default function LoginPage() {
     window.location.href = userRoles.includes('BUYER') ? '/buyer' : startPage || '/';
   }
 
+  function startRipple(e: PointerEvent<HTMLButtonElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    setRipple({ x: e.clientX - box.left, y: e.clientY - box.top, key: Date.now() });
+  }
+
   return (
-    <main className="login">
-      <aside className="login-side"><div><h1>{COMPANY}</h1><p>NFL Pulse ERP, from order to shipment</p></div></aside>
-      <div className="login-main">
-        <form className="login-form" onSubmit={handleFormSubmit}>
-          <i className="login-mark" aria-hidden />
-          <h2>Sign in</h2>
-          {error && <p className="login-error" role="alert"><AlertCircle size={16} aria-hidden />{error}</p>}
-          <label>Email or employee ID
-            <input id="login-email" className="login-input" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} disabled={loading} />
-          </label>
-          <label>Password
-            <span className="login-pass">
-              <input id="login-password" className="login-input" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} disabled={loading} />
-              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
-            </span>
-          </label>
-          <div className="login-row">
-            <label><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />Remember me</label>
-            <button type="button" className="login-link" onClick={() => setShowForgotModal(true)}>Forgot password?</button>
+    <main className="np" ref={page}>
+      <Scene />
+      <header className="np-brand">
+        <div className="np-ground">{LOGO}</div>
+        <h1>Northern Pulse <span>ERP</span></h1>
+        <p>Clothing the <span>world in <Style /></span></p>
+      </header>
+      <div className="np-place">
+        <form className="np-card" onSubmit={handleFormSubmit} noValidate aria-busy={loading}>
+          <i className="np-ring" aria-hidden />
+          <div className="np-glass">
+            <svg className="np-corners" viewBox="0 0 520 690" preserveAspectRatio="none" aria-hidden>
+              <path d="M320 0C420 10 480 60 520 170V0Z" /><path d="M0 560C40 640 110 670 210 690H0Z" />
+              <path d="M280 0C410 20 480 90 520 215M0 520C40 625 130 675 250 690" />
+            </svg>
+            {LOGO}
+            <h2>Welcome Back</h2>
+            <p className="np-sub">Sign in to continue</p>
+            {offline && <p className="np-note" role="status"><WifiOff size={17} aria-hidden />No network. Check the Wi-Fi or cable.</p>}
+            {error && <p className="np-note" role="alert"><AlertCircle size={17} aria-hidden />{error}</p>}
+            {opened && <p className="np-note np-good" role="status"><CheckCircle2 size={17} aria-hidden />Signed in. Opening Northern Pulse ERP.</p>}
+            <div className="np-field">
+              <UserRound size={20} aria-hidden />
+              <input id="login-email" ref={emailField} type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus placeholder=" " value={email} onChange={(e) => { setEmail(e.target.value); setMissing((m) => ({ ...m, email: undefined })); }} disabled={loading} aria-invalid={!!missing.email} aria-describedby={missing.email ? 'login-email-missing' : undefined} />
+              <label htmlFor="login-email">Email or Employee ID</label>
+            </div>
+            {missing.email && <small id="login-email-missing" className="np-missing" role="alert">{missing.email}</small>}
+            <div className="np-field">
+              <Lock size={20} aria-hidden />
+              <input id="login-password" ref={passwordField} type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder=" " value={password} onChange={(e) => { setPassword(e.target.value); setMissing((m) => ({ ...m, password: undefined })); }} onKeyDown={seeCapsLock} onKeyUp={seeCapsLock} onBlur={() => setCapsLock(false)} disabled={loading} aria-invalid={!!missing.password} aria-describedby={missing.password ? 'login-password-missing' : capsLock ? 'login-caps' : undefined} />
+              <label htmlFor="login-password">Password</label>
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <Eye size={20} /> : <EyeOff size={20} />}</button>
+            </div>
+            {missing.password && <small id="login-password-missing" className="np-missing" role="alert">{missing.password}</small>}
+            {capsLock && <small id="login-caps" className="np-caps" role="status">Caps Lock is on</small>}
+            <div className="np-row">
+              <label><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />Remember me</label>
+              <button type="button" onClick={() => setShowForgotModal(true)}>Forgot password?</button>
+            </div>
+            <button type="submit" id="btn-login-submit" className="np-submit" disabled={loading} onPointerDown={startRipple}>
+              {ripple && <i key={ripple.key} className="np-ripple" style={{ left: ripple.x, top: ripple.y }} />}
+              <span>{opened ? <CheckCircle2 size={24} aria-hidden /> : loading ? <LoaderCircle className="np-wait" size={24} aria-hidden /> : <b><ArrowRight size={18} strokeWidth={2.6} aria-hidden /></b>}{opened ? 'Signed in' : loading ? 'Signing in…' : 'Sign In'}</span>
+            </button>
+            <p className="np-trust"><ShieldCheck size={22} aria-hidden />Secure &amp; Trusted</p>
           </div>
-          <Button type="submit" id="btn-login-submit" variant="primary" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</Button>
         </form>
       </div>
+      <ul className="np-features">{FEATURES.map(([name, Icon]) => <li key={name}><i><Icon size={24} aria-hidden /></i>{name}</li>)}</ul>
+      <footer className="np-foot">© 2026 Northern Group. All rights reserved.</footer>
       {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
     </main>
   );
@@ -170,6 +234,11 @@ function ForgotPassword({ email: typed, onClose }: { email: string; onClose: () 
   const [email, setEmail] = useState(typed);
   const [state, setState] = useState<'ask' | 'busy' | 'sent'>('ask');
   const [error, setError] = useState('');
+  useEffect(() => {
+    const close = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [onClose]);
   async function send(e: FormEvent) {
     e.preventDefault(); setState('busy'); setError('');
     try {
@@ -181,7 +250,7 @@ function ForgotPassword({ email: typed, onClose }: { email: string; onClose: () 
   }
   return (
     <div className="login-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="login-form login-box" onSubmit={send} role="dialog" aria-modal="true" aria-label="Forgot password">
+      <form className="login-box" onSubmit={send} role="dialog" aria-modal="true" aria-label="Forgot password">
         <header><h2>Forgot password</h2><button type="button" className="login-link" aria-label="Close" onClick={onClose}><X size={18} /></button></header>
         {state === 'sent'
           ? <p className="login-sent"><CheckCircle2 size={18} aria-hidden />Request sent to the administrator.</p>

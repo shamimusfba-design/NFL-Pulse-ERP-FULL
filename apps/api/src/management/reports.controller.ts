@@ -5,6 +5,7 @@ import { isDay, PROCESSES } from '../production/production.rules';
 import { buyerName } from '../buyer-name';
 import { entryStatus, Raw } from './entry.rules';
 import { jobKey } from './management.rules';
+import { planFactory } from '../production/places';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), at = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -31,16 +32,24 @@ export class ReportsController {
     return new Map(orders.map((o) => [o.jobNo, names.get(o.merchandiserId!) || null]));
   }
 
-  /** Good and rejected pieces of every process by day, buyer and merchandiser. */
+  /** The factory each job is planned in. */
+  private async planned(ids: string[]) {
+    const plans = await this.prisma.$queryRaw<{ id: string; factoryCode: string | null; lineCode: string | null; floorCode: string | null }[]>`SELECT "id", "sourceMetadata"->'ganttPlan'->>'factoryCode' AS "factoryCode", "sourceMetadata"->'ganttPlan'->>'lineCode' AS "lineCode", "sourceMetadata"->'ganttPlan'->>'floorCode' AS "floorCode" FROM "Style" WHERE "id" = ANY(${ids}::text[])`;
+    return new Map(plans.map((p) => [p.id, planFactory(p)]));
+  }
+
+  /** Good and rejected pieces of every process by day, factory, buyer and merchandiser. The line of an entry names its factory; without a line the plan does. */
   @Get('production')
   async production(@Query('from') from?: string, @Query('to') to?: string) {
     const r = this.range(from, to);
-    const sums = await this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId'], where: { entryDate: r.where }, _sum: { qty: true, rejectQty: true } });
-    const [list, people] = await Promise.all([this.prisma.style.findMany({ where: { id: { in: [...new Set(sums.map((s) => s.styleId))] } }, select: { id: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } }), this.merchandisers()]);
+    const sums = await this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId', 'lineId'], where: { entryDate: r.where }, _sum: { qty: true, rejectQty: true } });
+    const ids = [...new Set(sums.map((s) => s.styleId))];
+    const [list, people, planned, lines] = await Promise.all([this.prisma.style.findMany({ where: { id: { in: ids } }, select: { id: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } }), this.merchandisers(), this.planned(ids), this.prisma.line.findMany({ select: { id: true, floor: { select: { section: { select: { factory: { select: { code: true } } } } } } } })]);
+    const factoryOf = new Map(lines.map((l) => [l.id, l.floor.section.factory.code.toUpperCase()]));
     const styles = new Map(list.map((s) => [s.id, { buyer: s.order.buyer.name, merchandiser: people.get(s.order.jobNo) || null }]));
     const rows = new Map<string, any>();
     for (const s of sums) {
-      const date = ymd(s.entryDate)!, { buyer, merchandiser } = styles.get(s.styleId)!, k = `${date}|${buyer}|${merchandiser || ''}`, x = rows.get(k) || { id: k, date, buyer, merchandiser, ...Object.fromEntries(PROCESSES.map((p) => [p, 0])), reject: 0 };
+      const date = ymd(s.entryDate)!, { buyer, merchandiser } = styles.get(s.styleId)!, factory = (s.lineId && factoryOf.get(s.lineId)) || planned.get(s.styleId) || null, k = `${date}|${buyer}|${merchandiser || ''}|${factory || ''}`, x = rows.get(k) || { id: k, date, buyer, merchandiser, factory, ...Object.fromEntries(PROCESSES.map((p) => [p, 0])), reject: 0 };
       x[s.process] = (x[s.process] || 0) + (s._sum.qty || 0); x.reject += s._sum.rejectQty || 0; rows.set(k, x);
     }
     return { from: r.start, to: r.end, rows: [...rows.values()].sort((a, b) => b.date.localeCompare(a.date) || a.buyer.localeCompare(b.buyer)) };
@@ -85,11 +94,11 @@ export class ReportsController {
     const by = new Map<string, Record<string, string | null>>(), put = (id: string, k: string, d: string | null) => by.set(id, { ...(by.get(id) || {}), [k]: d });
     for (const s of steps) put(s.styleId, s.step, new Date(s.doneAt!.getTime() + 6 * 3600_000).toISOString().slice(0, 10));
     for (const m of moves) { put(m.styleId, m.process, ymd(m._min.entryDate)); if (m.process === 'SHIP') put(m.styleId, 'SHIP_LAST', ymd(m._max.entryDate)); }
-    const [styles, people] = await Promise.all([this.prisma.style.findMany({ where: { id: { in: [...by.keys()] } }, select: { id: true, ...head, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), this.merchandisers()]);
+    const [styles, people, planned] = await Promise.all([this.prisma.style.findMany({ where: { id: { in: [...by.keys()] } }, select: { id: true, ...head, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), this.merchandisers(), this.planned([...by.keys()])]);
     const days = (a?: string | null, b?: string | null) => (a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : null);
     return styles.map((s) => {
       const d = by.get(s.id)!, ccd = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
-      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: people.get(s.order.jobNo) || null, styleNo: s.styleNo, qty: s.quantity, ccd, ...d, sheetToCut: days(d.FABRIC_SHEET, d.CUT), cutToInput: days(d.CUT, d.INPUT), inputToOutput: days(d.INPUT, d.SEW), sewToPack: days(d.SEW, d.PACK), cutToShip: days(d.CUT, d.SHIP_LAST), shipDelay: days(ccd, d.SHIP_LAST) };
+      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: people.get(s.order.jobNo) || null, factory: planned.get(s.id) || null, styleNo: s.styleNo, qty: s.quantity, ccd, ...d, sheetToCut: days(d.FABRIC_SHEET, d.CUT), cutToInput: days(d.CUT, d.INPUT), inputToOutput: days(d.INPUT, d.SEW), sewToPack: days(d.SEW, d.PACK), cutToShip: days(d.CUT, d.SHIP_LAST), shipDelay: days(ccd, d.SHIP_LAST) };
     });
   }
 
@@ -129,6 +138,7 @@ export class ReportsController {
         SELECT kind, what, who, date_trunc('day', at + interval '6 hours') AS d, count(*)::int AS entries, max(at) AS last FROM (
           SELECT 'PROCESS' AS kind, process AS what, "createdAt" AS at, "createdByName" AS who FROM "ProductionEntry"
           UNION ALL SELECT 'DESK', 'Garments quality', "createdAt", "createdByName" FROM "QualityCheck"
+          UNION ALL SELECT 'DESK', 'Section quality', "createdAt", "createdByName" FROM "SectionCheck"
           UNION ALL SELECT 'DESK', CASE desk WHEN 'GREIGE' THEN 'Greige store' ELSE 'Finished fabric store' END, "createdAt", "actorName" FROM "StoreChange"
           UNION ALL SELECT 'DESK', 'Dyeing and lab', "createdAt", "actorName" FROM "DyeingChange"
           UNION ALL SELECT 'DESK', 'Trims store', "createdAt", "createdByName" FROM "TrimsChange" WHERE kind <> 'CHECKLIST'

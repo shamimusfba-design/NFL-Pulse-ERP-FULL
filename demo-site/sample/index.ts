@@ -28,6 +28,7 @@ export async function makeSample(root: string): Promise<{ sample: Buffer; users:
   for (const part of [linePlan, workflow, floor, lines, yarnAndKnitting, dyeingAndStores, samples, trims, hr]) {
     try { await part(ctx); } catch (e) { throw new Error(`Sample data: ${part.name} failed`, { cause: e }); }
   }
+  await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
   await noRealNames(db, root);
   // Smaller download: tidy tables, no spare databases, no old log files
   for (const step of [

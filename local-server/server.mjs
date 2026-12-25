@@ -302,10 +302,13 @@ async function waitFor(name, url) {
 }
 
 async function startApps(app, c) {
+  const liveKey = path.join(DATA, 'nfl-live-key.json');
   // The API keeps uploaded files in <working folder>/uploads, so it works inside the data folder.
   keepRunning('api', [path.join(app.dir, 'apps', 'api', 'dist', 'src', 'main.js')], DATA, {
     DATABASE_URL: dbUrl(c), API_HOST: '127.0.0.1', API_PORT: String(c.apiPort), API_PUBLIC_URL: '',
     JWT_ACCESS_SECRET: c.jwtAccessSecret, JWT_REFRESH_SECRET: c.jwtRefreshSecret,
+    // Read-only key of NFL Live: with this file the floor's entries come into the ERP by themselves.
+    ...(fs.existsSync(liveKey) ? { NFL_LIVE_KEY_FILE: liveKey, ...(c.nflLiveFrom ? { NFL_LIVE_FROM: c.nflLiveFrom } : {}) } : {}),
   });
   await waitFor('api', `http://127.0.0.1:${c.apiPort}/api/health`);
   const web = path.join(app.dir, 'apps', 'web', '.next', 'standalone', 'apps', 'web');

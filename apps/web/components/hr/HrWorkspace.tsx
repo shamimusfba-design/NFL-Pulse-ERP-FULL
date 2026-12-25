@@ -9,7 +9,7 @@ import '../management/management.css';
 import '../merch/merch.css';
 import { AMBER, Chart, RED } from '../reports/charts';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, useDeskPeriod } from '../yarnknit/shared';
 import DaySheet from './DaySheet';
 import HrBoard, { HINT, hours } from './HrBoard';
@@ -28,7 +28,7 @@ function Workspace() {
   const inPeriod = shown.days.filter((x) => x.date >= data.from && x.date <= data.to), all = sums(inPeriod), close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, changed = (t: string) => { show(t); load(); };
   const names = (key: 'buyer' | 'floor') => [...new Set([...data.days.filter((x) => key === 'buyer' || !filter.buyer || x.factory === filter.buyer).map((x) => (key === 'buyer' ? x.factory : x.department)), ...(key === 'buyer' ? data.records.map((x) => x.factoryCode) : data.records.flatMap((x) => x.findings.map((f) => f.department))), filter[key]])].filter(Boolean).sort();
   const select = (key: 'buyer' | 'floor', name: string, any: string) => { const l = names(key); return l.length < 2 && !filter[key] ? null : <FilterSelect aria-label={name} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v}>{v}</option>)}</FilterSelect>; };
-  const selects = <>{select('buyer', 'Factory', 'All factories')}{select('floor', 'Department', 'All departments')}</>, departments = names('floor'), openPoints = shown.points.filter((x) => !x.doneOn).length, dept = open?.kind === 'dept' ? shown.depts.find((x) => x.id === open.id) : null, onPaper = (p: Paper) => setOpen({ kind: 'paper', id: p.id });
+  const selects = <><FactorySelect value={filter.buyer} onPick={(buyer) => setFilter({ ...filter, buyer, floor: '' })} />{select('floor', 'Department', 'All departments')}</>, departments = names('floor'), openPoints = shown.points.filter((x) => !x.doneOn).length, dept = open?.kind === 'dept' ? shown.depts.find((x) => x.id === open.id) : null, onPaper = (p: Paper) => setOpen({ kind: 'paper', id: p.id });
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />

@@ -21,8 +21,9 @@ test('workflow opens steps in the factory order', () => {
   assert.deepEqual([w.CAD, w.IE, w.PP_SAMPLE], ['READY', 'READY', 'READY']); // all three start with the PO
   assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'CAD / IE work');
   w.CAD = 'DONE'; assert.deepEqual(recompute(w), ['FABRIC_SHEET']);
-  w.FABRIC_SHEET = 'SENT'; assert.deepEqual(recompute(w), []); // Planning cannot plan without the bulletin
-  w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD', 'TNA']); assert.equal(w.TNA, 'SENT'); assert.equal(stage(w), 'With Planning');
+  w.FABRIC_SHEET = 'SENT'; assert.deepEqual(recompute(w), []); // no T&A without the bulletin
+  w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD', 'TNA']); assert.equal(w.TNA, 'READY'); // merchandising makes it
+  w.TNA = 'SENT'; assert.equal(stage(w), 'With Planning');
   w.FABRIC_SHEET = 'DONE'; w.TNA = 'DONE'; assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'PP sample');
   w.PP_SAMPLE = 'DONE'; assert.deepEqual(recompute(w), ['FILE_HANDOVER']);
   w.FILE_HANDOVER = 'DONE'; assert.deepEqual(recompute(w), ['PRE_PRODUCTION']);

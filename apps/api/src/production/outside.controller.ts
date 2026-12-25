@@ -63,7 +63,7 @@ export class OutsideController {
     const pace = Object.fromEntries([...group(rows.filter((r) => r.process === receive && r.date > addDays(today, -14) && r.date <= today), (r) => partyKey(r.party))].flatMap(([k, l]) => { const days = new Set(l.filter((r) => r.qty > 0).map((r) => r.date)).size, qty = l.reduce((a, r) => a + r.qty, 0); return days >= 3 && qty > 0 ? [[k, Math.round(qty / days)]] : []; }));
     const roles = actorOf(req).roles;
     return {
-      kind, today, from: start, to: end, undecided: styles.filter((s) => !s.printEmbType && !needsOf(s).print && !needsOf(s).emb && !moved.has(s.id)).length, jobs, holding, pace, orders: orders.map((o) => { const h = heads.get(o.styleId)!; return { ...o, jobNo: h.jobNo, buyer: h.buyer, styleNo: h.styleNo, merchandiser: h.merchandiser, ccd: h.ccd, jobQty: h.orderQty }; }),
+      kind, today, from: start, to: end, undecided: styles.filter((s) => !s.printEmbType && !needsOf(s).print && !needsOf(s).emb && !moved.has(s.id)).length, jobs, holding, pace, orders: orders.map((o) => { const h = heads.get(o.styleId)!; return { ...o, jobNo: h.jobNo, buyer: h.buyer, styleNo: h.styleNo, merchandiser: h.merchandiser, ccd: h.ccd, factory: h.factory, jobQty: h.orderQty }; }),
       flow: rows.filter((r) => r.date >= start && r.date <= end && (r.qty || r.rejectQty)).map((r) => ({ styleId: r.styleId, color: r.color, partyKey: partyKey(r.party), party: names.get(partyKey(r.party)) || r.party || '', date: r.date, sent: r.process === send ? r.qty : 0, back: r.process === receive ? r.qty : 0, reject: r.process === receive ? r.rejectQty : 0 })),
       canSend: canAct(roles, PROCESS_ROLES[send]), canReceive: canAct(roles, PROCESS_ROLES[receive]), canOrder: canAct(roles, SUBCONTRACT_ROLES),
     };

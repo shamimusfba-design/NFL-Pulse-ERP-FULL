@@ -3,13 +3,17 @@
 import { inStockQty, type Movement, type TrimsItem, type TrimsJob } from './trims-store';
 import { roundQty } from './trims-workbook-parser';
 
-/** Stock that no ledger line explains: it came with the workbook, which does not say when it was received. */
+/** Stock that no ledger line explains: it came with the workbook. Its second lot is OPENING-2, and so on. */
 export const OPENING = 'OPENING';
 
+const isOpening = (id?: string) => id === OPENING || Boolean(id?.startsWith(`${OPENING}-`));
+
 export interface Lot {
+  /** 1 for the first lot of the item. */
+  no: number;
   /** The ledger line that brought the goods, or OPENING. */
   id: string;
-  /** YYYY-MM-DD; '' for goods from the workbook. */
+  /** YYYY-MM-DD; '' when the workbook does not say it. */
   day: string;
   type: Movement['type'] | typeof OPENING;
   /** Challan, or the job that gave the goods. */
@@ -24,17 +28,32 @@ export function movesOf(movements: Movement[], job: TrimsJob, item: TrimsItem): 
 }
 
 const sum = (list: { qty: number }[]) => roundQty(list.reduce((n, x) => n + x.qty, 0));
-const byDay = (a: Lot, b: Lot) => (a.id === OPENING ? -1 : b.id === OPENING ? 1 : a.day.localeCompare(b.day));
+
+/** The lots of the workbook stock. More receipts in the file than stock to explain were entered in the ERP as well. */
+function openingOf(item: TrimsItem, qty: number): { day: string; ref: string; received: number }[] {
+  const lots: { day: string; ref: string; received: number }[] = [];
+  for (const l of item.openingLots ?? []) {
+    const received = roundQty(Math.min(l.qty, qty));
+    if (received <= 0) break;
+    lots.push({ day: l.day ?? '', ref: l.ref ?? '', received });
+    qty = roundQty(qty - received);
+  }
+  if (qty > 0) lots.push({ day: '', ref: '', received: qty });
+  return lots;
+}
 
 /** Every receipt, oldest first. Goods that left without naming their receipt are counted from the oldest. */
 export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
   const stock = inStockQty(item);
-  const lots: Lot[] = [];
-  const add = (lot: Omit<Lot, 'left'>) => { lots.push({ ...lot, left: lot.received }); lots.sort(byDay); };
-  const opening = roundQty(stock - sum(moves));
-  if (opening > 0) add({ id: OPENING, day: '', type: OPENING, ref: '', received: opening });
+  const lots: (Lot & { at: string })[] = [];
+  /** A lot without a date stands after the lot that was written before it. */
+  const add = (lot: Omit<Lot, 'left' | 'no'>, at = lot.day) => { lots.push({ no: 0, ...lot, left: lot.received, at }); lots.sort((a, b) => a.at.localeCompare(b.at)); };
+  let at = '';
+  openingOf(item, roundQty(stock - sum(moves))).forEach((l, i) => add({ id: i ? `${OPENING}-${i + 1}` : OPENING, type: OPENING, ...l }, (at = l.day || at)));
+  // The lots of the workbook stock may be written anew after goods left, so they count together, the oldest first.
+  const from = (l: Lot, id?: string) => (isOpening(id) ? isOpening(l.id) : l.id === id);
   const take = (qty: number, id?: string) => {
-    for (const lot of [...lots.filter((l) => l.id === id), ...lots.filter((l) => l.id !== id)]) {
+    for (const lot of [...lots.filter((l) => from(l, id)), ...lots.filter((l) => !from(l, id))]) {
       const n = Math.min(lot.left, qty);
       lot.left = roundQty(lot.left - n);
       qty = roundQty(qty - n);
@@ -42,7 +61,7 @@ export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
   };
   /** Goods that came back go to the receipt they were taken from, else to the one used last. */
   const giveBack = (qty: number, id?: string) => {
-    for (const lot of [...lots.filter((l) => l.id === id), ...lots.filter((l) => l.id !== id).reverse()]) {
+    for (const lot of [...lots.filter((l) => from(l, id)).reverse(), ...lots.filter((l) => !from(l, id)).reverse()]) {
       const n = Math.min(roundQty(lot.received - lot.left), qty);
       lot.left = roundQty(lot.left + n);
       qty = roundQty(qty - n);
@@ -61,7 +80,41 @@ export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
     const rest = giveBack(gap);
     if (rest > 0) add({ id: OPENING, day: '', type: OPENING, ref: '', received: rest });
   }
-  return lots;
+  return lots.map(({ at: _at, ...l }, i) => ({ ...l, no: i + 1 }));
+}
+
+/** 1st lot, 2nd lot, 3rd lot. */
+export function lotName(no: number): string {
+  const end = no % 100 >= 11 && no % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][no % 10] ?? 'th';
+  return `${no}${end} lot`;
+}
+
+/** The lots of every item, by job and item. */
+export function lotsByItem(jobs: TrimsJob[], movements: Movement[]): Map<string, Lot[]> {
+  const moves = new Map<string, Movement[]>();
+  for (const m of movements) {
+    const key = m.itemId && m.jobId ? `${m.jobId}|${m.itemId}` : `${m.jobNo}|${m.itemName}|`;
+    const list = moves.get(key);
+    if (list) list.push(m); else moves.set(key, [m]);
+  }
+  return new Map(jobs.flatMap((j) => j.items.map((it): [string, Lot[]] => {
+    const own = moves.get(`${j.id}|${it.id}`) ?? [], early = moves.get(`${j.jobNo}|${it.itemName}|`) ?? [];
+    return [`${j.id}|${it.id}`, lotsOf(it, [...own, ...early])];
+  })));
+}
+
+/** Typed quantities by lot. */
+export type Typed = Record<string, string>;
+const typedOf = (typed: Typed, lot: Lot) => Number(typed[lot.id] || 0);
+
+/** First in, first out: a lot opens when everything of the older ones is taken. */
+export const isLocked = (lots: Lot[], typed: Typed, lot: Lot) => lots.slice(0, lots.indexOf(lot)).some((o) => typedOf(typed, o) < o.left);
+
+/** Writes the quantity of one lot. Taking less than all of it empties the newer ones. */
+export function typeLot(lots: Lot[], typed: Typed, lot: Lot, text: string): Typed {
+  const next: Typed = { ...typed, [lot.id]: text };
+  if (typedOf(next, lot) < lot.left) for (const newer of lots.slice(lots.indexOf(lot) + 1)) delete next[newer.id];
+  return next;
 }
 
 export interface LotQty { lotId: string; qty: number }
@@ -83,7 +136,10 @@ export interface LedgerLine { id: string; day: string; type: Lot['type']; ref: s
 /** The bin card: everything that came and went, oldest first, with the stock after each line. */
 export function ledgerOf(item: TrimsItem, moves: Movement[]): LedgerLine[] {
   let balance = roundQty(inStockQty(item) - sum(moves));
-  const lines: LedgerLine[] = balance !== 0 ? [{ id: OPENING, day: '', type: OPENING, ref: '', party: '', note: '', inQty: Math.max(0, balance), outQty: Math.max(0, -balance), balance }] : [];
+  const start = { type: OPENING, party: '', note: '' } as const;
+  let held = 0;
+  const lines: LedgerLine[] = balance < 0 ? [{ id: OPENING, day: '', ref: '', ...start, inQty: 0, outQty: -balance, balance }]
+    : openingOf(item, balance).map((l, i) => ({ id: i ? `${OPENING}-${i + 1}` : OPENING, day: l.day, ref: l.ref, ...start, inQty: l.received, outQty: 0, balance: (held = roundQty(held + l.received)) }));
   // Goods issued from two receipts on one gate pass are one line.
   for (const m of [...moves].reverse()) {
     balance = roundQty(balance + m.qty);

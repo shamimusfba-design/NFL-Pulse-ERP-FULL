@@ -1,10 +1,11 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
-import { deliveryState, isDate, orderedLine, OrderedSheet, sampleKeys, scheduleLines, STAGES } from './schedule.rules';
+import { deliveryState, isDate, orderedLine, OrderedSheet, sampleKeys, scheduleLines, STAGES, cleanTrack, trackProblem } from './schedule.rules';
 
 const ROLES = ['SAMPLE', 'MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -14,6 +15,7 @@ class LineDto {
   @IsOptional() @IsString() stage?: string; @IsOptional() @IsInt() @Min(0) @Max(1000000) sewnQty?: number; @IsOptional() @IsString() sewnOn?: string; @IsOptional() @IsInt() @Min(0) @Max(1000000) deliveredQty?: number; @IsOptional() @IsString() deliveredOn?: string;
   @IsOptional() @IsString() dueOn?: string; @IsOptional() @IsString() @MaxLength(80) delayReason?: string; @IsOptional() @IsString() @MaxLength(40) place?: string; @IsOptional() @IsString() @MaxLength(300) note?: string;
   @IsOptional() @IsInt() @Min(1) @Max(1000000) qty?: number; @IsOptional() @IsString() @MaxLength(80) merchandiser?: string;
+  /** days of the steps */ @IsOptional() @IsObject() track?: Record<string, string>;
   /** other lines of the same style that get the same status, dates and place */ @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) alsoIds?: string[];
 }
 class AddDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(50) lines!: any[]; }
@@ -47,7 +49,7 @@ export class SampleScheduleController {
   async add(@Req() req: any, @Body() b: AddDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Sample entry');
     if (b.lines.some((l) => !isDate(l?.dueOn))) throw new BadRequestException('Give the delivery date');
-    const { lines, errors } = scheduleLines(b.lines); if (errors.length) throw new BadRequestException(errors.slice(0, 5).join('. '));
+    const { lines, errors } = scheduleLines(b.lines, factoryToday()); if (errors.length) throw new BadRequestException(errors.slice(0, 5).join('. '));
     const month = String(b.lines[0].dueOn).slice(0, 7); if (b.lines.some((l) => String(l.dueOn).slice(0, 7) !== month)) throw new BadRequestException('All colours need a delivery date in the same month');
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`SampleSchedule ${month}`}))`;
@@ -63,7 +65,7 @@ export class SampleScheduleController {
   @Post('import')
   async load(@Req() req: any, @Body() b: ImportDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Sample schedule import');
-    const { lines, errors } = scheduleLines(b.rows);
+    const { lines, errors } = scheduleLines(b.rows, factoryToday());
     const had = new Map((await this.prisma.sampleScheduleLine.findMany({ where: { month: b.month }, select: { rowKey: true, editedAt: true } })).map((r) => [r.rowKey, r.editedAt]));
     const fresh = lines.filter((l) => !had.has(l.rowKey)), change = lines.filter((l) => had.has(l.rowKey) && !had.get(l.rowKey)), kept = lines.filter((l) => had.get(l.rowKey)).length;
     const result = { lines: lines.length, added: fresh.length, updated: change.length, kept, errors: errors.slice(0, 100) };
@@ -84,6 +86,7 @@ export class SampleScheduleController {
     if (b.stage !== undefined && !(STAGES as readonly string[]).includes(b.stage)) throw new BadRequestException('Select a status from the list');
     for (const k of ['sewnOn', 'deliveredOn', 'dueOn'] as const) if (b[k] && !isDate(b[k])) throw new BadRequestException('A date is not valid');
     const today = factoryToday(); for (const k of ['sewnOn', 'deliveredOn'] as const) if (b[k] && b[k]! > today) throw new BadRequestException('A sewn or delivered date cannot be in the future');
+    const wrong = b.track && trackProblem(b.track, today); if (wrong) throw new BadRequestException(wrong);
     return this.prisma.$transaction(async (tx) => {
       const lines = await tx.sampleScheduleLine.findMany({ where: { id: { in: [id, ...(b.alsoIds || [])] } } }), first = lines.find((l) => l.id === id); if (!first) throw new NotFoundException('Sample line not found');
       if (lines.some((l) => l.styleNo !== first.styleNo || l.month !== first.month)) throw new BadRequestException('Only lines of the same style can be changed together');
@@ -101,6 +104,7 @@ export class SampleScheduleController {
         for (const k of ['delayReason', 'place', 'note', 'merchandiser'] as const) if (b[k] !== undefined && (own || k !== 'note')) data[k] = b[k]!.trim() || null;
         if (b.dueOn !== undefined) data.dueOn = at(b.dueOn);
         if (b.stage !== undefined) data.stage = b.stage;
+        if (b.track) data.track = cleanTrack(b.track, today) ?? Prisma.DbNull;
         for (const [q, d] of [['sewnQty', 'sewnOn'], ['deliveredQty', 'deliveredOn']] as const) {
           if (!own && data[q] === undefined) continue; // this colour was not finished with the first one
           const total = data[q] ?? cur[q]; if (!total) { if (data[q] === 0) data[d] = null; continue; }

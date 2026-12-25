@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 export const here = path.dirname(fileURLToPath(import.meta.url));
 const at = (file) => path.join(here, file);
 const replaced = {
-  '@nestjs/common': at('nest.ts'), '@nestjs/config': at('nest.ts'), '@nestjs/jwt': at('nest.ts'), '@nestjs/platform-express': at('nest.ts'),
+  '@nestjs/common': at('nest.ts'), '@nestjs/core': at('nest.ts'), '@nestjs/config': at('nest.ts'), '@nestjs/jwt': at('nest.ts'), '@nestjs/platform-express': at('nest.ts'),
   '@prisma/client': at('prisma-client.ts'), crypto: at('node-shims.ts'), fs: at('node-shims.ts'), path: at('node-shims.ts'),
 };
 
@@ -58,6 +58,11 @@ export const bundle = (entry, outfile, extra = {}) => build({
       b.onResolve({ filter: /prisma\/demo-data$/ }, () => ({ path: path.join(here, '../apps/api/prisma/demo-data.ts') }));
       b.onLoad({ filter: /apps\/api\/prisma\/(seed|demo-data)\.ts$/ }, (a) => ({ loader: 'ts', contents: seeds[path.basename(a.path)](fs.readFileSync(a.path, 'utf8')) }));
       b.onResolve({ filter: /^pdf-parse$/ }, () => ({ path: at('pdf-parse.ts') }));
+      // pdf.js picks its files while it runs, which a bundle cannot follow; it needs no network and no zlib to read a text
+      b.onLoad({ filter: /pdf-parse\/lib\/pdf-parse\.js$/ }, (a) => ({ loader: 'js', contents: swap(fs.readFileSync(a.path, 'utf8'), [[/require\(`[^`]*`\)/, "require('./pdf.js/v1.10.100/build/pdf.js')"]]) }));
+      b.onLoad({ filter: /v1\.10\.100\/build\/pdf\.js$/ }, (a) => ({ loader: 'js', contents: swap(fs.readFileSync(a.path, 'utf8'), [
+        [/if \(typeof require\.ensure === 'undefined'\) \{\s*require\.ensure = require\('node-ensure'\);\s*\}/, ''], [/require\.ensure\(\[\], function \(\) \{/, '[0].forEach(function () {'], [/require\('(zlib|fs|http|https|url)'\)/g, '{}'],
+      ]) }));
     },
   }],
 });

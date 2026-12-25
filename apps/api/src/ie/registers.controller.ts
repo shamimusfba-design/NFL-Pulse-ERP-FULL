@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma.service';
 
 class SkillDto {
   @IsOptional() @IsString() id?: string;
+  @IsOptional() @IsIn(['NFL', 'NCL']) factoryCode?: string;
   @IsOptional() @IsString() @MaxLength(40) employeeId?: string;
   @IsString() @MaxLength(80) employeeName!: string;
   @IsOptional() @IsString() @MaxLength(40) floorCode?: string;
@@ -19,6 +20,7 @@ class SkillDto {
 }
 class DutyDto {
   @IsOptional() @IsString() id?: string;
+  @IsOptional() @IsIn(['NFL', 'NCL']) factoryCode?: string;
   @IsString() @MaxLength(40) floorCode!: string;
   @IsOptional() @IsString() @MaxLength(60) areaCode?: string;
   @IsOptional() @IsString() @MaxLength(40) lineCode?: string;
@@ -69,7 +71,7 @@ export class IeRegistersController {
   async saveSkill(@Body() dto: SkillDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['IE'], 'Skill matrix');
     must({ Name: dto.employeeName, Operation: dto.operation });
-    const data = { employeeId: clean(dto.employeeId), employeeName: dto.employeeName.trim(), floorCode: clean(dto.floorCode), lineCode: clean(dto.lineCode), operation: dto.operation.trim(), machineType: clean(dto.machineType), skillLevel: dto.skillLevel, proficiencyPct: dto.proficiencyPct ?? null, remarks: clean(dto.remarks) };
+    const data = { employeeId: clean(dto.employeeId), employeeName: dto.employeeName.trim(), factoryCode: dto.factoryCode, floorCode: clean(dto.floorCode), lineCode: clean(dto.lineCode), operation: dto.operation.trim(), machineType: clean(dto.machineType), skillLevel: dto.skillLevel, proficiencyPct: dto.proficiencyPct ?? null, remarks: clean(dto.remarks) };
     const same = await this.prisma.ieSkillMatrix.findFirst({ where: { active: true, NOT: dto.id ? { id: dto.id } : undefined, operation: { equals: data.operation, mode: 'insensitive' }, ...(data.employeeId ? { employeeId: data.employeeId } : { employeeId: null, employeeName: { equals: data.employeeName, mode: 'insensitive' } }) } });
     if (same) throw new BadRequestException(`${data.employeeName} already has the operation ${data.operation}. Change that row`);
     return dto.id ? this.prisma.ieSkillMatrix.update({ where: { id: dto.id }, data }) : this.prisma.ieSkillMatrix.create({ data });
@@ -83,7 +85,7 @@ export class IeRegistersController {
   async saveDuty(@Body() dto: DutyDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['IE'], 'Responsible people');
     must({ Floor: dto.floorCode, Department: dto.department, Role: dto.role, Person: dto.personName });
-    const from = day(dto.effectiveFrom), data = { floorCode: dto.floorCode.trim(), areaCode: clean(dto.areaCode), lineCode: clean(dto.lineCode), department: dto.department.trim(), role: dto.role.trim(), personName: dto.personName.trim(), effectiveFrom: from, source: 'IE' };
+    const from = day(dto.effectiveFrom), data = { factoryCode: dto.factoryCode, floorCode: dto.floorCode.trim(), areaCode: clean(dto.areaCode), lineCode: clean(dto.lineCode), department: dto.department.trim(), role: dto.role.trim(), personName: dto.personName.trim(), effectiveFrom: from, source: 'IE' };
     return this.prisma.$transaction(async (tx) => {
       const old = dto.id ? await tx.responsibleAssignment.findUnique({ where: { id: dto.id } }) : null;
       if (dto.id && !old) throw new BadRequestException('This row does not exist any more');

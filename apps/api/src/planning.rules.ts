@@ -1,3 +1,5 @@
+import { FLOW, flowTitle } from './tasks/flow.rules';
+
 export const TA_DATE_FIELDS = [
   'orderConfirmDate', 'yarnInhouseDate', 'ppSampleApprovalDate',
   'yarnDyeingStart', 'yarnDyeingEnd', 'knittingStart', 'knittingEnd',
@@ -484,47 +486,16 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
  * Gap 10: Builds downstream section tasks to create automatically when a T&A is approved.
  */
 export function buildSectionTasksForApprovedTa(order: { id: string; jobNo: string }, style: { id: string; styleNo: string }, plan: Record<string, any>) {
-  const jobLabel = `${order.jobNo} (${style.styleNo})`;
-  const candidates: Array<{ module: string; role: string; title: string; dateField: string }> = [
-    { module: 'KNITTING', role: 'KNITTING', title: `Complete Knitting for ${jobLabel}`, dateField: 'knittingEnd' },
-    { module: 'DYEING', role: 'DYEING', title: `Complete Dyeing & Finishing for ${jobLabel}`, dateField: 'dyeingFinishingEnd' },
-    { module: 'STORE', role: 'TRIMS_STORE', title: `Ensure Trims In-house for ${jobLabel}`, dateField: 'trimsInhouseDate' },
-    { module: 'MERCHANDISING', role: 'MERCH_BULK', title: `Complete File Handover & PP Readiness for ${jobLabel}`, dateField: 'fileHandoverDate' },
-    { module: 'CUTTING', role: 'CUTTING', title: `Complete Test Cutting / Size Set for ${jobLabel}`, dateField: 'testCuttingDate' },
-    { module: 'CUTTING', role: 'CUTTING', title: `Start & Complete Bulk Cutting for ${jobLabel}`, dateField: 'cuttingEnd' },
-    { module: 'PRINTING', role: 'PRINTING', title: `Complete Printing for ${jobLabel}`, dateField: 'printingEnd' },
-    { module: 'EMBROIDERY', role: 'EMBROIDERY', title: `Complete Embroidery for ${jobLabel}`, dateField: 'embroideryEnd' },
-    { module: 'SEWING', role: 'SEWING', title: `Start Sewing Line Loading for ${jobLabel}`, dateField: 'sewingStartDate' },
-    { module: 'FINISHING', role: 'FINISHING', title: `Complete Packing & Final Inspection for ${jobLabel}`, dateField: 'finalInspection' },
-  ];
-
-  const tasks: Array<{
-    title: string;
-    module: string;
-    ownerRoleCode: string;
-    orderId: string;
-    entityType: string;
-    entityId: string;
-    dueDate: Date;
-    priority: 'HIGH' | 'NORMAL';
-  }> = [];
-
-  for (const item of candidates) {
-    const rawDate = plan[item.dateField];
-    if (!rawDate) continue;
-    const due = new Date(rawDate);
-    if (Number.isNaN(due.getTime())) continue;
-    tasks.push({
-      title: item.title,
-      module: item.module,
-      ownerRoleCode: item.role,
-      orderId: order.id,
-      entityType: 'STYLE',
-      entityId: style.id,
-      dueDate: due,
-      priority: ['sewingStartDate', 'testCuttingDate', 'trimsInhouseDate', 'fileHandoverDate'].includes(item.dateField) ? 'HIGH' : 'NORMAL',
-    });
+  const label = `${order.jobNo} (${style.styleNo})`, day = (v: unknown) => { const d = v ? new Date(v as string) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+  const made = (title: string, module: string, ownerRoleCode: string, dueDate: Date, flowKey: string | null, high: boolean) => ({ title, module, ownerRoleCode, orderId: order.id, entityType: 'STYLE', entityId: style.id, dueDate, flowKey, priority: (high ? 'HIGH' : 'NORMAL') as 'HIGH' | 'NORMAL' });
+  const tasks: ReturnType<typeof made>[] = [];
+  for (const s of FLOW.filter((x) => !x.onArrival)) {
+    const due = s.due.map((k) => day(plan[k])).find(Boolean);
+    if (due) tasks.push(made(flowTitle(s, order.jobNo, style.styleNo), s.module, s.role, due, s.key, ['trims', 'input'].includes(s.key)));
   }
+  const file = day(plan.fileHandoverDate), test = day(plan.testCuttingDate);
+  if (file) tasks.push(made(`Complete File Handover & PP Readiness for ${label}`, 'MERCHANDISING', 'MERCH_BULK', file, null, true));
+  if (test) tasks.push(made(`Complete Test Cutting / Size Set for ${label}`, 'CUTTING', 'CUTTING', test, null, true));
   return tasks;
 }
 

@@ -1,7 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buyerKey } from './sample.rules';
-import { canAct, defaultSteps, recompute, Step, StepMap, STEPS, STEP_TASK_ROLE, STEP_TASK_TITLE } from './merch.rules';
+import { APPROVAL_TITLE, canAct, defaultSteps, OLD_TNA_TITLE, recompute, RELEASE_TITLE, Step, StepMap, STEPS, STEP_TASK_ROLE, STEP_TASK_TITLE } from './merch.rules';
 
 export type Actor = { id: string; name?: string; roles: string[] };
 export type Tx = Prisma.TransactionClient;
@@ -25,7 +25,7 @@ export async function audit(tx: Tx, a: Actor, action: string, entityType: string
 
 export const STYLE_INCLUDE = {
   order: { include: { buyer: true } },
-  purchaseOrders: { include: { breakdowns: true }, orderBy: { ccd: 'asc' as const } },
+  purchaseOrders: { include: { breakdowns: true, deliveries: { orderBy: { lineNo: 'asc' as const } } }, orderBy: { ccd: 'asc' as const } },
   breakdowns: true,
   merchSteps: true,
   labDips: true,
@@ -47,13 +47,20 @@ export function stepDataOf(rows: Array<{ step: string; data: any }>, step: Step)
   return (rows.find((r) => r.step === step)?.data as any) || {};
 }
 
-const taskTitle = (step: Step, jobNo: string, styleNo: string) => `${STEP_TASK_TITLE[step]}: ${jobNo} / ${styleNo}`;
+type TaskStyle = { id: string; styleNo: string; orderId: string; order: { jobNo: string; merchandiserId?: string | null } };
+const OPEN_TASK = { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as ('PENDING' | 'IN_PROGRESS' | 'BLOCKED')[] };
+/** A task of the order workflow. Merchandising work goes to the merchandiser of the job. */
+export const openTask = (tx: Tx, s: TaskStyle, title: string, role: string) => tx.task.create({ data: { title: `${title}: ${s.order.jobNo} / ${s.styleNo}`, module: role === 'PLANNING' ? 'PLANNING' : 'MERCH', entityType: 'STYLE', entityId: s.id, orderId: s.orderId, ownerRoleCode: role, ownerUserId: role === 'MERCH_BULK' ? s.order.merchandiserId || null : null } });
+/** Closes the open tasks of a style by the start of their title. */
+export async function closeTasks(tx: Tx, styleId: string, titles: (string | undefined)[], status: 'COMPLETED' | 'CANCELLED' = 'COMPLETED') {
+  for (const t of titles) if (t) await tx.task.updateMany({ where: { module: { in: ['MERCH', 'PLANNING'] }, entityId: styleId, title: { startsWith: `${t}:` }, status: OPEN_TASK }, data: { status, completedAt: new Date(), blockedReason: null } });
+}
 
 /**
  * Saves one step's status (and data), opens the next steps by the workflow rules,
  * creates tasks for opened steps and completes the finished step's task. All inside the caller's transaction.
  */
-export async function changeStep(tx: Tx, a: Actor, style: { id: string; styleNo: string; orderId: string; order: { jobNo: string } }, step: Step, status: string, data?: unknown) {
+export async function changeStep(tx: Tx, a: Actor, style: TaskStyle, step: Step, status: string, data?: unknown) {
   const rows = await tx.merchStep.findMany({ where: { styleId: style.id } });
   const before = stepMapOf(rows);
   const map = { ...before, [step]: status } as StepMap;
@@ -68,11 +75,14 @@ export async function changeStep(tx: Tx, a: Actor, style: { id: string; styleNo:
   for (const s of opened) {
     await tx.merchStep.upsert({ where: { styleId_step: { styleId: style.id, step: s } }, update: { status: map[s] }, create: { styleId: style.id, step: s, status: map[s] } });
     const role = STEP_TASK_ROLE[s];
-    if (role) await tx.task.create({ data: { title: taskTitle(s, style.order.jobNo, style.styleNo), module: 'MERCH', entityType: 'STYLE', entityId: style.id, orderId: style.orderId, ownerRoleCode: role } });
+    if (role) await openTask(tx, style, STEP_TASK_TITLE[s]!, role);
   }
-  if (status === 'DONE') {
-    await tx.task.updateMany({ where: { module: 'MERCH', entityId: style.id, title: { startsWith: `${STEP_TASK_TITLE[step]}:` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
-  }
+  const approval = APPROVAL_TITLE[step];
+  if (status === 'DONE') await closeTasks(tx, style.id, [STEP_TASK_TITLE[step], approval, step === 'TNA' ? OLD_TNA_TITLE : undefined]);
+  // Sent to Planning: merchandising is done with it and Planning has it to approve. Sent back: the other way round.
+  if (approval && status === 'SENT' && before[step] !== 'SENT') { await closeTasks(tx, style.id, [STEP_TASK_TITLE[step]]); await openTask(tx, style, approval, 'PLANNING'); }
+  if (approval && status === 'READY' && before[step] === 'SENT') await closeTasks(tx, style.id, [approval, step === 'TNA' ? OLD_TNA_TITLE : undefined], 'CANCELLED');
+  if (approval && status === 'DONE' && before[step] !== 'DONE' && map.FABRIC_SHEET === 'DONE' && map.TNA === 'DONE') await openTask(tx, style, RELEASE_TITLE, 'PLANNING');
   await audit(tx, a, `MERCH_STEP_${step}_${status}`, 'STYLE', style.id, { status: before[step] }, { status, data: nextData, opened });
   return { steps: map, opened };
 }
@@ -106,7 +116,7 @@ export async function ensureWorkflow(tx: Tx, a: Actor, style: WorkflowStyle, fro
   await attachSampleStyle(tx, a, style);
   for (const s of (fromOrder ? ['PP_SAMPLE'] : ['CAD', 'IE', 'PP_SAMPLE']) as Step[]) {
     const exists = await tx.task.findFirst({ where: { module: 'MERCH', entityId: style.id, title: { startsWith: `${STEP_TASK_TITLE[s]}:` } } });
-    if (!exists) await tx.task.create({ data: { title: taskTitle(s, style.order.jobNo, style.styleNo), module: 'MERCH', entityType: 'STYLE', entityId: style.id, orderId: style.orderId, ownerRoleCode: STEP_TASK_ROLE[s]! } });
+    if (!exists) await openTask(tx, style, STEP_TASK_TITLE[s]!, STEP_TASK_ROLE[s]!);
   }
   await audit(tx, a, 'MERCH_WORKFLOW_OPENED', 'STYLE', style.id, null, map);
   return true;

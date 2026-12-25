@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
@@ -27,6 +27,26 @@ class BreakdownDto {
   @IsOptional() @IsString() @MaxLength(20) ean?: string;
   @IsInt() @Min(0) qty!: number;
 }
+class CellDto {
+  @IsString() @MaxLength(80) color!: string;
+  @IsString() @MaxLength(20) size!: string;
+  @IsInt() @Min(0) qty!: number;
+}
+class DeliveryDto {
+  @IsOptional() @IsInt() lineNo?: number;
+  @IsString() @MaxLength(120) destination!: string;
+  @IsInt() @Min(1) qty!: number;
+  @IsOptional() @IsDateString() ccd?: string;
+  @IsOptional() @IsDateString() cancelDate?: string;
+  @IsOptional() @IsString() @MaxLength(80) port?: string;
+  @IsOptional() @IsString() @MaxLength(40) transport?: string;
+  @IsOptional() @IsString() @MaxLength(80) terms?: string;
+  @IsOptional() @IsString() @MaxLength(160) pack?: string;
+  @IsOptional() @IsBoolean() polybag?: boolean;
+  @IsOptional() @IsInt() @Min(0) boxes?: number;
+  @IsOptional() @IsInt() @Min(0) perBox?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => CellDto) cells?: CellDto[];
+}
 class PoDto {
   @IsOptional() @IsString() id?: string;
   @IsString() @MaxLength(80) poNumber!: string;
@@ -39,6 +59,7 @@ class PoDto {
   @IsOptional() @IsString() @MaxLength(120) market?: string;
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => BreakdownDto) breakdowns?: BreakdownDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => DeliveryDto) deliveries?: DeliveryDto[];
 }
 class StyleDto {
   @IsString() @MaxLength(80) styleNo!: string;
@@ -273,6 +294,9 @@ export class OrdersController {
         const own = old.shipmentDate && day(old.shipmentDate) !== old.ccd;
         await tx.purchaseOrder.update({ where: { id: old.id }, data: { ...data, ...(own ? {} : { shipmentDate: data.ccd }) } });
         if (old.breakdowns.length && old.breakdowns.reduce((n, b) => n + b.qty, 0) !== p.totalQty) await tx.purchaseOrderBreakdown.deleteMany({ where: { purchaseOrderId: old.id } });
+        // The destinations of the buyer's sheet: another quantity makes their split wrong; a new CCD moves those that had the old one.
+        if (old.totalQty !== p.totalQty) await tx.purchaseOrderDelivery.deleteMany({ where: { purchaseOrderId: old.id } });
+        else if (old.ccd && old.ccd !== p.ccd) await tx.purchaseOrderDelivery.updateMany({ where: { purchaseOrderId: old.id, ccd: new Date(old.ccd) }, data: { ccd: data.ccd } });
       }
       const meta = (style.sourceMetadata || {}) as Record<string, any>, history = [...(Array.isArray(meta.poHistory) ? meta.poHistory : []), { at: new Date().toISOString(), by: a.name || null, reason, changes }];
       await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...meta, poHistory: history }) } });

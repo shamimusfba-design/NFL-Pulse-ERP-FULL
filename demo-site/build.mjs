@@ -40,6 +40,7 @@ const put = (name, data) => {
   return `/${file}`;
 };
 const browser = { format: 'iife', platform: 'browser' };
+await bundle('pdf.ts', at('dist/pdf.js'), browser);
 await bundle('heavy.ts', at('dist/server.js'), { ...browser, define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis', 'import.meta.url': '"https://demo.invalid/"' } });
 // What a click on a menu entry needs of the next page. Next.js asks a server for it; here sw.ts hands out these files.
 // They sit under /_next/static, which the browser keeps, in a folder of this build.
@@ -61,6 +62,7 @@ const DEMO = {
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),
   sample: put('sample.bin', sample),
+  pdf: put('pdf.js', fs.readFileSync(at('dist/pdf.js'))),
   server: put('server.js', fs.readFileSync(at('dist/server.js'))),
   users,
 };

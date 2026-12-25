@@ -39,8 +39,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
   ] },
   { id: 'planning', name: 'Planning', sections: [
-    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
+    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
       { name: 'Planning Board', href: '/modules/central-planning' },
+      { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
+      { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
       { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
@@ -84,13 +86,20 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
   ] },
   { id: 'quality', name: 'Quality & Engineering', sections: [
-    { id: 'quality', name: 'Garments Quality', href: '/quality', match: ['/modules/garment-quality', '/modules/quality-history'], pages: [
+    { id: 'floor-entry', name: 'Floor Entry', href: '/modules/floor-entry' },
+    { id: 'quality', name: 'Garments Quality', href: '/quality', match: ['/modules/garment-quality', '/modules/quality-history', '/modules/quality-reports', '/modules/quality-360'], pages: [
       { name: 'Quality Checks', href: '/quality' },
-      { name: 'Quality History', href: '/modules/quality-history' },
+      { name: 'Quality 360', href: '/modules/quality-360' },
+      { name: 'Quality Reports', href: '/modules/quality-reports' },
     ] },
-    { id: 'ie', name: 'Industrial & Production Engineering', short: 'Industrial Engineering', href: '/modules/ie-overview', match: ['/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'], pages: [
+    { id: 'ie', name: 'Industrial & Production Engineering', short: 'Industrial Engineering', href: '/modules/ie-overview', match: ['/modules/kpi-board', '/modules/ie-bulletin', '/modules/ie-bulletin-prep', '/modules/ie-smv-bank', '/modules/ie-plan', '/modules/ie-cm', '/modules/ie-daily-target', '/modules/ie-mis-import', '/modules/ie-npt', '/modules/ie-qco', '/modules/ie-line-performance', '/modules/ie-responsibility', '/modules/ie-skill-matrix', '/modules/ie-production-checkpoints', '/modules/ie-readiness', '/modules/kaizen', '/modules/ie-reports'], pages: [
       { name: 'Lines & Targets', href: '/modules/ie-overview' },
+      { name: 'IE Reports', href: '/modules/ie-reports' },
+      { name: 'Bulletin Preparation', href: '/modules/ie-bulletin-prep' },
       { name: 'Bulletin', href: '/modules/ie-bulletin' },
+      { name: 'SMV Data Bank', href: '/modules/ie-smv-bank' },
+      { name: 'Line & Machine Plan', href: '/modules/ie-plan' },
+      { name: 'SMV & CM', href: '/modules/ie-cm' },
       { name: 'Skill Matrix', href: '/modules/ie-skill-matrix' },
       { name: 'Responsible People', href: '/modules/ie-responsibility' },
       { name: 'Kaizen', href: '/modules/kaizen' },
@@ -108,6 +117,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'hr-compliance', name: 'HR Admin & Compliance', short: 'HR & Compliance', href: '/modules/hr-admin-compliance' },
     { id: 'forms-print', name: 'Forms & Print', href: '/modules/forms-print' },
     { id: 'data-import', name: 'Excel Import', href: '/modules/data-import', match: ['/data-entry'] },
+    { id: 'nfl-live-data', name: 'NFL Live Data', href: '/modules/nfl-live-data' },
     { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Masters', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
       { name: 'Users', href: '/modules/admin-access' },
       { name: 'Masters', href: '/modules/masters' },
@@ -132,10 +142,10 @@ const ROLE_SECTIONS: Record<string, string[]> = {
   MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'trims'], MERCH_BOTH: ['merchandising', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'sample-room', 'trims'],
   SAMPLE: ['sample-room'], CAD: ['cad'], PLANNING: ['central-planning'],
   YARN_MANAGEMENT: ['yarn-knitting'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing'],
-  KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['yarn-knitting', 'fabric-quality'],
-  GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['fabric-quality', 'dyeing'],
+  KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['floor-entry', 'yarn-knitting', 'fabric-quality'],
+  GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],
   FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
-  SEWING: ['sewing'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality'], IE: ['ie'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it'],
+  SEWING: ['sewing', 'floor-entry'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality', 'floor-entry'], CUTTING_QC: ['floor-entry', 'quality'], PRINT_QC: ['floor-entry', 'quality'], SEWING_QC: ['floor-entry', 'quality'], FINISHING_QC: ['floor-entry', 'quality'], IE: ['ie', 'floor-entry'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it', 'floor-entry'],
 };
 const SEES_USERS = ['ADMIN', 'MANAGEMENT', 'PLANNING', 'IE', 'MERCH_HEAD'];
 

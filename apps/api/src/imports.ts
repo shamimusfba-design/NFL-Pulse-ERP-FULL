@@ -9,6 +9,9 @@ import { PlanningController } from './planning';
 import { largestShare, sewingDays } from './planning.curve';
 import { addWorkingDays, firstCcd } from './planning.rules';
 import { cleanBuyer } from './master-cleaner';
+import { closeIeWork, isReleased } from './ie/bulletin.release';
+import { importLibrary, takeBackLibrary } from './ie/library';
+import { targetPerHour } from './ie/floor.rules';
 import { actorOf, audit } from './merch/merch.common';
 import { canAct } from './merch/merch.rules';
 
@@ -147,17 +150,28 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
     sectionData.finishedFabricStore={...(sectionData.finishedFabricStore||{}),requiredKg:n.totalRequiredKg,receivedKg:n.finishingReceiveQtyKg??n.totalDyeingKg,deliveredKg:n.totalDeliveryKg,balanceKg:n.totalBalanceKg,balancePct:n.balancePct,bodyDeliveredKg:n.bodyDeliveredKg,lRibDeliveredKg:n.lRibDeliveredKg,sJerseyDeliveredKg:n.sJerseyDeliveredKg,status:Number(n.totalDeliveryKg||0)>0?'DELIVERED':'IN_STORE'};
     sm.fabricProfile={...(sm.fabricProfile||{}),additionalProcess:n.additionalProcess,gsm:n.gsm,widthDia:n.widthDia,color:n.color,fabricDescription:n.fabricDescription,brand:n.brand,merchandiser:n.merchandiser,slotNo:n.slotNo};
   }
-  if(sourceType==='IE_BULLETIN'){
+  if(sourceType==='IE_BULLETIN'&&n.planRow){
+    // The summary fills the line plan only where Planning has not made one; a newer summary replaces an older one.
+    const g=sm.ganttPlan||{};if(!g.locked&&(!g.startDate||(g.fromSummary&&g.status!=='APPROVED')))sm.ganttPlan={...linePlanOf(g,n,line),fromSummary:true};
+    if(n.presentStatus)sm.merchandisingFollowUp={...(sm.merchandisingFollowUp||{}),presentStatus:n.presentStatus};
+    n={...n,dailyTarget:sm.ganttPlan?.dailyTarget||null,workingHours:sm.ganttPlan?.workingHours||null};
+  }
+  // A job without an SMV has no bulletin yet, and a bulletin with its processes says more than a line of the summary.
+  if(sourceType==='IE_BULLETIN'&&(n.smv||!n.planRow)&&!(n.planRow&&sm.ieBulletin?.operations?.length)){
     const previous=sm.ieBulletin||{};
     const operator=n.operator??previous.operator??null, helper=n.helper??previous.helper??null, finishingManpower=n.finishingManpower??previous.finishingManpower??null;
     const calculatedManpower=(Number(operator||0)+Number(helper||0)+Number(finishingManpower||0))||null;
     const manpower=n.manpower??calculatedManpower??previous.manpower??null;
     const machineRequirements=Array.isArray(n.machineRequirements)&&n.machineRequirements.length?n.machineRequirements:(previous.machineRequirements||[]);
-    const revision=Number(n.revision??previous.revision??1)||1;
+    // The operation bulletin has no revision number: one that comes again for a released job is the next revision.
+    const sheet=Array.isArray(n.operations)&&n.operations.length>0,last=Number(previous.releasedRevision||previous.revision||1)||1;
+    const revision=sheet?(isReleased(previous.status)&&Number(previous.smv)>0&&previous.sourceBatchId!==n.__batchId?last+1:last):Number(n.revision??previous.revision??1)||1;
     const now=new Date().toISOString();
-    sm.ieBulletin={...previous,status:'RELEASED',smv:n.smv??previous.smv,machineQty:n.machineQty??previous.machineQty,dailyTarget:n.dailyTarget??previous.dailyTarget,operator,helper,finishingManpower,manpower,achievableEfficiency:n.efficiencyPct??previous.achievableEfficiency,achievableEfficiencyPct:n.efficiencyPct??previous.achievableEfficiencyPct,machineRequirements,bulletinDate:n.bulletinDate??previous.bulletinDate??now,revision,releasedRevision:revision,releaseDate:now,releasedAt:now,sourceFileName:n.__sourceFileName||previous.sourceFileName||null,sourceBatchId:n.__batchId||previous.sourceBatchId||null,dataSource:'IE_BULLETIN_IMPORT',cuttingSmv:n.cuttingSmv??previous.cuttingSmv,costingSmv:n.costingSmv??previous.costingSmv,cmPerDozen:n.cmPerDozen??previous.cmPerDozen,costDevPerPcs:n.costDevPerPcs??previous.costDevPerPcs,remarks:n.remarks||previous.remarks,merchandiser:n.merchandiser||previous.merchandiser};
+    if(sheet){const hours=Number(previous.workingHours)||8,perHour=targetPerHour(n.smv,manpower,n.efficiencyPct??previous.achievableEfficiencyPct??0);n={...n,workingHours:hours,targetPerHour:perHour,dailyTarget:Math.floor(perHour*hours)||null}}
+    sm.ieBulletin={...previous,status:'RELEASED',smv:n.smv??previous.smv,machineQty:n.machineQty??previous.machineQty,dailyTarget:n.dailyTarget??previous.dailyTarget,operator,helper,finishingManpower,manpower,achievableEfficiency:n.efficiencyPct??previous.achievableEfficiency,achievableEfficiencyPct:n.efficiencyPct??previous.achievableEfficiencyPct,machineRequirements,bulletinDate:n.bulletinDate??previous.bulletinDate??now,revision,releasedRevision:revision,releaseDate:now,releasedAt:now,sourceFileName:n.__sourceFileName||previous.sourceFileName||null,sourceBatchId:n.__batchId||previous.sourceBatchId||null,dataSource:'IE_BULLETIN_IMPORT',...(n.operations?.length?{garment:n.item||previous.garment||'',preparedBy:n.preparedBy||'',itemGroup:'',subItem:''}:{}),cuttingSmv:n.cuttingSmv??previous.cuttingSmv,costingSmv:n.costingSmv??previous.costingSmv,cmPerDozen:n.cmPerDozen??previous.cmPerDozen,costDevPerPcs:n.costDevPerPcs??previous.costDevPerPcs,remarks:n.remarks||previous.remarks,merchandiser:n.merchandiser||previous.merchandiser,...(n.planRow?{targetPerHour:n.targetPerHour??previous.targetPerHour,workingHours:n.workingHours??previous.workingHours}:{}),...(sheet?{operations:n.operations,operationSmvTotal:n.smv,workingHours:n.workingHours,targetPerHour:n.targetPerHour,changeoverMinutes:n.changeoverMinutes??null,fabricDescription:n.fabricDescription||'',bulletinLine:n.bulletinLine||'',totalManpower:manpower}:{})};
     sm.sectionData={...(sm.sectionData||{}),ie:{...(sm.sectionData?.ie||{}),smv:sm.ieBulletin.smv,machineQty:sm.ieBulletin.machineQty,manpower:sm.ieBulletin.manpower,operator,helper,finishingManpower,dailyTarget:sm.ieBulletin.dailyTarget,efficiencyPct:sm.ieBulletin.achievableEfficiencyPct,machineRequirements,bulletinStatus:'RELEASED',revision}};
-    if(line){sm.ganttPlan={...(sm.ganttPlan||{}),lineId:line.id,lineCode:line.name||line.code,factoryCode:line.floor.section.factory.code,floorCode:line.floor.code,startDate:n.sewingStartDate||sm.ganttPlan?.startDate,machineQty:n.machineQty??sm.ganttPlan?.machineQty,smv:n.smv??sm.ganttPlan?.smv,manpower:manpower??sm.ganttPlan?.manpower,dailyTarget:n.dailyTarget??sm.ganttPlan?.dailyTarget,ieStatus:'RELEASED',ieRevision:revision,machineRequirements,status:sm.ganttPlan?.status||'DRAFT',lineAssignments:n.lineAssignments||[n.line]};}
+    if(n.planRow)sm.ganttPlan={...sm.ganttPlan,ieStatus:'RELEASED',ieRevision:revision,machineRequirements};
+    else if(line){sm.ganttPlan={...(sm.ganttPlan||{}),lineId:line.id,lineCode:line.name||line.code,factoryCode:line.floor.section.factory.code,floorCode:line.floor.code,startDate:n.sewingStartDate||sm.ganttPlan?.startDate,machineQty:n.machineQty??sm.ganttPlan?.machineQty,smv:n.smv??sm.ganttPlan?.smv,manpower:manpower??sm.ganttPlan?.manpower,dailyTarget:n.dailyTarget??sm.ganttPlan?.dailyTarget,ieStatus:'RELEASED',ieRevision:revision,machineRequirements,status:sm.ganttPlan?.status||'DRAFT',lineAssignments:n.lineAssignments||[n.line]};}
     else {sm.ganttPlan={...(sm.ganttPlan||{}),machineQty:n.machineQty??sm.ganttPlan?.machineQty,smv:n.smv??sm.ganttPlan?.smv,manpower:manpower??sm.ganttPlan?.manpower,dailyTarget:n.dailyTarget??sm.ganttPlan?.dailyTarget,ieStatus:'RELEASED',ieRevision:revision,machineRequirements};}
   }
   if(sourceType==='SEWING_LINE_PLAN'){
@@ -169,11 +183,17 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
   return sm;
 }
 
+const plainStyle=(v:unknown)=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
 async function upsertDomain(prisma:Db,run:Run,sourceType:ReportType,n:any){
-  const jobNo=text(n.jobNo), styleNo=text(n.styleNo)||'UNSPECIFIED'; if(!jobNo)return null;
+  const jobNo=text(n.jobNo); let styleNo=text(n.styleNo)||'UNSPECIFIED'; if(!jobNo||typeof n.standard==='string')return null;
+  // An operation bulletin belongs to a job that merchandising already has: it brings no quantity, buyer or item of its own there.
+  const sheet=sourceType==='IE_BULLETIN'&&Array.isArray(n.operations)&&n.operations.length>0;
+  // The IE bulletin summary says where and when a job is sewn, the same as the line plan sheet.
+  const planned=sourceType==='SEWING_LINE_PLAN'||!!n.planRow,known=sheet||planned;
+  if(sheet&&!await prisma.order.findUnique({where:{jobNo},select:{id:true}}))return null; // a job that is not in the ERP: its bulletin goes to the library only
   const {batchId}=run,buyer=await once(run,`buyer ${text(n.buyer)}`,()=>ensureBuyer(prisma,n.buyer)); const fi=floorIdentity(n); const factory=await once(run,`factory ${fi.factory}`,()=>ensureFactory(prisma,fi.factory,fi.factory==='NCL'?'Northern Clothing Limited':'Northern Fashions Limited'));
-  const lineValues=Array.isArray(n.lineAssignments)&&n.lineAssignments.length?n.lineAssignments:(text(n.line)?[text(n.line)]:[]); const importedLines:any[]=[]; for(const lv of lineValues){const createdLine=await once(run,`line ${fi.factory} ${fi.floorCode} ${lv}`,()=>ensureLine(prisma,{...n,line:lv}));if(createdLine){importedLines.push(createdLine);if(safeInt(n.machineQty)&&sourceType!=='SEWING_LINE_PLAN')await once(run,`machines ${createdLine.id}`,()=>setMachineCount(prisma,createdLine,n.machineQty))}} const line=importedLines[0]||null;
-  if(sourceType==='SEWING_LINE_PLAN'){
+  const lineValues=Array.isArray(n.lineAssignments)&&n.lineAssignments.length?n.lineAssignments:(text(n.line)?[text(n.line)]:[]); const importedLines:any[]=[]; for(const lv of lineValues){const createdLine=await once(run,`line ${fi.factory} ${fi.floorCode} ${lv}`,()=>ensureLine(prisma,{...n,line:lv}));if(createdLine){importedLines.push(createdLine);if(safeInt(n.machineQty)&&!planned)await once(run,`machines ${createdLine.id}`,()=>setMachineCount(prisma,createdLine,n.machineQty))}} const line=importedLines[0]||null;
+  if(planned){
     for(const x of n.lineParts||[]){const l=await once(run,`line ${text(x.line)}`,()=>ensureLine(prisma,{...n,floor:'',line:x.line}));if(l){Object.assign(x,{lineId:l.id,line:l.name||l.code,factoryCode:l.floor.section.factory.code,floorCode:l.floor.code});run.machines.set(l.id,Math.max(run.machines.get(l.id)||0,safeInt(x.machineQty)))}}
     n.__holidays=await once(run,'holidays',async()=>((await new PlanningController(prisma as any).capacityPolicies()) as any).holidays||[]);
   }
@@ -184,19 +204,25 @@ async function upsertDomain(prisma:Db,run:Run,sourceType:ReportType,n:any){
     orderRecord=created;
   } else {
     const before={exists:true,totalQty:orderRecord.totalQty,buyerId:orderRecord.buyerId,factoryId:orderRecord.factoryId,sourceMetadata:orderRecord.sourceMetadata};
-    const nextQty=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0?safeInt(n.orderQty):orderRecord.totalQty;
-    const buyerId=(sourceType==='SEWING_LINE_PLAN'||(sourceType==='IE_BULLETIN'&&!text(n.buyer)))?orderRecord.buyerId:buyer.id;
+    const nextQty=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0&&!(known&&orderRecord.totalQty>0)?safeInt(n.orderQty):orderRecord.totalQty;
+    const buyerId=(sourceType==='SEWING_LINE_PLAN'||(sourceType==='IE_BULLETIN'&&(known||!text(n.buyer))))?orderRecord.buyerId:buyer.id;
     const updated=await prisma.order.update({where:{id:orderRecord.id},data:{buyerId,totalQty:nextQty,source:'IMPORT',sourceMetadata:json({...((orderRecord.sourceMetadata||{}) as any),lastImportBatch:batchId})},include:{buyer:true}});
     mutation(run,'ORDER',updated.id,'UPDATE',before,{exists:true,totalQty:updated.totalQty,buyerId:updated.buyerId,factoryId:updated.factoryId,sourceMetadata:updated.sourceMetadata});
     orderRecord=updated;
   }
   const order=orderRecord;
   let style=await prisma.style.findUnique({where:{orderId_styleNo:{orderId:order.id,styleNo}}});
+  if(!style&&(sheet||n.planRow)){
+    const own=await prisma.style.findMany({where:{orderId:order.id}}),same=own.filter(s=>[styleNo,...styleNo.split(/[\/+,]/)].some(x=>plainStyle(x)&&plainStyle(x)===plainStyle(s.styleNo)));
+    style=same[0]||(own.length===1?own[0]:null);
+    if(!style&&own.length&&sheet)throw new BadRequestException(`Job ${jobNo} has the styles ${own.map(s=>s.styleNo).join(', ')}, the bulletin says ${styleNo}`);
+    if(style)styleNo=style.styleNo;
+  }
   // The line plan sheet adds the plan to a job; quantity, buyer and ship date of a job that is already here stay as merchandising has them.
-  const ownDates=style&&sourceType==='SEWING_LINE_PLAN'?firstCcd({purchaseOrders:await prisma.purchaseOrder.findMany({where:{styleId:style.id}})}):null;
-  if(sourceType==='SEWING_LINE_PLAN'){n.__qty=style?.quantity||safeInt(n.orderQty);n.__ccd=ownDates?.toISOString()||n.cargoClosingDate}
+  const ownDates=style&&planned?firstCcd({purchaseOrders:await prisma.purchaseOrder.findMany({where:{styleId:style.id}})}):null;
+  if(planned){n.__qty=style?.quantity||safeInt(n.orderQty);n.__ccd=ownDates?.toISOString()||n.cargoClosingDate}
   if(!style){const q=safeInt(n.orderQty,order.totalQty);const sm=mergeMetadata({},sourceType,n,line);style=await prisma.style.create({data:{orderId:order.id,styleNo,itemDescription:text(n.itemDescription||n.item)||null,quantity:q||order.totalQty||1,sourceMetadata:json(sm)}});mutation(run,'STYLE',style.id,'CREATE',{exists:false},{exists:true,styleNo,quantity:style.quantity,itemDescription:style.itemDescription,sourceMetadata:style.sourceMetadata});}
-  else {const before={exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata};const sm=mergeMetadata(style.sourceMetadata||{},sourceType,n,line);const q=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0?safeInt(n.orderQty):style.quantity;style=await prisma.style.update({where:{id:style.id},data:{itemDescription:text(n.itemDescription||n.item)||style.itemDescription,quantity:q,sourceMetadata:json(sm)}});mutation(run,'STYLE',style.id,'UPDATE',before,{exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata});}
+  else {const before={exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata};const sm=mergeMetadata(style.sourceMetadata||{},sourceType,n,line);const q=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0&&!(known&&style.quantity>0)?safeInt(n.orderQty):style.quantity;style=await prisma.style.update({where:{id:style.id},data:{itemDescription:(known&&style.itemDescription)||text(n.itemDescription||n.item)||style.itemDescription,quantity:q,sourceMetadata:json(sm)}});mutation(run,'STYLE',style.id,'UPDATE',before,{exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata});}
   if((sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||(sourceType==='SEWING_LINE_PLAN'&&!ownDates))&&(n.cargoClosingDate||n.exFactoryDate)){const poNumber='IMPORT-MASTER';const existing=await prisma.purchaseOrder.findUnique({where:{styleId_poNumber:{styleId:style.id,poNumber}}});if(!existing){const p=await prisma.purchaseOrder.create({data:{styleId:style.id,poNumber,referenceType:'IMPORTED_TNA',totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):null,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):null,sourceMetadata:{batchId}}});mutation(run,'PURCHASE_ORDER',p.id,'CREATE',{exists:false},{exists:true,poNumber,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate})}else{const before={exists:true,totalQty:existing.totalQty,ccd:existing.ccd,shipmentDate:existing.shipmentDate,sourceMetadata:existing.sourceMetadata};const p=await prisma.purchaseOrder.update({where:{id:existing.id},data:{totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):existing.ccd,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):existing.shipmentDate,sourceMetadata:json({...((existing.sourceMetadata||{}) as any),batchId})}});mutation(run,'PURCHASE_ORDER',p.id,'UPDATE',before,{exists:true,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate,sourceMetadata:p.sourceMetadata})}}
   return {order,style,line};
 }
@@ -211,7 +237,7 @@ function aggregateNormalized(reportType:ReportType, rows:any[]){
     FINISH_FABRIC_DYEING:['bodyRequiredKg','lRibRequiredKg','sJerseyRequiredKg','totalRequiredKg','greyBodyKg','greyLRibKg','greySJerseyKg','dyeingSendQtyKg','dyeingBodyKg','dyeingLRibKg','dyeingSJerseyKg','totalDyeingKg','aopSendQtyKg','aopReceiveQtyKg','aopBalanceKg','peachSendQtyKg','peachReceiveQtyKg','peachBalanceKg','brushSendQtyKg','brushReceiveQtyKg','brushBalanceKg','shearingSendQtyKg','shearingReceiveQtyKg','shearingBalanceKg','singeingSendQtyKg','singeingReceiveQtyKg','singeingBalanceKg','finishingSendQtyKg','finishingReceiveQtyKg','finishingBalanceKg','deliveryPendingKg','bodyDeliveredKg','lRibDeliveredKg','sJerseyDeliveredKg','totalDeliveryKg','bodyBalanceKg','lRibBalanceKg','sJerseyBalanceKg','totalBalanceKg'],
   };
   for(const k of sums[reportType]||[]){const vals=rows.map(x=>Number(x[k])).filter(Number.isFinite);if(vals.length)base[k]=vals.reduce((a,b)=>a+b,0)}
-  if(reportType==='SEWING_LINE_PLAN'){
+  if(reportType==='SEWING_LINE_PLAN'||rows.some(x=>x.planRow)){
     // One job on several lines: the first line of the sheet leads, all start on the earliest day.
     const seen=new Set<string>(),parts=rows.filter(x=>text(x.line)&&!seen.has(x.line)&&seen.add(x.line)),lead=parts[0]||rows[0];
     Object.assign(base,{line:lead.line||'',lineRaw:lead.lineRaw,lineAssignments:lead.line?[lead.line]:[],lineParts:parts.map(x=>({line:x.line,machineQty:x.machineQty})),machineQty:lead.machineQty??base.machineQty,smv:lead.smv??base.smv,targetPerHour:lead.targetPerHour??base.targetPerHour});
@@ -280,6 +306,13 @@ async function workedOn(tx:Prisma.TransactionClient,column:string,ids:string[],s
   return found;
 }
 
+/** A bulletin that came by Excel ends the IE work of the job, the same as one released on the IE page. */
+async function closeImportedBulletins(tx:Prisma.TransactionClient,batchId:string,actor:ReturnType<typeof actorOf>){
+  let done=0;const ids=[...new Set((await tx.importMutation.findMany({where:{batchId,entityType:'STYLE'},select:{entityId:true}})).map(m=>m.entityId))];
+  for(const s of await tx.style.findMany({where:{id:{in:ids}},select:{id:true,orderId:true,sourceMetadata:true}})){const b=(s.sourceMetadata as any)?.ieBulletin;if(b?.sourceBatchId===batchId&&Number(b.smv)>0){done++;await closeIeWork(tx,actor,s.id,s.orderId,{smv:Number(b.smv),operations:b.operations?.length||null,machines:b.machineQty,sampleCollected:!!b.sampleCollected})}}
+  return done;
+}
+
 /** Puts back what the import changed. A job that was changed or worked on after the import stays as it is, so nobody's work is lost. */
 export async function rollbackReportBatch(tx:Prisma.TransactionClient,batchId:string){
   const batch=await tx.importBatch.findUnique({where:{id:batchId}});if(!batch||batch.status!=='COMMITTED')throw new BadRequestException('Only a saved import can be taken back');
@@ -290,28 +323,33 @@ export async function rollbackReportBatch(tx:Prisma.TransactionClient,batchId:st
   // Styles, POs and colour lines have no time of change, so they are compared with what the import wrote (newest first in the list).
   const plain=(v:any)=>JSON.stringify(v??null),changed=(x:any,madeStyle:boolean)=>{const w=mutations.find(m=>m.entityId===x.id)?.after as any;return w?Object.keys(w).some(k=>k in x&&plain(w[k])!==plain(x[k])):madeStyle};
   const kept:string[]=[],back=new Set<string>();
+  // The IE step that this bulletin ended has already opened the next work of the job.
+  const passedOn=new Set(batch.moduleSlug==='report:ie_bulletin'?(await tx.merchStep.findMany({where:{step:'IE',status:'DONE',doneAt:{gte:saved},styleId:{in:ids('STYLE')}},select:{styleId:true}})).map(m=>m.styleId):[]);
   for(const o of orders){
     const touched=o.updatedAt>saved||o.styles.some(x=>[x,...x.purchaseOrders,...x.breakdowns].some(y=>changed(y,y===x?madeOrders.has(o.id):madeStyles.has(x.id))));
-    if(touched||byOrder.has(o.id)||byJob.has(o.jobNo)||o.styles.some(x=>byStyle.has(x.id)))kept.push(o.jobNo);
+    if(touched||byOrder.has(o.id)||byJob.has(o.jobNo)||o.styles.some(x=>byStyle.has(x.id)||passedOn.has(x.id)))kept.push(o.jobNo);
     else for(const id of [o.id,...o.styles.flatMap(x=>[x.id,...x.breakdowns.map(b=>b.id),...x.purchaseOrders.map(p=>p.id)])])back.add(id);
   }
   for(const m of mutations)if(back.has(m.entityId))await rollbackMutation(tx,m);
+  await takeBackLibrary(tx,batchId);
   await tx.importProjection.updateMany({where:{batchId},data:{active:false}});await tx.importRow.updateMany({where:{batchId,status:'COMMITTED'},data:{status:'ROLLED_BACK'}});await tx.importBatch.update({where:{id:batchId},data:{status:'ROLLED_BACK',rolledBackAt:new Date()}});
   return {back:orders.length-kept.length,kept:kept.sort()};
 }
 
+const isModel=(n:any)=>typeof n.standard==='string'; // a model bulletin of the CM chart: it goes to the library and touches no job
+const rowErrors=(n:any)=>!text(n.jobNo)&&!isModel(n)?['Job No is required']:text(n.problem)?[text(n.problem)]:[];
 export async function stageWorkbook(prisma:Db,fileBuffer:Buffer,fileName:string,forcedReportType?:ReportType){
   const workbook=XLSX.read(fileBuffer,{type:'buffer',cellDates:true}); const extracted=extractWorkbook(workbook,forcedReportType,fileName); if(extracted.reportType==='GENERIC')throw new BadRequestException('This Excel is not one of the reports that the ERP knows');
   if(extracted.rows.length>30000)throw new BadRequestException('Maximum 30,000 detail rows per workbook.');
-  const batch=await prisma.importBatch.create({data:{moduleSlug:`report:${extracted.reportType.toLowerCase()}`,sourceFileName:fileName,sourceSheet:'MULTI-SHEET AUTO',status:'STAGED',totalRows:extracted.rows.length,validRows:extracted.rows.filter(x=>text(x.normalizedData.jobNo)).length,errorRows:extracted.rows.filter(x=>!text(x.normalizedData.jobNo)).length,mapping:{reportType:extracted.reportType,autoDetected:true,label:REPORT_TYPE_LABELS[extracted.reportType]},headers:{sheets:extracted.sheets,datasets:Array.from(new Set(extracted.rows.map(x=>x.dataset))),targetModules:Array.from(new Set(extracted.rows.flatMap(x=>x.targetModules)))}}});
-  const staged=extracted.rows.map(x=>({batchId:batch.id,rowNumber:x.rowNumber,rawData:json({...x.rawData,__dataset:x.dataset,__sheet:x.sheetName,__targetModules:x.targetModules,__references:x.references}),normalizedData:json({...x.normalizedData,__dataset:x.dataset,__sourceSheet:x.sheetName}),errors:text(x.normalizedData.jobNo)?[]:['Job No is required'],status:text(x.normalizedData.jobNo)?'VALID':'ERROR',jobNo:text(x.normalizedData.jobNo)||null,styleNo:text(x.normalizedData.styleNo)||null,buyer:text(x.normalizedData.buyer)||null})); if(staged.length)await prisma.importRow.createMany({data:staged as any});
+  const batch=await prisma.importBatch.create({data:{moduleSlug:`report:${extracted.reportType.toLowerCase()}`,sourceFileName:fileName,sourceSheet:'MULTI-SHEET AUTO',status:'STAGED',totalRows:extracted.rows.length,validRows:extracted.rows.filter(x=>!rowErrors(x.normalizedData).length).length,errorRows:extracted.rows.filter(x=>rowErrors(x.normalizedData).length).length,mapping:{reportType:extracted.reportType,autoDetected:true,label:REPORT_TYPE_LABELS[extracted.reportType]},headers:{sheets:extracted.sheets,datasets:Array.from(new Set(extracted.rows.map(x=>x.dataset))),targetModules:Array.from(new Set(extracted.rows.flatMap(x=>x.targetModules)))}}});
+  const staged=extracted.rows.map(x=>({batchId:batch.id,rowNumber:x.rowNumber,rawData:json({...x.rawData,__dataset:x.dataset,__sheet:x.sheetName,__targetModules:x.targetModules,__references:x.references}),normalizedData:json({...x.normalizedData,__dataset:x.dataset,__sourceSheet:x.sheetName}),errors:rowErrors(x.normalizedData),status:rowErrors(x.normalizedData).length?'ERROR':'VALID',jobNo:text(x.normalizedData.jobNo)||null,styleNo:text(x.normalizedData.styleNo)||null,buyer:text(x.normalizedData.buyer)||null})); if(staged.length)await prisma.importRow.createMany({data:staged as any});
   const auditRows=extracted.rows.map(x=>(x.normalizedData as any).__normalization||{});let corrected=0,review=0;for(const a of auditRows)for(const v of Object.values(a) as any[]){if(v?.status==='CORRECTED'||v?.status==='PARTIAL')corrected++;if(v?.status==='REVIEW'||v?.status==='REJECTED')review++;}
   const datasetCounts=Object.fromEntries(Array.from(new Set(extracted.rows.map(x=>x.dataset))).map(dataset=>[dataset,extracted.rows.filter(x=>x.dataset===dataset).length]));
   const previewRows:any[]=[];
   for(const dataset of Object.keys(datasetCounts)){
     previewRows.push(...extracted.rows.filter(x=>x.dataset===dataset).slice(0,15));
   }
-  return {batchId:batch.id,reportType:extracted.reportType,reportLabel:REPORT_TYPE_LABELS[extracted.reportType],sourceFileName:fileName,sheets:extracted.sheets,totalRows:batch.totalRows,validRows:batch.validRows,errorRows:batch.errorRows,targetModules:(batch.headers as any)?.targetModules||[],datasetCounts,normalizationSummary:{corrected,review},preview:previewRows.slice(0,40).map(x=>({rowNumber:x.rowNumber,sheetName:x.sheetName,dataset:x.dataset,normalizedData:{...x.normalizedData,__dataset:x.dataset},normalization:(x.normalizedData as any).__normalization||{},errors:text(x.normalizedData.jobNo)?[]:['Job No is required']}))};
+  return {batchId:batch.id,reportType:extracted.reportType,reportLabel:REPORT_TYPE_LABELS[extracted.reportType],sourceFileName:fileName,sheets:extracted.sheets,totalRows:batch.totalRows,validRows:batch.validRows,errorRows:batch.errorRows,targetModules:(batch.headers as any)?.targetModules||[],datasetCounts,normalizationSummary:{corrected,review},preview:previewRows.slice(0,40).map(x=>({rowNumber:x.rowNumber,sheetName:x.sheetName,dataset:x.dataset,normalizedData:{...x.normalizedData,__dataset:x.dataset},normalization:(x.normalizedData as any).__normalization||{},errors:rowErrors(x.normalizedData)}))};
 }
 
 /** Who may bring in which report. Everybody else only reads. */
@@ -359,7 +397,7 @@ export class ImportsController{
   }
   @Post(':batchId/commit') async commit(@Param('batchId')batchId:string,@Req()req:any){
     this.check(req,typeOf(await this.batch(batchId)));
-    return this.locked(async tx=>{const r=await commitReportBatch(tx,batchId,actorOf(req).id);await audit(tx,actorOf(req),'IMPORT_SAVED','IMPORT',batchId,null,{jobs:r.groups});return {batchId,jobs:r.groups}});
+    return this.locked(async tx=>{const r=await commitReportBatch(tx,batchId,actorOf(req).id);const released=await closeImportedBulletins(tx,batchId,actorOf(req)),library=await importLibrary(tx,batchId,actorOf(req));await audit(tx,actorOf(req),'IMPORT_SAVED','IMPORT',batchId,null,{jobs:r.groups});return {batchId,jobs:r.groups,released,library}});
   }
   @Post(':batchId/rollback') async rollback(@Param('batchId')batchId:string,@Req()req:any){
     this.check(req,typeOf(await this.batch(batchId)));
@@ -384,7 +422,8 @@ export class ImportsController{
       const row=await tx.importRow.findUnique({where:{id:rowId}});if(!row||row.batchId!==batchId)throw new NotFoundException('Row not found');
       const next:any={...((row.normalizedData||{}) as any)},patch=body?.patch||{};for(const k of EDITABLE)if(Object.prototype.hasOwnProperty.call(patch,k))next[k]=patch[k];
       if('orderQty' in patch&&!(Number.isInteger(Number(patch.orderQty))&&Number(patch.orderQty)>=0))throw new BadRequestException('Order quantity must be whole pieces');
-      const errors=body?.skip===true?['Left out']:text(next.jobNo)?[]:['Job No is required'];
+      if('jobNo' in patch&&text(patch.jobNo))next.problem='';
+      const errors=body?.skip===true?['Left out']:rowErrors(next);
       const updated=await tx.importRow.update({where:{id:rowId},data:{normalizedData:json(next),errors:json(errors),status:errors.length?'ERROR':'VALID',jobNo:text(next.jobNo)||null,styleNo:text(next.styleNo)||null,buyer:text(next.buyer)||null},select:{id:true,rowNumber:true,normalizedData:true,errors:true,status:true}});
       const [validRows,errorRows]=await Promise.all((['VALID','ERROR'] as const).map(status=>tx.importRow.count({where:{batchId,status}})));await tx.importBatch.update({where:{id:batchId},data:{validRows,errorRows}});return updated;
     });

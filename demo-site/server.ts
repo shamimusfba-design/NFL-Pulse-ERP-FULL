@@ -38,9 +38,11 @@ export async function startServer(options: PGliteOptions) {
   setAdapter(new PrismaPGlite(oneConnection(db)));
   // Loaded after the adapter is set, because the API makes its database client when it is built
   const { AppModule } = require('../apps/api/dist/src/app.module.js');
+  // As FlowInterceptor does: a save of one department may give work to the next
+  const { entriesChanged } = require('../apps/api/dist/src/tasks/flow.js');
   const app = createApp(AppModule, (path) => files.get(path));
   let last: Promise<unknown> = Promise.resolve();
-  const handle = (request: Request): Promise<Response> => { const answer = last.then(() => app(request)); last = answer.catch(() => undefined); return answer; };
+  const handle = (request: Request): Promise<Response> => { const answer = last.then(() => app(request)).then((r) => { if (request.method !== 'GET' && r.ok) entriesChanged(); return r; }); last = answer.catch(() => undefined); return answer; };
   /** Resolves when everything is on the disk. PGlite's own syncToFs() does not wait with relaxedDurability, and without it every read would wait. */
   const save = () => db.runExclusive(() => (db as any).fs.syncToFs(false));
   return { db, handle, save };

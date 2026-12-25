@@ -19,6 +19,7 @@ Requirements" document.
 - Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour.
 - No gradients, no coloured bar on one side of a box, no emoji. Icons come from `lucide-react`.
 - A new page: add it to `lib/navigation.ts`; menu, tabs, title, search and start page follow from there.
+- The sign-in page (`app/login`) is the one page with a look of its own: the owner's brief of 25 Dec 2026 asks for gradients, glass and movement there. The logo and the building photo are never redrawn or recoloured.
 - NFL Live (`/nfl-live`) is a separate software, repository `nfl_live`. The ERP shows its published site in a frame; correct it there, never copy it here. Inside the ERP it has no menu, header, Day/Night or Logout of its own; its menu is one strip under the ERP's header.
 - Every API error is `{ statusCode, error, message, details? }` with a sentence the user can read (`apps/api/src/errors.ts`).
 
@@ -30,6 +31,7 @@ Requirements" document.
   section, and jump to a section on click (Job 360 pattern). Data-only dashboards are one long page.
 - A separate tab row only where the kind of work differs or there is data entry.
 - No duplicate buttons doing the same job (e.g. a sub-menu and the same buttons again inside the page).
+- A page with a second menu on the left uses `components/shell/SubMenu.tsx`: an arrow folds it, the ☰ in the header folds the main menu, each apart from the other. While it is folded, and on a phone, the same choice is a drop-down above the page.
 - No teaching text, no Bengali text and no demo / prototype text on working screens. An urgent alert is one line
   plus one button.
 

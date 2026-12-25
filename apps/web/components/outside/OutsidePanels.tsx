@@ -6,7 +6,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { dueOf, Holding, isLate, OutJob } from '../../lib/outside';
 import { Facts, Field, post, SidePanel, Text } from '../fabric/kit';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/PrintView';
-import { EntryRow, PROCESS, Process } from '../production/floor';
+import { EntryRow, modeText, PROCESS, Process } from '../production/floor';
 import { Badge, Button } from '../ui';
 
 /** One job at print or embroidery: every colour, who holds the pieces, and the next entry. */
@@ -31,13 +31,13 @@ export function ChallanPanel({ row, rows, canCorrect, onClose, onSaved }: { row:
   const reverse = async () => { await post(`/production/entries/${row.id}/reverse`, { reason }); onSaved('Entry corrected'); };
   return <>
     <SidePanel title={`Challan ${row.challanNo || ''}`} onClose={onClose} tone="danger" saveLabel="Reverse this entry" disabled={!reason.trim()} onSave={canCorrect && open ? reverse : undefined} extra={out && list.length > 0 && <Button type="button" onClick={() => setPrinting(true)}>Print challan</Button>}>
-      <Facts rows={[['Process', PROCESS[row.process].label], [ship ? 'Forwarder' : 'Supplier', row.party], ['Date', fmtDate(row.date)], ['Entered by', row.createdByName], ['Status', row.reversalOfId ? 'Correction' : row.reversed ? 'Reversed' : 'Saved'], ['Remarks', row.remarks]]} />
-      <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>Job</th><th>Colour</th><th>Pcs</th><th>{ship ? 'Cartons' : 'Reject'}</th></tr></thead><tbody>{(open ? list : [row]).map((r) => <tr key={r.id} className={r.id === row.id && list.length > 1 ? 'is-sum' : ''}><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.color}</td><td>{fmtNum(r.qty)}</td><td>{(ship ? r.cartons : r.rejectQty) ? fmtNum(ship ? r.cartons! : r.rejectQty) : ''}</td></tr>)}</tbody></table></div>
+      <Facts rows={[['Process', PROCESS[row.process].label], [ship ? 'Forwarder' : 'Supplier', row.party], ['Mode', modeText(row.shipMode)], ['Date', fmtDate(row.date)], ['Entered by', row.createdByName], ['Status', row.reversalOfId ? 'Correction' : row.reversed ? 'Reversed' : 'Saved'], ['Remarks', row.remarks]]} />
+      <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>Job</th>{ship && <th>PO</th>}<th>Colour</th><th>Pcs</th><th>{ship ? 'Cartons' : 'Reject'}</th></tr></thead><tbody>{(open ? list : [row]).map((r) => <tr key={r.id} className={r.id === row.id && list.length > 1 ? 'is-sum' : ''}><td>{displayJobNo(r.jobNo, r.buyer)}</td>{ship && <td>{r.poNo || ''}</td>}<td>{r.color}</td><td>{fmtNum(r.qty)}</td><td>{(ship ? r.cartons : r.rejectQty) ? fmtNum(ship ? r.cartons! : r.rejectQty) : ''}</td></tr>)}</tbody></table></div>
       {canCorrect && open && <Field label={`Reason for reversing ${displayJobNo(row.jobNo, row.buyer)} ${row.color}, ${fmtNum(row.qty)} pcs`} wide><Text maxLength={300} value={reason} onText={setReason} /></Field>}
     </SidePanel>
     {printing && <PrintView title="Delivery Challan" papers={[PAPERS.A4, PAPERS.A5]} remember="challan" onClose={() => setPrinting(false)}>{() => <PrintSheet title="Delivery Challan" no={row.challanNo || ''}>
-      <PrintFacts items={[['Date', fmtDate(row.date)], [ship ? 'Forwarder' : 'To', row.party], ['For', ship ? 'Shipment' : row.process.startsWith('PRINT') ? 'Printing' : 'Embroidery'], ['Goods', ship ? 'Packed garments' : 'Cut panels, to be returned']]} />
-      <table data-no-export="true"><thead><tr><th>SL</th><th>Buyer</th><th>Job</th><th>Style</th><th>Colour</th><th className="n">Pcs</th>{ship && <th className="n">Cartons</th>}<th>Remarks</th></tr></thead><tbody>{list.map((r, i) => <tr key={r.id}><td>{i + 1}</td><td>{r.buyer}</td><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.styleNo}</td><td>{r.color}</td><td className="n">{fmtNum(r.qty)}</td>{ship && <td className="n">{r.cartons ? fmtNum(r.cartons) : ''}</td>}<td>{r.remarks || ''}</td></tr>)}<tr><td colSpan={5}><b>Total</b></td><td className="n"><b>{fmtNum(total)}</b></td>{ship && <td className="n"><b>{fmtNum(cartons)}</b></td>}<td /></tr></tbody></table>
+      <PrintFacts items={[['Date', fmtDate(row.date)], [ship ? 'Forwarder' : 'To', row.party], ['For', ship ? ['Shipment', modeText(row.shipMode)].filter(Boolean).join(', ') : row.process.startsWith('PRINT') ? 'Printing' : 'Embroidery'], ['Goods', ship ? 'Packed garments' : 'Cut panels, to be returned']]} />
+      <table data-no-export="true"><thead><tr><th>SL</th><th>Buyer</th><th>Job</th><th>Style</th>{ship && <th>PO</th>}<th>Colour</th><th className="n">Pcs</th>{ship && <th className="n">Cartons</th>}<th>Remarks</th></tr></thead><tbody>{list.map((r, i) => <tr key={r.id}><td>{i + 1}</td><td>{r.buyer}</td><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.styleNo}</td>{ship && <td>{r.poNo || ''}</td>}<td>{r.color}</td><td className="n">{fmtNum(r.qty)}</td>{ship && <td className="n">{r.cartons ? fmtNum(r.cartons) : ''}</td>}<td>{r.remarks || ''}</td></tr>)}<tr><td colSpan={ship ? 6 : 5}><b>Total</b></td><td className="n"><b>{fmtNum(total)}</b></td>{ship && <td className="n"><b>{fmtNum(cartons)}</b></td>}<td /></tr></tbody></table>
       <PrintSigns names={['Prepared by', 'Security', 'Received by']} />
     </PrintSheet>}</PrintView>}
   </>;

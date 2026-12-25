@@ -56,7 +56,7 @@ export function PrintView({ title, papers, remember, now = false, onClose, child
     try { localStorage.setItem(`nfl-paper-${remember}`, key); } catch { /* chosen again next time */ }
   };
   return createPortal(
-    <div className={`nf-print is-${size.key} ${size.sticker ? 'is-sticker' : ''} ${now ? 'is-now' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={rootRef} data-nos
+    <div className={`nf-print is-${size.key} ${size.sticker ? 'is-sticker' : ''} ${now ? 'is-now' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={rootRef} data-nos data-no-export
       style={{ '--paper-w': `${size.width}mm`, '--paper-h': `${size.height}mm`, '--paper-m': `${size.margin}mm` } as React.CSSProperties}>
       <style>{now ? '@page{margin:10mm}' : `@page{size:${size.width}mm ${size.height}mm;margin:${size.margin}mm}`}</style>
       <header className="nf-print-bar">

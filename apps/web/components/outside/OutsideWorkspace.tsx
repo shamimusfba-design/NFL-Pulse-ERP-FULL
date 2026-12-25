@@ -6,7 +6,7 @@ import { daysSince, group, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, rejectPct, stateOf } from '../../lib/outside';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel } from '../production/EntryPanel';
@@ -14,7 +14,7 @@ import { EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../production/
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
 import { WorkOrders } from '../subcontract/SubcontractWorkspace';
-import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import OutsideBoard from './OutsideBoard';
 import { ChallanPanel, JobPanel } from './OutsidePanels';
 import { LIMIT } from '../../lib/limits';
@@ -65,7 +65,7 @@ function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
   };
   const suppliers = useMemo(() => [...new Map([...(data?.holding || []).map((h) => [h.partyKey, h.party] as const), ...(data?.orders || []).map((o) => [key(o.vendorName), o.vendorName] as const)])].sort((a, b) => a[1].localeCompare(b[1])), [data]);
   const select = (f: 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(data?.jobs || [], filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
     <FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{suppliers.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</FilterSelect></>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, can = (p: Process) => !!data && (p === k.send ? data.canSend : data.canReceive);
   return (

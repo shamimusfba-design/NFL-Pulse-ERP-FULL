@@ -21,3 +21,5 @@
 .pk-save{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;color:var(--nos-ink-2);font-size:var(--fs-sm)} .pk-save>span{margin-right:auto}
 @media(max-width:760px){.pk-sheet :is(th,td):is(:nth-child(1),:nth-child(4),:nth-child(5)){display:none}.pk-sheet td:nth-child(3){white-space:normal}.pk-sheet input{width:64px;font-size:16px;min-height:36px}.pk-sheet button{min-height:36px}.pk-head .fl-f{flex:1 1 45%}}
 .fl-panel:has(.pk-job){width:min(680px,100vw)} .fl-panel:has(.pk-job) .body{grid-auto-rows:max-content}
+.pk-sheet select{max-width:210px;padding:5px;border:1px solid var(--nos-line-strong);border-radius:4px;background:var(--nos-card);color:var(--nos-ink);font:inherit}
+@media(max-width:760px){.pk-sheet select{max-width:92px;min-height:36px;font-size:16px}}

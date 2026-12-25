@@ -3,7 +3,7 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { jobKey } from '../management/management.rules';
-import { Actor, Tx } from '../merch/merch.common';
+import { Actor, toJson, Tx } from '../merch/merch.common';
 import { factoryToday, inHouse, mergeChecklist } from './trims.rules';
 
 type Db = Pick<PrismaClient, 'trimsItem' | 'trimsJob'> | Tx;
@@ -60,7 +60,7 @@ async function putInStore(tx: Tx, orderId: string, revision: number) {
   const stock = { receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS', supplierName: '' };
   const items = [...fromList.map(({ old: was, item }) => ({ ...(was ?? stock), ...item })), ...others];
   await tx.trimsItem.deleteMany({ where: { jobId: id } });
-  await tx.trimsItem.createMany({ data: items.map((it, sortNo) => ({ ...it, jobId: id, sortNo })) });
+  await tx.trimsItem.createMany({ data: items.map((it, sortNo) => ({ ...it, openingLots: 'openingLots' in it && it.openingLots ? toJson(it.openingLots) : undefined, jobId: id, sortNo })) });
 
   await closeTasks(tx, orderId);
   await tx.task.create({ data: { title: `${STORE_TASK}: ${order.jobNo} / ${header.styleNo}`.slice(0, 250), module: 'STORE', entityType: 'ORDER', entityId: orderId, orderId, ownerRoleCode: 'TRIMS_STORE' } });

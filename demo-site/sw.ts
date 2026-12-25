@@ -3,7 +3,7 @@
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -48,6 +48,12 @@ async function loadServer() {
   if (!self.__demoServer) (0, eval)(await (await asset(DEMO.server)).text());
   return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } };
 }
+
+/** pdf-parse.ts asks for this when a PDF is read. The file does not leave the browser. */
+self.__demoPdf = async () => {
+  if (!self.__pdfParse) (0, eval)(await (await asset(DEMO.pdf)).text());
+  return self.__pdfParse;
+};
 
 async function start() {
   const [{ startServer, files, onFile }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);

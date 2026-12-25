@@ -31,6 +31,8 @@ export type GridColumn<T> = {
   numeric?: boolean;
   /** show a sum of this column in the totals row */
   total?: boolean;
+  /** a total that is not a sum, for example a percentage: worked out from the rows that are shown */
+  totalOf?: (rows: T[]) => React.ReactNode;
   /** decimals for the total */
   decimals?: number;
   /** unit appended in the totals row, e.g. "t", "kg", "pcs" */
@@ -71,7 +73,8 @@ export type DataGridProps<T> = {
   bulkActions?: (selected: T[]) => React.ReactNode;
   /** keeps saved views, column choice and density per user; unique per page */
   storageKey?: string;
-  exportName?: string;
+  /** null: the page has its own Excel button */
+  exportName?: string | null;
   emptyText?: string;
   /** same thing under the name some pages use */
   emptyMessage?: string;
@@ -230,7 +233,7 @@ export function DataGrid<T>({
   }, [visibleCols, valueOf]);
 
   const grandTotals = useMemo(() => totalsFor(sorted), [totalsFor, sorted]);
-  const hasTotals = visibleCols.some(c => c.total);
+  const hasTotals = visibleCols.some(c => c.total || c.totalOf);
 
   /* ---- one row per job: its own rows follow it while it is open ---- */
   const folds = useMemo(() => {
@@ -375,6 +378,7 @@ export function DataGrid<T>({
 
   const foldRow = (k: string, inside: T[]) => (
     <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
+      {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
       {visibleCols.map((c, i) => (
         <td
           key={c.key}
@@ -399,8 +403,8 @@ export function DataGrid<T>({
       <tr className="nos-dg-subtotal" key={`st-${key}`}>
         {selectable && <td />}
         {visibleCols.map((c, i) => (
-          <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
-            {i === 0 ? `${list.length} rows` : c.total ? `${fmtN(t[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
+          <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
+            {i === 0 ? `${list.length} rows` : c.totalOf ? c.totalOf(list) : c.total ? `${fmtN(t[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
           </td>
         ))}
       </tr>
@@ -474,7 +478,7 @@ export function DataGrid<T>({
             )}
           </div>
         )}
-        <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>
+        {exportName !== null && <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>}
       </div>
 
       {/* active filter chips */}
@@ -658,8 +662,8 @@ export function DataGrid<T>({
               <tr>
                 {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
                 {visibleCols.map((c, i) => (
-                  <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
-                    {i === 0 ? 'Total' : c.total ? `${fmtN(grandTotals[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
+                  <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
+                    {i === 0 ? 'Total' : c.totalOf ? c.totalOf(sorted) : c.total ? `${fmtN(grandTotals[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
                   </td>
                 ))}
               </tr>

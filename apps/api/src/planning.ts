@@ -1,3 +1,4 @@
+import { cancelledStyles } from './planning-records/ship-plan';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -47,6 +48,7 @@ import {
   T_AND_A_SECTION,
   type LinePlan,
 } from './planning.rules';
+import { oldStep } from './tasks/flow.rules';
 import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from './planning.curve';
 
 export {
@@ -65,15 +67,18 @@ function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
-/** Dated tasks for every department, made once when the T&A of a style is approved. Returns how many were new. */
+/** Dated tasks for every department when the T&A of a style is approved. Approved again with other dates, the open tasks get the new ones. Returns how many were new. */
 export async function createSectionTasks(tx: Prisma.TransactionClient, order: { id: string; jobNo: string }, style: { id: string; styleNo: string }, planning: Record<string, any>) {
   let created = 0;
   // In the order workflow, file handover and size set have their own tasks.
   const inWorkflow = await tx.merchStep.count({ where: { styleId: style.id } });
+  const have = await tx.task.findMany({ where: { orderId: order.id, entityId: style.id, status: { not: 'CANCELLED' } }, select: { id: true, title: true, module: true, status: true, flowKey: true } });
   for (const { dueDate, ...task } of buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: style.id, styleNo: style.styleNo }, planning)) {
     if (inWorkflow && /^Complete (File Handover|Test Cutting)/.test(task.title)) continue;
-    if (await tx.task.findFirst({ where: { orderId: order.id, entityId: style.id, module: task.module, title: task.title } })) continue;
-    await tx.task.create({ data: { title: task.title, module: task.module, ownerRoleCode: task.ownerRoleCode, orderId: task.orderId, entityType: task.entityType, entityId: task.entityId, dueAt: dueDate, priority: task.priority, status: 'PENDING' } });
+    const same = have.filter((t) => (task.flowKey ? (t.flowKey || oldStep(t.title)) === task.flowKey : t.module === task.module && t.title === task.title)), open = same.filter((t) => t.status !== 'COMPLETED');
+    if (open.length) await tx.task.updateMany({ where: { id: { in: open.map((t) => t.id) } }, data: { dueAt: dueDate } });
+    if (same.length) continue;
+    await tx.task.create({ data: { ...task, dueAt: dueDate, status: 'PENDING' } });
     created += 1;
   }
   return created;
@@ -347,7 +352,7 @@ export class PlanningController {
     const factor = (s: string) => Number(policies.bulk[s].sundayFactor ?? (s === 'knitting' ? 0.5 : 0));
     const slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
     const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
-    const styles = await this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } });
+    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
     const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), wanted = new Set(slots.map((s) => s.key)), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
     for (const style of styles) {
       const sm = (style.sourceMetadata || {}) as any, planning = plans.get(style.id) || sm.planning || {};
