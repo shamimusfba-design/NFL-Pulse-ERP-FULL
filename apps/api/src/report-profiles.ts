@@ -282,7 +282,7 @@ function extractIe(workbook:XLSX.WorkBook,sourceFileName=''):ExtractedReportRow[
   // The factory's own operation bulletin: processes, people and machines of one job.
   for(const b of readBulletins(workbook,sourceFileName)){
     for(const styleNo of b.styles.length?b.styles:['UNSPECIFIED']){
-      const n:any={jobNo:canonicalJob(b.jobNo),jobBaseNo:jobBaseNo(b.jobNo),sourceJobNo:b.jobNo,styleNo,item:b.item,buyer:b.buyer,orderQty:b.quantity,smv:round2(b.smv),operator:b.operator,helper:b.helper,finishingManpower:b.finishing,manpower:b.operator+b.helper+b.finishing,machineQty:b.machines.reduce((s,m)=>s+m.qty,0),machineRequirements:b.machines,efficiencyPct:b.efficiency,bulletinDate:b.date,bulletinLine:b.line,changeoverMinutes:b.changeover,fabricDescription:b.fabric,operations:b.operations,notes:b.notes,problem:b.problem,variants:b.variants||[]};
+      const n:any={jobNo:canonicalJob(b.jobNo),jobBaseNo:jobBaseNo(b.jobNo),sourceJobNo:b.jobNo,styleNo,item:b.item,buyer:b.buyer,orderQty:b.quantity,smv:round2(b.smv),operator:b.operator,helper:b.helper,finishingManpower:b.finishing,manpower:b.operator+b.helper+b.finishing,machineQty:b.machines.reduce((s,m)=>s+m.qty,0),machineRequirements:b.machines,efficiencyPct:b.efficiency,bulletinDate:b.date,bulletinLine:b.line,changeoverMinutes:b.changeover,fabricDescription:b.fabric,operations:b.operations,preparedBy:b.preparedBy,notes:b.notes,problem:b.problem,variants:b.variants||[]};
       normalizeReportMasters(n);
       out.push({sourceType:'IE_BULLETIN',dataset:'ie-operation-bulletin',sheetName:b.sheet,rowNumber:out.length+1,rawData:{sourceFileName,sheet:b.sheet},normalizedData:n,targetModules:['ie-bulletin','sewing','sewing-planning','maintenance'],references:refsFromNormalized(n,['BUYER'])});
     }

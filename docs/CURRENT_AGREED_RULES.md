@@ -151,8 +151,11 @@ Every figure comes from the hourly sewing entries, the day's people and the SMV.
 - **Changeover** = last piece of the job before to the first good piece, against the standard for the SMV. A line that starts another job is listed under "To enter" by itself.
 - **Bulletin**: a saved draft is not used for planning; a release raises the revision. An SMV that came with an imported job stays "Not confirmed" until IE releases it.
 - **Bulletin from Excel** (one file per job): every process comes with code, machine, SMV and people. Machine rows count as operators, the manual table as helpers, IR, QI and H/W rows as finishing people. It is released at once and ends the IE work of the job; sent again it is the next revision. It goes to the style that merchandising has and changes neither quantity, buyer nor line. A set (Top and Bottom sheets) is added up; of other sheets of one job the revised one is used, else the newest, and the page names the others. A file whose name and sheet say different jobs is not saved.
+- **Bulletin form**: the page, its print (one A4) and its Excel are the factory's own form with the same formulas (`apps/web/lib/bulletin.ts`). Pitch time = sewing SMV ÷ processes up to the quality check; No. of M/C and Required H/W = SMV ÷ pitch time; bundle time = 0.04 a process unless typed; UCL = pitch ÷ 0.85, LCL = 2 × pitch − UCL; hourly target = people × 60 ÷ SMV × efficiency. An SMV taken from the data bank is cut by 5.5% (their files use × 0.945; the percentage can be changed on the page).
+- **Bulletin library** (`IeBulletinDoc`): every released or imported bulletin with item and sub item. A new one starts as a copy: buyer, then item, then sub item. The copied one stays as it was. A file of a job that is not in the ERP goes to the library only and creates no order.
+- **Line & Machine Plan**: spread from the line plan and the released bulletins. Machines are those of the heaviest day of each week, two jobs on one line on one day share the machines; operators needed on a machine stand against the people of the line with skill level 3 and up. Without a machine list or skill entries nothing is called short. A repeat lot uses the bulletin of the first lot.
 - **SMV Data Bank**: one row per code. Hand work codes start with H, finishing codes with F, because the factory's three lists use the same numbers. "SMV in bulletins" is the average of the released bulletins with that code. An Excel sent again changes the codes in it; the others stay.
-- *Assumed*: O/L in a bulletin is a 4-thread overlock in the machine list; day target of an imported bulletin is for 8 hours unless the bulletin already had other hours.
+- *Assumed*: a process that passes less than 95% of the hourly target is named above the form; O/L in a bulletin is a 4-thread overlock in the machine list; day target of an imported bulletin is for 8 hours unless the bulletin already had other hours.
 - **KPI**: a typed value wins, then the factory's 2026 KPI sheet, then the ERP's own value (dotted line).
 - A wrong stoppage or changeover is cancelled with a reason, not deleted. The same Excel sent again replaces its own rows; typed rows stay.
 
@@ -162,6 +165,7 @@ Assumed, not confirmed by the factory: operators, helpers and finishing people a
 |---|---|---|
 | Lines, targets, stoppages, changeovers, KPI values | `/ie-floor/*` | `src/ie/floor.controller.ts` |
 | Bulletin | `/ie-bulletins` | `src/ie/bulletin.controller.ts` |
+| Line & machine plan | `/ie-plan` | `src/ie/plan.controller.ts`, `apps/web/lib/ie-plan.ts` |
 | SMV data bank | `/ie-smv-bank` | `src/ie/smv-bank.controller.ts`, `src/ie/bulletin.sheet.ts` |
 | Skill, responsible people, kaizen, typed KPI | `/ie-ops/*` | `src/ie/registers.controller.ts` |
 | Daily MIS, NPT, changeover, people workbooks | `/ie-excel` | `src/ie/excel.rules.ts` |

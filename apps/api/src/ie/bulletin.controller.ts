@@ -52,6 +52,7 @@ class LibraryDto extends BulletinDto {
   @IsString() @MaxLength(80) styleNo!: string;
   @IsOptional() @IsString() @MaxLength(80) variant?: string;
   @IsString() @MaxLength(80) buyer!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) orderQty?: number;
 }
 const STEPS = ['CAD', 'FILE_HANDOVER', 'SIZE_SET', 'PP_MEETING'];
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : null; };

@@ -110,9 +110,5 @@ export function findOperations(bank: BankOperation[], typed: string, take = 8) {
 export type Bulletin = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; orderQty: number; ccd: string | null; merchandiser: string | null; item: string | null; image: string | null; line: string | null; start: string | null; status: 'RELEASED' | 'DRAFT' | 'MISSING'; wait: number | null; steps: Record<string, string> | null;
   smv: number | null; operator: number | null; helper: number; finishing: number; manpower: number | null; machineQty: number | null; machines: { machineType: string; qty: number }[]; operations: Operation[]; efficiency: number | null; hours: number | null; dailyTarget: number | null; revision: number | null; releasedAt: string | null; by: string | null; sampleCollected: boolean; remarks: string | null; file: string | null;
+  garment: string; itemGroup: string; subItem: string; fabric: string; bulletinLine: string; changeover: number | null; preparedBy: string; date: string | null;
 };
-/** Line balance: the slowest operation decides how many pieces an hour gives. */
-export function balance(ops: Operation[]) {
-  const list = ops.filter((o) => o.smv > 0 && o.manpower > 0), cycle = list.map((o) => o.smv / o.manpower), slowest = Math.max(0, ...cycle), people = sum(list, (o) => o.manpower), smv = sum(ops, (o) => o.smv || 0);
-  return { smv: Math.round(smv * 1000) / 1000, people, slow: slowest ? list[cycle.indexOf(slowest)] : null, perHour: slowest ? Math.floor(60 / slowest + 1e-9) : null, balance: slowest && ops.every((o) => o.manpower > 0 || (o.smv > 0 && !o.machineType.trim() && o.operation.toLowerCase().startsWith('bundle'))) ? pct(sum(list, (o) => o.smv), slowest * people) : null };
-}

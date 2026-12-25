@@ -17,6 +17,7 @@ export function kindOf(type: unknown): { key: string; name: string } {
   const key = machineKey(type), t = key.replace(/ /g, '');
   if (/overlock|^\dtol$|^ol$/.test(t)) return { key: 'overlock', name: 'Overlock' };
   if (key === 'snls' || /^plain/.test(t)) return { key: 'snls', name: 'Single needle' };
+  if (/^button(stitch|attach|sew)/.test(t)) return { key: 'button attach', name: 'Button attach' };
   return { key, name: { flatlock: 'Flatlock', bartack: 'Bartack', buttonhole: 'Button hole', 'button attach': 'Button attach', kansai: 'Kansai', zigzag: 'Zigzag', 'feed off arm': 'Feed off the arm' }[key] || String(type ?? '').trim() };
 }
 export const baseJob = (jobNo: string) => jobNo.match(/^\d{4,8}/)?.[0] || jobNo;

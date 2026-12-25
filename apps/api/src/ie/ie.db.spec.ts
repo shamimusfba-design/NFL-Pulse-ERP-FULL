@@ -11,6 +11,7 @@ import { IeFloorController } from './floor.controller';
 import { IeRegistersController } from './registers.controller';
 import { smvBankBook } from './bulletin.sample';
 import { SmvBankController } from './smv-bank.controller';
+import { IePlanController } from './plan.controller';
 
 const RUN = !!process.env.IE_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase();
 const d1 = '2025-03-03', d2 = '2025-03-04';
@@ -144,4 +145,16 @@ test('the library offers every bulletin, also of a job that is not in the ERP', 
   await bulletins.saveLibrary({ ...own, id, styleNo: 'P2' }, as('IE')); assert.deepEqual((await mine())[1], [`X${tag}`, 'Polo', 'Own name', 1]); assert.equal((await bulletins.libraryOne(id)).styleNo, 'P2');
   assert.equal(await db.order.count({ where: { jobNo: `X${tag}` } }), 0); assert.equal((await bulletins.saveLibrary({ ...own, jobNo: `I${tag}`, styleNo: style.styleNo }, as('IE'))).status, 'RELEASED', 'a job of the ERP gets it itself');
   await bulletins.removeLibrary(id, as('IE')); assert.equal((await mine()).length, 1); await db.ieBulletinDoc.deleteMany({ where: { jobNo: { endsWith: tag } } });
+});
+
+test('the plan spreads a job over the days of its line, and a repeat lot takes the bulletin of the first', { skip }, async () => {
+  const jobNo = `9${String(Date.now()).slice(-6)}`, at = { startDate: '2035-02-05', finishDate: '2035-02-07', factoryCode: factory.code, lineCode: line.name, dailyTarget: 400, workingHours: 8 }; // 5 February 2035 is a Monday
+  const make = (no, meta) => db.order.create({ data: { jobNo: no, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 1000, styles: { create: { styleNo: `P${tag}`, quantity: 1000, sourceMetadata: meta } } }, include: { styles: true } });
+  const one = await make(jobNo, { ganttPlan: at }), two = await make(`${jobNo} 2nd`, { ganttPlan: { ...at, startDate: '2035-02-10', finishDate: '2035-02-13', dailyTarget: 500 } });
+  await bulletins.save(one.styles[0].id, bulletin({ smv: 0.9, machineQty: 3, machines: [{ machineType: 'O/L', qty: 2 }, { machineType: 'SND', qty: 1 }], operations: [{ operation: 'Join', machineType: 'O/L', smv: 0.5, manpower: 2 }, { operation: 'Tape', machineType: 'SND', smv: 0.4, manpower: 1 }] }), as('IE'));
+  await db.style.update({ where: { id: one.styles[0].id }, data: { sourceMetadata: { ...(await db.style.findUnique({ where: { id: one.styles[0].id } })).sourceMetadata, ganttPlan: at } } });
+  const { jobs, to } = await new IePlanController(db).plan('2035-02-05', '14'), of = (id) => jobs.find((j) => j.styleId === id), a = of(one.styles[0].id), b = of(two.styles[0].id); assert.equal(to, '2035-02-18');
+  assert.deepEqual([a.days, a.lines[0].line, a.machines.map((m) => [m.name, m.qty]), a.operations.map((o) => o.name), a.released, a.changeover], [[['2035-02-05', 400], ['2035-02-06', 400], ['2035-02-07', 200]], line.name, [['Overlock', 2], ['Single needle', 1]], ['Overlock', 'Single needle'], true, 60]);
+  assert.deepEqual([b.days, b.operationsOf, b.operations.length, b.released, b.smv], [[['2035-02-10', 500], ['2035-02-12', 500], ['2035-02-13', 0]], jobNo, 2, false, 0.9], 'Sunday is off');
+  for (const o of [one, two]) await db.order.delete({ where: { id: o.id } }); await db.ieBulletinDoc.deleteMany({ where: { jobNo } });
 });

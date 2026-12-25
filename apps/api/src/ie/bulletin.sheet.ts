@@ -9,6 +9,7 @@ export type SheetBulletin = {
   smv: number; efficiency: number | null; operator: number; helper: number; finishing: number; machines: { machineType: string; qty: number }[]; operations: SheetOperation[]; notes: string[];
   /** set: the file contradicts itself and is not saved */
   problem: string;
+  preparedBy: string;
   /** other sheets of the same job, for the library */
   variants?: SheetBulletin[];
 };
@@ -61,20 +62,21 @@ function readSheet(name: string, ws: XLSX.WorkSheet): SheetBulletin | null {
       const operation = r[at.name]?.w || '', smv = num(r[at.smv]?.v), get = (c: number) => (c >= 0 ? r[c]?.w || '' : '');
       if (!operation || !smv || smv <= 0) continue;
       const code = refCode(get(at.code)), bundle = /^bundle/i.test(operation);
-      operations.push({ operation: bundle ? 'Bundle handling time' : operation.slice(0, 120), machineType: manual ? 'Manual' : bundle ? '' : machineName(r[at.machine]?.v).slice(0, 60), smv: round(smv), manpower: Math.max(0, num(r[at.people]?.v) || 0), code: code && manual ? `H${code}` : code, note: (/^est/i.test(get(at.code)) ? ['Estimated', get(at.note)].filter(Boolean).join(', ') : get(at.note)).slice(0, 120) });
+      operations.push({ operation: bundle ? 'Bundle handling time' : operation.slice(0, 120), machineType: manual ? 'Manual' : bundle ? '' : machineName(r[at.machine]?.v).slice(0, 60), smv: round(smv, 4), manpower: Math.max(0, num(r[at.people]?.v) || 0), code: code && manual ? `H${code}` : code, note: (/^est/i.test(get(at.code)) ? ['Estimated', get(at.note)].filter(Boolean).join(', ') : get(at.note)).slice(0, 120) });
     }
   };
   table(first, second < 0 ? rows.length : second, false); if (second >= 0) table(second, rows.length, true);
   if (!operations.length) return null;
   const sum = (l: SheetOperation[], k: 'smv' | 'manpower') => l.reduce((a, o) => a + o[k], 0), hand = operations.filter((o) => o.machineType === 'Manual'), sew = operations.filter((o) => isMachine(o.machineType)), rest2 = operations.filter((o) => o.machineType !== 'Manual' && !isMachine(o.machineType));
-  const typed = num(label(top, /^total smv$/)?.v), added = round(sum(operations, 'smv')), people = num(label(top, /^total man ?power$/)?.v), counted = sum(operations, 'manpower');
+  const typed = num(label(top, /^total smv$/)?.v), added = round(sum(operations, 'smv'), 4), people = num(label(top, /^total man ?power$/)?.v), counted = sum(operations, 'manpower');
   if (typed && Math.abs(typed - added) > 0.05) notes.push(`Total SMV in the file is ${round(typed, 2)}, its processes add up to ${round(added, 2)}`);
   if (people && Math.abs(people - counted) >= 1) notes.push(`Total manpower in the file is ${people}, its processes add up to ${counted}`);
   const change = top.flat().map((c) => text(c.v).match(/^c(?:hange)?\W*o(?:ver)?\W*time\D*(\d{1,3})/i)).find(Boolean), eff = num(label(top, /^target efficiency$/)?.v), operator = Math.round(sum(sew, 'manpower')), helper = Math.round(sum(hand, 'manpower'));
+  const sign = rows.findIndex((r) => /^prepared by/.test(word(r[0]?.v))), name1 = sign >= 0 ? rows[sign + 1]?.[0]?.w || '' : '';
   const jobNo = isValidJobNo(jobText) ? normalizeJobNo(jobText) : '';
   return {
     sheet: text(name), jobNo, styles, buyer: label(top, /^buyer$/)?.w || '', item: label(top, /^garments? description$/)?.w || '', line: label(top, /^line no$/)?.w || '', fabric: label(top, /^fabric description$/)?.w || '', quantity: num(label(top, /^order quantity/)?.v), date: dayOf(label(top, /^date$/)?.v)?.toISOString() || null, changeover: change ? Number(change[1]) : null,
-    smv: added, efficiency: eff ? round(eff <= 2 ? eff * 100 : eff, 1) : null, operator, helper, finishing: Math.round(sum(rest2, 'manpower')), machines: machinesOf(sew), operations, notes, problem: '',
+    smv: added, efficiency: eff ? round(eff <= 2 ? eff * 100 : eff, 1) : null, operator, helper, finishing: Math.round(sum(rest2, 'manpower')), machines: machinesOf(sew), operations, notes, problem: '', preparedBy: /^section|technical/i.test(name1) ? '' : name1.slice(0, 80),
   };
 }
 
