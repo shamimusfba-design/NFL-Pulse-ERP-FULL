@@ -11,7 +11,8 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
-import { Batch, buyerOf, canDeliver, colourGroup, colourKnown, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, PROCESSES, suggestBatches } from './desk';
+import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
+import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
 import '../quality/quality.css';
 import { Tools, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
 
@@ -24,6 +25,7 @@ const RESULT: StatusMap = { 'Not recorded': ['Not done', null], Pass: ['Pass', '
 const WO: StatusMap = { 'Awaiting approval': ['Waiting for approval', 'amber'], Approved: ['Approved', 'green'] };
 const HOLDS = ['Shade not ok', 'Crease mark', 'Shrinkage', 'GSM low', 'GSM high', 'Rib / S.J not ok', 'Uneven dyeing', 'Spot / stain', 'Handfeel', 'Brush / peach not ok', 'Wrong fabric', 'Hold', 'Other'];
 const ENTRY: { t: string; label: string; role: string }[] = ['dye', 'drcv', 'psend', 'prcv', 'offer', 'dlv', 'grcv', 'giss', 'gsub'].map((t) => ({ t, label: ENTRY_NAME[t], role: t.startsWith('g') ? 'Greige Store' : 'Dyeing Production' }));
+const lotName = (l: { b: string }) => l.b || 'No batch no.';
 const lineText = (r: DyeRow) => `${displayJobNo(r.job, r.buyer)} · ${r.colour}`;
 const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((s, r) => s + f(r), 0);
 const num = <T,>(key: string, header: string, f: (r: T) => number, width = 100): GridColumn<T> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f(r)), render: (r) => kg(f(r)) });
@@ -42,7 +44,7 @@ function useDyeing() {
 export default function DyeingWorkspace() { return <Shell title="Dyeing"><ToastProvider><Dyeing /></ToastProvider></Shell>; }
 type Tab = 'board' | 'sheet' | 'program' | 'machines' | 'wo' | 'entries' | 'report';
 type Open = { kind: 'entry' | 'import' | 'capacity' } | { kind: 'line'; id: string } | { kind: 'wo'; row: Row } | { kind: 'batch'; batch?: Batch; m?: string; d?: string } | { kind: 'saved'; entry: EntryRow };
-const COLUMNS: GridColumn<Line>[] = [text('buyer', 'Buyer', 105), text('job', 'Job', 95), stat('status', 'Status', STATUS, 145), text('sl', 'Lot', 75), text('colour', 'Colour', 170), text('f', 'Fabric', 150), text('gsm', 'GSM', 80), text('factory', 'Dyeing at', 115), num('required', 'Required', (r) => r.required), num('greige', 'Greige', (r) => r.greige), num('dyed', 'Dyed', (r) => r.dyed), num('offered', 'At QC', (r) => r.offered, 85), num('delivered', 'Delivered', (r) => r.delivered), num('balance', 'Balance', (r) => r.balance), date('tpe', 'T&A end'), { key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || null }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), text('merch', 'Merchandiser', 130), text('reason', 'Remarks', 160)];
+const COLUMNS: GridColumn<Line>[] = [text('buyer', 'Buyer', 105), text('job', 'Job', 95), stat('status', 'Status', STATUS, 145), text('sl', 'Lot', 75), text('colour', 'Colour', 170), text('f', 'Fabric', 150), text('gsm', 'GSM', 80), text('factory', 'Dyeing at', 115), num('required', 'Required', (r) => r.required), num('greige', 'Greige', (r) => r.greige), num('dyed', 'Dyed', (r) => r.dyed), num('offered', 'At QC', (r) => r.offered, 85), num('delivered', 'Delivered', (r) => r.delivered), num('balance', 'Balance', (r) => r.balance), ...PARTS.map((p) => num<Line>(`short_${p.id}`, `${p.name} balance`, (r) => r.short[p.id], 115)), date('tpe', 'T&A end'), { key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || null }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), text('merch', 'Merchandiser', 130), text('reason', 'Remarks', 160)];
 const WO_COLUMNS: GridColumn<Row>[] = [text('job', 'Job', 150), text('no', 'Work order', 130), date('at', 'Date'), text('fac', 'Factory', 130), text('proc', 'Process', 170, (r) => (r.proc || []).map((p: string) => PROCESSES.find(([k]) => k === p)?.[1] || p).join(', ')), { key: 'lines', header: 'Colours', width: 85, numeric: true, value: (r) => (r.rows || []).length }, num('kg', 'Quantity', (r) => N(r.kg)), stat('st', 'Status', WO, 150)];
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), period = usePeriod(), boot = desk.boot as any, { load } = desk;
@@ -123,25 +125,28 @@ function Board({ machines, batches, byId, ent, today, show, from, setFrom, canPl
 function EntryPanel({ desk, rows, today, onClose, onDone }: P & { rows: DyeRow[]; today: string }) {
   const allowed = ENTRY.filter((e) => desk.can(e.role, 'Dyeing Planner'));
   const [l, setL] = useState<DyeRow | null>(null), [ref] = useState(newId);
-  const [f, setF] = useState({ t: allowed[0]?.t || 'dye', d: todayDhaka(), q: '', f: '', k: 'aop', b: '', ch: '', body: '', lrib: '', sj: '' });
+  const [f, setF] = useState({ t: allowed[0]?.t || 'dye', d: todayDhaka(), q: '', f: '', k: 'aop', b: '', lot: '', ch: '', body: '', lrib: '', sj: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const row = l && (rows.find((r) => r.id === l.id) || l), dlv = f.t === 'dlv', blocked = dlv && row && !canDeliver(row);
+  const row = l && (rows.find((r) => r.id === l.id) || l), dlv = f.t === 'dlv', split = dlv || (['dye', 'drcv'].includes(f.t) && Boolean(row) && partsNeeded(row!.need).length > 1), lots = !row ? [] : dlv ? okLots(row) : f.t === 'offer' ? row.lots.filter((x) => x.open) : [], lot = lots.find((x) => (x.b || NO_BATCH) === f.lot) || (lots.length === 1 ? lots[0] : null), blocked = dlv && row && !lots.length;
   const save = async () => {
-    const parts = { body: N(f.body), lrib: N(f.lrib), sj: N(f.sj) }, q = dlv ? parts.body + parts.lrib + parts.sj : N(f.q);
+    const parts = { body: N(f.body), lrib: N(f.lrib), sj: N(f.sj) }, q = split ? parts.body + parts.lrib + parts.sj : N(f.q), one = row && partsNeeded(row.need)[0];
     if (!(q > 0)) throw new Error('Enter the kg');
-    const r = await post('/dyeing/entries', { date: f.d, ref, rows: [{ lineId: row!.id, t: f.t, q, ...(['gsub', 'psend'].includes(f.t) ? { f: f.f.trim() } : {}), ...(['psend', 'prcv'].includes(f.t) ? { k: f.k } : {}), ...(f.t === 'dye' ? { b: f.b.trim() } : {}), ...(dlv ? { ...parts, ch: f.ch.trim() } : {}) }] });
+    const r = await post('/dyeing/entries', { date: f.d, ref, rows: [{ lineId: row!.id, t: f.t, q, ...(['gsub', 'psend'].includes(f.t) ? { f: f.f.trim() } : {}), ...(['psend', 'prcv'].includes(f.t) ? { k: f.k } : {}), ...(['dye', 'drcv'].includes(f.t) ? { b: f.b.trim(), ...(split ? {} : one ? { [one.id]: q } : {}) } : {}), ...(lots.length ? { b: lot!.b || NO_BATCH } : {}), ...(split ? parts : {}), ...(dlv ? { ch: f.ch.trim() } : {}) }] });
     onDone(`${lineText(row!)}: ${kg(q)} kg saved${!dlv ? '' : r.lost?.length ? '. Not on the list of the finished fabric store, enter the challan there' : '. The finished fabric store has the challan'}`);
   };
   return (
-    <SidePanel title="Dyeing entry" onClose={onClose} disabled={!l || Boolean(blocked)} onSave={save}>
-      <LinePicker rows={rows.filter((r) => !['Item', 'No quantity'].includes(r.status))} value={l} onPick={(r) => { setL(r); if (r) setF((x) => ({ ...x, b: r.bn || '' })); }} id={(r) => r.id} text={lineText} sub={(r) => `${r.f || ''} · ${kg(r.balance)} kg balance`} />
+    <SidePanel title="Dyeing entry" onClose={onClose} disabled={!l || Boolean(blocked) || (lots.length > 0 && !lot)} onSave={save}>
+      <LinePicker rows={rows.filter((r) => !['Item', 'No quantity'].includes(r.status))} value={l} onPick={(r) => { setL(r); if (r) setF((x) => ({ ...x, b: '', lot: '' })); }} id={(r) => r.id} text={lineText} sub={(r) => `${r.f || ''} · ${kg(r.balance)} kg balance`} />
       {row && <>
         <Field label="Entry" wide><Pick value={f.t} onText={set('t')} options={allowed.map((e) => [e.t, e.label])} /></Field>
-        <Facts rows={[['Required', `${kg(row.required)} kg`], ['Greige', `${kg(row.greige)} kg`], ['Dyed', `${kg(row.dyed)} kg`], ['At QC', `${kg(row.offered)} kg`], ['Delivered', `${kg(row.delivered)} kg`], ['Balance', `${kg(row.balance)} kg`], ['Lab test', statusText(RESULT, row.test)], ['Inspection', statusText(RESULT, row.inspection)]]} />
-        {blocked ? <div className="fl-wide" style={{ color: 'var(--nos-balance)', fontSize: 13 }}>Delivery needs a lab test pass and an inspection pass</div> : <>
+        <Facts rows={[['Required', `${kg(row.required)} kg`], ['Greige', `${kg(row.greige)} kg`], ['Dyed', `${kg(row.dyed)} kg`], ['At QC', `${kg(row.offered)} kg`], ['Delivered', `${kg(row.delivered)} kg`], ['Balance', `${kg(row.balance)} kg`], ...shortFacts(row)]} />
+        <Lots lots={row.lots} />
+        {blocked ? <div className="fl-wide" style={{ color: 'var(--nos-balance)', fontSize: 13 }}>No batch of this colour has a lab test pass and an inspection pass</div> : <>
+          {lots.length > 1 && <Field label="Batch" wide><Pick required value={f.lot} empty="Select" onText={set('lot')} options={lots.map((x) => [x.b || NO_BATCH, `${lotName(x)} · ${kg(x.left)} kg`])} /></Field>}
           <Field label="Date"><Text type="date" required max={today} value={f.d} onText={set('d')} /></Field>
-          {dlv ? <><Field label="Challan no."><Text required value={f.ch} onText={set('ch')} /></Field><Field label="Body (kg)"><Num value={f.body} onText={set('body')} /></Field><Field label="Lycra rib (kg)"><Num value={f.lrib} onText={set('lrib')} /></Field><Field label="Single jersey (kg)"><Num value={f.sj} onText={set('sj')} /></Field></> : <Field label="Quantity (kg)"><Num required value={f.q} onText={set('q')} /></Field>}
-          {f.t === 'dye' && <Field label="Batch no."><Text value={f.b} onText={set('b')} /></Field>}
+          {dlv && <Field label="Challan no."><Text required value={f.ch} onText={set('ch')} /></Field>}
+          {split ? PARTS.map((p) => <Field key={p.id} label={`${p.name} (kg)`}><Num value={f[p.id]} onText={set(p.id)} /></Field>) : <Field label="Quantity (kg)"><Num required value={f.q} onText={set('q')} /></Field>}
+          {['dye', 'drcv'].includes(f.t) && <Field label="Batch no."><Text value={f.b} onText={set('b')} /></Field>}
           {['psend', 'prcv'].includes(f.t) && <Field label="Process"><Pick value={f.k} onText={set('k')} options={PROCESSES.slice(1)} /></Field>}
           {['gsub', 'psend'].includes(f.t) && <Field label="Factory"><Text required value={f.f} onText={set('f')} /></Field>}
         </>}
@@ -149,14 +154,21 @@ function EntryPanel({ desk, rows, today, onClose, onDone }: P & { rows: DyeRow[]
     </SidePanel>
   );
 }
+/** Balance of body, rib and single jersey, when the line has more than one of them. */
+const shortFacts = (r: DyeRow): [string, React.ReactNode][] => (partsNeeded(r.need).length > 1 ? partsNeeded(r.need).map((p) => [`${p.name} balance`, `${kg(r.short[p.id])} of ${kg(r.need[p.id])} kg`]) : []);
+/** The batches of a colour with what is left of each and its results. */
+function Lots({ lots }: { lots: DyeLot[] }) {
+  if (!lots.length) return null;
+  return <><h3 className="fb-h fl-wide">Batches</h3>{lots.map((l) => <div className="fl-job fl-wide dy-lot" key={l.b}><span>{lotName(l)}<br /><small>Lab <Status map={RESULT} value={l.test} /> Inspection <Status map={RESULT} value={l.inspection} />{l.release && ' Released'}</small></span><b>{kg(l.left)} of {kg(l.dyed)} kg left</b></div>)}</>;
+}
 function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: DyeRow; rows: DyeRow[] }) {
   const open = ['Plan pending', 'WO pending', 'Loading pending'].includes(row.status) && !row.allocated && !s.rowWo?.[row.id];
   const canPlan = open && desk.can('Dyeing Planner');
   const others = rows.filter((r) => r.id !== row.id && r.job === row.job && r.b === row.b && r.status === 'Plan pending');
   const [route, setRoute] = useState(row.route || ''); const [fac, setFac] = useState(row.factory === 'NFL' ? '' : row.factory); const [proc, setProc] = useState<string[]>([]); const [all, setAll] = useState(others.length > 0);
   const [hold, setHold] = useState<string>(s.hold?.[row.id]?.rs || ''); const [note, setNote] = useState<string>(s.hold?.[row.id]?.n || '');
-  const [cond, setCond] = useState('');
-  const canHold = desk.can('Dyeing Planner', 'Dyeing Production', 'Finishing QC', 'Testing Lab'), canRelease = desk.can('Merchandiser', 'Management') && !canDeliver(row) && row.dyed > 0;
+  const [cond, setCond] = useState(''), [pick, setPick] = useState(''), stuck = row.lots.filter((l) => l.open && !l.ok), one = stuck.find((l) => (l.b || NO_BATCH) === pick) || (stuck.length === 1 ? stuck[0] : null);
+  const canHold = desk.can('Dyeing Planner', 'Dyeing Production', 'Finishing QC', 'Testing Lab'), canRelease = desk.can('Merchandiser', 'Management') && stuck.length > 0;
   const planned = canPlan && route && (route !== row.route || (route === 'Subcontract' && fac !== row.factory) || row.status === 'Plan pending');
   const save = async () => {
     const said: string[] = [];
@@ -174,7 +186,7 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
       }
       const had = x.hold?.[row.id];
       if (canHold && (hold !== (had?.rs || '') || note !== (had?.n || ''))) { const { [row.id]: _, ...rest } = x.hold || {}; out.hold = hold ? { ...rest, [row.id]: { rs: hold, n: note } } : rest; said.push('reason saved'); }
-      if (cond.trim()) { out.cond = { ...x.cond, [row.key]: { by: desk.can('Merchandiser') ? 'Merchandiser' : 'Management', n: cond.trim(), d: todayDhaka() } }; said.push('released for delivery'); }
+      if (cond.trim()) { if (!one) throw new Error('Choose the batch to release'); out.cond = { ...x.cond, [lotKey(row.key, one.b)]: { b: one.b, by: desk.can('Merchandiser') ? 'Merchandiser' : 'Management', n: cond.trim(), d: todayDhaka() } }; said.push(`${one.b || 'fabric'} released for delivery`); }
       if (!Object.keys(out).length) throw new Error('Nothing changed');
       return out;
     });
@@ -183,15 +195,17 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
   const ents: Row[] = s.ent?.[row.id] || [];
   return (
     <SidePanel title={lineText(row)} onClose={onClose} onSave={canPlan || canHold || canRelease ? save : undefined}>
-      <Facts rows={[['Fabric', row.f], ['GSM / dia', [row.gsm, row.dia].filter(Boolean).join(' / ')], ['Required', `${kg(row.required)} kg`], ['Greige', `${kg(row.greige)} kg`], ['Dyed', `${kg(row.dyed)} kg`], ['Delivered', `${kg(row.delivered)} kg`], ['Dyeing at', row.factory], ['Batch', row.bn], ['T&A end', row.tpe && fmtDate(row.tpe)], ['Lab dip', statusText(DIP, row.labdip)], ['Lab test', statusText(RESULT, row.test)], ['Inspection', statusText(RESULT, row.inspection)], ['Released', s.cond?.[row.key]?.n]]} />
+      <Facts rows={[['Fabric', row.f], ['GSM / dia', [row.gsm, row.dia].filter(Boolean).join(' / ')], ['Required', `${kg(row.required)} kg`], ['Greige', `${kg(row.greige)} kg`], ['Dyed', `${kg(row.dyed)} kg`], ['Delivered', `${kg(row.delivered)} kg`], ['Balance', `${kg(row.balance)} kg`], ...shortFacts(row), ['Dyeing at', row.factory], ['T&A end', row.tpe && fmtDate(row.tpe)], ['Lab dip', statusText(DIP, row.labdip)], ['Released', row.lots.map((l) => (l.release ? (s.cond?.[lotKey(row.key, l.b)] || s.cond?.[row.key])?.n : '')).filter(Boolean).join(', ')]]} />
+      <Lots lots={row.lots} />
       {canPlan && <><h3 className="fb-h fl-wide">Dyeing plan</h3>
         <Field label="Where"><Pick value={route} empty="Select" onText={setRoute} options={['In-house', 'Subcontract']} /></Field>
         {route === 'Subcontract' && <Field label="Factory"><Text value={fac} onText={setFac} /></Field>}
         <div className="fl-f fl-wide">Process<div className="fl-chips">{PROCESSES.map(([k, label]) => <button type="button" key={k} aria-pressed={proc.includes(k)} onClick={() => setProc((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))}>{label}</button>)}</div></div>
         {others.length > 0 && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Also the {others.length} other unplanned colours of this job</label>}</>}
       {canHold && <><Field label="Problem"><Pick value={hold} empty="None" onText={setHold} options={HOLDS} /></Field><Field label="Remarks"><Text value={note} onText={setNote} /></Field></>}
+      {canRelease && stuck.length > 1 && <Field label="Batch to release" wide><Pick value={pick} empty="Select" onText={setPick} options={stuck.map((l) => [l.b || NO_BATCH, `${lotName(l)} · ${kg(l.left)} kg`])} /></Field>}
       {canRelease && <Field label="Release without full QC, reason" wide><Text value={cond} onText={setCond} /></Field>}
-      {ents.length > 0 && <><h3 className="fb-h fl-wide">Entries</h3>{ents.map((e, i) => <div className="fl-job fl-wide" key={i}><span>{fmtDate(e.d)} · {ENTRY.find((x) => x.t === e.t)?.label || e.t}{e.b ? ` · ${e.b}` : ''}{e.f ? ` · ${e.f}` : ''}</span><b>{kg(e.q)} kg</b></div>)}</>}
+      {ents.length > 0 && <><h3 className="fb-h fl-wide">Entries</h3>{ents.map((e, i) => <div className="fl-job fl-wide" key={i}><span>{fmtDate(e.d)} · {ENTRY.find((x) => x.t === e.t)?.label || e.t}{batchNo(e.b) ? ` · ${batchNo(e.b)}` : ''}{e.f ? ` · ${e.f}` : ''}</span><b>{kg(e.q)} kg</b></div>)}</>}
     </SidePanel>
   );
 }
@@ -213,7 +227,7 @@ function WorkOrderPanel({ desk, wo, byId, onClose, onDone }: P & { wo: Row; byId
 
 function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, onDone, onReload }: P & { s: Row; rows: DyeRow[]; byId: Map<string, DyeRow>; machines: Machine[]; batch?: BatchCard; at: { m?: string; d?: string }; today: string; onReload: (t: string) => Promise<void> }) {
   const [parts, setParts] = useState<{ i: string; kg: string }[]>(batch?.parts.map((p) => ({ i: p.i, kg: String(p.kg) })) || []);
-  const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today);
+  const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today), [rib, setRib] = useState<Record<string, { lrib: string; sj: string }>>({});
   const planner = desk.can('Dyeing Planner') && !batch?.conf, maxl = N(s.set?.maxl) || 85;
   const free = (r: DyeRow) => Math.max(0, greigeToDye(r, N(s.set?.allow) || 12) - r.allocated + (batch?.parts.filter((p) => p.i === r.id).reduce((a, p) => a + p.kg, 0) || 0));
   const ready = rows.filter((r) => r.status === 'Loading pending' && r.labdip === 'Approved' && colourKnown(r) && free(r) > 0.5);
@@ -221,11 +235,14 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
   const total = parts.reduce((a, p) => a + N(p.kg), 0), machine = machines.find((x) => x.id === m);
   const dyed = batch ? isDyed(batch, s.ent || {}) : false, cancel = Boolean(batch?.conf) && !dyed && desk.can('Dyeing Planner');
   const unload = Boolean(batch?.conf) && !dyed && desk.can('Dyeing Production', 'Dyeing Planner');
+  /** Rib and single jersey in a job of the batch: as the order has them, until somebody corrects it. */
+  const splitOf = (i: string, q: number) => { const need = byId.get(i)?.need, all = need ? need.body + need.lrib + need.sj : 0, share = (k: 'lrib' | 'sj') => String(all ? Math.round((q * need![k]) / all) : 0); return rib[i] || { lrib: share('lrib'), sj: share('sj') }; };
+  const mixed = (batch?.parts || []).filter((p) => { const r = byId.get(p.i); return r && partsNeeded(r.need).length > 1; });
   const put = (r: DyeRow) => { setParts((p) => [...p, { i: r.id, kg: String(Math.round(free(r))) }]); if (!m) { const best = [...machines].sort((a, b) => a.cap - b.cap).find((x) => (x.cap * maxl) / 100 >= free(r)); if (best) setM(best.id); } };
   const build = (id: string) => makeBatch(m, d, parts.map((p) => ({ i: p.i, kg: N(p.kg) })), byId, id);
   const save = (issue: boolean) => async () => {
     if (cancel && remove) { await post(`/dyeing/batches/${batch!.id}/cancel`, { reason }); return onReload(`${batch!.card} cancelled`); }
-    if (unload) { await post(`/dyeing/batches/${batch!.id}/dyed`, { date: on }); return onReload(`${batch!.card}: ${kg(batch!.kg)} kg dyed`); }
+    if (unload) { await post(`/dyeing/batches/${batch!.id}/dyed`, { date: on, split: mixed.map((p) => { const x = splitOf(p.i, p.kg); return { lineId: p.i, lrib: N(x.lrib), sj: N(x.sj) }; }) }); return onReload(`${batch!.card}: ${kg(batch!.kg)} kg dyed`); }
     if (remove) { await desk.save((x) => ({ batches: x.batches.filter((b: Batch) => b.id !== batch!.id) })); return onDone('Batch removed'); }
     if (!parts.length || parts.some((p) => !(N(p.kg) > 0))) throw new Error('Every job needs a quantity');
     if (total > ((machine?.cap || 0) * maxl) / 100 + 0.5) throw new Error(`The safe load of ${m} is ${kg(((machine?.cap || 0) * maxl) / 100)} kg`);
@@ -247,6 +264,7 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
         <Field label="Date"><Text type="date" value={d} readOnly={!planner} onText={(v) => v && setD(v)} /></Field>
         {unload && !remove && <Field label="Dyed on"><Text type="date" required max={today} value={on} onText={setOn} /></Field>}{cancel && remove && <Field label="Reason for cancelling" wide><Text required minLength={2} maxLength={200} value={reason} onText={setReason} /></Field>}
         <div className="fl-f fl-wide">Jobs (kg)<div className="fb-lines">{parts.map((p, i) => <div key={p.i}><span style={{ alignSelf: 'center', fontSize: 14, color: 'var(--nos-ink)' }}>{displayJobNo(byId.get(p.i)?.job, byId.get(p.i)?.buyer)}</span><Num aria-label="Kg" readOnly={!planner} value={p.kg} onText={(v) => setParts((x) => x.map((q, j) => (j === i ? { ...q, kg: v } : q)))} />{planner && <Button type="button" size="sm" variant="quiet" aria-label="Remove job" onClick={() => setParts((x) => x.filter((_, j) => j !== i))}>✕</Button>}</div>)}</div></div>
+        {unload && !remove && mixed.map((p) => { const r = byId.get(p.i)!, x = splitOf(p.i, p.kg), body = p.kg - N(x.lrib) - N(x.sj); return <div className="fl-f fl-wide" key={p.i}>{displayJobNo(r.job, r.buyer)}: body {kg(body)} kg<div className="fb-lines dy-split"><div>{partsNeeded(r.need).filter((q) => q.id !== 'body').map((q) => <Field key={q.id} label={`${q.name} (kg)`}><Num max={p.kg} value={x[q.id as 'lrib' | 'sj']} onText={(v) => setRib({ ...rib, [p.i]: { ...x, [q.id]: v } })} /></Field>)}</div></div></div>; })}
         {planner && group.length > 0 && <div className="fl-f fl-wide">Same colour, other jobs<div className="fl-chips">{group.slice(0, 12).map((r) => <button type="button" key={r.id} onClick={() => put(r)}>{displayJobNo(r.job, r.buyer)}<small>{kg(free(r))} kg</small></button>)}</div></div>}
         {planner && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={issue} onChange={(e) => setIssue(e.target.checked)} />Issue the batch card, no more changes after this</label>}
       </>}
@@ -259,18 +277,18 @@ type Check = 'dyeing-lab' | 'testing-lab' | 'fabric-quality';
 const TITLE: Record<Check, string> = { 'dyeing-lab': 'Dyeing Lab', 'testing-lab': 'Testing Lab', 'fabric-quality': 'Fabric Quality' };
 const TESTS = ['Shrinkage', 'GSM', 'Wash fastness', 'Rubbing fastness', 'pH', 'Spirality'];
 const LOOKS: [string, string][] = [['sh', 'Shade'], ['gs', 'GSM'], ['wd', 'Width / dia'], ['hf', 'Handfeel']];
-type KeyRow = Row & { key: string; row: DyeRow };
+type KeyRow = Row & { key: string; /** batch no. of the lab test and the inspection; the lab dip is for the whole colour */ b: string; row: DyeRow };
 /** Filters above the lab and inspection lists: they change the figures and the list. */
 type LabFilter = { week: string; mr: string; buyer: string; f: string; q: string };
 const NO_LAB: LabFilter = { week: '', mr: '', buyer: '', f: '', q: '' };
 const LAB_KEY: Record<Exclude<keyof LabFilter, 'q'>, (r: KeyRow) => string> = { week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
 const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
   const on = (Object.keys(LAB_KEY) as (keyof typeof LAB_KEY)[]).filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade}`.toLowerCase().includes(w))) : rows;
+  return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
   const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <div className="qc-filter"><Text aria-label="Search job or colour" placeholder="Job or colour" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {
@@ -284,19 +302,23 @@ function Checks({ kind }: { kind: Check }) {
     const m = new Map<string, KeyRow>();
     for (const r of rows) {
       if (r.status === 'Item' || r.status === 'No quantity') continue;
-      const k = m.get(r.key), rec = s[slice]?.[r.key] || {};
-      if (!k) m.set(r.key, { key: r.key, row: r, buyer: r.buyer, mr: r.mr || '', job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: r.dyed, offered: r.offered, delivered: r.delivered, tpe: r.tpe || '', open: r.status !== 'Delivered', labdip: r.labdip, test: r.test, inspection: r.inspection, round: rec.rd || null, d: rec.d || '', note: rec.n || rec.find || '' });
-      else { k.required += r.required; k.dyed += r.dyed; k.offered += r.offered; k.delivered += r.delivered; k.open = k.open || r.status !== 'Delivered'; if (r.tpe && (!k.tpe || r.tpe < k.tpe)) k.tpe = r.tpe; if (r.f && !k.f.includes(r.f)) k.f += `, ${r.f}`; }
+      // The lab dip is one for the colour. The lab test and the inspection are for every batch that was dyed.
+      const parts = lab || !r.lots.length ? [{ b: '', dyed: r.dyed, offered: r.offered, delivered: r.delivered, open: r.status !== 'Delivered', test: r.test, inspection: r.inspection }] : r.lots;
+      for (const l of parts) {
+        const id = lotKey(r.key, l.b), k = m.get(id), rec = (lab ? s.labdip?.[r.key] : recordOf(s[slice], r.key, { b: l.b, d: (l as DyeLot).d || '' })) || {};
+        if (!k) m.set(id, { key: id, b: l.b, row: r, buyer: r.buyer, mr: r.mr || '', job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: l.dyed, offered: l.offered, delivered: l.delivered, tpe: r.tpe || '', open: l.open, labdip: r.labdip, test: l.test, inspection: l.inspection, round: rec.rd || null, d: rec.d || '', note: rec.n || rec.find || '', rec });
+        else { k.required += r.required; k.dyed += l.dyed; k.offered += l.offered; k.delivered += l.delivered; k.open = k.open || l.open; if (r.tpe && (!k.tpe || r.tpe < k.tpe)) k.tpe = r.tpe; if (r.f && !k.f.includes(r.f)) k.f += `, ${r.f}`; for (const f of ['test', 'inspection'] as const) if (k[f] !== l[f]) k[f] = worstOf([k[f], l[f]]) || 'Not recorded'; }
+      }
     }
     return [...m.values()].sort((a, b) => b.offered - a.offered || (a.tpe || '9').localeCompare(b.tpe || '9'));
-  }, [rows, s, slice]);
+  }, [rows, s, slice, lab]);
   const keys = useMemo(() => labRows(allKeys, filter), [allKeys, filter]);
   const field = lab ? 'labdip' : kind === 'testing-lab' ? 'test' : 'inspection';
   const todo = keys.filter((k) => (lab ? k.open && !k.dyed && !k.delivered && k.labdip !== 'Approved' : k.open && (k.dyed > 0 || k.offered > 0) && k[field] !== 'Pass'));
   const count = (v: string) => keys.filter((k) => k[field] === v).length;
   const rft: Row[] = useMemo(() => (s.rft || []).map((x: Row, i: number) => ({ ...x, id: String(i) })).reverse(), [s]);
   const right = rft.filter((x) => x.res === 'RFT').length;
-  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
+  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), ...(lab ? [] : [text<KeyRow>('b', 'Batch', 130)]), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
   const rftCols: GridColumn<Row>[] = [date('d', 'Date'), text('b', 'Batch', 140), text('jc', 'Job and colour', 260), stat('res', 'Result', RESULT, 90), text('rs', 'Reason', 180), text('a', 'Action', 150), text('n', 'Findings', 220)];
   const canRft = desk.can('Dyeing Lab', 'Testing Lab');
   return (
@@ -304,21 +326,21 @@ function Checks({ kind }: { kind: Check }) {
       <Tools>
         {lab && canRft && <Button variant="primary" onClick={() => setOpen('rft')}>+ Bulk shade check</Button>}
         <span className="spacer" />
-        <Tabs value={tab} onChange={setTab} items={[['todo', 'To do', todo.length], ['all', 'All colours'], ...(lab ? [['rft', 'Bulk shade'] as ['rft', string]] : [])]} />
+        <Tabs value={tab} onChange={setTab} items={[['todo', 'To do', todo.length], ['all', lab ? 'All colours' : 'All batches'], ...(lab ? [['rft', 'Bulk shade'] as ['rft', string]] : [])]} />
       </Tools>
       {tab !== 'rft' && <LabFilters rows={allKeys} filter={filter} setFilter={setFilter} />}
       <LoadError error={desk.error} retry={desk.load} />
       <Kpis items={lab
         ? [{ label: 'Waiting for lab dip', value: todo.length, unit: 'colours', tone: 'red' }, { label: 'Submitted', value: count('Submitted'), unit: 'colours', tone: 'amber' }, { label: 'Approved', value: count('Approved'), unit: 'colours', tone: 'green' }, { label: 'Rejected', value: count('Rejected'), unit: 'colours', tone: 'red' }, { label: 'Right first time', value: rft.length ? `${Math.round((right / rft.length) * 1000) / 10}%` : '—', tone: 'blue' }]
-        : [{ label: 'Waiting', value: todo.length, unit: 'colours', tone: 'amber' }, { label: 'Waiting quantity', value: sum(todo, (k) => k.offered || k.dyed), unit: 'kg', tone: 'blue' }, { label: 'Passed', value: count('Pass'), unit: 'colours', tone: 'green' }, { label: 'Failed', value: count('Fail'), unit: 'colours', tone: 'red' }, { label: 'Hold or retest', value: count('Hold') + count('Retest'), unit: 'colours', tone: 'amber' }]} />
+        : [{ label: 'Waiting', value: todo.length, unit: 'batches', tone: 'amber' }, { label: 'Waiting quantity', value: sum(todo, (k) => k.offered || k.dyed), unit: 'kg', tone: 'blue' }, { label: 'Passed', value: count('Pass'), unit: 'batches', tone: 'green' }, { label: 'Failed', value: count('Fail'), unit: 'batches', tone: 'red' }, { label: 'Hold or retest', value: count('Hold') + count('Retest'), unit: 'batches', tone: 'amber' }]} />
       {tab === 'rft' ? <DataGrid storageKey="bulk-shade" exportName="bulk-shade-checks" rows={rft} columns={rftCols} rowKey={(r) => r.id} loading={loading} emptyText="No bulk shade checks yet" />
         : <DataGrid storageKey={`check-${kind}`} exportName={kind} rows={tab === 'todo' ? todo : keys} columns={columns} rowKey={(r) => r.key} loading={loading} emptyText="Nothing waiting" onRowClick={setOpen} />}
-      {open && open !== 'rft' && (lab ? <DipPanel k={open} rec={s.labdip?.[open.key]} desk={desk} onClose={() => setOpen(null)} onDone={done} /> : <ResultPanel kind={kind} k={open} rec={s[slice]?.[open.key]} desk={desk} onClose={() => setOpen(null)} onDone={done} />)}
+      {open && open !== 'rft' && (lab ? <DipPanel k={open} rec={s.labdip?.[open.key]} desk={desk} onClose={() => setOpen(null)} onDone={done} /> : <ResultPanel kind={kind} k={open} rec={open.rec} desk={desk} onClose={() => setOpen(null)} onDone={done} />)}
       {open === 'rft' && <RftPanel s={s} rows={rows} desk={desk} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
 }
-const keyFacts = (k: KeyRow): [string, React.ReactNode][] => [['Fabric', k.f], ['Shade', k.shade], ['Required', `${kg(k.required)} kg`], ['Dyed', `${kg(k.dyed)} kg`], ['Offered', k.offered ? `${kg(k.offered)} kg` : ''], ['T&A end', k.tpe && fmtDate(k.tpe)]];
+const keyFacts = (k: KeyRow): [string, React.ReactNode][] => [['Batch', k.b], ['Fabric', k.f], ['Shade', k.shade], ['Required', `${kg(k.required)} kg`], ['Dyed', `${kg(k.dyed)} kg`], ['Offered', k.offered ? `${kg(k.offered)} kg` : ''], ['T&A end', k.tpe && fmtDate(k.tpe)]];
 function DipPanel({ k, rec, desk, onClose, onDone }: P & { k: KeyRow; rec?: Row }) {
   const can = desk.can('Dyeing Lab', 'Merchandiser'); const [st, setSt] = useState(''); const [n, setN] = useState('');
   return (
@@ -337,8 +359,8 @@ function ResultPanel({ kind, k, rec, desk, onClose, onDone }: P & { kind: Check;
   const vals = Object.values(t).filter((v) => v === 'Pass' || v === 'Fail'); const result = test ? (f.res === 'Retest' ? 'Retest' : vals.includes('Fail') ? 'Fail' : vals.length ? 'Pass' : '') : f.res;
   return (
     <SidePanel title={lineText(k.row)} onClose={onClose} disabled={!result} onSave={can ? async () => {
-      const base = { res: result, find: f.find.trim(), d: todayDhaka(), by: test ? 'Testing Lab' : 'Finishing QC' };
-      await desk.save((s) => (test ? { tests: { ...s.tests, [k.key]: { ...base, t: Object.fromEntries(TESTS.map((x) => [x, t[x] || 'N/A'])) } } } : { fqc: { ...s.fqc, [k.key]: { ...base, rl: N(f.rl), pt: N(f.pt), ...look } } })); onDone(`${lineText(k.row)}: ${result.toLowerCase()}`);
+      const base = { b: k.b, res: result, find: f.find.trim(), d: todayDhaka(), by: test ? 'Testing Lab' : 'Finishing QC' };
+      await desk.save((s) => (test ? { tests: { ...s.tests, [k.key]: { ...base, t: Object.fromEntries(TESTS.map((x) => [x, t[x] || 'N/A'])) } } } : { fqc: { ...s.fqc, [k.key]: { ...base, rl: N(f.rl), pt: N(f.pt), ...look } } })); onDone(`${lineText(k.row)}${k.b ? ` · ${k.b}` : ''}: ${result.toLowerCase()}`);
     } : undefined}>
       <Facts rows={[...keyFacts(k), ['Lab test', statusText(RESULT, k.test)], ['Inspection', statusText(RESULT, k.inspection)], ['Last check', rec?.d && fmtDate(rec.d)]]} />
       {test ? TESTS.map((x) => <div className="fl-f fl-wide" key={x}>{x}<div className="fl-seg">{['Pass', 'Fail', 'N/A'].map((v) => <button type="button" key={v} disabled={!can} aria-pressed={(t[x] || 'N/A') === v} onClick={() => setT({ ...t, [x]: v })}>{v}</button>)}</div></div>)

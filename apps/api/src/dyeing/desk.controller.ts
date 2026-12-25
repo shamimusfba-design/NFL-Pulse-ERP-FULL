@@ -7,8 +7,9 @@ import { actorOf, toJson } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
 import { factoryToday } from '../trims/trims.rules';
 import { dropDelivery, lockSlices, postDeliveries, readSlices, REPORT_AS_OF, writeSlice } from './dyeing.data';
-import { checkEntry, checkQuantity, Entry, ENTRY_TYPES, figuresOf, uiRolesOf } from './dyeing.rules';
+import { checkEntry, checkQuantity, Entry, ENTRY_TYPES, figuresOf, pickLot, uiRolesOf, withLot } from './dyeing.rules';
 import { mergeReport, splitEntries } from './import.rules';
+import { batchNo, lotsOf, needOf, partTotal, partsNeeded } from './lots';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 class RowDto {
@@ -23,6 +24,8 @@ class SheetDto {
 }
 class ReasonDto { @IsString() @MinLength(2) @MaxLength(200) reason!: string; }
 class DayDto { @Matches(DAY) date!: string; }
+class SplitDto { @IsString() lineId!: string; @IsNumber() @Min(0) lrib!: number; @IsNumber() @Min(0) sj!: number; }
+class DyedDto extends DayDto { /** rib and single jersey in the batch; the rest of the job is body */ @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SplitDto) split?: SplitDto[]; }
 class ImportDto { @Matches(DAY) date!: string; @IsString() @MaxLength(200) file!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(30000) lines!: any[]; }
 
 /**
@@ -50,17 +53,18 @@ export class DyeingDeskController {
   }
   /** Adds the rows to the entries after every check. */
   private async add(tx: any, req: any, date: string, ref: string, rows: (RowDto & { bid?: string })[], batches?: any[]) {
-    const { a, ui } = this.who(req), today = factoryToday(), st = await readSlices(tx, ['ent', 'edit', 'tests', 'fqc', 'cond', 'rep']), ent: Record<string, Entry[]> = { ...st.ent };
+    const { a, ui } = this.who(req), today = factoryToday(), st = await readSlices(tx, ['ent', 'edit', 'tests', 'fqc', 'cond', 'rep', 'rev']), ent: Record<string, Entry[]> = { ...st.ent };
     if (Object.values(ent).some((l) => l.some((e) => e.ref === ref))) return { rows: 0, saved: true, lost: [] as string[] }; // the same sheet, sent twice
     if (date <= (st.rep.date || '')) throw new BadRequestException(`The report of ${st.rep.date.split('-').reverse().join('.')} has the quantities up to that day`);
     const lines = await this.linesOf(tx, [...new Set(rows.map((r) => r.lineId))], st.edit), keyOf = (id: string) => { const l = lines.get(id); return l ? `${l.j}|${l.c ?? l.it ?? ''}` : null; }, errs: string[] = [], out: { id: string; line: any; r: RowDto }[] = [];
     for (const r of rows) {
       const line = lines.get(r.lineId), name = (keyOf(r.lineId) || 'Line').replace('|', ' · '), role = ENTRY_TYPES[r.t], own: string[] = [];
-      const e: Entry = { id: randomUUID().slice(0, 13), t: r.t, d: date, q: Math.round(r.q * 100) / 100, f: r.f?.trim() || '', k: r.k || '', b: r.b?.trim() || '', by: role, nm: a.name || '', at: new Date().toISOString(), ref, ...(r.bid ? { bid: r.bid } : {}), ...(r.t === 'dlv' ? { ch: r.ch?.trim() || '' } : {}) };
-      checkEntry(e, r.lineId, { ui, lineKey: keyOf, state: st, sms: {}, today }, own);
-      if (line) { const w = checkQuantity(figuresOf(line, ent[r.lineId]), e); if (w) own.push(w); } else own.push('The line does not exist');
-      if (r.t === 'dlv') { if (!e.ch) own.push('Enter the challan no.'); if (Math.abs((r.body || 0) + (r.lrib || 0) + (r.sj || 0) - r.q) > 0.05) own.push('Body, rib and single jersey must add up to the quantity'); out.push({ id: e.id!, line, r }); }
-      if (own.length) errs.push(`${name}: ${[...new Set(own)].join(', ')}`); else ent[r.lineId] = [...(ent[r.lineId] || []), e];
+      const kg = { body: r.body || 0, lrib: r.lrib || 0, sj: r.sj || 0 }, before = ent[r.lineId] || [];
+      const typed: Entry = { id: randomUUID().slice(0, 13), t: r.t, d: date, q: Math.round(r.q * 100) / 100, f: r.f?.trim() || '', k: r.k || '', b: r.b?.trim() || '', by: role, nm: a.name || '', at: new Date().toISOString(), ref, ...(r.bid ? { bid: r.bid } : {}), ...(r.t === 'dlv' ? { ch: r.ch?.trim() || '' } : {}), ...(partTotal(kg) ? kg : {}) }, e = line ? withLot(typed, pickLot(lotsOf(line, before, st.rev[r.lineId]), typed).lot) : typed;
+      checkEntry(e, r.lineId, { ui, lineKey: keyOf, state: st, sms: {}, today, line: (id) => lines.get(id) }, own, before);
+      if (line) { const w = checkQuantity(figuresOf(line, before), e); if (w) own.push(w); } else own.push('The line does not exist');
+      if (r.t === 'dlv') { if (!e.ch) own.push('Enter the challan no.'); if (!partTotal(kg)) own.push('Body, rib and single jersey must add up to the quantity'); out.push({ id: e.id!, line, r }); }
+      if (own.length) errs.push(`${name}: ${[...new Set(own)].join(', ')}`); else ent[r.lineId] = [...before, e];
     }
     if (errs.length) throw new BadRequestException({ message: errs.slice(0, 5).join('. ') + (errs.length > 5 ? `. ${errs.length - 5} more` : ''), details: errs });
     await writeSlice(tx, 'ent', ent, a, `${rows.length} entries on ${date}`);
@@ -88,6 +92,10 @@ export class DyeingDeskController {
         rev[line] = [...(rev[line] || []), { ...e, x }];
         const f = figuresOf(lines.get(line) || {}, ent[line]), before = figuresOf(lines.get(line) || {}, st.ent[line]);
         if (f.dyed < before.dyed && f.delivered > f.dyed * 1.1 + 5) throw new BadRequestException('This fabric is already delivered; reverse the delivery first');
+        if (e.t === 'dye' || e.t === 'drcv') { // the batch itself, when another batch of the line hides it in the total
+          const b = batchNo(e.b), out = (ent[line] || []).filter((y: Entry) => y.t === 'dlv' && y.b && batchNo(y.b) === b).reduce((s: number, y: Entry) => s + y.q, 0), dyed = lotsOf(lines.get(line) || {}, ent[line], rev[line]).find((l) => l.b === b)?.dyed || 0;
+          if (out > dyed * 1.1 + 5) throw new BadRequestException('This batch is already delivered; reverse the delivery first');
+        }
         for (const [k, p] of Object.entries(f.process)) if (p.sent < (before.process[k]?.sent || 0) && p.back > p.sent * 1.1 + 5) throw new BadRequestException('This fabric is back from the process; reverse the receipt first');
         if (e.t === 'dlv' && !(await dropDelivery(tx, e.id!, a))) throw new BadRequestException('The finished fabric store has already taken this challan in');
       }
@@ -99,14 +107,21 @@ export class DyeingDeskController {
   }
 
   @Post('batches/:id/dyed')
-  async dyed(@Req() req: any, @Param('id') id: string, @Body() b: DayDto) {
+  async dyed(@Req() req: any, @Param('id') id: string, @Body() b: DyedDto) {
     this.who(req, 'Dyeing Production', 'Dyeing Planner');
     return this.write(async (tx) => {
       await lockSlices(tx, ['batches', 'ent']);
       const st = await readSlices(tx, ['batches', 'ent']), batch = st.batches.find((x: any) => x.id === id);
       if (!batch?.conf) throw new BadRequestException('Issue the batch card first');
       if (batch.dn || Object.values(st.ent as Record<string, Entry[]>).some((l) => l.some((e) => e.t === 'dye' && e.b === batch.card))) throw new BadRequestException(`${batch.card} is already dyed`);
-      return this.add(tx, req, b.date, `batch-${id}-${randomUUID()}`, batch.parts.map((p: any) => ({ lineId: p.i, t: 'dye', q: p.kg, b: batch.card, bid: id })), st.batches.map((x: any) => (x.id === id ? { ...x, dn: b.date } : x)));
+      const lines = await this.linesOf(tx, batch.parts.map((p: any) => p.i), (await readSlices(tx, ['edit'])).edit);
+      const parts = (p: any) => { // a line with one part needs no split
+        const one = partsNeeded(needOf(lines.get(p.i) || {})), s = b.split?.find((x) => x.lineId === p.i);
+        if (one.length === 1) return { [one[0].id]: p.kg };
+        if (s && s.lrib + s.sj > p.kg + 0.05) throw new BadRequestException('Rib and single jersey are more than the kg of the batch');
+        return s ? { body: Math.max(0, Math.round((p.kg - s.lrib - s.sj) * 100) / 100), lrib: s.lrib, sj: s.sj } : {};
+      };
+      return this.add(tx, req, b.date, `batch-${id}-${randomUUID()}`, batch.parts.map((p: any) => ({ lineId: p.i, t: 'dye', q: p.kg, b: batch.card, bid: id, ...parts(p) })), st.batches.map((x: any) => (x.id === id ? { ...x, dn: b.date } : x)));
     });
   }
 

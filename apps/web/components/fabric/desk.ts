@@ -4,6 +4,7 @@
  * The server checks every save with the same formulas (apps/api/src/stores/stores.rules.ts, src/dyeing/dyeing.rules.ts).
  */
 import { buyerName } from '../../lib/buyer';
+import { gateOf, isComplete, isLeft, Lot, lotsOf, madeOf, needOf, PartKg, partTotal, shortOf, worstOf } from '../../lib/dye-lots';
 
 type Row = Record<string, any>;
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
@@ -59,7 +60,8 @@ export function shadeOf(colour: string): string {
   if (/light|pale|ice|pastel|lilac|baby|sky|mist|cream|peach|lemon|mint|sand|beige|blush|dawn|soft|fairy|pink|orchid|tulle|winter pear/.test(c)) return 'Light';
   return 'Medium';
 }
-export type DyeRow = Row & { id: string; key: string; job: string; buyer: string; colour: string; required: number; greige: number; greigeIssued: number; dyed: number; offered: number; delivered: number; balance: number; factory: string; route: string; status: string; labdip: string; test: string; inspection: string; release: boolean; shade: string; allocated: number; late: number; reason: string };
+export type DyeRow = Row & { id: string; key: string; job: string; buyer: string; colour: string; required: number; greige: number; greigeIssued: number; dyed: number; offered: number; delivered: number; balance: number; factory: string; route: string; status: string; labdip: string; test: string; inspection: string; release: boolean; /** batches that are dyed, each with its own results */ lots: DyeLot[]; /** body, rib and single jersey: needed, still to deliver, still to dye */ need: PartKg; short: PartKg; undyed: PartKg; shade: string; allocated: number; late: number; reason: string };
+export type DyeLot = Lot & { test: string; inspection: string; release: boolean; /** may be delivered */ ok: boolean; /** not delivered yet */ open: boolean };
 /** Report line + ERP entries → what is dyed, offered and delivered, and which step the colour is waiting on. */
 export function dyeingRows(lines: Row[], s: Row, sms: Record<string, string>, asOf: string): DyeRow[] {
   const allocated = new Map<string, number>(), confirmed = new Set<string>();
@@ -77,19 +79,24 @@ export function dyeingRows(lines: Row[], s: Row, sms: Record<string, string>, as
     const w = wo.get(s.rowWo?.[line.id]), p = s.plan?.[line.id];
     const factory = w?.fac || p?.fac || df;
     const required = n(r.rb) + n(r.rl) + n(r.rs) || n(r.rt), delivered = n(r.vt) + sent;
+    const own = s.ent?.[line.id] || [], need = needOf(r), short = shortOf(need, madeOf(r, own, 'v')), undyed = shortOf(need, madeOf(r, own, 'd')), complete = isComplete(need, short);
+    const lots: DyeLot[] = r.it ? [] : lotsOf(r, own, s.rev?.[line.id]).map((l) => { const g = gateOf(key, l, s); return { ...l, test: g.test || 'Not recorded', inspection: g.inspection || 'Not recorded', release: g.release, ok: g.ok, open: !complete && isLeft(l) }; });
+    // The line shows one result: a pass only when every batch that still waits has passed.
+    const wait = lots.filter((l) => l.open), seen = wait.length ? wait : lots, none = gateOf(key, { b: '', d: '' }, s), one = (f: 'test' | 'inspection') => (seen.length ? worstOf(seen.map((l) => l[f])) : none[f]) || 'Not recorded';
     const batched = Boolean(r.bn) || confirmed.has(line.id);
     let status: string;
     if (r.it) status = 'Item'; else if (!required && !dyed && !delivered) status = 'No quantity';
-    else if (required && delivered >= required * 0.98) status = 'Delivered'; else if (offered > 0) status = 'QC pending'; else if (delivered > 0) status = 'Partly delivered';
+    else if (complete) status = 'Delivered'; else if (offered > 0) status = 'QC pending'; else if (delivered > 0) status = 'Partly delivered';
     else if (dyed || started && (r.dd || r.rd)) status = 'In process'; else if (atSub) status = 'At subcontract'; else if (batched) status = 'Batched';
     else if (!p && !w) status = 'Plan pending'; else if (p?.route === 'In-house' || w?.route === 'In-house') status = 'Loading pending';
     else if (!w) status = 'WO pending'; else if (w.st !== 'Approved') status = 'WO approval'; else status = 'Not sent';
     const late = !r.it && status !== 'Delivered' && status !== 'No quantity' && r.tpe && r.tpe < asOf ? dayDiff(r.tpe, asOf) : 0;
-    return { ...r, id: line.id, key, job: r.j, buyer: buyerOf(r.b), colour: r.c || r.it || '', required, greige, greigeIssued: sub + (gi || (factory === 'NFL' ? dyed : 0)), dyed, offered, delivered, balance: Math.max(0, required - delivered), factory, route: w?.route || p?.route || (df ? (df === 'NFL' ? 'In-house' : 'Subcontract') : ''), status,
-      labdip: s.labdip?.[key]?.st || sms[key] || 'Not recorded', test: s.tests?.[key]?.res || 'Not recorded', inspection: s.fqc?.[key]?.res || 'Not recorded', release: Boolean(s.cond?.[key]), shade: s.shadeOv?.[key] || shadeOf(r.c || ''), allocated: allocated.get(line.id) || 0, late, reason: s.hold?.[line.id]?.rs || r.rm || '' } as DyeRow;
+    return { ...r, id: line.id, key, job: r.j, buyer: buyerOf(r.b), colour: r.c || r.it || '', required, greige, greigeIssued: sub + (gi || (factory === 'NFL' ? dyed : 0)), dyed, offered, delivered, balance: partTotal(short), lots, need, short, undyed, factory, route: w?.route || p?.route || (df ? (df === 'NFL' ? 'In-house' : 'Subcontract') : ''), status,
+      labdip: s.labdip?.[key]?.st || sms[key] || 'Not recorded', test: one('test'), inspection: one('inspection'), release: seen.length ? seen.every((l) => l.release) : none.release, shade: s.shadeOv?.[key] || shadeOf(r.c || ''), allocated: allocated.get(line.id) || 0, late, reason: s.hold?.[line.id]?.rs || r.rm || '' } as DyeRow;
   });
 }
-export const canDeliver = (r: DyeRow) => (r.test === 'Pass' && r.inspection === 'Pass') || r.release;
+/** Batches that may be delivered now. */
+export const okLots = (r: DyeRow) => r.lots.filter((l) => l.open && l.ok);
 /** Greige to dye: what is in store, or the required finished quantity plus process allowance when nothing is in store yet. */
 export const greigeToDye = (r: DyeRow, allow = 12) => r.greige || Math.round(r.required * (1 + allow / 100));
 

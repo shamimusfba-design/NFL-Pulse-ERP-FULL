@@ -27,7 +27,7 @@ Seed users (password `ChangeMe123!`): `dyeplan@`, `dyelab@`, `greige@`, `fabricq
 | GET | `/dyeing/changes?limit=` | change log (who changed which slice, when) |
 | POST | `/dyeing/entries` | the sheet of a day, all rows or none; the same `ref` is saved once; a delivery is put in the finished fabric store as a pending challan |
 | POST | `/dyeing/entries/:id/reverse` | takes an entry (or all jobs of a batch) back with a reason |
-| POST | `/dyeing/batches/:id/dyed`, `/cancel` | all jobs of a card dyed; an issued card taken back before that |
+| POST | `/dyeing/batches/:id/dyed`, `/cancel` | all jobs of a card dyed, with `split` for rib and single jersey per line; an issued card taken back before that |
 | POST | `/dyeing/import` | a new Finish Fabric Plan & Execution report, read in the browser by `apps/web/lib/dyeing-import.ts` |
 
 Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, `rowWo`, `labdip`, `tests`, `fqc`, `cond`, `rft`, `batches`, `bcSeq`, `shadeOv`, `set`, `mc` (machines), `rev` (reversed entries, server only), `rep` (last import, server only). Line-keyed slices use `DyeingLine.id`.
@@ -35,7 +35,8 @@ Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, 
 ## Rules enforced on the server (`apps/api/src/dyeing/dyeing.rules.ts`)
 - Entries belong to their section: greige receive / issue / subcontract / heat set → Greige Store; dyeing, subcontract receive, process send / receive, offer for QC, delivery → Dyeing Production (Dyeing Planner may enter any). Qty > 0, date required, factory for sends.
 - **Loading gate:** a batch may hold a colour only when its lab dip is approved (dyeing lab, or SMS-stage approval from merchandising).
-- **Delivery gate:** delivery to the finished fabric store needs testing lab Pass **and** final inspection Pass, or a written conditional release.
+- **Delivery gate:** delivery to the finished fabric store needs testing lab Pass **and** final inspection Pass of that batch, or a written conditional release of it. Records in `tests`, `fqc` and `cond` are keyed `job|colour|batch` (`job|colour` for fabric without a batch no.) and carry `b` and the day `d`. An older record without `b` is for the whole colour, up to its day.
+- Entries may carry `body`, `lrib`, `sj`; they must add up to `q`. `offer` and `dlv` carry the batch in `b` (`-` is the fabric without a batch no.).
 - Batch kg ≤ machine capacity × safe load % (default 85). Issued batch cards cannot be changed or removed; they can be cancelled with a reason until they are dyed.
 - Work orders: Dyeing Planner creates; Planning & Control (or Dyeing Planner) approves; approved work orders cannot be changed or cancelled. In-house = NFL; subcontract needs a factory.
 - Tests / final inspection: not-Pass results need findings. Bulk RFT checks can only be added.
