@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { before, change, isOver, per, Report, roll, share, show, spanOf, step, sum, totalOf, valueOf, workingDays } from './report-center';
+import { before, change, isOver, per, Report, roll, share, show, slotsOf, spanOf, step, sum, totalOf, valueOf, workingDays } from './report-center';
 import { reportBook } from './report-xlsx';
 
 test('a week runs from Monday to Sunday, a month is the calendar month', () => {
@@ -10,6 +10,11 @@ test('a week runs from Monday to Sunday, a month is the calendar month', () => {
 test('a period that still runs is compared with the same days of the one before', () => {
   assert.deepEqual(before('month', '2026-12-25', '2026-12-25'), { from: '2026-11-01', to: '2026-11-25' }); assert.deepEqual(before('month', '2026-03-31', '2026-03-30'), { from: '2026-02-01', to: '2026-02-28' });
   assert.deepEqual(before('month', '2026-11-05', '2026-12-25'), { from: '2026-10-01', to: '2026-10-31' }); assert.deepEqual(before('day', '2026-12-25', '2026-12-25'), { from: '2026-12-24', to: '2026-12-24' });
+});
+test('a year is the calendar year, compared with the same part of the year before and drawn by month', () => {
+  assert.deepEqual(spanOf('year', '2026-12-25'), { from: '2026-01-01', to: '2026-12-31' }); assert.equal(step('year', '2026-12-25', -1), '2025-01-01'); assert.equal(step('year', '2026-12-25', 1), '2027-01-01');
+  assert.deepEqual(before('year', '2026-03-31', '2026-03-31'), { from: '2025-01-01', to: '2025-03-31' }); assert.deepEqual(before('year', '2025-05-01', '2026-03-31'), { from: '2024-01-01', to: '2024-12-31' });
+  const y = slotsOf(spanOf('year', '2026-12-25')), m = slotsOf(spanOf('month', '2026-12-25')); assert.equal(y.keys.length, 12); assert.equal(y.name(y.of('2026-02-09')), 'Feb 26'); assert.equal(m.keys.length, 31); assert.equal(m.name('2026-12-09'), '09.12');
 });
 test('Sunday is not a working day', () => assert.equal(workingDays({ from: '2026-12-21', to: '2026-12-27' }), 6));
 test('a percentage of the total comes from the sums, never from the percentages', () => {

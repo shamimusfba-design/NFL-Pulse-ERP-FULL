@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
+import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
 import { jobHeads } from '../production/job.heads';
 import { dhu, isDay, oql } from '../production/production.rules';
 import { countedPeople, IE_DEFAULTS, IeSettings, lineDay, minutesBetween, People, planTarget, QCO_DEFAULTS, qcoStandard, QcoRule, Sewn, Slice, Target } from './floor.rules';
@@ -112,7 +113,7 @@ export class IeFloorController {
     for (const [k, list] of group(present, (p) => at(p.date, keyOf(p.factoryCode, p.lineCode)))) {
       const own = list.filter((p) => !p.jobNo), use = own.length ? own : list, sum = (f: (p: (typeof list)[number]) => number) => use.reduce((a, p) => a + f(p), 0);
       const operators = sum((p) => p.operatorPresent), helpers = sum((p) => p.helperPresent), finishing = sum((p) => p.finishingPresent);
-      peopleBy.set(k, { operators: operators || helpers || finishing ? operators : sum((p) => p.totalPresent), helpers, finishing, overtimePeople: own[0]?.overtimePeople ?? null, workedHours: own[0]?.workedHours ?? null });
+      peopleBy.set(k, { operators: operators || helpers || finishing ? operators : sum((p) => p.totalPresent), helpers, finishing, overtimePeople: own[0]?.overtimePeople ?? null, workedHours: own[0]?.workedHours ?? null, secondShift: !!(own[0]?.raw as any)?.secondShift });
     }
     const ids = new Set([...sewn.map((r) => r.styleId), ...targets.flatMap((t) => (t.styleId ? [t.styleId] : []))]);
     const smv = new Map((await this.prisma.$queryRaw<{ id: string; smv: number | null; status: string | null }[]>`
@@ -139,7 +140,7 @@ export class IeFloorController {
   @Get()
   async floor(@Query('from') from?: string, @Query('to') to?: string) {
     const end = isDay(to) ? to : factoryToday(), start = isDay(from) && from <= end ? from : end;
-    if ((+day(end) - +day(start)) / DAY > 400) throw new BadRequestException('Choose at most 400 days');
+    if ((+day(end) - +day(start)) / DAY > 800) throw new BadRequestException('Choose at most 800 days');
     const range = { gte: day(start), lte: day(end) };
     const { setting, lines, out, peopleBy, targets } = await this.days(start, end);
     const [stops, changes, rules, wip, plans, mis] = await Promise.all([
@@ -171,7 +172,7 @@ export class IeFloorController {
     /** A stoppage without a job belongs to the only job of that line and day. */
     const jobOf = (date: string, key: string) => { const own = [...new Set((daily.get(`${date}#${key}`) || []).flatMap((s) => (s.styleId ? [s.styleId] : [])))]; return own.length === 1 ? own[0] : null; };
     return {
-      today: factoryToday(), from: start, to: end, setting, rules, jobs, suggest, lastMis: mis._max.date ? ymd(mis._max.date) : null,
+      live: Object.keys(await liveSince(this.prisma)), today: factoryToday(), from: start, to: end, setting, rules, jobs, suggest, lastMis: mis._max.date ? ymd(mis._max.date) : null,
       lines: lines.list.map(({ id: _id, floorCode: _f, ...l }) => l),
       days: out.map(({ jobNo, ...s }) => ({ ...s, ...place(s.key.split('|')[0], s.key.split('|')[1]), styleId: s.styleId || (jobNo && misStyle.get(jobNo)) || null, jobText: jobNo })),
       people: [...peopleBy].map(([k, p]) => ({ date: k.split('#')[0], key: k.split('#')[1], ...p, counted: countedPeople(p, setting) })),
@@ -200,6 +201,7 @@ export class IeFloorController {
     if (!dto.operators) throw new BadRequestException('Write how many operators the line has');
     if (new Set(dto.jobs?.map((j) => j.styleId)).size !== (dto.jobs?.length || 0)) throw new BadRequestException('The same job is on the plan twice');
     return this.prisma.$transaction(async (tx) => {
+      await onlyOnce(tx, [{ kind: 'PLAN', date: dto.date }]);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ie-day|${ymd(date)}|${l.key}`}))`;
       const where = { date, factoryCode: l.factory, lineCode: l.line }, id = { date_factoryCode_lineCode_jobNo: { ...where, jobNo: '' } };
       const total = dto.operators + dto.helpers + dto.finishing, data = { floorCode: l.floorCode, operatorPresent: dto.operators, helperPresent: dto.helpers, finishingPresent: dto.finishing, totalPresent: total, assignedManpower: people, overtimePeople: dto.overtimePeople ?? null, workedHours: dto.workedHours ?? null, updatedByName: a.name || null };
@@ -228,6 +230,7 @@ export class IeFloorController {
     const lines = await this.lines(), from = day(dto.from), to = day(dto.to);
     if (+from >= +to) throw new BadRequestException('Copy to a later day');
     return this.prisma.$transaction(async (tx) => {
+      await onlyOnce(tx, [{ kind: 'PLAN', date: dto.to }]);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ie-copy'))`;
       let copied = 0;
       const all = (d: Date) => Promise.all([tx.ieTargetEntry.findMany({ where: { date: d, status: 'RELEASED' }, orderBy: { createdAt: 'asc' } }), tx.ieActualAssignment.findMany({ where: { date: d, jobNo: '' } })]);
@@ -251,7 +254,7 @@ export class IeFloorController {
   async addStop(@Body() dto: StopDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['IE', 'SEWING', 'MAINTENANCE'], 'Stoppage entry');
     if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
-    const l = await this.oneLine(dto.line), type = dto.type.trim(); if (!type) throw new BadRequestException('Select the reason');
+    await onlyOnce(this.prisma, [{ kind: 'STOP', date: dto.date }]); const l = await this.oneLine(dto.line), type = dto.type.trim(); if (!type) throw new BadRequestException('Select the reason');
     return this.prisma.ieNptRecord.create({ data: { date: day(dto.date), factoryCode: l.factory, floorCode: l.floorCode, lineCode: l.line, recordKind: 'NPT', nptType: type, stopMinutes: dto.minutes, peopleAffected: dto.people, totalMinutes: dto.minutes * dto.people, hour: dto.hour, styleId: dto.styleId || null, machineType: dto.machine?.trim() || null, responsiblePerson: dto.responsible?.trim() || null, remarks: dto.remarks?.trim() || null, createdByName: a.name || null } });
   }
 
@@ -275,7 +278,7 @@ export class IeFloorController {
   async void(@Param('kind') kind: string, @Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['IE'], 'IE correction');
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
-    if (!['stops', 'changes'].includes(kind)) throw new NotFoundException();
+    if (!['stops', 'changes'].includes(kind)) throw new NotFoundException(); notLive(id);
     const data = { voidedAt: new Date(), voidReason: dto.reason.trim() }, where = { id, voidedAt: null };
     return this.prisma.$transaction(async (tx) => {
       const done = kind === 'stops' ? await tx.ieNptRecord.updateMany({ where, data }) : await tx.ieQcoRecord.updateMany({ where, data });

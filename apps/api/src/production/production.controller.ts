@@ -8,6 +8,7 @@ import { cuttingTables } from '../cutting/tables';
 import { group } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
+import { LIVE_USER, notLive, onlyOnce } from '../nfl-live/live.cover';
 import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
@@ -154,6 +155,7 @@ export class ProductionController {
     for (const p of new Set(dto.entries.map((e) => e.process))) requireRole(a, PROCESS_ROLES[p], `${PROCESS_LABEL[p]} entry`);
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
+      await onlyOnce(tx, dto.entries.filter((e) => e.process === 'SEW').map((e) => ({ kind: 'OUTPUT' as const, date: e.date })));
       const errors: string[] = [], warnings: string[] = [];
       const many = dto.entries.length > 1;
       const styles = await this.resolveStyles(tx, dto.entries);
@@ -173,6 +175,9 @@ export class ProductionController {
         const k = onLine(r.styleId, r.color, r.lineName || ''); sewLine.set(k, (sewLine.get(k) || 0) + (r.process === 'INPUT' ? r._sum.qty || 0 : -(r._sum.qty || 0) - (r._sum.rejectQty || 0)));
       }
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
+
+      const fromLive = new Set(dto.entries.some((e) => e.process === 'FINISH') ? (await tx.productionEntry.findMany({ where: { styleId: { in: ids }, process: 'SEW', createdById: LIVE_USER }, distinct: ['styleId'], select: { styleId: true } })).map((r) => r.styleId) : []);
+      const jobLeft = (id: string) => [...totals].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, t]) => s + t.SEW.good - t.FINISH.good - t.FINISH.reject, 0);
 
       dto.entries.forEach((e, i) => {
         const at = many ? `Row ${i + 1}: ` : '';
@@ -209,7 +214,8 @@ export class ProductionController {
         }
         const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
-        if (short) return fail(`Job ${info.jobNo} ${color}. ${short}`);
+        // NFL Live counts a job without its colours, so finishing is checked on the whole job there.
+        if (short && !(e.process === 'FINISH' && fromLive.has(style.id) && jobLeft(style.id) >= e.qty + rejectQty)) return fail(`Job ${info.jobNo} ${color}. ${short}`);
         const outside = isOutside(e.process) ? held.get(kindOf(e.process)) : undefined;
         if (outside) {
           const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
@@ -246,6 +252,7 @@ export class ProductionController {
   async reverse(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
+    notLive(id);
     return this.prisma.$transaction(async (tx) => {
       const found = await tx.productionEntry.findUnique({ where: { id } });
       if (!found) throw new NotFoundException('Entry not found');

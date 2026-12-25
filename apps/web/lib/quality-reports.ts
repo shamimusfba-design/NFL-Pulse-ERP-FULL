@@ -1,8 +1,7 @@
 /** Quality reports of every section, from the checks that the QC people enter on the floor. DHU = defects ÷ checked; OQL and defective % = defective ÷ checked. */
 import { displayJobNo } from './display';
 import type { Filterable } from './quality';
-import { Chart, Col, date, daysOf, JOB, Kpi, per, plain, ratio, Report, roll, Row, share, sortBy, Span, sum, text } from './report-center';
-import { fmtDate } from './format';
+import { Chart, Col, date, JOB, Kpi, per, plain, ratio, Report, roll, Row, share, slotsOf, sortBy, Span, sum, text } from './report-center';
 
 export type Kind = 'KNIT' | 'FABRIC' | 'CUT_PANEL' | 'PRINT' | 'EMB' | 'CUT_FEEDBACK' | 'IN_LINE' | 'BUYER_IN_LINE' | 'END_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL' | 'FINAL';
 export type CenterRow = Filterable & {
@@ -39,11 +38,11 @@ export const mainDefects = (l: CenterRow[]) => [...tally(l)].sort((a, b) => b[1]
 export const tally = (l: CenterRow[]) => { const m = new Map<string, number>(); for (const r of l) for (const [d, q] of Object.entries(r.defects)) m.set(d, (m.get(d) || 0) + q); return m; };
 const kpi = (label: string, tone: Kpi['tone'], f: (l: CenterRow[]) => number | null, now: CenterRow[], was: CenterRow[], x: Partial<Kpi> = {}): Kpi => ({ label, tone, value: f(now), prev: was.length ? f(was) : null, ...x });
 const pct = { unit: '%', dec: 1, better: 'down' as const };
-const byDay = (l: CenterRow[], span: Span, f: (l: CenterRow[]) => number | null) => daysOf(span).map((d) => ({ name: fmtDate(d).slice(0, 5), v: f(l.filter((r) => r.date === d)) })).filter((x) => x.v !== null).map((x) => ({ ...x, v: Math.round(x.v! * 100) / 100 }));
+const bySlot = (l: CenterRow[], span: Span, f: (l: CenterRow[]) => number | null) => { const slots = slotsOf(span); return slots.keys.map((k) => ({ name: slots.name(k), v: f(l.filter((r) => r.date.startsWith(k))) })).filter((x) => x.v !== null).map((x) => ({ ...x, v: Math.round(x.v! * 100) / 100 })); };
 const byGroup = (l: CenterRow[], name: (r: CenterRow) => string, f: (l: CenterRow[]) => number | null, top = 10) => [...new Set(l.map(name))].filter(Boolean).map((g) => ({ name: g, v: f(l.filter((r) => name(r) === g)) })).filter((x) => x.v !== null).sort((a, b) => b.v! - a.v!).slice(0, top).map((x) => ({ ...x, v: Math.round(x.v! * 100) / 100 }));
 /** One day has no trend: its hours are shown, and without hours nothing. */
 function trend(l: CenterRow[], span: Span, f: (l: CenterRow[]) => number | null, name: string): Chart {
-  if (span.from !== span.to) return { title: `${name} by day`, line: true, data: byDay(l, span, f), series: [['v', name, 'RED']] };
+  if (span.from !== span.to) return { title: `${name} by ${slotsOf(span).word}`, line: true, data: bySlot(l, span, f), series: [['v', name, 'RED']] };
   const h = new Map<number, [number, number]>(); for (const r of l) for (const [k, [c, d]] of Object.entries(r.hours)) { const x = h.get(Number(k)) || [0, 0]; h.set(Number(k), [x[0] + c, x[1] + d]); }
   return { title: 'DHU % by hour', data: [...h].sort((a, b) => a[0] - b[0]).map(([k, [c, d]]) => ({ name: `${k}`, v: Math.round((ratio(d, c) || 0) * 100) / 100 })), series: [['v', 'DHU %', 'RED']] };
 }
@@ -135,11 +134,11 @@ function jobs({ data, now, was }: Input): Report {
 }
 
 function needles({ needles: l, needlesWas: p, span }: Input): Report {
-  const k = (label: string, tone: Kpi['tone'], f: (r: NeedleRow) => number): Kpi => ({ label, tone, value: add(l, f), prev: p.length ? add(p, f) : null, better: 'down' }), all = (r: NeedleRow) => r.changed + r.broken + r.missing;
+  const slots = slotsOf(span), k = (label: string, tone: Kpi['tone'], f: (r: NeedleRow) => number): Kpi => ({ label, tone, value: add(l, f), prev: p.length ? add(p, f) : null, better: 'down' }), all = (r: NeedleRow) => r.changed + r.broken + r.missing;
   const lines = [...new Set(l.map((r) => r.line))].map((name) => ({ name, changed: add(l.filter((r) => r.line === name), (r) => r.changed), broken: add(l.filter((r) => r.line === name), (r) => r.broken + r.missing) })).sort((a, b) => b.broken - a.broken || b.changed - a.changed).slice(0, 12);
   return {
     kpis: [k('Needles changed', 'plan', (r) => r.changed), k('Broken, pieces found', 'mid', (r) => r.broken), k('Broken, piece missing', 'balance', (r) => r.missing)],
-    charts: [{ title: 'Needles by line', data: lines, series: [['changed', 'Changed', 'BLUE'], ['broken', 'Broken', 'RED']] }, ...(span.from === span.to ? [] : [{ title: 'Broken needles by day', line: true, data: daysOf(span).map((d) => ({ name: fmtDate(d).slice(0, 5), v: add(l.filter((r) => r.date === d), (r) => r.broken + r.missing) })), series: [['v', 'Broken', 'RED']] } as Chart])],
+    charts: [{ title: 'Needles by line', data: lines, series: [['changed', 'Changed', 'BLUE'], ['broken', 'Broken', 'RED']] }, ...(span.from === span.to ? [] : [{ title: `Broken needles by ${slots.word}`, line: true, data: slots.keys.map((d) => ({ name: slots.name(d), v: add(l.filter((r) => r.date.startsWith(d)), (r) => r.broken + r.missing) })), series: [['v', 'Broken', 'RED']] } as Chart])],
     columns: [date(), text('floor', 'Floor', 130), text('line', 'Line', 70), sum('machines', 'Machines'), sum('changed', 'Needles changed'), share('cp', 'Changed %', 'changed', 'machines'), sum('broken', 'Broken, pieces found'), share('bp', 'Broken %', 'broken', 'machines'), sum('missing', 'Broken, piece missing'), share('mp', 'Missing %', 'missing', 'machines'), text('machine', 'Machine', 110), text('size', 'Needle size', 90), text('remarks', 'Remarks', 260), text('by', 'Entered by', 120)],
     rows: [...l].filter((r) => all(r)).map((r) => ({ id: r.id, date: r.date, floor: r.floor || '', line: r.line, machines: r.machines, changed: r.changed, broken: r.broken, missing: r.missing, machine: r.machine, size: r.size, remarks: r.remarks, by: r.by })).sort(sortBy('date', 'floor', 'line')), total: true,
   };

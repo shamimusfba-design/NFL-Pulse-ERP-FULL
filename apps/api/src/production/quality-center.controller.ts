@@ -6,6 +6,8 @@ import { lockSlices, readSlices, writeSlice } from '../dyeing/dyeing.data';
 import { Actor, actorOf, audit, requireRole, Tx } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
+import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
+import type { LiveKind } from '../nfl-live/live.rules';
 import { headsByCode } from '../yarn-knit/yk.data';
 import { DEFECTS as KNIT_DEFECTS, R as KNIT_ROLES } from '../yarn-knit/yk.rules';
 import { jobHeads } from './job.heads';
@@ -53,6 +55,9 @@ const eq = (a?: string | null, b?: string | null) => String(a ?? '').trim().toLo
 const NEEDLE = ['SEWING_QC', 'QUALITY', 'MAINTENANCE'];
 type Found = { name: string; qty: number }[];
 
+/** For a yearly report: one row a month instead of one a day. Final inspections keep their day, because the last one of a job decides. */
+const perMonth = (rows: One[], from: string) => rows.map((r) => { const first = `${r.date.slice(0, 7)}-01`; return r.kind === 'FINAL' ? r : { ...r, date: first < from ? from : first }; });
+
 /** Quality of every section in one place: what the QC people enter on the floor, joined with the knitting, line and final inspection records. */
 @Controller('quality-center')
 @UseGuards(JwtAuthGuard)
@@ -62,10 +67,10 @@ export class QualityCenterController {
   /** What this user may enter, with the defects and the limits of every form. */
   @Get('forms')
   async forms(@Req() req: any) {
-    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma);
+    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma), live = Object.keys(await liveSince(this.prisma));
     const can = (...r: string[]) => canAct(a.roles, r);
     return {
-      today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
+      live, today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
       stages: STAGE_IDS.map((id) => ({ id, name: STAGES[id].name, unit: STAGES[id].unit, line: !!STAGES[id].line, limit: !!STAGES[id].limit, defects: STAGES[id].defects === GARMENT_DEFECTS ? s?.defects ?? GARMENT_DEFECTS : STAGES[id].defects, can: can('QUALITY', ...STAGES[id].roles) })),
       garmentDefects: s?.defects ?? GARMENT_DEFECTS, knitDefects: KNIT_DEFECTS,
       can: { knit: can(...KNIT_ROLES.QUALITY), line: can('QUALITY', 'SEWING_QC'), final: can('QUALITY'), needle: can(...NEEDLE), stop: can('IE', 'SEWING', 'MAINTENANCE'), change: can('IE', 'SEWING'), output: can('SEWING', 'IE') },
@@ -96,13 +101,13 @@ export class QualityCenterController {
     });
   }
 
-  /** Every check of a period, added up per day, job, colour and line, and the needles of the lines. */
+  /** Every check of a period, added up per day (or month: by=month), job, colour and line, and the needles of the lines. */
   @Get()
-  async center(@Query('from') from?: string, @Query('to') to?: string) {
+  async center(@Query('from') from?: string, @Query('to') to?: string, @Query('by') by?: string) {
     const end = isDay(to) ? to : factoryToday(), start = isDay(from) && from <= end ? from : end;
-    if ((+day(end) - +day(start)) / 86400_000 > 100) throw new BadRequestException('Choose at most 100 days');
+    if ((+day(end) - +day(start)) / 86400_000 > 800) throw new BadRequestException('Choose at most 800 days');
     const date = { gte: day(start), lte: day(end) };
-    const [rows, needles, setting, places] = await Promise.all([this.collect({ date }).then((x) => this.withHeads(x)), this.prisma.needleLog.findMany({ where: { logDate: date, voidedAt: null }, orderBy: [{ logDate: 'asc' }, { lineName: 'asc' }] }), this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), sewingPlaces(this.prisma)]);
+    const [rows, needles, setting, places] = await Promise.all([this.collect({ date }).then((x) => this.withHeads(by === 'month' ? { ...x, rows: perMonth(x.rows, start) } : x)), this.prisma.needleLog.findMany({ where: { logDate: date, voidedAt: null }, orderBy: [{ logDate: 'asc' }, { lineName: 'asc' }] }), this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), sewingPlaces(this.prisma)]);
     return {
       today: factoryToday(), from: start, to: end, limits: { dhu: setting?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit }, stitching: STITCHING, rows,
       needles: needles.map((n) => { const l = places.byId.get(n.lineId); return { id: n.id, date: ymd(n.logDate), lineId: l?.key || n.lineId, line: l?.line || n.lineName, floor: l ? `${l.factory} · ${l.floor}` : '', machines: n.machines, changed: n.changed, broken: n.broken, missing: n.missing, machine: n.machine, size: n.needleSize, remarks: n.remarks, by: n.createdByName }; }),
@@ -147,6 +152,7 @@ export class QualityCenterController {
     const a = actorOf(req), rule = STAGES[dto.stage]; requireRole(a, ['QUALITY', ...rule.roles], rule.name);
     if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
     return this.prisma.$transaction(async (tx) => {
+      if (['LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL'].includes(dto.stage)) await onlyOnce(tx, [{ kind: dto.stage as LiveKind, date: dto.date }]);
       const [style, setting, line] = await Promise.all([tx.style.findUnique({ where: { id: dto.styleId }, select: { id: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }), tx.qualitySetting.findUnique({ where: { id: 'NFL' } }), this.line(tx, dto.lineId)]);
       if (!style) throw new BadRequestException('Select the job');
       if (rule.line && !line) throw new BadRequestException('Select the sewing line');
@@ -191,7 +197,7 @@ export class QualityCenterController {
   @Post(':table/:id/void')
   async void(@Param('table') table: string, @Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req), reason = dto.reason.trim(); if (!reason) throw new BadRequestException('Write the reason');
-    if (!['section', 'line', 'needle'].includes(table)) throw new NotFoundException();
+    if (!['section', 'line', 'needle'].includes(table)) throw new NotFoundException(); notLive(id);
     return this.prisma.$transaction(async (tx) => {
       const db = (table === 'section' ? tx.sectionCheck : table === 'line' ? tx.qualityCheck : tx.needleLog) as any, row = await db.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('The entry was not found');

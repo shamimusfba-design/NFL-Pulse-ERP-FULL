@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
+import { notLive, onlyOnce } from '../nfl-live/live.cover';
 import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
@@ -113,6 +114,7 @@ export class QualityController {
     const a = actorOf(req); requireRole(a, checks.some((c) => c.checkType === 'AUDIT') ? ['QUALITY'] : ['QUALITY', 'SEWING_QC'], 'Quality entry');
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
+      await onlyOnce(tx, checks.filter((c) => c.checkType !== 'AUDIT').map((c) => ({ kind: c.checkType as 'IN_LINE' | 'END_LINE', date: c.date })));
       // Two people importing the same file wait for each other, so the second one is told that the rows are already there.
       if (imported) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quality-import'))`;
       const jobs = [...new Set(checks.flatMap((c) => (!c.styleId && c.jobNo ? [c.jobNo.trim()] : [])))], dates = [...new Set(checks.map((c) => c.date.slice(0, 10)))];
@@ -206,7 +208,7 @@ export class QualityController {
   /** A wrong check stays in the history but leaves DHU and OQL. */
   @Post(':id/void')
   async voidCheck(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction');
+    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction'); notLive(id);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.qualityCheck.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidReason: dto.reason.trim() } });

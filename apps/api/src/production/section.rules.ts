@@ -29,8 +29,13 @@ export const STAGE_IDS = Object.keys(STAGES) as Stage[];
 
 export type SectionInput = { stage: Stage; checkedQty: number; defectiveQty: number; defects: { name: string; qty: number }[]; lotQty?: number; rectifiedQty?: number; result?: string; remarks?: string };
 const over = (c: SectionInput, limit: number) => (c.defectiveQty / c.checkedQty) * 100 > limit + 1e-9;
+/** AQL 1.5, normal inspection, single sample: pieces inspected and the most defective ones a passed lot may have. NFL Live judges its audits the same way. */
+const AQL: [sample: number, most: number][] = [[8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]];
+export const mostDefective = (sample: number) => AQL.reduce((a, [size, most]) => (sample >= size ? most : a), 0);
+export const lotResult = (checked: number, defective: number) => (defective <= mostDefective(checked) ? ('PASS' as const) : ('FAIL' as const));
 /** The limit decides an audit; the auditor can still fail one within it. A fabric inspection is decided by the inspector. */
 export function resultOf(c: SectionInput, oqlLimit: number): 'PASS' | 'FAIL' | 'HOLD' | null {
+  if (c.stage === 'LINE_AUDIT') return c.result === 'FAIL' ? 'FAIL' : lotResult(c.checkedQty, c.defectiveQty);
   if (STAGES[c.stage].limit) return c.result === 'FAIL' || over(c, oqlLimit) ? 'FAIL' : 'PASS';
   return c.stage === 'FABRIC' ? (c.result as 'PASS' | 'FAIL' | 'HOLD') || null : null;
 }
@@ -46,7 +51,7 @@ export function sectionProblem(c: SectionInput, oqlLimit: number): string | null
   if (c.rectifiedQty && c.rectifiedQty > total) return 'Rectified cannot be more than the defects';
   if (c.stage === 'FABRIC' && !c.result) return 'Select pass, hold or fail';
   if (c.stage === 'FABRIC' && c.result !== 'PASS' && !total && !c.remarks?.trim()) return 'Write the reason in the remarks';
-  if (s.limit && c.result === 'FAIL' && !over(c, oqlLimit) && !c.remarks?.trim()) return 'Write in the remarks why it fails';
+  if (s.limit && c.result === 'FAIL' && resultOf({ ...c, result: undefined }, oqlLimit) === 'PASS' && !c.remarks?.trim()) return 'Write in the remarks why it fails';
   return null;
 }
 

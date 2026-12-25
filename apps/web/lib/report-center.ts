@@ -1,18 +1,19 @@
 /** The one format of every report. A report is a list of rows with plain sums and a list of columns; a percentage is always worked out from the sums of what is shown, so a total never averages averages. */
 import { fmtDate, fmtNum } from './format';
 
-export type Period = 'day' | 'week' | 'month';
-export const PERIOD_NAME: Record<Period, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
-const DAY = 86400_000, iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+export type Period = 'day' | 'week' | 'month' | 'year';
+export const PERIOD_NAME: Record<Period, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = 86400_000, iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 export const addDays = (d: string, n: number) => iso(Date.parse(d) + n * DAY);
 export type Span = { from: string; to: string };
-/** The day, the week from Monday to Sunday, or the calendar month that holds this date. */
+/** The day, the week from Monday to Sunday, the calendar month or the calendar year that holds this date. */
 export function spanOf(p: Period, date: string): Span {
   if (p === 'day') return { from: date, to: date };
   if (p === 'week') { const from = addDays(date, -((new Date(Date.parse(date)).getUTCDay() + 6) % 7)); return { from, to: addDays(from, 6) }; }
+  if (p === 'year') return { from: `${date.slice(0, 4)}-01-01`, to: `${date.slice(0, 4)}-12-31` };
   const from = `${date.slice(0, 8)}01`, t = new Date(Date.parse(from)); return { from, to: iso(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)) };
 }
-export const step = (p: Period, date: string, by: 1 | -1) => (p === 'day' ? addDays(date, by) : by > 0 ? addDays(spanOf(p, date).to, 1) : p === 'week' ? addDays(spanOf(p, date).from, -7) : spanOf('month', addDays(spanOf(p, date).from, -1)).from);
+export const step = (p: Period, date: string, by: 1 | -1) => (p === 'day' ? addDays(date, by) : by > 0 ? addDays(spanOf(p, date).to, 1) : p === 'week' ? addDays(spanOf(p, date).from, -7) : spanOf(p, addDays(spanOf(p, date).from, -1)).from);
 export const spanText = (s: Span) => (s.from === s.to ? fmtDate(s.from) : `${fmtDate(s.from)} to ${fmtDate(s.to)}`);
 /** What a figure is compared with. For a period that still runs, only as many days of the one before. */
 export function before(p: Period, date: string, today: string): Span {
@@ -21,6 +22,12 @@ export function before(p: Period, date: string, today: string): Span {
   const to = addDays(was.from, Math.round((Date.parse(today) - Date.parse(now.from)) / DAY)); return { from: was.from, to: to < was.to ? to : was.to };
 }
 export const daysOf = (s: Span) => Array.from({ length: Math.round((Date.parse(s.to) - Date.parse(s.from)) / DAY) + 1 }, (_, i) => addDays(s.from, i));
+/** The points of a trend: the days of a week or a month, the months of a year. */
+export function slotsOf(s: Span) {
+  const long = daysOf(s).length > 62, of = (d: string) => (long ? d.slice(0, 7) : d);
+  const name = (k: string) => (long ? `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}` : fmtDate(k).slice(0, 5));
+  return { long, word: long ? 'month' : 'day', of, name, keys: [...new Set(daysOf(s).map(of))], /** the column of a table with one row for each point */ col: long ? text('slot', 'Month', 90) : date(), first: (d: string): Record<string, string> => (long ? { date: of(d), slot: name(of(d)) } : { date: d }) };
+}
 /** Sunday is the weekly holiday of the factory. */
 export const workingDays = (s: Span) => daysOf(s).filter((d) => new Date(Date.parse(d)).getUTCDay() !== 0).length;
 

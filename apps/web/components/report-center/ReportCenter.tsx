@@ -9,7 +9,7 @@ import { IeData, join } from '../../lib/ie';
 import { PRODUCTION_REPORTS, ProductionRow, productionReport } from '../../lib/production-reports';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { QUALITY_REPORTS, QualityCenter, QualityId, qualityReport } from '../../lib/quality-reports';
-import { before, change, isNumber, isOver, Kpi, Period, PERIOD_NAME, Report, Row, show, spanOf, spanText, step, totalOf, valueOf } from '../../lib/report-center';
+import { before, change, isNumber, isOver, Kpi, Period, PERIOD_NAME, Report, Row, show, Span, spanOf, spanText, step, totalOf, valueOf } from '../../lib/report-center';
 import { LoadError, Tabs, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { AMBER, BLUE, Chart, GREEN, RED } from '../reports/charts';
@@ -24,10 +24,16 @@ type Item = { key: string; area: Area; id: string; name: string };
 const LIST: Record<Area, { group: string; items: [string, string][] }[]> = { production: PRODUCTION_REPORTS, quality: QUALITY_REPORTS, ie: IE_REPORTS };
 const SIGNS: Record<Area, string[]> = { production: ['Prepared by', 'Production Manager', 'Management'], quality: ['Prepared by', 'Quality Officer', 'Quality Manager'], ie: ['Prepared by', 'IE Manager', 'Management'] };
 const PATH: Record<Area, (from: string, to: string) => string> = { production: (a, b) => `/management/reports/production?from=${a}&to=${b}`, quality: (a, b) => `/quality-center?from=${a}&to=${b}`, ie: (a, b) => `/ie-floor?from=${a}&to=${b}` };
+/** Both periods of a report. The checks of two years are read added up per month, each year for itself, because the running year is compared with the same part of the year before. */
+async function read(area: Area, period: Period, was: Span, now: Span) {
+  if (area !== 'quality' || period !== 'year') return api(PATH[area](was.from, now.to));
+  const [a, b] = await Promise.all([was, now].map((s) => api(`${PATH.quality(s.from, s.to)}&by=month`)));
+  return Array.isArray(a?.rows) && Array.isArray(b?.rows) ? { ...b, from: a.from, rows: [...a.rows, ...b.rows], needles: [...a.needles, ...b.needles] } : b;
+}
 const COLOR = { BLUE, GREEN, AMBER, RED };
 const inSpan = (s: { from: string; to: string }) => (r: { date: string }) => r.date >= s.from && r.date <= s.to;
 
-/** Every report of the factory in one frame: choose the report, the day, week or month, and the filters. Screen, Excel and paper read the same definition. */
+/** Every report of the factory in one frame: choose the report, the day, week, month or year, and the filters. Screen, Excel and paper read the same definition. */
 export default function ReportCenter({ areas, title }: { areas: Area[]; title: string }) {
   const router = useRouter(), groups = useMemo(() => areas.flatMap((area) => LIST[area].map((g) => ({ name: g.group, items: g.items.map(([id, name]): Item => ({ key: `${area}-${id}`.toLowerCase(), area, id, name })) }))), [areas]), items = useMemo(() => groups.flatMap((g) => g.items), [groups]), today = todayDhaka();
   const [key, setKey] = useState(items[0].key), [period, setPeriod] = useState<Period>('day'), [on, setOn] = useState(today), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [paper, setPaper] = useState(false), [ready, setReady] = useState(false);
@@ -36,13 +42,13 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
   useEffect(() => { if (ready) window.history.replaceState(window.history.state, '', `${window.location.pathname}?report=${key}&period=${period}&date=${on}`); }, [ready, key, period, on]);
   const item = items.find((i) => i.key === key) || items[0], span = useMemo(() => spanOf(period, on), [period, on]), was = useMemo(() => before(period, on, today), [period, on, today]);
 
-  const [got, setGot] = useState<{ area: Area; from: string; to: string; data: any } | null>(null), [error, setError] = useState(''), asked = useRef(0), to = span.to > today ? today : span.to;
+  const [got, setGot] = useState<{ area: Area; period: Period; from: string; to: string; data: any } | null>(null), [error, setError] = useState(''), asked = useRef(0), to = span.to > today ? today : span.to;
   const load = useCallback(async () => {
     const n = ++asked.current;
-    try { const d = await api(PATH[item.area](was.from, to)); if (!Array.isArray(item.area === 'ie' ? d?.days : d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setGot({ area: item.area, from: was.from, to, data: d }); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }
-  }, [item.area, was.from, to]);
+    try { const d = await read(item.area, period, was, { from: span.from, to }); if (!Array.isArray(item.area === 'ie' ? d?.days : d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setGot({ area: item.area, period, from: was.from, to, data: d }); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }
+  }, [item.area, period, was, span.from, to]);
   useEffect(() => { if (ready) load(); }, [ready, load]);
-  const fresh = got && got.area === item.area && got.from === was.from && got.to === to ? got.data : null;
+  const fresh = got && got.area === item.area && got.from === was.from && got.to === to && got.period === period ? got.data : null;
 
   /** Rows that the filters read, joined once per answer of the server. */
   const pool = useMemo(() => {
@@ -83,7 +89,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
           <select className="fl-input rc-pick" aria-label="Report" value={item.key} onChange={(e) => setKey(e.target.value)}>{groups.map((g) => <optgroup key={g.name} label={g.name}>{g.items.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}</optgroup>)}</select>
           <div className="rc-head">
             <h2>{heading}<small>{when}</small></h2>
-            <Tabs<Period> value={period} onChange={setPeriod} items={[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']]} />
+            <Tabs<Period> value={period} onChange={setPeriod} items={[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']]} />
             <span className="rc-span"><Button aria-label="Before" onClick={() => setOn(step(period, on, -1))}><ChevronLeft size={16} /></Button><Text type="date" aria-label="Date" value={on} max={today} onText={(v) => v && v <= today && setOn(v)} /><Button aria-label="Next" disabled={span.to >= today} onClick={() => { const d = step(period, on, 1); setOn(d > today ? today : d); }}><ChevronRight size={16} /></Button></span>
             <Button disabled={!report?.rows.length} onClick={excel}><FileSpreadsheet size={15} />Excel</Button><Button disabled={!report?.rows.length} onClick={() => setPaper(true)}><Printer size={15} />Print</Button>
           </div>
