@@ -7,6 +7,7 @@ import { isFiltered, QualityFilter, showPct, Tone } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { colourKnown, greigeToDye, Machine } from '../fabric/desk';
 import { Board, CardT, Found, short, SideLine, SideList, tone } from '../yarnknit/shared';
+import { byPart } from './DyeSheet';
 import './dyeing.css';
 
 const kg = (n: number) => fmtNum(Math.round(n)), byDue = (a: Line, b: Line) => (a.tpe || '9').localeCompare(b.tpe || '9') || b.balance - a.balance;
@@ -20,7 +21,7 @@ type Props = { lines: Line[]; /** the filtered lines, before the stage is chosen
 export default function DyeBoard({ lines, pool, flow, machines, batches, ent, rules, today, reportDate, period, filter, setFilter, filters, onLine, onBatch, canPlan }: Props) {
   const found = isFiltered(filter), open = useMemo(() => lines.filter(isOpen), [lines]), stage = useMemo(() => stages(pool).filter((s) => s.lines), [pool]), places = useMemo(() => outside(lines), [lines]);
   const tiles = useMemo(() => { const ids = new Set(lines.map((l) => l.id)), all = machineTiles(machines, batches, ent, today, rules); return found ? all.filter((t) => [...t.today, ...t.late, ...(t.next ? [t.next] : [])].some((b) => b.parts.some((p) => ids.has(p.i)))) : all; }, [machines, batches, ent, today, rules, lines, found]);
-  const late = open.filter((l) => l.late).sort(byDue), ready = open.filter((l) => readyKg(l) > 0.5).sort(byDue), dip = open.filter(noDip).sort(byDue), qc = lines.filter((l) => l.offered > 0.5 || (l.toDeliver > 0.5 && l.status === 'QC pending')).sort(byDue);
+  const late = open.filter((l) => l.late).sort(byDue), ready = open.filter((l) => readyKg(l) > 0.5).sort(byDue), dip = open.filter(noDip).sort(byDue), qc = lines.filter((l) => l.offered > 0.5 || l.status === 'QC pending').sort(byDue);
   const dyed = kgOf(flow, 'dyed'), gone = kgOf(flow, 'delivered'), onTime = onTimePct(flow), load = loadPct(tiles, rules), short1 = tiles.filter((t) => t.late.length).length;
   const cards: CardT[] = [
     ['Dyed', kg(dyed), 'kg', ''], ['Machine load', found ? '—' : showPct(load), short1 ? `${short1} ${short1 === 1 ? 'machine' : 'machines'} behind` : 'of the safe load today', found || load === null ? '' : short1 ? 'due' : load >= 80 ? 'done' : 'mid'],
@@ -58,7 +59,7 @@ function FoundLines({ lines, onLine }: { lines: Line[]; onLine: (l: Line) => voi
   const list = useMemo(() => [...lines].filter((l) => l.status !== 'No quantity').sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || byDue(a, b)), [lines]);
   return <Found list={list} one="colour" many="colours">{(l) => { const c: Tone = l.late ? 'due' : l.status === 'Delivered' ? 'done' : l.status === 'Item' ? '' : 'mid'; return <article key={l.id} className="tv-result">
     <button type="button" onClick={() => onLine(l)}><strong>{displayJobNo(l.job, l.buyer)}</strong><span>{l.colour}</span><b className={tone(c)}>{stageOf(l.status)}</b></button>
-    <p>{[l.f, l.factory, l.tpe && `T&A ${short(l.tpe)}${l.late ? `, ${fmtNum(l.late)} days late` : ''}`, l.ship && `Ship ${fmtDate(l.ship)}`, l.merch, ...l.out.map((o) => `${kg(o.kg)} kg at ${o.at}`)].filter(Boolean).join(' · ')}</p>
+    <p>{[l.f, l.factory, l.tpe && `T&A ${short(l.tpe)}${l.late ? `, ${fmtNum(l.late)} days late` : ''}`, l.ship && `Ship ${fmtDate(l.ship)}`, l.merch, byPart(l, l.short) && `Still to deliver: ${byPart(l, l.short)} kg`, ...l.out.map((o) => `${kg(o.kg)} kg at ${o.at}`)].filter(Boolean).join(' · ')}</p>
     <div className="tv-item"><dl><div><dt>Order</dt><dd>{kg(l.required)}</dd></div><div><dt>Greige</dt><dd>{kg(l.greige)}</dd></div><div><dt>Dyed</dt><dd>{kg(l.dyed)}</dd></div><div><dt>Delivered</dt><dd>{kg(l.delivered)}</dd></div></dl></div>
   </article>; }}</Found>;
 }

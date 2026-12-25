@@ -66,9 +66,13 @@ export async function dyeingAndStores({ prisma, jobs, api }: Ctx) {
   await put({ labdip: Object.fromEntries([...one.slice(0, 60).map((l, i) => [key(l), { st: pick(['Approved', 'Submitted', 'Approved', 'Rejected'], i), rd: 1 + (i % 3) }]), ...open.map((l) => [key(l), { st: 'Approved', rd: 1 }])]) });
   await put({ wos: open.map((l, i) => ({ no: `DWO-26-${String(i + 1).padStart(4, '0')}`, name: `Program ${i + 1}`, job: `${l.b} ${l.j}`, route: 'In-house', fac: 'NFL', proc: ['fin'], rows: [l.id], kg: l.rt, st: 'Awaiting approval' })), rowWo: Object.fromEntries(open.map((l, i) => [l.id, `DWO-26-${String(i + 1).padStart(4, '0')}`])), woSeq: open.length });
   await put({ batches: open.slice(0, 9).map((l, i) => ({ id: `b${i + 1}`, m: pick(['MC-05', 'MC-06', 'MC-07', 'MC-08'], i), d: day(i % 4), kg: 400, parts: [{ i: l.id, kg: 400 }], shade: pick(['Dark', 'Light', 'Medium'], i), c: l.c })) });
+  // Results are kept for every batch. Some colours have a second batch that the lab has not seen yet.
+  const lot = (l: any) => `${key(l)}|${l.bn}`, second = one.filter((l) => l.df === 'NFL' && l.dd && l.dt < l.rt * 0.6 && l.rt > 400).slice(0, 5);
   await put({
-    tests: Object.fromEntries(dyed.map((l, i) => [key(l), i % 9 === 0 ? { res: 'Fail', find: 'Shrinkage over the limit', t: { GSM: 'Pass', Shrinkage: 'Fail' }, d: day(-(i % 8)) } : { res: 'Pass', t: { GSM: 'Pass', Shrinkage: 'Pass' }, d: day(-(i % 8)) }])),
-    fqc: Object.fromEntries(dyed.slice(0, 20).map((l, i) => [key(l), i % 8 === 3 ? { res: 'Hold', find: 'Shade difference between rolls', rolls: 12 } : { res: 'Pass', rolls: 10 + (i % 8) }])),
+    tests: Object.fromEntries([...second.map((l) => [lot(l), { b: l.bn, res: 'Pass', t: { GSM: 'Pass', Shrinkage: 'Pass' }, d: day(-3) }]), ...dyed.map((l, i) => [lot(l), i % 9 === 0 ? { b: l.bn, res: 'Fail', find: 'Shrinkage over the limit', t: { GSM: 'Pass', Shrinkage: 'Fail' }, d: day(-(i % 8)) } : { b: l.bn, res: 'Pass', t: { GSM: 'Pass', Shrinkage: 'Pass' }, d: day(-(i % 8)) }])]),
+    fqc: Object.fromEntries([...second.map((l) => [lot(l), { b: l.bn, res: 'Pass', rl: 9, d: day(-2) }]), ...dyed.slice(0, 20).map((l, i) => [lot(l), i % 8 === 3 ? { b: l.bn, res: 'Hold', find: 'Shade difference between rolls', rl: 12, d: day(-(i % 5)) } : { b: l.bn, res: 'Pass', rl: 10 + (i % 8), d: day(-(i % 5)) }])]),
     rft: dyed.slice(0, 18).map((l, i) => ({ d: day(-(i % 10)), i: l.id, c: l.c, res: i % 6 === 5 ? 'NRFT' : 'RFT', ...(i % 6 === 5 ? { rs: 'Shade' } : {}) })),
   });
+  const more = second.flatMap((l, i) => { const lrib = Math.round(l.rl * 0.3), body = Math.round(l.rb * 0.3), at = { lineId: l.id, b: `B-${4001 + i}` }; return [{ ...at, t: 'dye', q: body + lrib, body, lrib, sj: 0 }, ...(i % 2 ? [] : [{ ...at, t: 'offer', q: body }])]; });
+  if (more.length) await api('POST', '/dyeing/entries', { date: day(-1), ref: 'sample-second-batches', rows: more });
 }

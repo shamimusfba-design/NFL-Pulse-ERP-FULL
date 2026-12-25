@@ -8,6 +8,7 @@ import { requisitionState } from '../yarn-knit/yk.rules';
 import { PlanningController } from '../planning';
 import { sewingFollowUp } from './sewing.rules';
 import { READY } from '../tasks/flow';
+import { batchesIn, lotKey, worstOf } from '../dyeing/lots';
 import { readStore } from '../trims/trims.link';
 import { cancelledStyles } from '../planning-records/ship-plan';
 import { planFactory, sewingPlaces } from '../production/places';
@@ -254,7 +255,7 @@ export class ManagementController {
       greige: { required: Math.round(sumOf(G, (x) => n(x.data.gq))), received: Math.round(sumOf(G, (x) => n(x.data.rq)) + sumOf(kdel.filter((d) => ['Accepted', 'QC pending'].includes(d.st) && G.some((x) => x.i === d.i)), (d) => n(d.acc?.kg))), issued: Math.round(sumOf(G, (x) => n(x.data.iq)) + sumOf(giss.filter((d) => G.some((x) => x.i === d.i)), (d) => n(d.kg))) },
       dyeing: dye.filter((l) => mine(l.jobNo)).map((l) => {
         const d = l.data as any, ent: any[] = s.ent?.[l.id] || [], k = `${d.j}|${d.c || d.it || ''}`, of = (...t: string[]) => sumOf(ent.filter((e) => t.includes(e.t)), (e) => n(e.q));
-        return { id: l.id, color: d.c || d.it, fabric: d.f || '', factory: d.df || '', required: Math.round(n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt)), dyed: Math.round(n(d.dt) + of('dye', 'drcv')), delivered: Math.round(n(d.vt) + of('dlv')), due: d.tpe || null, labdip: s.labdip?.[k]?.st || null, test: s.tests?.[k]?.res || null, inspection: s.fqc?.[k]?.res || null };
+        return { id: l.id, color: d.c || d.it, fabric: d.f || '', factory: d.df || '', required: Math.round(n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt)), dyed: Math.round(n(d.dt) + of('dye', 'drcv')), delivered: Math.round(n(d.vt) + of('dlv')), due: d.tpe || null, labdip: s.labdip?.[k]?.st || null, test: worstOf(batchesIn(k, s.tests).map((b) => s.tests[lotKey(k, b)]?.res)), inspection: worstOf(batchesIn(k, s.fqc).map((b) => s.fqc[lotKey(k, b)]?.res)) };
       }),
       finished: { received: Math.round(sumOf(F, (x) => tri({ body: x.data.vb, lrib: x.data.vl, sj: x.data.vs })) + sumOf(ddel.filter((d) => d.st === 'Accepted' && F.some((x) => x.i === d.i)), (d) => tri(d.acc))), issued: Math.round(sumOf(cut.filter((d) => F.some((x) => x.i === d.i)), tri) - sumOf(ret.filter((d) => F.some((x) => x.i === d.i)), (d) => n(d.kg))) },
       quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')), checks: checks.slice(0, 20).map((c) => ({ id: c.id, date: ymd(c.checkDate), type: c.checkType, checked: c.checkedQty, defective: c.defectiveQty, result: c.result })) },
