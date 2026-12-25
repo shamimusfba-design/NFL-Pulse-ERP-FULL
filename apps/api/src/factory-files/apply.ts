@@ -136,7 +136,7 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
     // The reports count what was typed here up to their day as well: it is taken off, never counted twice.
     const key = `${styleOf.get(j.key)}|${x.colour}|${x.process}`, own = typed.get(key) || 0, off = Math.min(Math.max(0, own), x.qty), qty = x.qty - off + Math.max(0, -own); if (own) typed.set(key, own > 0 ? own - off : 0); if (qty <= 0) continue;
     const line = x.process === 'INPUT' || x.process === 'SEW' ? lineText(find, x.factory || j.factory, x.line) : null;
-    entries.push({ id: `${MARK}e${++k}`, entryDate: at(x.date), process: x.process, styleId: styleOf.get(j.key), color: x.colour, qty, lineId: line?.ids[0] || null, lineName: line?.line || null, party: x.party || null, poNo: x.po || null, shipMode: x.mode ? (/air/i.test(x.mode) ? (/sea/i.test(x.mode) ? 'SEA_AIR' : 'AIR') : /road/i.test(x.mode) ? 'ROAD' : 'SEA') : null, challanNo: x.challan || null, cartons: x.cartons || null, remarks: x.opening ? 'Brought forward from the reports' : null, createdById: a.id, createdByName: 'Factory reports' });
+    entries.push({ id: `${MARK}e${++k}`, entryDate: at(x.date), process: x.process, styleId: styleOf.get(j.key), color: x.colour, qty, lineId: line?.ids[0] || null, lineName: line?.line || null, party: x.party || null, poNo: x.po || null, shipMode: x.mode ? (/air/i.test(x.mode) ? (/sea/i.test(x.mode) ? 'SEA_AIR' : 'AIR') : /road/i.test(x.mode) ? 'ROAD' : 'SEA') : null, challanNo: x.challan || null, cartons: x.cartons || null, remarks: x.assumed ? 'Assumed shipped, the ship date is over' : x.opening ? 'Brought forward from the reports' : null, createdById: a.id, createdByName: 'Factory reports' });
   }
   await many(entries, (data) => tx.productionEntry.createMany({ data }), 2000);
   return { styleOf, orders: orders.length, updated: orderFix.length, entries: entries.length };
@@ -212,9 +212,10 @@ async function writeFinished(tx: Tx, fabric: any[], stock: any[], jobs: Map<stri
 }
 
 /** Puts the newest reports together and brings the whole ERP to them. */
-export async function applyFiles(prisma: PrismaService, a: Actor, today: string, wipe: boolean) {
+export async function applyFiles(prisma: PrismaService, a: Actor, today: string, wipe: boolean, until?: string) {
+  const before = (await prisma.factoryFile.findUnique({ where: { kind_part: { kind: 'RESULT', part: '' } } }))?.data as any, shippedTo: string = until ?? before?.shippedTo ?? ''; // stays from one import to the next
   const stored = await prisma.factoryFile.findMany({ where: { kind: { not: 'RESULT' } }, orderBy: [{ kind: 'asc' }, { part: 'asc' }] }); if (!stored.length) throw new Error('Give the reports first');
-  const pieces = stored.map((f) => ({ kind: f.kind as Kind, part: f.part, date: f.reportDate, rows: f.data as any[] })) as Piece[], rowsOf = (k: Kind) => pieces.filter((p) => p.kind === k).flatMap((p) => p.rows), m = mergeFiles(pieces, today), files = new Map(stored.map((f) => [f.kind as Kind, f.fileName]));
+  const pieces = stored.map((f) => ({ kind: f.kind as Kind, part: f.part, date: f.reportDate, rows: f.data as any[] })) as Piece[], rowsOf = (k: Kind) => pieces.filter((p) => p.kind === k).flatMap((p) => p.rows), m = mergeFiles(pieces, today, shippedTo), files = new Map(stored.map((f) => [f.kind as Kind, f.fileName]));
   if (!m.jobs.length) throw new Error('There is no job in these reports. Give the T&A Plan & Execution Summary first');
   const find = lineFinder(await sewingPlaces(prisma)), jobs = new Map(m.jobs.map((j) => [j.key, j])), shipped = new Set(m.jobs.filter((j) => j.totals.cut >= j.qty * 0.95).map((j) => j.key));
   const done = await prisma.$transaction(async (tx) => {
@@ -227,7 +228,7 @@ export async function applyFiles(prisma: PrismaService, a: Actor, today: string,
   if (rowsOf('FABRIC').length) await own('Dyeing', () => new DyeingDeskController(prisma).importReport(req, { date: fabricDate && fabricDate <= today ? fabricDate : today, file: files.get('FABRIC')!, lines: rowsOf('FABRIC') } as any));
   const samples = stored.find((f) => f.kind === 'SAMPLES'); if (samples) await own('Samples', () => new SampleScheduleController(prisma).load(req, { month: samples.part || today.slice(0, 7), rows: samples.data as any[] } as any));
   const sum = (f: (j: Job) => number) => m.jobs.reduce((x, j) => x + f(j), 0), result = {
-    at: new Date().toISOString(), by: a.name || '', asOf: m.asOf, wiped: wipe, jobs: m.jobs.length, ...done, fabricLines: rowsOf('FABRIC').length, planned: m.jobs.filter((j) => j.plan.length).length,
+    at: new Date().toISOString(), by: a.name || '', asOf: m.asOf, shippedTo, wiped: wipe, jobs: m.jobs.length, ...done, fabricLines: rowsOf('FABRIC').length, planned: m.jobs.filter((j) => j.plan.length).length,
     pieces: { order: sum((j) => j.qty), cut: sum((j) => j.totals.cut), input: sum((j) => j.totals.input), sewn: sum((j) => j.totals.sewn), shipped: sum((j) => j.totals.shipped) }, notes: m.notes, failed,
   };
   await prisma.factoryFile.upsert({ where: { kind_part: { kind: 'RESULT', part: '' } }, update: { data: toJson(result), reportDate: m.asOf, uploadedAt: new Date(), uploadedByName: a.name || null }, create: { kind: 'RESULT', fileName: '-', data: toJson(result), reportDate: m.asOf, uploadedByName: a.name || null } });

@@ -29,3 +29,13 @@ test('a job that only one section knows is taken too, and work without a date do
   assert.equal(old.totals.shipped, 500); for (const m of old.moves) assert.ok(m.date <= '2026-10-10', `${m.process} ${m.date}`);
   assert.ok(jobs.find((j) => j.key === '50003')!.moves.every((m) => m.date < '2026-12-20'));
 });
+test('a job whose ship date is over counts as shipped, but not one that is on a line or has an extension', () => {
+  const row = (key: string, more: object) => ({ ...TNA, key, exFactory: '2026-12-10', ...more }), made = (key: string, sewn: number, more = {}) => ({ key, buyer: 'Shop', qty: 1000, sewn, ...more });
+  const files = [piece('TNA', [row('50010', {}), row('50011', {}), row('50012', { status: 'Cut Ok', exFactory: '2026-12-23' }), row('50013', { status: 'Ready Test Cut', exFactory: '2026-12-23' }), row('50014', {})]),
+    piece('EXECUTION', [made('50010', 900), made('50011', 900, { ship: '2027-01-10' })]), piece('MIS', [{ job: '50014', line: 'A1', made: 200, tgt: 300 }], '2026-12-24', '2026-12-24')];
+  const at = (until: string) => Object.fromEntries(mergeFiles(files, TODAY, until).jobs.map((j) => [j.key, j.totals.shipped]));
+  assert.deepEqual(at('2026-12-20'), { 50010: 1000, 50011: 0, 50012: 1000, 50013: 0, 50014: 0 }); assert.deepEqual(at(''), { 50010: 0, 50011: 0, 50012: 1000, 50013: 0, 50014: 0 });
+  const { jobs, notes } = mergeFiles(files, TODAY, '2026-12-20'); assert.equal(notes.dueButOnLine, 1); assert.ok(jobs[0].moves.filter((x) => x.process === 'SHIP').every((x) => x.assumed));
+  // sewn on the last day is still on the finishing floor, what was sewn before is packed
+  const [a, b] = ['50011', '50014'].map((k) => jobs.find((j) => j.key === k)!); assert.equal(of(a.moves, 'PACK'), 900); assert.equal(of(b.moves, 'SEW'), 200); assert.equal(of(b.moves, 'FINISH'), 0);
+});

@@ -6,7 +6,7 @@ import { Kind, Piece, TNA_DAYS } from './readers';
  * Joins the reports by job number. No database here: what goes in is the newest file of every report, what comes out is every job
  * with what each section knows about it. A job that only some sections have is taken with what there is.
  */
-export type Move = { date: string; process: string; colour: string; qty: number; line?: string; factory?: string; party?: string; po?: string; mode?: string; challan?: string; cartons?: number; opening?: boolean };
+export type Move = { date: string; process: string; colour: string; qty: number; line?: string; factory?: string; party?: string; po?: string; mode?: string; challan?: string; cartons?: number; opening?: boolean; /** no report has it: the ship date is over, so it counts as shipped */ assumed?: boolean };
 export type Segment = { factory: 'NFL' | 'NCL'; line: string; nth: number; start: string; end: string; qty: number; machines: number; note?: string };
 export type Job = {
   key: string; jobNo: string; buyer: string; brand: string; style: string; item: string; desc: string; qty: number; merch: string; factory: 'NFL' | 'NCL'; floor: string; lineText: string;
@@ -54,7 +54,8 @@ function segments(d: Data, today: string) {
   return by;
 }
 
-export function mergeFiles(pieces: Piece[], today: string): Merged {
+/** `shippedTo`: jobs with a ship date up to this day have left the factory, whatever the reports still say. */
+export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merged {
   const d: Data = {}, dates: Partial<Record<Kind, string>> = {}, notes: Record<string, number> = {}, note = (k: string, n = 1) => { notes[k] = (notes[k] || 0) + n; };
   const newest = pieces.filter((p) => p.kind === 'CUTTING').map((p) => p.date).sort().pop() || '';
   // The totals of cutting, print and input come from the newest report, the pieces of each day from the report of that day.
@@ -125,12 +126,16 @@ export function mergeFiles(pieces: Piece[], today: string): Merged {
 
   // ---------- pieces of every step ----------
   for (const j of jobs.values()) {
-    const c = cut.get(j.key) || [], e = pes.get(j.key) || [], own = made.get(j.key) || [], sewnNow = sum(own, (x) => x.qty), S = shipped.get(j.key) || 0, said = Math.round(sum(e, (r) => fair(r, j, 'sewn')) * scale(j)), run = running.get(j.key);
+    const c = cut.get(j.key) || [], e = pes.get(j.key) || [], own = made.get(j.key) || [], sewnNow = sum(own, (x) => x.qty), known = shipped.get(j.key) || 0, said = Math.round(sum(e, (r) => fair(r, j, 'sewn')) * scale(j)), run = running.get(j.key);
     let input = sum(c, (r) => r.input || 0), cutAll = sum(c, (r) => r.cut || 0);
     // Sewn: the planning report, never less than what the lines have made or what has left. Input without any sewing figure is sewn, but for a day's work on the line.
-    let sewn = Math.max(said, S, sewnNow);
+    let sewn = Math.max(said, known, sewnNow);
     if (input > 0 && !run && sewn < input) { const onLine = j.plan.some((s) => s.start <= asOf && s.end >= asOf), dayWork = onLine ? Math.round(j.qty / Math.max(1, sum(j.plan, (s) => workDays(s.start, s.end).length))) : 0; sewn = Math.max(sewn, said && onLine ? said : input - Math.min(input, dayWork)); }
     if (run && input > sewn && !said) sewn = Math.max(sewn, input - run.wip);
+    // The ship date with its extension is over: the job has left. The T&A report empties the figures of a job that is finished, so "Cut Ok" without any pieces means the same.
+    // A job that is on a line now, or that the line plan still holds, has not left.
+    const due = [j.ship, j.dates.exFactory].filter(Boolean).sort().pop() || '', busy = !!run || j.plan.some((s) => s.end >= asOf), emptied = /^cut ok/i.test(j.status) && !cutAll && !input && !sewn && due < asOf;
+    let S = known; if (due && S < j.qty * 0.97 && (emptied || due <= shippedTo)) { if (busy) note('dueButOnLine'); else { note('assumedShipped'); if (!sewn && !emptied) note('assumedNotSewn'); sewn = Math.max(sewn, j.qty); S = sewn; note('assumedPieces', S - known); } }
     if (sewn > input) { if (c.length && input) note('inputRaised'); input = sewn; } if (input > cutAll) cutAll = input;
     const colours = j.colours, n = colours.length, row = (i: number, f: string) => (c.length ? sum(c.filter((r) => colourKey(r.colour) === (colourKey(colours[i].colour) || 'x')), (r) => r[f] || 0) : 0), weights = colours.map((x) => x.qty);
     const fit = (total: number, base: number[], max?: number[]) => { // spreads a total over the colours, near the known figures and never above the step before
@@ -166,9 +171,12 @@ export function mergeFiles(pieces: Piece[], today: string): Merged {
     const free = [...sewnC], early = sewn - sewnNow; let open = early;
     for (const i of idx) { const q = Math.min(open, free[i]); add({ date: D.sew, process: 'SEW', colour: colours[i].colour, qty: q, opening: true, line: lineOf, factory }); free[i] -= q; open -= q; }
     for (const x of own) { let q = x.qty; for (const i of idx) { const g = Math.min(q, free[i]); add({ date: x.date, process: 'SEW', colour: colours[i].colour, qty: g, line: x.line, factory: 'NFL' }); free[i] -= g; q -= g; } }
-    const goods = [...shipC], exp = (ships.get(j.key) || []).slice(); let old = S - sum(exp, (x) => x.qty);
-    for (const i of idx) for (const process of ['FINISH', 'PACK']) add({ date: D.ship, process, colour: colours[i].colour, qty: shipC[i], opening: true, factory });
+    // No report has finishing or packing. A garment is finished the day after it is sewn, so what the lines made on the last day is on the finishing floor.
+    const nextDay = (x: string) => { const n = addDays(x, new Date(x).getUTCDay() === 6 ? 2 : 1); return n < asOf ? n : asOf; }, sews = j.moves.filter((x) => x.process === 'SEW'), done = colours.map(() => 0);
+    for (const last of [false, true]) for (const x of sews) { if ((!x.opening && x.date >= lastDay) !== last) continue; const i = colours.findIndex((q) => q.colour === x.colour), qty = last ? Math.min(x.qty, Math.max(0, shipC[i] - done[i])) : x.qty; done[i] += qty; for (const process of ['FINISH', 'PACK']) add({ date: nextDay(x.date), process, colour: x.colour, qty, opening: true, factory }); }
+    const goods = [...shipC], exp = (ships.get(j.key) || []).slice(); let old = known - sum(exp, (x) => x.qty), guess = S - known;
     for (const i of idx) { const q = Math.min(old, goods[i]); add({ date: D.ship, process: 'SHIP', colour: colours[i].colour, qty: q, opening: true, factory }); goods[i] -= q; old -= q; }
+    for (const i of idx) { const q = Math.min(guess, goods[i]); add({ date: D.ship, process: 'SHIP', colour: colours[i].colour, qty: q, opening: true, assumed: true, factory }); goods[i] -= q; guess -= q; }
     for (const x of exp) { let q = x.qty; for (const i of idx) { const g = Math.min(q, goods[i]); add({ date: x.date, process: 'SHIP', colour: colours[i].colour, qty: g, po: x.po, mode: x.mode, challan: x.challan, cartons: g === x.qty ? x.cartons : undefined, factory }); goods[i] -= g; q -= g; } }
   }
 

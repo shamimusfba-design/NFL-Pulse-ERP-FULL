@@ -54,11 +54,13 @@ const execution = (b: Book, today: string): Piece[] => {
   const out: any[] = [];
   for (const n of months) {
     const rows = b.rows(n), top = headAt(rows, /^job no/i, /up ?to ?day sew/i, /^shipped/i); if (top < 0) continue;
-    let head = '';
+    let head = ''; const month = monthIn(n), year = Number(month.slice(0, 4));
+    /** A ship date a year away from its month sheet is a slip in the year. */
+    const near = (v: unknown) => { const d = day(v), off = d ? (Number(d.slice(0, 4)) - year) * 12 + Number(d.slice(5, 7)) - Number(month.slice(5, 7)) : 0; return off >= 11 ? `${Number(d.slice(0, 4)) - 1}${d.slice(4)}` : d; };
     for (const r of rows.slice(top + 1)) {
       const key = firstJob(r[0]);
       if (!key) { if (text(r[0])) head = text(r[0]); continue; }
-      out.push(trim({ key, month: monthIn(n), head, style: text(r[1]).replace(/\.0$/, ''), name: text(r[2]), qty: int(r[3]), fabric: text(r[4]), item: text(r[5]), print: text(r[6]), emb: text(r[7]), ship: day(r[8]), firstShip: day(r[9]), revised: day(r[10]), exFactory: day(r[11]), sewn: int(r[13]), shipped: int(r[14]), line: text(r[15]).replace(/\.0$/, ''), remarks: text(r[16]) || text(r[17]) }));
+      out.push(trim({ key, month, head, style: text(r[1]).replace(/\.0$/, ''), name: text(r[2]), qty: int(r[3]), fabric: text(r[4]), item: text(r[5]), print: text(r[6]), emb: text(r[7]), ship: near(r[8]), firstShip: near(r[9]), revised: near(r[10]), exFactory: near(r[11]), sewn: int(r[13]), shipped: int(r[14]), line: text(r[15]).replace(/\.0$/, ''), remarks: text(r[16]) || text(r[17]) }));
     }
   }
   return out.length ? [{ kind: 'EXECUTION', part: '', date: '', rows: out }] : [];

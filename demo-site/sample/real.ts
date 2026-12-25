@@ -37,7 +37,7 @@ export async function makeReal(root: string, folder: string): Promise<Made> {
   // The minutes for cutting and packing join a CM chart that is there already, so a file that is refused gets a second try.
   for (const f of files) try { console.log(await read(f)); } catch { late.push(f); }
   for (const f of late) console.log(await read(f));
-  const result = await api('POST', '/factory-files/apply', {}); console.log(JSON.stringify(result));
+  const result = await api('POST', '/factory-files/apply', { shippedTo: process.env.FACTORY_SHIPPED_TO || '' }); console.log(JSON.stringify(result));
   await api('GET', '/tasks/board');
   await db.query(`update "User" set "passwordHash" = '!'`); // the site does not use them
   return pack(db, prisma);

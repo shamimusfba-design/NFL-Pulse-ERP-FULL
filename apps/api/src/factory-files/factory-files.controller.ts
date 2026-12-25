@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsBoolean, IsObject, IsOptional } from 'class-validator';
+import { IsBoolean, IsObject, IsOptional, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, requireRole, toJson } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
@@ -8,7 +8,7 @@ import { applyFiles, backup, restore } from './apply';
 import { addDays } from './cells';
 import { Kind, KINDS, Piece, readFactoryFile } from './readers';
 
-class ApplyDto { @IsOptional() @IsBoolean() clear?: boolean; }
+class ApplyDto { @IsOptional() @IsBoolean() clear?: boolean; @IsOptional() @Matches(/^(\d{4}-\d{2}-\d{2})?$/) shippedTo?: string; }
 class RestoreDto { @IsOptional() made?: string; @IsObject() tables!: Record<string, unknown[]>; }
 const WHO = ['PLANNING'], today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 
@@ -16,7 +16,8 @@ const WHO = ['PLANNING'], today = () => new Date(Date.now() + 6 * 3600_000).toIS
  * The factory's own Excel reports, all of them, into every section at once (base /api/factory-files).
  *  GET  /         the reports that are here and what the last import did
  *  POST /file     reads one workbook and keeps it; nothing in the ERP changes yet
- *  POST /apply    puts the newest reports together by job; { clear: true } removes the job data that is there first
+ *  POST /apply    puts the newest reports together by job; { clear: true } removes the job data that is there first,
+ *                { shippedTo: day } counts jobs with a ship date up to that day as shipped
  *  GET  /backup   all job data as one file, POST /restore puts it back
  */
 @Controller('factory-files')
@@ -59,7 +60,7 @@ export class FactoryFilesController {
   @Post('apply')
   async apply(@Req() req: any, @Body() b: ApplyDto) {
     const a = actorOf(req); requireRole(a, b.clear ? [] : WHO, b.clear ? 'Clearing the job data' : 'Factory reports');
-    try { return await applyFiles(this.prisma, a, today(), !!b.clear); } catch (e: any) { if (/first$/.test(e?.message || '')) throw new BadRequestException(e.message); throw e; }
+    try { return await applyFiles(this.prisma, a, today(), !!b.clear, b.shippedTo); } catch (e: any) { if (/first$/.test(e?.message || '')) throw new BadRequestException(e.message); throw e; }
   }
 
   @Get('backup')
