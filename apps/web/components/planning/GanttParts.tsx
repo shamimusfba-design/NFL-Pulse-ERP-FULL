@@ -1,0 +1,43 @@
+'use client';
+import { displayJobNo } from '../../lib/display';
+import { fmtDate, fmtNum } from '../../lib/format';
+import { Follow, lateAfter, lateBefore, Trial } from '../../lib/gantt';
+import { Button } from '../ui';
+
+const jobOf = (r: any) => displayJobNo(r.jobNo, r.buyerCode || r.buyer);
+
+/** The strip of a running what-if: what it changes, and the way out. */
+export function TrialBar({ trial, busy, onBack, onKeep, onDrop, onJob }: { trial: Trial; busy: boolean; onBack: () => void; onKeep: () => void; onDrop: () => void; onJob: (r: any) => void }) {
+  const moved = [...trial.plans.values()].map((p) => ({ p, r: trial.saved.get(p.styleId) })).filter((x) => x.r), before = lateBefore(trial), after = lateAfter(trial);
+  return <section className="gantt-trial" aria-label="What-if">
+    <div className="gantt-trial-head">
+      <strong>What-if</strong>
+      <span>{moved.length ? `${moved.length} ${moved.length === 1 ? 'job changes' : 'jobs change'}` : 'Move or edit a job. Nothing is saved.'}</span>
+      {!!moved.length && <span>Will miss ship date: {before} now, <b className={after > before ? 'is-worse' : after < before ? 'is-better' : ''}>{after} in this plan</b></span>}
+      <span className="spacer" />
+      <Button size="sm" disabled={busy || !trial.changes.length} onClick={onBack}>Undo last</Button><Button size="sm" disabled={busy} onClick={onDrop}>Discard</Button><Button size="sm" variant="primary" disabled={busy || !trial.changes.length} onClick={onKeep}>Keep this plan</Button>
+    </div>
+    {!!moved.length && <div className="gantt-trial-jobs">{moved.map(({ p, r }) => <button key={p.styleId} type="button" onClick={() => onJob(r)}><strong>{jobOf(r)}</strong><span>{r.ganttPlan?.lineCode ? `${r.ganttPlan.lineCode}, ${fmtDate(r.ganttPlan.finishDate)}` : 'No line'}</span><span>to {p.ganttPlan.lineCode}, {fmtDate(p.ganttPlan.finishDate)}</span></button>)}</div>}
+  </section>;
+}
+
+/** Jobs that still need a line. A card is dragged onto a line, or opened. */
+export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => object; onOpen: (r: any) => void }) {
+  return <section className="gantt-tray" aria-label="Jobs without a line">
+    <h3>No line yet <span>{rows.length}</span></h3>
+    <div>{rows.map((r) => { const start = r.ganttPlan?.startDate || r.sewingStart; return <button key={r.styleId} type="button" {...drag(r)} onClick={() => onOpen(r)}><strong>{jobOf(r)}</strong><span>{fmtNum(r.orderQty)} pcs</span><span>{start ? `Sewing ${fmtDate(start)}` : 'No sewing date'}</span>{r.ganttPlan?.sheetPlace && <span>{r.ganttPlan.sheetPlace}</span>}</button>; })}</div>
+  </section>;
+}
+
+/** Pieces the line has to sew on every working day of the plan. */
+export function DayTargets({ days, dates }: { days: number[]; dates: Date[] }) {
+  return <div className="gantt-days">{days.slice(0, 14).map((q, i) => <div key={i}><span>{fmtDate(dates[i]).slice(0, 5)}</span><strong>{fmtNum(q)}</strong></div>)}{days.length > 14 && <div><span>then</span><strong>{days.length - 14} days</strong></div>}</div>;
+}
+
+/** Steps before sewing that move with the line plan. The approved T&A keeps its own dates. */
+export function FollowTable({ follow }: { follow?: Follow | null }) {
+  if (!follow?.steps.length) return null;
+  const span = (a: string | null, b: string | null) => [a, b].filter(Boolean).map((x) => fmtDate(x)).join(' to ');
+  return <div className="planner-popup-section"><h4>Dates before sewing</h4><div className="gantt-sub">The line plan starts {Math.abs(follow.days)} working {Math.abs(follow.days) === 1 ? 'day' : 'days'} {follow.days > 0 ? 'later' : 'earlier'} than the T&amp;A.</div>
+    <div className="gantt-table"><table><thead><tr><th>Step</th><th>T&amp;A</th><th>Needed now</th></tr></thead><tbody>{follow.steps.map((s) => <tr key={s.key}><td>{s.label}</td><td>{span(s.taStart, s.taEnd)}</td><td><strong>{span(s.start, s.end)}</strong></td></tr>)}</tbody></table></div></div>;
+}

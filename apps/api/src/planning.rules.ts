@@ -546,6 +546,42 @@ export function workingDays(start: Date, finish: Date, holidays: HolidayEntry[] 
   return Math.max(1, n);
 }
 
+/** The same date some working days later, or earlier when the number is negative. */
+export function shiftWorkingDays(date: Date, days: number, holidays: HolidayEntry[] = []) {
+  if (days >= 0) return addWorkingDays(date, days + 1, holidays);
+  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
+  let c = dayOnlyUtc(date);
+  for (let left = -days; left > 0; ) { c = addDays(c, -1); if (c.getUTCDay() !== 0 && !closed.has(c.toISOString().slice(0, 10))) left -= 1; }
+  return c;
+}
+
+/** Steps that have to be ready before sewing, with the T&A dates they carry. */
+export const FOLLOW_STEPS = [
+  { key: 'fabric', label: 'Fabric', start: 'dyeingFinishingStart', end: 'dyeingFinishingEnd' },
+  { key: 'trims', label: 'Trims', start: null, end: 'trimsInhouseDate' },
+  { key: 'cutting', label: 'Cutting', start: 'cuttingStart', end: 'cuttingEnd' },
+  { key: 'printing', label: 'Printing', start: 'printingStart', end: 'printingEnd' },
+  { key: 'embroidery', label: 'Embroidery', start: 'embroideryStart', end: 'embroideryEnd' },
+] as const;
+export type FollowStep = { key: string; label: string; start: string | null; end: string | null; taStart: string | null; taEnd: string | null };
+/**
+ * When the line plan starts on another day than the T&A says, the steps before sewing move by the same number of working days.
+ * The approved T&A is not changed. A finished step is left out; of a step that has begun only the end still counts.
+ */
+export function followDates(planning: Record<string, any> | null | undefined, sewingStart: string | Date | null | undefined, state: Record<string, 'DONE' | 'RUNNING' | undefined> = {}, holidays: HolidayEntry[] = []): { days: number; steps: FollowStep[] } {
+  const ta = dateOnly(planning?.sewingStartDate), now = dateOnly(sewingStart);
+  if (!ta || !now || ta === now) return { days: 0, steps: [] };
+  const [a, b] = ta < now ? [ta, now] : [now, ta], days = (workingDays(new Date(a), new Date(b), holidays) - 1) * (ta < now ? 1 : -1);
+  if (!days) return { days: 0, steps: [] };
+  const move = (v: string | null) => v && dateOnly(shiftWorkingDays(new Date(v), days, holidays));
+  const steps = FOLLOW_STEPS.flatMap(({ key, label, start, end }) => {
+    const taStart = start ? dateOnly(planning![start]) : null, taEnd = dateOnly(planning![end]);
+    if ((!taStart && !taEnd) || state[key] === 'DONE' || planning!.applicableProcesses?.[key] === false) return [];
+    return [{ key, label, taStart, taEnd, start: state[key] === 'RUNNING' ? null : move(taStart), end: move(taEnd) }];
+  });
+  return { days, steps };
+}
+
 export const T_AND_A_SECTION = 'SEW-TNA';
 const lineNameKey = (line: any) => `${String(line?.floor?.section?.factory?.code || '').toUpperCase()}|${String(line?.name || line?.code || '').trim().toUpperCase().replace(/\s+/g, '')}`;
 /**
@@ -559,12 +595,7 @@ export function dropReferenceCopies<T>(lines: T[]): T[] {
   return lines.filter((l) => !isRef(l) || !physical.has(lineNameKey(l)));
 }
 
-export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean };
-/** True when a line still holds the same plans on the same days, in any order. */
-export function sameLinePlans(a: LinePlan[], b: LinePlan[]) {
-  const text = (plans: LinePlan[]) => plans.map((p) => `${p.styleId}|${p.startDate}|${p.finishDate}|${Boolean(p.locked)}`).sort().join('\n');
-  return text(a) === text(b);
-}
+export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean; /** Sews on more than one line. */ split?: boolean };
 /** Plans on one line that share a day with the new plan. Dates are inclusive. */
 export function overlappingPlans(plans: LinePlan[], start: string, finish: string) {
   const s = start.slice(0, 10), f = finish.slice(0, 10);

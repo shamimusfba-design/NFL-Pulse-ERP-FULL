@@ -55,3 +55,45 @@ test('cutting entries close the cutting step on the board', { skip }, async () =
   await db.productionEntry.create({ data: { entryDate: new Date(ahead(0)), process: 'CUT', styleId: small.id, color: 'Black', qty: 98, createdById: user.id } });
   const s = (await row(small)).steps.find((x) => x.key === 'cutting'); assert.equal(s.done, true); assert.equal(s.on, ahead(0));
 });
+test('a trial shows the new line plan and saves nothing; keeping it saves the same dates', { skip }, async () => {
+  const line = { lineCode: `T${tag}`, factoryCode: 'NCL', floorCode: 'S-01' }, saved = async (s) => (await db.style.findUnique({ where: { id: s.id } })).sourceMetadata.ganttPlan, d = (x) => String(x).slice(0, 10);
+  const smv = { smv: 10, manpower: 20, efficiencyPct: 65, learningEfficiencyPct: 55 };
+  await refused(plan.ganttUpdate(small.id, { remark: 'x', lineCode: 'NOPE', startDate: ahead(336), onOverlap: 'ALLOW' }, as('SEWING')), /Planning access/);
+  // The first plan of both jobs, one after the other on one line.
+  await plan.ganttUpdate(small.id, { ...line, ...smv, startDate: ahead(350), onOverlap: 'ALLOW' }, as('PLANNING'));
+  await plan.ganttUpdate(big.id, { ...line, ...smv, startDate: ahead(360), finishDate: ahead(362), onOverlap: 'ALLOW' }, as('PLANNING'));
+  const before = [await saved(small), await saved(big)]; assert.equal(before[0].dayTargets.reduce((a, b) => a + b, 0), 100);
+  const logs = await db.auditLog.count({ where: { userId: user.id } });
+  const changes = [{ styleId: small.id, startDate: ahead(360), keepWorkingDays: true, onOverlap: 'PUSH' }, { styleId: small.id, delayReason: 'FABRIC' }];
+  const trial = await plan.ganttWhatIf({ changes }, as('PLANNING'));
+  assert.equal(trial.kept, false); assert.deepEqual(trial.plans.map((p) => p.styleId).sort(), [small.id, big.id].sort());
+  assert.deepEqual([await saved(small), await saved(big)], before); assert.equal(await db.auditLog.count({ where: { userId: user.id } }), logs);
+  // The T&A of the job starts sewing earlier, so the trims date follows; cutting is already finished.
+  const mine = trial.plans.find((p) => p.styleId === small.id); assert.ok(mine.follow.days > 0); assert.deepEqual(mine.follow.steps.map((s) => s.key), ['trims']);
+  const kept = await plan.ganttWhatIf({ changes, keep: true }, as('PLANNING')); assert.equal(kept.kept, true);
+  for (const s of [small, big]) { const now = await saved(s), tried = trial.plans.find((p) => p.styleId === s.id).ganttPlan; assert.equal(d(now.startDate), d(tried.startDate)); assert.equal(d(now.finishDate), d(tried.finishDate)); }
+  assert.equal((await saved(small)).delayReason, 'FABRIC'); assert.equal((await saved(big)).pushedByStyleId, small.id);
+  // One refused change takes the whole trial with it.
+  await refused(plan.ganttWhatIf({ keep: true, changes: [{ styleId: small.id, remark: 'half' }, { styleId: big.id, startDate: ahead(360), finishDate: ahead(361) }] }, as('PLANNING')), /GANTT_OVERLAP/);
+  assert.notEqual((await saved(small)).remark, 'half');
+});
+test('a job split over two lines is in the way on both of them', { skip }, async () => {
+  const line = (n) => ({ lineCode: `T${n}${tag}`, factoryCode: 'NCL', floorCode: 'S-01' }), days = { startDate: ahead(400), finishDate: ahead(405) };
+  const split = (n) => JSON.stringify([{ ...line(n), lineId: `t${n}`, pct: 50 }]), put = (s, dto) => plan.ganttUpdate(s.id, dto, as('PLANNING'));
+  await put(big, { ...line(2), ...days, splitPlanJson: '[]', onOverlap: 'ALLOW' });
+  // Alone on its first line, but the second line is taken; nothing is saved.
+  await refused(put(small, { ...line(1), ...days, splitPlanJson: split(2) }), /GANTT_OVERLAP/);
+  await put(small, { ...line(1), ...days, splitPlanJson: '[]' });
+  await refused(put(small, { splitPlanJson: split(2) }), /GANTT_OVERLAP/);
+  // The part on the second line stops another job from landing there, and is not pushed off by it.
+  await put(small, { splitPlanJson: split(3) });
+  await refused(put(big, { ...line(3), ...days }), /GANTT_OVERLAP/);
+  await refused(put(big, { ...line(3), ...days, onOverlap: 'PUSH' }), /also sews on another line/);
+  await put(small, { splitPlanJson: '[]' }); await put(big, { ...line(3), ...days });
+});
+test('a job that is being sewn is forecast from today with the pieces that are left', { skip }, async () => {
+  await db.productionEntry.create({ data: { entryDate: new Date(ahead(-1)), process: 'SEW', styleId: big.id, color: 'Black', qty: 89_998_000, createdById: user.id } });
+  const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), r = await plan.ganttUpdate(big.id, { startDate: ahead(-30), onOverlap: 'ALLOW' }, as('PLANNING'));
+  // 20 people x 8 h x 60 / 10 min x 65% = 624 a day, at full speed after 30 days.
+  assert.deepEqual(r.dayTargets, [624, 624, 624, 128]); assert.equal(r.dayTargetsFrom, today); assert.ok(r.finishDate.slice(0, 10) > today);
+});

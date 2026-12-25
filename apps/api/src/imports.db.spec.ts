@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { ImportsController } from './imports';
+import { PlanningController } from './planning';
 
 const RUN = !!process.env.IMPORTS_DB_TEST, opt = { skip: !RUN }, base = 7_000_000 + (Date.now() % 900_000) * 1; let db: any, c: ImportsController, plan: any, sew: any;
 const rejects = (p: Promise<unknown>, re: RegExp) => assert.rejects(p, (e: any) => { assert.match(String(e?.response?.message || e?.message), re); return true; });
@@ -42,4 +43,21 @@ test('taking back keeps every job that somebody worked on', opt, async () => {
 });
 test('a file that was not saved can be thrown away', opt, async () => {
   const p = await c.preview(file([row(7, 100)]), {}, plan); await rejects(c.discard(p.batchId, sew), /may not import/); await c.discard(p.batchId, plan); assert.equal(await db.importBatch.findUnique({ where: { id: p.batchId } }), null); assert.equal(await order(7), null);
+});
+test('the factory line plan sheet fills the Gantt and leaves the order as merchandising has it', opt, async () => {
+  const head = ['Line', 'SL No.', 'Buyer', 'Job', 'Style', 'Item', 'Sewing  Start Date', 'CCD', 'O.Qty', 'No of M/C', 'SMV', 'TGT', 'Present Status', 'Merchant Name', 'Plan Fail Reason', 'Remarks', 'Line'];
+  const line = (at: string, n: number, start: string, qty: number, mc: number, more: any[] = []) => [at, '', 'ONLY', job(n), `IMP${job(n)}`, 'T-shirt', new Date(start), new Date('2027-03-10'), qty, mc, 8, 100, 'Need Cut', 0, more[0] ?? 0, more[1] ?? '', at];
+  // 2027-02-01 is a Monday. D: 100 pcs x 10 h x 65% = 650 a day.
+  const rows = [['Sewing Line Plan & Execution March'], head, line('D', 21, '2027-02-01', 1300, 25, ['Fabric late']), line('D', 22, '2027-02-04', 650, 25), line('Sew-02 to Sew-01', 23, '2027-02-10', 500, 25), line('E', 24, '2027-02-02', 1500, 20, ['', 'E+C']), line('C', 24, '2027-02-01', 1500, 20, ['', 'E+C']), ['Total', '', '', '', '', '', '', '', 9999]];
+  const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, XLSX.utils.aoa_to_sheet(rows as any), "March'27"); const sheet = { originalname: 'line plan.xlsx', buffer: XLSX.write(w, { type: 'buffer', bookType: 'xlsx' }) };
+  const orders = await c.preview(file([row(22, 1300)]), {}, plan); await c.commit(orders.batchId, plan);
+  await rejects(c.preview(sheet, {}, sew), /may not import/); const p = await c.preview(sheet, {}, plan); assert.equal(p.reportType, 'SEWING_LINE_PLAN'); assert.equal(p.totalRows, 5); await c.commit(p.batchId, plan);
+  const g = async (n: number) => ((await order(n)).styles[0].sourceMetadata as any).ganttPlan, d = (v: any) => JSON.stringify(v).slice(1, 11);
+  const a = await g(21); assert.deepEqual([a.lineCode, a.floorCode, d(a.startDate), d(a.finishDate), a.dailyTarget, a.efficiencyPct, a.workingHours, a.remark, a.risk], ['D', 'Sewing-01', '2027-02-01', '2027-02-02', 650, 65, 10, 'Fabric late', 'ON_TRACK']);
+  assert.ok((await db.machinePool.findFirst({ where: { lineId: a.lineId, active: true } })).machineCount > 0);
+  const b = await g(22); assert.deepEqual([b.dayTargets, (await order(22)).totalQty, d((await order(22)).styles[0].purchaseOrders[0].ccd), b.bufferDays > 0], [[650, 650], 1300, '2027-03-05', true], 'quantity and ship date of the order count');
+  const none = await g(23); assert.deepEqual([none.lineCode, none.sheetPlace, d(none.startDate)], [undefined, 'Sew-02 to Sew-01', '2027-02-10']);
+  const two = await g(24); assert.deepEqual([two.lineCode, two.splitPlan.map((x: any) => [x.lineCode, x.pct]), d(two.startDate), two.requiredDays], ['E', [['C', 50]], '2027-02-01', 1]);
+  const shown = await new PlanningController(db).gantt(plan, undefined, undefined, undefined, job(23)); assert.equal(shown.length, 1); assert.equal(shown[0].taApproved, false);
+  assert.equal((await c.rollback(p.batchId, plan)).back, 4); assert.equal(await order(21), null); assert.equal((await order(22)).totalQty, 1300);
 });

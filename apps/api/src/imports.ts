@@ -4,7 +4,10 @@ import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import * as XLSX from 'xlsx';
-import { detectReportType, extractWorkbook, REPORT_TYPE_LABELS, ReportType, text } from './report-profiles';
+import { detectReportType, extractWorkbook, REPORT_TYPE_LABELS, ReportType, sheetEfficiency, text } from './report-profiles';
+import { PlanningController } from './planning';
+import { largestShare, sewingDays } from './planning.curve';
+import { addWorkingDays, firstCcd } from './planning.rules';
 import { cleanBuyer } from './master-cleaner';
 import { actorOf, audit } from './merch/merch.common';
 import { canAct } from './merch/merch.rules';
@@ -12,7 +15,7 @@ import { canAct } from './merch/merch.rules';
 /** The import functions take the client or an open transaction. */
 type Db = PrismaService | Prisma.TransactionClient;
 /** One import: the steps back are collected and written at the end, and a buyer, factory or line is looked up once. */
-type Run = { batchId: string; userId: string; steps: { batchId: string; entityType: string; entityId: string; action: string; before: Prisma.InputJsonValue; after: Prisma.InputJsonValue }[]; seen: Map<string, Promise<any>> };
+type Run = { batchId: string; userId: string; steps: { batchId: string; entityType: string; entityId: string; action: string; before: Prisma.InputJsonValue; after: Prisma.InputJsonValue }[]; seen: Map<string, Promise<any>>; machines: Map<string, number> };
 const once = <T>(run: Run, key: string, find: () => Promise<T>): Promise<T> => { if (!run.seen.has(key)) run.seen.set(key, find()); return run.seen.get(key)!; };
 
 const json = (v:any) => JSON.parse(JSON.stringify(v ?? {})) as Prisma.InputJsonValue;
@@ -51,7 +54,7 @@ function floorIdentity(n:any){
     const floorCode=aliases[f]||nclFloorForLine(line)||'S-UNASSIGNED'; return {factory,floorCode,floorName:floorCode};
   }
   const aliases:Record<string,string>={'NFL1':'Sewing-01','SEWING-1':'Sewing-01','SEWING-01':'Sewing-01','NFL2':'Sewing-02','SEWING-2':'Sewing-02','SEWING-02':'Sewing-02','NFL3':'Sewing-03','SEWING-3':'Sewing-03','SEWING-03':'Sewing-03'};
-  const floorCode=aliases[f]||NFL_FLOOR_BY_LINE[line]||'Sewing-Unassigned'; return {factory:'NFL',floorCode,floorName:floorCode};
+  const floorCode=aliases[f]||NFL_FLOOR_BY_LINE[line]||NFL_FLOOR_BY_LINE[`${line}1`]||'Sewing-Unassigned'; return {factory:'NFL',floorCode,floorName:floorCode};
 }
 async function ensureLine(prisma:Db,n:any){
   const lineValue=text(n.line); if(!lineValue) return null;
@@ -73,6 +76,21 @@ async function setMachineCount(prisma:Db,line:any,machineQty:any){
   await prisma.machinePool.create({data:{lineId:line.id,name:'Fallback Machine Pool',machineCount:Math.max(1,qty),active:true,capability:{source:'IMPORT_FALLBACK_ONLY'}}});
 }
 function mutation(run:Run,entityType:string,entityId:string,action:string,before:any,after:any){run.steps.push({batchId:run.batchId,entityType,entityId,action,before:json(before),after:json(after)})}
+
+/** The plan of one job from the factory's line plan sheet: their start, machines, SMV and target; the days as their "Require Days" column counts them. */
+export function linePlanOf(before:any,n:any,line:any){
+  const parts:any[]=(n.lineParts||[]).filter((x:any)=>x.lineId&&x.lineId!==line?.id),lines=parts.length+1,share=Math.floor(100/lines);
+  const efficiencyPct=sheetEfficiency(Number(n.machineQty||0)),workingHours=10,perHour=Number(n.targetPerHour||0),qty=safeInt(n.__qty??n.orderQty);
+  const dailyTarget=perHour>0?Math.max(1,Math.round(perHour*workingHours*efficiencyPct/100)):0,splitPlan=parts.map((x:any)=>({lineId:x.lineId,lineCode:x.line,factoryCode:x.factoryCode,floorCode:x.floorCode,pct:share,qty:Math.round(qty*share/100)}));
+  const dayTargets=dailyTarget?sewingDays({qty:qty*largestShare(splitPlan),fullTarget:dailyTarget,startPct:efficiencyPct,fullPct:efficiencyPct,learningDays:0}):[];
+  const start=n.sewingStartDate?new Date(n.sewingStartDate):null,finish=start&&dayTargets.length?addWorkingDays(start,dayTargets.length,n.__holidays||[]):null,ccd=n.__ccd?new Date(n.__ccd):null,buffer=finish&&ccd?Math.floor((ccd.getTime()-finish.getTime())/86400000):null;
+  const place=line?{lineId:line.id,lineCode:line.name||line.code,factoryCode:line.floor.section.factory.code,floorCode:line.floor.code}:{};
+  const fixed=before.status==='APPROVED';
+  return {...before,...place,fromLinePlan:true,sheetPlace:n.lineRaw||undefined,startDate:start?.toISOString()??before.startDate,finishDate:finish?.toISOString()??(start?start.toISOString():before.finishDate),workingHours,overtimeHours:0,totalHours:workingHours,
+    smv:n.smv??before.smv,machineQty:n.machineQty??before.machineQty,targetPerHour:perHour||undefined,efficiencyPct,learningEfficiencyPct:efficiencyPct,learningDays:0,dailyTarget:dailyTarget||before.dailyTarget,baseDailyTarget:dailyTarget||before.baseDailyTarget,dayTargets,requiredDays:dayTargets.length||undefined,splitPlan,
+    baselineStartDate:before.baselineStartDate||(fixed?before.startDate:undefined),baselineFinishDate:before.baselineFinishDate||(fixed?before.finishDate:undefined),
+    bufferDays:buffer,risk:buffer===null?'UNKNOWN':buffer<0?'CRITICAL':buffer<=2?'RISK':'ON_TRACK',remark:[n.remarks,n.delayText].filter(Boolean).join(' · ')||before.remark,planningStatus:/sewing completed/i.test(n.presentStatus||'')?'COMPLETED':before.planningStatus||'PLANNED',status:'REVIEWED',skipSunday:true};
+}
 
 function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
   const sm={...(current||{})}; const sectionData={...(sm.sectionData||{})};
@@ -142,6 +160,11 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
     if(line){sm.ganttPlan={...(sm.ganttPlan||{}),lineId:line.id,lineCode:line.name||line.code,factoryCode:line.floor.section.factory.code,floorCode:line.floor.code,startDate:n.sewingStartDate||sm.ganttPlan?.startDate,machineQty:n.machineQty??sm.ganttPlan?.machineQty,smv:n.smv??sm.ganttPlan?.smv,manpower:manpower??sm.ganttPlan?.manpower,dailyTarget:n.dailyTarget??sm.ganttPlan?.dailyTarget,ieStatus:'RELEASED',ieRevision:revision,machineRequirements,status:sm.ganttPlan?.status||'DRAFT',lineAssignments:n.lineAssignments||[n.line]};}
     else {sm.ganttPlan={...(sm.ganttPlan||{}),machineQty:n.machineQty??sm.ganttPlan?.machineQty,smv:n.smv??sm.ganttPlan?.smv,manpower:manpower??sm.ganttPlan?.manpower,dailyTarget:n.dailyTarget??sm.ganttPlan?.dailyTarget,ieStatus:'RELEASED',ieRevision:revision,machineRequirements};}
   }
+  if(sourceType==='SEWING_LINE_PLAN'){
+    if(n.item)sm.item=n.item;
+    sm.merchandisingFollowUp={...(sm.merchandisingFollowUp||{}),presentStatus:n.presentStatus||sm.merchandisingFollowUp?.presentStatus,merchandiser:n.merchandiser||sm.merchandisingFollowUp?.merchandiser,ppStatus:n.ppStatus||sm.merchandisingFollowUp?.ppStatus};
+    if(!sm.ganttPlan?.locked)sm.ganttPlan=linePlanOf(sm.ganttPlan||{},n,line);
+  }
   sm.sectionData=sectionData; sm.importTrace={...(sm.importTrace||{}),lastReportType:sourceType,lastImportedAt:new Date().toISOString()};
   return sm;
 }
@@ -149,7 +172,11 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
 async function upsertDomain(prisma:Db,run:Run,sourceType:ReportType,n:any){
   const jobNo=text(n.jobNo), styleNo=text(n.styleNo)||'UNSPECIFIED'; if(!jobNo)return null;
   const {batchId}=run,buyer=await once(run,`buyer ${text(n.buyer)}`,()=>ensureBuyer(prisma,n.buyer)); const fi=floorIdentity(n); const factory=await once(run,`factory ${fi.factory}`,()=>ensureFactory(prisma,fi.factory,fi.factory==='NCL'?'Northern Clothing Limited':'Northern Fashions Limited'));
-  const lineValues=Array.isArray(n.lineAssignments)&&n.lineAssignments.length?n.lineAssignments:(text(n.line)?[text(n.line)]:[]); const importedLines:any[]=[]; for(const lv of lineValues){const createdLine=await once(run,`line ${fi.factory} ${fi.floorCode} ${lv}`,()=>ensureLine(prisma,{...n,line:lv}));if(createdLine){importedLines.push(createdLine);if(safeInt(n.machineQty))await once(run,`machines ${createdLine.id}`,()=>setMachineCount(prisma,createdLine,n.machineQty))}} const line=importedLines[0]||null;
+  const lineValues=Array.isArray(n.lineAssignments)&&n.lineAssignments.length?n.lineAssignments:(text(n.line)?[text(n.line)]:[]); const importedLines:any[]=[]; for(const lv of lineValues){const createdLine=await once(run,`line ${fi.factory} ${fi.floorCode} ${lv}`,()=>ensureLine(prisma,{...n,line:lv}));if(createdLine){importedLines.push(createdLine);if(safeInt(n.machineQty)&&sourceType!=='SEWING_LINE_PLAN')await once(run,`machines ${createdLine.id}`,()=>setMachineCount(prisma,createdLine,n.machineQty))}} const line=importedLines[0]||null;
+  if(sourceType==='SEWING_LINE_PLAN'){
+    for(const x of n.lineParts||[]){const l=await once(run,`line ${text(x.line)}`,()=>ensureLine(prisma,{...n,floor:'',line:x.line}));if(l){Object.assign(x,{lineId:l.id,line:l.name||l.code,factoryCode:l.floor.section.factory.code,floorCode:l.floor.code});run.machines.set(l.id,Math.max(run.machines.get(l.id)||0,safeInt(x.machineQty)))}}
+    n.__holidays=await once(run,'holidays',async()=>((await new PlanningController(prisma as any).capacityPolicies()) as any).holidays||[]);
+  }
   let orderRecord=await prisma.order.findUnique({where:{jobNo},include:{buyer:true}});
   if(!orderRecord){
     const created=await prisma.order.create({data:{jobNo,factoryId:factory.id,buyerId:buyer.id,source:'IMPORT',totalQty:safeInt(n.orderQty),createdById:run.userId,sourceMetadata:{importCreatedByBatch:batchId}},include:{buyer:true}});
@@ -158,16 +185,19 @@ async function upsertDomain(prisma:Db,run:Run,sourceType:ReportType,n:any){
   } else {
     const before={exists:true,totalQty:orderRecord.totalQty,buyerId:orderRecord.buyerId,factoryId:orderRecord.factoryId,sourceMetadata:orderRecord.sourceMetadata};
     const nextQty=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0?safeInt(n.orderQty):orderRecord.totalQty;
-    const buyerId=(sourceType==='IE_BULLETIN'&&!text(n.buyer))?orderRecord.buyerId:buyer.id;
+    const buyerId=(sourceType==='SEWING_LINE_PLAN'||(sourceType==='IE_BULLETIN'&&!text(n.buyer)))?orderRecord.buyerId:buyer.id;
     const updated=await prisma.order.update({where:{id:orderRecord.id},data:{buyerId,totalQty:nextQty,source:'IMPORT',sourceMetadata:json({...((orderRecord.sourceMetadata||{}) as any),lastImportBatch:batchId})},include:{buyer:true}});
     mutation(run,'ORDER',updated.id,'UPDATE',before,{exists:true,totalQty:updated.totalQty,buyerId:updated.buyerId,factoryId:updated.factoryId,sourceMetadata:updated.sourceMetadata});
     orderRecord=updated;
   }
   const order=orderRecord;
   let style=await prisma.style.findUnique({where:{orderId_styleNo:{orderId:order.id,styleNo}}});
+  // The line plan sheet adds the plan to a job; quantity, buyer and ship date of a job that is already here stay as merchandising has them.
+  const ownDates=style&&sourceType==='SEWING_LINE_PLAN'?firstCcd({purchaseOrders:await prisma.purchaseOrder.findMany({where:{styleId:style.id}})}):null;
+  if(sourceType==='SEWING_LINE_PLAN'){n.__qty=style?.quantity||safeInt(n.orderQty);n.__ccd=ownDates?.toISOString()||n.cargoClosingDate}
   if(!style){const q=safeInt(n.orderQty,order.totalQty);const sm=mergeMetadata({},sourceType,n,line);style=await prisma.style.create({data:{orderId:order.id,styleNo,itemDescription:text(n.itemDescription||n.item)||null,quantity:q||order.totalQty||1,sourceMetadata:json(sm)}});mutation(run,'STYLE',style.id,'CREATE',{exists:false},{exists:true,styleNo,quantity:style.quantity,itemDescription:style.itemDescription,sourceMetadata:style.sourceMetadata});}
   else {const before={exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata};const sm=mergeMetadata(style.sourceMetadata||{},sourceType,n,line);const q=(sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||sourceType==='IE_BULLETIN')&&safeInt(n.orderQty)>0?safeInt(n.orderQty):style.quantity;style=await prisma.style.update({where:{id:style.id},data:{itemDescription:text(n.itemDescription||n.item)||style.itemDescription,quantity:q,sourceMetadata:json(sm)}});mutation(run,'STYLE',style.id,'UPDATE',before,{exists:true,itemDescription:style.itemDescription,quantity:style.quantity,sourceMetadata:style.sourceMetadata});}
-  if((sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION')&&(n.cargoClosingDate||n.exFactoryDate)){const poNumber='IMPORT-MASTER';const existing=await prisma.purchaseOrder.findUnique({where:{styleId_poNumber:{styleId:style.id,poNumber}}});if(!existing){const p=await prisma.purchaseOrder.create({data:{styleId:style.id,poNumber,referenceType:'IMPORTED_TNA',totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):null,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):null,sourceMetadata:{batchId}}});mutation(run,'PURCHASE_ORDER',p.id,'CREATE',{exists:false},{exists:true,poNumber,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate})}else{const before={exists:true,totalQty:existing.totalQty,ccd:existing.ccd,shipmentDate:existing.shipmentDate,sourceMetadata:existing.sourceMetadata};const p=await prisma.purchaseOrder.update({where:{id:existing.id},data:{totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):existing.ccd,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):existing.shipmentDate,sourceMetadata:json({...((existing.sourceMetadata||{}) as any),batchId})}});mutation(run,'PURCHASE_ORDER',p.id,'UPDATE',before,{exists:true,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate,sourceMetadata:p.sourceMetadata})}}
+  if((sourceType==='ERP_MASTER_IMPORT'||sourceType==='TNA_PLAN_EXECUTION'||(sourceType==='SEWING_LINE_PLAN'&&!ownDates))&&(n.cargoClosingDate||n.exFactoryDate)){const poNumber='IMPORT-MASTER';const existing=await prisma.purchaseOrder.findUnique({where:{styleId_poNumber:{styleId:style.id,poNumber}}});if(!existing){const p=await prisma.purchaseOrder.create({data:{styleId:style.id,poNumber,referenceType:'IMPORTED_TNA',totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):null,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):null,sourceMetadata:{batchId}}});mutation(run,'PURCHASE_ORDER',p.id,'CREATE',{exists:false},{exists:true,poNumber,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate})}else{const before={exists:true,totalQty:existing.totalQty,ccd:existing.ccd,shipmentDate:existing.shipmentDate,sourceMetadata:existing.sourceMetadata};const p=await prisma.purchaseOrder.update({where:{id:existing.id},data:{totalQty:style.quantity,ccd:n.cargoClosingDate?new Date(n.cargoClosingDate):existing.ccd,shipmentDate:n.exFactoryDate?new Date(n.exFactoryDate):existing.shipmentDate,sourceMetadata:json({...((existing.sourceMetadata||{}) as any),batchId})}});mutation(run,'PURCHASE_ORDER',p.id,'UPDATE',before,{exists:true,totalQty:p.totalQty,ccd:p.ccd,shipmentDate:p.shipmentDate,sourceMetadata:p.sourceMetadata})}}
   return {order,style,line};
 }
 
@@ -181,6 +211,12 @@ function aggregateNormalized(reportType:ReportType, rows:any[]){
     FINISH_FABRIC_DYEING:['bodyRequiredKg','lRibRequiredKg','sJerseyRequiredKg','totalRequiredKg','greyBodyKg','greyLRibKg','greySJerseyKg','dyeingSendQtyKg','dyeingBodyKg','dyeingLRibKg','dyeingSJerseyKg','totalDyeingKg','aopSendQtyKg','aopReceiveQtyKg','aopBalanceKg','peachSendQtyKg','peachReceiveQtyKg','peachBalanceKg','brushSendQtyKg','brushReceiveQtyKg','brushBalanceKg','shearingSendQtyKg','shearingReceiveQtyKg','shearingBalanceKg','singeingSendQtyKg','singeingReceiveQtyKg','singeingBalanceKg','finishingSendQtyKg','finishingReceiveQtyKg','finishingBalanceKg','deliveryPendingKg','bodyDeliveredKg','lRibDeliveredKg','sJerseyDeliveredKg','totalDeliveryKg','bodyBalanceKg','lRibBalanceKg','sJerseyBalanceKg','totalBalanceKg'],
   };
   for(const k of sums[reportType]||[]){const vals=rows.map(x=>Number(x[k])).filter(Number.isFinite);if(vals.length)base[k]=vals.reduce((a,b)=>a+b,0)}
+  if(reportType==='SEWING_LINE_PLAN'){
+    // One job on several lines: the first line of the sheet leads, all start on the earliest day.
+    const seen=new Set<string>(),parts=rows.filter(x=>text(x.line)&&!seen.has(x.line)&&seen.add(x.line)),lead=parts[0]||rows[0];
+    Object.assign(base,{line:lead.line||'',lineRaw:lead.lineRaw,lineAssignments:lead.line?[lead.line]:[],lineParts:parts.map(x=>({line:x.line,machineQty:x.machineQty})),machineQty:lead.machineQty??base.machineQty,smv:lead.smv??base.smv,targetPerHour:lead.targetPerHour??base.targetPerHour});
+    base.sewingStartDate=rows.map(x=>x.sewingStartDate).filter(Boolean).sort()[0]||null;base.remarks=[...new Set(rows.map(x=>x.remarks).filter(Boolean))].join(' · ');
+  }
   if(reportType==='TNA_PLAN_EXECUTION'){
     const central=rows.find(x=>x.__dataset==='central-report'); const line=rows.find(x=>x.__dataset==='line-execution');
     if(central)Object.assign(base,Object.fromEntries(Object.entries(central).filter(([,v])=>nonempty(v))));
@@ -208,12 +244,15 @@ export async function commitReportBatch(prisma:Db,batchId:string,userId?:string)
   const groups=new Map<string,any[]>();
   for(const row of batch.rows){const n=(row.normalizedData||{}) as any;const key=`${text(n.jobNo)}|${text(n.styleNo)||'UNSPECIFIED'}`;if(!groups.has(key))groups.set(key,[]);groups.get(key)!.push(row)}
   const owner=userId||(await prisma.user.findFirst({where:{active:true},orderBy:{createdAt:'asc'}}))?.id;if(!owner)throw new BadRequestException('No active ERP user exists. Run the base seed first.');
-  const run:Run={batchId,userId:owner,steps:[],seen:new Map()},references=new Map<string,{category:string;value:string}>();
+  const run:Run={batchId,userId:owner,steps:[],seen:new Map(),machines:new Map()},references=new Map<string,{category:string;value:string}>();
   for(const group of groups.values()){
     const normals=group.map(r=>(r.normalizedData||{}) as any); const aggregate=aggregateNormalized(reportType,normals); aggregate.__sourceFileName=batch.sourceFileName; aggregate.__batchId=batch.id; const domain=await upsertDomain(prisma,run,reportType,aggregate);
     if(domain?.style)await upsertColorDetails(prisma,run,domain.style.id,normals);
     for(const row of group){const raw=(row.rawData||{}) as any;for(const ref of (raw.__references||[])){if(ref?.category&&ref?.value)references.set(`${ref.category}|${normalizedKey(ref.value)}`,{category:ref.category,value:ref.value})}}
   }
+  // A line without a machine count gets the largest one that the sheet plans on it. A count that is already set stays.
+  if(run.machines.size){const lines=await prisma.line.findMany({where:{id:{in:[...run.machines.keys()]}},include:{machinePools:{where:{active:true}}}});
+    for(const l of lines){const qty=run.machines.get(l.id)!;if(!qty||l.machinePools.some(p=>p.machineCount>0))continue;if(l.machinePools[0])await prisma.machinePool.update({where:{id:l.machinePools[0].id},data:{machineCount:qty}});else await setMachineCount(prisma,l,qty)}}
   for(const ref of references.values())await ensureReference(prisma,ref.category,ref.value,batchId);
   // Written in order: taking the import back goes through them from the end.
   const now=Date.now();for(let i=0;i<run.steps.length;i+=1000)await prisma.importMutation.createMany({data:run.steps.slice(i,i+1000).map((step,n)=>({...step,createdAt:new Date(now+i+n)}))});
@@ -277,7 +316,7 @@ export async function stageWorkbook(prisma:Db,fileBuffer:Buffer,fileName:string,
 
 /** Who may bring in which report. Everybody else only reads. */
 export const IMPORT_ROLES:Record<string,string[]>={
-  ERP_MASTER_IMPORT:['PLANNING','MERCH_HEAD','MANAGEMENT'],TNA_PLAN_EXECUTION:['PLANNING','MERCH_HEAD','MANAGEMENT'],CUTTING_PRINT_INPUT:['PLANNING','MANAGEMENT','CUTTING'],IE_BULLETIN:['PLANNING','MANAGEMENT','IE'],
+  ERP_MASTER_IMPORT:['PLANNING','MERCH_HEAD','MANAGEMENT'],TNA_PLAN_EXECUTION:['PLANNING','MERCH_HEAD','MANAGEMENT'],SEWING_LINE_PLAN:['PLANNING','MANAGEMENT'],CUTTING_PRINT_INPUT:['PLANNING','MANAGEMENT','CUTTING'],IE_BULLETIN:['PLANNING','MANAGEMENT','IE'],
 };
 const typeOf=(b:{moduleSlug:string})=>b.moduleSlug.replace('report:','').toUpperCase();
 const allowed=(roles:string[],type:string)=>canAct(roles,IMPORT_ROLES[type]||[]);
