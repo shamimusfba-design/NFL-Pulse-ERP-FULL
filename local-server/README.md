@@ -42,6 +42,7 @@ PC চালু হলেই ERP নিজে চালু হয়, কাউ�
 - `local-server/server.mjs` starts PostgreSQL, the API and the web app, restarts what stops, and makes the backups. It runs at system start as the scheduled task **NFL Pulse ERP** under NETWORK SERVICE.
 - Only port 3000 is open, and only to private network addresses. The API (4000) and PostgreSQL (5433) listen on 127.0.0.1. The screens use plain http, so keep the server off guest Wi-Fi.
 - Settings, with generated passwords and keys: `C:\NFL-ERP\data\config.json` (`webPort`, `extraBackupFolders`, `keepBackups`). Restart the PC after a change; after a changed `webPort`, run the installer again for the firewall rule.
+- Entries of NFL Live: save a read-only service account key (role Cloud Datastore Viewer) of its Firebase project as `C:\NFL-ERP\data\nfl-live-key.json` and restart. `nflLiveFrom` in `config.json` (such as `2027-01-01`) is the first day to read; without it, the first of the running month. The page NFL Live Data shows if it works.
 - Logs: `C:\NFL-ERP\logs`. Compiled versions: `C:\NFL-ERP\versions`; the one in use is named in `current.txt`.
 - An older development database (Docker, `START-NFL-PULSE.bat`) is not touched and not copied.
 - `server.mjs` also runs on Linux with `NFL_PG_BIN` set to the PostgreSQL `bin` folder; there is no Linux installer.

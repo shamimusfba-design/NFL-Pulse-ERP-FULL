@@ -117,6 +117,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'hr-compliance', name: 'HR Admin & Compliance', short: 'HR & Compliance', href: '/modules/hr-admin-compliance' },
     { id: 'forms-print', name: 'Forms & Print', href: '/modules/forms-print' },
     { id: 'data-import', name: 'Excel Import', href: '/modules/data-import', match: ['/data-entry'] },
+    { id: 'nfl-live-data', name: 'NFL Live Data', href: '/modules/nfl-live-data' },
     { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Masters', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
       { name: 'Users', href: '/modules/admin-access' },
       { name: 'Masters', href: '/modules/masters' },

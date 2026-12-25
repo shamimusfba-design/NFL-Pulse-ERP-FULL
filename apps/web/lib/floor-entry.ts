@@ -3,7 +3,7 @@ export type SectionStage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | '
 export type FormId = SectionStage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
 export type EntryId = FormId | 'NEEDLE' | 'STOP' | 'CHANGE' | 'OUTPUT';
 export type Forms = {
-  today: string; me: string; limits: { dhu: number; oql: number }; garmentDefects: string[]; knitDefects: string[];
+  /** entered in NFL Live: the ERP gets it from there */ live: string[]; today: string; me: string; limits: { dhu: number; oql: number }; garmentDefects: string[]; knitDefects: string[];
   stages: { id: SectionStage; name: string; unit: 'pcs' | 'kg'; line: boolean; limit: boolean; defects: string[]; can: boolean }[];
   can: { knit: boolean; line: boolean; final: boolean; needle: boolean; stop: boolean; change: boolean; output: boolean };
   lines: { id: string; key: string; line: string; floor: string }[];
@@ -17,7 +17,7 @@ export const ENTRY_GROUPS: { name: string; ids: EntryId[] }[] = [
   { name: 'Line time and output', ids: ['STOP', 'CHANGE', 'OUTPUT'] },
 ];
 export const ENTRY_NAME: Record<EntryId, string> = {
-  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cut panels', PRINT: 'Print', EMB: 'Embroidery', IN_LINE: 'In line', END_LINE: 'End line', BUYER_IN_LINE: 'In line by buyer', LINE_AUDIT: 'Line audit',
+  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting end line', PRINT: 'Print end line', EMB: 'Embroidery end line', IN_LINE: 'In line', END_LINE: 'End line', BUYER_IN_LINE: 'In line by buyer', LINE_AUDIT: 'Line audit',
   CUT_FEEDBACK: 'Cutting faults', NEEDLE: 'Broken needle', FINISHING: 'Finishing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection', STOP: 'Line stoppage', CHANGE: 'Changeover', OUTPUT: 'Hourly output',
 };
 export function allowed(f: Forms, id: EntryId): boolean {
@@ -46,3 +46,6 @@ export function rateOf(rule: FormRule, checked: number, defective: number, total
 }
 /** Over the limit is decided on the exact figure, as on the server: 4.52% is not 4.5%. */
 export const overLimit = (checked: number, defective: number, limit: number) => checked > 0 && (defective / checked) * 100 > limit + 1e-9;
+/** A lot of the line audit passes by AQL 1.5, as on the server (apps/api/src/production/section.rules.ts) and in NFL Live. */
+const AQL: [sample: number, most: number][] = [[8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]];
+export const mostDefective = (checked: number) => AQL.reduce((a, [size, most]) => (checked >= size ? most : a), 0);

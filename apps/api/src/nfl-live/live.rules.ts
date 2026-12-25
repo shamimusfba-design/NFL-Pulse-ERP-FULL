@@ -13,7 +13,7 @@ export type Collection = (typeof COLLECTIONS)[number];
 export const LIVE_KINDS = ['OUTPUT', 'IN_LINE', 'END_LINE', 'LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL', 'STOP', 'PLAN'] as const;
 export type LiveKind = (typeof LIVE_KINDS)[number];
 export const LIVE_NAME: Record<LiveKind, string> = {
-  OUTPUT: 'Hourly sewing output', IN_LINE: 'In line check', END_LINE: 'End line check', LINE_AUDIT: 'Line audit (OQL)', CUT_PANEL: 'Cut panel check', PRINT: 'Print check', EMB: 'Embroidery check', FINISHING: 'Finishing check', PRE_FINAL: 'Pre-final inspection', STOP: 'Line stoppage', PLAN: 'Line people and target',
+  OUTPUT: 'Hourly sewing output', IN_LINE: 'In line check', END_LINE: 'End line check', LINE_AUDIT: 'Line audit (OQL)', CUT_PANEL: 'Cutting end line check', PRINT: 'Print end line check', EMB: 'Embroidery end line check', FINISHING: 'Finishing check', PRE_FINAL: 'Pre-final inspection', STOP: 'Line stoppage', PLAN: 'Line people and target',
 };
 /** Who enters it, so that the same people may switch it. */
 export const LIVE_ROLES: Record<LiveKind, string[]> = { OUTPUT: ['IE', 'MANAGEMENT'], STOP: ['IE', 'MANAGEMENT'], PLAN: ['IE', 'MANAGEMENT'], ...(Object.fromEntries(['IN_LINE', 'END_LINE', 'LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL'].map((k) => [k, ['QUALITY', 'MANAGEMENT']])) as any) };

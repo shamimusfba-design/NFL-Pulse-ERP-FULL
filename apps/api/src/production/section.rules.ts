@@ -16,10 +16,10 @@ const EMBROIDERY = ['Placement out', 'Thread break', 'Loose thread', 'Colour mis
 type StageRule = { name: string; roles: string[]; unit: 'pcs' | 'kg'; defects: string[]; /** needs a sewing line */ line?: boolean; /** PASS or FAIL comes from the OQL limit */ limit?: boolean };
 export const STAGES: Record<Stage, StageRule> = {
   FABRIC: { name: 'Fabric inspection', roles: ['FABRIC_FINISHING'], unit: 'kg', defects: FABRIC },
-  CUT_PANEL: { name: 'Cut panel check', roles: ['CUTTING_QC'], unit: 'pcs', defects: PANEL },
+  CUT_PANEL: { name: 'Cutting end line', roles: ['CUTTING_QC'], unit: 'pcs', defects: PANEL },
   CUT_FEEDBACK: { name: 'Cutting faults found in sewing', roles: ['CUTTING_QC', 'SEWING_QC'], unit: 'pcs', defects: FEEDBACK, line: true },
-  PRINT: { name: 'Print check', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING },
-  EMB: { name: 'Embroidery check', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY },
+  PRINT: { name: 'Print end line', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING },
+  EMB: { name: 'Embroidery end line', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY },
   BUYER_IN_LINE: { name: 'In line by buyer', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true },
   LINE_AUDIT: { name: 'Line audit (OQL)', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true, limit: true },
   FINISHING: { name: 'Finishing check', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS },

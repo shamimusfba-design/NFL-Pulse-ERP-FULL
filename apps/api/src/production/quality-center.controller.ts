@@ -109,7 +109,7 @@ export class QualityCenterController {
     const date = { gte: day(start), lte: day(end) };
     const [rows, needles, setting, places] = await Promise.all([this.collect({ date }).then((x) => this.withHeads(by === 'month' ? { ...x, rows: perMonth(x.rows, start) } : x)), this.prisma.needleLog.findMany({ where: { logDate: date, voidedAt: null }, orderBy: [{ logDate: 'asc' }, { lineName: 'asc' }] }), this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), sewingPlaces(this.prisma)]);
     return {
-      today: factoryToday(), from: start, to: end, limits: { dhu: setting?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit }, stitching: STITCHING, rows,
+      today: factoryToday(), from: start, to: end, limits: { dhu: setting?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit }, stitching: STITCHING, sheets: { CUT_PANEL: STAGES.CUT_PANEL.defects, PRINT: STAGES.PRINT.defects, EMB: STAGES.EMB.defects }, rows,
       needles: needles.map((n) => { const l = places.byId.get(n.lineId); return { id: n.id, date: ymd(n.logDate), lineId: l?.key || n.lineId, line: l?.line || n.lineName, floor: l ? `${l.factory} · ${l.floor}` : '', machines: n.machines, changed: n.changed, broken: n.broken, missing: n.missing, machine: n.machine, size: n.needleSize, remarks: n.remarks, by: n.createdByName }; }),
     };
   }

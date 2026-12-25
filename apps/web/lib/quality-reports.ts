@@ -9,9 +9,9 @@ export type CenterRow = Filterable & {
   lot: number; passed: number; failed: number; held: number; rectified: number; pointsKg: number; hours: Record<string, [number, number]>;
 };
 export type NeedleRow = Filterable & { id: string; date: string; line: string; machines: number | null; changed: number; broken: number; missing: number; machine: string | null; size: string | null; remarks: string | null; by: string | null };
-export type QualityCenter = { today: string; from: string; to: string; limits: { dhu: number; oql: number }; stitching: string[]; rows: CenterRow[]; needles: NeedleRow[] };
+export type QualityCenter = { today: string; from: string; to: string; limits: { dhu: number; oql: number }; stitching: string[]; /** the defect list of the cutting, print and embroidery end line */ sheets: Partial<Record<Kind, string[]>>; rows: CenterRow[]; needles: NeedleRow[] };
 export const KIND_NAME: Record<Kind, string> = {
-  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cut panels', PRINT: 'Print', EMB: 'Embroidery', CUT_FEEDBACK: 'Cutting faults found in sewing', IN_LINE: 'In line', BUYER_IN_LINE: 'In line by buyer', END_LINE: 'End line', LINE_AUDIT: 'Line audit', FINISHING: 'Finishing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection',
+  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting', PRINT: 'Print', EMB: 'Embroidery', CUT_FEEDBACK: 'Cutting faults found in sewing', IN_LINE: 'In line', BUYER_IN_LINE: 'In line by buyer', END_LINE: 'End line', LINE_AUDIT: 'Line audit', FINISHING: 'Finishing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection',
 };
 export const KINDS = Object.keys(KIND_NAME) as Kind[];
 /** The factory's defect list in its order, for the garment reports. Defects outside it follow by quantity. */
@@ -22,7 +22,8 @@ const isKg = (k: Kind) => KG.includes(k), isAudit = (k: Kind) => AUDITS.includes
 export type QualityId = 'summary' | Kind | 'audit' | 'final-rate' | 'defects' | 'jobs' | 'needles' | 'kpi';
 export const QUALITY_REPORTS: { group: string; items: [QualityId, string][] }[] = [
   { group: 'Overview', items: [['summary', 'Quality Summary'], ['kpi', 'Floor Quality KPI'], ['jobs', 'Job Quality'], ['defects', 'Defect Analysis']] },
-  { group: 'Fabric and cutting', items: [['KNIT', 'Knitting Inspection'], ['FABRIC', 'Fabric Inspection'], ['CUT_PANEL', 'Cut Panel Check'], ['PRINT', 'Print Check'], ['EMB', 'Embroidery Check'], ['CUT_FEEDBACK', 'Cutting Faults Found in Sewing']] },
+  { group: 'Fabric', items: [['KNIT', 'Knitting Inspection'], ['FABRIC', 'Fabric Inspection']] },
+  { group: 'Cutting, print and embroidery', items: [['CUT_PANEL', 'Cutting End Line Inspection'], ['PRINT', 'Print End Line Inspection'], ['EMB', 'Embroidery End Line Inspection'], ['CUT_FEEDBACK', 'Cutting Faults Found in Sewing']] },
   { group: 'Sewing', items: [['IN_LINE', 'In Line Inspection'], ['BUYER_IN_LINE', 'In Line Inspection by Buyer'], ['END_LINE', 'End Line Inspection'], ['audit', 'Line Audit (OQL)'], ['LINE_AUDIT', 'Line Audit Defects'], ['needles', 'Broken Needle']] },
   { group: 'Finishing and inspection', items: [['FINISHING', 'Finishing Check'], ['PRE_FINAL', 'Pre-final Inspection'], ['FINAL', 'Final Inspection'], ['final-rate', 'Final Inspection Performance']] },
 ];
@@ -36,6 +37,12 @@ const head = (r: CenterRow) => ({ buyer: r.buyer, job: r.jobNo ? displayJobNo(r.
 const base = (r: CenterRow) => ({ checks: r.checks, checked: r.checked, defective: r.defective, defects: r.total, lot: r.lot, passed: r.passed, failed: r.failed, held: r.held, results: r.passed + r.failed + r.held });
 export const mainDefects = (l: CenterRow[]) => [...tally(l)].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([d]) => d).join(', ');
 export const tally = (l: CenterRow[]) => { const m = new Map<string, number>(); for (const r of l) for (const [d, q] of Object.entries(r.defects)) m.set(d, (m.get(d) || 0) + q); return m; };
+/** Which defects were found at which stage: one row for each defect, the most found first. Knitting counts kg and stays out. */
+export function defectStages(l: CenterRow[]): { stages: Kind[]; rows: { defect: string; total: number; at: Partial<Record<Kind, number>> }[]; totals: Partial<Record<Kind, number>> } {
+  const stages = KINDS.filter((k) => k !== 'KNIT' && of(l, k).length), by = new Map(stages.map((k) => [k, tally(of(l, k))])), names = new Set([...by.values()].flatMap((m) => [...m.keys()])), rate = (f: (k: Kind) => number) => Object.fromEntries(stages.map((k) => [k, f(k)]));
+  const rows = [...names].map((defect) => { const at = rate((k) => by.get(k)!.get(defect) || 0); return { defect, at, total: Object.values(at).reduce((a, b) => a + b, 0) }; }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.defect.localeCompare(b.defect));
+  return { stages, rows, totals: rate((k) => rows.reduce((a, r) => a + (r.at as Record<string, number>)[k], 0)) };
+}
 const kpi = (label: string, tone: Kpi['tone'], f: (l: CenterRow[]) => number | null, now: CenterRow[], was: CenterRow[], x: Partial<Kpi> = {}): Kpi => ({ label, tone, value: f(now), prev: was.length ? f(was) : null, ...x });
 const pct = { unit: '%', dec: 1, better: 'down' as const };
 const bySlot = (l: CenterRow[], span: Span, f: (l: CenterRow[]) => number | null) => { const slots = slotsOf(span); return slots.keys.map((k) => ({ name: slots.name(k), v: f(l.filter((r) => r.date.startsWith(k))) })).filter((x) => x.v !== null).map((x) => ({ ...x, v: Math.round(x.v! * 100) / 100 })); };
@@ -59,7 +66,7 @@ function summary({ data, now, was, span }: Input): Report {
     const l = of(now, k), p = of(was, k); return { id: k, section: KIND_NAME[k], unit: isKg(k) ? 'kg' : 'pcs', measure: rateName(k), rate: rateOf(k, l), before: rateOf(k, p), limit: isKg(k) ? null : isAudit(k) ? O : D, jobs: new Set(l.map((r) => r.jobNo)).size, main: mainDefects(l), ...l.map(base).reduce((a, b) => Object.fromEntries(Object.entries(b).map(([c, v]) => [c, (a as any)[c] + v])) as typeof b), ...(l.some((r) => r.passed + r.failed + r.held) ? {} : { passed: null, failed: null }) };
   });
   return {
-    kpis: [kpi('End line DHU', 'balance', (l) => dhu(end(l)), now, was, pct), kpi('In line DHU', 'mid', (l) => dhu(of(l, 'IN_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => bad(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Cut panel DHU', 'mid', (l) => dhu(of(l, 'CUT_PANEL')), now, was, pct), kpi('Pre-final OQL', 'mid', (l) => bad(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
+    kpis: [kpi('End line DHU', 'balance', (l) => dhu(end(l)), now, was, pct), kpi('In line DHU', 'mid', (l) => dhu(of(l, 'IN_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => bad(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Cutting DHU', 'mid', (l) => dhu(of(l, 'CUT_PANEL')), now, was, pct), kpi('Print DHU', 'mid', (l) => dhu(of(l, 'PRINT')), now, was, pct), kpi('Embroidery DHU', 'mid', (l) => dhu(of(l, 'EMB')), now, was, pct), kpi('Pre-final OQL', 'mid', (l) => bad(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
     charts: [trend(end(now), span, dhu, 'End line DHU %'), { title: 'Rate by section (%)', data: rows.map((r) => ({ name: r.section, v: Math.round(Number(r.rate || 0) * 100) / 100, limit: r.limit })), series: [['v', 'Rate', 'BLUE'], ['limit', 'Limit', 'AMBER']] }],
     columns: [text('section', 'Section', 210), sum('jobs', 'Jobs'), sum('checks', 'Checks'), sum('checked', 'Checked'), text('unit', 'Unit', 60), sum('defective', 'Defective'), sum('defects', 'Defects'), text('measure', 'Measure', 90), { ...plain('rate', 'Result', 1), pct: true, maxOf: 'limit' }, { ...plain('limit', 'Limit', 1), pct: true }, { ...plain('before', 'Period before', 1), pct: true }, sum('passed', 'Passed'), sum('failed', 'Failed'), text('main', 'Main defects', 300)], rows, total: false,
   };
@@ -68,11 +75,11 @@ function summary({ data, now, was, span }: Input): Report {
 /** The factory's inspection sheet: every defect in its own column, and for garments the stitching and the other defects apart. */
 function sheet(kind: Kind, { data, now, was, span, full }: Input): Report {
   const l = of(now, kind), p = of(was, kind), kg = isKg(kind), garment = isGarment(kind), daily = span.from === span.to, line = l.some((r) => r.lineId) || ['IN_LINE', 'END_LINE', 'LINE_AUDIT', 'BUYER_IN_LINE', 'CUT_FEEDBACK'].includes(kind), stitch = new Set(data.stitching), limit = isAudit(kind) ? data.limits.oql : data.limits.dhu;
-  const found = tally(l), names = [...(garment ? data.stitching.filter((d) => full || found.has(d)) : []), ...[...found].filter(([d]) => !garment || !stitch.has(d)).sort((a, b) => b[1] - a[1]).map(([d]) => d)];
-  const rows = roll(l, (r) => [r.floor, r.lineId, r.styleId || r.jobNo, (r.color || '').toLowerCase(), r.place].join('|'), (r) => ({ ...head(r), style: r.styleNo }), (r) => ({ ...base(r), stitch: add(Object.entries(r.defects).filter(([d]) => stitch.has(d)), ([, q]) => q), others: add(Object.entries(r.defects).filter(([d]) => !stitch.has(d)), ([, q]) => q), good: r.checked - r.defective, rectified: r.rectified, alter: r.total - r.rectified, pointsKg: r.pointsKg, ...Object.fromEntries(Object.entries(r.defects).map(([d, q]) => [`d:${d}`, q])) })).sort(line ? sortBy('floor', 'line', 'buyer', 'job') : sortBy('buyer', 'job', 'color'));
+  const found = tally(l), own = data.sheets[kind], first = new Set(garment ? data.stitching : own || []), names = [...[...first].filter((d) => full || found.has(d)), ...[...found].filter(([d]) => !first.has(d)).sort((a, b) => b[1] - a[1]).map(([d]) => d)];
+  const rows = roll(l, (r) => [r.floor, r.lineId, r.styleId || r.jobNo, (r.color || '').toLowerCase(), r.place].join('|'), (r) => ({ ...head(r), style: r.styleNo }), (r) => ({ ...base(r), stitch: add(Object.entries(r.defects).filter(([d]) => stitch.has(d)), ([, q]) => q), others: add(Object.entries(r.defects).filter(([d]) => !stitch.has(d)), ([, q]) => q), good: r.checked - r.defective, rectified: r.rectified, alter: r.total - r.rectified, pointsKg: r.pointsKg, ...Object.fromEntries(Object.entries(r.defects).map(([d, q]) => [`d:${d}`, q])) })).sort(line ? sortBy('floor', 'line', 'buyer', 'job') : own ? sortBy('place', 'buyer', 'job', 'color') : sortBy('buyer', 'job', 'color'));
   const u = kg ? 'kg' : 'pcs', dec = kg ? 1 : 0, main = (x: CenterRow[]) => rateOf(kind, x), name = rateName(kind);
-  const columns: Col[] = [
-    ...(line ? [text('floor', 'Floor', 120), text('line', 'Line', 70)] : []), ...JOB, text('color', 'Colour', 120), ...(!line ? [text('place', kind === 'PRINT' ? 'Table or machine' : kg || kind === 'EMB' ? 'Machine' : 'Table', 90)] : []),
+  const where = text('place', kind === 'PRINT' ? 'Table or machine' : kg || kind === 'EMB' ? 'Machine' : 'Table', 110), columns: Col[] = [
+    ...(line ? [text('floor', 'Floor', 120), text('line', 'Line', 70)] : own ? [where] : []), ...JOB, text('color', 'Colour', 120), ...(!line && !own ? [where] : []),
     ...(l.some((r) => r.lot) ? [sum('lot', kg ? 'Rolls' : 'Lot (pcs)')] : []), sum('checked', `Checked (${u})`, dec), sum('good', `OK (${u})`, dec), sum('defective', `Defective (${u})`, dec),
     ...names.map((d): Col => ({ ...sum(`d:${d}`, d), narrow: true })), ...(kind === 'KNIT' ? [] : [sum('defects', 'Total defects')]),
     ...(garment ? [sum('stitch', 'Stitching'), sum('others', 'Others'), share('sdhu', 'Stitching DHU', 'stitch', 'checked'), share('odhu', 'Others DHU', 'others', 'checked')] : []), ...(kg ? [] : [share('dhu', 'DHU %', 'defects', 'checked', isAudit(kind) ? {} : { max: data.limits.dhu })]), share('bad', 'Defective %', 'defective', 'checked', isAudit(kind) ? { max: limit } : {}),
@@ -80,7 +87,7 @@ function sheet(kind: Kind, { data, now, was, span, full }: Input): Report {
   ];
   return {
     kpis: [kpi(name.replace(' %', ''), 'balance', main, l, p, pct), kpi('Checked', 'plan', (x) => add(x, (r) => r.checked), l, p, { unit: u }), kpi('Defective', 'mid', (x) => add(x, (r) => r.defective), l, p, { unit: u, better: 'down', dec }), ...(garment ? [kpi('Stitching DHU', 'mid', (x) => ratio(add(x, (r) => add(Object.entries(r.defects).filter(([d]) => stitch.has(d)), ([, q]) => q)), add(x, (r) => r.checked)), l, p, pct), kpi('Others DHU', 'mid', (x) => ratio(add(x, (r) => add(Object.entries(r.defects).filter(([d]) => !stitch.has(d)), ([, q]) => q)), add(x, (r) => r.checked)), l, p, pct)] : []), l.some((r) => r.passed + r.failed + r.held) ? kpi('Pass rate', 'done', passRate, l, p, { ...pct, better: 'up' }) : kpi('Jobs', 'done', (x) => new Set(x.map((r) => r.jobNo)).size, l, p)],
-    charts: [...(daily && !l.some((r) => Object.keys(r.hours).length) ? [{ title: `${name} by ${line ? 'line' : 'job'}`, data: byGroup(l, line ? (r) => r.lineName || '' : (r) => displayJobNo(r.jobNo, r.buyer), main), series: [['v', name, 'RED']] } as Chart] : [trend(l, span, main, name)]), DEFECT_CHART(l)], columns, rows, total: true,
+    charts: [...(daily && !l.some((r) => Object.keys(r.hours).length) ? [{ title: `${name} by ${line ? 'line' : own ? 'table or machine' : 'job'}`, data: byGroup(l, line ? (r) => r.lineName || '' : own ? (r) => r.place || '' : (r) => displayJobNo(r.jobNo, r.buyer), main), series: [['v', name, 'RED']] } as Chart] : [trend(l, span, main, name)]), DEFECT_CHART(l)], columns, rows, total: true,
   };
 }
 

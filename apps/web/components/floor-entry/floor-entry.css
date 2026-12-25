@@ -6,6 +6,7 @@
 .fe-tiles>:is(button,a):hover{border-color:var(--nos-accent)}
 .fe-tiles svg{flex:none;color:var(--nos-accent)}
 .fe-tiles em{margin-left:auto;font-style:normal;font-size:var(--fs-sm);color:var(--nos-ink-2);font-variant-numeric:tabular-nums}
+.fe-tiles span{min-width:0} .fe-tiles small{display:block;font-size:var(--fs-xs);font-weight:var(--fw-regular);color:var(--nos-ink-2)}
 .fe-mine{display:grid}
 .fe-mine>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--nos-line);font-size:var(--fs-sm)}
 .fe-mine>div:last-child{border-bottom:0}
@@ -14,4 +15,4 @@
 .fe-step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
 .fe-step button{border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:20px;cursor:pointer}
 .fe-step input{text-align:center}
-@media(max-width:760px){.fe-tiles{grid-template-columns:1fr 1fr} .fe-tiles>:is(button,a){min-height:72px;font-size:15px}}
+@media(max-width:760px){.fe-tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .fe-tiles>:is(button,a){min-height:72px;font-size:15px}}

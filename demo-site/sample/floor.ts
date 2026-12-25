@@ -85,8 +85,10 @@ async function quality({ prisma, admin, jobs }: Ctx) {
       const hours = d ? [null] : [1, 2, 3, 4, 5, 6];
       for (const hour of hours) { garment('END_LINE', d ? 380 + Math.floor(rnd(i, d) * 160) : 60, share(d + (hour || 0), 1, 0.026), { hour }); if (!d || d % 2) garment('IN_LINE', d ? 90 : 20, share(d + (hour || 0), 2, 0.05), { hour }); }
       for (const hour of [1, 8].slice(0, d ? 2 : 1)) section('LINE_AUDIT', 80, share(d + hour, 3, 0.045), { hour, lotQty: 600 });
-      section('CUT_FEEDBACK', 500, share(d, 4, 0.018)); if ((i + d) % 4 === 0) section('CUT_PANEL', 900, share(d, 5, 0.02), { place: `T${(i % 6) + 1}` });
-      if (job.print && (i + d) % 3 === 0) section('PRINT', 400, share(d, 6, 0.02), { place: `Table ${(i % 4) + 1}` }); if (job.emb && (i + d) % 3 === 0) section('EMB', 300, share(d, 7, 0.022), { place: `Machine ${(i % 8) + 1}` });
+      section('CUT_FEEDBACK', 500, share(d, 4, 0.018)); // Cutting, print and embroidery have one report, their end line: by the hour today, one row a day before.
+      const endLine = (stage: Stage, checked: number, k: number, base: number, place: string) => { for (const hour of hours) section(stage, d ? checked : Math.round(checked / 6), share(d + (hour || 0), k, base), { place, hour }); };
+      if ((i + d) % 4 === 0) endLine('CUT_PANEL', 900, 5, 0.02, `Table ${(i % 6) + 1}`);
+      if (job.print && (i + d) % 3 === 0) endLine('PRINT', 600, 6, 0.02, `Table ${(i % 4) + 1}`); if (job.emb && (i + d) % 3 === 0) endLine('EMB', 480, 7, 0.022, `Machine ${(i % 8) + 1}`);
       if ((i + d) % 5 === 0) section('BUYER_IN_LINE', 80, share(d, 8, 0.03)); if ((i + d) % 6 === 0) section('FABRIC', 180 + Math.floor(rnd(i, d, 9) * 400), share(d, 9, 0.03), { lotQty: 8 + (i % 9), points: Math.round(12 + rnd(i, d, 10) * 20) });
       if (job.progress > 0.35) { section('FINISHING', 300, share(d, 11, 0.024), { place: `Table ${(i % 5) + 1}` }); if ((i + d) % 3 === 0) section('PRE_FINAL', 200, share(d, 12, 0.028), { lotQty: 2000 }); if ((i + d) % 4 === 0) garment('AUDIT', 200, share(d, 13, 0.022), { lotQty: 3000 }); }
       if (job.line && rnd(i, d, 14) > 0.4) needles.push({ logDate: date(-d), ...line, machines: 28 + (i % 6), changed: 1 + Math.floor(rnd(i, d, 15) * 4), broken: rnd(i, d, 16) > 0.6 ? 1 : 0, missing: 0, machine: pick(['Overlock', 'Flatlock', 'Plain'], i + d), needleSize: pick(['9', '11', '14'], i), ...by });

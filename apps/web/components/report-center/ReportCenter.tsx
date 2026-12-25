@@ -14,7 +14,7 @@ import { LoadError, Tabs, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { AMBER, BLUE, Chart, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
+import { Alert, Button, DataGrid, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
 import '../quality/quality.css';
 import './report-center.css';
 import ReportSheet from './ReportSheet';
@@ -49,6 +49,10 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
   }, [item.area, period, was, span.from, to]);
   useEffect(() => { if (ready) load(); }, [ready, load]);
   const fresh = got && got.area === item.area && got.from === was.from && got.to === to && got.period === period ? got.data : null;
+
+  // Entries of NFL Live whose job or line the ERP does not know are missing in every figure here.
+  const [held, setHeld] = useState(0);
+  useEffect(() => { let on = true; api('/nfl-live').then((r) => { if (on && r?.states) setHeld((r.states.NO_JOB || 0) + (r.states.NO_LINE || 0)); }).catch(() => {}); return () => { on = false; }; }, []);
 
   /** Rows that the filters read, joined once per answer of the server. */
   const pool = useMemo(() => {
@@ -95,6 +99,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
           </div>
           <div className="qc-filter"><Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('buyer', 'Buyer', 'All buyers')}{select('mr', 'Merchandiser', 'All merchandisers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines')}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>
           <LoadError error={error} retry={load} />
+          {held > 0 && <Alert tone="warn" action={<Button size="sm" onClick={() => router.push('/modules/nfl-live-data')}>Open</Button>}>{fmtNum(held)} entries of NFL Live wait for a job or line</Alert>}
           {!report && !error && <SkeletonTable rows={8} />}
           {report && <>
             <div className="rc-kpis">{report.kpis.map((k) => <Figure key={k.label} k={k} />)}</div>

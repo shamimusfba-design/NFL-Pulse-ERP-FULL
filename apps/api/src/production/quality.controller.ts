@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
-import { notLive, onlyOnce } from '../nfl-live/live.cover';
+import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
 import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
@@ -81,7 +81,7 @@ export class QualityController {
     const floors = new Map(lines.map((l) => [l.id, `${l.floor.section.factory.code} · ${l.floor.name}`]));
     const live = rows.filter((r) => !r.voidedAt);
     return {
-      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, more: rows.length === MAX_ROWS,
+      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, live: Object.keys(await liveSince(this.prisma)), more: rows.length === MAX_ROWS,
       dhu: dhu(live.filter((r) => r.checkType !== 'AUDIT')), oql: oql(live.filter((r) => r.checkType === 'AUDIT')),
       rows: rows.map(({ checkDate, ...r }) => ({ ...r, date: ymd(checkDate), floor: (r.lineId && floors.get(r.lineId)) || null, ...heads.get(r.styleId)! })),
       actions: actions.map(({ problemDate, dueDate, ...a }) => ({ ...a, date: ymd(problemDate), dueDate: ymd(dueDate), floor: (a.lineId && floors.get(a.lineId)) || null, ...(a.styleId ? heads.get(a.styleId) : {}) })),

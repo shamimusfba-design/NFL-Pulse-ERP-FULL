@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
-import { ENTRY_NAME, FormId, formOf, Forms, overLimit, rateOf } from '../../lib/floor-entry';
+import { ENTRY_NAME, FormId, formOf, Forms, mostDefective, overLimit, rateOf } from '../../lib/floor-entry';
 import { dhuTone, oqlTone, showPct } from '../../lib/quality';
 import { Facts, Field, kg, LinePicker, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { StyleHit, todayDhaka } from '../production/floor';
@@ -32,8 +32,8 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
   const rule = formOf(forms, id), fabric = id === 'FABRIC', garment = id === 'IN_LINE' || id === 'END_LINE' || id === 'FINAL', { style, color, lineId } = kept;
   const [f, setF] = useState({ date: forms.today, place: '', hour: '', lotQty: '', checkedQty: '', defectiveQty: '', rectifiedQty: '', points: '', result: '', remarks: '' }), [found, setFound] = useState<Record<string, number>>({}), [fail, setFail] = useState(false), [final, setFinal] = useState(true), [note, setNote] = useState('');
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), whole = rule.unit === 'pcs', amount = (v: string) => (whole ? int(v) : N(v));
-  const total = Object.values(found).reduce((a, b) => a + b, 0), checked = amount(f.checkedQty), defective = amount(f.defectiveQty), rate = rateOf(rule, checked, defective, total), over = rule.limit && overLimit(checked, defective, forms.limits.oql);
-  const limit = rate.name === 'OQL' ? forms.limits.oql : forms.limits.dhu, tone = rate.name === 'OQL' ? (over ? 'due' : oqlTone(rate.value, limit)) : rate.name === 'DHU' ? dhuTone(rate.value, limit) : '';
+  const total = Object.values(found).reduce((a, b) => a + b, 0), checked = amount(f.checkedQty), defective = amount(f.defectiveQty), rate = rateOf(rule, checked, defective, total), lot = id === 'LINE_AUDIT', over = rule.limit && (lot ? checked > 0 && defective > mostDefective(checked) : overLimit(checked, defective, forms.limits.oql));
+  const limit = rate.name === 'OQL' ? forms.limits.oql : forms.limits.dhu, tone = rate.name === 'OQL' ? (over ? 'due' : lot ? (rate.value === null ? '' : 'done') : oqlTone(rate.value, limit)) : rate.name === 'DHU' ? dhuTone(rate.value, limit) : '';
   async function save() {
     const same = { date: f.date, styleId: style!.styleId, color: color || undefined, lineId: lineId && (rule.line || id === 'FINAL') ? lineId : undefined, hour: rule.hour && f.hour ? int(f.hour) : undefined, lotQty: f.lotQty ? amount(f.lotQty) : undefined, checkedQty: checked, defectiveQty: defective, defects: Object.entries(found).filter(([, qty]) => qty > 0).map(([name, qty]) => ({ name, qty })), remarks: f.remarks || undefined };
     const r = garment ? await post('/production/quality', { ...same, checkType: id === 'FINAL' ? 'AUDIT' : id, result: fail ? 'FAIL' : undefined })
@@ -59,7 +59,7 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
         {id === 'CUT_FEEDBACK' && <Stepper label="Alter rectified (pcs)" value={f.rectifiedQty} onText={set('rectifiedQty')} />}
         {fabric && <><Field label="Points per 100 sq yd"><Num value={f.points} onText={set('points')} /></Field><div className="fl-f">Result<div className="fl-seg">{RESULTS.map(([v, l]) => <button type="button" key={v} aria-pressed={f.result === v} onClick={() => set('result')(v)}>{l}</button>)}</div></div>
           <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={final} onChange={(e) => setFinal(e.target.checked)} />Final result of this colour, for dyeing delivery</label></>}
-        <div className={`fl-job fl-wide qc-live is-${tone || 'none'}`}><span>{rate.name}{rate.name === 'Defect' ? '' : ` · limit ${limit}%`}</span><b>{showPct(rate.value)}{rule.limit && rate.value !== null ? (over || fail ? ' · Fail' : ' · Pass') : ''}</b></div>
+        <div className={`fl-job fl-wide qc-live is-${tone || 'none'}`}><span>{rate.name}{rate.name === 'Defect' ? '' : lot ? ` · most ${mostDefective(checked)} defective` : ` · limit ${limit}%`}</span><b>{showPct(rate.value)}{rule.limit && rate.value !== null ? (over || fail ? ' · Fail' : ' · Pass') : ''}</b></div>
         {rule.limit && !over && rate.value !== null && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />Fail for another reason</label>}
         <Field label="Remarks" wide><Text required={fail && !over} maxLength={300} value={f.remarks} onText={set('remarks')} /></Field>
       </>}

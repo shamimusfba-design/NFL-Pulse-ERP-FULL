@@ -12,7 +12,7 @@ import { StylePicker } from '../production/StylePicker';
 import { BLUE, Chart, RED } from '../reports/charts';
 import Shell from '../Shell';
 import { Alert, Badge, Button, Card, DataGrid, EmptyState, GridColumn, KpiCard, SkeletonTable } from '../ui';
-import { FabricResults, SectionTable, useJobQuality } from './JobQuality';
+import { DefectTable, FabricResults, SectionTable, useJobQuality } from './JobQuality';
 import './quality.css';
 
 const text = (key: string, header: string, width: number, value: (r: CenterRow) => string): GridColumn<CenterRow> => ({ key, header, width, value });
@@ -48,6 +48,7 @@ export default function Quality360() {
           {kinds.length > 0 && <>
             <div className="rc-kpis">{kinds.map((k) => { const l = data.rows.filter((r) => r.kind === k), bad = l.reduce((a, r) => a + r.failed, 0), v = rateOf(k, l); return <KpiCard key={k} label={KIND_NAME[k]} value={v === null ? '—' : fmtNum(v, 1)} unit={rateName(k)} tone={bad ? 'balance' : 'ink'} sub={bad ? `${bad} failed` : `${fmtNum(l.reduce((a, r) => a + r.checked, 0))} ${k === 'KNIT' || k === 'FABRIC' ? 'kg' : 'pcs'} checked`} onClick={() => setKind(kind === k ? '' : k)} />; })}</div>
             <Card title="Quality by section"><SectionTable rows={data.rows} /></Card>
+            {data.rows.some((r) => r.kind !== 'KNIT' && r.total > 0) && <Card title="Defects by stage"><DefectTable rows={data.rows} /></Card>}
           </>}
           {data.fabric.length > 0 && <Card title="Lab test and fabric inspection by colour"><FabricResults rows={data.fabric} /></Card>}
           {kinds.length > 0 && <>
