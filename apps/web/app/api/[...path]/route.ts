@@ -5037,7 +5037,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (pathStr === 'auth/login') {
     const body = await request.json().catch(() => ({}));
-    const email = (body.email || 'admin@nfl.local').trim().toLowerCase();
+    const email = (body.email || 'admin@nflbd.com').trim().toLowerCase();
     const personaId = body.personaId || '';
 
     let user: any = null;
@@ -5045,7 +5045,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (email.includes('director') || personaId === 'user-director' || email.includes('owner') || personaId === 'user-owner') {
       user = {
         id: 'user-director',
-        email: 'director@northernfashions.com',
+        email: 'director@nflbd.com',
         name: 'Managing Director / Factory Owner',
         role: 'DIRECTOR',
         roles: ['DIRECTOR', 'OWNER', 'MANAGEMENT', 'ADMIN'],
@@ -5058,7 +5058,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('imran') || personaId === 'user-imran') {
       user = {
         id: 'user-imran',
-        email: 'imran.k@northernfashions.com',
+        email: 'imran.k@nflbd.com',
         name: 'Md. Imran',
         role: 'MERCHANDISER',
         roles: ['MERCHANDISER', 'MERCH_BULK'],
@@ -5071,7 +5071,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('basir') || personaId === 'user-basir') {
       user = {
         id: 'user-basir',
-        email: 'basir.h@northernfashions.com',
+        email: 'basir.h@nflbd.com',
         name: 'Basir Hossain',
         role: 'MERCHANDISER',
         roles: ['MERCHANDISER', 'MERCH_BULK'],
@@ -5084,7 +5084,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('rony') || personaId === 'user-rony') {
       user = {
         id: 'user-rony',
-        email: 'rony.a@northernfashions.com',
+        email: 'rony.a@nflbd.com',
         name: 'Rony Ahmed',
         role: 'MERCHANDISER',
         roles: ['MERCHANDISER', 'MERCH_BULK'],
@@ -5097,7 +5097,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('ie') || personaId === 'user-ie') {
       user = {
         id: 'user-ie',
-        email: 'ie@nfl.local',
+        email: 'ie@nflbd.com',
         name: 'Engr. Kabir Hossain',
         role: 'IE_SPECIALIST',
         roles: ['IE_SPECIALIST'],
@@ -5108,7 +5108,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('cad') || personaId === 'user-cad') {
       user = {
         id: 'user-cad',
-        email: 'cad@nfl.local',
+        email: 'cad@nflbd.com',
         name: 'Rafiqul Islam',
         role: 'CAD_SPECIALIST',
         roles: ['CAD_SPECIALIST'],
@@ -5119,7 +5119,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('lab') || personaId === 'user-lab') {
       user = {
         id: 'user-lab',
-        email: 'lab@nfl.local',
+        email: 'lab@nflbd.com',
         name: 'Dr. Nazrul Islam',
         role: 'LAB_HEAD',
         roles: ['LAB_HEAD'],
@@ -5130,7 +5130,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else if (email.includes('planning') || personaId === 'user-planning') {
       user = {
         id: 'user-planning',
-        email: 'planning@nfl.local',
+        email: 'planning@nflbd.com',
         name: 'Shahidul Alam',
         role: 'PLANNING_HEAD',
         roles: ['PLANNING_HEAD', 'PLANNING'],
@@ -5141,7 +5141,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else {
       user = {
         id: 'user-head',
-        email: email || 'admin@nfl.local',
+        email: email || 'admin@nflbd.com',
         name: 'Tariqul Islam (Admin / Head Merchandiser)',
         role: 'HEAD_MERCHANDISER',
         roles: ['ADMIN', 'HEAD_MERCHANDISER', 'MANAGEMENT'],

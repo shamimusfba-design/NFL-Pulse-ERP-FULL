@@ -108,8 +108,8 @@ const json = (status: number, value: unknown) => new Response(JSON.stringify(val
 /** The accounts of the sample, or the list as it is after someone changed it on the accounts page. */
 async function account(email: unknown): Promise<DemoUser> {
   const changed = await store<{ build: string; users: DemoUser[] } | undefined>('readonly', (s) => s.get('users')).catch(() => undefined);
-  const users = changed?.build === DEMO.build ? changed.users : DEMO.users, wanted = String(email ?? '').trim().toLowerCase();
-  return users.find((u) => u.email === wanted) ?? users.find((u) => u.email === 'admin@nfl.local') ?? DEMO.users[0];
+  const users = changed?.build === DEMO.build ? changed.users : DEMO.users, wanted = String(email ?? '').trim().toLowerCase().replace(/@nfl\.local$/, '@nflbd.com'); // a browser may still hold an address from before 26 December 2026
+  return users.find((u) => u.email === wanted) ?? users.find((u) => u.email === 'admin@nflbd.com') ?? DEMO.users[0];
 }
 const saveAccounts = async (db: any) => {
   const { rows } = await db.query(`select u.id, u.email, u.name, coalesce(array_agg(r.code) filter (where r.code is not null), '{}') roles

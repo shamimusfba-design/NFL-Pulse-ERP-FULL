@@ -21,7 +21,7 @@ export async function makeSample(root: string): Promise<{ sample: Buffer; users:
   const { PrismaClient } = require('../prisma-client');
   const prisma = new PrismaClient();
   await require('../../apps/api/prisma/seed').default();
-  const admin = await prisma.user.findUnique({ where: { email: 'admin@nfl.local' } });
+  const admin = await prisma.user.findUnique({ where: { email: 'admin@nflbd.com' } });
   await require('../../apps/api/prisma/demo-data').loadDemoData(prisma, admin.id);
 
   const ctx: Ctx = { prisma, admin, jobs: await jobsOf(prisma), api: await signIn(handle) };
@@ -63,7 +63,7 @@ async function noRealNames(db: any, root: string) {
     const data = JSON.parse(read(file));
     for (const r of (Array.isArray(data) ? [data] : Object.values(data)).flat() as any[]) for (const k of ['b', 'j', 'mr', 'kc', 'buyer', 'brand', 'job', 'jobNo', 'merchandiser', 'styleNo', 'style']) if (r && typeof r === 'object') add(r[k]);
   }
-  for (const m of read('seed.ts').matchAll(/personName:'([^']+)'|'([^']+@northernfashions\.com)','([^']+)'/g)) m.slice(1).forEach(add);
+  for (const m of read('seed.ts').matchAll(/personName:'([^']+)'|'([^'@.]+\.[^'@.]+@nflbd\.com)','([^']+)'/g)) m.slice(1).forEach(add);
   for (const m of /for \(const name of \[([^\]]*)\]\)/.exec(read('seed.ts'))![1].matchAll(/['"]([^,]+)['"]/g)) add(m[1]);
   const { rows: tables } = await db.query(`select tablename t from pg_tables where schemaname = 'public'`);
   for (const { t } of tables) {
@@ -82,7 +82,7 @@ async function signIn(handle: (r: Request) => Promise<Response>): Promise<Ctx['a
     if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${text.slice(0, 500)}`);
     return text ? JSON.parse(text) : null;
   };
-  token = (await api('POST', '/auth/login', { email: 'admin@nfl.local', password: 'ChangeMe123!' })).accessToken;
+  token = (await api('POST', '/auth/login', { email: 'admin@nflbd.com', password: 'ChangeMe123!' })).accessToken;
   return api;
 }
 

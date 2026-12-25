@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { accountProblem, lockoutProblem, passwordProblem } from './accounts.rules';
 
 test('an account needs a name, an email and a known department', () => {
-  const ok = { name: 'Rahim', email: 'rahim@nfl.local', roles: ['CUTTING'] };
+  const ok = { name: 'Rahim', email: 'rahim@nflbd.com', roles: ['CUTTING'] };
   assert.equal(accountProblem(ok, ['CUTTING']), null);
   assert.match(accountProblem({ ...ok, name: ' ' }, ['CUTTING'])!, /name/);
   assert.match(accountProblem({ ...ok, email: 'rahim' }, ['CUTTING'])!, /email/);

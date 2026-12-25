@@ -460,7 +460,7 @@ async function main() {
       const r = await ask('restore', { file: path.resolve(arg) });
       return console.log(`Restored from ${r.file}`);
     }
-    case 'reset-admin': { const r = await ask('reset-admin', { email: arg || 'admin@nfl.local' }); return console.log(`Email:    ${r.email}\nPassword: ${r.password}`); }
+    case 'reset-admin': { const r = await ask('reset-admin', { email: arg || 'admin@nflbd.com' }); return console.log(`Email:    ${r.email}\nPassword: ${r.password}`); }
     case 'status': return console.log(JSON.stringify(readJson(STATUS) || { state: 'not installed' }, null, 2));
     default: throw new Error('Use: build | run | stop | backup | restore | reset-admin | status');
   }

@@ -22,7 +22,7 @@ const seeds = {
   'seed.ts': (t) => {
     let n = 0;
     return swap(t, [
-      [/\['[^']+@northernfashions\.com','[^']+','\w+'\],?\s*/g, ''],
+      [/\['[^'@.]+\.[^'@.]+@nflbd\.com','[^']+','\w+'\],?\s*/g, ''], // people (first.last@), not the logins of a section
       [/personName:'[^']*'/g, () => `personName:'${PEOPLE[n++ % PEOPLE.length]}'`],
       [/for \(const name of \['Name It'[^\]]*\]\)/, 'for (const name of [] as string[])'],
       [/main\(\)\.finally\([\s\S]*$/, 'export default main;'],
