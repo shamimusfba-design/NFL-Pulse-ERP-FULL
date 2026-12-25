@@ -55,13 +55,13 @@ export function openBook(buffer: Buffer, dates = false): Book {
   };
 }
 
-/** The job number and its repeat: "45964 20th" → 45964|20. The first lot has no number of its own: "49369 1st" is 49369. */
+/** The job number and its repeat: "50011 20th" → 50011|20. The first lot has no number of its own: "50013 1st" is 50013. */
 const lotNo = (t: string) => { const m = t.match(/^\s*\(?\s*(\d{1,3})\s*(?:st|nd|rd|th|\))/i); return m ? +m[1] : 0; };
 export const jobKey = (base: string, lot = 0) => (lot > 1 ? `${base}|${lot}` : base);
 const ORD = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-/** The job as the factory writes it: 45964 20th. */
+/** The job as the factory writes it: 50011 20th. */
 export const jobName = (key: string) => { const [b, l] = key.split('|'); return l ? `${b} ${ORD(+l)}` : b; };
-/** Every job of a cell: "49087+088", "45964 20th+23th", "BSONS 43210(57)", "NMT. 49307 rev". */
+/** Every job of a cell: "50087+088", "50011 20th+23th", "BSONS 50012(57)", "NMT. 50016 rev". */
 export function jobKeys(v: unknown): string[] {
   const t = text(typeof v === 'number' ? Math.trunc(v) : v).replace(/\.0$/, ''), out: string[] = [];
   let base = '';

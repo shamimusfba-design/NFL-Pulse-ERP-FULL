@@ -91,7 +91,7 @@ export function mergeFiles(pieces: Piece[], today: string): Merged {
   const byBase = new Map<string, Job[]>(); for (const j of jobs.values()) { const b = j.key.split('|')[0]; byBase.set(b, [...(byBase.get(b) || []), j]); }
   const byStyle = new Map<string, Job[]>(); for (const j of jobs.values()) for (const s of styleTokens(j.style)) byStyle.set(s, [...(byStyle.get(s) || []), j]);
   const inputOf = (key: string) => sum(cut.get(key) || [], (r) => r.input || 0);
-  /** MIS writes "NMT-45578" for the lot that is on the line now: the lot with a plan on that day, then the one with input. */
+  /** MIS writes "NMT-50017" for the lot that is on the line now: the lot with a plan on that day, then the one with input. */
   const lotFor = (key: string, date: string) => {
     const base = key.split('|')[0], list = byBase.get(base) || []; if (key.includes('|') && jobs.has(key)) return key; if (list.length <= 1) return list[0]?.key || '';
     const near = (j: Job) => Math.min(...j.plan.map((s) => (date < s.start ? Date.parse(s.start) - Date.parse(date) : date > s.end ? Date.parse(date) - Date.parse(s.end) : 0) / 864e5), 999);

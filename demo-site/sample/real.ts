@@ -14,7 +14,7 @@ async function send(handle: Handle, token: () => Promise<string>, url: string, f
   return JSON.parse(text);
 }
 async function tokenOf(handle: Handle) {
-  const res = await handle(new Request('http://demo/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@nfl.local', password: 'ChangeMe123!' }) }));
+  const res = await handle(new Request('http://demo/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@nflbd.com', password: 'ChangeMe123!' }) }));
   return (await res.json()).accessToken as string;
 }
 

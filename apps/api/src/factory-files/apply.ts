@@ -103,7 +103,7 @@ function stepsOf(j: Job): Partial<Record<(typeof STEPS)[number], string>> {
 async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: string) {
   const factories = new Map((await tx.factory.findMany({ select: { id: true, code: true } })).map((f) => [f.code, f.id])), buyers = new Map<string, string>();
   for (const name of new Set(m.jobs.map((j) => j.buyer))) { const code = name.slice(0, 80); buyers.set(name, (await tx.buyer.upsert({ where: { code }, update: {}, create: { code, name, active: name !== 'Buyer not given' } })).id); }
-  // A job that somebody has already opened in the ERP, "ONL 49159", is the same job as 49159 of the sheets.
+  // A job that somebody has already opened in the ERP, "ONL 50015", is the same job as 50015 of the sheets.
   const have = new Map<string, { id: string; styles: any[] }>(); for (const o of await tx.order.findMany({ select: { id: true, jobNo: true, styles: { select: { id: true, styleNo: true, sourceMetadata: true } } } })) { const k = firstJob(o.jobNo); if (k && !have.has(k)) have.set(k, o); }
   // The merchandisers of the sheets have to be people of the ERP, so that the lists can be filtered by them. Somebody new comes in without a sign-in; Users & Masters opens it.
   const users = new Map((await tx.user.findMany({ where: { roles: { some: { role: { code: { startsWith: 'MERCH' } } } } }, select: { id: true, name: true }, orderBy: { active: 'asc' } })).map((u) => [u.name.trim().toLowerCase(), u.id])), merchRole = await tx.role.findFirst({ where: { code: 'MERCH_BULK' }, select: { id: true } });

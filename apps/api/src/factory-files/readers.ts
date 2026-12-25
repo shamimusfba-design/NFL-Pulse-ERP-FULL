@@ -73,7 +73,7 @@ const trimsStatus = (b: Book): Piece[] => {
 };
 
 // ---------- sewing line plan ----------
-/** "BS-ONL-Exp # 49159+162 # 9900+5088 M/C-16" */
+/** "BS-ONL-Exp # 50015+162 # 9900+5088 M/C-16" */
 export function planCell(v: unknown) {
   const t = text(v), p = t.split('#').map((x) => x.trim()); if (p.length < 2) return null;
   const jobs = jobKeys(p[1]); if (!jobs.length) return null;
