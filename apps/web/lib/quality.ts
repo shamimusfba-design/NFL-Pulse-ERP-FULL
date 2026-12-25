@@ -13,7 +13,7 @@ export type Action = Partial<Job> & {
 };
 export type AuditLine = Job & { id: string; styleId: string; color: string; packed: number; shipped: number; stock: number; state: 'PASSED' | 'RELEASED' | 'FAILED' | 'NONE'; audits: number; failed: number; last: string | null; lastId: string | null; oql: number | null; releaseNote: string | null };
 export type Limits = { dhu: number; oql: number };
-export type QualityData = { limits: Limits; defects: string[]; /** kinds that come from NFL Live */ live: string[]; more: boolean; rows: Check[]; actions: Action[] };
+export type QualityData = { limits: Limits; defects: string[]; more: boolean; rows: Check[]; actions: Action[] };
 
 const DAY = 86400_000, NO_DATE = 'none';
 /** Monday of the shipment week. */

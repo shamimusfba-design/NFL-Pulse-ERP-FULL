@@ -1,5 +1,4 @@
 'use client';
-import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
@@ -71,7 +70,7 @@ function Workspace() {
   return (
     <div className="fl-page">
       <Tools>
-        {write && <>{data && ['IN_LINE', 'END_LINE'].every((k) => data.live.includes(k)) ? <Link className="nos-btn nos-btn-quiet" href="/nfl-live">Line check: NFL Live</Link> : <Button variant="primary" onClick={() => setPanel({ kind: 'line' })}>+ Line check</Button>}<Button onClick={() => setPanel({ kind: 'audit' })}>+ Final audit</Button><Button onClick={() => setPanel({ kind: 'sheet' })}>Excel</Button></>}
+        {write && <><Button variant="primary" onClick={() => setPanel({ kind: 'line' })}>+ Line check</Button><Button onClick={() => setPanel({ kind: 'audit' })}>+ Final audit</Button><Button onClick={() => setPanel({ kind: 'sheet' })}>Excel</Button></>}
         <span className="spacer" />
         <Tabs<Tab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['checks', 'Checks'], ['audits', 'Final audit', toAudit], ['follow', 'Follow-up', openFollow]]} />
         {data && can('QUALITY', 'MANAGEMENT') && <Button variant="quiet" onClick={() => setPanel({ kind: 'settings' })}>Settings</Button>}

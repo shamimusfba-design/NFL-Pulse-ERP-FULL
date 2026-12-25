@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma.service';
 import { sewingPlaces } from '../production/places';
 import { LIVE_USER } from './live.cover';
-import { COLLECTIONS, Collection, describe, dhakaDay, Doc, Entry, JobRef, jobKey, jobNumber, LineDay, lineDayOf, LiveKind, matchJob, StyleRef, takeColours, unitName, Waiting } from './live.rules';
+import { COLLECTIONS, Collection, describe, dhakaDay, Doc, Entry, Hand, hourOf, inErp, JobRef, jobKey, jobNumber, LineDay, lineDayOf, LiveKind, matchJob, samePlace, StyleRef, takeColours, unitName, Waiting } from './live.rules';
 import type { LiveSource } from './live.source';
 
 const ID = 'NFL', DAY = 86400_000, MIN = 60_000, day = (s: string) => new Date(`${s}T00:00:00.000Z`), ymd = (d: Date) => d.toISOString().slice(0, 10), addDay = (s: string, n: number) => ymd(new Date(+day(s) + n * DAY));
@@ -34,8 +34,8 @@ export class LiveSync {
       const settled = (d: string) => Date.parse(`${addDay(d, 1)}T14:00:00+06:00`), due: string[] = [];
       for (let d = today; d >= this.from; d = addDay(d, -1)) if (!read[d] || (now >= settled(d) && read[d] < settled(d))) due.push(d);
       for (const [i, d] of due.entries()) { if (i && reads >= OLD_DAYS) break; const r = await this.day(d); reads += r.reads; note(r.touched); read[d] = now; await this.apply(touched); touched.clear(); await save(); }
-      // Work that was moved back to the ERP: what is typed there replaces what came from NFL Live for the same line and day.
-      if ((f.off as string[]).length) note((await this.prisma.liveEntry.findMany({ where: { workDate: { gte: day(addDay(today, -1)) }, kind: { in: f.off as string[] } }, distinct: ['workDate', 'unit'], select: { workDate: true, unit: true } })).map((e) => `${ymd(e.workDate)}#${e.unit}`));
+      // Records that were kept but never written, because something broke in between.
+      note((await this.prisma.liveEntry.findMany({ where: { state: 'NEW' }, distinct: ['workDate', 'unit'], select: { workDate: true, unit: true } })).map((e) => `${ymd(e.workDate)}#${e.unit}`));
       await this.apply(touched); await this.retry(); await save({ lastOkAt: new Date(now), lastError: null });
       return { reads, left: due.filter((d) => read[d] !== now).length };
     } catch (e: any) { await this.apply(touched).catch(() => undefined); await this.prisma.liveFeed.update({ where: { id: ID }, data: { lastError: String(e?.message || e).slice(0, 300), reads, readsOn: today } }); throw e; }
@@ -104,22 +104,23 @@ export class LiveSync {
 
   private async sewing(tx: Prisma.TransactionClient, date: string, line: Place, d: LineDay, find: Find, state: Map<string, string>, used: Set<LiveKind>) {
     const on = day(date), lineId = { in: line.ids }, by = (name: string) => ({ createdById: LIVE_USER, createdByName: name ? `${name} · NFL Live` : 'NFL Live' }), here = { date: on, factoryCode: line.factory, lineCode: line.line }, hand = (src: string) => state.set(src, 'HAND');
-    // Hourly output. A line and day that was typed in the ERP keeps what was typed, so nothing counts twice.
+    // Hourly output. An hour that was typed in the ERP too counts once, as typed there; the other hours come from NFL Live.
     await tx.productionEntry.deleteMany({ where: { entryDate: on, process: 'SEW', lineId, createdById: LIVE_USER } });
-    if (await tx.productionEntry.findFirst({ where: { entryDate: on, process: 'SEW', lineId, createdById: { not: LIVE_USER } }, select: { id: true } })) d.sew.forEach((r) => hand(r.src));
-    else {
-      const sew = d.sew.sort((a, b) => (a.hour || 99) - (b.hour || 99)).flatMap((r) => { const styleId = find(r.src, r.job); return styleId ? [{ ...r, styleId }] : []; }), colours = await this.waiting(tx, line, [...new Set(sew.map((r) => r.styleId))], on), rows: Prisma.ProductionEntryCreateManyInput[] = [];
+    if (d.sew.length) {
+      const typed = await typedOutput(tx, on, line.ids);
+      const sew = d.sew.sort((a, b) => (a.hour || 99) - (b.hour || 99)).flatMap((r) => { const styleId = find(r.src, r.job); if (inErp(typed, r.hour, styleId)) { hand(r.src); return []; } return styleId ? [{ ...r, styleId }] : []; }), colours = await this.waiting(tx, line, [...new Set(sew.map((r) => r.styleId))], on), rows: Prisma.ProductionEntryCreateManyInput[] = [];
       for (const r of sew) { const c = colours.get(r.styleId)!, own = r.color && c.order.find((o) => o.color.toLowerCase() === r.color.toLowerCase())?.color; (own ? [{ color: own, qty: r.qty }] : takeColours(r.qty, c.onLine, c.order)).forEach((x, i) => rows.push({ id: `live:${r.src}:${i}`, entryDate: on, process: 'SEW', styleId: r.styleId, color: x.color, qty: x.qty, lineId: line.ids[0], lineName: line.line, hour: r.hour, ...by(r.by) })); }
       if (rows.length) { await tx.productionEntry.createMany({ data: rows }); used.add(KIND_OF_ROW.sew); }
     }
-    // Stoppages
+    // Stoppages: the same hour is the same stoppage; without an hour, the same reason. A file that was read in holds all stoppages of the day.
     await tx.ieNptRecord.deleteMany({ where: { ...here, id: { startsWith: 'live:' } } });
-    if (await tx.ieNptRecord.findFirst({ where: { ...here, recordKind: 'NPT', voidedAt: null }, select: { id: true } })) d.stops.forEach((r) => hand(r.src));
-    else if (d.stops.length) {
-      await tx.ieNptRecord.createMany({ data: d.stops.map((r) => ({ id: `live:${r.src}`, ...here, recordKind: 'NPT', nptType: r.type, stopMinutes: r.minutes, peopleAffected: r.people, totalMinutes: r.minutes * r.people, hour: r.hour, styleId: r.job.jobNo ? find(r.src, r.job) : null, machineType: r.machine || null, remarks: r.remarks || null, createdByName: by(r.by).createdByName })) });
-      d.stops.forEach((r) => state.set(r.src, 'USED')); used.add(KIND_OF_ROW.stop); // the line stood, whatever the job was
+    const stood = d.stops.length ? await tx.ieNptRecord.findMany({ where: { ...here, recordKind: 'NPT', voidedAt: null }, select: { hour: true, nptType: true, sourceFileName: true } }) : [];
+    const stops = d.stops.filter((r) => { const twice = stood.some((h) => h.sourceFileName || (h.hour && r.hour ? h.hour === r.hour : h.nptType?.toLowerCase() === r.type.toLowerCase())); if (twice) hand(r.src); return !twice; });
+    if (stops.length) {
+      await tx.ieNptRecord.createMany({ data: stops.map((r) => ({ id: `live:${r.src}`, ...here, recordKind: 'NPT', nptType: r.type, stopMinutes: r.minutes, peopleAffected: r.people, totalMinutes: r.minutes * r.people, hour: r.hour, styleId: r.job.jobNo ? find(r.src, r.job) : null, machineType: r.machine || null, remarks: r.remarks || null, createdByName: by(r.by).createdByName })) });
+      stops.forEach((r) => state.set(r.src, 'USED')); used.add(KIND_OF_ROW.stop); // the line stood, whatever the job was
     }
-    // People and target
+    // People and target: a day plan given in the ERP counts for that line and day.
     await tx.ieTargetEntry.deleteMany({ where: { ...here, id: { startsWith: 'live:' } } });
     const floorCode = (await tx.line.findUnique({ where: { id: line.ids[0] }, select: { floor: { select: { code: true } } } }))?.floor.code || line.floor;
     if (await tx.ieTargetEntry.findFirst({ where: { ...here, status: { in: ['RELEASED', 'CLOSED'] } }, select: { id: true } })) d.targets.forEach((t) => hand(t.src));
@@ -137,11 +138,15 @@ export class LiveSync {
   private async checks(tx: Prisma.TransactionClient, date: string, unit: string, line: Place | null, d: LineDay, find: Find, state: Map<string, string>, used: Set<LiveKind>) {
     const on = day(date), own = { checkDate: on, createdById: LIVE_USER }, place = unitName(unit), lineId = line ? { in: line.ids } : null;
     if (line) { await tx.qualityCheck.deleteMany({ where: { ...own, lineId: lineId! } }); await tx.sectionCheck.deleteMany({ where: { ...own, lineId: lineId! } }); } else await tx.sectionCheck.deleteMany({ where: { ...own, id: { startsWith: 'live:' }, lineId: null, place } });
-    const notOurs = { checkDate: on, voidedAt: null, createdById: { not: LIVE_USER } }, typed = new Set(line ? [...(await tx.qualityCheck.findMany({ where: { ...notOurs, lineId: lineId! }, select: { checkType: true } })).map((c) => c.checkType), ...(await tx.sectionCheck.findMany({ where: { ...notOurs, lineId: lineId! }, select: { stage: true } })).map((c) => c.stage)] : (await tx.sectionCheck.findMany({ where: { ...notOurs, place: { equals: place, mode: 'insensitive' } }, select: { stage: true } })).map((c) => c.stage));
+    const notOurs = { checkDate: on, voidedAt: null, createdById: { not: LIVE_USER } }, pick = { hour: true, styleId: true } as const;
+    const byLine = line && d.checks.length ? (await tx.qualityCheck.findMany({ where: { ...notOurs, lineId: lineId! }, select: { ...pick, checkType: true } })).map((c) => ({ ...c, kind: c.checkType })) : [];
+    const byStage = d.checks.length ? await tx.sectionCheck.findMany({ where: { ...notOurs, stage: { in: d.checks.map((c) => c.kind) } }, select: { ...pick, stage: true, lineId: true, place: true } }) : [];
+    /** Typed in the ERP for this line or table. A check without a table there can be any table, so it stands for its own job only. */
+    const typed = (kind: string, styleId: string | null): Hand[] => [...byLine.filter((c) => c.kind === kind), ...byStage.filter((c) => c.stage === kind && (line ? (c.lineId ? line.ids.includes(c.lineId) : c.styleId === styleId) : c.place ? samePlace(c.place, place) : c.styleId === styleId))];
     const colours = new Map<string, string[]>();
     for (const c of d.checks) {
-      if (state.get(c.src) === 'NO_LINE') continue; if (typed.has(c.kind)) { state.set(c.src, 'HAND'); continue; }
-      const styleId = find(c.src, c.job); if (!styleId) continue;
+      if (state.get(c.src) === 'NO_LINE') continue; const styleId = find(c.src, c.job); if (inErp(typed(c.kind, styleId), c.hour, styleId)) { state.set(c.src, 'HAND'); continue; }
+      if (!styleId) continue;
       if (!colours.has(styleId)) colours.set(styleId, (await tx.styleBreakdown.findMany({ where: { styleId }, select: { color: true }, distinct: ['color'] })).map((x) => x.color));
       const all = colours.get(styleId)!, color = all.find((x) => x.toLowerCase() === c.color.toLowerCase()) || c.color || (all.length === 1 ? all[0] : null);
       const row = { id: `live:${c.src}`, checkDate: on, styleId, color, lineId: line?.ids[0] || null, lineName: line?.line || null, hour: c.hour, checkedQty: c.checked, defectiveQty: c.defective, totalDefects: c.total, defects: c.defects, remarks: c.remarks || null, createdById: LIVE_USER, createdByName: c.by ? `${c.by} · NFL Live` : 'NFL Live' };
@@ -162,6 +167,35 @@ export class LiveSync {
       const list = (m: Map<string, number>): Waiting[] => [...m].map(([color, left]) => ({ color, left })); return [id, { onLine: list(onLine), order: list(order) }] as const;
     }));
   }
+}
+/** Output typed in the ERP for a line and day. A reversed entry is gone; a row with only rejects says nothing about the output. */
+async function typedOutput(tx: Prisma.TransactionClient, on: Date, lineIds: string[]): Promise<Hand[]> {
+  return (await tx.productionEntry.groupBy({ by: ['hour', 'styleId'], where: { entryDate: on, process: 'SEW', lineId: { in: lineIds }, createdById: { not: LIVE_USER } }, _sum: { qty: true } })).filter((r) => (r._sum.qty || 0) > 0);
+}
+
+export type Touched = { date: string | Date; kinds: LiveKind[]; /** a line of the ERP by id or by its key; without one, every line and table of that day */ lineId?: string | null; key?: string };
+/**
+ * After something was typed, reversed or cancelled in the ERP: the entries of NFL Live for the same lines and days are counted anew at once,
+ * so a figure that is in both places never counts twice and an hour does not stay empty when the ERP entry goes.
+ */
+export async function recount(db: PrismaService, touched: Touched[]) {
+  if (!touched.length) return;
+  try {
+    const list = touched.map((t) => ({ ...t, date: typeof t.date === 'string' ? t.date.slice(0, 10) : ymd(t.date) }));
+    const kept = await db.liveEntry.findMany({ where: { workDate: { in: [...new Set(list.map((t) => t.date))].map(day) }, kind: { in: [...new Set(list.flatMap((t) => t.kinds))] } }, select: { id: true, workDate: true, unit: true, kind: true } }); if (!kept.length) return;
+    const places = await sewingPlaces(db), wanted = list.map((t) => ({ ...t, key: t.key || (t.lineId ? places.byId.get(t.lineId)?.key || t.lineId : null) }));
+    const hit = kept.filter((e) => { const key = places.find('NFL', e.unit)?.key; return wanted.some((t) => t.date === ymd(e.workDate) && t.kinds.includes(e.kind as LiveKind) && (!t.key || t.key === key)); }); if (!hit.length) return;
+    await db.liveEntry.updateMany({ where: { id: { in: hit.map((e) => e.id) } }, data: { state: 'NEW' } }); // the next reading finishes it if this fails
+    await new LiveSync(db, null as any, '').apply(new Set(hit.map((e) => `${ymd(e.workDate)}#${e.unit}`)));
+  } catch (e: any) { console.error('NFL Live:', e.message); } // the ERP entry itself is saved
+}
+
+/** Pieces of NFL Live that count again when this output of the ERP is reversed. */
+export async function comesBack(tx: Prisma.TransactionClient, r: { id: string; entryDate: Date; lineId: string | null; hour: number | null; styleId: string }): Promise<number> {
+  const covered = await tx.liveEntry.findMany({ where: { workDate: r.entryDate, kind: 'OUTPUT', state: 'HAND', styleId: r.styleId } }); if (!covered.length || !r.lineId) return 0;
+  const places = await sewingPlaces(tx), line = places.byId.get(r.lineId); if (!line) return 0;
+  const others = (await tx.productionEntry.groupBy({ by: ['hour', 'styleId'], where: { entryDate: r.entryDate, process: 'SEW', lineId: { in: line.ids }, createdById: { not: LIVE_USER }, id: { not: r.id } }, _sum: { qty: true } })).filter((x) => (x._sum.qty || 0) > 0);
+  return covered.reduce((s, e) => { const d = e.data as any, hour = hourOf(e.unit, d.hourSlot); return places.find('NFL', e.unit)?.key === line.key && inErp([r], hour, e.styleId) && !inErp(others, hour, e.styleId) ? s + Math.max(0, Math.round(Number(d.outputQty ?? d.outputPcs) || 0)) : s; }, 0);
 }
 type Place = { key: string; line: string; floor: string; factory: string; ids: string[] };
 type Find = (src: string, j: JobRef) => string | null;
