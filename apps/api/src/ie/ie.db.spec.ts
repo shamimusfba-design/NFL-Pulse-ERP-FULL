@@ -9,7 +9,9 @@ import { IeBulletinController } from './bulletin.controller';
 import { IeExcelController } from './excel.controller';
 import { IeFloorController } from './floor.controller';
 import { IeRegistersController } from './registers.controller';
-import { cmChartBook, smvBankBook } from './bulletin.sample';
+import { bulletinBook, cmChartBook, smvBankBook } from './bulletin.sample';
+import { importLibrary } from './library';
+import { commitReportBatch, stageWorkbook } from '../imports';
 import { SmvBankController } from './smv-bank.controller';
 import { IePlanController } from './plan.controller';
 import { IeCmController } from './cm.controller';
@@ -146,6 +148,14 @@ test('the library offers every bulletin, also of a job that is not in the ERP', 
   await bulletins.saveLibrary({ ...own, id, styleNo: 'P2' }, as('IE')); assert.deepEqual((await mine())[1], [`X${tag}`, 'Polo', 'Own name', 1]); assert.equal((await bulletins.libraryOne(id)).styleNo, 'P2');
   assert.equal(await db.order.count({ where: { jobNo: `X${tag}` } }), 0); assert.equal((await bulletins.saveLibrary({ ...own, jobNo: `I${tag}`, styleNo: style.styleNo }, as('IE'))).status, 'RELEASED', 'a job of the ERP gets it itself');
   await bulletins.removeLibrary(id, as('IE')); assert.equal((await mine()).length, 1); await db.ieBulletinDoc.deleteMany({ where: { jobNo: { endsWith: tag } } });
+});
+
+test('a model bulletin goes to the library as a standard and touches no job', { skip }, async () => {
+  const file = bulletinBook([{ name: 'IE BULETIN', job: `I${tag}`, style: `M${tag}`, garment: 7, processes: [['Join', 0.4, 'O/L', 2, '1.1']], manual: [] }]), before = await db.style.findUnique({ where: { id: style.id } });
+  const { batchId } = await stageWorkbook(db, file, `Job & Style #  & M${tag} NAME SS POLO Rib Collar - 7 Men.xls`, 'IE_BULLETIN'); await commitReportBatch(db, batchId, user.id); assert.equal(await importLibrary(db, batchId, as('IE').user), 1);
+  const [d] = (await bulletins.library()).filter((x) => x.styleNo === `M${tag}`); assert.deepEqual([d.standard, d.variant, d.itemGroup, d.subItem, d.wear], ['7', 'Standard 7 men', 'Polo', 'SS rib collar', 'ADULT']);
+  assert.deepEqual((await db.style.findUnique({ where: { id: style.id } })).sourceMetadata, before.sourceMetadata);
+  await db.ieBulletinDoc.deleteMany({ where: { sourceBatchId: batchId } }); await db.importBatch.delete({ where: { id: batchId } });
 });
 
 test('the plan spreads a job over the days of its line, and a repeat lot takes the bulletin of the first', { skip }, async () => {

@@ -2,7 +2,9 @@ import * as XLSX from 'xlsx';
 import { classify } from './library.rules';
 
 /** One garment of the CM chart. CM is US$ a dozen; `Bulk` is the price from `bulkFrom` pieces a style. */
-export type CmRow = { no: string; garment: string; smv: number; child: number | null; childBulk: number | null; adult: number | null; adultBulk: number | null };
+/** Cutting and packing minutes of a garment. The chart counts them in its SMV, the bulletin of the sewing line does not. */
+export type CutPack = { cutting: number; packing: number };
+export type CmRow = { no: string; garment: string; smv: number; child: number | null; childBulk: number | null; adult: number | null; adultBulk: number | null; cutPack?: Partial<Record<Wear, CutPack>> };
 /** What is added a dozen for long sleeve, cut and sew, washing and so on. */
 export type CmExtra = { name: string; from: number; to: number };
 export type CmChart = { date: string | null; bulkFrom: number; rows: CmRow[]; extras: CmExtra[] };
@@ -29,7 +31,8 @@ function extraOf(cell: string): CmExtra | null {
 
 /** The factory's "Style Wise Garment SMV & CM" sheet. Of two price blocks the first is used: the second is the old one. */
 export function readCmChart(book: XLSX.WorkBook): (CmChart & { sheet: string; skipped: number }) | null {
-  for (const sheet of book.SheetNames) {
+  const parts = readCutPack(book);
+  for (const sheet of open(book)) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[sheet], { header: 1, raw: true, defval: '' });
     const top = rows.findIndex((r) => r.some((c) => /garment description/i.test(text(c))) && r.some((c) => /^smv\b/i.test(text(c)))); if (top < 0) continue;
     const head = rows[top].map(text), name = head.findIndex((h) => /garment description/i.test(h)), smv = head.findIndex((h) => /^smv\b/i.test(h));
@@ -47,15 +50,33 @@ export function readCmChart(book: XLSX.WorkBook): (CmChart & { sheet: string; sk
       const extra = r.map((c) => extraOf(text(c))).find(Boolean); if (extra) { extras.push(extra); continue; }
       const garment = text(r[name]), minutes = num(r[smv]), get = (k: keyof typeof at) => (at[k] === undefined ? null : num(r[at[k]!])); if (!garment || !num(r[name - 1])) continue;
       const row = { no: text(r[name - 1]), garment: garment.slice(0, 160), smv: minutes || 0, child: get('child'), childBulk: get('childBulk'), adult: get('adult'), adultBulk: get('adultBulk') };
-      if (!minutes || (!row.child && !row.adult) || list.some((x) => x.garment === row.garment)) skipped++; else list.push({ ...row, smv: cents(minutes) });
+      if (!minutes || (!row.child && !row.adult) || list.some((x) => x.garment === row.garment)) skipped++; else { const cutPack = parts?.rows.get(row.no); list.push({ ...row, smv: cents(minutes), ...(cutPack && { cutPack }) }); }
     }
     if (list.length) return { sheet, date: chartDate(rows), bulkFrom, rows: list, extras, skipped };
   }
   return null;
 }
 
+/** Sheets that Excel shows: the factory hides its old charts in the same file. */
+const open = (book: XLSX.WorkBook) => book.SheetNames.filter((_, i) => !book.Workbook?.Sheets?.[i]?.Hidden);
+/** "Revised Cutting & Finishing SMV": cutting, sewing and packing minutes by garment for men, women and children. It has no prices. */
+export function readCutPack(book: XLSX.WorkBook): { sheet: string; date: string | null; rows: Map<string, NonNullable<CmRow['cutPack']>> } | null {
+  for (const sheet of open(book)) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[sheet], { header: 1, raw: true, defval: '' }), top = rows.findIndex((r) => r.some((c) => /garment description/i.test(text(c))) && r.some((c) => /smv\W*cutting/i.test(text(c)))); if (top < 0) continue;
+    const head = rows[top].map(text), name = head.findIndex((h) => /garment description/i.test(h)), at = head.flatMap((h, i) => (/smv\W*cutting/i.test(h) ? [{ child: /child|kid/i.test(h), cut: i, pack: head.findIndex((x, k) => k > i && /^packing/i.test(x)) }] : [])).filter((x) => x.pack > 0), out = new Map<string, NonNullable<CmRow['cutPack']>>();
+    for (const r of rows.slice(top + 1)) {
+      const no = text(r[name - 1]); if (!text(r[name]) || !num(r[name - 1])) continue;
+      // Men and women have one price in the chart: the minutes of the first of the two that is filled count.
+      const of = (child: boolean) => { const a = at.find((x) => x.child === child && num(r[x.cut])); return a && { cutting: num(r[a.cut])!, packing: num(r[a.pack]) || 0 }; }, CHILD = of(true), ADULT = of(false);
+      if (CHILD || ADULT) out.set(no, { ...(CHILD && { CHILD }), ...(ADULT && { ADULT }) });
+    }
+    if (out.size) return { sheet, date: chartDate(rows), rows: out };
+  }
+  return null;
+}
+
 /** Children's wear by the words of the buyer and the garment. */
-export const wearOf = (...words: (string | null | undefined)[]): Wear => (/\b(kids?|child(ren)?s?|girls?|boys?|baby|babies|infants?|toddlers?|newborn|name ?it|n[bkm][fmnu][a-z]*|mini)\b/i.test(words.filter(Boolean).join(' ')) ? 'CHILD' : 'ADULT');
+export const wearOf = (...words: (string | null | undefined)[]): Wear => (/\b(kids?|child(ren)?s?|girls?|boys?|baby|babies|infants?|toddlers?|newborn|name ?it|n[bkm][fmnu][a-z]*|nl[fm][a-z]*|k[mo]g[a-z]*|g[bkm][mf][a-z]*|mini)\b/i.test(words.filter(Boolean).join(' ')) ? 'CHILD' : 'ADULT');
 /** The garment of the chart for a job: the same item first, then the same sleeve, then the nearest SMV. */
 export function chartRow(rows: CmRow[], smv: number, garment: string): { row: CmRow; sameItem: boolean } | null {
   if (!rows.length || !(smv > 0)) return null;
@@ -63,13 +84,13 @@ export function chartRow(rows: CmRow[], smv: number, garment: string): { row: Cm
   const arm = same.filter((r) => sleeve(kind(r.garment).subItem) === sleeve(want.subItem)), from = arm.length ? arm : same.length ? same : rows;
   return { row: from.reduce((a, r) => (Math.abs(r.smv - smv) < Math.abs(a.smv - smv) ? r : a)), sameItem: same.length > 0 };
 }
-export type CmResult = { garment: string; chartSmv: number; chartCm: number; wear: Wear; bulk: boolean; perMinute: number; cm: number; extras: { name: string; cm: number }[]; chosen: boolean; sameItem: boolean };
-/** CM of the chart, moved from the chart's SMV to the SMV of the bulletin, plus the extras. */
+export type CmResult = { garment: string; chartSmv: number; chartCm: number; wear: Wear; bulk: boolean; perMinute: number; /** cutting and packing minutes that are added to the bulletin */ added: number; cm: number; extras: { name: string; cm: number }[]; chosen: boolean; sameItem: boolean };
+/** CM of the chart, moved from the chart's SMV to the SMV of the job, plus the extras. The chart's SMV holds cutting and packing, so they are added to the sewing SMV of the bulletin. */
 export function cmOf(chart: CmChart, job: { smv: number; qty: number; buyer: string; garment: string }, choice: CmChoice = {}): CmResult | null {
   const picked = choice.garment ? chart.rows.find((r) => r.garment === choice.garment) : undefined, near = picked ? { row: picked, sameItem: true } : chartRow(chart.rows, job.smv, job.garment); if (!near || !(job.smv > 0)) return null;
   const { row } = near, wear = choice.wear || wearOf(job.buyer, job.garment), bulk = chart.bulkFrom > 0 && job.qty >= chart.bulkFrom, normal = wear === 'CHILD' ? row.child : row.adult, price = (bulk && (wear === 'CHILD' ? row.childBulk : row.adultBulk)) || normal; if (!price) return null;
-  const extras = choice.extras || [], perMinute = price / row.smv;
-  return { garment: row.garment, chartSmv: row.smv, chartCm: price, wear, bulk, perMinute, cm: cents(perMinute * job.smv + extras.reduce((a, e) => a + e.cm, 0)), extras, chosen: !!(picked || choice.wear || extras.length), sameItem: near.sameItem };
+  const extras = choice.extras || [], perMinute = price / row.smv, own = row.cutPack?.[wear], added = own ? cents(own.cutting + own.packing) : 0;
+  return { garment: row.garment, chartSmv: row.smv, chartCm: price, wear, bulk, perMinute, added, cm: cents(perMinute * (job.smv + added) + extras.reduce((a, e) => a + e.cm, 0)), extras, chosen: !!(picked || choice.wear || extras.length), sameItem: near.sameItem };
 }
-/** The SMV that a CM of the cost sheet pays for, with the same garment, wear and extras. */
-export const smvPaid = (cm: number, r: CmResult) => cents(Math.max(0, cm - r.extras.reduce((a, e) => a + e.cm, 0)) / r.perMinute);
+/** The sewing SMV that a CM of the cost sheet pays for, with the same garment, wear and extras. */
+export const smvPaid = (cm: number, r: CmResult) => cents(Math.max(0, (cm - r.extras.reduce((a, e) => a + e.cm, 0)) / r.perMinute - r.added));

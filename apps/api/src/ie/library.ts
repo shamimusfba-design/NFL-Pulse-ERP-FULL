@@ -6,7 +6,7 @@ import { classify, titleOf } from './library.rules';
 
 type Tx = Prisma.TransactionClient;
 export type DocData = { operations: unknown[]; machines: { machineType: string; qty: number }[]; operator: number; helper: number; finishing: number; machineQty: number; efficiency: number | null; hours: number | null; changeover: number | null; fabric: string; line: string; preparedBy: string; remarks: string; date: string | null; orderQty: number | null };
-export type Doc = { jobNo: string; styleNo: string; variant: string; buyer: string; itemGroup: string; subItem: string; garment: string; title?: string; smv: number; manpower: number; processes: number; data: DocData };
+export type Doc = { jobNo: string; styleNo: string; variant: string; buyer: string; itemGroup: string; subItem: string; garment: string; title?: string; standard?: string | null; smv: number; manpower: number; processes: number; data: DocData };
 
 /** The library row of a bulletin that is typed on the screen. */
 export function docOf(d: { smv: number; operator: number; helper: number; finishingManpower: number; efficiency: number; hours: number; machineQty: number; machines: { machineType: string; qty: number }[]; operations: { operation: string }[]; garment?: string; itemGroup?: string; subItem?: string; fabric?: string; line?: string; changeover?: number; preparedBy?: string; remarks?: string; orderQty?: number }): Omit<Doc, 'jobNo' | 'styleNo' | 'variant' | 'buyer'> {
@@ -31,16 +31,19 @@ export async function importLibrary(tx: Tx, batchId: string, a: Actor) {
   const batch = await tx.importBatch.findUnique({ where: { id: batchId } }); if (batch?.moduleSlug !== 'report:ie_bulletin') return 0;
   const rows = await tx.importRow.findMany({ where: { batchId, status: 'COMMITTED' }, select: { normalizedData: true } }), title = titleOf(batch.sourceFileName); let count = 0;
   for (const { normalizedData } of rows) {
-    const n = normalizedData as any; if (!n?.operations?.length || !n.jobNo) continue;
+    const n = normalizedData as any; const model = typeof n?.standard === 'string'; if (!n?.operations?.length || (!n.jobNo && !model)) continue;
     // The job of the ERP gives its own style number and buyer; the file writes both in many ways.
-    const styles = await tx.style.findMany({ where: { order: { jobNo: n.jobNo } }, select: { styleNo: true, order: { select: { buyer: { select: { name: true } } } } } }), own = styles.length === 1 ? styles[0] : styles.find((s) => plain(s.styleNo) === plain(n.styleNo));
+    const styles = model ? [] : await tx.style.findMany({ where: { order: { jobNo: n.jobNo } }, select: { styleNo: true, order: { select: { buyer: { select: { name: true } } } } } }), own = styles.length === 1 ? styles[0] : styles.find((s) => plain(s.styleNo) === plain(n.styleNo));
     const doc = (s: SheetBulletin | null, variant: string): Doc => {
       const v = s ? { smv: s.smv, operations: s.operations, machines: s.machines, operator: s.operator, helper: s.helper, finishing: s.finishing, efficiency: s.efficiency, changeover: s.changeover, fabric: s.fabric, line: s.line, date: s.date, item: s.item } : { smv: n.smv, operations: n.operations, machines: n.machineRequirements, operator: n.operator, helper: n.helper, finishing: n.finishingManpower, efficiency: n.efficiencyPct, changeover: n.changeoverMinutes, fabric: n.fabricDescription, line: n.bulletinLine, date: n.bulletinDate, item: n.item };
       const { item, smv, date, ...data } = v;
-      return { jobNo: n.jobNo, styleNo: own?.styleNo || n.styleNo, variant, buyer: own?.order.buyer.name || buyerOf(n.buyer || n.buyerRaw), ...classify(item, title), garment: item || title, title, smv, manpower: v.operator + v.helper + v.finishing, processes: v.operations.length, data: { ...data, fabric: data.fabric || '', line: data.line || '', machineQty: v.machines.reduce((t: number, m: any) => t + m.qty, 0), hours: null, preparedBy: s?.preparedBy || n.preparedBy || '', remarks: '', date: date ? String(date).slice(0, 10) : null, orderQty: n.orderQty ?? null } };
+      return { jobNo: n.jobNo, styleNo: own?.styleNo || n.styleNo, variant, buyer: own?.order.buyer.name || buyerOf(n.buyer || n.buyerRaw), ...classify(item, title), garment: item || title, title, standard: model ? n.standard : null, smv, manpower: v.operator + v.helper + v.finishing, processes: v.operations.length, data: { ...data, fabric: data.fabric || '', line: data.line || '', machineQty: v.machines.reduce((t: number, m: any) => t + m.qty, 0), hours: null, preparedBy: s?.preparedBy || n.preparedBy || '', remarks: '', date: date ? String(date).slice(0, 10) : null, orderQty: n.orderQty ?? null } };
     };
-    await saveDoc(tx, doc(null, ''), a.name, batchId); count++;
-    for (const s of (n.variants || []) as SheetBulletin[]) { await saveDoc(tx, doc(s, s.sheet.slice(0, 80)), a.name, batchId); count++; }
+    // Men, women and children have their own model of one garment; it never takes the place of the job's own bulletin.
+    const wear = title.match(/\b((?:wo)?men|children|kids)\b/i)?.[1].toLowerCase();
+    const base = model ? ['Standard', n.standard, wear && (wear === 'kids' ? 'children' : wear)].filter(Boolean).join(' ') : '';
+    await saveDoc(tx, doc(null, base), a.name, batchId); count++;
+    for (const s of (n.variants || []) as SheetBulletin[]) { await saveDoc(tx, doc(s, [base, s.sheet].filter(Boolean).join(', ').slice(0, 100)), a.name, batchId); count++; }
   }
   return count;
 }

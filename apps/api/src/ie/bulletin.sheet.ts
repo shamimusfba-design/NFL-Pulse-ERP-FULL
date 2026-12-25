@@ -10,6 +10,8 @@ export type SheetBulletin = {
   /** set: the file contradicts itself and is not saved */
   problem: string;
   preparedBy: string;
+  /** a model bulletin of the CM chart: the number of its garment, or empty when the file does not say it. No model belongs to a job. */
+  standard?: string;
   /** other sheets of the same job, for the library */
   variants?: SheetBulletin[];
 };
@@ -39,11 +41,13 @@ export function machinesOf(operations: { machineType: string; manpower: number }
   return [...m].map(([machineType, qty]) => ({ machineType, qty: Math.max(1, Math.ceil(qty)) }));
 }
 const headAt = (rows: Cell[][], from: number) => rows.findIndex((r, i) => i >= from && r.some((c) => word(c.v).startsWith('process description')) && r.some((c) => word(c.v) === 'smv'));
-function label(rows: Cell[][], names: RegExp): Cell | null {
+/** In a model bulletin the number of the chart garment stands between "Buyer" and its name. */
+const chartNo = (rows: Cell[][]) => { for (const r of rows) { const c = r.findIndex((x) => word(x.v) === 'buyer'); if (c >= 0) return r.slice(c + 1, c + 4).map((x) => x.w).find((w) => /^\d{1,2}$/.test(w)) || ''; } return ''; };
+function label(rows: Cell[][], names: RegExp, skip?: RegExp): Cell | null {
   for (const row of rows) for (let c = 0; c < row.length; c++) {
     if (!names.test(word(row[c].v))) continue;
     // "Buyer | : | ONLY" and "Buyer | : ONLY" are both used; two cells further on, somebody's own notes begin.
-    for (const x of row.slice(c + 1, c + 4)) if (x.w.replace(/^[:&\s]+/, '')) { const w = x.w.replace(/^[:\s]+/, ''); return { v: typeof x.v === 'string' ? w : x.v, w }; }
+    for (const x of row.slice(c + 1, c + 4)) if (x.w.replace(/^[:&\s]+/, '') && !skip?.test(x.w)) { const w = x.w.replace(/^[:\s]+/, ''); return { v: typeof x.v === 'string' ? w : x.v, w }; }
     return null;
   }
   return null;
@@ -73,19 +77,26 @@ function readSheet(name: string, ws: XLSX.WorkSheet): SheetBulletin | null {
   if (people && Math.abs(people - counted) >= 1) notes.push(`Total manpower in the file is ${people}, its processes add up to ${counted}`);
   const change = top.flat().map((c) => text(c.v).match(/^c(?:hange)?\W*o(?:ver)?\W*time\D*(\d{1,3})/i)).find(Boolean), eff = num(label(top, /^target efficiency$/)?.v), operator = Math.round(sum(sew, 'manpower')), helper = Math.round(sum(hand, 'manpower'));
   const sign = rows.findIndex((r) => /^prepared by/.test(word(r[0]?.v))), name1 = sign >= 0 ? rows[sign + 1]?.[0]?.w || '' : '';
-  const jobNo = isValidJobNo(jobText) ? normalizeJobNo(jobText) : '';
+  const jobNo = isValidJobNo(jobText) ? normalizeJobNo(jobText) : '', no = chartNo(top), model = no || (!jobText && styles.length) ? { standard: no } : {};
   return {
-    sheet: text(name), jobNo, styles, buyer: label(top, /^buyer$/)?.w || '', item: label(top, /^garments? description$/)?.w || '', line: label(top, /^line no$/)?.w || '', fabric: label(top, /^fabric description$/)?.w || '', quantity: num(label(top, /^order quantity/)?.v), date: dayOf(label(top, /^date$/)?.v)?.toISOString() || null, changeover: change ? Number(change[1]) : null,
-    smv: added, efficiency: eff ? round(eff <= 2 ? eff * 100 : eff, 1) : null, operator, helper, finishing: Math.round(sum(rest2, 'manpower')), machines: machinesOf(sew), operations, notes, problem: '', preparedBy: /^section|technical/i.test(name1) ? '' : name1.slice(0, 80),
+    sheet: text(name), jobNo, styles, buyer: label(top, /^buyer$/, /^\d{1,2}$/)?.w || '', item: label(top, /^garments? description$/)?.w || '', line: label(top, /^line no$/)?.w || '', fabric: label(top, /^fabric description$/)?.w || '', quantity: num(label(top, /^order quantity/)?.v), date: dayOf(label(top, /^date$/)?.v)?.toISOString() || null, changeover: change ? Number(change[1]) : null,
+    smv: added, efficiency: eff ? round(eff <= 2 ? eff * 100 : eff, 1) : null, operator, helper, finishing: Math.round(sum(rest2, 'manpower')), machines: machinesOf(sew), operations, notes, problem: '', preparedBy: /^section|technical/i.test(name1) ? '' : name1.slice(0, 80), ...model,
   };
 }
 
+const newest = (l: SheetBulletin[]) => l.find((s) => /revis|update/i.test(s.sheet)) || l.reduce((a, s) => ((s.date || '') > (a.date || '') ? s : a), l[0]);
 const PART = /^(top|bottom|btm)\b/i;
 /** Every job of a workbook once. A set of top and bottom is one bulletin; of other sheets of one job (solid and yarn dyed, first and revised) one is used and the rest are named. */
 export function readBulletins(workbook: XLSX.WorkBook, fileName = ''): SheetBulletin[] {
   const base = text(fileName).replace(/\.(xlsx?|xlsm)$/i, ''), m = base.match(/#\s*([A-Za-z0-9./-]+)\s*&\s*([A-Za-z0-9./-]+)/), byFile = m && [m[1], m[2]].find((x) => isValidJobNo(x)), fileJob = byFile ? normalizeJobNo(byFile) : '';
   const read = workbook.SheetNames.map((n) => readSheet(n, workbook.Sheets[n])).filter((s): s is SheetBulletin => !!s), named = read.filter((s) => s.jobNo), out: SheetBulletin[] = [];
   const pool = named.length ? named : read.map((s) => ({ ...s, jobNo: fileJob })).filter((s) => s.jobNo);
+  const models = read.filter((s) => s.standard !== undefined && (s.standard || (!byFile && !named.length)));
+  if (models.length) {
+    // Newest sheet first; the others stay beside it. A number at the end of the file name says the garment where the sheet does not.
+    const use = newest(models), end = base.match(/[-\s](\d{1,2})\s*(?:(?:wo)?men|children|kids|update)?\s*$/i), standard = use.standard || (end && Number(end[1]) <= 40 ? end[1] : '');
+    return [{ ...use, standard, styles: use.styles.length ? use.styles.slice(0, 1) : m ? [text(byFile === m[1] ? m[2] : m[1])] : [], variants: models.filter((s) => s !== use).slice(0, 5) }];
+  }
   for (const jobNo of new Set(pool.map((s) => s.jobNo))) {
     const own = pool.filter((s) => s.jobNo === jobNo), parts = own.filter((s) => PART.test(s.sheet)), set = parts.length > 1 && new Set(parts.map((s) => s.sheet.match(PART)![1].toLowerCase())).size === parts.length;
     let use: SheetBulletin;
@@ -95,7 +106,7 @@ export function readBulletins(workbook: XLSX.WorkBook, fileName = ''): SheetBull
       const effs = parts.map((s) => s.efficiency).filter((v): v is number => v !== null);
       use = { ...parts[0], sheet: parts.map((s) => s.sheet).join(' + '), item: [...new Set(parts.map((s) => s.item).filter(Boolean))].join(' + '), line: '', smv: total('smv'), operator: total('operator'), helper: total('helper'), finishing: total('finishing'), efficiency: effs.length ? Math.min(...effs) : null, changeover: Math.max(0, ...parts.map((s) => s.changeover || 0)) || null, machines: [...machines].map(([machineType, qty]) => ({ machineType, qty })), operations: parts.flatMap((s) => s.operations.map((o) => ({ ...o, operation: `${s.sheet}: ${o.operation}`.slice(0, 120) }))), notes: parts.flatMap((s) => s.notes) };
     } else {
-      use = own.find((s) => /revis|update/i.test(s.sheet)) || own.reduce((a, s) => ((s.date || '') > (a.date || '') ? s : a), own[0]);
+      use = newest(own);
       const rest = own.filter((s) => s !== use); if (rest.length) use = { ...use, variants: rest.slice(0, 5), notes: [...use.notes, `Sheet ${use.sheet} is used, not ${rest.map((s) => `${s.sheet} (SMV ${round(s.smv, 2)})`).join(', ')}`] };
     }
     if (fileJob && fileJob !== jobNo && pool.every((s) => s.jobNo === jobNo)) use = { ...use, problem: `The file name says job ${fileJob}, the sheet says ${jobNo}` };

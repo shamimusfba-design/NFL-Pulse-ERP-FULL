@@ -1,12 +1,12 @@
 /** SMV and CM of a job side by side. The server works out the figures (apps/api/src/ie/cm.rules.ts); here they are only compared. */
 export type Wear = 'CHILD' | 'ADULT';
 export type CmExtra = { name: string; from: number; to: number };
-export type ChartRow = { no: string; garment: string; smv: number; child: number | null; childBulk: number | null; adult: number | null; adultBulk: number | null };
+export type ChartRow = { no: string; garment: string; smv: number; child: number | null; childBulk: number | null; adult: number | null; adultBulk: number | null; cutPack?: Partial<Record<Wear, { cutting: number; packing: number }>> };
 export type Chart = { date: string | null; bulkFrom: number; rows: ChartRow[]; extras: CmExtra[]; savedAt?: string };
 export type CmJob = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string; garment: string; itemGroup: string; subItem: string; qty: number; smv: number | null; released: boolean; planned: number | null; sewn: number;
   /** people-minutes of the line for one piece */ used: number | null; efficiency: number | null; /** the SMV they stand for at the planned efficiency */ actualSmv: number | null; costCm: number | null; /** the SMV that the CM of the cost sheet pays for */ paidSmv: number | null;
-  chart: { garment: string; chartSmv: number; chartCm: number; wear: Wear; bulk: boolean; cm: number; extras: { name: string; cm: number }[]; chosen: boolean; sameItem: boolean } | null;
+  chart: { garment: string; chartSmv: number; chartCm: number; wear: Wear; bulk: boolean; /** cutting and packing minutes added to the bulletin */ added?: number; cm: number; extras: { name: string; cm: number }[]; chosen: boolean; sameItem: boolean } | null;
   /** what was chosen by hand */ choice?: { garment?: string; wear?: Wear; extras?: { name: string; cm: number }[] } | null;
 };
 export type CmData = { from: string; to: string; money: boolean; hasChart: boolean; jobs: CmJob[] };

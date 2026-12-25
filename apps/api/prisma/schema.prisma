@@ -611,6 +611,8 @@ model IeBulletinDoc {
   subItem       String   @default("")
   garment       String   @default("")
   title         String   @default("")
+  /// set: a model bulletin of the CM chart, with the number of its garment there (or empty)
+  standard      String?
   smv           Float
   manpower      Int      @default(0)
   processes     Int      @default(0)

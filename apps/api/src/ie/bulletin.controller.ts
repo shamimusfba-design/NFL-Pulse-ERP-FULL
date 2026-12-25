@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
 import { classify } from './library.rules';
 import { docOf, saveDoc } from './library';
+import { wearOf } from './cm.rules';
 import { closeIeWork, IE_WORK, isReleased as released } from './bulletin.release';
 import { QCO_DEFAULTS, targetPerHour } from './floor.rules';
 
@@ -71,7 +72,7 @@ export class IeBulletinController {
   async list() {
     const [styles, steps, tasks] = await Promise.all([
       this.prisma.$queryRaw<any[]>`
-        SELECT s."id", s."itemDescription" AS item, o."createdAt" AS created, s."orderId", s."sourceMetadata"->'ieBulletin' AS b, s."sourceMetadata"->>'itemImageUrl' AS image,
+        SELECT s."id", s."styleNo", s."itemDescription" AS item, o."createdAt" AS created, s."orderId", s."sourceMetadata"->'ieBulletin' AS b, s."sourceMetadata"->>'itemImageUrl' AS image,
           s."sourceMetadata"->'ganttPlan'->>'lineCode' AS line, left(s."sourceMetadata"->'ganttPlan'->>'startDate', 10) AS start
         FROM "Style" s JOIN "Order" o ON o."id" = s."orderId"`,
       this.prisma.merchStep.findMany({ where: { step: { in: STEPS } }, select: { styleId: true, step: true, status: true } }),
@@ -87,7 +88,7 @@ export class IeBulletinController {
         status: ok && smv ? 'RELEASED' : smv ? 'DRAFT' : 'MISSING', wait: ok || !from ? null : Math.max(0, Math.floor((today - +from) / 86400_000)), steps: stepBy.get(s.id) || null,
         smv, operator: n(b.operator), helper: n(b.helper) || 0, finishing: n(b.finishingManpower) || 0, manpower: n(b.manpower), machineQty: n(b.machineQty), machines: b.machineRequirements || [], operations: b.operations || [], efficiency: n(b.achievableEfficiencyPct || b.achievableEfficiency), hours: n(b.workingHours),
         dailyTarget: n(b.dailyTarget), revision: ok ? n(b.releasedRevision || b.revision) || 1 : null, releasedAt: ok ? String(b.releasedAt || b.releaseDate || '').slice(0, 10) || null : null, by: b.releasedByName || b.updatedByName || null, sampleCollected: !!b.sampleCollected, remarks: b.remarks || null, file: b.sourceFileName || null,
-        garment: b.garment || s.item || '', ...groupOf(b, s.item), fabric: b.fabricDescription || '', bulletinLine: b.bulletinLine || '', changeover: b.changeoverMinutes ?? null, preparedBy: b.preparedBy || '', date: String(b.bulletinDate || '').slice(0, 10) || null,
+        garment: b.garment || s.item || '', ...groupOf(b, s.item), wear: wearOf(heads.get(s.id)!.buyer, s.styleNo, b.garment || s.item), fabric: b.fabricDescription || '', bulletinLine: b.bulletinLine || '', changeover: b.changeoverMinutes ?? null, preparedBy: b.preparedBy || '', date: String(b.bulletinDate || '').slice(0, 10) || null,
       };
     }).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9') || a.jobNo.localeCompare(b.jobNo));
   }
@@ -100,7 +101,7 @@ export class IeBulletinController {
       SELECT s."id", s."styleNo", s."itemDescription" AS item, o."jobNo", b."name" AS buyer, s."sourceMetadata"->'ieBulletin' AS b FROM "Style" s JOIN "Order" o ON o."id" = s."orderId" JOIN "Buyer" b ON b."id" = o."buyerId"
       WHERE jsonb_typeof(s."sourceMetadata"->'ieBulletin'->'operations') = 'array' AND s."sourceMetadata"->'ieBulletin'->'operations' <> '[]'::jsonb AND NOT EXISTS (SELECT 1 FROM "IeBulletinDoc" d WHERE d."jobNo" = o."jobNo" AND d."styleNo" = s."styleNo" AND d."variant" = '')`;
     for (const { b, ...s } of late) if (released(b.status) && n(b.smv)) await saveDoc(this.prisma, { jobNo: s.jobNo, styleNo: s.styleNo, variant: '', buyer: s.buyer, ...docOf({ smv: b.smv, operator: n(b.operator) || 0, helper: n(b.helper) || 0, finishingManpower: n(b.finishingManpower) || 0, efficiency: n(b.achievableEfficiencyPct) || 80, hours: n(b.workingHours) || 8, machineQty: n(b.machineQty) || 0, machines: b.machineRequirements || [], operations: b.operations, garment: b.garment || s.item || '', itemGroup: b.itemGroup, subItem: b.subItem, fabric: b.fabricDescription, line: b.bulletinLine, changeover: b.changeoverMinutes ?? undefined, preparedBy: b.preparedBy }) }, b.releasedByName);
-    return this.prisma.ieBulletinDoc.findMany({ where: { active: true }, select: { id: true, jobNo: true, styleNo: true, variant: true, buyer: true, itemGroup: true, subItem: true, garment: true, title: true, smv: true, manpower: true, processes: true, updatedByName: true, updatedAt: true }, orderBy: { updatedAt: 'desc' } });
+    return this.prisma.ieBulletinDoc.findMany({ where: { active: true }, select: { id: true, jobNo: true, styleNo: true, variant: true, buyer: true, itemGroup: true, subItem: true, garment: true, title: true, standard: true, smv: true, manpower: true, processes: true, updatedByName: true, updatedAt: true }, orderBy: { updatedAt: 'desc' } }).then((l) => l.map((d) => ({ ...d, wear: wearOf(d.buyer, d.title, d.garment, d.variant) })));
   }
   /** Changeover minutes by SMV, for the head of a new bulletin. */
   @Get('changeover')
@@ -110,7 +111,8 @@ export class IeBulletinController {
   @Post('library')
   async saveLibrary(@Body() dto: LibraryDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['IE'], 'IE bulletin');
-    const jobNo = dto.jobNo.trim(), styleNo = dto.styleNo.trim(), buyer = dto.buyer.trim(); if (!jobNo || !styleNo || !buyer) throw new BadRequestException('Write buyer, job and style');
+    const jobNo = dto.jobNo.trim(), styleNo = dto.styleNo.trim(), buyer = dto.buyer.trim(); const model = dto.id ? (await this.prisma.ieBulletinDoc.findUnique({ where: { id: dto.id }, select: { standard: true } }))?.standard : null;
+    if ((!jobNo && typeof model !== 'string') || !styleNo || !buyer) throw new BadRequestException('Write buyer, job and style');
     // A job that is in the ERP gets its bulletin itself, so that Planning sees it.
     if (!dto.variant) { const style = await this.prisma.style.findFirst({ where: { styleNo, order: { jobNo } }, select: { id: true } }); if (style) return this.save(style.id, { ...dto, release: true }, req); }
     this.check(dto);

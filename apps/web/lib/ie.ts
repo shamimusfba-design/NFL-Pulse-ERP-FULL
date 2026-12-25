@@ -110,5 +110,5 @@ export function findOperations(bank: BankOperation[], typed: string, take = 8) {
 export type Bulletin = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; orderQty: number; ccd: string | null; merchandiser: string | null; item: string | null; image: string | null; line: string | null; start: string | null; status: 'RELEASED' | 'DRAFT' | 'MISSING'; wait: number | null; steps: Record<string, string> | null;
   smv: number | null; operator: number | null; helper: number; finishing: number; manpower: number | null; machineQty: number | null; machines: { machineType: string; qty: number }[]; operations: Operation[]; efficiency: number | null; hours: number | null; dailyTarget: number | null; revision: number | null; releasedAt: string | null; by: string | null; sampleCollected: boolean; remarks: string | null; file: string | null;
-  garment: string; itemGroup: string; subItem: string; fabric: string; bulletinLine: string; changeover: number | null; preparedBy: string; date: string | null;
+  garment: string; itemGroup: string; wear?: 'CHILD' | 'ADULT'; subItem: string; fabric: string; bulletinLine: string; changeover: number | null; preparedBy: string; date: string | null;
 };

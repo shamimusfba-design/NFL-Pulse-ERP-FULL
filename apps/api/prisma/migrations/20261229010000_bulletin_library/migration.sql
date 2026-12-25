@@ -9,6 +9,7 @@ CREATE TABLE "IeBulletinDoc" (
     "subItem" TEXT NOT NULL DEFAULT '',
     "garment" TEXT NOT NULL DEFAULT '',
     "title" TEXT NOT NULL DEFAULT '',
+    "standard" TEXT,
     "smv" DOUBLE PRECISION NOT NULL,
     "manpower" INTEGER NOT NULL DEFAULT 0,
     "processes" INTEGER NOT NULL DEFAULT 0,
