@@ -376,12 +376,18 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - **Cutting, print and embroidery** have one quality report each, their end line, in the shape of the sewing end line: table or machine, job, colour, checked, OK, defective, every defect in its column, DHU, and the hours of the day.
 - **Defects by stage** in Quality 360 and Job 360: every defect of a job and the stage that found it. It stays after the shipment.
 
-## Entered once: NFL Live feeds the ERP (2026-12-25)
-- What the garment floor enters in NFL Live is not typed in the ERP. The server reads NFL Live every five minutes and writes it into the same tables as the ERP's own forms, so all daily, weekly, monthly and yearly reports, Quality 360 and Job 360 follow by themselves. Nothing is ever written to NFL Live.
+## NFL Live feeds the ERP, and both ways of entry are open (2026-12-25)
+- The floor may enter in NFL Live or in the ERP's own section form, as it likes; every form of both stays open (the owner's decision of 2026-12-25). Nothing has to be entered twice. The server reads NFL Live every five minutes and writes it into the same tables as the ERP's own forms, so all daily, weekly, monthly and yearly reports, Quality 360 and Job 360 follow by themselves. Nothing is ever written to NFL Live.
 - It is on when the server has a read-only key: the path of a Google service account file (role Cloud Datastore Viewer on the project of NFL Live) in `NFL_LIVE_KEY_FILE`. On the factory server the file `data\nfl-live-key.json` is enough (local-server/README.md). `NFL_LIVE_FROM` is the first day to read (default: first of this month). The key is never put in the repository. The free site has no server, so it has no feed.
 - Only the server reads, and only what changed, because the whole factory shares the free 50,000 reads a day of that database.
-- Hourly output, in line, end line, line audit, stoppages, targets, and cutting, print, embroidery, finishing and pre-final checks. A kind is taken from NFL Live from its first entry there; from that day the ERP refuses a second entry and its forms lead to NFL Live. **NFL Live Data** (under Settings and imports) can move a kind back to the ERP.
-- A line and day already typed by hand in the ERP keeps the hand entry; it is never counted twice. An entry is corrected in NFL Live, the ERP follows.
+- Hourly output, in line, end line, line audit, stoppages, targets, and cutting, print, embroidery, finishing and pre-final checks.
+- What is in both places counts once, and the ERP entry is the one that counts:
+  - Output and checks: the same line (or table) and hour. An ERP entry without an hour covers the whole day of that job on that line. The other hours still come from NFL Live.
+  - Stoppages: the same line and hour; without an hour, the same reason. A stoppage file that was read in covers its line and day.
+  - Target: a day plan given in the ERP covers that line and day. The same for the people of the line.
+  - A cutting, print, embroidery, finishing or pre-final check without a table in the ERP covers that job on any table.
+- It is counted anew when the ERP entry is saved, and when it is reversed or cancelled NFL Live's figure is back at once. **NFL Live Data** (under Settings and imports) shows how many entries are in both.
+- An entry of NFL Live is corrected there and the ERP follows, or the right figure is entered in the ERP.
 - A job number that the ERP does not know waits on NFL Live Data until somebody chooses the job; the reports say how many entries wait.
 - NFL Live has no colour of the pieces: output goes to the colours of the job in the order of their input to the line. The total of the job is exact. When a record has `color`, that is used.
 - Shift B of a line is hour 9 to 16 of the same ERP line; it is not overtime.

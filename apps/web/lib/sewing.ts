@@ -11,7 +11,7 @@ export type SewJob = {
 export type SewLine = { key: string; line: string; floor: string; lineId: string; ids: string[]; jobs: { styleId: string; wip: number; input: string | null; colors: { color: string; wip: number }[] }[]; target: number | null; targetFrom: 'IE' | 'PLAN' | 'AVERAGE' | null };
 export type SewFlow = { date: string; process: 'INPUT' | 'SEW'; key: string | null; styleId: string; color: string; qty: number; reject: number };
 export type SewCheck = { date: string; key: string | null; styleId: string; checked: number; defects: number };
-export type SewData = { today: string; from: string; to: string; canSew: boolean; canInput: boolean; /** the hourly output comes from NFL Live */ liveOutput: boolean; dhuLimit: number; closed: string[]; lines: SewLine[]; jobs: SewJob[]; flow: SewFlow[]; checks: SewCheck[] };
+export type SewData = { today: string; from: string; to: string; canSew: boolean; canInput: boolean; dhuLimit: number; closed: string[]; lines: SewLine[]; jobs: SewJob[]; flow: SewFlow[]; checks: SewCheck[] };
 type Head = Pick<SewJob, 'jobNo' | 'buyer' | 'styleNo' | 'merchandiser' | 'ccd' | 'factory'>;
 type Place = { floor: string | null; lineId: string | null; lineName: string | null };
 export type Onto<T> = T & Head & Place;
@@ -126,7 +126,7 @@ export function hourRows(d: SewData, b: Built, entries: Entry[], date: string): 
     const l = e.process === 'SEW' && e.lineId ? byDb.get(e.lineId) : undefined, r = l && at(l, e.styleId, e.color); if (!r) continue;
     r.total += e.qty; r.reject += e.rejectQty; const open = !e.reversalOfId && !e.reversed;
     if (!e.qty && !open) continue;
-    const cell = e.hour ? (r.hours[e.hour] ||= { qty: 0, ids: [] }) : (r.day ||= { qty: 0, ids: [] }); cell.qty += e.qty; if (open) cell.ids.push(e.id);
+    const cell = e.hour ? (r.hours[e.hour] ||= { qty: 0, ids: [] }) : (r.day ||= { qty: 0, ids: [] }); cell.qty += e.qty; if (open && !e.id.startsWith('live:')) cell.ids.push(e.id);
   }
   // A reversed hour is empty again, so the right figure can be typed.
   for (const r of rows.values()) { for (const h of Object.keys(r.hours).map(Number)) if (!r.hours[h].qty && !r.hours[h].ids.length) delete r.hours[h]; if (r.day && !r.day.qty && !r.day.ids.length) r.day = null; }

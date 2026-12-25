@@ -6,7 +6,9 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
-import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
+import { LIVE_USER, notLive } from '../nfl-live/live.cover';
+import type { LiveKind } from '../nfl-live/live.rules';
+import { recount } from '../nfl-live/live.sync';
 import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
@@ -81,7 +83,7 @@ export class QualityController {
     const floors = new Map(lines.map((l) => [l.id, `${l.floor.section.factory.code} · ${l.floor.name}`]));
     const live = rows.filter((r) => !r.voidedAt);
     return {
-      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, live: Object.keys(await liveSince(this.prisma)), more: rows.length === MAX_ROWS,
+      limits: { dhu: setting.dhuLimit, oql: setting.oqlLimit }, defects: setting.defects, more: rows.length === MAX_ROWS,
       dhu: dhu(live.filter((r) => r.checkType !== 'AUDIT')), oql: oql(live.filter((r) => r.checkType === 'AUDIT')),
       rows: rows.map(({ checkDate, ...r }) => ({ ...r, date: ymd(checkDate), floor: (r.lineId && floors.get(r.lineId)) || null, ...heads.get(r.styleId)! })),
       actions: actions.map(({ problemDate, dueDate, ...a }) => ({ ...a, date: ymd(problemDate), dueDate: ymd(dueDate), floor: (a.lineId && floors.get(a.lineId)) || null, ...(a.styleId ? heads.get(a.styleId) : {}) })),
@@ -114,7 +116,6 @@ export class QualityController {
     const a = actorOf(req); requireRole(a, checks.some((c) => c.checkType === 'AUDIT') ? ['QUALITY'] : ['QUALITY', 'SEWING_QC'], 'Quality entry');
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
-      await onlyOnce(tx, checks.filter((c) => c.checkType !== 'AUDIT').map((c) => ({ kind: c.checkType as 'IN_LINE' | 'END_LINE', date: c.date })));
       // Two people importing the same file wait for each other, so the second one is told that the rows are already there.
       if (imported) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quality-import'))`;
       const jobs = [...new Set(checks.flatMap((c) => (!c.styleId && c.jobNo ? [c.jobNo.trim()] : [])))], dates = [...new Set(checks.map((c) => c.date.slice(0, 10)))];
@@ -124,7 +125,7 @@ export class QualityController {
         tx.line.findMany({ where: { active: true, floor: { section: { code: { not: 'SEW-TNA' } } } }, include: { machinePools: true, floor: { include: { section: { include: { factory: true } } } } } }).then(dedupePhysicalLines), // some masters hold a line twice
       ]);
       const same = (c: { checkDate: Date; checkType: string; styleId: string; color?: string | null; lineId?: string | null; hour?: number | null }) => [ymd(c.checkDate), c.checkType, c.styleId, (c.color || '').toLowerCase(), c.lineId || '', c.hour || ''].join('|');
-      const known = new Set((await tx.qualityCheck.findMany({ where: { checkDate: { in: dates.map(day) }, styleId: { in: styles.map((s) => s.id) }, voidedAt: null }, select: { checkDate: true, checkType: true, styleId: true, color: true, lineId: true, hour: true } })).map(same));
+      const known = new Set((await tx.qualityCheck.findMany({ where: { checkDate: { in: dates.map(day) }, styleId: { in: styles.map((s) => s.id) }, voidedAt: null, createdById: { not: LIVE_USER } }, select: { checkDate: true, checkType: true, styleId: true, color: true, lineId: true, hour: true } })).map(same));
       const errors: string[] = [], warnings: string[] = [], rows: Prisma.QualityCheckCreateManyInput[] = [];
       checks.forEach((c, i) => {
         const at = imported ? `Row ${i + 1}: ` : '', fail = (m: string) => { errors.push(at + m); };
@@ -157,10 +158,12 @@ export class QualityController {
   @Post()
   async addCheck(@Body() dto: CheckDto, @Req() req: any) {
     const r = await this.save([dto], req, false, false);
-    return { ...r.rows[0], warning: r.warnings[0] || null };
+    await this.counted(r.rows); return { ...r.rows[0], warning: r.warnings[0] || null };
   }
   @Post('import')
-  async importChecks(@Body() dto: ChecksDto, @Req() req: any) { const { rows: _rows, ...r } = await this.save(dto.checks, req, Boolean(dto.dryRun), true); return r; }
+  async importChecks(@Body() dto: ChecksDto, @Req() req: any) { const { rows, ...r } = await this.save(dto.checks, req, Boolean(dto.dryRun), true); await this.counted(rows); return r; }
+  /** A check that NFL Live has too counts once. */
+  private counted(rows: { checkType: string; checkDate: Date; lineId: string | null }[]) { return recount(this.prisma, rows.filter((r) => r.checkType !== 'AUDIT').map((r) => ({ date: r.checkDate, kinds: [r.checkType as LiveKind], lineId: r.lineId }))); }
 
   /** The limits are the management's; Quality keeps the list of defects. */
   @Put('settings')
@@ -210,7 +213,7 @@ export class QualityController {
   async voidCheck(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality correction'); notLive(id);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
-    return this.prisma.$transaction(async (tx) => {
+    const gone = await this.prisma.$transaction(async (tx) => {
       const done = await tx.qualityCheck.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidReason: dto.reason.trim() } });
       if (!done.count) throw new BadRequestException('This check is not open for correction');
       await tx.qualityAction.deleteMany({ where: { refKey: `AUDIT|${id}`, doneAt: null } });
@@ -218,6 +221,7 @@ export class QualityController {
       await audit(tx, a, 'QUALITY_CHECK_VOIDED', 'STYLE', row.styleId, null, row);
       return row;
     });
+    await this.counted([gone]); return gone;
   }
 
   /** Lets a failed lot ship with a written reason, for example the buyer's own approval. */

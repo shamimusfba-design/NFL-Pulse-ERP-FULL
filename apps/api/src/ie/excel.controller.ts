@@ -3,7 +3,9 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
+import { recount } from '../nfl-live/live.sync';
 import { PrismaService } from '../prisma.service';
+import { lineKey } from '../production/places';
 import { IE_SHEET_NAME, IeSheet, readIeWorkbook } from './excel.rules';
 import { QCO_DEFAULTS } from './floor.rules';
 
@@ -38,12 +40,14 @@ export class IeExcelController {
       }
       if (sheet.kind === 'MIS') { await tx.misPerformanceRecord.deleteMany({ where: imported }); await tx.misPerformanceRecord.createMany({ data: [...new Map(rows.map((r) => [`${+r.date}|${r.lineCode}|${r.jobNo}`, r as Prisma.MisPerformanceRecordCreateManyInput])).values()] }); }
       if (sheet.kind === 'PEOPLE') {
+        await tx.ieActualAssignment.deleteMany({ where: { ...imported, sourceFileName: null, updatedByName: 'NFL Live' } }); // the file counts; NFL Live fills what it does not have
         const typed = new Set((await tx.ieActualAssignment.findMany({ where: { factoryCode: FACTORY, date: imported.date, sourceFileName: null, jobNo: '' }, select: { date: true, lineCode: true } })).map((r) => `${+r.date}|${r.lineCode}`));
         await tx.ieActualAssignment.deleteMany({ where: imported });
         await tx.ieActualAssignment.createMany({ data: rows.filter((r) => !typed.has(`${+r.date}|${r.lineCode}`)).map((r) => ({ ...r, jobNo: '', updatedByName: a.name || null })) });
       }
       await audit(tx, a, 'IE_EXCEL_IMPORT', 'IE', sheet.kind, null, { ...result, file: file.originalname });
     }, { timeout: 60_000 });
+    if (sheet.kind === 'NPT' || sheet.kind === 'PEOPLE') await recount(this.prisma, [...new Map(rows.map((r) => [`${+r.date}|${r.lineCode}`, { date: r.date as Date, kinds: [sheet.kind === 'NPT' ? 'STOP' as const : 'PLAN' as const], key: lineKey(FACTORY, r.lineCode) }])).values()]);
     return { ...result, saved: rows.length };
   }
 }
