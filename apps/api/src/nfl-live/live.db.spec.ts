@@ -49,24 +49,49 @@ test('reading again changes nothing, a correction there corrects here, a deleted
   const ids = (await sewn()).map((x) => x.id); await run(); assert.deepEqual((await sewn()).map((x) => x.id), ids);
   put('production_entries', 'P1', { outputQty: 60 }); put('production_entries', 'P2', { isDeleted: true }); await run(); assert.deepEqual((await sewn()).map((x) => [x.hour, x.qty]), [[1, 60]]); assert.equal(await entry('production_entries/P2'), null);
 });
-test('the same work cannot be typed in the ERP too', { skip }, async () => {
-  const p = new ProductionController(db), q = new QualityController(db), c = new QualityCenterController(db), at = { date: today, styleId: style.id };
-  await assert.rejects(p.create({ entries: [{ ...at, process: 'SEW', color: 'Black', qty: 5, lineId: line.id }] }, as('ADMIN')), /comes from NFL Live/); await assert.rejects(p.reverse((await sewn())[0].id, { reason: 'x' }, as('ADMIN')), /Correct it there/);
-  await assert.rejects(q.addCheck({ ...at, checkType: 'END_LINE', lineId: line.id, checkedQty: 5, defectiveQty: 0, defects: [] }, as('ADMIN')), /comes from NFL Live/); await assert.rejects(c.add({ ...at, stage: 'CUT_PANEL', checkedQty: 5, defectiveQty: 0, defects: [] }, as('ADMIN')), /comes from NFL Live/);
-  await c.add({ ...at, stage: 'PRE_FINAL', checkedQty: 80, defectiveQty: 0, defects: [] }, as('ADMIN')); assert.deepEqual((await c.forms(as('ADMIN'))).live.sort(), ['CUT_PANEL', 'END_LINE', 'LINE_AUDIT', 'OUTPUT', 'PLAN', 'STOP']);
-  // Finishing looks at the whole job, because the colours of the output were not entered.
-  const f = await p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 50 }] }, as('ADMIN')); assert.equal(f.saved, 1); await assert.rejects(p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 11 }] }, as('ADMIN')), /waiting for finishing/);
+test('both ways are open: the same hour in both counts once, as typed in the ERP, and comes back when that is reversed', { skip }, async () => {
+  const p = new ProductionController(db), at = { date: today, styleId: style.id }, sew = (hour, qty, color = 'Black') => p.create({ entries: [{ ...at, process: 'SEW', color, qty, hour, lineId: line.id }] }, as('SEWING')), rows = async () => (await sewn()).filter((x) => x.qty > 0 && !x.reversalOfId).map((x) => [x.hour, x.qty, x.createdById === 'nfl-live']);
+  put('production_entries', 'P2', { isDeleted: false, outputQty: 90 }); await run(); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 150);
+  await assert.rejects(p.reverse((await sewn())[0].id, { reason: 'x' }, as('ADMIN')), /Correct it there/);
+  const w = await sew(1, 70); assert.match(w.warnings.join(), /hour 1: this entry counts now, not the 60 pcs of NFL Live/); assert.equal((await entry('production_entries/P1')).state, 'HAND'); assert.equal((await entry('production_entries/P2')).state, 'USED');
+  assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 160); await run(); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 160); assert.equal((await new NflLiveController(db).status()).sections.find((x) => x.kind === 'OUTPUT').both, 1);
+  // A correction in NFL Live of that hour changes nothing here; another hour typed here leaves the first as it is.
+  put('production_entries', 'P1', { outputQty: 61 }); await run(); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 160); await sew(4, 10); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 170);
+  // Reversed here: NFL Live counts again at once.
+  for (const x of (await sewn()).filter((r) => r.createdById === user.id && !r.reversalOfId)) await p.reverse(x.id, { reason: 'test' }, as('SEWING')); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 151); assert.ok((await rows()).some(([h, , live]) => h === 1 && live));
+  // The figure of the whole day covers every hour of that job.
+  await sew(undefined, 155); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 155);
+  await p.reverse((await sewn()).find((x) => x.qty === 155).id, { reason: 'test' }, as('SEWING')); assert.equal((await sewn()).reduce((s, x) => s + x.qty, 0), 151);
+  put('production_entries', 'P1', { outputQty: 60 }); put('production_entries', 'P2', { isDeleted: true }); await run(); await db.productionEntry.deleteMany({ where: { styleId: style.id, process: 'SEW', createdById: user.id } }); assert.deepEqual((await sewn()).map((x) => [x.hour, x.qty]), [[1, 60]]);
+});
+test('checks, stoppages and the day plan in both places count once too', { skip }, async () => {
+  const q = new QualityController(db), c = new QualityCenterController(db), ie = new IeFloorController(db), at = { date: today, styleId: style.id }, end = () => db.qualityCheck.findMany({ where: { styleId: style.id, checkType: 'END_LINE', voidedAt: null } }), cut = () => db.sectionCheck.findMany({ where: { styleId: style.id, stage: 'CUT_PANEL', voidedAt: null } });
+  const check = { ...at, checkType: 'END_LINE', lineId: line.id, checkedQty: 75, defectiveQty: 1, defects: [{ name: 'Hole', qty: 1 }] };
+  const other = await q.addCheck({ ...check, hour: 5 }, as('QUALITY')); assert.equal((await end()).length, 2); const same = await q.addCheck({ ...check, hour: 1 }, as('QUALITY')); assert.equal(same.warning, null); assert.deepEqual((await end()).map((x) => x.checkedQty), [75, 75]);
+  await q.voidCheck(same.id, { reason: 'x' }, as('QUALITY')); await q.voidCheck(other.id, { reason: 'x' }, as('QUALITY')); assert.deepEqual((await end()).map((x) => x.checkedQty), [80]);
+  // "2" and "Table 2" are one table; table 3 is another.
+  const three = await c.add({ ...at, stage: 'CUT_PANEL', place: 'Table 3', hour: 1, checkedQty: 50, defectiveQty: 0, defects: [] }, as('QUALITY')); assert.equal((await cut()).length, 2); const two = await c.add({ ...at, stage: 'CUT_PANEL', place: '2', hour: 1, checkedQty: 190, defectiveQty: 0, defects: [] }, as('QUALITY')); assert.deepEqual((await cut()).map((x) => x.checkedQty).sort(), [190, 50]);
+  for (const x of [two, three]) await c.void('section', x.id, { reason: 'x' }, as('QUALITY')); assert.deepEqual((await cut()).map((x) => x.checkedQty), [200]);
+  const stops = async () => (await ie.floor(today, today)).stops.filter((s) => !s.voidedAt && s.key === 'NFL|A1').map((s) => s.minutes).sort(), stop = { date: today, line: 'NFL|A1', people: 10 };
+  const a = await ie.addStop({ ...stop, type: 'Machine breakdown', minutes: 25, hour: 1 }, as('IE')); assert.deepEqual(await stops(), [25]); const b = await ie.addStop({ ...stop, type: 'Input shortage', minutes: 7 }, as('IE')); await ie.void('stops', a.id, { reason: 'x' }, as('IE')); assert.deepEqual(await stops(), [20, 7]); await ie.void('stops', b.id, { reason: 'x' }, as('IE'));
+  // A plan given in the ERP stays when NFL Live is read again.
+  await ie.saveDay({ date: today, line: 'NFL|A1', operators: 20, helpers: 2, finishing: 0, jobs: [{ styleId: style.id, smv: 10, efficiency: 50, hours: 8, target: 400 }] }, as('IE')); put('daily_setups', `A1_${today}`, { targetDailyPcs: 900 }); await run();
+  const plans = (await ie.floor(today, today)).plans.filter((x) => x.styleId === style.id); assert.deepEqual(plans.map((x) => x.target), [400]); assert.equal((await entry(`daily_setups/A1_${today}`)).state, 'HAND');
+  await db.ieTargetEntry.deleteMany({ where: { styleId: style.id } }); await db.ieActualAssignment.deleteMany({ where: { date: new Date(`${today}T00:00:00.000Z`), lineCode: 'A1', updatedByName: 'Tester' } }); await db.ieNptRecord.deleteMany({ where: { createdByName: 'Tester' } }); await db.qualityCheck.deleteMany({ where: { createdById: user.id } }); await db.sectionCheck.deleteMany({ where: { createdById: user.id } });
+});
+test('finishing looks at the whole job, because the colours of the output were not entered', { skip }, async () => {
+  const p = new ProductionController(db), at = { date: today, styleId: style.id }; const f = await p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 50 }] }, as('ADMIN')); assert.equal(f.saved, 1); await assert.rejects(p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 11 }] }, as('ADMIN')), /waiting for finishing/);
 });
 test('an unknown job waits, and comes in when a person chooses it', { skip }, async () => {
   put('production_entries', 'P3', { hourSlot: '10:00 - 11:00', outputQty: 40, jobNo: `9${number}` }); await run(); assert.equal((await entry('production_entries/P3')).state, 'NO_JOB');
   const api = new NflLiveController(db), s = await api.status(), w = s.waiting.find((x) => x.jobNo === `9${number}`); assert.equal(w.entries, 1); await assert.rejects(api.job({ jobText: w.jobText, styleId: style.id }, as('STORE')), /not allowed/);
   const done = await api.job({ jobText: w.jobText, styleId: style.id }, as('IE')); assert.ok(!done.waiting.length); assert.deepEqual((await sewn()).map((x) => [x.hour, x.qty]), [[1, 60], [3, 40]]);
 });
-test('a line and day typed in the ERP keeps what was typed', { skip }, async () => {
-  const api = new NflLiveController(db); await api.section({ kind: 'OUTPUT', live: false }, as('IE')); await new ProductionController(db).create({ entries: [{ date: today, styleId: style.id, process: 'SEW', color: 'Black', qty: 33, lineId: line.id, hour: 1 }] }, as('SEWING'));
-  await run(); assert.deepEqual((await sewn()).map((x) => x.qty), [33]); assert.equal((await entry('production_entries/P1')).state, 'HAND');
+test('an entry whose counting broke off is finished at the next reading', { skip }, async () => {
+  await db.productionEntry.create({ data: { entryDate: new Date(`${today}T00:00:00.000Z`), process: 'SEW', styleId: style.id, color: 'Black', qty: 33, lineId: line.id, lineName: 'A1', hour: 1, createdById: user.id } }); await db.liveEntry.updateMany({ where: { id: 'production_entries/P1' }, data: { state: 'NEW' } });
+  await run(); assert.deepEqual((await sewn()).map((x) => [x.hour, x.qty]), [[1, 33], [3, 40]]); assert.equal((await entry('production_entries/P1')).state, 'HAND');
 });
 test('a failed reading is told and loses nothing', { skip }, async () => {
-  const bad = new LiveSync(db, { changed: async () => { throw new Error('NFL Live does not answer (503)'); }, between: source.between }, today); await assert.rejects(bad.run(tick + 120_000)); assert.match((await new NflLiveController(db).status()).problem, /503/); assert.equal((await sewn()).length, 1);
+  const bad = new LiveSync(db, { changed: async () => { throw new Error('NFL Live does not answer (503)'); }, between: source.between }, today); await assert.rejects(bad.run(tick + 120_000)); assert.match((await new NflLiveController(db).status()).problem, /503/); assert.equal((await sewn()).length, 2);
   await run(); assert.equal((await new NflLiveController(db).status()).problem, null);
 });

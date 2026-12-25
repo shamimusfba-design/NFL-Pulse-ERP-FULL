@@ -2304,7 +2304,7 @@ model LiveFeed {
   id        String    @id
   cursors   Json      @default("{}") // collection -> time of the newest change that was read
   sections  Json      @default("{}") // kind -> first day that came from NFL Live
-  off       Json      @default("[]") // kinds that are entered in the ERP although NFL Live has them
+  off       Json      @default("[]") // not used: both ways of entry are always open
   jobs      Json      @default("{}") // job text of NFL Live -> style, chosen by hand
   readDays  Json      @default("{}") // day -> time when it was read in full
   reads     Int       @default(0)

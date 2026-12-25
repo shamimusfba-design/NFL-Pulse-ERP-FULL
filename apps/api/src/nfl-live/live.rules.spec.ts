@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { causeName, defectName, describe, Entry, hourOf, jobNumber, lineDayOf, matchJob, sectionOf, stopMinutes, takeColours, unitName } from './live.rules';
+import { causeName, defectName, describe, Entry, hourOf, inErp, jobNumber, lineDayOf, matchJob, samePlace, sectionOf, stopMinutes, takeColours, unitName } from './live.rules';
 import { plain } from './live.source';
 
 const on = '2026-12-24', e = (kind: Entry['kind'], data: any, unit = 'A1', id = `${kind}-${unit}-${data.hourSlot || data.startTimeMillis || ''}`): Entry => ({ id, unit, kind, data }), ms = (t: string) => Date.parse(`${on}T${t}:00+06:00`);
@@ -54,3 +54,10 @@ test('pieces go to the colours that the line got first, and never get lost', () 
   assert.deepEqual(takeColours(5, [], []), [{ color: 'All colours', qty: 5 }]); assert.equal(takeColours(9999, [], [{ color: 'Black', left: 10 }]).reduce((s, x) => s + x.qty, 0), 9999);
 });
 test('Firestore values become plain ones', () => assert.deepEqual(plain({ mapValue: { fields: { a: { integerValue: '5' }, b: { arrayValue: { values: [{ stringValue: 'x' }, { booleanValue: false }] } }, c: { nullValue: null }, d: { doubleValue: 1.5 }, e: { arrayValue: {} } } } }), { a: 5, b: ['x', false], c: null, d: 1.5, e: [] }));
+
+test('the same hour in both places is one figure; without an hour it is the same job', () => {
+  assert.ok(inErp([{ hour: 3, styleId: 'a' }], 3, 'b')); assert.ok(!inErp([{ hour: 3, styleId: 'a' }], 4, 'a')); assert.ok(inErp([{ hour: null, styleId: 'a' }], 4, 'a')); assert.ok(!inErp([{ hour: null, styleId: 'a' }], 4, 'b')); assert.ok(inErp([{ hour: 3, styleId: 'a' }], null, 'a')); assert.ok(!inErp([{ hour: null, styleId: null }], 4, null)); assert.ok(!inErp([], 3, 'a'));
+});
+test('a table is the same table however it is written', () => {
+  for (const [a, b] of [['2', 'Table 2'], ['T-02', 'Table 2'], ['table2', 'Table 2'], ['iron 1', 'Iron 1']]) assert.ok(samePlace(a, b), `${a} ${b}`); for (const [a, b] of [['3', 'Table 2'], ['12', 'Table 2'], ['Packing 1', 'Iron 1'], ['Big table', 'Table 2']]) assert.ok(!samePlace(a, b), `${a} ${b}`);
+});

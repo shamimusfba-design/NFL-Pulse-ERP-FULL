@@ -7,8 +7,9 @@ import * as XLSX from 'xlsx';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
+import { recount } from '../nfl-live/live.sync';
 import { PrismaService } from '../prisma.service';
-import { sewingPlaces } from '../production/places';
+import { lineKey, sewingPlaces } from '../production/places';
 import { isDay } from '../production/production.rules';
 import { jobMachines, timeProblem } from './maintenance.rules';
 import { machineKey, readSheet, sheetDate, SheetRow, txt } from './sheet.rules';
@@ -180,24 +181,32 @@ export class MaintenanceController {
   @Post('breakdowns/:id/fix')
   async fix(@Req() req: any, @Param('id') id: string, @Body() b: FixDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Entering a repair');
-    return this.prisma.$transaction(async (tx) => {
+    let line: { date: Date; key: string } | null = null;
+    const done = await this.prisma.$transaction(async (tx) => {
       const r = await this.one(tx, id); if (!r.startedAt) throw new BadRequestException('Start the repair first'); if (r.fixedAt) throw new BadRequestException('This machine is already repaired');
       const fixedAt = new Date(b.fixedAt), stop = b.stopMinutes || 0, people = b.people || 0; this.times({ reportedAt: r.reportedAt, startedAt: r.startedAt, fixedAt });
       if (stop && !r.lineCode) throw new BadRequestException('Line stoppage is for a machine on a line'); if (stop && !people) throw new BadRequestException('Write how many people waited');
       const npt = stop ? await tx.ieNptRecord.create({ data: { date: day(dhakaDay(r.reportedAt)), factoryCode: r.machine.factory.code, floorCode: null, lineCode: r.lineCode!, recordKind: 'NPT', nptType: 'Machine breakdown', stopMinutes: stop, peopleAffected: people, totalMinutes: stop * people, machineType: r.machine.machineType, waitingMinutes: Math.round((+r.startedAt - +r.reportedAt) / 60_000), repairMinutes: Math.round((+fixedAt - +r.startedAt) / 60_000), responsiblePerson: r.mechanic, remarks: r.problem, createdByName: a.name || null } }) : null;
+      if (npt) line = { date: npt.date, key: lineKey(npt.factoryCode, npt.lineCode) };
       await tx.machineBreakdown.update({ where: { id }, data: { fixedAt, work: txt(b.work), parts: txt(b.parts) || null, stopMinutes: stop || null, people: stop ? people : null, nptId: npt?.id || null, updatedByName: a.name || null } }); return { id };
     });
+    if (line) await recount(this.prisma, [{ ...(line as { date: Date; key: string }), kinds: ['STOP'] }]);
+    return done;
   }
   /** The machine was not right after all, or a figure was wrong: the repair is open again and IE's lost time goes with it. */
   @Post('breakdowns/:id/reopen')
   async reopen(@Req() req: any, @Param('id') id: string, @Body() b: ReasonDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Entering a repair');
-    return this.prisma.$transaction(async (tx) => {
+    let line: { date: Date; key: string } | null = null;
+    const done = await this.prisma.$transaction(async (tx) => {
       const r = await this.one(tx, id); if (!r.fixedAt) throw new BadRequestException('This repair is still open');
+      const npt = r.nptId ? await tx.ieNptRecord.findUnique({ where: { id: r.nptId } }) : null; if (npt) line = { date: npt.date, key: lineKey(npt.factoryCode, npt.lineCode) };
       if (r.nptId) await tx.ieNptRecord.updateMany({ where: { id: r.nptId, voidedAt: null }, data: { voidedAt: new Date(), voidReason: `Repair opened again: ${txt(b.reason)}` } });
       await tx.machineBreakdown.update({ where: { id }, data: { fixedAt: null, work: null, parts: null, stopMinutes: null, people: null, nptId: null, updatedByName: a.name || null } });
       await audit(tx, a, 'MACHINE_REPAIR_REOPENED', 'BREAKDOWN', id, toJson({ fixedAt: r.fixedAt, work: r.work, parts: r.parts, stopMinutes: r.stopMinutes, people: r.people }), { reason: txt(b.reason) }); return { id };
     });
+    if (line) await recount(this.prisma, [{ ...(line as { date: Date; key: string }), kinds: ['STOP'] }]);
+    return done;
   }
   @Post('breakdowns/:id/cancel')
   async cancel(@Req() req: any, @Param('id') id: string, @Body() b: ReasonDto) {

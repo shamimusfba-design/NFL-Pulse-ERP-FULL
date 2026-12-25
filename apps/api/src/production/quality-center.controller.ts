@@ -6,8 +6,9 @@ import { lockSlices, readSlices, writeSlice } from '../dyeing/dyeing.data';
 import { Actor, actorOf, audit, requireRole, Tx } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
-import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
-import type { LiveKind } from '../nfl-live/live.rules';
+import { LIVE_USER, notLive } from '../nfl-live/live.cover';
+import { LIVE_KINDS, LiveKind } from '../nfl-live/live.rules';
+import { recount } from '../nfl-live/live.sync';
 import { headsByCode } from '../yarn-knit/yk.data';
 import { DEFECTS as KNIT_DEFECTS, R as KNIT_ROLES } from '../yarn-knit/yk.rules';
 import { jobHeads } from './job.heads';
@@ -67,10 +68,10 @@ export class QualityCenterController {
   /** What this user may enter, with the defects and the limits of every form. */
   @Get('forms')
   async forms(@Req() req: any) {
-    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma), live = Object.keys(await liveSince(this.prisma));
+    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma);
     const can = (...r: string[]) => canAct(a.roles, r);
     return {
-      live, today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
+      today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
       stages: STAGE_IDS.map((id) => ({ id, name: STAGES[id].name, unit: STAGES[id].unit, line: !!STAGES[id].line, limit: !!STAGES[id].limit, defects: STAGES[id].defects === GARMENT_DEFECTS ? s?.defects ?? GARMENT_DEFECTS : STAGES[id].defects, can: can('QUALITY', ...STAGES[id].roles) })),
       garmentDefects: s?.defects ?? GARMENT_DEFECTS, knitDefects: KNIT_DEFECTS,
       can: { knit: can(...KNIT_ROLES.QUALITY), line: can('QUALITY', 'SEWING_QC'), final: can('QUALITY'), needle: can(...NEEDLE), stop: can('IE', 'SEWING', 'MAINTENANCE'), change: can('IE', 'SEWING'), output: can('SEWING', 'IE') },
@@ -151,8 +152,7 @@ export class QualityCenterController {
   async add(@Body() dto: SectionDto, @Req() req: any) {
     const a = actorOf(req), rule = STAGES[dto.stage]; requireRole(a, ['QUALITY', ...rule.roles], rule.name);
     if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
-    return this.prisma.$transaction(async (tx) => {
-      if (['LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL'].includes(dto.stage)) await onlyOnce(tx, [{ kind: dto.stage as LiveKind, date: dto.date }]);
+    const added = await this.prisma.$transaction(async (tx) => {
       const [style, setting, line] = await Promise.all([tx.style.findUnique({ where: { id: dto.styleId }, select: { id: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }), tx.qualitySetting.findUnique({ where: { id: 'NFL' } }), this.line(tx, dto.lineId)]);
       if (!style) throw new BadRequestException('Select the job');
       if (rule.line && !line) throw new BadRequestException('Select the sewing line');
@@ -166,11 +166,14 @@ export class QualityCenterController {
         rectifiedQty: dto.stage === 'CUT_FEEDBACK' ? dto.rectifiedQty ?? 0 : null, points: dto.stage === 'FABRIC' ? dto.points ?? null : null, result: resultOf({ ...dto, defects }, limit), remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name || null,
       };
       // An hour is entered once. A lot can be audited again in the same hour.
-      const twice = row.hour && !rule.limit ? await tx.sectionCheck.findFirst({ where: { checkDate: row.checkDate, stage: row.stage, styleId: row.styleId, color: row.color, lineId: row.lineId, place: row.place, hour: row.hour, voidedAt: null } }) : null;
+      const twice = row.hour && !rule.limit ? await tx.sectionCheck.findFirst({ where: { checkDate: row.checkDate, stage: row.stage, styleId: row.styleId, color: row.color, lineId: row.lineId, place: row.place, hour: row.hour, voidedAt: null, createdById: { not: LIVE_USER } } }) : null;
       const saved = await tx.sectionCheck.create({ data: row }), sent = dto.stage === 'FABRIC' && dto.final ? await this.toDyeing(tx, a, style.order.jobNo, row) : null;
       return { ...saved, warning: twice ? `Hour ${row.hour} is already entered for this job` : sent === false ? 'The dyeing program has no such job and colour, so its delivery is not opened' : null };
     });
+    await this.counted(added.stage, added.checkDate, added.lineId); return added;
   }
+  /** A check that NFL Live has too counts once. Only a line audit is always on one line; the others can be on any table. */
+  private async counted(kind: string, date: Date, lineId: string | null) { if ((LIVE_KINDS as readonly string[]).includes(kind)) await recount(this.prisma, [{ date, kinds: [kind as LiveKind], lineId: ['LINE_AUDIT', 'IN_LINE', 'END_LINE'].includes(kind) ? lineId : null }]); }
   /** The last inspection of a colour opens or stops its delivery on the dyeing desk. */
   private async toDyeing(tx: Tx, a: Actor, jobNo: string, row: { color: string | null; result: string | null; remarks: string | null; lotQty: number | null; points: number | null; defects: Found; checkDate: Date }) {
     const digits = jobNo.replace(/\D/g, ''), lines = await tx.dyeingLine.findMany({ where: { jobNo: { contains: digits || jobNo } }, select: { data: true } });
@@ -198,7 +201,7 @@ export class QualityCenterController {
   async void(@Param('table') table: string, @Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req), reason = dto.reason.trim(); if (!reason) throw new BadRequestException('Write the reason');
     if (!['section', 'line', 'needle'].includes(table)) throw new NotFoundException(); notLive(id);
-    return this.prisma.$transaction(async (tx) => {
+    const gone = await this.prisma.$transaction(async (tx) => {
       const db = (table === 'section' ? tx.sectionCheck : table === 'line' ? tx.qualityCheck : tx.needleLog) as any, row = await db.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('The entry was not found');
       const sameDay = ymd(new Date(+row.createdAt + 6 * 3600_000)) === factoryToday();
@@ -207,7 +210,9 @@ export class QualityCenterController {
       if (!done.count) throw new BadRequestException('This entry is already cancelled');
       if (table === 'line') await tx.qualityAction.deleteMany({ where: { refKey: `AUDIT|${id}`, doneAt: null } });
       await audit(tx, a, 'QUALITY_CHECK_VOIDED', table === 'needle' ? 'LINE' : 'STYLE', row.styleId || row.lineId, null, { id, table, reason });
-      return { ok: true };
+      return row;
     });
+    if (table !== 'needle') await this.counted(table === 'line' ? gone.checkType : gone.stage, gone.checkDate, gone.lineId);
+    return { ok: true };
   }
 }

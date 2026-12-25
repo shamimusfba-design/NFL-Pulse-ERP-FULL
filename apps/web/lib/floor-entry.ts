@@ -3,7 +3,7 @@ export type SectionStage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | '
 export type FormId = SectionStage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
 export type EntryId = FormId | 'NEEDLE' | 'STOP' | 'CHANGE' | 'OUTPUT';
 export type Forms = {
-  /** entered in NFL Live: the ERP gets it from there */ live: string[]; today: string; me: string; limits: { dhu: number; oql: number }; garmentDefects: string[]; knitDefects: string[];
+  today: string; me: string; limits: { dhu: number; oql: number }; garmentDefects: string[]; knitDefects: string[];
   stages: { id: SectionStage; name: string; unit: 'pcs' | 'kg'; line: boolean; limit: boolean; defects: string[]; can: boolean }[];
   can: { knit: boolean; line: boolean; final: boolean; needle: boolean; stop: boolean; change: boolean; output: boolean };
   lines: { id: string; key: string; line: string; floor: string }[];
