@@ -3,6 +3,7 @@
 import { ChevronDown, PencilLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NFL_LIVE_SIGN_OUT } from '../../lib/api';
+import { NFL_LIVE as SITE } from '../../lib/nfl-live';
 import { loadDisplay } from '../../lib/settings';
 
 /**
@@ -12,7 +13,6 @@ import { loadDisplay } from '../../lib/settings';
  * With ?in=erp NFL Live leaves out its own menu, top bar and Logout and sends its menu here (src/services/erpFrame.ts there).
  * So a page added to NFL Live is in this strip too, and each user finds only what NFL Live allows that user.
  */
-const SITE = 'https://nfllive.web.app';
 type Item = { id: string; group: string; name: string; count: string; main: boolean };
 
 export default function NflLiveFrame() {
