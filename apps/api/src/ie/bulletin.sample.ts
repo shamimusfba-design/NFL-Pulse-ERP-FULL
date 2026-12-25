@@ -26,3 +26,7 @@ export function smvBankBook(rows: [code: string, operation: string, machine: str
   const [a, ac] = sheet('SMV DATA BANK', 'SHOULDER OPERATION', rows), [b, bc] = sheet('SMV DATA BANK MANUAL', 'THREAD CUT', hand.map(([c, op, smv]) => [c, op, 'MANUAL', smv]));
   return book([['Process(Op)', a, ac], ['Hand Worker', b, bc]]);
 }
+/** Two price blocks as in the factory's file: the proposed one, then the old one. */
+export function cmChartBook(rows: [garment: string, smv: number, child: number, childBulk: number, adult: number, adultBulk: number][], title = 'Date: 30.11.26') {
+  return book([['Proposed CM', [['TEST GARMENTS LTD'], ['Style Wise Garment SMV & CM'], ['', '', 'CPM = 1.00Tk', '', '', title, '', 'OLD CM'], ['SL \r\nNO.', 'Garment Description or Styling ', '\r\nSMV', 'Children Wear', 'If per Style Order Quantity is ≥12000', 'Men &\r\nWomen\r\nWear', 'If per Style Order Quantity is ≥12000', 'Men &\r\nWomen\r\nWear', 'Children Wear'], [], ['', '', '', 'CM', '', 'CM', '', 'CM', 'CM'], ...rows.map((r, i) => [i + 1, ...r, 99, 98]), ['Note:'], ['A: For LS add $ 0.40/Dz'], ['B: For Cut & Sew add $ 1.00 to $2.00/Dz  depending on complication'], ['E. For Garment Dye or Garment wash $ 1.00/Dz extra']]]]);
+}

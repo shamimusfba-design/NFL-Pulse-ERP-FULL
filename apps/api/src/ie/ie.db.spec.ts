@@ -9,9 +9,10 @@ import { IeBulletinController } from './bulletin.controller';
 import { IeExcelController } from './excel.controller';
 import { IeFloorController } from './floor.controller';
 import { IeRegistersController } from './registers.controller';
-import { smvBankBook } from './bulletin.sample';
+import { cmChartBook, smvBankBook } from './bulletin.sample';
 import { SmvBankController } from './smv-bank.controller';
 import { IePlanController } from './plan.controller';
+import { IeCmController } from './cm.controller';
 
 const RUN = !!process.env.IE_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase();
 const d1 = '2025-03-03', d2 = '2025-03-04';
@@ -157,4 +158,24 @@ test('the plan spreads a job over the days of its line, and a repeat lot takes t
   assert.deepEqual([a.days, a.lines[0].line, a.machines.map((m) => [m.name, m.qty]), a.operations.map((o) => o.name), a.released, a.changeover], [[['2035-02-05', 400], ['2035-02-06', 400], ['2035-02-07', 200]], line.name, [['Overlock', 2], ['Single needle', 1]], ['Overlock', 'Single needle'], true, 60]);
   assert.deepEqual([b.days, b.operationsOf, b.operations.length, b.released, b.smv], [[['2035-02-10', 500], ['2035-02-12', 500], ['2035-02-13', 0]], jobNo, 2, false, 0.9], 'Sunday is off');
   for (const o of [one, two]) await db.order.delete({ where: { id: o.id } }); await db.ieBulletinDoc.deleteMany({ where: { jobNo } });
+});
+
+test('the CM chart prices the SMV of the bulletin, for those who may see prices', { skip }, async () => {
+  const cm = new IeCmController(db), before = await db.costRateSet.findMany(), file = (rows) => ({ originalname: 'cm.xlsx', buffer: cmChartBook(rows) }), mineOf = async (...roles) => (await cm.compare(as(...roles), '400')).jobs.find((j) => j.styleId === one.styles[0].id);
+  const one = await db.order.create({ data: { jobNo: `C${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 12000, styles: { create: { styleNo: `C${tag}`, itemDescription: 'SS V Nk Tee', quantity: 12000 } } }, include: { styles: true } }), id = one.styles[0].id;
+  try {
+    await refused(cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4]]), undefined, as('SEWING')), /not allowed/); await refused(cm.show(as('SEWING')), /not allowed/);
+    assert.deepEqual((({ rows, saved, extras, bulkFrom }) => [rows, saved, extras, bulkFrom])(await cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4], ['SS Polo', 9, 8, 7, 9, 8]]), '1', as('IE'))), [2, 0, 3, 12000]);
+    await cm.excel(file([['SS T-shirt', 10, 4, 3, 5, 4], ['SS Polo', 9, 8, 7, 9, 8]]), undefined, as('IE'));
+    await bulletins.save(id, bulletin({ smv: 8, garment: 'SS V Nk Tee' }), as('IE')); await db.costSheet.create({ data: { entityType: 'STYLE', entityId: id, data: { cm: '2.4' } } });
+    const a = await mineOf('IE'); assert.deepEqual([a.chart.garment, a.chart.bulk, a.chart.cm, a.costCm, a.paidSmv, a.used], ['SS T-shirt', true, 3.2, 2.4, 6, null]);
+    const hidden = await mineOf('SEWING'); assert.deepEqual([hidden.smv, hidden.chart, hidden.costCm], [8, null, null]);
+    await refused(cm.choose(id, { garment: 'Hat' }, as('IE')), /not in the CM chart/); await cm.choose(id, { wear: 'CHILD', extras: [{ name: 'LS', cm: 0.4 }] }, as('IE')); const b = await mineOf('MERCH_BULK'); assert.deepEqual([b.chart.cm, b.chart.chosen, b.paidSmv], [2.8, true, 6.67]);
+    await cm.choose(id, {}, as('IE')); assert.equal((await mineOf('IE')).chart.chosen, false);
+  } finally { await db.costSheet.deleteMany({ where: { entityId: id } }); await db.ieBulletinDoc.deleteMany({ where: { jobNo: `C${tag}` } }); await db.order.delete({ where: { id: one.id } }); await db.costRateSet.deleteMany({ where: { id: { startsWith: 'CM_CH' } } }); if (before.length) await db.costRateSet.createMany({ data: before.filter((r) => r.id.startsWith('CM_CH')) }); }
+});
+test('the minutes of the line stand beside the SMV of the bulletin', { skip }, async () => {
+  const { days } = floor, own = (await days.call(floor, d1, d1)).out.filter((s) => s.styleId === style.id && s.available), cm = new IeCmController(db);
+  const minutes = own.reduce((a, s) => a + s.available, 0) / own.reduce((a, s) => a + s.output, 0); assert.ok(minutes > 0);
+  cm.span = () => [d1, d1]; const j = (await cm.compare(as('IE'))).jobs.find((x) => x.styleId === style.id); assert.equal(j.used, minutes); assert.equal(Math.round(j.actualSmv * 1e6), Math.round((minutes * j.planned / 100) * 1e6));
 });

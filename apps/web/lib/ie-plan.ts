@@ -44,15 +44,22 @@ export function machinePlan(rows: LineJob[], stock: PlanData['stock'], factories
   return { weeks: [...weeks].sort(), types: types.sort((a, b) => Number(!a.key) - Number(!b.key) || b.short - a.short || b.most - a.most) };
 }
 
-export type SkillRow = { id: string; job: LineJob; kind: Kind; need: number; /** null: nobody of the line is in the skill matrix */ have: number | null; short: number; people: string[]; operations: { operation: string; code: string; people: number; known: string[] }[] };
+export type SkillRow = { id: string; job: LineJob; kind: Kind; need: number; /** null: nobody of the line is in the skill matrix */ have: number | null; short: number; people: string[]; operations: { operation: string; code: string; people: number; known: string[]; /** who should sit there; each person of the line only once in a job */ best: { who: string; level: number; /** knows this operation, not only the machine */ exact: boolean }[] }[] };
 const GOOD = 3, plain = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Seats of a job filled from the skill matrix: first who knows the operation (operations that few people know come first, the highest level wins), then who knows the machine. */
+export function seats(operations: PlanJob['operations'], line: PlanData['skills']) {
+  const best = operations.map((): { who: string; level: number; exact: boolean }[] => []), taken = new Set<string>(), able = line.filter((s) => s.level >= GOOD).sort((a, b) => b.level - a.level || a.who.localeCompare(b.who));
+  const knows = operations.map((o) => able.filter((s) => s.key === o.key && plain(s.operation) === plain(o.operation))), order = operations.map((_, i) => i).sort((a, b) => new Set(knows[a].map((s) => s.person)).size - new Set(knows[b].map((s) => s.person)).size);
+  for (const exact of [true, false]) for (const i of order) for (const s of exact ? knows[i] : able.filter((x) => x.key === operations[i].key)) { if (best[i].length >= Math.max(1, Math.round(operations[i].people))) break; if (!taken.has(s.person)) { taken.add(s.person); best[i].push({ who: s.who, level: s.level, exact }); } }
+  return best;
+}
 /** Operators that a job needs on each machine, against the people of its line who work alone on that machine (level 3 and up). */
 export function skillPlan(rows: LineJob[], skills: PlanData['skills']): SkillRow[] {
   return rows.filter((r) => r.operations.length).flatMap((job) => {
-    const line = skills.filter((s) => s.line === job.line && (!s.factory || s.factory === job.factory) && !!job.line), kinds = new Map(job.operations.map((o) => [o.key, { key: o.key, name: o.name }]));
+    const line = skills.filter((s) => s.line === job.line && (!s.factory || s.factory === job.factory) && !!job.line), best = seats(job.operations, line), kinds = new Map(job.operations.map((o) => [o.key, { key: o.key, name: o.name }]));
     return [...kinds.values()].map((kind) => {
       const mine = job.operations.filter((o) => o.key === kind.key), need = Math.ceil(mine.reduce((a, o) => a + o.people, 0)), able = line.filter((s) => s.key === kind.key && s.level >= GOOD), people = [...new Map(able.map((s) => [s.person, s.who])).values()].sort();
-      return { id: `${job.id}|${kind.key}`, job, kind, need, have: line.length ? people.length : null, short: line.length ? Math.max(0, need - people.length) : 0, people, operations: mine.map((o) => ({ operation: o.operation, code: o.code, people: o.people, known: [...new Set(able.filter((s) => plain(s.operation) === plain(o.operation)).map((s) => s.who))] })) };
+      return { id: `${job.id}|${kind.key}`, job, kind, need, have: line.length ? people.length : null, short: line.length ? Math.max(0, need - people.length) : 0, people, operations: mine.map((o) => ({ operation: o.operation, code: o.code, people: o.people, known: [...new Set(able.filter((s) => plain(s.operation) === plain(o.operation)).map((s) => s.who))], best: best[job.operations.indexOf(o)] })) };
     });
   });
 }

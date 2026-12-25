@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gapDays, lineJobs, machinePlan, PlanJob, skillPlan } from './ie-plan';
+import { gapDays, lineJobs, machinePlan, PlanJob, seats, skillPlan } from './ie-plan';
 
 const OL = { key: 'overlock', name: 'Overlock' }, job = (x: Partial<PlanJob>): PlanJob => ({ styleId: 'a', jobNo: '91001', buyer: 'A', styleNo: 'S', item: null, merchandiser: null, qty: 1000, ccd: '2027-02-20', lines: [{ line: 'A1', floor: 'F1', factory: 'NFL', pct: 100 }], start: '2027-02-01', finish: '2027-02-03', days: [['2027-02-01', 400], ['2027-02-02', 400], ['2027-02-03', 200]], smv: 5, released: true, manpower: 30, perHour: 50, hours: 8, efficiency: 60, dailyTarget: 400, changeover: 60, machineQty: 20, machines: [{ ...OL, qty: 8 }], untyped: 0, operations: [], operationsOf: null, ...x });
 
@@ -17,4 +17,8 @@ test('skilled people of the line cover the operators that the bulletin asks', ()
   const op = { ...OL, code: '1.1', operation: 'Shoulder join', people: 2 }, s = (person: string, level: number, line = 'A1') => ({ ...OL, factory: 'NFL', person, who: person, line, operation: 'shoulder  join', level });
   const [r, ...more] = skillPlan(lineJobs([job({ operations: [op, { ...op, operation: 'Side seam', people: 1 }] })]), [s('Rina', 4), s('Rina', 3), s('Mita', 2), s('Asha', 5, 'A2')]); assert.equal(more.length, 0);
   assert.deepEqual([r.need, r.have, r.short, r.operations.map((o) => o.known)], [3, 1, 2, [['Rina'], []]]); assert.deepEqual(skillPlan(lineJobs([job({ operations: [op] })]), []).map((x) => [x.have, x.short]), [[null, 0]]);
+});
+test('each seat gets the best person once, first where few know the operation', () => {
+  const op = (operation: string, people = 1) => ({ ...OL, code: '', operation, people }), s = (person: string, operation: string, level: number) => ({ ...OL, factory: 'NFL', person, who: person, line: 'A1', operation, level }), names = (x: ReturnType<typeof seats>) => x.map((l) => l.map((b) => `${b.who}${b.exact ? '' : '*'}`));
+  assert.deepEqual(names(seats([op('Join', 2), op('Tape')], [s('Rina', 'Join', 5), s('Rina', 'Tape', 3), s('Mita', 'Join', 4), s('Asha', 'Hem', 5), s('Lima', 'Join', 2)])), [['Mita', 'Asha*'], ['Rina']]);
 });

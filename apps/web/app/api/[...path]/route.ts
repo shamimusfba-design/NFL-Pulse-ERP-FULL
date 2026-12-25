@@ -43,6 +43,7 @@ const NEST_PREFIXES = [
   'ie-bulletins',
   'ie-smv-bank',
   'ie-plan',
+  'ie-cm',
   'yarn',
   'knitting',
   'dyeing',

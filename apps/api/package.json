@@ -62,7 +62,7 @@
     "test:tasks:db": "TASKS_DB_TEST=1 tsx --test src/tasks/tasks.db.spec.ts",
     "test:settings:db": "SETTINGS_DB_TEST=1 tsx --test src/settings/settings.db.spec.ts",
     "test:hr:db": "HR_DB_TEST=1 tsx --test src/hr/hr.db.spec.ts",
-    "test:ie": "tsx --test src/ie/floor.rules.spec.ts src/ie/excel.rules.spec.ts src/ie/bulletin.sheet.spec.ts src/ie/library.rules.spec.ts",
+    "test:ie": "tsx --test src/ie/floor.rules.spec.ts src/ie/excel.rules.spec.ts src/ie/bulletin.sheet.spec.ts src/ie/library.rules.spec.ts src/ie/cm.rules.spec.ts",
     "test:ie:db": "IE_DB_TEST=1 tsx --test src/ie/ie.db.spec.ts",
     "test:management": "tsx --test src/management/entry.rules.spec.ts src/management/management.rules.spec.ts src/management/sewing.rules.spec.ts src/management/execution.rules.spec.ts",
     "test:stores:db": "STORES_DB_TEST=1 tsx --test src/stores/stores.db.spec.ts"
