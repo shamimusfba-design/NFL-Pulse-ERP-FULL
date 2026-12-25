@@ -13,6 +13,11 @@ const DAY = /^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
 const UNITS = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
 const QTY = { maxDecimalPlaces: 4 };
 
+class OpeningLotDto {
+  @IsOptional() @Matches(DAY) @MinLength(10) day?: string;
+  @IsNumber(QTY) @Min(0.01) @Max(1e10) qty!: number;
+  @IsOptional() @IsString() @MaxLength(120) ref?: string;
+}
 class ItemDto {
   @IsString() @MinLength(1) @MaxLength(80) id!: string;
   @IsString() @MinLength(1) @MaxLength(300) itemName!: string;
@@ -40,6 +45,7 @@ class ItemDto {
   @IsOptional() @IsIn(['RECEIVED', 'CORRECTED']) stockEntry?: string;
   @IsOptional() @IsNumber(QTY) @Min(0) @Max(1e10) leftoverQty?: number;
   @IsOptional() @IsString() @MaxLength(40) checklistLineId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => OpeningLotDto) openingLots?: OpeningLotDto[];
 }
 class JobDto {
   @IsString() @MinLength(1) @MaxLength(80) id!: string;
@@ -310,7 +316,7 @@ export class TrimsController {
     await tx.trimsItem.deleteMany({ where: { jobId: { in: dto.jobs.filter((j) => old.has(j.id)).map((j) => j.id) } } });
     // The link to the merchandiser's list is the server's own; a screen can bring it back only after a restore.
     const links = new Map([...old.values()].flatMap((j) => j.items.map((i) => [`${j.id}|${i.id}`, i.checklistLineId] as const)));
-    const items = dto.jobs.flatMap((j) => j.items.map((it, sortNo) => ({ ...it, leftoverQty: it.leftoverQty ?? 0, checklistLineId: links.get(`${j.id}|${it.id}`) ?? it.checklistLineId ?? null, jobId: j.id, sortNo, lastUpdated: day(it.lastUpdated) })));
+    const items = dto.jobs.flatMap((j) => j.items.map((it, sortNo) => ({ ...it, leftoverQty: it.leftoverQty ?? 0, openingLots: it.openingLots?.length ? toJson(it.openingLots) : undefined, checklistLineId: links.get(`${j.id}|${it.id}`) ?? it.checklistLineId ?? null, jobId: j.id, sortNo, lastUpdated: day(it.lastUpdated) })));
     for (const part of chunks(items)) await tx.trimsItem.createMany({ data: part });
 
     for (const [i, r] of dto.racks.entries()) {

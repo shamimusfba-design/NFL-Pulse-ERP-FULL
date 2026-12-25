@@ -33,6 +33,15 @@ export type PresentJobStatus =
   | 'Inspection Fail'
   | 'Reused';
 
+/** One arrival of goods that came with the workbook. */
+export interface OpeningLot {
+  /** YYYY-MM-DD; left out when nobody knows it. */
+  day?: string;
+  qty: number;
+  /** Challan. */
+  ref?: string;
+}
+
 export interface ParsedTrimsItem {
   id: string;
   /** Full line name shown everywhere: item, colour and size. Build it with composeItemName(). */
@@ -67,6 +76,8 @@ export interface ParsedTrimsItem {
   leftoverQty?: number;
   /** The line of the merchandiser's trims list this item came from. Set by the server. */
   checklistLineId?: string;
+  /** How the stock of the workbook arrived, oldest first. Left out, it is one lot without a date. */
+  openingLots?: OpeningLot[];
 }
 
 export interface ParsedTrimsChecklistRecord {
@@ -163,6 +174,14 @@ export function composeItemName(base: string, colour = '', size = ''): string {
 function receiveDay(...cells: string[]): string {
   const today = new Date().toISOString().slice(0, 10);
   return cells.map(parseFlexibleDate).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() ?? '';
+}
+
+/**
+ * The date beside a line says when the goods came. A received cell that adds numbers up, such as =2754+600, may be two
+ * arrivals or two colours: it stays one lot without a date, and the store splits it in the item panel.
+ */
+export function lotsOfCell(received: string, qty: number, day: string): OpeningLot[] | undefined {
+  return day && qty > 0 && !/\d\s*\+\s*\d/.test(received) ? [{ day, qty }] : undefined;
 }
 
 function excelSerialToIso(serial: number): string {
@@ -527,7 +546,8 @@ function parseFlatTableSheet(
 function parseVerticalFormSheet(
   matrix: unknown[][],
   sheetName: string,
-  jobSeedStart: number
+  jobSeedStart: number,
+  formulaAt: (row: number, col: number) => string
 ): { jobs: ParsedTrimsChecklistRecord[]; skippedBlankJobRows: number; inferredItemRows: number } {
   const jobs: ParsedTrimsChecklistRecord[] = [];
   let current: (ParsedTrimsChecklistRecord & { supplier: string; updateDate: string }) | null = null;
@@ -668,6 +688,7 @@ function parseVerticalFormSheet(
       const itemName = composeItemName(resolvedBase, colour, size);
       const note = [/^ok$/i.test(remarks) || receiveDay(remarks) || /^\d+([./-]\d+){0,2}$/.test(remarks) ? '' : remarks, challanQty > 0 && challanQty !== recvQty ? `Challan: ${challanQty}` : ''].filter(Boolean).join(' | ');
 
+      const cameOn = receiveDay(remarks, row[10] || '');
       current.items.push({
         id: '',
         itemName,
@@ -691,7 +712,8 @@ function parseVerticalFormSheet(
         qualityStatus: 'PASS',
         failRemarks: note || undefined,
         supplierName: current.supplier,
-        lastUpdated: receiveDay(remarks, row[10] || '') || current.updateDate || undefined,
+        lastUpdated: cameOn || current.updateDate || undefined,
+        openingLots: lotsOfCell(formulaAt(r, 7), recvQty, cameOn),
       });
     }
   }
@@ -739,7 +761,9 @@ export function parseTrimsWorkbook(wb: XLSX.WorkBook, utils: typeof XLSX.utils):
       (row) => Array.isArray(row) && row.some((c) => /northern fashions/i.test(cleanCellText(c)) || /^s\/l\b/i.test(cleanCellText(c)))
     );
     if (looksVertical) {
-      const parsed = parseVerticalFormSheet(matrix, sheetName, jobSeed);
+      const from = utils.decode_range(ws['!ref']!).s;
+      const formulaAt = (r: number, c: number) => String((ws[utils.encode_cell({ r: from.r + r, c: from.c + c })] as XLSX.CellObject | undefined)?.f ?? '');
+      const parsed = parseVerticalFormSheet(matrix, sheetName, jobSeed, formulaAt);
       const itemCount = parsed.jobs.reduce((s, j) => s + j.items.length, 0);
       jobSeed += parsed.jobs.length;
       allJobs.push(...parsed.jobs);

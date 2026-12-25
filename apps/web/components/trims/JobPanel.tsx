@@ -1,9 +1,10 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Pencil, Printer } from 'lucide-react';
 import { Alert, Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { lotsByItem } from '../../lib/trims-lots';
 import { CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem, onPrint, onBinCards }: Props) {
+  const lots = useMemo(() => lotsByItem([job], data.movements), [job, data.movements]);
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
   const waiting = job.checklistStatus !== 'ACCEPTED';
@@ -40,6 +42,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
     if (await update((d) => ({ ...d, jobs: d.jobs.filter((j) => j.id !== job.id) }))) { notify(`Job ${job.jobNo} deleted`); onClose(); }
   };
 
+  const lotCount = (it: TrimsItem) => lots.get(`${job.id}|${it.id}`)?.length ?? 0;
   return (
     <SidePanel
       wide
@@ -86,7 +89,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
           <tbody>
             {job.items.map((it) => (
               <tr key={it.id}>
-                <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{it.itemName}</button></td>
+                <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{it.itemName}</button>{lotCount(it) > 1 && <small>{lotCount(it)} lots</small>}</td>
                 <td>{it.unit}</td>
                 <td>{it.totalOrderQty > 0 ? fmtNum(it.totalOrderQty) : <Badge tone="mid">Missing</Badge>}</td>
                 <td>{fmtNum(it.receivedQty)}</td>

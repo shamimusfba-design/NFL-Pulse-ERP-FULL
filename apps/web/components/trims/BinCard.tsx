@@ -2,7 +2,7 @@
 import React from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { inStockQty, itemPlace, personName, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
-import { OPENING, lastUpdate, ledgerOf, movesOf, type LedgerLine } from '../../lib/trims-lots';
+import { OPENING, lastUpdate, ledgerOf, lotName, lotsOf, movesOf, type LedgerLine } from '../../lib/trims-lots';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView, type Paper } from '../print/PrintView';
 import { moveLabel } from './HistoryView';
 
@@ -20,6 +20,7 @@ const placeOf = (it: TrimsItem) => (it.locationConfirmed ? itemPlace(it) : '');
 function Card({ job, item, data, paper }: { job: TrimsJob; item: TrimsItem; data: StoreData; paper: Paper }) {
   const moves = movesOf(data.movements, job, item);
   const all = ledgerOf(item, moves);
+  const lots = lotsOf(item, moves), lotOf = new Map(lots.length > 1 ? lots.map((l) => [l.id, ` · ${lotName(l.no)}`]) : []);
   const lines = paper.sticker ? all.slice(all.length - Math.min(all.length, LAST[paper.key])) : all;
   const stock = `${showQty(inStockQty(item))} ${item.unit}`;
   const small = paper.key === 'S75' || paper.key === 'S50';
@@ -42,7 +43,7 @@ function Card({ job, item, data, paper }: { job: TrimsJob; item: TrimsItem; data
         <tbody>
           {lines.map((l) => (
             <tr key={l.id}>
-              <td className="nw">{l.day && fmtDate(l.day)}</td><td>{label(l)}{l.party && ` · ${l.party}`}</td>{!small && <td className="wrap">{l.ref}</td>}
+              <td className="nw">{l.day && fmtDate(l.day)}</td><td>{label(l)}{lotOf.get(l.id)}{l.party && ` · ${l.party}`}</td>{!small && <td className="wrap">{l.ref}</td>}
               <td className="n">{l.inQty > 0 && showQty(l.inQty)}</td><td className="n">{l.outQty > 0 && showQty(l.outQty)}</td><td className="n">{showQty(l.balance)}</td>{!paper.sticker && <td className="wrap">{l.note}</td>}
             </tr>
           ))}

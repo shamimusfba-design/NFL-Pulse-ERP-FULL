@@ -5,10 +5,10 @@ import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { roundQty } from '../../lib/trims-workbook-parser';
 import { applyIssue, applyLineReturn, cancelGatePass, deliverAll, deliveredBefore, inHouseState, inStockQty, issuableQty, jobOfPass, undoDelivery, type GatePass, type Movement, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
-import { OPENING, lotsOf, movesOf, oldestFirst, type Lot } from '../../lib/trims-lots';
+import { lotsOf, movesOf, oldestFirst, type Typed } from '../../lib/trims-lots';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/PrintView';
 import { showQty } from './BinCard';
-import { moveLabel } from './HistoryView';
+import LotTable from './LotTable';
 import { BackButton, Facts, InHouseBadge, Place, QcBadge, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
 
 export default function IssueView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
@@ -95,7 +95,7 @@ export default function IssueView({ data, jobs, shows, today, update, canWrite, 
 }
 
 /** The gate pass (challan) that goes with the goods; the print window opens at once. */
-function GatePassPrint({ pass, onClose }: { pass: GatePass; onClose: () => void }) {
+export function GatePassPrint({ pass, onClose }: { pass: GatePass; onClose: () => void }) {
   return (
     <PrintView title="Gate pass" papers={[PAPERS.A4]} remember="gate-pass" now onClose={onClose}>
       {() => (
@@ -112,21 +112,20 @@ function GatePassPrint({ pass, onClose }: { pass: GatePass; onClose: () => void 
   );
 }
 
-type LotQtys = Record<string, Record<string, string>>;
 const numberOf = (v?: string) => Number(v || 0);
-const lotName = (l: Lot) => (l.type === OPENING ? 'From Excel' : moveLabel({ type: l.type, qty: l.received }).label);
 
 function IssueForm({ job, movements, lines, update, notify, openJob, printBin, onIssued, onDeliverAll, onBack }: { job: TrimsJob; movements: Movement[]; lines: string[]; onBack: () => void; onIssued: (g: GatePass) => void; onDeliverAll?: () => Promise<void> } & Pick<ViewProps, 'update' | 'notify' | 'openJob' | 'printBin'>) {
   /** What is typed for each receipt of each item. The item's own quantity is their sum. */
-  const [byLot, setByLot] = useState<LotQtys>({});
+  const [byLot, setByLot] = useState<Record<string, Typed>>({});
   /** A quantity typed for the item that is more than its receipts hold. */
   const [tooMuch, setTooMuch] = useState<Record<string, string>>({});
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const [line, setLine] = useState(job.sewingLine);
   const [by, setBy] = useState('');
   const [saving, setSaving] = useState(false);
   const stock = useMemo(() => job.items.filter((it) => inStockQty(it) > 0), [job]);
   const lots = useMemo(() => new Map(stock.map((it) => [it.id, lotsOf(it, movesOf(movements, job, it)).filter((l) => l.left > 0)])), [stock, movements, job]);
+  // Goods that came more than once show their lots at once.
+  const [open, setOpen] = useState<Set<string>>(() => new Set([...lots].filter(([, list]) => list.length > 1).map(([id]) => id)));
   const total = (id: string) => roundQty(Object.values(byLot[id] ?? {}).reduce((n, v) => n + (Number(v) || 0), 0));
   const shown = (id: string) => tooMuch[id] ?? (Object.values(byLot[id] ?? {}).some((v) => v !== '') ? String(total(id)) : '');
   const isBad = (it: TrimsItem) => tooMuch[it.id] !== undefined || lots.get(it.id)!.some((l) => { const q = numberOf(byLot[it.id]?.[l.id]); return !(q >= 0) || q > l.left; }) || total(it.id) > issuableQty(it);
@@ -140,9 +139,9 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
     setTooMuch((was) => { const { [it.id]: _gone, ...rest } = was; return typing && !fits ? { ...rest, [it.id]: text } : rest; });
     setByLot((was) => ({ ...was, [it.id]: text === '' || !fits ? {} : Object.fromEntries(oldestFirst(lots.get(it.id)!, qty).map((p) => [p.lotId, String(p.qty)])) }));
   };
-  const setLot = (id: string, lotId: string, text: string) => {
+  const setLots = (id: string, typed: Typed) => {
     setTooMuch(({ [id]: _gone, ...rest }) => rest);
-    setByLot((was) => ({ ...was, [id]: { ...was[id], [lotId]: text } }));
+    setByLot((was) => ({ ...was, [id]: typed }));
   };
 
   const issue = async (print: boolean) => {
@@ -184,7 +183,7 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
               return (
                 <React.Fragment key={it.id}>
                   <tr className={total(it.id) > 0 ? 'is-entered' : ''}>
-                    <td><button type="button" className="ts-unfold" aria-expanded={isOpen} onClick={() => toggle(it.id)}>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<span>{it.itemName}</span>{list.length > 1 && <b>{list.length} receipts</b>}</button></td>
+                    <td><button type="button" className="ts-unfold" aria-expanded={isOpen} onClick={() => toggle(it.id)}>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<span>{it.itemName}</span>{list.length > 1 && <b>{list.length} lots</b>}</button></td>
                     <td>{it.unit}</td>
                     <td>{showQty(it.deliveredQty)}</td><td className="is-done">{showQty(inStockQty(it))}</td>
                     <td><input type="number" min={0} max={issuableQty(it)} step="any" inputMode="decimal" className={`is-qty ${isBad(it) ? 'is-missing' : ''}`} aria-label={`Issue ${it.itemName}`} disabled={blocked} value={shown(it.id)} onChange={(e) => setItem(it, e.target.value)} /></td>
@@ -194,21 +193,7 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
                   </tr>
                   {isOpen && (
                     <tr className="ts-lots"><td colSpan={8}>
-                      <table data-no-export="true">
-                        <thead><tr><th>Received on</th><th>Challan</th><th>Received</th><th>Left</th><th>Issue now</th></tr></thead>
-                        <tbody>
-                          {list.map((l, i) => {
-                            const older = list.slice(0, i).some((o) => numberOf(byLot[it.id]?.[o.id]) < o.left) && numberOf(byLot[it.id]?.[l.id]) > 0;
-                            return (
-                              <tr key={l.id}>
-                                <td>{l.day ? <strong>{fmtDate(l.day)}</strong> : <span title="The Excel sheet does not say when these goods came">No date</span>}{l.type !== 'RECEIVE' && <small>{lotName(l)}</small>}</td>
-                                <td>{l.ref}</td><td>{showQty(l.received)}</td><td className="is-done">{showQty(l.left)}</td>
-                                <td><input type="number" min={0} max={l.left} step="any" inputMode="decimal" className={`is-qty ${numberOf(byLot[it.id]?.[l.id]) > l.left ? 'is-missing' : ''}`} aria-label={`Issue ${it.itemName}, receipt ${i + 1}`} disabled={blocked} value={byLot[it.id]?.[l.id] ?? ''} onChange={(e) => setLot(it.id, l.id, e.target.value)} />{older && <Badge tone="mid">Older stock left</Badge>}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                      <LotTable name={it.itemName} lots={list} typed={byLot[it.id]} disabled={blocked} onType={(typed) => setLots(it.id, typed)} />
                     </td></tr>
                   )}
                 </React.Fragment>
@@ -219,7 +204,7 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
         {stock.length === 0 && <p className="ts-none">No stock for this job</p>}
       </div>
       <div className="ts-actions">
-        <span className={bad.length ? 'is-balance' : ''}>{bad.length ? 'Quantity is more than the stock' : `${count} items entered`}</span>
+        <span className={bad.length ? 'is-balance' : ''}>{bad.length ? 'Quantity is more than the stock' : `${count} ${count === 1 ? 'item' : 'items'} entered`}</span>
         <span className="spacer" />
         {onDeliverAll && <Button disabled={count > 0 || saving || !stock.some((it) => issuableQty(it) > 0)} title="These goods had already left: no gate pass" onClick={onDeliverAll}>Delivery all</Button>}
         <Button disabled={!count || bad.length > 0 || saving} onClick={() => issue(false)}>Issue</Button>

@@ -378,6 +378,7 @@ export function DataGrid<T>({
 
   const foldRow = (k: string, inside: T[]) => (
     <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
+      {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
       {visibleCols.map((c, i) => (
         <td
           key={c.key}

@@ -3,10 +3,12 @@ import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
-import { applyReceive, countStock, inStockQty, isSuggested, itemPlace, returnToSupplier, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
-import { movesOf } from '../../lib/trims-lots';
-import type { QualityStatus } from '../../lib/trims-workbook-parser';
+import { applyIssue, applyReceive, countStock, inStockQty, isSuggested, issuableQty, itemPlace, returnToSupplier, setOpeningLots, type GatePass, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { OPENING, lotsOf, movesOf, type Typed } from '../../lib/trims-lots';
+import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { moveLabel } from './HistoryView';
+import { GatePassPrint } from './IssueView';
+import LotTable, { OpeningLotsForm } from './LotTable';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
 export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
@@ -18,14 +20,34 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
   const [count, setCount] = useState('');
   const [countNote, setCountNote] = useState('');
   const moves = movesOf(data.movements, job, item);
+  const lots = lotsOf(item, moves), fromExcel = lots.filter((l) => l.type === OPENING);
+  const [typed, setTyped] = useState<Typed>({});
+  const [line, setLine] = useState(job.sewingLine);
+  const [by, setBy] = useState('');
+  const [dating, setDating] = useState(false);
+  const [pass, setPass] = useState<GatePass | null>(null);
+  const plan = lots.map((l) => ({ lotId: l.id, qty: Number(typed[l.id] || 0), left: l.left }));
+  const issuing = roundQty(plan.reduce((n, p) => n + p.qty, 0));
+  const canIssue = canWrite && issuableQty(item) > 0;
+  const canSend = issuing > 0 && plan.every((p) => p.qty >= 0 && p.qty <= p.left);
 
-  const change = (fn: (j: TrimsJob) => { job: TrimsJob; movements: Movement[] }, message: string, done?: () => void) =>
+  const change = (fn: (j: TrimsJob) => { job: TrimsJob; movements: Movement[] }, message: string, done?: () => void, gatePass?: () => GatePass | null) =>
     update((d) => {
       const current = d.jobs.find((j) => j.id === job.id);
       if (!current) return d;
       const r = fn(current);
-      return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements] };
+      const made = gatePass?.();
+      return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), movements: [...r.movements, ...d.movements], ...(made ? { gatePasses: [made, ...d.gatePasses] } : {}) };
     }).then((ok) => { if (ok) { notify(message); done?.(); } });
+
+  const issue = (print: boolean) => {
+    let made: GatePass | null = null;
+    change((j) => {
+      const r = applyIssue(j, { [item.id]: issuing }, { line: line.trim(), receivedBy: by.trim() }, { [item.id]: plan });
+      made = r.pass;
+      return r;
+    }, `${fmtNum(issuing, Number.isInteger(issuing) ? 0 : 2)} ${item.unit} issued`, () => { setTyped({}); if (print) setPass(made); }, () => made);
+  };
 
   // Only a confirmed place is filled in: a suggestion must be chosen by a person to become real.
   const placeChanged = rackNo !== (item.locationConfirmed ? item.rackNo : '') || shelfNo !== (item.locationConfirmed ? item.shelfNo : '');
@@ -43,6 +65,18 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
         ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
         ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
       ]} />
+      {lots.length > 0 && <>
+        <div className="ts-panel-head"><h3>Lots</h3>{canWrite && fromExcel.length > 0 && !dating && <Button size="sm" onClick={() => setDating(true)}>Dates</Button>}</div>
+        {dating
+          ? <OpeningLotsForm lots={fromExcel} today={today} onCancel={() => setDating(false)} onSave={(next) => change((j) => setOpeningLots(j, item.id, next), 'Lots saved', () => setDating(false))} />
+          : <div className="ts-scroll ts-lots-box"><LotTable name={item.itemName} lots={lots} typed={typed} onType={canIssue ? setTyped : undefined} /></div>}
+        {canIssue && !dating && <div className="ts-inline ts-wrap">
+          <input type="text" value={line} onChange={(e) => setLine(e.target.value)} placeholder="Line" aria-label="Line" />
+          <input type="text" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Received by" aria-label="Received by" />
+          <Button size="sm" disabled={!canSend} onClick={() => issue(false)}>Issue</Button>
+          <Button size="sm" variant="primary" disabled={!canSend} onClick={() => issue(true)}><Printer size={14} />Issue and print</Button>
+        </div>}
+      </>}
       {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.qualityStatus === 'FAIL' && item.failRemarks]]} />}
       {canWrite && <>
       <div className="ts-field"><span>Rack / shelf{isSuggested(item) && ` (suggested ${itemPlace(item)})`}</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
@@ -62,6 +96,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       <ul className="ts-moves">
         {moves.map((m) => <li key={m.id}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
       </ul>
+      {pass && <GatePassPrint pass={pass} onClose={() => setPass(null)} />}
     </SidePanel>
   );
 }
