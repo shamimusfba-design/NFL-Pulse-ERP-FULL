@@ -31,12 +31,12 @@ If installing the project for the first time, see `START_HERE.md`. If replacing 
 
 Password for all development users: `ChangeMe123!`
 
-- Admin: `admin@nfl.local`
-- Central Planning: `planning@nfl.local`
-- IE: `ie@nfl.local`
-- CAD: `cad@nfl.local`
-- Quality: `quality@nfl.local`
-- Bulk Merchandising: `merch@nfl.local`
+- Admin: `admin@nflbd.com`
+- Central Planning: `planning@nflbd.com`
+- IE: `ie@nflbd.com`
+- CAD: `cad@nflbd.com`
+- Quality: `quality@nflbd.com`
+- Bulk Merchandising: `merch@nflbd.com`
 
 Additional section users are seeded; see `APPLY_FULL_CONSOLIDATED.md`.
 

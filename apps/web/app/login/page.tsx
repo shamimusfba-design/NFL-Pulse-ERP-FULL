@@ -60,7 +60,7 @@ export default function LoginPage() {
     try {
       const savedEmail = localStorage.getItem('nfl_saved_login_email');
       if (savedEmail) {
-        setEmail(savedEmail);
+        setEmail(savedEmail.replace(/@nfl\.local$/i, '@nflbd.com')); // the logins' domain until December 2026
         setRememberMe(true);
         passwordField.current?.focus();
       }
@@ -91,8 +91,8 @@ export default function LoginPage() {
     }
 
     try {
-      // The department logins of the ERP (…@nfl.local) are not known to NFL Live.
-      const nflLive = /@nfl\.local$/i.test(email.trim()) ? Promise.resolve(null) : signInNflLive(email, password);
+      // The ERP's own logins (…@nflbd.com) are not known to NFL Live, which knows people by their employee ID.
+      const nflLive = /@nflbd\.com$/i.test(email.trim()) ? Promise.resolve(null) : signInNflLive(email, password);
       if (isEmployeeId(email)) {
         const answer = await nflLive;
         if (!answer || 'refused' in answer) {
