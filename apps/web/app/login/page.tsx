@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from 'lucide-react';
 import React, { FormEvent, useEffect, useState } from 'react';
 import { COMPANY } from '../../components/PagePath';
 import { Alert, Button } from '../../components/ui';
+import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
 import './login.css';
 
@@ -31,7 +32,7 @@ export default function LoginPage() {
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Enter your email and password');
+      setError('Enter your email or employee ID, and the password');
       return;
     }
 
@@ -49,6 +50,17 @@ export default function LoginPage() {
     }
 
     try {
+      // The department logins of the ERP (…@nfl.local) are not known to NFL Live.
+      const nflLive = /@nfl\.local$/i.test(email.trim()) ? Promise.resolve(null) : signInNflLive(email, password);
+      if (isEmployeeId(email)) {
+        const answer = await nflLive;
+        if (!answer || 'refused' in answer) {
+          setLoading(false);
+          setError(answer?.refused || 'NFL Live does not answer, so the employee ID could not be checked. Try again.');
+          return;
+        }
+      }
+
       let data: any = null;
       try {
         const res = await fetch('/api/auth/login', {
@@ -62,7 +74,8 @@ export default function LoginPage() {
           if (res.ok && parsed?.accessToken) {
             data = parsed;
           } else {
-            // The server answered and refused: never open a session.
+            // The server answered and refused: never open a session, in NFL Live neither.
+            void nflLive.then(forgetNflLive);
             setLoading(false);
             setError(parsed?.message || 'Invalid email or password');
             return;
@@ -89,6 +102,7 @@ export default function LoginPage() {
         };
       }
 
+      await nflLive;
       await openWorkspace(data);
     } catch (err: any) {
       setLoading(false);
@@ -130,7 +144,7 @@ export default function LoginPage() {
           <i className="login-mark" aria-hidden />
           <h2>Sign in</h2>
           {error && <p className="login-error" role="alert"><AlertCircle size={16} aria-hidden />{error}</p>}
-          <label>Work email
+          <label>Email or employee ID
             <input id="login-email" className="login-input" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} disabled={loading} />
           </label>
           <label>Password
@@ -140,7 +154,7 @@ export default function LoginPage() {
             </span>
           </label>
           <div className="login-row">
-            <label><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />Remember my email</label>
+            <label><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />Remember me</label>
             <button type="button" className="login-link" onClick={() => setShowForgotModal(true)}>Forgot password?</button>
           </div>
           <Button type="submit" id="btn-login-submit" variant="primary" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</Button>
