@@ -20,7 +20,7 @@ async function tokenOf(handle: Handle) {
 }
 
 /** A new database: users and masters of the seed, then every report of the folder through the ERP's own import. */
-export async function makeReal(root: string, folder: string): Promise<Made> {
+export async function makeReal(root: string, folder: string, shippedTo = ''): Promise<Made> {
   const { db, handle } = await startServer({});
   await migrate(db, migrationsOf(root));
   await db.query(`insert into demo_info values ('real', $1), ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
@@ -37,7 +37,7 @@ export async function makeReal(root: string, folder: string): Promise<Made> {
   // The minutes for cutting and packing join a CM chart that is there already, so a file that is refused gets a second try.
   for (const f of files) try { console.log(await read(f)); } catch { late.push(f); }
   for (const f of late) console.log(await read(f));
-  const result = await api('POST', '/factory-files/apply', { shippedTo: process.env.FACTORY_SHIPPED_TO || '' }); console.log(JSON.stringify(result));
+  const result = await api('POST', '/factory-files/apply', { shippedTo: shippedTo }); console.log(JSON.stringify(result));
   await api('GET', '/tasks/board');
   await db.query(`update "User" set "passwordHash" = '!'`); // the site does not use them
   return pack(db, prisma);

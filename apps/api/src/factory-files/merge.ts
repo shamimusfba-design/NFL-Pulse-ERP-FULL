@@ -54,6 +54,8 @@ function segments(d: Data, today: string) {
   return by;
 }
 
+/** The ship date of a job, the later one when it has an extension or several deliveries. */
+export const lastDate = (j: Job) => [j.ship, j.dates.exFactory].filter(Boolean).sort().pop() || '';
 /** `shippedTo`: jobs with a ship date up to this day have left the factory, whatever the reports still say. */
 export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merged {
   const d: Data = {}, dates: Partial<Record<Kind, string>> = {}, notes: Record<string, number> = {}, note = (k: string, n = 1) => { notes[k] = (notes[k] || 0) + n; };
@@ -134,7 +136,7 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
     if (run && input > sewn && !said) sewn = Math.max(sewn, input - run.wip);
     // The ship date with its extension is over: the job has left. The T&A report empties the figures of a job that is finished, so "Cut Ok" without any pieces means the same.
     // A job that is on a line now, or that the line plan still holds, has not left.
-    const due = [j.ship, j.dates.exFactory].filter(Boolean).sort().pop() || '', busy = !!run || j.plan.some((s) => s.end >= asOf), emptied = /^cut ok/i.test(j.status) && !cutAll && !input && !sewn && due < asOf;
+    const due = lastDate(j), busy = !!run || j.plan.some((s) => s.end >= asOf), emptied = /^cut ok/i.test(j.status) && !cutAll && !input && !sewn && due < asOf;
     let S = known; if (due && S < j.qty * 0.97 && (emptied || due <= shippedTo)) { if (busy) note('dueButOnLine'); else { note('assumedShipped'); if (!sewn && !emptied) note('assumedNotSewn'); sewn = Math.max(sewn, j.qty); S = sewn; note('assumedPieces', S - known); } }
     if (sewn > input) { if (c.length && input) note('inputRaised'); input = sewn; } if (input > cutAll) cutAll = input;
     const colours = j.colours, n = colours.length, row = (i: number, f: string) => (c.length ? sum(c.filter((r) => colourKey(r.colour) === (colourKey(colours[i].colour) || 'x')), (r) => r[f] || 0) : 0), weights = colours.map((x) => x.qty);

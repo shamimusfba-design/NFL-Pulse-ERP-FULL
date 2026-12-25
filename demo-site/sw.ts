@@ -40,6 +40,7 @@ const unseal = (key: CryptoKey, data: Uint8Array) => crypto.subtle.decrypt({ nam
 type Kept = { salt: string; key: CryptoKey } | undefined;
 /** The key of this device. The password itself is not kept. */
 const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.get('key')); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
+const locked = async () => !!DEMO.lock && !(await keptKey());
 /** Empties the store but for the key: a new release does not ask for the password again. */
 const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
 async function unlock(request: Request) {
@@ -177,7 +178,7 @@ async function answer(request: Request): Promise<Response> {
   // NFL Live brings its own data, so its page needs no database either
   if (!server && /^\/(modules\/trims|nfl-live)/.test(request.headers.get('x-demo-page') ?? '')) return withoutServer(path, request);
   if (path === '/api/demo-lock') return unlock(request);
-  if (DEMO.lock && !server && !(await keptKey())) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
+  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
@@ -215,7 +216,7 @@ self.addEventListener('activate', (event: any) => event.waitUntil(tidy().catch((
 self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
   if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
-  if (event.data === 'DEMO_START') event.waitUntil(running().catch(() => undefined));
+  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : running())).catch(() => undefined));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();

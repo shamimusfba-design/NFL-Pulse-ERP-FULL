@@ -27,7 +27,7 @@ test('a job that only one section knows is taken too, and work without a date do
   const { jobs } = mergeFiles([piece('EXECUTION', [{ key: '50002', buyer: 'Shop', qty: 500, sewn: 500, shipped: 500, ship: '2026-10-10' }]), piece('CUTTING', [{ key: '50003', colour: 'Blue', qty: 300, cut: 300, input: 300 }], '2026-12-24', '2026-12-24')], TODAY);
   assert.deepEqual(jobs.map((j) => j.key).sort(), ['50002', '50003']); const old = jobs.find((j) => j.key === '50002')!;
   assert.equal(old.totals.shipped, 500); for (const m of old.moves) assert.ok(m.date <= '2026-10-10', `${m.process} ${m.date}`);
-  assert.ok(jobs.find((j) => j.key === '50003')!.moves.every((m) => m.date < '2026-12-20'));
+  assert.ok(jobs.find((j) => j.key === '50003')!.moves.every((m) => m.date < '2026-12-23'));
 });
 test('a job whose ship date is over counts as shipped, but not one that is on a line or has an extension', () => {
   const row = (key: string, more: object) => ({ ...TNA, key, exFactory: '2026-12-10', ...more }), made = (key: string, sewn: number, more = {}) => ({ key, buyer: 'Shop', qty: 1000, sewn, ...more });

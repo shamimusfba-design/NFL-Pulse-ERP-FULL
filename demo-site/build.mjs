@@ -30,11 +30,11 @@ const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sq
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
 await bundle('sample/make.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA } = process.env, locked = at('data/factory.bin'), about = at('data/factory.json');
+const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA, FACTORY_SHIPPED_TO } = process.env, locked = at('data/factory.bin'), about = at('data/factory.json');
 const lockOf = () => (fs.existsSync(about) ? JSON.parse(fs.readFileSync(about, 'utf8')) : null);
 // FACTORY_FILES: a folder with the factory's own reports. They become data/factory.bin, locked with FACTORY_PASSWORD, and that file goes into the repository.
 if (FACTORY_FILES) {
-  const real = await make.makeReal(root, FACTORY_FILES), { bytes, lock: mine } = await lock(FACTORY_PASSWORD, real.sample, lockOf()?.lock);
+  const real = await make.makeReal(root, FACTORY_FILES, FACTORY_SHIPPED_TO), { bytes, lock: mine } = await lock(FACTORY_PASSWORD, real.sample, lockOf()?.lock);
   fs.mkdirSync(at('data'), { recursive: true }); fs.writeFileSync(locked, bytes); fs.writeFileSync(about, JSON.stringify({ lock: mine, users: real.users }, null, 1));
 }
 // FACTORY_DATA=1: the site gets that locked file. Otherwise made-up data.

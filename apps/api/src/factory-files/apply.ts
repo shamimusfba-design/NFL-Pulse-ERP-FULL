@@ -7,8 +7,10 @@ import { sewingPlaces, Places } from '../production/places';
 import { sheetEfficiency } from '../report-profiles';
 import { SampleScheduleController } from '../samples/schedule.controller';
 import { colourKey, firstJob } from './cells';
-import { Job, Merged, mergeFiles, Segment, workDays } from './merge';
+import { Job, Merged, lastDate, mergeFiles, Segment, workDays } from './merge';
 import { Kind, Piece } from './readers';
+/** An extension moves the closing date too. */
+const closing = (j: Job) => [j.dates.ccd, lastDate(j)].filter(Boolean).sort().pop() || '';
 
 /** Everything the importer writes has an id that starts with this: a new import takes its own rows back and leaves what people typed. */
 export const MARK = 'ff_';
@@ -66,7 +68,7 @@ function ganttOf(j: Job, find: Finder, today: string) {
   const by = new Map<string, { l: (typeof spots)[0]['l']; qty: number; start: string; end: string; machines: number }>();
   for (const { s, l } of spots) { const had = by.get(l.key); if (had) { had.qty += s.qty; if (s.start < had.start) had.start = s.start; if (s.end > had.end) had.end = s.end; had.machines ||= s.machines; } else by.set(l.key, { l, qty: s.qty, start: s.start, end: s.end, machines: s.machines }); }
   const lines = [...by.values()].sort((x, y) => y.qty - x.qty), main = lines[0], all = lines.reduce((a, x) => a + x.qty, 0) || 1, start = lines.map((x) => x.start).sort()[0], end = lines.map((x) => x.end).sort().pop()!, days = workDays(start, end).length;
-  const qty = lines.length > 1 ? Math.round((j.qty * main.qty) / all) : j.qty, perDay = Math.max(1, Math.ceil(qty / days)), machines = main.machines || j.bulletin?.machines || 0, eff = sheetEfficiency(machines), ccd = j.dates.ccd || j.ship, buffer = ccd ? Math.floor((Date.parse(ccd) - Date.parse(end)) / 864e5) : null, sewn = j.totals.sewn >= j.qty * 0.97;
+  const qty = lines.length > 1 ? Math.round((j.qty * main.qty) / all) : j.qty, perDay = Math.max(1, Math.ceil(qty / days)), machines = main.machines || j.bulletin?.machines || 0, eff = sheetEfficiency(machines), ccd = closing(j), buffer = ccd ? Math.floor((Date.parse(ccd) - Date.parse(end)) / 864e5) : null, sewn = j.totals.sewn >= j.qty * 0.97;
   return {
     fromLinePlan: true, status: 'APPROVED', released: true, locked: false, skipSunday: true, planningStatus: sewn ? 'COMPLETED' : j.totals.sewn || start <= today ? 'RUNNING' : 'PLANNED',
     lineId: main.l.ids[0], lineCode: main.l.line, factoryCode: main.l.factory, floorCode: main.l.floor, floorName: main.l.floor, sheetPlace: j.plan.map((s) => s.line).join('+'), lineAssignments: lines.map((x) => x.l.line), startDate: iso(start), finishDate: iso(end), workingHours: 8, overtimeHours: 0, totalHours: 8,
@@ -116,7 +118,7 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
     if (same) styleFix.push({ ...row, styleNo: same.styleNo }); else styles.push(row);
     if (!same || same.id.startsWith(MARK)) { // the colours, sizes and purchase orders that merchandising entered stay as they are
       const seen = new Set<string>(); j.colours.forEach((c, i) => { let name = c.colour || 'All colours'; if (seen.has(name)) name = `${name} (${i + 1})`; seen.add(name); colours.push({ id: `${id('c', j.key)}_${i}`, styleId, color: name, size: 'ALL', qty: c.qty }); });
-      pos.push({ id: id('p', j.key), styleId, poNumber: 'IMPORT-MASTER', referenceType: 'IMPORTED_TNA', totalQty: j.qty, ccd: at(j.dates.ccd || j.ship), shipmentDate: at(j.dates.exFactory || j.ship) });
+      pos.push({ id: id('p', j.key), styleId, poNumber: 'IMPORT-MASTER', referenceType: 'IMPORTED_TNA', totalQty: j.qty, ccd: at(closing(j)), shipmentDate: at(lastDate(j)) });
     }
     if (j.approved && j.totals.shipped < j.qty * 0.95) { const s = stepsOf(j); for (const step of STEPS) steps.push({ id: `${id('m', j.key)}_${step}`, styleId, step, status: s[step] ? 'DONE' : step === 'IE' || step === 'CAD' || step === 'PP_SAMPLE' ? 'READY' : 'WAIT', doneAt: at(s[step]), data: toJson({ factoryFiles: true, ...(step === 'FABRIC_SHEET' && s[step] && (j.fabricReq > 0 || j.totals.cut > 0) && { release: { at: at(j.dates.knitStart || s[step]), by: 'Factory reports', totalFinishKg: j.fabricReq } }) }) }); }
   }
