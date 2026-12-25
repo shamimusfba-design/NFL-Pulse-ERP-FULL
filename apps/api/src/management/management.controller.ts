@@ -7,6 +7,7 @@ import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals, is
 import { requisitionState } from '../yarn-knit/yk.rules';
 import { PlanningController } from '../planning';
 import { sewingFollowUp } from './sewing.rules';
+import { READY } from '../tasks/flow';
 import { readStore } from '../trims/trims.link';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
@@ -141,7 +142,7 @@ export class ManagementController {
       this.jobRows(s.ent || {}, today),
       this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
       this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true } }),
-      this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] } }, _count: true, _min: { createdAt: true } }),
+      this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, AND: [READY] }, _count: true, _min: { createdAt: true } }),
       this.fabricStock(s),
     ]);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
@@ -214,7 +215,7 @@ export class ManagementController {
     const like = { contains: digits, mode: 'insensitive' as const };
     const [totals, checks, tasks, dye, store, knit, reqs, yarnIssues] = await Promise.all([
       Promise.all(styleIds.map((id) => this.totals(id))), this.prisma.qualityCheck.findMany({ where: { styleId: { in: styleIds }, voidedAt: null }, orderBy: { checkDate: 'desc' } }),
-      this.prisma.task.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, OR: [{ orderId: found.id }, { entityType: 'STYLE', entityId: { in: styleIds } }] }, orderBy: { createdAt: 'asc' }, select: { id: true, title: true, module: true, ownerRoleCode: true, createdAt: true, dueAt: true } }),
+      this.prisma.task.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, AND: [READY], OR: [{ orderId: found.id }, { entityType: 'STYLE', entityId: { in: styleIds } }] }, orderBy: { createdAt: 'asc' }, select: { id: true, title: true, module: true, ownerRoleCode: true, createdAt: true, dueAt: true } }),
       this.prisma.dyeingLine.findMany({ where: { jobNo: like }, orderBy: { sourceRow: 'asc' } }), this.prisma.$queryRaw<Array<{ kind: string; i: number; data: any }>>`
         SELECT kind, i, data FROM (SELECT kind, data, (row_number() OVER (PARTITION BY desk, kind ORDER BY "sourceRow") - 1)::int AS i FROM "StoreLine" WHERE (desk = 'GREIGE' AND kind = 'G') OR (desk = 'FINISHED' AND kind = 'F')) x WHERE data->>'j' ILIKE ${`%${digits}%`}`,
       this.prisma.knitLine.findMany({ where: { jobCode: like }, include: { production: { select: { knittedKg: true, deliveredKg: true } } } }), this.prisma.yarnRequisition.findMany({ where: { styleNo: { in: found.styles.map((x) => x.styleNo) } } }), this.prisma.yarnIssue.findMany({ where: { jobCode: like }, select: { jobCode: true, kg: true } }),

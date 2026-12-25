@@ -17,7 +17,7 @@ export const STEP_ROLES: Record<Step, string[]> = {
   PP_SAMPLE: ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   THREAD: ['IE'],
   FABRIC_SHEET: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // approval: PLANNING
-  TNA: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // generate/approve: PLANNING
+  TNA: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // approval: PLANNING
   FILE_HANDOVER: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   PRE_PRODUCTION: ['PLANNING'],
   SIZE_SET: ['SAMPLE'], // ASSUMPTION: technical / size-set team uses the SAMPLE role until a TECHNICAL role exists
@@ -29,39 +29,43 @@ export const PLANNING_ROLES = ['PLANNING'];
 export const MERCH_ROLES = ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 export const MERCH_EDIT_ROLES = ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 
-/** Task owner role created when a step becomes READY (or SENT for the planning side). */
+/** Task owner role created when a step becomes READY. */
 export const STEP_TASK_ROLE: Partial<Record<Step, string>> = {
-  CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'MERCH_BULK', THREAD: 'IE', FABRIC_SHEET: 'MERCH_BULK', TNA: 'PLANNING', FILE_HANDOVER: 'MERCH_BULK',
+  CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'MERCH_BULK', THREAD: 'IE', FABRIC_SHEET: 'MERCH_BULK', TNA: 'MERCH_BULK', FILE_HANDOVER: 'MERCH_BULK',
   PRE_PRODUCTION: 'PLANNING', SIZE_SET: 'SAMPLE', PP_MEETING: 'MERCH_BULK',
 };
 export const STEP_TASK_TITLE: Partial<Record<Step, string>> = {
   CAD: 'Fabric consumption', IE: 'IE bulletin', PP_SAMPLE: 'PP sample', THREAD: 'Thread consumption', FABRIC_SHEET: 'Fabric order sheet',
-  TNA: 'Generate and approve TNA', FILE_HANDOVER: 'Production file handover', PRE_PRODUCTION: 'Pre-production work', SIZE_SET: 'Size set', PP_MEETING: 'Call PP meeting',
+  TNA: 'T&A plan', FILE_HANDOVER: 'Production file handover', PRE_PRODUCTION: 'Pre-production work', SIZE_SET: 'Size set', PP_MEETING: 'Call PP meeting',
 };
+
+/** What Planning gets to do when merchandising sends a paper. */
+export const APPROVAL_TITLE: Partial<Record<Step, string>> = { FABRIC_SHEET: 'Approve fabric order sheet', TNA: 'Approve T&A plan' };
+export const RELEASE_TITLE = 'Release fabric to knitting';
+/** Until 25 December 2026 the T&A opened at Planning's desk under this title. */
+export const OLD_TNA_TITLE = 'Generate and approve TNA';
 
 export function defaultSteps(): StepMap {
   return { ORDER: 'DONE', CAD: 'READY', IE: 'READY', PP_SAMPLE: 'READY', THREAD: 'WAIT', FABRIC_SHEET: 'WAIT', TNA: 'WAIT', FILE_HANDOVER: 'WAIT', PRE_PRODUCTION: 'WAIT', SIZE_SET: 'WAIT', PP_MEETING: 'WAIT' };
 }
 
 /**
- * What must be finished before a step opens (told by the factory on 2026-12-24). To change the order of work, change only this table.
+ * What must be finished before a step opens (told by the factory on 2026-12-24 and 25: when CAD and IE have delivered,
+ * merchandising makes the fabric order sheet and the T&A and takes both to Planning). To change the order of work, change only this table.
  * ASSUMPTIONS: thread consumption follows the IE bulletin and holds only the PP meeting; every job needs an approved PP sample
  * before the file is handed over (the merchandising head can waive it).
  */
 export const NEEDS: Record<Step, Step[]> = {
   ORDER: [], CAD: ['ORDER'], IE: ['ORDER'], PP_SAMPLE: ['ORDER'], THREAD: ['IE'],
   FABRIC_SHEET: ['CAD'],
-  TNA: ['FABRIC_SHEET', 'IE'],
+  TNA: ['CAD', 'IE'],
   FILE_HANDOVER: ['FABRIC_SHEET', 'TNA', 'PP_SAMPLE'],
   PRE_PRODUCTION: ['FILE_HANDOVER'], SIZE_SET: ['PRE_PRODUCTION'], PP_MEETING: ['SIZE_SET', 'THREAD'],
 };
-/** Planning makes the TNA while it checks the fabric order sheet, so a sheet sent to Planning is enough for this step. */
-const ready = (w: StepMap, step: Step, need: Step) => w[need] === 'DONE' || (step === 'TNA' && need === 'FABRIC_SHEET' && w[need] === 'SENT');
-
-/** Opens the next steps after a change. Returns the steps that were waiting before. The TNA opens at Planning's desk. */
+/** Opens the next steps after a change. Returns the steps that were waiting before. */
 export function recompute(w: StepMap): Step[] {
-  const opened = STEPS.filter((s) => w[s] === 'WAIT' && NEEDS[s].every((x) => ready(w, s, x)));
-  for (const s of opened) w[s] = s === 'TNA' ? 'SENT' : 'READY';
+  const opened = STEPS.filter((s) => w[s] === 'WAIT' && NEEDS[s].every((x) => w[x] === 'DONE'));
+  for (const s of opened) w[s] = 'READY';
   return opened;
 }
 

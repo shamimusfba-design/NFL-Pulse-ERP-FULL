@@ -230,26 +230,33 @@ export class BulkMerchController {
     });
   }
 
-  // ---------- TNA (one step: merchandiser sends, Planning generates and approves) ----------
+  // ---------- TNA (the merchandiser makes it from the ship date and takes it to Planning; Planning checks, corrects and approves) ----------
+  /** With the merchandiser while it is due, with Planning once it is sent. */
+  private tnaDesk(a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
+    const at = stepMapOf(s.merchSteps).TNA;
+    if (at === 'SENT') requireRole(a, PLANNING_ROLES, 'The T&A is with Planning. Changing it');
+    else if (at === 'READY') { requireRole(a, STEP_ROLES.TNA, 'T&A plan'); requireJobOwner(a, s.order); } else throw new BadRequestException(at === 'DONE' ? 'This T&A is already approved. Change the dates in the T&A screen, with a reason' : 'The T&A opens after the CAD consumption and the IE bulletin');
+  }
   @Post('jobs/:styleId/tna/send')
   async tnaSend(@Param('styleId') id: string, @Req() req: any) {
     const a = actorOf(req); requireRole(a, STEP_ROLES.TNA, 'TNA sheet');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       if (stepMapOf(s.merchSteps).TNA !== 'READY') throw new BadRequestException('TNA sheet is not due');
+      if (!['SENT', 'DONE'].includes(stepMapOf(s.merchSteps).FABRIC_SHEET)) throw new BadRequestException('Send the fabric order sheet first');
+      const rows = stepDataOf(s.merchSteps, 'TNA').rows;
+      if (!rows) throw new BadRequestException('Make the T&A dates first');
+      if (stepDataOf(s.merchSteps, 'FABRIC_SHEET').finishing?.length && !rows.aop) throw new BadRequestException(`Add the dates of ${stepDataOf(s.merchSteps, 'FABRIC_SHEET').finishing.join(', ')}`);
       await closeReturned(tx, id, 'TNA');
-      const res = await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null });
-      await tx.task.create({ data: { title: `${STEP_TASK_TITLE.TNA}: ${s.order.jobNo} / ${s.styleNo}`, module: 'MERCH', entityType: 'STYLE', entityId: s.id, orderId: s.orderId, ownerRoleCode: 'PLANNING' } });
-      return res;
+      return changeStep(tx, a, s, 'TNA', 'SENT', { returned: null });
     });
   }
 
   @Post('jobs/:styleId/tna/generate')
   async tnaGenerate(@Param('styleId') id: string, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'TNA generation');
+    const a = actorOf(req);
     return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id);
-      if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('No TNA sheet is waiting for Planning');
+      const s = await loadStyle(tx, id); this.tnaDesk(a, s);
       const { meta, planning } = draftPlan(s, stepDataOf(s.merchSteps, 'FABRIC_SHEET').finishing, a), rows = rowsFromPlan(planning);
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
@@ -260,15 +267,14 @@ export class BulkMerchController {
 
   @Put('jobs/:styleId/tna')
   async tnaEdit(@Param('styleId') id: string, @Body() dto: TnaRowsDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'TNA edit');
+    const a = actorOf(req);
     for (const [k, r] of Object.entries(dto.rows)) {
       if (!TNA_FIELDS[k]) throw new BadRequestException(`Unknown activity ${k}`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r.s) || !/^\d{4}-\d{2}-\d{2}$/.test(r.e) || r.e < r.s) throw new BadRequestException(`Check the dates of ${k}: end must be on or after start`);
       if (TNA_FIELDS[k][0] === TNA_FIELDS[k][1] && r.s !== r.e) throw new BadRequestException(`${k} has one date`);
     }
     return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id);
-      if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('TNA can be edited only while it is with Planning');
+      const s = await loadStyle(tx, id); this.tnaDesk(a, s);
       const before = stepDataOf(s.merchSteps, 'TNA'), meta = (s.sourceMetadata || {}) as any;
       if (meta.planning?.taStatus === 'APPROVED') throw new BadRequestException('This T&A is already approved. Change the dates in the T&A screen, with a reason');
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning: { ...(meta.planning || {}), ...planFromRows(dto.rows), taStatus: 'DRAFT', taLastUpdatedAt: new Date(), taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name } }) } });

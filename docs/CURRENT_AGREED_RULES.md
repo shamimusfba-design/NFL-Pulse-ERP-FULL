@@ -41,7 +41,7 @@ This document captures the current confirmed design rules so future implementati
 
 ## Central Planning
 - Main category name is Central Planning; do not nest another duplicate Central Planning item underneath it.
-- Bulk and Sample T&A are issued by Central Planning.
+- The bulk T&A is made by the merchandiser and approved by Central Planning (told by the owner, 2026-12-25). Sample T&A is issued by Central Planning.
 - Pending Jobs can be bulk auto-generated into T&A drafts; Planning reviews and manually edits suggested dates before final approval.
 - T&A is calculated backward from the fixed Buyer CCD. Use job-specific lead time and applicable process steps; if a job has 60 days available rather than a 120-day standard, generate a compressed 60-day plan instead of blindly keeping 120 days.
 - No newly generated process start date may be earlier than the T&A generation date. If the fixed CCD and minimum practical durations cannot both be met, retain the CCD, flag the schedule as infeasible / Planning Review Required, and do not silently show past process dates as a valid plan.
@@ -111,7 +111,7 @@ This document captures the current confirmed design rules so future implementati
 ## Order of work, tech pack to bulk cutting (told by the factory, 2026-12-24)
 1. Tech pack received → design → **proto sample** (made again until the buyer approves) → **salesman sample** → the buyer orders or drops the style → PO.
 2. PO entry or import opens three jobs at once: CAD (consumption), IE (collect the sample, operation breakdown) and the **PP sample**.
-3. CAD done → merchandiser makes the fabric order sheet. Sheet with Planning and IE bulletin done → Planning makes the T&A, with extra finishing (AOP, peach, brush), sewing line, floor and factory.
+3. CAD done → merchandiser makes the fabric order sheet. CAD and IE done → merchandiser makes the T&A, with extra finishing (AOP, peach, brush). Both are printed and taken to Planning, who checks, corrects, approves or returns them, sets sewing line, floor and factory, and releases the fabric to knitting (changed by the owner, 2026-12-25).
 4. Fabric order sheet, T&A and PP sample approved → file handover with measurement sheet and artwork, corrected by the buyer's comments.
 5. Pre-production → size set (test cutting, print / embroidery, sewing, finishing, report) → PP meeting → bulk cutting.
 - There is one T&A per style. The order workflow and the T&A screen show the same dates.
@@ -304,9 +304,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 ## Tasks (2026-12-24)
 - My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
 - A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
+- **From section to section** (asked for by the owner, 2026-12-25): what one section has finished is pending at the next one, with the quantity, and nobody types it: yarn → knitting → greige store → dyeing → test and inspection → finished fabric store → cutting → print → embroidery → input → sewing → finishing → final inspection → shipment. An approved T&A puts the dates on all of them; until the section before delivers, the work is under "Coming" and is not counted.
+- A task closes when the section has done its share. A corrected entry opens it again. Closed by hand it stays closed.
+- Assumed, not confirmed: the trims list and the lab dips are merchandising's work from the day of the PO; input belongs to Cutting; shipment waits for a passed or released final inspection.
 - Late: after its date, or without a date after 5 days; "do now" 2 days before, or after 2 days of waiting (both on Settings).
 - Anyone can give a task to a department or a person, with a job and a date. "Open the work" opens the department's page with the job already searched: every page with filters reads `?q=` from the address.
-- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens).
+- Code: `src/tasks`, `lib/tasks.ts`, `lib/task-modules.ts` (which page a task opens). The steps, their department and date are one table: `FLOW` in `src/tasks/flow.rules.ts`.
 
 ## Production Lots, Forms & Print, Excel Import, Sub-contract (2026-12-24)
 

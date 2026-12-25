@@ -144,7 +144,8 @@ test('buildSectionTasksForApprovedTa creates downstream tasks for Knitting, Dyei
   assert.ok(modules.includes('PRINTING'));
   assert.ok(modules.includes('SEWING'));
   assert.ok(modules.includes('FINISHING'));
-  assert.equal(tasks.length, 9);
+  // sewing and final inspection have their own tasks beside input and packing
+  assert.deepEqual(tasks.map((t) => t.flowKey || 'papers').sort(), ['cutting', 'dyeing', 'finishing', 'input', 'inspection', 'knitting', 'papers', 'papers', 'printing', 'sewing', 'trims']);
 });
 
 test('validateGanttFloorCapacity flags 0-machine lines and 0-capacity floors instead of silently skipping them', () => {

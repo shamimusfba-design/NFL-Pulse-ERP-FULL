@@ -53,10 +53,10 @@ test('bulk: queue → return → signed copy gate → approve both → release t
   await pa.signed(s.id, { doc: 'FABRIC_SHEET', note: 'GM signed' } as any, as('central'));
   await bulk.approveFabric(s.id, as('central'));
 
-  await bulk.tnaSend(s.id, as('merch'));
+  await rejects(bulk.tnaSend(s.id, as('merch')), /Make the T&A dates first/);
+  await bulk.tnaGenerate(s.id, as('merch')); await bulk.tnaSend(s.id, as('merch'));
   q = await pa.queue(as('central')); row = q.bulk.find((x) => x.styleId === s.id);
-  assert.equal(row.nextAction, 'Generate TNA');
-  await bulk.tnaGenerate(s.id, as('central'));
+  assert.equal(row.nextAction, 'Receive signed TNA');
   await rejects(bulk.tnaApprove(s.id, as('central')), /signed physical TNA/);
   await pa.signed(s.id, { doc: 'TNA' } as any, as('central'));
   await bulk.tnaApprove(s.id, as('central'));

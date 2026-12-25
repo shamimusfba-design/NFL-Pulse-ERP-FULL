@@ -47,6 +47,7 @@ import {
   T_AND_A_SECTION,
   type LinePlan,
 } from './planning.rules';
+import { oldStep } from './tasks/flow.rules';
 import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from './planning.curve';
 
 export {
@@ -65,15 +66,18 @@ function toPrismaJson(value: unknown): Prisma.InputJsonValue | undefined {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
-/** Dated tasks for every department, made once when the T&A of a style is approved. Returns how many were new. */
+/** Dated tasks for every department when the T&A of a style is approved. Approved again with other dates, the open tasks get the new ones. Returns how many were new. */
 export async function createSectionTasks(tx: Prisma.TransactionClient, order: { id: string; jobNo: string }, style: { id: string; styleNo: string }, planning: Record<string, any>) {
   let created = 0;
   // In the order workflow, file handover and size set have their own tasks.
   const inWorkflow = await tx.merchStep.count({ where: { styleId: style.id } });
+  const have = await tx.task.findMany({ where: { orderId: order.id, entityId: style.id, status: { not: 'CANCELLED' } }, select: { id: true, title: true, module: true, status: true, flowKey: true } });
   for (const { dueDate, ...task } of buildSectionTasksForApprovedTa({ id: order.id, jobNo: order.jobNo }, { id: style.id, styleNo: style.styleNo }, planning)) {
     if (inWorkflow && /^Complete (File Handover|Test Cutting)/.test(task.title)) continue;
-    if (await tx.task.findFirst({ where: { orderId: order.id, entityId: style.id, module: task.module, title: task.title } })) continue;
-    await tx.task.create({ data: { title: task.title, module: task.module, ownerRoleCode: task.ownerRoleCode, orderId: task.orderId, entityType: task.entityType, entityId: task.entityId, dueAt: dueDate, priority: task.priority, status: 'PENDING' } });
+    const same = have.filter((t) => (task.flowKey ? (t.flowKey || oldStep(t.title)) === task.flowKey : t.module === task.module && t.title === task.title)), open = same.filter((t) => t.status !== 'COMPLETED');
+    if (open.length) await tx.task.updateMany({ where: { id: { in: open.map((t) => t.id) } }, data: { dueAt: dueDate } });
+    if (same.length) continue;
+    await tx.task.create({ data: { ...task, dueAt: dueDate, status: 'PENDING' } });
     created += 1;
   }
   return created;

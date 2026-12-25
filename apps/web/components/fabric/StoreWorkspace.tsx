@@ -8,6 +8,7 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
+import { startFilter } from '../../lib/quality';
 import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
 import CountPanel from './StockCount';
 import StoreLayout from './StoreLayout';
@@ -66,7 +67,7 @@ function Greige() {
   const { show } = useToast();
   const desk: Desk = useDesk('/stores/greige');
   const [tab, setTab] = useState<'stock' | 'layout' | 'in' | 'out'>('stock');
-  const [filter, setFilter] = useState(NO_FABRIC_FILTER);
+  const [filter, setFilter] = useState(() => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
   const [open, setOpen] = useState<GreigeOpen | null>(null);
   const s = useMemo(() => Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data])), [desk.state]);
   const all = useMemo(() => (desk.boot ? withShelves('greige', greigeRows(desk.boot.lines.G, s, desk.boot.asOf, todayDhaka()), s, desk.boot.jobs || {}) : []), [desk.boot, s]);
@@ -210,7 +211,7 @@ function Finished() {
   const { show } = useToast();
   const desk: Desk = useDesk('/stores/finished');
   const [tab, setTab] = useState<'stock' | 'layout' | 'in' | 'cut'>('stock');
-  const [filter, setFilter] = useState(NO_FABRIC_FILTER);
+  const [filter, setFilter] = useState(() => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
   const [open, setOpen] = useState<FinishedOpen | null>(null);
   const s = useMemo(() => Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data])), [desk.state]);
   const all = useMemo(() => (desk.boot ? withShelves('finished', finishedRows(desk.boot.lines.F, s), s, desk.boot.jobs || {}) : []), [desk.boot, s]);

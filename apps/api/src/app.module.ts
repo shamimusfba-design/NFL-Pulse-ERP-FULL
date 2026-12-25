@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthController, AuthService, JwtAuthGuard } from './auth';
@@ -6,6 +7,7 @@ import { HealthController } from './health';
 import { MastersController } from './masters';
 import { OrdersController } from './orders';
 import { PrismaService } from './prisma.service';
+import { FlowInterceptor } from './tasks/flow.interceptor';
 import { TasksController } from './tasks/tasks.controller';
 import { DomainController } from './domain/domain.controller';
 import { OrderImportController } from './order-import/order-import.controller';
@@ -58,6 +60,6 @@ import { TrimsController } from './trims/trims.controller';
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true }), JwtModule.register({})],
   controllers: [HealthController, AuthController, MastersSetupController, MastersController, OrdersController, OrderImportController, TasksController, DomainController, UploadsController, CadController, TechnicalController, PlanningController, DemoController, IeBulletinController, ImportsController, DocumentsController, ProductionLotsController, MaintenanceController, IeFloorController, IeExcelController, IeRegistersController, BulkMerchController, SampleMerchController, SampleStyleController, JobFileController, CostController, YarnController, KnittingController, KnitQualityController, YarnKnitDeskController, DyeingDeskController, PlanningApprovalsController, DyeingController, ReuseController, StoresController, OutsideController, SewingController, PackingController, ProductionController, QualityController, PlanningRecordsController, PlanningBoardController, ReportsController, ManagementController, SampleScheduleController, HrController, SettingsController, AccountsController, CuttingController, TrimsController, BuyerController],
-  providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService],
+  providers: [PrismaService, AuthService, JwtAuthGuard, OrderImportService, PdfTextService, { provide: APP_INTERCEPTOR, useClass: FlowInterceptor }],
 })
 export class AppModule {}

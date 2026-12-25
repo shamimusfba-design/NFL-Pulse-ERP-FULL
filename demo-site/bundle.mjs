@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 export const here = path.dirname(fileURLToPath(import.meta.url));
 const at = (file) => path.join(here, file);
 const replaced = {
-  '@nestjs/common': at('nest.ts'), '@nestjs/config': at('nest.ts'), '@nestjs/jwt': at('nest.ts'), '@nestjs/platform-express': at('nest.ts'),
+  '@nestjs/common': at('nest.ts'), '@nestjs/core': at('nest.ts'), '@nestjs/config': at('nest.ts'), '@nestjs/jwt': at('nest.ts'), '@nestjs/platform-express': at('nest.ts'),
   '@prisma/client': at('prisma-client.ts'), crypto: at('node-shims.ts'), fs: at('node-shims.ts'), path: at('node-shims.ts'),
 };
 

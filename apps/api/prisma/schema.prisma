@@ -408,11 +408,20 @@ model Task {
   /// who closed it by hand; empty when the finished work closed it
   closedByName  String?
   closeNote     String?
+  /// step of the production flow (tasks/flow.rules.ts); empty for other tasks
+  flowKey       String?
+  /// quantity the section before has delivered and that still waits here
+  readyQty      Float?
+  readyUnit     String?
+  /// since when it can be done; empty while nothing has come from the section before
+  readyAt       DateTime?
+  fromSection   String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   @@index([ownerUserId, status])
   @@index([ownerRoleCode, status])
   @@index([module, entityId])
+  @@index([flowKey, status])
 }
 
 model AuditLog {
