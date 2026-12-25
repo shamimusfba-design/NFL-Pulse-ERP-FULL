@@ -25,7 +25,7 @@ async function many<T>(rows: T[], write: (part: T[]) => Promise<unknown>, size =
  */
 export const JOB_TABLES = [
   'Order', 'Style', 'StyleBreakdown', 'PurchaseOrder', 'PurchaseOrderDelivery', 'PurchaseOrderBreakdown', 'ProductionLot', 'ProductionLotAllocation', 'Task', 'MerchStep', 'TrimsChecklist', 'TrimsChecklistLine', 'LabDip', 'CostSheet',
-  'SampleOrderSheet', 'SampleStyle', 'SampleOrderColor', 'SampleQuota', 'JobFile', 'CadVersion', 'LayPlan', 'PlanningRecord', 'CuttingPlanLine', 'ProductionEntry', 'QualityCheck', 'SectionCheck', 'QualityAction', 'NeedleLog',
+  'SampleOrderSheet', 'SampleStyle', 'SampleOrderColor', 'SampleQuota', 'JobFile', 'CadVersion', 'LayPlan', 'PlanningRecord', 'CuttingPlanLine', 'ProductionEntry', 'PrintProgram', 'PrintRun', 'QualityCheck', 'SectionCheck', 'QualityAction', 'NeedleLog',
   'KnitJob', 'KnitLine', 'KnitQueueItem', 'KnitOutsideAllocation', 'KnitProduction', 'KnitRemark', 'KnitInspection', 'DyeingLine', 'DyeingStateSlice', 'DyeingChange', 'StoreLine', 'StoreSlice', 'StoreChange', 'ReuseStock', 'ReuseReservation',
   'IeTargetEntry', 'IeNptRecord', 'IeQcoRecord', 'IeActualAssignment', 'MisPerformanceRecord', 'MisSummarySnapshot', 'SampleScheduleLine', 'ImportBatch', 'ImportRow', 'ImportProjection', 'ImportMutation', 'LiveEntry',
   'FabricOrder', 'FabricOrderComponent', 'GreigeRoll', 'DyeingBatch', 'DyeingQualityLog', 'MultiProcessMovement', 'FinishingRun', 'FinishedFabricDelivery',
@@ -223,6 +223,7 @@ export async function applyFiles(prisma: PrismaService, a: Actor, today: string,
   const done = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; if (wipe) await clear(tx);
     const jobsDone = await writeJobs(tx, a, m, find, today), days = await writeDays(tx, a, m, find, jobsDone.styleOf, files), knit = await writeKnitting(tx, rowsOf('KNITTING'), rowsOf('FABRIC'), shipped); await writeFinished(tx, rowsOf('FABRIC'), rowsOf('FABRIC_STOCK'), jobs, m.asOf);
+    await tx.$executeRaw`SELECT print_house_from_report(${JSON.stringify(Object.fromEntries(jobsDone.styleOf))}::jsonb)`; // the print house and the suppliers of print
     const { styleOf: _, ...counts } = jobsDone; return { ...counts, ...days, ...knit };
   }, { timeout: 600_000, maxWait: 20_000 });
   const req = { user: { ...a, roles: ['ADMIN'] } }, fabricDate = stored.find((f) => f.kind === 'FABRIC')?.reportDate || '', failed: string[] = [];

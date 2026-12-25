@@ -36,6 +36,20 @@ test('a newer report brings the job up to date, and what was entered by hand cou
   await cutting('2026-12-24', 1000, 100); await applyFiles(db, admin, TODAY, false);
   const { _sum } = await db.productionEntry.aggregate({ where: { process: 'CUT' }, _sum: { qty: true } }); assert.equal(_sum.qty, 1000);
 });
+test('the print report fills the print house: own parts with their panels, and the supplier of the rest', { skip: !RUN }, async () => {
+  await give('CUTTING', [{ key: '59001', colour: 'Red', qty: 1000, cut: 1000, cutToday: 100, input: 300, sent: 900, back: 300 }], '2026-12-24', '2026-12-24');
+  const own = (more: any = {}) => ({ key: '59001', place: 'IN', colour: 'RED', qty: 1000, parts: 1, approval: 'Bullk App ok', ...more }), print = (l: any[], d = '2026-12-24') => give('PRINT', l, d);
+  await print([own({ machine: 'M/C-2+1', made: 500, madeToday: 200 }), own({ machine: 'Table', parts: 2, made: 0, approval: 'Bullk App Due' })]); await applyFiles(db, admin, TODAY, false);
+  const parts = () => db.printProgram.findMany({ orderBy: { part: 'asc' }, include: { runs: { orderBy: { runDate: 'asc' } } } }); let l = await parts();
+  assert.deepEqual(l.map((p: any) => [p.color, p.part, p.places, p.perGarment, !!p.bulkOk, p.buyerOk]), [['Red', 'Print 1', ['M/C-2', 'M/C-1'], 1, true, null], ['Red', 'Print 2', ['Table'], 2, false, null]]);
+  assert.deepEqual(l[0].runs.map((r: any) => [r.qty, r.opening, r.place]), [[300, true, 'M/C-2'], [200, false, 'M/C-2']]); assert.equal((await db.productionEntry.findFirst({ where: { process: 'PRINT_SEND' } })).party, 'In-house');
+  // Typed in the ERP: the setup stays, and the panels count once.
+  await db.printProgram.update({ where: { id: l[0].id }, data: { places: ['M/C-3'], updatedById: admin.id } }); await db.printRun.create({ data: { programId: l[0].id, runDate: new Date('2026-12-25'), place: 'M/C-3', qty: 80 } });
+  await print([own({ machine: 'M/C-1', made: 600, madeToday: 100 }), own({ machine: 'Manual', parts: 2, made: 0 })], '2026-12-25'); await applyFiles(db, admin, TODAY, false);
+  l = await parts(); assert.deepEqual(l.map((p: any) => [p.places, p.runs.reduce((s: number, r: any) => s + r.qty, 0)]), [[['M/C-3'], 600], [['Manual'], 0]]);
+  await print([{ key: '59001', place: 'OUT', party: 'Print Shop', colour: 'Red', qty: 1000 }], '2026-12-26'); await applyFiles(db, admin, TODAY, false); assert.equal((await db.productionEntry.findFirst({ where: { process: 'PRINT_SEND' } })).party, 'Print Shop');
+  assert.deepEqual((await parts()).map((p: any) => p.part), ['Print 1']); // what somebody changed stays, the other one left with the report
+});
 test('the backup puts the cleared data back', { skip: !RUN }, async () => {
   const kept = JSON.parse(JSON.stringify(await backup(db))), had = await cutRows(); await db.productionEntry.deleteMany(); await restore(db, admin, kept); assert.deepEqual(await cutRows(), had);
   await assert.rejects(restore(db, admin, { tables: { User: [] } }), /not a backup/);

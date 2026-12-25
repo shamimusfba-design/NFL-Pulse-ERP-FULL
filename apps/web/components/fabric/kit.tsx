@@ -48,12 +48,12 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { leave, watch, ask } = useUnsaved(onClose, !!onSave);
+  const { leave, clean, watch, ask } = useUnsaved(onClose, !!onSave);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!onSave || busy) return;
     setBusy(true); setError('');
-    try { await onSave(); } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
+    try { await onSave(); clean(); } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
   }
   return (
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && leave()}>

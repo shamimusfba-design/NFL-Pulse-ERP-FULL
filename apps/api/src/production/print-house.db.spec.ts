@@ -1,0 +1,56 @@
+// @ts-nocheck -- DB integration test
+/** The own print house on PostgreSQL. Run: PRINT_DB_TEST=1 DATABASE_URL=... npm run test:print:db */
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { PrismaClient } from '@prisma/client';
+import { OutsideController } from './outside.controller';
+import { PrintHouseController } from './print-house.controller';
+import { ProductionController } from './production.controller';
+
+const skip = !process.env.PRINT_DB_TEST, tag = Date.now().toString(36).toUpperCase(), today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+let db, api, floor, user, buyer, factory, order, style;
+const as = (...roles) => ({ user: { id: user.id, name: 'Tester', roles } }), me = () => as('PRINTING');
+const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
+const setup = (more = {}) => ({ part: 'Chest', perGarment: 1, places: ['M/C-1'], screens: 4, strokes: 2, cycles: 1, bodySize: 1, workers: 6, ...more });
+const mine = async () => (await api.list(me(), today, today)).programs.filter((p) => p.styleId === style.id);
+const entry = (process, qty, more = {}) => floor.create({ entries: [{ date: today, process, styleId: style.id, color: 'Navy', qty, ...(process === 'CUT' ? {} : { party: 'In-house', challanNo: `C${qty}` }), ...more }] }, as('ADMIN'));
+
+before(async () => {
+  if (skip) return;
+  db = new PrismaClient(); api = new PrintHouseController(db); floor = new ProductionController(db);
+  user = await db.user.create({ data: { email: `print.${tag}@test`, name: 'Tester', passwordHash: 'x' } });
+  buyer = await db.buyer.create({ data: { code: `B${tag}`, name: `Buyer ${tag}` } }); factory = await db.factory.create({ data: { code: `F${tag}`, name: 'Test' } });
+  order = await db.order.create({ data: { jobNo: `P${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 1500, styles: { create: { styleNo: 'S1', quantity: 1500, printEmbType: 'Print', breakdowns: { create: [{ color: 'Navy', size: 'M', qty: 1000 }, { color: 'Red', size: 'M', qty: 500 }] } } } }, include: { styles: true } });
+  style = order.styles[0];
+});
+after(async () => {
+  if (skip) return;
+  await db.printProgram.deleteMany({ where: { styleId: style.id } }); await db.productionEntry.deleteMany({ where: { styleId: style.id } }); await db.auditLog.deleteMany({ where: { userId: user.id } });
+  await db.order.delete({ where: { id: order.id } }); await db.buyer.delete({ where: { id: buyer.id } }); await db.factory.delete({ where: { id: factory.id } }); await db.user.delete({ where: { id: user.id } }); await db.$disconnect();
+});
+
+test('parts of every colour, their setup and approvals', { skip }, async () => {
+  const add = (more = {}, who = me()) => api.add({ styleId: style.id, colors: ['navy', 'Red'], ...setup(), ...more }, who);
+  await refused(add({}, as('SEWING')), /not allowed/); await refused(add({ colors: ['Pink'] }), /Colour Pink/); await refused(add({ places: ['M/C-9'] }), /M\/C-9/); await refused(add({ places: [] }), /table or machine/);
+  assert.deepEqual(await add(), { saved: 2 }); await refused(add({ part: 'chest' }), /already in the program of Navy, Red/); await add({ part: 'Sleeve', perGarment: 2, colors: ['Navy'], places: ['Table', 'Manual'] });
+  const l = await mine(); assert.deepEqual(l.map((p) => [p.color, p.part, p.panels, p.target]), [['Navy', 'Chest', 1000, 200], ['Navy', 'Sleeve', 2000, 200], ['Red', 'Chest', 500, 200]]);
+  assert.deepEqual(await api.edit(l[0].id, { ...setup({ workers: 3 }), all: true }, me()), { saved: 2 }); await refused(api.edit(l[0].id, setup({ part: 'SLEEVE' }), me()), /already/);
+  await refused(api.approve(l[0].id, { kind: 'BULK', date: '2999-01-01' }, me()), /future/); assert.deepEqual(await api.approve(l[0].id, { kind: 'BULK', date: today, all: true }, as('MERCH_BULK')), { saved: 2 });
+  assert.deepEqual((await mine()).map((p) => [p.target, p.bulkOk, p.buyerOk]), [[100, today, null], [200, null, null], [100, today, null]]);
+});
+
+test('panels come from cutting, and garments leave when every part is printed', { skip }, async () => {
+  const [chest, sleeve, red] = await mine(), print = (p, qty, more = {}) => api.print({ programId: p.id, date: today, place: p.places[0], qty, ...more }, me());
+  await refused(print(chest, 10), /only 0 panels/); await entry('CUT', 900); await entry('PRINT_SEND', 600);
+  const first = await print(chest, 500, { hours: 2, workers: 6, rejectQty: 10 }); assert.deepEqual(first.warnings, ['The buyer approval is not recorded']); await refused(print(chest, 91), /only 90 panels/);
+  await refused(entry('PRINT_RECEIVE', 100), /0 garments are printed in every part/);
+  assert.equal((await print(sleeve, 700)).warnings.length, 2); await refused(entry('PRINT_RECEIVE', 351), /350 garments/); await entry('PRINT_RECEIVE', 300);
+  const { runs } = await api.list(me(), today, today); assert.deepEqual(runs.filter((r) => r.programId === chest.id).map((r) => [r.qty, r.rejectQty, r.hours, r.target]), [[500, 10, 2, 400]]);
+  await refused(api.reverse(first.id, { reason: 'wrong' }, me()), /handed over already/); const more = await print(chest, 50); await api.reverse(more.id, { reason: 'wrong' }, me()); await refused(api.reverse(more.id, { reason: 'again' }, me()), /already reversed/);
+  assert.deepEqual((await mine()).map((p) => [p.printed, p.reject, p.came, p.back]), [[500, 10, 600, 300], [700, 0, 1200, 300], [0, 0, 0, 0]]);
+  assert.equal((await api.runs(chest.id)).length, 3); await refused(api.edit(chest.id, setup({ perGarment: 2 }), me()), /printed already/); await refused(api.remove(chest.id, me()), /stays/); await api.remove(red.id, me());
+  const out = await new OutsideController(db).outside(me(), 'PRINT', today, today); assert.deepEqual(out.holding.filter((h) => h.styleId === style.id).map((h) => [h.party, h.out]), [['In-house', 300]]);
+});
+
+test('goods of an outside supplier do not wait for the own print house', { skip }, async () => { await entry('PRINT_SEND', 100, { party: 'Sky Print' }); await entry('PRINT_RECEIVE', 100, { party: 'Sky Print' }); });

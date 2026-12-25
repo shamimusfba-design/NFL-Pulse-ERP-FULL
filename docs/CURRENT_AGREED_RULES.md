@@ -195,6 +195,15 @@ Code: `apps/api/src/production/outside.controller.ts`, `apps/web/lib/outside.ts`
 - Reject % = rejected ÷ (good + rejected) that came back; red above 2%: *assumed, not confirmed*.
 - Days of work = pieces a supplier holds ÷ good pieces on its return days of the last 14 days (at least 3 such days).
 
+## In-house printing: parts, panels, targets (2026-12-26)
+Code: `apps/api/src/production/print-house.controller.ts`, `print.rules.ts` (= `apps/web/lib/print-house.ts`, a test compares them), `apps/web/lib/print-desk.ts`, `apps/web/components/print-house`; tables `PrintProgram`, `PrintRun`.
+- A **printed part** (chest, sleeve) belongs to a job and colour. Panels = garments x panels of the part in one garment. A part may have several tables or machines; the list is `PRINT_PLACE` in Masters, else Manual, Table, M/C-1, M/C-2, M/C-3.
+- **Target an hour** (the factory's print sheet) = workers x 3600 / (total cycle x stroke time + lay time + cycle time x 5 + 18 + 20). Cycle time = screens x strokes, total cycle = cycle time x cycles. Body size 1, 2, 3: stroke 1.25, 1.5, 1.75 and lay 20, 28, 36 seconds. **Hours** = panels / target + size sets x screens x 3 / 60.
+- **Goods** stay in the one ledger: Print send and Print receive with the supplier **In-house**. Only panels that cutting has sent can be printed. The print house gives back only garments that have **every part** printed (the part furthest behind decides). An entry is not reversed when its garments are handed over.
+- **Approvals**: bulk and buyer, each with its day, for all colours of a part together. Without the bulk approval a part that is not started shows Approval due; an entry is saved with a warning, not refused, because the factory's report has such prints: *assumed, not confirmed*.
+- Printed = 98% of the panels printed or rejected: *assumed, not confirmed*. Green and amber of the target and red of the reject are the limits of Settings.
+- **Daily Print Production Report**: `print_house_from_report()` (a database function, called by the import of the factory's reports and once by its migration) fills parts, machines, bulk approval and panels printed, and puts In-house or the supplier's name on the imported challans. Two rows of one colour are two parts, "Print 1" and "Print 2". A part changed in the ERP keeps its setup; panels typed in the ERP count once.
+
 ## Planning: board, T&A against the floor, capacity (2026-12-24)
 Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/components/planning`.
 - **Actual dates come from the departments**: floor entries (cut, print and embroidery back, sewn, packed, shipped), fabric and trims stores, order workflow (file, size set, PP meeting) and the last passed audit. A date typed by Planning wins. A step is finished at 97% of the order: *assumed, not confirmed*. A finished step also finishes the steps before it.

@@ -1,6 +1,7 @@
 // Cutting to shipment, garment quality, sewing lines and IE records.
 import { classify } from '../../apps/api/src/ie/library.rules';
 import { needsOf } from '../../apps/api/src/production/production.rules';
+import { IN_HOUSE, targetPerHour } from '../../apps/api/src/production/print.rules';
 import { GARMENT_DEFECTS, resultOf, type Stage, STAGES } from '../../apps/api/src/production/section.rules';
 import { type Ctx, date, day, pick, rnd } from './common';
 import { EMBROIDERER, PEOPLE, PRINTER } from './names';
@@ -24,9 +25,13 @@ export async function linePlan({ prisma, jobs }: Ctx) {
   }
 }
 
+/** Of three print jobs two are printed inside the factory. */
+const ownPrint = (i: number) => i % 3 !== 1;
+
 export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const by = { createdById: admin.id, createdByName: admin.name };
   const entries: any[] = [], cutToday: any[] = [];
+  const fresh = jobs.filter((j) => j.progress < 0.1 && !j.print && !j.emb).slice(0, 6); for (const job of fresh) job.print = true; // work that the print house still has to start
   let challan = 1000;
   const poOf = new Map((await prisma.purchaseOrder.findMany({ where: { styleId: { in: jobs.map((j) => j.styleId) }, NOT: { poNumber: { startsWith: 'REF-' } } }, orderBy: { ccd: 'desc' } })).map((p) => [p.styleId, p.poNumber]));
   for (const [i, job] of jobs.entries()) {
@@ -43,7 +48,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
       }
       for (const [n, step] of STEPS.entries()) {
         const total = Math.floor(qty * Math.min(1, share[step] ?? 0));
-        if (total < 50) continue;
+        if (total < 50 || (step !== 'CUT' && fresh.includes(job) && color === job.colors[job.colors.length - 1].color)) continue;
         const last = step === 'CUT' && i % 4 ? -2 : 0, days = Array.from({ length: daysOnLine(job) }, (_, d) => last - d).filter((at) => at === 0 || date(at).getUTCDay() !== 0); // Sunday is closed
         const part = Math.floor(total / days.length);
         if (step === 'CUT' && last === 0) cutToday.push({ styleId: job.styleId, color, qty: Math.ceil((part * (1.04 + rnd(i, n) * 0.2)) / 50) * 50 });
@@ -51,7 +56,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
           const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(step) ? Math.floor(part * 0.004) : 0;
           const row = {
             entryDate: date(at), process: step, styleId: job.styleId, color, ...by,
-            party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null, ...(step === 'SHIP' ? { poNo: poOf.get(job.styleId), shipMode: pick(['SEA', 'SEA', 'SEA', 'AIR', 'SEA_AIR'], i) } : {}),
+            party: step.startsWith('PRINT') ? (ownPrint(i) ? IN_HOUSE : PRINTER) : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null, ...(step === 'SHIP' ? { poNo: poOf.get(job.styleId), shipMode: pick(['SEA', 'SEA', 'SEA', 'AIR', 'SEA_AIR'], i) } : {}),
             ...(['INPUT', 'SEW'].includes(step) && job.line ? { lineId: job.line.id, lineName: job.line.name } : {}),
           };
           if (step === 'SEW' && at === 0) for (let hour = 1; hour <= 6; hour++) entries.push({ ...row, hour, qty: Math.floor((part - reject) / 6), rejectQty: hour === 6 ? reject : 0 });
@@ -59,15 +64,38 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
         }
       }
     }
-    if (job.print || job.emb) await api('POST', '/planning/subcontract', { styleId: job.styleId, workOrderNo: `WO-${1001 + i}`, vendorName: job.print ? PRINTER : EMBROIDERER, processType: job.print ? 'PRINTING' : 'EMBROIDERY', orderQty: job.qty, sentDate: day(-8), expectedReturnDate: day((i % 9) - 2) });
+    const outside = job.print && !ownPrint(i); // the other print jobs are printed inside the factory
+    if (outside || job.emb) await api('POST', '/planning/subcontract', { styleId: job.styleId, workOrderNo: `WO-${1001 + i}`, vendorName: outside ? PRINTER : EMBROIDERER, processType: outside ? 'PRINTING' : 'EMBROIDERY', orderQty: job.qty, sentDate: day(-8), expectedReturnDate: day((i % 9) - 2) });
   }
   await prisma.productionEntry.createMany({ data: entries });
+  await printHouse({ prisma, admin, jobs, api }, entries);
   await quality({ prisma, admin, jobs, api });
   // Tables: today's plan is a little more than what is cut so far, the jobs after it follow from tomorrow
   const planner = { updatedById: admin.id, updatedByName: admin.name };
   await prisma.cuttingPlanLine.createMany({ data: cutToday.map((row, i) => ({ ...row, kind: 'CUT', planDate: date(0), tableCode: `T${(i % 6) + 1}`, ...planner })) });
   const toCut = jobs.filter((j) => j.progress < 0.5).slice(0, 14);
   await prisma.cuttingPlanLine.createMany({ data: toCut.flatMap((job, i) => ['RELAX', 'CUT'].map((kind) => ({ kind, planDate: date((i % 5) + (kind === 'CUT' ? 1 : 0)), tableCode: `T${(i % 6) + 1}`, styleId: job.styleId, color: job.colors[0].color, qty: Math.min(4000, job.colors[0].qty), fabricIn: kind === 'RELAX' && i % 5 < 2, ...planner }))) });
+}
+
+/** The own print house: one or two printed parts of a job, their approvals, and the panels of every day; today by the hour. */
+async function printHouse({ prisma, admin, jobs }: Ctx, entries: any[]) {
+  const programs: any[] = [], runs: any[] = [], by = { createdById: admin.id, createdByName: admin.name }, PLACES = ['M/C-1', 'M/C-2', 'M/C-3', 'Table', 'Manual'];
+  for (const [i, job] of jobs.entries()) {
+    if (!job.print || !ownPrint(i)) continue;
+    for (const { color, qty } of job.colors) {
+      const goods = (process: string, d?: number) => entries.filter((e) => e.styleId === job.styleId && e.color === color && e.process === process && (d === undefined || +e.entryDate === +date(d))).reduce((s, e) => s + e.qty + (e.rejectQty || 0), 0), sent = goods('PRINT_SEND'), back = goods('PRINT_RECEIVE');
+      for (const [n, part] of (i % 2 ? ['Chest'] : ['Chest', 'Sleeve']).entries()) {
+        const setup = { screens: 3 + (i % 4), strokes: 2, cycles: 1, bodySize: 1 + (i % 3), workers: 6 + (i % 3) * 2, sizeSets: 5 }, id = `demo-print-${programs.length + 1}`, place = PLACES[(i + n * 3) % PLACES.length], perGarment = n + 1, target = targetPerHour(setup)!;
+        programs.push({ id, styleId: job.styleId, color, part, qty, perGarment, places: [place], ...setup, bulkOk: sent || i % 2 ? date(-20 - (i % 9)) : null, buyerOk: sent || i % 3 ? date(-24 - (i % 9)) : null, updatedById: admin.id, updatedByName: admin.name });
+        if (!sent) continue;
+        const total = Math.floor((back + (sent - back) * (0.35 + rnd(i, n) * 0.4)) * perGarment), today = Math.min(Math.floor(total / 6), Math.round(target * (4.6 + rnd(i, n, 2) * 1.8))), days = Array.from({ length: 12 }, (_, d) => -1 - d).filter((d) => date(d).getUTCDay() !== 0), each = Math.floor((total - today) / days.length), row = { programId: id, place, workers: setup.workers, ...by };
+        for (const [k, d] of days.entries()) { const made = k ? each : total - today - each * (days.length - 1), hours = Math.max(1, Math.round((made / target) * (0.92 + rnd(i, k) * 0.3) * 2) / 2); runs.push({ ...row, runDate: date(d), hours, target: Math.round(target * hours), qty: made }); }
+        const hourQty = Math.floor(today / 6), share = Math.max(0.05, Math.round((hourQty / target) * (0.92 + rnd(i, n, 3) * 0.3) * 100) / 100); // several parts share the hour of one machine
+        for (let hour = 1; hour <= 6; hour++) runs.push({ ...row, runDate: date(0), hour, hours: share, target: Math.round(target * share), qty: hourQty, rejectQty: hour === 5 ? Math.min(Math.floor(((sent - back) * perGarment) / 10), Math.ceil(today * 0.012)) : 0 });
+      }
+    }
+  }
+  await prisma.printProgram.createMany({ data: programs }); await prisma.printRun.createMany({ data: runs });
 }
 
 /** What the QC people of every section entered in the last weeks, on the jobs that are being made. */
