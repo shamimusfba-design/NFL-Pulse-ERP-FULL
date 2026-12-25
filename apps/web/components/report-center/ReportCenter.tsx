@@ -14,6 +14,7 @@ import { LoadError, Tabs, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { AMBER, BLUE, Chart, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
+import SubMenu from '../shell/SubMenu';
 import { Alert, Button, DataGrid, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
 import '../quality/quality.css';
 import './report-center.css';
@@ -87,10 +88,9 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
 
   return (
     <Shell title={title}>
-      <div className="rc">
-        <nav className="rc-list" aria-label="Reports">{groups.map((g) => <React.Fragment key={g.name}><h2>{g.name}</h2>{g.items.map((i) => <button type="button" key={i.key} aria-current={i.key === item.key} onClick={() => setKey(i.key)}>{i.name}</button>)}</React.Fragment>)}</nav>
+      <SubMenu label="Reports" menu={groups.map((g) => <React.Fragment key={g.name}><h2>{g.name}</h2>{g.items.map((i) => <button type="button" key={i.key} aria-current={i.key === item.key} onClick={() => setKey(i.key)}>{i.name}</button>)}</React.Fragment>)}
+        compact={<select className="fl-input rc-pick" aria-label="Report" value={item.key} onChange={(e) => setKey(e.target.value)}>{groups.map((g) => <optgroup key={g.name} label={g.name}>{g.items.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}</optgroup>)}</select>}>
         <div className="rc-body">
-          <select className="fl-input rc-pick" aria-label="Report" value={item.key} onChange={(e) => setKey(e.target.value)}>{groups.map((g) => <optgroup key={g.name} label={g.name}>{g.items.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}</optgroup>)}</select>
           <div className="rc-head">
             <h2>{heading}<small>{when}</small></h2>
             <Tabs<Period> value={period} onChange={setPeriod} items={[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']]} />
@@ -107,7 +107,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
             <DataGrid<Row> key={item.key} storageKey={`report-${item.key}`} exportName={null} columns={columns} rows={report.rows} rowKey={(r) => r.id} frozenColumns={frozen} onRowClick={open} emptyText={`Nothing entered ${span.from === span.to ? 'on this day' : 'in this period'}`} />
           </>}
         </div>
-      </div>
+      </SubMenu>
       {paper && <Paper make={make} title={heading} period={when} filters={shown} signs={SIGNS[item.area]} onClose={() => setPaper(false)} />}
     </Shell>
   );

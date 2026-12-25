@@ -61,6 +61,18 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
 .main>.page{padding-top:14px}
 
 /* ---- NFL Live, a separate site, fills everything under the header ---- */
+/* The second menu on the left (SubMenu.tsx): folds to a narrow strip */
+.sub{display:grid;grid-template-columns:216px minmax(0,1fr);gap:var(--sp-4);align-items:start} .sub.is-folded{grid-template-columns:36px minmax(0,1fr);gap:var(--sp-3)}
+.sub-menu{position:sticky;top:12px;display:grid;gap:2px;max-height:calc(100vh - 24px);overflow-y:auto;padding:10px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.sub-menu h2{margin:10px 8px 4px;font-size:var(--fs-xs);font-weight:var(--fw-semibold);color:var(--nos-ink-3)} .sub-fold+h2{margin:2px 40px 4px 8px;line-height:28px}
+.sub-menu>button:not(.sub-fold){padding:7px 8px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);line-height:var(--lh-tight);text-align:left;cursor:pointer}
+.sub-menu>button:not(.sub-fold):hover{background:var(--nos-inset)} .sub-menu>button[aria-current=true]:not(.sub-fold){background:var(--nos-tint);color:var(--nos-accent);font-weight:var(--fw-semibold)}
+.sub-fold{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink-2);cursor:pointer} .sub-fold:hover{background:var(--nos-inset);color:var(--nos-ink)}
+.sub.is-folded .sub-menu{padding:1px;overflow:visible} .sub.is-folded .sub-fold{position:static;width:32px;height:40px}
+.sub-page{min-width:0} .sub-compact{display:none;margin-bottom:var(--sp-3)} .sub.is-folded .sub-compact{display:block}
+@media(max-width:1100px){.sub,.sub.is-folded{grid-template-columns:minmax(0,1fr)} .sub-menu{display:none} .sub-compact{display:block}}
+.live-menu>.live-fold{display:grid;place-items:center;width:32px;height:32px;margin-left:4px;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink-2);cursor:pointer} .live-menu>.live-fold:hover{background:var(--nos-inset);color:var(--nos-ink)}
+.live-menu.is-folded{justify-content:center;height:22px;padding:0} .live-menu.is-folded>.live-fold{width:72px;height:22px;margin:0}
 .main>.page:has(>.live-frame){padding:0}
 .live-frame{display:flex;flex-direction:column;height:calc(100vh - 60px);height:calc(100dvh - 60px);margin:0 -20px -40px;background:var(--nos-card)}
 .live-frame iframe{display:block;flex:1;width:100%;min-height:0;border:0}
@@ -105,7 +117,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
   .top-actions{gap:0} .top-user{display:none} .top-logout{margin:0 4px;padding:9px}
   .page-tabs{margin:0 -12px;padding:0 4px} .page-tabs a{padding:12px 10px 10px;font-size:14px}
   .live-frame{height:calc(100vh - 56px);height:calc(100dvh - 56px);margin:0 -12px -56px}
-  .live-menu{height:48px;padding:0 8px 0 4px} .live-menu>div>button{height:42px;padding:0 8px;font-size:14px} .live-menu>span{display:none} .live-menu>.nos-btn{position:sticky;right:0;width:42px;height:42px;margin-left:auto;padding:0;font-size:0;gap:0} .live-list button{min-height:44px;font-size:15px}
+  .live-menu.is-folded,.live-menu.is-folded>.live-fold{height:28px} .live-menu:not(.is-folded){height:48px;padding:0 8px 0 4px} .live-menu>div>button{height:42px;padding:0 8px;font-size:14px} .live-menu>span{display:none} .live-menu>.nos-btn{position:sticky;right:0;width:42px;height:42px;margin-left:auto;padding:0;font-size:0;gap:0} .live-list button{min-height:44px;font-size:15px}
   .cmd-back{padding:8px} .cmd{max-height:88vh}
 }
 @media(prefers-reduced-motion:reduce){.page,.cmd-back{animation:none} .sidebar{transition:none}}

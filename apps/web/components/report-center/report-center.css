@@ -1,10 +1,5 @@
-/* The one frame of every report: list of reports, period, filters, main figures, charts, table. */
-.rc{display:grid;grid-template-columns:216px minmax(0,1fr);gap:var(--sp-4);align-items:start}
-.rc-list{position:sticky;top:12px;display:grid;gap:2px;max-height:calc(100vh - 24px);overflow-y:auto;padding:10px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
-.rc-list h2{margin:10px 8px 4px;font-size:var(--fs-xs);font-weight:var(--fw-semibold);color:var(--nos-ink-3)} .rc-list h2:first-child{margin-top:2px}
-.rc-list button{padding:7px 8px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);line-height:var(--lh-tight);text-align:left;cursor:pointer}
-.rc-list button:hover{background:var(--nos-inset)} .rc-list button[aria-current=true]{background:var(--nos-tint);color:var(--nos-accent);font-weight:var(--fw-semibold)}
-.rc-pick{display:none}
+/* The one frame of every report: period, filters, main figures, charts, table. */
+.rc-pick{width:100%;max-width:420px}
 .rc-body{display:flex;flex-direction:column;gap:var(--sp-3);min-width:0}
 .rc-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
 .rc-head h2{flex:1 1 180px;min-width:0;margin:0;font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--nos-ink)} .rc-head h2 small{display:block;font-size:var(--fs-sm);font-weight:var(--fw-regular);color:var(--nos-ink-2);font-variant-numeric:tabular-nums}
@@ -16,5 +11,5 @@
 .nf-sheet .rc-paper tr.is-total td{font-weight:700;border-top-width:.5mm}
 .nf-sheet .rc-paper .is-over{font-weight:700;text-decoration:underline}
 .nf-sheet .rc-figures{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
-@media(max-width:1100px){.rc{grid-template-columns:minmax(0,1fr)} .rc-list{display:none} .rc-pick{display:block;width:100%}}
+@media(max-width:1100px){.rc-pick{max-width:none}}
 @media(max-width:760px){.rc-head h2{flex:1 0 100%} .rc-span{flex:1 0 100%} .rc-span .fl-input{flex:1;width:auto;height:42px}}
