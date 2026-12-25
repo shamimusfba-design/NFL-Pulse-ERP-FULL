@@ -1944,6 +1944,14 @@ model FactoryLimit {
   updatedAt     DateTime @updatedAt
 }
 
+/// Settings of the factory that are not one number: date and week format, own names of the labels.
+model FactorySetting {
+  key           String   @id
+  value         Json
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+}
+
 /// How one user wants the screens: text size, day or night, first page.
 model UserPreference {
   userId    String   @id

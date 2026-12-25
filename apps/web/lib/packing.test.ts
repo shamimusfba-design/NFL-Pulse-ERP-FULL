@@ -16,9 +16,9 @@ test('packed pieces go to the earliest open order; a failed audit gives none', (
 });
 test('a ship week finds the order of that week and its job; the PO no. is searchable', () => {
   const d = data([job('1'), job('2', { pos: [{ id: '2a', no: 'X9', qty: 500, ccd: '2026-12-26', destination: null, shipped: 500, doneOn: today }] })]);
-  assert.deepEqual(cutPack(d, { ...NO_FILTER, week: '2027-01-18' }).pos.map((p) => p.no), ['P21']);
+  assert.deepEqual(cutPack(d, { ...NO_FILTER, week: '2027-01-17' }).pos.map((p) => p.no), ['P21']);
   assert.deepEqual(cutPack(d, { ...NO_FILTER, q: 'x9' }).jobs.map((j) => j.jobNo), ['2']);
-  const w = shipWeeks(poRows(d.jobs, today), today); assert.deepEqual(w.map((x) => [x.week, x.left, x.ready, x.short]), [['2026-12-21', 50, 50, 0], ['2027-01-18', 400, 100, 1]]); assert.equal(w[0].tone, 'done');
+  const w = shipWeeks(poRows(d.jobs, today), today); assert.deepEqual(w.map((x) => [x.week, x.left, x.ready, x.short]), [['2026-12-20', 50, 50, 0], ['2027-01-17', 400, 100, 1]]); assert.equal(w[0].tone, 'done');
 });
 test('jobs at a step: colours added up, oldest day kept, ship date first', () => {
   const rows = colorRows([job('1', { pos: [], ccd: null }), job('2', { colors: [color({}), color({ color: 'Red', packSince: '2026-12-19', toPack: 5 })] })]);

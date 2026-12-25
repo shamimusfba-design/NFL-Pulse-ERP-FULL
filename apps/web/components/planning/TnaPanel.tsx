@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -73,10 +74,10 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
             const { f, out } = FIELD[k], one = f[0] === f[1], a = style.actuals?.[k], typed = form.actual[k], end = form.dates[f[1]], on = typed || a?.finish || null, done = !!on || !!a?.done, late = end ? (on ? daysBetween(end, on) : !done && end < today ? daysBetween(end, today) : 0) : 0, pct = pctOf(k), was = day(base[f[1]]), tone = end ? stepTone({ key: k, start: null, end, done, on, days: late }, today) : '';
             return <tr key={k} className={tone && `is-${tone}`}>
               <td>{name}</td>
-              <td colSpan={one ? 2 : 1}><input className="fl-input" type="date" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
-              {!one && <td><input className="fl-input" type="date" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
+              <td colSpan={one ? 2 : 1}><DateInput className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
+              {!one && <td><DateInput className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
               <td className={pct === null ? '' : pct > (load?.thresholds.amberMax ?? 100) ? 'r' : pct > (load?.thresholds.greenMax ?? 85) ? 'a' : 'g'}>{pct === null ? '' : `${Math.round(pct)}%`}</td>
-              <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <input className="fl-input" type="date" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
+              <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>
               <td>{(late > 0 || form.reason[k]) && <input className="fl-input" type="text" aria-label={`${name} reason`} disabled={!can} value={form.reason[k]} onChange={(e) => setForm({ ...form, reason: { ...form.reason, [k]: e.target.value } })} />}</td>
               <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], outside: e.target.checked } } })} /> {form.outside[k]?.outside && <input className="fl-input" type="text" aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor: e.target.value } } })} />}</>}</td>

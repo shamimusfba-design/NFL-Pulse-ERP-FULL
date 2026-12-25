@@ -5,6 +5,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import * as XLSX from 'xlsx';
 import { JwtAuthGuard } from '../auth';
+import { dayText } from '../settings/formats';
 import { PrismaService } from '../prisma.service';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
@@ -100,10 +101,10 @@ export class HrController {
     for (const name of book.SheetNames) {
       const cells = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name], { header: 1, defval: '', raw: true }), rows = readAttendance(cells); if (!rows.length) continue;
       const on = sheetDate(cells) || (b.date && isDay(b.date) ? b.date : today); if (on > today) throw new BadRequestException(`Sheet ${name} has a date in the future`);
-      if (days.has(on)) throw new BadRequestException(`Two sheets are of ${on.split('-').reverse().join('.')}. Write the date above each table`); days.set(on, rows);
+      if (days.has(on)) throw new BadRequestException(`Two sheets are of ${dayText(on)}. Write the date above each table`); days.set(on, rows);
     }
     if (!days.size) throw new BadRequestException('No attendance table was found. The sheet needs a department column, Present, and On roll or Absent');
-    const list = [...days].sort(([x], [y]) => y.localeCompare(x)), problems = list.flatMap(([on, rows]) => rows.flatMap((r) => { const p = r.department.length > 80 ? 'the name is too long' : attendanceProblem(r); return p ? [`${on.split('-').reverse().join('.')}, ${r.department}: ${p}`] : []; }));
+    const list = [...days].sort(([x], [y]) => y.localeCompare(x)), problems = list.flatMap(([on, rows]) => rows.flatMap((r) => { const p = r.department.length > 80 ? 'the name is too long' : attendanceProblem(r); return p ? [`${dayText(on)}, ${r.department}: ${p}`] : []; }));
     const seen = { days: list.length, date: list[0][0], rows: list[0][1], problems: problems.slice(0, 20) }; if (b.save !== 'yes') return { saved: false, ...seen };
     if (problems.length) throw new BadRequestException(problems[0]);
     await this.prisma.$transaction(async (tx) => { for (const [on, rows] of list) await this.storeDay(tx, a, on, rows.map((r) => ({ ...r, factoryCode, remarks: r.remarks || null }))); }, { timeout: 60_000 });

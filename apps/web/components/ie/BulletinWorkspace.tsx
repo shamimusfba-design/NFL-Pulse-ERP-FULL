@@ -1,12 +1,13 @@
 'use client';
+import { weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate } from '../../lib/format';
 import { LibraryRow } from '../../lib/bulletin';
 import { Bulletin } from '../../lib/ie';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter, inFactory } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -54,7 +55,7 @@ function Workspace() {
       {tab === 'library' ? <Library rows={library} canWrite={ie} onOpen={(r) => { const own = !r.variant && rows?.find((x) => x.jobNo === r.jobNo && x.styleNo === r.styleNo); go(own ? { job: own.styleId } : { doc: r.id }); }} onDone={done} /> : <>
         <div className="qc-filter">
           <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />
-          <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('line', 'Line', 'All lines')}
+          <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('line', 'Line', 'All lines')}
           {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
         </div>
         <LoadError error={error} retry={load} />

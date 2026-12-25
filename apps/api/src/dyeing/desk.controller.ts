@@ -4,6 +4,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsNumber, IsOptional, IsString, M
 import { randomUUID } from 'node:crypto';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, toJson } from '../merch/merch.common';
+import { dayText } from '../settings/formats';
 import { PrismaService } from '../prisma.service';
 import { factoryToday } from '../trims/trims.rules';
 import { dropDelivery, lockSlices, postDeliveries, readSlices, REPORT_AS_OF, writeSlice } from './dyeing.data';
@@ -55,7 +56,7 @@ export class DyeingDeskController {
   private async add(tx: any, req: any, date: string, ref: string, rows: (RowDto & { bid?: string })[], batches?: any[]) {
     const { a, ui } = this.who(req), today = factoryToday(), st = await readSlices(tx, ['ent', 'edit', 'tests', 'fqc', 'cond', 'rep', 'rev']), ent: Record<string, Entry[]> = { ...st.ent };
     if (Object.values(ent).some((l) => l.some((e) => e.ref === ref))) return { rows: 0, saved: true, lost: [] as string[] }; // the same sheet, sent twice
-    if (date <= (st.rep.date || '')) throw new BadRequestException(`The report of ${st.rep.date.split('-').reverse().join('.')} has the quantities up to that day`);
+    if (date <= (st.rep.date || '')) throw new BadRequestException(`The report of ${dayText(st.rep.date)} has the quantities up to that day`);
     const lines = await this.linesOf(tx, [...new Set(rows.map((r) => r.lineId))], st.edit), keyOf = (id: string) => { const l = lines.get(id); return l ? `${l.j}|${l.c ?? l.it ?? ''}` : null; }, errs: string[] = [], out: { id: string; line: any; r: RowDto }[] = [];
     for (const r of rows) {
       const line = lines.get(r.lineId), name = (keyOf(r.lineId) || 'Line').replace('|', ' · '), role = ENTRY_TYPES[r.t], own: string[] = [];
@@ -147,7 +148,7 @@ export class DyeingDeskController {
     return this.write(async (tx) => {
       await lockSlices(tx, ['ent', 'rep', 'rev']);
       const st = await readSlices(tx, ['ent', 'rev', 'rep', 'plan', 'rowWo', 'batches', 'hold', 'edit']), last = st.rep.date || REPORT_AS_OF;
-      if (b.date < last) throw new BadRequestException(`The report of ${last.split('-').reverse().join('.')} is newer`);
+      if (b.date < last) throw new BadRequestException(`The report of ${dayText(last)} is newer`);
       const old: any[] = await tx.dyeingLine.findMany({ select: { id: true, source: true, data: true }, orderBy: [{ source: 'asc' }, { sourceRow: 'asc' }] }), m = mergeReport(old, b.lines), row = (d: any) => ({ month: String(d.m), slot: d.sl ? String(d.sl) : null, buyer: String(d.b), jobNo: String(d.j), colour: d.c || d.it || null, data: d });
       // Lines that the factory took out of its report go, unless somebody has worked on them here. A file with much less than before is not trusted that far.
       const used = new Set<string>([st.ent, st.rev, st.plan, st.rowWo, st.hold, st.edit].flatMap((x) => Object.keys(x || {}))); for (const x of st.batches) for (const p of x.parts || []) used.add(p.i);
@@ -161,7 +162,7 @@ export class DyeingDeskController {
       if (m.add.length) await tx.dyeingLine.createMany({ data: m.add.map((d, k) => ({ source, sourceRow: from + k, ...row(d), data: toJson(d) })) });
       const covered = new Set([...m.update.map((u) => u.id), ...m.same]), split = splitEntries(st.ent as Record<string, Entry[]>, (id) => covered.has(id), b.date), inReport = Object.values(split.covered).reduce((s, l) => s + l.length, 0);
       if (inReport) {
-        const rev = { ...st.rev }, x = { by: a.name || '', at: new Date().toISOString(), rs: `In the report of ${b.date.split('-').reverse().join('.')}`, inc: true };
+        const rev = { ...st.rev }, x = { by: a.name || '', at: new Date().toISOString(), rs: `In the report of ${dayText(b.date)}`, inc: true };
         for (const [id, l] of Object.entries(split.covered)) rev[id] = [...(rev[id] || []), ...l.map((e) => ({ ...e, x }))];
         await writeSlice(tx, 'ent', split.stay, a, `${inReport} entries are in the report of ${b.date}`); await writeSlice(tx, 'rev', rev, a, `${inReport} entries are in the report of ${b.date}`);
       }

@@ -1,6 +1,6 @@
 'use client';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { Follow, lateAfter, lateBefore, Trial } from '../../lib/gantt';
 import { Button } from '../ui';
 
@@ -31,7 +31,7 @@ export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => ob
 
 /** Pieces the line has to sew on every working day of the plan. */
 export function DayTargets({ days, dates }: { days: number[]; dates: Date[] }) {
-  return <div className="gantt-days">{days.slice(0, 14).map((q, i) => <div key={i}><span>{fmtDate(dates[i]).slice(0, 5)}</span><strong>{fmtNum(q)}</strong></div>)}{days.length > 14 && <div><span>then</span><strong>{days.length - 14} days</strong></div>}</div>;
+  return <div className="gantt-days">{days.slice(0, 14).map((q, i) => <div key={i}><span>{fmtDay(dates[i])}</span><strong>{fmtNum(q)}</strong></div>)}{days.length > 14 && <div><span>then</span><strong>{days.length - 14} days</strong></div>}</div>;
 }
 
 /** Steps before sewing that move with the line plan. The approved T&A keeps its own dates. */

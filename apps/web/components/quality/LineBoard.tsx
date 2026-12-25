@@ -2,7 +2,7 @@
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { byJob, byLine, Check, dhuTone, FollowUp, isFiltered, Limits, NO_FILTER, oqlTone, QualityFilter, showPct, topDefects, kpis, isLine } from '../../lib/quality';
 import TvBoard from '../tv/TvBoard';
 import '../trims/tv-board.css';
@@ -43,7 +43,7 @@ export default function LineBoard({ rows, follow, limits, period, filter, setFil
         </section>
         <aside className="tv-panel">{isFiltered(filter) ? <Found rows={shown} limits={limits} onJob={onJob} /> : <>
           <h3>Needs action</h3>
-          <div className="tv-list">{!open.length && <p>None</p>}{open.slice(0, PAGE).map((f) => <button key={f.refKey} type="button" className="tv-wait" onClick={() => onFollow(f)}><span><strong>{f.kind === 'LINE' ? `Line ${f.lineName}` : 'Final audit'}</strong> {f.jobs.join(', ')} {f.top}</span><span>{fmtDate(f.date).slice(0, 5)}</span><b className={f.state === 'OPEN' ? 'is-mid' : 'is-due'}>{f.value === null ? (f.state === 'LATE' ? 'Late' : 'Open') : showPct(f.value)}</b></button>)}</div>
+          <div className="tv-list">{!open.length && <p>None</p>}{open.slice(0, PAGE).map((f) => <button key={f.refKey} type="button" className="tv-wait" onClick={() => onFollow(f)}><span><strong>{f.kind === 'LINE' ? `Line ${f.lineName}` : 'Final audit'}</strong> {f.jobs.join(', ')} {f.top}</span><span>{fmtDay(f.date)}</span><b className={f.state === 'OPEN' ? 'is-mid' : 'is-due'}>{f.value === null ? (f.state === 'LATE' ? 'Late' : 'Open') : showPct(f.value)}</b></button>)}</div>
           <h3>Top defects</h3>
           <Defects rows={rows.filter(isLine)} />
         </>}</aside>

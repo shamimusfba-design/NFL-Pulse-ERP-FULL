@@ -19,3 +19,10 @@ test('management changes a limit and the server follows it', opt, async () => {
   await c.saveLimits(md, { values: { licenceDays: DEFAULTS.licenceDays } }); assert.equal(await db.factoryLimit.count(), 0); assert.deepEqual(LIMIT, DEFAULTS);
 });
 test('each user has an own display', opt, async () => { await c.saveMine(store, { theme: 'dark', startPage: '/modules/trims' }); assert.deepEqual((await c.all(store)).mine, { theme: 'dark', startPage: '/modules/trims' }); assert.equal((await c.all(md)).mine, null); });
+test('management changes formats and labels for the whole factory', opt, async () => {
+  const was = await db.factorySetting.findUnique({ where: { key: 'words' } }), good = { formats: { date: 'DD/MM/YYYY', week: '1W' }, labels: { Buyer: ' Customer ', Job: 'Job' } };
+  await rejects(c.saveWords(store, good), /not allowed/); await rejects(c.saveWords(md, { ...good, formats: { date: 'x', week: 'W1' } }), /Unknown format/); await rejects(c.saveWords(md, { ...good, labels: { Buyer: 'x'.repeat(61) } }), /60 letters/);
+  assert.deepEqual((await c.saveWords(md, good)).labels, { Buyer: 'Customer' }); assert.deepEqual((await c.all(store)).words, { formats: good.formats, labels: { Buyer: 'Customer' } });
+  assert.deepEqual((await c.history(md))[0].after, { 'Date format': 'DD/MM/YYYY', 'Week format': '1W', Buyer: 'Customer' });
+  if (was) await db.factorySetting.update({ where: { key: 'words' }, data: { value: was.value } }); else await db.factorySetting.delete({ where: { key: 'words' } });
+});

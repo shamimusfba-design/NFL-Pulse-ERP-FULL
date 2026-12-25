@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
@@ -154,8 +155,8 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
       {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%{x.finishing?.length ? ` · ${x.finishing.join(', ')}` : ''}</div>}
       {isTna && dated.map(([k, r]) => (
         <div key={k} className="wf-row wf-three"><span>{TNA_LABEL[k]}</span>
-          <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} ${ONE_DATE.includes(k) ? 'date' : 'start'}`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value, ...(ONE_DATE.includes(k) ? { e: e.target.value } : {}) } })} />
-          {!ONE_DATE.includes(k) && <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
+          <DateInput className="fl-input" aria-label={`${TNA_LABEL[k]} ${ONE_DATE.includes(k) ? 'date' : 'start'}`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value, ...(ONE_DATE.includes(k) ? { e: e.target.value } : {}) } })} />
+          {!ONE_DATE.includes(k) && <DateInput className="fl-input" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
         </div>
       ))}
       <div className="wf-actions">

@@ -417,3 +417,13 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Yarn stock, the knitting machine program and the CM chart are taken on the same page. A newer yarn stock corrects only lots without entries of their own.
 - **SMV & CM, Months**: orders by month of shipment or sewing in pieces, sewing hours and CM by the chart. A job without SMV counts with the average of its buyer, and the share of those pieces is shown.
 - Code: `apps/api/src/factory-files`.
+
+## Dates, weeks, labels and the present status (person, 2026-12-26)
+- Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
+- Shipment weeks are **W1, W2, W3**, with the number of the T&A report (Excel WEEKNUM of the ship date): Sunday to Saturday, 1 January is always in W1. This also holds in the Trims Store filter. The weekly production reports keep Monday to Sunday.
+- **Settings, Formats and labels**: management picks the date and week format and gives own names to table headings, status words, figures and fields, for the whole factory. The words to choose from are collected before each build (`apps/web/scripts/label-list.mjs`). Changes are in the change history.
+- **Present Status** replaces "Waits at" in the follow-up and stands in the T&A list, the job lists and on the Gantt. Nobody types it (`presentStatus` in `management.rules.ts`):
+  - Before cutting it is the text of the T&A report (File Due, Need Test Cut, PPM Due...) until the file, size set or PP meeting step in the ERP is further.
+  - After that it comes from the entries: Cut Run / Cut Ok, Print Run / Print Ok, Emb Run / Emb Ok, Sewing Running / Sewing Completed, Part Shipped, Shipped. Steps that run at the same time stand side by side, each in its own colour, with how far it is.
+  - A step is complete at the share set in Rules and limits (97%). Pieces that are on the line have passed the steps before it.
+  - Finishing and packing are not shown as a status, because no report has them.

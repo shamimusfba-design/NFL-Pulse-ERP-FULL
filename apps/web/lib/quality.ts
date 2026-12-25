@@ -1,4 +1,5 @@
 /** Garment quality: figures of the quality screens. DHU = defects / checked from line checks only; OQL = defective / audited from audits only. */
+import { weekOf } from './week';
 export type CheckType = 'END_LINE' | 'IN_LINE' | 'AUDIT';
 export const CHECK_NAME: Record<CheckType, string> = { END_LINE: 'End line', IN_LINE: 'In line', AUDIT: 'Final audit' };
 type Job = { jobNo: string; buyer: string; styleNo: string; ccd: string | null; merchandiser: string | null };
@@ -15,11 +16,7 @@ export type AuditLine = Job & { id: string; styleId: string; color: string; pack
 export type Limits = { dhu: number; oql: number };
 export type QualityData = { limits: Limits; defects: string[]; more: boolean; rows: Check[]; actions: Action[] };
 
-const DAY = 86400_000, NO_DATE = 'none';
-/** Monday of the shipment week. */
-export const weekOf = (d: string | null | undefined) => { if (!d) return NO_DATE; const t = Date.parse(d.slice(0, 10)); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10); };
-export const weekEnd = (w: string) => new Date(Date.parse(w) + 6 * DAY).toISOString().slice(0, 10);
-export const isWeek = (w: string) => w !== NO_DATE;
+export { isWeek, weekEnd, weekOf, weekText } from './week';
 
 /** The two factories. Cutting, sewing, finishing and what they need belong to one of them; all other sections work for both. */
 export const FACTORIES = ['NFL', 'NCL'];

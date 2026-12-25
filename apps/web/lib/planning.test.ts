@@ -5,7 +5,7 @@ import { byStep, byWeek, CapacityData, cells, nextStep, PlanRow, slotDays, state
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
 const job = (id: string, more: Partial<PlanRow> = {}): PlanRow => ({
-  id, orderId: id, jobNo: id, buyer: 'ONLY', styleNo: 'S', item: null, merchandiser: null, ccd: '2027-02-10', orderQty: 1000, stage: 'NOT_STARTED', shipped: false, ta: 'APPROVED', version: 1, slip: 0, exFactory: null, floor: null, lineId: null, lineName: null, planState: null, start: null, finish: null, forecast: null, sewingStatus: 'NO_LINE',
+  id, orderId: id, jobNo: id, buyer: 'ONLY', styleNo: 'S', item: null, merchandiser: null, ccd: '2027-02-10', orderQty: 1000, stage: 'NOT_STARTED', now: ['File Due'], shipped: false, ta: 'APPROVED', version: 1, slip: 0, exFactory: null, floor: null, lineId: null, lineName: null, planState: null, start: null, finish: null, forecast: null, sewingStatus: 'NO_LINE',
   fabricRequired: 0, fabricDelivered: 0, fabricPct: null, trims: null, cut: 0, input: 0, sewn: 0, packed: 0, ship: 0, steps: [], ...more,
 });
 
@@ -25,8 +25,8 @@ test('late, due and finished steps of every department; jobs past their ship dat
 });
 
 test('shipment weeks start on Monday and show the pieces that are left', () => {
-  const rows = byWeek([job('a', { ccd: '2027-01-11', ship: 400, sewn: 1200 }), job('b', { ccd: '2027-01-17', slip: 3 }), job('c', { ccd: '2027-01-18' }), job('old', { ccd: '2027-01-03' })], today);
-  assert.deepEqual(rows.map((r) => [r.week, r.jobs, r.left, r.sewn, r.tone]), [['2027-01-11', 2, 1600, 50, 'due'], ['2027-01-18', 1, 1000, 0, 'done']]);
+  const rows = byWeek([job('a', { ccd: '2027-01-11', ship: 400, sewn: 1200 }), job('b', { ccd: '2027-01-16', slip: 3 }), job('c', { ccd: '2027-01-18' }), job('old', { ccd: '2027-01-03' })], today);
+  assert.deepEqual(rows.map((r) => [r.week, r.jobs, r.left, r.sewn, r.tone]), [['2027-01-10', 2, 1600, 50, 'due'], ['2027-01-17', 1, 1000, 0, 'done']]);
 });
 
 test('capacity: all jobs give the load, the filter gives its own part', () => {

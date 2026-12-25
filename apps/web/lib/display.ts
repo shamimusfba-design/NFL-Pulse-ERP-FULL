@@ -1,3 +1,4 @@
+import { fmtDate } from './format';
 import { buyerName } from './buyer';
 
 export function buyerShortCode(value?: string | null) {
@@ -20,9 +21,7 @@ export function displayJobNo(jobNo: string | number | null | undefined, buyer?: 
 
 export function compactDate(value: any) {
   if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value).slice(0,10) || '—';
-  return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).replace(/ /g,'-');
+  return Number.isNaN(new Date(value).getTime()) ? String(value).slice(0,10) || '—' : fmtDate(value);
 }
 
 export function formatFloorLine(factory?: string | null, floor?: string | null, line?: string | null) {

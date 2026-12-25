@@ -1,0 +1,7 @@
+/* Chrome and Edge draw a date field in the language of the computer. While nobody types in it, the date stands in the factory's own format.
+   Safari does not draw ::before in a field, so it keeps its own way there. */
+@supports not (font: -apple-system-body) {
+  input[type='date'][data-date]:not(:focus) { position: relative }
+  input[type='date'][data-date]:not(:focus)::before { content: attr(data-date); position: absolute; white-space: nowrap; pointer-events: none }
+  input[type='date'][data-date]:not(:focus)::-webkit-datetime-edit { color: transparent }
+}

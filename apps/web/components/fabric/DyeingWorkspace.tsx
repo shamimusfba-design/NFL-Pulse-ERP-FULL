@@ -1,9 +1,11 @@
 'use client';
+import { weekText } from '../../lib/week';
+import { DateInput } from '../ui/DateInput';
 import { displayJobNo } from '../../lib/display';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card as BatchCard, cutLines, dyeChoices, EntryRow, flowOf, isDyed, isOpen, Line, linesOf, within } from '../../lib/dyeing';
 import { fmtDate } from '../../lib/format';
-import { isFiltered, isWeek, QualityFilter, weekEnd, weekOf, startFilter } from '../../lib/quality';
+import { isFiltered, QualityFilter, weekOf, startFilter } from '../../lib/quality';
 import DyeBoard, { noDip, readyKg } from '../dyeing/DyeBoard';
 import { CapacityPanel, DyeReport, Entries, EntryDetail, ENTRY_NAME, ImportPanel } from '../dyeing/DyeLists';
 import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
@@ -110,7 +112,7 @@ function Board({ machines, batches, byId, ent, today, show, from, setFrom, canPl
   const days = Array.from({ length: 7 }, (_, i) => shift(i));
   return (
     <>
-      <Tools><Button size="sm" aria-label="Earlier" onClick={() => setFrom(shift(-7))}>‹</Button><input className="fl-input" type="date" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /><Button size="sm" aria-label="Later" onClick={() => setFrom(shift(7))}>›</Button></Tools>
+      <Tools><Button size="sm" aria-label="Earlier" onClick={() => setFrom(shift(-7))}>‹</Button><DateInput className="fl-input" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /><Button size="sm" aria-label="Later" onClick={() => setFrom(shift(7))}>›</Button></Tools>
       <div className="fb-board">
         <div className="fb-row fb-head"><div className="fb-name">Machine</div>{days.map((d) => { const l = batches.filter((b) => b.d === d); return <div className="fb-day" style={{ minHeight: 0 }} key={d}><b style={{ fontSize: 13 }}>{fmtDate(d)}</b><small style={{ color: 'var(--nos-ink-3)' }}>{kg(sum(l, (b) => b.kg))} kg</small></div>; })}</div>
         {machines.map((m) => <div className="fb-row" key={m.id}><div className="fb-name">{m.id}<small>{kg(m.cap)} kg</small></div>
@@ -288,7 +290,7 @@ const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
   const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {

@@ -11,7 +11,7 @@ test('jobs stand on their line one after the other, with free days, overlap and 
 });
 test('machines of a week are those of its heaviest day, and two jobs on one line share them', () => {
   const rows = lineJobs([job({}), job({ styleId: 'b', machines: [{ ...OL, qty: 10 }], untyped: 3 }), job({ styleId: 'c', lines: [{ line: 'A2', floor: 'F1', factory: 'NFL', pct: 100 }], days: [['2027-02-03', 10], ['2027-02-08', 10]] })]), { weeks, types } = machinePlan(rows, [{ ...OL, factory: 'NFL', have: 12 }, { ...OL, factory: 'NCL', have: 50 }], ['NFL']);
-  assert.deepEqual([weeks, types.map((t) => [t.name, t.have, t.most, t.short, t.weeks])], [['2027-02-01', '2027-02-08'], [['Overlock', 12, 18, 6, { '2027-02-01': 18, '2027-02-08': 8 }], ['Type not given', null, 3, 0, { '2027-02-01': 3 }]]]); assert.deepEqual([machinePlan(rows, [], ['NFL']).types[0].short, machinePlan(rows, [], ['NFL'], '2027-02-08').weeks], [0, ['2027-02-08']]);
+  assert.deepEqual([weeks, types.map((t) => [t.name, t.have, t.most, t.short, t.weeks])], [['2027-01-31', '2027-02-07'], [['Overlock', 12, 18, 6, { '2027-01-31': 18, '2027-02-07': 8 }], ['Type not given', null, 3, 0, { '2027-01-31': 3 }]]]); assert.deepEqual([machinePlan(rows, [], ['NFL']).types[0].short, machinePlan(rows, [], ['NFL'], '2027-02-08').weeks], [0, ['2027-02-07']]);
 });
 test('skilled people of the line cover the operators that the bulletin asks', () => {
   const op = { ...OL, code: '1.1', operation: 'Shoulder join', people: 2 }, s = (person: string, level: number, line = 'A1') => ({ ...OL, factory: 'NFL', person, who: person, line, operation: 'shoulder  join', level });

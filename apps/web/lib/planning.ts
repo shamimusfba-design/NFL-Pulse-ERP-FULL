@@ -4,9 +4,9 @@ import { LIMIT } from './limits';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
-  id: string; orderId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; stage: string; shipped: boolean;
+  id: string; orderId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; stage: string; /** present status: every step that is running */ now: string[]; shipped: boolean;
   ta: 'APPROVED' | 'DRAFT' | 'NONE'; version: number; slip: number; exFactory: string | null; floor: string | null; lineId: string | null; lineName: string | null; planState: string | null; start: string | null; finish: string | null; forecast: string | null; sewingStatus: string;
-  fabricRequired: number; fabricDelivered: number; fabricPct: number | null; trims: { items: number; inHouse: number } | null; cut: number; input: number; sewn: number; packed: number; ship: number; steps: Step[];
+  fabricRequired: number; fabricDelivered: number; fabricPct: number | null; trims: { items: number; inHouse: number } | null; cut: number; input: number; sewn: number; packed: number; ship: number; made?: Record<string, number>; steps: Step[];
 };
 export type Meeting = { id: string; styleId: string; jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null; meetingDate: string; bottleneck: string; decision: string; revisedCommitmentDate: string; actionItems: { owner: string; department: string; action: string; dueDate: string; status: string }[]; recordedBy: string | null };
 export type PlanData = { today: string; jobs: PlanRow[]; meetings: Meeting[]; can: boolean; canMeet: boolean };
