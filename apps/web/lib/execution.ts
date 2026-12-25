@@ -4,7 +4,7 @@ import { slotDays } from './planning';
 
 export type SectionId = 'knitting' | 'dyeing' | 'cutting' | 'printing' | 'embroidery' | 'input' | 'sewing' | 'finishing' | 'shipment';
 export const SECTIONS: [SectionId, string][] = [['knitting', 'Knitting'], ['dyeing', 'Dyeing'], ['cutting', 'Cutting'], ['printing', 'Printing'], ['embroidery', 'Embroidery'], ['input', 'Input'], ['sewing', 'Sewing'], ['finishing', 'Packing'], ['shipment', 'Shipment']];
-export type ExecRow = { id: string; jobNo: string; buyer: string; merchandiser: string | null; styleNo: string | null; color: string | null; item: string | null; factory: string | null; due: string | null; order: number; made: number; doneOn: string | null; done: boolean; day: number; week: number };
+export type ExecRow = { id: string; jobNo: string; buyer: string; merchandiser: string | null; styleNo: string | null; color: string | null; item: string | null; factory: string | null; plant?: string | null; due: string | null; order: number; made: number; doneOn: string | null; done: boolean; day: number; week: number };
 export type ExecData = { section: SectionId; date: string; unit: 'kg' | 'pcs'; rows: ExecRow[] };
 
 export const NO_SLOT = 'none';
@@ -21,14 +21,14 @@ export const taState = (r: ExecRow, today: string): TaState => (r.done ? (r.due 
 export const leftOf = (r: ExecRow) => (r.done ? 0 : Math.max(0, r.order - r.made));
 
 export type ExecBy = 'slot' | 'month' | 'buyer' | 'mr' | 'factory';
-export type ExecFilter = { q: string; period: string; slot: string; buyer: string; mr: string; factory: string; state: string };
-export const NO_EXEC: ExecFilter = { q: '', period: 'now', slot: '', buyer: '', mr: '', factory: '', state: '' };
+export type ExecFilter = { q: string; /** NFL or NCL, for the floor sections; their `factory` is the floor */ plant: string; period: string; slot: string; buyer: string; mr: string; factory: string; state: string };
+export const NO_EXEC: ExecFilter = { q: '', plant: '', period: 'now', slot: '', buyer: '', mr: '', factory: '', state: '' };
 const KEY = { slot: (r: ExecRow) => slotOf(r.due), buyer: (r: ExecRow) => r.buyer, mr: (r: ExecRow) => r.merchandiser || '', factory: (r: ExecRow) => r.factory || '' };
 /** "now": the T&A dates from this month on, and everything older that is still open. */
 export const inPeriod = (r: ExecRow, period: string, today: string) => (period === 'all' ? true : period === 'now' ? !r.done || (!!r.due && r.due >= `${today.slice(0, 7)}-01`) : (r.due?.slice(0, 7) || NO_SLOT) === period);
 export function cutExec(rows: ExecRow[], f: ExecFilter, today: string, skip?: keyof ExecFilter) {
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean), on = (['slot', 'buyer', 'mr', 'factory'] as const).filter((k) => k !== skip && f[k]);
-  return rows.filter((r) => inPeriod(r, f.period, today) && on.every((k) => KEY[k](r) === f[k]) && (skip === 'state' || !f.state || taState(r, today) === f.state) && (!words.length || (() => { const t = `${r.jobNo} ${r.styleNo || ''} ${r.buyer} ${r.color || ''} ${r.item || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); })()));
+  return rows.filter((r) => inPeriod(r, f.period, today) && (!f.plant || r.plant === f.plant) && on.every((k) => KEY[k](r) === f[k]) && (skip === 'state' || !f.state || taState(r, today) === f.state) && (!words.length || (() => { const t = `${r.jobNo} ${r.styleNo || ''} ${r.buyer} ${r.color || ''} ${r.item || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); })()));
 }
 export const execChoices = (rows: ExecRow[], f: ExecFilter, today: string, key: 'slot' | 'buyer' | 'mr' | 'factory') => [...new Set([...cutExec(rows, f, today, key).map(KEY[key]), f[key]])].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 export const execMonths = (rows: ExecRow[]) => [...new Set(rows.map((r) => r.due?.slice(0, 7) || NO_SLOT))].sort();

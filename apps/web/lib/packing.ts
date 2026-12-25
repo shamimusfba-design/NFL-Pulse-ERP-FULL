@@ -1,12 +1,12 @@
 /** Figures of the finishing, packing and shipment screens. The server gives pieces per job and colour, and the purchase orders with what was shipped against them. */
 import { group } from './ie';
-import { Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
+import { factoryOf, Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
 import { LIMIT } from './limits';
 
 export type Audit = 'PASSED' | 'RELEASED' | 'FAILED' | 'NONE';
 export type PackColor = { color: string; orderQty: number | null; sewn: number; finished: number; reject: number; packed: number; shipped: number; toFinish: number; toPack: number; stock: number; cartons: number; finishSince: string | null; packSince: string | null; stockSince: string | null; audit: Audit };
 export type Po = { id: string; no: string; qty: number; ccd: string | null; destination: string | null; shipped: number; doneOn: string | null };
-type Head = { styleId: string; jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null; orderQty: number; item: string | null; floor: string | null; lineId: string | null; lineName: string | null };
+type Head = { styleId: string; jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null; orderQty: number; item: string | null; factory?: string | null; floor: string | null; lineId: string | null; lineName: string | null };
 export type PackJob = Head & { sewn: number; shippedAll: boolean; pos: Po[]; colors: PackColor[] };
 export type PackFlow = { date: string; process: 'SEW' | 'FINISH' | 'PACK' | 'SHIP'; styleId: string; color: string; qty: number; reject: number; cartons: number };
 export type ShipPart = { date: string; styleId: string; qty: number; late: boolean | null };
@@ -87,10 +87,10 @@ export const onTime = (parts: ShipPart[]) => { const l = parts.filter((p) => p.l
 
 /** Pieces and cartons of one mode, for the daily export report. */
 export const byMode = (l: { shipMode?: string | null; qty: number }[]) => { const m = new Map<string, number>(); for (const x of l) m.set(x.shipMode || '', (m.get(x.shipMode || '') || 0) + x.qty); return m; };
-export type By = 'date' | 'job' | 'buyer' | 'floor';
+export type By = 'date' | 'factory' | 'job' | 'buyer' | 'floor';
 export type ReportRow = Head & { id: string; date: string; sewn: number; finished: number; reject: number; rejectPct: number | null; packed: number; packCartons: number; shipped: number; shipCartons: number; late: number; onTime: number | null };
 export function report(c: Pick<Cut, 'flow' | 'parts'>, by: By): ReportRow[] {
-  const key = (x: { date: string } & Head) => (by === 'date' ? x.date : by === 'job' ? x.styleId : (by === 'buyer' ? x.buyer : x.floor) || ''), parts = group(c.parts, key), order = (a: ReportRow, b: ReportRow) => (by === 'date' ? b.date.localeCompare(a.date) : b.packed + b.shipped + b.finished - a.packed - a.shipped - a.finished);
+  const key = (x: { date: string } & Head) => (by === 'date' ? x.date : by === 'factory' ? factoryOf(x) : by === 'job' ? x.styleId : (by === 'buyer' ? x.buyer : x.floor) || ''), parts = group(c.parts, key), order = (a: ReportRow, b: ReportRow) => (by === 'date' ? b.date.localeCompare(a.date) : b.packed + b.shipped + b.finished - a.packed - a.shipped - a.finished);
   return [...group(c.flow, key)].map(([id, l]) => { const p = parts.get(id) || []; return { ...(l[0] as Head), id: id || 'none', date: l[0].date, sewn: made(l, 'SEW'), finished: made(l, 'FINISH'), reject: made(l, 'FINISH', 'reject'), rejectPct: rejectPct(l), packed: made(l, 'PACK'), packCartons: made(l, 'PACK', 'cartons'), shipped: made(l, 'SHIP'), shipCartons: made(l, 'SHIP', 'cartons'), late: sum(p, (x) => (x.late ? x.qty : 0)), onTime: onTime(p) }; }).sort(order);
 }
 

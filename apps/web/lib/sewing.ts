@@ -1,18 +1,18 @@
 /** Figures of the sewing screens. Output against target comes from the IE floor data; a line without an IE target is measured against its line plan. */
 import { handTone, inHand } from './cutting';
 import { byLine, group, IeData, join, Joined, PlanRow, Slice, toneOf, totals } from './ie';
-import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
+import { factoryOf, Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { LIMIT } from './limits';
 
 export type SewJob = {
-  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; orderQty: number; floor: string | null; lineId: string | null; lineName: string | null;
+  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; floor: string | null; lineId: string | null; lineName: string | null;
   start: string | null; finish: string | null; dailyTarget: number; rate: number | null; forecast: string | null; behind: number; state: 'LATE' | 'BEHIND' | 'RUNNING' | 'TO_START' | 'NO_LINE' | 'DONE'; started: string | null; input: number; sewn: number; wip: number; ready: number;
 };
 export type SewLine = { key: string; line: string; floor: string; lineId: string; ids: string[]; jobs: { styleId: string; wip: number; input: string | null; colors: { color: string; wip: number }[] }[]; target: number | null; targetFrom: 'IE' | 'PLAN' | 'AVERAGE' | null };
 export type SewFlow = { date: string; process: 'INPUT' | 'SEW'; key: string | null; styleId: string; color: string; qty: number; reject: number };
 export type SewCheck = { date: string; key: string | null; styleId: string; checked: number; defects: number };
 export type SewData = { today: string; from: string; to: string; canSew: boolean; canInput: boolean; /** the hourly output comes from NFL Live */ liveOutput: boolean; dhuLimit: number; closed: string[]; lines: SewLine[]; jobs: SewJob[]; flow: SewFlow[]; checks: SewCheck[] };
-type Head = Pick<SewJob, 'jobNo' | 'buyer' | 'styleNo' | 'merchandiser' | 'ccd'>;
+type Head = Pick<SewJob, 'jobNo' | 'buyer' | 'styleNo' | 'merchandiser' | 'ccd' | 'factory'>;
 type Place = { floor: string | null; lineId: string | null; lineName: string | null };
 export type Onto<T> = T & Head & Place;
 export type Waiting = Onto<{ key: string; dbLine: string; styleId: string; color: string; wip: number }>;
@@ -53,7 +53,7 @@ export function withPlan(d: SewData, ie: IeData): { rows: Row[]; plans: PlanRow[
 /** Everything of the period with job names and places, so one filter fits every list. */
 export function build(d: SewData, ie: IeData) {
   const heads = new Map(d.jobs.map((j) => [j.styleId, j])), places = new Map(d.lines.map((l) => [l.key, { floor: l.floor, lineId: l.key, lineName: l.line }])), none: Place = { floor: null, lineId: null, lineName: null };
-  const onto = <T extends { styleId: string; key: string | null }>(r: T): Onto<T>[] => { const j = heads.get(r.styleId); return j ? [{ ...r, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, ...((r.key && places.get(r.key)) || none) }] : []; };
+  const onto = <T extends { styleId: string; key: string | null }>(r: T): Onto<T>[] => { const j = heads.get(r.styleId); return j ? [{ ...r, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, ...((r.key && places.get(r.key)) || none) }] : []; };
   // A job stands where its pieces are, also when the plan names another line.
   const on = new Map<string, Place>(); for (const l of [...d.lines].reverse()) for (const j of l.jobs) if (j.wip > 0) on.set(j.styleId, places.get(l.key)!);
   return {
@@ -98,14 +98,14 @@ export const isDry = (t: Tile) => t.days !== null && t.hand === 'due' && t.days 
 /** Jobs on the lines whose sewing will end after the ship date at the present speed. */
 export const lateOnLine = (jobs: SewJob[]) => jobs.filter((j) => j.state === 'LATE' && (j.input || j.sewn)).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'));
 
-export type By = 'date' | 'line' | 'floor' | 'job' | 'buyer';
+export type By = 'date' | 'factory' | 'line' | 'floor' | 'job' | 'buyer';
 type Any = Filterable & { date: string; styleId: string | null };
-const KEY: Record<By, (r: Any) => string> = { date: (r) => r.date, line: (r) => r.lineId || '', floor: (r) => r.floor || '', job: (r) => r.styleId || r.jobNo || '', buyer: (r) => r.buyer || '' };
+const KEY: Record<By, (r: Any) => string> = { date: (r) => r.date, factory: factoryOf, line: (r) => r.lineId || '', floor: (r) => r.floor || '', job: (r) => r.styleId || r.jobNo || '', buyer: (r) => r.buyer || '' };
 export function report(b: Built, by: By) {
   const key = KEY[by], rows = group(b.rows, key), flow = group(b.flow, key), checks = group(b.checks, key);
   return [...new Set([...rows.keys(), ...flow.keys(), ...checks.keys()])].map((id) => {
     const r = rows.get(id) || [], f = flow.get(id) || [], c = checks.get(id) || [], head: Any = r[0] || f[0] || c[0], out = f.filter((x) => x.process === 'SEW');
-    return { id: id || '—', date: head.date, line: head.lineName || '—', floor: head.floor || '', jobNo: head.jobNo || '', buyer: head.buyer || '', styleNo: head.styleNo || '', ccd: head.ccd || null, ...totals(r), input: sum(f.filter((x) => x.process === 'INPUT'), (x) => x.qty), reject: sum(out, (x) => x.reject), rejectPct: rejectPct(f), checked: sum(c, (x) => x.checked), dhu: dhuPct(c) };
+    return { id: id || '—', date: head.date, factory: factoryOf(head), line: head.lineName || '—', floor: head.floor || '', jobNo: head.jobNo || '', buyer: head.buyer || '', styleNo: head.styleNo || '', ccd: head.ccd || null, ...totals(r), input: sum(f.filter((x) => x.process === 'INPUT'), (x) => x.qty), reject: sum(out, (x) => x.reject), rejectPct: rejectPct(f), checked: sum(c, (x) => x.checked), dhu: dhuPct(c) };
   }).filter((r) => r.output || r.input || r.target || r.reject || r.checked).sort((a, z) => (by === 'date' ? z.date.localeCompare(a.date) : by === 'line' || by === 'floor' ? a.floor.localeCompare(z.floor) || a.line.localeCompare(z.line, undefined, { numeric: true }) : z.output - a.output));
 }
 export type ReportRow = ReturnType<typeof report>[number];

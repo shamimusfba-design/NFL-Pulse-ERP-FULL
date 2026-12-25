@@ -61,7 +61,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
           <h3>Input runs out</h3>
           <div className="tv-list">{!dry.length && <p>None</p>}{dry.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => setFilter({ ...filter, line: l.key })}><span><strong>{l.line}</strong> {l.next ? `next ${jobText(l.next)}` : l.jobs.map(jobText).join(', ')}</span><span>{fmtNum(l.wip)} pcs</span><b className="is-due">{l.days} d</b></button>)}</div>
           <h3>Will miss the ship date</h3>
-          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, q: j.jobNo }))}><span><strong>{jobText(j)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
+          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, factory: filter.factory, q: j.jobNo }))}><span><strong>{jobText(j)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
         </>}</aside>
       </div>
     </TvBoard>

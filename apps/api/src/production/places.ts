@@ -1,6 +1,8 @@
 import type { PrismaService } from '../prisma.service';
 
 export const lineKey = (factory?: string | null, line?: string | null) => `${(factory || 'NFL').toUpperCase()}|${String(line || '').replace(/\s+/g, '').toUpperCase()}`;
+/** The factory a job is planned in: NFL or NCL. Null while it has no line, floor or factory. */
+export const planFactory = (g?: { factoryCode?: string | null; lineCode?: string | null; floorCode?: string | null } | null) => (g?.factoryCode || g?.lineCode || g?.floorCode ? String(g.factoryCode || 'NFL').trim().toUpperCase() : null);
 export const group = <T>(rows: T[], key: (r: T) => string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = key(r), l = m.get(k); if (l) l.push(r); else m.set(k, [r]); } return m; };
 
 /** Sewing lines, and the way from a planned line name to them. "A1A" and "A1B" are the two shifts of line A1. */

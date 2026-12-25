@@ -21,13 +21,19 @@ export const weekOf = (d: string | null | undefined) => { if (!d) return NO_DATE
 export const weekEnd = (w: string) => new Date(Date.parse(w) + 6 * DAY).toISOString().slice(0, 10);
 export const isWeek = (w: string) => w !== NO_DATE;
 
-export type QualityFilter = { week: string; mr: string; buyer: string; floor: string; line: string; q: string };
-export const NO_FILTER: QualityFilter = { week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
+/** The two factories. Cutting, sewing, finishing and what they need belong to one of them; all other sections work for both. */
+export const FACTORIES = ['NFL', 'NCL'];
+export type QualityFilter = { factory: string; week: string; mr: string; buyer: string; floor: string; line: string; q: string };
+export const NO_FILTER: QualityFilter = { factory: '', week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
 /** Filter of a page that was opened from a task or a link with ?q=48000. */
 export const startFilter = (): QualityFilter => ({ ...NO_FILTER, q: typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('q') || '').slice(0, 80) });
 export const isFiltered = (f: QualityFilter) => Object.values(f).some(Boolean);
-export type Filterable = Partial<Job> & { floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
-const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };
+/** Another factory has other floors and lines, so those two choices fall away. */
+export const inFactory = (f: QualityFilter, factory: string): QualityFilter => ({ ...f, factory, floor: '', line: '' });
+export type Filterable = Partial<Job> & { /** the factory of the plan */ factory?: string | null; floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
+/** The factory where the pieces are: the line or floor of the row, else the one of the plan. */
+export const factoryOf = (r: Pick<Filterable, 'factory' | 'floor' | 'lineId'>) => (/^([A-Z]{2,5})\|/.exec(r.lineId || '') || /^([A-Z]{2,5}) · /.exec(r.floor || ''))?.[1] || r.factory || '';
+const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { factory: factoryOf, week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };
 const KEYS = Object.keys(KEY) as (keyof typeof KEY)[];
 export function filterQuality<T extends Filterable>(rows: T[], f: QualityFilter, skip?: keyof QualityFilter): T[] {
   const on = KEYS.filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);

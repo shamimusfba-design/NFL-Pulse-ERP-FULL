@@ -4,7 +4,7 @@ import { LIMIT } from './limits';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
-  id: string; orderId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; orderQty: number; stage: string; shipped: boolean;
+  id: string; orderId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; stage: string; shipped: boolean;
   ta: 'APPROVED' | 'DRAFT' | 'NONE'; version: number; slip: number; exFactory: string | null; floor: string | null; lineId: string | null; lineName: string | null; planState: string | null; start: string | null; finish: string | null; forecast: string | null; sewingStatus: string;
   fabricRequired: number; fabricDelivered: number; fabricPct: number | null; trims: { items: number; inHouse: number } | null; cut: number; input: number; sewn: number; packed: number; ship: number; steps: Step[];
 };
@@ -65,7 +65,7 @@ export const withStep = (jobs: PlanRow[], key: string, today: string) => jobs.fl
 
 // ---------- capacity ----------
 export type LoadRow = { styleId: string; section: string; start: string; end: string; qty: number; slot: string; part: number };
-export type Head = { jobNo: string; buyer: string; styleNo: string; orderQty: number; merchandiser: string | null; ccd: string | null };
+export type Head = { jobNo: string; buyer: string; styleNo: string; orderQty: number; merchandiser: string | null; ccd: string | null; factory?: string | null };
 export type Section = { section: string; label: string; unit: string; daily: number; sundayFactor: number; undated: number; slots: { slot: string; days: number; capacity: number }[] };
 export type CapacityData = { from: string; months: number; thresholds: { greenMax: number; amberMax: number }; holidays: { date: string; name: string; factor?: number }[]; sections: Section[]; slots: string[]; rows: LoadRow[]; jobs: Record<string, Head>; samples: { section: string; label: string; unit: string; limit: number; slots: { slot: string; qty: number }[] }[]; can: boolean };
 

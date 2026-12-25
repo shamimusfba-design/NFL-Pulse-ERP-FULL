@@ -9,6 +9,7 @@ import { PlanningController } from '../planning';
 import { sewingFollowUp } from './sewing.rules';
 import { readStore } from '../trims/trims.link';
 import { cancelledStyles } from '../planning-records/ship-plan';
+import { planFactory, sewingPlaces } from '../production/places';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -84,7 +85,7 @@ export class ManagementController {
       const wip = byColor.map((t) => balances(t, needs)).reduce((a, b) => { for (const k of Object.keys(b) as (keyof typeof b)[]) a[k] = (a[k] || 0) + b[k]; return a; }, {} as Record<string, number>);
       const ccd = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
       const stage = jobStage({ orderQty: s.quantity, fabricRequired: f.required, fabricDelivered: f.delivered, fabricDyed: f.dyed, ...qty });
-      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null, line: (s.sourceMetadata as any)?.ganttPlan?.lineCode || null, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
+      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null, line: (s.sourceMetadata as any)?.ganttPlan?.lineCode || null, factory: planFactory((s.sourceMetadata as any)?.ganttPlan), styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
     });
   }
 
@@ -127,7 +128,7 @@ export class ManagementController {
       const start = g.lineCode ? date(g.startDate) : null, finish = g.lineCode ? date(g.finishDate) : null, dailyTarget = Math.round(n(g.dailyTarget)), rate = m?.recentDays ? Math.round(m.recent / m.recentDays) : null;
       return {
         ...j, merchandiser: p.order.merchandiserId ? people.get(p.order.merchandiserId) || null : null, ppMeeting: p.merchSteps[0]?.status === 'DONE',
-        lineId: g.lineId || null, line: g.lineCode || null, floor: g.floorCode || null, factory: g.factoryCode || null, otherLines: (g.splitPlan || []).map((x: any) => x.lineCode).filter(Boolean),
+        lineId: g.lineId || null, line: g.lineCode || null, floor: g.floorCode || null, otherLines: (g.splitPlan || []).map((x: any) => x.lineCode).filter(Boolean),
         start, finish, dailyTarget, rate, actualStart: m?.first || null, lastInput: m?.lastInput || null, sewingWip: wip.sewingWip || 0, readyForInput: wip.readyForInput || 0, packedStock: wip.packedStock || 0,
         ...(({ status, ...f }) => ({ sewingStatus: status, ...f }))(sewingFollowUp({ orderQty: j.orderQty, sewn: j.SEW, input: j.INPUT, ccd: j.ccd, start, finish, dailyTarget, rate, today, closed })),
       };
@@ -135,18 +136,22 @@ export class ManagementController {
   }
 
   @Get('overview')
-  async overview(@Req() req: any, @Query('date') date?: string) {
+  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string) {
     requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
     if (date && !isDay(date)) throw new BadRequestException('The date is not valid');
     const today = date || factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
-    const [jobs, trendRows, checks, tasks, store] = await Promise.all([
+    const [every, allMoves, allChecks, tasks, store, place] = await Promise.all([
       this.jobRows(s.ent || {}, today),
-      this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
-      this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true } }),
+      this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId', 'lineId'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
+      this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true, styleId: true, lineId: true } }),
       this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] } }, _count: true, _min: { createdAt: true } }),
-      this.fabricStock(s),
+      this.fabricStock(s), sewingPlaces(this.prisma),
     ]);
+    // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories together.
+    const code = String(factory || '').trim().toUpperCase(), jobs = code ? every.filter((j) => j.factory === code) : every, own = new Set(jobs.map((j) => j.id));
+    const here = (r: { styleId: string; lineId: string | null }) => { if (!code) return true; const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
+    const trendRows = allMoves.filter(here), checks = allChecks.filter(here);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
     const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
     const group = (key: (j: (typeof jobs)[number]) => string | null) => {
@@ -162,7 +167,7 @@ export class ManagementController {
       wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
       fabric: store,
       quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')) },
-      trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.find((x) => x.process === p && ymd(x.entryDate) === d)?._sum.qty || 0])) })),
+      trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.reduce((a, x) => (x.process === p && ymd(x.entryDate) === d ? a + (x._sum.qty || 0) : a), 0)])) })),
       months: group((j) => j.ccd && j.ccd.slice(0, 7)).sort((a, b) => a.name.localeCompare(b.name)),
       buyers: group((j) => j.buyer).sort((a, b) => b.order - a.order),
       stages: Object.entries(open.reduce((m, j) => ({ ...m, [j.stage]: (m[j.stage] || 0) + left(j) }), {} as Record<string, number>)).map(([stage, qty]) => ({ stage, qty, jobs: open.filter((j) => j.stage === stage).length })),

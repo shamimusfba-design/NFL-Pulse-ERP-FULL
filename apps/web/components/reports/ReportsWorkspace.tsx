@@ -7,7 +7,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { Cut, cutRows, isCut, NO_CUT, picks, Who } from '../../lib/reports';
 import { Kpis, LoadError, Text } from '../fabric/kit';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 import { AMBER, BLUE, Chart } from './charts';
@@ -16,7 +16,7 @@ type R = Record<string, any>;
 const red = (on: boolean, v: React.ReactNode) => <span style={on ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{v}</span>;
 const num = (key: string, header: string, width = 95, total = true): GridColumn<R> => ({ key, header, width, numeric: true, total, value: (r) => r[key], render: (r) => (r[key] === null || r[key] === undefined ? '' : fmtNum(r[key])) });
 const date = (key: string, header: string, width = 95): GridColumn<R> => ({ key, header, width, value: (r) => fmtDate(r[key]) });
-const job: GridColumn<R>[] = [{ key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }];
+const job: GridColumn<R>[] = [{ key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'factory', header: 'Factory', width: 85, value: (r) => r.factory || '' }];
 const average = (rows: R[], key: string) => { const v = rows.map((r) => r[key]).filter((x) => x !== null && x !== undefined && x >= 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const LEAD: [string, string][] = [['sheetToCut', 'Fabric sheet to cut'], ['cutToInput', 'Cut to input'], ['inputToOutput', 'Input to output'], ['sewToPack', 'Sewing to packing'], ['cutToShip', 'Cut to shipment']];
 const NONE: R[] = [];
@@ -32,7 +32,7 @@ export default function ReportsWorkspace() {
   return (
     <Shell title="Lead Time">
       <div className="fl-page">
-        <div className="qc-filter"><Text aria-label="Search job or style" placeholder="Job or style" className={cut.q ? 'is-on' : ''} value={cut.q} onText={(q) => setCut({ ...cut, q })} />{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{isCut(cut) && <Button size="sm" variant="quiet" onClick={() => setCut(NO_CUT)}>Clear</Button>}</div>
+        <div className="qc-filter"><Text aria-label="Search job or style" placeholder="Job or style" className={cut.q ? 'is-on' : ''} value={cut.q} onText={(q) => setCut({ ...cut, q })} /><FactorySelect keep={false} value={cut.factory} onPick={(factory) => setCut({ ...cut, factory })} />{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{isCut(cut) && <Button size="sm" variant="quiet" onClick={() => setCut(NO_CUT)}>Clear</Button>}</div>
         <LoadError error={error} retry={load} />
         {!all && !error && <SkeletonTable rows={8} />}
         {all && <LeadTime rows={rows} open={open} />}

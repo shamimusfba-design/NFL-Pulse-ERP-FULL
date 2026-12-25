@@ -53,7 +53,7 @@ export class ExecutionController {
       const s = j.steps.find((x) => x.key === step), own = by.get(j.id) || [];
       if ((section === 'printing' && !j.needs.print && !own.length) || (section === 'embroidery' && !j.needs.emb && !own.length) || !(j.orderQty > 0)) return [];
       const p = progress(own, j.orderQty, 0, on);
-      return [{ id: j.id, jobNo: j.jobNo, buyer: j.buyer, merchandiser: j.merchandiser, styleNo: j.styleNo, color: null, item: j.item, factory: j.floor, due: (section === 'input' ? s?.start : s?.end) || (section === 'shipment' ? j.ccd : null), order: j.orderQty, ...p, done: p.done || j.shipped || (section !== 'input' && !!s?.done) }];
+      return [{ id: j.id, jobNo: j.jobNo, buyer: j.buyer, merchandiser: j.merchandiser, styleNo: j.styleNo, color: null, item: j.item, factory: j.floor, plant: j.lineId?.split('|')[0] || j.factory, due: (section === 'input' ? s?.start : s?.end) || (section === 'shipment' ? j.ccd : null), order: j.orderQty, ...p, done: p.done || j.shipped || (section !== 'input' && !!s?.done) }];
     });
   }
 }

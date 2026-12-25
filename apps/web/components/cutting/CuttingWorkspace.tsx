@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { byDay, bySewingLine, byTable, CuttingData, daysSince, fabricUse, Flow, group, infoOf, Job, join, Joined, Loose, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
@@ -13,7 +13,7 @@ import { DESKS, EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../prod
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import CuttingBoard from './CuttingBoard';
 import JobPanel from './JobPanel';
 import { AutoPanel, colour, Kind, pe, PlanBoard, PlanPanel, PlanTarget, PP, shift } from './PlanBoard';
@@ -69,7 +69,7 @@ function Workspace({ start }: { start: CuttingTab }) {
   // Every line on the board can be chosen, also one that has no open job yet.
   const pool = useMemo<Filterable[]>(() => [...(all ? [...all.jobs, ...all.plan, ...all.flow] : []), ...(data?.sewing || []).map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line }))], [all, data]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}<FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
 
   return (
@@ -110,7 +110,7 @@ function Jobs({ rows, today, onOpen }: { rows: Joined<Job>[]; today: string; onO
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 105, value: (r) => statusText(STATE, stateOf(r, today)), render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, { key: 'color', header: 'Colour', width: 130, value: (r) => colour(r.color) }, { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'cut', header: 'Cut', width: 85, numeric: true, total: true, value: (r) => r.cut }, { key: 'balance', header: 'Left to cut', width: 100, numeric: true, total: true, value: (r) => r.balance, render: (r) => <Bold v={r.balance} tone="balance" /> }, { key: 'planned', header: 'Planned', width: 90, numeric: true, total: true, value: (r) => r.planned },
     { key: 'out', header: 'Print / emb', width: 100, numeric: true, total: true, value: (r) => r.atPrint + r.atEmb, render: (r) => <Bold v={r.atPrint + r.atEmb} tone="mid" /> }, { key: 'days', header: 'Days out', width: 90, numeric: true, value: (r) => daysSince(r.outSince, today) ?? '' }, { key: 'ready', header: 'Ready', width: 85, numeric: true, total: true, value: (r) => r.ready, render: (r) => <Bold v={r.ready} tone="done" /> }, { key: 'input', header: 'Input', width: 85, numeric: true, total: true, value: (r) => r.input }, { key: 'wip', header: 'On line', width: 85, numeric: true, total: true, value: (r) => r.wip },
-    { key: 'line', header: 'Line', width: 70, value: (r) => r.lineName || '' }, { key: 'sewingStart', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.sewingStart) }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) },
+    { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'line', header: 'Line', width: 70, value: (r) => r.lineName || '' }, { key: 'sewingStart', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.sewingStart) }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) },
     { key: 'fabricPct', header: 'Fabric', width: 85, numeric: true, unit: '%', value: (r) => r.fabricPct, render: (r) => (r.fabricPct === null ? '—' : <span style={{ color: r.fabricPct >= 95 ? 'var(--nos-done)' : r.fabricPct ? 'var(--nos-mid)' : 'var(--nos-balance)', fontWeight: 600 }}>{r.fabricPct}%</span>) },
     { key: 'ppMeeting', header: 'PP meeting', width: 120, value: (r) => PP[r.ppMeeting], render: (r) => <Badge tone={r.ppMeeting === 'HELD' ? 'done' : r.ppMeeting === 'DUE' ? 'balance' : 'quiet'}>{PP[r.ppMeeting]}</Badge> }, { key: 'layPlan', header: 'Lay plan', width: 95, value: (r) => (r.layPlan === 'APPROVED' ? 'Approved' : r.layPlan ? 'Draft' : '') },
     { key: 'pe', header: 'Needs', width: 110, value: pe }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },

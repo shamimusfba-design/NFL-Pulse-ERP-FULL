@@ -11,7 +11,7 @@ import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from '../../lib/
 import { DayTargets, FollowTable, Tray, TrialBar } from './GanttParts';
 import { ItemIcon } from '../ItemIcon';
 import { PickList, Tabs, Text, Tools } from '../fabric/kit';
-import { Alert, Button, FilterSelect } from '../ui';
+import { Alert, Button, FactorySelect, FilterSelect } from '../ui';
 import '../quality/quality.css';
 import './planning.css';
 import './gantt.css';
@@ -274,7 +274,7 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
   <div className="qc-filter">
    <Text aria-label="Search job, style or item" placeholder="Job, style or item" className={query?'is-on':''} value={query} onText={setQuery} onKeyDown={e=>{if(e.key==='Enter')jumpToSearch()}}/>
    {setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,isWeek(w)?`${fmtDate(w)} to ${fmtDate(weekEnd(w))}`:'No shipment date']),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
-   {setOf(factory,v=>{setFactory(v);setFloor('ALL')},'Factory','All factories',factories)}{setOf(floor,setFloor,'Floor','All floors',floors.map(x=>{const [f,,name]=x.split('|');return [x,`${f} · ${name}`]}))}
+   <FactorySelect keep={false} value={factory} none="ALL" onPick={v=>{setFactory(v);setFloor('ALL')}}/>{setOf(floor,setFloor,'Floor','All floors',floors.map(x=>{const [f,,name]=x.split('|');return [x,`${f} · ${name}`]}))}
    {setOf(risk,setRisk,'Risk','Any risk',[['ON_TRACK','On time'],['RISK','Risk'],['CRITICAL','Will miss ship date'],['UNKNOWN','No ship date']])}{setOf(itemCategory,setItemCategory,'Item','All items',[['SWEATSHIRT','Sweatshirt'],['TSHIRT','T-shirt'],['PANTS','Pants'],['POLO','Polo'],['HOODIE','Hoodie, jacket']])}
    {filtered&&<Button size="sm" variant="quiet" onClick={()=>{setFactory('ALL');setFloor('ALL');setBuyer('ALL');setRisk('ALL');setPlanStatus('ALL');setItemCategory('ALL');setWeek('');setMr('');setQuery('')}}>Clear</Button>}
   </div>

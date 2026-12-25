@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { sum } from '../../lib/cutting';
 import { balanceAt, behind, FollowData, FollowRow, followState, FollowState, holdsAt, inOrder, moved, shipOn, STAGE_COLS } from '../../lib/follow-up';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { factoryOf } from '../../lib/quality';
 import { toShip } from '../../lib/planning';
 import { Facts, Field, Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -33,7 +34,7 @@ function Workspace() {
     { key: 'hold', header: 'Waits at', width: 115, value: (r) => r.hold?.name || '' }, { key: 'order', header: 'Order pcs', width: 95, numeric: true, total: true, value: (r) => r.orderQty },
     { key: 'fabric', header: 'Fabric', width: 80, align: 'right', value: (r) => percentText(r.fabricPct) }, { key: 'trims', header: 'Trims', width: 80, align: 'right', value: (r) => (r.trims ? `${r.trims.inHouse} / ${r.trims.items}` : '—') },
     ...stages.map(([p, name]): GridColumn<Row> => ({ key: p, header: name, width: 88, numeric: true, total: true, value: (r) => (view === 'day' ? r.day[p] || '' : view === 'made' ? r.made[p] || '' : balanceAt(r, p) ?? '') })),
-    { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'buyerDate', header: 'Buyer date', width: 100, value: (r) => fmtDate(r.buyerDate) }, { key: 'lastShip', header: 'Last shipment', width: 115, value: (r) => fmtDate(r.lastShip) }, { key: 'floor', header: 'Floor', width: 90, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'reason', header: 'Reason', width: 200, value: (r) => [r.shipPlan?.reason, r.shipPlan?.note].filter(Boolean).join('. ') },
+    { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'buyerDate', header: 'Buyer date', width: 100, value: (r) => fmtDate(r.buyerDate) }, { key: 'lastShip', header: 'Last shipment', width: 115, value: (r) => fmtDate(r.lastShip) }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 90, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'reason', header: 'Reason', width: 200, value: (r) => [r.shipPlan?.reason, r.shipPlan?.note].filter(Boolean).join('. ') },
   ];
   return (
     <div className="fl-page">

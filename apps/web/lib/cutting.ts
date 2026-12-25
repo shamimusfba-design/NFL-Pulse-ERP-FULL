@@ -3,13 +3,13 @@ import { LIMIT } from './limits';
 
 export type PlanLine = { id: string; kind: 'CUT' | 'RELAX'; date: string; table: string; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; qty: number; fabricIn: boolean; cut: number; sewingStart: string | null };
 export type Job = {
-  id: string; styleId: string; jobNo: string; buyer: string; merchandiser: string | null; styleNo: string; item: string | null; print: boolean; emb: boolean; ccd: string | null; floor: string | null; line: string | null; lineKey: string | null; on: string[]; sewingStart: string | null;
+  id: string; styleId: string; jobNo: string; buyer: string; merchandiser: string | null; factory?: string | null; styleNo: string; item: string | null; print: boolean; emb: boolean; ccd: string | null; floor: string | null; line: string | null; lineKey: string | null; on: string[]; sewingStart: string | null;
   ppMeeting: 'HELD' | 'DUE' | 'NOT_RECORDED'; fabricPct: number | null; layPlan: string | null; kgDz: number | null; color: string; orderQty: number; cut: number; input: number; inCutting: number; atPrint: number; atEmb: number; ready: number; wip: number; outSince: string | null; planned: number; relaxed: number; balance: number;
 };
 export type Flow = { date: string; process: 'CUT' | 'PRINT_SEND' | 'PRINT_RECEIVE' | 'EMB_SEND' | 'EMB_RECEIVE' | 'INPUT'; styleId: string; color: string; sewLine: string | null; table: string | null; qty: number; reject: number; kg: number; kgPcs: number };
 export type Loose = { date: string; table: string | null; styleId: string; color: string; qty: number };
 export type SewingLine = { key: string; line: string; floor: string; jobs: { styleId: string; wip: number; input: string | null }[]; target: number | null; targetFrom: 'IE' | 'PLAN' | 'AVERAGE' | null };
-type Head = { jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null };
+type Head = { jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null; factory?: string | null };
 export type CuttingData = { today: string; from: string; to: string; tables: { code: string; floor: string }[]; lines: PlanLine[]; loose: Loose[]; jobs: Job[]; others: Record<string, Head>; flow: Flow[]; sewing: SewingLine[]; can: boolean; canFabric: boolean };
 export type Info = Head & { floor: string | null; lineId: string | null; lineName: string | null; kgDz: number | null };
 export type Joined<T> = T & Info;
@@ -22,7 +22,7 @@ export const percent = (a: number, b: number) => (b ? Math.round((a / b) * 100) 
 /** Names and places of every job on the screen, so every list can use the same filters. */
 export function infoOf(d: CuttingData) {
   const names = new Map(d.sewing.map((l) => [l.key, l.line])), m = new Map<string, Info>();
-  for (const j of d.jobs) if (!m.has(j.styleId)) m.set(j.styleId, { jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, floor: j.floor, lineId: j.on[0] || j.lineKey, lineName: (j.on[0] && names.get(j.on[0])) || j.line, kgDz: j.kgDz });
+  for (const j of d.jobs) if (!m.has(j.styleId)) m.set(j.styleId, { jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, floor: j.floor, lineId: j.on[0] || j.lineKey, lineName: (j.on[0] && names.get(j.on[0])) || j.line, kgDz: j.kgDz });
   for (const [id, h] of Object.entries(d.others)) m.set(id, { ...h, floor: null, lineId: null, lineName: null, kgDz: null });
   return m;
 }
@@ -73,7 +73,7 @@ export const stateOf = (j: Pick<Job, 'balance' | 'cut' | 'sewingStart' | 'atPrin
 /** One row per day, job and colour: plan, cut, sent, received, given to sewing and the fabric used. */
 export function byDay(flow: Joined<Flow>[], plan: Joined<PlanLine>[]) {
   const rows = new Map<string, Info & { id: string; date: string; styleId: string; color: string; planned: number; tables: string[]; kg: number; kgPcs: number; reject: number } & Record<Flow['process'], number>>();
-  const at = (r: Joined<{ date: string; styleId: string; color: string }>) => { const id = `${r.date}|${r.styleId}|${r.color.toUpperCase()}`; let x = rows.get(id); if (!x) { const { jobNo, buyer, styleNo, merchandiser, ccd, floor, lineId, lineName, kgDz } = r; rows.set(id, x = { id, jobNo, buyer, styleNo, merchandiser, ccd, floor, lineId, lineName, kgDz, date: r.date, styleId: r.styleId, color: r.color, planned: 0, tables: [], kg: 0, kgPcs: 0, reject: 0, CUT: 0, PRINT_SEND: 0, PRINT_RECEIVE: 0, EMB_SEND: 0, EMB_RECEIVE: 0, INPUT: 0 }); } return x; };
+  const at = (r: Joined<{ date: string; styleId: string; color: string }>) => { const id = `${r.date}|${r.styleId}|${r.color.toUpperCase()}`; let x = rows.get(id); if (!x) { const { jobNo, buyer, styleNo, merchandiser, ccd, factory, floor, lineId, lineName, kgDz } = r; rows.set(id, x = { id, jobNo, buyer, styleNo, merchandiser, ccd, factory, floor, lineId, lineName, kgDz, date: r.date, styleId: r.styleId, color: r.color, planned: 0, tables: [], kg: 0, kgPcs: 0, reject: 0, CUT: 0, PRINT_SEND: 0, PRINT_RECEIVE: 0, EMB_SEND: 0, EMB_RECEIVE: 0, INPUT: 0 }); } return x; };
   for (const f of flow) { const x = at(f); x[f.process] += f.qty; x.reject += f.reject; x.kg += f.kg; x.kgPcs += f.kgPcs; if (f.table && !x.tables.includes(f.table)) x.tables.push(f.table); }
   // A plan for all colours stands beside the first colour that was cut of that job on that day.
   const first = (l: Joined<PlanLine>) => (l.color === 'ALL' ? [...rows.values()].find((r) => r.date === l.date && r.styleId === l.styleId && r.CUT) : undefined);
