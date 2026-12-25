@@ -1,5 +1,6 @@
 import { canon } from '../stores/stores.rules';
 import { LIMIT } from '../settings/limits';
+import { batchNo, gateOf, isLeft, Lot, lotsOf, madeOf, needOf, NO_BATCH, partsNeeded, partTotal, PARTS } from './lots';
 /**
  * Dyeing & Finishing desk — pure rules (no database) so they can be unit-tested.
  *
@@ -11,7 +12,7 @@ import { LIMIT } from '../settings/limits';
  *  - Fabric order sheet approved → colour lines wait for a dyeing plan (in-house NFL or subcontract).
  *  - In-house lines go to machine loading. A batch may be loaded only when the colour's lab dip / shade is approved
  *    (approved at SMS stage in merchandising, or by the dyeing lab).
- *  - Delivery to the finished fabric store needs the testing lab pass AND the final inspection pass,
+ *  - Delivery to the finished fabric store needs the testing lab pass AND the final inspection pass of that batch,
  *    or a conditional release written by the merchandiser / management.
  */
 
@@ -80,7 +81,7 @@ export function labdipApproved(key: string, state: Record<string, any>, sms: Rec
   return state.labdip?.[key]?.st === 'Approved' || (!state.labdip?.[key]?.st && sms[key] === 'Approved');
 }
 // ---------- quantities of one line ----------
-export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; ref?: string };
+export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; ref?: string; body?: number; lrib?: number; sj?: number };
 export type Figures = { required: number; greige: number; sub: number; back: number; dyed: number; offered: number; delivered: number; process: Record<string, { sent: number; back: number }> };
 /** Report line + entries. The report gives the opening figures; the entries of the ERP come on top. */
 export function figuresOf(line: any, entries: Entry[] = []): Figures {
@@ -117,25 +118,46 @@ export function asOfDay(report: string, ent: Record<string, Entry[]>, today: str
   return last;
 }
 
-/** Delivery gate: testing lab pass + final inspection pass, or a written conditional release. */
-export function canDeliver(key: string, state: Record<string, any>) {
-  return (state.tests?.[key]?.res === 'Pass' && state.fqc?.[key]?.res === 'Pass') || !!state.cond?.[key];
+/** The batch that an offer or a delivery is for. When only one is there nobody has to choose it. */
+export function pickLot(lots: Lot[], e: { t: string; b?: string }): { lot?: Lot; error?: string } {
+  const name = (l: Lot) => l.b || 'no batch no.', open = lots.filter(isLeft);
+  if (e.b) { const b = batchNo(e.b), lot = lots.find((l) => l.b === b); return lot ? { lot } : { error: `Batch ${b || 'without no.'} is not dyed for this colour` }; }
+  if (lots.length < 2 || open.length === 1) return { lot: open[0] || lots[0] };
+  return { error: `Choose the batch: ${(open.length ? open : lots).map(name).join(', ')}` };
 }
+/** Adds the batch to an offer or a delivery that did not name it. */
+export const withLot = <E extends Entry>(e: E, lot?: Lot): E => (lot && (e.t === 'offer' || e.t === 'dlv') ? { ...e, b: lot.b || NO_BATCH } : e);
 
-export function checkEntry(e: any, lineId: string, c: Ctx, errs: string[]) {
+/** `before` are the entries of the line up to this one. */
+export function checkEntry(e: any, lineId: string, c: Ctx, errs: string[], before: Entry[] = []) {
   const who = ENTRY_TYPES[e?.t];
-  if (!who) return errs.push(`Unknown entry type "${e?.t}"`);
-  if (!has(c, [who, 'Dyeing Planner'])) return errs.push(`${who} makes "${e.t}" entries`);
+  if (!who) return void errs.push(`Unknown entry type "${e?.t}"`);
+  if (!has(c, [who, 'Dyeing Planner'])) return void errs.push(`${who} makes "${e.t}" entries`);
   if (!(num(e.q) > 0)) errs.push('Entry qty must be more than 0');
   if (!isDay(e.d)) errs.push('Entry date must be YYYY-MM-DD'); else if (c.today && e.d > c.today) errs.push('The date is in the future');
   if ((e.t === 'psend' || e.t === 'prcv') && !PROCS.includes(e.k)) errs.push('Choose the process');
   if ((e.t === 'gsub' || e.t === 'gheat' || e.t === 'psend') && !String(e.f || '').trim()) errs.push('Enter the factory');
+  if (PARTS.some((p) => n0(e[p.id]) < 0) || (partTotal(e) && Math.abs(partTotal(e) - n0(e.q)) > 0.05)) errs.push('Body, rib and single jersey must add up to the quantity');
+  if (e.t !== 'dlv' && e.t !== 'offer') return;
+  const line = c.line?.(lineId) || {}, { lot, error } = pickLot(lotsOf(line, before, c.state.rev?.[lineId]), e), q = n0(e.q);
+  if (error) return void errs.push(error);
+  if (lot && c.line) {
+    const at = lot.b ? ` of batch ${lot.b}` : '';
+    if (e.t === 'offer' && lot.delivered + lot.offered + q > lot.dyed * 1.1 + 5) errs.push(`Only ${kgText(lot.dyed - lot.delivered - lot.offered)}${at} is dyed and not offered yet`);
+    if (e.t === 'dlv' && lot.delivered + q > lot.dyed * 1.1 + 5) errs.push(`Only ${kgText(lot.dyed - lot.delivered)}${at} is dyed and not delivered yet`);
+  }
   if (e.t === 'dlv') {
     const key = c.lineKey(lineId);
-    if (key && !canDeliver(key, c.state)) errs.push(`Delivery for ${key.replace('|', ' · ')} needs testing lab pass and final inspection pass, or a conditional release`);
+    if (key && !gateOf(key, lot || { b: '', d: '' }, c.state).ok) errs.push(`Delivery for ${key.replace('|', ' · ')}${lot?.b ? ` · ${lot.b}` : ''} needs testing lab pass and final inspection pass, or a conditional release`);
+    if (c.line && partTotal(e) && partsNeeded(needOf(line)).length > 1) {
+      const dyed = madeOf(line, before, 'd'), gone = madeOf(line, before, 'v');
+      for (const p of PARTS) if (n0(e[p.id]) && gone[p.id] + n0(e[p.id]) > (dyed[p.id] + dyed.loose) * 1.1 + 5) errs.push(`Only ${kgText(dyed[p.id] + dyed.loose - gone[p.id])} ${p.name.toLowerCase()} is dyed and not delivered yet`);
+    }
   }
 }
 
+/** The day decides which fabric a result covers. */
+const checkDay = (r: any, c: Ctx, errs: string[]) => { if (!isDay(r.d)) errs.push('The result needs its date'); else if (c.today && r.d > c.today) errs.push('The date is in the future'); };
 export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): string[] {
   const errs: string[] = [];
   if (!(SLICES as readonly string[]).includes(slice)) return [`Unknown slice ${slice}`];
@@ -149,7 +171,7 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
       const o: any[] = oldData?.[id] || [], n: any[] = newData?.[id] || [];
       if (o.some((e, i) => !same(e, n[i]))) { errs.push('A saved entry cannot be changed or removed; reverse it with a reason'); continue; }
       const line = c.line?.(id);
-      n.slice(o.length).forEach((e, i) => { checkEntry(e, id, c, errs); const wrong = line && checkQuantity(figuresOf(line, n.slice(0, o.length + i)), e); if (wrong) errs.push(wrong); });
+      n.slice(o.length).forEach((e, i) => { checkEntry(e, id, c, errs, n.slice(0, o.length + i)); const wrong = line && checkQuantity(figuresOf(line, n.slice(0, o.length + i)), e); if (wrong) errs.push(wrong); });
     }
   } else if (slice === 'wos') {
     const o = new Map<string, any>((oldData || []).map((w: any) => [w.no, w])), n = new Map<string, any>((newData || []).map((w: any) => [w.no, w]));
@@ -178,10 +200,11 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
       const t = newData?.[k];
       if (!t) continue;
       if (!RESULTS.includes(t.res)) errs.push(`Result "${t.res}" is not allowed`);
+      checkDay(t, c, errs);
       if (t.res !== 'Pass' && !String(t.find || '').trim()) errs.push('Write the findings for a fail, hold or retest');
     }
   } else if (slice === 'cond') {
-    for (const k of changedKeys(oldData, newData)) if (newData?.[k] && !String(newData[k].n || '').trim()) errs.push('Write the reason for the conditional release');
+    for (const k of changedKeys(oldData, newData)) if (newData?.[k]) { checkDay(newData[k], c, errs); if (!String(newData[k].n || '').trim()) errs.push('Write the reason for the conditional release'); }
   } else if (slice === 'rft') {
     const o: any[] = oldData || [], n: any[] = newData || [];
     if (n.length < o.length || o.some((x, i) => !same(x, n[i]))) errs.push('Bulk shade checks can only be added, not changed');

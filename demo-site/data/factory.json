@@ -1,0 +1,329 @@
+{
+ "lock": {
+  "salt": "LoCxa8tgey5ZymP4Uisvfg==",
+  "rounds": 600000,
+  "check": "u9a5paIrhvxh1nsGdE311Z5Ur2k+HfNPzEgnPQKw6GY="
+ },
+ "users": [
+  {
+   "id": "cmy3a6erv001gpsp7xhchdr8v",
+   "email": "admin@nflbd.com",
+   "name": "NFL Pulse Admin",
+   "roles": [
+    "ADMIN"
+   ]
+  },
+  {
+   "id": "cmy3a6es3001hpsp7pxzeysu5",
+   "email": "planning@nflbd.com",
+   "name": "Central Planning",
+   "roles": [
+    "PLANNING"
+   ]
+  },
+  {
+   "id": "cmy3a6esb001ipsp7x8ezkllz",
+   "email": "ie@nflbd.com",
+   "name": "IE User",
+   "roles": [
+    "IE"
+   ]
+  },
+  {
+   "id": "cmy3a6esh001jpsp70mjp6l2e",
+   "email": "cad@nflbd.com",
+   "name": "CAD User",
+   "roles": [
+    "CAD"
+   ]
+  },
+  {
+   "id": "cmy3a6esm001kpsp7lmb6scug",
+   "email": "quality@nflbd.com",
+   "name": "Quality User",
+   "roles": [
+    "QUALITY"
+   ]
+  },
+  {
+   "id": "cmy3a6est001lpsp7oip3bn39",
+   "email": "cuttingqc@nflbd.com",
+   "name": "Cutting Quality",
+   "roles": [
+    "CUTTING_QC"
+   ]
+  },
+  {
+   "id": "cmy3a6esz001mpsp7sjc7t3wi",
+   "email": "printqc@nflbd.com",
+   "name": "Print & Embroidery Quality",
+   "roles": [
+    "PRINT_QC"
+   ]
+  },
+  {
+   "id": "cmy3a6et5001npsp7lnb4hnm2",
+   "email": "sewingqc@nflbd.com",
+   "name": "Sewing Line Quality",
+   "roles": [
+    "SEWING_QC"
+   ]
+  },
+  {
+   "id": "cmy3a6etb001opsp7htpoy3uf",
+   "email": "finishingqc@nflbd.com",
+   "name": "Finishing Quality",
+   "roles": [
+    "FINISHING_QC"
+   ]
+  },
+  {
+   "id": "cmy3a6eti001ppsp79bhq7n3b",
+   "email": "merch@nflbd.com",
+   "name": "Bulk Merchandising User",
+   "roles": [
+    "MERCH_BULK"
+   ]
+  },
+  {
+   "id": "cmy3a6eto001qpsp7t0j21y8m",
+   "email": "samplemerch@nflbd.com",
+   "name": "Sample Merchandising User",
+   "roles": [
+    "MERCH_SAMPLE"
+   ]
+  },
+  {
+   "id": "cmy3a6etu001rpsp73vjhn1gu",
+   "email": "bothmerch@nflbd.com",
+   "name": "Sample + Bulk Merchandising User",
+   "roles": [
+    "MERCH_BOTH"
+   ]
+  },
+  {
+   "id": "cmy3a6eu1001spsp74uxc1rh9",
+   "email": "merchhead@nflbd.com",
+   "name": "Merchandising Head",
+   "roles": [
+    "MERCH_HEAD"
+   ]
+  },
+  {
+   "id": "cmy3a6eu7001tpsp7tshi5wjz",
+   "email": "sample@nflbd.com",
+   "name": "Sample User",
+   "roles": [
+    "SAMPLE"
+   ]
+  },
+  {
+   "id": "cmy3a6euf001upsp7w2m02q6h",
+   "email": "yarn@nflbd.com",
+   "name": "Yarn Management User",
+   "roles": [
+    "YARN_MANAGEMENT"
+   ]
+  },
+  {
+   "id": "cmy3a6eul001vpsp7i02wto3l",
+   "email": "scm@nflbd.com",
+   "name": "Procurement / SCM User",
+   "roles": [
+    "PROCUREMENT"
+   ]
+  },
+  {
+   "id": "cmy3a6eus001wpsp77qezm6iy",
+   "email": "yarnstore@nflbd.com",
+   "name": "Yarn Store User",
+   "roles": [
+    "YARN_STORE"
+   ]
+  },
+  {
+   "id": "cmy3a6euy001xpsp7rh7j90fi",
+   "email": "yarndyeing@nflbd.com",
+   "name": "Yarn Dyeing User",
+   "roles": [
+    "YARN_DYEING"
+   ]
+  },
+  {
+   "id": "cmy3a6ev5001ypsp72wyqpklh",
+   "email": "knitting@nflbd.com",
+   "name": "Knitting User",
+   "roles": [
+    "KNITTING"
+   ]
+  },
+  {
+   "id": "cmy3a6evc001zpsp79aq3fuds",
+   "email": "knitplan@nflbd.com",
+   "name": "Knitting Planner",
+   "roles": [
+    "KNIT_PLANNER"
+   ]
+  },
+  {
+   "id": "cmy3a6evi0020psp7u619a29w",
+   "email": "knitreport@nflbd.com",
+   "name": "Knitting Reporter",
+   "roles": [
+    "KNIT_REPORTER"
+   ]
+  },
+  {
+   "id": "cmy3a6evo0021psp7mcg1jn6v",
+   "email": "knitincharge@nflbd.com",
+   "name": "Knitting Production Incharge",
+   "roles": [
+    "KNIT_INCHARGE"
+   ]
+  },
+  {
+   "id": "cmy3a6evu0022psp74x9bxf68",
+   "email": "knitqc@nflbd.com",
+   "name": "Knitting Quality",
+   "roles": [
+    "KNIT_QUALITY"
+   ]
+  },
+  {
+   "id": "cmy3a6evz0023psp73s1cmdh7",
+   "email": "dyeing@nflbd.com",
+   "name": "Dyeing User",
+   "roles": [
+    "DYEING"
+   ]
+  },
+  {
+   "id": "cmy3a6ew50024psp7vh5nthq7",
+   "email": "dyeplan@nflbd.com",
+   "name": "Dyeing Planner",
+   "roles": [
+    "DYEING_PLANNER"
+   ]
+  },
+  {
+   "id": "cmy3a6ewb0025psp71xt6q9sd",
+   "email": "dyelab@nflbd.com",
+   "name": "Dyeing Lab User",
+   "roles": [
+    "DYEING_LAB"
+   ]
+  },
+  {
+   "id": "cmy3a6ewh0026psp7u9mbbt9e",
+   "email": "greige@nflbd.com",
+   "name": "Greige Store User",
+   "roles": [
+    "GREIGE_STORE"
+   ]
+  },
+  {
+   "id": "cmy3a6ewn0027psp7tggm1wnv",
+   "email": "finishedstore@nflbd.com",
+   "name": "Finished Fabric Store User",
+   "roles": [
+    "FINISHED_FABRIC_STORE"
+   ]
+  },
+  {
+   "id": "cmy3a6ewt0028psp7qliqhxcy",
+   "email": "fabricqc@nflbd.com",
+   "name": "Fabric Finishing QC",
+   "roles": [
+    "FABRIC_FINISHING"
+   ]
+  },
+  {
+   "id": "cmy3a6ewz0029psp7lz4zfhhx",
+   "email": "management@nflbd.com",
+   "name": "Management User",
+   "roles": [
+    "MANAGEMENT"
+   ]
+  },
+  {
+   "id": "cmy3a6ex6002apsp7w2g0es9o",
+   "email": "lab@nflbd.com",
+   "name": "Lab User",
+   "roles": [
+    "LAB"
+   ]
+  },
+  {
+   "id": "cmy3a6exb002bpsp7b211ftt0",
+   "email": "cutting@nflbd.com",
+   "name": "Cutting User",
+   "roles": [
+    "CUTTING"
+   ]
+  },
+  {
+   "id": "cmy3a6exh002cpsp7s1wgsipv",
+   "email": "printing@nflbd.com",
+   "name": "Printing User",
+   "roles": [
+    "PRINTING"
+   ]
+  },
+  {
+   "id": "cmy3a6exo002dpsp7njczn2n2",
+   "email": "embroidery@nflbd.com",
+   "name": "Embroidery User",
+   "roles": [
+    "EMBROIDERY"
+   ]
+  },
+  {
+   "id": "cmy3a6exv002epsp7cfhjywrb",
+   "email": "sewing@nflbd.com",
+   "name": "Sewing User",
+   "roles": [
+    "SEWING"
+   ]
+  },
+  {
+   "id": "cmy3a6ey1002fpsp7einofjl6",
+   "email": "finishing@nflbd.com",
+   "name": "Finishing User",
+   "roles": [
+    "FINISHING"
+   ]
+  },
+  {
+   "id": "cmy3a6ey8002gpsp7wuujjjhg",
+   "email": "trims@nflbd.com",
+   "name": "Trims Store User",
+   "roles": [
+    "TRIMS_STORE"
+   ]
+  },
+  {
+   "id": "cmy3a6eyf002hpsp7sa9cqcih",
+   "email": "shipment@nflbd.com",
+   "name": "Shipment User",
+   "roles": [
+    "SHIPMENT"
+   ]
+  },
+  {
+   "id": "cmy3a6eyl002ipsp7b97rg55s",
+   "email": "maintenance@nflbd.com",
+   "name": "Maintenance User",
+   "roles": [
+    "MAINTENANCE"
+   ]
+  },
+  {
+   "id": "cmy3a6eys002jpsp7tmg2k7om",
+   "email": "hr@nflbd.com",
+   "name": "HR User",
+   "roles": [
+    "HR"
+   ]
+  }
+ ]
+}

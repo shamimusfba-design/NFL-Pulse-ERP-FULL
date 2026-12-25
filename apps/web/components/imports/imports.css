@@ -6,3 +6,5 @@
 .im-file{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nos-ink)}
 .im-check{display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);color:var(--nos-ink)}
 @media(max-width:620px){.im-drop{flex-wrap:wrap}.im-drop>.nos-btn{width:100%}}
+.im-until { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.im-until .fl-input { width: auto; }

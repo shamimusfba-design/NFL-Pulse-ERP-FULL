@@ -19,3 +19,12 @@
 .dy-idle b{color:var(--tv-ink)}
 .qc-tv.yk-tv .dy-stages .ct-name{white-space:nowrap}
 @media(min-width:1700px){.qc-tv.yk-tv .dy-stages{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.qc-tv.yk-tv .dy-stages .qc-line>span{flex-direction:column;align-items:flex-start;gap:0}.dy-idle{font-size:15px}}
+.dy-sheet .dy-part{display:block;font-style:normal;font-size:11.5px;color:var(--nos-ink-3);white-space:nowrap}
+.dy-sheet .dy-batch span{display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap}
+.dy-sheet .dy-batch button{width:26px;height:26px;border:1px solid var(--nos-line);border-radius:6px;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer}
+.dy-sheet .dy-more td:nth-child(-n+6){opacity:.55}
+.dy-lot>span{line-height:1.7}
+.fb-lines.dy-split>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dy-sheet :is(th,td):is(:nth-child(5),:nth-child(6),:nth-child(8)){text-align:left}
+.dy-sheet input:disabled{border-style:dashed;border-color:var(--nos-line);background:var(--nos-inset);opacity:.6}
+@media(min-width:761px) and (max-width:1600px){.dy-sheet :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}.dy-sheet td input[type=number]{width:56px}.dy-sheet .dy-part{white-space:normal;max-width:96px;margin-left:auto}}

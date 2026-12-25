@@ -94,3 +94,22 @@ export function cmOf(chart: CmChart, job: { smv: number; qty: number; buyer: str
 }
 /** The sewing SMV that a CM of the cost sheet pays for, with the same garment, wear and extras. */
 export const smvPaid = (cm: number, r: CmResult) => cents(Math.max(0, (cm - r.extras.reduce((a, e) => a + e.cm, 0)) / r.perMinute - r.added));
+
+export type MonthJob = { qty: number; buyer: string; factory: string; smv: number | null; /** $ a dozen */ cm: number | null; ship: string | null; sew: string | null; sewn: number; shipped: number };
+export type MonthRow = { month: string; factory: string; jobs: number; pcs: number; /** not shipped, or not sewn in the table by sewing month */ left: number; /** sewing hours of the pieces left */ hours: number; /** $ */ cm: number; cmLeft: number; /** pieces whose CM is the average of the buyer */ guessed: number };
+/** Orders added up by month and factory. A job without SMV gets the average CM and SMV of its buyer, or of all jobs. */
+export function cmMonths(jobs: MonthJob[]): { ship: MonthRow[]; sew: MonthRow[] } {
+  const known = new Map<string, { pcs: number; cm: number; smv: number }>();
+  for (const j of jobs) if (j.cm && j.smv) for (const k of [j.buyer, '']) { const x = known.get(k) || { pcs: 0, cm: 0, smv: 0 }; known.set(k, x); x.pcs += j.qty; x.cm += j.cm * j.qty; x.smv += j.smv * j.qty; }
+  const table = (monthOf: (j: MonthJob) => string | null, doneOf: (j: MonthJob) => number) => {
+    const out = new Map<string, MonthRow>();
+    for (const j of jobs) {
+      const month = monthOf(j); if (!month || !j.qty) continue;
+      const key = `${month}|${j.factory}`, x = out.get(key) || { month, factory: j.factory, jobs: 0, pcs: 0, left: 0, hours: 0, cm: 0, cmLeft: 0, guessed: 0 }, avg = known.get(j.buyer) || known.get(''), left = Math.max(0, j.qty - doneOf(j));
+      const cm = j.cm || (avg ? avg.cm / avg.pcs : 0), smv = j.smv || (avg ? avg.smv / avg.pcs : 0); out.set(key, x);
+      x.jobs++; x.pcs += j.qty; x.left += left; x.hours += (left * smv) / 60; x.cm += (cm * j.qty) / 12; x.cmLeft += (cm * left) / 12; if (!j.cm) x.guessed += j.qty;
+    }
+    return [...out.values()].map((x) => ({ ...x, hours: Math.round(x.hours), cm: Math.round(x.cm), cmLeft: Math.round(x.cmLeft) })).sort((a, b) => a.month.localeCompare(b.month) || a.factory.localeCompare(b.factory));
+  };
+  return { ship: table((j) => j.ship, (j) => j.shipped), sew: table((j) => j.sew || j.ship, (j) => j.sewn) };
+}

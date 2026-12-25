@@ -8,7 +8,7 @@ import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct, MERCH_EDIT_ROLES, MERCH_ROLES } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { isReleased } from './bulletin.release';
-import { CmChart, CmChoice, cmOf, readCmChart, readCutPack, smvPaid } from './cm.rules';
+import { CmChart, CmChoice, cmMonths, cmOf, readCmChart, readCutPack, smvPaid } from './cm.rules';
 import { IeFloorController } from './floor.controller';
 import { classify } from './library.rules';
 
@@ -83,6 +83,22 @@ export class IeCmController {
       return [{ ...base, costCm: cm, chart: c, choice: (money && choices[r.id]) || null, paidSmv: cm && c ? smvPaid(cm, c) : null }]; // without the right to see prices `cm` was never read
     });
     return { from, to, money, hasChart: !!chart, jobs };
+  }
+
+  /** Load by month in pieces, sewing hours and CM by the chart: by the month of shipment and by the month the line plan ends in. A job without a CM is estimated with the average CM of its buyer. */
+  @Get('months')
+  async months(@Req() req: any) {
+    requireRole(actorOf(req), MONEY, 'CM by month');
+    const [rows, chart, chosen] = await Promise.all([
+      this.prisma.$queryRaw<{ id: string; qty: number; buyer: string; factory: string; item: string | null; smv: string | null; garment: string | null; ship: string | null; sew: string | null; sewn: number; shipped: number }[]>`
+        SELECT s."id", s."quantity" AS qty, b."name" AS buyer, coalesce(nullif(s."sourceMetadata"->'ganttPlan'->>'factoryCode', ''), f."code") AS factory, s."itemDescription" AS item, s."sourceMetadata"->'ieBulletin'->>'smv' AS smv, s."sourceMetadata"->'ieBulletin'->>'garment' AS garment,
+          coalesce((SELECT to_char(min(p."shipmentDate"), 'YYYY-MM') FROM "PurchaseOrder" p WHERE p."styleId" = s."id"), left(s."sourceMetadata"->'planning'->>'exFactoryDate', 7)) AS ship, left(coalesce(s."sourceMetadata"->'ganttPlan'->>'finishDate', s."sourceMetadata"->'planning'->>'sewingEnd'), 7) AS sew,
+          coalesce(e.sewn, 0)::int AS sewn, coalesce(e.shipped, 0)::int AS shipped
+        FROM "Style" s JOIN "Order" o ON o."id" = s."orderId" JOIN "Buyer" b ON b."id" = o."buyerId" JOIN "Factory" f ON f."id" = o."factoryId"
+        LEFT JOIN (SELECT "styleId", sum("qty") FILTER (WHERE "process" = 'SEW') AS sewn, sum("qty") FILTER (WHERE "process" = 'SHIP') AS shipped FROM "ProductionEntry" GROUP BY 1) e ON e."styleId" = s."id"`,
+      this.chart(), this.prisma.costRateSet.findUnique({ where: { id: CHOICES } }),
+    ]), choices = (chosen?.data || {}) as Record<string, CmChoice>;
+    return { hasChart: !!chart, ...cmMonths(rows.map((r) => { const smv = num(r.smv), garment = r.garment || r.item || ''; return { ...r, smv, cm: (smv && chart && cmOf(chart, { smv, qty: r.qty, buyer: r.buyer, garment }, choices[r.id])?.cm) || null }; })) };
   }
 
   @Post('job/:styleId')

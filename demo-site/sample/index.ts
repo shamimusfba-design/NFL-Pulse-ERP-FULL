@@ -3,20 +3,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { startServer } from '../server';
+import { type Migration, migrate } from '../migrate';
 import type { DemoUser } from '../token';
 import { type Ctx, type Job } from './common';
 import { dyeingAndStores, yarnAndKnitting } from './fabric';
 import { floor, linePlan, lines } from './floor';
 import { hr, samples, trims, workflow } from './office';
 
-export async function makeSample(root: string): Promise<{ sample: Buffer; users: DemoUser[] }> {
+export type Made = { sample: Buffer; users: DemoUser[] };
+export function migrationsOf(root: string): Migration[] {
+  const dir = path.join(root, 'apps/api/prisma/migrations');
+  return fs.readdirSync(dir).sort().map((name) => ({ name, file: path.join(dir, name, 'migration.sql') })).filter((m) => fs.existsSync(m.file)).map((m) => ({ name: m.name, sql: fs.readFileSync(m.file, 'utf8') }));
+}
+
+export async function makeSample(root: string): Promise<Made> {
   const { db, handle } = await startServer({});
-  const migrations = path.join(root, 'apps/api/prisma/migrations');
-  for (const name of fs.readdirSync(migrations).sort()) {
-    const file = path.join(migrations, name, 'migration.sql');
-    if (fs.existsSync(file)) await db.exec(fs.readFileSync(file, 'utf8'));
-  }
-  await db.exec(`create table demo_info (key text primary key, value text not null)`);
+  await migrate(db, migrationsOf(root));
   await db.query(`insert into demo_info values ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
   const { PrismaClient } = require('../prisma-client');
   const prisma = new PrismaClient();
@@ -30,13 +32,18 @@ export async function makeSample(root: string): Promise<{ sample: Buffer; users:
   }
   await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
   await noRealNames(db, root);
+  return pack(db, prisma);
+}
+
+/** The database as one small file, and the accounts that can sign in. */
+export async function pack(db: any, prisma: any): Promise<Made> {
   // Smaller download: tidy tables, no spare databases, no old log files
   for (const step of [
     'vacuum full', `update pg_database set datistemplate = false where datname <> current_database()`,
-    ...(await db.query<{ datname: string }>(`select datname from pg_database where datname <> current_database()`)).rows.map((r) => `drop database "${r.datname}"`),
+    ...(await db.query(`select datname from pg_database where datname <> current_database()`)).rows.map((r: any) => `drop database "${r.datname}"`),
     'checkpoint', 'select pg_switch_wal()', 'checkpoint',
   ]) await db.query(step);
-  const [{ first, last }] = (await db.query<{ first: string; last: string }>(`select redo_wal_file first, pg_walfile_name(pg_current_wal_lsn()) last from pg_control_checkpoint()`)).rows;
+  const [{ first, last }] = (await db.query(`select redo_wal_file first, pg_walfile_name(pg_current_wal_lsn()) last from pg_control_checkpoint()`)).rows;
   const dump = Buffer.from(await (await (db as any).dumpDataDir('none')).arrayBuffer());
   const users = (await prisma.user.findMany({ where: { active: true }, include: { roles: { include: { role: true } } } })).map((u: any) => ({ id: u.id, email: u.email, name: u.name, roles: u.roles.map((x: any) => x.role.code) }));
   return { sample: gzipSync(withoutOldLogs(dump, first, last), { level: 9 }), users };
@@ -74,7 +81,7 @@ async function noRealNames(db: any, root: string) {
   }
 }
 
-async function signIn(handle: (r: Request) => Promise<Response>): Promise<Ctx['api']> {
+export async function signIn(handle: (r: Request) => Promise<Response>): Promise<Ctx['api']> {
   let token = '';
   const api: Ctx['api'] = async (method, url, body) => {
     const res = await handle(new Request(`http://demo/api${url}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) }));

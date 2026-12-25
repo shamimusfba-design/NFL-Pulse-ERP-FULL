@@ -78,9 +78,9 @@ test('work order → approval → board → delivery gates, all persisted', { sk
   await ent([dyed], 0, 'dye');
   const dlv = { t: 'dlv', d: day, q: 250, by: 'Dyeing Production' };
   await fails(ent([dyed, dlv], 1, 'dye'), 400, /testing lab pass/);
-  await api.save(as('lab'), { slices: { tests: { version: 0, data: { [key]: { res: 'Pass', t: { GSM: 'Pass' } } } } } });
+  await api.save(as('lab'), { slices: { tests: { version: 0, data: { [key]: { res: 'Pass', d: day, t: { GSM: 'Pass' } } } } } });
   await fails(ent([dyed, dlv], 1, 'dye'), 400, /final inspection/);
-  await api.save(as('fqc'), { slices: { fqc: { version: 0, data: { [key]: { res: 'Pass', rolls: 12 } } } } });
+  await api.save(as('fqc'), { slices: { fqc: { version: 0, data: { [key]: { res: 'Pass', d: day, rolls: 12 } } } } });
   await ent([dyed, dlv], 1, 'dye');
 
   const st = await ver();
@@ -120,6 +120,22 @@ test('batch: dyed in one step, taken back in one step, cancelled only before tha
   await fails(desk.dyed(as('dye'), 'b2', { date: day }), 400, /already dyed/); await fails(desk.cancel(as('plan'), 'b2', { reason: 'test' }), 400, /already dyed/);
   await desk.reverse(as('dye'), e.id, { reason: 'wrong card' }); st = await ver(); assert.equal(st.batches.data.find((x) => x.id === 'b2').dn, undefined);
   await fails(desk.cancel(as('dye'), 'b2', { reason: 'test' }), 403, /Dyeing Planner/); await desk.cancel(as('plan'), 'b2', { reason: 'test' }); assert.equal((await ver()).batches.data.some((x) => x.id === 'b2'), false);
+});
+
+test('two batches of a colour: only the one that passed is delivered; rib of a batch card is kept apart', { skip: !RUN }, async () => {
+  const L = lines.filter((l) => l.c && !l.it && l.rb >= 300 && l.rl > 0 && l.rt < 3000 && !l.dt && !l.vt && l.df === 'NFL').slice(-6)[0], key = `${L.j}|${L.c}`, dip = (await ver()).labdip;
+  await api.save(as('dlab'), { slices: { labdip: { version: dip.version, data: { ...dip.data, [key]: { st: 'Approved', rd: 1 } } } } });
+  const b = (await ver()).batches, card = (id: string) => ({ id, m: 'MC-06', d: day, kg: 100, parts: [{ i: L.id, kg: 100 }], shade: 'Dark', c: L.c, conf: true, card: `BC-${id}` });
+  await api.save(as('plan'), { slices: { batches: { version: b.version, data: [...b.data, card('X1'), card('X2')] } } });
+  await fails(desk.dyed(as('dye'), 'X1', { date: day, split: [{ lineId: L.id, lrib: 120, sj: 0 }] }), 400, /more than the kg/);
+  await desk.dyed(as('dye'), 'X1', { date: day, split: [{ lineId: L.id, lrib: 10, sj: 0 }] }); await desk.dyed(as('dye'), 'X2', { date: day });
+  let own = (await ver()).ent.data[L.id]; assert.deepEqual([own[0].body, own[0].lrib, own[1].body], [90, 10, undefined]);
+  const t = (await ver()).tests, q = (await ver()).fqc, rec = { [`${key}|BC-X1`]: { res: 'Pass', d: day, b: 'BC-X1' } };
+  await api.save(as('lab'), { slices: { tests: { version: t.version, data: { ...t.data, ...rec } } } }); await api.save(as('fqc'), { slices: { fqc: { version: q.version, data: { ...q.data, ...rec } } } });
+  const send = (n: number, x: object) => desk.sheet(as('dye'), { date: day, ref: `x${n}-${tag}`, rows: [{ lineId: L.id, t: 'dlv', q: 50, ch: 'CH-X', body: 45, lrib: 5, sj: 0, ...x }] });
+  await fails(send(1, {}), 400, /Choose the batch: BC-X1, BC-X2/); await fails(send(2, { b: 'BC-X2' }), 400, /BC-X2 needs testing lab pass/); await send(3, { b: 'BC-X1' });
+  own = (await ver()).ent.data[L.id]; const last = own[own.length - 1]; assert.deepEqual([last.b, last.body, last.lrib], ['BC-X1', 45, 5]);
+  await fails(desk.reverse(as('dye'), own[0].id, { reason: 'wrong card' }), 400, /delivery first/);
 });
 
 test('a new report keeps the line ids and does not count entries twice', { skip: !RUN }, async () => {

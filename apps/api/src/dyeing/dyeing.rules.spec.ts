@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asOfDay, canDeliver, checkQuantity, checkSlice, figuresOf, labdipApproved, machinesOf, uiRolesOf } from './dyeing.rules';
+import { asOfDay, checkQuantity, checkSlice, figuresOf, labdipApproved, machinesOf, uiRolesOf } from './dyeing.rules';
+import { gateOf, isComplete, lotsOf, madeOf, needOf, recordOf, shortOf, worstOf } from './lots';
 
 const keys: Record<string, string> = { L1: '48104|Black', L2: '48110|Black', L3: '48651|White' };
 const ctx = (ui: string[], state: Record<string, any> = {}, sms: Record<string, string> = {}) => ({ ui, lineKey: (id: string) => keys[id] ?? null, state, sms });
@@ -27,18 +28,19 @@ test('delivery gate: lab test + final inspection, or conditional release', () =>
   const dlv = { L1: [{ t: 'dlv', d: day, q: 100 }] };
   assert.match(checkSlice('ent', {}, dlv, ctx(['Dyeing Production'])).join(), /testing lab pass/);
   const half = { tests: { '48104|Black': { res: 'Pass' } } };
-  assert.equal(canDeliver('48104|Black', half), false);
+  assert.equal(gateOf('48104|Black', { b: '', d: '' }, half).ok, false);
   const both = { tests: { '48104|Black': { res: 'Pass' } }, fqc: { '48104|Black': { res: 'Pass' } } };
   assert.deepEqual(checkSlice('ent', {}, dlv, ctx(['Dyeing Production'], both)), []);
   assert.deepEqual(checkSlice('ent', {}, dlv, ctx(['Dyeing Production'], { cond: { '48104|Black': { n: 'Buyer OK by mail' } } })), []);
 });
 
 test('quality records belong to their own section and need findings when not passed', () => {
-  assert.match(checkSlice('tests', {}, { '48104|Black': { res: 'Pass' } }, ctx(['Dyeing Lab']))[0], /Testing Lab/);
-  assert.deepEqual(checkSlice('tests', {}, { '48104|Black': { res: 'Pass' } }, ctx(['Testing Lab'])), []);
+  assert.match(checkSlice('tests', {}, { '48104|Black': { res: 'Pass', d: day } }, ctx(['Dyeing Lab']))[0], /Testing Lab/);
+  assert.deepEqual(checkSlice('tests', {}, { '48104|Black': { res: 'Pass', d: day } }, ctx(['Testing Lab'])), []);
   assert.match(checkSlice('fqc', {}, { '48104|Black': { res: 'Fail' } }, ctx(['Finishing QC'])).join(), /findings/);
+  assert.match(checkSlice('tests', {}, { '48104|Black': { res: 'Pass' } }, ctx(['Testing Lab'])).join(), /date/);
   assert.match(checkSlice('labdip', {}, { '48104|Black': { st: 'Approved' } }, ctx(['Dyeing Production']))[0], /Dyeing Lab or Merchandiser/);
-  assert.match(checkSlice('cond', {}, { '48104|Black': { n: '' } }, ctx(['Merchandiser'])).join(), /reason/);
+  assert.match(checkSlice('cond', {}, { '48104|Black': { n: '', d: day } }, ctx(['Merchandiser'])).join(), /reason/);
   assert.match(checkSlice('rft', [{ res: 'RFT' }], [], ctx(['Dyeing Lab'])).join(), /only be added/);
 });
 
@@ -94,4 +96,36 @@ test('machines and rules: only the planner or management, only sensible values',
 });
 test('the figures are as new as the last entry, never in the future', () => {
   assert.deepEqual([asOfDay('2026-09-29', {}, '2026-12-24'), asOfDay('2026-09-29', { a: [{ t: 'dye', d: '2026-12-20', q: 1 }, { t: 'dye', d: '2027-01-20', q: 1 }] }, '2026-12-24')], ['2026-09-29', '2026-12-20']);
+});
+
+const pass = (d = day) => ({ res: 'Pass', d }), dye = (b: string, q: number, d = day, more = {}) => ({ t: 'dye', d, q, b, ...more }), out = (b: string, q: number, more = {}) => ({ t: 'dlv', d: day, q, ...(b ? { b } : {}), ...more });
+test('batches: the report has one, every entry adds to its own, kg without a batch take the oldest', () => {
+  const line = { bn: 'B1', dt: 100, vt: 40 }, of = (l: any[]) => lotsOf(line, l).map((x) => [x.b, x.dyed, x.delivered, x.left]);
+  assert.deepEqual(of([dye('bc-2', 200), dye('', 50)]), [['B1', 100, 40, 60], ['BC-2', 200, 0, 200], ['', 50, 0, 50]]);
+  assert.deepEqual(of([dye('BC-2', 200), out('', 100)]), [['B1', 100, 100, 0], ['BC-2', 200, 40, 160]]);
+  assert.deepEqual(of([dye('', 50), out('-', 20)]), [['B1', 100, 40, 60], ['', 50, 20, 30]]);
+  assert.deepEqual(lotsOf({ bn: 'B1', dt: 300, vt: 0 }, [], [{ ...dye('BC-2', 200), x: { inc: true } }]).map((x) => [x.b, x.dyed]), [['B1', 100], ['BC-2', 200]]); // a new report does not melt the batches together
+  assert.deepEqual(lotsOf({ bn: 'B1', dt: 300, vt: 0 }, [], [{ ...dye('BC-2', 200), x: {} }]).map((x) => x.b), ['B1']); // reversed
+});
+test('delivery gate by batch: a passed batch does not open the next one', () => {
+  const key = '48104|Black', state = { tests: { [`${key}|A`]: pass() }, fqc: { [`${key}|A`]: pass() } }, c = { ...ctx(['Dyeing Production'], state), line: () => ({ rb: 1000, rt: 1000, gb: 1100 }) }, had = [dye('A', 300), dye('B', 300)], add = (e: any) => checkSlice('ent', { L1: had }, { L1: [...had, e] }, c).join();
+  assert.equal(add(out('A', 200)), ''); assert.match(add(out('B', 200)), /48104 · Black · B needs testing lab pass/); assert.match(add(out('', 200)), /Choose the batch: A, B/); assert.match(add(out('C', 200)), /Batch C is not dyed/); assert.match(add(out('A', 400)), /Only 300 kg of batch A/);
+  assert.match(checkSlice('ent', { L1: had }, { L1: [...had, { t: 'offer', d: day, q: 400, b: 'B' }] }, c).join(), /Only 300 kg of batch B/);
+  assert.equal(checkSlice('ent', { L1: had }, { L1: [...had, out('B', 200)] }, { ...c, state: { cond: { [`${key}|B`]: { n: 'Buyer agrees', d: day } } } }).join(), '');
+});
+test('a result covers only what was dyed up to its day', () => {
+  const k = 'J|C', lot = (b: string, d: string) => ({ b, d });
+  assert.equal(recordOf({ [k]: pass('2026-10-10') }, k, lot('A', '2026-10-09'))?.res, 'Pass'); // a result of the colour from before batches
+  assert.equal(recordOf({ [k]: pass('2026-10-10') }, k, lot('A', '2026-10-11')), null); assert.equal(recordOf({ [k]: { ...pass('2026-10-10'), b: '' } }, k, lot('A', '2026-10-09')), null);
+  assert.equal(recordOf({ [k]: { res: 'Pass' } }, k, lot('B1', ''))?.res, 'Pass'); assert.equal(recordOf({ [`${k}|A`]: pass('2026-10-10') }, k, lot('A', '2026-10-12')), null);
+  assert.deepEqual([worstOf(['Pass', 'Hold', 'Fail']), worstOf(['Pass', null]), worstOf(['Pass']), worstOf([])], ['Fail', null, 'Pass', null]);
+});
+test('body and rib apart: more body never hides a short rib', () => {
+  const line = { rb: 1000, rl: 100, rt: 1100, db: 1100, dl: 100, dt: 1200, vb: 900, vl: 20, vt: 920 }, need = needOf(line), short = (l: any[] = []) => shortOf(need, madeOf(line, l, 'v'));
+  assert.deepEqual(short(), { body: 100, lrib: 80, sj: 0 }); const s = short([out('', 200, { body: 200 })]); assert.deepEqual(s, { body: 0, lrib: 80, sj: 0 }); assert.equal(isComplete(need, s), false);
+  assert.deepEqual(short([out('', 90)]), { body: 50, lrib: 40, sj: 0 }); // kg without a part cover all parts alike
+  assert.equal(isComplete(need, short([out('', 179, { body: 100, lrib: 79 })])), true);
+  assert.deepEqual(shortOf(needOf({ rt: 500 }), madeOf({ vt: 100, vl: 100 }, [], 'v')), { body: 400, lrib: 0, sj: 0 });
+  const c = { ...ctx(['Dyeing Production'], { cond: { '48104|Black': { n: 'x', d: day } } }), line: () => line };
+  assert.match(checkSlice('ent', {}, { L1: [out('', 150, { lrib: 150 })] }, c).join(), /lycra rib is dyed/); assert.match(checkSlice('ent', {}, { L1: [out('', 150, { body: 100 })] }, c).join(), /add up/);
 });

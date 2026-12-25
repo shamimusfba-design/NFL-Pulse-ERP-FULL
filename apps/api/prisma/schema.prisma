@@ -2304,7 +2304,7 @@ model LiveFeed {
   id        String    @id
   cursors   Json      @default("{}") // collection -> time of the newest change that was read
   sections  Json      @default("{}") // kind -> first day that came from NFL Live
-  off       Json      @default("[]") // kinds that are entered in the ERP although NFL Live has them
+  off       Json      @default("[]") // not used: both ways of entry are always open
   jobs      Json      @default("{}") // job text of NFL Live -> style, chosen by hand
   readDays  Json      @default("{}") // day -> time when it was read in full
   reads     Int       @default(0)
@@ -2312,4 +2312,18 @@ model LiveFeed {
   lastRunAt DateTime?
   lastOkAt  DateTime?
   lastError String?
+}
+
+/// One report of the factory's Excel files, read into rows (src/factory-files). Kind RESULT holds what the last import did.
+model FactoryFile {
+  id             String   @id @default(cuid())
+  kind           String
+  part           String   @default("") // day or month of a report that comes in pieces
+  reportDate     String   @default("")
+  fileName       String
+  rows           Int      @default(0)
+  data           Json
+  uploadedAt     DateTime @default(now())
+  uploadedByName String?
+  @@unique([kind, part])
 }

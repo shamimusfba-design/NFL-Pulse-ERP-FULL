@@ -15,8 +15,6 @@ export type LiveKind = (typeof LIVE_KINDS)[number];
 export const LIVE_NAME: Record<LiveKind, string> = {
   OUTPUT: 'Hourly sewing output', IN_LINE: 'In line check', END_LINE: 'End line check', LINE_AUDIT: 'Line audit (OQL)', CUT_PANEL: 'Cutting end line check', PRINT: 'Print end line check', EMB: 'Embroidery end line check', FINISHING: 'Finishing check', PRE_FINAL: 'Pre-final inspection', STOP: 'Line stoppage', PLAN: 'Line people and target',
 };
-/** Who enters it, so that the same people may switch it. */
-export const LIVE_ROLES: Record<LiveKind, string[]> = { OUTPUT: ['IE', 'MANAGEMENT'], STOP: ['IE', 'MANAGEMENT'], PLAN: ['IE', 'MANAGEMENT'], ...(Object.fromEntries(['IN_LINE', 'END_LINE', 'LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL'].map((k) => [k, ['QUALITY', 'MANAGEMENT']])) as any) };
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; }, whole = (v: unknown) => Math.round(n(v)), s = (v: unknown) => String(v ?? '').trim();
 export const dhakaDay = (ms: number) => new Date(ms + 6 * 3600_000).toISOString().slice(0, 10);
@@ -146,6 +144,20 @@ export function lineDayOf(date: string, entries: Entry[]): LineDay {
   // The people of the second shift are the people of the hours after the eighth.
   if (one) out.people = { src: one.src, operators: one.operators, helpers: one.helpers, finishing: one.finishing, late: night ? night.operators + night.helpers + night.finishing : null, secondShift: !!night };
   return out;
+}
+
+// ---------- entered in both places ----------
+/** Something typed in the ERP that NFL Live may have too. Without an hour it is the figure of the whole day. */
+export type Hand = { hour: number | null; styleId: string | null };
+/**
+ * NFL Live and the ERP's own forms are both open. The same line and hour in both is one figure: the one typed in the ERP counts.
+ * Without an hour on either side, the same job on that line and day is one figure.
+ */
+export const inErp = (typed: Hand[], hour: number | null, styleId: string | null) => typed.some((h) => (h.hour && hour ? h.hour === hour : !!styleId && h.styleId === styleId));
+/** Table names are free text in the ERP: "2", "T-2" and "Table 2" are one table, "Iron 1" and "Packing 1" are two. */
+export function samePlace(a: string, b: string): boolean {
+  const cut = (t: string) => { const x = t.toUpperCase().replace(/[^A-Z0-9]/g, ''); return { x, no: x.match(/\d+/)?.[0].replace(/^0+(?=\d)/, ''), first: x.match(/[A-Z]/)?.[0] }; }, p = cut(a), q = cut(b);
+  return p.no && q.no ? p.no === q.no && (!p.first || !q.first || p.first === q.first) : p.x === q.x;
 }
 
 // ---------- the job in the ERP ----------

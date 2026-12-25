@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { figuresOf, canDeliver, Entry } from '../dyeing/dyeing.rules';
+import { figuresOf, Entry } from '../dyeing/dyeing.rules';
+import { gateOf, isComplete, isLeft, lotsOf, madeOf, needOf, shortOf } from '../dyeing/lots';
 import { readSlices } from '../dyeing/dyeing.data';
 import { jobKey } from '../management/management.rules';
 import { loadActuals } from '../planning-records/actuals';
@@ -21,7 +22,7 @@ const noKg = (): Kg => ({ yarnNeed: null, toKnit: null, greigeWaiting: 0, greige
 async function fabricByJob(prisma: PrismaService) {
   const [{ need }, knit, made, dye, dyeing, slices, storeLines] = await Promise.all([
     yarnFigures(prisma), prisma.knitLine.findMany({ select: { id: true, jobCode: true, stage: true, orderKg: true, finalKg: true, openingKnitKg: true } }), prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } }),
-    prisma.dyeingLine.findMany({ select: { id: true, data: true } }), readSlices(prisma, ['ent', 'edit', 'tests', 'fqc', 'cond']),
+    prisma.dyeingLine.findMany({ select: { id: true, data: true } }), readSlices(prisma, ['ent', 'rev', 'edit', 'tests', 'fqc', 'cond']),
     prisma.storeSlice.findMany({ where: { slice: { in: ['kdel', 'ddel'] } }, select: { slice: true, data: true } }), prisma.storeLine.findMany({ where: { kind: { in: ['G', 'F'] } }, orderBy: { sourceRow: 'asc' }, select: { kind: true, data: true } }),
   ]);
   const out = new Map<string, Kg>(), of = (job: unknown) => { const k = jobKey(String(job ?? '')); let x = out.get(k); if (!x) out.set(k, (x = noKg())); return x; };
@@ -29,12 +30,14 @@ async function fabricByJob(prisma: PrismaService) {
   for (const l of knit) { const x = of(l.jobCode); x.toKnit = (x.toKnit || 0) + Math.max(0, orderOf(l) - n(l.openingKnitKg) - (knitted.get(l.id) || 0)); x.yarnNeed = (x.yarnNeed || 0) + (need.get(l.id)?.needKg || 0); }
   for (const l of dye) {
     const line = { ...(l.data as any), ...(dyeing.edit?.[l.id] || {}) }; if (line.it) continue; // collars and cuffs are counted in pieces
-    const f = figuresOf(line, (dyeing.ent as Record<string, Entry[]>)[l.id]), x = of(line.j), key = `${line.j}|${line.c ?? ''}`, rest = Math.max(0, f.dyed - f.delivered);
-    if (f.required && f.delivered >= f.required * 0.97) continue; // delivered: what is left on paper is weight lost in the process
+    const own = (dyeing.ent as Record<string, Entry[]>)[l.id] || [], f = figuresOf(line, own), x = of(line.j), key = `${line.j}|${line.c ?? ''}`, need = needOf(line);
+    if (f.required && isComplete(need, shortOf(need, madeOf(line, own, 'v')), 0.03)) continue; // delivered: what is left on paper is weight lost in the process
     x.greigeInHand += Math.max(0, f.greige - f.dyed);
-    if (!rest) continue;
-    if (canDeliver(key, dyeing)) { x.toDeliver += rest; continue; }
-    if (dyeing.tests?.[key]?.res !== 'Pass') x.toTest += rest; if (dyeing.fqc?.[key]?.res !== 'Pass') x.toCheck += rest;
+    for (const lot of lotsOf(line, own, dyeing.rev?.[l.id]).filter(isLeft)) { // the lab and the inspection work batch by batch
+      const g = gateOf(key, lot, dyeing);
+      if (g.ok) { x.toDeliver += lot.left; continue; }
+      if (g.test !== 'Pass') x.toTest += lot.left; if (g.inspection !== 'Pass') x.toCheck += lot.left;
+    }
   }
   const lines = { kdel: storeLines.filter((l) => l.kind === 'G'), ddel: storeLines.filter((l) => l.kind === 'F') };
   for (const s of slices) for (const d of (s.data as any[]) || []) {
@@ -59,7 +62,8 @@ async function loadFacts(prisma: PrismaService) {
     // The fabric desks know the job, not the style: a job with two styles has its fabric work once.
     const kg = first.has(s.orderId) ? noKg() : fabric.get(key) || noKg(); first.add(s.orderId);
     const facts: FlowFacts = {
-      ...kg, orderQty: s.quantity, needs: needsOf(s), actuals: a.actuals, trims: a.trims, fabricPct: a.fabricPct, workflow: s.merchSteps.length > 0,
+      ...kg, orderQty: s.quantity, needs: needsOf(s), actuals: a.actuals, trims: a.trims, fabricPct: a.fabricPct, // the trims lists and lab dips of jobs from the factory's own sheets are kept in those sheets
+      workflow: s.merchSteps.length > 0 && !(s.sourceMetadata as any)?.factoryFiles,
       ppDue: !!(step('ORDER')?.data as any)?.cutAfterPpMeeting && step('PP_MEETING')?.status !== 'DONE',
       trimsListSent: s.trimsChecklist?.status === 'READY' || stored.has(key), labDip: { colours: colours.length, approved: colours.filter((c) => s.labDips.some((l) => l.color === c && l.status === 'APPROVED')).length },
       floor: [...(floor.get(s.id) || [])].map(([color, totals]) => ({ totals, audit: stateFor(state, s.id, color) })),

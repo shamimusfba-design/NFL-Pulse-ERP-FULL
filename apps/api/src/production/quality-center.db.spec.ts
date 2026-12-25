@@ -44,6 +44,18 @@ test('the final fabric inspection reaches the dyeing desk', { skip }, async () =
   const s = await db.dyeingStateSlice.findUnique({ where: { slice: 'fqc' } }); assert.deepEqual([s.data[`${jobNo}|Black`].res, s.data[`${jobNo}|Black`].rl], ['Pass', 6]);
   assert.deepEqual((await api.job(style.id)).fabric.map((x) => [x.color, x.inspection]), [['Black', 'Pass']]);
 });
+test('with two batches the inspection names one', { skip }, async () => {
+  const at = async () => (await db.dyeingStateSlice.findUnique({ where: { slice: 'ent' } }))?.data || {}, put = (data) => db.dyeingStateSlice.upsert({ where: { slice: 'ent' }, create: { slice: 'ent', data, version: 1 }, update: { data } }), was = await at();
+  await put({ ...was, [dye.id]: ['Q-1', 'Q-2'].map((b) => ({ t: 'dye', d: today, q: 100, b })) });
+  try {
+    assert.deepEqual(await api.batches(style.id, 'Black'), [{ batch: 'Q-1', kg: 100 }, { batch: 'Q-2', kg: 100 }]);
+    const c = (x) => api.add(check('FABRIC', { checkedQty: 50, defectiveQty: 1, points: 9, result: 'PASS', final: true, ...x }), as('FABRIC_FINISHING'));
+    await assert.rejects(c({}), /Choose the batch: Q-1, Q-2/); await assert.rejects(c({ batch: 'Q-9' }), /not dyed/); const saved = await c({ batch: 'Q-2' });
+    const s = (await db.dyeingStateSlice.findUnique({ where: { slice: 'fqc' } })).data; assert.deepEqual([s[`${jobNo}|Black|Q-2`].res, s[`${jobNo}|Black|Q-1`]], ['Pass', undefined]);
+    assert.deepEqual((await api.job(style.id)).fabric.map((x) => x.color), ['Black', 'Black · Q-2']);
+    await db.sectionCheck.delete({ where: { id: saved.id } }); const f = { ...s }; delete f[`${jobNo}|Black|Q-2`]; await db.dyeingStateSlice.update({ where: { slice: 'fqc' }, data: { data: f } });
+  } finally { await put(was); }
+});
 test('the centre adds everything up per day, with floor and hours', { skip }, async () => {
   const d = await api.center(today, today), own = d.rows.filter((r) => r.styleId === style.id), end = own.find((r) => r.kind === 'END_LINE');
   assert.deepEqual(own.map((r) => r.kind).sort(), ['CUT_PANEL', 'END_LINE', 'FABRIC', 'LINE_AUDIT']); assert.deepEqual([end.jobNo, end.lineName, end.floor, end.hours], [jobNo, 'Q1', `${factory.code} · Floor 1`, { 1: [200, 6] }]);

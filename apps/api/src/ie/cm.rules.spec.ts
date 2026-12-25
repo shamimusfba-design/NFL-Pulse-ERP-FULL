@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { cmChartBook, cutPackBook } from './bulletin.sample';
-import { chartRow, cmOf, readCmChart, readCutPack, smvPaid, wearOf } from './cm.rules';
+import { chartRow, cmMonths, cmOf, readCmChart, readCutPack, smvPaid, wearOf } from './cm.rules';
 
 // Invented prices: the factory's own stay out of the repository.
 const chart = readCmChart(XLSX.read(cmChartBook([['SS T-shirt', 10, 4, 3, 5, 4], ['LS T-shirt', 12, 6, 5, 7, 6], ['SS Polo', 9, 8, 7, 9, 8], ['Without SMV', 0, 1, 1, 1, 1]]), { type: 'buffer' }))!;
@@ -26,4 +26,11 @@ test('cutting and packing minutes are in the chart, so they are added to the sew
   assert.equal(readCmChart(book), null, 'a hidden chart is an old one'); assert.deepEqual([minutes.date, minutes.rows.get('1')], ['2026-12-08', { ADULT: { cutting: 1, packing: 0.5 }, CHILD: { cutting: 0.5, packing: 0.5 } }]);
   const own = { ...chart, rows: [{ ...chart.rows[0], cutPack: minutes.rows.get('1') }] }, c = cmOf(own, { smv: 8.5, qty: 100, buyer: 'Shop', garment: 'SS Tee' })!;
   assert.deepEqual([c.added, c.cm, smvPaid(c.cm, c)], [1.5, 5, 8.5]);
+});
+
+test('the load of a month: pieces, hours and CM, a job without SMV takes the average of its buyer', () => {
+  const job = { buyer: 'Shop', factory: 'NFL', ship: '2027-01', sew: '2026-12', sewn: 0, shipped: 0 };
+  const { ship, sew } = cmMonths([{ ...job, qty: 1200, smv: 6, cm: 6, shipped: 1200, sewn: 1200 }, { ...job, qty: 600, smv: null, cm: null, sew: null }]);
+  assert.deepEqual(ship, [{ month: '2027-01', factory: 'NFL', jobs: 2, pcs: 1800, left: 600, hours: 60, cm: 900, cmLeft: 300, guessed: 600 }]);
+  assert.deepEqual(sew.map((r) => [r.month, r.pcs, r.left]), [['2026-12', 1200, 0], ['2027-01', 600, 600]]);
 });

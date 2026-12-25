@@ -34,8 +34,11 @@ jobs:
         run: node scripts/prepare-hosting.js
 
       # Without a server the pages would be empty: this adds the demo that runs in the browser (demo-site/README.md)
-      - name: Add the demo with sample data
+      # The factory's own data, locked with a password (demo-site/README.md)
+      - name: Add the demo with its data
         run: npm ci --prefix demo-site && node demo-site/build.mjs
+        env:
+          FACTORY_DATA: 1
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0

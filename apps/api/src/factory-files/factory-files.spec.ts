@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { firstJob, jobKeys, jobName } from './cells';
+import { mergeFiles, share } from './merge';
+import type { Piece } from './readers';
+
+const TODAY = '2026-12-25', piece = (kind: string, rows: any[], date = '2026-12-24', part = '') => ({ kind, part, date, rows }) as unknown as Piece;
+const TNA = { key: '50001', buyer: 'Shop', style: 'A-1', item: 'T Shirt', qty: 1000, factory: 'NFL', merch: 'Demo', printEmb: 'None', po: '2026-09-01', cutEnd: '2026-12-05', sewStart: '2026-12-08', sewEnd: '2026-12-15', exFactory: '2026-12-20' };
+const of = (moves: { process: string; qty: number }[], process: string) => moves.filter((x) => x.process === process).reduce((a, x) => a + x.qty, 0);
+
+test('a job number is found in the ways the sheets write it', () => {
+  assert.deepEqual(jobKeys('50087+088'), ['50087', '50088']); assert.deepEqual(jobKeys('50011 20th+23th'), ['50011|20', '50011|23']);
+  assert.equal(firstJob('BSONS 50012(57)'), '50012|57'); assert.equal(firstJob('50013 1st'), '50013'); assert.equal(jobName('50014|2'), '50014 2nd'); assert.equal(firstJob('50015'), firstJob('ONL 50015'));
+});
+test('pieces that are shared by weight add up', () => { assert.deepEqual(share(10, [1, 1, 1]), [3, 4, 3]); assert.deepEqual(share(5, [0, 0]), [3, 2]); });
+
+test('reports of several sections become one job, and no step has more than the step before it', () => {
+  const cut = (date: string, cutAll: number, cutToday: number) => piece('CUTTING', [{ key: '50001', colour: 'Red', qty: 1000, cut: cutAll, cutToday, input: 700, inToday: 0 }], date, date);
+  const { jobs } = mergeFiles([piece('TNA', [TNA]), cut('2026-12-22', 800, 200), cut('2026-12-24', 900, 100), piece('EXECUTION', [{ key: '50001', buyer: 'Shop', qty: 1000, sewn: 600, shipped: 0 }])], TODAY);
+  assert.equal(jobs.length, 1); const [j] = jobs; assert.equal(j.buyer, 'Shop'); assert.equal(j.qty, 1000);
+  assert.ok(j.totals.cut >= j.totals.input && j.totals.input >= j.totals.sewn && j.totals.sewn >= j.totals.shipped); assert.equal(j.totals.cut, 900);
+  // each daily report keeps the pieces of its own day, the rest was done before
+  assert.deepEqual(j.moves.filter((x) => x.process === 'CUT').map((x) => [x.date, x.qty, !!x.opening]).sort(), [['2026-12-05', 600, true], ['2026-12-22', 200, false], ['2026-12-24', 100, false]]);
+  assert.equal(of(j.moves, 'INPUT'), j.totals.input); assert.equal(of(j.moves, 'SEW'), j.totals.sewn);
+});
+test('a job that only one section knows is taken too, and work without a date does not fall on the report day', () => {
+  const { jobs } = mergeFiles([piece('EXECUTION', [{ key: '50002', buyer: 'Shop', qty: 500, sewn: 500, shipped: 500, ship: '2026-10-10' }]), piece('CUTTING', [{ key: '50003', colour: 'Blue', qty: 300, cut: 300, input: 300 }], '2026-12-24', '2026-12-24')], TODAY);
+  assert.deepEqual(jobs.map((j) => j.key).sort(), ['50002', '50003']); const old = jobs.find((j) => j.key === '50002')!;
+  assert.equal(old.totals.shipped, 500); for (const m of old.moves) assert.ok(m.date <= '2026-10-10', `${m.process} ${m.date}`);
+  assert.ok(jobs.find((j) => j.key === '50003')!.moves.every((m) => m.date < '2026-12-23'));
+});
+test('a job whose ship date is over counts as shipped, but not one that is on a line or has an extension', () => {
+  const row = (key: string, more: object) => ({ ...TNA, key, exFactory: '2026-12-10', ...more }), made = (key: string, sewn: number, more = {}) => ({ key, buyer: 'Shop', qty: 1000, sewn, ...more });
+  const files = [piece('TNA', [row('50010', {}), row('50011', {}), row('50012', { status: 'Cut Ok', exFactory: '2026-12-23' }), row('50013', { status: 'Ready Test Cut', exFactory: '2026-12-23' }), row('50014', {})]),
+    piece('EXECUTION', [made('50010', 900), made('50011', 900, { ship: '2027-01-10' })]), piece('MIS', [{ job: '50014', line: 'A1', made: 200, tgt: 300 }], '2026-12-24', '2026-12-24')];
+  const at = (until: string) => Object.fromEntries(mergeFiles(files, TODAY, until).jobs.map((j) => [j.key, j.totals.shipped]));
+  assert.deepEqual(at('2026-12-20'), { 50010: 1000, 50011: 0, 50012: 1000, 50013: 0, 50014: 0 }); assert.deepEqual(at(''), { 50010: 0, 50011: 0, 50012: 1000, 50013: 0, 50014: 0 });
+  const { jobs, notes } = mergeFiles(files, TODAY, '2026-12-20'); assert.equal(notes.dueButOnLine, 1); assert.ok(jobs[0].moves.filter((x) => x.process === 'SHIP').every((x) => x.assumed));
+  // sewn on the last day is still on the finishing floor, what was sewn before is packed
+  const [a, b] = ['50011', '50014'].map((k) => jobs.find((j) => j.key === k)!); assert.equal(of(a.moves, 'PACK'), 900); assert.equal(of(b.moves, 'SEW'), 200); assert.equal(of(b.moves, 'FINISH'), 0);
+});

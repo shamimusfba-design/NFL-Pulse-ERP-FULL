@@ -243,11 +243,16 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - An import removes lines that the factory took out of the report only when nobody worked on them here, and never more than 20% of the months in the file.
 - A saved entry is not changed or deleted: it is reversed with a reason and stays in the list. A delivery can be reversed until the finished fabric store takes it in; dyeing only when nothing of it is delivered.
 - Quantities that cannot be right are refused: dyed over 1.5 times the order (or over the greige received), more to QC or delivered than is dyed, more back than was sent. Weight changes in the process, so there is a margin of 10%.
-- Delivery needs a lab test pass and an inspection pass, or a written release. It waits in the finished fabric store at once under its challan no.
+- **Delivery is by batch (2026-12-25).** Each batch needs its own lab test pass and inspection pass, or a written release of that batch. A batch that passed never opens the next one of the same job and colour. With one batch waiting it is taken by itself; with more, the batch is chosen.
+- A result covers only fabric that was dyed or received up to its day; the same batch dyed again needs a new check. Results of the whole colour from before this change still count for what was dyed up to their day. Entries that a newer report already has keep their batch.
+- **Body, lycra rib and single jersey are counted apart.** The balance is the sum of the short parts, so more body never hides a short rib. A line is delivered when every part has 98% (of a small part, all but 2 kg). Kg saved without a part cover all parts alike. No more of a part is delivered than is dyed of it, with the margin of 10%.
+- "Mark dyed" proposes the rib of a job as the order has it; it can be corrected before saving.
+- `apps/api/src/dyeing/lots.ts` and `apps/web/lib/dye-lots.ts` are the same file; a test compares them.
+- A delivery waits in the finished fabric store at once under its challan no.
 - "Mark dyed" on a batch card books all its jobs. An issued card can be cancelled with a reason until it is dyed.
 - Machine colours: red when a batch of an earlier day is not dyed, amber when a card of today is not issued, green when issued or dyed.
 - "Late" is counted to the report date, or to the last entry when that is newer.
-- **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.
+- **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 98% (or all but 2 kg) of every part as delivered, a rest under 3% of a batch as weight lost, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.
 
 ## Orders: entry, POs, board (2026-12-24)
 - An order needs buyer, style number and, for every PO, number, pcs and CCD. Nothing is filled in for the user and an incomplete order is refused (`order.rules.ts`; the form checks the same in `lib/order-entry.ts`). The style quantity is the sum of its POs.
@@ -362,7 +367,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - **Floor Entry** (`/modules/floor-entry`) is the page for the phone. A login sees only the forms of its section: Cutting QC, Print QC, Sewing QC and Finishing QC have their own roles; Quality enters everything; IE, Sewing and Maintenance enter stoppages. Everybody cancels only their own entries, with a reason; Quality can cancel any check.
 - Every check is kept once, with the job (`SectionCheck`, `QualityCheck`, `KnitInspection`, `NeedleLog`): knitting, fabric, cut panels, print, embroidery, cutting faults found in sewing, in line, in line by buyer, end line, line audit, finishing, pre-final, final inspection, broken needles. All reports, Quality 360 and Job 360 read these; nothing is typed twice.
 - The **line audit** (OQL on the line, per lot) is not the **final inspection**. Only the final inspection can stop a shipment. A lot of the line audit passes by AQL 1.5 (80 pieces: at most 3 defective), the rule that NFL Live already uses; pre-final and final inspection pass at the OQL limit of the settings (4.5%).
-- DHU = defects / checked. OQL = defective / checked. They are never mixed. The final fabric inspection entered on the phone also releases or holds the colour at the dyeing desk.
+- DHU = defects / checked. OQL = defective / checked. They are never mixed. The final fabric inspection entered on the phone also releases or holds the batch at the dyeing desk (the batch is chosen when more than one waits).
 - Defect names and the 28 lost time reasons are those of the factory's own sheets. Lost minutes = minutes the line stood × people.
 - **Reports** (`lib/report-center.ts`): one format for quality, IE and production: day, week (Monday to Sunday), month or year, the period before beside it, charts, table with totals, Excel and print with signatures. A new report is one function that returns figures, charts, columns and rows. Every rate is worked out from added-up pieces or minutes. A year is shown by month, and the running year is compared with the same part of the year before.
 - **Quality 360** shows one job, quality only. **Job 360** shows everything of one job: order and POs, the T&A plan beside the real start and end of every step, production of every day, sewing lines with target, efficiency, lost time and changeovers, fabric by day, lab dip and test results, quality, trims, samples and challans.
@@ -371,12 +376,18 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - **Cutting, print and embroidery** have one quality report each, their end line, in the shape of the sewing end line: table or machine, job, colour, checked, OK, defective, every defect in its column, DHU, and the hours of the day.
 - **Defects by stage** in Quality 360 and Job 360: every defect of a job and the stage that found it. It stays after the shipment.
 
-## Entered once: NFL Live feeds the ERP (2026-12-25)
-- What the garment floor enters in NFL Live is not typed in the ERP. The server reads NFL Live every five minutes and writes it into the same tables as the ERP's own forms, so all daily, weekly, monthly and yearly reports, Quality 360 and Job 360 follow by themselves. Nothing is ever written to NFL Live.
+## NFL Live feeds the ERP, and both ways of entry are open (2026-12-25)
+- The floor may enter in NFL Live or in the ERP's own section form, as it likes; every form of both stays open (the owner's decision of 2026-12-25). Nothing has to be entered twice. The server reads NFL Live every five minutes and writes it into the same tables as the ERP's own forms, so all daily, weekly, monthly and yearly reports, Quality 360 and Job 360 follow by themselves. Nothing is ever written to NFL Live.
 - It is on when the server has a read-only key: the path of a Google service account file (role Cloud Datastore Viewer on the project of NFL Live) in `NFL_LIVE_KEY_FILE`. On the factory server the file `data\nfl-live-key.json` is enough (local-server/README.md). `NFL_LIVE_FROM` is the first day to read (default: first of this month). The key is never put in the repository. The free site has no server, so it has no feed.
 - Only the server reads, and only what changed, because the whole factory shares the free 50,000 reads a day of that database.
-- Hourly output, in line, end line, line audit, stoppages, targets, and cutting, print, embroidery, finishing and pre-final checks. A kind is taken from NFL Live from its first entry there; from that day the ERP refuses a second entry and its forms lead to NFL Live. **NFL Live Data** (under Settings and imports) can move a kind back to the ERP.
-- A line and day already typed by hand in the ERP keeps the hand entry; it is never counted twice. An entry is corrected in NFL Live, the ERP follows.
+- Hourly output, in line, end line, line audit, stoppages, targets, and cutting, print, embroidery, finishing and pre-final checks.
+- What is in both places counts once, and the ERP entry is the one that counts:
+  - Output and checks: the same line (or table) and hour. An ERP entry without an hour covers the whole day of that job on that line. The other hours still come from NFL Live.
+  - Stoppages: the same line and hour; without an hour, the same reason. A stoppage file that was read in covers its line and day.
+  - Target: a day plan given in the ERP covers that line and day. The same for the people of the line.
+  - A cutting, print, embroidery, finishing or pre-final check without a table in the ERP covers that job on any table.
+- It is counted anew when the ERP entry is saved, and when it is reversed or cancelled NFL Live's figure is back at once. **NFL Live Data** (under Settings and imports) shows how many entries are in both.
+- An entry of NFL Live is corrected there and the ERP follows, or the right figure is entered in the ERP.
 - A job number that the ERP does not know waits on NFL Live Data until somebody chooses the job; the reports say how many entries wait.
 - NFL Live has no colour of the pieces: output goes to the colours of the job in the order of their input to the line. The total of the job is exact. When a record has `color`, that is used.
 - Shift B of a line is hour 9 to 16 of the same ERP line; it is not overtime.
@@ -391,3 +402,18 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - The choice stays on the device from one floor page to the next. Planning, bulletins, jobs, lead time and management always open with All factories, so that a job still waiting for a plan is not hidden there.
 - A floor TV keeps one factory with `/floor-display?factory=NCL`, one floor with `&floor=`.
 - On the management dashboard the filter covers orders, floor, quality and production. Fabric stock and waiting tasks stay for both factories together.
+
+## The factory's own reports fill every section (2026-12-25)
+- **Factory Reports** (under Excel Import) takes the Excel reports that the sections keep, many files or a folder at once. A report is known by its form, not by its file name. **Update ERP** then joins all of them by job number and writes each part into its own section. Nothing is typed again.
+- The same reports again, tomorrow or in two months, bring every section up to date. Nothing doubles: rows that came from reports are written new each time, what somebody entered in the ERP stays and counts once. A file that is older than the one that is here is not used.
+- A job is taken when only one section has it. Lots are separate jobs, "50001 2nd".
+- Quantities: cutting, print and input from the Cutting, Print & Input Summary; sewing by day and line from the MIS; shipment from the export report, what left before it from the execution summary. A job with input and no sewing figure counts as sewn, but for one day's work of its line. No step has more than the step before it.
+- Work from before the daily reports begin stands as one entry, "Brought forward from the reports", on the day of the T&A; without one, a few days before the next step.
+- **Counted as shipped** (person, 2026-12-25): jobs with a ship date up to the day that is set on the page (now 20 December 2026, week 51) have left the factory. A job with an extension goes by its new date. A job on "Cut Ok" with no pieces at all and a ship date that is over was emptied in the T&A report because it is finished: shipped too. These shipments say "Assumed shipped"; an export report that has them takes their place. A job that is on a line on the last MIS day, or still in the line plan, is not counted (*assumed*).
+- **Finishing and packing** are in no report. *Assumed:* a garment is finished and packed the day after it is sewn, so the last day's sewing is the finishing WIP and the rest waits packed for its shipment.
+- When only the fabric plan has the colours of a job, its pieces are shared over them by kg.
+- Merchandisers named in the reports become people of the ERP without a sign-in. Users & Masters can open it.
+- **Backup & clear** (administrator): the backup is downloaded first, then the job data goes out and the reports come in again. Trims Store, yarn, HR, users and masters stay. The backup can be put back.
+- Yarn stock, the knitting machine program and the CM chart are taken on the same page. A newer yarn stock corrects only lots without entries of their own.
+- **SMV & CM, Months**: orders by month of shipment or sewing in pieces, sewing hours and CM by the chart. A job without SMV counts with the average of its buyer, and the share of those pieces is shown.
+- Code: `apps/api/src/factory-files`.

@@ -1,9 +1,10 @@
 // Service worker of the demo: answers /api/* with the ERP's own API on a sample database in this browser.
 // sw.js loads it, so pages, tabs and the older iframe screens all use the same database.
+import { migrate } from './migrate';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -33,13 +34,37 @@ const store = async <T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => ID
 };
 const dropDatabase = (name: string) => new Promise<void>((done) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => done(); });
 
+// ---------- the lock of the factory's own data ----------
+const bytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const unseal = (key: CryptoKey, data: Uint8Array) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12));
+type Kept = { salt: string; key: CryptoKey } | undefined;
+/** The key of this device. The password itself is not kept. */
+const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.get('key')); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
+const locked = async () => !!DEMO.lock && !(await keptKey());
+/** Empties the store but for the key: a new release does not ask for the password again. */
+const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
+async function unlock(request: Request) {
+  const lock = DEMO.lock; if (!lock) return json(200, { ok: true });
+  const { password } = await request.json().catch(() => ({ password: '' }));
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password ?? '').trim()), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(lock.salt), iterations: lock.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  try { await unseal(key, bytes(lock.check)); } catch { return json(403, { message: 'Wrong password', statusCode: 403 }); }
+  await store('readwrite', (s) => s.put({ salt: lock.salt, key }, 'key'));
+  return json(200, { ok: true });
+}
+async function firstData(): Promise<Blob> {
+  const file = await (await asset(DEMO.sample)).blob(); if (!DEMO.lock) return file;
+  const key = await keptKey(); if (!key) throw new Error('locked');
+  return new Blob([await unseal(key, new Uint8Array(await file.arrayBuffer()))]);
+}
+
 /** "ready" is written last. Without it the first start was cut off. A database of an earlier release or a cut-off start is thrown away. */
 let tidied: Promise<string | undefined> | null = null;
 const tidy = () => (tidied ??= (async () => {
   const ready = await store<string | undefined>('readonly', (s) => s.get('ready'));
   if (ready?.split('/')[0] === DEMO.build) return ready;
   for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
-  await store('readwrite', (s) => s.clear());
+  await clearStore();
   return undefined;
 })());
 
@@ -62,9 +87,10 @@ async function start() {
   const name = ready ?? `${DEMO.build}/${Date.now()}`;
   const server = await startServer({
     dataDir: `idb://${DB_PREFIX}${name.replace('/', '-')}`, wasmModule, fsBundle, relaxedDurability: true,
-    ...(ready ? {} : { loadDataDir: await (await asset(DEMO.sample)).blob() }),
+    ...(ready ? {} : { loadDataDir: await firstData() }),
   } as any);
   if (!ready) {
+    if (DEMO.migrations) await migrate(server.db, await (await asset(DEMO.migrations)).json());
     await bringUpToDate(server.db);
     await server.save();
     await store('readwrite', (s) => s.put(name, 'ready'));
@@ -77,6 +103,7 @@ async function start() {
 
 /** The sample was made on the day of the build. Moving every date by whole days keeps "late", "today" and "next week" true. */
 async function bringUpToDate(db: any) {
+  if ((await db.query(`select 1 from demo_info where key = 'real'`)).rows.length) return; // the factory's own dates stay as they are
   const made = (await db.query(`select value from demo_info where key = 'made'`)).rows[0].value as string;
   const today = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10); // Dhaka
   const days = Math.round((Date.parse(today) - Date.parse(made)) / 86400e3);
@@ -150,6 +177,8 @@ async function answer(request: Request): Promise<Response> {
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
   if (!server && /^\/(modules\/trims|nfl-live)/.test(request.headers.get('x-demo-page') ?? '')) return withoutServer(path, request);
+  if (path === '/api/demo-lock') return unlock(request);
+  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
@@ -187,11 +216,11 @@ self.addEventListener('activate', (event: any) => event.waitUntil(tidy().catch((
 self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
   if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
-  if (event.data === 'DEMO_START') event.waitUntil(running().catch(() => undefined));
+  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : running())).catch(() => undefined));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
-    await store('readwrite', (s) => s.clear());
+    await clearStore();
     server = tidied = null;
     await running();
     event.source.postMessage('DEMO_RESET_DONE');

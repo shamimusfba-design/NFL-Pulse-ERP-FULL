@@ -8,7 +8,6 @@ import { lineLoad } from './line.load';
 import { sewingPlaces } from './places';
 import { QUALITY_DEFAULTS } from './quality.rules';
 import { isDay, PROCESS_ROLES } from './production.rules';
-import { liveSince } from '../nfl-live/live.cover';
 
 const DAY = 86400_000, ymd = (d: Date) => d.toISOString().slice(0, 10), day = (s: string) => new Date(`${s}T00:00:00.000Z`), factoryToday = () => ymd(new Date(Date.now() + 6 * 3600_000));
 
@@ -32,7 +31,7 @@ export class SewingController {
     ]);
     const roles = actorOf(req).roles, may = (list: string[]) => roles.some((r) => r === 'ADMIN' || list.includes(r)), at = (id: string | null) => (id ? place.byId.get(id)?.key || null : null);
     return {
-      today, from: start, to: end, canSew: may(PROCESS_ROLES.SEW), canInput: may(PROCESS_ROLES.INPUT), liveOutput: 'OUTPUT' in (await liveSince(this.prisma)), dhuLimit: quality?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit,
+      today, from: start, to: end, canSew: may(PROCESS_ROLES.SEW), canInput: may(PROCESS_ROLES.INPUT), dhuLimit: quality?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit,
       closed: (policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)).filter((d: string) => d >= start && d <= end),
       lines: load.map((l) => ({ ...l, floor: label(l) })),
       jobs: plan.map((j) => {

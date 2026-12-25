@@ -1,6 +1,7 @@
 import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { IeFloorController } from '../ie/floor.controller';
+import { batchesIn, lotKey } from '../dyeing/lots';
 import { loadActuals } from '../planning-records/actuals';
 import { shipPlans } from '../planning-records/ship-plan';
 import { PrismaService } from '../prisma.service';
@@ -59,13 +60,13 @@ export class JobHistoryController {
       ...rows.flatMap((l) => ((s.ent?.[l.id] as any[]) || []).flatMap((e) => (e.t === 'dye' || e.t === 'drcv' ? put(e.d, 'DYE', n(e.q)) : e.t === 'dlv' ? put(e.d, 'DELIVER', n(e.q)) : []))),
       ...store('FINISHED', 'cut').filter((d) => F.has(d.i)).flatMap((d) => put(d.d, 'TO_CUT', tri(d))),
     ]);
-    const colours = [...new Set(rows.map((l) => { const d = l.data as any; return `${d.j}|${d.c || d.it || ''}`; }))].map((k) => {
-      const t = s.tests?.[k], q = s.fqc?.[k], d = s.labdip?.[k], c = s.cond?.[k], batch = rows.filter((l) => `${(l.data as any).j}|${(l.data as any).c || (l.data as any).it || ''}` === k).map((l) => l.id), rft = ((s.rft as any[]) || []).filter((r) => batch.includes(r.i));
+    const colours = [...new Set(rows.map((l) => { const d = l.data as any; return `${d.j}|${d.c || d.it || ''}`; }))].flatMap((key) => [...new Set(['', ...batchesIn(key, s.tests, s.fqc, s.cond)])].map((b) => {
+      const k = lotKey(key, b), t = s.tests?.[k], q = s.fqc?.[k], d = s.labdip?.[k], c = s.cond?.[k], batch = b ? [] : rows.filter((l) => `${(l.data as any).j}|${(l.data as any).c || (l.data as any).it || ''}` === k).map((l) => l.id), rft = ((s.rft as any[]) || []).filter((r) => batch.includes(r.i));
       return {
-        color: k.split('|')[1], labdip: d ? { status: d.st || null, round: d.rd || null, date: d.d || null, note: d.n || null } : null, test: t ? { result: t.res || null, date: t.d || null, note: t.find || null, items: (t.t || {}) as Record<string, string> } : null,
+        color: [key.split('|')[1], b].filter(Boolean).join(' · '), labdip: d ? { status: d.st || null, round: d.rd || null, date: d.d || null, note: d.n || null } : null, test: t ? { result: t.res || null, date: t.d || null, note: t.find || null, items: (t.t || {}) as Record<string, string> } : null,
         inspection: q ? { result: q.res || null, date: q.d || null, note: q.find || null, rolls: q.rl || q.rolls || null, points: q.pt || null } : null, released: !!c, rft: rft.length ? { right: rft.filter((r) => r.res === 'RFT').length, all: rft.length } : null,
       };
-    }).filter((c) => c.labdip || c.test || c.inspection || c.rft);
+    })).filter((c) => c.labdip || c.released || c.test || c.inspection || c.rft);
     return { days, colours };
   }
 

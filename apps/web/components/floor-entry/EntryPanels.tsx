@@ -34,10 +34,15 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), whole = rule.unit === 'pcs', amount = (v: string) => (whole ? int(v) : N(v));
   const total = Object.values(found).reduce((a, b) => a + b, 0), checked = amount(f.checkedQty), defective = amount(f.defectiveQty), rate = rateOf(rule, checked, defective, total), lot = id === 'LINE_AUDIT', over = rule.limit && (lot ? checked > 0 && defective > mostDefective(checked) : overLimit(checked, defective, forms.limits.oql));
   const limit = rate.name === 'OQL' ? forms.limits.oql : forms.limits.dhu, tone = rate.name === 'OQL' ? (over ? 'due' : lot ? (rate.value === null ? '' : 'done') : oqlTone(rate.value, limit)) : rate.name === 'DHU' ? dhuTone(rate.value, limit) : '';
+  const [lots, setLots] = useState<{ batch: string; kg: number }[]>([]), [batch, setBatch] = useState('');
+  useEffect(() => { // the batches of this colour that dyeing has not delivered yet
+    setLots([]); setBatch(''); if (!fabric || !style || (style.colors.length && !color)) return;
+    let on = true; api(`/quality-center/batches/${style.styleId}?color=${encodeURIComponent(color)}`).then((r) => { if (on && Array.isArray(r)) { setLots(r); if (r.length === 1) setBatch(r[0].batch || '-'); } }).catch(() => {}); return () => { on = false; };
+  }, [fabric, style, color]);
   async function save() {
     const same = { date: f.date, styleId: style!.styleId, color: color || undefined, lineId: lineId && (rule.line || id === 'FINAL') ? lineId : undefined, hour: rule.hour && f.hour ? int(f.hour) : undefined, lotQty: f.lotQty ? amount(f.lotQty) : undefined, checkedQty: checked, defectiveQty: defective, defects: Object.entries(found).filter(([, qty]) => qty > 0).map(([name, qty]) => ({ name, qty })), remarks: f.remarks || undefined };
     const r = garment ? await post('/production/quality', { ...same, checkType: id === 'FINAL' ? 'AUDIT' : id, result: fail ? 'FAIL' : undefined })
-      : await post('/quality-center/checks', { ...same, stage: id, place: f.place || undefined, rectifiedQty: f.rectifiedQty ? int(f.rectifiedQty) : undefined, points: f.points ? N(f.points) : undefined, result: fabric ? f.result : fail ? 'FAIL' : undefined, final: fabric ? final : undefined });
+      : await post('/quality-center/checks', { ...same, stage: id, place: f.place || undefined, rectifiedQty: f.rectifiedQty ? int(f.rectifiedQty) : undefined, points: f.points ? N(f.points) : undefined, result: fabric ? f.result : fail ? 'FAIL' : undefined, final: fabric ? final : undefined, batch: fabric && batch ? batch : undefined });
     setNote(r.warning ? `${r.warning}.` : ''); setFound({}); setFail(false);
     setF((x) => ({ ...x, hour: x.hour && int(x.hour) < 16 ? String(int(x.hour) + 1) : x.hour, lotQty: '', checkedQty: rule.limit || fabric ? '' : x.checkedQty, defectiveQty: '', rectifiedQty: '', points: '', result: '', remarks: '' }));
     onDone(`${ENTRY_NAME[id]} saved${r.result ? `: ${String(r.result).toLowerCase()}` : ''}`, true);
@@ -49,6 +54,7 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
       {note && <div className="fl-wide"><Alert tone="warn">{note}</Alert></div>}
       {style && <>
         {style.colors.length > 0 && <Field label="Colour"><Pick value={color} empty={fabric ? 'Select' : 'All colours'} required={fabric} onText={(c) => onKeep({ ...kept, color: c })} options={style.colors.map((c) => c.color)} /></Field>}
+        {fabric && lots.length > 0 && <Field label="Batch"><Pick required={final} value={batch} empty="Select" onText={setBatch} options={lots.map((l) => [l.batch || '-', `${l.batch || 'No batch no.'} · ${kg(l.kg)} kg`])} /></Field>}
         {rule.line || id === 'FINAL' ? <Field label="Line" wide={!style.colors.length}><Pick required={rule.line} value={lineId} empty={rule.line ? 'Select' : 'Not one line'} onText={(l) => onKeep({ ...kept, lineId: l })} options={lineChoices(forms)} /></Field> : <Field label={place}><Text maxLength={80} value={f.place} onText={set('place')} /></Field>}
         <Field label="Date"><Text type="date" required max={todayDhaka()} value={f.date} onText={set('date')} /></Field>
         {rule.hour ? <Field label="Hour"><Pick value={f.hour} empty="Whole day" onText={set('hour')} options={HOURS} /></Field> : <Field label={fabric ? 'Rolls' : 'Lot (pcs)'}><Num step={1} min={1} value={f.lotQty} onText={set('lotQty')} /></Field>}
@@ -58,7 +64,7 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
         <DefectPad names={rule.defects} found={found} onChange={setFound} />
         {id === 'CUT_FEEDBACK' && <Stepper label="Alter rectified (pcs)" value={f.rectifiedQty} onText={set('rectifiedQty')} />}
         {fabric && <><Field label="Points per 100 sq yd"><Num value={f.points} onText={set('points')} /></Field><div className="fl-f">Result<div className="fl-seg">{RESULTS.map(([v, l]) => <button type="button" key={v} aria-pressed={f.result === v} onClick={() => set('result')(v)}>{l}</button>)}</div></div>
-          <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={final} onChange={(e) => setFinal(e.target.checked)} />Final result of this colour, for dyeing delivery</label></>}
+          <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={final} onChange={(e) => setFinal(e.target.checked)} />Final result of this batch, for dyeing delivery</label></>}
         <div className={`fl-job fl-wide qc-live is-${tone || 'none'}`}><span>{rate.name}{rate.name === 'Defect' ? '' : lot ? ` · most ${mostDefective(checked)} defective` : ` · limit ${limit}%`}</span><b>{showPct(rate.value)}{rule.limit && rate.value !== null ? (over || fail ? ' · Fail' : ' · Pass') : ''}</b></div>
         {rule.limit && !over && rate.value !== null && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />Fail for another reason</label>}
         <Field label="Remarks" wide><Text required={fail && !over} maxLength={300} value={f.remarks} onText={set('remarks')} /></Field>

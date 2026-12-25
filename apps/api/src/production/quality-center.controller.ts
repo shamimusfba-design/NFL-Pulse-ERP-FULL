@@ -3,11 +3,13 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { lockSlices, readSlices, writeSlice } from '../dyeing/dyeing.data';
+import { batchesIn, batchNo, isLeft, lotKey, lotsOf } from '../dyeing/lots';
 import { Actor, actorOf, audit, requireRole, Tx } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
-import { liveSince, notLive, onlyOnce } from '../nfl-live/live.cover';
-import type { LiveKind } from '../nfl-live/live.rules';
+import { LIVE_USER, notLive } from '../nfl-live/live.cover';
+import { LIVE_KINDS, LiveKind } from '../nfl-live/live.rules';
+import { recount } from '../nfl-live/live.sync';
 import { headsByCode } from '../yarn-knit/yk.data';
 import { DEFECTS as KNIT_DEFECTS, R as KNIT_ROLES } from '../yarn-knit/yk.rules';
 import { jobHeads } from './job.heads';
@@ -34,6 +36,8 @@ class SectionDto {
   @IsOptional() @IsIn(['PASS', 'FAIL', 'HOLD']) result?: string;
   /** FABRIC: the last inspection of this colour, so the dyeing desk may deliver it */
   @IsOptional() @IsBoolean() final?: boolean;
+  /** FABRIC: the dyeing batch that was inspected */
+  @IsOptional() @IsString() @MaxLength(60) batch?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
 }
 class NeedleDto {
@@ -67,10 +71,10 @@ export class QualityCenterController {
   /** What this user may enter, with the defects and the limits of every form. */
   @Get('forms')
   async forms(@Req() req: any) {
-    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma), live = Object.keys(await liveSince(this.prisma));
+    const a = actorOf(req), s = await this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), places = await sewingPlaces(this.prisma);
     const can = (...r: string[]) => canAct(a.roles, r);
     return {
-      live, today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
+      today: factoryToday(), me: a.name || '', limits: { dhu: s?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: s?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit },
       stages: STAGE_IDS.map((id) => ({ id, name: STAGES[id].name, unit: STAGES[id].unit, line: !!STAGES[id].line, limit: !!STAGES[id].limit, defects: STAGES[id].defects === GARMENT_DEFECTS ? s?.defects ?? GARMENT_DEFECTS : STAGES[id].defects, can: can('QUALITY', ...STAGES[id].roles) })),
       garmentDefects: s?.defects ?? GARMENT_DEFECTS, knitDefects: KNIT_DEFECTS,
       can: { knit: can(...KNIT_ROLES.QUALITY), line: can('QUALITY', 'SEWING_QC'), final: can('QUALITY'), needle: can(...NEEDLE), stop: can('IE', 'SEWING', 'MAINTENANCE'), change: can('IE', 'SEWING'), output: can('SEWING', 'IE') },
@@ -121,7 +125,7 @@ export class QualityCenterController {
     if (!head) throw new NotFoundException('Job not found');
     const [rows, st, lines] = await Promise.all([this.collect({ styleId }).then((x) => this.withHeads(x)), readSlices(this.prisma, ['tests', 'fqc', 'cond']), this.prisma.dyeingLine.findMany({ select: { data: true, colour: true }, where: { jobNo: { contains: head.jobNo } } })]);
     const keys = [...new Set(lines.map((l) => { const d = l.data as any; return `${d.j}|${d.c ?? d.it ?? ''}`; }))].filter((k) => k.split('|')[0].replace(/\D/g, '') === head.jobNo.replace(/\D/g, ''));
-    const fabric = keys.map((k) => ({ color: k.split('|')[1], test: st.tests[k]?.res || null, testDate: st.tests[k]?.d || null, testNote: st.tests[k]?.find || null, inspection: st.fqc[k]?.res || null, inspectionDate: st.fqc[k]?.d || null, released: !!st.cond[k] })).filter((x) => x.test || x.inspection || x.released);
+    const fabric = keys.flatMap((key) => batchesIn(key, st.tests, st.fqc, st.cond).map((b) => ({ k: lotKey(key, b), b }))).map(({ k, b }) => ({ color: [k.split('|')[1], b].filter(Boolean).join(' · '), test: st.tests[k]?.res || null, testDate: st.tests[k]?.d || null, testNote: st.tests[k]?.find || null, inspection: st.fqc[k]?.res || null, inspectionDate: st.fqc[k]?.d || null, released: !!st.cond[k] })).filter((x) => x.test || x.inspection || x.released);
     return { ...head, styleId, rows, fabric };
   }
 
@@ -151,8 +155,7 @@ export class QualityCenterController {
   async add(@Body() dto: SectionDto, @Req() req: any) {
     const a = actorOf(req), rule = STAGES[dto.stage]; requireRole(a, ['QUALITY', ...rule.roles], rule.name);
     if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
-    return this.prisma.$transaction(async (tx) => {
-      if (['LINE_AUDIT', 'CUT_PANEL', 'PRINT', 'EMB', 'FINISHING', 'PRE_FINAL'].includes(dto.stage)) await onlyOnce(tx, [{ kind: dto.stage as LiveKind, date: dto.date }]);
+    const added = await this.prisma.$transaction(async (tx) => {
       const [style, setting, line] = await Promise.all([tx.style.findUnique({ where: { id: dto.styleId }, select: { id: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }), tx.qualitySetting.findUnique({ where: { id: 'NFL' } }), this.line(tx, dto.lineId)]);
       if (!style) throw new BadRequestException('Select the job');
       if (rule.line && !line) throw new BadRequestException('Select the sewing line');
@@ -166,20 +169,39 @@ export class QualityCenterController {
         rectifiedQty: dto.stage === 'CUT_FEEDBACK' ? dto.rectifiedQty ?? 0 : null, points: dto.stage === 'FABRIC' ? dto.points ?? null : null, result: resultOf({ ...dto, defects }, limit), remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name || null,
       };
       // An hour is entered once. A lot can be audited again in the same hour.
-      const twice = row.hour && !rule.limit ? await tx.sectionCheck.findFirst({ where: { checkDate: row.checkDate, stage: row.stage, styleId: row.styleId, color: row.color, lineId: row.lineId, place: row.place, hour: row.hour, voidedAt: null } }) : null;
-      const saved = await tx.sectionCheck.create({ data: row }), sent = dto.stage === 'FABRIC' && dto.final ? await this.toDyeing(tx, a, style.order.jobNo, row) : null;
+      const twice = row.hour && !rule.limit ? await tx.sectionCheck.findFirst({ where: { checkDate: row.checkDate, stage: row.stage, styleId: row.styleId, color: row.color, lineId: row.lineId, place: row.place, hour: row.hour, voidedAt: null, createdById: { not: LIVE_USER } } }) : null;
+      const saved = await tx.sectionCheck.create({ data: row }), sent = dto.stage === 'FABRIC' && dto.final ? await this.toDyeing(tx, a, style.order.jobNo, row, dto.batch) : null;
       return { ...saved, warning: twice ? `Hour ${row.hour} is already entered for this job` : sent === false ? 'The dyeing program has no such job and colour, so its delivery is not opened' : null };
     });
+    await this.counted(added.stage, added.checkDate, added.lineId); return added;
   }
-  /** The last inspection of a colour opens or stops its delivery on the dyeing desk. */
-  private async toDyeing(tx: Tx, a: Actor, jobNo: string, row: { color: string | null; result: string | null; remarks: string | null; lotQty: number | null; points: number | null; defects: Found; checkDate: Date }) {
-    const digits = jobNo.replace(/\D/g, ''), lines = await tx.dyeingLine.findMany({ where: { jobNo: { contains: digits || jobNo } }, select: { data: true } });
-    const keys = [...new Set(lines.map((l) => l.data as any).filter((d) => String(d.j).replace(/\D/g, '') === digits && (!row.color || eq(d.c ?? d.it, row.color))).map((d) => `${d.j}|${d.c ?? d.it ?? ''}`))];
-    if (!keys.length) return false;
+  /** A check that NFL Live has too counts once. Only a line audit is always on one line; the others can be on any table. */
+  private async counted(kind: string, date: Date, lineId: string | null) { if ((LIVE_KINDS as readonly string[]).includes(kind)) await recount(this.prisma, [{ date, kinds: [kind as LiveKind], lineId: ['LINE_AUDIT', 'IN_LINE', 'END_LINE'].includes(kind) ? lineId : null }]); }
+  /** The dyeing lines of a job, of one colour or all, with the key of the desk. */
+  private async dyeLines(db: Tx | PrismaService, jobNo: string, color?: string | null) {
+    const digits = jobNo.replace(/\D/g, ''), [lines, st] = await Promise.all([db.dyeingLine.findMany({ where: { jobNo: { contains: digits || jobNo } }, select: { id: true, data: true } }), readSlices(db, ['ent', 'rev', 'edit'])]);
+    return lines.map((l) => ({ id: l.id, d: { ...(l.data as any), ...(st.edit[l.id] || {}) } })).filter(({ d }) => String(d.j).replace(/\D/g, '') === digits && (!color || eq(d.c ?? d.it, color)))
+      .map(({ id, d }) => ({ key: `${d.j}|${d.c ?? d.it ?? ''}`, lots: lotsOf(d, st.ent[id], st.rev[id]) }));
+  }
+  /** The dyed batches of a colour that are not delivered yet, for the inspection on the phone. */
+  @Get('batches/:styleId')
+  async batches(@Param('styleId') styleId: string, @Query('color') color?: string) {
+    const style = await this.prisma.style.findUnique({ where: { id: styleId }, select: { order: { select: { jobNo: true } } } });
+    if (!style) throw new NotFoundException('Job not found');
+    const by = new Map<string, number>(); for (const l of await this.dyeLines(this.prisma, style.order.jobNo, color)) for (const x of l.lots) if (isLeft(x)) by.set(x.b, (by.get(x.b) || 0) + x.left);
+    return [...by].map(([batch, kg]) => ({ batch, kg: Math.round(kg) }));
+  }
+  /** The last inspection of a batch opens or stops its delivery on the dyeing desk. */
+  private async toDyeing(tx: Tx, a: Actor, jobNo: string, row: { color: string | null; result: string | null; remarks: string | null; lotQty: number | null; points: number | null; defects: Found; checkDate: Date }, batch?: string) {
+    const own = await this.dyeLines(tx, jobNo, row.color), left = [...new Set(own.flatMap((l) => l.lots.filter(isLeft).map((x) => x.b)))];
+    if (!own.length) return false;
+    if (batch === undefined && left.length > 1) throw new BadRequestException(`Choose the batch: ${left.map((b) => b || 'no batch no.').join(', ')}`);
+    const b = batch === undefined ? left[0] || '' : batchNo(batch), keys = [...new Set((b ? own.filter((l) => l.lots.some((x) => x.b === b)) : own).map((l) => l.key))];
+    if (!keys.length) throw new BadRequestException(`Batch ${b} is not dyed for this colour`);
     await lockSlices(tx, ['fqc']);
     const { fqc } = await readSlices(tx, ['fqc']), res = row.result === 'PASS' ? 'Pass' : row.result === 'HOLD' ? 'Hold' : 'Fail', find = row.remarks || row.defects.map((d) => `${d.name} ${d.qty}`).join(', ');
-    const next = { ...fqc }; for (const k of keys) next[k] = { ...(fqc[k] || {}), res, find: res === 'Pass' ? row.remarks || '' : find, d: ymd(row.checkDate), by: 'Finishing QC', rl: row.lotQty || 0, pt: row.points || 0 };
-    await writeSlice(tx, 'fqc', next, a, `Inspection ${res}: ${keys.join(', ').replace(/\|/g, ' · ')}`);
+    const next = { ...fqc }; for (const key of keys) { const k = lotKey(key, b); next[k] = { ...(fqc[k] || {}), b, res, find: res === 'Pass' ? row.remarks || '' : find, d: ymd(row.checkDate), by: 'Finishing QC', rl: row.lotQty || 0, pt: row.points || 0 }; }
+    await writeSlice(tx, 'fqc', next, a, `Inspection ${res}: ${keys.map((k) => lotKey(k, b)).join(', ').replace(/\|/g, ' · ')}`);
     return true;
   }
 
@@ -198,7 +220,7 @@ export class QualityCenterController {
   async void(@Param('table') table: string, @Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req), reason = dto.reason.trim(); if (!reason) throw new BadRequestException('Write the reason');
     if (!['section', 'line', 'needle'].includes(table)) throw new NotFoundException(); notLive(id);
-    return this.prisma.$transaction(async (tx) => {
+    const gone = await this.prisma.$transaction(async (tx) => {
       const db = (table === 'section' ? tx.sectionCheck : table === 'line' ? tx.qualityCheck : tx.needleLog) as any, row = await db.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('The entry was not found');
       const sameDay = ymd(new Date(+row.createdAt + 6 * 3600_000)) === factoryToday();
@@ -207,7 +229,9 @@ export class QualityCenterController {
       if (!done.count) throw new BadRequestException('This entry is already cancelled');
       if (table === 'line') await tx.qualityAction.deleteMany({ where: { refKey: `AUDIT|${id}`, doneAt: null } });
       await audit(tx, a, 'QUALITY_CHECK_VOIDED', table === 'needle' ? 'LINE' : 'STYLE', row.styleId || row.lineId, null, { id, table, reason });
-      return { ok: true };
+      return row;
     });
+    if (table !== 'needle') await this.counted(table === 'line' ? gone.checkType : gone.stage, gone.checkDate, gone.lineId);
+    return { ok: true };
   }
 }

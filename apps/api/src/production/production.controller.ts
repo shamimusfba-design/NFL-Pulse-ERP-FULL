@@ -5,10 +5,12 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsI
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
 import { cuttingTables } from '../cutting/tables';
-import { group } from './places';
+import { group, sewingPlaces } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
-import { LIVE_USER, notLive, onlyOnce } from '../nfl-live/live.cover';
+import { LIVE_USER, notLive } from '../nfl-live/live.cover';
+import { inErp } from '../nfl-live/live.rules';
+import { comesBack, recount } from '../nfl-live/live.sync';
 import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
@@ -153,9 +155,8 @@ export class ProductionController {
   async create(@Body() dto: EntriesDto, @Req() req: any) {
     const a = actorOf(req);
     for (const p of new Set(dto.entries.map((e) => e.process))) requireRole(a, PROCESS_ROLES[p], `${PROCESS_LABEL[p]} entry`);
-    const today = factoryToday();
-    return this.prisma.$transaction(async (tx) => {
-      await onlyOnce(tx, dto.entries.filter((e) => e.process === 'SEW').map((e) => ({ kind: 'OUTPUT' as const, date: e.date })));
+    const today = factoryToday(), sewnOn: (string | null)[] = [];
+    const saved = await this.prisma.$transaction(async (tx) => {
       const errors: string[] = [], warnings: string[] = [];
       const many = dto.entries.length > 1;
       const styles = await this.resolveStyles(tx, dto.entries);
@@ -176,8 +177,12 @@ export class ProductionController {
       }
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
-      const fromLive = new Set(dto.entries.some((e) => e.process === 'FINISH') ? (await tx.productionEntry.findMany({ where: { styleId: { in: ids }, process: 'SEW', createdById: LIVE_USER }, distinct: ['styleId'], select: { styleId: true } })).map((r) => r.styleId) : []);
-      const jobLeft = (id: string) => [...totals].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, t]) => s + t.SEW.good - t.FINISH.good - t.FINISH.reject, 0);
+      const fromLive = new Set(dto.entries.some((e) => e.process === 'FINISH' || e.process === 'SEW') ? (await tx.productionEntry.findMany({ where: { styleId: { in: ids }, process: 'SEW', createdById: LIVE_USER }, distinct: ['styleId'], select: { styleId: true } })).map((r) => r.styleId) : []);
+      const jobLeft = (id: string, p: string) => [...totals].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, t]) => s + (p === 'SEW' ? t.INPUT.good - t.SEW.good - t.SEW.reject : t.SEW.good - t.FINISH.good - t.FINISH.reject), 0);
+      // What NFL Live has for the same line and hour leaves when the ERP entry comes, so it does not stand in its way.
+      const sewDays = [...new Set(dto.entries.filter((e) => e.process === 'SEW' && e.qty).map((e) => e.date.slice(0, 10)))];
+      let live = sewDays.length ? await tx.productionEntry.findMany({ where: { process: 'SEW', createdById: LIVE_USER, entryDate: { in: sewDays.map(day) } }, select: { id: true, entryDate: true, styleId: true, color: true, qty: true, lineId: true, lineName: true, hour: true } }) : [];
+      const places = live.length ? await sewingPlaces(tx) : null, place = (id?: string | null) => places?.byId.get(id || '')?.key || id;
 
       dto.entries.forEach((e, i) => {
         const at = many ? `Row ${i + 1}: ` : '';
@@ -212,10 +217,16 @@ export class ProductionController {
           if (audit === 'FAILED') return fail(`Job ${info.jobNo} ${color}: the final audit failed. It ships after a passed re-audit or a written release by Quality`);
           if (audit === 'NONE') warnings.push(`${at}Job ${info.jobNo} ${color}: no final audit is recorded`);
         }
-        const k = keyOf(style.id, color), t = totals.get(k) || emptyTotals();
+        const k = keyOf(style.id, color);
+        if (e.process === 'SEW' && e.qty && live.length) {
+          const out = live.filter((r) => ymd(r.entryDate) === e.date.slice(0, 10) && place(r.lineId) === place(line!.id) && inErp([{ hour: e.hour || null, styleId: style.id }], r.hour, r.styleId)); live = live.filter((r) => !out.includes(r));
+          for (const r of out) { const rk = keyOf(r.styleId, r.color), had = totals.get(rk), lk = onLine(r.styleId, r.color, r.lineName || ''); if (had) totals.set(rk, addRow(had, { process: 'SEW', qty: -r.qty })); if (sewLine.has(lk)) sewLine.set(lk, sewLine.get(lk)! + r.qty); }
+          if (out.length) warnings.push(`${at}Line ${line!.name}${e.hour ? `, hour ${e.hour}` : ''}: this entry counts now, not the ${out.reduce((s, r) => s + r.qty, 0).toLocaleString('en-US')} pcs of NFL Live`);
+        }
+        const t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
-        // NFL Live counts a job without its colours, so finishing is checked on the whole job there.
-        if (short && !(e.process === 'FINISH' && fromLive.has(style.id) && jobLeft(style.id) >= e.qty + rejectQty)) return fail(`Job ${info.jobNo} ${color}. ${short}`);
+        // NFL Live counts a job without its colours, so sewing and finishing are checked on the whole job there.
+        if (short && !((e.process === 'FINISH' || e.process === 'SEW') && fromLive.has(style.id) && jobLeft(style.id, e.process) >= e.qty + rejectQty)) return fail(`Job ${info.jobNo} ${color}. ${short}`);
         const outside = isOutside(e.process) ? held.get(kindOf(e.process)) : undefined;
         if (outside) {
           const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
@@ -234,6 +245,7 @@ export class ProductionController {
         }
         const order = info.colors.find((c) => c.color === color)?.qty ?? null;
         if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
+        sewnOn[i] = line?.id || null;
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,
           hour: e.process === 'SEW' ? e.hour : undefined, tableCode: table?.code, fabricKg: e.process === 'CUT' && e.fabricKg ? e.fabricKg : undefined, cartons: (e.process === 'PACK' || e.process === 'SHIP') && e.cartons ? e.cartons : undefined, party: e.party?.trim() || null, poNo: po?.poNumber, shipMode: mode, challanNo: e.challanNo?.trim() || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
@@ -245,6 +257,8 @@ export class ProductionController {
       await tx.productionEntry.createMany({ data: rows });
       return { saved: rows.length, valid: rows.length, errors, warnings };
     }, { timeout: 30_000 });
+    if (saved.saved) await recount(this.prisma, dto.entries.flatMap((e, i) => (e.process === 'SEW' ? [{ date: e.date, kinds: ['OUTPUT' as const], lineId: sewnOn[i] }] : [])));
+    return saved;
   }
 
   /** Corrects a wrong entry: adds the opposite row, so nothing is deleted. */
@@ -253,7 +267,7 @@ export class ProductionController {
     const a = actorOf(req);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
     notLive(id);
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const found = await tx.productionEntry.findUnique({ where: { id } });
       if (!found) throw new NotFoundException('Entry not found');
       const process = found.process as Process;
@@ -263,6 +277,7 @@ export class ProductionController {
       if (await tx.productionEntry.findUnique({ where: { reversalOfId: id } })) throw new BadRequestException('This entry is already reversed');
       const style = await tx.style.findUniqueOrThrow({ where: { id: found.styleId }, select: STYLE_SELECT });
       const t = (await this.totals(tx, [found.styleId])).get(keyOf(found.styleId, found.color)) || emptyTotals();
+      if (process === 'SEW') addRow(t, { process, qty: await comesBack(tx, found) });
       const blocked = checkReversal(t, needsOf(style), { process, qty: found.qty, rejectQty: found.rejectQty });
       if (blocked) throw new BadRequestException(blocked);
       if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
@@ -275,6 +290,8 @@ export class ProductionController {
       await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', found.styleId, found, row);
       return row;
     });
+    if (done.process === 'SEW') await recount(this.prisma, [{ date: done.entryDate, kinds: ['OUTPUT'], lineId: done.lineId }]);
+    return done;
   }
 
   /** Factory view of one day: every process, sewing by hour and by line, quality, and the last 14 days. */
