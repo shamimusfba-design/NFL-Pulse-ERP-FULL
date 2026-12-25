@@ -82,5 +82,5 @@ if ($LASTEXITCODE -ne 0) { throw "Database seed failed" }
 
 Write-Host "" 
 Write-Host "Setup complete." -ForegroundColor Green
-Write-Host "Admin login: admin@nfl.local / ChangeMe123!" -ForegroundColor Green
+Write-Host "Admin login: admin@nflbd.com / ChangeMe123!" -ForegroundColor Green
 Write-Host "Run: npm.cmd run dev" -ForegroundColor Green

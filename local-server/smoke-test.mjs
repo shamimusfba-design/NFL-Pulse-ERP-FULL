@@ -28,18 +28,18 @@ const setJob = (lastJobNo) => api('POST', 'orders/job-sequence', { lastJobNo });
 
 if (process.argv[3] === '--after-update') {
   // Run after smoke-test and an update: the job number set by the first run and the changed password must still be there.
-  assert.equal((await login('admin@nfl.local', passwords['admin@nfl.local'])).status, 401, 'the update put the old password back');
-  token = (await login('planning@nfl.local', passwords['planning@nfl.local'])).body.accessToken;
+  assert.equal((await login('admin@nflbd.com', passwords['admin@nflbd.com'])).status, 401, 'the update put the old password back');
+  token = (await login('planning@nflbd.com', passwords['planning@nflbd.com'])).body.accessToken;
   assert.equal(await nextJob(), 700300);
   ok('the update kept the data and the passwords');
   process.exit(0);
 }
 
-const first = await login('admin@nfl.local', passwords['admin@nfl.local']);
-assert.equal(first.body.user?.email, 'admin@nfl.local', JSON.stringify(first));
+const first = await login('admin@nflbd.com', passwords['admin@nflbd.com']);
+assert.equal(first.body.user?.email, 'admin@nflbd.com', JSON.stringify(first));
 token = first.body.accessToken;
 ok('admin logs in with the password from FIRST-LOGIN.txt');
-assert.equal((await login('admin@nfl.local', 'ChangeMe123!')).status, 401);
+assert.equal((await login('admin@nflbd.com', 'ChangeMe123!')).status, 401);
 assert.equal(new Set(Object.values(passwords)).size, Object.keys(passwords).length);
 ok('the public default password is refused and every account has its own');
 
@@ -81,7 +81,7 @@ ok('a damaged backup is refused and changes nothing');
 
 // ---------- password reset ----------
 const fresh = (await tool('reset-admin')).match(/Password: (\S+)/)[1];
-assert.equal((await login('admin@nfl.local', passwords['admin@nfl.local'])).status, 401);
-assert.ok((await login('admin@nfl.local', fresh)).body.accessToken);
+assert.equal((await login('admin@nflbd.com', passwords['admin@nflbd.com'])).status, 401);
+assert.ok((await login('admin@nflbd.com', fresh)).body.accessToken);
 ok('the admin password can be reset');
 console.log(`ADMIN_PASSWORD=${fresh}`);
