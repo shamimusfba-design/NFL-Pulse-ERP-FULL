@@ -43,3 +43,7 @@
 .qc-tv .tv-legend b{font-weight:600}
 @media(max-width:1100px){.qc-charts{grid-template-columns:minmax(0,1fr)}.qc-tv .tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.qc-map{overflow:visible}}
 @media(max-width:760px){.qc-tv .tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.qc-lines{grid-template-columns:1fr 1fr}.qc-tv .tv-head time{margin-left:0;font-size:14px}}
+/* Main figures and charts of a report and of Quality 360 */
+.rc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:var(--sp-2)}
+.rc-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3)} .rc-charts>:only-child{grid-column:1/-1}
+@media(max-width:760px){.rc-charts{grid-template-columns:minmax(0,1fr)} .rc-kpis{grid-template-columns:1fr 1fr}}

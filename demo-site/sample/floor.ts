@@ -1,17 +1,20 @@
 // Cutting to shipment, garment quality, sewing lines and IE records.
 import { needsOf } from '../../apps/api/src/production/production.rules';
+import { GARMENT_DEFECTS, resultOf, type Stage, STAGES } from '../../apps/api/src/production/section.rules';
 import { type Ctx, date, day, pick, rnd } from './common';
 import { EMBROIDERER, PEOPLE, PRINTER } from './names';
 
-const DEFECTS = ['Broken stitch', 'Skip stitch', 'Open seam', 'Oil spot', 'Uneven hem', 'Puckering'];
 const STEPS = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP'];
+
+/** Days a job has been on its line, so that a big order does not give a line more pieces than it can sew. */
+const daysOnLine = (job: Ctx['jobs'][number]) => Math.min(32, Math.max(10, Math.ceil((job.qty * Math.max(0, job.progress - 0.1)) / ((34 * 480 * 0.62) / (job.smv || 12)) / 0.85)));
 
 /** One line for every job. Jobs that are being sewn have a plan that runs today, the others start later. */
 export async function linePlan({ prisma, jobs }: Ctx) {
   const free = await prisma.line.findMany({ where: { active: true, floor: { section: { factory: { code: 'NFL' }, code: { startsWith: 'SEW' } } } }, include: { floor: true }, orderBy: [{ floor: { code: 'asc' } }, { code: 'asc' }] });
   for (const [i, job] of jobs.entries()) {
     const line = free[i], style = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId } }), meta = style.sourceMetadata as any;
-    const running = job.progress > 0.2, start = running ? -11 : 4 + (i % 12), dailyTarget = running ? Math.round((job.qty * job.progress) / 10 * (0.95 + rnd(i, 4) * 0.2)) : Math.round(job.qty / 10);
+    const running = job.progress > 0.2, span = daysOnLine(job), start = running ? -span - 1 : 4 + (i % 12), dailyTarget = running ? Math.round((job.qty * job.progress) / span * (0.95 + rnd(i, 4) * 0.2)) : Math.round(job.qty / 10);
     job.line = { id: line.id, name: line.name, floor: line.floor.code };
     const ganttPlan = { ...meta.ganttPlan, status: 'REVIEWED', factoryCode: 'NFL', factoryName: 'Northern Fashions Limited', floorCode: line.floor.code, floorName: line.floor.name, lineId: line.id, lineCode: line.code, startDate: `${day(start)}T00:00:00.000Z`, finishDate: `${day(start + 16)}T00:00:00.000Z`, workingHours: 8, baseDailyTarget: dailyTarget, dailyTarget, splitPlan: [] };
     await prisma.style.update({ where: { id: job.styleId }, data: { sourceMetadata: { ...meta, ganttPlan } } });
@@ -20,7 +23,7 @@ export async function linePlan({ prisma, jobs }: Ctx) {
 
 export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const by = { createdById: admin.id, createdByName: admin.name };
-  const entries: any[] = [], checks: any[] = [], cutToday: any[] = [];
+  const entries: any[] = [], cutToday: any[] = [];
   let challan = 1000;
   const poOf = new Map((await prisma.purchaseOrder.findMany({ where: { styleId: { in: jobs.map((j) => j.styleId) }, NOT: { poNumber: { startsWith: 'REF-' } } }, orderBy: { ccd: 'desc' } })).map((p) => [p.styleId, p.poNumber]));
   for (const [i, job] of jobs.entries()) {
@@ -38,7 +41,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
       for (const [n, step] of STEPS.entries()) {
         const total = Math.floor(qty * Math.min(1, share[step] ?? 0));
         if (total < 50) continue;
-        const last = step === 'CUT' && i % 4 ? -2 : 0, days = Array.from({ length: 10 }, (_, d) => last - d).filter((at) => at === 0 || date(at).getUTCDay() !== 0); // Sunday is closed
+        const last = step === 'CUT' && i % 4 ? -2 : 0, days = Array.from({ length: daysOnLine(job) }, (_, d) => last - d).filter((at) => at === 0 || date(at).getUTCDay() !== 0); // Sunday is closed
         const part = Math.floor(total / days.length);
         if (step === 'CUT' && last === 0) cutToday.push({ styleId: job.styleId, color, qty: Math.ceil((part * (1.04 + rnd(i, n) * 0.2)) / 50) * 50 });
         for (const at of days) {
@@ -51,17 +54,12 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
           if (step === 'SEW' && at === 0) for (let hour = 1; hour <= 6; hour++) entries.push({ ...row, hour, qty: Math.floor((part - reject) / 6), rejectQty: hour === 6 ? reject : 0 });
           else entries.push({ ...row, qty: part - reject, rejectQty: reject });
         }
-        if (step === 'SEW') for (let d = 0; d < 7; d++) for (const checkType of ['IN_LINE', 'END_LINE', 'AUDIT']) {
-          const checkedQty = checkType === 'AUDIT' ? 125 : 200 + Math.floor(rnd(i, d, n) * 200), defective = Math.floor(checkedQty * (checkType === 'AUDIT' ? 0.015 : 0.03) * (0.5 + rnd(i, d, 3)));
-          const found = [{ name: pick(DEFECTS, i + d), qty: defective }, { name: pick(DEFECTS, i + d + 2), qty: Math.ceil(defective / 2) }].filter((x) => x.qty > 0);
-          checks.push({ checkDate: date(-d), checkType, styleId: job.styleId, color, lineId: job.line?.id, lineName: job.line?.name, checkedQty, defectiveQty: defective, totalDefects: found.reduce((s, x) => s + x.qty, 0), defects: found, result: checkType === 'AUDIT' ? (defective > 2 ? 'FAIL' : 'PASS') : null, ...by });
-        }
       }
     }
     if (job.print || job.emb) await api('POST', '/planning/subcontract', { styleId: job.styleId, workOrderNo: `WO-${1001 + i}`, vendorName: job.print ? PRINTER : EMBROIDERER, processType: job.print ? 'PRINTING' : 'EMBROIDERY', orderQty: job.qty, sentDate: day(-8), expectedReturnDate: day((i % 9) - 2) });
   }
   await prisma.productionEntry.createMany({ data: entries });
-  await prisma.qualityCheck.createMany({ data: checks });
+  await quality({ prisma, admin, jobs, api });
   // Tables: today's plan is a little more than what is cut so far, the jobs after it follow from tomorrow
   const planner = { updatedById: admin.id, updatedByName: admin.name };
   await prisma.cuttingPlanLine.createMany({ data: cutToday.map((row, i) => ({ ...row, kind: 'CUT', planDate: date(0), tableCode: `T${(i % 6) + 1}`, ...planner })) });
@@ -69,24 +67,59 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   await prisma.cuttingPlanLine.createMany({ data: toCut.flatMap((job, i) => ['RELAX', 'CUT'].map((kind) => ({ kind, planDate: date((i % 5) + (kind === 'CUT' ? 1 : 0)), tableCode: `T${(i % 6) + 1}`, styleId: job.styleId, color: job.colors[0].color, qty: Math.min(4000, job.colors[0].qty), fabricIn: kind === 'RELAX' && i % 5 < 2, ...planner }))) });
 }
 
+/** What the QC people of every section entered in the last weeks, on the jobs that are being made. */
+async function quality({ prisma, admin, jobs }: Ctx) {
+  const by = { createdById: admin.id, createdByName: admin.name }, checks: any[] = [], sections: any[] = [], needles: any[] = [];
+  /** Few defect names are common and the rest are rare, as on a real floor. */
+  const found = (names: string[], pieces: number, i: number, d: number) => { const all = [[i, pieces], [i + 2, Math.ceil(pieces / 2)], [d * 3 + i, Math.floor(pieces / 3)]] as const, m = new Map<string, number>(); for (const [n, qty] of all) if (qty > 0) { const name = pick(names, n); m.set(name, (m.get(name) || 0) + qty); } return [...m].map(([name, qty]) => ({ name, qty })); };
+  const sum = (l: { qty: number }[]) => l.reduce((s, x) => s + x.qty, 0);
+  for (const [i, job] of jobs.entries()) {
+    if (job.progress <= 0.2) continue;
+    const color = job.colors[i % job.colors.length].color, line = { lineId: job.line?.id, lineName: job.line?.name }, share = (d: number, k: number, base: number) => base * (0.4 + rnd(i, d, k) * 1.2);
+    for (let d = 0; d < 45; d++) {
+      if (d && date(-d).getUTCDay() === 0) continue; // Sunday is closed
+      const own = { checkDate: date(-d), styleId: job.styleId, color, ...by };
+      const garment = (checkType: string, checkedQty: number, rate: number, more = {}) => { const defectiveQty = Math.floor(checkedQty * rate), defects = found(GARMENT_DEFECTS, defectiveQty, i + (d % 3), d); checks.push({ ...own, ...line, checkType, checkedQty, defectiveQty, totalDefects: sum(defects), defects, result: checkType === 'AUDIT' ? (defectiveQty / checkedQty > 0.045 ? 'FAIL' : 'PASS') : null, ...more }); };
+      const section = (stage: Stage, checkedQty: number, rate: number, more: any = {}) => { const s = STAGES[stage], defectiveQty = s.unit === 'kg' ? Math.round(checkedQty * rate * 10) / 10 : Math.floor(checkedQty * rate), defects = found(s.defects, Math.ceil(defectiveQty), i + (d % 4), d), row = { stage, checkedQty, defectiveQty, defects, ...(stage === 'FABRIC' ? { result: rate > 0.055 ? 'HOLD' : 'PASS' } : {}) }; sections.push({ ...own, ...(s.line ? line : {}), ...row, totalDefects: sum(defects), result: resultOf(row, 4.5), ...(stage === 'CUT_FEEDBACK' ? { rectifiedQty: Math.floor(sum(defects) * 0.7) } : {}), ...more }); };
+      const hours = d ? [null] : [1, 2, 3, 4, 5, 6];
+      for (const hour of hours) { garment('END_LINE', d ? 380 + Math.floor(rnd(i, d) * 160) : 60, share(d + (hour || 0), 1, 0.026), { hour }); if (!d || d % 2) garment('IN_LINE', d ? 90 : 20, share(d + (hour || 0), 2, 0.05), { hour }); }
+      for (const hour of [1, 8].slice(0, d ? 2 : 1)) section('LINE_AUDIT', 80, share(d + hour, 3, 0.045), { hour, lotQty: 600 });
+      section('CUT_FEEDBACK', 500, share(d, 4, 0.018)); if ((i + d) % 4 === 0) section('CUT_PANEL', 900, share(d, 5, 0.02), { place: `T${(i % 6) + 1}` });
+      if (job.print && (i + d) % 3 === 0) section('PRINT', 400, share(d, 6, 0.02), { place: `Table ${(i % 4) + 1}` }); if (job.emb && (i + d) % 3 === 0) section('EMB', 300, share(d, 7, 0.022), { place: `Machine ${(i % 8) + 1}` });
+      if ((i + d) % 5 === 0) section('BUYER_IN_LINE', 80, share(d, 8, 0.03)); if ((i + d) % 6 === 0) section('FABRIC', 180 + Math.floor(rnd(i, d, 9) * 400), share(d, 9, 0.03), { lotQty: 8 + (i % 9), points: Math.round(12 + rnd(i, d, 10) * 20) });
+      if (job.progress > 0.35) { section('FINISHING', 300, share(d, 11, 0.024), { place: `Table ${(i % 5) + 1}` }); if ((i + d) % 3 === 0) section('PRE_FINAL', 200, share(d, 12, 0.028), { lotQty: 2000 }); if ((i + d) % 4 === 0) garment('AUDIT', 200, share(d, 13, 0.022), { lotQty: 3000 }); }
+      if (job.line && rnd(i, d, 14) > 0.4) needles.push({ logDate: date(-d), ...line, machines: 28 + (i % 6), changed: 1 + Math.floor(rnd(i, d, 15) * 4), broken: rnd(i, d, 16) > 0.6 ? 1 : 0, missing: 0, machine: pick(['Overlock', 'Flatlock', 'Plain'], i + d), needleSize: pick(['9', '11', '14'], i), ...by });
+    }
+  }
+  for (let at = 0; at < sections.length; at += 1000) await prisma.sectionCheck.createMany({ data: sections.slice(at, at + 1000) });
+  for (let at = 0; at < checks.length; at += 1000) await prisma.qualityCheck.createMany({ data: checks.slice(at, at + 1000) });
+  await prisma.needleLog.createMany({ data: needles });
+}
+
 export async function lines({ prisma, admin, jobs, api }: Ctx) {
   const perLine = new Map(jobs.filter((j) => j.line).map((j) => [j.line!.name, j]));
   const all = await prisma.line.findMany({ where: { active: true, floor: { section: { factory: { code: 'NFL' }, code: { startsWith: 'SEW' } } } }, include: { floor: true }, orderBy: { code: 'asc' } });
   const perf: any[] = [], npt: any[] = [], qco: any[] = [], present: any[] = [], targets: any[] = [];
-  const TYPES = ['No input', 'Machine breakdown', 'Quality problem', 'Style change', 'Trims shortage'];
+  const TYPES = ['Input shortage', 'Machine breakdown', 'Quality problem', 'Style changeover', 'Trims shortage'];
   for (const [i, line] of all.entries()) {
-    const job = perLine.get(line.name) ?? jobs[i % jobs.length], smv = job.smv, people = 30 + (i % 10), at = { factoryCode: 'NFL', floorCode: line.floor.code, lineCode: line.code };
+    const job = perLine.get(line.name) ?? jobs[i % jobs.length], smv = job.smv, people = 30 + (i % 10), onLine = perLine.has(line.name) ? daysOnLine(job) : 10, at = { factoryCode: 'NFL', floorCode: line.floor.code, lineCode: line.code };
     for (let d = 0; d > -30; d--) {
       if (d < 0 && date(d).getUTCDay() === 0) continue; // Sunday is the weekly holiday
+      // Before this job the line sewed one that is finished and not in the ERP.
+      const jobNo = d > -onLine ? job.jobNo : job.jobNo.replace('99', '98'), styleNo = d > -onLine ? job.styleNo : null;
       const eff = 52 + rnd(i, -d) * 24, minutes = people * 480, output = Math.round((minutes * eff) / 100 / smv), target = Math.round((minutes * 0.68) / smv);
       const hourly = Array.from({ length: 8 }, (_, h) => Math.round((output / 8) * (0.85 + rnd(i, -d, h) * 0.3)));
-      perf.push({ ...at, date: date(d), jobNo: job.jobNo, styleNo: job.styleNo, smv, employee: people, operator: people - 8, helper: 6, finishing: 2, normalWorkers: people, normalHours: 8, overtimeHours: 0, spentMinutes: minutes, targetEfficiencyPct: 68, targetPerHour: Math.round(target / 8), dailyTarget: target, hourlyOutput: hourly, totalOutput: output, efficiencyPct: Math.round(eff * 10) / 10, performancePct: Math.round((output / target) * 100), targetProducedMinutes: target * smv, achievedProducedMinutes: output * smv, productivity: Math.round(output / (people - 8)) });
-      if (rnd(i, -d, 5) > 0.75) { const totalMinutes = 10 + Math.round(rnd(i, -d, 6) * 80), type = pick(TYPES, i - d); npt.push({ ...at, date: date(d), recordKind: type === 'Machine breakdown' ? 'MACHINE_BREAKDOWN' : 'NPT', nptType: type, totalMinutes, lostMoney: totalMinutes * 4, responsiblePerson: pick(PEOPLE, i), ieName: pick(PEOPLE, i + 3), machineType: type === 'Machine breakdown' ? 'Overlock' : null, waitingMinutes: 5, repairMinutes: totalMinutes - 5 }); }
-      if (rnd(i, -d, 9) > 0.93) { const actual = 90 + Math.round(rnd(i, -d, 8) * 120), standard = 125; qco.push({ ...at, date: date(d), buyer: job.buyer, jobNo: job.jobNo, styleNo: job.styleNo, smv, machineQty: 28, standardMinutes: standard, actualMinutes: actual, lossMinutes: Math.max(0, actual - standard), achievementPct: Math.round((standard / actual) * 100), actualStartTime: '09:00', firstGoodOutputTime: `${9 + Math.floor(actual / 60)}:${String(actual % 60).padStart(2, '0')}`, failureReason: actual > standard ? 'Late trims' : null, responsibleDeptPerson: pick(PEOPLE, i) }); }
+      perf.push({ ...at, date: date(d), jobNo, styleNo, smv, employee: people, operator: people - 8, helper: 6, finishing: 2, normalWorkers: people, normalHours: 8, overtimeHours: 0, spentMinutes: minutes, targetEfficiencyPct: 68, targetPerHour: Math.round(target / 8), dailyTarget: target, hourlyOutput: hourly, totalOutput: output, efficiencyPct: Math.round(eff * 10) / 10, performancePct: Math.round((output / target) * 100), targetProducedMinutes: target * smv, achievedProducedMinutes: output * smv, productivity: Math.round(output / (people - 8)) });
+      if (rnd(i, -d, 5) > 0.75) { const stopMinutes = 5 + Math.round(rnd(i, -d, 6) * 35), totalMinutes = stopMinutes * people, type = pick(TYPES, i - d); npt.push({ ...at, date: date(d), styleId: d > -onLine && perLine.has(line.name) ? job.styleId : null, recordKind: 'NPT', nptType: type, hour: 1 + Math.floor(rnd(i, -d, 7) * 8), stopMinutes, peopleAffected: people, totalMinutes, lostMoney: totalMinutes * 4, responsiblePerson: pick(PEOPLE, i), ieName: pick(PEOPLE, i + 3), machineType: type === 'Machine breakdown' ? 'Overlock' : null, waitingMinutes: 5, repairMinutes: Math.max(0, stopMinutes - 5) }); }
+      if (rnd(i, -d, 9) > 0.93) { const actual = 90 + Math.round(rnd(i, -d, 8) * 120), standard = 125; qco.push({ ...at, date: date(d), buyer: job.buyer, jobNo, styleNo, smv, machineQty: 28, standardMinutes: standard, actualMinutes: actual, lossMinutes: Math.max(0, actual - standard), achievementPct: Math.round((standard / actual) * 100), actualStartTime: '09:00', firstGoodOutputTime: `${9 + Math.floor(actual / 60)}:${String(actual % 60).padStart(2, '0')}`, failureReason: actual > standard ? 'Late trims' : null, responsibleDeptPerson: pick(PEOPLE, i) }); }
     }
-    present.push({ ...at, date: date(0), jobNo: job.jobNo, styleNo: job.styleNo, operatorPresent: people - 9, helperPresent: 6, finishingPresent: 2, totalPresent: people - 1, assignedManpower: people, actualTarget: 900 });
-    const perHour = Math.round((people * 60 * 0.68) / smv);
-    targets.push({ ...at, date: date(0), jobNo: job.jobNo, styleNo: job.styleNo, styleId: job.styleId, smv, effectiveSmv: smv, wipQty: 1200, manpower: people, plannedHours: 8, targetEfficiency: 68, targetPerHour: perHour, finalTarget: perHour * 8, status: 'RELEASED', releasedAt: new Date(), releasedByName: pick(PEOPLE, 1), createdByName: pick(PEOPLE, 1) });
+    // The days with hourly output have their people and target too.
+    for (let d = 0; d > -onLine; d--) {
+      if (d < 0 && date(d).getUTCDay() === 0) continue;
+      present.push({ ...at, date: date(d), jobNo: job.jobNo, styleNo: job.styleNo, operatorPresent: people - 9, helperPresent: 6, finishingPresent: 2, totalPresent: people - 1, assignedManpower: people, actualTarget: 900 });
+      const perHour = Math.round((people * 60 * 0.68) / smv);
+      targets.push({ ...at, date: date(d), jobNo: job.jobNo, styleNo: job.styleNo, styleId: job.styleId, smv, effectiveSmv: smv, wipQty: 1200, manpower: people, plannedHours: 8, targetEfficiency: 68, targetPerHour: perHour, finalTarget: perHour * 8, status: 'RELEASED', releasedAt: new Date(), releasedByName: pick(PEOPLE, 1), createdByName: pick(PEOPLE, 1) });
+    }
   }
   await prisma.misPerformanceRecord.createMany({ data: perf, skipDuplicates: true });
   await prisma.ieNptRecord.createMany({ data: npt });

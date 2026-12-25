@@ -7,7 +7,7 @@ import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { dedupePhysicalLines } from '../planning';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
-import { dhu, isDay } from '../production/production.rules';
+import { dhu, isDay, oql } from '../production/production.rules';
 import { countedPeople, IE_DEFAULTS, IeSettings, lineDay, minutesBetween, People, planTarget, QCO_DEFAULTS, qcoStandard, QcoRule, Sewn, Slice, Target } from './floor.rules';
 
 class PlanJobDto {
@@ -311,9 +311,10 @@ export class IeFloorController {
   async kpi(@Query('year') y?: string) {
     const year = Number(y) || Number(factoryToday().slice(0, 4)); if (year < 2020 || year > 2100) throw new BadRequestException('The year is not valid');
     const [from, to] = [`${year}-01-01`, `${year}-12-31`], range = { gte: day(from), lte: day(to) };
-    const [{ out }, checks, cut, kaizen, manual] = await Promise.all([
+    const [{ out }, checks, sections, cut, kaizen, manual] = await Promise.all([
       this.days(from, to),
-      this.prisma.qualityCheck.findMany({ where: { checkDate: range, voidedAt: null, checkType: { in: ['END_LINE', 'IN_LINE'] } }, select: { checkDate: true, checkType: true, checkedQty: true, totalDefects: true } }),
+      this.prisma.qualityCheck.findMany({ where: { checkDate: range, voidedAt: null, checkType: { in: ['END_LINE', 'IN_LINE', 'AUDIT'] } }, select: { checkDate: true, checkType: true, checkedQty: true, totalDefects: true } }),
+      this.prisma.sectionCheck.findMany({ where: { checkDate: range, voidedAt: null, stage: { in: ['LINE_AUDIT', 'PRE_FINAL', 'CUT_FEEDBACK', 'PRINT'] } }, select: { checkDate: true, stage: true, checkedQty: true, defectiveQty: true, totalDefects: true } }),
       this.prisma.productionEntry.groupBy({ by: ['entryDate'], where: { process: 'CUT', entryDate: range }, _sum: { qty: true } }),
       this.prisma.kaizenEntry.findMany({ where: { status: { in: ['IMPLEMENTED', 'SUSTAINED', 'CLOSED'] }, implementationDate: range }, select: { implementationDate: true } }),
       this.prisma.kpiManualValue.findMany({ where: { year }, orderBy: { updatedAt: 'asc' } }),
@@ -328,7 +329,9 @@ export class IeFloorController {
       add('Production', 'Average Sewing SMV', pieces ? earned / pieces : null);
       add('Production', 'Productivity / person / Hours-Pcs', available ? pieces / (available / 60) : null);
       const q = (type: string) => { const rows = checks.filter((c) => c.checkType === type && ymd(c.checkDate).startsWith(mm)); return rows.length ? dhu(rows) : null; };
-      add('Quality', 'In Line DHU (Internal)', q('IN_LINE')); add('Quality', 'End Line Sewing DHU', q('END_LINE'));
+      add('Quality', 'In Line DHU (Internal)', q('IN_LINE')); add('Quality', 'End Line Sewing DHU', q('END_LINE')); add('Quality', 'Final DHU', q('AUDIT'));
+      const own = (stage: string) => sections.filter((c) => c.stage === stage && ymd(c.checkDate).startsWith(mm)), ds = (stage: string) => (own(stage).length ? dhu(own(stage)) : null), share = (stage: string) => (own(stage).length ? oql(own(stage)) : null);
+      add('Quality', 'End Line Audit OQL', share('LINE_AUDIT')); add('Quality', 'Pre-Final DHU', ds('PRE_FINAL')); add('Quality', 'Stitching Feed Back DHU on Cutting', ds('CUT_FEEDBACK')); add('Printing', 'Defective % (Panel Inspected)', share('PRINT'));
       add('Cutting', 'Monthly production (Pcs) -2026', sum(cut.filter((c) => ymd(c.entryDate).startsWith(mm)), (c) => c._sum.qty || 0));
       add('Kaizen', 'No. of Kaizen Project - NFL', kaizen.filter((k) => ymd(k.implementationDate!).startsWith(mm)).length);
     }

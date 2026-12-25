@@ -276,6 +276,7 @@ model Style {
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
+  sectionChecks SectionCheck[]
   qualityActions QualityAction[]
   planningRecords   PlanningRecord[]
   cuttingPlanLines  CuttingPlanLine[]
@@ -1828,6 +1829,55 @@ model QualityCheck {
   createdAt     DateTime @default(now())
   @@index([checkDate, checkType])
   @@index([styleId])
+}
+/// Quality check of a section. DHU line checks and the final inspection are in QualityCheck; the stages are in section.rules.ts.
+model SectionCheck {
+  id            String    @id @default(cuid())
+  checkDate     DateTime  @db.Date
+  stage         String    // FABRIC, CUT_PANEL, CUT_FEEDBACK, PRINT, EMB, BUYER_IN_LINE, LINE_AUDIT, FINISHING, PRE_FINAL
+  styleId       String
+  style         Style     @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  color         String?
+  lineId        String?
+  lineName      String?
+  place         String?   // machine, table or supplier
+  hour          Int?
+  lotQty        Float?    // pieces of the lot; fabric: rolls
+  checkedQty    Float     // pieces; fabric: kg
+  defectiveQty  Float
+  totalDefects  Int
+  defects       Json
+  rectifiedQty  Int?      // CUT_FEEDBACK: defects put right
+  points        Float?    // FABRIC: points per 100 square yards
+  result        String?   // PASS | FAIL | HOLD
+  remarks       String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  @@index([checkDate, stage])
+  @@index([styleId])
+}
+/// Needles of a sewing line on one day.
+model NeedleLog {
+  id            String    @id @default(cuid())
+  logDate       DateTime  @db.Date
+  lineId        String
+  lineName      String
+  machines      Int?
+  changed       Int       @default(0)
+  broken        Int       @default(0) // all pieces of the needle found
+  missing       Int       @default(0) // a piece is missing
+  machine       String?
+  needleSize    String?
+  remarks       String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  @@index([logDate])
 }
 /// What is done about a line-day above the DHU limit or a failed final audit. One per problem.
 model QualityAction {

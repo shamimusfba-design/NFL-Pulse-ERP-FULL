@@ -1,0 +1,17 @@
+/* Floor entry: large targets for a phone on the floor. Forms and defect buttons come from production.css and quality.css. */
+.fe-group{display:grid;gap:var(--sp-2)}
+.fe-group h2{margin:0;font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--nos-ink-2)}
+.fe-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--sp-2)}
+.fe-tiles>:is(button,a){display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 12px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-md);font-weight:var(--fw-semibold);line-height:var(--lh-tight);text-align:left;text-decoration:none;cursor:pointer}
+.fe-tiles>:is(button,a):hover{border-color:var(--nos-accent)}
+.fe-tiles svg{flex:none;color:var(--nos-accent)}
+.fe-tiles em{margin-left:auto;font-style:normal;font-size:var(--fs-sm);color:var(--nos-ink-2);font-variant-numeric:tabular-nums}
+.fe-mine{display:grid}
+.fe-mine>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--nos-line);font-size:var(--fs-sm)}
+.fe-mine>div:last-child{border-bottom:0}
+.fe-mine small{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)}
+.fe-mine b{font-variant-numeric:tabular-nums} .fe-mine .r{text-align:right}
+.fe-step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
+.fe-step button{border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:20px;cursor:pointer}
+.fe-step input{text-align:center}
+@media(max-width:760px){.fe-tiles{grid-template-columns:1fr 1fr} .fe-tiles>:is(button,a){min-height:72px;font-size:15px}}

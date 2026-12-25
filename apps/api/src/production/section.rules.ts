@@ -1,0 +1,75 @@
+/** Quality checks of every section from knitting to the final inspection (no database), so they can be unit-tested. */
+export type Stage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | 'EMB' | 'BUYER_IN_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL';
+/** Everything the quality centre counts: the section checks, and what other screens already keep. */
+export type Kind = Stage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
+
+/** The defects of the factory's end-line, audit and inspection reports, in their order. The first group is stitching. */
+export const STITCHING = ['Broken stitch', 'Skip stitch', 'Open seam', 'Uncut thread', 'Part up down / uneven', 'Pleat', 'Button problem', 'Label missing / mistake', 'Chap tack missing', 'Number mistake / shading', 'Puckering / roping', 'Raw edge', 'Sewing rejection', 'Needle cut', 'Sewing others'];
+export const GARMENT_OTHERS = ['Measurement problem', 'Fabric problem', 'Cutting problem', 'Print / emb problem', 'Dirty spot', 'Oil spot', 'Poor shape', 'Poor iron', 'Others'];
+export const GARMENT_DEFECTS = [...STITCHING, ...GARMENT_OTHERS];
+const PANEL = ['Hole', 'Lycra out', 'Line mark', 'Pen mark', 'Contamination & fly yarn', 'Needle breakage / drop', 'Oil spot', 'Patta', 'Knot', 'Slub', 'Thick & thin', 'Crease mark', 'Shading', 'Width variation', 'Dyeing colour spot', 'Roll joint', 'Print missing', 'Dirty stain', 'Big hole', 'GSM cut', 'Panel up down', 'Others'];
+const FEEDBACK = ['Fabric fault', 'Fabric shading', 'Notch missing', 'Poor pattern shape', 'Dirty stain', 'Oil stain', 'Bundle mistake', 'Cutting sticker mistake', 'Measurement plus minus', 'Uneven cutting', 'Yarn contamination', 'Part up down', 'Print & embroidery problem', 'Others'];
+const FABRIC = ['Hole', 'Lycra out', 'Needle line', 'Oil spot', 'Slub', 'Thick & thin', 'Patta', 'Crease mark', 'Shading', 'Width variation', 'GSM variation', 'Shrinkage', 'Dyeing colour spot', 'Dirty stain', 'Contamination & fly yarn', 'Others'];
+const PRINTING = ['Placement out', 'Colour shade', 'Print missing', 'Smudge / spread', 'Poor curing / crack', 'Pinhole', 'Registration out', 'Size mistake', 'Dirty spot', 'Fabric damage', 'Part shading', 'Others'];
+const EMBROIDERY = ['Placement out', 'Thread break', 'Loose thread', 'Colour mistake', 'Gap / density', 'Puckering', 'Backing problem', 'Sequin missing', 'Needle hole', 'Dirty spot', 'Fabric damage', 'Others'];
+
+type StageRule = { name: string; roles: string[]; unit: 'pcs' | 'kg'; defects: string[]; /** needs a sewing line */ line?: boolean; /** PASS or FAIL comes from the OQL limit */ limit?: boolean };
+export const STAGES: Record<Stage, StageRule> = {
+  FABRIC: { name: 'Fabric inspection', roles: ['FABRIC_FINISHING'], unit: 'kg', defects: FABRIC },
+  CUT_PANEL: { name: 'Cut panel check', roles: ['CUTTING_QC'], unit: 'pcs', defects: PANEL },
+  CUT_FEEDBACK: { name: 'Cutting faults found in sewing', roles: ['CUTTING_QC', 'SEWING_QC'], unit: 'pcs', defects: FEEDBACK, line: true },
+  PRINT: { name: 'Print check', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING },
+  EMB: { name: 'Embroidery check', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY },
+  BUYER_IN_LINE: { name: 'In line by buyer', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true },
+  LINE_AUDIT: { name: 'Line audit (OQL)', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true, limit: true },
+  FINISHING: { name: 'Finishing check', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS },
+  PRE_FINAL: { name: 'Pre-final inspection', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, limit: true },
+};
+export const STAGE_IDS = Object.keys(STAGES) as Stage[];
+
+export type SectionInput = { stage: Stage; checkedQty: number; defectiveQty: number; defects: { name: string; qty: number }[]; lotQty?: number; rectifiedQty?: number; result?: string; remarks?: string };
+const over = (c: SectionInput, limit: number) => (c.defectiveQty / c.checkedQty) * 100 > limit + 1e-9;
+/** The limit decides an audit; the auditor can still fail one within it. A fabric inspection is decided by the inspector. */
+export function resultOf(c: SectionInput, oqlLimit: number): 'PASS' | 'FAIL' | 'HOLD' | null {
+  if (STAGES[c.stage].limit) return c.result === 'FAIL' || over(c, oqlLimit) ? 'FAIL' : 'PASS';
+  return c.stage === 'FABRIC' ? (c.result as 'PASS' | 'FAIL' | 'HOLD') || null : null;
+}
+/** Error text when the check cannot be right, or null. */
+export function sectionProblem(c: SectionInput, oqlLimit: number): string | null {
+  const s = STAGES[c.stage], total = c.defects.reduce((a, d) => a + d.qty, 0);
+  if (!(c.checkedQty > 0)) return 'Write the checked quantity';
+  if (s.unit === 'pcs' && [c.checkedQty, c.defectiveQty, c.lotQty ?? 0].some((q) => !Number.isInteger(q))) return 'Pieces must be a whole number';
+  if (c.defectiveQty > c.checkedQty) return `Defective ${s.unit === 'kg' ? 'kg' : 'pieces'} cannot be more than checked`;
+  if (s.unit === 'pcs' && total < c.defectiveQty) return 'Every defective piece needs at least one defect';
+  if (total > 0 && !c.defectiveQty) return `Write how many ${s.unit === 'kg' ? 'kg' : 'pieces'} are defective`;
+  if (s.unit === 'pcs' && c.lotQty && c.lotQty < c.checkedQty) return 'Checked pieces cannot be more than the lot';
+  if (c.rectifiedQty && c.rectifiedQty > total) return 'Rectified cannot be more than the defects';
+  if (c.stage === 'FABRIC' && !c.result) return 'Select pass, hold or fail';
+  if (c.stage === 'FABRIC' && c.result !== 'PASS' && !total && !c.remarks?.trim()) return 'Write the reason in the remarks';
+  if (s.limit && c.result === 'FAIL' && !over(c, oqlLimit) && !c.remarks?.trim()) return 'Write in the remarks why it fails';
+  return null;
+}
+
+/** One group of checks: the same day, kind, job, colour, line and place. */
+export type Sum = {
+  date: string; kind: Kind; styleId: string | null; jobCode?: string; buyerText?: string; color: string | null; lineId: string | null; lineName: string | null; place: string | null;
+  checks: number; checked: number; defective: number; total: number; defects: Record<string, number>; lot: number; passed: number; failed: number; held: number; rectified: number; pointsKg: number;
+  /** checked and defects of each production hour, for the first and the last hour */
+  hours: Record<string, [number, number]>;
+};
+export type One = Pick<Sum, 'date' | 'kind' | 'styleId' | 'jobCode' | 'buyerText' | 'color' | 'lineId' | 'lineName' | 'place'> & { checked: number; defective: number; total: number; defects: { name: string; qty: number }[]; lot?: number | null; result?: string | null; rectified?: number | null; points?: number | null; hour?: number | null };
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Adds single checks up, so that a month of hourly checks stays small. Nothing is divided here. */
+export function sumChecks(rows: One[]): Sum[] {
+  const m = new Map<string, Sum>();
+  for (const r of rows) {
+    const k = [r.date, r.kind, r.styleId || r.jobCode || '', (r.color || '').toLowerCase(), r.lineId || '', (r.place || '').toLowerCase()].join('|');
+    let s = m.get(k);
+    if (!s) m.set(k, (s = { date: r.date, kind: r.kind, styleId: r.styleId, jobCode: r.jobCode, buyerText: r.buyerText, color: r.color, lineId: r.lineId, lineName: r.lineName, place: r.place, checks: 0, checked: 0, defective: 0, total: 0, defects: {}, lot: 0, passed: 0, failed: 0, held: 0, rectified: 0, pointsKg: 0, hours: {} }));
+    s.checks++; s.checked = r2(s.checked + r.checked); s.defective = r2(s.defective + r.defective); s.total += r.total; s.lot += r.lot || 0; s.rectified += r.rectified || 0; s.pointsKg = r2(s.pointsKg + (r.points || 0) * r.checked);
+    if (r.result === 'PASS') s.passed++; else if (r.result === 'HOLD') s.held++; else if (r.result) s.failed++;
+    for (const d of r.defects) s.defects[d.name] = (s.defects[d.name] || 0) + d.qty;
+    if (r.hour) { const h = s.hours[r.hour] || [0, 0]; s.hours[r.hour] = [h[0] + r.checked, h[1] + r.total]; }
+  }
+  return [...m.values()];
+}

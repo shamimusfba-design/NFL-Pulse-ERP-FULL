@@ -1,5 +1,6 @@
 'use client';
+import ReportCenter, { Area } from '../../../components/report-center/ReportCenter';
 import ServerGate from '../../../components/ServerGate';
-import ReportsWorkspace from '../../../components/reports/ReportsWorkspace';
 
-export default function Page() { return <ServerGate title="Quality History"><ReportsWorkspace report="quality" title="Quality History" /></ServerGate>; }
+const AREAS: Area[] = ['quality'];
+export default function Page() { return <ServerGate title="Quality Reports"><ReportCenter areas={AREAS} title="Quality Reports" /></ServerGate>; }

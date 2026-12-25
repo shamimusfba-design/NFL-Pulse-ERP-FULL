@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Change, IeData, JobInfo, join, Slice, Stop } from './ie';
+import { IE_REPORTS, IeId, IeInput, ieReport, IeSet } from './ie-reports';
+import { Report, totalOf, valueOf } from './report-center';
+
+const D = '2026-12-24', E = '2026-12-23', job: JobInfo = { jobNo: '48001', buyer: 'Buyer A', styleNo: 'S1', orderQty: 1000, ccd: null, merchandiser: null, smv: 5, smvOk: true, manpower: 20, efficiency: 60, machines: 18 };
+const slice = (x: Partial<Slice>): Slice => ({ date: D, key: 'NFL|A1', line: 'A1', floor: 'F1', styleId: 's1', jobText: null, output: 600, hours: { 1: 60, 2: 90, 9: 50 }, smv: 5, earned: 3000, available: 6000, overtime: 120, target: 800, due: 800, hasTarget: true, people: 20, source: 'LIVE', ...x });
+const stop = (x: Partial<Stop>): Stop => ({ id: 'a', date: D, key: 'NFL|A1', line: 'A1', floor: 'F1', detail: false, hour: 1, type: 'No input', minutes: 15, people: 20, lost: 300, styleId: 's1', machine: null, waiting: null, repair: null, responsible: null, remarks: null, by: null, voidedAt: null, voidReason: null, ...x });
+const chg = { id: 'c', date: D, key: 'NFL|A1', line: 'A1', floor: 'F1', styleId: 's1', jobText: null, previousJob: '47000', smv: 5, standard: 60, actual: 90, start: '08:00', firstGood: '09:30', reason: 'Machine', responsible: null, by: null, voidedAt: null, voidReason: null } as Change;
+const days = join([slice({}), slice({ key: 'NFL|A2', line: 'A2', output: 200, hours: { 1: 100, 2: 100 }, earned: 1000, available: 2000, target: 200, due: 200, overtime: 0, people: 10 }), slice({ date: E, output: 400, earned: 2000, available: 4000 })], { s1: job });
+const data = { today: D, setting: { normalHours: 8 }, plans: [{ date: D, key: 'NFL|A1', styleId: 's1', perHour: 100 }] } as unknown as IeData, p = { date: D, key: 'NFL|A1', line: 'A1', floor: 'F1', operators: 15, helpers: 3, finishing: 2, overtimePeople: null, workedHours: 10, counted: 20 };
+const set = (f: (r: { date: string }) => boolean): IeSet => ({ days: days.filter(f), stops: join([stop({}), stop({ id: 'b', detail: true })], { s1: job }).filter(f), changes: join([chg], { s1: job }).filter(f), people: [p].filter(f) }), x: IeInput = { data, now: set((r) => r.date === D), was: set((r) => r.date === E), span: { from: D, to: D } };
+const cell = (r: Report, key: string, i = 0) => valueOf(r.columns.find((c) => c.key === key)!, r.rows[i]), total = (r: Report, key: string) => totalOf(r.columns.find((c) => c.key === key)!, r.rows);
+
+test('every report opens, also when nothing was entered', () => { const none: IeSet = { days: [], stops: [], changes: [], people: [] }; for (const [id] of IE_REPORTS.flatMap((g) => g.items) as [IeId, string][]) for (const empty of [false, true]) { const r = ieReport(id, empty ? { ...x, now: none, was: none } : x); assert.equal(new Set(r.columns.map((c) => c.key)).size, r.columns.length, id); assert.equal(new Set(r.rows.map((l) => l.id)).size, r.rows.length, id); } });
+test('line efficiency: earned by available minutes, lost time from the stoppages that count', () => { const r = ieReport('lines', x); assert.deepEqual([cell(r, 'eff'), cell(r, 'eff', 1), total(r, 'eff')], [50, 50, 50]); assert.deepEqual([cell(r, 'ach'), total(r, 'ach'), cell(r, 'lost'), cell(r, 'nptp')], [75, 80, 300, 5]); assert.equal(cell(r, 'people'), 20); });
+test('daily performance adds up to date', () => { const r = ieReport('daily', { ...x, now: set(() => true), span: { from: E, to: D } }); assert.deepEqual([cell(r, 'upOutput', 0), cell(r, 'upOutput', 1), cell(r, 'upBalance', 1)], [400, 1200, -600]); });
+test('hourly achievement counts only hours with a target; the hours after the eighth are overtime', () => { const r = ieReport('hours', x); assert.deepEqual([cell(r, 'p1'), cell(r, 'p2'), cell(r, 'pot'), cell(r, 'h3'), cell(r, 'sum')], [60, 90, 50, 0, 200]); assert.equal(cell(r, 'p1', 1), null); });
+test('changeover: loss against the standard', () => { const r = ieReport('changes', x); assert.deepEqual([cell(r, 'loss'), Math.round(cell(r, 'ach') as number)], [30, 67]); });
+test('lost time by reason', () => { const r = ieReport('npt-reason', x); assert.deepEqual([r.rows.length, cell(r, 'part'), cell(r, 'nptp')], [1, 100, 3.75]); });

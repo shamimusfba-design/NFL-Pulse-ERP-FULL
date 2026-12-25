@@ -110,7 +110,7 @@ export class QualityController {
 
   /** Saves one or many checks together, or none of them. */
   private async save(checks: CheckDto[], req: any, dryRun: boolean, imported: boolean) {
-    const a = actorOf(req); requireRole(a, ['QUALITY'], 'Quality entry');
+    const a = actorOf(req); requireRole(a, checks.some((c) => c.checkType === 'AUDIT') ? ['QUALITY'] : ['QUALITY', 'SEWING_QC'], 'Quality entry');
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
       // Two people importing the same file wait for each other, so the second one is told that the rows are already there.
