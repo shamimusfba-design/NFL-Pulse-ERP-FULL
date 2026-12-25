@@ -1,4 +1,5 @@
 /** The order entry form: styles, POs and colour × size as typed. Nothing is filled in for the user; the server checks the same rules again (order.rules.ts). */
+import { deliveriesFor } from './po-sheet';
 export type Cells = { sizes: string[]; rows: { color: string; code: string; qty: string[] }[] };
 export type PoForm = { key: string; id?: string; poNumber: string; qty: string; ccd: string; destination: string; cells: Cells; /** what the buyer's file says and the form does not show */ more?: Record<string, any> };
 export type StyleForm = { key: string; styleNo: string; item: string; fob: string; perPo: boolean; cells: Cells; pos: PoForm[]; more?: Record<string, any> };
@@ -105,7 +106,7 @@ export const formTotal = (styles: StyleForm[]) => styles.reduce((a, s) => a + po
 export const formValue = (styles: StyleForm[]) => styles.reduce((a, s) => a + poTotal(s.pos) * N(s.fob), 0);
 export const toOrder = (styles: StyleForm[]) => styles.filter(styleUsed).map((s) => {
   const { pos, split } = own(s), { eans, ...more } = s.more || {}, ean = (rows: SizeRow[], e?: Record<string, string>) => rows.map((r) => { const v = e?.[`${low(r.color)}|${r.size}`]; return v ? { ...r, ean: v } : r; });
-  return { ...more, styleNo: s.styleNo.trim(), itemDescription: s.item.trim() || undefined, ...(N(s.fob) ? { fobPrice: N(s.fob) } : {}), quantity: poTotal(pos), breakdowns: split ? [] : ean(toRows(s.cells), eans), pos: pos.map((p) => { const { eans: e, ...m } = p.more || {}; return { ...m, poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, ...(p.destination.trim() ? { destination: p.destination.trim() } : {}), ...(split ? { breakdowns: ean(toRows(p.cells), e) } : {}) }; }) };
+  return { ...more, styleNo: s.styleNo.trim(), itemDescription: s.item.trim() || undefined, ...(N(s.fob) ? { fobPrice: N(s.fob) } : {}), quantity: poTotal(pos), breakdowns: split ? [] : ean(toRows(s.cells), eans), pos: pos.map((p) => { const { eans: e, deliveries, fileCcd, fileQty, ...m } = p.more || {}, sent = deliveriesFor(deliveries, { qty: fileQty, ccd: fileCcd }, { qty: N(p.qty), ccd: p.ccd }); return { ...m, ...(sent ? { deliveries: sent } : {}), poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, ...(p.destination.trim() ? { destination: p.destination.trim() } : {}), ...(split ? { breakdowns: ean(toRows(p.cells), e) } : {}) }; }) };
 });
 
 // ---------- the buyer's file ----------
@@ -117,7 +118,7 @@ const iso = (v?: string) => (v ? v.slice(0, 10) : '');
 export function fromFile(preview: { styles: any[] }): StyleForm[] {
   return preview.styles.map((s) => {
     const refs: any[] = s.orderReferences || [], price = N(s.metadata?.pricePerItem ?? s.metadata?.price), usd = !s.metadata?.currency || s.metadata.currency === 'USD';
-    const pos: PoForm[] = refs.map((r) => { const rows = flat(r.colors); return { key: key(), poNumber: r.reference || '', qty: r.totalQty ? String(r.totalQty) : '', ccd: iso(r.ccd || r.shipmentDate), destination: r.destination || r.market || '', cells: toCells(rows), more: clean({ referenceType: r.referenceType, market: r.market, shipmentDate: iso(r.shipmentDate), cancelDate: iso(r.cancelDate), metadata: r.metadata, ...eansOf(rows) }) }; });
+    const pos: PoForm[] = refs.map((r) => { const rows = flat(r.colors); return { key: key(), poNumber: r.reference || '', qty: r.totalQty ? String(r.totalQty) : '', ccd: iso(r.ccd || r.shipmentDate), destination: r.destination || r.market || '', cells: toCells(rows), more: clean({ referenceType: r.referenceType, market: r.market, shipmentDate: iso(r.shipmentDate), cancelDate: iso(r.cancelDate), metadata: r.metadata, ...(r.deliveries?.length ? { deliveries: r.deliveries, fileCcd: iso(r.ccd || r.shipmentDate), fileQty: r.totalQty } : {}), ...eansOf(rows) }) }; });
     const all = flat(s.colors);
     return { key: key(), styleNo: s.styleNo || '', item: s.styleDescription || '', fob: price && usd ? String(price) : '', perPo: pos.length > 1 && refs.some((r) => r.colors?.length), cells: toCells(all), pos: pos.length ? pos : [newPo()], more: clean({ collection: s.collection, season: s.season, metadata: s.metadata, ...eansOf(all) }) };
   });

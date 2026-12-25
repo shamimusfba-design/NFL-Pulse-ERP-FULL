@@ -5,11 +5,27 @@
 import { BreakdownRow, checklistRequiredQty, cleanBreakdown, FabricPart, finishFabricKg } from './merch/merch.rules';
 import { isDay } from './production/production.rules';
 
-export type PoInput = { id?: string; poNumber: string; totalQty: number; ccd: string; shipmentDate?: string; cancelDate?: string; referenceType?: string; destination?: string; market?: string; metadata?: Record<string, unknown>; breakdowns?: BreakdownRow[] };
+/** One destination of a PO, as the buyer's sheet gives it. */
+export type DeliveryInput = { lineNo?: number; destination: string; qty: number; ccd?: string; cancelDate?: string; port?: string; transport?: string; terms?: string; pack?: string; polybag?: boolean; boxes?: number; perBox?: number; cells?: { color: string; size: string; qty: number }[] };
+export type PoInput = { id?: string; poNumber: string; totalQty: number; ccd: string; shipmentDate?: string; cancelDate?: string; referenceType?: string; destination?: string; market?: string; metadata?: Record<string, unknown>; breakdowns?: BreakdownRow[]; deliveries?: DeliveryInput[] };
 export type StyleInput = { styleNo: string; itemDescription?: string; itemImageUrl?: string; fobPrice?: number; quantity: number; collection?: string; season?: string; metadata?: Record<string, unknown>; breakdowns: BreakdownRow[]; pos: PoInput[] };
 const text = (v?: string | null) => String(v || '').trim().replace(/\s+/g, ' '), pcs = (v: number) => v.toLocaleString('en-US'), sum = (l: { totalQty: number }[]) => l.reduce((a, p) => a + p.totalQty, 0);
 const day = (v: string | undefined, what: string) => { const d = String(v || '').slice(0, 10); if (!isDay(d) || d < '2015-01-01' || d > '2045-12-31') throw new Error(`${what}: enter a date`); return d; };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The destinations add up to the PO, and the colour × size of a destination to the destination. */
+function cleanDeliveries(po: string, list: DeliveryInput[] | undefined, qty: number): DeliveryInput[] | undefined {
+  if (!list?.length) return undefined;
+  const out = list.map((d, i) => {
+    const destination = text(d.destination), name = `${po} · destination ${i + 1}`, date = (v: string | undefined, what: string) => (v ? day(v, `${name} ${what}`) : undefined);
+    if (!destination || !Number.isInteger(d.qty) || d.qty < 1) throw new Error(`${name}: enter the name and the pcs`);
+    if (d.cells?.length && d.cells.reduce((n, c) => n + c.qty, 0) !== d.qty) throw new Error(`${name}: colour and size do not add up to ${pcs(d.qty)} pcs`);
+    return { ...d, lineNo: i + 1, destination, ccd: date(d.ccd, 'CCD'), cancelDate: date(d.cancelDate, 'cancel date') };
+  });
+  const total = out.reduce((n, d) => n + d.qty, 0);
+  if (total !== qty) throw new Error(`${po}: the destinations have ${pcs(total)} pcs, the PO has ${pcs(qty)} pcs`);
+  return out;
+}
 
 /** POs of one style: every one with its number, pcs and CCD. */
 export function cleanPos(style: string, pos: PoInput[]): PoInput[] {
@@ -19,7 +35,7 @@ export function cleanPos(style: string, pos: PoInput[]): PoInput[] {
     if (!poNumber) throw new Error(`${name}: enter the PO number`);
     if (!Number.isInteger(p.totalQty) || p.totalQty < 1) throw new Error(`${name}: enter the pcs`);
     const ccd = day(p.ccd, `${name} CCD`);
-    return { ...p, poNumber, ccd, shipmentDate: p.shipmentDate ? day(p.shipmentDate, `${name} shipment`) : undefined, cancelDate: p.cancelDate ? day(p.cancelDate, `${name} cancel date`) : undefined, destination: text(p.destination) || undefined, market: text(p.market) || undefined };
+    return { ...p, poNumber, ccd, shipmentDate: p.shipmentDate ? day(p.shipmentDate, `${name} shipment`) : undefined, cancelDate: p.cancelDate ? day(p.cancelDate, `${name} cancel date`) : undefined, destination: text(p.destination) || undefined, market: text(p.market) || undefined, deliveries: cleanDeliveries(name, p.deliveries, p.totalQty) };
   });
   const twice = out.find((p, i) => out.some((o, j) => j < i && same(o.poNumber, p.poNumber)));
   if (twice) throw new Error(`${style}: PO ${twice.poNumber} is written twice`);

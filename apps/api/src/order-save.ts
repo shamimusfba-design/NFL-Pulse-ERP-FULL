@@ -38,7 +38,7 @@ export async function saveOrder(prisma: PrismaService, a: Actor, dto: NewOrder) 
             styleNo: s.styleNo, itemDescription: s.itemDescription, quantity: s.quantity, collection: s.collection, season: s.season, imageUrl: s.itemImageUrl || null, fob: s.fobPrice || null,
             sourceMetadata: toJson({ ...s.metadata, itemImageUrl: s.itemImageUrl || null, fobPrice: s.fobPrice ?? null }),
             breakdowns: { create: s.breakdowns },
-            purchaseOrders: { create: s.pos.map((p) => ({ poNumber: p.poNumber, referenceType: p.referenceType || 'PO', totalQty: p.totalQty, ccd: date(p.ccd), shipmentDate: date(p.shipmentDate || p.ccd), cancelDate: date(p.cancelDate), destination: p.destination, market: p.market, ...(p.metadata ? { sourceMetadata: toJson(p.metadata) } : {}), breakdowns: { create: p.breakdowns || [] } })) },
+            purchaseOrders: { create: s.pos.map((p) => ({ poNumber: p.poNumber, referenceType: p.referenceType || 'PO', totalQty: p.totalQty, ccd: date(p.ccd), shipmentDate: date(p.shipmentDate || p.ccd), cancelDate: date(p.cancelDate), destination: p.destination, market: p.market, ...(p.metadata ? { sourceMetadata: toJson(p.metadata) } : {}), breakdowns: { create: p.breakdowns || [] }, ...(p.deliveries ? { deliveries: { create: p.deliveries.map((d) => ({ ...d, lineNo: d.lineNo!, ccd: date(d.ccd), cancelDate: date(d.cancelDate), cells: d.cells?.length ? toJson(d.cells) : undefined })) } } : {}) })) },
           })),
         },
       },

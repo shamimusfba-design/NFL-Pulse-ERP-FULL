@@ -22,20 +22,8 @@ export class OrderImportService {
       return this.withSourceFingerprint(preview, file.buffer);
     }
 
-    const normalizedBuyer = (buyerCode || '').trim().toUpperCase();
-    const bestsellerBuyer = ['ONLY', 'NAME IT', 'NAMEIT', 'ONLY & SONS', 'ONLY AND SONS', 'ONLY&SONS'].includes(normalizedBuyer);
-
-    if (bestsellerBuyer) {
-      const parser = this.parsers.find((p) => p.family === 'BESTSELLER')!;
-      const text = await this.pdfText.extractLayout(file.buffer);
-      return this.withSourceFingerprint(parser.parse(text, file.originalname, buyerCode), file.buffer);
-    }
-
-    const standardText = await this.pdfText.extract(file.buffer);
-    const parser = this.selectParser(standardText, buyerCode);
-    // Auto-detected BESTSELLER PDFs also get layout-preserving extraction.
-    const text = (parser.family === 'BESTSELLER' || parser.family === 'OVS' || parser.family === 'UTG') ? await this.pdfText.extractLayout(file.buffer) : standardText;
-    return this.withSourceFingerprint(parser.parse(text, file.originalname, buyerCode), file.buffer);
+    const text = await this.pdfText.extractLayout(file.buffer), parser = this.selectParser(text, buyerCode);
+    return this.withSourceFingerprint(parser.parse(text, fileName, buyerCode), file.buffer);
   }
 
   private withSourceFingerprint(preview: OrderImportPreview, buffer: Buffer): OrderImportPreview {
@@ -43,15 +31,11 @@ export class OrderImportService {
     return { ...preview, sourceMetadata: { ...(preview.sourceMetadata || {}), fileSha256 } };
   }
 
+  /** The sheet itself says whose it is; the buyer chosen on the form only helps when it does not. */
   private selectParser(text: string, buyerCode?: string): BuyerPoParser {
-    const normalizedBuyer = (buyerCode || '').trim().toUpperCase();
-    if (['ONLY', 'NAME IT', 'NAMEIT', 'ONLY & SONS', 'ONLY AND SONS', 'ONLY&SONS'].includes(normalizedBuyer)) {
-      return this.parsers.find((p) => p.family === 'BESTSELLER')!;
-    }
-    if (normalizedBuyer === 'OVS') return this.parsers.find((p) => p.family === 'OVS')!;
-    if (normalizedBuyer === 'UTG') return this.parsers.find((p) => p.family === 'UTG')!;
-    const detected = this.parsers.find((p) => p.canParse(text));
-    if (!detected) throw new BadRequestException('Buyer PO format not recognized. Add a buyer-specific parser before importing this file.');
-    return detected;
+    const found = this.parsers.find((p) => p.canParse(text)); if (found) return found;
+    const buyer = (buyerCode || '').trim().toUpperCase(), family = /^(ONLY|NAME ?IT)/.test(buyer) ? 'BESTSELLER' : /^OVS/.test(buyer) ? 'OVS' : /^UTG/.test(buyer) ? 'UTG' : '';
+    const chosen = this.parsers.find((p) => p.family === family); if (chosen) return chosen;
+    throw new BadRequestException('The ERP does not know this PO sheet yet. Read an Excel file, or enter the order by hand.');
   }
 }

@@ -1,411 +1,224 @@
-import { BuyerPoParser, ImportedColor, ImportedOrderReference, ImportedSizeQty, ImportedStyle, OrderImportPreview } from './order-import.types';
-import { aggregateColors, flexiblePhrase, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } from './parser-utils';
+import { BuyerPoParser, ImportedColor, ImportedDelivery, ImportedFabric, ImportedOrderReference, ImportedStyle, ImportedTrim, OrderImportPreview, PoSheet, StyleSheet } from './order-import.types';
+import { aggregateColors, clean, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } from './parser-utils';
 
-interface EanRow { color: string; size: string; colorCode?: string; ean?: string }
-interface PoAnchor { poNumber: string; firstOrderIndex: number; blockStart: number }
+type EanRow = { color: string; size: string; colorCode?: string; ean: string };
+type Pack = { name: string; lines: number[]; rows: TableRow[] };
+type TableRow = { color: string; model: string; cells: { size: string; qty: number }[]; total: number };
+type ReadPo = { ref: ImportedOrderReference; styleNo: string; name: string; collection: string; sheet: StyleSheet; price?: number; currency?: string; brand: string; ean: string };
+
+const PAGE = /^[\t ]*PURCHASE ORDER[\t ]*$/m;
+const NUMBER = '\\d[\\d,]*';
+const DAY = '\\d{4}-\\d{2}-\\d{2}';
+const ONE = '[^\\n]+';
+const first = (text: string, re: RegExp) => normalizeSpace(text.match(re)?.[1] || '');
+const linesOf = (text: string) => text.split(/\r?\n/).filter((l) => l.trim());
+const between = (text: string, from: RegExp, to: RegExp) => { const m = from.exec(text); if (!m) return ''; const rest = text.slice(m.index + m[0].length), end = rest.search(to); return end < 0 ? rest : rest.slice(0, end); };
+const starts = (text: string, part: string) => text.toLowerCase().startsWith(part.toLowerCase());
 
 /**
- * BESTSELLER family parser (ONLY / NAME IT / ONLY & SONS).
- *
- * v1.3 changes:
- * - Keeps both style-level and exact PO-level Color × Size matrices.
- * - Any subset of POs can therefore be combined into a Production Lot without estimating quantities.
- * - Retains the column-oriented ORDER TOTAL + EAN reconstruction introduced in v1.2.
- * - CCD and Shipment Date are treated as the same operational date for this buyer.
+ * The purchase order of BESTSELLER, the group of ONLY, NAME IT and ONLY & SONS. One PDF holds many POs, a PO has several pages:
+ * the garment (page 1), dates and transport per destination, the distribution (which box goes where), the ratio of each box, ORDER TOTAL and EAN.
+ * Works on the text of layoutText: tabs between the columns, and the upright size names as one line "Size EU | XS | S".
  */
 export class BestsellerParser implements BuyerPoParser {
   readonly family = 'BESTSELLER' as const;
-  readonly version = '1.3.0-production-lot';
+  readonly version = '2.0.0-full-sheet';
 
   canParse(text: string) {
-    return /PURCHASE ORDER/i.test(text) && /Order no\./i.test(text)
-      && (/BESTSELLER/i.test(text) || /Northern Fashions? (?:Ltd\.|Limited)/i.test(text));
+    return /PURCHASE ORDER/i.test(text) && /Order no\./i.test(text) && (/BESTSELLER/i.test(text) || /Cargo closing date \(CCD\)/i.test(text));
   }
 
   parse(text: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
-    const warnings: string[] = [];
-    const anchors = this.findPoAnchors(text);
-    if (!anchors.length) throw new Error('No Bestseller order numbers found');
-
-    const refsByStyle = new Map<string, ImportedOrderReference[]>();
-    const parsedColorsByStyle = new Map<string, ImportedColor[]>();
-    const styleMeta = new Map<string, Partial<ImportedStyle>>();
-
-    for (let i = 0; i < anchors.length; i++) {
-      const anchor = anchors[i];
-      const end = i + 1 < anchors.length ? anchors[i + 1].blockStart : text.length;
-      const block = text.slice(anchor.blockStart, end);
-      const firstPage = block.slice(0, Math.min(block.length, 14000));
-
-      const styleNo = this.parseStyleNo(firstPage) || '';
-      if (styleNo === '') warnings.push(`${anchor.poNumber}: style number could not be read automatically`);
-
-      const qty = toInt(firstPage.match(/Quantity:\s*([\d,]+)\s*PCS/i)?.[1]);
-      const collection = normalizeSpace(firstPage.match(/Collection\s+([^\n]+)/i)?.[1] || '');
-      const orderType = normalizeSpace(firstPage.match(/Order stat\. type\s+([^\n]+)/i)?.[1] || '');
-      const destination = normalizeSpace(firstPage.match(/Destination\s+([^\n]+)/i)?.[1] || '');
-      const description = this.parseStyleDescription(firstPage);
-      const pricePerItem = this.parseMoney(firstPage.match(/Price per item:\s*([\d,.]+)\s*([A-Z]{3})?/i));
-      const fabricComposition = normalizeSpace(firstPage.match(/Extended Composition[\s\S]{0,500}?Shell:\s*([^\n]+)/i)?.[1] || '');
-      const descriptionComposition = normalizeSpace(firstPage.match(/\bLGM:\s*([^\n]+)/i)?.[1] || '');
-      const manufacture = normalizeSpace(firstPage.match(/Manufacture:\s*([^\n]+)/i)?.[1] || '');
-      const manufactureDetail = normalizeSpace(firstPage.match(/Manufacture Detail:\s*([^\n]+)/i)?.[1] || '');
-      const sourceStyleEan = normalizeSpace(firstPage.match(/\bEAN:\s*(\d{8,14})/i)?.[1] || '');
-      const yarnCount = normalizeSpace(firstPage.match(/\.YARN COUNT:\s*([^\n]+)/i)?.[1] || '');
-      const fabricFamily = normalizeSpace(firstPage.match(/\.DTF\s*-\s*FABRIC FAMILY:\s*([^\n]+)/i)?.[1] || '');
-
-      const ccd = this.parseFirstDateAfter(block, /Cargo closing date \(CCD\)/i);
-      const cancelDate = this.parseFirstDateAfter(block, /Cancel date/i);
-
-      const eans = this.parseEanRows(block);
-      const poColors = this.parseOrderTotalColors(block, eans);
-      const colorTotal = poColors.reduce((s, c) => s + c.totalQty, 0);
-      const effectiveQty = qty || colorTotal;
-
-      if (!effectiveQty) warnings.push(`${anchor.poNumber}: PO quantity could not be read automatically`);
-      if (qty && colorTotal && qty !== colorTotal) {
-        warnings.push(`${anchor.poNumber}: PDF quantity ${qty} differs from parsed overall row total ${colorTotal}`);
-      }
-
-      const parsedForStyle = parsedColorsByStyle.get(styleNo) || [];
-      parsedForStyle.push(...poColors);
-      parsedColorsByStyle.set(styleNo, parsedForStyle);
-
-      // Keep PO-level Color × Size so Production Lots can select any subset of POs
-      // and immediately aggregate the exact selected quantity. Style-level colors are
-      // still aggregated below for the overall order summary.
-      const ref: ImportedOrderReference = {
-        reference: anchor.poNumber,
-        referenceType: 'PO',
-        totalQty: effectiveQty,
-        ccd,
-        shipmentDate: ccd,
-        cancelDate,
-        destination: destination || undefined,
-        colors: poColors,
-        metadata: {
-          collection: collection || undefined,
-          orderType: orderType || undefined,
-          pricePerItem: pricePerItem?.amount,
-          currency: pricePerItem?.currency,
-          fabricComposition: fabricComposition || undefined,
-        },
-      };
-
-      const list = refsByStyle.get(styleNo) || [];
-      list.push(ref);
-      refsByStyle.set(styleNo, list);
-
-      if (!styleMeta.has(styleNo)) {
-        styleMeta.set(styleNo, {
-          styleNo,
-          styleDescription: description || undefined,
-          collection: collection || undefined,
-          metadata: {
-            pricePerItem: pricePerItem?.amount,
-            currency: pricePerItem?.currency,
-            fabricComposition: fabricComposition || undefined,
-            descriptionComposition: descriptionComposition || undefined,
-            manufacture: manufacture || undefined,
-            manufactureDetail: manufactureDetail || undefined,
-            sourceStyleEan: sourceStyleEan || undefined,
-            yarnCount: yarnCount || undefined,
-            fabricFamily: fabricFamily || undefined,
-          },
-        });
-      }
-    }
-
-    const styles: ImportedStyle[] = [...refsByStyle.entries()].map(([styleNo, orderReferences]) => {
-      const colors = aggregateColors(parsedColorsByStyle.get(styleNo) || []);
-      const totalQty = orderReferences.reduce((s, p) => s + p.totalQty, 0);
-      const colorTotal = colors.reduce((s, c) => s + c.totalQty, 0);
-      if (colorTotal !== totalQty) {
-        warnings.push(`${styleNo}: overall Color × Size total ${colorTotal} differs from style total ${totalQty}`);
-      }
-      return {
-        styleNo,
-        styleDescription: styleMeta.get(styleNo)?.styleDescription,
-        collection: styleMeta.get(styleNo)?.collection,
-        totalQty,
-        colors,
-        orderReferences,
-        metadata: styleMeta.get(styleNo)?.metadata,
-      };
-    });
-
-    const validation = validateImportedStyles(styles, warnings);
+    const warnings: string[] = [], pos = this.pagesByPo(text);
+    if (!pos.length) throw new Error('No Bestseller order numbers found');
+    const read = pos.map(([no, pages]) => this.readPo(no, pages, warnings)), styles: ImportedStyle[] = [];
+    for (const styleNo of new Set(read.map((r) => r.styleNo))) styles.push(this.styleOf(read.filter((r) => r.styleNo === styleNo), warnings));
+    const brand = read.find((r) => r.brand)?.brand || '';
+    if (brand && buyerCode && this.group(buyerCode) && brand !== this.group(buyerCode)) warnings.push(`This file is an order of ${brand}, not of ${buyerCode}`);
     return {
-      buyerCode,
-      parserFamily: this.family,
-      parserVersion: this.version,
-      sourceFileName,
-      styles,
-      warnings,
-      validation,
-      sourceMetadata: { detectedPoCount: anchors.length, breakdownScope: 'PO_AND_STYLE' },
+      buyerCode: brand || buyerCode, parserFamily: this.family, parserVersion: this.version, sourceFileName, styles, warnings,
+      validation: validateImportedStyles(styles, warnings), sourceMetadata: { detectedPoCount: pos.length, breakdownScope: 'PO_AND_STYLE' },
     };
   }
 
-  private findPoAnchors(text: string): PoAnchor[] {
-    const firstByPo = new Map<string, number>();
+  /** Every page names its PO. The head that is repeated on each page is left out, so a table that runs over two pages is one table. */
+  private pagesByPo(text: string): [string, string[]][] {
+    const by = new Map<string, string[]>();
+    for (const page of text.split(PAGE).slice(1)) {
+      const no = page.match(/Order no\.\s*((?=[A-Z0-9-]*\d)[A-Z0-9-]+)/i)?.[1]; if (!no) continue;
+      const body = by.has(no) ? page.replace(/^(?:[^\n]*Print Date|[\t ]*Order no\.|[\t ]*Collection)\t[^\n]*$/gim, '').replace(/^[\t ]*Page[\t ]+Page \d+ of \d+[\t ]*$/gim, '') : page;
+      by.set(no, [...(by.get(no) || []), body]);
+    }
+    return [...by.entries()];
+  }
 
-    // Normal extraction: the value follows "Order no." directly. Require at
-    // least one digit so header words such as "Collection" cannot be mistaken
-    // for an order number on column-oriented PDF text.
-    const direct = [...text.matchAll(/Order no\.\s*((?=[A-Z0-9-]*\d)[A-Z0-9-]+)/gi)];
-    for (const m of direct) {
-      const po = m[1];
-      if (po) { const idx = m.index || 0; const existing = firstByPo.get(po); if (existing === undefined || idx < existing) firstByPo.set(po, idx); }
+  private readPo(no: string, pages: string[], warnings: string[]): ReadPo {
+    const head = pages[0], all = pages.join('\n'), say = (t: string) => warnings.push(`${no}: ${t}`);
+    const styleNo = first(head, /Style Information[\s\S]{0,1400}?\bNo:\s*([A-Z0-9-]+)/i) || first(head, /\bNo:\s*([0-9]{5,})\s/i);
+    if (!styleNo) say('style number could not be read');
+    const qtyOnPaper = toInt(head.match(/Quantity:\s*([\d,]+)\s*PCS/i)?.[1]), money = head.match(/Price per item:\s*([\d,.]+)\s*([A-Z]{3})?/i), price = Number((money?.[1] || '').replace(/,/g, '')) || undefined;
+    const eans = this.eans(all), colours = [...new Set(eans.map((e) => e.color))], sizesOf = (c: string) => eans.filter((e) => e.color === c).map((e) => e.size);
+    const total = this.table(between(all, /^ORDER TOTAL\b/im, /^Total\b|^Colour\t|^Colour\s+Variant name/im), colours, sizesOf);
+    const colors: ImportedColor[] = aggregateColors(total.map((r) => ({ color: r.color, colorCode: eans.find((e) => e.color === r.color)?.colorCode, totalQty: r.total, sizes: r.cells.map((c) => ({ ...c, ean: eans.find((e) => e.color === r.color && e.size === c.size)?.ean })) })));
+    const sum = colors.reduce((n, c) => n + c.totalQty, 0), totalQty = qtyOnPaper || sum;
+    if (!totalQty) say('PO quantity could not be read');
+    if (!sum) say('colour and size could not be read'); else if (qtyOnPaper && sum !== qtyOnPaper) say(`colour and size add up to ${sum}, the PO has ${qtyOnPaper} pcs`);
+
+    const deliveries = this.deliveries(all, colours, sizesOf, totalQty), sent = deliveries.reduce((n, d) => n + d.qty, 0);
+    const days = (k: 'ccd' | 'cancelDate') => deliveries.map((d) => d[k]).filter(Boolean).sort()[0] || this.dates(all).map((d) => d[k]).filter(Boolean).sort()[0];
+    if (sent && sent !== totalQty) say(`the destinations add up to ${sent}, the PO has ${totalQty} pcs`);
+    if (!deliveries.length) say('destinations could not be read');
+    else if (/^DISTRIBUTION\b/m.test(all)) {
+      const unread = [...new Set(deliveries.filter((d) => !d.cells).map((d) => d.pack || `line ${d.lineNo}`))];
+      if (unread.length) say(`box ratio could not be read: ${unread.slice(0, 3).join(', ')}`);
+      else if (sum && !this.sameCells(deliveries, colors)) say('boxes and colour × size do not agree');
     }
 
-    // Column-oriented extraction may print all header labels first and all values
-    // afterwards. BESTSELLER order numbers are stable alpha+numeric tokens such
-    // as NOF4754678, so discover those tokens near a PURCHASE ORDER page as a
-    // fallback.
-    const tokens = [...text.matchAll(/\bNOF\d{6,}\b/g)];
-    for (const m of tokens) {
-      const po = m[0];
-      const idx = m.index || 0;
-      const context = text.slice(Math.max(0, idx - 1800), Math.min(text.length, idx + 1800));
-      if (!/Order no\.|PURCHASE ORDER/i.test(context)) continue;
-      const existing = firstByPo.get(po);
-      if (existing === undefined || idx < existing) firstByPo.set(po, idx);
-    }
-
-    const unique = [...firstByPo.entries()].sort((a, b) => a[1] - b[1]);
-    return unique.map(([poNumber, firstOrderIndex]) => ({
-      poNumber,
-      firstOrderIndex,
-      blockStart: this.findPageOneStart(text, firstOrderIndex),
-    }));
-  }
-
-  private findPageOneStart(text: string, firstOrderIndex: number): number {
-    const lookbackStart = Math.max(0, firstOrderIndex - 14000);
-    const purchaseOrder = text.lastIndexOf('PURCHASE ORDER', firstOrderIndex);
-    const subsupplier = text.lastIndexOf('Subsupplier', firstOrderIndex);
-
-    // If Subsupplier belongs to the same page it must occur after that page's
-    // PURCHASE ORDER marker. Otherwise it is from the previous PO and must not
-    // become the block boundary.
-    if (subsupplier >= lookbackStart && subsupplier > purchaseOrder) return subsupplier;
-    if (purchaseOrder >= lookbackStart) return purchaseOrder;
-    if (subsupplier >= lookbackStart) return subsupplier;
-    return lookbackStart;
-  }
-
-  private parseStyleNo(firstPage: string): string | undefined {
-    return firstPage.match(/Style Information[\s\S]{0,1400}?\bNo:\s*([A-Z0-9-]+)/i)?.[1]
-      || firstPage.match(/\bNo:\s*([0-9]{5,})\s+(?:EAN:|Name:)/i)?.[1]
-      || firstPage.match(/\bEAN:\s*\d{8,14}[\s\S]{0,250}?\bNo:\s*([A-Z0-9-]+)/i)?.[1];
-  }
-
-  private parseStyleDescription(firstPage: string): string {
-    const multiLine = firstPage.match(/Name:\s*([\s\S]{1,260}?)(?=\s*Gender:|\s*Category:)/i)?.[1];
-    if (multiLine) return normalizeSpace(multiLine);
-    return normalizeSpace(firstPage.match(/Name:\s*([^\n]+)/i)?.[1] || '');
-  }
-
-  private parseMoney(match: RegExpMatchArray | null): { amount?: number; currency?: string } | undefined {
-    if (!match) return undefined;
-    const amount = Number((match[1] || '').replace(/,/g, ''));
-    return { amount: Number.isFinite(amount) ? amount : undefined, currency: match[2]?.toUpperCase() };
-  }
-
-  private parseFirstDateAfter(block: string, marker: RegExp): string | undefined {
-    const match = marker.exec(block);
-    if (!match || match.index === undefined) return undefined;
-    const window = block.slice(match.index + match[0].length, match.index + match[0].length + 12000);
-    const date = window.match(/\b(\d{4}-\d{2}-\d{2})\b/)?.[1];
-    return parseDateToIso(date);
-  }
-
-  private parseEanRows(block: string): EanRow[] {
-    const rowWise = this.parseRowWiseEans(block);
-    if (rowWise.length) return rowWise;
-    return this.parseColumnarEans(block);
-  }
-
-  private parseRowWiseEans(block: string): EanRow[] {
-    const marker = block.search(/Colour\s+Variant name\s+Size\/Length\s+Colour code\s+EAN-No\./i);
-    if (marker < 0) return [];
-    const section = block.slice(marker);
-    const rows: EanRow[] = [];
-    const re = /^\s*(.+?)\s+(XXXL|XXL|XL|XS|S|M|L)\s+([A-Z0-9-]+(?:\s+TCX)?)\s+(\d{8,14})\s*$/gmi;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(section))) {
-      rows.push({ color: normalizeSpace(m[1]), size: m[2].toUpperCase(), colorCode: normalizeSpace(m[3]), ean: m[4] });
-    }
-    return rows;
-  }
-
-  /**
-   * pdf-parse may serialize BESTSELLER tables column-by-column, e.g. all Color
-   * values first, then all Size values, then all Colour Codes, then all EANs.
-   * Rebuild the original rows by zipping those four columns.
-   */
-  private parseColumnarEans(block: string): EanRow[] {
-    // Use the final EAN table in the PO. Earlier packing pages also contain
-    // Size/Length headings, so taking the first one can point at the wrong table.
-    const eanHeaderIndex = Math.max(block.lastIndexOf('EAN-No.'), block.lastIndexOf('EAN-No'));
-    if (eanHeaderIndex < 0) return [];
-    const sizeMarker = block.lastIndexOf('Size/Length', eanHeaderIndex);
-    if (sizeMarker < 0) return [];
-
-    const beforeSize = block.slice(Math.max(0, sizeMarker - 24000), sizeMarker);
-    const colourMarker = beforeSize.lastIndexOf('Colour');
-    const variantMarker = beforeSize.lastIndexOf('Variant name');
-    if (colourMarker < 0 || variantMarker <= colourMarker) return [];
-
-    const colorLines = this.cleanColumnLines(beforeSize.slice(colourMarker + 'Colour'.length, variantMarker))
-      .filter((x) => !/^(total|length|business|model|color \+ variant name)$/i.test(x));
-    if (!colorLines.length) return [];
-
-    let tail = block.slice(eanHeaderIndex + (block.slice(eanHeaderIndex).match(/^EAN-No\.?/i)?.[0].length || 'EAN-No.'.length));
-    const nextPurchase = tail.indexOf('\fPURCHASE ORDER');
-    if (nextPurchase >= 0) tail = tail.slice(0, nextPurchase);
-
-    const lines = this.cleanColumnLines(tail);
-    const count = colorLines.length;
-    const sizeLines = lines.filter((x) => /^(XXXL|XXL|XL|XS|S|M|L)$/i.test(x)).slice(0, count);
-    const eanLines = lines.filter((x) => /^\d{8,14}$/.test(x)).slice(0, count);
-    const codeLines = lines.filter((x) => {
-      if (/^(XXXL|XXL|XL|XS|S|M|L)$/i.test(x)) return false;
-      if (/^\d{8,14}$/.test(x)) return false;
-      return /^[A-Z0-9-]+(?:\s+TCX)?$/i.test(x);
-    }).slice(0, count);
-
-    const actualCount = Math.min(count, sizeLines.length, codeLines.length, eanLines.length);
-    if (!actualCount) return [];
-    const rows: EanRow[] = [];
-    for (let i = 0; i < actualCount; i++) {
-      rows.push({
-        color: normalizeSpace(colorLines[i]),
-        size: sizeLines[i].toUpperCase(),
-        colorCode: normalizeSpace(codeLines[i]),
-        ean: eanLines[i],
-      });
-    }
-    return rows;
-  }
-
-  private cleanColumnLines(value: string): string[] {
-    return value
-      .split(/\r?\n/)
-      .map((x) => normalizeSpace(x))
-      .filter(Boolean)
-      .filter((x) => !/^(PURCHASE ORDER|NORTHERN FASHIONS? (?:LTD\.|LIMITED)|Print Date|Order no\.|Collection|Page)$/i.test(x));
-  }
-
-  private parseOrderTotalColors(block: string, eans: EanRow[]): ImportedColor[] {
-    const rowWise = this.parseRowWiseOrderTotalColors(block, eans);
-    const rowWiseValid = rowWise.length > 0 && rowWise.every((color) => color.sizes.reduce((sum, x) => sum + x.qty, 0) === color.totalQty);
-    if (rowWiseValid) return rowWise;
-    return this.parseColumnarOrderTotalColors(block, eans);
-  }
-
-  private parseRowWiseOrderTotalColors(block: string, eans: EanRow[]): ImportedColor[] {
-    const start = block.search(/SUMMING UP THE PRODUCTION/i);
-    if (start < 0 || !eans.length) return [];
-
-    const after = block.slice(start);
-    const eanMarker = after.search(/Colour\s+Variant name\s+Size\/Length\s+Colour code\s+EAN-No\./i);
-    const section = eanMarker >= 0 ? after.slice(0, eanMarker) : after.slice(0, 12000);
-    const byColor = this.groupEans(eans);
-    const results: ImportedColor[] = [];
-
-    for (const [color, rows] of byColor.entries()) {
-      const sizes = [...new Set(rows.map((x) => x.size))];
-      const colorPattern = flexiblePhrase(color);
-      const valuePattern = Array.from({ length: sizes.length + 1 }, () => '(\\d+)').join('\\s+');
-      const re = new RegExp(`${colorPattern}\\s+[A-Za-z][A-Za-z\\s-]*?\\s+${valuePattern}`, 'i');
-      let m = section.match(re);
-      if (!m) {
-        const words = color.split(/\s+/);
-        const prefix = words.slice(0, Math.min(2, words.length)).join(' ');
-        const fallback = new RegExp(`${flexiblePhrase(prefix)}[\\s\\S]{0,180}?${valuePattern}`, 'i');
-        m = section.match(fallback);
-      }
-      if (!m) continue;
-
-      const nums = m.slice(1).map(Number);
-      const totalQty = nums[nums.length - 1];
-      const sizeRows: ImportedSizeQty[] = sizes.map((size, idx) => ({
-        size,
-        qty: nums[idx] || 0,
-        ean: rows.find((x) => x.size === size)?.ean,
-      }));
-      results.push({ color, colorCode: rows[0]?.colorCode, totalQty, sizes: sizeRows });
-    }
-    return results;
-  }
-
-  /**
-   * BESTSELLER ORDER TOTAL tables are frequently extracted column-wise:
-   * all values for XS, then all for S, ... then all row totals, then grand totals.
-   * Knowing the EAN color/size grid lets us reconstruct the matrix exactly.
-   */
-  private parseColumnarOrderTotalColors(block: string, eans: EanRow[]): ImportedColor[] {
-    const start = block.search(/SUMMING UP THE PRODUCTION/i);
-    if (start < 0 || !eans.length) return [];
-    const orderTotalIndex = block.slice(start).search(/ORDER TOTAL/i);
-    if (orderTotalIndex < 0) return [];
-    const matrixStart = start + orderTotalIndex + 'ORDER TOTAL'.length;
-
-    const sizeLengthIndex = block.slice(matrixStart).search(/\bSize\/Length\b/i);
-    if (sizeLengthIndex < 0) return [];
-    const matrixSection = block.slice(matrixStart, matrixStart + sizeLengthIndex);
-
-    const byColor = this.groupEans(eans);
-    const colors = [...byColor.keys()];
-    const sizes: string[] = [];
-    for (const row of eans) if (!sizes.includes(row.size)) sizes.push(row.size);
-    const n = colors.length;
-    const s = sizes.length;
-    if (!n || !s) return [];
-
-    const values = matrixSection
-      .split(/\r?\n/)
-      .map((x) => normalizeSpace(x))
-      .filter((x) => /^\d[\d,]*$/.test(x))
-      .map((x) => Number(x.replace(/,/g, '')))
-      .filter((x) => Number.isFinite(x));
-
-    // Expected: N values for each size column + N row totals + (S+1) grand totals.
-    const bodyCount = n * (s + 1);
-    const expected = bodyCount + (s + 1);
-    if (values.length < bodyCount) return [];
-
-    // If stray numeric labels are present, the useful matrix is normally the tail
-    // immediately before the grand totals. Prefer exact expected length, otherwise
-    // take the last expected/bodyCount values conservatively.
-    const usable = values.length >= expected ? values.slice(values.length - expected, values.length - (s + 1)) : values.slice(0, bodyCount);
-    if (usable.length < bodyCount) return [];
-
-    const results: ImportedColor[] = colors.map((color, colorIdx) => {
-      const rows = byColor.get(color) || [];
-      const sizeRows: ImportedSizeQty[] = sizes.map((size, sizeIdx) => ({
-        size,
-        qty: usable[sizeIdx * n + colorIdx] || 0,
-        ean: rows.find((x) => x.size === size)?.ean,
-      }));
-      const totalQty = usable[s * n + colorIdx] || sizeRows.reduce((sum, x) => sum + x.qty, 0);
-      return { color, colorCode: rows[0]?.colorCode, totalQty, sizes: sizeRows };
+    const header = head.split(/^Style Information/m)[0];
+    const sheet: PoSheet = clean({
+      orderType: first(header, new RegExp(`Order stat\\. type\\s+(${ONE})`, 'i')), issuer: first(header, /Issuer of the co\.\s+([\s\S]*?)\n[\t ]*Destination\b/i),
+      orderDate: this.day(first(header, new RegExp(`Creation date\\s+(${ONE})`, 'i'))), changedDate: this.day(first(header, new RegExp(`Changed date\\s+(${ONE})`, 'i'))),
+      payment: first(all, new RegExp(`TERMS OF PAYMENT:\\s*(${ONE})`, 'i')), polybag: first(header, new RegExp(`Poly bag status:\\s*\\n\\s*(${ONE})`, 'i')),
+      notes: this.notes(all),
     });
-
-    // Only accept a reconstruction that internally reconciles.
-    if (results.some((r) => r.sizes.reduce((sum, x) => sum + x.qty, 0) !== r.totalQty)) return [];
-    return results;
+    const collection = first(header, new RegExp(`Collection\\s+(${ONE})`, 'i'));
+    const models = Object.fromEntries(total.filter((r) => r.model).map((r) => [r.color, r.model]));
+    const garment = this.garment(head);
+    return {
+      styleNo, name: garment.name, collection, sheet: garment.sheet, price, currency: money?.[2]?.toUpperCase(), brand: this.group(first(all, /Best regards,\s*\n[^\n]*,\s*([^\n,]+)/i)) || this.group(garment.name), ean: first(head, /\bEAN:\s*(\d{8,14})/i),
+      ref: {
+        reference: no, referenceType: 'PO', totalQty, ccd: days('ccd'), shipmentDate: days('ccd'), cancelDate: days('cancelDate'), destination: first(header, new RegExp(`^[^\\n]*?\\bDestination\\s+(${ONE})`, 'im')) || undefined,
+        colors, ...(deliveries.length ? { deliveries } : {}),
+        metadata: clean({ collection, orderType: sheet.orderType, pricePerItem: price, currency: money?.[2]?.toUpperCase(), models: Object.keys(models).length ? models : undefined, sheet }),
+      },
+    };
   }
 
-  private groupEans(eans: EanRow[]): Map<string, EanRow[]> {
-    const byColor = new Map<string, EanRow[]>();
-    for (const row of eans) {
-      const list = byColor.get(row.color) || [];
-      list.push(row);
-      byColor.set(row.color, list);
+  private styleOf(pos: ReadPo[], warnings: string[]): ImportedStyle {
+    const a = pos[0], prices = [...new Set(pos.map((p) => p.price).filter(Boolean))];
+    if (prices.length > 1) warnings.push(`${a.styleNo}: the price is not the same in every PO (${prices.join(', ')})`);
+    const season = a.collection.match(/^(\d{4})\s+\d+_([A-Z0-9 ]+?)(?:\s*\(|$)/i);
+    return {
+      styleNo: a.styleNo, styleDescription: a.name || undefined, collection: a.collection || undefined, season: season ? `${season[2]} ${season[1]}` : undefined,
+      totalQty: pos.reduce((n, p) => n + p.ref.totalQty, 0), colors: aggregateColors(pos.flatMap((p) => p.ref.colors)), orderReferences: pos.map((p) => p.ref),
+      metadata: clean({ pricePerItem: a.price, currency: a.currency, sourceStyleEan: a.ean, sheet: { ...a.sheet, trims: this.trimsOf(pos) } }),
+    };
+  }
+
+  /** A trim that is not the same in every PO names the POs that differ. */
+  private trimsOf(pos: ReadPo[]): ImportedTrim[] {
+    const names = [...new Set(pos.flatMap((p) => (p.sheet.trims || []).map((t) => t.name)))];
+    return names.map((name) => {
+      const by = new Map<string, string[]>(); let supplier: string | undefined;
+      for (const p of pos) { const t = p.sheet.trims?.find((x) => x.name === name); if (!t) continue; supplier ||= t.supplier; by.set(t.ref || '', [...(by.get(t.ref || '') || []), p.ref.reference]); }
+      const refs = [...by.entries()].sort((x, y) => y[1].length - x[1].length);
+      return clean({ name, ref: refs.map(([ref, l], i) => (i ? `${ref || 'none'} (PO ${l.join(', ')})` : ref)).filter(Boolean).join('; '), supplier }) as ImportedTrim;
+    });
+  }
+
+  // ---------- page 1 ----------
+  private garment(head: string): { name: string; sheet: StyleSheet } {
+    const info = between(head, /Style Information[^\n]*\n/i, /^Quantity \/ Price/im), left: string[] = [], description: string[] = [];
+    for (const line of linesOf(info)) {
+      const [a, ...b] = line.split('\t'), right = normalizeSpace(b.join(' '));
+      if (a.trim()) left.push(a.trim()); if (right && !/^(?:Style Type|HS Code):/i.test(right)) description.push(right);
     }
-    return byColor;
+    const name = normalizeSpace(left.join('\n').match(/^Name:\s*([\s\S]*?)(?=\n(?:Gender|Category|No|EAN):|$(?![\s\S]))/im)?.[1] || '') || first(head, new RegExp(`Name:\\s*(${ONE})`, 'i'));
+    const fabric = description.find((d) => /\d+\s*(?:GSM|g\/m)/i.test(d)), gsm = Number(fabric?.match(/(\d+(?:\.\d+)?)\s*(?:GSM|g\/m)/i)?.[1]) || undefined, build = normalizeSpace((fabric || '').replace(/[-,]?\s*\d+(?:\.\d+)?\s*(?:GSM|g\/m²?2?).*/i, ''));
+    const quality = (what: string) => first(head, new RegExp(`(?:^|\\t)${what}: *([^\\t\\n]+)`, 'im'));
+    const composition = linesOf(between(head, /^[\t ]*Extended Composition[^\n]*\n/im, /^[\t ]*Labels\b/im)).reduce<string[]>((l, line) => { if (/^[\t ]*[A-Za-z][A-Za-z0-9 /&-]*\s*:/.test(line) || !l.length) l.push(line); else l[l.length - 1] += ` ${line}`; return l; }, []);
+    const fabrics: ImportedFabric[] = composition.map((l, i) => { const m = normalizeSpace(l).match(/^([^:%]+?)\s*:\s*(.+)$/); return clean({ part: m?.[1] || 'Shell', composition: m?.[2] || normalizeSpace(l), ...(i ? {} : { fabric: build || quality('Manufacture Detail'), gsm, note: description.find((d) => /^[^:%]{2,20}:\s*\d+(?:\.\d+)?\s*%/.test(d)) }) }) as ImportedFabric; });
+    if (!fabrics.length && (build || gsm)) fabrics.push(clean({ part: 'Shell', fabric: build, gsm }) as ImportedFabric);
+
+    const labels: string[] = [], extras: string[] = [], add = (l: string[], t: string) => { const v = normalizeSpace(t); if (!v) return; if (/^\.?[^:]{2,40}:/.test(v) || !l.length) l.push(v); else l[l.length - 1] += ` ${v}`; };
+    for (const line of linesOf(head.split(/^[\t ]*Labels\b[^\n]*\n/im)[1] || '')) { const [a, ...b] = line.split('\t'); add(labels, a); add(extras, b.join(' ')); }
+    const pair = (t: string) => { const m = t.match(/^\.?([^:]+):\s*(.*)$/); return { name: normalizeSpace(m?.[1] || t), value: normalizeSpace((m?.[2] || '').replace(/[\s:-]+$/, '')) }; };
+    const both = labels.map(pair), more = [...labels.filter((l) => l.startsWith('.')), ...extras].map(pair), extra = (re: RegExp) => more.find((x) => re.test(x.name))?.value;
+    const trims: ImportedTrim[] = both.filter((p, i) => !labels[i].startsWith('.') && !/ Supplier$/i.test(p.name)).map((p) => clean({ name: p.name, ref: p.value, supplier: both.find((s) => s.name.toLowerCase() === `${p.name} supplier`.toLowerCase())?.value }) as ImportedTrim);
+    trims.push(...extras.filter((e) => !e.startsWith('.')).map(pair).map((p) => clean({ name: p.name, ref: p.value }) as ImportedTrim));
+    return { name, sheet: clean({
+      gender: quality('Gender'), category: quality('Category'), hsCode: quality('HS Code'), knit: [quality('Manufacture'), quality('Manufacture Detail')].filter(Boolean).join(', '), yarnCount: extra(/YARN COUNT/i),
+      certificate: extra(/FABRIC FAMILY/i), description: description.length ? description : undefined, fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined,
+    }) };
+  }
+
+  // ---------- destinations and boxes ----------
+  private dates(all: string) {
+    const re = new RegExp(`^#\\s*(\\d+)\\s+(.+?)\\s+(${DAY})(?:[^\\n]*?(${DAY}))?`, 'gm'), out: { no: number; to: string; ccd?: string; cancelDate?: string }[] = [];
+    for (const m of between(all, /^DATES\b/m, /^(?:PAYMENT|TERMS OF PAYMENT|SUMMING UP)/m).matchAll(re)) out.push({ no: Number(m[1]), to: normalizeSpace(m[2].replace(/Cargo closing date.*$/i, '')), ccd: m[3], cancelDate: m[4] });
+    return out;
+  }
+
+  private deliveries(all: string, colours: string[], sizesOf: (c: string) => string[], poQty: number): ImportedDelivery[] {
+    const dates = this.dates(all), packs = this.packs(all, colours, sizesOf);
+    if (!/^DISTRIBUTION\b/m.test(all)) return dates.length === 1 ? [clean({ lineNo: dates[0].no, destination: dates[0].to, qty: poQty, ccd: dates[0].ccd, cancelDate: dates[0].cancelDate }) as ImportedDelivery] : [];
+    const ways = new Map([...between(all, /^PAYMENT \/ TRANSPORTATION/m, /^POLYBAG PACKING|^DISTRIBUTION/m).matchAll(/^#\s*(\d+)\t([^\n]+)$/gm)].map((m) => {
+      const cells = m[2].split('\t').map(normalizeSpace), by = cells.findIndex((c) => /^BY /i.test(c));
+      return [Number(m[1]), by > 0 ? { port: by > 1 ? cells[by - 1] : undefined, transport: cells[by].replace(/^BY /i, ''), terms: cells.slice(by + 1).join(' ') } : {}] as const;
+    }));
+    const row = new RegExp(`^#\\s*(\\d+)\\s+(.*?)\\s+(YES|NO)\\s+(${NUMBER})\\s+(${NUMBER})\\s+(${NUMBER})\\s*$`, 'gm');
+    return [...between(all, /^DISTRIBUTION\b/m, /^PACKING INFORMATION|^[\t ]*Ass\.:/m).matchAll(row)].map((m) => {
+      const lineNo = Number(m[1]), day = dates.find((d) => d.no === lineNo), pack = packs.find((p) => p.lines.includes(lineNo)), boxes = toInt(m[4]), [to, name] = m[2].split('\t').map(normalizeSpace);
+      // A ratio pack names the pieces of one box; a supply order (one size in a box) names the pieces of all its boxes.
+      const qty = toInt(m[6]), times = pack?.rows.reduce((n, r) => n + r.total, 0) === qty ? 1 : boxes;
+      const cells = pack?.rows.flatMap((r) => r.cells.filter((c) => c.qty).map((c) => ({ color: r.color, size: c.size, qty: c.qty * times })));
+      const right = cells?.length && cells.reduce((n, c) => n + c.qty, 0) === qty;
+      return clean({ lineNo, destination: day?.to || to, qty, ccd: day?.ccd, cancelDate: day?.cancelDate, ...ways.get(lineNo), pack: pack?.name || name, polybag: m[3] === 'YES', boxes, perBox: toInt(m[5]), cells: right ? cells : undefined }) as ImportedDelivery;
+    });
+  }
+
+  private packs(all: string, colours: string[], sizesOf: (c: string) => string[]): Pack[] {
+    return between(all, /^DISTRIBUTION\b/m, /^SUMMING UP/m).split(/^[\t ]*Ass\.:/m).slice(1).map((t) => {
+      const head = t.split(/\|/)[0];
+      return { name: normalizeSpace(t.match(/^\s*"([\s\S]*?)"\s*Size:/)?.[1] || ''), lines: [...head.split('\n').slice(1).join('\n').matchAll(/#\s*(\d+)/g)].map((m) => Number(m[1])), rows: this.table(t.replace(/^Total\b[\s\S]*/m, ''), colours, sizesOf) };
+    });
+  }
+
+  /** Rows of "colour, model, a number per size, total" under a line with the size names. A row that does not add up is not used. */
+  private table(text: string, colours: string[], sizesOf: (c: string) => string[]): TableRow[] {
+    const lines = linesOf(text), top = lines.find((l) => l.includes(' | ')), head = top ? top.split('|').map(normalizeSpace).filter((s) => s && !/^size/i.test(s) && !/box(?:es)?$/i.test(s)) : [], out: TableRow[] = [];
+    lines.forEach((line, i) => {
+      const m = line.match(new RegExp(`^(.*?[^\\d\\s,].*?)((?:\\s+${NUMBER})+)\\s*$`)); if (!m || line.includes(' | ') || /^\s*(?:Total|No\.)\b/i.test(line)) return;
+      // Trousers have the leg length in front of the colour.
+      const length = m[1].match(/^\s*(\d{2})\t/)?.[1], label = length ? m[1].replace(/^\s*\d{2}\t/, '') : m[1];
+      const own = normalizeSpace(label), cell = normalizeSpace(label.split('\t').find((c) => c.trim()) || ''), next = normalizeSpace(lines[i + 1] || ''), above = normalizeSpace(lines[i - 1] || '');
+      // A long colour name is written over two lines: round the numbers, or running on in the next line.
+      const round = colours.find((c) => c.toLowerCase() === `${above} ${next}`.toLowerCase());
+      const color = round || [...colours].sort((a, b) => b.length - a.length).find((c) => starts(own, c)) || colours.find((c) => starts(c, cell) && next && c.toLowerCase().endsWith(next.split('\t')[0].toLowerCase())) || (colours.length ? '' : cell); if (!color) return;
+      const known = sizesOf(color), named = length ? head.map((s) => `${s}/${length}`) : head;
+      const nums = m[2].trim().split(/\s+/).map(toInt), total = nums.pop()!, fits = [named, known, named.filter((s) => known.includes(s))].find((s) => s.length && s.length === nums.length);
+      if (!fits || nums.reduce((a, b) => a + b, 0) !== total) return;
+      out.push({ color, model: round ? own : normalizeSpace(starts(own, color) ? own.slice(color.length) : own.slice(cell.length)), total, cells: fits.map((size, k) => ({ size, qty: nums[k] })) });
+    });
+    return out;
+  }
+
+  private eans(all: string): EanRow[] {
+    const at = all.search(/^Colour\s+Variant name\s+Size\/Length/im); if (at < 0) return [];
+    return linesOf(all.slice(at)).flatMap((line) => {
+      const c = line.split('\t').map(normalizeSpace).filter(Boolean);
+      if (c.length >= 4 && /^\d{8,14}$/.test(c[c.length - 1])) return [{ color: c.slice(0, -3).join(' '), size: c[c.length - 3].toUpperCase(), colorCode: c[c.length - 2], ean: c[c.length - 1] }];
+      const m = normalizeSpace(line).match(/^(.+?) (ONE SIZE|\S+) (\d{2}-\d{4} T[A-Z]{2}|\S+) (\d{8,14})$/i);
+      return m ? [{ color: m[1], size: m[2].toUpperCase(), colorCode: m[3], ean: m[4] }] : [];
+    });
+  }
+
+  private sameCells(deliveries: ImportedDelivery[], colors: ImportedColor[]) {
+    const left = new Map(colors.flatMap((c) => c.sizes.map((s) => [`${c.color}|${s.size}`, s.qty] as const)));
+    for (const c of deliveries.flatMap((d) => d.cells!)) left.set(`${c.color}|${c.size}`, (left.get(`${c.color}|${c.size}`) || 0) - c.qty);
+    return [...left.values()].every((v) => v === 0);
+  }
+
+  // ---------- small things ----------
+  private notes(all: string) {
+    const comments = between(all, /^COMMENTS\b/m, /^DATES\b/m), packing = between(all, /^PACKING[\t ]*$/m, /^DISTRIBUTION\b/m);
+    return [comments, packing].map((t) => linesOf(t).map(normalizeSpace).join('\n')).filter(Boolean).join('\n\n').slice(0, 2000);
+  }
+  private day(v: string) { const d = v ? new Date(`${v} UTC`) : null; return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : parseDateToIso(v); }
+  /** The buyer: from the signature ("..., NAME IT") or the first letters of the style name (ONL, ONS, NMF, NKM, NBF). */
+  private group(v: string) {
+    if (/^\s*ONLY\s*(?:&|AND)\s*SONS|^\s*ONS[A-Z]/i.test(v)) return 'ONLY & SONS';
+    if (/^\s*NAME\s*IT|^\s*N(?:M|K|B|L)(?:F|M|U|N)[A-Z]/i.test(v)) return 'NAME IT';
+    return /^\s*ONLY(?:\s|$)|^\s*(?:ONL|CAR|KOG)[A-Z]/i.test(v) ? 'ONLY' : '';
   }
 }

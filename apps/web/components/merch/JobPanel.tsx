@@ -9,13 +9,15 @@ import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTota
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, Tabs, Text } from '../fabric/kit';
 import { Badge, Button } from '../ui';
 import { CostSheetForm, useCostSheet } from './CostSheet';
+import { withSheet } from '../../lib/po-sheet';
 import { PoTable, SizeTable } from './OrderParts';
+import { hasSheet, PoSheetView, SheetPo } from './PoSheet';
 import './merch.css';
 
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['Submitted', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], ALL_APPROVED: ['Approved', 'green'] };
 export const PACKING: StatusMap = { NOT_STARTED: ['Not started', null], PREPARED: ['Prepared', 'amber'], SENT_TO_BUYER: ['Sent to buyer', 'green'] };
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
-type Tab = 'job' | 'po' | 'colour' | 'labdip' | 'trims' | 'cost';
+type Tab = 'job' | 'po' | 'sheet' | 'colour' | 'labdip' | 'trims' | 'cost';
 type Trim = { id?: string; name: string; spec: string; unit: string; perPc: string; wastePct: string; requiredQty?: number; orderStatus?: string; receivedQty?: number };
 
 export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void }) {
@@ -24,9 +26,11 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   useEffect(() => { load(); }, [load]);
   const saved = async (t: string) => { onChanged(t); await load(); };
   if (!d) return <SidePanel title="Job" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={load} /></div></SidePanel>;
-  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
+  const sheet = d.style.sourceMetadata?.sheet, sheetPos: SheetPo[] = (d.style.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, sheet: p.sourceMetadata?.sheet, deliveries: p.deliveries }));
+  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ...(hasSheet(sheet, sheetPos) ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   const pos = (d.style.purchaseOrders || []).map((p: any) => `${p.id}${p.totalQty}${p.ccd}`).join();
   if (tab === 'po') return <Pos key={pos} {...props} />;
+  if (tab === 'sheet') return <SidePanel title={props.title} onClose={onClose}>{props.tabs}<div className="fl-wide mj-wide"><PoSheetView sheet={sheet} pos={sheetPos} /></div></SidePanel>;
   if (tab === 'colour') return <Colours key={pos} {...props} />;
   if (tab === 'labdip') return <LabDips {...props} />;
   if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join() + (d.trimsStore?.status || '')} {...props} />;
@@ -117,12 +121,12 @@ function LabDips({ d, can, saved, onClose, title, tabs }: P) {
 function Trims({ d, can, saved, onClose, title, tabs }: P) {
   const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ordered = !sentBack && !!cl?.lines.some((l: any) => l.orderStatus === 'ORDERED'), ready = cl?.status === 'READY';
   const [edit, setEdit] = useState(!cl || !ready || sentBack), [error, setError] = useState('');
-  const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : merchandiserLines(s.order.buyer?.name || '')));
+  const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : withSheet(merchandiserLines(s.order.buyer?.name || ''), s.sourceMetadata?.sheet)));
   // The store may have changed the list of common items of this buyer.
   useEffect(() => {
     if (cl?.lines.length) return;
     const first = lines;
-    api('/trims/buyer-items').then((saved) => { if (Array.isArray(saved)) setLines((now) => (now === first ? merchandiserLines(s.order.buyer?.name || '', saved) : now)); }).catch(() => undefined);
+    api('/trims/buyer-items').then((saved) => { if (Array.isArray(saved)) setLines((now) => (now === first ? withSheet(merchandiserLines(s.order.buyer?.name || '', saved), s.sourceMetadata?.sheet) : now)); }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const set = (i: number, c: Partial<Trim>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...c } : l)));

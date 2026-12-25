@@ -2,6 +2,8 @@ import { ImportedColor, ImportValidation, ImportedStyle } from './order-import.t
 
 export const normalizeSpace = (value: string) => value.replace(/\s+/g, ' ').trim();
 export const toInt = (value: string | undefined) => Number((value || '0').replace(/,/g, '')) || 0;
+/** Without the fields that are empty. */
+export const clean = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '')) as Partial<T>;
 export const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const flexiblePhrase = (value: string) => value.trim().split(/\s+/).map(escapeRegExp).join('\\s+');
 

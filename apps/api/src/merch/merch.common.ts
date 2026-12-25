@@ -25,7 +25,7 @@ export async function audit(tx: Tx, a: Actor, action: string, entityType: string
 
 export const STYLE_INCLUDE = {
   order: { include: { buyer: true } },
-  purchaseOrders: { include: { breakdowns: true }, orderBy: { ccd: 'asc' as const } },
+  purchaseOrders: { include: { breakdowns: true, deliveries: { orderBy: { lineNo: 'asc' as const } } }, orderBy: { ccd: 'asc' as const } },
   breakdowns: true,
   merchSteps: true,
   labDips: true,
