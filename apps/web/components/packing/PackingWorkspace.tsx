@@ -5,13 +5,13 @@ import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'rec
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { audited, By, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
+import { audited, By, byMode, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
 import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter } from '../../lib/quality';
 import { Facts, Kpis, LoadError, PickList, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
 import { EntryPanel } from '../production/EntryPanel';
-import { EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../production/floor';
+import { EntryRow, modeText, PROCESS, SHIP_MODE, Process, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
@@ -56,7 +56,7 @@ function Workspace({ desk }: { desk: Desk }) {
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
 
   const cut = useMemo(() => (data ? cutPack(data, filter) : null), [data, filter]), weekPos = useMemo(() => (data ? cutPack(data, filter, 'week').pos : []), [data, filter]), pool = useMemo<Filterable[]>(() => (data ? choiceRows(data, desk) : []), [data, desk]), all = useMemo(() => (data ? colorRows(data.jobs) : []), [data]);
-  const seen = useMemo(() => { if (!entries || !cut) return null; const by = new Map(cut.jobs.map((j) => [j.styleId, j])); return entries.filter((e) => by.has(e.styleId)).map((e) => ({ ...e, ccd: by.get(e.styleId)!.ccd })); }, [entries, cut]);
+  const seen = useMemo(() => { if (!entries || !cut) return null; const by = new Map(cut.jobs.map((j) => [j.styleId, j])); return entries.filter((e) => by.has(e.styleId)).map((e) => ({ ...e, ccd: by.get(e.styleId)!.ccd, floor: by.get(e.styleId)!.floor })); }, [entries, cut]);
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
   const saved = useCallback((text: string) => { toast(text); load(); }, [toast, load]), close = useCallback(() => setPanel(null), []), openJob = useCallback((id: string) => setPanel({ kind: 'job', id }), []);
@@ -132,16 +132,18 @@ function Jobs({ desk, rows, today, onOpen }: { desk: Desk; rows: ColorRow[]; tod
   </>;
 }
 
-type Seen = EntryRow & { ccd: string | null };
+type Seen = EntryRow & { ccd: string | null; floor: string | null };
 function Entries({ desk, rows, full, can, onOpen }: { desk: Desk; rows: Seen[] | null; full: boolean; can: boolean; onOpen: (id: string) => void }) {
   const ship = desk === 'shipment';
   const columns = useMemo<GridColumn<Seen>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, ...(ship ? [{ key: 'challanNo', header: 'Challan', width: 125, value: (r: Seen) => r.challanNo || '' }] : [{ key: 'process', header: 'Process', width: 115, value: (r: Seen) => PROCESS[r.process].label }]),
-    { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) }, ...(ship ? [{ key: 'party', header: 'Forwarder', width: 140, value: (r: Seen) => r.party || '' }] : []), { key: 'color', header: 'Colour', width: 120, value: (r) => r.color }, { key: 'qty', header: 'Qty', width: 90, numeric: true, total: true, value: (r) => r.qty }, ...(ship ? [] : [{ key: 'rejectQty', header: 'Reject', width: 85, numeric: true, total: true, value: (r: Seen) => r.rejectQty || '' }]),
-    { key: 'cartons', header: 'Cartons', width: 90, numeric: true, total: true, value: (r) => r.cartons || '' }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'remarks', header: 'Remarks', width: 160, value: (r) => r.remarks || '' }, { key: 'by', header: 'Entered by', width: 130, value: (r) => r.createdByName || '' },
+    { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) }, ...(ship ? [{ key: 'party', header: 'Forwarder', width: 140, value: (r: Seen) => r.party || '' }] : []), ...(ship ? [{ key: 'styleNo', header: 'Style', width: 130, value: (r: Seen) => r.styleNo }, { key: 'poNo', header: 'PO', width: 120, value: (r: Seen) => r.poNo || '' }] : []), { key: 'color', header: 'Colour', width: 120, value: (r) => r.color }, { key: 'qty', header: 'Qty', width: 90, numeric: true, total: true, value: (r) => r.qty }, ...(ship ? [] : [{ key: 'rejectQty', header: 'Reject', width: 85, numeric: true, total: true, value: (r: Seen) => r.rejectQty || '' }]),
+    { key: 'cartons', header: 'Cartons', width: 90, numeric: true, total: true, value: (r) => r.cartons || '' }, ...(ship ? [{ key: 'mode', header: 'Mode', width: 90, value: (r: Seen) => modeText(r.shipMode) }, { key: 'floor', header: 'Floor', width: 95, value: (r: Seen) => r.floor || '' }] : [{ key: 'styleNo', header: 'Style', width: 130, value: (r: Seen) => r.styleNo }]), { key: 'remarks', header: 'Remarks', width: 160, value: (r) => r.remarks || '' }, { key: 'by', header: 'Entered by', width: 130, value: (r) => r.createdByName || '' },
     { key: 'state', header: 'Status', width: 110, value: (r) => (r.reversalOfId ? 'Correction' : r.reversed ? 'Reversed' : 'Saved'), render: (r) => <Badge tone={r.reversalOfId ? 'mid' : r.reversed ? 'quiet' : 'done'}>{r.reversalOfId ? 'Correction' : r.reversed ? 'Reversed' : 'Saved'}</Badge> },
   ], [ship]);
-  return <DataGrid storageKey={`packing-entries-${desk}`} exportName={ship ? 'shipment-challans' : 'finishing-entries'} rows={rows || []} columns={columns} rowKey={(r) => r.id} loading={!rows} emptyText={ship ? 'No challan in this period' : 'No entry in this period'} toolbarLeft={full ? <Badge tone="mid">Newest {fmtNum(MAX)} entries</Badge> : undefined} onRowClick={(r) => { if (ship || (can && !r.reversalOfId && !r.reversed)) onOpen(r.id); }} />;
+  const modes = byMode(rows || []), total = sum(rows || [], (r) => r.qty), challans = new Set((rows || []).filter((r) => !r.reversalOfId && !r.reversed).map((r) => `${r.date}|${r.challanNo}`)).size;
+  return <>{ship && rows && <Kpis items={[{ label: 'Shipped', value: total, unit: `pcs · ${fmtNum(challans)} ${challans === 1 ? 'challan' : 'challans'}`, tone: 'green' }, { label: 'Cartons', value: sum(rows, (r) => r.cartons || 0), tone: 'blue' }, ...SHIP_MODE.filter(([k]) => modes.get(k)).map(([k, l]) => ({ label: `By ${l.toLowerCase()}`, value: modes.get(k)!, unit: 'pcs', tone: k === 'SEA' ? 'blue' as const : 'amber' as const }))]} />}
+  <DataGrid storageKey={`packing-entries-${desk}`} exportName={ship ? 'daily-export-report' : 'finishing-entries'} rows={rows || []} columns={columns} rowKey={(r) => r.id} loading={!rows} emptyText={ship ? 'No challan in this period' : 'No entry in this period'} toolbarLeft={full ? <Badge tone="mid">Newest {fmtNum(MAX)} entries</Badge> : undefined} onRowClick={(r) => { if (ship || (can && !r.reversalOfId && !r.reversed)) onOpen(r.id); }} /></>;
 }
 
 const BY: [By, string][] = [['date', 'Day'], ['job', 'Job'], ['buyer', 'Buyer'], ['floor', 'Floor']];
@@ -171,7 +173,7 @@ function JobPanel({ job: j, data, desk, onEntry, onClose }: { job: PackJob; data
       <Facts rows={[['Order', `${fmtNum(j.orderQty)} pcs`], ['Next ship date', next?.ccd ? <span><Due d={next.ccd} today={data.today} open /> · {dayText(next.ccd, data.today)}</span> : j.shippedAll ? 'Shipped' : '—'], ['Sewing line', j.lineName ? `Line ${j.lineName}` : '—'], ['Finishing reject', reject ? showPct((reject / (finished + reject)) * 100) : '—']]} />
       {rows.length > 0 && <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>Colour</th><th>Order</th><th>Sewn</th><th>To finish</th><th>To pack</th><th>Packed stock</th><th>Audit</th><th>Shipped</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td>{r.color}</td><td>{r.orderQty === null ? '—' : fmtNum(r.orderQty)}</td><td>{q(r.sewn)}</td><td className={r.toFinish ? 'r' : ''}>{q(r.toFinish)}</td><td className={r.toPack ? 'r' : ''}>{q(r.toPack)}</td><td className="g">{q(r.stock)}</td><td className={r.packed ? (r.audit === 'FAILED' ? 'r' : audited(r) ? 'g' : '') : ''}>{r.packed ? AUDIT[r.audit] : '—'}</td><td>{q(r.shipped)}</td></tr>)}</tbody></table></div>}
       {pos.some((p) => p.no) && <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>PO</th><th>Ship date</th><th>Qty</th><th>Shipped</th><th>To ship</th><th>Packed for it</th></tr></thead><tbody>{pos.map((p) => <tr key={p.id}><td>{p.no}</td><td className={p.state === 'PASSED' || p.state === 'SHORT' ? 'r' : ''}>{fmtDate(p.ccd) || '—'}</td><td>{fmtNum(p.qty)}</td><td>{q(p.shipped)}</td><td className={p.left ? 'r' : 'g'}>{q(p.left)}</td><td>{q(p.ready)}</td></tr>)}</tbody></table></div>}
-      {list.length > 0 && <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>Challan</th><th>Date</th><th>Colour</th><th>Pcs</th><th>Cartons</th></tr></thead><tbody>{list.map((e) => <tr key={e.id}><td>{e.challanNo}</td><td>{fmtDate(e.date)}</td><td>{e.color}</td><td>{fmtNum(e.qty)}</td><td>{e.cartons ? fmtNum(e.cartons) : ''}</td></tr>)}</tbody></table></div>}
+      {list.length > 0 && <div className="fl-wide" style={{ overflowX: 'auto' }}><table className="ct-size"><thead><tr><th>Challan</th><th>Date</th><th>PO</th><th>Mode</th><th>Colour</th><th>Pcs</th><th>Cartons</th></tr></thead><tbody>{list.map((e) => <tr key={e.id}><td>{e.challanNo}</td><td>{fmtDate(e.date)}</td><td>{e.poNo || ''}</td><td>{modeText(e.shipMode)}</td><td>{e.color}</td><td>{fmtNum(e.qty)}</td><td>{e.cartons ? fmtNum(e.cartons) : ''}</td></tr>)}</tbody></table></div>}
     </SidePanel>
   );
 }

@@ -1197,6 +1197,7 @@ model SampleOrderSheet {
   place           String?
   delayReason     String?
   makeNote        String?
+  track           Json? // day of every step, as on SampleScheduleLine
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
@@ -1735,6 +1736,8 @@ model ProductionEntry {
   fabricKg      Decimal? @db.Decimal(12, 2) // CUT only: fabric laid
   cartons       Int?     // PACK and SHIP only
   party         String?  // printer / embroiderer, or forwarder on SHIP
+  poNo          String?  // SHIP only: purchase order of the job
+  shipMode      String?  // SHIP only: SEA | AIR | SEA_AIR | ROAD
   challanNo     String?
   remarks       String?
   reversalOfId  String?  @unique
@@ -1921,6 +1924,7 @@ model SampleScheduleLine {
   place         String?
   delayReason   String?
   note          String?
+  track         Json? // day of every step: { fabric, cut, printOut, printIn, … }
   editedAt      DateTime? // changed in the ERP: a later import leaves this line alone
   updatedById   String?
   updatedByName String?

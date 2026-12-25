@@ -22,6 +22,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const by = { createdById: admin.id, createdByName: admin.name };
   const entries: any[] = [], checks: any[] = [], cutToday: any[] = [];
   let challan = 1000;
+  const poOf = new Map((await prisma.purchaseOrder.findMany({ where: { styleId: { in: jobs.map((j) => j.styleId) }, NOT: { poNumber: { startsWith: 'REF-' } } }, orderBy: { ccd: 'desc' } })).map((p) => [p.styleId, p.poNumber]));
   for (const [i, job] of jobs.entries()) {
     await prisma.style.update({ where: { id: job.styleId }, data: { printEmbType: job.print && job.emb ? 'Print + Embroidery' : job.print ? 'Print' : job.emb ? 'Embroidery' : 'None' } });
     const needs = needsOf({ printEmbType: job.print && job.emb ? 'both' : job.print ? 'print' : job.emb ? 'emb' : 'none' });
@@ -44,7 +45,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
           const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(step) ? Math.floor(part * 0.004) : 0;
           const row = {
             entryDate: date(at), process: step, styleId: job.styleId, color, ...by,
-            party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null,
+            party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null, ...(step === 'SHIP' ? { poNo: poOf.get(job.styleId), shipMode: pick(['SEA', 'SEA', 'SEA', 'AIR', 'SEA_AIR'], i) } : {}),
             ...(['INPUT', 'SEW'].includes(step) && job.line ? { lineId: job.line.id, lineName: job.line.name } : {}),
           };
           if (step === 'SEW' && at === 0) for (let hour = 1; hour <= 6; hour++) entries.push({ ...row, hour, qty: Math.floor((part - reject) / 6), rejectQty: hour === 6 ? reject : 0 });

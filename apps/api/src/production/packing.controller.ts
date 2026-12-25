@@ -2,17 +2,17 @@ import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@ne
 import { JwtAuthGuard } from '../auth';
 import { outSince } from '../cutting/cutting.rules';
 import { actorOf } from '../merch/merch.common';
+import { cancelledStyles } from '../planning-records/ship-plan';
 import { doneShare } from '../planning-records/actuals.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from './job.heads';
-import { allocate } from './packing.rules';
+import { allocate, MADE_UP } from './packing.rules';
 import { group, sewingPlaces } from './places';
 import { isDay, PROCESS_ROLES } from './production.rules';
 import { auditStates, stateFor } from './quality.rules';
 
 const DAY = 86400_000, ymd = (d: Date) => d.toISOString().slice(0, 10), day = (s: string) => new Date(`${s}T00:00:00.000Z`), STEPS = ['SEW', 'FINISH', 'PACK', 'SHIP'] as const;
 /** The plan import has no PO numbers and writes its own: people never see those. */
-const MADE_UP = /^(REF-|IMPORT-MASTER$)/;
 type Step = (typeof STEPS)[number];
 
 /** Finishing, packing and shipment: what waits at every step, the final audit, and the purchase orders against what was shipped. */
@@ -25,21 +25,22 @@ export class PackingController {
   async packing(@Req() req: any, @Query('from') from?: string, @Query('to') to?: string) {
     const today = ymd(new Date(Date.now() + 6 * 3600_000)), end = isDay(to) ? to : today, start = isDay(from) && from <= end ? from : end;
     if ((+day(end) - +day(start)) / DAY > 400) throw new BadRequestException('Choose at most 400 days');
-    const [moves, lines, styles, audits, place] = await Promise.all([
+    const [moves, lines, every, audits, place, off, ships] = await Promise.all([
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'entryDate'], where: { process: { in: [...STEPS] } }, _sum: { qty: true, rejectQty: true, cartons: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'lineId'], where: { process: 'SEW', lineId: { not: null } }, _sum: { qty: true } }),
       this.prisma.style.findMany({ select: { id: true, itemDescription: true, quantity: true, sourceMetadata: true, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { id: true, poNumber: true, totalQty: true, ccd: true, shipmentDate: true, destination: true } } } }),
-      this.prisma.qualityCheck.findMany({ where: { checkType: 'AUDIT', voidedAt: null } }), sewingPlaces(this.prisma),
-    ]);
+      this.prisma.qualityCheck.findMany({ where: { checkType: 'AUDIT', voidedAt: null } }), sewingPlaces(this.prisma), cancelledStyles(this.prisma),
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'poNo'], where: { process: 'SHIP' }, _sum: { qty: true } }),
+    ]), styles = every.filter((s) => !off.has(s.id)), out = group(ships, (s) => s.styleId);
     const heads = await jobHeads(this.prisma, styles.map((s) => s.id)), states = auditStates(audits), made = group(moves, (m) => m.styleId), sewnOn = group(lines.filter((l) => place.byId.has(l.lineId!)), (l) => l.styleId);
     const add = (l: typeof moves, step: Step, k: 'qty' | 'rejectQty' | 'cartons' = 'qty') => l.reduce((a, m) => (m.process === step ? a + (m._sum[k] || 0) : a), 0), dated = (l: typeof moves, step: Step) => l.filter((m) => m.process === step).map((m) => ({ date: ymd(m.entryDate), qty: m._sum.qty || 0 }));
-    const parts: { date: string; styleId: string; qty: number; late: boolean | null }[] = [];
+    const parts: { date: string; styleId: string; qty: number; late: boolean | null; po: string }[] = [];
     const jobs = styles.map((s) => {
       const own = made.get(s.id) || [], g = (s.sourceMetadata as any)?.ganttPlan || {}, line = [...(sewnOn.get(s.id) || [])].sort((a, b) => (b._sum.qty || 0) - (a._sum.qty || 0))[0], at = line ? place.byId.get(line.lineId!)! : place.find(g.factoryCode, g.lineCode);
       const order = new Map<string, number>(); for (const b of s.breakdowns) order.set(b.color, (order.get(b.color) || 0) + b.qty);
       const pos = s.purchaseOrders.length ? s.purchaseOrders.map((p) => ({ id: p.id, no: MADE_UP.test(p.poNumber) ? '' : p.poNumber, qty: p.totalQty, ccd: p.ccd || p.shipmentDate ? ymd((p.ccd || p.shipmentDate)!) : null, destination: p.destination })) : [{ id: s.id, no: '', qty: s.quantity, ccd: null, destination: null }];
       pos.sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9')); // the screens read the first open order as the next one
-      const got = allocate(pos, dated(own, 'SHIP')), names = [...new Set([...order.keys(), ...own.map((m) => m.color)])], shipped = add(own, 'SHIP');
+      const got = allocate(pos, (out.get(s.id) || []).map((x) => ({ date: ymd(x.entryDate), qty: x._sum.qty || 0, po: x.poNo }))), names = [...new Set([...order.keys(), ...own.map((m) => m.color)])], shipped = add(own, 'SHIP');
       for (const p of got.parts) if (p.date >= start && p.date <= end) parts.push({ ...p, styleId: s.id });
       return {
         styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, floor: at?.floor || g.floorName || g.floorCode || null, lineId: at && 'key' in at ? at.key : null, lineName: at?.line || g.lineCode || null, sewn: add(own, 'SEW'), shippedAll: s.quantity > 0 && shipped >= s.quantity * doneShare(),

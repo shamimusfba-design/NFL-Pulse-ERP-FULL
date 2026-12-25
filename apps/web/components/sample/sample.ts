@@ -1,9 +1,10 @@
+import type { Track } from '../../lib/sample-track';
 import type { StatusMap } from '../fabric/kit';
 
 export type Sheet = {
   id: string; sheetNo: string; kind: string; round: number; status: string; returnReason: string | null; requiredDate: string | null; plannedDelivery: string | null; tna: Record<string, { s?: string; e?: string }> | null;
   fabric: string[][] | null; instructions: string | null; qty: number; colors: { color: string; qty: number }[]; sentAt: string | null; sentQty: number | null; sentRef: string | null; result: string | null; resultAt: string | null; comments: string | null;
-  makeStage: string; sewnQty: number; sewnOn: string | null; place: string | null; delayReason: string | null; makeNote: string | null; labDipStatus: string; trimsStatus: string; yarnReqStatus: string; costingStatus: string; fob: number | null;
+  makeStage: string; sewnQty: number; sewnOn: string | null; place: string | null; delayReason: string | null; makeNote: string | null; track: Track | null; labDipStatus: string; trimsStatus: string; yarnReqStatus: string; costingStatus: string; fob: number | null;
 };
 export type JobFile = { id: string; kind: string; name: string; size: number };
 export type SampleRow = {

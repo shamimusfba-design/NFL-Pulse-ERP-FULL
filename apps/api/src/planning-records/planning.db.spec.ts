@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { PlanningController } from '../planning';
 import { PlanningBoardController } from './board.controller';
+import { ExecutionController } from '../management/execution.controller';
+import { PlanningRecordsController } from './planning-records.controller';
+import { SECTIONS } from '../management/execution.rules';
 
 const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 let db, plan, board, user, buyer, factory, small, big;
@@ -25,7 +28,7 @@ before(async () => {
 after(async () => {
   if (!RUN) return;
   await db.productionEntry.deleteMany({ where: { styleId: { in: [small.id, big.id] } } }); await db.auditLog.deleteMany({ where: { userId: user.id } });
-  await db.task.deleteMany({ where: { orderId: { in: [small.orderId, big.orderId] } } });
+  await db.planningRecord.deleteMany({ where: { styleId: { in: [small.id, big.id] } } }); await db.task.deleteMany({ where: { orderId: { in: [small.orderId, big.orderId] } } });
   await db.order.deleteMany({ where: { buyerId: buyer.id } }); await db.buyer.delete({ where: { id: buyer.id } }); await db.factory.delete({ where: { id: factory.id } }); await db.user.delete({ where: { id: user.id } }); await db.$disconnect();
 });
 
@@ -96,4 +99,22 @@ test('a job that is being sewn is forecast from today with the pieces that are l
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), r = await plan.ganttUpdate(big.id, { startDate: ahead(-30), onOverlap: 'ALLOW' }, as('PLANNING'));
   // 20 people x 8 h x 60 / 10 min x 65% = 624 a day, at full speed after 30 days.
   assert.deepEqual(r.dayTargets, [624, 624, 624, 128]); assert.equal(r.dayTargetsFrom, today); assert.ok(r.finishDate.slice(0, 10) > today);
+});
+test('the factory ship date, a cancelled order and the follow-up of one day', { skip }, async () => {
+  const one = async (roles = ['SEWING'], day) => (await board.followUp(as(...roles), day)).jobs.find((j) => j.id === big.id), sent = { styleId: big.id, date: ahead(410), reason: 'Fabric delay' };
+  await refused(board.shipDate(as('SEWING'), sent), /ship date/i); await refused(board.shipDate(as('PLANNING'), { ...sent, reason: '' }), /reason/);
+  await board.shipDate(as('SHIPMENT'), sent); let r = await one(); assert.equal(r.shipPlan.date, ahead(410)); assert.equal(r.ccd, ahead(400)); assert.equal(r.shipPlan.changes[0].by, 'Tester');
+  await board.shipDate(as('PLANNING'), { styleId: big.id, cancelled: true, reason: 'Buyer cancelled' });
+  assert.equal((await board.board(as('SEWING'))).jobs.some((j) => j.id === big.id), false); r = await one(); assert.equal(r.shipPlan.cancelled, true); assert.equal(r.shipPlan.changes.length, 2);
+  await board.shipDate(as('PLANNING'), { ...sent, reason: 'Buyer took it back' }); assert.ok(await row(big));
+  const s = (await board.followUp(as('SEWING'), ahead(0))).jobs.find((j) => j.id === small.id); assert.equal(s.day.CUT, 98); assert.equal(s.made.CUT, 98); assert.equal((await board.followUp(as('SEWING'), ahead(-1))).jobs.find((j) => j.id === small.id).day.CUT, undefined);
+  await new PlanningRecordsController(db).meeting({ styleId: small.id, meetingDate: ahead(0), bottleneck: 'Print late', decision: 'Second shift', revisedCommitmentDate: ahead(405), actionItems: [] }, as('PLANNING'));
+  const m = (await board.followUp(as('SEWING'))).jobs.find((j) => j.id === small.id).shipPlan; assert.deepEqual([m.date, m.reason, m.note], [ahead(405), 'Print late', 'Second shift']);
+  await db.productionEntry.create({ data: { entryDate: new Date(ahead(0)), process: 'SHIP', styleId: small.id, color: 'Black', qty: 5, createdById: user.id } });
+  await refused(board.shipDate(as('PLANNING'), { styleId: small.id, cancelled: true, reason: 'x' }), /already shipped/);
+});
+test('the execution summary reads every section', { skip }, async () => {
+  const ex = new ExecutionController(db); for (const s of SECTIONS) assert.ok(Array.isArray((await ex.execution(as('SEWING'), s)).rows), s);
+  const c = (await ex.execution(as('SEWING'), 'cutting')).rows.find((r) => r.id === small.id); assert.deepEqual([c.due, c.order, c.made, c.done, c.doneOn, c.day], [ahead(333), 100, 98, true, ahead(0), 98]);
+  await refused(ex.execution(as('SEWING'), 'x'), /section/);
 });

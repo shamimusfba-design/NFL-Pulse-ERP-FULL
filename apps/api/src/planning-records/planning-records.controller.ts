@@ -6,11 +6,12 @@ import { actorOf, audit, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
+import { saveShipPlan, shipPlans } from './ship-plan';
 import { LEDGER, subcontractRows } from './subcontract';
 
 export type RecordKind = 'SUBCONTRACT' | 'FABRIC_TRIMS' | 'SAMPLE_PLAN' | 'SHIPMENT_MEETING';
 type StyleHead = { id: string; styleNo: string; quantity: number; order: { jobNo: string; buyer: { name: string } } };
-const HEAD = { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } satisfies Prisma.StyleSelect;
+const HEAD = { id: true, styleNo: true, quantity: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } satisfies Prisma.StyleSelect;
 
 const text = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
 const isoDay = (v: unknown, name: string) => {
@@ -141,6 +142,12 @@ export class PlanningRecordsController {
       const who = { updatedById: a.id, updatedByName: a.name || null };
       const row = await tx.planningRecord.upsert({ where: { kind_recordKey: { kind, recordKey: key } }, update: { styleId: style.id, data: toJson(data), ...who }, create: { kind, recordKey: key, styleId: style.id, data: toJson(data), ...who } });
       await audit(tx, a, `PLANNING_RECORD_${kind}`, 'STYLE', style.id, before?.data ?? null, data);
+      // A new date agreed in the meeting is the factory's ship date from now on; it is not typed a second time.
+      const agreed = kind === 'SHIPMENT_MEETING' && data.revisedCommitmentDate !== (before?.data as any)?.revisedCommitmentDate ? data.revisedCommitmentDate : '';
+      if (agreed && agreed >= today()) {
+        const plan = (await shipPlans(tx, [style.id])).get(style.id), first = style.purchaseOrders.flatMap((p) => (p.ccd || p.shipmentDate ? [(p.ccd || p.shipmentDate)!.toISOString().slice(0, 10)] : [])).sort()[0];
+        if (!plan?.cancelled && agreed !== (plan?.date || first)) await saveShipPlan(tx, a, style.id, { date: agreed, reason: data.bottleneck || 'Shipment meeting', note: data.decision }, today());
+      }
       return row;
     });
   }

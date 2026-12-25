@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
 import { Alert, Button, useUnsaved } from '../ui';
-import { PROCESS, Process, StyleHit, todayDhaka } from './floor';
+import { PROCESS, Process, SHIP_MODE, StyleHit, todayDhaka } from './floor';
 import { StylePicker } from './StylePicker';
 
 export type LineOption = { id: string; label: string };
@@ -15,14 +15,14 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   const [style, setStyle] = useState<StyleHit | null>(initial || null);
   const [color, setColor] = useState(start?.color || '');
   const [date, setDate] = useState(todayDhaka());
-  const [f, setF] = useState({ qty: '', rejectQty: '', table: start?.table || '', fabricKg: '', lineId: start?.lineId || '', hour: '', cartons: '', party: party || '', challanNo: '', remarks: '' });
+  const [f, setF] = useState({ qty: '', rejectQty: '', table: start?.table || '', fabricKg: '', lineId: start?.lineId || '', hour: '', cartons: '', party: party || '', challanNo: '', poNo: '', shipMode: '', remarks: '' });
   const [sizes, setSizes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const { leave, clean, watch, ask } = useUnsaved(onClose);
-  useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : style && style === initial && start?.color ? start.color : ''); setSizes({}); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : style && style === initial && start?.color ? start.color : ''); setSizes({}); setF((x) => ({ ...x, poNo: style?.pos?.length === 1 ? style.pos[0] : '' })); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [parties, setParties] = useState<string[]>([]);
   useEffect(() => { if (def.party) api(`/production/parties?process=${process}`).then((r) => Array.isArray(r) && setParties(r)).catch(() => {}); }, [def.party, process]);
@@ -47,7 +47,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
     try {
       const entry = {
         process, date, styleId: style.styleId, color, qty, rejectQty: num(f.rejectQty), lineId: f.lineId || undefined, table: f.table || undefined, fabricKg: f.fabricKg ? Number(f.fabricKg) : undefined, hour: f.hour ? Number(f.hour) : undefined, cartons: def.cartons && num(f.cartons) ? num(f.cartons) : undefined,
-        party: f.party || undefined, challanNo: f.challanNo || undefined, remarks: f.remarks || undefined, sizes: useSizes && sizeTotal ? Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, num(v)])) : undefined,
+        party: f.party || undefined, challanNo: f.challanNo || undefined, poNo: f.poNo || undefined, shipMode: f.shipMode || undefined, remarks: f.remarks || undefined, sizes: useSizes && sizeTotal ? Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, num(v)])) : undefined,
       };
       const res = await api('/production/entries', { method: 'POST', body: JSON.stringify({ entries: [entry] }) });
       onSaved([`${def.label}: ${fmtNum(qty)} pcs saved`, ...(res.warnings || [])].join('. '));
@@ -106,6 +106,10 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
             </div>}
             {def.party && !picked?.holders?.length && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
             {def.challan && <label className="fl-f">{def.challan}<input className="fl-input" value={f.challanNo} onChange={set('challanNo')} required /></label>}
+            {process === 'SHIP' && <>
+              {!!style.pos?.length && <label className="fl-f">PO<select className="fl-input" value={f.poNo} onChange={set('poNo')}><option value="">By ship date</option>{style.pos.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>}
+              <label className="fl-f">Mode<select className="fl-input" value={f.shipMode} onChange={set('shipMode')} required><option value="">Select</option>{SHIP_MODE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            </>}
             <label className="fl-f fl-wide">Remarks<input className="fl-input" value={f.remarks} onChange={set('remarks')} maxLength={300} /></label>
           </>}
           {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}

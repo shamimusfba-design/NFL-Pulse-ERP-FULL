@@ -39,8 +39,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
   ] },
   { id: 'planning', name: 'Planning', sections: [
-    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
+    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
       { name: 'Planning Board', href: '/modules/central-planning' },
+      { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
+      { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
       { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },

@@ -160,6 +160,7 @@ test('the sample room writes progress, a wrong step is taken back, and the sched
   d = await order(); await rejects(c.dev.progress(id, { stage: 'Need cut' }, as('splan')), /in the sample room/); await dates(d);
   assert.equal(d.sheets[0].sheetNo, no, 'the number of an order taken back is used again');
   await rejects(c.dev.progress(id, { stage: 'Need cut' }, as('merch')), /./); await rejects(c.dev.progress(id, { stage: 'Sewing running', sewnQty: 6 }, as('splan')), /more than 5/);
+  await rejects(c.dev.progress(id, { stage: 'Need cut', track: { cut: later(1) } }, as('splan')), /future/); d = await c.dev.progress(id, { stage: 'Print / Emb out', track: { cut: today, printOut: today, printTo: 'NCL' } }, as('splan')); assert.deepEqual(d.sheets[0].track, { cut: today, printOut: today, printTo: 'NCL' });
   d = await c.dev.progress(id, { stage: 'Sewing ok', place: 'Sample room' }, as('splan')); assert.equal(d.sheets[0].sewnQty, 5); assert.equal(d.sheets[0].makeStage, 'Sewing ok');
 
   // the Excel of the same month has this style too: the ERP's own line is shown
@@ -172,6 +173,7 @@ test('the sample room writes progress, a wrong step is taken back, and the sched
   rows = (await c.sched.list(as('splan'), 'open')).rows.filter((r) => r.styleNo === `X${tag}`); assert.deepEqual(rows.map((r) => [r.qty, r.sewnQty, r.deliveredQty, r.delivery, r.deliveredOn]).sort(), [[2, 2, 2, 'DELIVERED', today], [7, 7, 7, 'DELIVERED', today]]);
   await c.sched.save(as('splan'), red.id, { deliveredQty: 0 }); assert.equal((await db.sampleScheduleLine.findUnique({ where: { id: red.id } })).deliveredOn, null);
   await rejects(c.sched.save(as('splan'), red.id, { deliveredQty: 3 }), /more than 2/); await rejects(c.sched.save(as('splan'), red.id, { sewnOn: later(2) }), /future/);
+  await c.sched.save(as('splan'), red.id, { track: { fabric: today }, alsoIds: [blue.id] }); assert.deepEqual((await db.sampleScheduleLine.findUnique({ where: { id: blue.id } })).track, { fabric: today }); await c.sched.save(as('splan'), red.id, { track: {} }); assert.equal((await db.sampleScheduleLine.findUnique({ where: { id: red.id } })).track, null);
   const hand = { ...line, styleNo: `H${tag}`, color: 'Green' }; await c.sched.add(as('splan'), { lines: [hand, { ...hand, color: 'Pink' }] }); await rejects(c.sched.add(as('splan'), { lines: [hand] }), /already in the schedule/); await rejects(c.sched.add(as('splan'), { lines: [{ ...hand, dueOn: '' }] }), /delivery date/);
 
   // follow-up of the merchandiser, another merchandiser, and the buyer's answers taken back

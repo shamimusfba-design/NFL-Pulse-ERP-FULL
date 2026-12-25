@@ -4,25 +4,29 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button } from '../ui';
+import { stageFrom, Track } from '../../lib/sample-track';
 import { monthName } from './parts';
-import { CATEGORY, PLACES, REASONS, SAMPLE_TYPES, ScheduleRow, sheetName, sheetRows, STAGES } from './schedule';
+import { CATEGORY, MAKE_STAGES, PLACES, REASONS, SAMPLE_TYPES, ScheduleRow, sheetName, sheetRows, STAGES } from './schedule';
+import { TrackFields } from './TrackFields';
 import './sample.css';
 
 const words = (list: (string | null)[]) => [...new Set(list.filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b));
 const Choices = ({ id, list }: { id: string; list: string[] }) => <datalist id={id}>{list.map((x) => <option key={x} value={x} />)}</datalist>;
 
 export function LinePanel({ row, rows, can, onClose, onSaved }: { row: ScheduleRow; /** the lines of the page, for the other colours of this style */ rows: ScheduleRow[]; can: boolean; onClose: () => void; onSaved: (text: string) => void }) {
-  const [f, setF] = useState({ stage: row.stage, qty: String(row.qty), dueOn: row.dueOn || '', sewnQty: String(row.sewnQty), sewnOn: row.sewnOn || '', deliveredQty: String(row.deliveredQty), deliveredOn: row.deliveredOn || '', delayReason: row.delayReason || '', place: row.place || PLACES[0], merchandiser: row.merchandiser || '', note: row.note || '' }), [all, setAll] = useState(false);
+  const [f, setF] = useState({ stage: row.stage, qty: String(row.qty), dueOn: row.dueOn || '', sewnQty: String(row.sewnQty), sewnOn: row.sewnOn || '', deliveredQty: String(row.deliveredQty), deliveredOn: row.deliveredOn || '', delayReason: row.delayReason || '', place: row.place || PLACES[0], merchandiser: row.merchandiser || '', note: row.note || '' }), [all, setAll] = useState(false), [track, setTrack] = useState<Track>(row.track || {});
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), props = { disabled: !can }, today = todayDhaka();
   const others = rows.filter((r) => r.id !== row.id && !r.sampleStyleId && r.month === row.month && r.buyer === row.buyer && r.styleNo === row.styleNo && r.types.join() === row.types.join()), qty = N(f.qty);
   // A sample that is ready is usually sewn in full; the quantity can still be changed.
   const stage = (v: string) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? x.qty : x.sewnQty }));
-  const save = async () => { const r = await post(`/merch/sample-schedule/${row.id}`, { ...f, qty, sewnQty: N(f.sewnQty), deliveredQty: N(f.deliveredQty), ...(all ? { alsoIds: others.map((r) => r.id) } : {}) }, 'PATCH'); onSaved(r.changed > 1 ? `${row.styleNo}: ${r.changed} colours saved` : `${row.styleNo} saved`); };
+  const save = async () => { const r = await post(`/merch/sample-schedule/${row.id}`, { ...f, qty, sewnQty: N(f.sewnQty), deliveredQty: N(f.deliveredQty), track, ...(all ? { alsoIds: others.map((r) => r.id) } : {}) }, 'PATCH'); onSaved(r.changed > 1 ? `${row.styleNo}: ${r.changed} colours saved` : `${row.styleNo} saved`); };
   const dateField = ({ k, label }: { k: 'dueOn' | 'sewnOn' | 'deliveredOn'; label: string }) => <Field label={label}><Text type="date" max={k === 'dueOn' ? undefined : today} value={f[k]} {...props} onText={set(k)} /></Field>;
   return (
     <SidePanel title={`${row.styleNo} · ${row.types.join(' + ')}`} onClose={onClose} onSave={can ? save : undefined} extra={can && N(f.deliveredQty) < qty ? <Button type="button" onClick={() => setF((x) => ({ ...x, stage: x.stage === 'Approved' ? x.stage : 'Sewing ok', sewnQty: x.qty, deliveredQty: x.qty, deliveredOn: x.deliveredOn || today }))}>All delivered</Button> : undefined}>
       <Facts rows={[['Buyer', row.buyer], ['Colour', row.color], ['Print / emb', row.finish], ['Coll', row.coll], ['Order sheet', fmtDate(row.receivedOn)], ['Dyeing end', fmtDate(row.dyeClose)], ['Sewing', [fmtDate(row.sewStart), fmtDate(row.sewClose)].filter(Boolean).join(' to ')], ['Changed by', row.editedAt ? row.updatedByName : '']]} />
       <Field label="Status"><Pick value={f.stage} {...props} onText={stage} options={STAGES} /></Field>{dateField({ k: 'dueOn', label: 'Due' })}
+      <TrackFields track={track} finish={row.finish} today={today} disabled={!can} onChange={(t) => { setTrack(t); if (MAKE_STAGES.includes(f.stage)) setF((x) => ({ ...x, stage: stageFrom(t, x.stage, row.finish) })); }} />
+      <h3 className="sm-sec">Order and delivery</h3>
       <Field label="Order, pcs"><Num required min={1} step={1} value={f.qty} {...props} onText={set('qty')} /></Field><Field label="Merchandiser"><Text list="sm-mr" maxLength={80} value={f.merchandiser} {...props} onText={set('merchandiser')} /></Field>
       <Field label="Sewn, pcs"><Num step={1} max={qty} value={f.sewnQty} {...props} onText={set('sewnQty')} /></Field>{dateField({ k: 'sewnOn', label: 'Sewn on' })}
       <Field label="Delivered, pcs"><Num step={1} max={qty} value={f.deliveredQty} {...props} onText={set('deliveredQty')} /></Field>{dateField({ k: 'deliveredOn', label: 'Delivered on' })}

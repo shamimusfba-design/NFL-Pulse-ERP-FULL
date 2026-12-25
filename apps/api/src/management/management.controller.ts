@@ -8,6 +8,7 @@ import { requisitionState } from '../yarn-knit/yk.rules';
 import { PlanningController } from '../planning';
 import { sewingFollowUp } from './sewing.rules';
 import { readStore } from '../trims/trims.link';
+import { cancelledStyles } from '../planning-records/ship-plan';
 import { daysTo, jobKey, jobStage, MANAGEMENT_ROLES } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -68,12 +69,12 @@ export class ManagementController {
     return out;
   }
 
-  /** One row per job and style, with quantities from fabric to shipment. */
-  private async jobRows(ent: Record<string, any[]>, today: string) {
-    const [styles, totals, fabric] = await Promise.all([
+  /** One row per job and style, with quantities from fabric to shipment. A cancelled order is left out unless it is asked for. */
+  private async jobRows(ent: Record<string, any[]>, today: string, all = false) {
+    const [every, totals, fabric, off] = await Promise.all([
       this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
-      this.totals(), this.fabricByJob(ent),
-    ]);
+      this.totals(), this.fabricByJob(ent), all ? new Set<string>() : cancelledStyles(this.prisma),
+    ]), styles = every.filter((s) => !off.has(s.id));
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(styles.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     return styles.map((s) => {
       const f = fabric.get(jobKey(s.order.jobNo)) || { required: 0, dyed: 0, delivered: 0 };
@@ -100,7 +101,9 @@ export class ManagementController {
 
   /** Every job on the sewing plan with what was planned, sewn and shipped, and the day sewing will finish at the present speed. */
   @Get('sewing-plan')
-  async sewingPlan() {
+  sewingPlan() { return this.plan(); }
+  /** `all`: with the cancelled orders. */
+  async plan(all = false) {
     const today = factoryToday(), since = new Date(day(today).getTime() - 14 * 864e5);
     const [ent, plans, days, policies] = await Promise.all([
       this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } }),
@@ -108,7 +111,7 @@ export class ManagementController {
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'process', 'entryDate'], where: { process: { in: ['SEW', 'INPUT'] } }, _sum: { qty: true } }),
       new PlanningController(this.prisma).capacityPolicies() as Promise<any>,
     ]);
-    const jobs = await this.jobRows((ent?.data as any) || {}, today), planBy = new Map(plans.map((p) => [p.id, p]));
+    const jobs = await this.jobRows((ent?.data as any) || {}, today, all), planBy = new Map(plans.map((p) => [p.id, p]));
     const closed = new Set<string>((policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)));
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(plans.map((p) => p.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const moves = new Map<string, { first: string | null; lastInput: string | null; recent: number; recentDays: number }>();
