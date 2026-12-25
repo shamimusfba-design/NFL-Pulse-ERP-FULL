@@ -77,6 +77,20 @@ test('a trial shows the new line plan and saves nothing; keeping it saves the sa
   await refused(plan.ganttWhatIf({ keep: true, changes: [{ styleId: small.id, remark: 'half' }, { styleId: big.id, startDate: ahead(360), finishDate: ahead(361) }] }, as('PLANNING')), /GANTT_OVERLAP/);
   assert.notEqual((await saved(small)).remark, 'half');
 });
+test('a job split over two lines is in the way on both of them', { skip }, async () => {
+  const line = (n) => ({ lineCode: `T${n}${tag}`, factoryCode: 'NCL', floorCode: 'S-01' }), days = { startDate: ahead(400), finishDate: ahead(405) };
+  const split = (n) => JSON.stringify([{ ...line(n), lineId: `t${n}`, pct: 50 }]), put = (s, dto) => plan.ganttUpdate(s.id, dto, as('PLANNING'));
+  await put(big, { ...line(2), ...days, splitPlanJson: '[]', onOverlap: 'ALLOW' });
+  // Alone on its first line, but the second line is taken; nothing is saved.
+  await refused(put(small, { ...line(1), ...days, splitPlanJson: split(2) }), /GANTT_OVERLAP/);
+  await put(small, { ...line(1), ...days, splitPlanJson: '[]' });
+  await refused(put(small, { splitPlanJson: split(2) }), /GANTT_OVERLAP/);
+  // The part on the second line stops another job from landing there, and is not pushed off by it.
+  await put(small, { splitPlanJson: split(3) });
+  await refused(put(big, { ...line(3), ...days }), /GANTT_OVERLAP/);
+  await refused(put(big, { ...line(3), ...days, onOverlap: 'PUSH' }), /also sews on another line/);
+  await put(small, { splitPlanJson: '[]' }); await put(big, { ...line(3), ...days });
+});
 test('a job that is being sewn is forecast from today with the pieces that are left', { skip }, async () => {
   await db.productionEntry.create({ data: { entryDate: new Date(ahead(-1)), process: 'SEW', styleId: big.id, color: 'Black', qty: 89_998_000, createdById: user.id } });
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), r = await plan.ganttUpdate(big.id, { startDate: ahead(-30), onOverlap: 'ALLOW' }, as('PLANNING'));

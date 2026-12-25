@@ -595,7 +595,7 @@ export function dropReferenceCopies<T>(lines: T[]): T[] {
   return lines.filter((l) => !isRef(l) || !physical.has(lineNameKey(l)));
 }
 
-export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean };
+export type LinePlan = { styleId: string; jobNo: string; startDate: string; finishDate: string; locked?: boolean; approved?: boolean; /** Sews on more than one line. */ split?: boolean };
 /** Plans on one line that share a day with the new plan. Dates are inclusive. */
 export function overlappingPlans(plans: LinePlan[], start: string, finish: string) {
   const s = start.slice(0, 10), f = finish.slice(0, 10);

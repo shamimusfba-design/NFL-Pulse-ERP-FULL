@@ -918,15 +918,24 @@ export class PlanningController {
     const lineCode = dto.lineCode ?? before.lineCode;
     const moved = lineCode !== before.lineCode || effectiveFactory !== String(before.factoryCode || 'NFL').toUpperCase() || dateOnly(startDate) !== dateOnly(before.startDate) || dateOnly(finishDate) !== dateOnly(before.finishDate);
     const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [];
-    if (moved && dto.onOverlap !== 'ALLOW') {
-      const others = await this.plansOnLine(effectiveFactory, lineCode, styleId, tx);
-      const clash = overlappingPlans(others, iso(startDate), iso(finishDate));
-      if (clash.length && dto.onOverlap !== 'PUSH') {
-        throw new ConflictException({ code: 'GANTT_OVERLAP', message: `Line ${lineCode} is already planned on these days`, clashes: clash.slice(0, 20).map((c) => ({ jobNo: c.jobNo, startDate: dateOnly(c.startDate), finishDate: dateOnly(c.finishDate) })), total: clash.length });
+    // A job split over several lines is in the way on each of them.
+    const linesOf = (factory: string, line: string, split: any[]) => [...new Map([{ factory, line }, ...split.map((x: any) => ({ factory: String(x.factoryCode || factory).toUpperCase(), line: String(x.lineCode || '') }))].filter((x) => x.line).map((x) => [`${x.factory}|${x.line.toUpperCase()}`, x] as const))];
+    const linesBefore = new Set(linesOf(String(before.factoryCode || 'NFL').toUpperCase(), String(before.lineCode || ''), before.splitPlan || []).map(([key]) => key));
+    const linesNow = linesOf(effectiveFactory, String(lineCode || ''), splitPlan);
+    if ((moved || linesNow.some(([key]) => !linesBefore.has(key))) && dto.onOverlap !== 'ALLOW') {
+      const onLines: Array<{ line: string; others: LinePlan[] }> = [];
+      for (const [, x] of linesNow) onLines.push({ line: x.line, others: await this.plansOnLine(x.factory, x.line, styleId, tx) });
+      const clashes = onLines.map((x) => ({ ...x, clash: overlappingPlans(x.others, iso(startDate), iso(finishDate)) })).filter((x) => x.clash.length);
+      if (clashes.length && dto.onOverlap !== 'PUSH') {
+        const all = [...new Map(clashes.flatMap((x) => x.clash).map((c) => [c.styleId, c] as const)).values()];
+        throw new ConflictException({ code: 'GANTT_OVERLAP', message: `Line ${clashes.map((x) => x.line).join(', ')} is already planned on these days`, clashes: all.slice(0, 20).map((c) => ({ jobNo: c.jobNo, startDate: dateOnly(c.startDate), finishDate: dateOnly(c.finishDate) })), total: all.length });
       }
-      if (clash.length) {
+      for (const { line, others } of clashes) {
         const res = pushLaterPlans(others, iso(startDate), iso(finishDate), holidays);
-        if (res.blockedBy) throw new BadRequestException(`Job ${res.blockedBy.jobNo} ${res.blockedBy.locked ? 'is locked' : 'is already running'} on line ${lineCode} until ${dateOnly(res.blockedBy.finishDate)}. Start after that date.`);
+        if (res.blockedBy) throw new BadRequestException(`Job ${res.blockedBy.jobNo} ${res.blockedBy.locked ? 'is locked' : 'is already running'} on line ${line} until ${dateOnly(res.blockedBy.finishDate)}. Start after that date.`);
+        // Moving a job that also sews on another line could put it on top of a plan there.
+        const shared = res.moved.find((m) => m.split);
+        if (shared) throw new BadRequestException(`Job ${shared.jobNo} on line ${line} also sews on another line. Move that job first.`);
         push.push(...res.moved);
       }
     }
@@ -961,9 +970,13 @@ export class PlanningController {
   /** Dated plans on one line (by name, so plans imported under the T&A reference copy of the line are included). */
   private async plansOnLine(factoryCode: string, lineCode: string, exceptStyleId: string, db: Prisma.TransactionClient = this.prisma): Promise<LinePlan[]> {
     const rows = await db.$queryRaw<Array<any>>`
-      SELECT s.id AS "styleId", o."jobNo", g->>'startDate' AS "startDate", g->>'finishDate' AS "finishDate", (g->>'locked')::boolean AS locked
+      SELECT s.id AS "styleId", o."jobNo", g->>'startDate' AS "startDate", g->>'finishDate' AS "finishDate", (g->>'locked')::boolean AS locked,
+        jsonb_array_length(CASE WHEN jsonb_typeof(g->'splitPlan') = 'array' THEN g->'splitPlan' ELSE '[]'::jsonb END) > 0 AS split
       FROM (SELECT id, "orderId", "sourceMetadata"->'ganttPlan' AS g FROM "Style") s JOIN "Order" o ON o.id = s."orderId"
-      WHERE s.id <> ${exceptStyleId} AND upper(g->>'lineCode') = ${String(lineCode).toUpperCase()} AND upper(COALESCE(g->>'factoryCode', 'NFL')) = ${factoryCode}
+      WHERE s.id <> ${exceptStyleId} AND (
+          (upper(g->>'lineCode') = ${String(lineCode).toUpperCase()} AND upper(COALESCE(g->>'factoryCode', 'NFL')) = ${factoryCode})
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g->'splitPlan') = 'array' THEN g->'splitPlan' ELSE '[]'::jsonb END) x
+            WHERE upper(x->>'lineCode') = ${String(lineCode).toUpperCase()} AND upper(COALESCE(x->>'factoryCode', g->>'factoryCode', 'NFL')) = ${factoryCode}))
         AND g->>'startDate' IS NOT NULL AND g->>'finishDate' IS NOT NULL`;
     return rows;
   }
