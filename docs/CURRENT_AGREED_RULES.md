@@ -432,6 +432,10 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 
 ## Dates, weeks, labels and the present status (person, 2026-12-26)
 - Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
+- **T&A filter** (their wish of 26 December 2026) on every section page beside shipment month and week. The date is the last day of that section's own step: Cutting has the cutting end, Printing the printing end, and so on; Finishing the finishing end, Shipment the ex-factory date (without one the buyer's date), Quality the final inspection, Technical the PP meeting, CAD the file handover, IE the sewing end. Knitting, yarn, dyeing and the fabric stores take the date of each line. Planning, follow-up, merchandising and Job 360 take the first step that is still open.
+  - **T&A over**: the last day has passed and the step is not finished, the same "late" as in the Execution Summary (dyeing: as "Late" on the dyeing page). **No T&A date**: open work without a date.
+  - **Slots**: day 1 to 10, 11 to 20 and the rest, written Jan-1st'27, Jan-2nd'27, Jan-3rd'27. Past slots stand below the coming ones.
+  - The Trims Store does not have it: its jobs only know their shipment date.
 - Shipment weeks are **W1, W2, W3**, with the number of the T&A report (Excel WEEKNUM of the ship date): Sunday to Saturday, 1 January is always in W1. This also holds in the Trims Store filter. The weekly production reports keep Monday to Sunday.
 - **Settings, Formats and labels**: management picks the date and week format and gives own names to table headings, status words, figures and fields, for the whole factory. The words to choose from are collected before each build (`apps/web/scripts/label-list.mjs`). Changes are in the change history.
 - **Present Status** replaces "Waits at" in the follow-up and stands in the T&A list, the job lists and on the Gantt. The old Status column (ship date passed, will miss ship date ...) is hidden there as Shipment Status, in Columns; its cards and filter stay. Nobody types it (`presentStatus` in `management.rules.ts`):

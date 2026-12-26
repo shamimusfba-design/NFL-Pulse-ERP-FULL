@@ -46,6 +46,7 @@ Requirements" document.
 - **The table comes first.** People work in the table: above it stand one row of filters and one line with at most four figures (`Figures`, in the table's own toolbar), no row of cards. Dashboards and TV boards are pages of their own.
 - A table that follows a factory report has **every column of the report, in its order**. Columns with a common heading get `band` ("Dyeing" over "Send date"); "Go to" jumps to a band, the Columns menu hides a whole one. Zero is left blank. From 30 columns on only the columns in sight are drawn. Paper holds as many columns as fit: hide others in Columns before printing; Excel holds all of them.
 - Every filter row with a shipment week also has the shipment **month** before it; a date column's own filter has a month list too.
+- After them comes **T&A** (`components/planning/TaSelect.tsx`): T&A over, No T&A date, and the ten-day slots, each with its number of jobs. A new section page gives its own T&A step.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
 - Clicking a row opens a right-side edit panel (fields top to bottom in two columns; long values full width).
