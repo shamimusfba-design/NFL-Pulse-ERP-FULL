@@ -16,3 +16,4 @@
 .bom-import{display:inline-block;margin-left:5px;padding:0 4px;border:1px solid #111;font-size:7.5px}
 .bom-draft{margin:8px 0 0;font-weight:800;letter-spacing:.2em}
 .bom-checks{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px;margin-top:12px;break-inside:avoid;font-size:9px} .bom-checks div{display:flex;gap:6px} .bom-checks i{flex:1;border-bottom:1px solid #777}
+.bom-table .nos-choice .fl-input{padding-right:24px}

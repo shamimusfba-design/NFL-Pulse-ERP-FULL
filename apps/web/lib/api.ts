@@ -5,7 +5,7 @@ export function getToken() {
   return localStorage.getItem('nfl_access_token') || '';
 }
 
-const SESSION_KEYS = ['nfl_access_token', 'nfl_refresh_token', 'nfl_user', 'nos_active_persona', 'nos-active-persona-id', 'nos-user-role', 'nos-display'];
+const SESSION_KEYS = ['nfl_access_token', 'nfl_refresh_token', 'nfl_user', 'nos_active_persona', 'nos-active-persona-id', 'nos-user-role', 'nos-display', 'nos-lists', 'nos-colours'];
 
 let refreshing: Promise<boolean> | null = null;
 /** Gets a new access token with the refresh token. Parallel callers share one request, because each refresh token works once. */

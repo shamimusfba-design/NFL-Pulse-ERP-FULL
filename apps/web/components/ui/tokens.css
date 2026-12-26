@@ -84,6 +84,10 @@ html[data-theme="dark"]{
 .flt-pop h4{margin:0;padding:8px 8px 3px;font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-3)} .flt-pop p{margin:0;padding:12px 8px;color:var(--nos-ink-3)}
 @media (max-width:760px){.flt{height:40px}.flt-q input{height:44px;font-size:16px}.flt-pop [role=option]{min-height:42px}}
 
+/* ---- Text box with the values of a list (Choice.tsx) ---- */
+.nos-choice{position:relative;display:block;min-width:0} .nos-choice>input{width:100%;padding-right:26px} .nos-choice>svg{position:absolute;top:50%;right:8px;transform:translateY(-50%);color:var(--nos-ink-3);pointer-events:none}
+.flt-pop [role=option].nos-choice-add{color:var(--nos-accent);font-weight:var(--fw-medium)} .nos-choice-add svg{vertical-align:-2px} .flt-pop [role=option]:not(:first-child).nos-choice-add{border-top:1px solid var(--nos-line);border-radius:0 0 var(--r-sm) var(--r-sm)}
+
 /* ---- Filter bar: search first, then the filters, on one line ---- */
 .qc-filter,.fb-filter,.ts-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
 .qc-filter .fl-input,.fb-filter .fl-input{flex:0 1 220px;width:auto;min-width:0;height:var(--ctl);padding:0 10px;font-size:var(--fs-sm)}

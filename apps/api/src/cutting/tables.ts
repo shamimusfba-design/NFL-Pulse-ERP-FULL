@@ -1,8 +1,9 @@
 import type { PrismaService } from '../prisma.service';
-import { DEFAULT_TABLES, tableOf } from './cutting.rules';
+import { listValues } from '../settings/lists';
+import { tableOf } from './cutting.rules';
 
-/** The cutting tables: the CUTTING_TABLE list in Masters, or the standard ones while that list is empty. */
+/** The cutting tables of Settings > Lists. A code that is there twice counts once, with the floor that was saved last. */
 export async function cuttingTables(prisma: Pick<PrismaService, 'referenceValue'>) {
-  const rows = await prisma.referenceValue.findMany({ where: { category: 'CUTTING_TABLE', active: true }, orderBy: { value: 'asc' } });
-  return rows.length ? rows.map((r) => tableOf(r.value)) : DEFAULT_TABLES;
+  const rows = await prisma.referenceValue.findMany({ where: { category: 'CUTTING_TABLE' } });
+  return [...new Map(listValues('CUTTING_TABLE', rows).map((v) => { const t = tableOf(v); return [t.code, t] as const; })).values()];
 }

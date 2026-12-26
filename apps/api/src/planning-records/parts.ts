@@ -4,6 +4,7 @@ import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLengt
 import type { Prisma } from '@prisma/client';
 import { Actor, audit, toJson } from '../merch/merch.common';
 import type { PrismaService } from '../prisma.service';
+import { listValues } from '../settings/lists';
 import { describe, garmentOf, itemOf, ITEMS, PARTS, PartRow, partsOf, readParts, TYPES, typeOf, withMarked } from './parts.rules';
 
 class PartDto {
@@ -21,11 +22,10 @@ export class PartsDto {
 }
 
 type Db = Pick<Prisma.TransactionClient, 'referenceValue'>;
-/** The words of the drop-downs. A list in Masters (GARMENT_PART, PRINT_TYPE, EMB_TYPE) adds to them. */
+/** The words of the drop-downs, as Settings > Lists has them. */
 async function wordsOf(db: Db) {
-  const own = await db.referenceValue.findMany({ where: { category: { in: ['GARMENT_PART', 'PRINT_TYPE', 'EMB_TYPE'] }, active: true }, select: { category: true, value: true }, orderBy: { value: 'asc' } });
-  const more = (c: string, l: string[]) => [...new Set([...l, ...own.filter((r) => r.category === c).map((r) => r.value)])];
-  return { items: ITEMS, parts: more('GARMENT_PART', PARTS), types: { PRINT: more('PRINT_TYPE', TYPES.PRINT), EMB: more('EMB_TYPE', TYPES.EMB) } };
+  const own = await db.referenceValue.findMany({ where: { category: { in: ['GARMENT_PART', 'PRINT_TYPE', 'EMB_TYPE'] } }, select: { category: true, value: true, active: true } }), list = (c: string) => listValues(c, own.filter((r) => r.category === c));
+  return { items: ITEMS, parts: list('GARMENT_PART'), types: { PRINT: list('PRINT_TYPE'), EMB: list('EMB_TYPE') } };
 }
 
 /** Item, description, and the print and embroidery by part of every job. Before Planning has saved them, what the reports say is proposed. */
@@ -48,11 +48,11 @@ export async function saveParts(tx: Prisma.TransactionClient, a: Actor, styleId:
   const s = await tx.style.findUnique({ where: { id: styleId }, include: { breakdowns: { select: { color: true } } } }); if (!s) throw new NotFoundException('Job not found');
   const words = await wordsOf(tx), colours = new Set(s.breakdowns.map((b) => b.color)), meta = (s.sourceMetadata || {}) as any, before = garmentOf(meta);
   if (!words.items.includes(dto.item)) throw new BadRequestException('Choose the item');
-  const old = (r: PartDto, k: 'part' | 'type') => before?.rows.some((x) => x.kind === r.kind && x[k] === r[k]); // a word that was switched off since stays valid on its job
+  const old = (r: PartDto, k: 'part' | 'type') => before?.rows.some((x) => x.kind === r.kind && x[k] === r[k]); // a word that was switched off since stays valid on its job, and the T&A report may still propose a built-in one
   const rows: PartRow[] = [];
   for (const [i, r] of dto.rows.entries()) {
-    if (!words.parts.includes(r.part) && !old(r, 'part')) throw new BadRequestException(`Row ${i + 1}: choose the part`);
-    if (!words.types[r.kind].includes(r.type) && !old(r, 'type')) throw new BadRequestException(`Row ${i + 1}: choose the type`);
+    if (!words.parts.includes(r.part) && !PARTS.includes(r.part) && !old(r, 'part')) throw new BadRequestException(`Row ${i + 1}: choose the part`);
+    if (!words.types[r.kind].includes(r.type) && !TYPES[r.kind].includes(r.type) && !old(r, 'type')) throw new BadRequestException(`Row ${i + 1}: choose the type`);
     const strange = r.colors.find((c) => !colours.has(c)); if (strange) throw new BadRequestException(`Row ${i + 1}: the job has no colour ${strange}`);
     // Two rows that read the same are two prints on one part: both stay.
     rows.push({ kind: r.kind, part: r.part, type: r.type, clr: r.clr || null, colors: new Set(r.colors).size === colours.size ? [] : [...new Set(r.colors)], note: (r.note || '').trim() });
