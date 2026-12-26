@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addStyles, fromFile, toOrder } from './order-entry';
-import { cadLines, deliverySum, withSheet } from './po-sheet';
+import { cadLines, deliverySum, measureLines, withSheet } from './po-sheet';
 
 const base = (names: string[]) => names.map((name) => ({ name, spec: '', unit: 'pcs', perPc: '1', wastePct: '3' }));
 
@@ -28,4 +28,13 @@ test('destinations are saved with the PO; the earliest moves with a new CCD, ano
 });
 test('destinations of the same place come together in the short view', () => {
   assert.deepEqual(deliverySum([{ destination: 'A', qty: 5, ccd: '2030-05-20', boxes: 1 }, { destination: 'A', qty: 7, ccd: '2030-05-20', boxes: 2 }, { destination: 'B', qty: 1 }] as any).map((d) => [d.destination, d.qty, d.boxes, d.packs.length]), [['A', 12, 3, 2], ['B', 1, 0, 1]]);
+});
+test('the measurement chart of the sheet fills the size set of Technical', () => {
+  const rows = [{ point: 'A1 CHEST', tol: 1, spec: { S: 46, M: 49 } }, { point: 'LENGTH', spec: { S: 60, M: 61.5 } }];
+  assert.deepEqual(measureLines([{ garment: 'TOP', rows }, { garment: 'TROUSER', rows: [rows[1]] }]), [{ point: 'A1 CHEST', tol: '1', spec: { S: '46', M: '49' }, got: {} }, { point: 'LENGTH', tol: '', spec: { S: '60', M: '61.5' }, got: {} }, { point: 'LENGTH, TROUSER', tol: '', spec: { S: '60', M: '61.5' }, got: {} }]);
+  assert.deepEqual(measureLines(undefined), []);
+});
+test('a "Label/hangtag" goes by its number: a care label is not the hang tag', () => {
+  const l = withSheet(base(['Care Label', 'Hang Tag']), { trims: [{ name: 'Hang Tag', ref: 'HT1' }, { name: 'Label/hangtag', ref: 'KID-CARE-MAIN' }] });
+  assert.deepEqual(l.map((x) => [x.name, x.spec]), [['Care Label', 'KID-CARE-MAIN'], ['Hang Tag', 'HT1']]);
 });

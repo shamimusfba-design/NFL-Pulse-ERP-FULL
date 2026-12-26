@@ -1,7 +1,7 @@
 .fl-panel:has(.mj-wide){width:min(920px,100vw)}
 .mj-table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
-.mj-table th{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-2);text-align:left;padding:4px}
-.mj-table td{padding:3px 4px;color:var(--nos-ink)} .mj-table td.n,.mj-table th.n{text-align:right}
+.mj-table th{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-2);text-align:center;padding:4px}
+.mj-table td{padding:3px 4px;color:var(--nos-ink);text-align:center} .mj-table .fl-input{text-align:center} .mj-table .fl-input[type=date]{text-align:left}
 .mj-table .fl-input{width:100%;min-width:64px} .mj-table td:first-child .fl-input{min-width:130px}
 .mj-table tfoot td{border-top:1px solid var(--nos-line);font-weight:var(--fw-semibold)}
 .mj-sums{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
@@ -16,16 +16,26 @@
 .mj-pos td:first-child .fl-input{min-width:120px} .mj-pos td:nth-child(2) .fl-input{min-width:86px} .mj-pos td:nth-child(4) .fl-input{min-width:110px}
 /* Order entry */
 .oe-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px} .oe-head .spacer{flex:1} .oe-head .fl-f{flex:0 1 190px} .oe-head .fl-f:has([inputmode=numeric]){flex-basis:130px} .oe-head .fl-f:has([maxlength="6"]){flex-basis:80px}
-.oe-job{display:flex;flex-direction:column;padding:4px 12px;position:relative} .oe-job small{color:var(--nos-ink-2);font-size:var(--fs-xs)} .oe-job b{font-size:var(--fs-lg,18px);color:var(--nos-ink);font-variant-numeric:tabular-nums}
-.oe-files{margin:10px 0 0;color:var(--nos-ink-2);font-size:var(--fs-sm)}
+.oe-job{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 8px;padding:0 12px;min-height:var(--ctl)} .oe-job small{grid-column:1/-1;color:var(--nos-ink-2);font-size:var(--fs-xs)} .oe-job b{font-size:var(--fs-lg,18px);color:var(--nos-ink);font-variant-numeric:tabular-nums}
+.oe-files{float:right;max-width:min(320px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nos-ink-2);font-size:var(--fs-sm)}
 .oe-style{display:grid;grid-template-columns:minmax(140px,220px) minmax(160px,1fr) minmax(120px,200px) auto;gap:12px;align-items:end;margin-bottom:12px}
 .oe-two{display:grid;grid-template-columns:minmax(480px,5fr) minmax(0,7fr);gap:24px;align-items:start} .oe-two .fb-h{display:flex;align-items:center;gap:12px;min-height:32px}
-.oe-po{border-top:1px solid var(--nos-line);padding:8px 0} .oe-po summary{cursor:pointer;margin-bottom:6px;font-size:var(--fs-sm)}
+.oe-pick{max-width:320px;margin-bottom:8px}
 .pk-save em{font-style:normal}
 @media(max-width:1500px){.oe-two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.oe-head .fl-f{flex:1 1 45%}.oe-head .spacer{display:none}.oe-style{grid-template-columns:1fr 1fr}.oe-two{gap:12px}}
 .mj-qty{display:flex;align-items:center;gap:12px;min-height:38px} .mj-qty b{font-size:var(--fs-md);color:var(--nos-ink)}
 /* The buyer's PO sheet */
-.ps{display:grid;gap:14px;min-width:0} .ps>*{min-width:0} .ps .mj-table td{vertical-align:top} .ps .mj-table .n+:not(.n){padding-left:16px}
+.ps{display:grid;gap:14px;min-width:0} .ps>*{min-width:0}
 .ps-notes{margin-top:8px;font-size:var(--fs-sm)} .ps-notes summary{cursor:pointer;color:var(--nos-ink-2)} .ps-notes p{white-space:pre-line;margin:6px 0 0}
-.oe-sheet{border-top:1px solid var(--nos-line);margin-top:16px;padding-top:12px} .oe-sheet>summary{cursor:pointer;font-weight:var(--fw-semibold);margin-bottom:10px}
+/* The review of an order that was read from a file */
+.oe-review,.oe-part{display:grid;gap:10px;min-width:0} .oe-part>*,.oe-review>*{min-width:0} .oe-part .fb-h small{font-weight:var(--fw-regular,400);color:var(--nos-ink-2)}
+.oe-sum{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:10px 14px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.oe-sum span:has(small){display:inline-flex;align-items:baseline;gap:6px} .oe-sum small{color:var(--nos-ink-2);font-size:var(--fs-xs)} .oe-sum b{font-size:var(--fs-md);color:var(--nos-ink);font-variant-numeric:tabular-nums} .oe-sum .nos-badge{margin-left:auto}
+.oe-none{margin:0;font-size:var(--fs-sm);color:var(--nos-ink-2)} .oe-none b{color:var(--nos-mid);font-weight:var(--fw-semibold);margin-right:6px}
+.oe-tabs{display:flex;align-items:center;gap:12px} .oe-tabs .fb-tabs{overflow-x:auto;flex:0 1 auto} .oe-tabs>.nos-btn{margin-left:auto;flex:none}
+.oe-sheet table{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;color:var(--nos-ink)}
+.oe-sheet :is(th,td){padding:7px 10px;border-bottom:1px solid var(--nos-line);text-align:center;vertical-align:middle;white-space:nowrap}
+.oe-sheet.wrap td{white-space:normal;overflow-wrap:break-word;min-width:56px}
+.oe-sheet :is(thead th,tfoot td){background:var(--nos-inset)} .oe-sheet thead th{color:var(--nos-ink-2);font-weight:var(--fw-semibold)} .oe-sheet tfoot td{font-weight:var(--fw-semibold)}
+.oe-sheet tr.next td{border-top:1px solid var(--nos-line-strong)}

@@ -1,11 +1,11 @@
-import { BuyerPoParser, ImportedColor, ImportedFabric, ImportedOrderReference, ImportedStyle, ImportedTrim, OrderImportPreview, StyleSheet } from './order-import.types';
+import { BuyerPoParser, ImportedColor, ImportedFabric, ImportedMeasures, ImportedOrderReference, ImportedStyle, ImportedTrim, OrderImportPreview, StyleSheet } from './order-import.types';
 import { clean, escapeRegExp, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } from './parser-utils';
 
 interface OvsOption { colorId: string; color: string; colorCode: string }
 
 export class OvsParser implements BuyerPoParser {
   readonly family = 'OVS' as const;
-  readonly version = '2.3.0-bill-of-material';
+  readonly version = '2.4.0-measurements';
 
   canParse(text: string) {
     return /Style Code:/i.test(text) && /OVS BD/i.test(text) && /Main Supplier:/i.test(text);
@@ -81,7 +81,25 @@ export class OvsParser implements BuyerPoParser {
       const [name, place] = /^\d+ \w+$/.test(c[1]) ? [c[2] || c[1], c[3]] : [c[1], c[2]], m = name.match(/^((?=\D*\d)[A-Z0-9]{8,})\s+(.+)$/);
       return clean({ name: m?.[2] || name, ref: [m?.[1], place].filter(Boolean).join(', ') }) as ImportedTrim;
     });
-    return clean({ category: say(/Commodity:\s*(?:\d+\s+)?([^\t\n]+)/i), gender: say(/Department:\s*(?:\d+\s+)?([^\t\n]+)/i), fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined });
+    return clean({ category: say(/Commodity:\s*(?:\d+\s+)?([^\t\n]+)/i), gender: say(/Department:\s*(?:\d+\s+)?([^\t\n]+)/i), fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined, ...this.garment(text) });
+  }
+
+  /** Fit, neck, sleeve and so on, and the measurement chart of every garment of the set. */
+  private garment(text: string): Pick<StyleSheet, 'details' | 'measures'> {
+    const name = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase(), fit = normalizeSpace(text.match(/\bFit:[ \t]*([^\t\n:]+)(?=\t|\n|$)/i)?.[1] || '');
+    const said = (text.match(/^TECHNICAL INFORMATIONS[\s\S]*?^Type\tValue[^\n]*\n([\s\S]*?)^Printed By/m)?.[1] || '').split(/\r?\n/).map((l) => l.split('\t').map(normalizeSpace)).filter((c) => c[0] && c[1] && !/^(?:no|title|text)$/i.test(c[1]));
+    const details = [...(fit ? [{ name: 'Fit', value: fit }] : []), ...said.map((c) => ({ name: name(c[0]), value: c[1] }))];
+    const measures = text.split(/^GRADING\t/m).slice(1).map((part): ImportedMeasures => {
+      const lines = part.split(/^Printed By/m)[0].split(/\r?\n/).map((l) => l.split('\t').map(normalizeSpace).filter(Boolean)), at = lines.findIndex((c) => c[0] === 'POM'), sizes = at < 0 ? [] : lines[at].slice(lines[at].findIndex((c) => /^Tol/i.test(c)) + 1);
+      const rows = !sizes.length ? [] : lines.slice(at + 1).flatMap((c) => {
+        const cm = c.slice(-sizes.length).map((v) => (/^\d+(?:[.,]\d+)?$/.test(v) ? Number(v.replace(',', '.')) : NaN)), mid = c.slice(2, -sizes.length); if (c.length < sizes.length + 2 || cm.some(Number.isNaN)) return [];
+        // Between the name and the sizes: a comment, the tolerance and the X of a revised point.
+        const tol = mid.map((v) => v.match(/^(\d+(?:[.,]\d+)?)(?:\s*X)?$/)?.[1]).find(Boolean), comment = mid.find((v) => /[a-z]{2}/i.test(v));
+        return [{ point: [`${c[0]} ${c[1]}`, comment].filter(Boolean).join(', ').slice(0, 80), ...(Number(tol) ? { tol: Number(tol!.replace(',', '.')) } : {}), spec: Object.fromEntries(sizes.map((s, i) => [s, cm[i]])) }];
+      });
+      return { garment: (lines.find((c) => /^\d+ [A-Z]/.test(c[0] || ''))?.[0] || '').replace(/^\d+\s+/, ''), rows };
+    }).filter((m) => m.rows.length);
+    return { details: details.length ? details : undefined, measures: measures.length ? measures : undefined };
   }
 
   private parseTechnicalOptions(text: string): OvsOption[] {
@@ -192,6 +210,7 @@ export class OvsParser implements BuyerPoParser {
       const shipmentDate = earliest(2) || parseDateToIso(section.match(new RegExp(`Shipment Date\\s+${day}`, 'i'))?.[1]) || defaultShipmentDate;
       const marketInStoreDate = earliest(3) || parseDateToIso(section.match(new RegExp(`In Store Date\\s+${day}`, 'i'))?.[1]);
       const port = normalizeSpace(section.match(/[$€]\s+\d{3}\s+([A-Z][A-Z ]*?)\s+\d{1,2}\s/i)?.[1] || '');
+      const price = Number(section.match(/\s(\d+[.,]\d+)\s+\$\s+(?:SEA|AIR|TRUCK|ROAD|RAIL)\b/i)?.[1].replace(',', '.')) || undefined, hangs = section.match(new RegExp(`\\b(FOB|FCA|CIF|DDP|CFR)\\s+[A-Z]+\\s+${day}`));
       const marketCommercialDate = parseDateToIso(section.match(/Commercial Date\s+([0-9]{1,2}\s+[A-Za-z]{3}\s+\d{4})/i)?.[1]);
       refs.push({
         reference: this.marketReferenceName(market),
@@ -202,7 +221,7 @@ export class OvsParser implements BuyerPoParser {
         shipmentDate,
         ccd: shipmentDate,
         colors,
-        metadata: { sourceRule: 'OVS Product Brief Country/Market allocation; not a traditional PO.', sourceMarketHeading: market, inStoreDate: marketInStoreDate, commercialDate: marketCommercialDate, sheet: clean({ inStoreDate: marketInStoreDate, transport: row[0]?.[1]?.toUpperCase(), port }) },
+        metadata: { sourceRule: 'OVS Product Brief Country/Market allocation; not a traditional PO.', sourceMarketHeading: market, inStoreDate: marketInStoreDate, commercialDate: marketCommercialDate, pricePerItem: price, sheet: clean({ warehouseDate: parseDateToIso(hangs?.[2]), inStoreDate: marketInStoreDate, transport: row[0]?.[1]?.toUpperCase(), port, terms: hangs?.[1] }) },
       });
     }
 
