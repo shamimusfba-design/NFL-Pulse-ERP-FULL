@@ -68,6 +68,7 @@ function TrimsStoreScreen() {
     const tabOfAddress = (): Tab | undefined => { const wanted = new URLSearchParams(window.location.search).get('tab') ?? ''; return OLD_TABS[wanted] ?? TABS.find((t) => t.key === wanted)?.key; };
     const known = tabOfAddress();
     if (known) setTab(known);
+    if (new URLSearchParams(window.location.search).has('import')) setPanel({ kind: 'import' }); // from the Excel Import page
     const back = () => setTab((now) => { const next = tabOfAddress() ?? 'DASHBOARD'; if (next !== now) setPanel(null); return next; });
     window.addEventListener('popstate', back);
     const t = setInterval(() => setToday(localDay()), 60000); // the TV stays open past midnight
@@ -153,7 +154,7 @@ function TrimsStoreScreen() {
       {panel?.kind === 'edit' && <JobEditor key={panel.jobId ?? 'new'} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onSaved={openJob} />}
       {printing && 'goods' in printing && <BinCards goods={printing.goods} data={data} onClose={() => setPrinting(null)} />}
       {stockOf && <JobStockPrint job={stockOf} data={data} onClose={() => setPrinting(null)} />}
-      {panel?.kind === 'import' && <ImportPanel data={data} update={update} notify={toast.show} onClose={() => setPanel(null)} />}
+      {panel?.kind === 'import' && canWrite && <ImportPanel data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} />}
     </div>
   );
 }

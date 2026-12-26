@@ -357,6 +357,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Company forms (fabric order, T&A, sample order) are A4 portrait, everything else A4 landscape. The sewing line Gantt prints only the lines with work, all shown days on one page width.
 - **Department boards** use `components/tv/TvBoard.tsx`. Full screen fits every TV and Back on the remote leaves it; `?full=1` at the end of the address opens the board in full screen.
 - **Trims Store, Receive & Issue** (2026-12-26): one page. A job shows its items once, with a box for what comes in and one for what goes out; one save books what was typed, the receipt first. Only what is already in stock can be issued. The challan at the top counts for every item, an item that came with another challan gets its own number in its row. Stock is a page of its own.
+- **Merchandising checklist (BOM) import** (2026-12-26): Trims Store > Jobs > Import Excel, or the link on Excel Import, reads the merchandisers' "Accessories & Others Check List" (`lib/trims-checklist.ts`): one sheet or hundreds, any number of rows, columns found by their headings. The review shows every job and item before anything is saved.
+  - A line without quantity, colour, supplier or booking is not in that job and is left out. "As Per PO sheet" comes in as Quantity missing. Prices beside the table are not read, and receipts are entered in the store only.
+  - Job numbers and item names follow the store ("BSONL90315-7th Lot" is 90315 7th, "Price Ticket" is Price Sticker). A job on several sheets counts with its newest one.
+  - In a job that the store has, its items, stock and places stay. Missing items are added, and an item without quantity gets one. The same file again changes nothing; a newer checklist changes only items that came from a checklist.
+  - Old jobs are listed but not ticked: shipped, a month past the ship date, or unknown to the ERP with a sheet older than four months (*assumed*). The person can tick them all.
+  - The lists come in as received. Planning's approval before the store is not built.
 - **TV of a store** (2026-12-26): on a TV the login of the Trims Store and of the Finished Fabric Store opens the store's board in full screen (`lib/tv.ts`). Back on the remote closes the search or panel first, then the full screen; then the menus are there. Opening Finished Fabric Store from the menu on a TV shows the board again. The board gets new figures every two minutes.
 
 ## Follow-up, execution summary, ship date, sample steps (2026-12-25)

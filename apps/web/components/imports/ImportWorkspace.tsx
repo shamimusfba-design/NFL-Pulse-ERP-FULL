@@ -1,5 +1,6 @@
 'use client';
-import { FileSpreadsheet, Upload } from 'lucide-react';
+import { ClipboardList, FileSpreadsheet, Upload } from 'lucide-react';
+import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -35,6 +36,7 @@ function Start({ onOpen }: { onOpen: (id: string) => void }) {
         <FileSpreadsheet size={30} aria-hidden /><div><b>{busy ? 'Reading the file' : 'Drop the Excel here'}</b><small>{d.types.join(' · ')}</small></div>
         <Button variant="primary" disabled={busy} onClick={() => input.current?.click()}><Upload size={16} aria-hidden /> Choose file</Button><input ref={input} type="file" hidden accept=".xlsx,.xls,.xlsm" aria-label="Excel file" onChange={(e) => void read(e.target.files?.[0])} />
       </div>}
+      <Tools><Link className="nos-btn" href="/modules/trims?tab=JOBS&import=1"><ClipboardList size={16} aria-hidden /> Merchandising checklist (BOM)</Link></Tools>
       {problem && <Alert tone="danger">{problem}</Alert>}
       <DataGrid storageKey="imports" exportName="excel-imports" rows={d.rows} columns={columns} rowKey={(r) => r.id} onRowClick={(r) => (r.status === 'STAGED' ? onOpen(r.id) : setOpen(r))} emptyText="No imports yet" />
       {open && <BatchPanel batch={open} onClose={() => setOpen(null)} onRows={() => onOpen(open.id)} onDone={(t) => { show(t); setOpen(null); load(); }} />}
