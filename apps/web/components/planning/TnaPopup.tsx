@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { label } from '../../lib/labels';
-import { Line, paperLines, scaleOf, TA_STATE, TaRow, TaState, taState, totalDays } from '../../lib/tna-view';
+import { Line, paperLines, scaleOf, TA_STATE, TaRow, TaState, taState, totalDays, wordOf } from '../../lib/tna-view';
 import { LoadError } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import { Badge, Button, EmptyState } from '../ui';
@@ -66,15 +66,19 @@ function Gantt({ lines, today }: { lines: Line[]; today: string }) {
   );
 }
 
+/** The steps this job does not need stand together in one line, so that the table stays short. */
 function Dates({ lines, today, total }: { lines: Line[]; today: string; total: number | null }) {
-  const reasons = lines.some((l) => l.reason || l.outside);
+  const has = (l: Line) => l.start || l.end || l.actualStart || l.actualEnd || l.days !== null, shown = lines.filter(has), not = lines.filter((l) => !has(l) && l.key !== 'slack'), reasons = shown.some((l) => l.reason || l.outside), n = (v: number) => (v ? fmtNum(v) : '0');
   return <div className="tp-scroll"><table className="tp-table"><thead>
-    <tr><th rowSpan={2} className="l">{label('Activity / Work')}</th><th colSpan={3} className="g">{label('T&A')}</th><th colSpan={2} className="g">{label('Actual')}</th><th rowSpan={2} className="g">{label('Late (days)')}</th><th rowSpan={2}>{label('Done')}</th><th rowSpan={2}>{label('Status')}</th>{reasons && <th rowSpan={2}>{label('Reason')}</th>}</tr>
-    <tr><th className="g">{label('Start')}</th><th>{label('End')}</th><th>{label('Days')}</th><th className="g">{label('Start')}</th><th>{label('End')}</th></tr>
-  </thead><tbody>{lines.map((l) => {
-    const st = taState(l, today), any = l.start || l.end || l.actualStart || l.actualEnd, late = l.late;
-    return <tr key={l.key} className={`is-${st}${any || l.days ? '' : ' off'}`}><td className="l">{l.name}</td><td className="g">{date(l.start)}</td><td title={l.first ? `First plan ${fmtDate(l.first)}` : undefined}>{date(l.end)}</td><td>{l.days ?? ''}</td>
+    <tr><th rowSpan={2} className="l">{label('Activity / Work')}</th><th colSpan={3} className="g">{label('T&A')}</th><th colSpan={2} className="g">{label('Actual')}</th><th rowSpan={2} className="g">{label('Late (days)')}</th><th colSpan={4} className="g">{label('Quantity')} {fmtDay(today)}</th><th rowSpan={2} className="g">{label('Status')}</th>{reasons && <th rowSpan={2}>{label('Reason')}</th>}</tr>
+    <tr><th className="g">{label('Start')}</th><th>{label('End')}</th><th>{label('Days')}</th><th className="g">{label('Start')}</th><th>{label('End')}</th><th className="g">{label('Order')}</th><th>{label('Production')}</th><th>{label('Balance')}</th><th>%</th></tr>
+  </thead><tbody>{shown.map((l) => {
+    // Finished because a later step is finished, but never entered itself: the quantity is not known
+    const st = taState(l, today), late = l.late, q = l.qty, known = q && (q.made > 0 || !l.done), left = q ? Math.max(0, q.need - q.made) : 0;
+    return <tr key={l.key} className={`is-${st}`}><td className="l">{l.name}</td><td className="g">{date(l.start)}</td><td title={l.first ? `First plan ${fmtDate(l.first)}` : undefined}>{date(l.end)}</td><td>{l.days ?? ''}</td>
       <td className="g">{date(l.actualStart)}</td><td>{date(l.actualEnd)}</td><td className={late > 0 ? 'g bad' : late < 0 ? 'g good' : 'g'}>{late > 0 ? `+${late}` : late || ''}</td>
-      <td>{any && (l.done || l.pct !== null) ? <span className="tp-pct"><i><u style={{ width: `${l.pct ?? 0}%` }} /></i>{l.pct}%</span> : ''}</td><td>{any && <span className="st">{label(TA_STATE[st])}</span>}</td>{reasons && <td>{[l.reason, l.outside].filter(Boolean).join(', ')}</td>}</tr>;
-  })}</tbody>{total !== null && <tfoot><tr><td className="l">{label('Total Production Time')}</td><td className="g" colSpan={2} /><td>{total}</td><td className="g" colSpan={reasons ? 6 : 5} /></tr></tfoot>}</table></div>;
+      <td className="g">{q && <>{n(q.need)}{q.unit === 'kg' && <small> kg</small>}</>}</td><td>{known && n(q.made)}</td><td className={left && !l.done ? 'bad' : undefined}>{known && n(left)}</td><td>{l.pct !== null && (q || !l.done) ? `${l.pct}%` : ''}</td>
+      <td className="g">{l.key !== 'slack' && <span className="st">{label(wordOf(l))}</span>}</td>{reasons && <td>{[l.reason, l.outside].filter(Boolean).join(', ')}</td>}</tr>;
+  })}</tbody><tfoot>{total !== null && <tr><td className="l">{label('Total Production Time')}</td><td className="g" colSpan={2} /><td>{total}</td><td className="g" colSpan={reasons ? 9 : 8} /></tr>}</tfoot></table>
+    {not.length > 0 && <p className="tp-not">{label('Not in this T&A')}: {not.map((l) => l.name).join(', ')}</p>}</div>;
 }

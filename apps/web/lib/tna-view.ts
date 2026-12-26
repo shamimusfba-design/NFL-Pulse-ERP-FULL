@@ -2,7 +2,7 @@
 import { LIMIT } from './limits';
 import { daysBetween } from './planning';
 
-export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null };
+export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null; qty?: { need: number; made: number; unit: 'pcs' | 'kg' } | null; note?: string | null };
 /** Names and order of the paper. Its "Sewing, Ironing, Folding, Packing & Finishing" is followed by the sewn pieces, Cartoning by the packed ones. */
 const PAPER: [key: string, name: string][] = [
   ['yarnDyeing', 'Yarn Dyeing (Y/D)'], ['knitting', 'Knitting'], ['dyeing', 'Dyeing, Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'], ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cutting', 'Cutting'], ['printing', 'Printing'],
@@ -37,10 +37,19 @@ const elapsed = (r: Pick<TaRow, 'start' | 'end'>, today: string) => { const s = 
 export function taState(r: Pick<TaRow, 'start' | 'end' | 'actualStart' | 'done' | 'pct'>, today: string): TaState {
   if (r.done) return 'done';
   if (r.end && r.end < today) return 'late';
-  const begun = !!r.actualStart || (r.pct ?? 0) > 0, soon = !!r.end && daysBetween(today, r.end) <= LIMIT.stepDue;
+  const begun = isBegun(r), soon = !!r.end && daysBetween(today, r.end) <= LIMIT.stepDue;
   if (r.end && ((r.start && r.start < today && !begun) || (soon && r.start && r.pct !== null && r.pct < elapsed(r, today)) || (soon && !r.start))) return 'behind';
   return begun ? 'run' : 'plan';
 }
+
+/** The factory's own words for a step: finished, going on, still to come. */
+const WORD: Record<string, [string, string, string]> = {
+  yarn: ['Yarn In', 'Yarn Due', 'Yarn Due'], yarnDyeing: ['Y/D Ok', 'Y/D Run', 'Y/D Due'], knitting: ['Knitting Ok', 'Knitting Run', 'Knitting Due'], dyeing: ['Dyeing Ok', 'Dyeing Run', 'Dyeing Due'], aop: ['AOP Ok', 'AOP Run', 'AOP Due'], trims: ['Trims In House', 'Trims Due', 'Trims Due'], file: ['File Ok', 'File Due', 'File Due'],
+  testCutting: ['Size Set Ok', 'Size Set Run', 'Size Set Due'], pp: ['PPM Done', 'PPM Due', 'PPM Due'], cutting: ['Cut Ok', 'Cut Run', 'Need Cut'], printing: ['Print Ok', 'Print Run', 'Print Due'], stone: ['Stone Ok', 'Stone Run', 'Stone Due'], embroidery: ['Emb Ok', 'Emb Run', 'Emb Due'], sewing: ['Sewing Completed', 'Sewing Running', 'Sewing Due'],
+  garmentWash: ['Wash Ok', 'Wash Run', 'Wash Due'], finishing: ['Packed', 'Packing Run', 'Packing Due'], preFinal: ['Pre-final Ok', 'Pre-final Due', 'Pre-final Due'], final: ['Inspection Pass', 'Inspection Due', 'Inspection Due'], exFactory: ['Shipped', 'Part Shipped', 'Shipment Due'],
+};
+export const isBegun = (r: Pick<TaRow, 'actualStart' | 'pct'>) => !!r.actualStart || (r.pct ?? 0) > 0;
+export const wordOf = (r: Pick<TaRow, 'key' | 'actualStart' | 'pct' | 'done' | 'note'>) => (r.done ? WORD[r.key]?.[0] : r.note || WORD[r.key]?.[isBegun(r) ? 1 : 2]) || '';
 
 export type Scale = { from: string; days: number; /** place of a day, in % of the width */ at: (d: string) => number; months: { day: string; left: number; width: number }[]; ticks: string[]; today: number | null };
 const plus = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);

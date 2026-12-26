@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { paperLines, scaleOf, taState, TaRow, totalDays } from './tna-view';
+import { paperLines, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
 
 const row = (key: string, start: string | null, end: string | null, more: Partial<TaRow> = {}): TaRow => ({ key, label: key, start, end, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null, ...more });
 const T = '2026-12-26';
@@ -25,4 +25,8 @@ test('the graph holds every day, and today only while the job is open', () => {
   const s = scaleOf([row('cutting', '2026-12-01', '2026-12-05', { actualStart: '2026-11-29' })], T)!;
   assert.equal(s.from, '2026-11-27'); assert.ok(s.today! > 90 && s.today! < 100); assert.equal(s.months.length, 2); assert.ok(Math.abs(s.months.reduce((a, m) => a + m.width, 0) - 100) < 0.01);
   assert.equal(scaleOf([row('cutting', '2026-12-01', '2026-12-05', { done: true })], T)!.today, null); assert.equal(scaleOf([row('pp', null, null)], T), null);
+});
+test('the status speaks in the words of the factory', () => {
+  assert.equal(wordOf(row('file', null, T)), 'File Due'); assert.equal(wordOf(row('file', null, T, { note: 'Po Sheet Due' })), 'Po Sheet Due'); assert.equal(wordOf(row('trims', null, T, { note: 'Care label due' })), 'Care label due');
+  assert.equal(wordOf(row('trims', null, T, { done: true, note: 'Care label due' })), 'Trims In House'); assert.equal(wordOf(row('cutting', null, T, { pct: 4 })), 'Cut Run'); assert.equal(wordOf(row('exFactory', null, T, { done: true })), 'Shipped');
 });
