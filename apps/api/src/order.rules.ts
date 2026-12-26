@@ -2,7 +2,7 @@
  * Order entry rules (pure functions, no database). One order: buyer → styles → POs (number, pcs, CCD) with colour × size on the style.
  * Nothing is filled in for the user: a missing PO number, date or quantity is an error. Covered by order.rules.spec.ts.
  */
-import { BreakdownRow, checklistRequiredQty, cleanBreakdown, FabricPart, finishFabricKg } from './merch/merch.rules';
+import { BreakdownRow, cleanBreakdown, FabricPart, finishFabricKg } from './merch/merch.rules';
 import { isDay } from './production/production.rules';
 
 /** One destination of a PO, as the buyer's sheet gives it. */
@@ -95,7 +95,6 @@ export const firstCcd = (l: { ccd?: string | null }[]) => (l.map((p) => p.ccd).f
 
 /** Consumption per dozen stays the same, so the fabric and the trims of a changed quantity can be worked out. */
 export const fabricFor = (parts: FabricPart[] | undefined, qty: number, colours: { colour: string; qty: number }[] = []) => (parts?.length ? finishFabricKg(parts, qty, colours) : null);
-export const trimsFor = (l: { perPc: unknown; wastePct: unknown; unit: string }, qty: number) => checklistRequiredQty(qty, Number(l.perPc) || 0, Number(l.wastePct) || 0, l.unit);
 
 // ---------- job numbers ----------
 const LOT = /^(\d+)(st|nd|rd|th)?$/i;
