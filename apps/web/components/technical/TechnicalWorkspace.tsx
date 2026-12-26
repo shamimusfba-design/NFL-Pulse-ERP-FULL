@@ -29,7 +29,7 @@ function Workspace() {
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const all = rows || NONE, setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); }, part = useMemo(() => (need ? all.filter((r) => needs(r, need, today)) : all), [all, need, today]), shown = useMemo(() => cutTech(part, filter), [part, filter]), pool = useMemo(() => techPool(part), [part]), has = useMemo(() => { const l = cutTech(all, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [all, filter, need, today]);
   if (!rows) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
+  const selects = <><Selects ta={{ step: 'pp' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
   const done = (t: string) => { show(t); load(); }, close = () => { setOpen(null); load(); };
   return (
     <div className="fl-page">
