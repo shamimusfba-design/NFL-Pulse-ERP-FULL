@@ -1,11 +1,13 @@
 'use client';
-import TaSelect from '../planning/TaSelect';
+import TaSelect, { useTaOver } from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { byDay, bySewingLine, byTable, CuttingData, daysSince, fabricUse, Flow, group, infoOf, Job, join, Joined, Loose, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
+import { LIMIT } from '../../lib/limits';
+import { fabricDue, fabricIn, isSoon, Quick } from '../../lib/quick';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
@@ -106,6 +108,13 @@ function Workspace({ start }: { start: CuttingTab }) {
 }
 
 const Bold = ({ v, tone }: { v: number; tone: string }) => <b style={v ? { color: `var(--nos-${tone})` } : { opacity: 0.5 }}>{fmtNum(v)}</b>;
+/** What a colour with pieces left to cut waits for. */
+const toCut = (today: string): Quick<Joined<Job>>[] => [
+  { key: 'late', label: 'Late', tone: 'red', test: (r) => stateOf(r, today) === 'LATE' },
+  { key: 'soon', label: `Sewing in ${LIMIT.sewNear} days`, tone: 'amber', test: (r) => r.balance > 0 && isSoon(r.sewingStart, today, LIMIT.sewNear) },
+  { key: 'fabric', label: 'Fabric due', tone: 'amber', test: (r) => r.balance > 0 && fabricDue(r.fabricPct) },
+  { key: 'cut', label: 'Fabric in, to cut', tone: 'green', test: (r) => r.balance > 0 && fabricIn(r.fabricPct) },
+];
 /** Every open job and colour: what is left to cut, outside, ready and on the line. */
 function Jobs({ rows, today, onOpen }: { rows: Joined<Job>[]; today: string; onOpen: (id: string) => void }) {
   const columns = useMemo<GridColumn<Joined<Job>>[]>(() => [
@@ -113,14 +122,15 @@ function Jobs({ rows, today, onOpen }: { rows: Joined<Job>[]; today: string; onO
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'cut', header: 'Cut', width: 85, numeric: true, total: true, value: (r) => r.cut }, { key: 'balance', header: 'Left to cut', width: 100, numeric: true, total: true, value: (r) => r.balance, render: (r) => <Bold v={r.balance} tone="balance" /> }, { key: 'planned', header: 'Planned', width: 90, numeric: true, total: true, value: (r) => r.planned },
     { key: 'out', header: 'Print / emb', width: 100, numeric: true, total: true, value: (r) => r.atPrint + r.atEmb, render: (r) => <Bold v={r.atPrint + r.atEmb} tone="mid" /> }, { key: 'days', header: 'Days out', width: 90, numeric: true, value: (r) => daysSince(r.outSince, today) ?? '' }, { key: 'ready', header: 'Ready', width: 85, numeric: true, total: true, value: (r) => r.ready, render: (r) => <Bold v={r.ready} tone="done" /> }, { key: 'input', header: 'Input', width: 85, numeric: true, total: true, value: (r) => r.input }, { key: 'wip', header: 'On line', width: 85, numeric: true, total: true, value: (r) => r.wip },
     { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'line', header: 'Line', width: 70, value: (r) => r.lineName || '' }, { key: 'sewingStart', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.sewingStart) }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) },
-    { key: 'fabricPct', header: 'Fabric', width: 85, numeric: true, unit: '%', value: (r) => r.fabricPct, render: (r) => (r.fabricPct === null ? '—' : <span style={{ color: r.fabricPct >= 95 ? 'var(--nos-done)' : r.fabricPct ? 'var(--nos-mid)' : 'var(--nos-balance)', fontWeight: 600 }}>{r.fabricPct}%</span>) },
+    { key: 'fabricPct', header: 'Fabric', width: 85, numeric: true, unit: '%', value: (r) => r.fabricPct, render: (r) => (r.fabricPct === null ? '—' : <span style={{ color: fabricIn(r.fabricPct) ? 'var(--nos-done)' : r.fabricPct ? 'var(--nos-mid)' : 'var(--nos-balance)', fontWeight: 600 }}>{r.fabricPct}%</span>) },
     { key: 'ppMeeting', header: 'PP meeting', width: 120, value: (r) => PP[r.ppMeeting], render: (r) => <Badge tone={r.ppMeeting === 'HELD' ? 'done' : r.ppMeeting === 'DUE' ? 'balance' : 'quiet'}>{PP[r.ppMeeting]}</Badge> }, { key: 'layPlan', header: 'Lay plan', width: 95, value: (r) => (r.layPlan === 'APPROVED' ? 'Approved' : r.layPlan ? 'Draft' : '') },
     { key: 'pe', header: 'Needs', width: 110, value: pe }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
-  const add = (k: 'balance' | 'ready' | 'wip' | 'atPrint' | 'atEmb') => sum(rows, (r) => r[k]), late = rows.filter((r) => stateOf(r, today) === 'LATE');
+  const add = (k: 'balance' | 'ready' | 'wip' | 'atPrint' | 'atEmb') => sum(rows, (r) => r[k]), late = rows.filter((r) => stateOf(r, today) === 'LATE'), over = useTaOver<Joined<Job>>('cutting');
+  const [first, ...rest] = toCut(today), quick: Quick<Joined<Job>>[] = [first, ...over, ...rest, { key: 'ready', label: 'Ready for input', tone: 'green', test: (r) => r.ready > 0 }];
   return <>
     <Kpis items={[{ label: 'Left to cut', value: add('balance'), unit: 'pcs', tone: 'blue' }, { label: 'Late', value: sum(late, (r) => r.balance), unit: `pcs · ${fmtNum(new Set(late.map((r) => r.styleId)).size)} jobs`, tone: 'red' }, { label: 'At print and emb', value: add('atPrint') + add('atEmb'), unit: 'pcs', tone: 'amber' }, { label: 'Ready for input', value: add('ready'), unit: 'pcs', tone: 'green' }, { label: 'On the lines', value: add('wip'), unit: 'pcs', tone: 'blue' }]} />
-    <DataGrid storageKey="cutting-open-jobs" exportName="cutting-and-input" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No open job" />
+    <DataGrid storageKey="cutting-open-jobs" exportName="cutting-and-input" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No open job" quick={quick} />
   </>;
 }
 
@@ -139,7 +149,7 @@ function Plan({ data, lines, jobs, kind, setKind, from, setFrom, onMove, onOpen,
       <span className="spacer" />{data.can && kind === 'CUT' && <Button variant="primary" onClick={onAuto}>Auto plan</Button>}
     </Tools>
     <PlanBoard plan={{ ...data, from, lines }} kind={kind} onMove={onMove} onOpen={onOpen} />
-    <DataGrid storageKey="cutting-to-plan" exportName="to-plan" rows={open} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={data.can ? (job) => onOpen({ job }) : undefined} emptyText="Everything is planned" />
+    <DataGrid storageKey="cutting-to-plan" exportName="to-plan" rows={open} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={data.can ? (job) => onOpen({ job }) : undefined} emptyText="Everything is planned" quick={toCut(data.today)} />
   </>;
 }
 

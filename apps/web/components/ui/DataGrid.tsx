@@ -17,6 +17,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom';
 import { dateOrder, fmtDate } from '../../lib/format';
 import { label } from '../../lib/labels';
+import { Quick, quickCount, quickRows } from '../../lib/quick';
+import { QuickFilters } from './QuickFilters';
 import './datagrid.css';
 
 export type Align = 'left' | 'right' | 'center';
@@ -88,11 +90,17 @@ export type DataGridProps<T> = {
   toolbarLeft?: React.ReactNode;
   loading?: boolean;
   fold?: GridFold<T>;
+  /** one-click filters above the table: 3 to 7, the most urgent first */
+  quick?: Quick<T>[];
+  /** what the list shows while no button is picked, when `rows` also holds finished work for one of the buttons */
+  quickBase?: (row: T) => boolean;
+  /** the button that is on when the page opens */
+  quickStart?: string;
 };
 
 type ColFilter = { picked: Set<string> };
 type SortState = { key: string; dir: 'asc' | 'desc' } | null;
-type SavedView = { name: string; filters: Record<string, string[]>; sort: SortState; groupBy: string | null; hidden: string[]; density: 'compact' | 'comfortable'; order?: string[] };
+type SavedView = { name: string; filters: Record<string, string[]>; sort: SortState; groupBy: string | null; hidden: string[]; density: 'compact' | 'comfortable'; order?: string[]; quick?: string };
 
 const txt = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
 const num = (v: unknown): number => {
@@ -118,10 +126,10 @@ const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): st
 const fmtN = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function DataGrid<T>({
-  columns: given, rows, rowKey, frozenColumns = 0,
+  columns: given, rows: every, rowKey, frozenColumns = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
-  toolbarLeft, loading = false, fold,
+  toolbarLeft, loading = false, fold, quick, quickBase, quickStart = '',
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
   const columns = useMemo(() => {
@@ -130,6 +138,7 @@ export function DataGrid<T>({
     return given.map((c): GridColumn<T> & { named?: string } => { const header = label(c.header), band = c.band && label(c.band); return header === c.header && !band ? c : { ...c, header, band, named: band && times.get(c.header)! > 1 ? `${band}: ${header}` : undefined }; });
   }, [given]);
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
+  const [pick, setPick] = useState(quickStart);
   const [sort, setSort] = useState<SortState>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(columns.filter(c => c.hiddenByDefault).map(c => c.key)));
@@ -186,16 +195,18 @@ export function DataGrid<T>({
   const valueOf = useCallback((c: GridColumn<T>, r: T) => (c.value ? c.value(r) : (r as Record<string, unknown>)[c.key]), []);
 
   /* ---- filtering: a column's own options are counted on the rows the OTHER filters leave ---- */
-  const rowsExcept = useCallback((skipKey: string | null) => {
+  const cut = useCallback((list: T[], skipKey: string | null) => {
     const active = Object.entries(filters).filter(([k, f]) => k !== skipKey && f.picked.size > 0);
-    if (!active.length) return rows;
-    return rows.filter(r => active.every(([k, f]) => {
+    if (!active.length) return list;
+    return list.filter(r => active.every(([k, f]) => {
       const col = columns.find(c => c.key === k);
       return col ? f.picked.has(txt(valueOf(col, r)) || '—') : true;
     }));
-  }, [rows, filters, columns, valueOf]);
-
-  const filtered = useMemo(() => rowsExcept(null), [rowsExcept]);
+  }, [filters, columns, valueOf]);
+  const rows = useMemo(() => quickRows(every, quick, pick, quickBase), [every, quick, pick, quickBase]);
+  const rowsExcept = useCallback((skipKey: string | null) => cut(rows, skipKey), [cut, rows]);
+  const filtered = useMemo(() => cut(rows, null), [cut, rows]);
+  const quickCounts = useMemo(() => { const left = quick ? cut(every, null) : []; return new Map((quick || []).map(q => [q.key, quickCount(left, q)])); }, [cut, every, quick]);
 
   const sorted = useMemo(() => {
     if (!sort) return filtered;
@@ -283,7 +294,7 @@ export function DataGrid<T>({
     if (always || by < 0) (scrollParent(box) || window).scrollBy({ top: by });
   }, []);
   const firstRun = useRef(true);
-  useEffect(() => { if (firstRun.current) firstRun.current = false; else toFirstRow(); }, [filters, sort, groupBy, toFirstRow]);
+  useEffect(() => { if (firstRun.current) firstRun.current = false; else toFirstRow(); }, [filters, pick, sort, groupBy, toFirstRow]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest('.nos-dg-menu,.nos-dg-fbtn,.nos-dg-tool')) setOpenMenu(null); };
@@ -335,14 +346,14 @@ export function DataGrid<T>({
     const v: SavedView = {
       name,
       filters: Object.fromEntries(Object.entries(filters).filter(([, f]) => f.picked.size).map(([k, f]) => [k, [...f.picked]])),
-      sort, groupBy, hidden: [...hidden], density, order,
+      sort, groupBy, hidden: [...hidden], density, order, quick: pick || undefined,
     };
     const next = [...views.filter(x => x.name !== name), v];
     setViews(next); persist({ views: next });
   };
   const applyView = (v: SavedView) => {
     setFilters(Object.fromEntries(Object.entries(v.filters).map(([k, vals]) => [k, { picked: new Set(vals) }])));
-    setSort(v.sort); setGroupBy(v.groupBy); setHidden(new Set(v.hidden)); setDensity(v.density); if (v.order) setOrder(v.order);
+    setPick(v.quick || ''); setSort(v.sort); setGroupBy(v.groupBy); setHidden(new Set(v.hidden)); setDensity(v.density); if (v.order) setOrder(v.order);
   };
 
   const selectedRows = useMemo(() => sorted.filter(r => selected.has(rowKey(r))), [sorted, selected, rowKey]);
@@ -548,6 +559,7 @@ export function DataGrid<T>({
   ) : null;
   return (
     <div className="nos-dg" data-nos>
+      {quick && !loading && every.length > 0 && <QuickFilters items={quick} counts={quickCounts} pick={pick} onPick={setPick} />}
       {/* toolbar: what is shown, then group by, columns, row height, views, export */}
       <div className="nos-dg-bar">
         {toolbarLeft}

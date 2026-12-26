@@ -1,6 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { statusQuick } from '../../lib/quick';
 import { By, cutHr, Dept, HrData, HrDay, Paper, paperState, PointRow, Report, report, sums } from '../../lib/hr';
 import { monthName } from '../../lib/merch';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
@@ -51,13 +52,13 @@ function Workspace() {
 
 function Papers({ rows, onOpen }: { rows: Paper[]; onOpen: (p: Paper) => void }) {
   const kind = new Map(KIND);
-  return <DataGrid storageKey="hr-papers" exportName="licences" rows={rows} rowKey={(r) => r.id} frozenColumns={1} emptyText="No licences or audits" onRowClick={onOpen} columns={[
+  return <DataGrid storageKey="hr-papers" exportName="licences" rows={rows} rowKey={(r) => r.id} frozenColumns={1} emptyText="No licences or audits" quick={statusQuick<Paper>(PAPER, paperState, ['EXPIRED', 'SOON', 'APPLIED', 'VALID'])} onRowClick={onOpen} columns={[
     { key: 'name', header: 'Name', width: 230, value: (r) => r.name }, { key: 'kind', header: 'Kind', width: 100, value: (r) => kind.get(r.kind) || r.kind }, { key: 'factoryCode', header: 'Factory', width: 85, value: (r) => r.factoryCode }, { key: 'state', header: 'Status', width: 120, value: (r) => statusText(PAPER, paperState(r)), render: (r) => <Status map={PAPER} value={paperState(r)} /> }, { key: 'expiresOn', header: 'Expires', width: 95, value: (r) => r.expiresOn, render: (r) => fmtDate(r.expiresOn) }, { key: 'daysLeft', header: 'Days left', width: 95, numeric: true, value: (r) => r.daysLeft }, { key: 'points', header: 'Open points', width: 105, numeric: true, value: (r) => r.findings.filter((x) => !x.doneOn).length || null },
     { key: 'authority', header: 'Issued by', width: 180, value: (r) => r.authority }, { key: 'referenceNo', header: 'Number', width: 140, value: (r) => r.referenceNo }, { key: 'issuedOn', header: 'Issued', width: 95, value: (r) => r.issuedOn, render: (r) => fmtDate(r.issuedOn) }, { key: 'appliedOn', header: 'Applied', width: 95, value: (r) => r.appliedOn, render: (r) => fmtDate(r.appliedOn) }, { key: 'responsible', header: 'Responsible', width: 140, value: (r) => r.responsible }, { key: 'note', header: 'Note', width: 200, value: (r) => r.note },
   ]} />;
 }
 function Points({ rows, onOpen }: { rows: PointRow[]; onOpen: (p: PointRow) => void }) {
-  return <DataGrid storageKey="hr-points" exportName="audit-points" rows={rows} rowKey={(r) => r.id} frozenColumns={1} emptyText="No audit points" onRowClick={onOpen} columns={[
+  return <DataGrid storageKey="hr-points" exportName="audit-points" rows={rows} rowKey={(r) => r.id} frozenColumns={1} emptyText="No audit points" quick={statusQuick<PointRow>(POINT, stateOf, ['LATE', 'OPEN', 'DONE'])} onRowClick={onOpen} columns={[
     { key: 'department', header: 'Department', width: 140, value: (r) => r.department }, { key: 'point', header: 'Point', width: 300, value: (r) => r.point }, { key: 'state', header: 'Status', width: 95, value: (r) => statusText(POINT, stateOf(r)), render: (r) => <Status map={POINT} value={stateOf(r)} /> }, { key: 'due', header: 'Due', width: 95, value: (r) => r.dueOn, render: (r) => fmtDate(r.dueOn) }, { key: 'who', header: 'Responsible', width: 140, value: (r) => r.responsible }, { key: 'paper', header: 'Audit', width: 200, value: (r) => r.paper.name }, { key: 'factory', header: 'Factory', width: 85, value: (r) => r.paper.factoryCode }, { key: 'done', header: 'Done', width: 95, value: (r) => r.doneOn, render: (r) => fmtDate(r.doneOn) }, { key: 'note', header: 'What was done', width: 240, value: (r) => r.doneNote },
   ]} />;
 }

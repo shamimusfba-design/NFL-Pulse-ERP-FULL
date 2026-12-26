@@ -1,6 +1,8 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { LIMIT } from '../../lib/limits';
+import { isPast, isSoon, Quick, statusQuick } from '../../lib/quick';
 import { isShipped, MerchRow, trimsOf } from '../../lib/merch';
 import { LoadError, Status, statusText, Tabs, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -26,6 +28,7 @@ function Workspace() {
     { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) }, { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate) },
     { key: 'checklist', header: 'Checklist', width: 130, value: (r) => statusText(TRIMS, trimsOf(r)), render: (r) => <Status map={TRIMS} value={trimsOf(r)} /> }, { key: 'items', header: 'Items', width: 80, numeric: true, value: (r) => r.trims?.lines || null }, { key: 'imported', header: 'Import items', width: 105, numeric: true, value: (r) => r.trims?.imported || null },
   ];
+  const isToMake = (r: MerchRow) => TO_MAKE.includes(trimsOf(r)) && !isShipped(r), quick: Quick<MerchRow>[] = [{ key: 'passed', label: 'To make, CCD passed', tone: 'red', test: (r) => isToMake(r) && isPast(r.shipDate, today) }, { key: 'soon', label: `To make, CCD in ${LIMIT.nearDays} days`, tone: 'amber', test: (r) => isToMake(r) && isSoon(r.shipDate, today, LIMIT.nearDays) }, ...statusQuick<MerchRow>(TRIMS, trimsOf, ['SENT_BACK', 'NONE', 'DRAFT']).map((q) => ({ ...q, test: (r: MerchRow) => !isShipped(r) && q.test(r) }))];
   if (open) return <ChecklistForm key={open} styleId={open} jobs={rows} onClose={() => { go(null); load(); }} onSaved={(t) => { toast(t); load(); }} onError={(t) => toast(t, 'err')} />;
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   return (
@@ -33,7 +36,7 @@ function Workspace() {
       <LoadError error={error} retry={load} />
       <Tools><Tabs value={tab} onChange={setTab} items={[['open', 'To make', lists.open.length], ['import', 'With import items', lists.import.length], ['all', 'All jobs', lists.all.length]]} /></Tools>
       {f.bar}
-      <DataGrid storageKey="checklist" exportName="checklists" rows={f.shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No jobs here" onRowClick={(r) => go(r.styleId)} />
+      <DataGrid storageKey="checklist" exportName="checklists" rows={f.shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No jobs here" onRowClick={(r) => go(r.styleId)} quick={quick} />
     </div>
   );
 }

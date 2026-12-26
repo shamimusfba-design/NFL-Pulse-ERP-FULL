@@ -5,6 +5,8 @@ import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { cutExec, ExecBy, execChoices, ExecData, ExecFilter, execMonths, ExecRow, leftOf, monthText, NO_EXEC, pace, SectionId, SECTIONS, slotText, summaries, summary, Summary, TaState, taState } from '../../lib/execution';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { LIMIT } from '../../lib/limits';
+import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { Chart, BLUE, GREEN, RED } from '../reports/charts';
@@ -70,5 +72,6 @@ function Lines({ section, rows, floor, unit, on, today, onOpen }: { section: Sec
     { key: 'due', header: 'T&A end', width: 95, value: (r) => fmtDate(r.due), render: (r) => <Red on={taState(r, today) === 'LATE'}>{fmtDate(r.due)}</Red> }, { key: 'doneOn', header: 'Completed', width: 100, value: (r) => fmtDate(r.doneOn) }, kg('order', `Order ${unit}`, (r) => r.order), kg('day', on === today ? 'Today' : fmtDate(on), (r) => r.day, 95), kg('made', `Made ${unit}`, (r) => r.made), kg('left', `Balance ${unit}`, leftOf, 120),
     ...(floor ? [{ key: 'plant', header: 'Factory', width: 85, value: (r: ExecRow) => r.plant || '' }] : []), { key: 'factory', header: floor ? 'Floor' : 'Factory', width: 120, value: (r) => r.factory || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ];
-  return <DataGrid key={String(floor)} storageKey={`execution-lines-${floor ? 'floor' : 'fabric'}`} exportName={`${section}-execution`} rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={onOpen} emptyText="Nothing in this period" />;
+  const status = (...keys: TaState[]) => statusQuick<ExecRow>(STATE, (r) => taState(r, today), keys), quick: Quick<ExecRow>[] = [...status('LATE'), { key: 'soon', label: `T&A ends in ${LIMIT.stepDue} days`, tone: 'amber', test: (r) => !r.done && isSoon(r.due, today, LIMIT.stepDue) }, ...status('OPEN', 'LATE_DONE', 'PASS')];
+  return <DataGrid key={String(floor)} storageKey={`execution-lines-${floor ? 'floor' : 'fabric'}`} exportName={`${section}-execution`} rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={onOpen} emptyText="Nothing in this period" quick={quick} />;
 }
