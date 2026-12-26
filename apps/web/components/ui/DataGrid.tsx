@@ -19,6 +19,7 @@ import { dateOrder, fmtDate } from '../../lib/format';
 import { label } from '../../lib/labels';
 import { Quick, quickCount, quickRows } from '../../lib/quick';
 import { QuickFilters } from './QuickFilters';
+import { FilterSlot } from './FilterRow';
 import './datagrid.css';
 
 export type Align = 'left' | 'right' | 'center';
@@ -92,6 +93,8 @@ export type DataGridProps<T> = {
   fold?: GridFold<T>;
   /** one-click filters above the table: 3 to 7, the most urgent first */
   quick?: Quick<T>[];
+  /** The figures of the list, above the buttons and the filters */
+  top?: React.ReactNode;
   /** what the list shows while no button is picked, when `rows` also holds finished work for one of the buttons */
   quickBase?: (row: T) => boolean;
   /** the button that is on when the page opens */
@@ -129,7 +132,7 @@ export function DataGrid<T>({
   columns: given, rows: every, rowKey, frozenColumns = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
-  toolbarLeft, loading = false, fold, quick, quickBase, quickStart = '',
+  toolbarLeft, loading = false, fold, top, quick, quickBase, quickStart = '',
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
   const columns = useMemo(() => {
@@ -559,7 +562,9 @@ export function DataGrid<T>({
   ) : null;
   return (
     <div className="nos-dg" data-nos>
+      {top}
       {quick && !loading && every.length > 0 && <QuickFilters items={quick} counts={quickCounts} pick={pick} onPick={setPick} />}
+      <FilterSlot />
       {/* toolbar: what is shown, then group by, columns, row height, views, export */}
       <div className="nos-dg-bar">
         {toolbarLeft}

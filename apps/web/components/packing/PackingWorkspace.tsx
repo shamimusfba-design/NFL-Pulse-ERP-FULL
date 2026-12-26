@@ -18,7 +18,7 @@ import { EntryRow, modeText, PROCESS, SHIP_MODE, Process, StyleHit, todayDhaka }
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import PackingBoard from './PackingBoard';
 import PackSheet, { AUDIT, EMPTY_SHEET, Sheet } from './PackSheet';
 import '../quality/quality.css';
@@ -79,11 +79,11 @@ function Workspace({ desk }: { desk: Desk }) {
         <span className="spacer" />
         <Tabs<Tab> value={tab} onChange={setTab} items={def.tabs.filter(([id]) => id !== 'sheet' || can)} />
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style, colour or PO" placeholder="Job, style, colour or PO" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !cut ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <PackingBoard desk={desk} data={data} cut={cut} weekPos={weekPos} period={from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} onJob={openJob} />}

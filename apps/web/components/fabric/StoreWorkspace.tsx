@@ -9,7 +9,7 @@ import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
 import { startFilter } from '../../lib/quality';
 import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
@@ -36,7 +36,7 @@ const buyer = text('b', 'Buyer', 110, (r) => buyerName(r.b));
 const SHARED: GridColumn<Row>[] = [text('shelf', 'Shelf', 130), date('ship', 'Shipment'), text('mr', 'Merchandiser', 125)];
 /** Filters above the tabs: they change the figures, the charts and every list. */
 function Filters({ rows, filter, setFilter }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void }) {
-  return <div className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</div>;
+  return <FilterRow className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</FilterRow>;
 }
 type SharedOpen = { kind: 'count' } | { kind: 'shelf'; key: string } | { kind: 'layout' } | { kind: 'empty'; rows: Row[] };
 function SharedPanels({ open, kind, places, rows, shown, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; shown: Row[]; left?: LeftOver[] }) {

@@ -17,7 +17,7 @@ import { DESKS, EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../prod
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import CuttingBoard from './CuttingBoard';
 import JobPanel from './JobPanel';
 import { AutoPanel, colour, Kind, pe, PlanBoard, PlanPanel, PlanTarget, PP, shift } from './PlanBoard';
@@ -84,11 +84,11 @@ function Workspace({ start }: { start: CuttingTab }) {
         <span className="spacer" />
         <Tabs<CuttingTab> value={tab} onChange={setTab} items={[['board', 'Board'], ['jobs', 'Jobs'], ['plan', 'Plan'], ['entries', 'Entries'], ['report', 'Report']]} />
       </Tools>
-      <div className="qc-filter">
+      <FilterRow above={tab === 'plan'}>
         <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && tab !== 'plan' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {(isFiltered(filter) || table !== null) && <Button size="sm" variant="quiet" onClick={() => { setFilter(NO_FILTER); setTable(null); }}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !cut ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <CuttingBoard data={data} info={info} {...cut.board} period={periodText} filter={filter} setFilter={setFilter} table={table} setTable={setTable} filters={filters} onJob={openJob} />}

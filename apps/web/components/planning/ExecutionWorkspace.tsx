@@ -11,7 +11,7 @@ import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, T
 import { todayDhaka } from '../production/floor';
 import { Chart, BLUE, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, FilterRow } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 
@@ -42,14 +42,14 @@ function Workspace() {
   return (
     <div className="fl-page">
       <Tools><Tabs<SectionId> value={section} onChange={(s) => { setSection(s); setF({ ...NO_EXEC, period: f.period === 'all' ? 'all' : 'now' }); }} items={SECTIONS} /></Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={f.q ? 'is-on' : ''} value={f.q} onText={set('q')} />
         <PickList aria-label="T&A month" value={f.period} onText={(period) => setF({ ...f, period, slot: '' })} options={[['now', 'This month and open'], ...months.map((m) => [m, monthText(m)] as [string, string]), ['all', 'All months']]} />
         {floor && <FactorySelect value={f.plant} onPick={(plant) => setF({ ...f, plant, factory: '' })} />}{pick('slot', 'Slot', 'All slots')}{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{pick('factory', factory, floor ? 'All floors' : 'All factories')}
         <FilterSelect aria-label="Status" value={f.state} onChange={(e) => set('state')(e.target.value)}><option value="">All status</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect>
         <Text type="date" aria-label="Day" max={today} value={on} onText={(v) => v && setOn(v)} />
         {changed && <Button size="sm" variant="quiet" onClick={() => setF(NO_EXEC)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!all ? !error && <SkeletonTable rows={8} /> : <>
         <Kpis items={[{ label: 'Order', value: total.order, unit: `${unit} · ${fmtNum(total.jobs)} ${floor ? 'jobs' : 'lines'}`, tone: 'blue' }, { label: 'Achieved', value: pctText(total.achieved), unit: `${round(total.made)} ${unit} made`, tone: 'green' }, { label: 'Balance', value: total.left, unit: `${unit} · ${fmtNum(total.open)} open`, tone: 'amber' }, { label: 'T&A passed', value: pctText(total.passPct), unit: `${fmtNum(total.late)} failed`, tone: total.passPct === null || total.passPct >= 90 ? 'green' : total.passPct >= 70 ? 'amber' : 'red' }, { label: `Needed a day to ${fmtDay(p.end)}`, value: round(p.need), unit: `${unit} · ${p.days} days left`, tone: 'blue' }, { label: 'Made a day', value: round(p.now), unit: `${unit}, last 7 days`, tone: p.now >= p.need ? 'green' : 'red' }]} />

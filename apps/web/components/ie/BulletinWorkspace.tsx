@@ -13,7 +13,7 @@ import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilt
 import { Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import BulletinEditor, { LibraryDoc } from './BulletinEditor';
 import { useFilters } from './Registers';
 import '../quality/quality.css';
@@ -56,11 +56,11 @@ function Workspace() {
     <div className="fl-page">
       <Tools>{ie && <><Button variant="primary" onClick={() => go({ fresh: true })}>+ Bulletin</Button><Button onClick={() => setExcel(true)}>Excel</Button></>}<span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={[['open', 'To release', rows ? count('MISSING') + count('DRAFT') : 0], ['released', 'Released'], ['all', 'All'], ['library', 'Library', library.length]]} /></Tools>
       {tab === 'library' ? <Library rows={library} canWrite={ie} onOpen={(r) => { const own = !r.variant && rows?.find((x) => x.jobNo === r.jobNo && x.styleNo === r.styleNo); go(own ? { job: own.styleId } : { doc: r.id }); }} onDone={done} /> : <>
-        <div className="qc-filter">
+        <FilterRow>
           <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />
           <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step="sewing" pool={all} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('line', 'Line', 'All lines')}
           {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-        </div>
+        </FilterRow>
         <LoadError error={error} retry={load} />
         {!rows ? !error && <SkeletonTable rows={8} /> : <>
           <Kpis items={[{ label: 'No SMV', value: count('MISSING'), unit: 'jobs', tone: 'red' }, { label: 'SMV not confirmed', value: count('DRAFT'), unit: 'jobs', tone: 'amber' }, { label: 'Sewing within 14 days, not released', value: urgent, unit: 'jobs', tone: urgent ? 'red' : 'green' }, { label: 'Released', value: count('RELEASED'), unit: 'jobs', tone: 'green' }]} />

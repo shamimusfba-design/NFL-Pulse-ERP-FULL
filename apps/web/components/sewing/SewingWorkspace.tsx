@@ -19,7 +19,7 @@ import { EntryRow, PROCESS, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import HourGrid from './HourGrid';
 import JobPanel from './JobPanel';
 import SewingBoard from './SewingBoard';
@@ -91,11 +91,11 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['board', 'Board'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
         <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target="_blank">TV screen</Link>
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <>{!hourly && <Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} />}<Text type="date" aria-label={hourly ? 'Day' : 'To'} value={dates.to} min={hourly ? undefined : dates.from} max={todayDhaka()} onText={(v) => v && setDates({ from: v < dates.from ? v : dates.from, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !rows ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && board}

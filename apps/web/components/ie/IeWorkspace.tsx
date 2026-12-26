@@ -14,7 +14,7 @@ import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, T
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import FloorBoard from './FloorBoard';
 import { ChangePanel, CopyPanel, DayPanel, ExcelPanel, RowPanel, SettingsPanel, StopPanel } from './FloorPanels';
 import '../quality/quality.css';
@@ -79,11 +79,11 @@ function Workspace({ start }: { start: FloorTab }) {
         <Tabs<FloorTab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['plan', 'Day plan'], ['days', 'Report'], ['stops', 'Stoppages'], ['changes', 'Changeovers', todo.filter((t) => t.kind === 'CHANGE').length]]} />
         {can('IE', 'MANAGEMENT') && data && <Button variant="quiet" onClick={() => setPanel({ kind: 'settings' })}>Settings</Button>}
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka(31)} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'lines' && <FloorBoard rows={onBoard} stops={boardStops} plans={data.plans} todo={todo} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onLine={openLine} onTodo={openTodo} />}

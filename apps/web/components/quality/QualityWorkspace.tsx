@@ -14,7 +14,7 @@ import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from 
 import type { LineOption } from '../production/EntryPanel';
 import { StyleHit, todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import LineBoard from './LineBoard';
 import { ActionPanel, CheckPanel, CheckView, SettingsPanel, SheetPanel } from './Panels';
 import './quality.css';
@@ -79,11 +79,11 @@ function Workspace() {
         <Tabs<Tab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['checks', 'Checks'], ['audits', 'Final audit', toAudit], ['follow', 'Follow-up', openFollow]]} />
         {data && can('QUALITY', 'MANAGEMENT') && <Button variant="quiet" onClick={() => setPanel({ kind: 'settings' })}>Settings</Button>}
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error || (data?.more ? 'Only the newest 20,000 checks are shown. Choose a shorter period.' : '')} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'lines' && <LineBoard rows={onBoard} follow={shownFollow} limits={data.limits} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onFollow={(item) => setPanel({ kind: 'action', item })} onJob={(id) => { const r = live.find((x) => x.styleId === id); if (r) { setFilter({ ...filter, q: `${r.jobNo} ${r.styleNo}` }); setTab('checks'); } }} />}

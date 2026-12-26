@@ -5,7 +5,7 @@ import { Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMa
 import { todayDhaka } from '../production/floor';
 import { FACTORIES } from '../../lib/quality';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import '../quality/quality.css';
 import './ie.css';
 
@@ -17,7 +17,7 @@ const useMasters = (lines: LineRow[] = []) => { const real = lines.filter((l) =>
 export function useFilters<T>(rows: T[], keys: [string, string, (r: T) => string | null | undefined][], text: (r: T) => string) {
   const [f, setF] = useState<Record<string, string>>({}), [q, setQ] = useState(''), words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const pass = (r: T, skip?: string) => keys.every(([k, , get]) => k === skip || !f[k] || get(r) === f[k]) && words.every((w) => text(r).toLowerCase().includes(w)), on = q || Object.values(f).some(Boolean);
-  const bar = <div className="qc-filter"><Text aria-label="Search" placeholder="Search" className={q ? 'is-on' : ''} value={q} onText={setQ} />{keys.map(([k, label, get]) => k === 'factory' ? <FactorySelect key={k} value={f[k] || ''} onPick={(v) => setF({ ...f, [k]: v, floor: '', line: '' })} /> : <FilterSelect key={k} aria-label={label} value={f[k] || ''} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">{label}: all</option>{sorted([...rows.filter((r) => pass(r, k)).map(get), f[k]]).map((v) => <option key={v}>{v}</option>)}</FilterSelect>)}{on && <Button size="sm" variant="quiet" onClick={() => { setF({}); setQ(''); }}>Clear</Button>}</div>;
+  const bar = <FilterRow><Text aria-label="Search" placeholder="Search" className={q ? 'is-on' : ''} value={q} onText={setQ} />{keys.map(([k, label, get]) => k === 'factory' ? <FactorySelect key={k} value={f[k] || ''} onPick={(v) => setF({ ...f, [k]: v, floor: '', line: '' })} /> : <FilterSelect key={k} aria-label={label} value={f[k] || ''} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">{label}: all</option>{sorted([...rows.filter((r) => pass(r, k)).map(get), f[k]]).map((v) => <option key={v}>{v}</option>)}</FilterSelect>)}{on && <Button size="sm" variant="quiet" onClick={() => { setF({}); setQ(''); }}>Clear</Button>}</FilterRow>;
   return { shown: rows.filter((r) => pass(r)), bar };
 }
 export const Page = ({ title, children }: { title: string; children: React.ReactNode }) => <Shell title={title}><ToastProvider>{children}</ToastProvider></Shell>;
