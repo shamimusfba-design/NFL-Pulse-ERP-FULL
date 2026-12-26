@@ -22,7 +22,7 @@ const STATUS_TEXT: Record<string, string> = { WAIT: 'Not started', READY: 'Due',
 const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
 const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
-const DEPARTMENTS = ['CAD', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
+const DEPARTMENTS = ['CAD', 'Technical', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
 type Detail = { /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;

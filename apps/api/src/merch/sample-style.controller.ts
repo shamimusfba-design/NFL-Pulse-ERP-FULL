@@ -19,7 +19,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FILE_KIND = ['TECH_PACK', 'ARTWORK', 'MEASUREMENT', 'BUYER_COMMENTS', 'SIZE_SET', 'PATTERN', 'MARKER', 'OTHER'];
 const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xlsx', '.xls', '.docx', '.doc', '.ai', '.eps', '.zip', '.dxf', '.plt', '.mrk'];
 const docRoot = join(process.cwd(), 'uploads', 'docs');
-const MAKERS = ['SAMPLE', ...MERCH_ROLES], FILERS = [...MAKERS, 'CAD', 'PLANNING'];
+const MAKERS = ['SAMPLE', ...MERCH_ROLES], FILERS = [...MAKERS, 'TECHNICAL', 'CAD', 'PLANNING'];
 
 class StyleDto {
   @IsString() buyerId!: string;

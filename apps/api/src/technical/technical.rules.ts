@@ -57,7 +57,7 @@ export function sizeSetOpen(x: SizeSet): string | null {
 
 /** The departments of the file handover and the PP meeting, with the role that works there. */
 export const DEPARTMENT: Record<string, { role: string }> = {
-  CAD: { role: 'CAD' }, Sample: { role: 'SAMPLE' }, 'Trims store': { role: 'TRIMS_STORE' }, Cutting: { role: 'CUTTING' }, Print: { role: 'PRINTING' }, Embroidery: { role: 'EMBROIDERY' },
+  CAD: { role: 'CAD' }, Technical: { role: 'TECHNICAL' }, Sample: { role: 'SAMPLE' }, 'Trims store': { role: 'TRIMS_STORE' }, Cutting: { role: 'CUTTING' }, Print: { role: 'PRINTING' }, Embroidery: { role: 'EMBROIDERY' },
   Sewing: { role: 'SEWING' }, Finishing: { role: 'FINISHING' }, Quality: { role: 'QUALITY' }, IE: { role: 'IE' }, Merchandising: { role: 'MERCH_BULK' }, Planning: { role: 'PLANNING' },
 };
 /** A department ticks that it has the file. Planning ticks for the others, but not for CAD: that tick is CAD's status of the job. */

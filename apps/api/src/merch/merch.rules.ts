@@ -20,7 +20,7 @@ export const STEP_ROLES: Record<Step, string[]> = {
   TNA: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'], // approval: PLANNING
   FILE_HANDOVER: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   PRE_PRODUCTION: ['PLANNING'],
-  SIZE_SET: ['SAMPLE'], // ASSUMPTION: technical / size-set team uses the SAMPLE role until a TECHNICAL role exists
+  SIZE_SET: ['TECHNICAL'], // after the order is confirmed; the sample room works before it
   PP_MEETING: ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
 };
 /** Steps only the job's own merchandiser (or the merchandising head) saves. */
@@ -32,7 +32,7 @@ export const MERCH_EDIT_ROLES = ['MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 /** Task owner role created when a step becomes READY. */
 export const STEP_TASK_ROLE: Partial<Record<Step, string>> = {
   CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'MERCH_BULK', THREAD: 'IE', FABRIC_SHEET: 'MERCH_BULK', TNA: 'MERCH_BULK', FILE_HANDOVER: 'MERCH_BULK',
-  PRE_PRODUCTION: 'PLANNING', SIZE_SET: 'SAMPLE', PP_MEETING: 'MERCH_BULK',
+  PRE_PRODUCTION: 'PLANNING', SIZE_SET: 'TECHNICAL', PP_MEETING: 'MERCH_BULK',
 };
 export const STEP_TASK_TITLE: Partial<Record<Step, string>> = {
   CAD: 'Fabric consumption', IE: 'IE bulletin', PP_SAMPLE: 'PP sample', THREAD: 'Thread consumption', FABRIC_SHEET: 'Fabric order sheet',

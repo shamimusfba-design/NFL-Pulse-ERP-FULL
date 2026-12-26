@@ -35,6 +35,7 @@ Password for all development users: `ChangeMe123!`
 - Central Planning: `planning@nflbd.com`
 - IE: `ie@nflbd.com`
 - CAD: `cad@nflbd.com`
+- Technical: `technical@nflbd.com`
 - Quality: `quality@nflbd.com`
 - Bulk Merchandising: `merch@nflbd.com`
 

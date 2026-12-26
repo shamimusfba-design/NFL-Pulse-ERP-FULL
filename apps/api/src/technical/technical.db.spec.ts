@@ -23,7 +23,7 @@ const open = (title: string) => db.task.count({ where: { entityId: s.id, status:
 before(async () => {
   if (!RUN) return;
   db = new PrismaClient();
-  for (const [k, role] of [['merch', 'MERCH_BULK'], ['tech', 'SAMPLE'], ['plan', 'PLANNING'], ['cut', 'CUTTING'], ['cad', 'CAD']]) { const r = await db.role.findUnique({ where: { code: role } }), u = await db.user.create({ data: { email: `${k}.${tag}@tech.test`, name: k, passwordHash: 'x', roles: { create: { roleId: r.id } } } }); U[k] = { id: u.id, name: k, roles: [role] }; }
+  for (const [k, role] of [['merch', 'MERCH_BULK'], ['tech', 'TECHNICAL'], ['room', 'SAMPLE'], ['plan', 'PLANNING'], ['cut', 'CUTTING'], ['cad', 'CAD']]) { const r = await db.role.findUnique({ where: { code: role } }), u = await db.user.create({ data: { email: `${k}.${tag}@tech.test`, name: k, passwordHash: 'x', roles: { create: { roleId: r.id } } } }); U[k] = { id: u.id, name: k, roles: [role] }; }
   c = new TechnicalController(db); bulk = new BulkMerchController(db); const buyer = await db.buyer.create({ data: { code: `T${tag}`, name: `Tech ${tag}` } });
   const { order } = await new OrdersController(db).create({ buyerId: buyer.id, styles: [{ styleNo: `S${tag}`, quantity: 100, breakdowns: [{ color: 'Black', size: 'M', qty: 100 }], pos: [{ poNumber: `P${tag}`, totalQty: 100, ccd: day(60) }] }] }, as('merch')); s = order.styles[0];
   for (const k of ['CAD', 'IE', 'PP_SAMPLE', 'THREAD', 'FABRIC_SHEET', 'TNA']) await set(k, 'DONE'); await set('FILE_HANDOVER', 'DONE', { departments: ['Cutting', 'CAD'] }); await set('PRE_PRODUCTION', 'READY');
@@ -37,6 +37,7 @@ test('a department ticks its own file, Planning any', opt, async () => {
 });
 test('the size set ends when every check is right', opt, async () => {
   await rejects(c.sizeSet(s.id, { checks: all }, as('merch')), /not allowed/);
+  await rejects(c.sizeSet(s.id, { checks: { 'Test sewing': ok } }, as('room')), /not allowed/); // the sample room works before the order
   await c.sizeSet(s.id, { checks: { ...all, 'Test sewing': { result: 'PROBLEM', note: 'Neck waves' } }, note: 'Report' }, as('tech'));
   assert.deepEqual((await row()).problems.map((p: any) => p.note), ['Neck waves']); await rejects(c.sizeSet(s.id, { finish: true }, as('tech')), /Solve first/);
   await c.sizeSet(s.id, { checks: { 'Test sewing': ok }, finish: true }, as('tech')); assert.equal(await step('PP_MEETING'), 'READY'); assert.equal((await row()).found[0].fixedOn, day()); assert.equal(await open('Call PP meeting'), 1);

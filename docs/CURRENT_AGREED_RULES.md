@@ -435,7 +435,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
   - Sewing: `Sewing Running`; `Sewing Stop` when a job that has begun was sewn on neither of the factory's last two sewing days (assumed); `Sewing Completed`.
   - Inspection: `Ready for Inspection` when finishing has entered the packing (brought forward pieces do not count); `Inspection Pass` or `Inspection Fail` from the last audit in Quality; then `Shipped`.
   - **A section changes only its own status** (person, 2026-12-26; checked by the server, not only by the screen; the administrator may correct everything):
-    - File or PO sheet: the job's own merchandiser. CAD: CAD. Size set and report correction: Technical (role SAMPLE). PP meeting: the job's own merchandiser.
+    - File or PO sheet: the job's own merchandiser. CAD: CAD. Size set and report correction: Technical, which has its own login (role TECHNICAL, technical@nflbd.com); the sample room works before the order and cannot tick them (person, 2026-12-26). PP meeting: the job's own merchandiser.
     - Cut and sewing input: Cutting. Print receive: Printing. Embroidery receive: Embroidery. Sewing output: Sewing. Finishing and packing: Finishing. Inspection: Quality. Shipment: Shipment.
     - Print send and embroidery send: Cutting hands over, or Printing / Embroidery sends to an outside house; each corrects only what it entered itself.
     - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.

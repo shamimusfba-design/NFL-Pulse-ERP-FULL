@@ -2,7 +2,7 @@
  "lock": {
   "salt": "LoCxa8tgey5ZymP4Uisvfg==",
   "rounds": 600000,
-  "check": "MCgUngkBeIUvwQNVsiUePCTGZLzXjZC1IU331JDCH7M="
+  "check": "t4e3/Rp7uKRt66/RLrdUpziLOU5M4ftyqW+l6/5AVes="
  },
  "users": [
   {
@@ -323,6 +323,14 @@
    "name": "HR User",
    "roles": [
     "HR"
+   ]
+  },
+  {
+   "id": "user-technical",
+   "email": "technical@nflbd.com",
+   "name": "Technical User",
+   "roles": [
+    "TECHNICAL"
    ]
   }
  ]

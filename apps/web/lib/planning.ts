@@ -14,7 +14,7 @@ export type PlanData = { today: string; jobs: PlanRow[]; meetings: Meeting[]; ca
 /** Steps of the T&A in their order, with the department that does them. */
 export const STEPS: [key: string, name: string, dept: string][] = [
   ['yarnDyeing', 'Yarn dyeing', 'Yarn'], ['knitting', 'Knitting', 'Knitting'], ['dyeing', 'Dyeing', 'Dyeing'], ['aop', 'AOP / brush', 'Dyeing'], ['trims', 'Trims in house', 'Trims store'], ['file', 'File handover', 'Merchandising'],
-  ['testCutting', 'Size set', 'Sample'], ['pp', 'PP meeting', 'Merchandising'], ['cutting', 'Cutting', 'Cutting'], ['printing', 'Printing', 'Printing'], ['embroidery', 'Embroidery', 'Embroidery'], ['sewing', 'Sewing', 'Sewing'],
+  ['testCutting', 'Size set', 'Technical'], ['pp', 'PP meeting', 'Merchandising'], ['cutting', 'Cutting', 'Cutting'], ['printing', 'Printing', 'Printing'], ['embroidery', 'Embroidery', 'Embroidery'], ['sewing', 'Sewing', 'Sewing'],
   ['garmentWash', 'Garment wash', 'Wash'], ['finishing', 'Finishing', 'Finishing'], ['preFinal', 'Pre-final inspection', 'Quality'], ['final', 'Final inspection', 'Quality'], ['exFactory', 'Ex-factory', 'Shipment'],
 ];
 export const STEP_NAME = Object.fromEntries(STEPS.map(([k, n]) => [k, n])) as Record<string, string>;
