@@ -70,7 +70,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
         <div className="ts-inline">
           <input type="text" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What must the merchandiser correct" aria-label="Correction needed" />
           <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
-          <Button size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
+          <Button data-enter="save" size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
         </div>
       )}
       {job.storeReviewNote && waiting && <Alert tone="warn">{job.storeReviewNote}</Alert>}

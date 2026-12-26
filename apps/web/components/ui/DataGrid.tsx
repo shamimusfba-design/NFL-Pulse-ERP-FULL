@@ -442,6 +442,7 @@ export function DataGrid<T>({
         key={k}
         className={selectedRowKey === k ? 'is-selected' : ''}
         onClick={onRowClick ? () => onRowClick(r) : undefined}
+        tabIndex={onRowClick ? -1 : undefined}
         style={onRowClick ? { cursor: 'pointer' } : undefined}
       >
         {selectable && (

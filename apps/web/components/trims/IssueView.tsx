@@ -1,5 +1,5 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -9,6 +9,7 @@ import { lotsOf, movesOf, oldestFirst, type Typed } from '../../lib/trims-lots';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/PrintView';
 import { showQty } from './BinCard';
 import LotTable from './LotTable';
+import { focusFirst } from '../shell/keyboard';
 import { BackButton, Facts, InHouseBadge, Place, QcBadge, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
 
 export default function IssueView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
@@ -115,6 +116,8 @@ export function GatePassPrint({ pass, onClose }: { pass: GatePass; onClose: () =
 const numberOf = (v?: string) => Number(v || 0);
 
 function IssueForm({ job, movements, lines, update, notify, openJob, printBin, onIssued, onDeliverAll, onBack }: { job: TrimsJob; movements: Movement[]; lines: string[]; onBack: () => void; onIssued: (g: GatePass) => void; onDeliverAll?: () => Promise<void> } & Pick<ViewProps, 'update' | 'notify' | 'openJob' | 'printBin'>) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => focusFirst(sheet.current, '.is-qty'), []);
   /** What is typed for each receipt of each item. The item's own quantity is their sum. */
   const [byLot, setByLot] = useState<Record<string, Typed>>({});
   /** A quantity typed for the item that is more than its receipts hold. */
@@ -174,7 +177,7 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
         <label className="ts-field"><span>Received by</span><input type="text" value={by} onChange={(e) => setBy(e.target.value)} /></label>
         <Button onClick={() => { for (const it of stock) if (issuableQty(it) > 0) setItem(it, String(issuableQty(it))); }}>Issue all stock</Button>
       </div>
-      <div className="ts-scroll is-tall">
+      <div className="ts-scroll is-tall" ref={sheet}>
         <table className="ts-table ts-entry ts-issue" data-no-export="true">
           <thead><tr><th>Item</th><th>Unit</th><th>Delivered</th><th>Stock</th><th>Issue now</th><th>Inspection</th><th>Rack / shelf</th><th aria-label="Bin card" /></tr></thead>
           <tbody>
@@ -207,8 +210,8 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
         <span className={bad.length ? 'is-balance' : ''}>{bad.length ? 'Quantity is more than the stock' : `${count} ${count === 1 ? 'item' : 'items'} entered`}</span>
         <span className="spacer" />
         {onDeliverAll && <Button disabled={count > 0 || saving || !stock.some((it) => issuableQty(it) > 0)} title="These goods had already left: no gate pass" onClick={onDeliverAll}>Delivery all</Button>}
-        <Button disabled={!count || bad.length > 0 || saving} onClick={() => issue(false)}>Issue</Button>
-        <Button variant="primary" disabled={!count || bad.length > 0 || saving} onClick={() => issue(true)}><Printer size={15} />Issue and print</Button>
+        <Button data-enter="save" disabled={!count || bad.length > 0 || saving} onClick={() => issue(false)}>Issue</Button>
+        <Button variant="primary" data-enter="print" disabled={!count || bad.length > 0 || saving} onClick={() => issue(true)}><Printer size={15} />Issue and print</Button>
       </div>
     </Card>
   );
@@ -216,6 +219,8 @@ function IssueForm({ job, movements, lines, update, notify, openJob, printBin, o
 
 /** Goods the line did not use. Only what was issued to the job can come back. */
 function ReturnForm({ job, update, notify, openJob, onBack }: { job: TrimsJob; onBack: () => void } & Pick<ViewProps, 'update' | 'notify' | 'openJob'>) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => focusFirst(sheet.current, '.is-qty'), []);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [line, setLine] = useState(job.sewingLine);
   const [note, setNote] = useState('');
@@ -246,7 +251,7 @@ function ReturnForm({ job, update, notify, openJob, onBack }: { job: TrimsJob; o
         <label className="ts-field"><span>From line</span><input type="text" value={line} onChange={(e) => setLine(e.target.value)} /></label>
         <label className="ts-field"><span>Note</span><input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
-      <div className="ts-scroll is-tall">
+      <div className="ts-scroll is-tall" ref={sheet}>
         <table className="ts-table ts-entry" data-no-export="true">
           <thead><tr><th>Item</th><th>Unit</th><th>Delivered</th><th>Stock</th><th>Return now</th><th>Rack / shelf</th></tr></thead>
           <tbody>
@@ -264,7 +269,7 @@ function ReturnForm({ job, update, notify, openJob, onBack }: { job: TrimsJob; o
       <div className="ts-actions">
         <span className={bad ? 'is-balance' : ''}>{bad ? 'Quantity is more than was issued' : `${count} items entered`}</span>
         <span className="spacer" />
-        <Button variant="primary" disabled={!count || bad || saving} onClick={save}>Save return</Button>
+        <Button variant="primary" data-enter="save" disabled={!count || bad || saving} onClick={save}>Save return</Button>
       </div>
     </Card>
   );
@@ -295,7 +300,7 @@ function PassPanel({ pass, update, notify, onClose, onPrint, onJob }: { pass: Ga
       footer={!pass.cancelledAt && <><Button variant="quiet" onClick={() => setAsking(true)}>Cancel gate pass</Button><span className="spacer" /><Button variant="primary" onClick={onPrint}><Printer size={15} />Print</Button></>}
     >
       {asking && (
-        <div className="ts-inline">
+        <div className="ts-inline" data-enter-area>
           <input type="text" autoFocus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" aria-label="Reason for cancelling" />
           <Button size="sm" onClick={() => setAsking(false)}>Keep</Button>
           <Button size="sm" variant="danger" disabled={!reason.trim() || saving} onClick={cancel}>Cancel gate pass</Button>

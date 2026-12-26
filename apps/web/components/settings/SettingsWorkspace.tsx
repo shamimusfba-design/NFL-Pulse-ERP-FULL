@@ -107,7 +107,7 @@ function LimitCards({ saved, reload }: { saved: Saved; reload: () => void }) {
             {saved.can && own ? <Button size="sm" variant="quiet" title={`Back to ${DEFAULTS[k]}`} aria-label={`${label}: back to ${DEFAULTS[k]}`} onClick={() => setTyped({ ...typed, [k]: String(DEFAULTS[k]) })}>↺</Button> : <span />}
           </div>); })}
       </section>))}</div>
-    {changed.length > 0 && <div className="st-save" role="status">{problem || error ? <Alert tone="danger">{problem || error}</Alert> : <span>{changed.length} changed</span>}<span style={{ flex: 1 }} /><Button onClick={() => { setTyped({}); setError(''); }}>Undo</Button><Button variant="primary" disabled={busy || !!problem} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></div>}
+    {changed.length > 0 && <div className="st-save" role="status">{problem || error ? <Alert tone="danger">{problem || error}</Alert> : <span>{changed.length} changed</span>}<span style={{ flex: 1 }} /><Button onClick={() => { setTyped({}); setError(''); }}>Undo</Button><Button data-enter="save" variant="primary" disabled={busy || !!problem} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></div>}
   </>;
 }
 

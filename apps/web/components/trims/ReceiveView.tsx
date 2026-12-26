@@ -1,11 +1,12 @@
 'use client';
 import { DateInput } from '../ui/DateInput';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { applyReceive, checklistDue, personName, shortItems, type ReceiveEntry, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import type { QualityStatus } from '../../lib/trims-workbook-parser';
+import { focusFirst } from '../shell/keyboard';
 import { InHouseBadge, PlaceSelect, ShipBadge, dateCell, BackButton, jobColumn, shipText, type ViewProps } from './shared';
 
 type Draft = Record<string, { qty?: string; qc?: QualityStatus; remarks?: string; rackNo?: string; shelfNo?: string }>;
@@ -39,6 +40,8 @@ function ReceiveForm({ job, data, today, update, notify, openJob, printBin, onBa
   const [dueOnly, setDueOnly] = useState(false);
   const [all, setAll] = useState({ rackNo: '', shelfNo: '' });
   const [saving, setSaving] = useState(false);
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => focusFirst(sheet.current, '.is-qty'), []);
   const set = (id: string, patch: Draft[string]) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
   const entryOf = (it: TrimsItem): ReceiveEntry => {
@@ -84,7 +87,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, printBin, onBa
         <Button onClick={() => setDraft((d) => { const n = { ...d }; job.items.forEach((it) => { if (it.balanceQty > 0) n[it.id] = { ...n[it.id], qty: String(it.balanceQty) }; }); return n; })}>Fill balance</Button>
         <div className="ts-field"><span>Rack / shelf for all</span><PlaceSelect racks={data.racks} rackNo={all.rackNo} shelfNo={all.shelfNo} onChange={(rackNo, shelfNo) => { setAll({ rackNo, shelfNo }); if (shelfNo) setDraft((d) => ({ ...d, ...Object.fromEntries(items.map((it) => [it.id, { ...d[it.id], rackNo, shelfNo }])) })); }} /></div>
       </div>
-      <div className="ts-scroll is-tall">
+      <div className="ts-scroll is-tall" ref={sheet}>
         <table className="ts-table ts-entry" data-no-export="true">
           <thead><tr><th>Item</th><th>Unit</th><th>Required</th><th>Received</th><th>Balance</th><th>Receive now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
@@ -117,8 +120,8 @@ function ReceiveForm({ job, data, today, update, notify, openJob, printBin, onBa
         </span>
         <span className="spacer" />
         <Button disabled={!dirty || saving} onClick={() => { setDraft({}); setAll({ rackNo: '', shelfNo: '' }); }}>Clear</Button>
-        <Button disabled={blocked} onClick={() => save()}>Save receive</Button>
-        <Button variant="primary" disabled={blocked || entered === 0} onClick={() => save(true)}><Printer size={15} />Save and print bin cards</Button>
+        <Button data-enter="save" disabled={blocked} onClick={() => save()}>Save receive</Button>
+        <Button variant="primary" data-enter="print" disabled={blocked || entered === 0} onClick={() => save(true)}><Printer size={15} />Save and print bin cards</Button>
       </div>
     </Card>
   );

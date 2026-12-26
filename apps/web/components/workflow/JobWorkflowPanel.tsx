@@ -91,7 +91,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
 }
 
 type P = { d: Detail; busy: boolean; send: Send; bulk: string; desk: string; reload: () => unknown };
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="wf-sec"><h3>{title}</h3>{children}</section>;
+const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="wf-sec" data-enter-area><h3>{title}</h3>{children}</section>;
 const Num = ({ value, onChange, label, step = 'any' }: { value: string; onChange: (v: string) => void; label: string; step?: string }) => <input className="fl-input fl-num" type="number" min={0} step={step} aria-label={label} placeholder={label} value={value} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => onChange(e.target.value)} />;
 
 /** Editable rows; a new empty row appears when the last one is filled. */
@@ -107,7 +107,7 @@ function IeForm({ busy, send, bulk }: P) {
     <Section title="IE bulletin">
       <div className="wf-row"><Num label="SMV" value={f.smv} onChange={(v) => setF({ ...f, smv: v })} /><Num label="Operations" step="1" value={f.operations} onChange={(v) => setF({ ...f, operations: v })} /><Num label="Machines" step="1" value={f.machines} onChange={(v) => setF({ ...f, machines: v })} /></div>
       <div className="fl-chips"><button type="button" aria-pressed={collected} onClick={() => setCollected(!collected)}>Sample collected</button></div>
-      <Button variant="primary" disabled={busy || !(Number(f.smv) > 0)} onClick={() => send('IE bulletin saved', `${bulk}/ie`, { smv: Number(f.smv), operations: Number(f.operations) || undefined, machines: Number(f.machines) || undefined, sampleCollected: collected })}>Save IE</Button>
+      <Button data-enter="save" variant="primary" disabled={busy || !(Number(f.smv) > 0)} onClick={() => send('IE bulletin saved', `${bulk}/ie`, { smv: Number(f.smv), operations: Number(f.operations) || undefined, machines: Number(f.machines) || undefined, sampleCollected: collected })}>Save IE</Button>
     </Section>
   );
 }
@@ -116,7 +116,7 @@ function ThreadForm({ busy, send, bulk }: P) {
   return (
     <Section title="Thread consumption">
       {rows.map((r, i) => <div key={i} className="wf-row"><input className="fl-input" placeholder="Thread" aria-label="Thread" value={r.name} onChange={(e) => edit(i, 'name', e.target.value)} /><Num label="Metres / pc" value={r.metersPerPc} onChange={(v) => edit(i, 'metersPerPc', v)} /></div>)}
-      <Button variant="primary" disabled={busy || !filled.length} onClick={() => send('Thread consumption saved', `${bulk}/thread`, { lines: filled.map((r) => ({ name: r.name, metersPerPc: Number(r.metersPerPc) || 0 })) })}>Save thread</Button>
+      <Button data-enter="save" variant="primary" disabled={busy || !filled.length} onClick={() => send('Thread consumption saved', `${bulk}/thread`, { lines: filled.map((r) => ({ name: r.name, metersPerPc: Number(r.metersPerPc) || 0 })) })}>Save thread</Button>
     </Section>
   );
 }
@@ -161,7 +161,7 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
       ))}
       <div className="wf-actions">
         {isTna && !x.rows && <Button variant="primary" disabled={busy} onClick={() => send('T&A dates made', `${bulk}/tna/generate`)}>Make dates</Button>}
-        {isTna && x.rows && dirty && <Button variant="primary" disabled={busy || empty} onClick={() => send('T&A dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
+        {isTna && x.rows && dirty && <Button data-enter="save" variant="primary" disabled={busy || empty} onClick={() => send('T&A dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
         {making && x.rows && !dirty && <Button variant="primary" disabled={busy || !sheetSent || (extra && !rows.aop)} onClick={() => send('T&A sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button>}
         {!making && (!isTna || x.rows) && !dirty && !x.signedCopy && <Button variant="primary" disabled={busy} onClick={() => send('Signed copy recorded', `${desk}/signed-copy`, { doc }, 'PUT')}>Signed copy received</Button>}
         {!making && x.signedCopy && !dirty && <Button variant="primary" disabled={busy} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`)}>Approve</Button>}
@@ -230,7 +230,7 @@ function PreProductionForm({ d, busy, send, bulk }: P) {
   return (
     <Section title="Pre-production">
       <div className="fl-chips">{depts.map((x) => <button type="button" key={x} disabled={!d.preDepts.includes(x)} aria-pressed={!!done[x]} onClick={() => setDone({ ...done, [x]: !done[x] })}>{x}</button>)}</div>
-      <Button variant="primary" disabled={busy} onClick={() => send('Pre-production saved', `${bulk}/pre-production`, { done })}>Save</Button>
+      <Button data-enter="save" variant="primary" disabled={busy} onClick={() => send('Pre-production saved', `${bulk}/pre-production`, { done })}>Save</Button>
     </Section>
   );
 }

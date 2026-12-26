@@ -53,6 +53,14 @@ Requirements" document.
 - As little left-right scrolling as possible, but table text never below 12px; Job and Style columns frozen on the
   left; the horizontal scrollbar always visible at the bottom of the screen; one scrollbar style everywhere.
 
+## Keyboard
+Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
+- **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; Space opens a drop-down list. In a date, right and left go through day, month and year.
+- **Enter** presses the main button of the entry: Save, Issue, Receive. A held or second Enter does nothing. In a search it takes the first line found. Ctrl+Enter also prints, where the page has such a button.
+- In a list, the down arrow goes from the search into the rows, Enter opens the row, and closing the panel goes back to it.
+- An entry opens with the cursor in its first box (not on a phone).
+- A form with a submit button and a panel with its main button in the foot need nothing. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
+
 ## Look
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).
 - Day mode: light surfaces, dark text. Night mode: dark surfaces, light text — cards and tables turn dark too.

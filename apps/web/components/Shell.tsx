@@ -8,6 +8,7 @@ import useAddress from '../lib/useAddress';
 import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import { PageNameContext } from './PagePath';
 import { PagePrintHead } from './print/PagePrint';
+import { listenToKeys } from './shell/keyboard';
 import CommandPalette from './shell/CommandPalette';
 import PageTabs from './shell/PageTabs';
 import Sidebar from './shell/Sidebar';
@@ -66,6 +67,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     saveDisplay({ ...loadDisplay(), theme: t }).catch(() => undefined);
   };
 
+  useEffect(listenToKeys, []);
   useEffect(() => { setNarrow(readStore<number>('nos-sidebar-collapsed', 0) === 1); }, []);
   useEffect(() => { setDrawer(false); }, [pathname]);
   const toggleMenu = () => {
