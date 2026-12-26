@@ -11,7 +11,7 @@ export type JobPreset = 'ALL' | InHouseState | 'LATE' | 'DUE_7' | 'TO_ACCEPT' | 
 
 interface Props extends ViewProps {
   showJobs: (preset: JobPreset) => void;
-  showTab: (tab: 'RECEIVE' | 'ISSUE' | 'HISTORY' | 'STOCK') => void;
+  showTab: (tab: 'RECEIVE' | 'HISTORY' | 'STOCK') => void;
   setBuyer: (buyer: string) => void;
   setMerchandiser: (name: string) => void;
 }

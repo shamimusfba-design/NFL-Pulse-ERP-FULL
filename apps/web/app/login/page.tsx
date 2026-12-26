@@ -5,6 +5,7 @@ import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useSt
 import { Alert, Button } from '../../components/ui';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
+import { isTv, tvBoardOf } from '../../lib/tv';
 import { Scene, Style } from './Scene';
 import './login.css';
 
@@ -166,7 +167,7 @@ export default function LoginPage() {
 
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
     const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
-    window.location.href = userRoles.includes('BUYER') ? '/buyer' : startPage || '/';
+    window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || '/';
   }
 
   function startRipple(e: PointerEvent<HTMLButtonElement>) {

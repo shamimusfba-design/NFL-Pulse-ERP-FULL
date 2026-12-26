@@ -2,16 +2,19 @@
 import { monthOf, monthText, weekText } from '../../lib/week';
 import { DateInput } from '../ui/DateInput';
 import { displayJobNo } from '../../lib/display';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Card as BatchCard, cutLines, dyeChoices, EntryRow, flowOf, isDyed, isOpen, Line, linesOf, within } from '../../lib/dyeing';
 import { fmtDate } from '../../lib/format';
 import { isFiltered, QualityFilter, weekOf, startFilter } from '../../lib/quality';
-import DyeBoard, { noDip, readyKg } from '../dyeing/DyeBoard';
+import DyeBoard, { readyKg } from '../dyeing/DyeBoard';
 import { CapacityPanel, DyeReport, Entries, EntryDetail, ENTRY_NAME, ImportPanel } from '../dyeing/DyeLists';
+import { programColumns, Schedule } from '../dyeing/program';
+import { PageActions } from '../shell/PageTabs';
 import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
 import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
@@ -43,25 +46,30 @@ function useDyeing() {
   return { desk, s, rows, byId, machines: (desk.boot?.machines || []) as Machine[], loading: !desk.boot && !desk.error };
 }
 
-export default function DyeingWorkspace() { return <Shell title="Dyeing"><ToastProvider><Dyeing /></ToastProvider></Shell>; }
-type Tab = 'board' | 'sheet' | 'program' | 'machines' | 'wo' | 'entries' | 'report';
+export default function DyeingWorkspace() { return <Shell title="Dyeing"><ToastProvider><Suspense fallback={<SkeletonTable rows={8} />}><Dyeing /></Suspense></ToastProvider></Shell>; }
+/** The screens of this page: ?view of the address, as in lib/navigation.ts. Empty is the program. */
+const VIEWS = ['', 'entry', 'machines', 'orders', 'entries', 'report', 'board'] as const;
+type View = (typeof VIEWS)[number];
 type Open = { kind: 'entry' | 'import' | 'capacity' } | { kind: 'line'; id: string } | { kind: 'wo'; row: Row } | { kind: 'batch'; batch?: Batch; m?: string; d?: string } | { kind: 'saved'; entry: EntryRow };
-const COLUMNS: GridColumn<Line>[] = [text('buyer', 'Buyer', 105), text('job', 'Job', 95), stat('status', 'Status', STATUS, 145), text('sl', 'Lot', 75), text('colour', 'Colour', 170), text('f', 'Fabric', 150), text('gsm', 'GSM', 80), text('factory', 'Dyeing at', 115), num('required', 'Required', (r) => r.required), num('greige', 'Greige', (r) => r.greige), num('dyed', 'Dyed', (r) => r.dyed), num('offered', 'At QC', (r) => r.offered, 85), num('delivered', 'Delivered', (r) => r.delivered), num('balance', 'Balance', (r) => r.balance), ...PARTS.map((p) => num<Line>(`short_${p.id}`, `${p.name} balance`, (r) => r.short[p.id], 115)), date('tpe', 'T&A end'), { key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || null }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), text('merch', 'Merchandiser', 130), text('reason', 'Remarks', 160)];
+const PROGRAM: GridColumn<Line>[] = programColumns(stat('status', 'Status', STATUS, 145), ([{ key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || '' }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), { ...num<Line>('offered', 'At QC (kg)', (r) => r.offered, 95), render: (r) => (r.offered > 0.5 ? kg(r.offered) : '') }] as GridColumn<Line>[]));
 const WO_COLUMNS: GridColumn<Row>[] = [text('job', 'Job', 150), text('no', 'Work order', 130), date('at', 'Date'), text('fac', 'Factory', 130), text('proc', 'Process', 170, (r) => (r.proc || []).map((p: string) => PROCESSES.find(([k]) => k === p)?.[1] || p).join(', ')), { key: 'lines', header: 'Colours', width: 85, numeric: true, value: (r) => (r.rows || []).length }, num('kg', 'Quantity', (r) => N(r.kg)), stat('st', 'Status', WO, 150)];
 function Dyeing() {
-  const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), period = usePeriod(), boot = desk.boot as any, { load } = desk;
-  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), boot = desk.boot as any, { load } = desk;
+  const asked = useSearchParams().get('view') as View, view: View = VIEWS.includes(asked) ? asked : '', day = usePeriod(), span = usePeriod('month'), period = view === 'board' ? day : span, [plan, setPlan] = useState<'week' | 'list'>('week'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const close = useCallback(() => setOpen(null), []);
   const done = (t: string) => { show(t); setOpen(null); }, reload = async (t: string) => { done(t); await load(); };
   const run = async (f: () => Promise<unknown>) => { setError(''); try { await f(); } catch (e: any) { setError(e.message); } };
   const today: string = boot?.today || todayDhaka(), reportDate: string = boot?.reportDate || boot?.asOf || '', machines = useMemo(() => every.filter((m: any) => !m.off), [every]);
   const batches: BatchCard[] = useMemo(() => s.batches || [], [s]), wos: Row[] = useMemo(() => [...(s.wos || [])].reverse(), [s]), ent = useMemo(() => s.ent || {}, [s]);
-  const lines = useMemo(() => linesOf(rows, ent, boot?.jobs || {}), [rows, ent, boot]), lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]), pool = useMemo(() => dyeChoices(lines), [lines]);
+  const lines = useMemo(() => linesOf(rows, ent, boot?.jobs || {}, today), [rows, ent, boot, today]), lineById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]), pool = useMemo(() => dyeChoices(lines), [lines]);
   const cut = useMemo(() => cutLines(lines, filter), [lines, filter]), wide = useMemo(() => (filter.line ? cutLines(lines, { ...filter, line: '' }) : cut), [lines, filter, cut]), ids = useMemo(() => new Set(cut.map((l) => l.id)), [cut]), found = isFiltered(filter);
+  /** What is still to do stands first, by the end of its T&A. */
+  const table = useMemo(() => [...cut].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (isOpen(a) ? (a.tpe || '9').localeCompare(b.tpe || '9') : 0)), [cut]);
   const flow = useMemo(() => within(flowOf(cut, ent), period.from, period.to), [cut, ent, period.from, period.to]);
   const active = useMemo(() => cut.filter(isOpen), [cut]), late = active.filter((l) => l.late), waiting = active.filter((l) => l.status === 'Loading pending'), ready = active.filter((l) => readyKg(l, N(s.set?.allow) || undefined) > 0.5), orders = found ? wos.filter((w) => (w.rows || []).some((id: string) => ids.has(id))) : wos;
   const batched = useMemo(() => new Set(batches.filter((b) => b.conf && b.d <= today && !isDyed(b, ent)).flatMap((b) => b.parts.map((p) => p.i))), [batches, ent, today]);
+  const planned = useMemo(() => batches.flatMap((b) => b.parts.filter((p) => !found || ids.has(p.i))), [batches, found, ids]);
   const planner = desk.can('Dyeing Planner'), producer = desk.can('Dyeing Production', 'Dyeing Planner');
 
   const suggest = () => run(async () => {
@@ -70,30 +78,33 @@ function Dyeing() {
     show(`${made} ${made === 1 ? 'batch' : 'batches'} added${left > 0.5 ? `, ${kg(left)} kg did not fit` : ''}`);
   });
   const move = (id: string, m: string, d: string) => run(async () => { await desk.save((x) => ({ batches: x.batches.map((b: Batch) => (b.id === id ? { ...b, m, d } : b)) })); show('Batch moved'); });
-  const line = open?.kind === 'line' ? lineById.get(open.id) : null, dated = ['board', 'entries', 'report'].includes(tab);
+  const line = open?.kind === 'line' ? lineById.get(open.id) : null;
+  const dated = ['board', 'entries', 'report'].includes(view);
   const selects = <Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
+  const figures = <Figures items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid'], ['At QC', sum(cut, (r) => r.offered), 'kg', 'mid']]} />;
 
   return (
     <div className="fl-page">
-      <Tools>
+      <PageActions>
+        {view === 'machines' && desk.can('Dyeing Planner', 'Management') && <Button onClick={() => setOpen({ kind: 'capacity' })}>Capacity</Button>}
+        {view === 'machines' && planner && <><Button onClick={suggest}>Auto plan</Button><Button onClick={() => setOpen({ kind: 'batch' })}>+ Batch</Button></>}
+        {view === '' && planner && <Button onClick={() => setOpen({ kind: 'import' })}>Import</Button>}
         {desk.can('Dyeing Production', 'Greige Store', 'Dyeing Planner') && <Button variant="primary" onClick={() => setOpen({ kind: 'entry' })}>+ Entry</Button>}
-        {tab === 'machines' && planner && <><Button onClick={() => setOpen({ kind: 'batch' })}>+ Batch</Button><Button onClick={suggest}>Auto plan</Button></>}
-        {tab === 'machines' && desk.can('Dyeing Planner', 'Management') && <Button onClick={() => setOpen({ kind: 'capacity' })}>Capacity</Button>}
-        {tab === 'program' && planner && <Button onClick={() => setOpen({ kind: 'import' })}>Import</Button>}
-        <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={([['board', 'Board'], ['sheet', 'Day entry'], ['program', 'Program'], ['machines', 'Machine loading', ready.length], ['wo', 'Work orders', orders.filter((w) => w.st !== 'Approved').length], ['entries', 'Entries'], ['report', 'Report']] as [Tab, string, number?][]).filter(([id]) => id !== 'sheet' || producer)} />
-      </Tools>
+      </PageActions>
       <LoadError error={desk.error} retry={load} /><LoadError error={error} retry={() => setError('')} />
       <FilterBar filter={filter} setFilter={setFilter} hint="Job, colour, fabric or batch" after={dated && period.dates}>{dated && period.pick}{selects}</FilterBar>
       {loading ? <SkeletonTable rows={8} /> : boot && <>
-        {tab === 'board' && <DyeBoard lines={cut} pool={wide} flow={flow} machines={machines} batches={batches} ent={ent} rules={s.set || {}} today={today} reportDate={reportDate} period={period.label} filter={filter} setFilter={setFilter} filters={<>{period.pick}{selects}</>} onLine={(l) => l.status !== 'Item' && setOpen({ kind: 'line', id: l.id })} onBatch={(o) => setOpen({ kind: 'batch', ...o })} canPlan={planner} />}
-        {tab === 'sheet' && producer && <DyeSheet rows={cut} all={lines} today={today} batched={batched} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} />}
-        {['program', 'machines'].includes(tab) && <Kpis items={[{ label: 'To deliver', value: sum(active, (r) => r.balance), unit: 'kg', tone: 'blue' }, { label: 'Late against T&A', value: sum(late, (r) => r.balance), unit: 'kg', tone: 'red' }, { label: 'Ready to load', value: sum(ready, (r) => readyKg(r)), unit: 'kg', tone: 'blue' }, { label: 'Lab dip missing', value: sum(active.filter(noDip), (r) => r.required), unit: 'kg', tone: 'amber' }, { label: 'At QC', value: sum(cut, (r) => r.offered), unit: 'kg', tone: 'amber' }, { label: 'Delivered', value: sum(cut, (r) => r.delivered), unit: 'kg', tone: 'green' }]} />}
-        {tab === 'program' && <DataGrid storageKey="dyeing-program" exportName="dyeing-program" rows={cut} columns={COLUMNS} rowKey={(r) => r.id} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
-        {tab === 'machines' && <Board machines={machines} batches={batches} byId={byId} ent={ent} today={today} show={found ? ids : null} from={from} setFrom={setFrom} canPlan={planner} onOpen={(o) => setOpen({ kind: 'batch', ...o })} onMove={move} />}
-        {tab === 'wo' && <DataGrid storageKey="dyeing-wo" exportName="dyeing-work-orders" rows={orders} columns={WO_COLUMNS} rowKey={(r) => r.no} emptyText="No work orders yet" onRowClick={(row) => setOpen({ kind: 'wo', row })} />}
-        {tab === 'entries' && <Entries lines={cut} ent={ent} rev={s.rev || {}} from={period.from} to={period.to} onOpen={(entry) => setOpen({ kind: 'saved', entry })} />}
-        {tab === 'report' && <DyeReport flow={flow} />}
+        {view === '' && <DataGrid storageKey="dyeing-program-2" exportName="dyeing-program" rows={table} columns={PROGRAM} rowKey={(r) => r.id} frozenColumns={2} toolbarLeft={figures} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
+        {view === 'board' && <DyeBoard lines={cut} pool={wide} flow={flow} machines={machines} batches={batches} ent={ent} rules={s.set || {}} today={today} reportDate={reportDate} period={period.label} filter={filter} setFilter={setFilter} filters={<>{period.pick}{selects}</>} onLine={(l) => l.status !== 'Item' && setOpen({ kind: 'line', id: l.id })} onBatch={(o) => setOpen({ kind: 'batch', ...o })} canPlan={planner} />}
+        {view === 'entry' && (producer ? <DyeSheet rows={cut} all={lines} today={today} batched={batched} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} /> : <Alert tone="info">Day entry is for Dyeing Production and the Dyeing Planner</Alert>)}
+        {view === 'machines' && <>
+          <Tools><Tabs value={plan} onChange={setPlan} items={[['week', 'Week plan'], ['list', 'Schedule', planned.length]]} />{plan === 'week' && <WeekPick from={from} setFrom={setFrom} />}<span className="spacer" />{figures}</Tools>
+          {plan === 'week' ? <Board machines={machines} batches={batches} byId={byId} ent={ent} today={today} show={found ? ids : null} from={from} canPlan={planner} onOpen={(o) => setOpen({ kind: 'batch', ...o })} onMove={move} />
+            : <Schedule batches={batches} byId={lineById} ent={ent} show={found ? ids : null} onOpen={(batch) => setOpen({ kind: 'batch', batch })} />}
+        </>}
+        {view === 'orders' && <DataGrid storageKey="dyeing-wo" exportName="dyeing-work-orders" rows={orders} columns={WO_COLUMNS} rowKey={(r) => r.no} emptyText="No work orders yet" onRowClick={(row) => setOpen({ kind: 'wo', row })} />}
+        {view === 'entries' && <Entries lines={cut} ent={ent} rev={s.rev || {}} from={period.from} to={period.to} onOpen={(entry) => setOpen({ kind: 'saved', entry })} />}
+        {view === 'report' && <DyeReport flow={flow} lines={cut} from={period.from} to={period.to} />}
         {open?.kind === 'entry' && <EntryPanel desk={desk} rows={rows} today={today} onClose={close} onDone={reload} />}
         {line && <LinePanel key={line.id} desk={desk} s={s} row={line} rows={rows} onClose={close} onDone={done} />}
         {open?.kind === 'wo' && <WorkOrderPanel desk={desk} wo={open.row} byId={byId} onClose={close} onDone={done} />}
@@ -106,13 +117,15 @@ function Dyeing() {
   );
 }
 
-function Board({ machines, batches, byId, ent, today, show, from, setFrom, canPlan, onOpen, onMove }: { machines: Machine[]; batches: BatchCard[]; byId: Map<string, DyeRow>; ent: Record<string, any[]>; today: string; /** the lines that the filter has found */ show: Set<string> | null; from: string; setFrom: (d: string) => void; canPlan: boolean; onOpen: (o: { batch?: Batch; m?: string; d?: string }) => void; onMove: (id: string, m: string, d: string) => void }) {
+const dayAfter = (d: string, k: number) => new Date(Date.parse(d) + k * 864e5).toISOString().slice(0, 10);
+function WeekPick({ from, setFrom }: { from: string; setFrom: (d: string) => void }) {
+  return <><Button size="sm" aria-label="Earlier" onClick={() => setFrom(dayAfter(from, -7))}>‹</Button><DateInput className="fl-input" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /><Button size="sm" aria-label="Later" onClick={() => setFrom(dayAfter(from, 7))}>›</Button></>;
+}
+function Board({ machines, batches, byId, ent, today, show, from, canPlan, onOpen, onMove }: { machines: Machine[]; batches: BatchCard[]; byId: Map<string, DyeRow>; ent: Record<string, any[]>; today: string; /** the lines that the filter has found */ show: Set<string> | null; from: string; canPlan: boolean; onOpen: (o: { batch?: Batch; m?: string; d?: string }) => void; onMove: (id: string, m: string, d: string) => void }) {
   const [over, setOver] = useState(''); const [drag, setDrag] = useState('');
-  const shift = (k: number) => new Date(Date.parse(from) + k * 864e5).toISOString().slice(0, 10);
-  const days = Array.from({ length: 7 }, (_, i) => shift(i));
+  const days = Array.from({ length: 7 }, (_, i) => dayAfter(from, i));
   return (
     <>
-      <Tools><Button size="sm" aria-label="Earlier" onClick={() => setFrom(shift(-7))}>‹</Button><DateInput className="fl-input" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /><Button size="sm" aria-label="Later" onClick={() => setFrom(shift(7))}>›</Button></Tools>
       <div className="fb-board">
         <div className="fb-row fb-head"><div className="fb-name">Machine</div>{days.map((d) => { const l = batches.filter((b) => b.d === d); return <div className="fb-day" style={{ minHeight: 0 }} key={d}><b style={{ fontSize: 13 }}>{fmtDate(d)}</b><small style={{ color: 'var(--nos-ink-3)' }}>{kg(sum(l, (b) => b.kg))} kg</small></div>; })}</div>
         {machines.map((m) => <div className="fb-row" key={m.id}><div className="fb-name">{m.id}<small>{kg(m.cap)} kg</small></div>
@@ -229,7 +242,7 @@ function WorkOrderPanel({ desk, wo, byId, onClose, onDone }: P & { wo: Row; byId
 
 function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, onDone, onReload }: P & { s: Row; rows: DyeRow[]; byId: Map<string, DyeRow>; machines: Machine[]; batch?: BatchCard; at: { m?: string; d?: string }; today: string; onReload: (t: string) => Promise<void> }) {
   const [parts, setParts] = useState<{ i: string; kg: string }[]>(batch?.parts.map((p) => ({ i: p.i, kg: String(p.kg) })) || []);
-  const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today), [rib, setRib] = useState<Record<string, { lrib: string; sj: string }>>({});
+  const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today), [rib, setRib] = useState<Record<string, { lrib: string; sj: string }>>({}), [more, setMore] = useState({ mw: batch?.mw || '', rm: batch?.rm || '', cc: batch?.cc || '' });
   const planner = desk.can('Dyeing Planner') && !batch?.conf, maxl = N(s.set?.maxl) || 85;
   const free = (r: DyeRow) => Math.max(0, greigeToDye(r, N(s.set?.allow) || 12) - r.allocated + (batch?.parts.filter((p) => p.i === r.id).reduce((a, p) => a + p.kg, 0) || 0));
   const ready = rows.filter((r) => r.status === 'Loading pending' && r.labdip === 'Approved' && colourKnown(r) && free(r) > 0.5);
@@ -250,7 +263,7 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
     if (total > ((machine?.cap || 0) * maxl) / 100 + 0.5) throw new Error(`The safe load of ${m} is ${kg(((machine?.cap || 0) * maxl) / 100)} kg`);
     let card = '';
     await desk.save((x) => {
-      const id = batch?.id || `b${newId()}`; const b: Batch = { ...build(id) }; const out: Row = {};
+      const id = batch?.id || `b${newId()}`; const b: Batch = { ...build(id), ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) }; const out: Row = {};
       if (issue) { const seq = N(x.bcSeq) + 1; card = `BC-${d.replace(/-/g, '').slice(2)}-${String(seq).padStart(3, '0')}`; b.card = card; b.conf = true; b.ok = true; out.bcSeq = seq; }
       out.batches = batch ? x.batches.map((o: Batch) => (o.id === id ? b : o)) : [...x.batches, b]; return out;
     });
@@ -264,6 +277,9 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
         <Facts rows={[['Colour', first?.colour], ['Shade', first?.shade], ['Load', `${kg(total)} kg`], ['Machine filled', machine ? `${Math.round((total / machine.cap) * 100)}%` : ''], ['T&A end', first?.tpe && fmtDate(first.tpe)], ['Status', batch?.conf ? (dyed ? 'Dyed' : 'Card issued') : 'Planned']]} />
         <Field label="Machine"><Pick value={m} disabled={!planner} empty="Select" onText={setM} options={machines.map((x) => [x.id, `${x.id} · ${kg(x.cap)} kg`])} /></Field>
         <Field label="Date"><Text type="date" value={d} readOnly={!planner} onText={(v) => v && setD(v)} /></Field>
+        <Field label="Matching with"><Text readOnly={!planner} maxLength={80} value={more.mw} onText={(mw) => setMore({ ...more, mw })} /></Field>
+        <Field label="CC date"><Text type="date" readOnly={!planner} value={more.cc} onText={(cc) => setMore({ ...more, cc })} /></Field>
+        <Field label="Remarks" wide><Text readOnly={!planner} maxLength={200} value={more.rm} onText={(rm) => setMore({ ...more, rm })} /></Field>
         {unload && !remove && <Field label="Dyed on"><Text type="date" required max={today} value={on} onText={setOn} /></Field>}{cancel && remove && <Field label="Reason for cancelling" wide><Text required minLength={2} maxLength={200} value={reason} onText={setReason} /></Field>}
         <div className="fl-f fl-wide">Jobs (kg)<div className="fb-lines">{parts.map((p, i) => <div key={p.i}><span style={{ alignSelf: 'center', fontSize: 14, color: 'var(--nos-ink)' }}>{displayJobNo(byId.get(p.i)?.job, byId.get(p.i)?.buyer)}</span><Num aria-label="Kg" readOnly={!planner} value={p.kg} onText={(v) => setParts((x) => x.map((q, j) => (j === i ? { ...q, kg: v } : q)))} />{planner && <Button type="button" size="sm" variant="quiet" aria-label="Remove job" onClick={() => setParts((x) => x.filter((_, j) => j !== i))}>✕</Button>}</div>)}</div></div>
         {unload && !remove && mixed.map((p) => { const r = byId.get(p.i)!, x = splitOf(p.i, p.kg), body = p.kg - N(x.lrib) - N(x.sj); return <div className="fl-f fl-wide" key={p.i}>{displayJobNo(r.job, r.buyer)}: body {kg(body)} kg<div className="fb-lines dy-split"><div>{partsNeeded(r.need).filter((q) => q.id !== 'body').map((q) => <Field key={q.id} label={`${q.name} (kg)`}><Num max={p.kg} value={x[q.id as 'lrib' | 'sj']} onText={(v) => setRib({ ...rib, [p.i]: { ...x, [q.id]: v } })} /></Field>)}</div></div></div>; })}
@@ -318,10 +334,14 @@ function Checks({ kind }: { kind: Check }) {
   const field = lab ? 'labdip' : kind === 'testing-lab' ? 'test' : 'inspection';
   const todo = keys.filter((k) => (lab ? k.open && !k.dyed && !k.delivered && k.labdip !== 'Approved' : k.open && (k.dyed > 0 || k.offered > 0) && k[field] !== 'Pass'));
   const count = (v: string) => keys.filter((k) => k[field] === v).length;
-  const rft: Row[] = useMemo(() => (s.rft || []).map((x: Row, i: number) => ({ ...x, id: String(i) })).reverse(), [s]);
+  const rft: Row[] = useMemo(() => {
+    if (!lab) return [];
+    const cards = new Map<string, Row>((s.batches || []).filter((b: Row) => b.card).map((b: Row) => [b.card, b])), byId = new Map(rows.map((r) => [r.id, r]));
+    return (s.rft || []).map((x: Row, i: number) => ({ ...shadeOf(x.b, cards.get(x.b), rows, byId), ...x, id: String(i) })).reverse();
+  }, [s, rows, lab]);
   const right = rft.filter((x) => x.res === 'RFT').length;
   const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), ...(lab ? [] : [text<KeyRow>('b', 'Batch', 130)]), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
-  const rftCols: GridColumn<Row>[] = [date('d', 'Date'), text('b', 'Batch', 140), text('jc', 'Job and colour', 260), stat('res', 'Result', RESULT, 90), text('rs', 'Reason', 180), text('a', 'Action', 150), text('n', 'Findings', 220)];
+  const rftCols: GridColumn<Row>[] = [text('buyer', 'Buyer', 118), text('job', 'Job', 146, (r) => r.job || r.jc || ''), date('d', 'Date'), text('c', 'Colour', 170), text('b', 'Batch no.', 140), text('f', 'Fabric type', 160), { ...num<Row>('kg', 'Quantity (kg)', (r) => N(r.kg)), render: (r) => (N(r.kg) ? kg(r.kg) : '') }, text('nl', 'New lab / recipe', 140), text('m', 'Machine no.', 115), stat('res', 'RFT / NRFT', RESULT, 105), text('a', 'Topping / addition', 145), text('rs', 'Reason', 180), text('n', 'Findings', 220)];
   const canRft = desk.can('Dyeing Lab', 'Testing Lab');
   return (
     <div className="fl-page">
@@ -372,19 +392,24 @@ function ResultPanel({ kind, k, rec, desk, onClose, onDone }: P & { kind: Check;
     </SidePanel>
   );
 }
+/** What a batch number stands for: a batch card of the machine plan, or a number in the factory's report. */
+function shadeOf(no: string, card: Row | undefined, rows: DyeRow[], byId: Map<string, DyeRow>): Row {
+  const own = card ? (card.parts.map((p: Row) => byId.get(p.i)).filter(Boolean) as DyeRow[]) : rows.filter((r) => r.bn && String(r.bn).split(/[\s,+/&]+/).includes(no)), all = (f: (r: DyeRow) => string) => [...new Set(own.map(f).filter(Boolean))].join(', ');
+  return { buyer: all((r) => r.buyer), job: all((r) => displayJobNo(r.job, r.buyer)), c: card?.c || all((r) => r.colour), f: all((r) => r.f || ''), kg: card?.kg || Math.round(sum(own.filter((r) => String(r.bn) === no), (r) => r.dyed)), m: card?.m || '' };
+}
 function RftPanel({ s, rows, desk, onClose, onDone }: P & { s: Row; rows: DyeRow[] }) {
   const cards: Row[] = (s.batches || []).filter((b: Row) => b.conf); const byId = new Map(rows.map((r) => [r.id, r]));
-  const [f, setF] = useState({ b: '', res: 'RFT', rs: '', a: '', n: '' }); const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  const [f, setF] = useState({ b: '', res: 'RFT', nl: '', rs: '', a: '', n: '' }); const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <SidePanel title="Bulk shade check" onClose={onClose} onSave={async () => {
-      const no = f.b.trim(), c = cards.find((b) => b.card === no), r = rows.find((x) => x.bn === no);
-      if (!c && !r) throw new Error('This batch no. is not in the dyeing program');
-      const jc = c ? `${[...new Set(c.parts.map((p: Row) => { const x = byId.get(p.i); return x ? displayJobNo(x.job, x.buyer) : ''; }))].join(', ')} · ${c.c}` : `${displayJobNo(r!.job, r!.b)} · ${r!.colour}`;
-      await desk.save((x) => ({ rft: [...x.rft, { d: todayDhaka(), b: no, jc, res: f.res, rs: f.res === 'NRFT' ? f.rs : '', a: f.res === 'NRFT' ? f.a : '', n: f.n, by: 'Dyeing Lab' }] })); onDone(`Batch ${no}: ${f.res}`);
+      const no = f.b.trim(), of = shadeOf(no, cards.find((b) => b.card === no), rows, byId);
+      if (!of.job) throw new Error('This batch no. is not in the dyeing program');
+      await desk.save((x) => ({ rft: [...x.rft, { d: todayDhaka(), b: no, jc: `${of.job} · ${of.c}`, ...of, nl: f.nl, res: f.res, rs: f.res === 'NRFT' ? f.rs : '', a: f.res === 'NRFT' ? f.a : '', n: f.n, by: 'Dyeing Lab' }] })); onDone(`Batch ${no}: ${f.res}`);
     }}>
       <Field label="Batch no." wide><datalist id="dye-cards">{cards.map((b) => <option key={b.id} value={b.card}>{b.c}</option>)}</datalist><Text list="dye-cards" required value={f.b} onText={set('b')} /></Field>
       <div className="fl-f fl-wide">Result<div className="fl-chips">{[['RFT', 'Right first time'], ['NRFT', 'Not right']].map(([v, l]) => <button type="button" key={v} aria-pressed={f.res === v} onClick={() => set('res')(v)}>{l}</button>)}</div></div>
-      {f.res === 'NRFT' && <><Field label="Reason"><Pick required value={f.rs} empty="Select" onText={set('rs')} options={['Shade off', 'Uneven / patchy', 'Shade variation roll to roll', 'Crease mark', 'Spot / stain', 'Other']} /></Field><Field label="Action"><Pick value={f.a} empty="None" onText={set('a')} options={['Topping', 'Re-dye', 'Stripping', 'Accept with buyer OK']} /></Field></>}
+      <Field label="New lab / recipe"><Pick value={f.nl} empty="None" onText={set('nl')} options={['1st batch', 'New lab', 'New recipe', 'Repeat batch']} /></Field>
+      {f.res === 'NRFT' && <><Field label="Reason"><Pick required value={f.rs} empty="Select" onText={set('rs')} options={['Shade off', 'Uneven / patchy', 'Shade variation roll to roll', 'Crease mark', 'Spot / stain', 'Other']} /></Field><Field label="Topping / addition"><Pick value={f.a} empty="None" onText={set('a')} options={['Topping', 'Addition', 'Re-dye', 'Stripping', 'Accept with buyer OK']} /></Field></>}
       <Field label="Findings" wide><Text value={f.n} onText={set('n')} /></Field>
     </SidePanel>
   );

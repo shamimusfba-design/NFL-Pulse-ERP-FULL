@@ -1,5 +1,5 @@
 // Sign-in of the demo, without the database, so that signing in is quick on any device. A token only has to look right to the
-// API: it opens a database in the same browser, and any password is accepted.
+// API: it opens a database in the same browser. The password is looked at in sw.ts.
 import { sha256 } from './node-shims';
 
 export const ACCESS_SECRET = 'demo';

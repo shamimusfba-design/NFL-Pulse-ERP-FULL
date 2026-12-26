@@ -1,13 +1,14 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { api, refreshSession } from '../lib/api';
-import { sectionOf } from '../lib/navigation';
+import { pageOf, sectionOf } from '../lib/navigation';
 import useAddress from '../lib/useAddress';
 import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import { PageNameContext } from './PagePath';
 import { PagePrintHead } from './print/PagePrint';
+import { listenToKeys } from './shell/keyboard';
 import CommandPalette from './shell/CommandPalette';
 import PageTabs from './shell/PageTabs';
 import Sidebar from './shell/Sidebar';
@@ -23,9 +24,17 @@ function showTheme(t: Theme) {
   document.documentElement.classList.toggle('dark', t === 'dark');
 }
 
+/** Tells which ?view of the page is open. On its own, so that only this part waits for the address when the site is built. */
+function View({ onView }: { onView: (v: string) => void }) {
+  const view = useSearchParams().get('view') || '';
+  useLayoutEffect(() => { onView(view); }, [view, onView]);
+  return null;
+}
+
 /** The frame of every screen: side menu, header with search, the tabs of the section, and the page. */
 export default function Shell({ children, title }: { children: React.ReactNode; title: string }) {
   const pathname = usePathname() || '/';
+  const [view, setView] = useState(''), address = view ? `${pathname}?view=${encodeURIComponent(view)}` : pathname;
   const [pageName, setPageName] = useState<string | null>(null);
   const [user, setUser] = useState<{ name?: string; roles?: string[] } | null>(null);
   /** A new round draws the page again with the limits that the server just sent. */
@@ -58,6 +67,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     saveDisplay({ ...loadDisplay(), theme: t }).catch(() => undefined);
   };
 
+  useEffect(listenToKeys, []);
   useEffect(() => { setNarrow(readStore<number>('nos-sidebar-collapsed', 0) === 1); }, []);
   useEffect(() => { setDrawer(false); }, [pathname]);
   const toggleMenu = () => {
@@ -102,23 +112,24 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
 
   const section = useMemo(() => sectionOf(pathname), [pathname]), [lastPart] = useAddress(1);
   // Header: company › section, then the page name. The section is left out where it would only repeat the page name.
-  const header = useMemo((): { section: { name: string; href?: string } | null; page: string } => {
+  const header = useMemo((): { section: { name: string; full?: string; href?: string } | null; page: string } => {
     if (pathname.startsWith('/jobs/')) return { section: { name: 'Job 360', href: '/jobs' }, page: `Job ${lastPart || ''}` };
-    const page = pageName ?? section?.pages?.find((x) => x.href === pathname)?.name ?? title;
+    const page = pageName ?? pageOf(section, address)?.name ?? title;
     const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
-    return { section: section && plain(section.name) !== plain(page) ? { name: section.name } : null, page };
-  }, [pathname, section, pageName, title, lastPart]);
+    return { section: section && plain(section.name) !== plain(page) ? { name: section.short || section.name, full: section.name } : null, page };
+  }, [pathname, address, section, pageName, title, lastPart]);
 
-  useEffect(() => { rememberPage({ href: pathname, name: header.page }); }, [pathname, header.page]);
+  useEffect(() => { rememberPage({ href: address, name: header.page }); }, [address, header.page]);
 
   return (
     <div className={`shell ${narrow ? 'is-narrow' : ''} ${drawer ? 'is-drawer' : ''}`}>
+      <Suspense fallback={null}><View onView={setView} /></Suspense>
       {drawer && <div className="side-back" onClick={() => setDrawer(false)} aria-hidden="true" />}
       <Sidebar path={pathname} section={section} roles={user?.roles} tasks={tasks} narrow={narrow && !drawer} />
       <main className="main">
-        <PagePrintHead title={[header.section?.name, header.page].filter(Boolean).join(': ')} />
-        <Topbar section={header.section} page={header.page} path={pathname} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />
-        <PageTabs section={section} path={pathname} />
+        <PagePrintHead title={[header.section?.full || header.section?.name, header.page].filter(Boolean).join(': ')} />
+        <Topbar section={header.section} page={header.page} path={address} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />
+        <PageTabs section={section} path={address} />
         <div key={`${pathname} ${limitsRound}`} className="page">
           <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </div>

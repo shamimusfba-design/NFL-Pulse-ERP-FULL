@@ -1,4 +1,5 @@
 'use client';
+import { useBackLayer } from '../../lib/back-layers';
 import { buyerName } from '../../lib/buyer';
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
@@ -22,11 +23,13 @@ const PAGE = 40;
 const RACK_SIZES = [[850, 'is-tiny'], [1130, 'is-narrow'], [1260, 'is-tight']] as const;
 
 /** The store as it stands: racks and shelves, lit by the filter, with the fabric found on the right. Made for a TV and for the store PC. */
-export default function StoreLayout({ title, all, filter, setFilter, racks, left = [], cards, lists, onShelf, onLine }: {
-  title: string; all: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void; racks: Rack[]; left?: LeftOver[]; cards: (rows: Row[]) => BoardCard[]; lists: BoardList[]; onShelf: (key: string) => void; onLine: (r: Row) => void;
+export default function StoreLayout({ title, all, filter, setFilter, racks, left = [], cards, lists, staleSince, onShelf, onLine }: {
+  title: string; all: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void; racks: Rack[]; left?: LeftOver[]; cards: (rows: Row[]) => BoardCard[]; lists: BoardList[]; /** While the server does not answer: the time of the figures shown. */ staleSince?: Date | null; onShelf: (key: string) => void; onLine: (r: Row) => void;
 }) {
   const fx = useFxScope<HTMLDivElement>(), racksRef = useRef<HTMLDivElement>(null), rackSize = useWidthStep(racksRef, RACK_SIZES, '');
   const on = isFiltered(filter), rows = useMemo(() => filterRows(all, filter), [all, filter]);
+  // Back on the remote first clears the search, then leaves the full screen.
+  useBackLayer(Boolean(filter.q), () => setFilter({ ...filter, q: '' }));
   const old = useMemo(() => filterRows(left, filter), [left, filter]);
   const full = useMemo(() => byShelf(all), [all]), kept = useMemo(() => new Set(left.flatMap((r) => r.keys)), [left]), lit = useMemo(() => (on ? new Set([...byShelf(rows).keys(), ...old.flatMap((r) => r.keys)]) : null), [on, rows, old]);
   const buyers = useMemo(() => {
@@ -39,6 +42,7 @@ export default function StoreLayout({ title, all, filter, setFilter, racks, left
   const figures: BoardCard[] = [...cards(rows), ...(left.length ? [{ label: 'Left over', value: sum(old, 'kg'), tone: 'is-mid' as const }] : [])];
   return (
     <TvBoard className="fb-tv" title={title} tools={<>
+        {staleSince && <span className="tv-stale" role="alert">Server not connected. Data of {staleSince.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job, colour or shelf" aria-label="Search job, colour or shelf" />{filter.q && <button type="button" onClick={() => setFilter({ ...filter, q: '' })} aria-label="Clear search"><X size={18} /></button>}</label>
         <div className="tv-filter"><FabricFilterBar rows={all} filter={filter} setFilter={setFilter} />{on && <button type="button" onClick={() => setFilter(NO_FABRIC_FILTER)} aria-label="Clear filters"><X size={18} /></button>}</div>
       </>}>

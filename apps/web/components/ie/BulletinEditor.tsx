@@ -59,7 +59,7 @@ export default function BulletinEditor({ job, doc, library, me, canWrite, onClos
     <div className="ie-edit-bar">
       <Button type="button" variant="quiet" onClick={leave}><ArrowLeft size={16} />{back}</Button><h2>{job ? displayJobNo(job.jobNo, job.buyer) : doc ? nameOf(doc) : 'New bulletin'}</h2>
       <span className="spacer" />{ask || <>{canWrite && <Button type="button" onClick={() => setSearch(true)}>Start from</Button>}<Button type="button" disabled={!sheet.table.length} onClick={() => setPrint(true)}><Printer size={15} />Print</Button><Button type="button" disabled={!sheet.table.length} onClick={excel}>Excel</Button>
-        {canWrite && job && job.status !== 'RELEASED' && <Button type="button" disabled={busy || !f.smv || !f.split.operator} onClick={() => save(false)}>Save draft</Button>}{canWrite && <Button type="button" variant="primary" disabled={busy || !!open.length} onClick={() => save(true)}>{busy ? 'Saving…' : !job ? 'Save' : job.status === 'RELEASED' ? `Release revision ${(job.revision || 1) + 1}` : 'Release'}</Button>}</>}
+        {canWrite && job && job.status !== 'RELEASED' && <Button data-enter="save" type="button" disabled={busy || !f.smv || !f.split.operator} onClick={() => save(false)}>Save draft</Button>}{canWrite && <Button type="button" variant="primary" disabled={busy || !!open.length} onClick={() => save(true)}>{busy ? 'Saving…' : !job ? 'Save' : job.status === 'RELEASED' ? `Release revision ${(job.revision || 1) + 1}` : 'Release'}</Button>}</>}
     </div>
     {error && <Alert tone="danger">{error}</Alert>}
     {top}

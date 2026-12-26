@@ -1,6 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { focusFirst } from '../shell/keyboard';
 import { fmtDate } from '../../lib/format';
 import { label as own } from '../../lib/labels';
 import { Alert, Badge, Button, FilterSelect, useUnsaved } from '../ui';
@@ -50,7 +51,9 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { leave, watch, ask } = useUnsaved(onClose, !!onSave);
+  const { leave, watch, ask } = useUnsaved(onClose, !!onSave), body = useRef<HTMLDivElement>(null), [before] = useState(() => document.activeElement as HTMLElement | null);
+  // The cursor starts in the first box, and goes back to the row that opened the panel.
+  useEffect(() => { focusFirst(body.current); return () => before?.focus?.({ preventScroll: true }); }, [before]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!onSave || busy) return;
@@ -61,7 +64,7 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && leave()}>
       <form className="fl-panel" onSubmit={submit} {...watch} role="dialog" aria-modal="true" aria-label={title}>
         <header><h2>{title}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={leave}>✕</Button></header>
-        <div className="body">{children}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}</div>
+        <div className="body" ref={body}>{children}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}</div>
         <footer>{ask || <>{extra}<span style={{ flex: 1 }} /><Button type="button" onClick={leave}>Close</Button>{onSave && <Button type="submit" variant={tone} disabled={busy || disabled}>{busy ? 'Saving…' : saveLabel}</Button>}</>}</footer>
       </form>
     </div>
@@ -98,11 +101,15 @@ export function useDesk<L>(base: string) {
   const [boot, setBoot] = useState<{ user: { uiRoles: string[] }; asOf: string; lines: L; jobs?: Record<string, { ship?: string; mr?: string }>; sms?: Record<string, string>; machines?: any[] } | null>(null);
   const [state, setState] = useState<Slices>({});
   const [error, setError] = useState('');
+  /** The last answer as text, and when it came */
+  const last = useRef({ text: '', at: new Date() });
   const load = useCallback(async () => {
     try {
       const b = await api(`${base}/bootstrap`);
       if (!b?.state) throw new Error('The ERP server is not connected');
-      setBoot(b); setState(b.state); setError('');
+      const text = JSON.stringify(b); setError('');
+      if (text !== last.current.text) { setBoot(b); setState(b.state); } // nothing new: a TV does not draw its board again
+      last.current = { text, at: new Date() };
     } catch (e: any) { setError(e.message); }
   }, [base]);
   useEffect(() => { load(); }, [load]);
@@ -116,7 +123,7 @@ export function useDesk<L>(base: string) {
     setState(fresh);
   }, [base]);
   const s = (k: string) => latest.current[k]?.data;
-  return { boot, state, s, save, error, load, can: (...roles: string[]) => roles.some((r) => boot?.user.uiRoles.includes(r)) };
+  return { boot, state, s, save, error, load, loadedAt: last.current.at, can: (...roles: string[]) => roles.some((r) => boot?.user.uiRoles.includes(r)) };
 }
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 /** 7 → "GR-0007" */

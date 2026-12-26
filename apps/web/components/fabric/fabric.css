@@ -54,3 +54,7 @@
 .fb-tv .tv-shelves.is-few{grid-template-columns:minmax(0,1fr)}
 .fb-tv .tv-side.is-spots{flex:0 0 74px}
 .fb-tv .tv-side:not(.is-spots) .is-few .tv-shelf{font-size:clamp(12px,1vw,18px)}
+/* In full screen the board stands outside the page, so the browser's own margins come back. */
+.tv-board.fb-tv :is(h2,h3,p){margin:0}
+.tv-board.fb-tv .tv-panel h3{font-size:20px;font-weight:800}
+.fb-tv .tv-search{flex-basis:300px}

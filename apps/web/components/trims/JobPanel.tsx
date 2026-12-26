@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Pencil, Printer } from 'lucide-react';
+import { ArrowDownUp, Pencil, Printer } from 'lucide-react';
 import { Alert, Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
@@ -16,15 +16,14 @@ interface Props {
   notify: ViewProps['notify'];
   onClose: () => void;
   onEdit: () => void;
-  onReceive: () => void;
-  onIssue: () => void;
+  onGoods: () => void;
   onItem: (item: TrimsItem) => void;
   /** Prints the present stock of the job. */
   onPrint: () => void;
   onBinCards: () => void;
 }
 
-export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onReceive, onIssue, onItem, onPrint, onBinCards }: Props) {
+export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onGoods, onItem, onPrint, onBinCards }: Props) {
   const lots = useMemo(() => lotsByItem([job], data.movements), [job, data.movements]);
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
@@ -59,8 +58,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
           <Button onClick={onEdit}><Pencil size={15} />Edit</Button>
           {waiting && job.items.length > 0 && job.checklistStatus === 'PENDING_REVIEW' && <Button onClick={() => setAsking('review')}>Send back</Button>}
           {waiting && job.items.length > 0 && <Button variant="primary" onClick={() => setStatus('ACCEPTED')}>Accept checklist</Button>}
-          {!waiting && <Button onClick={onIssue}><ArrowUpFromLine size={15} />Issue</Button>}
-          {!waiting && <Button variant="primary" onClick={onReceive}><ArrowDownToLine size={15} />Receive</Button>}
+          {!waiting && <Button variant="primary" onClick={onGoods}><ArrowDownUp size={15} />Receive / issue</Button>}
           </>}
         </>
       }
@@ -70,7 +68,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
         <div className="ts-inline">
           <input type="text" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What must the merchandiser correct" aria-label="Correction needed" />
           <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
-          <Button size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
+          <Button data-enter="save" size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
         </div>
       )}
       {job.storeReviewNote && waiting && <Alert tone="warn">{job.storeReviewNote}</Alert>}

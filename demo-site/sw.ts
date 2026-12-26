@@ -4,7 +4,7 @@ import { migrate } from './migrate';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what the TV of the finished fabric store shows, without the database */ tv?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string> }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -43,14 +43,16 @@ const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.g
 const locked = async () => !!DEMO.lock && !(await keptKey());
 /** Empties the store but for the key: a new release does not ask for the password again. */
 const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
-async function unlock(request: Request) {
-  const lock = DEMO.lock; if (!lock) return json(200, { ok: true });
-  const { password } = await request.json().catch(() => ({ password: '' }));
+/** Opens the lock with the password of this login. False: unknown address or wrong password. */
+async function unlock(email: string, password: unknown): Promise<boolean> {
+  const lock = DEMO.lock!, door = Object.hasOwn(lock.doors, email) ? bytes(lock.doors[email]) : null; if (!door) return false;
   const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(lock.salt), iterations: lock.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  try { await unseal(key, bytes(lock.check)); } catch { return json(403, { message: 'Wrong password', statusCode: 403 }); }
+  const own = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array([...bytes(lock.salt), ...new TextEncoder().encode(email)]), iterations: lock.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const found = await unseal(own, door).catch(() => null); if (!found) return false;
+  const key = await crypto.subtle.importKey('raw', found, 'AES-GCM', false, ['decrypt']);
+  await tidy().catch(() => undefined); // it empties the store after a new release
   await store('readwrite', (s) => s.put({ salt: lock.salt, key }, 'key'));
-  return json(200, { ok: true });
+  return true;
 }
 async function firstData(): Promise<Blob> {
   const file = await (await asset(DEMO.sample)).blob(); if (!DEMO.lock) return file;
@@ -132,24 +134,34 @@ const running = () => (server ??= start().catch((e) => { server = tidied = null;
 const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { ...JSON_TYPE, 'cache-control': 'no-store' } });
 
 // ---------- sign-in ----------
-/** The accounts of the sample, or the list as it is after someone changed it on the accounts page. */
-async function account(email: unknown): Promise<DemoUser> {
+/** An address as it is in the list. A browser may still hold one from before 26 December 2026; the part before the @ is enough. */
+const addressOf = (email: unknown) => { const typed = String(email ?? '').trim().toLowerCase(); return typed.includes('@') ? typed.replace(/@nfl\.local$/, '@nflbd.com') : `${typed}@nflbd.com`; };
+/** The accounts of the sample, or the list as it is after someone changed it on the accounts page. With made-up data any other address is the administrator. */
+async function account(email: unknown): Promise<DemoUser | undefined> {
   const changed = await store<{ build: string; users: DemoUser[] } | undefined>('readonly', (s) => s.get('users')).catch(() => undefined);
-  const users = changed?.build === DEMO.build ? changed.users : DEMO.users, wanted = String(email ?? '').trim().toLowerCase().replace(/@nfl\.local$/, '@nflbd.com'); // a browser may still hold an address from before 26 December 2026
-  return users.find((u) => u.email === wanted) ?? users.find((u) => u.email === 'admin@nflbd.com') ?? DEMO.users[0];
+  const users = changed?.build === DEMO.build ? changed.users : DEMO.users, found = users.find((u) => u.email === addressOf(email));
+  return found || DEMO.lock ? found : users.find((u) => u.email === 'admin@nflbd.com') ?? DEMO.users[0];
 }
 const saveAccounts = async (db: any) => {
   const { rows } = await db.query(`select u.id, u.email, u.name, coalesce(array_agg(r.code) filter (where r.code is not null), '{}') roles
     from "User" u left join "UserRole" x on x."userId" = u.id left join "Role" r on r.id = x."roleId" where u.active group by u.id`);
   await store('readwrite', (s) => s.put({ build: DEMO.build, users: rows }, 'users'));
 };
-/** The demo holds nothing to protect: any password opens it. A department's address gives that department's rights, any other address the administrator's. */
+/**
+ * A department's address gives that department's rights. The sample holds nothing to protect, so any password opens it. The factory's own
+ * data opens for the logins of the list with their own password, and signing in opens it: nobody is asked a second time.
+ */
 async function signIn(path: string, request: Request) {
   if (path === '/api/auth/logout') return json(201, { ok: true });
   const body = await request.json().catch(() => ({}));
-  if (path === '/api/auth/login') return json(201, session(await account(body.email)));
-  const known = verify(String(body.refreshToken), ACCESS_SECRET);
-  return known?.type === 'refresh' ? json(201, session(await account(known.email))) : json(401, { message: 'Session expired. Please sign in again.', statusCode: 401 });
+  if (path === '/api/auth/login') {
+    const user = await account(body.email);
+    if (user && (!DEMO.lock || (await unlock(user.email, body.password)))) return json(201, session(user));
+    // An employee ID belongs to NFL Live and has its own password there
+    return json(401, { message: /^\d{3,}$/.test(String(body.email ?? '').trim()) ? 'Sign in with the address of your section, such as cutting@nflbd.com' : 'Wrong email or password', statusCode: 401 });
+  }
+  const known = verify(String(body.refreshToken), ACCESS_SECRET), user = known?.type === 'refresh' ? await account(known.email) : undefined;
+  return user ? json(201, session(user)) : json(401, { message: 'Session expired. Please sign in again.', statusCode: 401 });
 }
 
 // ---------- the Trims Store ----------
@@ -171,14 +183,26 @@ function withoutServer(path: string, request: Request) {
   return json(404, { message: 'Not available on this page of the site.', statusCode: 404 });
 }
 
+let shown: Promise<Record<string, unknown>> | null = null;
+/** The finished fabric store on its TV: the figures as they were published, to look at only. */
+const onTv = () => (shown ??= (async () => {
+  const key = await keptKey(); if (!key) throw new Error('locked');
+  const file = await unseal(key, new Uint8Array(await (await asset(DEMO.tv!)).arrayBuffer()));
+  return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+})().catch((e) => { shown = null; throw e; }));
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
-  if (!server && /^\/(modules\/trims|nfl-live)/.test(request.headers.get('x-demo-page') ?? '')) return withoutServer(path, request);
-  if (path === '/api/demo-lock') return unlock(request);
-  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
+  const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');
+  if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
+  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js goes to the sign-in
+  if (!server && DEMO.tv && tv && page === '/modules/finished-fabric/entry') {
+    const known = path.startsWith('/api/stores/') ? await onTv() : {};
+    return path in known ? json(200, known[path]) : withoutServer(path, request);
+  }
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
