@@ -1,4 +1,5 @@
 /** Figures of the CAD screens, worked out from the consumption list. */
+import { itemOf } from './garment-parts';
 import { group } from './ie';
 import { daysTo } from './merch';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
@@ -80,4 +81,13 @@ export function cadReport(rows: CadRow[], by: By, today: string): Report[] {
   const key = (x: CadRow) => (by === 'month' ? x.shipDate?.slice(0, 7) || 'none' : by === 'buyer' ? x.buyer : by === 'fabric' ? x.fabric || 'No consumption' : by === 'person' ? x.doneBy || 'Not confirmed' : x.merchandiser || 'No merchandiser');
   const out = [...group(rows, key)].map(([id, l]) => { const u = useAgainst(l); return { ...tile(id, l, today), id, qty: sum(l, (x) => x.qty), avg: avgKgDz(l), usedKg: u.used, dueKg: Math.round(u.due), over: u.pct, changed: l.filter((x) => x.version > 1).length }; });
   return out.sort((a, b) => (by === 'month' ? a.id.localeCompare(b.id) : b.kg - a.kg || b.styles - a.styles));
+}
+
+const TOPS = ['Body', 'Sleeve', 'Neck rib', 'Neck tape', 'Cuff', 'Bottom rib', 'Pocket', 'Contrast', 'Lining'], PANTS = ['Body', 'Waistband', 'Pocket', 'Cuff', 'Side panel', 'Bottom rib', 'Contrast', 'Lining'];
+/** The fabric parts of an item, the same item as in Planning's print and embroidery list. An unknown item gets all of them. */
+export function cadParts(desc?: string | null): string[] {
+  const item = itemOf(desc);
+  if (['Pant', 'Trouser', 'Legging', 'Shorts', 'Plazo', 'Skirt'].includes(item)) return PANTS;
+  if (['Tank top', 'Vest'].includes(item)) return ['Body', 'Neck rib', 'Armhole rib', 'Neck tape', 'Bottom rib', 'Pocket', 'Contrast', 'Lining'];
+  return item && !['Hoody', 'Jacket', 'Top & bottom', 'Suit', 'Romper', 'Overall'].includes(item) ? TOPS : [...new Set([...TOPS, 'Hood', ...PANTS])];
 }

@@ -478,6 +478,16 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
     - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
   - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.
 
+## Print and embroidery by part of the garment (person, 2026-12-26)
+- **Planning** enters item type, item description, and every print and embroidery: part, type, number of colours, garment colours, description. Part, type and item are chosen from a list. Place: T&A Plan, view **Print and emb**; the same panel opens from the release to knitting in the order workflow. Everybody reads it; only Planning saves it.
+- **Merchandising only marks** that a job has print and / or embroidery; which part and type is Planning's to enter, because the time depends on the type (person, 2026-12-26). A marked job whose part or type is missing stands as **Due** in the view, with an empty row waiting for each mark. A job that nobody marked is Not marked.
+- **The item decides the parts** that stand first in the list; all other parts follow under Other parts. Lists: `ITEM_PARTS`, `PARTS`, `TYPES` in `apps/api/src/planning-records/parts.rules.ts` (= `apps/web/lib/garment-parts.ts`, a test compares them), made from the words of the factory's T&A reports. The lists GARMENT_PART, PRINT_TYPE and EMB_TYPE in Masters add words.
+- **A job has as many prints and embroideries as it needs** (person, 2026-12-26): one row each, also two on the same part (a back print and the neck label, or two prints on the front). Rows that read the same all stay. The lists hold all usual types, not only those of the reports.
+- **To check**: a job from the reports has a proposal, read from the positions and the text of the T&A report (`readParts`). The text stands beside it. Nothing counts as entered until Planning saves. A neck position without a type is proposed as Label: *assumed, not confirmed*.
+- Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.
+- It is kept in `Style.sourceMetadata.garment`. CAD offers the fabric parts of the same item.
+- Not built: fabric and dyeing colour by part, and sewing input held back by the part that is not back yet.
+
 ## Quota of the sub-brands (person, 2026-12-26)
 - Every team has sub-brands, and every sub-brand its own quotas: bulk pieces a month, and samples in three groups: Offer / Development (with Proto) a month, SMS a collection, Others (PP, Fit, Photo, BPS, Test ...) a month. An empty quota means no limit, 0 means none allowed.
 - **Before the yes the quota is looked at.** Planning approves the fabric order sheet of a bulk job, and Sample Planning the T&A of a sample, only with a sub-brand and with its quota in view. Over the quota the approval needs a written reason, which stays with the approval (assumed: a reason, not a hard stop).
