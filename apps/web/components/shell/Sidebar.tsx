@@ -14,9 +14,9 @@ let scrolled = 0;
 
 export default function Sidebar({ path, section, roles, tasks, narrow }: { path: string; section: NavSection | null; roles?: string[]; tasks: number; narrow: boolean }) {
   const groups = useMemo(() => menuFor(roles), [roles]);
-  /** null: the user has not opened or closed a group yet. Then a department's user finds only the own one open. */
+  /** null: the user has not opened or closed a group yet. Then the overview, the own department and the group of the open page are unfolded, and the menu fits a laptop. */
   const [chosen, setChosen] = useState<string[] | null>(null);
-  const closed = useMemo(() => chosen ?? (groups.some((g) => g.id === 'mine') ? groups.slice(2).map((g) => g.id) : []), [chosen, groups]);
+  const closed = useMemo(() => chosen ?? groups.map((g) => g.id).filter((id) => id !== 'overview' && id !== 'mine'), [chosen, groups]);
   const list = useRef<HTMLElement>(null);
   const own = groups.find((g) => section && g.sections.includes(section))?.id;
   useEffect(() => { setChosen(readStore<string[] | null>(CLOSED, null)); }, []);

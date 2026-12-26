@@ -65,7 +65,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
         ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
         ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
       ]} />
-      {lots.length > 0 && <>
+      {lots.length > 0 && <div data-enter-area className="ts-area">
         <div className="ts-panel-head"><h3>Lots</h3>{canWrite && fromExcel.length > 0 && !dating && <Button size="sm" onClick={() => setDating(true)}>Dates</Button>}</div>
         {dating
           ? <OpeningLotsForm lots={fromExcel} today={today} onCancel={() => setDating(false)} onSave={(next) => change((j) => setOpeningLots(j, item.id, next), 'Lots saved', () => setDating(false))} />
@@ -73,10 +73,10 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
         {canIssue && !dating && <div className="ts-inline ts-wrap">
           <input type="text" value={line} onChange={(e) => setLine(e.target.value)} placeholder="Line" aria-label="Line" />
           <input type="text" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Received by" aria-label="Received by" />
-          <Button size="sm" disabled={!canSend} onClick={() => issue(false)}>Issue</Button>
-          <Button size="sm" variant="primary" disabled={!canSend} onClick={() => issue(true)}><Printer size={14} />Issue and print</Button>
+          <Button size="sm" data-enter="save" disabled={!canSend} onClick={() => issue(false)}>Issue</Button>
+          <Button size="sm" variant="primary" data-enter="print" disabled={!canSend} onClick={() => issue(true)}><Printer size={14} />Issue and print</Button>
         </div>}
-      </>}
+      </div>}
       {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.qualityStatus === 'FAIL' && item.failRemarks]]} />}
       {canWrite && <>
       <div className="ts-field"><span>Rack / shelf{isSuggested(item) && ` (suggested ${itemPlace(item)})`}</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>

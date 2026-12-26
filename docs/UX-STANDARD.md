@@ -31,6 +31,8 @@ Requirements" document.
   section, and jump to a section on click (Job 360 pattern). Data-only dashboards are one long page.
 - A separate tab row only where the kind of work differs or there is data entry.
 - No duplicate buttons doing the same job (e.g. a sub-menu and the same buttons again inside the page).
+- **One strip of pages per section, never a second row of tabs that says the same.** Screens of one page stand in `lib/navigation.ts` as `?view=…` (sample: Dyeing). The buttons of the page stand at the right end of that strip (`PageActions`). The open page is scrolled into sight; a shade at the edge says that there are more.
+- Side menu: the overview and the group of the open page are unfolded, the other groups fold open with one click. The side menu and the header use the same (short) name.
 - A page with a second menu on the left uses `components/shell/SubMenu.tsx`: an arrow folds it, the ☰ in the header folds the main menu, each apart from the other. While it is folded, and on a phone, the same choice is a drop-down above the page.
 - No teaching text, no Bengali text and no demo / prototype text on working screens. An urgent alert is one line
   plus one button.
@@ -41,6 +43,8 @@ Requirements" document.
   the rows move. Never give a table a height or a vertical scroll of its own: the wheel then sticks between two scrolls.
   `DataGrid` does this for lists, `PageSheet` for entry sheets. Nothing long stands under a long table.
 - Every cell and header is **centred**, words and numbers alike. Only a heading across the whole table stands at its left. Papers keep the factory's own form.
+- **The table comes first.** People work in the table: above it stand one row of filters and one line with at most four figures (`Figures`, in the table's own toolbar), no row of cards. Dashboards and TV boards are pages of their own.
+- A table that follows a factory report has **every column of the report, in its order**. Columns with a common heading get `band` ("Dyeing" over "Send date"); "Go to" jumps to a band, the Columns menu hides a whole one. Zero is left blank. From 30 columns on only the columns in sight are drawn. Paper holds as many columns as fit: hide others in Columns before printing; Excel holds all of them.
 - Every filter row with a shipment week also has the shipment **month** before it; a date column's own filter has a month list too.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
@@ -48,6 +52,14 @@ Requirements" document.
   Quantities/values change only after pressing Edit.
 - As little left-right scrolling as possible, but table text never below 12px; Job and Style columns frozen on the
   left; the horizontal scrollbar always visible at the bottom of the screen; one scrollbar style everywhere.
+
+## Keyboard
+Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
+- **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; Space opens a drop-down list. In a date, right and left go through day, month and year.
+- **Enter** presses the main button of the entry: Save, Issue, Receive. A held or second Enter does nothing. In a search it takes the first line found. Ctrl+Enter also prints, where the page has such a button.
+- In a list, the down arrow goes from the search into the rows, Enter opens the row, and closing the panel goes back to it.
+- An entry opens with the cursor in its first box (not on a phone).
+- A form with a submit button and a panel with its main button in the foot need nothing. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
 
 ## Look
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).

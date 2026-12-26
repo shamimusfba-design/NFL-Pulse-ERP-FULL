@@ -1,5 +1,6 @@
 'use client';
 // NOS shared UI components (docs/UX-STANDARD.md). Same card, button, badge and bar on every page.
+import { fmtNum } from '../../lib/format';
 import { label } from '../../lib/labels';
 import './date.css';
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
@@ -19,6 +20,12 @@ export function Card({ title, action, children, className = '', style }: {
       {children}
     </section>
   );
+}
+
+/* ---------------- Figures: the few numbers of a page in one line above its table ---------------- */
+export type Figure = [label: string, value: number | string, unit?: string, tone?: 'done' | 'mid' | 'balance'];
+export function Figures({ items }: { items: Figure[] }) {
+  return <dl className="nos-figs">{items.map(([name, value, unit, tone]) => <div key={name} className={tone && value ? `is-${tone}` : undefined}><dt>{label(name)}</dt><dd>{typeof value === 'number' ? fmtNum(Math.round(value)) : value}{unit && <small> {unit}</small>}</dd></div>)}</dl>;
 }
 
 /* ---------------- KPI card: label, big number, delta, sparkline ---------------- */

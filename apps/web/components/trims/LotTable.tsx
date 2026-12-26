@@ -44,7 +44,7 @@ export function OpeningLotsForm({ lots, today, onSave, onCancel }: { lots: Lot[]
   const rest = roundQty(total - rows.reduce((n, r) => n + (Number(r.qty) || 0), 0));
   const bad = rest !== 0 || rows.some((r) => !(Number(r.qty) > 0) || r.day > today);
   return (
-    <div className="ts-lot-form">
+    <div className="ts-lot-form" data-enter-area>
       {rows.map((r, i) => (
         <div key={i} className="ts-inline">
           <DateInput max={today} value={r.day} aria-label={`Received on, lot ${i + 1}`} onChange={(e) => set(i, { day: e.target.value })} />
@@ -58,7 +58,7 @@ export function OpeningLotsForm({ lots, today, onSave, onCancel }: { lots: Lot[]
         <span className={rest ? 'is-balance' : ''}>{rest > 0 ? `${showQty(rest)} left of ${showQty(total)}` : rest < 0 ? `${showQty(-rest)} more than ${showQty(total)}` : `Total ${showQty(total)}`}</span>
         <span className="spacer" />
         <Button size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" variant="primary" disabled={bad} onClick={() => onSave(rows.map((r) => ({ ...(r.day ? { day: r.day } : {}), qty: roundQty(Number(r.qty)), ...(r.ref.trim() ? { ref: r.ref.trim() } : {}) })))}>Save</Button>
+        <Button data-enter="save" size="sm" variant="primary" disabled={bad} onClick={() => onSave(rows.map((r) => ({ ...(r.day ? { day: r.day } : {}), qty: roundQty(Number(r.qty)), ...(r.ref.trim() ? { ref: r.ref.trim() } : {}) })))}>Save</Button>
       </div>
     </div>
   );

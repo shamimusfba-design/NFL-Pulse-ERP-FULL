@@ -58,7 +58,7 @@ export function sheetLines(rows: unknown[][], month: string): ReportLine[] {
       if (T(v(0)) || sent || back) x[k] = [T(v(0)), sd, sr, sent, rd, rr, back, N(v(7))];
     }
     for (const k of ['tps', 'tpe', 'tas', 'tae', 'as', 'ae']) day(k);
-    put('ch', ['ch1', 'ch2', 'ch3'].map((k) => code(cell(r, k))).filter(Boolean).join(' / ')); for (const k of ['vb', 'vl', 'vs', 'vt']) put(k, N(cell(r, k)));
+    put('ch', ['ch1', 'ch2', 'ch3'].map((k) => code(cell(r, k))).filter(Boolean).join(' / ')); for (const [k, from] of [['chb', 'ch1'], ['chl', 'ch2'], ['chs', 'ch3']]) put(k, code(cell(r, from))); for (const k of ['vb', 'vl', 'vs', 'vt']) put(k, N(cell(r, k)));
     put('br', T(cell(r, 'br'))); put('mr', T(cell(r, 'mr'))); put('rm', T(cell(r, 'rm'))); x.sl = code(cell(r, 'sl')) || '1';
     if (x.c || x.it) out.push(x);
   }

@@ -144,3 +144,7 @@ html[data-theme="dark"]{
   /* a heading across the whole table stays at its left edge */
   :is(.main,.fl-panel,.nos-drawer) table :is(.nos-dg-group td,.is-group th,.ts-goods-head th){text-align:left!important}
 }
+
+/* The button that Enter presses (shell/keyboard.ts) */
+@media(hover:hover) and (pointer:fine){.nos-btn[data-enter=save]:not(:disabled)::after,.fl-panel footer button[type=submit]:not(:disabled)::after{content:'\21B5';opacity:.75} .nos-btn[data-enter=print]:not(:disabled)::after{content:'Ctrl \21B5';font-size:var(--fs-xs);opacity:.75}}
+@media print{.nos-btn[data-enter]::after{content:none}}

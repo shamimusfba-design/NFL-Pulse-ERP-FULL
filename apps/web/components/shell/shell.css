@@ -54,7 +54,10 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
 .top-logout{margin-left:4px}
 
 /* ---- pages of the section ---- */
-.page-tabs{display:flex;gap:4px;margin:0 -20px;padding:0 14px;border-bottom:1px solid var(--nos-line);background:var(--nos-card);overflow-x:auto;scrollbar-width:none}
+.page-tabs{display:flex;align-items:center;gap:12px;margin:0 -20px;padding:0 20px 0 14px;border-bottom:1px solid var(--nos-line);background:var(--nos-card)}
+/* A shade at the edge says that there are more pages that way; it goes when the end is reached. */
+.page-tabs nav{flex:1;display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none;background:linear-gradient(90deg,var(--nos-card) 40%,transparent) 0 0/36px 100% no-repeat local,linear-gradient(270deg,var(--nos-card) 40%,transparent) 100% 0/36px 100% no-repeat local,linear-gradient(90deg,var(--nos-line-strong),transparent) 0 0/14px 100% no-repeat scroll,linear-gradient(270deg,var(--nos-line-strong),transparent) 100% 0/14px 100% no-repeat scroll}
+#page-actions{flex:none;display:flex;gap:6px;padding:4px 0} #page-actions:empty{display:none}
 .page-tabs a{flex:none;padding:9px 10px 8px;border-bottom:2px solid transparent;color:var(--nos-ink-2);font-size:13px;font-weight:500;white-space:nowrap}
 .page-tabs a:hover{color:var(--nos-ink)} .page-tabs a[aria-current]{border-bottom-color:var(--nos-accent);color:var(--nos-accent);font-weight:600}
 .page-tabs a:focus-visible{outline-offset:-3px}
@@ -115,7 +118,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
   .top-title{padding-left:4px} .top-title h1{font-size:16px} .page-path{font-size:11px} .page-path b,.page-path b+i{display:none} .top-pin{display:none}
   .page-path:not(:has(span,a)) b{display:inline}
   .top-actions{gap:0} .top-user{display:none} .top-logout{margin:0 4px;padding:9px}
-  .page-tabs{margin:0 -12px;padding:0 4px} .page-tabs a{padding:12px 10px 10px;font-size:14px}
+  .page-tabs{flex-wrap:wrap;gap:0;margin:0 -12px;padding:0 4px} .page-tabs nav{flex-basis:100%} #page-actions{padding:8px} .page-tabs a{padding:12px 10px 10px;font-size:14px}
   .live-frame{height:calc(100vh - 56px);height:calc(100dvh - 56px);margin:0 -12px -56px}
   .live-menu.is-folded,.live-menu.is-folded>.live-fold{height:28px} .live-menu:not(.is-folded){height:48px;padding:0 8px 0 4px} .live-menu>div>button{height:42px;padding:0 8px;font-size:14px} .live-menu>span{display:none} .live-menu>.nos-btn{position:sticky;right:0;width:42px;height:42px;margin-left:auto;padding:0;font-size:0;gap:0} .live-list button{min-height:44px;font-size:15px}
   .cmd-back{padding:8px} .cmd{max-height:88vh}
