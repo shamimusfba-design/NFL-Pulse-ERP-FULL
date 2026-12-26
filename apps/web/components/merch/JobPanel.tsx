@@ -136,7 +136,7 @@ function Trims({ d, can, saved, onClose, title, tabs }: P) {
   const run = async (label: string, path: string, body: unknown, method: string) => { try { await post(path, body, method); setError(''); await saved(label); } catch (e: any) { setError(e.message); } };
   const editing = can && edit && !ordered;
   return (
-    <SidePanel title={title} onClose={onClose} onSave={editing ? save : undefined} extra={!editing && can && <>{!ordered && <Button type="button" onClick={() => setEdit(true)}>Edit list</Button>}{cl?.lines.some((l: any) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `${base}/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
+    <SidePanel title={title} onClose={onClose} onSave={editing ? save : undefined} extra={!editing && can && <>{ready && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=TRIMS&styles=${s.id}`}>Work order sheet</a>}{!ordered && <Button type="button" onClick={() => setEdit(true)}>Edit list</Button>}{cl?.lines.some((l: any) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `${base}/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
       {tabs}
       <div className="fl-wide mj-wide fl-scroll">
         {error && <p className="mj-bad">{error}</p>}

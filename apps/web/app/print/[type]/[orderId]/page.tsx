@@ -29,7 +29,7 @@ const TA_ROWS = [
 ] as const;
 
 function num(v: any) { return Number(v || 0).toLocaleString(); }
-function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'Fabric Order Sheet' : type === 'ta-plan' ? 'Time and Action Plan' : 'Work Order'; }
+function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'Fabric Order Sheet' : 'Time and Action Plan'; }
 
 export default function PrintableJobDocument() {
   const [type = '', orderId = ''] = useAddress(2);
@@ -53,7 +53,6 @@ export default function PrintableJobDocument() {
 
     {type === 'fabric-order-sheet' && <FabricOrderSheet order={order} cad={cad} />}
     {type === 'ta-plan' && <TaPlan order={order} />}
-    {type === 'work-order' && <WorkOrder order={order} />}
 
     <footer className="print-footer"><div>Prepared By: ____________________</div><div>Checked By: ____________________</div><div>Approved By: ____________________</div></footer>
   </main>;
@@ -78,16 +77,6 @@ function TaPlan({ order }: { order: any }) {
     return <section className="ta-style-sheet" key={style.id}>
       <div className="ta-info-grid"><div><span>Style</span><strong>{style.styleNo}</strong></div><div><span>Item Description</span><strong>{style.itemDescription || '—'}</strong></div><div><span>Order Qty</span><strong>{num(style.quantity)} pcs</strong></div><div><span>CCD / Shipment</span><strong>{fmtDate(ccd) || '—'}</strong></div><div><span>Fabric Req. (KG)</span><strong>{sm.production?.fabricRequired ? Number(sm.production.fabricRequired).toFixed(2) : ''}</strong></div><div><span>T&A Status</span><strong>{planning.taStatus || 'DRAFT / NOT APPROVED'}</strong></div><div><span>T&A Plan Date</span><strong>{fmtDate(planning.taPlanDate)}</strong></div><div><span>Approved By</span><strong>{planning.taApprovedByName || ''}</strong></div></div>
       <table className="print-table ta-table"><thead><tr><th>Process</th><th>Start Date</th><th>End Date</th><th>Lead Time</th><th>Slack Time</th></tr></thead><tbody>{TA_ROWS.filter((r:any)=>r.core || (r.date ? planning[r.date] : planning[r.start] || planning[r.end])).map((r:any,i:number,arr:any[])=>{ const start=r.date?planning[r.date]:planning[r.start]; const end=r.date?planning[r.date]:planning[r.end]; const lead=!r.date&&start&&end?`${Math.max(1,Math.round((new Date(end).getTime()-new Date(start).getTime())/86400000)+1)} d`:'Milestone'; const next=arr[i+1]; const nextStart=next?(next.date?planning[next.date]:planning[next.start]):null; let slack='—'; if(end&&nextStart){const gap=Math.round((new Date(nextStart).getTime()-new Date(end).getTime())/86400000)-1;slack=gap<0?`Overlap ${Math.abs(gap)} d`:`${gap} d`;} return <tr key={r.label}><td>{r.label}</td>{r.date?<td colSpan={2}>{fmtDate(start)}</td>:<><td>{fmtDate(start)}</td><td>{fmtDate(end)}</td></>}<td>{lead}</td><td>{slack}</td></tr>;})}</tbody></table>
-    </section>;
-  })}</div>;
-}
-
-function WorkOrder({ order }: { order: any }) {
-  return <div className="ta-print-stack">{(order.styles || []).map((style: any) => {
-    const sm = style.sourceMetadata || {}; const planning = sm.planning || {}; const outside = planning.outsideProcess || {};
-    return <section className="ta-style-sheet" key={style.id}>
-      <div className="ta-info-grid"><div><span>Style</span><strong>{style.styleNo}</strong></div><div><span>Item</span><strong>{style.itemDescription || '—'}</strong></div><div><span>Order Qty</span><strong>{num(style.quantity)} pcs</strong></div><div><span>Process</span><strong>{outside.process || planning.outsideProcessType || 'Print / Embroidery / Outside Process'}</strong></div></div>
-      <table className="print-table"><tbody><tr><th>Vendor / Factory</th><td>{outside.vendor || ''}</td><th>Work Order Date</th><td>{fmtDate(outside.workOrderDate)}</td></tr><tr><th>Send Qty</th><td>{outside.sendQty || ''}</td><th>Required Return Date</th><td>{fmtDate(outside.requiredReturnDate)}</td></tr><tr><th>Print / Emb Description</th><td colSpan={3}>{outside.description || planning.printEmbDescription || ''}</td></tr><tr><th>Remarks</th><td colSpan={3}>{outside.remarks || ''}</td></tr></tbody></table>
     </section>;
   })}</div>;
 }

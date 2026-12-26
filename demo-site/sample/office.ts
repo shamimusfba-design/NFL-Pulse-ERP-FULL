@@ -1,5 +1,5 @@
 // Samples, planning, trims store, HR.
-import { type Ctx, date, day, pick, rnd } from './common';
+import { type Ctx, date, day, type Job, pick, rnd } from './common';
 import { PEOPLE, TRIMS_SUPPLIERS } from './names';
 
 export async function samples({ prisma, jobs, api, admin }: Ctx) {
@@ -99,4 +99,19 @@ export async function hr({ prisma, admin }: Ctx) {
   const DEPARTMENTS = [['Sewing', 1850], ['Cutting', 210], ['Finishing', 420], ['Knitting', 130], ['Dyeing', 160], ['Quality', 190], ['Office', 140]] as const;
   await prisma.hrAttendance.createMany({ data: Array.from({ length: 14 }, (_, d) => d).filter((d) => date(-d).getUTCDay() !== 5).flatMap((d) => DEPARTMENTS.map(([department, onRoll], i) => { const present = Math.round(onRoll * (0.92 + rnd(d, i) * 0.05)); return { day: date(-d), factoryCode: 'NFL', department, onRoll, present, leave: Math.round((onRoll - present) * 0.4), ...who }; })) });
   await prisma.complianceRecord.createMany({ data: [['Fire licence', 40], ['Factory licence', 210], ['Boiler certificate', -5], ['Environment clearance', 120], ['Building safety certificate', 300]].map(([name, end], i) => ({ factoryCode: 'NFL', name: String(name), authority: 'Sample authority', referenceNo: `DEMO-${i + 1}`, issuedOn: date(Number(end) - 365), expiresOn: date(Number(end)), responsible: pick(PEOPLE, i), ...who })) });
+}
+
+/** Work order sheets to suppliers, filled by the ERP itself. The prices are made up. */
+export async function workOrders({ jobs, api }: Ctx) {
+  const NAME: Record<string, string> = { PRINTING: 'Chest print, water based, 3 colours', EMBROIDERY: 'Chest logo, 6 x 4 cm' }; // what merchandising types
+  const make = async (kind: string, own: Job[], supplier: string, price: number, more: any = {}, keep: (l: any, i: number) => boolean = () => true) => {
+    if (!own.length) return;
+    const p = await api('GET', `/work-orders/prefill?kind=${kind}&styles=${own.map((j) => j.styleId).join(',')}`), lines = p.lines.filter(keep).map((l: any, i: number) => ({ ...l, qty: l.qty || 40 + i * 15, item: l.item || NAME[kind] || '', part: l.part || (NAME[kind] ? 'Front' : ''), count: l.count || (kind === 'YARN_DYEING' ? '30/1 combed' : ''), price })); if (!lines.length) return;
+    const { id } = await api('POST', '/work-orders', { kind, supplier, address: 'Sample Industrial Area, Gazipur', contact: 'Demo Karim', payment: 'LC', delivery: 'Factory store', currency: 'BDT', per: 'dz', issueDate: day(-3), closeDate: day(12), lines, ...more });
+    return api('POST', `/work-orders/${id}/issue`);
+  };
+  await make('TRIMS', jobs.slice(0, 2), pick(TRIMS_SUPPLIERS, 1), 0.0006, { currency: 'USD' }, (l) => /thread/i.test(l.item));
+  await make('TRIMS', jobs.slice(2, 3), pick(TRIMS_SUPPLIERS, 0), 0.8, {}, (l) => /label|tag/i.test(l.item));
+  await make('PRINTING', jobs.slice(2, 4), 'Sample Print House', 0.95, { currency: 'USD' }); await make('EMBROIDERY', jobs.slice(3, 4), 'Sample Embroidery', 1.1, { currency: 'USD' });
+  await make('DYEING', jobs.slice(4, 6), 'Sample Dyeing One', 135); await make('KNITTING', jobs.slice(6, 8), 'Sample Knitting One', 18); await make('YARN_DYEING', jobs.slice(8, 9), 'Sample Dyeing Two', 1.35, { currency: 'USD' });
 }

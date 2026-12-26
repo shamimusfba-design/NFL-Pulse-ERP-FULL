@@ -453,3 +453,11 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
     - Print send and embroidery send: Cutting hands over, or Printing / Embroidery sends to an outside house; each corrects only what it entered itself.
     - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
   - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.
+
+## Work order sheets (person, 2026-12-26)
+- **Work Orders** (menu Orders) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
+- Trims, dyeing and yarn dyeing follow the factory's own sheets. No own sheet was found for printing, embroidery and knitting: they are built like the trims sheet, and their terms are a proposal.
+- One sheet is for one supplier and one or more jobs. The lines come from the job (checklist, colours, CAD, dyeing and knitting plan) and can be changed. Trims already ordered on another sheet are not offered again.
+- Order quantity = required + extra %, rounded up to a whole piece; kg keeps its decimals. Prices are optional and typed by hand; **Hide prices** prints the sheet without them.
+- Draft, issued, cancelled. Only an issued sheet counts: trims become Ordered in the checklist, print and embroidery go on the Sub-contract board. Revise opens it again with the next revision number; until it is issued again those lists keep the figures of the last issue. Cancel asks for the reason.
+- A subcontract work order approved in Dyeing gets its paper with **Make sheet**. The papers of a job stand in Forms & Print too.

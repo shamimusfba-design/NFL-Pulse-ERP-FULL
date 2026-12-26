@@ -139,6 +139,7 @@ export class PlanningRecordsController {
       const before = await tx.planningRecord.findUnique({ where: { kind_recordKey: { kind, recordKey: key } } });
       if (kind === 'SUBCONTRACT' && before && (b.isNew || before.styleId !== style.id)) throw new BadRequestException(`Work order ${data.workOrderNo} already exists`);
       if (kind === 'SUBCONTRACT' && LEDGER[data.processType] && (before?.data as any)?.sentDate) data.sentDate = (before!.data as any).sentDate; // the day the order was given stays
+      if (kind === 'SUBCONTRACT' && (before?.data as any)?.sheetId) throw new BadRequestException(`${data.workOrderNo} comes from its work order sheet. Change it there.`);
       const who = { updatedById: a.id, updatedByName: a.name || null };
       const row = await tx.planningRecord.upsert({ where: { kind_recordKey: { kind, recordKey: key } }, update: { styleId: style.id, data: toJson(data), ...who }, create: { kind, recordKey: key, styleId: style.id, data: toJson(data), ...who } });
       await audit(tx, a, `PLANNING_RECORD_${kind}`, 'STYLE', style.id, before?.data ?? null, data);

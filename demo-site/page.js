@@ -68,9 +68,9 @@
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
-    mark.type = 'button';
+    mark.type = 'button'; mark.className = 'demo-mark'; // never on paper
     // Room under the menu, so the mark covers no link
-    var room = document.createElement('style'); room.textContent = '.sidebar{padding-bottom:38px}@media print{.sidebar{padding:0}}'; document.head.appendChild(room);
+    var room = document.createElement('style'); room.textContent = '.sidebar{padding-bottom:38px}@media print{.sidebar{padding:0}.demo-mark{display:none}}'; document.head.appendChild(room);
     mark.textContent = 'DEMO';
     mark.title = (real ? '' : 'Sample data. ') + 'Entries stay in this browser only.';
     mark.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;font:700 11px/1 system-ui,sans-serif;letter-spacing:.08em;padding:6px 9px;border:0;border-radius:6px;background:#b45309;color:#fff;cursor:pointer;opacity:.92';

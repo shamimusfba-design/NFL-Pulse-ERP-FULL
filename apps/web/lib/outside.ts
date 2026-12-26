@@ -7,7 +7,7 @@ export type OutJob = Head & { id: string; styleId: string; orderQty: number; ite
 export type Holding = { styleId: string; color: string; party: string; partyKey: string; sent: number; back: number; reject: number; out: number; since: string | null; due: string | null; workOrderNo: string | null };
 export type OutFlow = { styleId: string; color: string; party: string; partyKey: string; date: string; sent: number; back: number; reject: number };
 export type OrderRow = Head & {
-  id: string; styleId: string; workOrderNo: string | null; vendorName: string; processType: string; orderQty: number | null; sentQty: number; receivedQty: number; rejectQty: number; balanceQty: number; toSendQty: number | null;
+  id: string; styleId: string; workOrderNo: string | null; /** its work order sheet */ sheetId?: string; vendorName: string; processType: string; orderQty: number | null; sentQty: number; receivedQty: number; rejectQty: number; balanceQty: number; toSendQty: number | null;
   sentDate: string; receivedDate: string; expectedReturnDate: string; challanNo: string; remarks: string; status: string;
 };
 export type OutsideData = { kind: 'PRINT' | 'EMB'; today: string; from: string; to: string; undecided: number; jobs: OutJob[]; holding: Holding[]; pace: Record<string, number>; orders: OrderRow[]; flow: OutFlow[]; canSend: boolean; canReceive: boolean; canOrder: boolean };
