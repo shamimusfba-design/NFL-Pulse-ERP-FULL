@@ -18,6 +18,7 @@ test('a picture becomes a BMP: bottom row first, blue first, see-through is whit
 test('a file without a readable picture is no error', async () => { assert.equal((await stylePictures(Buffer.from('no pdf'), ['S1'])).size, 0); });
 test('which picture is still due', () => {
   assert.equal(pictureOf({}, true), 'FRONT_DUE'); assert.equal(pictureOf({}, false), null); assert.equal(pictureOf({ imageUrl: 'x' }, true), 'ADDED');
+  assert.equal(pictureOf({ imageUrl: 'x', topBottom: true }, true), 'BOTTOM_DUE'); assert.equal(pictureOf({ imageUrl: 'x', topBottom: true, bottomImageUrl: 'y', bottomBackPrint: true }, true), 'BACK_DUE'); assert.equal(pictureOf({ imageUrl: 'x', topBottom: true, bottomImageUrl: 'y' }, true), 'ADDED'); assert.equal(pictureOf({ imageUrl: 'x', bottomBackPrint: true }, true), 'ADDED');
   assert.equal(pictureOf({ imageUrl: 'x', backPrint: true }, true), 'BACK_DUE'); assert.equal(pictureOf({ imageUrl: 'x', backPrint: true, backImageUrl: 'y' }, true), 'ADDED');
   assert.ok(PICTURE.test('/api/uploads/items/0a-1b.jpg')); assert.ok(!PICTURE.test('https://example.com/a.jpg')); assert.ok(!PICTURE.test('javascript:alert(1)'));
 });

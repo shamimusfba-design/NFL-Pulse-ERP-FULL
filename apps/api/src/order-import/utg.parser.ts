@@ -3,13 +3,13 @@ import { clean, normalizeSpace, parseDateToIso, toInt, validateImportedStyles } 
 
 export class UtgParser implements BuyerPoParser {
   readonly family = 'UTG' as const;
-  readonly version = '1.1.0-fabric-and-trims';
+  readonly version = '1.2.0-order-as-style';
 
   canParse(text: string) {
     return /Production Card/i.test(text) && /\bUTG\b/i.test(text) && /Order No\./i.test(text);
   }
 
-  parse(text: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
+  parse(text: string, sourceFileName: string): OrderImportPreview {
     const warnings: string[] = [];
     const productionCardNo = normalizeSpace(text.match(/^\s*No\.\s+([^\s]+)/mi)?.[1] || '');
     const orderNo = normalizeSpace(text.match(/^\s*Order No\.\s+([^\s]+)/mi)?.[1] || '');
@@ -17,7 +17,8 @@ export class UtgParser implements BuyerPoParser {
     const itemMatch = text.match(/^\s*Item No\.\s+(\S+)\s+(.+?)\s*$/mi);
     const itemNo = normalizeSpace(itemMatch?.[1] || '');
     const styleDescription = normalizeSpace(itemMatch?.[2] || '');
-    const styleNo = itemNo || orderNo || productionCardNo || '';
+    // The factory calls a UTG style by its order number (BAD....); the item number of the buyer stays in the metadata.
+    const styleNo = orderNo || itemNo || productionCardNo || '';
     const tariffNo = normalizeSpace(text.match(/^\s*Tariff No\.\s+([^\s]+)/mi)?.[1] || '');
     const plannedStart = parseDateToIso(text.match(/Planned Start\s+([0-9.\/-]+)/i)?.[1]);
     const plannedEnd = parseDateToIso(text.match(/Planned End\s+([0-9.\/-]+)/i)?.[1]);
@@ -78,7 +79,7 @@ export class UtgParser implements BuyerPoParser {
     const styles = [style];
     const validation = validateImportedStyles(styles, warnings);
     return {
-      buyerCode: buyerCode || 'UTG',
+      buyerCode: 'UTG',
       parserFamily: this.family,
       parserVersion: this.version,
       sourceFileName,

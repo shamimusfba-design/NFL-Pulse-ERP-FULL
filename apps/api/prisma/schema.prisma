@@ -275,6 +275,10 @@ model Style {
   imageUrl          String? // front of the garment
   backImageUrl      String?
   backPrint         Boolean  @default(false) // a print on the back: then the back picture is needed too
+  topBottom          Boolean @default(false) // a top and bottom set: the pictures above are the top
+  bottomImageUrl     String?
+  bottomBackImageUrl String?
+  bottomBackPrint    Boolean @default(false)
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]
