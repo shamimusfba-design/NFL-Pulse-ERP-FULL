@@ -101,7 +101,7 @@ export const okLots = (r: DyeRow) => r.lots.filter((l) => l.open && l.ok);
 export const greigeToDye = (r: DyeRow, allow = 12) => r.greige || Math.round(r.required * (1 + allow / 100));
 
 export type Machine = { id: string; cap: number; brand: string };
-export type Batch = { id: string; m: string; d: string; kg: number; shade: string; c: string; f: string; gsm: string; parts: { i: string; kg: number }[]; tpe: string; ok: boolean; conf: boolean; note: string; jobs: number; card?: string };
+export type Batch = { id: string; m: string; d: string; kg: number; shade: string; c: string; f: string; gsm: string; parts: { i: string; kg: number }[]; tpe: string; ok: boolean; conf: boolean; note: string; jobs: number; card?: string; /** of the machine schedule: the other fabric it must match, remarks, CC date */ mw?: string; rm?: string; cc?: string };
 /** A colour that the buyer has not confirmed (TBC) cannot be dyed yet. */
 export const colourKnown = (r: DyeRow) => !/^(tb[ac])?$/i.test(r.colour.trim());
 const family = (b: string) => (/^BS-/.test(b) ? 'Bestseller' : b);

@@ -101,7 +101,7 @@ function Editor({ styleId, onChange }: { styleId: string; onChange: () => void }
         </tbody></table></div>
       </Card>}
       {issues.length > 0 && !dirty && <Alert tone="warn">{issues.slice(0, 6).join(' · ')}{issues.length > 6 ? ` · and ${issues.length - 6} more` : ''}</Alert>}
-      <Tools>{p.rows.length > 0 && <Button onClick={() => window.print()}>Print</Button>}<span className="spacer" />{can && p.rows.length > 0 && <><Button disabled={busy || !dirty} onClick={() => save(false)}>Save draft</Button><Button variant="primary" disabled={busy || (lay.status === 'APPROVED' && !dirty)} onClick={() => save(true)}>Approve</Button></>}</Tools>
+      <Tools>{p.rows.length > 0 && <Button onClick={() => window.print()}>Print</Button>}<span className="spacer" />{can && p.rows.length > 0 && <><Button data-enter="save" disabled={busy || !dirty} onClick={() => save(false)}>Save draft</Button><Button variant="primary" disabled={busy || (lay.status === 'APPROVED' && !dirty)} onClick={() => save(true)}>Approve</Button></>}</Tools>
     </div>
   );
 }

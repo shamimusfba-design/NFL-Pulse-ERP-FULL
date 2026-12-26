@@ -7,9 +7,10 @@ import { DyeingBook, readDyeingFile } from '../../lib/dyeing-import';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
-import { Facts, Field, kg, Kpis, N, Num, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
-import { Button, DataGrid, GridColumn } from '../ui';
+import { Facts, Field, kg, N, Num, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { Button, DataGrid, Figures, GridColumn } from '../ui';
 import { CorrectPanel, KgChart } from '../yarnknit/shared';
+import { BatchSizes, SlotSummary } from './program';
 
 type Row = Record<string, any>;
 export const ENTRY_NAME: Record<string, string> = { dye: 'Dyed in-house', drcv: 'Received from subcontract', psend: 'Sent to process', prcv: 'Received from process', offer: 'Given to QC', dlv: 'Delivered to finished store', grcv: 'Greige received', giss: 'Greige to NFL dyeing', gsub: 'Greige to subcontract' };
@@ -22,9 +23,8 @@ export function Entries({ lines, ent, rev, from, to, onOpen }: { lines: Line[]; 
   const [kind, setKind] = useState(''), rows = useMemo(() => entryRows(lines, ent, rev, from, to), [lines, ent, rev, from, to]), list = rows.filter((r) => !kind || r.t === kind), of = (...t: string[]) => sum(rows.filter((r) => t.includes(r.t) && r.state !== 'REVERSED'), (r) => N(r.q));
   const columns = useMemo(() => (kind ? ENTRY_COLS : ENTRY_COLS.map((c) => (['q', 'body', 'lrib', 'sj'].includes(c.key) ? { ...c, total: false } : c))), [kind]); // kg of different steps are not added up
   return <>
-    <Kpis items={[{ label: 'Dyed', value: of('dye', 'drcv'), unit: 'kg', tone: 'blue' }, { label: 'Given to QC', value: of('offer'), unit: 'kg', tone: 'amber' }, { label: 'Delivered', value: of('dlv'), unit: 'kg', tone: 'green' }, { label: 'Reversed', value: rows.filter((r) => r.state === 'REVERSED').length, unit: 'entries', tone: 'red' }]} />
     <Tools><Tabs value={kind} onChange={setKind} items={[['', 'All'], ...Object.keys(ENTRY_NAME).filter((k) => rows.some((r) => r.t === k)).map((k) => [k, ENTRY_NAME[k], rows.filter((r) => r.t === k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} />
+    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} toolbarLeft={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Given to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
   </>;
 }
 export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRow; can: boolean; onClose: () => void; onDone: (t: string) => Promise<void> }) {
@@ -33,14 +33,17 @@ export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRo
 }
 
 const BY: [By, string][] = [['date', 'Day'], ['factory', 'Factory'], ['buyer', 'Buyer'], ['job', 'Job'], ['shade', 'Shade'], ['merch', 'Merchandiser']];
-export function DyeReport({ flow }: { flow: Flow[] }) {
-  const [by, setBy] = useState<By>('date'), list = useMemo(() => reportOf(flow, by), [flow, by]), days = useMemo(() => reportOf(flow, 'date').reverse(), [flow]), factories = useMemo(() => reportOf(flow, 'factory').sort((a, b) => b.dyed - a.dyed).slice(0, 10), [flow]), onTime = onTimePct(flow);
-  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Given to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, align: 'right', value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
+type Of = By | 'slot' | 'size';
+export function DyeReport({ flow, lines, from, to }: { flow: Flow[]; lines: Line[]; from: string; to: string }) {
+  const [of, setOf] = useState<Of>('date'), by: By = of === 'slot' || of === 'size' ? 'date' : of, list = useMemo(() => reportOf(flow, by), [flow, by]), onTime = onTimePct(flow);
+  const chart = useMemo(() => (by === 'date' ? [...list].reverse() : [...list].sort((a, b) => b.dyed - a.dyed).slice(0, 10)), [list, by]);
+  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Given to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
   return <>
-    <Kpis items={[{ label: 'Dyed', value: kgOf(flow, 'dyed'), unit: 'kg', tone: 'blue' }, { label: 'Given to QC', value: kgOf(flow, 'offered'), unit: 'kg', tone: 'amber' }, { label: 'Delivered', value: kgOf(flow, 'delivered'), unit: 'kg', tone: 'green' }, { label: 'Delivered in time', value: showPct(onTime), unit: 'against T&A', tone: onTime !== null && onTime < 70 ? 'red' : 'green' }]} />
-    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By factory (kg)" rows={factories} x="name" bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
-    <Tools><Tabs<By> value={by} onChange={setBy} items={BY} /></Tools>
-    <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" />
+    <Tools><Tabs<Of> value={of} onChange={setOf} items={[...BY, ['slot', 'Slot'], ['size', 'Batch size']]} /></Tools>
+    {of === 'slot' ? <SlotSummary lines={lines} /> : of === 'size' ? <BatchSizes lines={lines} from={from} to={to} /> : <>
+      <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" toolbarLeft={<Figures items={[['Dyed', kgOf(flow, 'dyed'), 'kg'], ['Delivered', kgOf(flow, 'delivered'), 'kg', 'done'], ['In time', showPct(onTime), '', onTime !== null && onTime < 70 ? 'balance' : 'done']]} />} />
+      {chart.length > 0 && (by === 'date' || by === 'factory') && <KgChart title={by === 'date' ? 'By day (kg)' : 'By factory (kg)'} rows={chart} x={by === 'date' ? 'date' : 'name'} name={by === 'date' ? (v) => fmtDay(v) : undefined} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} />}
+    </>}
   </>;
 }
 

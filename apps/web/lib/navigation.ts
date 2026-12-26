@@ -1,10 +1,11 @@
 /** The one list of menus and pages. The side menu, the page tabs, the header, the search box and the print head all read it. */
+/** `href` may end in ?view=…: one screen of a page that holds several. */
 export type NavPage = { name: string; href: string };
 export type NavSection = {
   id: string;
-  /** full name, shown in the header and on prints */
+  /** full name, on prints and in the search box */
   name: string;
-  /** name in the side menu, where the full one is too long */
+  /** name in the side menu and the header, where the full one is too long */
   short?: string;
   href: string;
   /** other addresses that belong to this section */
@@ -59,8 +60,14 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
     { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', match: ['/modules/dyeing-lab'] },
     { id: 'dyeing', name: 'Dyeing', href: '/modules/dyeing/entry', match: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'], pages: [
-      { name: 'Program & Machines', href: '/modules/dyeing/entry' },
-      { name: 'Report Dashboard', href: '/modules/dyeing' },
+      { name: 'Program', href: '/modules/dyeing/entry' },
+      { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
+      { name: 'Machine Loading', href: '/modules/dyeing/entry?view=machines' },
+      { name: 'Work Orders', href: '/modules/dyeing/entry?view=orders' },
+      { name: 'Entries', href: '/modules/dyeing/entry?view=entries' },
+      { name: 'Report', href: '/modules/dyeing/entry?view=report' },
+      { name: 'Dashboard', href: '/modules/dyeing' },
+      { name: 'TV Board', href: '/modules/dyeing/entry?view=board' },
     ] },
     { id: 'testing-lab', name: 'Testing Lab', href: '/modules/testing-lab/entry', match: ['/modules/testing-lab'] },
     { id: 'fabric-quality', name: 'Fabric Quality', href: '/modules/fabric-quality' },
@@ -133,11 +140,14 @@ const SECTIONS = NAV_GROUPS.flatMap((g) => g.sections);
 const under = (path: string, base: string) => path === base || (base !== '/' && path.startsWith(`${base}/`));
 
 /** The section of an address. The longest match wins, so /modules/sewing-planning is planning and /modules/sewing/entry is sewing. */
-export function sectionOf(path: string): NavSection | null {
+export function sectionOf(address: string): NavSection | null {
+  const path = address.split('?')[0];
   let best: NavSection | null = null, size = 0;
   for (const s of SECTIONS) for (const base of [s.href, ...(s.match || []), ...(s.pages || []).map((p) => p.href)]) if (under(path, base) && base.length > size) { best = s; size = base.length; }
   return best;
 }
+/** The page of a section that is open. An address with an unknown ?view is the page without one. */
+export const pageOf = (section: NavSection | null, address: string) => section?.pages?.find((p) => p.href === address) ?? section?.pages?.find((p) => p.href === address.split('?')[0]) ?? null;
 export const groupOf = (section: NavSection | null) => NAV_GROUPS.find((g) => section && g.sections.includes(section)) || null;
 
 /** The sections a role works in every day. A role that is not here (administrator, management) gets the full menu open. */

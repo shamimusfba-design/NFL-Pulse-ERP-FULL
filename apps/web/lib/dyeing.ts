@@ -5,13 +5,14 @@ import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
 import { LIMIT } from './limits';
+import { Program, programOf } from './dyeing-program';
 import { batchNo, madeOf, NO_BATCH, partsNeeded, partTotal, PARTS } from './dye-lots';
 
 type Row = Record<string, any>;
 export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; body?: number; lrib?: number; sj?: number; x?: { by: string; at: string; rs: string; inc?: boolean } };
 export type Job = { ship?: string; mr?: string; st?: string };
 /** A program line with what the board needs on top: shipment, merchandiser and what is out of the house. */
-export type Line = DyeRow & { ship: string | null; merch: string; held: number; /** most that may still come back from the factory */ subMax: number; since: string | null; out: { process: string; at: string; kg: number; since: string | null }[]; toDye: number; toOffer: number; /** released by the lab and the inspection */ toDeliver: number; /** dyed by part minus delivered, for the limit while typing */ inHand: Record<string, number> };
+export type Line = DyeRow & { ship: string | null; merch: string; held: number; /** most that may still come back from the factory */ subMax: number; since: string | null; out: { process: string; at: string; kg: number; since: string | null }[]; toDye: number; toOffer: number; /** released by the lab and the inspection */ toDeliver: number; /** dyed by part minus delivered, for the limit while typing */ inHand: Record<string, number>; /** the columns of the factory's report */ p: Program };
 export const OPEN_STAGES = ['Plan pending', 'Loading pending', 'WO pending', 'WO approval', 'Not sent', 'Batched', 'At subcontract', 'In process', 'QC pending', 'Partly delivered'];
 /** Stage names as people read them. */
 export const STAGE: Record<string, string> = { 'WO pending': 'Work order pending', 'WO approval': 'Work order approval', 'QC pending': 'At QC' };
@@ -26,7 +27,7 @@ const left = (sent: number, back: number) => (sent - back > sent * LOSS ? sent -
 /** Most that may go out of each part: what is dyed with the margin of 10%, less what is gone. */
 function handOf(r: DyeRow, own: Entry[]) { const d = madeOf(r, own, 'd'), v = madeOf(r, own, 'v'), many = partsNeeded(r.need).length > 1; return Object.fromEntries(PARTS.map((p) => [p.id, many ? round((d[p.id] + d.loose) * 1.1 + 5 - v[p.id]) : Infinity])); }
 
-export function linesOf(rows: DyeRow[], ent: Record<string, Entry[]>, jobs: Record<string, Job>): Line[] {
+export function linesOf(rows: DyeRow[], ent: Record<string, Entry[]>, jobs: Record<string, Job>, today = new Date().toISOString().slice(0, 10)): Line[] {
   return rows.map((r) => {
     const own = ent[r.id] || [], j = jobs[r.j], done = !isOpen(r), of = (t: string) => own.filter((e) => e.t === t), total = (t: string) => sum(of(t), (e) => n(e.q));
     const sent = n(r.sq) + total('gsub'), back = (r.df && r.df !== 'NFL' ? n(r.dt) : 0) + total('drcv'), out: Line['out'] = [];
@@ -34,7 +35,7 @@ export function linesOf(rows: DyeRow[], ent: Record<string, Entry[]>, jobs: Reco
       const rep = Array.isArray(r[k]) ? r[k] : [], sends = own.filter((e) => e.t === 'psend' && e.k === k), kg = left(n(rep[3]) + sum(sends, (e) => n(e.q)), n(rep[6]) + sum(own.filter((e) => e.t === 'prcv' && e.k === k), (e) => n(e.q)));
       if (kg > 0.5 && !done) out.push({ process: k, at: sends[sends.length - 1]?.f || String(rep[0] || '') || 'Not given', kg, since: rep[1] || sends[0]?.d || null });
     }
-    return { ...r, ship: r.ship || j?.ship || null, merch: r.mr || j?.mr || '', held: done ? 0 : left(sent, back), subMax: sent > 0 ? Math.max(0, sent * 1.1 + 5 - back) : 0, since: r.sd || of('gsub')[0]?.d || null, out, toDye: partTotal(r.undyed), toOffer: Math.max(0, round(r.dyed - r.delivered - r.offered)), toDeliver: round(sum(r.lots.filter((l) => l.open && l.ok), (l) => l.left)), inHand: handOf(r, own) } as Line;
+    return { ...r, ship: r.ship || j?.ship || null, merch: r.mr || j?.mr || '', held: done ? 0 : left(sent, back), subMax: sent > 0 ? Math.max(0, sent * 1.1 + 5 - back) : 0, since: r.sd || of('gsub')[0]?.d || null, out, toDye: partTotal(r.undyed), toOffer: Math.max(0, round(r.dyed - r.delivered - r.offered)), toDeliver: round(sum(r.lots.filter((l) => l.open && l.ok), (l) => l.left)), inHand: handOf(r, own), p: programOf(r, own, today) } as Line;
   });
 }
 /** In these lists the "floor" of the shared filter is the dyeing factory and the "line" is the stage. */
