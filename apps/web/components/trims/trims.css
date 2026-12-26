@@ -210,3 +210,17 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 }
 .ts-start{display:flex;flex-wrap:wrap;gap:10px;padding:4px 0}
 .ts-area{display:contents}
+/* receive and issue of one job, side by side */
+.ts-slips{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-bottom:var(--sp-3)}
+.ts-slip{display:flex;flex:1 1 380px;flex-wrap:wrap;align-items:flex-end;gap:var(--sp-2) var(--sp-3);min-width:0;padding:8px 12px 10px;border:1px solid var(--nos-line);border-left:4px solid var(--nos-done);border-radius:var(--r-md)}
+.ts-slip.is-out{flex-grow:.7;border-left-color:var(--nos-required)}
+.ts-slip h3{flex:1 1 100%;margin:0;font-size:var(--fs-sm)}
+.ts-slip .ts-field{flex:1 1 130px;max-width:190px}
+.ts-slip .ts-field:has(.ts-place){flex-basis:210px;max-width:250px}
+.ts-both td{padding:4px 5px}
+.ts-both td:first-child{min-width:170px;font-weight:var(--fw-medium)}
+.ts-both .is-qty{width:88px!important}
+.ts .ts-both .is-challan{width:104px}
+.ts-both .ts-place{grid-template-columns:104px 66px}
+.ts-both thead .is-in{color:var(--nos-done)}
+.ts-both thead .is-out{color:var(--nos-required)}

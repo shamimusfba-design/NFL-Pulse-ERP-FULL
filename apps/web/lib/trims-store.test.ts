@@ -75,6 +75,12 @@ test('receiving adds to stock and never reduces an over-received quantity', () =
   assert.deepEqual(movements.map((m) => [m.type, m.qty, m.ref, m.day]), [['RECEIVE', 5, 'CH-9', '2026-12-22']]);
 });
 
+test('items of one receipt share a challan or carry their own', () => {
+  const j = job([item({ receivedQty: 0 }), item({ id: 'i2', receivedQty: 0 }), item({ id: 'i3', receivedQty: 0 })]);
+  const { movements } = applyReceive(j, { i1: { ...receive, receiveQty: 5 }, i2: { ...receive, receiveQty: 6, challan: ' B-2 ' }, i3: { ...receive, receiveQty: 7, challan: '' } }, { day: '2026-12-22', challan: 'A-1' });
+  assert.deepEqual(movements.map((m) => [m.itemId, m.ref]), [['i1', 'A-1'], ['i2', 'B-2'], ['i3', 'A-1']]);
+});
+
 test('failed goods are not issued and issue never exceeds stock', () => {
   const j = job([item({ receivedQty: 50, qualityStatus: 'FAIL' }), item({ id: 'i2', receivedQty: 50, qualityStatus: 'PASS' })]);
   const { job: after, pass, movements } = applyIssue(j, { i1: 50, i2: 80 }, { line: 'Line 04', receivedBy: 'Rahim' });

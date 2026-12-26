@@ -1,25 +1,26 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Printer } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { roundQty } from '../../lib/trims-workbook-parser';
-import { applyIssue, applyLineReturn, cancelGatePass, deliverAll, deliveredBefore, inHouseState, inStockQty, issuableQty, jobOfPass, undoDelivery, type GatePass, type Movement, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
-import { lotsOf, movesOf, oldestFirst, type Typed } from '../../lib/trims-lots';
+import { applyLineReturn, cancelGatePass, deliverAll, deliveredBefore, inHouseState, inStockQty, issuableQty, jobOfPass, personName, shortItems, undoDelivery, type GatePass, type TrimsJob } from '../../lib/trims-store';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/PrintView';
 import { showQty } from './BinCard';
-import LotTable from './LotTable';
+import GoodsForm from './GoodsForm';
 import { focusFirst } from '../shell/keyboard';
-import { BackButton, Facts, InHouseBadge, Place, QcBadge, STATE, ShipBadge, SidePanel, jobColumn, shipText, type ViewProps } from './shared';
+import { BackButton, Facts, InHouseBadge, Place, STATE, ShipBadge, SidePanel, dateCell, jobColumn, shipText, type ViewProps } from './shared';
 
-export default function IssueView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
+/** Receive and issue on one page: the lists of jobs, and the entry of the job that was chosen. */
+export default function GoodsView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
   const [printing, setPrinting] = useState<GatePass | null>(null);
   const job = data.jobs.find((j) => j.id === jobId) ?? null;
   const passes = useMemo(() => data.gatePasses.filter((g) => shows(g, g.lines.map((l) => l.itemId))), [data.gatePasses, shows]);
-  const [list, setList] = useState<'READY' | 'RETURN' | 'PASSES' | 'DELIVERED'>('READY');
+  const [list, setList] = useState<'ALL' | 'DUE' | 'READY' | 'RETURN' | 'PASSES' | 'DELIVERED'>('ALL');
   const [opened, setOpened] = useState<string | null>(null);
   const pass = data.gatePasses.find((g) => g.no === opened) ?? null;
+  const due = useMemo(() => jobs.filter((j) => shortItems(j).length > 0).sort((a, b) => (a.shipmentDate || '9').localeCompare(b.shipmentDate || '9')), [jobs]);
   const ready = useMemo(() => jobs.filter((j) => j.items.some((it) => issuableQty(it) > 0)), [jobs]);
+  const open = useMemo(() => { const seen = new Set(due); return [...due, ...ready.filter((j) => !seen.has(j))]; }, [due, ready]);
   const issued = useMemo(() => jobs.filter((j) => j.items.some((it) => it.deliveredQty > 0)), [jobs]);
   const before = useMemo(() => deliveredBefore(data.movements), [data.movements]);
   const delivered = useMemo(() => jobs.filter((j) => j.items.some((it) => before.has(`${j.id}|${it.id}`))), [jobs, before]);
@@ -34,14 +35,17 @@ export default function IssueView({ data, jobs, shows, today, update, canWrite, 
     for (const m of data.movements) if (m.type === 'LINE_RETURN' && m.jobId && m.itemId) map.set(m.jobId, (map.get(m.jobId) ?? new Set()).add(m.itemId));
     return map;
   }, [data.movements]);
-  const readyColumns = useMemo((): GridColumn<TrimsJob>[] => [
+  const goodsColumns = useMemo((): GridColumn<TrimsJob>[] => [
     { key: 'buyer', header: 'Buyer', width: 130 },
     jobColumn((j) => j.jobNo),
     { key: 'styleNo', header: 'Style', width: 150 },
+    { key: 'merchandiser', header: 'Merchandiser', width: 150, value: (j) => personName(j.merchandiser) },
     { key: 'sewingLine', header: 'Line', width: 100 },
+    { key: 'items', header: 'Items', width: 90, numeric: true, total: true, value: (j) => j.items.length },
+    { key: 'due', header: 'Items due', width: 110, numeric: true, total: true, value: (j) => shortItems(j).length },
     { key: 'stock', header: 'Items in stock', width: 130, numeric: true, total: true, value: (j) => j.items.filter((it) => issuableQty(it) > 0).length },
-    { key: 'items', header: 'All items', width: 110, numeric: true, total: true, value: (j) => j.items.length },
     { key: 'state', header: 'Trims', width: 130, value: (j) => STATE[inHouseState(j)].label, render: (j) => <InHouseBadge job={j} /> },
+    { key: 'shipmentDate', header: 'Ship date', width: 110, value: (j) => (j.shipmentDate ? dateCell(j.shipmentDate) : '') },
     { key: 'tna', header: 'T&A', width: 130, value: (j) => shipText(j, today), render: (j) => <ShipBadge job={j} today={today} /> },
   ], [today]);
   const returnColumns = useMemo((): GridColumn<TrimsJob>[] => [
@@ -74,20 +78,21 @@ export default function IssueView({ data, jobs, shows, today, update, canWrite, 
     <div className="ts-stack">
       {!job && (
         <div className="ts-chips">
-          <button type="button" className={list === 'READY' ? 'is-on' : ''} aria-pressed={list === 'READY'} onClick={() => setList('READY')}>Ready to issue<b>{fmtNum(ready.length)}</b></button>
-          <button type="button" className={list === 'RETURN' ? 'is-on' : ''} aria-pressed={list === 'RETURN'} onClick={() => setList('RETURN')}>Return from line<b>{fmtNum(issued.length)}</b></button>
-          <button type="button" className={list === 'PASSES' ? 'is-on' : ''} aria-pressed={list === 'PASSES'} onClick={() => setList('PASSES')}>Gate passes<b>{fmtNum(passes.length)}</b></button>
-          {(delivered.length > 0 || list === 'DELIVERED') && <button type="button" className={list === 'DELIVERED' ? 'is-on' : ''} aria-pressed={list === 'DELIVERED'} onClick={() => setList('DELIVERED')}>Delivery all<b>{fmtNum(delivered.length)}</b></button>}
+          {([['ALL', 'All', open.length], ['DUE', 'To receive', due.length], ['READY', 'Ready to issue', ready.length], ['RETURN', 'Return from line', issued.length], ['PASSES', 'Gate passes', passes.length], ['DELIVERED', 'Delivery all', delivered.length]] as const)
+            .filter(([key, , count]) => key !== 'DELIVERED' || count > 0 || list === key)
+            .map(([key, label, count]) => <button key={key} type="button" className={list === key ? 'is-on' : ''} aria-pressed={list === key} onClick={() => setList(key)}>{label}<b>{fmtNum(count)}</b></button>)}
         </div>
       )}
       {job && list === 'RETURN'
         ? <ReturnForm key={job.id} job={job} update={update} notify={notify} openJob={openJob} onBack={() => setJobId(null)} />
         : job
-        ? <IssueForm key={job.id} job={job} movements={data.movements} printBin={printBin} lines={[...new Set(data.jobs.map((j) => j.sewingLine).filter(Boolean))].sort()} update={update} notify={notify} openJob={openJob} onIssued={setPrinting} onDeliverAll={canWrite ? () => deliver([job]) : undefined} onBack={() => setJobId(null)} />
+        ? <GoodsForm key={job.id} job={job} data={data} today={today} issueFirst={list === 'READY'} printBin={printBin} update={update} notify={notify} openJob={openJob} onIssued={setPrinting} onDeliverAll={() => deliver([job])} onBack={() => setJobId(null)} />
         : list === 'DELIVERED'
         ? <DataGrid key="delivered" columns={deliveredColumns} rows={delivered} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => openJob(j.id)} selectable={canWrite} bulkActions={(picked) => <Button size="sm" onClick={() => undo(picked)}>Undo</Button>} storageKey="trims-delivered" exportName="trims-delivered" />
+        : list === 'RETURN'
+        ? <DataGrid key="return" columns={returnColumns} rows={issued} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} storageKey="trims-line-return" exportName="trims-with-the-line" emptyText="Nothing issued yet" />
         : list !== 'PASSES'
-        ? <DataGrid key={list} columns={list === 'READY' ? readyColumns : returnColumns} rows={list === 'READY' ? ready : issued} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable={canWrite && list === 'READY'} bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => deliver(picked)}>Delivery all</Button>} storageKey={list === 'READY' ? 'trims-ready' : 'trims-line-return'} exportName={list === 'READY' ? 'trims-ready-to-issue' : 'trims-with-the-line'} emptyText={list === 'READY' ? 'No stock to issue' : 'Nothing issued yet'} />
+        ? <DataGrid key={list} columns={goodsColumns} rows={list === 'ALL' ? open : list === 'DUE' ? due : ready} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable={canWrite && list === 'READY'} bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => deliver(picked)}>Delivery all</Button>} storageKey="trims-goods" exportName={list === 'READY' ? 'trims-ready-to-issue' : list === 'DUE' ? 'trims-waiting' : 'trims-receive-issue'} emptyText={list === 'READY' ? 'No stock to issue' : 'No goods waiting'} />
         : <DataGrid key="passes" columns={columns} rows={passes} rowKey={(g) => g.no} frozenColumns={2} onRowClick={(g) => setOpened(g.no)} storageKey="trims-passes" exportName="trims-gate-passes" emptyText="No gate pass yet" />}
       {pass && <PassPanel key={pass.no} pass={pass} update={update} notify={notify} onClose={() => setOpened(null)} onPrint={() => setPrinting(pass)} onJob={() => { const j = jobOfPass(data, pass); if (j) openJob(j.id); }} />}
       {printing && <GatePassPrint pass={printing} onClose={() => setPrinting(null)} />}
@@ -110,110 +115,6 @@ export function GatePassPrint({ pass, onClose }: { pass: GatePass; onClose: () =
         </PrintSheet>
       )}
     </PrintView>
-  );
-}
-
-const numberOf = (v?: string) => Number(v || 0);
-
-function IssueForm({ job, movements, lines, update, notify, openJob, printBin, onIssued, onDeliverAll, onBack }: { job: TrimsJob; movements: Movement[]; lines: string[]; onBack: () => void; onIssued: (g: GatePass) => void; onDeliverAll?: () => Promise<void> } & Pick<ViewProps, 'update' | 'notify' | 'openJob' | 'printBin'>) {
-  const sheet = useRef<HTMLDivElement>(null);
-  useEffect(() => focusFirst(sheet.current, '.is-qty'), []);
-  /** What is typed for each receipt of each item. The item's own quantity is their sum. */
-  const [byLot, setByLot] = useState<Record<string, Typed>>({});
-  /** A quantity typed for the item that is more than its receipts hold. */
-  const [tooMuch, setTooMuch] = useState<Record<string, string>>({});
-  const [line, setLine] = useState(job.sewingLine);
-  const [by, setBy] = useState('');
-  const [saving, setSaving] = useState(false);
-  const stock = useMemo(() => job.items.filter((it) => inStockQty(it) > 0), [job]);
-  const lots = useMemo(() => new Map(stock.map((it) => [it.id, lotsOf(it, movesOf(movements, job, it)).filter((l) => l.left > 0)])), [stock, movements, job]);
-  // Goods that came more than once show their lots at once.
-  const [open, setOpen] = useState<Set<string>>(() => new Set([...lots].filter(([, list]) => list.length > 1).map(([id]) => id)));
-  const total = (id: string) => roundQty(Object.values(byLot[id] ?? {}).reduce((n, v) => n + (Number(v) || 0), 0));
-  const shown = (id: string) => tooMuch[id] ?? (Object.values(byLot[id] ?? {}).some((v) => v !== '') ? String(total(id)) : '');
-  const isBad = (it: TrimsItem) => tooMuch[it.id] !== undefined || lots.get(it.id)!.some((l) => { const q = numberOf(byLot[it.id]?.[l.id]); return !(q >= 0) || q > l.left; }) || total(it.id) > issuableQty(it);
-  const bad = stock.filter(isBad);
-  const count = stock.filter((it) => total(it.id) > 0).length;
-  const toggle = (id: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
-  /** A quantity for the whole item is taken from the oldest receipts. */
-  const setItem = (it: TrimsItem, text: string) => {
-    const qty = Number(text), fits = qty >= 0 && qty <= issuableQty(it);
-    const typing = text !== '' && (!fits || String(qty) !== text); // "2." or more than there is stays as typed
-    setTooMuch((was) => { const { [it.id]: _gone, ...rest } = was; return typing && !fits ? { ...rest, [it.id]: text } : rest; });
-    setByLot((was) => ({ ...was, [it.id]: text === '' || !fits ? {} : Object.fromEntries(oldestFirst(lots.get(it.id)!, qty).map((p) => [p.lotId, String(p.qty)])) }));
-  };
-  const setLots = (id: string, typed: Typed) => {
-    setTooMuch(({ [id]: _gone, ...rest }) => rest);
-    setByLot((was) => ({ ...was, [id]: typed }));
-  };
-
-  const issue = async (print: boolean) => {
-    setSaving(true);
-    let pass: GatePass | null = null;
-    const plan = Object.fromEntries(stock.map((it) => [it.id, lots.get(it.id)!.flatMap((l) => { const qty = numberOf(byLot[it.id]?.[l.id]); return qty > 0 ? [{ lotId: l.id, qty }] : []; })]));
-    const ok = await update((d) => {
-      const current = d.jobs.find((j) => j.id === job.id);
-      if (!current) return d;
-      const r = applyIssue(current, Object.fromEntries(stock.map((it) => [it.id, total(it.id)])), { line: line.trim(), receivedBy: by.trim() }, plan);
-      pass = r.pass;
-      if (!r.pass) return d;
-      return { ...d, jobs: d.jobs.map((j) => (j === current ? r.job : j)), gatePasses: [r.pass, ...d.gatePasses], movements: [...r.movements, ...d.movements] };
-    });
-    setSaving(false);
-    const done = pass as GatePass | null;
-    if (!ok) return;
-    if (!done) return notify('Nothing left in stock to issue', 'err');
-    setByLot({});
-    setTooMuch({});
-    notify(`Gate pass ${done.no}`);
-    if (print) onIssued(done);
-  };
-
-  return (
-    <Card title={<span className="ts-title"><BackButton onClick={onBack} /><button type="button" className="ts-link" onClick={() => openJob(job.id)}>Job {job.jobNo}</button> {job.buyer} · {job.styleNo} <InHouseBadge job={job} /></span>}>
-      <div className="ts-form is-slip">
-        <label className="ts-field"><span>Line</span><input type="text" list="ts-lines" value={line} onChange={(e) => setLine(e.target.value)} /></label>
-        <datalist id="ts-lines">{lines.map((l) => <option key={l} value={l} />)}</datalist>
-        <label className="ts-field"><span>Received by</span><input type="text" value={by} onChange={(e) => setBy(e.target.value)} /></label>
-        <Button onClick={() => { for (const it of stock) if (issuableQty(it) > 0) setItem(it, String(issuableQty(it))); }}>Issue all stock</Button>
-      </div>
-      <div className="ts-scroll is-tall" ref={sheet}>
-        <table className="ts-table ts-entry ts-issue" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Delivered</th><th>Stock</th><th>Issue now</th><th>Inspection</th><th>Rack / shelf</th><th aria-label="Bin card" /></tr></thead>
-          <tbody>
-            {stock.map((it) => {
-              const list = lots.get(it.id)!, isOpen = open.has(it.id), blocked = issuableQty(it) <= 0;
-              return (
-                <React.Fragment key={it.id}>
-                  <tr className={total(it.id) > 0 ? 'is-entered' : ''}>
-                    <td><button type="button" className="ts-unfold" aria-expanded={isOpen} onClick={() => toggle(it.id)}>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<span>{it.itemName}</span>{list.length > 1 && <b>{list.length} lots</b>}</button></td>
-                    <td>{it.unit}</td>
-                    <td>{showQty(it.deliveredQty)}</td><td className="is-done">{showQty(inStockQty(it))}</td>
-                    <td><input type="number" min={0} max={issuableQty(it)} step="any" inputMode="decimal" className={`is-qty ${isBad(it) ? 'is-missing' : ''}`} aria-label={`Issue ${it.itemName}`} disabled={blocked} value={shown(it.id)} onChange={(e) => setItem(it, e.target.value)} /></td>
-                    <td><QcBadge item={it} /></td>
-                    <td><Place item={it} /></td>
-                    <td><button type="button" className="ts-icon" aria-label={`Bin card ${it.itemName}`} title="Bin card" onClick={() => printBin([{ jobId: job.id, itemId: it.id }])}><Printer size={15} /></button></td>
-                  </tr>
-                  {isOpen && (
-                    <tr className="ts-lots"><td colSpan={8}>
-                      <LotTable name={it.itemName} lots={list} typed={byLot[it.id]} disabled={blocked} onType={(typed) => setLots(it.id, typed)} />
-                    </td></tr>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-        {stock.length === 0 && <p className="ts-none">No stock for this job</p>}
-      </div>
-      <div className="ts-actions">
-        <span className={bad.length ? 'is-balance' : ''}>{bad.length ? 'Quantity is more than the stock' : `${count} ${count === 1 ? 'item' : 'items'} entered`}</span>
-        <span className="spacer" />
-        {onDeliverAll && <Button disabled={count > 0 || saving || !stock.some((it) => issuableQty(it) > 0)} title="These goods had already left: no gate pass" onClick={onDeliverAll}>Delivery all</Button>}
-        <Button data-enter="save" disabled={!count || bad.length > 0 || saving} onClick={() => issue(false)}>Issue</Button>
-        <Button variant="primary" data-enter="print" disabled={!count || bad.length > 0 || saving} onClick={() => issue(true)}><Printer size={15} />Issue and print</Button>
-      </div>
-    </Card>
   );
 }
 

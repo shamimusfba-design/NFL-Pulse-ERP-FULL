@@ -7,7 +7,7 @@ import { applyIssue, applyReceive, countStock, inStockQty, isSuggested, issuable
 import { OPENING, lotsOf, movesOf, type Typed } from '../../lib/trims-lots';
 import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { moveLabel } from './HistoryView';
-import { GatePassPrint } from './IssueView';
+import { GatePassPrint } from './GoodsView';
 import LotTable, { OpeningLotsForm } from './LotTable';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 

@@ -13,7 +13,6 @@ export const LABEL_LIST: Record<string, string[]> = {
   "After job before",
   "Against CAD",
   "Age (days)",
-  "All items",
   "Applied",
   "Area",
   "Artwork",
