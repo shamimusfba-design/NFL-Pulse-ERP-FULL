@@ -8,19 +8,19 @@ import { LIMIT } from './limits';
 export type Point = { id: string; text: string; owner: string; due: string | null; done: boolean; doneOn: string | null };
 export type Found = { check: string; problem: string; foundOn: string; fixedOn: string | null };
 export type TechRow = {
-  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; pos: string[]; printEmb: string; shipDate: string | null; stage: string; steps: Record<string, string>;
+  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; pos: string[]; printEmb: string; shipDate: string | null; stage: string; steps: Record<string, string>; /** BULK: no size set, direct to bulk */ route?: 'FULL' | 'BULK';
   fileOn: string | null; fileDue: string | null; sizeDue: string | null; ppDue: string | null; sizeOn: string | null; preWait: string[]; checks: number; checksDone: number; next: string | null; problems: { check: string; note: string; on: string | null }[]; found: Found[]; out: number;
   call: { date: string; time: string } | null; heldOn: string | null; points: Point[]; line: string | null; sewingStart: string | null; cutStart: string | null;
 };
 export type Measure = { point: string; tol: string; spec: Record<string, string>; got: Record<string, string> };
-export const STAGES = ['PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting'];
+export const STAGES = ['PP sample', 'File handover due', 'Pre-production', 'Size set', 'Report correction', 'Thread consumption', 'PP meeting'];
 export const isHeld = (r: TechRow) => !!r.heldOn;
 export const openPoints = (r: TechRow) => r.points.filter((p) => !p.done);
 export const latePoints = (r: TechRow, today: string) => openPoints(r).filter((p) => p.due && p.due < today);
 /** The date that counts now, and what it is for. */
 export function due(r: TechRow): { what: string; date: string | null } | null {
   if (isHeld(r)) return null;
-  return r.steps.FILE_HANDOVER !== 'DONE' ? { what: 'File', date: r.fileDue } : r.steps.SIZE_SET !== 'DONE' ? { what: 'Size set', date: r.sizeDue } : { what: 'PP meeting', date: r.ppDue };
+  return r.steps.FILE_HANDOVER !== 'DONE' ? { what: 'File', date: r.fileDue } : r.steps.SIZE_SET !== 'DONE' ? { what: r.route === 'BULK' ? 'Report correction' : 'Size set', date: r.sizeDue } : { what: 'PP meeting', date: r.ppDue };
 }
 export const isLate = (r: TechRow, today: string) => { const d = due(r); return !!d?.date && d.date < today; };
 export const sewSoon = (r: TechRow, today: string) => { const d = daysTo(r.sewingStart, today); return !isHeld(r) && d !== null && d <= LIMIT.sewNear; };

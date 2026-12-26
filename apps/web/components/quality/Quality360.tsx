@@ -3,7 +3,7 @@ import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/quality';
 import { CenterRow, KIND_NAME, KINDS, Kind, mainDefects, rateName, rateOf, tally } from '../../lib/quality-reports';
 import { Tabs } from '../fabric/kit';
@@ -54,7 +54,7 @@ export default function Quality360() {
           {kinds.length > 0 && <>
             <Tabs<Kind | ''> value={kind} onChange={setKind} items={[['', 'All sections'], ...kinds.map((k): [Kind, string] => [k, KIND_NAME[k]])]} />
             <div className="rc-charts">
-              <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by day`} line data={group((r) => r.date).map((x) => ({ ...x, name: fmtDate(x.name).slice(0, 5) }))} series={[['v', rateName(one), RED]]} />
+              <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by day`} line data={group((r) => r.date).map((x) => ({ ...x, name: fmtDay(x.name) }))} series={[['v', rateName(one), RED]]} />
               <Chart title={`${KIND_NAME[one]}: defects found most`} data={[...tally(of)].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, v]) => ({ name, v }))} series={[['v', 'Defects', RED]]} />
               {group((r) => r.color || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by colour`} data={group((r) => r.color || '')} series={[['v', rateName(one), BLUE]]} />}
               {group((r) => r.lineName || r.place || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by line`} data={group((r) => r.lineName || r.place || '')} series={[['v', rateName(one), BLUE]]} />}

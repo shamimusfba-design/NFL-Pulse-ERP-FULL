@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { By, cutHr, Dept, HrData, HrDay, Paper, paperState, PointRow, Report, report, sums } from '../../lib/hr';
 import { monthName } from '../../lib/merch';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
@@ -64,7 +64,7 @@ function Points({ rows, onOpen }: { rows: PointRow[]; onOpen: (p: PointRow) => v
 
 const NAME: Record<By, string> = { department: 'Department', factory: 'Factory', day: 'Day', month: 'Month' };
 function ReportTab({ rows }: { rows: HrDay[] }) {
-  const [by, setBy] = useState<By>('department'), list = useMemo(() => report(rows, by), [rows, by]), t = sums(rows), nameOf = (r: Report) => (by === 'day' ? fmtDate(r.id) : by === 'month' ? monthName(r.id) : r.id), time = by === 'day' || by === 'month', chart = (time ? list.slice(-60) : list.slice(0, 14)).map((r) => ({ name: by === 'day' ? fmtDate(r.id).slice(0, 5) : nameOf(r), present: Number((r.pct ?? 0).toFixed(1)), absent: Number((r.absentPct ?? 0).toFixed(1)), ot: r.ot }));
+  const [by, setBy] = useState<By>('department'), list = useMemo(() => report(rows, by), [rows, by]), t = sums(rows), nameOf = (r: Report) => (by === 'day' ? fmtDate(r.id) : by === 'month' ? monthName(r.id) : r.id), time = by === 'day' || by === 'month', chart = (time ? list.slice(-60) : list.slice(0, 14)).map((r) => ({ name: by === 'day' ? fmtDay(r.id) : nameOf(r), present: Number((r.pct ?? 0).toFixed(1)), absent: Number((r.absentPct ?? 0).toFixed(1)), ot: r.ot }));
   const n = (key: 'onRoll' | 'present' | 'leave' | 'absent' | 'late' | 'ot' | 'joined' | 'quit', header: string, width = 95, total = false) => ({ key, header, width, numeric: true, total, value: (r: Report) => r[key], render: (r: Report) => fmtNum(r[key]) }), p = (key: 'pct' | 'absentPct' | 'turnover', header: string) => ({ key, header, width: 95, numeric: true, value: (r: Report) => (r[key] === null ? null : Number(r[key]!.toFixed(1))), render: (r: Report) => (r[key] === null ? '' : showPct(r[key])) });
   return <>
     <Kpis items={[{ label: 'Present', value: showPct(t.pct), unit: `${fmtNum(t.present)} a day`, tone: 'green' }, { label: 'Absent', value: showPct(t.absentPct), unit: `${fmtNum(t.absent)} a day`, tone: 'red' }, { label: 'Overtime', value: hours(t.otEach), unit: 'each, a day', tone: 'amber' }, { label: 'Joined', value: t.joined, unit: 'people', tone: 'blue' }, { label: 'Left', value: t.quit, unit: 'people', tone: 'red' }]} />

@@ -1,13 +1,14 @@
 'use client';
+import { weekText } from '../../lib/week';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { group, IeData, showPct, toneOf, totals } from '../../lib/ie';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, FACTORIES, factoryOf, inFactory } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, FACTORIES, factoryOf, inFactory } from '../../lib/quality';
 import { build, Built, By, cut, dhuPct, hourRows, lateOnLine, missingHours, rejectPct, report, ReportRow, SewData, SewJob, sum } from '../../lib/sewing';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
@@ -76,7 +77,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
   const names = useMemo(() => new Map(data?.sew.lines.map((l) => [l.key, l.line])), [data]);
   const pool = useMemo<Filterable[]>(() => (all ? [...all.rows, ...all.waiting, ...all.flow, ...all.jobs.filter((j) => j.state !== 'DONE'), ...(tab === 'entries' ? seen : [])] : []), [all, tab, seen]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const board = data && onBoard && <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} wall={wall} onJob={wall ? undefined : (id) => setPanel({ kind: 'job', id })} onMissing={wall ? undefined : (line) => { setFilter({ ...NO_FILTER, factory: filter.factory, line }); setTab('hours'); }} />;
   if (wall) return <><LoadError error={error} retry={load} />{board || (!error && <SkeletonTable rows={8} />)}</>;
   const can = data?.sew, output = !!can?.canSew, job = panel?.kind === 'job' ? byStyle.get(panel.id) : undefined;
@@ -106,7 +107,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
       </>}
       {job && <JobPanel key={job.styleId} job={job} states={STATE} canSew={output} canInput={!!can?.canInput} onEntry={openEntry} onClose={close} />}
       {panel?.kind === 'entry' && <EntryPanel key={panel.process} process={panel.process} initial={panel.style} start={panel.start} lines={lineOptions} onClose={close} onSaved={saved} />}
-      {panel?.kind === 'excel' && <ImportPanel processes={['SEW', 'INPUT']} onClose={close} onSaved={saved} />}
+      {panel?.kind === 'excel' && <ImportPanel processes={can?.canInput ? ['SEW', 'INPUT'] : ['SEW']} onClose={close} onSaved={saved} />}
       {panel?.kind === 'reverse' && <ReversePanel row={panel.row} onClose={close} onSaved={saved} />}
     </div>
   );
@@ -114,7 +115,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
 
 function Day({ rows, day }: { rows: Built; day: string }) {
   const t = totals(rows.rows), out = rejectPct(rows.flow);
-  return <Kpis items={[{ label: `Output ${fmtDate(day).slice(0, 5)}`, value: t.output, unit: 'pcs', tone: 'green' }, { label: 'Target due', value: t.due, unit: 'pcs', tone: 'blue' }, { label: 'Achievement', value: showPct(t.achievement), tone: t.achievement === null ? 'blue' : toneOf(t.achievement) === 'done' ? 'green' : toneOf(t.achievement) === 'mid' ? 'amber' : 'red' }, { label: 'On the lines', value: sum(rows.waiting, (w) => Math.max(0, w.wip)), unit: 'pcs', tone: 'amber' }, { label: 'Reject', value: showPct(out), tone: 'red' }]} />;
+  return <Kpis items={[{ label: `Output ${fmtDay(day)}`, value: t.output, unit: 'pcs', tone: 'green' }, { label: 'Target due', value: t.due, unit: 'pcs', tone: 'blue' }, { label: 'Achievement', value: showPct(t.achievement), tone: t.achievement === null ? 'blue' : toneOf(t.achievement) === 'done' ? 'green' : toneOf(t.achievement) === 'mid' ? 'amber' : 'red' }, { label: 'On the lines', value: sum(rows.waiting, (w) => Math.max(0, w.wip)), unit: 'pcs', tone: 'amber' }, { label: 'Reject', value: showPct(out), tone: 'red' }]} />;
 }
 
 /** Every job against its line plan. */
@@ -162,7 +163,7 @@ function Report({ rows, limit }: { rows: Built; limit: number }) {
   const chart = (title: string, l: object[], key: string, tick: (v: string) => string, bars: [string, string, string][]) => <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={l} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={key} tickFormatter={tick} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => tick(String(v))} formatter={(v) => fmtNum(Number(v))} />{bars.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}{bars.map(([k, name, fill]) => <Bar {...FX_BAR} key={k} dataKey={k} name={name} fill={fill} maxBarSize={28} />)}</BarChart></ResponsiveContainer></Card>, both: [string, string, string][] = [['due', 'Target due', '#94a3b8'], ['output', 'Output', '#16a34a']];
   return <>
     <Kpis items={[{ label: 'Output', value: t.output, unit: 'pcs', tone: 'green' }, { label: 'Target reached', value: showPct(t.achievement), tone: toneOf(t.achievement) === 'due' ? 'red' : toneOf(t.achievement) === 'mid' ? 'amber' : 'green' }, { label: 'Efficiency', value: showPct(t.efficiency), tone: 'blue' }, { label: 'Reject', value: showPct(reject), tone: 'red' }, { label: 'DHU', value: showPct(dhu), tone: dhu !== null && dhu >= limit ? 'red' : 'green' }]} />
-    {rows.rows.length > 0 && <div className="ct-charts">{days.length > 1 ? chart('Output by day (pcs)', days, 'date', (v) => fmtDate(v).slice(0, 5), both) : chart('Output by hour (pcs)', hours, 'hour', (v) => v.replace('Hour ', ''), [['output', 'Output', '#16a34a']])}{chart('Output by floor (pcs)', floors, 'floor', (v) => v, both)}</div>}
+    {rows.rows.length > 0 && <div className="ct-charts">{days.length > 1 ? chart('Output by day (pcs)', days, 'date', (v) => fmtDay(v), both) : chart('Output by hour (pcs)', hours, 'hour', (v) => v.replace('Hour ', ''), [['output', 'Output', '#16a34a']])}{chart('Output by floor (pcs)', floors, 'floor', (v) => v, both)}</div>}
     <Tools><Tabs<By> value={by} onChange={setBy} items={BY} /></Tools>
     <DataGrid key={by} storageKey={`sewing-report-${by}`} exportName={`sewing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing sewn in this period" />
   </>;

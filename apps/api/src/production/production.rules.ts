@@ -12,11 +12,14 @@ export const PROCESS_LABEL: Record<Process, string> = {
   INPUT: 'Sewing input', SEW: 'Sewing output', FINISH: 'Finishing', PACK: 'Packing', SHIP: 'Shipment',
 };
 
-/** Roles that may write each process. ADMIN may write all. */
+/** Roles that may write each process. ADMIN may write all. The entries make the present status of a job, so a section writes only its own:
+ *  input is Cutting's, and what comes back from print or embroidery is that section's. Only the sending has two: Cutting hands over, and Printing or Embroidery sends to an outside house. */
 export const PROCESS_ROLES: Record<Process, string[]> = {
-  CUT: ['CUTTING'], INPUT: ['CUTTING', 'SEWING'], PRINT_SEND: ['CUTTING', 'PRINTING'], PRINT_RECEIVE: ['PRINTING', 'CUTTING'],
-  EMB_SEND: ['CUTTING', 'EMBROIDERY'], EMB_RECEIVE: ['EMBROIDERY', 'CUTTING'], SEW: ['SEWING'], FINISH: ['FINISHING'], PACK: ['FINISHING'], SHIP: ['SHIPMENT'],
+  CUT: ['CUTTING'], INPUT: ['CUTTING'], PRINT_SEND: ['CUTTING', 'PRINTING'], PRINT_RECEIVE: ['PRINTING'],
+  EMB_SEND: ['CUTTING', 'EMBROIDERY'], EMB_RECEIVE: ['EMBROIDERY'], SEW: ['SEWING'], FINISH: ['FINISHING'], PACK: ['FINISHING'], SHIP: ['SHIPMENT'],
 };
+/** Roles that may correct an entry: the section that made it. What an import or the administrator made belongs to the first section of the process. */
+export const correctRoles = (process: Process, makerRoles: string[]) => { const own = PROCESS_ROLES[process].filter((r) => makerRoles.includes(r)); return own.length ? own : PROCESS_ROLES[process].slice(0, 1); };
 
 export type Totals = Record<Process, { good: number; reject: number }>;
 export type Needs = { print: boolean; emb: boolean };

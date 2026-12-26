@@ -1,12 +1,13 @@
 'use client';
 
+import { fmtDate } from '../../../../../lib/format';
 import { useEffect, useState } from 'react';
 import useAddress from '../../../../../lib/useAddress';
 import PrintHead from '../../../../../components/print/PrintHead';
 import '../../../../../components/print/paper.css';
 import { api } from '../../../../../lib/api';
 
-function fmt(v:any){if(!v)return '';const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'2-digit'}).replace(/ /g,'-');}
+const fmt=(v:any)=>fmtDate(v);
 function n(v:any){const x=Number(v);return Number.isFinite(x)&&v!==''?x.toLocaleString():'';}
 function sum(rows:any[],key:string){return rows.reduce((s,r)=>s+Number(r?.[key]||0),0);}
 

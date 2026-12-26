@@ -1,5 +1,6 @@
 'use client';
 
+import { fmtDate } from '../../../../lib/format';
 import { useEffect, useMemo, useState } from 'react';
 import useAddress from '../../../../lib/useAddress';
 import PrintHead from '../../../../components/print/PrintHead';
@@ -27,7 +28,6 @@ const TA_ROWS = [
   { label:'CCD / Shipment Date', date:'cargoClosingDate', core:true },
 ] as const;
 
-function fmtDate(v: any) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB'); }
 function num(v: any) { return Number(v || 0).toLocaleString(); }
 function typeTitle(type: string) { return type === 'fabric-order-sheet' ? 'Fabric Order Sheet' : type === 'ta-plan' ? 'Time and Action Plan' : 'Work Order'; }
 

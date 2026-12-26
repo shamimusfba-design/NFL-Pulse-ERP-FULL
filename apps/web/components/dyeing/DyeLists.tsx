@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { By, Entry, entryRows, EntryRow, Flow, kgOf, Line, onTimePct, PROCESS_NAME, Report, reportOf, Rules } from '../../lib/dyeing';
 import { batchNo, PARTS } from '../../lib/dye-lots';
 import { DyeingBook, readDyeingFile } from '../../lib/dyeing-import';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Facts, Field, kg, Kpis, N, Num, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
@@ -38,7 +38,7 @@ export function DyeReport({ flow }: { flow: Flow[] }) {
   const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Given to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, align: 'right', value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
   return <>
     <Kpis items={[{ label: 'Dyed', value: kgOf(flow, 'dyed'), unit: 'kg', tone: 'blue' }, { label: 'Given to QC', value: kgOf(flow, 'offered'), unit: 'kg', tone: 'amber' }, { label: 'Delivered', value: kgOf(flow, 'delivered'), unit: 'kg', tone: 'green' }, { label: 'Delivered in time', value: showPct(onTime), unit: 'against T&A', tone: onTime !== null && onTime < 70 ? 'red' : 'green' }]} />
-    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDate(v).slice(0, 5)} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By factory (kg)" rows={factories} x="name" bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
+    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By factory (kg)" rows={factories} x="name" bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
     <Tools><Tabs<By> value={by} onChange={setBy} items={BY} /></Tools>
     <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" />
   </>;

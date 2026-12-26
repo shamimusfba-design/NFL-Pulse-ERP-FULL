@@ -1,11 +1,13 @@
 /** How one user wants the screens, and the limits of the factory. The server keeps both; this browser keeps a copy, so a page opens with the right values at once. */
 import { api } from './api';
+import { cleanFormats, Formats, setFormats } from './format';
+import { setLabels } from './labels';
 import { setLimits } from './limits';
 
 export type TextSize = 'small' | 'medium' | 'large';
 export type Display = { theme: 'light' | 'dark'; text: TextSize; startPage: string };
 export const DEFAULT_DISPLAY: Display = { theme: 'light', text: 'medium', startPage: '' };
-const MINE = 'nos-display', LIMITS = 'nos-limits', THEME = 'nos-theme';
+const MINE = 'nos-display', LIMITS = 'nos-limits', WORDS = 'nos-words', THEME = 'nos-theme';
 /** px of the text steps; components/ui/tokens.css has xs to 3xl, the others are set only here */
 const STEPS: [string, number][] = [['xs', 12], ['sm', 13], ['md', 14], ['lg', 16], ['xl', 20], ['2xl', 24], ['3xl', 28], ['h1', 18], ['h2', 14], ['kpi', 22], ['body', 12.5], ['small', 11.5], ['meta', 11]], ADD: Record<TextSize, number> = { small: -1, medium: 0, large: 2 };
 
@@ -28,15 +30,20 @@ const keep = (d: Display) => { write(MINE, d); try { localStorage.setItem(THEME,
 /** Returns false when there is no server: then the choice stays in this browser. */
 export async function saveDisplay(d: Display) { keep(d); const r = await api('/settings/me', { method: 'PUT', body: JSON.stringify(d) }); return r?.ok === true; }
 
-/** The limits this browser saw last. */
-export const readStoredLimits = () => { const v = read(LIMITS); if (v) setLimits(v); };
+/** Date and week format and the own names of the factory. */
+export type Words = { formats: Formats; labels: Record<string, string> };
+const useWords = (v: any) => { const formats = setFormats(v?.formats), labels = setLabels(v?.labels); return formats || labels; };
+export function keepWords(v: Words) { write(WORDS, { formats: cleanFormats(v.formats), labels: v.labels }); return useWords(v); }
+
+/** The limits and words this browser saw last. */
+export const readStoredLimits = () => { const v = read(LIMITS); if (v) setLimits(v); useWords(read(WORDS)); };
 export function keepLimits(own: Record<string, number>) { write(LIMITS, own); return setLimits(own); }
 let asked = 0;
 /** Asks the server at most once in five minutes. Returns what is new on this page. */
 export async function syncSettings(force = false): Promise<{ limits: boolean; display: Display | null }> {
   const none = { limits: false, display: null }; if (!force && Date.now() - asked < 300_000) return none; asked = Date.now();
   const r = await api('/settings').catch(() => null); if (!r?.limits) { asked = 0; return none; }
-  const limits = keepLimits(r.limits); if (!r.mine) return { limits, display: null };
+  const own = keepLimits(r.limits), words = r.words ? keepWords(r.words) : false, limits = own || words; if (!r.mine) return { limits, display: null };
   const now = loadDisplay(), next = cleanDisplay(r.mine), same = JSON.stringify(now) === JSON.stringify(next); if (!same) keep(next);
   return { limits, display: same ? null : next };
 }

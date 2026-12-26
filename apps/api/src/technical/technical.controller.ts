@@ -6,9 +6,10 @@ import { canAct, MERCH_ROLES, PLANNING_ROLES, stage, STEP_ROLES, STEP_TASK_ROLE,
 import { lastOf } from '../last-of';
 import { PrismaService } from '../prisma.service';
 import { isDay } from '../production/production.rules';
-import { cleanPoints, DEPARTMENT, outCount, readSizeSet, saveSizeSet, sizeSetOpen, Todo } from './technical.rules';
+import { directLot } from '../management/management.rules';
+import { cleanPoints, CORRECTION, DEPARTMENT, outCount, readSizeSet, saveSizeSet, sizeSetOpen, Todo } from './technical.rules';
 
-class SizeSetDto { @IsOptional() @IsObject() checks?: Record<string, any>; @IsOptional() @IsArray() @ArrayMaxSize(80) measure?: any[]; @IsOptional() @IsString() @MaxLength(300) accepted?: string; @IsOptional() @IsString() @MaxLength(2000) note?: string; @IsOptional() @IsBoolean() finish?: boolean; }
+class SizeSetDto { @IsOptional() @IsIn(['FULL', 'BULK']) route?: 'FULL' | 'BULK'; @IsOptional() @IsObject() checks?: Record<string, any>; @IsOptional() @IsArray() @ArrayMaxSize(80) measure?: any[]; @IsOptional() @IsString() @MaxLength(300) accepted?: string; @IsOptional() @IsString() @MaxLength(2000) note?: string; @IsOptional() @IsBoolean() finish?: boolean; }
 class CallDto { @IsString() date!: string; @IsOptional() @IsString() @MaxLength(5) time?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class MeetingDto extends CallDto { @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) people?: string[]; @IsOptional() @IsArray() @ArrayMaxSize(40) points?: any[]; }
 class PointsDto { @IsArray() @ArrayMaxSize(40) points!: any[]; }
@@ -18,6 +19,8 @@ class BackDto { @IsIn(['SIZE_SET', 'PP_MEETING']) step!: 'SIZE_SET' | 'PP_MEETIN
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), local = (d?: Date | null) => (d ? ymd(new Date(d.getTime() + 6 * 3600_000)) : null), dhaka = () => local(new Date())!;
 const SIZE = STEP_ROLES.SIZE_SET, MEET = STEP_ROLES.PP_MEETING, CALLERS = [...MEET, ...SIZE, ...PLANNING_ROLES];
 const POINT = 'PP meeting', OPEN = ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as ('PENDING' | 'IN_PROGRESS' | 'BLOCKED')[];
+
+const sizeOf = (s: { printEmbType: string | null; sourceMetadata: any; order: { jobNo: string }; merchSteps: { step: string; data: any }[] }, route?: string) => { const data = stepDataOf(s.merchSteps, 'SIZE_SET'); return readSizeSet(route ? { ...data, route } : data, s.printEmbType, directLot(s.order.jobNo, s.sourceMetadata?.merchandisingFollowUp?.presentStatus)); };
 
 /** The technical department: from the file handover over the size set to the PP meeting and the points it leaves open. */
 @Controller('technical')
@@ -37,9 +40,9 @@ export class TechnicalController {
     ]);
     const tasks = await this.points(styles.map((s) => s.id)), names = new Map(users.map((u) => [u.id, u.name]));
     return { departments: Object.keys(DEPARTMENT), rows: styles.map((s) => {
-      const steps = stepMapOf(s.merchSteps), of = (k: string) => s.merchSteps.find((m) => m.step === k), data = (k: any) => stepDataOf(s.merchSteps, k), plan = data('TNA').rows || {}, g = (s.sourceMetadata as any)?.ganttPlan || {}, size = readSizeSet(data('SIZE_SET'), s.printEmbType), checks = Object.entries(size.checks), meet = data('PP_MEETING'), done = steps.SIZE_SET === 'DONE', pre = data('PRE_PRODUCTION').done || {};
+      const steps = stepMapOf(s.merchSteps), of = (k: string) => s.merchSteps.find((m) => m.step === k), data = (k: any) => stepDataOf(s.merchSteps, k), plan = data('TNA').rows || {}, g = (s.sourceMetadata as any)?.ganttPlan || {}, size = sizeOf(s), checks = Object.entries(size.checks), meet = data('PP_MEETING'), done = steps.SIZE_SET === 'DONE', pre = data('PRE_PRODUCTION').done || {};
       return {
-        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: s.order.merchandiserId ? names.get(s.order.merchandiserId) || null : null, pos: s.purchaseOrders.map((p) => p.poNumber), printEmb: s.printEmbType || 'None', shipDate: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null, stage: stage(steps), steps,
+        styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: s.order.merchandiserId ? names.get(s.order.merchandiserId) || null : null, pos: s.purchaseOrders.map((p) => p.poNumber), printEmb: s.printEmbType || 'None', shipDate: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null, stage: size.route === 'BULK' && stage(steps) === 'Size set' ? CORRECTION : stage(steps), steps, route: size.route,
         fileOn: steps.FILE_HANDOVER === 'DONE' ? local(of('FILE_HANDOVER')?.doneAt) : null, fileDue: plan.file?.s || null, sizeDue: plan.size?.s || null, ppDue: plan.pp?.s || null, sizeOn: done ? local(of('SIZE_SET')?.doneAt) : null, preWait: steps.PRE_PRODUCTION === 'READY' ? ((data('FILE_HANDOVER').departments || []) as string[]).filter((d) => !pre[d]) : [],
         checks: checks.length, checksDone: done ? checks.length : checks.filter(([, c]) => c.result === 'OK').length, next: steps.SIZE_SET === 'READY' ? checks.find(([, c]) => !c.result)?.[0] || (checks.some(([, c]) => c.result === 'PROBLEM') ? null : 'Report') : null, problems: checks.filter(([, c]) => c.result === 'PROBLEM').map(([check, c]) => ({ check, note: c.note || '', on: c.on || null })), found: size.log, out: outCount(size.measure),
         call: steps.PP_MEETING === 'DONE' || !meet.planned ? null : { date: meet.planned.date as string, time: (meet.planned.time || '') as string }, heldOn: steps.PP_MEETING === 'DONE' ? (meet.date as string) || local(of('PP_MEETING')?.doneAt) : null, points: tasks.get(s.id) || [],
@@ -61,13 +64,13 @@ export class TechnicalController {
   @Get('jobs/:styleId')
   async job(@Param('styleId') id: string, @Req() req: any) {
     const a = actorOf(req), s = await this.prisma.style.findUnique({ where: { id }, include: { order: { include: { buyer: true } }, merchSteps: true, breakdowns: { select: { size: true, color: true, qty: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }); if (!s) throw new NotFoundException('Job not found');
-    const steps = stepMapOf(s.merchSteps), meet = stepDataOf(s.merchSteps, 'PP_MEETING'), size = readSizeSet(stepDataOf(s.merchSteps, 'SIZE_SET'), s.printEmbType), who = async (k: string) => { const m = s.merchSteps.find((x) => x.step === k); return m?.doneById ? (await this.prisma.user.findUnique({ where: { id: m.doneById }, select: { name: true } }))?.name || null : null; };
+    const steps = stepMapOf(s.merchSteps), meet = stepDataOf(s.merchSteps, 'PP_MEETING'), size = sizeOf(s), who = async (k: string) => { const m = s.merchSteps.find((x) => x.step === k); return m?.doneById ? (await this.prisma.user.findUnique({ where: { id: m.doneById }, select: { name: true } }))?.name || null : null; };
     const cut = await this.prisma.productionEntry.count({ where: { styleId: id, process: 'CUT' } }), own = ownsJob(a, s.order), files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId: id }, { sampleStyle: { styleId: id } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
     return {
       styleId: id, updatedAt: lastOf(...s.merchSteps.filter((m) => m.step === 'SIZE_SET' || m.step === 'PP_MEETING').map((m) => m.updatedAt)), jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, printEmb: s.printEmbType || 'None', shipDate: s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null, sizes: [...new Set(s.breakdowns.map((b) => b.size))], colours: [...new Set(s.breakdowns.map((b) => b.color))], departments: Object.keys(DEPARTMENT), files, imageUrl: s.imageUrl,
       steps: { SIZE_SET: steps.SIZE_SET, PP_MEETING: steps.PP_MEETING, FILE_HANDOVER: steps.FILE_HANDOVER, THREAD: steps.THREAD }, size, sizeBy: steps.SIZE_SET === 'DONE' ? await who('SIZE_SET') : null, sizeOn: steps.SIZE_SET === 'DONE' ? local(s.merchSteps.find((m) => m.step === 'SIZE_SET')?.doneAt) : null,
       call: meet.planned || null, meeting: steps.PP_MEETING === 'DONE' ? { date: meet.date || null, time: meet.time || '', note: meet.note || '', people: meet.people || [], by: await who('PP_MEETING') } : null, points: (await this.points([id])).get(id) || [],
-      can: { size: canAct(a.roles, SIZE), call: canAct(a.roles, CALLERS), meet: own && canAct(a.roles, MEET), points: canAct(a.roles, CALLERS), file: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]), roles: Object.keys(DEPARTMENT).filter((d) => canAct(a.roles, [DEPARTMENT[d].role])), backSize: canAct(a.roles, SIZE) && steps.SIZE_SET === 'DONE' && steps.PP_MEETING !== 'DONE', backMeet: own && canAct(a.roles, MEET) && steps.PP_MEETING === 'DONE' && !cut },
+      can: { size: canAct(a.roles, SIZE), call: canAct(a.roles, CALLERS), meet: own && canAct(a.roles, MEET), points: canAct(a.roles, CALLERS), file: canAct(a.roles, ['TECHNICAL', 'SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]), roles: Object.keys(DEPARTMENT).filter((d) => canAct(a.roles, [DEPARTMENT[d].role])), backSize: canAct(a.roles, SIZE) && steps.SIZE_SET === 'DONE' && steps.PP_MEETING !== 'DONE', backMeet: own && canAct(a.roles, MEET) && steps.PP_MEETING === 'DONE' && !cut },
     };
   }
 
@@ -76,10 +79,12 @@ export class TechnicalController {
     const a = actorOf(req); requireRole(a, SIZE, 'Size set');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); if (stepMapOf(s.merchSteps).SIZE_SET !== 'READY') throw new BadRequestException('Size set opens after pre-production is finished');
-      const { next, error } = saveSizeSet(readSizeSet(stepDataOf(s.merchSteps, 'SIZE_SET'), s.printEmbType), dto, dhaka()); if (error) throw new BadRequestException(error);
-      if (dto.finish) { const open = sizeSetOpen(next); if (open) throw new BadRequestException(open); return { ...(await changeStep(tx, a, s, 'SIZE_SET', 'DONE', next)), complete: true }; }
-      await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'SIZE_SET' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'SIZE_SET'), ...next }) } });
-      await audit(tx, a, 'MERCH_SIZE_SET_PROGRESS', 'STYLE', id, null, Object.fromEntries(Object.entries(next.checks).map(([k, c]) => [k, c.result])));
+      const was = sizeOf(s), change = !!dto.route && dto.route !== was.route; if (change && was.log.some((l) => !l.fixedOn)) throw new BadRequestException('Solve the open problem of the size set first');
+      const { next, error } = saveSizeSet(change ? sizeOf(s, dto.route) : was, dto, dhaka()); if (error) throw new BadRequestException(error);
+      const saved = stepDataOf(s.merchSteps, 'SIZE_SET'), data = { ...next, checks: { ...saved.checks, ...next.checks } }; // the checks of the other way stay
+      if (dto.finish) { const open = sizeSetOpen(next); if (open) throw new BadRequestException(open); return { ...(await changeStep(tx, a, s, 'SIZE_SET', 'DONE', data)), complete: true }; }
+      await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'SIZE_SET' } }, data: { data: toJson({ ...saved, ...data }) } });
+      await audit(tx, a, 'MERCH_SIZE_SET_PROGRESS', 'STYLE', id, null, { route: next.route, ...Object.fromEntries(Object.entries(next.checks).map(([k, c]) => [k, c.result])) });
       return { ...next, complete: false };
     });
   }

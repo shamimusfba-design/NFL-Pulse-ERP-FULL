@@ -1,10 +1,11 @@
 'use client';
+import { weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
-import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, isWeek, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, weekEnd, startFilter, inFactory } from '../../lib/quality';
+import { fmtDate, fmtDay } from '../../lib/format';
+import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import type { LineOption } from '../production/EntryPanel';
@@ -58,7 +59,7 @@ function Workspace() {
   const pool = useMemo(() => [...live, ...(audits || [])], [live, audits]);
   const names = useMemo(() => new Map(live.flatMap((r) => (r.lineId ? [[r.lineId, r.lineName || ''] as const] : []))), [live]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? live : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const periodText = period === 'dates' ? `${fmtDate(dates.from)} to ${fmtDate(dates.to)}` : PERIODS.find(([v]) => v === period)![1];
   const openFollow = shownFollow.filter((f) => f.state !== 'DONE').length, toAudit = shownAudits.filter((a) => a.state === 'FAILED' || (a.state === 'NONE' && a.stock > 0)).length;
 
@@ -113,7 +114,7 @@ function Checks({ rows, all, data, onOpen }: { rows: Check[]; all: Check[]; data
   return <>
     <Kpis items={[{ label: `DHU, limit ${data.limits.dhu}%`, value: showPct(k.dhu), tone: COLOR[dhuTone(k.dhu, data.limits.dhu)] }, { label: `OQL, limit ${data.limits.oql}%`, value: showPct(k.oql), tone: COLOR[oqlTone(k.oql, data.limits.oql)] }, { label: 'Checked', value: k.checked, unit: 'pcs', tone: 'blue' }, { label: 'Defective', value: k.defective, unit: 'pcs', tone: 'red' }, { label: 'Lines over the limit', value: k.linesOver, tone: k.linesOver ? 'red' : 'green' }, { label: 'Audits passed', value: k.passed, unit: `of ${k.audits}`, tone: 'green' }]} />
     {rows.length > 0 && <div className="qc-charts">
-      <Card title="DHU by day (%)"><ResponsiveContainer width="100%" height={190}><LineChart data={days} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="date" tickFormatter={(d) => fmtDate(d).slice(0, 5)} tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${v}%`} />{limit}<Line {...FX_SERIES} dataKey="dhu" name="DHU" stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} /></LineChart></ResponsiveContainer></Card>
+      <Card title="DHU by day (%)"><ResponsiveContainer width="100%" height={190}><LineChart data={days} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="date" tickFormatter={(d) => fmtDay(d)} tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${v}%`} />{limit}<Line {...FX_SERIES} dataKey="dhu" name="DHU" stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} /></LineChart></ResponsiveContainer></Card>
       <Card title="DHU by hour (%)"><ResponsiveContainer width="100%" height={190}><BarChart data={hours} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="hour" tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(h) => `Hour ${h}`} formatter={(v) => `${v}%`} />{limit}<Bar {...FX_BAR} dataKey="dhu" name="DHU" fill="#d97706" maxBarSize={26} /></BarChart></ResponsiveContainer></Card>
       <Card title="Top defects"><ResponsiveContainer width="100%" height={190}><BarChart data={top} layout="vertical" margin={{ top: 0, right: 40, left: 12, bottom: 0 }}><XAxis type="number" hide /><YAxis type="category" dataKey="name" width={112} tick={{ fontSize: 11, fill: 'var(--nos-ink-2)' }} tickLine={false} axisLine={false} /><Tooltip /><Bar {...FX_BAR} dataKey="qty" name="Defects" fill="#dc2626" maxBarSize={16} label={{ position: 'right', fontSize: 11, fill: 'var(--nos-ink-2)' }} /></BarChart></ResponsiveContainer></Card>
     </div>}

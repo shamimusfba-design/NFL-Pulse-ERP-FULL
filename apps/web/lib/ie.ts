@@ -1,4 +1,5 @@
 /** Figures of the IE floor screens. The server cuts every line-day into jobs; here the pieces are only added up, then divided once. */
+import { fmtDate } from './format';
 import type { Filterable } from './quality';
 import { LIMIT } from './limits';
 
@@ -51,7 +52,7 @@ export function byLine(rows: Row[], plans: PlanRow[]) {
     if (single) for (const h of [...new Set(list.flatMap((r) => Object.keys(r.hours).map(Number)))].sort((a, b) => a - b)) {
       const here = list.filter((r) => r.hours[h]), qty = sum(here, (r) => r.hours[h]), goal = Math.max(0, ...here.map((r) => perHour.get(`${r.date}#${key}#${r.styleId}`) || 0));
       boxes.push({ label: String(h), title: `Hour ${h}: ${qty}${goal ? ` of ${goal}` : ''}`, tone: toneOf(goal ? (qty / goal) * 100 : null) });
-    } else for (const d of days.slice(-10)) { const a = totals(list.filter((r) => r.date === d)).achievement; boxes.push({ label: d.slice(8), title: `${d}: ${showPct(a)}`, tone: toneOf(a) }); }
+    } else for (const d of days.slice(-10)) { const a = totals(list.filter((r) => r.date === d)).achievement; boxes.push({ label: d.slice(8), title: `${fmtDate(d)}: ${showPct(a)}`, tone: toneOf(a) }); }
     return { key, line: list[0].line, floor: list[0].floor, total: totals(list), boxes, jobs: [...new Map(list.filter((r) => r.jobNo).map((r) => [r.styleId || r.jobNo, r])).values()] };
   }).sort((a, b) => a.floor.localeCompare(b.floor) || a.line.localeCompare(b.line, undefined, { numeric: true }));
 }

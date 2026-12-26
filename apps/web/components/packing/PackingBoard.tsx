@@ -1,10 +1,11 @@
 'use client';
+import { weekName } from '../../lib/week';
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { atStage, audited, ColorRow, Cut, dayText, dueTone, made, notPacked, onTime, PackData, pct, PoRow, rejectPct, shipWeeks, Stage, StageJob, sum } from '../../lib/packing';
-import { isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd } from '../../lib/quality';
+import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
 import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
 import '../trims/tv-board.css';
@@ -13,7 +14,7 @@ import '../ie/ie.css';
 import '../cutting/cutting.css';
 import './packing.css';
 
-const PAGE = 40, TILES = 60, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => displayJobNo(j.jobNo, j.buyer), short = (d: string | null) => fmtDate(d).slice(0, 5), days = (n: number | null) => (n === null ? '' : `${n} ${n === 1 ? 'day' : 'days'}`);
+const PAGE = 40, TILES = 60, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => displayJobNo(j.jobNo, j.buyer), short = (d: string | null) => fmtDay(d), days = (n: number | null) => (n === null ? '' : `${n} ${n === 1 ? 'day' : 'days'}`);
 type CardT = [string, string, string, string];
 
 /** Finishing: what waits at every step, the first ship date first. Shipment: coming ship weeks and the goods that may leave. On the right what needs a look, or what the filter has found. For a TV and for the PC. */
@@ -61,7 +62,7 @@ export default function PackingBoard({ desk, data, cut, weekPos, period, filter,
             {tiles('Ready to ship', s.ready, 'No packed goods with a passed audit')}
             <div><h3>Ship weeks · pieces to ship</h3>{!weeks.length && <p className="tv-none">No coming shipment</p>}<div className="qc-lines">
               {weeks.slice(0, 18).map((w) => <button type="button" key={w.week} className={`qc-line ${tone(w.tone)}`} aria-pressed={filter.week === w.week} onClick={() => setFilter({ ...filter, week: filter.week === w.week ? '' : w.week })}>
-                <span><strong className="pk-week">{isWeek(w.week) ? `${short(w.week)}–${short(weekEnd(w.week))}` : 'No date'}</strong><em>{fmtNum(w.left)}</em></span>
+                <span><strong className="pk-week">{weekName(w.week) || 'No date'}</strong><em>{fmtNum(w.left)}</em></span>
                 <i className="ct-meter"><i style={{ width: `${w.left ? (w.ready / w.left) * 100 : 0}%` }} /></i>
                 <dl><span>Orders <b>{w.pos}</b></span><span>Packed <b>{pct(w.ready, w.left) ?? 0}%</b></span></dl>
               </button>)}

@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/ie';
 import { kg, Status, StatusMap } from '../fabric/kit';
 import { AMBER, BLUE, Chart, GREEN } from '../reports/charts';
@@ -17,7 +17,7 @@ export type History = { today: string; styles: StylePast[]; fabric: { days: Day[
 const RESULT: StatusMap = { Pass: ['Pass', 'green'], PASS: ['Pass', 'green'], Fail: ['Fail', 'red'], FAIL: ['Fail', 'red'], Hold: ['Hold', 'amber'], Retest: ['Retest', 'amber'], Approved: ['Approved', 'green'], Submitted: ['Submitted', 'amber'], Rejected: ['Rejected', 'red'] };
 const STEPS: [string, string][] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print received'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb received'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 const FABRIC: [string, string][] = [['KNIT', 'Knitted'], ['GREIGE', 'Greige received'], ['DYE', 'Dyed'], ['DELIVER', 'Dyeing delivered'], ['TO_CUT', 'To cutting']];
-const MOVE: Record<string, string> = Object.fromEntries(STEPS), SHOWN = 14, add = (l: Row[], k: string) => l.reduce((a, r) => a + (Number(r[k]) || 0), 0), short = (d: string) => fmtDate(d).slice(0, 5);
+const MOVE: Record<string, string> = Object.fromEntries(STEPS), SHOWN = 14, add = (l: Row[], k: string) => l.reduce((a, r) => a + (Number(r[k]) || 0), 0), short = (d: string) => fmtDay(d);
 
 function Table({ head, left = 1, children, foot }: { head: string[]; /** how many first columns are words */ left?: number; children: React.ReactNode; foot?: React.ReactNode }) {
   return <div className="fl-scroll"><table className="mg-table"><thead><tr>{head.map((h, i) => <th key={h} className={i < left ? 'l' : ''}>{h}</th>)}</tr></thead><tbody>{children}</tbody>{foot && <tfoot>{foot}</tfoot>}</table></div>;

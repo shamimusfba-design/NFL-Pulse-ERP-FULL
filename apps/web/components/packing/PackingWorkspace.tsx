@@ -1,12 +1,13 @@
 'use client';
+import { weekText } from '../../lib/week';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { audited, By, byMode, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
-import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter, factoryOf, inFactory } from '../../lib/quality';
+import { choices, Filterable, isFiltered, NO_FILTER, QualityFilter, showPct, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Facts, Kpis, LoadError, PickList, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
@@ -67,7 +68,7 @@ function Workspace({ desk }: { desk: Desk }) {
   };
   const names = useMemo(() => new Map(data?.jobs.map((j) => [j.lineId, j.lineName])), [data]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const job = panel?.kind === 'job' ? data?.jobs.find((j) => j.styleId === panel.id) : undefined;
   return (
     <div className="fl-page">
@@ -156,7 +157,7 @@ function Report({ desk, cut }: { desk: Desk; cut: Cut }) {
   const chart = (title: string, l: object[], key: string, tick: (v: string) => string) => <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={l} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={key} tickFormatter={tick} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => tick(String(v))} formatter={(v) => fmtNum(Number(v))} /><Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />{bars.map(([k, name, fill]) => <Bar {...FX_BAR} key={k} dataKey={k} name={name} fill={fill} maxBarSize={28} />)}</BarChart></ResponsiveContainer></Card>;
   return <>
     <Kpis items={ship ? [{ label: 'Shipped', value: made(cut.flow, 'SHIP'), unit: 'pcs', tone: 'green' }, { label: 'Cartons', value: made(cut.flow, 'SHIP', 'cartons'), tone: 'blue' }, { label: 'On time', value: showPct(time), tone: time === null || time >= 95 ? 'green' : time >= 80 ? 'amber' : 'red' }, { label: 'Shipped late', value: late, unit: 'pcs', tone: 'red' }] : [{ label: 'Finished', value: made(cut.flow, 'FINISH'), unit: 'pcs', tone: 'blue' }, { label: 'Reject', value: showPct(reject), unit: `${fmtNum(made(cut.flow, 'FINISH', 'reject'))} pcs`, tone: 'red' }, { label: 'Packed', value: made(cut.flow, 'PACK'), unit: 'pcs', tone: 'green' }, { label: 'Cartons', value: made(cut.flow, 'PACK', 'cartons'), tone: 'green' }]} />
-    {used.flow.length > 0 && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (v) => fmtDate(v).slice(0, 5))}{chart('By buyer (pcs)', buyers, 'buyer', (v) => v)}</div>}
+    {used.flow.length > 0 && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (v) => fmtDay(v))}{chart('By buyer (pcs)', buyers, 'buyer', (v) => v)}</div>}
     <Tools><Tabs<By> value={by} onChange={setBy} items={BY} /></Tools>
     <DataGrid key={by} storageKey={`packing-report-${desk}-${by}`} exportName={`${desk}-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" />
   </>;

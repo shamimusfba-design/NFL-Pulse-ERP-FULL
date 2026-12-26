@@ -2,7 +2,7 @@
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { byJob, byLine, counted, Joined, PlanRow, showPct, Slice, Stop, ToDo, TODO_NAME, toneOf, topReasons, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import TvBoard from '../tv/TvBoard';
@@ -46,7 +46,7 @@ export default function FloorBoard({ rows, stops, plans, todo, period, filter, s
           <h3>Behind the target</h3>
           <div className="tv-list">{!behind.length && <p>None</p>}{behind.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => setFilter({ ...filter, line: l.key })}><span><strong>{l.line}</strong> {l.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ')}</span><span>{fmtNum(l.total.output - l.total.due)}</span><b className="is-due">{showPct(l.total.achievement)}</b></button>)}</div>
           <h3>To enter</h3>
-          <div className="tv-list">{!open.length && <p>None</p>}{open.slice(0, PAGE).map((x) => <button key={x.id} type="button" className="tv-wait" onClick={() => onTodo(x)}><span><strong>{x.line}</strong> {TODO_NAME[x.kind]}</span><span>{fmtDate(x.date).slice(0, 5)}</span><b className="is-mid">Open</b></button>)}</div>
+          <div className="tv-list">{!open.length && <p>None</p>}{open.slice(0, PAGE).map((x) => <button key={x.id} type="button" className="tv-wait" onClick={() => onTodo(x)}><span><strong>{x.line}</strong> {TODO_NAME[x.kind]}</span><span>{fmtDay(x.date)}</span><b className="is-mid">Open</b></button>)}</div>
           <h3>Stoppages</h3>
           <Reasons stops={stops} />
         </>}</aside>

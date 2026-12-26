@@ -336,9 +336,9 @@ test('a wrong gate pass is cancelled once: goods are back and it no longer count
   assert.equal(cancelGatePass({ ...data, jobs: [partBack.job] }, out.pass!.no, 'x'), null);
 });
 
-test('shipment weeks run Monday to Sunday, also over the new year', () => {
-  assert.deepEqual(['2026-11-29', '2026-11-30', '2026-12-31', '2027-01-03', '2027-01-04', ''].map(shipWeek), ['2026-W48', '2026-W49', '2026-W53', '2026-W53', '2027-W01', 'No ship date']);
-  assert.deepEqual(['2026-W49', '2026-W53', '2027-W01'].map(weekLabel), ['Week 49 (30.11 - 06.12)', 'Week 53 (28.12 - 03.01)', 'Week 1 (04.01 - 10.01)']);
+test('shipment weeks are those of the T&A report: Sunday to Saturday, cut at New Year', () => {
+  assert.deepEqual(['2026-11-28', '2026-11-29', '2026-12-31', '2027-01-01', '2027-01-03', ''].map(shipWeek), ['2026-11-22', '2026-11-29', '2026-12-27', '2027-01-01', '2027-01-03', 'No ship date']);
+  assert.deepEqual(['2026-11-29', '2026-12-27', '2027-01-01', 'No ship date'].map(weekLabel), ['W49 (29-Nov to 05-Dec)', 'W53 (27-Dec to 31-Dec)', 'W1 (01-Jan to 02-Jan)', 'No ship date']);
 });
 
 test('filters: with an item chosen the figures are about those goods only', () => {

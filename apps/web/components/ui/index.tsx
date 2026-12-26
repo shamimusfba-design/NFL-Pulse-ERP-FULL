@@ -1,5 +1,7 @@
 'use client';
 // NOS shared UI components (docs/UX-STANDARD.md). Same card, button, badge and bar on every page.
+import { label } from '../../lib/labels';
+import './date.css';
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 /* ---------------- Card ---------------- */
@@ -10,7 +12,7 @@ export function Card({ title, action, children, className = '', style }: {
     <section className={`nos-card ${className}`} style={style}>
       {(title || action) && (
         <div className="nos-card-hd">
-          <b>{title}</b>
+          <b>{typeof title === 'string' ? label(title) : title}</b>
           {action}
         </div>
       )}
@@ -112,7 +114,7 @@ export function SkeletonTable({ rows = 6, cols = 5 }: { rows?: number; cols?: nu
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
   return (
     <div className="nos-empty">
-      <b>{title}</b>
+      <b>{typeof title === 'string' ? label(title) : title}</b>
       {hint && <span>{hint}</span>}
       {action}
     </div>

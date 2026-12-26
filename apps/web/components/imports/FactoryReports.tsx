@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import { FolderOpen, FileSpreadsheet, Upload } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -57,7 +58,7 @@ function Workspace() {
       {problem && <Alert tone="danger">{problem}</Alert>}
       {reads.length > 0 && <DataGrid storageKey="factory-reads" exportName="files-read" rows={reads} rowKey={(r) => r.file} emptyText="" columns={[{ key: 'file', header: 'File', width: 380, value: (r) => r.file }, { key: 'state', header: 'Status', width: 110, value: (r) => statusText(FILE, r.state), render: (r) => <Status map={FILE} value={r.state} /> }, { key: 'text', header: 'Found', width: 430, value: (r) => r.text }]} />}
       {last && <Kpis items={[{ label: 'Jobs', value: d.orders, tone: 'blue' }, { label: 'Data of', value: fmtDate(last.asOf), tone: 'blue' }, { label: 'With a line plan', value: last.planned, tone: 'green' }, { label: 'Reports to update', value: waiting, tone: waiting ? 'amber' : 'green' }]} />}
-      <Tools>{last && <Button onClick={() => setPanel('RESULT')}>Last update</Button>}<span className="spacer" />{canWrite && <label className="im-until">Counted as shipped up to<input className="fl-input" type="date" value={shippedTo} disabled={!!busy} onChange={(e) => setUntil(e.target.value)} /></label>}{admin && <Button onClick={() => setPanel('BACKUP')}>Backup & clear</Button>}</Tools>
+      <Tools>{last && <Button onClick={() => setPanel('RESULT')}>Last update</Button>}<span className="spacer" />{canWrite && <label className="im-until">Counted as shipped up to<DateInput className="fl-input" value={shippedTo} disabled={!!busy} onChange={(e) => setUntil(e.target.value)} /></label>}{admin && <Button onClick={() => setPanel('BACKUP')}>Backup & clear</Button>}</Tools>
       <DataGrid storageKey="factory-reports" exportName="factory-reports" rows={d.kinds} columns={columns} rowKey={(r) => r.kind} emptyText="No reports" />
       {panel === 'RESULT' && last && <SidePanel title="Last update" onClose={() => setPanel('')}><Facts rows={[['Updated', `${fmtDate(last.at)}, ${last.by}`], ['Data of', fmtDate(last.asOf)], ['Counted as shipped up to', last.shippedTo ? fmtDate(last.shippedTo) : ''], ['Jobs', fmtNum(last.jobs)], ['New', last.orders ? fmtNum(last.orders) : ''], ['Ordered', fmtNum(last.pieces.order)], ['Cut', fmtNum(last.pieces.cut)], ['Input', fmtNum(last.pieces.input)], ['Sewn', fmtNum(last.pieces.sewn)], ['Shipped', fmtNum(last.pieces.shipped)], ...NOTES.filter(([k]) => last.notes[k]).map(([k, t]): [string, string] => [t, fmtNum(last.notes[k])])]} />{last.failed.length > 0 && <div className="fl-wide"><Alert tone="danger">{last.failed.join('. ')}</Alert></div>}</SidePanel>}
       {panel === 'BACKUP' && <Backup jobs={d.orders} onClose={() => setPanel('')} onClear={() => apply(true)} onRestored={() => { show('Backup restored'); setPanel(''); load(); }} />}

@@ -1,11 +1,12 @@
 'use client';
+import { weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { byDay, bySewingLine, byTable, CuttingData, daysSince, fabricUse, Flow, group, infoOf, Job, join, Joined, Loose, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter, factoryOf, inFactory } from '../../lib/quality';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
@@ -69,7 +70,7 @@ function Workspace({ start }: { start: CuttingTab }) {
   // Every line on the board can be chosen, also one that has no open job yet.
   const pool = useMemo<Filterable[]>(() => [...(all ? [...all.jobs, ...all.plan, ...all.flow] : []), ...(data?.sewing || []).map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line }))], [all, data]);
   const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}<FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}<FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
 
   return (
@@ -165,7 +166,7 @@ function Report({ data, plan, loose, flow }: { data: CuttingData; plan: Joined<P
   const chart = (title: string, list: object[], key: string, tick: (v: string) => string, bars: [string, string, string][]) => <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={list} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={key} tickFormatter={tick} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => tick(String(v))} formatter={(v) => fmtNum(Number(v))} /><Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />{bars.map(([k, name, fill]) => <Bar {...FX_BAR} key={k} dataKey={k} name={name} fill={fill} maxBarSize={24} />)}</BarChart></ResponsiveContainer></Card>;
   return <>
     <Kpis items={[{ label: 'Planned', value: planned, unit: 'pcs', tone: 'blue' }, { label: 'Cut', value: sum(rows, (r) => r.CUT), unit: 'pcs', tone: 'green' }, { label: 'Plan reached', value: reached === null ? '—' : `${reached}%`, tone: reached === null || reached >= 100 ? 'green' : 'amber' }, { label: 'Given to sewing', value: sum(rows, (r) => r.INPUT), unit: 'pcs', tone: 'blue' }, { label: 'Fabric used', value: use.kg, unit: use.perDz === null ? 'kg' : `kg · ${use.perDz} per dozen`, tone: 'blue' }, { label: 'Against CAD', value: use.over === null ? '—' : `${use.over > 0 ? '+' : ''}${use.over}%`, tone: use.over !== null && use.over > 0 ? 'red' : 'green' }]} />
-    {rows.length > 0 && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (d) => fmtDate(d).slice(0, 5), [['plan', 'Planned', '#94a3b8'], ['cut', 'Cut', '#2563eb'], ['input', 'Input', '#16a34a']])}{chart('By cutting table (pcs)', tables, 'name', (v) => v, [['plan', 'Planned', '#94a3b8'], ['cut', 'Cut', '#2563eb']])}</div>}
+    {rows.length > 0 && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (d) => fmtDay(d), [['plan', 'Planned', '#94a3b8'], ['cut', 'Cut', '#2563eb'], ['input', 'Input', '#16a34a']])}{chart('By cutting table (pcs)', tables, 'name', (v) => v, [['plan', 'Planned', '#94a3b8'], ['cut', 'Cut', '#2563eb']])}</div>}
     <DataGrid storageKey="cutting-report" exportName={`cutting-${data.from}`} rows={rows} columns={columns} rowKey={(r) => r.id} emptyText="No plan and no entry in this period" />
   </>;
 }

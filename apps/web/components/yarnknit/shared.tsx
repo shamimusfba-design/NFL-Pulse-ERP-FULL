@@ -1,10 +1,11 @@
 'use client';
+import { weekText } from '../../lib/week';
 import { Search, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
-import { fmtDate, fmtNum } from '../../lib/format';
-import { choices, Filterable, isFiltered, isWeek, NO_FILTER, QualityFilter, Tone, weekEnd } from '../../lib/quality';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { choices, Filterable, isFiltered, NO_FILTER, QualityFilter, Tone } from '../../lib/quality';
 import { Facts, Field, PickList, post, SidePanel, Text } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import TvBoard from '../tv/TvBoard';
@@ -20,7 +21,7 @@ import './yarnknit.css';
 /** Parts that the yarn store, yarn purchasing, knitting and dyeing pages share. */
 type Period = 'today' | 'yesterday' | '7' | '30' | 'month' | 'dates';
 const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['dates', 'Dates']];
-export const tone = (t: string) => (t ? `is-${t}` : ''), short = (d: string | null) => fmtDate(d).slice(0, 5);
+export const tone = (t: string) => (t ? `is-${t}` : ''), short = (d: string | null) => fmtDay(d);
 
 /** The period of a page: the two dates, their label and the controls to choose them. */
 export function usePeriod() {
@@ -44,7 +45,7 @@ export function useDeskPeriod<T>(path: string, isReal: (d: any) => boolean) {
 type Key = 'week' | 'mr' | 'buyer' | 'floor' | 'line';
 const ANY: Record<Key, [string, string]> = { week: ['Shipment week', 'All shipment weeks'], mr: ['Merchandiser', 'All merchandisers'], buyer: ['Buyer', 'All buyers'], floor: ['', ''], line: ['', ''] };
 export function Selects({ pool, filter, setFilter, extra, week = ANY.week }: { /** name of the week list when it is not the shipment week */ week?: [string, string]; pool: Filterable[]; filter: QualityFilter; setFilter: (f: QualityFilter) => void; /** the lists that this page has besides week, merchandiser and buyer */ extra: ['floor' | 'line', string, string][] }) {
-  return <>{(['week', 'mr', 'buyer', ...extra.map((e) => e[0])] as Key[]).map((key) => { const own = extra.find((e) => e[0] === key), [label, any] = own ? [own[1], own[2]] : key === 'week' ? week : ANY[key]; return <FilterSelect key={key} aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{key !== 'week' ? v : isWeek(v) ? `${fmtDate(v)} to ${fmtDate(weekEnd(v))}` : week === ANY.week ? 'No shipment date' : 'No date'}</option>)}</FilterSelect>; })}</>;
+  return <>{(['week', 'mr', 'buyer', ...extra.map((e) => e[0])] as Key[]).map((key) => { const own = extra.find((e) => e[0] === key), [label, any] = own ? [own[1], own[2]] : key === 'week' ? week : ANY[key]; return <FilterSelect key={key} aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{key !== 'week' ? v : weekText(v, week === ANY.week ? 'No shipment date' : 'No date')}</option>)}</FilterSelect>; })}</>;
 }
 export function FilterBar({ filter, setFilter, hint, children, after }: { filter: QualityFilter; setFilter: (f: QualityFilter) => void; hint: string; children: React.ReactNode; after?: React.ReactNode }) {
   return <div className="qc-filter"><Text aria-label={`Search ${hint}`} placeholder={hint} className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{children}{after}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>;

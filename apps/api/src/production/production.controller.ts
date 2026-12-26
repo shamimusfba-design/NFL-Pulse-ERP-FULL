@@ -1,9 +1,10 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { Actor, actorOf, audit, requireRole } from '../merch/merch.common';
+import { canAct } from '../merch/merch.rules';
 import { cuttingTables } from '../cutting/tables';
 import { group, sewingPlaces } from './places';
 import { vendorKey } from '../planning-records/subcontract';
@@ -13,7 +14,7 @@ import { inErp } from '../nfl-live/live.rules';
 import { comesBack, recount } from '../nfl-live/live.sync';
 import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
 import { auditStates, stateFor } from './quality.rules';
-import { addRow, available, balances, checkEntry, checkReceive, checkReversal, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
+import { addRow, available, balances, checkEntry, checkReceive, checkReversal, correctRoles, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
 class EntryDto {
   @IsDateString() date!: string;
@@ -272,6 +273,10 @@ export class ProductionController {
       if (!found) throw new NotFoundException('Entry not found');
       const process = found.process as Process;
       requireRole(a, PROCESS_ROLES[process], `${PROCESS_LABEL[process]} correction`);
+      if (PROCESS_ROLES[process].length > 1) {
+        const maker = await tx.userRole.findMany({ where: { userId: found.createdById }, select: { role: { select: { code: true } } } });
+        if (!canAct(a.roles, correctRoles(process, maker.map((r) => r.role.code)))) throw new ForbiddenException(`${found.createdByName || 'Another section'} entered this. Only that section can correct it`);
+      }
       await this.lock(tx, [found.styleId]);
       if (found.reversalOfId) throw new BadRequestException('This row is already a correction');
       if (await tx.productionEntry.findUnique({ where: { reversalOfId: id } })) throw new BadRequestException('This entry is already reversed');

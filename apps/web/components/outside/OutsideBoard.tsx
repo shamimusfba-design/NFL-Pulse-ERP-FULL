@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { daysSince, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { bySupplier, byStyle, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, rejectPct, startTone, waiting } from '../../lib/outside';
 import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
 import TvBoard from '../tv/TvBoard';
@@ -50,7 +50,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
           <div><h3>Cut and waiting to be sent</h3>{!wait.length && <p className="tv-none">Nothing is waiting</p>}<div className="qc-lines">
             {wait.slice(0, PAGE).map((j) => <button type="button" key={j.styleId} className={`qc-line ${tone(j.tone)}`} onClick={() => onJob(j.styleId)}>
               <span><strong className="ct-name">{displayJobNo(j.jobNo, j.buyer)}</strong><em>{fmtNum(j.toSend)}</em></span>
-              <dl><span>{j.colors.length === 1 ? j.colors[0] : `${j.colors.length} colours`}</span><span>{j.sewingStart ? `Sewing ${fmtDate(j.sewingStart).slice(0, 5)}` : 'No sewing date'}</span></dl>
+              <dl><span>{j.colors.length === 1 ? j.colors[0] : `${j.colors.length} colours`}</span><span>{j.sewingStart ? `Sewing ${fmtDay(j.sewingStart)}` : 'No sewing date'}</span></dl>
               <small>{j.artwork || j.styleNo}</small>
             </button>)}
           </div></div>
@@ -60,7 +60,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
           <h3>Late at suppliers</h3>
           <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((h) => <button key={`${h.styleId}${h.color}${h.partyKey}`} type="button" className="tv-wait" onClick={() => onJob(h.styleId)}><span><strong>{displayJobNo(h.jobNo, h.buyer)}</strong> {h.party}</span><span>{fmtNum(h.out)} pcs</span><b className="is-due">{daysSince(dueOf(h), today)} d</b></button>)}</div>
           <h3>Sewing waits for these</h3>
-          <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.lineName ? `line ${j.lineName}` : j.buyer}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDate(j.sewingStart).slice(0, 5)}</b></button>)}</div>
+          <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.lineName ? `line ${j.lineName}` : j.buyer}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDay(j.sewingStart)}</b></button>)}</div>
         </>}</aside>
       </div>
     </TvBoard>

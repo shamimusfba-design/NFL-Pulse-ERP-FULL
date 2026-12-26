@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
@@ -80,7 +81,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
               )}
               {!style.sizes.length && <input className="fl-input" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Colour" />}
             </div>
-            <label className="fl-f">Date<input className="fl-input" type="date" max={todayDhaka()} value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+            <label className="fl-f">Date<DateInput className="fl-input" max={todayDhaka()} value={date} onChange={(e) => setDate(e.target.value)} required /></label>
             {def.table && <label className="fl-f">Cutting table
               <select className="fl-input" value={f.table} onChange={set('table')}><option value="">Select</option>{tables.map((t) => <option key={t.code} value={t.code}>{t.code} · {t.floor}</option>)}</select>
             </label>}

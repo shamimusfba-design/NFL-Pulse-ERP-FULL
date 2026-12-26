@@ -137,7 +137,8 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
     if(n.machineQty){sm.ieBulletin={...(sm.ieBulletin||{}),machineQty:n.machineQty};}
   }
   if(sourceType==='CUTTING_PRINT_INPUT'){
-    sm.merchandisingFollowUp={...(sm.merchandisingFollowUp||{}),presentStatus:n.presentStatus||sm.merchandisingFollowUp?.presentStatus,remarks:n.remarks||sm.merchandisingFollowUp?.remarks};
+    // Cutting and IE may import this kind of file, so its status text is not taken: a section never sets the status of another one.
+    sm.merchandisingFollowUp={...(sm.merchandisingFollowUp||{}),remarks:n.remarks||sm.merchandisingFollowUp?.remarks};
     sectionData.cutting={...(sectionData.cutting||{}),todayQty:n.todayCutting,productionQty:n.totalCutting,balanceQty:n.cuttingBalance,cutBalancePct:n.cutBalancePct,shortQty:n.cutBalance};
     sectionData.printing={...(sectionData.printing||{}),firstSentDate:n.firstPrintSentDate,todaySendQty:n.todayPrintSent,sendQty:n.totalPrintSend,todayReceiveQty:n.todayPrintReceived,receiveQty:n.totalPrintReceive,balanceQty:n.printBalance,shortQty:n.printReceiveShort,type:n.printEmbType,factory:n.factoryName};
     sectionData.sewing={...(sectionData.sewing||{}),readyForInput:n.readyForInput,todayInput:n.todayInput,inputQty:n.totalInput,inputBalance:n.inputBalance,inputShort:n.inputShort,sewingFloor:n.sewingFloor};
@@ -153,7 +154,6 @@ function mergeMetadata(current:any,sourceType:ReportType,n:any,line:any){
   if(sourceType==='IE_BULLETIN'&&n.planRow){
     // The summary fills the line plan only where Planning has not made one; a newer summary replaces an older one.
     const g=sm.ganttPlan||{};if(!g.locked&&(!g.startDate||(g.fromSummary&&g.status!=='APPROVED')))sm.ganttPlan={...linePlanOf(g,n,line),fromSummary:true};
-    if(n.presentStatus)sm.merchandisingFollowUp={...(sm.merchandisingFollowUp||{}),presentStatus:n.presentStatus};
     n={...n,dailyTarget:sm.ganttPlan?.dailyTarget||null,workingHours:sm.ganttPlan?.workingHours||null};
   }
   // A job without an SMV has no bulletin yet, and a bulletin with its processes says more than a line of the summary.

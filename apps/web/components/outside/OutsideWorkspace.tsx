@@ -1,12 +1,13 @@
 'use client';
+import { weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { daysSince, group, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, rejectPct, stateOf } from '../../lib/outside';
-import { choices, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, showPct, weekEnd, startFilter, inFactory } from '../../lib/quality';
+import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, showPct, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { EntryPanel } from '../production/EntryPanel';
@@ -65,7 +66,7 @@ function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
   };
   const suppliers = useMemo(() => [...new Map([...(data?.holding || []).map((h) => [h.partyKey, h.party] as const), ...(data?.orders || []).map((o) => [key(o.vendorName), o.vendorName] as const)])].sort((a, b) => a[1].localeCompare(b[1])), [data]);
   const select = (f: 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(data?.jobs || [], filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
     <FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{suppliers.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</FilterSelect></>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, can = (p: Process) => !!data && (p === k.send ? data.canSend : data.canReceive);
   return (
@@ -136,7 +137,7 @@ function Report({ data, holding, flow }: { data: OutsideData; holding: (Placed &
   const chart = (title: string, list: object[], x: string, tick: (v: string) => string, bars: [string, string, string][]) => <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={list} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={x} tickFormatter={tick} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => tick(String(v))} formatter={(v) => fmtNum(Number(v))} /><Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />{bars.map(([d, name, fill]) => <Bar {...FX_BAR} key={d} dataKey={d} name={name} fill={fill} maxBarSize={24} />)}</BarChart></ResponsiveContainer></Card>;
   return <>
     <Kpis items={[{ label: 'Sent', value: t.sent, unit: 'pcs', tone: 'blue' }, { label: 'Back', value: t.back, unit: 'good pcs', tone: 'green' }, { label: 'Reject', value: showPct(rejectPct(t)), unit: `${fmtNum(t.reject)} pcs`, tone: (rejectPct(t) || 0) > LIMIT.outReject ? 'red' : 'green' }, { label: 'With suppliers now', value: sum(rows, (r) => r.out), unit: 'pcs', tone: 'amber' }, { label: 'Late now', value: sum(rows, (r) => r.late), unit: 'pcs', tone: 'red' }]} />
-    {(flow.length > 0 || rows.length > 0) && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (d) => fmtDate(d).slice(0, 5), [['sent', 'Sent', '#2563eb'], ['back', 'Back', '#16a34a'], ['reject', 'Reject', '#dc2626']])}{chart('With suppliers now (pcs)', rows.filter((r) => r.out).slice(0, 10), 'party', (v) => v, [['out', 'Holds', '#d97706'], ['late', 'Late', '#dc2626']])}</div>}
+    {(flow.length > 0 || rows.length > 0) && <div className="ct-charts">{chart('By day (pcs)', days, 'date', (d) => fmtDay(d), [['sent', 'Sent', '#2563eb'], ['back', 'Back', '#16a34a'], ['reject', 'Reject', '#dc2626']])}{chart('With suppliers now (pcs)', rows.filter((r) => r.out).slice(0, 10), 'party', (v) => v, [['out', 'Holds', '#d97706'], ['late', 'Late', '#dc2626']])}</div>}
     <DataGrid storageKey="outside-report" exportName={`${KIND[data.kind].name.toLowerCase()}-suppliers`} rows={rows} columns={columns} rowKey={(r) => r.key} emptyText="No supplier has goods" />
   </>;
 }

@@ -286,7 +286,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Imported jobs that never went through the workflow are counted as "Old jobs", not as work to do. Saving a consumption for one opens its workflow.
 
 ## Technical: size set, PP meeting, points (2026-12-24)
-- Pre-production: a department ticks that it has the file; Planning can tick any department.
+- Pre-production: a department ticks that it has the file; Planning can tick for the others, but not for CAD (that tick is CAD's status of the job).
 - Each check of the size set is OK or a problem. A problem needs a note, holds the size set open, and stays in the record with the day it was solved.
 - Measurements are optional: sheet and garment per size with a tolerance. Outside the tolerance the size set ends only when it is written who accepted it.
 - A PP meeting is called for a day and saved when it was held, with the departments that were there, the decisions and the points. A point has a department and a date, and is a task of that department: closing it on the task page or in the Technical panel is the same.
@@ -409,7 +409,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A job is taken when only one section has it. Lots are separate jobs, "50001 2nd".
 - Quantities: cutting, print and input from the Cutting, Print & Input Summary; sewing by day and line from the MIS; shipment from the export report, what left before it from the execution summary. A job with input and no sewing figure counts as sewn, but for one day's work of its line. No step has more than the step before it.
 - Work from before the daily reports begin stands as one entry, "Brought forward from the reports", on the day of the T&A; without one, a few days before the next step.
-- **Counted as shipped** (person, 2026-12-25): jobs with a ship date up to the day that is set on the page (now 20 December 2026, week 51) have left the factory. A job with an extension goes by its new date. A job on "Cut Ok" with no pieces at all and a ship date that is over was emptied in the T&A report because it is finished: shipped too. These shipments say "Assumed shipped"; an export report that has them takes their place. A job that is on a line on the last MIS day, or still in the line plan, is not counted (*assumed*).
+- **Counted as shipped** (person, 2026-12-25): jobs with a ship date up to the day that is set on the page (now 19 December 2026, the end of week 51 in the T&A report) have left the factory. A job with an extension goes by its new date. A job on "Cut Ok" with no pieces at all and a ship date that is over was emptied in the T&A report because it is finished: shipped too. These shipments say "Assumed shipped"; an export report that has them takes their place. A job that is on a line on the last MIS day, or still in the line plan, is not counted (*assumed*).
 - **Finishing and packing** are in no report. *Assumed:* a garment is finished and packed the day after it is sewn, so the last day's sewing is the finishing WIP and the rest waits packed for its shipment.
 - When only the fabric plan has the colours of a job, its pieces are shared over them by kg.
 - Merchandisers named in the reports become people of the ERP without a sign-in. Users & Masters can open it.
@@ -417,3 +417,26 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Yarn stock, the knitting machine program and the CM chart are taken on the same page. A newer yarn stock corrects only lots without entries of their own.
 - **SMV & CM, Months**: orders by month of shipment or sewing in pieces, sewing hours and CM by the chart. A job without SMV counts with the average of its buyer, and the share of those pieces is shown.
 - Code: `apps/api/src/factory-files`.
+
+## Dates, weeks, labels and the present status (person, 2026-12-26)
+- Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
+- Shipment weeks are **W1, W2, W3**, with the number of the T&A report (Excel WEEKNUM of the ship date): Sunday to Saturday, 1 January is always in W1. This also holds in the Trims Store filter. The weekly production reports keep Monday to Sunday.
+- **Settings, Formats and labels**: management picks the date and week format and gives own names to table headings, status words, figures and fields, for the whole factory. The words to choose from are collected before each build (`apps/web/scripts/label-list.mjs`). Changes are in the change history.
+- **Present Status** replaces "Waits at" in the follow-up and stands in the T&A list, the job lists and on the Gantt. The old Status column (ship date passed, will miss ship date ...) is hidden there as Shipment Status, in Columns; its cards and filter stay. Nobody types it (`presentStatus` in `management.rules.ts`):
+  - Before cutting it is the text of the T&A report (File Due, Need Test Cut, PPM Due...) until the file, size set or PP meeting step in the ERP is further.
+  - After that it comes from the entries: Cut Run / Cut Ok, Print Run / Print Ok, Emb Run / Emb Ok, Sewing Running / Sewing Completed, Part Shipped, Shipped. Steps that run at the same time stand side by side, each in its own colour, with how far it is.
+  - A step is complete at the share set in Rules and limits (97%). Pieces that are on the line have passed the steps before it.
+- **Order of the words** (person, 2026-12-26):
+  - Papers: `File Due` for a new style, `Po Sheet Due` for a further lot (2nd, 3rd ...), which is handed over without measurement sheet and artwork.
+  - Size set: `CAD` until CAD ticks the file; `Need Test Cut` CAD is ready, no fabric; `Ready Test Cut` fabric has arrived, not cut; `Size Set Run` with Print and Emb; `Size Set Sewing`; `Size Set Report Due`; `PPM Due` report ok, meeting due. These follow the checks of Technical and the finish fabric delivered to cutting.
+  - A further lot has no new size set and goes direct to bulk: Technical ticks the report correction, then the PP meeting is held. Technical can choose the other way for any job. A further lot for which the T&A report names a size set stage has a size set.
+  - Cutting: `Need Cut`; `Need Cut Fab Due` when no colour has fabric (`Need Cut FB` in the report); `Cut Run`; `Short Cutting Due` from 95% to under 99% of the order; `Cut Ok` from 99%, or when the T&A report says so. The factory's cutting matrix (extra %) is still to come.
+  - Print: `Print Approval Due`, `Print Wash Test`, `Print Run`, `Print Ok`; approval and wash test come from the in-house printing pages. `Emb Run`, `Emb Ok`.
+  - Sewing: `Sewing Running`; `Sewing Stop` when a job that has begun was sewn on neither of the factory's last two sewing days (assumed); `Sewing Completed`.
+  - Inspection: `Ready for Inspection` when finishing has entered the packing (brought forward pieces do not count); `Inspection Pass` or `Inspection Fail` from the last audit in Quality; then `Shipped`.
+  - **A section changes only its own status** (person, 2026-12-26; checked by the server, not only by the screen; the administrator may correct everything):
+    - File or PO sheet: the job's own merchandiser. CAD: CAD. Size set and report correction: Technical, which has its own login (role TECHNICAL, technical@nflbd.com); the sample room works before the order and cannot tick them (person, 2026-12-26). PP meeting: the job's own merchandiser.
+    - Cut and sewing input: Cutting. Print receive: Printing. Embroidery receive: Embroidery. Sewing output: Sewing. Finishing and packing: Finishing. Inspection: Quality. Shipment: Shipment.
+    - Print send and embroidery send: Cutting hands over, or Printing / Embroidery sends to an outside house; each corrects only what it entered itself.
+    - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
+  - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.

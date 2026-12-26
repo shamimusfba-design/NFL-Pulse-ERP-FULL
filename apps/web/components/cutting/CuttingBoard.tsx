@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { byJob, bySewingLine, byTable, CuttingData, daysSince, filterLines, Flow, Info, Job, Joined, lateJobs, Loose, outside, percent, PlanLine, stateOf, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import TvBoard from '../tv/TvBoard';
 import { LIMIT } from '../../lib/limits';
@@ -67,7 +67,7 @@ export default function CuttingBoard({ data, info, jobs, plan, loose, flow, peri
           <h3>Lines running dry</h3>
           <div className="tv-list">{!dry.length && <p>None</p>}{dry.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => setFilter({ ...filter, line: l.key })}><span><strong>{l.line}</strong> {l.ready ? `${fmtNum(l.ready)} pcs ready` : 'nothing ready'}</span><span>{fmtNum(l.pieces)} pcs</span><b className="is-due">{l.days} d</b></button>)}</div>
           <h3>Late to cut · {fmtNum(late.length)}</h3>
-          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.buyer}</span><span>{fmtNum(j.balance)} pcs</span><b className={j.sewingStart! < today ? 'is-due' : 'is-mid'}>{fmtDate(j.sewingStart).slice(0, 5)}</b></button>)}</div>
+          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.buyer}</span><span>{fmtNum(j.balance)} pcs</span><b className={j.sewingStart! < today ? 'is-due' : 'is-mid'}>{fmtDay(j.sewingStart)}</b></button>)}</div>
           <h3>At print and embroidery</h3>
           <div className="tv-list">{!out.length && <p>None</p>}{out.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.buyer}</span><span>{fmtNum(j.qty)} pcs</span><b className={(j.days || 0) > 7 ? 'is-due' : 'is-mid'}>{j.days === null ? '' : `${j.days} d`}</b></button>)}</div>
         </>}</aside>

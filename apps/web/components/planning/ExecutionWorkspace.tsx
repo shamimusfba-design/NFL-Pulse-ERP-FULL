@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { cutExec, ExecBy, execChoices, ExecData, ExecFilter, execMonths, ExecRow, leftOf, monthText, NO_EXEC, pace, SectionId, SECTIONS, slotText, summaries, summary, Summary, TaState, taState } from '../../lib/execution';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { Chart, BLUE, GREEN, RED } from '../reports/charts';
@@ -50,7 +50,7 @@ function Workspace() {
       </div>
       <LoadError error={error} retry={load} />
       {!all ? !error && <SkeletonTable rows={8} /> : <>
-        <Kpis items={[{ label: 'Order', value: total.order, unit: `${unit} · ${fmtNum(total.jobs)} ${floor ? 'jobs' : 'lines'}`, tone: 'blue' }, { label: 'Achieved', value: pctText(total.achieved), unit: `${round(total.made)} ${unit} made`, tone: 'green' }, { label: 'Balance', value: total.left, unit: `${unit} · ${fmtNum(total.open)} open`, tone: 'amber' }, { label: 'T&A passed', value: pctText(total.passPct), unit: `${fmtNum(total.late)} failed`, tone: total.passPct === null || total.passPct >= 90 ? 'green' : total.passPct >= 70 ? 'amber' : 'red' }, { label: `Needed a day to ${fmtDate(p.end).slice(0, 5)}`, value: round(p.need), unit: `${unit} · ${p.days} days left`, tone: 'blue' }, { label: 'Made a day', value: round(p.now), unit: `${unit}, last 7 days`, tone: p.now >= p.need ? 'green' : 'red' }]} />
+        <Kpis items={[{ label: 'Order', value: total.order, unit: `${unit} · ${fmtNum(total.jobs)} ${floor ? 'jobs' : 'lines'}`, tone: 'blue' }, { label: 'Achieved', value: pctText(total.achieved), unit: `${round(total.made)} ${unit} made`, tone: 'green' }, { label: 'Balance', value: total.left, unit: `${unit} · ${fmtNum(total.open)} open`, tone: 'amber' }, { label: 'T&A passed', value: pctText(total.passPct), unit: `${fmtNum(total.late)} failed`, tone: total.passPct === null || total.passPct >= 90 ? 'green' : total.passPct >= 70 ? 'amber' : 'red' }, { label: `Needed a day to ${fmtDay(p.end)}`, value: round(p.need), unit: `${unit} · ${p.days} days left`, tone: 'blue' }, { label: 'Made a day', value: round(p.now), unit: `${unit}, last 7 days`, tone: p.now >= p.need ? 'green' : 'red' }]} />
         <Tools><Tabs value={view} onChange={setView} items={[['summary', 'Summary'], ['jobs', floor ? 'Jobs' : 'Lines', rows.length]]} /><span className="spacer" />{view === 'summary' && <Tabs<ExecBy> value={by} onChange={setBy} items={BY.map(([k, l]) => [k, k === 'factory' ? factory : l])} />}</Tools>
         {view === 'summary' ? <>
           {list.length > 0 && <div className="mg-two"><Chart title={`Made and balance (${unit})`} stack data={(by === 'slot' || by === 'month' ? list.slice(-12) : list.slice(0, 12)).map((s) => ({ name: name(s.id).replace(' slot', ''), made: Math.round(s.order - s.left), left: Math.round(s.left) }))} series={[['made', 'Made', GREEN], ['left', 'Balance', BLUE]]} /><Chart title="T&A passed and failed" stack data={(by === 'slot' || by === 'month' ? list.slice(-12) : list.slice(0, 12)).map((s) => ({ name: name(s.id).replace(' slot', ''), pass: s.pass, late: s.late }))} series={[['pass', 'Passed', GREEN], ['late', 'Failed', RED]]} /></div>}

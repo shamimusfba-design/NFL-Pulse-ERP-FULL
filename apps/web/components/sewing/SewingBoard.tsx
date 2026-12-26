@@ -2,7 +2,7 @@
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { byJob, showPct, toneOf, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
 import { Built, dhuPct, hourText, isDry, lateOnLine, lineTiles, rejectPct, SewData, SewJob, sum } from '../../lib/sewing';
@@ -14,7 +14,7 @@ import '../ie/ie.css';
 import '../cutting/cutting.css';
 import './sewing.css';
 
-const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => displayJobNo(j.jobNo, j.buyer), short = (d: string | null) => fmtDate(d).slice(0, 5);
+const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => displayJobNo(j.jobNo, j.buyer), short = (d: string | null) => fmtDay(d);
 
 /** Every sewing line with its hours, target and input in hand; on the right what needs a look, or the jobs that the filter or the pressed line has found. For a TV and for the PC. */
 export default function SewingBoard({ data, rows, missing, period, filter, setFilter, filters, onJob, onMissing, wall }: {
@@ -48,7 +48,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
               <i className="ct-meter" style={{ '--c': `var(--tv-${l.hand || 'line'})` } as React.CSSProperties}><i style={{ width: `${Math.min(100, ((l.days || 0) / 2) * 100)}%` }} /></i>
               <small>{fmtNum(l.wip)} on line{l.days === null ? '' : ` · ${l.days} ${l.days === 1 ? 'day' : 'days'}`}</small>
               <small>{l.jobs.map(jobText).join(', ') || 'No job'}</small>
-              {l.next && <small>Next {jobText(l.next)} · {short(l.next.start)}</small>}
+              {l.next && <small title={`Next ${jobText(l.next)}, ${fmtDate(l.next.start)}`}>→ {jobText(l.next)} · {short(l.next.start)}</small>}
             </button>)}
           </div></div>; })}
           <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />{LIMIT.lineAmber}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below {LIMIT.lineAmber}%</span><span>Bar: input in hand, red under {LIMIT.inputRed} day</span></div>

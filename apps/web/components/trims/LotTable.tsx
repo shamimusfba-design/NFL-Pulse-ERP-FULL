@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button } from '../ui';
@@ -46,7 +47,7 @@ export function OpeningLotsForm({ lots, today, onSave, onCancel }: { lots: Lot[]
     <div className="ts-lot-form">
       {rows.map((r, i) => (
         <div key={i} className="ts-inline">
-          <input type="date" max={today} value={r.day} aria-label={`Received on, lot ${i + 1}`} onChange={(e) => set(i, { day: e.target.value })} />
+          <DateInput max={today} value={r.day} aria-label={`Received on, lot ${i + 1}`} onChange={(e) => set(i, { day: e.target.value })} />
           <input type="number" min={0} step="any" inputMode="decimal" value={r.qty} aria-label={`Quantity, lot ${i + 1}`} onChange={(e) => set(i, { qty: e.target.value })} />
           <input type="text" maxLength={120} placeholder="Challan" value={r.ref} aria-label={`Challan, lot ${i + 1}`} onChange={(e) => set(i, { ref: e.target.value })} />
           <button type="button" className="ts-icon" aria-label={`Remove lot ${i + 1}`} disabled={rows.length === 1} onClick={() => setRows((was) => was.filter((_, n) => n !== i))}><X size={15} /></button>

@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
@@ -21,9 +22,9 @@ const STATUS_TEXT: Record<string, string> = { WAIT: 'Not started', READY: 'Due',
 const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
 const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
-const DEPARTMENTS = ['CAD', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
+const DEPARTMENTS = ['CAD', 'Technical', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
-type Detail = { can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+type Detail = { /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */
@@ -154,8 +155,8 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
       {!isTna && <div className="wf-meta">Finish {fmtNum(x.finishKg)} kg · Greige {fmtNum(x.greyKg)} kg · Loss {x.lossPct}%{x.finishing?.length ? ` · ${x.finishing.join(', ')}` : ''}</div>}
       {isTna && dated.map(([k, r]) => (
         <div key={k} className="wf-row wf-three"><span>{TNA_LABEL[k]}</span>
-          <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} ${ONE_DATE.includes(k) ? 'date' : 'start'}`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value, ...(ONE_DATE.includes(k) ? { e: e.target.value } : {}) } })} />
-          {!ONE_DATE.includes(k) && <input className="fl-input" type="date" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
+          <DateInput className="fl-input" aria-label={`${TNA_LABEL[k]} ${ONE_DATE.includes(k) ? 'date' : 'start'}`} value={r.s} onChange={(e) => setRows({ ...rows, [k]: { ...r, s: e.target.value, ...(ONE_DATE.includes(k) ? { e: e.target.value } : {}) } })} />
+          {!ONE_DATE.includes(k) && <DateInput className="fl-input" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
         </div>
       ))}
       <div className="wf-actions">
@@ -211,10 +212,10 @@ function HandoverForm({ d, busy, send, bulk, reload }: P) {
   const [on, setOn] = useState<string[]>(DEPARTMENTS);
   const [paper, setPaper] = useState<string[]>([]);
   const [fixed, setFixed] = useState(false);
-  const comments = d.stepData.PP_SAMPLE?.comments, needed = PAPERS.filter(([k]) => k === 'MEASUREMENT' || (k === 'ARTWORK' && d.style.printEmbType && d.style.printEmbType !== 'None'));
+  const comments = d.stepData.PP_SAMPLE?.comments, needed = PAPERS.filter(([k]) => !d.further && (k === 'MEASUREMENT' || (k === 'ARTWORK' && d.style.printEmbType && d.style.printEmbType !== 'None')));
   const has = (k: string) => d.files.some((f) => f.kind === k) || paper.includes(k), flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   return (
-    <Section title="File handover">
+    <Section title={d.further ? 'PO sheet handover' : 'File handover'}>
       {comments && <><Alert tone="warn">Buyer: {comments}</Alert><div className="fl-chips"><button type="button" aria-pressed={fixed} onClick={() => setFixed(!fixed)}>Comments corrected</button></div></>}
       <Files files={d.files} owner={{ styleId: d.style.id }} readOnly={!d.can.FILES} kinds={PAPERS} onChange={reload} />
       <div className="fl-chips">{needed.map(([k, l]) => <button type="button" key={k} disabled={d.files.some((f) => f.kind === k)} aria-pressed={has(k)} onClick={() => setPaper(flip(paper, k))}>{l}{d.files.some((f) => f.kind === k) ? '' : <small>paper copy</small>}</button>)}</div>

@@ -1,4 +1,5 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Alert, Badge, Button, Card, DataGrid, type GridColumn } from '../ui';
@@ -77,7 +78,7 @@ function ReceiveForm({ job, data, today, update, notify, openJob, printBin, onBa
     <Card title={<span className="ts-title"><BackButton onClick={onBack} /><button type="button" className="ts-link" onClick={() => openJob(job.id)}>Job {job.jobNo}</button> {job.buyer} · {job.styleNo} <InHouseBadge job={job} /> <ShipBadge job={job} today={today} /></span>}>
       {checklistDue(job) && <Alert tone="warn" action={<Button size="sm" onClick={() => openJob(job.id)}>Open job</Button>}>Checklist not accepted.</Alert>}
       <div className="ts-form is-slip">
-        <label className="ts-field"><span>Receive date</span><input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} /></label>
+        <label className="ts-field"><span>Receive date</span><DateInput value={day} max={today} onChange={(e) => setDay(e.target.value || today)} /></label>
         <label className="ts-field"><span>Challan No</span><input type="text" value={challan} onChange={(e) => setChallan(e.target.value)} /></label>
         <label className="ts-check"><input type="checkbox" checked={dueOnly} onChange={(e) => setDueOnly(e.target.checked)} />Due items only</label>
         <Button onClick={() => setDraft((d) => { const n = { ...d }; job.items.forEach((it) => { if (it.balanceQty > 0) n[it.id] = { ...n[it.id], qty: String(it.balanceQty) }; }); return n; })}>Fill balance</Button>

@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtTime } from '../../lib/format';
 import { Field, Kpis, LoadError, Pick, post, SidePanel, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -13,7 +13,7 @@ type Buyer = { id: string; code: string; name: string; active: boolean };
 export type Change = { id: string; at: string; user: string; action: string; entityType: string; before: any; after: any };
 
 const words = (s: string) => { const t = s.replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
-const when = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '');
+const when = fmtTime;
 const newPassword = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'; return Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => c[n % c.length]).join(''); };
 
 type Department = Role & { users: string[] };
