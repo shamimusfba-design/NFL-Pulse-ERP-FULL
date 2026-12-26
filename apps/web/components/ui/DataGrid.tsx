@@ -11,7 +11,7 @@
  * rests at the bottom of the screen. Never give the table a height or a vertical
  * scroll of its own: a wheel then sticks between the two scrolls.
  */
-import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
+import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, MoveHorizontal, Rows3, Rows4, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -28,6 +28,8 @@ export type GridColumn<T> = {
   value?: (row: T) => string | number | null | undefined;
   /** what to sort by when the shown text has another order, such as a week after New Year */
   order?: (row: T) => string | number | null | undefined;
+  /** heading above this column and its neighbours with the same one, as in the factory's own sheets: "Dyeing" over "Send date" */
+  band?: string;
   /** what the cell shows; defaults to value() */
   render?: (row: T) => React.ReactNode;
   width?: number;
@@ -99,12 +101,15 @@ const num = (v: unknown): number => {
 };
 /** Dates by the calendar, everything else by its text. */
 const byText = (a: string, b: string) => { const x = dateOrder(a), y = dateOrder(b); return x !== null && y !== null ? x - y : a.localeCompare(b, undefined, { numeric: true }); };
+/** Said alone, a header that stands under several bands needs its band: "Dyeing: Send date". */
+const nameOf = (c: { header: string; named?: string }) => c.named || c.header;
 const DEFAULT_COL_W = 130;
 /** A job number and a buyer's name are read whole on every page. */
 const MIN_W: Record<string, number> = { job: 146, jobNo: 146, buyer: 128 };
 const WINDOW_FROM = 150;   // below this, draw every row
 const OVERSCAN = 14;       // rows kept ready above and below the screen
 const STEP = 6;            // the drawn part moves on by this many rows, not at every pixel
+const WIDE_FROM = 30;      // from this many columns on, only the columns in sight are drawn too
 /** 42480 → "42,480"; 3.5942 → "3.59". Text and codes stay as they are. */
 const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): string => {
   if (!c.numeric || !/^-?\d+(\.\d+)?$/.test(txt(v))) return txt(v);
@@ -119,7 +124,11 @@ export function DataGrid<T>({
   toolbarLeft, loading = false, fold,
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
-  const columns = useMemo(() => given.map((c) => (label(c.header) === c.header ? c : { ...c, header: label(c.header) })), [given]);
+  const columns = useMemo(() => {
+    const times = new Map<string, number>();
+    for (const c of given) times.set(c.header, (times.get(c.header) || 0) + 1);
+    return given.map((c): GridColumn<T> & { named?: string } => { const header = label(c.header), band = c.band && label(c.band); return header === c.header && !band ? c : { ...c, header, band, named: band && times.get(c.header)! > 1 ? `${band}: ${header}` : undefined }; });
+  }, [given]);
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
   const [sort, setSort] = useState<SortState>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
@@ -284,7 +293,7 @@ export function DataGrid<T>({
   }, []);
 
   /* ---- widths (a header is never cut) and the left offset of frozen columns ---- */
-  const colW = useCallback((c: GridColumn<T>) => widths[c.key] ?? Math.max(c.width ?? DEFAULT_COL_W, Math.round(c.header.length * 7.8) + (c.filterable === false ? 24 : 50), MIN_W[c.key] ?? 0, c.total ? 100 + (c.unit?.length ?? 0) * 8 : 0), [widths]);
+  const colW = useCallback((c: GridColumn<T>) => widths[c.key] ?? Math.max(c.width ?? DEFAULT_COL_W, Math.round(c.header.length * 7.8) + (c.filterable === false ? 24 : c.band ? 46 : 50), MIN_W[c.key] ?? 0, c.total ? (c.band ? 90 : 100) + (c.unit?.length ?? 0) * 8 : 0), [widths]);
   /** Drag the right edge of a header; a double click gives the column its own width back. */
   const startResize = (e: React.PointerEvent<HTMLElement>, c: GridColumn<T>) => {
     e.preventDefault(); e.stopPropagation();
@@ -306,12 +315,14 @@ export function DataGrid<T>({
     [visibleCols, selectable, colW],
   );
   const needsHScroll = boxW > 0 && totalW > boxW + 1;
+  /** Where every column ends, from the left of the table. */
+  const edges = useMemo(() => { let x = selectable ? 36 : 0; return visibleCols.map((c) => (x += colW(c))); }, [visibleCols, selectable, colW]);
   const span = visibleCols.length + (selectable ? 1 : 0);
 
   const activeChips = Object.entries(filters).filter(([, f]) => f.picked.size > 0);
 
   const exportCsv = () => {
-    const head = visibleCols.map(c => `"${c.header}"`).join(',');
+    const head = visibleCols.map(c => `"${nameOf(c)}"`).join(',');
     const body = sorted.map(r => visibleCols.map(c => `"${txt(valueOf(c, r)).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([`\ufeff${head}\n${body}`], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -336,7 +347,10 @@ export function DataGrid<T>({
 
   const selectedRows = useMemo(() => sorted.filter(r => selected.has(rowKey(r))), [sorted, selected, rowKey]);
 
-  const renderCells = (r: T, inGroup: boolean) => visibleCols.map((c, i) => (
+  /** `part`: the columns to draw beside the frozen ones; the rest is left empty in one cell on each side. */
+  const renderCells = (r: T, inGroup: boolean, part: Part) => visibleCols.map((c, i) => (part && i >= frozenColumns && (i < part[0] || i >= part[1]) ? (
+    i === frozenColumns ? <td key="left" colSpan={part[0] - i} aria-hidden="true" /> : i === part[1] ? <td key="right" colSpan={visibleCols.length - i} aria-hidden="true" /> : null
+  ) : (
     <td
       key={c.key}
       className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric ? 'is-num' : ''}`}
@@ -352,7 +366,7 @@ export function DataGrid<T>({
         </Link>
       ) : shownValue(c, valueOf(c, r))}
     </td>
-  ));
+  )));
 
   const foldRow = (k: string, inside: T[]) => (
     <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
@@ -389,7 +403,22 @@ export function DataGrid<T>({
     );
   };
 
-  const renderLine = (line: Line<T>) => {
+  /** Neighbours of one band, left to right; the frozen columns stand apart. */
+  const bands = useMemo(() => {
+    if (!visibleCols.some((c) => c.band)) return null;
+    const out: { name: string; n: number; at: number; frozen: boolean }[] = [];
+    visibleCols.forEach((c, i) => {
+      const was = out[out.length - 1], frozen = i < frozenColumns, name = c.band || '';
+      if (was && was.name === name && was.frozen === frozen) was.n += 1; else out.push({ name, n: 1, at: leftOffsets[i], frozen });
+    });
+    // left of a column that is not frozen: the widths before it
+    let x = selectable ? 36 : 0, i = 0;
+    for (const b of out) { b.at = x; for (let k = 0; k < b.n; k++) x += colW(visibleCols[i++]); }
+    return out;
+  }, [visibleCols, frozenColumns, leftOffsets, selectable, colW]);
+  const goTo = (at: number) => { const el = scrollerRef.current; if (el) el.scrollTo({ left: at - (leftOffsets[Math.min(frozenColumns, visibleCols.length) - 1] ?? 0) - (frozenColumns ? colW(visibleCols[Math.min(frozenColumns, visibleCols.length) - 1]) : 0) }); setOpenMenu(null); };
+
+  const renderLine = (line: Line<T>, part: Part) => {
     if ('group' in line) {
       const open = !collapsed.has(line.group);
       return (
@@ -423,7 +452,7 @@ export function DataGrid<T>({
             />
           </td>
         )}
-        {renderCells(r, Boolean(line.inGroup))}
+        {renderCells(r, Boolean(line.inGroup), part)}
       </tr>
     );
   };
@@ -437,6 +466,11 @@ export function DataGrid<T>({
   const width = { width: totalW, minWidth: '100%' };
   const head = (
     <thead>
+      {bands && (
+        <tr className="nos-dg-bands">
+          {bands.map((b, i) => <th key={i} scope="colgroup" colSpan={b.n + (i === 0 && selectable ? 1 : 0)} className={b.frozen ? 'nos-dg-frozen' : b.name ? 'is-band' : undefined} style={b.frozen ? { left: i === 0 ? 0 : b.at } : undefined}>{b.name && <span>{b.name}</span>}</th>)}
+        </tr>
+      )}
       <tr>
         {selectable && (
           <th className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }}>
@@ -465,13 +499,13 @@ export function DataGrid<T>({
                 {c.key === fold?.arrow && (
                   <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === (folds!.size === 1) ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
                 )}
-                <span className="nos-dg-htext" title={c.header}>{c.header}</span>
+                <span className="nos-dg-htext" title={nameOf(c)}>{c.header}</span>
                 {c.filterable !== false && (
                   <button
                     type="button"
                     className={`nos-dg-fbtn ${picked.size ? 'on' : ''}`}
-                    aria-label={`Filter ${c.header}`}
-                    title={picked.size ? `Filter active (${picked.size} selected) - click to change` : `Filter by ${c.header}`}
+                    aria-label={`Filter ${nameOf(c)}`}
+                    title={picked.size ? `Filter active (${picked.size} selected) - click to change` : `Filter by ${nameOf(c)}`}
                     onClick={e => { e.stopPropagation(); setAnchor(e.currentTarget.closest('th')!.getBoundingClientRect()); setOpenMenu(openMenu === c.key ? null : c.key); }}
                   >
                     {picked.size ? <Filter size={12} fill="currentColor" aria-hidden /> : <ChevronDown size={14} aria-hidden />}
@@ -482,7 +516,7 @@ export function DataGrid<T>({
               {openMenu === c.key && anchor && (
                 <ColumnFilterMenu
                   anchor={anchor}
-                  header={c.header}
+                  header={nameOf(c)}
                   options={opts}
                   picked={picked}
                   onSort={dir => { setSort({ key: c.key, dir }); setOpenMenu(null); }}
@@ -518,12 +552,22 @@ export function DataGrid<T>({
         {toolbarLeft}
         <span className="nos-dg-count">{folds && `${fmtN(folds.size)} ${fold!.name} · `}{sorted.length === rows.length ? `${fmtN(rows.length)} rows` : `${fmtN(sorted.length)} of ${fmtN(rows.length)} rows`}</span>
         <span className="spacer" />
+        {bands && needsHScroll && (
+          <div className="nos-dg-menu-wrap">
+            <button type="button" className="nos-dg-tool" aria-expanded={openMenu === '__band'} title="Go to columns" aria-label="Go to columns" onClick={() => setOpenMenu(openMenu === '__band' ? null : '__band')}><MoveHorizontal size={16} aria-hidden /><span>Go to</span></button>
+            {openMenu === '__band' && (
+              <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
+                {bands.filter(b => b.name).map(b => <button key={b.at} type="button" className="nos-dg-opt nos-dg-go" onClick={() => goTo(b.at)}><span>{b.name}</span></button>)}
+              </div></div>
+            )}
+          </div>
+        )}
         <div className="nos-dg-menu-wrap">
-          <button type="button" className={`nos-dg-tool ${groupBy ? 'is-on' : ''}`} aria-expanded={openMenu === '__group'} title="Group rows" aria-label="Group rows" onClick={() => setOpenMenu(openMenu === '__group' ? null : '__group')}><Group size={16} aria-hidden /><span>{groupBy ? columns.find(c => c.key === groupBy)?.header : 'Group'}</span></button>
+          <button type="button" className={`nos-dg-tool ${groupBy ? 'is-on' : ''}`} aria-expanded={openMenu === '__group'} title="Group rows" aria-label="Group rows" onClick={() => setOpenMenu(openMenu === '__group' ? null : '__group')}><Group size={16} aria-hidden /><span>{groupBy ? nameOf(columns.find(c => c.key === groupBy) ?? { header: 'Group' }) : 'Group'}</span></button>
           {openMenu === '__group' && (
             <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
-              {[{ key: '', header: 'No groups' }, ...columns.filter(c => !c.numeric && c.key !== fold?.arrow)].map(c => (
-                <label key={c.key} className="nos-dg-opt"><input type="radio" name="nos-dg-group" checked={(groupBy ?? '') === c.key} onChange={() => { setGroupBy(c.key || null); setOpenMenu(null); }} /><span>{c.header}</span></label>
+              {[{ key: '', header: 'No groups' } as GridColumn<T>, ...columns.filter(c => !c.numeric && c.key !== fold?.arrow)].map(c => (
+                <label key={c.key} className="nos-dg-opt"><input type="radio" name="nos-dg-group" checked={(groupBy ?? '') === c.key} onChange={() => { setGroupBy(c.key || null); setOpenMenu(null); }} /><span>{nameOf(c)}</span></label>
               ))}
             </div></div>
           )}
@@ -533,7 +577,17 @@ export function DataGrid<T>({
           {openMenu === '__cols' && (
             <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
               {ordered.map((c, i) => (
-                <div key={c.key} className="nos-dg-opt is-col">
+               <React.Fragment key={c.key}>
+                {c.band && c.band !== ordered[i - 1]?.band && (() => {
+                  const own = ordered.filter(x => x.band === c.band).map(x => x.key), all = own.every(k => !hidden.has(k));
+                  return (
+                    <label className="nos-dg-opt is-band">
+                      <input type="checkbox" checked={all} onChange={() => { const next = new Set(hidden); own.forEach(k => { if (all) next.add(k); else next.delete(k); }); setHidden(next); persist({ hidden: [...next] }); }} />
+                      <span>{c.band}</span>
+                    </label>
+                  );
+                })()}
+                <div className="nos-dg-opt is-col">
                  <label>
                   <input
                     type="checkbox"
@@ -551,6 +605,7 @@ export function DataGrid<T>({
                   <button type="button" className="nos-dg-x" aria-label={`Move ${c.header} right`} title="Move right" disabled={i === ordered.length - 1} onClick={() => move(c.key, 1)}><ChevronDown size={15} aria-hidden /></button>
                  </>}
                 </div>
+               </React.Fragment>
               ))}
             </div>
             {(order.length > 0 || hidden.size > 0 || Object.keys(widths).length > 0) && <button type="button" className="nos-dg-linkbtn nos-dg-reset" onClick={() => { const h = columns.filter(c => c.hiddenByDefault).map(c => c.key); setOrder([]); setWidths({}); setHidden(new Set(h)); persist({ order: [], widths: {}, hidden: h }); }}>Reset columns</button>}
@@ -588,11 +643,11 @@ export function DataGrid<T>({
             const col = columns.find(c => c.key === k);
             return (
               <button key={k} type="button" className="nos-dg-chip" onClick={() => { const next = { ...filters }; delete next[k]; setFilters(next); }}>
-                {col?.header}: {f.picked.size === 1 ? [...f.picked][0] : `${f.picked.size} picked`} <X size={12} aria-hidden />
+                {col && nameOf(col)}: {f.picked.size === 1 ? [...f.picked][0] : `${f.picked.size} picked`} <X size={12} aria-hidden />
               </button>
             );
           })}
-          {sort && <button type="button" className="nos-dg-chip" onClick={() => setSort(null)}>Sorted by {columns.find(c => c.key === sort.key)?.header} <X size={12} aria-hidden /></button>}
+          {sort && <button type="button" className="nos-dg-chip" onClick={() => setSort(null)}>Sorted by {nameOf(columns.find(c => c.key === sort.key) ?? { header: '' })} <X size={12} aria-hidden /></button>}
           {activeChips.length > 0 && <button type="button" className="nos-dg-chip" onClick={() => setFilters({})}>Clear all</button>}
         </div>
       )}
@@ -620,7 +675,7 @@ export function DataGrid<T>({
                   ? <div style={{ padding: 12 }}>{Array.from({ length: 6 }).map((_, i) => <span key={i} className="nos-sk" style={{ display: 'block', height: 12, margin: '8px 0' }} />)}</div>
                   : <div className="nos-empty"><b>{emptyLabel}</b>{activeChips.length > 0 && <span>Change or clear the column filters above.</span>}</div>}
               </td></tr></tbody>
-            ) : <GridRows count={lines.length} rowH={rowH} windowed={windowed} span={span} render={(i) => renderLine(lines[i])} />}
+            ) : <GridRows count={lines.length} rowH={rowH} windowed={windowed} span={span} edges={!printing && needsHScroll && visibleCols.length > WIDE_FROM ? edges : null} frozen={frozenColumns} render={(i, part) => renderLine(lines[i], part)} />}
             {printing && foot}
           </table>
         </div>
@@ -645,11 +700,13 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 /* ---------------- the rows ----------------
    Only the rows near the screen are drawn. They live apart from the grid, so that scrolling
    draws the few new rows and never the header, the totals or the toolbar again. */
-function GridRows({ count, rowH, windowed, span, render }: { count: number; rowH: number; windowed: boolean; span: number; render: (i: number) => React.ReactNode }) {
+type Part = [from: number, to: number] | null;
+function GridRows({ count, rowH, windowed, span, edges, frozen, render }: { count: number; rowH: number; windowed: boolean; span: number; /** of a wide table: where the columns end */ edges: number[] | null; frozen: number; render: (i: number, part: Part) => React.ReactNode }) {
   const ref = useRef<HTMLTableSectionElement>(null);
   const [win, setWin] = useState({ from: 0, to: 40 });
   // Rows already drawn are kept as they are until the grid itself changes.
-  const drawn = useMemo(() => ({ render, rows: new Map<number, React.ReactNode>() }), [render]);
+  const [side, setSide] = useState<[number, number]>([0, 20]);
+  const drawn = useMemo(() => ({ render, side, rows: new Map<number, React.ReactNode>() }), [render, side]);
 
   useEffect(() => {
     if (!windowed) return;
@@ -667,9 +724,22 @@ function GridRows({ count, rowH, windowed, span, render }: { count: number; rowH
     return () => { document.removeEventListener('scroll', recalc, { capture: true }); window.removeEventListener('resize', recalc); };
   }, [windowed, rowH, count]);
 
+  useEffect(() => {
+    const box = ref.current?.closest('.nos-dg-scroller'); if (!edges || !box) return;
+    const recalc = () => {
+      // moves on by four columns, with some ready on both sides
+      const a = edges.findIndex((x) => x > box.scrollLeft - 300), b = edges.findIndex((x) => x > box.scrollLeft + box.clientWidth + 300);
+      const next: [number, number] = [Math.max(frozen, Math.floor(a / 4) * 4), b < 0 ? edges.length : Math.min(edges.length, Math.ceil((b + 1) / 4) * 4)];
+      setSide((w) => (w[0] === next[0] && w[1] === next[1] ? w : next));
+    };
+    recalc();
+    box.addEventListener('scroll', recalc, { passive: true }); window.addEventListener('resize', recalc);
+    return () => { box.removeEventListener('scroll', recalc); window.removeEventListener('resize', recalc); };
+  }, [edges, frozen]);
+
   const from = windowed ? Math.min(win.from, count) : 0, to = windowed ? Math.min(win.to, count) : count;
   const rows: React.ReactNode[] = [];
-  for (let i = from; i < to; i++) { if (!drawn.rows.has(i)) drawn.rows.set(i, drawn.render(i)); rows.push(drawn.rows.get(i)); }
+  for (let i = from; i < to; i++) { if (!drawn.rows.has(i)) drawn.rows.set(i, drawn.render(i, edges && side)); rows.push(drawn.rows.get(i)); }
   for (const i of drawn.rows.keys()) if (i < from || i >= to) drawn.rows.delete(i);
   const pad = (h: number) => h > 0 && <tr aria-hidden="true" style={{ height: h }}><td colSpan={span} style={{ padding: 0, border: 0 }} /></tr>;
   return <tbody ref={ref}>{pad(from * rowH)}{rows}{pad((count - to) * rowH)}</tbody>;

@@ -252,6 +252,9 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - "Mark dyed" on a batch card books all its jobs. An issued card can be cancelled with a reason until it is dyed.
 - Machine colours: red when a batch of an earlier day is not dyed, amber when a card of today is not issued, green when issued or dyed.
 - "Late" is counted to the report date, or to the last entry when that is newer.
+- **Program (2026-12-26)** has every column of the factory's "Finish Fabric Plan & Execution Status", figures of the report and entries of the ERP together (`lib/dyeing-program.ts`). Balance is minus where fabric is short; the total adds only the shortages. "Delivery pending" counts the days since dyeing while less than 90% of the order is delivered. What is still to do stands first, by its T&A end.
+- Machine Loading has the factory's machine schedule as a table (one row per job of a batch). S.L: Plan, Run (card issued), OK (dyed). Assumed: "CC date" is a date typed on the batch.
+- Report, Slot: required, delivered and balance per buyer in each slot of a program month. Report, Batch size: small to 300 kg, medium to 650, large above; several batch numbers in one cell of the report share its kg equally, one number on several jobs is a combined batch.
 - **Assumed, to be confirmed by the factory:** the 1.5 times and 10% limits, 98% (or all but 2 kg) of every part as delivered, a rest under 3% of a batch as weight lost, 85% safe load, 2 batches a day per machine, 12% process allowance, 15% process loss before fabric counts as still at a subcontract factory, 90% / 70% as green / amber for deliveries in time.
 
 ## Orders: entry, POs, board (2026-12-24)
