@@ -20,17 +20,21 @@ test('the positions of the T&A report', () => {
 });
 test('the text of the report becomes rows by part and colour', () => {
   assert.deepEqual(read('2 combo label print', 'Nk'), [row('PRINT', 'Neck', 'Label', null, [], '2 combo')]);
-  assert.deepEqual(read('black-2634 pcs frt 2 clr rub 1 clr gltr both slve 1 clr rub', 'Fr & Bk & Slv', '', ['Black']).slice(0, 3), [row('PRINT', 'Front', 'Rub', 2), row('PRINT', 'Front', 'Glitter', 1), row('PRINT', 'Both sleeves', 'Rub', 1)]);
-  assert.deepEqual(read('black-600 pcs 2 clr rub,,white-500 pcs 1 clr flat emb', 'Chest', 'Chest'), [row('PRINT', 'Chest', 'Rub', 2, ['Black']), row('EMB', 'Chest', 'Flat', 1, ['White'])]);
+  assert.deepEqual(read('black-2634 pcs frt 2 clr rub 1 clr gltr both slve 1 clr rub', 'Fr & Bk & Slv', '', ['Black']).slice(0, 3), [row('PRINT', 'Front', 'Rubber', 2), row('PRINT', 'Front', 'Glitter', 1), row('PRINT', 'Both sleeves', 'Rubber', 1)]);
+  assert.deepEqual(read('black-600 pcs 2 clr rub,,white-500 pcs 1 clr flat emb', 'Chest', 'Chest'), [row('PRINT', 'Chest', 'Rubber', 2, ['Black']), row('EMB', 'Chest', 'Flat', 1, ['White'])]);
   assert.deepEqual(read('black-600 pcs,,white-500 pcs both combo 1 clr puff print', 'Chest'), [row('PRINT', 'Chest', 'Puff', 1)]);
-  assert.deepEqual(read('black-600 pcs no print,,white-500 pcs 1 clr rub print', 'Chest'), [row('PRINT', 'Chest', 'Rub', 1, ['White'])]);
+  assert.deepEqual(read('black-600 pcs no print,,white-500 pcs 1 clr rub print', 'Chest'), [row('PRINT', 'Chest', 'Rubber', 1, ['White'])]);
   assert.deepEqual(read('mauve-600 pcs 1 clr foil', 'Chest'), [row('PRINT', 'Chest', 'Foil', 1, [], 'mauve')]); // a colour the job does not have stays readable
 });
 test('what the text does not say stays empty, for Planning to choose', () => {
-  assert.deepEqual(read('', 'Chest,Nk'), [row('PRINT', 'Chest', ''), row('PRINT', 'Neck', 'Label')]); assert.deepEqual(read('3 clr rub print', 'Fr,Bk')[0], row('PRINT', '', 'Rub', 3)); assert.deepEqual(read('', '', ''), []);
+  assert.deepEqual(read('', 'Chest,Nk'), [row('PRINT', 'Chest', ''), row('PRINT', 'Neck', 'Label')]); assert.deepEqual(read('3 clr rub print', 'Fr,Bk')[0], row('PRINT', '', 'Rubber', 3)); assert.deepEqual(read('', '', ''), []);
+});
+test('a job may have several prints and embroideries, two on one part too', () => {
+  const rows = read('2 clr rub 1 clr hd bk,nk label print, chest seq emb, slv patch emb, chest hand sewing', 'Bk,Nk', 'Chest,Slv');
+  assert.deepEqual(rows.map((r) => [r.kind, r.part, r.type]), [['PRINT', 'Back', 'Rubber'], ['PRINT', 'Back', 'High density'], ['PRINT', 'Neck', 'Label'], ['EMB', 'Chest', 'Sequin'], ['EMB', 'Both sleeves', 'Patch attach'], ['EMB', 'Chest', 'Hand sewing']]);
 });
 test('one line for lists and prints, and the word for the order', () => {
-  const rows = [row('PRINT', 'Front', 'Rub', 2, ['Black']), row('PRINT', 'Front', 'Glitter', 1, ['Black']), row('EMB', 'Chest', 'Flat', 1, [], 'logo')];
-  assert.equal(describe(rows), 'Black: Front 2 clr Rub, 1 clr Glitter print; Chest 1 clr Flat (logo) emb'); assert.equal(describe(rows, 'EMB'), 'Chest 1 clr Flat (logo) emb');
+  const rows = [row('PRINT', 'Front', 'Rubber', 2, ['Black']), row('PRINT', 'Front', 'Glitter', 1, ['Black']), row('EMB', 'Chest', 'Flat', 1, [], 'logo')];
+  assert.equal(describe(rows), 'Black: Front 2 clr Rubber, 1 clr Glitter print; Chest 1 clr Flat (logo) emb'); assert.equal(describe(rows, 'EMB'), 'Chest 1 clr Flat (logo) emb');
   assert.equal(positionText(rows, 'PRINT'), 'Front'); assert.equal(typeOf(rows), 'Print + Embroidery'); assert.equal(typeOf([]), 'None'); assert.equal(typeOf(rows.slice(2)), 'Embroidery');
 });

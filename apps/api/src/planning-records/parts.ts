@@ -54,8 +54,8 @@ export async function saveParts(tx: Prisma.TransactionClient, a: Actor, styleId:
     if (!words.parts.includes(r.part) && !old(r, 'part')) throw new BadRequestException(`Row ${i + 1}: choose the part`);
     if (!words.types[r.kind].includes(r.type) && !old(r, 'type')) throw new BadRequestException(`Row ${i + 1}: choose the type`);
     const strange = r.colors.find((c) => !colours.has(c)); if (strange) throw new BadRequestException(`Row ${i + 1}: the job has no colour ${strange}`);
-    const row: PartRow = { kind: r.kind, part: r.part, type: r.type, clr: r.clr || null, colors: new Set(r.colors).size === colours.size ? [] : [...new Set(r.colors)], note: (r.note || '').trim() };
-    if (!rows.some((x) => JSON.stringify(x) === JSON.stringify(row))) rows.push(row);
+    // Two rows that read the same are two prints on one part: both stay.
+    rows.push({ kind: r.kind, part: r.part, type: r.type, clr: r.clr || null, colors: new Set(r.colors).size === colours.size ? [] : [...new Set(r.colors)], note: (r.note || '').trim() });
   }
   const garment = { item: dto.item, rows, by: a.name, at: new Date().toISOString() }, type = typeOf(rows), on = meta.planning?.applicableProcesses;
   const planning = on ? { planning: { ...meta.planning, applicableProcesses: { ...on, printing: type.includes('Print'), embroidery: type.includes('Emb') } } } : {};

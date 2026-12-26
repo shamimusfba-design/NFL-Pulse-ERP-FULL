@@ -127,18 +127,21 @@ test('item, print and embroidery by part: Planning saves, the reports only propo
   await db.style.update({ where: { id: small.id }, data: { printEmbType: 'Print', printEmbDesc: 'black-60 pcs 2 clr rub print', sourceMetadata: { ...(s.sourceMetadata || {}), item: 'TS', factoryFiles: { printPos: 'Chest,Nk' } } } });
   const read = async () => (await board.parts(as('CUTTING'), small.id)).jobs[0], first = await read();
   assert.equal((await board.parts(as('CUTTING'), small.id)).can, false); assert.equal(first.item, 'T-shirt'); assert.equal(first.saved, false);
-  assert.deepEqual(first.rows.map((r) => [r.part, r.type, r.clr, r.colors.join()]), [['Chest', 'Rub', 2, 'Black'], ['Neck', 'Label', null, '']]);
-  const row = { kind: 'PRINT', part: 'Chest', type: 'Rub', clr: 2, colors: ['Black'] }, body = (...rows) => ({ item: 'T-shirt', desc: 'SS o nk TS', rows });
+  assert.deepEqual(first.rows.map((r) => [r.part, r.type, r.clr, r.colors.join()]), [['Chest', 'Rubber', 2, 'Black'], ['Neck', 'Label', null, '']]);
+  const row = { kind: 'PRINT', part: 'Chest', type: 'Rubber', clr: 2, colors: ['Black'] }, body = (...rows) => ({ item: 'T-shirt', desc: 'SS o nk TS', rows });
   await refused(board.setParts(as('MERCH_BULK'), small.id, body(row)), /not allowed/);
   await refused(board.setParts(as('PLANNING'), small.id, body({ ...row, part: 'Knee' })), /choose the part/); await refused(board.setParts(as('PLANNING'), small.id, body({ ...row, type: 'Flat' })), /choose the type/);
   await refused(board.setParts(as('PLANNING'), small.id, body({ ...row, colors: ['Red'] })), /no colour Red/); await refused(board.setParts(as('PLANNING'), small.id, { ...body(row), item: '' }), /Choose the item/);
   const done = await board.setParts(as('PLANNING'), small.id, body(row, { kind: 'EMB', part: 'Both sleeves', type: 'Flat', colors: ['Black', 'White'], note: 'logo' }));
-  assert.deepEqual(done, { printEmbType: 'Print + Embroidery', printEmbDesc: 'Black: Chest 2 clr Rub print; Both sleeves Flat (logo) emb' });
+  assert.deepEqual(done, { printEmbType: 'Print + Embroidery', printEmbDesc: 'Black: Chest 2 clr Rubber print; Both sleeves Flat (logo) emb' });
   const after = await read(); assert.equal(after.saved, true); assert.equal(after.desc, 'SS o nk TS'); assert.deepEqual(after.rows[1].colors, []);
   // Printing sees its own part only, and merchandising cannot turn it round.
   await db.productionEntry.create({ data: { styleId: small.id, process: 'CUT', color: 'Black', qty: 1, entryDate: new Date(ahead(0)), createdById: user.id } });
-  assert.equal((await new OutsideController(db).outside(as('PRINTING'), 'PRINT')).jobs.find((j) => j.styleId === small.id).artwork, 'Black: Chest 2 clr Rub print');
+  assert.equal((await new OutsideController(db).outside(as('PRINTING'), 'PRINT')).jobs.find((j) => j.styleId === small.id).artwork, 'Black: Chest 2 clr Rubber print');
   assert.equal((await new OutsideController(db).outside(as('EMBROIDERY'), 'EMB')).jobs.find((j) => j.styleId === small.id).artwork, 'Both sleeves Flat (logo) emb');
   await refused(new BulkMerchController(db).fields(small.id, { printEmbType: 'None' }, as('MERCH_HEAD')), /Ask Planning/);
+  // Two prints on one part, a third on another part, and two embroideries.
+  await board.setParts(as('PLANNING'), small.id, body(row, row, { kind: 'PRINT', part: 'Neck', type: 'Label', colors: [] }, { kind: 'EMB', part: 'Back', type: 'Sequin', colors: [] }, { kind: 'EMB', part: 'Back', type: 'Hand sewing', colors: [] }));
+  const many = await read(); assert.equal(many.rows.length, 5); assert.equal((await db.style.findUnique({ where: { id: small.id } })).printEmbDesc, 'Black: Chest 2 clr Rubber, 2 clr Rubber print; Neck Label print; Back Sequin, Hand sewing emb');
   assert.deepEqual(await board.setParts(as('PLANNING'), small.id, body()), { printEmbType: 'None', printEmbDesc: null });
 });
