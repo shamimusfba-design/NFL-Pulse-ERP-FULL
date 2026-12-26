@@ -3,7 +3,8 @@ import { colourQty } from './planning-approvals/pa.rules';
 import { Prisma } from '@prisma/client';
 import { resolveJobNumber } from './job-number';
 import { Actor, audit, ensureWorkflow, Tx, toJson } from './merch/merch.common';
-import { cleanOrder, fabricFor, StyleInput, trimsFor } from './order.rules';
+import { cleanOrder, fabricFor, StyleInput } from './order.rules';
+import { checklistNeed } from './merch/merch.rules';
 import { jobKeyOf } from './quota/quota.data';
 import { jobAlias } from './quota/quota.rules';
 import { PrismaService } from './prisma.service';
@@ -69,7 +70,7 @@ export async function reviseQty(tx: Tx, a: Actor, s: Revised, qty: number, reaso
   await tx.order.update({ where: { id: s.orderId }, data: { totalQty: all._sum.quantity || 0 } });
   if (cadStep && finishKg !== null) await tx.merchStep.update({ where: { id: cadStep.id }, data: { data: toJson({ ...(cadStep.data as object), finishKg }) } });
   const lines = s.trimsChecklist?.lines || [];
-  for (const l of lines.filter((x) => x.orderStatus !== 'ORDERED')) await tx.trimsChecklistLine.update({ where: { id: l.id }, data: { requiredQty: trimsFor(l, qty) } });
+  for (const l of lines.filter((x) => x.orderStatus !== 'ORDERED')) await tx.trimsChecklistLine.update({ where: { id: l.id }, data: { requiredQty: checklistNeed(l, qty, s.breakdowns) } });
   const cad = await tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'CAD' } } } } }), name = `${s.order.jobNo} / ${s.styleNo} (${s.quantity} → ${qty})`, base = { entityType: 'STYLE', entityId: s.id, orderId: s.orderId, priority: 'HIGH' as const };
   await tx.task.create({ data: { ...base, title: `CAD consumption re-check: ${name}`, module: 'CAD', ownerUserId: cad?.id, ownerRoleCode: 'CAD' } });
   if (lines.some((l) => l.orderStatus === 'ORDERED')) await tx.task.create({ data: { ...base, title: `Trims already ordered, check the quantity: ${name}`, module: 'MERCHANDISING', ownerUserId: s.order.merchandiserId, ownerRoleCode: 'MERCH_BULK' } });

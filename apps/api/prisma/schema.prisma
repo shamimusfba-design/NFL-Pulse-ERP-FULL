@@ -1207,9 +1207,14 @@ model TrimsChecklistLine {
   checklist   TrimsChecklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
   sortNo      Int
   name        String
-  spec        String?
+  colour      String?
+  size        String?        // the measurement: 4.8 cm, 210 m per cone
+  spec        String?        // remarks: label number, quality
+  supplier    String?
+  imported    Boolean        @default(false) // comes from abroad and needs special follow-up
+  forColour   String?        // garment colour that gets this item; empty: the whole order
   unit        String         @default("pcs")
-  perPc       Decimal        @db.Decimal(12, 4)
+  perPc       Decimal        @db.Decimal(12, 4) // 0: requiredQty is typed by hand
   wastePct    Decimal        @default(0) @db.Decimal(6, 2)
   requiredQty Decimal        @db.Decimal(14, 2)
   orderStatus String         @default("NOT_ORDERED")
@@ -2239,6 +2244,9 @@ model TrimsItem {
   consumptionSource String
   requiredQty       Decimal   @db.Decimal(14, 3)
   wastagePct        Decimal   @db.Decimal(7, 3)
+  perPiece          Decimal?  @db.Decimal(14, 4) // on one garment, as given by a person; empty = the quantity was entered
+  pieces            Int?      // garments this item is for, when not the whole order
+  imported          Boolean   @default(false) // comes from abroad and is followed up on its own
   totalOrderQty     Decimal   @db.Decimal(14, 3)
   receivedQty       Decimal   @db.Decimal(14, 3)
   deliveredQty      Decimal   @db.Decimal(14, 3)
@@ -2273,6 +2281,14 @@ model TrimsRack {
 model TrimsBuyerItems {
   buyer    String @id
   items    Json   // [{ name, unit }]
+  revision Int
+  @@index([revision])
+}
+
+/// Fixed rack and shelf of items; an empty buyer name stands for all buyers.
+model TrimsBuyerPlaces {
+  buyer    String @id
+  places   Json   // [{ item, rackNo, shelfNo }]
   revision Int
   @@index([revision])
 }

@@ -106,6 +106,8 @@ html:not([data-theme="dark"]) .tv-board:not(.is-full):not(.is-wall){--tv-w:20 28
 .tv-item{padding-top:7px;margin-top:7px;border-top:1px solid var(--tv-line);font-size:14px}
 .tv-item>div{display:flex;align-items:baseline;gap:8px}
 .tv-item>div>span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.tv-item>div>span small{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:2px;color:var(--tv-ink-2);font-size:.9em}
+.tv-item>div>span i{font-style:normal}
 .tv-item>div>b{white-space:nowrap}
 .tv-item b.is-suggested{color:var(--tv-ink-2);font-weight:600}
 .tv-item b.is-place{padding:1px 7px;border-radius:4px;background:var(--tv-lit);color:var(--tv-on)}
@@ -129,7 +131,7 @@ html:not([data-theme="dark"]) .tv-board:not(.is-full):not(.is-wall){--tv-w:20 28
 .tv-goods th{text-align:left}
 .tv-goods td{padding:5px 4px;border-top:1px solid var(--tv-line);font-weight:700}
 .tv-goods td:first-child{overflow-wrap:anywhere;font-weight:600}
-.tv-goods td small{color:var(--tv-ink-3);font-size:11px}
+.tv-goods td small{display:block;color:var(--tv-ink-3);font-size:11px}
 .tv-goods td:nth-child(n+2),.tv-goods thead th:nth-child(n+2){text-align:right}
 .tv-goods .is-done{color:var(--tv-done)}
 .tv-goods .is-due{color:var(--tv-due)}
@@ -192,7 +194,7 @@ html:not([data-theme="dark"]) .tv-board:not(.is-full):not(.is-wall){--tv-w:20 28
 .tv-racks.is-tight .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-tight .tv-shelf.is-lit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:12px}
 .tv-racks.is-tight .tv-rack,.tv-racks.is-narrow .tv-rack,.tv-racks.is-tiny .tv-rack{padding:3px 2px}
 .tv-racks.is-tight .tv-rack-name,.tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:15px}
-.tv-racks.is-tight .tv-rack-buyer,.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:10px}
+.tv-racks.is-tight .tv-rack-buyer,.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:10px;letter-spacing:-.3px}
 .tv-racks.is-narrow .tv-shelf,.tv-racks.is-tiny .tv-shelf{font-size:0}
 .tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:10px}
 .tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:13px}

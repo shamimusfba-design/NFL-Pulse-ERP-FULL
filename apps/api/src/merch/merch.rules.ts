@@ -127,9 +127,16 @@ export function greyFabricKg(finishKg: number, lossPct: number) {
 // ---------- trims & accessories checklist ----------
 export function checklistRequiredQty(orderQty: number, perPc: number, wastePct: number, unit = 'pcs') {
   if (orderQty < 0 || perPc < 0 || wastePct < 0) throw new Error('Quantities cannot be negative');
-  const raw = orderQty * perPc * (1 + wastePct / 100);
-  return unit === 'pcs' ? Math.ceil(raw) : round(raw, 2);
+  const raw = (orderQty * perPc * (1 + wastePct / 100)) / (unit === 'gross' ? 144 : 1); // a gross is 144 pieces
+  return unit === 'pcs' || unit === 'set' ? Math.max(0, Math.ceil(raw - 1e-6)) : round(raw, 2); // 100 x 1.1 is 110.00000000000001 for a computer
 }
+type NeedLine = { perPc: unknown; wastePct: unknown; unit: string; forColour?: string | null; requiredQty?: unknown };
+/** The garments an item goes on: the whole order, or one colour of it. */
+export const garmentsFor = (forColour: string | null | undefined, orderQty: number, breakdowns: Array<{ color: string; qty: number }>) =>
+  forColour ? breakdowns.filter((b) => b.color === forColour).reduce((n, b) => n + b.qty, 0) : orderQty;
+/** Required = garments x per piece x (1 + extra %). Without a per piece figure (cartons, rolls) the typed quantity stays. */
+export const checklistNeed = (l: NeedLine, orderQty: number, breakdowns: Array<{ color: string; qty: number }>) =>
+  Number(l.perPc) > 0 ? checklistRequiredQty(garmentsFor(l.forColour, orderQty, breakdowns), Number(l.perPc), Number(l.wastePct) || 0, l.unit) : Number(l.requiredQty) || 0;
 export function checklistInHouse(lines: Array<{ orderStatus: string; requiredQty: number; receivedQty: number }>) {
   const ordered = lines.filter((l) => l.orderStatus === 'ORDERED');
   const need = ordered.reduce((a, l) => a + l.requiredQty, 0), rec = ordered.reduce((a, l) => a + Math.min(l.receivedQty, l.requiredQty), 0);
