@@ -1,16 +1,19 @@
 'use client';
+import { FileUp } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
 import { buyerShortCode } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { addStyles, cellTotal, formTotal, formValue, fromFile, newPo, newStyle, poTotal, problems, setPerPo, StyleForm, styleUsed, toOrder } from '../../lib/order-entry';
+import { dueText, shrink, storePictures } from '../../lib/pictures';
 import { Field, LoadError, N, Num, Pick, post, SidePanel, Tabs, Text, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
 import OrderReview from './OrderReview';
+import Pictures from './Pictures';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
@@ -28,7 +31,7 @@ function Page() {
 
 /** One order: buyer, styles, POs and colour × size, typed or read from the buyer's file. What is typed stays in this browser until it is saved. */
 function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; name: string; code: string }[]; people: { users: { id: string; name: string }[]; canAssign: boolean; canEdit: boolean }; bases: Base[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
-  const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobNo: string; styles: number; qty: number } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
+  const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobNo: string; styles: number; qty: number; due: string } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [hand, setHand] = useState(false), [over, setOver] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
   useEffect(() => { try { if (d.styles.some(styleUsed)) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT); } catch { /* a full browser store must not stop the entry */ } }, [d]);
   const set = (x: Partial<Draft>) => { setD((o) => ({ ...o, ...x })); setError(''); setDone(null); }, style = (i: number, x: Partial<StyleForm>) => set({ styles: d.styles.map((s, j) => (j === i ? { ...s, ...x } : s)) });
   const buyer = buyers.find((b) => b.id === d.buyerId), base = bases.find((b) => b.base === d.base.trim()), used = d.styles.filter(styleUsed), today = todayDhaka();
@@ -47,7 +50,8 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
         const p = await api('/orders/import/preview', { method: 'POST', body: form });
         if (!Array.isArray(p?.styles)) throw new Error('The ERP server is not connected');
         if (!p.styles.length) throw new Error('No order found in this file');
-        const r = addStyles(styles, fromFile(p)); styles = r.styles;
+        const fresh = await Promise.all(fromFile(p).map(async (s) => (s.pictures?.front ? { ...s, pictures: await shrink(s.pictures.front).then((front) => ({ front, fromFile: true })).catch(() => undefined) } : s)));
+        const r = addStyles(styles, fresh); styles = r.styles;
         files = [...files, { fileName: f.name, fileSha256: p.sourceMetadata?.fileSha256, parserFamily: p.parserFamily, parserVersion: p.parserVersion, warnings: p.warnings, metadata: p.sourceMetadata }];
         say.push(...(p.warnings || []).map((w: string) => `${f.name}: ${w}`), ...r.twice.map((x) => `${f.name}: PO ${x} is already here`));
         if (!buyerId) buyerId = buyers.find((b) => same(b.name, String(p.buyerCode || '')))?.id || '';
@@ -59,16 +63,24 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
     e.preventDefault(); if (busy || missing.length) return; setBusy('save'); setError('');
     try {
       const f = d.files, source = !f.length ? undefined : f.length === 1 ? f[0] : { fileName: f.map((x) => x.fileName).join(', ').slice(0, 300), parserFamily: f[0].parserFamily, parserVersion: f[0].parserVersion, warnings: f.flatMap((x) => x.warnings || []) };
-      const { order } = await post('/orders', { buyerId: d.buyerId, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), jobType: d.type, ...(d.type === 'REPEAT' ? { repeatBaseJobNo: d.base.trim(), repeatLotNo: d.lot.trim() } : {}), styles: toOrder(d.styles), ...(source ? { source } : {}) });
+      // The pictures go first. When the order is refused they are not sent a second time.
+      const styles = await Promise.all(d.styles.map(async (s) => (s.pictures ? { ...s, pictures: await storePictures(s.pictures) } : s))); setD((o) => ({ ...o, styles }));
+      const { order } = await post('/orders', { buyerId: d.buyerId, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), jobType: d.type, ...(d.type === 'REPEAT' ? { repeatBaseJobNo: d.base.trim(), repeatLotNo: d.lot.trim() } : {}), styles: toOrder(styles), ...(source ? { source } : {}) });
       if (!order?.jobNo) throw new Error('The ERP server is not connected');
-      setDone({ jobNo: order.jobNo, styles: used.length, qty: formTotal(used) }); setD({ ...EMPTY(), buyerId: d.buyerId, merchandiserId: d.merchandiserId }); setNotes([]); setEdit(false); reload(); window.scrollTo({ top: 0 });
+      setDone({ jobNo: order.jobNo, styles: used.length, qty: formTotal(used), due: dueText(used) }); setD({ ...EMPTY(), buyerId: d.buyerId, merchandiserId: d.merchandiserId }); setNotes([]); setEdit(false); setHand(false); reload(); window.scrollTo({ top: 0 });
     } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(''); }
   }
   if (!people.canEdit) return <Alert tone="info">Orders are entered by merchandising.</Alert>;
-  const value = formValue(used), wrong = problems(d.styles), review = d.files.length > 0 && used.length > 0 && !edit;
+  const value = formValue(used), wrong = problems(d.styles), review = d.files.length > 0 && used.length > 0 && !edit, due = dueText(used), start = !hand && !used.length && !d.files.length;
+  const pick = <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; if (l.length) read(l); }} />;
   return (
     <form className="fl-page" onSubmit={save}>
-      {done && <Alert tone="info" action={<Link className="nos-btn nos-btn-secondary nos-btn-sm" href={`/jobs/${encodeURIComponent(done.jobNo)}`}>Open job</Link>}>{done.jobNo} saved: {fmtNum(done.qty)} pcs in {done.styles} {done.styles === 1 ? 'style' : 'styles'}. CAD and IE have their work.</Alert>}
+      {done && <Alert tone="info" action={<Link className="nos-btn nos-btn-secondary nos-btn-sm" href={`/jobs/${encodeURIComponent(done.jobNo)}`}>Open job</Link>}>{done.jobNo} saved: {fmtNum(done.qty)} pcs in {done.styles} {done.styles === 1 ? 'style' : 'styles'}. CAD and IE have their work.{done.due && <b className="mj-warn"> {done.due}, add it in the job.</b>}</Alert>}
+      {start && notes.length > 0 && <Alert tone="warn">{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}</Alert>}
+      {start ? <section className={`oe-start${over ? ' is-over' : ''}`} aria-label="New order" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const l = [...e.dataTransfer.files]; if (l.length && !busy) read(l); }}>
+        {pick}<FileUp size={40} aria-hidden /><h2>Read the buyer&apos;s PO</h2><p>PDF or Excel, one file or several</p>
+        <Button type="button" variant="primary" disabled={Boolean(busy)} onClick={() => file.current?.click()}>{busy === 'file' ? 'Reading…' : 'Choose PO file'}</Button><Button type="button" disabled={Boolean(busy)} onClick={() => { setNotes([]); setHand(true); }}>Enter by hand</Button>
+      </section> : <>
       <Card>
         <div className="oe-head">
           <Tabs value={d.type} onChange={(type) => set({ type })} items={[['NEW', 'New job'], ['REPEAT', 'Repeat']]} />
@@ -77,13 +89,13 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
           {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Give later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
           <div className="oe-job"><small>Job no.</small><b>{buyer && jobNo ? `${buyerShortCode(buyer.code || buyer.name)} ` : ''}{jobNo || '—'}</b>{d.type === 'NEW' && people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
-          <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; if (l.length) read(l); }} />
+          {pick}
           <Button type="button" disabled={Boolean(busy)} onClick={() => file.current?.click()}>{busy === 'file' ? 'Reading…' : 'Read PO file'}</Button>
         </div>
         {d.type === 'REPEAT' && base && buyer && !same(base.buyer, buyer.name) && <p className="mj-bad">Job {base.base} is of {base.buyer}</p>}
       </Card>
       {notes.length > 0 && <Alert tone="warn" action={<Button type="button" size="sm" onClick={() => setNotes([])}>OK</Button>}>{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}{notes.length > 5 && <div>{notes.length - 5} more</div>}</Alert>}
-      {review ? <OrderReview styles={d.styles} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} /> : <>
+      {review ? <OrderReview styles={d.styles} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} onPictures={(key, pictures) => set({ styles: d.styles.map((s) => (s.key === key ? { ...s, pictures } : s)) })} /> : <>
       {d.files.length > 0 && <div className="oe-tabs"><span className="spacer" /><Button type="button" size="sm" onClick={() => setEdit(false)}>Back to review</Button></div>}
       {d.styles.map((s, i) => { const total = poTotal(s.pos), many = s.pos.length > 1, cur = s.more?.metadata?.currency, k = Math.max(0, s.pos.findIndex((p) => p.key === at[s.key])), po = s.pos[k]; return <Card key={s.key}>
         <div className="oe-style">
@@ -91,6 +103,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
           <Field label={cur && cur !== 'USD' ? `FOB, $ per pc (file: ${s.more?.metadata?.pricePerItem ?? s.more?.metadata?.price ?? ''} ${cur})` : 'FOB, $ per pc'}><Num value={s.fob} onText={(fob) => style(i, { fob })} /></Field>
           {d.styles.length > 1 && <Button type="button" size="sm" variant="quiet" aria-label={`Remove style ${s.styleNo || i + 1}`} onClick={() => set({ styles: d.styles.filter((_, j) => j !== i) })}>✕ Style</Button>}
         </div>
+        <Pictures value={s.pictures || {}} onChange={(pictures) => style(i, { pictures })} />
         <div className="oe-two">
           <section><h3 className="fb-h">POs</h3><PoTable pos={s.pos} blank={newPo} onChange={(pos) => style(i, { pos })} /></section>
           <section><h3 className="fb-h">Colour and size {many && <Tabs value={s.perPo ? 'po' : 'all'} onChange={(v) => style(i, setPerPo(s, v === 'po'))} items={[['all', 'Whole style'], ['po', 'Per PO']]} />}</h3>
@@ -100,7 +113,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
       </Card>; })}
       <div><Button type="button" onClick={() => set({ styles: [...d.styles, newStyle()] })}>+ Style</Button></div></>}
       {error && <Alert tone="danger">{error}</Alert>}
-      <div className="pk-save"><span><b>{fmtNum(formTotal(used))} pcs</b>{value ? ` · $${fmtNum(Math.round(value))}` : ''}{used.length > 0 && missing.length > 0 ? <em className="mj-bad"> · {missing.slice(0, 2).join(' · ')}{missing.length > 2 ? ` · ${missing.length - 2} more` : ''}</em> : past.length > 0 ? <em className="mj-warn"> · CCD already passed: {past.slice(0, 3).join(', ')}</em> : null}</span>{used.length > 0 && <Button type="button" variant="quiet" onClick={() => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={Boolean(busy) || missing.length > 0}>{busy === 'save' ? 'Saving…' : 'Save order'}</Button></div>
+      <div className="pk-save"><span><b>{fmtNum(formTotal(used))} pcs</b>{value ? ` · $${fmtNum(Math.round(value))}` : ''}{used.length > 0 && missing.length > 0 ? <em className="mj-bad"> · {missing.slice(0, 2).join(' · ')}{missing.length > 2 ? ` · ${missing.length - 2} more` : ''}</em> : past.length > 0 ? <em className="mj-warn"> · CCD already passed: {past.slice(0, 3).join(', ')}</em> : null}{used.length > 0 && !missing.length && due && <em className="mj-warn"> · {due}</em>}</span>{(used.length > 0 || hand) && <Button type="button" variant="quiet" onClick={() => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); setHand(false); }}>{used.length ? 'Clear' : 'Back'}</Button>}<Button type="submit" variant="primary" disabled={Boolean(busy) || missing.length > 0}>{busy === 'save' ? 'Saving…' : 'Save order'}</Button></div></>}
       {seq && <Sequence last={next.lastJobNo || 0} onClose={() => setSeq(false)} onDone={() => { setSeq(false); reload(); }} />}
     </form>
   );
