@@ -42,7 +42,7 @@ function Workspace() {
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), openLine = (id: string) => setOpen({ kind: 'line', id });
-  const bar = <Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Fabric type', 'All fabrics'], ['line', 'Machine or factory', 'All machines']]} />;
+  const bar = <Selects ta={{ step: 'knitting', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Fabric type', 'All fabrics'], ['line', 'Machine or factory', 'All machines']]} />;
   const plan: Plan | undefined = data?.plan, can = data?.can, machines = data?.machines || [];
   async function move(lineId: string, machineId: string, d: string) {
     setMoveError('');
