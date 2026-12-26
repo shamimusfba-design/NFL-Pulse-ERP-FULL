@@ -241,7 +241,7 @@ export function parseFlexibleDate(val: unknown): string {
   return s;
 }
 
-function dateToMonthSlot(isoOrRaw: string, fallback = 'Nov 26'): string {
+export function dateToMonthSlot(isoOrRaw: string, fallback = 'Nov 26'): string {
   const iso = parseFlexibleDate(isoOrRaw);
   const m = iso.match(/^(\d{4})-(\d{2})-\d{2}$/);
   if (!m) return fallback;
@@ -817,7 +817,8 @@ export function combineWorkbooks(results: TrimsWorkbookParseResult[]): TrimsWork
   };
 }
 
-export async function parseTrimsFile(file: File): Promise<TrimsWorkbookParseResult> {
+/** Opens a file, and gives the reading tools with it. */
+export async function openWorkbook(file: File): Promise<{ wb: XLSX.WorkBook; utils: typeof XLSX.utils }> {
   // Loaded only for an import: it is too big for the TV and the phone.
   const xlsx = await import('xlsx');
   const lower = file.name.toLowerCase();
@@ -831,5 +832,5 @@ export async function parseTrimsFile(file: File): Promise<TrimsWorkbookParseResu
     const buffer = await file.arrayBuffer();
     wb = xlsx.read(buffer, { type: 'array', cellDates: false });
   }
-  return parseTrimsWorkbook(wb, xlsx.utils);
+  return { wb, utils: xlsx.utils };
 }

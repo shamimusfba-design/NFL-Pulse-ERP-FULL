@@ -10,7 +10,8 @@ The free Firebase plan serves files only: no server, no database. So the site br
 - NFL Live is not part of the demo either: `/nfl-live` shows the real site nfllive.web.app, which has its own sign-in and data.
 - Any email and password open the demo. A department's address, such as `cutting@nflbd.com`, gives that department's rights; any other address gives the administrator's.
 - A click on a link loads the next page only. Next.js needs a server for that, so `build.mjs` copies the page data of the build (`*.rsc`) and `sw.ts` hands it out. Without it, every click loads the full ERP again.
-- A TV has 1 to 2 GB of memory and stops responding when it has to run the database. So `sw.ts` is small, signs people in by itself, and loads the big part (`heavy.ts`, the database) only when a page other than the Trims Store asks for data. On a TV the site opens the Trims board after signing in.
+- A TV has 1 to 2 GB of memory and stops responding when it has to run the database. So `sw.ts` is small, signs people in by itself, and loads the big part (`heavy.ts`, the database) only when a page other than the Trims Store asks for data. On a TV the site opens the board of the store after signing in: the finished fabric store for its own login, else the Trims board.
+- The finished fabric store on a TV reads `data/tv.bin`, a small file made from the same data and locked with the same password, so the database is not needed there. It is to look at only and shows the figures as they were published. `FACTORY_FILES` makes it together with `factory.bin`; `FACTORY_PASSWORD` alone makes it again, for example after a change of the store's API.
 - A buyer's PDF is read in the browser too (`pdf.ts`, loaded with the first PDF). It is not sent anywhere.
 - Nothing here is used by the local server or by a hosted server.
 

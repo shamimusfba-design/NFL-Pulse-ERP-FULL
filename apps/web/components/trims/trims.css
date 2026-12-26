@@ -210,3 +210,14 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 }
 .ts-start{display:flex;flex-wrap:wrap;gap:10px;padding:4px 0}
 .ts-area{display:contents}
+/* Review of merchandising checklists */
+.ts-drop.is-small{display:flex;justify-content:center;padding:10px}
+.ts-hint{margin:0;color:var(--nos-ink-2)}
+.ts-plan-scroll{flex:1 1 auto!important;min-height:240px;overflow:auto;border:1px solid var(--nos-line);border-radius:var(--r-md)}
+.ts-plan th,.ts-plan td{text-align:center}
+.ts-plan input[type=checkbox]{width:16px;height:16px;cursor:pointer}
+.ts-plan .ts-link{display:inline-flex;align-items:center;gap:4px}
+.ts-plan tr.is-open>td{background:var(--nos-tint)}
+.ts-plan .ts-plan-items>td{padding:0 0 12px;background:var(--nos-inset)}
+.ts-plan .ts-plan-items th{position:static}
+.ts-plan-badges{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:4px}
