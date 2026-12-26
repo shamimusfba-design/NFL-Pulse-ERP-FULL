@@ -407,6 +407,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Ship date",
   "Ship soon",
   "Shipment",
+  "Shipment Status",
   "Shipped",
   "Shipped late",
   "Shipped on",

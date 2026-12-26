@@ -33,7 +33,7 @@ function Workspace() {
         <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['store', 'Fabric and trims'], ['meet', 'Meetings']]} />
       </Tools>
       {f.bar(tab === 'ta' && <>
-        <FilterSelect aria-label="Status" value={state} onChange={(e) => setState(e.target.value as JobState | '')}><option value="">All status</option>{ORDER.filter((s) => counts[s] || s === state).map((s) => <option key={s} value={s}>{STATE[s][0]} ({fmtNum(counts[s] || 0)})</option>)}</FilterSelect>
+        <FilterSelect aria-label="Shipment status" value={state} onChange={(e) => setState(e.target.value as JobState | '')}><option value="">All shipment status</option>{ORDER.filter((s) => counts[s] || s === state).map((s) => <option key={s} value={s}>{STATE[s][0]} ({fmtNum(counts[s] || 0)})</option>)}</FilterSelect>
         <FilterSelect aria-label="Next step" value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</FilterSelect>
       </>, !!state || !!step, () => { setState(''); setStep(''); })}
       <LoadError error={error} retry={load} />
@@ -51,7 +51,7 @@ const shipDate = (today: string): GridColumn<PlanRow> => ({ key: 'ccd', header: 
 
 function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen: (id: string) => void }) {
   const columns = useMemo<GridColumn<PlanRow>[]>(() => [
-    ...HEAD, { key: 'state', header: 'Status', width: 140, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today), weekColumn<PlanRow>((r) => r.ccd), nowColumn<PlanRow>((r) => r.made || {}),
+    ...HEAD, { key: 'state', header: 'Shipment Status', width: 150, hiddenByDefault: true, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today), weekColumn<PlanRow>((r) => r.ccd), nowColumn<PlanRow>((r) => r.made || {}),
     { key: 'slip', header: 'Days over', width: 90, numeric: true, value: (r) => r.slip || '', render: (r) => <Red on={r.slip > 0}>{r.slip || ''}</Red> }, { key: 'steps', header: 'Steps', width: 170, filterable: false, value: (r) => planSteps(r).filter((s) => s.done).length, render: (r) => <StepBar job={r} today={today} /> },
     { key: 'next', header: 'Next step', width: 145, value: (r) => STEP_NAME[nextStep(r)?.key || ''] || '' }, { key: 'due', header: 'Due', width: 90, value: (r) => fmtDate(nextStep(r)?.end), render: (r) => { const s = nextStep(r); return s && <Red on={isLateStep(s, today)}>{fmtDate(s.end)}</Red>; } },
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'ta', header: 'T&A', width: 95, value: (r) => statusText(VERSION, r.ta), render: (r) => <Status map={VERSION} value={r.ta} /> }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
