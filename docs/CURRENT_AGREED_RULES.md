@@ -353,6 +353,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - A slip or report that opens from a screen uses `PrintView`. Papers under `/print/...` are always in day colours. A page printed straight from the screen (Print button or Ctrl+P) gets its head from `PagePrintHead` in `Shell.tsx`; menus, buttons and filters are left out, colour stays only in charts and bars, and pages are numbered.
 - Company forms (fabric order, T&A, sample order) are A4 portrait, everything else A4 landscape. The sewing line Gantt prints only the lines with work, all shown days on one page width.
 - **Department boards** use `components/tv/TvBoard.tsx`. Full screen fits every TV and Back on the remote leaves it; `?full=1` at the end of the address opens the board in full screen.
+- **TV of a store** (2026-12-26): on a TV the login of the Trims Store and of the Finished Fabric Store opens the store's board in full screen (`lib/tv.ts`). Back on the remote closes the search or panel first, then the full screen; then the menus are there. Opening Finished Fabric Store from the menu on a TV shows the board again. The board gets new figures every two minutes.
 
 ## Follow-up, execution summary, ship date, sample steps (2026-12-25)
 

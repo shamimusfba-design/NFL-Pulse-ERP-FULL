@@ -6,7 +6,9 @@
   var ownData = /^\/(modules\/trims|nfl-live)/;
   // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
   var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
-  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the Trims board.
+  // The finished fabric store on its TV: sw.ts has its figures in a small file
+  var storeTv = (tv || (/Android/i.test(navigator.userAgent) && /[?&]full=1/.test(location.search))) && /^\/modules\/finished-fabric\/entry/.test(here);
+  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the board of the store.
   if (window.top === window) {
     if (here === '/login') {
       var from = document.referrer ? new URL(document.referrer) : null;
@@ -14,7 +16,7 @@
     } else if (here === '/' || here === '/management') {
       var back = sessionStorage.getItem('demo-back');
       sessionStorage.removeItem('demo-back');
-      if (tv && (!back || back === '/management')) back = '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
+      if (tv && (!back || back === '/management')) back = /FINISHED_FABRIC_STORE/.test(localStorage.getItem('nfl_user')) ? '/modules/finished-fabric/entry?tab=TV&full=1' : '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
       if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
     }
   }
@@ -62,6 +64,7 @@
     var ask = function () {
       var request = whole.clone();
       request.headers.set('x-demo-page', window.top === window ? location.pathname : here);
+      if (tv || storeTv) request.headers.set('x-demo-tv', '1');
       return realFetch.call(window, request).then(function (res) { return res.status === 423 ? (window.top.__demoUnlock || unlock)().then(ask) : res; });
     };
     return ready.then(ask).then(function (res) {
@@ -75,7 +78,7 @@
     });
   };
   if (window.top !== window) return;
-  if (here !== '/' && here !== '/login' && !ownData.test(here)) ready.then(start);
+  if (here !== '/' && here !== '/login' && !ownData.test(here) && !storeTv) ready.then(start);
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
@@ -92,7 +95,7 @@
       worker.ready.then(function (r) { r.active.postMessage('DEMO_RESET'); });
     };
     document.documentElement.appendChild(mark);
-    // These pages show real data, so the mark would be wrong there
-    setInterval(function () { mark.hidden = ownData.test(location.pathname); }, 500);
+    // These pages show real data, so the mark would be wrong there; on a full-screen board it would cover something
+    setInterval(function () { mark.hidden = ownData.test(location.pathname) || document.documentElement.classList.contains('tv-is-full'); }, 500);
   });
 })();

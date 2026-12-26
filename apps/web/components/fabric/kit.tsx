@@ -98,11 +98,15 @@ export function useDesk<L>(base: string) {
   const [boot, setBoot] = useState<{ user: { uiRoles: string[] }; asOf: string; lines: L; jobs?: Record<string, { ship?: string; mr?: string }>; sms?: Record<string, string>; machines?: any[] } | null>(null);
   const [state, setState] = useState<Slices>({});
   const [error, setError] = useState('');
+  /** The last answer as text, and when it came */
+  const last = useRef({ text: '', at: new Date() });
   const load = useCallback(async () => {
     try {
       const b = await api(`${base}/bootstrap`);
       if (!b?.state) throw new Error('The ERP server is not connected');
-      setBoot(b); setState(b.state); setError('');
+      const text = JSON.stringify(b); setError('');
+      if (text !== last.current.text) { setBoot(b); setState(b.state); } // nothing new: a TV does not draw its board again
+      last.current = { text, at: new Date() };
     } catch (e: any) { setError(e.message); }
   }, [base]);
   useEffect(() => { load(); }, [load]);
@@ -116,7 +120,7 @@ export function useDesk<L>(base: string) {
     setState(fresh);
   }, [base]);
   const s = (k: string) => latest.current[k]?.data;
-  return { boot, state, s, save, error, load, can: (...roles: string[]) => roles.some((r) => boot?.user.uiRoles.includes(r)) };
+  return { boot, state, s, save, error, load, loadedAt: last.current.at, can: (...roles: string[]) => roles.some((r) => boot?.user.uiRoles.includes(r)) };
 }
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 /** 7 → "GR-0007" */

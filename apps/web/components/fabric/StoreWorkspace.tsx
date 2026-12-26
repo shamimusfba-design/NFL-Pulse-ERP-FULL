@@ -1,12 +1,14 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useBackLayer } from '../../lib/back-layers';
 import { buyerName } from '../../lib/buyer';
+import { isTv } from '../../lib/tv';
 import { Bar as RBar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
 import { startFilter } from '../../lib/quality';
 import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
@@ -207,12 +209,34 @@ const PARTS: [keyof Parts, string][] = [['body', 'Body (kg)'], ['lrib', 'Lycra r
 const NONE: Parts = { body: '', lrib: '', sj: '' };
 const partKg = (p: Parts) => ({ body: N(p.body), lrib: N(p.lrib), sj: N(p.sj) });
 const PartFields = ({ value, onChange }: { value: Parts; onChange: (p: Parts) => void }) => <>{PARTS.map(([k, label]) => <Field key={k} label={label}><Num value={value[k]} onText={(v) => onChange({ ...value, [k]: v })} /></Field>)}</>;
+type FinishedTab = 'stock' | 'layout' | 'in' | 'cut';
+const TAB_NAMES: [FinishedTab, string][] = [['stock', 'stock'], ['layout', 'TV'], ['in', 'receive'], ['cut', 'issues']];
+/** The open tab stands in the address. A TV that opens the store without one gets the board in full screen; Back leaves it. */
+function useFinishedTab() {
+  const [tab, setTab] = useState<FinishedTab>('stock');
+  useEffect(() => {
+    const read = () => { const name = new URLSearchParams(window.location.search).get('tab'); return TAB_NAMES.find(([, n]) => n === name)?.[0]; };
+    if (!read() && isTv()) window.history.replaceState(window.history.state, '', tabAddress('layout'));
+    const show = () => setTab(read() || 'stock');
+    show(); window.addEventListener('popstate', show); return () => window.removeEventListener('popstate', show);
+  }, []);
+  const go = (next: FinishedTab) => { if (next === tab) return; setTab(next); window.history.pushState({}, '', tabAddress(next)); };
+  return [tab, go] as const;
+}
+function tabAddress(tab: FinishedTab) {
+  const url = new URL(window.location.href); url.searchParams.set('tab', TAB_NAMES.find(([t]) => t === tab)![1]);
+  if (tab === 'layout' && isTv()) url.searchParams.set('full', '1'); else url.searchParams.delete('full');
+  return url.toString();
+}
 function Finished() {
   const { show } = useToast();
   const desk: Desk = useDesk('/stores/finished');
-  const [tab, setTab] = useState<'stock' | 'layout' | 'in' | 'cut'>('stock');
+  const [tab, setTab] = useFinishedTab();
   const [filter, setFilter] = useState(() => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
   const [open, setOpen] = useState<FinishedOpen | null>(null);
+  // The board stays open all day: new figures by themselves, but not while somebody works in a panel.
+  useEffect(() => { if (tab !== 'layout' || open) return; const t = setInterval(desk.load, 120_000); return () => clearInterval(t); }, [tab, open, desk.load]);
+  useBackLayer(tab === 'layout' && Boolean(open), () => setOpen(null));
   const s = useMemo(() => Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data])), [desk.state]);
   const all = useMemo(() => (desk.boot ? withShelves('finished', finishedRows(desk.boot.lines.F, s), s, desk.boot.jobs || {}) : []), [desk.boot, s]);
   const rows = useMemo(() => filterRows(all, filter), [all, filter]), shown = useMemo(() => new Set(rows.map((r) => r.i)), [rows]), racks = useMemo(() => racksOf('finished', s), [s]), left = useMemo(() => leftOvers(desk.boot?.lines.R || [], racks), [desk.boot, racks]);
@@ -230,10 +254,11 @@ function Finished() {
         {tab === 'stock' && desk.can('Finished Fabric Store') && <Button onClick={() => setOpen({ kind: 'count' })}>Stock count</Button>}
         {tab === 'layout' && desk.can('Finished Fabric Store') && <Button onClick={() => setOpen({ kind: 'layout' })}>Racks</Button>}
         <span className="spacer" />
-        <Tabs value={tab} onChange={setTab} items={[['stock', 'Stock'], ['layout', 'Layout'], ['in', 'Receive', pending.length], ['cut', 'Cutting issues']]} />
+        <Tabs value={tab} onChange={setTab} items={[['stock', 'Stock'], ['layout', 'TV'], ['in', 'Receive', pending.length], ['cut', 'Cutting issues']]} />
       </Tools>
       <LoadError error={desk.error} retry={desk.load} />
-      {tab === 'layout' && <StoreLayout title="Finished Fabric Store" left={left} all={all} filter={filter} setFilter={setFilter} racks={racks} onShelf={(key) => setOpen({ kind: 'shelf', key })} onLine={(row) => setOpen({ kind: 'line', row })}
+      {tab === 'layout' && loading && <SkeletonTable rows={10} />}
+      {tab === 'layout' && desk.boot && <StoreLayout title="Finished Fabric Store" staleSince={desk.error ? desk.loadedAt : null} left={left} all={all} filter={filter} setFilter={setFilter} racks={racks} onShelf={(key) => setOpen({ kind: 'shelf', key })} onLine={(row) => setOpen({ kind: 'line', row })}
         cards={(x) => [{ label: 'In store', value: sum(x, (r) => r.physical), tone: 'is-done' }, { label: 'Jobs in store', value: new Set(x.filter((r) => r.physical > 0.5).map((r) => `${r.b}|${r.j}`)).size, unit: 'jobs' }, { label: 'No shelf', value: sum(x, (r) => r.noShelf), tone: 'is-mid' }, { label: 'To receive', value: sum(pending, tri), tone: 'is-mid' }, { label: 'Received today', value: sum(challans.filter((d) => d.acc?.d === today), (d) => tri(d.acc)) }, { label: 'Issued today', value: sum(issues.filter((i) => i.kind !== 'Return' && i.d === today), (i) => i.qty) }, { label: 'To come', value: sum(x, (r) => r.balance), tone: 'is-due' }, { label: 'T&A late', value: new Set(x.filter((r) => r.balance > r.required * 0.02 && r.tpe && r.tpe < today).map((r) => `${r.b}|${r.j}`)).size, unit: 'jobs', tone: 'is-due' }]}
         lists={[{ title: 'Waiting to receive', rows: boardRows(pending.map((d) => ({ ...all[d.i], open: tri(d) })), (r) => `${kg(r.open)} kg`, 'is-mid') }, { title: 'Shipment next, fabric to come', rows: boardRows(all.filter((r) => r.ship >= today && r.balance > r.required * 0.02).sort((a, b) => a.ship.localeCompare(b.ship)), (r) => `${kg(r.balance)} kg · ${fmtDate(r.ship)}`, 'is-due') }]} />}
       {tab !== 'layout' && <Filters rows={all} filter={filter} setFilter={setFilter} />}
