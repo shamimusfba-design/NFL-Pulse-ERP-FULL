@@ -34,7 +34,7 @@ test('bulk: queue → return → signed copy gate → approve both → release t
   const f = await db.factory.create({ data: { code: `F${tag}`, name: 'NFL test' } });
   const b = await db.buyer.create({ data: { code: `NMT${tag}`, name: 'NAME IT' } });
   const o = await db.order.create({ data: { jobNo: `NMT ${tag}`, factoryId: f.id, buyerId: b.id, merchandiserId: U.merch.id, totalQty: 1200, createdById: U.merch.id, confirmedAt: new Date('2026-10-01T00:00:00Z') } });
-  const s = await db.style.create({ data: { orderId: o.id, styleNo: `S${tag}`, quantity: 1200, printEmbType: 'Print', breakdowns: { create: [{ color: 'Black', size: 'S', qty: 300 }, { color: 'Black', size: 'M', qty: 300 }, { color: 'Navy', size: 'S', qty: 600 }] } } });
+  const s = await db.style.create({ data: { orderId: o.id, styleNo: `S${tag}`, quantity: 1200, printEmbType: 'Print', purchaseOrders: { create: { poNumber: `PO${tag}`, totalQty: 1200, ccd: new Date(Date.now() + 120 * 864e5) } }, breakdowns: { create: [{ color: 'Black', size: 'S', qty: 300 }, { color: 'Black', size: 'M', qty: 300 }, { color: 'Navy', size: 'S', qty: 600 }] } } });
   const steps = { ORDER: 'DONE', CAD: 'DONE', IE: 'DONE', THREAD: 'DONE', FABRIC_SHEET: 'READY', TNA: 'READY', FILE_HANDOVER: 'WAIT', PRE_PRODUCTION: 'WAIT', SIZE_SET: 'WAIT', PP_MEETING: 'WAIT' };
   for (const [step, status] of Object.entries(steps)) await db.merchStep.create({ data: { styleId: s.id, step, status, data: step === 'CAD' ? { parts: [{ part: 'Body', fabric: 'S/J 30s', gsm: 160, consKgDz: 2.4 }, { part: 'Neck', fabric: '1x1 Rib', consKgDz: 0.3 }], finishKg: 270 } : undefined } });
 

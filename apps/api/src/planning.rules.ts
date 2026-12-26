@@ -1,3 +1,4 @@
+import { buyerLead, daysOf, kindsOf, says } from './planning-records/lead.rules';
 import { FLOW, flowTitle } from './tasks/flow.rules';
 
 export const TA_DATE_FIELDS = [
@@ -36,11 +37,10 @@ export type TaProcessRow = {
   dateField?: TaDateField;
   duration: number;
   minDuration: number;
+  /** free days after the step before; minus when the two overlap */
   slackBefore: number;
-  maxOverlap: number;
-  compressionPriority: number;
+  minSlack: number;
   basis: string;
-  fixed?: boolean;
 };
 
 export function addDays(date: Date, days: number) {
@@ -144,7 +144,7 @@ export function styleFacts(style: any) {
   const sectionData = sm.sectionData || {};
   const production = sm.production || {};
   const qty = Math.max(1, Number(style?.quantity || 0));
-  const fabricKg = Math.max(0, Number(production.fabricRequired || sectionData.knitting?.requiredKg || qty * 0.22));
+  const fabricKg = Math.max(0, Number(sm.planning?.fabricRequiredKg || production.fabricRequired || sectionData.knitting?.requiredKg || qty * 0.22));
   const route = Array.isArray(sm.processRouting) ? sm.processRouting.map((x: any) => String(x).toUpperCase()) : [];
   const finishProcesses = Array.isArray(sectionData.fabricFinishing?.processes) ? sectionData.fabricFinishing.processes.map((x: any) => String(x).toUpperCase()) : [];
   const printApplicable = route.includes('PRINTING') || sectionData.printing?.applicable === true || Number(production.printQty || 0) > 0 || sm.planning?.printOutsidePlan === true;
@@ -153,28 +153,25 @@ export function styleFacts(style: any) {
   const yarnDyeingApplicable = route.includes('YARN_DYEING') || yarnDyeKg > 0;
   const aopApplicable = route.some((x: string) => ['AOP', 'BRUSH', 'PEACH', 'FABRIC_FINISHING'].includes(x)) || finishProcesses.some((x: string) => /(AOP|BRUSH|PEACH)/.test(x));
   const washApplicable = route.some((x: string) => /(GARMENT_WASH|GARMENT_DYE|WASH)/.test(x)) || /WASH|DYE/.test(String(sectionData.specialProcess?.process || '').toUpperCase());
+  // What the job says of its fabric and its print: the CAD consumption, the order and the description.
+  const cad = (style?.merchSteps || []).find((x: any) => x.step === 'CAD')?.data?.parts, parts: any[] = Array.isArray(cad) ? cad : [];
+  const fabricText = [...parts.flatMap((x) => [x.fabric, x.comp]), sectionData.knitting?.fabricType, sectionData.fabric?.description, ...finishProcesses, ...route].filter(Boolean).join(' · ');
+  const printText = [style?.printEmbDesc, sm.printEmbDescription].filter(Boolean).join(' · ');
+  // Fleece is always brushed (all 173 fleece lines of the 2026 fabric reports without AOP are).
+  const allOver = says(fabricText, 'aop, all over print'), finish = { aop: allOver, brush: says(fabricText, allOver ? 'brush, brushed' : 'brush, brushed, fleece'), peach: says(fabricText, 'peach, peached') };
+  const stone = printApplicable || embApplicable ? kindsOf('stone', printText).length > 0 : false;
   // What the planner switched on or off in the T&A wins over what the order says.
   const set: Record<string, boolean | undefined> = sm.planning?.applicableProcesses || {};
   return {
-    sm, sectionData, production, qty, fabricKg, yarnDyeKg, printApplicable: set.printing ?? printApplicable, embApplicable: set.embroidery ?? embApplicable, yarnDyeingApplicable: set.yarnDyeing ?? yarnDyeingApplicable,
-    aopApplicable: set.aop ?? aopApplicable, washApplicable: set.wash ?? washApplicable, knitApplicable: set.knitting ?? true, dyeApplicable: set.dyeing ?? true,
+    sm, sectionData, production, qty, fabricKg, yarnDyeKg, printApplicable: set.printing ?? printApplicable, embApplicable: set.embroidery ?? embApplicable, yarnDyeingApplicable: set.yarnDyeing ?? (yarnDyeingApplicable || says(fabricText, 'y/d, yd, yarn dyed')),
+    aopApplicable: set.aop ?? (aopApplicable || finish.aop || finish.brush || finish.peach), stoneApplicable: set.stone ?? stone, finish, fabricText, printText,
+    /** the print is only a label at the neck or the waist */ labelOnly: /label|\bnk\b|neck|waist/i.test(printText) && !/chest|front|\bfr\b|\bbk\b|\bback\b|thigh|leg|slv|sleeve|rub|pig|puff|photo|foil|flock/i.test(printText),
+    buyer: String(style?.order?.buyer?.name || style?.buyerName || ''),
+    washApplicable: set.wash ?? washApplicable, knitApplicable: set.knitting ?? true, dyeApplicable: set.dyeing ?? true,
   };
 }
 
-export function fabricBand(kg: number) {
-  if (kg <= 1000) return { name: '≤1,000 KG', yarn: [5, 3], knit: [4, 2], dye: [10, 6], aop: [3, 2], yarnSlack: 1, knitSlack: 2, dyeSlack: 1 };
-  if (kg <= 5000) return { name: '1,001–5,000 KG', yarn: [7, 4], knit: [7, 4], dye: [15, 9], aop: [5, 3], yarnSlack: 2, knitSlack: 3, dyeSlack: 2 };
-  return { name: '>5,000 KG', yarn: [10, 6], knit: [13, 7], dye: [23, 12], aop: [8, 4], yarnSlack: 2, knitSlack: 4, dyeSlack: 3 };
-}
-
-export function garmentBand(qty: number) {
-  if (qty <= 5000) return { name: '≤5,000 PCS', cutting: [2, 1], print: [3, 2], emb: [3, 2], sewing: [3, 1], finish: [2, 1] };
-  if (qty <= 15000) return { name: '5,001–15,000 PCS', cutting: [3, 2], print: [4, 2], emb: [4, 2], sewing: [6, 3], finish: [3, 2] };
-  if (qty <= 30000) return { name: '15,001–30,000 PCS', cutting: [4, 2], print: [5, 3], emb: [6, 3], sewing: [8, 4], finish: [4, 2] };
-  return { name: '>30,000 PCS', cutting: [5, 3], print: [7, 4], emb: [8, 4], sewing: [13, 6], finish: [5, 3] };
-}
-
-export function sewingLeadDays(facts: ReturnType<typeof styleFacts>, fallback: [number, number]) {
+export function sewingLeadDays(facts: ReturnType<typeof styleFacts>, fallback: number) {
   const ie = facts.sm.ieBulletin || facts.sectionData.ie || {};
   const smv = Number(ie.smv || 0);
   const machines = Number(ie.machineQty || facts.sectionData.sewing?.machineQty || 0);
@@ -185,7 +182,7 @@ export function sewingLeadDays(facts: ReturnType<typeof styleFacts>, fallback: [
     const dailyMinutes = machines * hours * 60 * (efficiencyPct / 100);
     return Math.max(1, Math.ceil(requiredMinutes / Math.max(1, dailyMinutes)));
   }
-  return fallback[0];
+  return fallback;
 }
 
 export function timelineSpan(rows: TaProcessRow[]) {
@@ -193,190 +190,111 @@ export function timelineSpan(rows: TaProcessRow[]) {
   return rows.reduce((sum, row, index) => sum + Math.max(1, row.duration) + (index ? row.slackBefore : 0), 0);
 }
 
+/** Takes days out of the plan, never below the shortest of a step: first the waiting between the steps, then the steps themselves, always where most is left. */
 export function compressRows(rows: TaProcessRow[], shortageInput: number) {
   let shortage = Math.max(0, shortageInput);
-  const recovered = { slack: 0, leadTime: 0, overlap: 0, priority: 0 };
-  for (const row of rows) {
-    while (shortage > 0 && row.slackBefore > 0) {
-      row.slackBefore -= 1;
-      shortage -= 1;
-      recovered.slack += 1;
+  const recovered = { slack: 0, leadTime: 0 };
+  const take = (left: (r: TaProcessRow, i: number) => number, cut: (r: TaProcessRow) => void, key: keyof typeof recovered) => {
+    while (shortage > 0) {
+      const most = rows.map((r, i) => ({ r, left: left(r, i) })).sort((a, b) => b.left - a.left)[0];
+      if (!most || most.left <= 0) return;
+      cut(most.r); shortage -= 1; recovered[key] += 1;
     }
-  }
-  const byPriority = [...rows].sort((a, b) => a.compressionPriority - b.compressionPriority);
-  for (const row of byPriority) {
-    while (shortage > 0 && row.duration > row.minDuration) {
-      row.duration -= 1;
-      shortage -= 1;
-      recovered.leadTime += 1;
-    }
-  }
-  for (const row of rows) {
-    while (shortage > 0 && row.slackBefore > -row.maxOverlap) {
-      row.slackBefore -= 1;
-      shortage -= 1;
-      recovered.overlap += 1;
-    }
-  }
-  for (const row of byPriority) {
-    if (!row.startField || !row.endField) continue;
-    while (shortage > 0 && row.duration > 1) {
-      row.duration -= 1;
-      shortage -= 1;
-      recovered.priority += 1;
-    }
-  }
-  let guard = 0;
-  while (shortage > 0 && rows.length > 1 && guard < 500) {
-    for (let i = 1; i < rows.length && shortage > 0; i += 1) {
-      rows[i].slackBefore -= 1;
-      shortage -= 1;
-      recovered.priority += 1;
-    }
-    guard += 1;
-  }
+  };
+  take((r, i) => (i ? r.slackBefore - r.minSlack : 0), (r) => { r.slackBefore -= 1; }, 'slack');
+  take((r) => r.duration - r.minDuration, (r) => { r.duration -= 1; }, 'leadTime');
   return { remaining: shortage, recovered };
 }
 
-/**
- * Builds the ordered T&A process & milestone rows, including Test Cutting / Size Set (Gap 4).
- */
+/** The steps of the T&A in their order, with the days each needs for this order: fabric, kg, pieces, print, embroidery, wash and buyer decide (`lead.rules.ts`). */
 export function buildTaRows(style: any) {
-  const facts = styleFacts(style);
-  const fb = fabricBand(facts.fabricKg);
-  const gb = garmentBand(facts.qty);
-  const rows: TaProcessRow[] = [];
-  const pushDuration = (row: Omit<TaProcessRow, 'duration' | 'minDuration'> & { duration: [number, number] | number; minDuration?: number }) => {
-    const duration = Array.isArray(row.duration) ? row.duration[0] : row.duration;
-    const minDuration = row.minDuration ?? (Array.isArray(row.duration) ? row.duration[1] : Math.max(1, Math.ceil(duration * 0.6)));
-    rows.push({ ...row, duration, minDuration } as TaProcessRow);
-  };
-  const pushMilestone = (key: string, label: string, dateField: TaDateField, slackBefore: number, basis: string) =>
-    rows.push({ key, label, dateField, duration: 1, minDuration: 1, slackBefore, maxOverlap: 0, compressionPriority: 99, basis });
+  const facts = styleFacts(style), kg = facts.fabricKg, qty = facts.qty, rows: TaProcessRow[] = [];
+  const days = (key: string) => daysOf(key, kg, qty), more = (list: { days: number }[]) => Math.max(0, ...list.map((k) => k.days));
+  /** wait = days from the end of the step before to this one; one day later is 0 free days between them. */
+  const step = (key: string, label: string, startField: TaDateField, endField: TaDateField, [normal, short]: [number, number], [wait, least]: [number, number], basis: string, extra = 0) =>
+    rows.push({ key, label, startField, endField, duration: normal + extra, minDuration: short + extra, slackBefore: rows.length ? wait - 1 : 0, minSlack: rows.length ? least - 1 : 0, basis });
+  const point = (key: string, label: string, dateField: TaDateField, [wait, least]: [number, number], basis: string) => rows.push({ key, label, dateField, duration: 1, minDuration: 1, slackBefore: rows.length ? wait - 1 : 0, minSlack: rows.length ? least - 1 : 0, basis });
+  const apart = (a: [number, number], b: [number, number]): [number, number] => [a[0] - b[0], Math.min(a[0] - b[0], a[1] - b[1])], none: [number, number] = [0, 0];
+  const kilos = `${Math.round(kg).toLocaleString('en-US')} kg`, pieces = `${qty.toLocaleString('en-US')} pcs`, named = (list: { name: string }[]) => list.map((k) => k.name).join(', ');
 
-  if (facts.yarnDyeingApplicable)
-    pushDuration({ key: 'yarnDyeing', label: 'Yarn Dyeing', startField: 'yarnDyeingStart', endField: 'yarnDyeingEnd', duration: fb.yarn as [number, number], slackBefore: 0, maxOverlap: 1, compressionPriority: 5, basis: `${Math.round(facts.yarnDyeKg || facts.fabricKg)} KG yarn dyeing` });
-  if (facts.knitApplicable)
-    pushDuration({ key: 'knitting', label: 'Knitting', startField: 'knittingStart', endField: 'knittingEnd', duration: fb.knit as [number, number], slackBefore: facts.yarnDyeingApplicable ? fb.yarnSlack : 0, maxOverlap: 2, compressionPriority: 6, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
-  if (facts.dyeApplicable)
-    pushDuration({ key: 'dyeing', label: 'Dyeing / Fabric Finishing', startField: 'dyeingFinishingStart', endField: 'dyeingFinishingEnd', duration: fb.dye as [number, number], slackBefore: fb.knitSlack, maxOverlap: 2, compressionPriority: 7, basis: `${Math.round(facts.fabricKg)} KG fabric · ${fb.name}` });
-  if (facts.aopApplicable)
-    pushDuration({ key: 'aop', label: 'AOP / Brush / Peach', startField: 'aopStart', endField: 'aopEnd', duration: fb.aop as [number, number], slackBefore: fb.dyeSlack, maxOverlap: 2, compressionPriority: 4, basis: `Applicable fabric process · ${fb.name}` });
-  pushMilestone('trims', 'Trims In-house', 'trimsInhouseDate', facts.aopApplicable ? 1 : fb.dyeSlack, 'Material readiness milestone');
-  pushMilestone('file', 'File Handover', 'fileHandoverDate', 0, 'Technical / merchandising handover milestone');
-  pushMilestone('testCutting', 'Test Cutting / Size Set', 'testCuttingDate', 1, 'Shrinkage & size-set trial before the PP meeting');
-  pushMilestone('pp', 'PP Meeting', 'ppMeetingDate', 1, 'Pre-production milestone, after the size set report');
-  pushDuration({ key: 'cutting', label: 'Cutting', startField: 'cuttingStart', endField: 'cuttingEnd', duration: gb.cutting as [number, number], slackBefore: 1, maxOverlap: 1, compressionPriority: 3, basis: `${facts.qty.toLocaleString()} PCS · ${gb.name}` });
-  if (facts.printApplicable)
-    pushDuration({ key: 'printing', label: 'Printing', startField: 'printingStart', endField: 'printingEnd', duration: gb.print as [number, number], slackBefore: 1, maxOverlap: 2, compressionPriority: 2, basis: `Applicable print quantity · ${gb.name}` });
-  if (facts.embApplicable)
-    pushDuration({ key: 'embroidery', label: 'Embroidery', startField: 'embroideryStart', endField: 'embroideryEnd', duration: gb.emb as [number, number], slackBefore: facts.printApplicable ? 0 : 1, maxOverlap: 2, compressionPriority: 2, basis: `Applicable embroidery quantity · ${gb.name}` });
-  const sewDays = sewingLeadDays(facts, gb.sewing as [number, number]);
-  pushDuration({ key: 'sewing', label: 'Sewing', startField: 'sewingStartDate', endField: 'sewingEnd', duration: sewDays, minDuration: (gb.sewing as [number, number])[1], slackBefore: 1, maxOverlap: 2, compressionPriority: 1, basis: `${facts.qty.toLocaleString()} PCS${facts.sm.ieBulletin?.smv ? ` · SMV ${facts.sm.ieBulletin.smv}` : ''}` });
-  if (facts.washApplicable)
-    pushDuration({ key: 'garmentWash', label: 'Garment Wash / Dye', startField: 'garmentWashStart', endField: 'garmentWashEnd', duration: Math.max(4, Math.ceil(facts.qty / 8000)), minDuration: 2, slackBefore: 0, maxOverlap: 1, compressionPriority: 4, basis: 'Applicable garment wash / dye process' });
-  pushDuration({ key: 'finishing', label: 'Finishing / Packing', startField: 'finishingStart', endField: 'finishingEnd', duration: gb.finish as [number, number], slackBefore: 0, maxOverlap: 2, compressionPriority: 2, basis: `${facts.qty.toLocaleString()} PCS · ${gb.name}` });
-  pushMilestone('preFinal', 'Pre-Final Inspection', 'preFinalInspection', 1, 'Inspection milestone');
-  pushMilestone('final', 'Final Inspection', 'finalInspection', 1, 'Final inspection milestone');
-  pushMilestone('exFactory', 'Ex-Factory', 'exFactoryDate', 2, 'Shipment release milestone');
-  pushMilestone('ccd', 'CCD / Shipment Date', 'cargoClosingDate', 1, 'Fixed buyer CCD / shipment date');
-  return { rows, facts, fb, gb };
+  if (facts.yarnDyeingApplicable) step('yarnDyeing', 'Yarn Dyeing', 'yarnDyeingStart', 'yarnDyeingEnd', days('yarnDyeing'), none, kilos);
+  const fabrics = kindsOf('knitting', facts.fabricText);
+  if (facts.knitApplicable) step('knitting', 'Knitting', 'knittingStart', 'knittingEnd', days('knitting'), days('yarnToKnit'), [kilos, named(fabrics)].filter(Boolean).join(' · '), more(fabrics));
+  if (facts.dyeApplicable) step('dyeing', 'Dyeing / Fabric Finishing', 'dyeingFinishingStart', 'dyeingFinishingEnd', days(facts.yarnDyeingApplicable ? 'dyeingYd' : 'dyeing'), days('knitToDye'), [kilos, facts.yarnDyeingApplicable && 'Yarn dyed'].filter(Boolean).join(' · '), more(kindsOf('dyeing', facts.fabricText)));
+  if (facts.aopApplicable) {
+    const f = facts.finish, on = f.aop || f.brush || f.peach ? f : { aop: true, brush: false, peach: false }, list = (['aop', 'brush', 'peach'] as const).filter((k) => on[k]), all = list.map(days), kinds = kindsOf('aop', facts.fabricText);
+    step('aop', 'AOP / Brush / Peach', 'aopStart', 'aopEnd', [all.reduce((a, d) => a + d[0], 0), all.reduce((a, d) => a + d[1], 0)], days('dyeToFinish'), `${list.map((k) => ({ aop: 'AOP', brush: 'Brush', peach: 'Peach' })[k]).join(' + ')} · ${kilos}`, more(kinds));
+  }
+  // The PP meeting waits for the fabric, the trims, the file and the size set. Each has its own days before it.
+  const fabric = days('fabricToPp'), trims = days('trimsToPp'), file = days('fileToPp'), set = days('sizeSetToPp');
+  point('trims', 'Trims In-house', 'trimsInhouseDate', apart(fabric, trims), 'Before the PP meeting');
+  point('file', 'File Handover', 'fileHandoverDate', apart(trims, file), 'Before the PP meeting');
+  point('testCutting', 'Test Cutting / Size Set', 'testCuttingDate', apart(file, set), 'Before the PP meeting');
+  point('pp', 'PP Meeting', 'ppMeetingDate', set, 'After fabric, trims, file and size set');
+  step('cutting', 'Cutting', 'cuttingStart', 'cuttingEnd', days('cutting'), days('ppToCut'), pieces);
+  const prints = kindsOf('printing', facts.printText), stones = kindsOf('stone', facts.printText), embs = kindsOf('embroidery', facts.printText);
+  let before = 'cutToSew';
+  const place = (key: string, label: string, a: TaDateField, b: TaDateField, row: string, kinds: { name: string; days: number }[], note = '') => { step(key, label, a, b, days(row), days(before === 'cutToSew' ? 'cutToPrint' : 'printToEmb'), [pieces, note, named(kinds)].filter(Boolean).join(' · '), more(kinds)); before = 'printToSew'; };
+  if (facts.printApplicable) place('printing', 'Printing', 'printingStart', 'printingEnd', facts.labelOnly ? 'printLabel' : 'printing', prints, facts.labelOnly ? 'Neck or waist only' : '');
+  if (facts.stoneApplicable) place('stone', 'Stone Attach', 'stoneStart', 'stoneEnd', 'stone', stones);
+  if (facts.embApplicable) place('embroidery', 'Embroidery', 'embroideryStart', 'embroideryEnd', 'embroidery', embs);
+  const sew = days('sewing'), smv = facts.sm.ieBulletin?.smv, need = sewingLeadDays(facts, sew[0]);
+  // With a bulletin the days come from SMV and machines; a second line can press them by a third at most.
+  step('sewing', 'Sewing', 'sewingStartDate', 'sewingEnd', [need, smv ? Math.ceil(need * 0.67) : sew[1]], days(before), `${pieces}${smv ? ` · SMV ${smv}` : ''}`);
+  if (facts.washApplicable) step('garmentWash', 'Garment Wash / Dye', 'garmentWashStart', 'garmentWashEnd', days('garmentWash'), days('sewToWash'), pieces);
+  // Finishing runs beside sewing and ends a day or two after it: a bigger order starts earlier.
+  const pack = Math.max(1, Math.min(8, Math.ceil(rows[rows.length - 1].duration / 2))), end = days('sewToFinish');
+  step('finishing', 'Finishing / Packing', 'finishingStart', 'finishingEnd', [pack, pack], [end[0] - pack + 1, end[1] - pack + 1], pieces);
+  const buyer = buyerLead(facts.buyer);
+  point('preFinal', 'Pre-Final Inspection', 'preFinalInspection', days('finishToPre'), 'Inspection');
+  point('final', 'Final Inspection', 'finalInspection', days('preToFinal'), 'Inspection');
+  point('exFactory', 'Ex-Factory', 'exFactoryDate', [buyer.finalToEx, Math.min(1, buyer.finalToEx)], buyer.name);
+  point('ccd', 'CCD / Shipment Date', 'cargoClosingDate', [buyer.exToShip, buyer.exToShip], buyer.name);
+  return { rows, facts };
+}
+
+/** The dates of the rows, counted back from the ship date. A date on a Sunday or a closed day moves to the working day before; knitting runs on Sundays. */
+function countBack(rows: TaProcessRow[], ccd: Date, closed: Set<string>) {
+  // Holidays never bring the fabric or the trims nearer to the PP meeting than the shortest days of the table.
+  const fabricRow = rows[rows.findIndex((r) => r.key === 'trims') - 1]?.key, least: Record<string, number> = { trims: daysOf('trimsToPp', 0, 0)[1], ...(fabricRow ? { [fabricRow]: daysOf('fabricToPp', 0, 0)[1] } : {}) };
+  const on = new Map<string, { start: Date; end: Date }>();
+  const open = (d: Date, key: string) => { for (let i = 0; i < 40 && key !== 'ccd' && (closed.has(d.toISOString().slice(0, 10)) || (d.getUTCDay() === 0 && key !== 'knitting')); i += 1) d = addDays(d, -1); return d; };
+  let cursor = dayOnlyUtc(ccd);
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const r = rows[i], pp = on.get('pp')?.end, cap = pp && least[r.key] ? addDays(pp, -least[r.key]) : cursor, end = open(cap < cursor ? cap : cursor, r.key), start = r.dateField ? end : open(addDays(end, -(Math.max(1, r.duration) - 1)), r.key);
+    on.set(r.key, { start, end });
+    cursor = addDays(start, -(r.slackBefore + 1));
+  }
+  return on;
 }
 
 /**
- * Backward-schedules all T&A dates from the earliest CCD on the style.
+ * All T&A dates counted back from the earliest ship date. When there is less time than the normal days, every step is pressed towards its
+ * shortest; when even that is not enough, the ship date stays, the late steps stand on today and the plan says how many days are missing.
  */
 export function scheduleFromCcd(style: any, referenceToday = new Date(), holidays: HolidayEntry[] = []) {
-  const ccd = firstCcd(style) || addDays(referenceToday, 45);
-  const today = dayOnlyUtc(referenceToday);
-  const tomorrow = addDays(today, 1);
-  const { rows, facts, fb, gb } = buildTaRows(style);
-  const baselineRequiredDays = timelineSpan(rows);
-  const availableDays = Math.max(1, inclusiveDays(tomorrow, ccd));
-  const shortageDays = Math.max(0, baselineRequiredDays - availableDays);
-  const { remaining, recovered } = compressRows(rows, shortageDays);
-  const result: Record<string, any> = {};
-  let cursor = dayOnlyUtc(ccd);
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const row = rows[i];
-    if (row.dateField) {
-      result[row.dateField] = iso(cursor);
-    } else if (row.startField && row.endField) {
-      const end = new Date(cursor);
-      const start = addDays(end, -(Math.max(1, row.duration) - 1));
-      result[row.startField] = iso(start);
-      result[row.endField] = iso(end);
-    }
-    if (i > 0) {
-      const currentStart = row.dateField ? cursor : new Date(result[row.startField!]);
-      cursor = addDays(currentStart, -(row.slackBefore + 1));
-    }
-  }
-  const firstRow = rows[0];
-  const firstStart = firstRow.dateField ? new Date(result[firstRow.dateField]) : new Date(result[firstRow.startField!]);
-  const todayIso = iso(today);
-  const firstProcessViolation = firstStart < today;
-  let clampedPastProcessDates = false;
-  for (const row of rows) {
-    if (row.dateField && !row.fixed) {
-      const value = result[row.dateField];
-      if (value && value < todayIso) {
-        result[row.dateField] = todayIso;
-        clampedPastProcessDates = true;
-      }
-    }
-    if (row.startField && row.endField) {
-      const startValue = result[row.startField];
-      const endValue = result[row.endField];
-      if (startValue && startValue < todayIso) {
-        result[row.startField] = todayIso;
-        clampedPastProcessDates = true;
-      }
-      if (endValue && endValue < todayIso) {
-        result[row.endField] = todayIso;
-        clampedPastProcessDates = true;
-      }
-      if (result[row.endField] < result[row.startField]) result[row.endField] = result[row.startField];
-    }
-  }
-  // No step begins or ends on a Sunday or a closed day; knitting runs on Sundays. The buyer's date itself stays.
+  const ccd = firstCcd(style) || addDays(referenceToday, 45), today = dayOnlyUtc(referenceToday), tomorrow = addDays(today, 1);
   const closed = new Set(holidays.filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => String(h.date).slice(0, 10)));
-  for (const field of Object.keys(result)) {
-    if (field === 'cargoClosingDate') continue;
-    let d = new Date(result[field]);
-    const off = () => closed.has(d.toISOString().slice(0, 10)) || (d.getUTCDay() === 0 && !field.startsWith('knitting'));
-    for (let i = 0; i < 30 && off() && d > today; i += 1) d = addDays(d, -1);
-    for (let i = 0; i < 30 && off(); i += 1) d = addDays(d, 1);
-    result[field] = iso(d);
+  const { rows, facts } = buildTaRows(style), first = (m: ReturnType<typeof countBack>) => [...m.values()].reduce((a, x) => (x.start < a ? x.start : a), dayOnlyUtc(ccd));
+  let on = countBack(rows, ccd, closed);
+  const normalStart = first(on), baselineRequiredDays = inclusiveDays(normalStart, ccd), availableDays = Math.max(0, inclusiveDays(tomorrow, ccd)), shortageDays = Math.max(0, diffDays(iso(normalStart), iso(tomorrow)) || 0);
+  const recovered = { slack: 0, leadTime: 0 };
+  for (let guard = 0; guard < 400 && first(on) < tomorrow; guard += 1) {
+    const r = compressRows(rows, 1); if (r.remaining) break;
+    recovered.slack += r.recovered.slack; recovered.leadTime += r.recovered.leadTime; on = countBack(rows, ccd, closed);
   }
+  const missing = Math.max(0, diffDays(iso(first(on)), iso(tomorrow)) || 0), result: Record<string, any> = {}, floor = (d: Date) => iso(d < today ? today : d);
+  for (const r of rows) {
+    const { start, end } = on.get(r.key)!;
+    if (r.dateField) result[r.dateField] = r.key === 'ccd' ? iso(end) : floor(end); else { result[r.startField!] = floor(start); result[r.endField!] = floor(end); }
+  }
+  // Where the factory's list says that a kind of work is made outside, the T&A says so too.
+  const out = (list: { place: string }[]) => list.some((k) => k.place === 'OUT') && !list.some((k) => k.place === 'IN');
+  result.madeOutside = { ...(facts.aopApplicable && out(kindsOf('aop', facts.fabricText)) ? { aop: true } : {}), ...(facts.printApplicable && out(kindsOf('printing', facts.printText)) ? { printing: true } : {}), ...(facts.embApplicable && out(kindsOf('embroidery', facts.printText)) ? { embroidery: true } : {}) };
   result.taGeneration = {
-    engineVersion: '2.1',
-    generatedAt: referenceToday.toISOString(),
-    fixedCcd: iso(dayOnlyUtc(ccd)),
-    earliestAllowedStart: iso(tomorrow),
-    firstProcess: firstRow.label,
-    firstProcessStart: iso(firstProcessViolation ? today : firstStart),
-    clampedPastProcessDates,
-    scheduleFeasibility: firstProcessViolation || clampedPastProcessDates ? 'PLANNING_REVIEW_REQUIRED' : 'FEASIBLE',
-    baselineRequiredDays,
-    availableDays,
-    shortageDays,
-    recoveredDays: recovered.slack + recovered.leadTime + recovered.overlap + recovered.priority,
-    recovery: recovered,
-    remainingGapDays: Math.max(0, remaining + (firstProcessViolation ? inclusiveDays(firstStart, addDays(today, -1)) : 0)),
-    mode: shortageDays <= 0 ? 'STANDARD' : recovered.priority > 0 ? 'AGGRESSIVE_COMPRESSION' : 'COMPRESSED',
-    fabricRequiredKg: Number(facts.fabricKg.toFixed(2)),
-    garmentOrderQty: facts.qty,
-    fabricQtyBand: fb.name,
-    garmentQtyBand: gb.name,
-    note: 'CCD is fixed. New auto-plan never intentionally starts before tomorrow; shortage is recovered from slack, practical lead-time compression and allowed overlap / partial release.',
-    processBasis: rows.map((row) => ({
-      key: row.key,
-      process: row.label,
-      leadTimeDays: row.dateField ? null : row.duration,
-      slackBeforeDays: row.slackBefore,
-      basis: row.basis,
-    })),
+    engineVersion: '3.0', generatedAt: referenceToday.toISOString(), fixedCcd: iso(dayOnlyUtc(ccd)), scheduleFeasibility: missing ? 'PLANNING_REVIEW_REQUIRED' : 'FEASIBLE', mode: missing ? 'SHORT' : shortageDays ? 'COMPRESSED' : 'STANDARD',
+    baselineRequiredDays, availableDays, shortageDays, recoveredDays: recovered.slack + recovered.leadTime, recovery: recovered, remainingGapDays: missing, fabricRequiredKg: Number(facts.fabricKg.toFixed(2)), garmentOrderQty: facts.qty,
+    processBasis: rows.map((r) => ({ key: r.key, process: r.label, leadTimeDays: r.dateField ? null : r.duration, slackBeforeDays: r.slackBefore, basis: r.basis })),
   };
   return result;
 }
@@ -428,7 +346,7 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
       status = 'IN_PROGRESS';
     }
 
-    const isCritical = row.slackBefore <= 0 || row.compressionPriority <= 2 || row.key === 'sewing' || row.key === 'cutting' || row.key === 'ccd';
+    const isCritical = row.slackBefore <= 0 || ['printing', 'embroidery', 'finishing'].includes(row.key) || row.key === 'sewing' || row.key === 'cutting' || row.key === 'ccd';
     if (actualEnd && plannedEnd) carried = Math.max(0, (varianceDays ?? 0) - buffer(index, plannedEnd));
     else if (!done) overdue = Math.max(overdue, (varianceDays ?? 0) - buffer(index, plannedEnd));
 

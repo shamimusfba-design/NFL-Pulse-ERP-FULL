@@ -15,7 +15,7 @@ const FLOOR: Record<string, string> = { cutting: 'CUT', printing: 'PRINT_RECEIVE
 const START: Record<string, string> = { printing: 'PRINT_SEND', embroidery: 'EMB_SEND' };
 /** Steps that must be over when a later floor step is finished. */
 const BEFORE: [string, string[]][] = [
-  ['cutting', ['yarnDyeing', 'knitting', 'dyeing', 'aop', 'file', 'testCutting', 'pp']], ['sewing', ['trims', 'cutting', 'printing', 'embroidery']],
+  ['cutting', ['yarnDyeing', 'knitting', 'dyeing', 'aop', 'file', 'testCutting', 'pp']], ['sewing', ['trims', 'cutting', 'printing', 'stone', 'embroidery']],
   ['finishing', ['sewing', 'garmentWash']], ['exFactory', ['finishing', 'preFinal', 'final']],
 ];
 

@@ -4,7 +4,7 @@ import { ManagementController } from '../management/management.controller';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 import { actorOf, requireRole } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
-import { withProcesses } from '../merch/tna.link';
+import { readLead, withProcesses } from '../merch/tna.link';
 import { PlanningController } from '../planning';
 import { computeCriticalPathAndRisk, dateOnly } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
@@ -48,21 +48,21 @@ export class PlanningBoardController {
   }
 
   private async jobs(req: any, all: boolean) {
-    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), plans = await new ManagementController(this.prisma).plan(all);
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), plans = await new ManagementController(this.prisma).plan(all); await readLead(this.prisma);
     const [facts, place, styles, meetings] = await Promise.all([
       loadActuals(this.prisma, undefined, new Map(plans.map((p) => [p.id, p.fabricPct]))), sewingPlaces(this.prisma),
-      this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
+      this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, printEmbType: true, printEmbDesc: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
       this.prisma.planningRecord.findMany({ where: { kind: 'SHIPMENT_MEETING' }, orderBy: { updatedAt: 'desc' }, take: 300 }),
     ]);
     const by = new Map(styles.map((s) => [s.id, s]));
     const jobs = plans.map((j) => {
       const s = by.get(j.id)!, meta = withProcesses((s.sourceMetadata || {}) as any, s.printEmbType), p = meta.planning || {}, g = meta.ganttPlan || {}, f = facts.get(j.id)!, at = place.find(j.factory || undefined, j.line || undefined);
-      const cp = computeCriticalPathAndRisk({ ...s, sourceMetadata: meta }, new Date(`${today}T00:00:00Z`), f.actuals);
+      const cp = computeCriticalPathAndRisk({ ...s, buyerName: j.buyer, sourceMetadata: meta }, new Date(`${today}T00:00:00Z`), f.actuals);
       // The day sewing will finish at the present speed also moves the shipment.
       const slip = Math.max(cp.ccdSlipDays, !cp.shipped && j.ccd && j.forecast && j.forecast > j.ccd ? Math.round((Date.parse(j.forecast) - Date.parse(j.ccd)) / 864e5) : 0);
       return {
         id: j.id, orderId: s.orderId, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, orderQty: j.orderQty, stage: j.stage, now: cp.shipped ? ['Shipped'] : j.now, shipped: cp.shipped,
-        ta: p.taStatus === 'APPROVED' ? 'APPROVED' : p.taStatus ? 'DRAFT' : 'NONE', version: Number(p.taVersion || 1), slip: cp.shipped ? 0 : slip, exFactory: dateOnly(p.exFactoryDate),
+        ta: p.taStatus === 'APPROVED' ? 'APPROVED' : p.taStatus ? 'DRAFT' : 'NONE', version: Number(p.taVersion || 1), /** made by the ERP and not yet looked at by Planning; short = days that are missing to the ship date */ auto: p.taStatus === 'DRAFT' && !!p.autoSuggested && !p.taReviewedAt, short: p.taStatus === 'DRAFT' ? Number(p.taGeneration?.remainingGapDays || 0) : 0, slip: cp.shipped ? 0 : slip, exFactory: dateOnly(p.exFactoryDate),
         floor: at?.floor || j.floor, lineId: at?.key || null, lineName: at?.line || j.line, planState: j.line ? g.status || 'DRAFT' : null, start: j.start, finish: j.finish, forecast: j.forecast, sewingStatus: j.sewingStatus,
         fabricRequired: j.fabricRequired, fabricDelivered: j.fabricDelivered, fabricPct: j.fabricPct, trims: f.trims, cut: j.CUT, input: j.INPUT, sewn: j.SEW, packed: j.PACK, ship: j.SHIP, made: Object.fromEntries(PROCESSES.map((p) => [p, j[p]])), needs: needsOf(s),
         steps: cp.activities.flatMap((a) => (a.plannedEnd ? [{ key: a.key, start: a.plannedStart, end: a.plannedEnd, done: a.done, on: a.actualEnd, days: a.done && !a.actualEnd ? 0 : a.varianceDays, reason: a.delayReason || undefined }] : [])),

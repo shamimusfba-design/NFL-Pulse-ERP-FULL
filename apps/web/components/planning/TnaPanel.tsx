@@ -3,7 +3,7 @@ import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { CapacityData, cells, daysBetween, loadPct, PlanRow, slotDays, STEPS, stepTone } from '../../lib/planning';
+import { CapacityData, cells, daysBetween, loadPct, planChecks, PlanRow, slotDays, STEPS, stepTone } from '../../lib/planning';
 import { Field, post, SidePanel, Text } from '../fabric/kit';
 import { Alert, Button, SkeletonTable } from '../ui';
 import { jobText } from './parts';
@@ -12,7 +12,7 @@ import { jobText } from './parts';
 const FIELD: Record<string, { f: [string, string]; on?: string; out?: string; cap?: string }> = {
   yarnDyeing: { f: ['yarnDyeingStart', 'yarnDyeingEnd'], on: 'yarnDyeing', out: 'yarnDyeing' }, knitting: { f: ['knittingStart', 'knittingEnd'], on: 'knitting', out: 'knitting', cap: 'knitting' }, dyeing: { f: ['dyeingFinishingStart', 'dyeingFinishingEnd'], on: 'dyeing', out: 'dyeing', cap: 'dyeing' }, aop: { f: ['aopStart', 'aopEnd'], on: 'aop', out: 'aop' },
   trims: { f: ['trimsInhouseDate', 'trimsInhouseDate'] }, file: { f: ['fileHandoverDate', 'fileHandoverDate'] }, testCutting: { f: ['testCuttingDate', 'testCuttingDate'] }, pp: { f: ['ppMeetingDate', 'ppMeetingDate'] },
-  cutting: { f: ['cuttingStart', 'cuttingEnd'], cap: 'cutting' }, printing: { f: ['printingStart', 'printingEnd'], on: 'printing', out: 'printing', cap: 'printing' }, embroidery: { f: ['embroideryStart', 'embroideryEnd'], on: 'embroidery', out: 'embroidery', cap: 'embroidery' }, sewing: { f: ['sewingStartDate', 'sewingEnd'], cap: 'sewing' },
+  cutting: { f: ['cuttingStart', 'cuttingEnd'], cap: 'cutting' }, printing: { f: ['printingStart', 'printingEnd'], on: 'printing', out: 'printing', cap: 'printing' }, stone: { f: ['stoneStart', 'stoneEnd'], on: 'stone' }, embroidery: { f: ['embroideryStart', 'embroideryEnd'], on: 'embroidery', out: 'embroidery', cap: 'embroidery' }, sewing: { f: ['sewingStartDate', 'sewingEnd'], cap: 'sewing' },
   garmentWash: { f: ['garmentWashStart', 'garmentWashEnd'], on: 'wash', out: 'garmentWash' }, finishing: { f: ['finishingStart', 'finishingEnd'], cap: 'finishing' }, preFinal: { f: ['preFinalInspection', 'preFinalInspection'] }, final: { f: ['finalInspection', 'finalInspection'] }, exFactory: { f: ['exFactoryDate', 'exFactoryDate'] },
 };
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : ''), slotOf = (d: string) => `${d.slice(0, 7)}-${d.slice(8) <= '10' ? 1 : d.slice(8) <= '20' ? 2 : 3}`;
@@ -57,25 +57,29 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
       onSaved(`${jobText(job)}: T&A ${approve ? 'approved' : 'saved'}`);
     } catch (e: any) { if (e.data?.code === 'CAPACITY') setOver(e.data.slots); setError(e.message); } finally { setBusy(false); }
   };
-  const calculate = async () => { setBusy(true); setError(''); try { await post(`/planning/ta/orders/${job.orderId}/generate`); await read(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
+  const calculate = async () => { setBusy(true); setError(''); try { await post(`/planning/ta/orders/${job.orderId}/generate`, { styleId: job.id, applicableProcesses: Object.fromEntries(Object.entries(FIELD).filter(([, v]) => v.on).map(([k, v]) => [v.on!, !!form?.on[k]])), fabricRequiredKg: Number(form?.kg) || undefined }); await read(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
+  const basis = new Map<string, string>((p.taGeneration?.processBasis || []).map((x: any) => [x.key, x.basis])), dateOf = (i: 0 | 1) => Object.fromEntries(Object.entries(FIELD).map(([k, { f, on }]) => [k, on && !form?.on[k] ? '' : form?.dates[f[i]]]));
+  const checks = form && !job.shipped && !job.cut ? planChecks(dateOf(1), dateOf(0), approved ? 0 : Number(p.taGeneration?.remainingGapDays || 0)) : [];
   const rows = form ? STEPS.filter(([k]) => !FIELD[k].on || form.on[k]) : [];
   return (
     <SidePanel title={`T&A · ${jobText(job)}`} onClose={onClose} extra={can && form && <>
-      <Button type="button" disabled={busy || (changed && !replan.trim())} onClick={() => save(false)}>Save</Button>
+      <Button type="button" disabled={busy || (changed && !replan.trim())} onClick={() => save(false)}>{job.auto ? 'Save and next' : 'Save'}</Button>
       {(!approved || changed) && <Button type="button" variant="primary" disabled={busy || (changed && !replan.trim()) || (!approved && !style.signedCopy && !signed) || (!!over && !why.trim())} onClick={() => save(true)}>{over ? 'Approve over capacity' : 'Approve'}</Button>}
       {!approved && <Button type="button" disabled={busy} onClick={calculate}>Dates from ship date</Button>}
     </>}>
-      <div className="fl-job fl-wide"><span><b>{job.styleNo}</b> · {fmtNum(job.orderQty)} pcs · Ship {fmtDate(job.ccd) || '—'}<br />{[job.buyer, job.merchandiser, approved ? `Approved, version ${p.taVersion || 1}` : p.taStatus ? 'Draft' : 'No T&A yet'].filter(Boolean).join(' · ')}</span></div>
+      <div className="fl-job fl-wide"><span><b>{job.styleNo}</b> · {fmtNum(job.orderQty)} pcs · Ship {fmtDate(job.ccd) || '—'}<br />{[job.buyer, job.merchandiser, approved ? `Approved, version ${p.taVersion || 1}` : job.auto ? 'Automatic T&A, to review' : p.taStatus ? 'Draft' : 'No T&A yet'].filter(Boolean).join(' · ')}</span></div>
       {error && <div className="fl-wide"><Alert tone="danger">{error}{over && <>: {over.map((s) => `${s.section} ${fmtDate(slotDays(s.slot).from)} to ${fmtDate(slotDays(s.slot).to)} ${s.loadPct}%`).join(', ')}</>}</Alert></div>}
+      {checks.length > 0 && <div className="fl-wide"><Alert tone="warn">{checks.join(' · ')}</Alert></div>}
       {!form ? !error && <div className="fl-wide"><SkeletonTable rows={8} /></div> : <>
         <div className="fl-wide fl-chips">{Object.entries(FIELD).filter(([, v]) => v.on).map(([k]) => <button type="button" key={k} disabled={!can} aria-pressed={form.on[k]} onClick={() => setForm({ ...form, on: { ...form.on, [k]: !form.on[k] } })}>{STEPS.find((s) => s[0] === k)![1]}</button>)}</div>
-        <div className="fl-wide pl-ta-wrap" style={{ overflowX: 'auto' }}><table className="pl-ta"><thead><tr><th>Step</th><th>Start</th><th>Finish</th><th>Load</th><th>Actual</th><th>Late</th><th>Reason</th><th>Outside</th></tr></thead><tbody>
+        <div className="fl-wide pl-ta-wrap" style={{ overflowX: 'auto' }}><table className="pl-ta"><thead><tr><th>Step</th><th>Start</th><th>Finish</th><th>Days</th><th>Load</th><th>Actual</th><th>Late</th><th>Reason</th><th>Outside</th></tr></thead><tbody>
           {rows.map(([k, name]) => {
             const { f, out } = FIELD[k], one = f[0] === f[1], a = style.actuals?.[k], typed = form.actual[k], end = form.dates[f[1]], on = typed || a?.finish || null, done = !!on || !!a?.done, late = end ? (on ? daysBetween(end, on) : !done && end < today ? daysBetween(end, today) : 0) : 0, pct = pctOf(k), was = day(base[f[1]]), tone = end ? stepTone({ key: k, start: null, end, done, on, days: late }, today) : '';
             return <tr key={k} className={tone && `is-${tone}`}>
               <td>{name}</td>
               <td colSpan={one ? 2 : 1}><DateInput className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
               {!one && <td><DateInput className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
+              <td title={basis.get(k)}>{!one && form.dates[f[0]] && end ? daysBetween(form.dates[f[0]], end) + 1 : ''}</td>
               <td className={pct === null ? '' : pct > (load?.thresholds.amberMax ?? 100) ? 'r' : pct > (load?.thresholds.greenMax ?? 85) ? 'a' : 'g'}>{pct === null ? '' : `${Math.round(pct)}%`}</td>
               <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>

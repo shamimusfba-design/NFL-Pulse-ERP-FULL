@@ -7,7 +7,8 @@ import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import { actorOf } from './merch/merch.common';
 import { stepDataOf, toJson } from './merch/merch.common';
-import { syncTnaStep, withProcesses } from './merch/tna.link';
+import { draftPlan, LEAD_KEY, readLead, rowsFromPlan, syncTnaStep, withProcesses } from './merch/tna.link';
+import { cleanLead, DEFAULT_LEAD, KG_BANDS, LEAD_ROWS, leadProblem, leadTable, QTY_BANDS } from './planning-records/lead.rules';
 import { loadActuals } from './planning-records/actuals';
 import { type Actuals, Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
 import { planningFollowUp } from './planning-records/planning-records.controller';
@@ -31,8 +32,6 @@ import {
   daysInMonth,
   daysInSlot,
   styleFacts,
-  fabricBand,
-  garmentBand,
   sewingLeadDays,
   timelineSpan,
   compressRows,
@@ -155,6 +154,13 @@ class SaveTaPlanDto {
   /** the signed paper T&A is in hand; needed before the first approval */
   @IsOptional() @IsBoolean() signedCopy?: boolean;
 }
+
+class GenerateDto { @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsString({ each: true }) styleIds?: string[]; }
+/** The processes and the fabric kg as they stand on the planner's screen. */
+class GenerateOneDto { @IsOptional() @IsString() styleId?: string; @IsOptional() @IsObject() applicableProcesses?: Record<string, boolean>; @IsOptional() @Type(() => Number) @IsNumber() @Min(0) fabricRequiredKg?: number; }
+class LeadDto { @IsObject() table!: Record<string, any>; }
+/** What the T&A of a style is counted from. */
+const TA_INCLUDE = { purchaseOrders: true, merchSteps: true, order: { include: { buyer: true } } } satisfies Prisma.StyleInclude;
 
 class GanttUpdateDto {
   @IsOptional() @IsString() lineId?: string;
@@ -287,7 +293,7 @@ function cleanPlan(input: TaStylePlanDto) {
 
 const PROCESS_FIELDS: Record<string, [string, string]> = {
   yarnDyeing: ['yarnDyeingStart', 'yarnDyeingEnd'], knitting: ['knittingStart', 'knittingEnd'], dyeing: ['dyeingFinishingStart', 'dyeingFinishingEnd'], aop: ['aopStart', 'aopEnd'],
-  printing: ['printingStart', 'printingEnd'], embroidery: ['embroideryStart', 'embroideryEnd'], wash: ['garmentWashStart', 'garmentWashEnd'],
+  printing: ['printingStart', 'printingEnd'], embroidery: ['embroideryStart', 'embroideryEnd'], stone: ['stoneStart', 'stoneEnd'], wash: ['garmentWashStart', 'garmentWashEnd'],
 };
 const STEP_PAIRS = [...Object.values(PROCESS_FIELDS), ['cuttingStart', 'cuttingEnd'], ['sewingStartDate', 'sewingEnd'], ['finishingStart', 'finishingEnd']];
 
@@ -313,6 +319,11 @@ export function dedupePhysicalLines(lines: any[]): any[] {
     if (nextMachines > prevMachines || (nextMachines === prevMachines && nextDate > prevDate)) map.set(key, line);
   }
   return dropReferenceCopies(Array.from(map.values()));
+}
+
+function withChoice<T extends { sourceMetadata: any }>(style: T, b?: GenerateOneDto): T {
+  if (!b?.applicableProcesses && !b?.fabricRequiredKg) return style; const sm = style.sourceMetadata || {};
+  return { ...style, sourceMetadata: { ...sm, planning: { ...sm.planning, ...(b.applicableProcesses ? { applicableProcesses: b.applicableProcesses } : {}), ...(b.fabricRequiredKg ? { fabricRequiredKg: b.fabricRequiredKg } : {}) } } };
 }
 
 @Controller('planning')
@@ -494,58 +505,64 @@ export class PlanningController {
     };
   }
 
+  /** Makes the T&A of many jobs at once: those the planner sees on the screen, or every open job. Only jobs without dates that can still ship; a T&A with dates stays as it is. */
   @Post('ta/generate-pending')
-  async generatePending(@Req() req: any) {
-    this.ensurePlanning(req);
-    const orders = await this.prisma.order.findMany({ include: { styles: { include: { purchaseOrders: true } } }, orderBy: { createdAt: 'asc' } });
-    let generatedOrders = 0;
-    let generatedStyles = 0;
-    const nowIso = new Date().toISOString(), holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
-    for (const order of orders) {
-      let changed = false;
-      for (const style of order.styles) {
-        const sm = (style.sourceMetadata || {}) as any;
-        if (sm.planning?.taStatus === 'APPROVED') continue;
-        const suggested = scheduleFromCcd({ ...style, sourceMetadata: withProcesses(sm, style.printEmbType) }, undefined, holidays);
-        const next = { ...(sm.planning || {}), ...suggested, taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taTemplateGeneratedAt: sm.planning?.taTemplateGeneratedAt || nowIso, taLastUpdatedAt: nowIso, taLastUpdatedByUserId: req.user.id, taLastUpdatedByName: req.user.name };
-        await this.prisma.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: next }) } });
-        generatedStyles += 1; changed = true;
-      }
-      if (changed) {
-        generatedOrders += 1;
-        const om = (order.sourceMetadata || {}) as any;
-        await this.prisma.order.update({ where: { id: order.id }, data: { sourceMetadata: toPrismaJson({ ...om, taPlan: { ...(om.taPlan || {}), status: 'DRAFT', autoSuggested: true, updatedAt: nowIso, updatedByUserId: req.user.id } }) } });
-      }
+  async generatePending(@Body() b: GenerateDto, @Req() req: any) {
+    this.ensurePlanning(req); await readLead(this.prisma);
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[], off = await cancelledStyles(this.prisma), a = actorOf(req);
+    const styles = await this.prisma.style.findMany({ where: b?.styleIds ? { id: { in: b.styleIds } } : {}, include: TA_INCLUDE });
+    const sent = new Set((await this.prisma.productionEntry.findMany({ where: { process: { in: ['CUT', 'SEW', 'SHIP'] }, ...(b?.styleIds ? { styleId: { in: b.styleIds } } : {}) }, distinct: ['styleId'], select: { styleId: true } })).map((x) => x.styleId));
+    let made = 0, noDate = 0, short = 0;
+    for (const style of styles) {
+      const p = ((style.sourceMetadata || {}) as any).planning || {}, ccd = dateOnly(firstCcd(style));
+      if (p.taStatus === 'APPROVED' || p.cuttingStart || off.has(style.id) || sent.has(style.id)) continue;
+      if (!ccd) { noDate += 1; continue; }
+      if (ccd <= today) continue;
+      await this.prisma.$transaction((tx) => this.keepDraft(tx, style, a, holidays)).then((x) => { made += 1; if (x.taGeneration?.remainingGapDays) short += 1; });
     }
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'TA_BULK_AUTO_GENERATED', entityType: 'PLANNING', entityId: 'T&A', after: toPrismaJson({ generatedOrders, generatedStyles }) } });
-    return { ok: true, generatedOrders, generatedStyles, message: `${generatedOrders} pending Jobs generated with suggested T&A dates. Review the capacity heatmap before approval.` };
+    if (made) await this.prisma.auditLog.create({ data: { userId: a.id, action: 'TA_BULK_AUTO_GENERATED', entityType: 'PLANNING', entityId: 'T&A', after: toPrismaJson({ made, noDate, short }) } });
+    return { ok: true, made, noDate, short };
   }
 
+  /** One style: the counted dates in the T&A, in the order workflow, and the task to check them. */
+  private async keepDraft(tx: Prisma.TransactionClient, style: Prisma.StyleGetPayload<{ include: typeof TA_INCLUDE }>, a: ReturnType<typeof actorOf>, holidays: HolidayEntry[], again = false) {
+    const { planning } = draftPlan(style, undefined, a, holidays, again), sm = (style.sourceMetadata || {}) as any, om = (style.order.sourceMetadata || {}) as any, now = new Date().toISOString();
+    await tx.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning }) } });
+    await tx.order.update({ where: { id: style.orderId }, data: { sourceMetadata: toPrismaJson({ ...om, taPlan: { ...om.taPlan, status: 'DRAFT', autoSuggested: true, templateGeneratedAt: om.taPlan?.templateGeneratedAt || now, updatedAt: now, updatedByUserId: a.id, updatedByName: a.name } }) } });
+    await syncTnaStep(tx, a, style.id, planning, false);
+    const open = await tx.task.findFirst({ where: { orderId: style.orderId, module: 'T&A', status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] } } });
+    if (!open) await tx.task.create({ data: { title: `Review / approve T&A for ${style.order.jobNo}`, module: 'T&A', entityType: 'ORDER', entityId: style.orderId, orderId: style.orderId, ownerRoleCode: 'PLANNING', priority: 'HIGH' } });
+    await tx.auditLog.create({ data: { userId: a.id, action: 'TA_TEMPLATE_GENERATED', entityType: 'STYLE', entityId: style.id, after: toPrismaJson(rowsFromPlan(planning)) } });
+    return planning as any;
+  }
+
+  /** Dates of one job, made or made again from the ship date. */
   @Post('ta/orders/:orderId/generate')
-  async generateTa(@Param('orderId') orderId: string, @Req() req: any) {
+  async generateTa(@Param('orderId') orderId: string, @Body() b: GenerateOneDto, @Req() req: any) {
+    this.ensurePlanning(req); await readLead(this.prisma);
+    const styles = await this.prisma.style.findMany({ where: { orderId, ...(b?.styleId ? { id: b.styleId } : {}) }, include: TA_INCLUDE }); if (!styles.length) throw new BadRequestException('Order not found');
+    const holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[], open = styles.filter((s) => ((s.sourceMetadata || {}) as any).planning?.taStatus !== 'APPROVED');
+    await this.prisma.$transaction(async (tx) => { for (const s of open) await this.keepDraft(tx, withChoice(s, b), actorOf(req), holidays, true); });
+    return { ok: true, status: 'DRAFT', made: open.length };
+  }
+
+  /** Days of every section behind the automatic T&A, with how many jobs of 2026 stand behind each. */
+  @Get('ta/lead-times')
+  async leadTimes(@Req() req: any) {
+    const row = await readLead(this.prisma);
+    return { can: (req.user.roles || []).some((r: string) => PLANNING_ROLES.includes(r)), kgBands: KG_BANDS, qtyBands: QTY_BANDS, rows: LEAD_ROWS.map(({ key, group, label, basis, wait, jobs }) => ({ key, group, label, basis, wait: !!wait, jobs: jobs || null })), table: leadTable(), first: DEFAULT_LEAD, changed: row ? { by: row.updatedByName, at: row.updatedAt } : null };
+  }
+
+  @Put('ta/lead-times')
+  async saveLeadTimes(@Body() b: LeadDto, @Req() req: any) {
     this.ensurePlanning(req);
-    const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { styles: { include: { purchaseOrders: true } } } });
-    if (!order) throw new BadRequestException('Order not found');
-    const nowIso = new Date().toISOString(), holidays = ((await this.capacityPolicies()) as any).holidays as HolidayEntry[];
+    const next = cleanLead(b.table), problem = leadProblem(next); if (problem) throw new BadRequestException(problem);
     await this.prisma.$transaction(async (tx) => {
-      for (const style of order.styles) {
-        const sm = (style.sourceMetadata || {}) as Record<string, any>;
-        const planning = sm.planning || {};
-        if (planning.taStatus === 'APPROVED') continue;
-        const suggested = scheduleFromCcd({ ...style, sourceMetadata: withProcesses(sm, style.printEmbType) }, undefined, holidays);
-        const next = { ...planning, ...suggested, taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taTemplateGeneratedAt: planning.taTemplateGeneratedAt || nowIso, taLastUpdatedAt: nowIso, taLastUpdatedByUserId: req.user.id, taLastUpdatedByName: req.user.name };
-        await tx.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: next }) } });
-      }
-      const orderMeta = (order.sourceMetadata || {}) as Record<string, any>;
-      await tx.order.update({ where: { id: orderId }, data: { sourceMetadata: toPrismaJson({ ...orderMeta, taPlan: { ...(orderMeta.taPlan || {}), status: 'DRAFT', templateGenerated: true, autoSuggested: true, templateGeneratedAt: orderMeta.taPlan?.templateGeneratedAt || nowIso, updatedAt: nowIso, updatedByUserId: req.user.id, updatedByName: req.user.name } }) } });
-      const existingTaTask = await tx.task.findFirst({ where: { orderId, module: 'T&A', status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] } } });
-      if (!existingTaTask) {
-        const planningUser = await tx.user.findFirst({ where: { active: true, roles: { some: { role: { code: 'PLANNING' } } } } });
-        await tx.task.create({ data: { title: `Review / approve T&A for ${order.jobNo}`, module: 'T&A', entityType: 'ORDER', entityId: orderId, orderId, ownerUserId: planningUser?.id, ownerRoleCode: 'PLANNING', priority: 'HIGH' } });
-      }
-      await tx.auditLog.create({ data: { userId: req.user.id, action: 'TA_TEMPLATE_GENERATED', entityType: 'ORDER', entityId: orderId, after: toPrismaJson({ jobNo: order.jobNo, styleCount: order.styles.length, autoSuggested: true }) } });
+      const was = await tx.factorySetting.findUnique({ where: { key: LEAD_KEY } }), value = toPrismaJson(next)!;
+      await tx.factorySetting.upsert({ where: { key: LEAD_KEY }, update: { value, updatedByName: req.user.name || null }, create: { key: LEAD_KEY, value, updatedByName: req.user.name || null } });
+      await tx.auditLog.create({ data: { userId: req.user.id, action: 'TA_LEAD_TIMES_CHANGED', entityType: 'PLANNING', entityId: 'T&A', before: toPrismaJson(was?.value ?? null), after: value } });
     });
-    return { ok: true, status: 'DRAFT', message: 'T&A draft generated with suggested dates. Review capacity heatmap, adjust where needed, then approve and release.' };
+    return this.leadTimes(req);
   }
 
   @Get('capacity/policies')
@@ -666,6 +683,7 @@ export class PlanningController {
           baselinePlan,
           replanHistory,
           taPlanDate: before.taPlanDate || nowIso,
+          taReviewedAt: nowIso,
           taLastUpdatedAt: nowIso,
           taLastUpdatedByUserId: req.user.id,
           taLastUpdatedByName: req.user.name,
