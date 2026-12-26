@@ -43,3 +43,15 @@
 /* On a TV the tiles use the width of the screen. */
 @media(min-width:1700px){.pl-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px}.pl-tv .qc-line{gap:6px;padding:14px 16px}.qc-tv.pl-tv .qc-line strong{font-size:20px}.qc-tv.pl-tv .qc-line strong+em{font-size:26px}.pl-tv .qc-line :is(dl,small){font-size:15px}}
 @media(min-width:1700px){.qc-tv.pl-tv .qc-line strong.pl-week{font-size:17px}.qc-tv.pl-tv .qc-line strong.pl-week+em{font-size:21px}}
+/* Lead times: the days every section needs */
+.pl-leads{display:grid;gap:var(--sp-4);min-width:0}
+.pl-leads small{color:var(--nos-ink-3)}
+.pl-lead{display:grid;gap:6px;min-width:0;justify-items:start;align-content:start}
+.pl-lead h3{margin:0;font-size:var(--fs-sm);font-weight:600;color:var(--nos-ink)}
+.pl-lead .pl-grid{width:100%}
+.pl-lead td{min-width:76px}
+.pl-lead td .fl-input{width:100%}
+.pl-lead2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:var(--sp-4)}
+.pl-lead .is-kinds td{min-width:130px}
+.pl-lead .is-kinds td:nth-child(4){min-width:76px}
+.pl-lead td:last-child:not(:nth-child(-n+3)):has(>button),.pl-lead .is-kinds td:last-child{min-width:34px;width:34px}

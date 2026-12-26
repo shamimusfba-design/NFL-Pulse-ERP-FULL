@@ -678,6 +678,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "To cut",
   "To enter",
   "To order",
+  "To review",
   "To start",
   "To update",
   "Update",

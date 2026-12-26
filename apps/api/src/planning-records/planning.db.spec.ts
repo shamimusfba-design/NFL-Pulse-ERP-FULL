@@ -11,7 +11,7 @@ import { PlanningRecordsController } from './planning-records.controller';
 import { SECTIONS } from '../management/execution.rules';
 
 const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-let db, plan, board, user, buyer, factory, small, big;
+let hadLead, db, plan, board, user, buyer, factory, small, big;
 const as = (...roles) => ({ user: { id: user.id, name: 'Tester', roles } });
 const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
 const job = async (jobNo, qty) => (await db.order.create({ data: { jobNo, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: qty, styles: { create: { styleNo: `S${jobNo}`, quantity: qty, purchaseOrders: { create: { poNumber: jobNo, totalQty: qty, ccd: new Date(ahead(400)) } } } } }, include: { styles: true } })).styles[0];
@@ -21,13 +21,14 @@ const dates = (s, more = {}) => ({ styleId: s.id, cuttingStart: ahead(330), cutt
 before(async () => {
   if (!RUN) return;
   db = new PrismaClient(); plan = new PlanningController(db); board = new PlanningBoardController(db);
+  hadLead = await db.factorySetting.findUnique({ where: { key: 'taLeadTimes' } });
   user = await db.user.create({ data: { email: `pl.${tag}@test`, name: 'Tester', passwordHash: 'x' } });
   buyer = await db.buyer.create({ data: { code: `P${tag}`, name: `Buyer ${tag}` } }); factory = await db.factory.create({ data: { code: `F${tag}`, name: 'Test factory' } });
   small = await job(`P${tag}`, 100); big = await job(`Q${tag}`, 90_000_000);
 });
 after(async () => {
   if (!RUN) return;
-  await db.productionEntry.deleteMany({ where: { styleId: { in: [small.id, big.id] } } }); await db.auditLog.deleteMany({ where: { userId: user.id } });
+  await db.productionEntry.deleteMany({ where: { styleId: { in: [small.id, big.id] } } }); if (hadLead) await db.factorySetting.upsert({ where: { key: 'taLeadTimes' }, update: { value: hadLead.value }, create: { key: 'taLeadTimes', value: hadLead.value } }); else await db.factorySetting.deleteMany({ where: { key: 'taLeadTimes' } }); await db.auditLog.deleteMany({ where: { userId: user.id } });
   await db.planningRecord.deleteMany({ where: { styleId: { in: [small.id, big.id] } } }); await db.task.deleteMany({ where: { orderId: { in: [small.orderId, big.orderId] } } });
   await db.order.deleteMany({ where: { buyerId: buyer.id } }); await db.buyer.delete({ where: { id: buyer.id } }); await db.factory.delete({ where: { id: factory.id } }); await db.user.delete({ where: { id: user.id } }); await db.$disconnect();
 });
@@ -117,4 +118,22 @@ test('the execution summary reads every section', { skip }, async () => {
   const ex = new ExecutionController(db); for (const s of SECTIONS) assert.ok(Array.isArray((await ex.execution(as('SEWING'), s)).rows), s);
   const c = (await ex.execution(as('SEWING'), 'cutting')).rows.find((r) => r.id === small.id); assert.deepEqual([c.due, c.order, c.made, c.done, c.doneOn, c.day], [ahead(333), 100, 98, true, ahead(0), 98]);
   await refused(ex.execution(as('SEWING'), 'x'), /section/);
+});
+test('Planning makes the T&A of all jobs without dates, reviews it, and changes the lead times', { skip }, async () => {
+  const a = await job(`A${tag}`, 5000), pick = { styleIds: [a.id, small.id] };
+  await refused(plan.generatePending(pick, as('SEWING')), /Planning access/);
+  // Only the job without dates is made; the one with an approved T&A stays as it is.
+  const made = await plan.generatePending(pick, as('PLANNING')); assert.equal(made.made, 1); assert.equal((await row(small)).ta, 'APPROVED');
+  let r = await row(a); assert.deepEqual([r.ta, r.auto], ['DRAFT', true]); const end = (k) => r.steps.find((s) => s.key === k).end, gap = (x, y) => (Date.parse(y) - Date.parse(x)) / 864e5;
+  assert.ok(end('trims') < end('pp')); assert.ok(gap(end('dyeing'), end('pp')) >= 7); assert.ok(end('exFactory') <= r.ccd);
+  assert.equal((await plan.generatePending(pick, as('PLANNING'))).made, 0);
+  // Planning looks at it and moves a date: it is no longer waiting for a review.
+  const p = (await db.style.findUnique({ where: { id: a.id } })).sourceMetadata.planning, moved = new Date(Date.parse(p.sewingEnd) + 864e5).toISOString().slice(0, 10);
+  await plan.saveTa(a.orderId, { approve: false, styles: [{ styleId: a.id, sewingEnd: moved }] }, as('PLANNING')); r = await row(a); assert.equal(!!r.auto, false); assert.equal(end('sewing'), moved);
+  const lead = await plan.leadTimes(as('SEWING')); assert.equal(lead.can, false); const table = structuredClone(lead.table);
+  await refused(plan.saveLeadTimes({ table }, as('SEWING')), /Planning access/);
+  table.days.fabricToPp.shortest[0] = 3; await refused(plan.saveLeadTimes({ table }, as('PLANNING')), /at least 7 days/); table.days.fabricToPp.shortest[0] = 7;
+  table.days.sewing.normal[1] = 9; const saved = await plan.saveLeadTimes({ table }, as('PLANNING')); assert.equal(saved.table.days.sewing.normal[1], 9); assert.equal(saved.changed.by, 'Tester');
+  const span = (x) => gap(x.sewingStartDate, x.sewingEnd); await plan.generateTa(a.orderId, { styleId: a.id }, as('PLANNING'));
+  assert.ok(span((await db.style.findUnique({ where: { id: a.id } })).sourceMetadata.planning) > span(p));
 });

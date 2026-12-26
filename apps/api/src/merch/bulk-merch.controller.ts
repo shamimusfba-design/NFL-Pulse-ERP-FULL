@@ -8,7 +8,7 @@ import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, require
 import { sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
-import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { draftPlan, readLead, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { ManagementController } from '../management/management.controller';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
@@ -257,8 +257,8 @@ export class BulkMerchController {
   async tnaGenerate(@Param('styleId') id: string, @Req() req: any) {
     const a = actorOf(req);
     return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id); this.tnaDesk(a, s);
-      const { meta, planning } = draftPlan(s, stepDataOf(s.merchSteps, 'FABRIC_SHEET').finishing, a), rows = rowsFromPlan(planning);
+      const s = await loadStyle(tx, id); this.tnaDesk(a, s); await readLead(tx);
+      const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays), rows = rowsFromPlan(planning);
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
       await audit(tx, a, 'MERCH_TNA_GENERATED', 'STYLE', id, null, rows);
