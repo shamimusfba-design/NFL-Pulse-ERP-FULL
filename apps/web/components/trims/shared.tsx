@@ -6,6 +6,8 @@ import { Badge, FilterSelect, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
 import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, monthLabel, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { TYPE_NAME, placeItemText } from '../../lib/trims-places';
+import type { TrimsCategory } from '../../lib/trims-workbook-parser';
 
 export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
 
@@ -73,8 +75,6 @@ export function jobColumn<T>(jobOf: (r: T) => string): GridColumn<T> {
   return { key: 'jobNo', header: 'Job', width: 125, value: jobOf, render: (r) => <strong>{jobOf(r)}</strong> };
 }
 
-const TYPE_NAME: Record<string, string> = { LABEL: 'Labels', HANGTAG: 'Tags and stickers', THREAD: 'Thread', ELASTIC: 'Elastic', ZIPPER: 'Zippers', BUTTON: 'Buttons', TAPE: 'Tapes and drawstrings', PACKAGING: 'Packaging', POLY: 'Poly', CARTON: 'Cartons', OTHER: 'Other' };
-
 /** Shipment month and week, merchandiser, item and buyer. The same choice applies to every tab and the TV. */
 export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filter: StoreFilter; setFilter: (f: StoreFilter) => void }) {
   const options = useMemo(() => filterOptions(jobs, filter), [jobs, filter]);
@@ -87,8 +87,8 @@ export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filte
       {select('week', 'Shipment week', 'All shipment weeks', options.weeks.map((w) => <option key={w} value={w}>{weekLabel(w)}</option>))}
       {select('merchandiser', 'Merchandiser', 'All merchandisers', options.merchandisers.map((m) => <option key={m}>{m}</option>))}
       {select('item', 'Item', 'All items', options.types.map(({ type, items }) => (
-        <optgroup key={type} label={TYPE_NAME[type] ?? type}>
-          <option value={`type:${type}`}>All {(TYPE_NAME[type] ?? type).toLowerCase()}</option>
+        <optgroup key={type} label={TYPE_NAME[type as TrimsCategory] ?? type}>
+          <option value={`type:${type}`}>{placeItemText(`type:${type}`)}</option>
           {items.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}
         </optgroup>
       )))}

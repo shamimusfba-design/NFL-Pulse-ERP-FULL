@@ -73,7 +73,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
   const accept = async (picked: TrimsJob[]) => {
     const ids = new Set(picked.filter((j) => j.items.length > 0 && j.checklistStatus !== 'ACCEPTED').map((j) => j.id));
     if (ids.size === 0) return notify('No selected job has a checklist waiting', 'info');
-    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)), d.racks) }))) notify(`${ids.size} checklists accepted`);
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)), d.racks, d.places) }))) notify(`${ids.size} checklists accepted`);
   };
 
   return (

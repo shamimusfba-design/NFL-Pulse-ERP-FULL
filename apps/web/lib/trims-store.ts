@@ -1,6 +1,7 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
 import { monthOf, monthText, weekOf, weekText } from './week';
 import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
+import { placeFinder, type BuyerPlaces } from './trims-places';
 import { partsKey, partsOf } from './trims-name';
 import { countsPerPiece, needOf, usualExtraPct, withNeed } from './trims-need';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
@@ -96,6 +97,8 @@ export interface StoreData {
   movements: Movement[];
   /** Lists of common items that the store changed, one per buyer. */
   buyerItems?: BuyerItems[];
+  /** The fixed rack and shelf of items, per buyer. */
+  places?: BuyerPlaces[];
 }
 
 export const EMPTY_SHELF: ShelfContent = { stored: [], due: [] };
@@ -166,11 +169,12 @@ export function defaultRacks(): StoreRack[] {
 const isCarton = (itemName: string) => /carton(?!.*sticker)|\bctn\b|shipping mark/i.test(itemName);
 
 /**
- * Suggests a shelf for every item without a place. No item type belongs to a shelf: a job's goods are kept together,
- * on the emptiest shelf of its buyer's racks. A suggestion is never a real place until a person confirms it
+ * Suggests a shelf for every item without a place: the fixed one the store set for it, else a job's goods are kept
+ * together on the emptiest shelf of its buyer's racks. A suggestion is never a real place until a person confirms it
  * (`locationConfirmed`); a confirmed place is never changed. A buyer without a rack gets no suggestion.
  */
-export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
+export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[], places?: BuyerPlaces[]): TrimsJob[] {
+  const fixed = placeFinder(places);
   const load = new Map<string, number>();
   const rackLoad = new Map<string, number>();
   const jobPlace = new Map<string, { rackNo: string; shelfNo: string }>();
@@ -182,7 +186,8 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
   const isKept = (job: TrimsJob, it: TrimsItem): boolean => {
     if (!it.rackNo || !it.shelfNo) return false;
     if (it.locationConfirmed) return true;
-    const no = shelfNumber(it.shelfNo);
+    const no = shelfNumber(it.shelfNo), set = fixed(job.buyer, it);
+    if (set) return set.rackNo === it.rackNo && shelfNumber(set.shelfNo) === no;
     return !isCarton(it.itemName) && racksFor(job.buyer).some((r) => r.rackId === it.rackNo && r.shelves.some((s) => s.shelfNo === no));
   };
 
@@ -190,8 +195,8 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
     const kept = job.items.filter((it) => isKept(job, it));
     for (const key of new Set(kept.map((it) => shelfKey(it.rackNo, it.shelfNo)))) load.set(key, (load.get(key) || 0) + 1);
     for (const rackNo of new Set(kept.map((it) => it.rackNo))) rackLoad.set(rackNo, (rackLoad.get(rackNo) || 0) + 1);
-    // New goods go where the job already is, best where a person has put it.
-    const at = kept.find((it) => it.locationConfirmed) ?? kept[0];
+    // New goods go where the job already is, best where a person has put it. A fixed place is for its own item only.
+    const free = kept.filter((it) => !fixed(job.buyer, it)), at = free.find((it) => it.locationConfirmed) ?? free[0];
     if (at) jobPlace.set(job.id, { rackNo: at.rackNo, shelfNo: at.shelfNo });
   }
 
@@ -216,7 +221,7 @@ export function allocateJobs(jobs: TrimsJob[], racks: StoreRack[]): TrimsJob[] {
     ...job,
     items: job.items.map((it) => {
       if (isKept(job, it)) return it;
-      return { ...it, ...((!isCarton(it.itemName) && suggest(job)) || { rackNo: '', shelfNo: '' }), locationConfirmed: false };
+      return { ...it, ...(fixed(job.buyer, it) || (!isCarton(it.itemName) && suggest(job)) || { rackNo: '', shelfNo: '' }), locationConfirmed: false };
     }),
   }));
 }
@@ -994,7 +999,7 @@ export function withBoardLayout(data: StoreData): StoreData {
   if (!isOld && !data.racks.some((r) => r.shelves.some((s) => 'plannedItems' in s))) return data;
   const racks = isOld ? defaultRacks() : data.racks.map((r) => ({ ...r, shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })) }));
   const jobs = data.jobs.map((j) => ({ ...j, items: j.items.map((it) => (it.locationConfirmed ? it : { ...it, rackNo: '', shelfNo: '' })) }));
-  return { ...data, racks, jobs: allocateJobs(jobs, racks) };
+  return { ...data, racks, jobs: allocateJobs(jobs, racks, data.places) };
 }
 
 /**

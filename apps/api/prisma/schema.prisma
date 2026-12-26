@@ -2238,6 +2238,14 @@ model TrimsBuyerItems {
   @@index([revision])
 }
 
+/// Fixed rack and shelf of items; an empty buyer name stands for all buyers.
+model TrimsBuyerPlaces {
+  buyer    String @id
+  places   Json   // [{ item, rackNo, shelfNo }]
+  revision Int
+  @@index([revision])
+}
+
 model TrimsGatePass {
   no         String   @id
   jobNo      String
