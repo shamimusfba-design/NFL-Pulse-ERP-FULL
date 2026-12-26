@@ -4,7 +4,7 @@ import { migrate } from './migrate';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what the TV of the finished fabric store shows, without the database */ tv?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -171,14 +171,27 @@ function withoutServer(path: string, request: Request) {
   return json(404, { message: 'Not available on this page of the site.', statusCode: 404 });
 }
 
+let shown: Promise<Record<string, unknown>> | null = null;
+/** The finished fabric store on its TV: the figures as they were published, to look at only. */
+const onTv = () => (shown ??= (async () => {
+  const key = await keptKey(); if (!key) throw new Error('locked');
+  const file = await unseal(key, new Uint8Array(await (await asset(DEMO.tv!)).arrayBuffer()));
+  return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+})().catch((e) => { shown = null; throw e; }));
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
-  if (!server && /^\/(modules\/trims|nfl-live)/.test(request.headers.get('x-demo-page') ?? '')) return withoutServer(path, request);
+  const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');
+  if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
   if (path === '/api/demo-lock') return unlock(request);
   if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
+  if (!server && DEMO.tv && tv && page === '/modules/finished-fabric/entry') {
+    const known = path.startsWith('/api/stores/') ? await onTv() : {};
+    return path in known ? json(200, known[path]) : withoutServer(path, request);
+  }
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); } catch (e) {
     console.error('[demo] could not start', e);
