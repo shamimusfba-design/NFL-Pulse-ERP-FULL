@@ -145,3 +145,66 @@ test('what cannot be read or does not add up is said, never filled in', () => {
   assert.match(parse(two.replace('Black>Basic NOOS>6>12>6>24', 'Black>Basic NOOS>6>12>6>25')).warnings.join(), /colour and size add up to 76, the PO has 100/);
   assert.match(parse(two, 'NAME IT').warnings.join(), /order of ONLY, not of NAME IT/);
 });
+
+// The sheet of a style that has its own bill of material: the cloth is only in the description, and one label name stands there several times.
+const kids = page('NOF4000001', 1, `>Order stat. type>MAIN
+>Issuer of the co.>Example A/S-DENMARK
+>Destination>DENMARK
+>Poly bag status:
+\u2709>Poly bagged - All pieces should be single poly bagged
+Style Information>Description
+No: 14000001>SPRING DAYS
+>QUALITY AS 14000000; Composition: 80%
+EAN: 5700000000002
+>Cotton - Organic, 20% Cotton - Recycled -
+Name: NKMTEST LS SWE
+>INTERLOCK
+Gender: Male
+>GSM: 300
+Category: Sweatshirt
+Quantity / Price>Quality
+Quantity: 20 PCS.>Gender: Male
+Price per item: 1.11 USD>Manufacture: Circular Knit
+>HS Code: Not ready for label
+Composition
+This order has a Bill Of Material. See BOM Order Print
+Labels
+If this order has an associated BOM, always follow the label specifications in the BOM. The label
+information on this order print may not reflect the final requirements.
+Care Label: CARE-1
+Label/hangtag: INFO ORG COT: .
+Label/hangtag: KID-CARE-MAIN: .
+Print date: March 2, 2030`).replace('2030 5_SUMMER2 ( 2030 05-06 )', 'D2D 3 SUMMER 2030 ( D2D 3 2030 )') + page('NOF4000001', 2, `COMMENTS
+Washing instruction: 40 C
+Max shrinkage 5 %
+Seam twist allowance: max 2 %
+DATES
+#1>NORWAY>2030-05-20>2030-06-03
+PACKING
+we would as a maximum accept 5% over shipment pr. order line.
+DISTRIBUTION
+#1>NORWAY>KA-10 Rose>YES>2>10>20
+PACKING INFORMATION
+Ass.:"KA-10 Rose" Size: 10>Total
+No.  # 1
+Size EU | 80 | 122/128 | 2 boxes
+Rose>Collection>4>6>10
+SUMMING UP THE PRODUCTION
+ORDER TOTAL>Total
+Size EU | 80 | 122/128
+Rose>Collection>8>12>20
+${ean(cross(['Rose'], ['80', '122/128']))}
+Best regards,
+A Person, NAME IT`);
+
+test('NAME IT: the cloth is read from the description, and every label of the same name is kept', () => {
+  const s = parse(kids).styles[0], sheet = s.metadata!.sheet as any;
+  assert.deepEqual(sheet.fabrics, [{ part: 'Shell', fabric: 'INTERLOCK', composition: '80% Cotton - Organic, 20% Cotton - Recycled', gsm: 300, note: 'QUALITY AS 14000000' }]);
+  assert.deepEqual(sheet.trims, [{ name: 'Care Label', ref: 'CARE-1' }, { name: 'Label/hangtag', ref: 'INFO ORG COT' }, { name: 'Label/hangtag', ref: 'KID-CARE-MAIN' }], 'no line of the small print');
+  assert.deepEqual([sheet.hsCode, s.season], [undefined, 'SUMMER 2030']);
+});
+test('the limits that the buyer sets for wash, shrinkage, twist and over shipment are collected', () => {
+  const s = parse(kids).styles[0], po = s.orderReferences[0].metadata!.sheet as any;
+  assert.deepEqual((s.metadata!.sheet as any).details, [{ name: 'Wash', value: '40 °C' }, { name: 'Shrinkage', value: 'max 5%' }, { name: 'Seam twist', value: 'max 2%' }]);
+  assert.deepEqual([po.overShip, po.polybag], ['max 5% per order line', 'Poly bagged - All pieces should be single poly bagged']);
+});

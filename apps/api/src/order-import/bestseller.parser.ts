@@ -22,7 +22,7 @@ const starts = (text: string, part: string) => text.toLowerCase().startsWith(par
  */
 export class BestsellerParser implements BuyerPoParser {
   readonly family = 'BESTSELLER' as const;
-  readonly version = '2.0.0-full-sheet';
+  readonly version = '2.1.0-cloth-and-limits';
 
   canParse(text: string) {
     return /PURCHASE ORDER/i.test(text) && /Order no\./i.test(text) && (/BESTSELLER/i.test(text) || /Cargo closing date \(CCD\)/i.test(text));
@@ -74,16 +74,18 @@ export class BestsellerParser implements BuyerPoParser {
       else if (sum && !this.sameCells(deliveries, colors)) say('boxes and colour × size do not agree');
     }
 
+    const over = normalizeSpace(all).match(/accept (\d+(?:\.\d+)?) ?% over ?shipment/i)?.[1];
     const header = head.split(/^Style Information/m)[0];
     const sheet: PoSheet = clean({
       orderType: first(header, new RegExp(`Order stat\\. type\\s+(${ONE})`, 'i')), issuer: first(header, /Issuer of the co\.\s+([\s\S]*?)\n[\t ]*Destination\b/i),
       orderDate: this.day(first(header, new RegExp(`Creation date\\s+(${ONE})`, 'i'))), changedDate: this.day(first(header, new RegExp(`Changed date\\s+(${ONE})`, 'i'))),
-      payment: first(all, new RegExp(`TERMS OF PAYMENT:\\s*(${ONE})`, 'i')), polybag: first(header, new RegExp(`Poly bag status:\\s*\\n\\s*(${ONE})`, 'i')),
+      payment: first(all, new RegExp(`TERMS OF PAYMENT:\\s*(${ONE})`, 'i')), polybag: first(header, new RegExp(`Poly bag status:\\s*\\n\\s*(${ONE})`, 'i')).replace(/^[^A-Za-z]+/, ''),
+      overShip: over ? `max ${over}% per order line` : undefined,
       notes: this.notes(all),
     });
     const collection = first(header, new RegExp(`Collection\\s+(${ONE})`, 'i'));
     const models = Object.fromEntries(total.filter((r) => r.model).map((r) => [r.color, r.model]));
-    const garment = this.garment(head);
+    const garment = this.garment(head), details = this.limits(all); if (details.length) garment.sheet.details = details;
     return {
       styleNo, name: garment.name, collection, sheet: garment.sheet, price, currency: money?.[2]?.toUpperCase(), brand: this.group(first(all, /Best regards,\s*\n[^\n]*,\s*([^\n,]+)/i)) || this.group(garment.name), ean: first(head, /\bEAN:\s*(\d{8,14})/i),
       ref: {
@@ -97,22 +99,27 @@ export class BestsellerParser implements BuyerPoParser {
   private styleOf(pos: ReadPo[], warnings: string[]): ImportedStyle {
     const a = pos[0], prices = [...new Set(pos.map((p) => p.price).filter(Boolean))];
     if (prices.length > 1) warnings.push(`${a.styleNo}: the price is not the same in every PO (${prices.join(', ')})`);
-    const season = a.collection.match(/^(\d{4})\s+\d+_([A-Z0-9 ]+?)(?:\s*\(|$)/i);
+    const season = a.collection.match(/^(\d{4})\s+\d+_([A-Z0-9 ]+?)(?:\s*\(|$)/i), named = a.collection.match(/\b(SPRING|SUMMER|AUTUMN|FALL|WINTER)\s+(20\d\d)\b/i);
     return {
-      styleNo: a.styleNo, styleDescription: a.name || undefined, collection: a.collection || undefined, season: season ? `${season[2]} ${season[1]}` : undefined,
+      styleNo: a.styleNo, styleDescription: a.name || undefined, collection: a.collection || undefined, season: season ? `${season[2]} ${season[1]}` : named ? `${named[1].toUpperCase()} ${named[2]}` : undefined,
       totalQty: pos.reduce((n, p) => n + p.ref.totalQty, 0), colors: aggregateColors(pos.flatMap((p) => p.ref.colors)), orderReferences: pos.map((p) => p.ref),
       metadata: clean({ pricePerItem: a.price, currency: a.currency, sourceStyleEan: a.ean, sheet: { ...a.sheet, trims: this.trimsOf(pos) } }),
     };
   }
 
-  /** A trim that is not the same in every PO names the POs that differ. */
+  /** A trim that is not the same in every PO names the POs that differ. A name that one PO has several times ("Label/hangtag") is a trim for each number. */
   private trimsOf(pos: ReadPo[]): ImportedTrim[] {
     const names = [...new Set(pos.flatMap((p) => (p.sheet.trims || []).map((t) => t.name)))];
-    return names.map((name) => {
+    return names.flatMap((name) => {
+      const lists = pos.map((p) => (p.sheet.trims || []).filter((t) => t.name === name));
+      if (lists.some((l) => l.length > 1)) return [...new Set(lists.flat().map((t) => t.ref || ''))].map((ref) => {
+        const has = pos.filter((_, i) => lists[i].some((t) => (t.ref || '') === ref)), some = has.length < pos.length ? ` (PO ${has.map((p) => p.ref.reference).join(', ')})` : '';
+        return clean({ name, ref: `${ref}${some}`, supplier: lists.flat().find((t) => (t.ref || '') === ref && t.supplier)?.supplier }) as ImportedTrim;
+      });
       const by = new Map<string, string[]>(); let supplier: string | undefined;
       for (const p of pos) { const t = p.sheet.trims?.find((x) => x.name === name); if (!t) continue; supplier ||= t.supplier; by.set(t.ref || '', [...(by.get(t.ref || '') || []), p.ref.reference]); }
       const refs = [...by.entries()].sort((x, y) => y[1].length - x[1].length);
-      return clean({ name, ref: refs.map(([ref, l], i) => (i ? `${ref || 'none'} (PO ${l.join(', ')})` : ref)).filter(Boolean).join('; '), supplier }) as ImportedTrim;
+      return [clean({ name, ref: refs.map(([ref, l], i) => (i ? `${ref || 'none'} (PO ${l.join(', ')})` : ref)).filter(Boolean).join('; '), supplier }) as ImportedTrim];
     });
   }
 
@@ -128,18 +135,32 @@ export class BestsellerParser implements BuyerPoParser {
     const quality = (what: string) => first(head, new RegExp(`(?:^|\\t)${what}: *([^\\t\\n]+)`, 'im'));
     const composition = linesOf(between(head, /^[\t ]*Extended Composition[^\n]*\n/im, /^[\t ]*Labels\b/im)).reduce<string[]>((l, line) => { if (/^[\t ]*[A-Za-z][A-Za-z0-9 /&-]*\s*:/.test(line) || !l.length) l.push(line); else l[l.length - 1] += ` ${line}`; return l; }, []);
     const fabrics: ImportedFabric[] = composition.map((l, i) => { const m = normalizeSpace(l).match(/^([^:%]+?)\s*:\s*(.+)$/); return clean({ part: m?.[1] || 'Shell', composition: m?.[2] || normalizeSpace(l), ...(i ? {} : { fabric: build || quality('Manufacture Detail'), gsm, note: description.find((d) => /^[^:%]{2,20}:\s*\d+(?:\.\d+)?\s*%/.test(d)) }) }) as ImportedFabric; });
-    if (!fabrics.length && (build || gsm)) fabrics.push(clean({ part: 'Shell', fabric: build, gsm }) as ImportedFabric);
+    if (!fabrics.length) {
+      // A style with its own bill of material names the cloth only here: "Composition: 80% Cotton, 20% ... - INTERLOCK GSM: 320".
+      const said = normalizeSpace(description.join(' ')), cloth = said.match(/Composition:\s*(\d+(?:\.\d+)?\s*%.*?)(?=\s+GSM\b|\s+SAME\b|\s+QUALITY\b|$)/i)?.[1] || '', knit = cloth.match(/\s-\s([A-Z0-9][A-Z0-9 /]*)$/)?.[1];
+      const f = clean({ part: 'Shell', fabric: knit || build, composition: knit ? cloth.slice(0, -knit.length).replace(/[\s-]+$/, '') : cloth, gsm: gsm || Number(said.match(/\bGSM:?\s*(\d{2,3})\b/i)?.[1]) || undefined, note: said.match(/\bQUALITY AS\s+[A-Z0-9-]+/i)?.[0] });
+      if (f.fabric || f.composition || f.gsm) fabrics.push(f as ImportedFabric);
+    }
 
     const labels: string[] = [], extras: string[] = [], add = (l: string[], t: string) => { const v = normalizeSpace(t); if (!v) return; if (/^\.?[^:]{2,40}:/.test(v) || !l.length) l.push(v); else l[l.length - 1] += ` ${v}`; };
-    for (const line of linesOf(head.split(/^[\t ]*Labels\b[^\n]*\n/im)[1] || '')) { const [a, ...b] = line.split('\t'); add(labels, a); add(extras, b.join(' ')); }
-    const pair = (t: string) => { const m = t.match(/^\.?([^:]+):\s*(.*)$/); return { name: normalizeSpace(m?.[1] || t), value: normalizeSpace((m?.[2] || '').replace(/[\s:-]+$/, '')) }; };
+    const small = /^[\t ]*If this order has an associated BOM[\s\S]*?final requirements\.?[\t ]*\n/im, under = (head.split(/^[\t ]*Labels\b[^\n]*\n/im)[1] || '').replace(small, '').split(/^[\t ]*(?:Changes since last order|Print date\b)/im)[0];
+    for (const line of linesOf(under)) { const [a, ...b] = line.split('\t'); add(labels, a); add(extras, b.join(' ')); }
+    const pair = (t: string) => { const m = t.match(/^\.?([^:]+):\s*(.*)$/); return { name: normalizeSpace(m?.[1] || t), value: normalizeSpace((m?.[2] || '').replace(/\s*:\s*[.-]?\s*$/, '').replace(/[\s:-]+$/, '')) }; };
     const both = labels.map(pair), more = [...labels.filter((l) => l.startsWith('.')), ...extras].map(pair), extra = (re: RegExp) => more.find((x) => re.test(x.name))?.value;
     const trims: ImportedTrim[] = both.filter((p, i) => !labels[i].startsWith('.') && !/ Supplier$/i.test(p.name)).map((p) => clean({ name: p.name, ref: p.value, supplier: both.find((s) => s.name.toLowerCase() === `${p.name} supplier`.toLowerCase())?.value }) as ImportedTrim);
     trims.push(...extras.filter((e) => !e.startsWith('.')).map(pair).map((p) => clean({ name: p.name, ref: p.value }) as ImportedTrim));
     return { name, sheet: clean({
-      gender: quality('Gender'), category: quality('Category'), hsCode: quality('HS Code'), knit: [quality('Manufacture'), quality('Manufacture Detail')].filter(Boolean).join(', '), yarnCount: extra(/YARN COUNT/i),
+      gender: quality('Gender'), category: quality('Category'), hsCode: /\d{4}/.test(quality('HS Code')) ? quality('HS Code') : undefined, knit: [quality('Manufacture'), quality('Manufacture Detail')].filter(Boolean).join(', '), yarnCount: extra(/YARN COUNT/i),
       certificate: extra(/FABRIC FAMILY/i), description: description.length ? description : undefined, fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined,
     }) };
+  }
+
+  /** What the garment must hold to after washing. */
+  private limits(all: string) {
+    const v = (re: RegExp) => all.match(re)?.[1], out: { name: string; value: string }[] = [], add = (name: string, value?: string | false) => { if (value) out.push({ name, value }); };
+    const wash = v(/^[\t -]*Washing instruction:\s*(\d{2})\s*°?\s*C\b/im), shrink = v(/^[\t -]*Max\.? shrinkage:?\s*(\d+(?:\.\d+)?)\s*%/im), twist = v(/^[\t -]*Seam twist[^\n%]*?(\d+(?:\.\d+)?)\s*%/im);
+    add('Wash', wash && `${wash} °C`); add('Shrinkage', shrink && `max ${shrink}%`); add('Seam twist', twist && `max ${twist}%`);
+    return out;
   }
 
   // ---------- destinations and boxes ----------
