@@ -1,6 +1,8 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
 import { monthOf, monthText, weekOf, weekText } from './week';
 import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
+import { partsKey, partsOf } from './trims-name';
+import { countsPerPiece, needOf, withNeed } from './trims-need';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
   classifyTrimsCategory,
@@ -303,8 +305,13 @@ function withQty(it: TrimsItem, receivedQty: number, deliveredQty = it.delivered
   };
 }
 
+/** Goods of one item that came on one day with one challan. */
+export interface Receipt { qty: number; day: string; challan: string }
+
 export interface ReceiveEntry {
   receiveQty: number;
+  /** An item that came more than once: every receipt with its own day and challan, in place of `receiveQty`. */
+  receipts?: Receipt[];
   /** The item's own challan. Left out, the challan of the slip counts. */
   challan?: string;
   qualityStatus: QualityStatus;
@@ -324,7 +331,8 @@ export function applyReceive(
   const items = job.items.map((it) => {
     const e = entries[it.id];
     if (!e) return it;
-    const added = Math.max(0, Number(e.receiveQty) || 0);
+    const receipts = (e.receipts ?? [{ qty: Number(e.receiveQty), day: slip.day, challan: e.challan?.trim() || slip.challan }]).filter((r) => r.qty > 0).sort((a, b) => a.day.localeCompare(b.day));
+    const added = roundQty(receipts.reduce((n, r) => n + r.qty, 0)), last = receipts.at(-1)?.day ?? '';
     const chosen = e.rackNo !== undefined;
     const placed = Boolean(e.rackNo && e.shelfNo);
     const rackNo = !chosen ? it.rackNo : placed ? e.rackNo! : '';
@@ -334,7 +342,8 @@ export function applyReceive(
     // A note from the workbook is no reason: a new fail carries only what the person wrote.
     const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks?.trim() || (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined) : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
     if (added === 0 && !moved && e.qualityStatus === it.qualityStatus && remarks === it.failRemarks) return it;
-    if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: e.challan?.trim() || slip.challan, party: it.supplierName }));
+    // The ledger holds the newest line first.
+    for (const r of [...receipts].reverse()) movements.push(movement('RECEIVE', job, it, r.qty, { day: r.day, ref: r.challan, party: it.supplierName }));
     if (e.qualityStatus === 'FAIL') failed.push(it.itemName);
     return {
       ...withQty(it, it.receivedQty + added),
@@ -343,7 +352,7 @@ export function applyReceive(
       rackNo,
       shelfNo,
       locationConfirmed,
-      lastUpdated: added > 0 ? slip.day : it.lastUpdated,
+      lastUpdated: added > 0 ? last : it.lastUpdated,
       stockEntry: added > 0 ? it.stockEntry ?? ('RECEIVED' as const) : it.stockEntry,
     };
   });
@@ -359,12 +368,13 @@ export function issuableQty(it: TrimsItem): number {
 export function applyIssue(
   job: TrimsJob,
   qtys: Record<string, number>,
-  slip: { line: string; receivedBy: string; now?: Date },
+  slip: { line: string; receivedBy: string; /** the day the goods left; today when left out */ day?: string; now?: Date },
   /** From which receipts each item is taken. */
   lots: Record<string, { lotId: string; qty: number }[]> = {}
 ): { job: TrimsJob; pass: GatePass | null; movements: Movement[] } {
-  const now = slip.now ?? new Date();
   const p = (n: number) => String(n).padStart(2, '0');
+  const now = new Date(slip.now ?? Date.now());
+  if (slip.day && slip.day !== localDay(now)) { const [y, m, d] = slip.day.split('-').map(Number); now.setFullYear(y, m - 1, d); }
   const no = `GP-${job.jobNo.replace(/\s+/g, '-')}-${localDay(now).slice(2).replace(/-/g, '')}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
   const lines: GatePass['lines'] = [];
   const movements: Movement[] = [];
@@ -578,9 +588,14 @@ export interface JobFormLine {
   colour: string;
   size: string;
   unit: TrimsUnit;
+  /** Garments the item is for; empty for the whole order. */
+  pieces: string;
+  perPiece: string;
   requiredQty: string;
   wastagePct: string;
   supplierName: string;
+  /** Comes from abroad. */
+  imported?: boolean;
   /** Filled in from the buyer's list. */
   common?: boolean;
 }
@@ -600,7 +615,10 @@ export interface JobForm {
   lines: JobFormLine[];
 }
 
-export const emptyLine = (): JobFormLine => ({ baseName: '', colour: '', size: '', unit: 'PCS', requiredQty: '', wastagePct: '', supplierName: '' });
+export const emptyLine = (): JobFormLine => ({ baseName: '', colour: '', size: '', unit: 'PCS', pieces: '', perPiece: '', requiredQty: '', wastagePct: '', supplierName: '' });
+
+/** The name cells of a line: item, colour and measurement apart, wherever the sheet had them. */
+const namesOf = (it: TrimsItem) => { const { name, colour, measure } = partsOf(it); return { baseName: name, colour, size: measure }; };
 
 export function formFromJob(job: TrimsJob | null): JobForm {
   const n = (v: number) => (v ? String(v) : '');
@@ -619,20 +637,29 @@ export function formFromJob(job: TrimsJob | null): JobForm {
     lines: job?.items.length
       ? job.items.map((it) => ({
           id: it.id,
-          baseName: it.baseName ?? it.itemName,
-          colour: it.colour ?? '',
-          size: it.size ?? '',
+          ...namesOf(it),
           unit: it.unit,
+          pieces: n(it.pieces ?? 0),
+          perPiece: n(it.perPiece ?? 0),
           // Challan-only workbook lines have a total but no required quantity.
           requiredQty: n(it.requiredQty || it.totalOrderQty),
           wastagePct: n(it.wastagePct),
           supplierName: it.supplierName,
+          imported: Boolean(it.imported),
         }))
       : [emptyLine()],
   };
 }
 
 const formNumber = (v: string): number => (v.trim() === '' ? 0 : Number(v.replace(/,/g, '')));
+
+/** The quantity of a line before and with the extra %. With a number per piece it is worked out, else it is what was entered. */
+export function lineNeed(l: JobFormLine, orderQty: string): { calculated: boolean; quantity: number; required: number } {
+  const perPiece = countsPerPiece(l.unit) ? formNumber(l.perPiece) : 0, extraPct = formNumber(l.wastagePct);
+  if (perPiece > 0) return { calculated: true, ...needOf({ pieces: formNumber(l.pieces) || formNumber(orderQty), perPiece, extraPct, unit: l.unit }) };
+  const quantity = formNumber(l.requiredQty);
+  return { calculated: false, quantity, required: roundQty(quantity * (1 + extraPct / 100)) };
+}
 
 export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
   const errors: string[] = [];
@@ -645,11 +672,14 @@ export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
   form.lines.forEach((l, i) => {
     if (!l.baseName.trim() && (l.requiredQty.trim() || l.colour.trim() || l.size.trim())) errors.push(`Line ${i + 1}: item name is missing.`);
     if (!(formNumber(l.requiredQty) >= 0)) errors.push(`Line ${i + 1}: required quantity must be a number.`);
+    if (!(formNumber(l.perPiece) >= 0)) errors.push(`Line ${i + 1}: per piece must be a number.`);
+    if (!(formNumber(l.pieces) >= 0) || !Number.isInteger(formNumber(l.pieces))) errors.push(`Line ${i + 1}: order quantity must be a whole number.`);
+    if (lineNeed(l, form.orderQty).calculated && !(formNumber(l.pieces) || formNumber(form.orderQty))) errors.push(`Line ${i + 1}: per piece needs the order quantity of the job.`);
     if (!(formNumber(l.wastagePct) >= 0)) errors.push(`Line ${i + 1}: extra % must be a number.`);
   });
   const old = jobs.find((j) => j.id === form.id);
   if (form.checklistReceived && lines.length === 0) errors.push('Add at least one item, or mark the checklist as not received.');
-  else if (form.checklistReceived && old?.checklistStatus !== 'ACCEPTED' && !lines.some((l) => formNumber(l.requiredQty) !== 0)) errors.push('Enter the quantity of at least one item, or mark the checklist as not received.');
+  else if (form.checklistReceived && old?.checklistStatus !== 'ACCEPTED' && !lines.some((l) => lineNeed(l, form.orderQty).quantity !== 0)) errors.push('Enter the quantity of at least one item, or mark the checklist as not received.');
   const keptIds = new Set(lines.map((l) => l.id));
   old?.items.forEach((it) => {
     if (!keptIds.has(it.id) && it.receivedQty > 0) errors.push(`${it.itemName} has been received and cannot be removed.`);
@@ -664,25 +694,30 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
   let added = 0;
   const items = form.lines.filter((l) => l.baseName.trim()).map((l): TrimsItem => {
     const prev = old?.items.find((it) => it.id === l.id);
-    const required = formNumber(l.requiredQty);
-    const wastagePct = formNumber(l.wastagePct);
-    const itemName = composeItemName(l.baseName.trim(), l.colour.trim(), l.size.trim());
+    const { calculated, quantity: required, required: total } = lineNeed(l, form.orderQty);
+    const wastagePct = formNumber(l.wastagePct), perPiece = calculated ? formNumber(l.perPiece) : undefined, pieces = formNumber(l.pieces) || undefined;
+    // A quantity nobody touched stays to the last piece, also when its extra % was rounded.
+    const same = prev && !calculated && !prev.perPiece && required === (prev.requiredQty || prev.totalOrderQty) && wastagePct === (prev.wastagePct || 0);
+    // A name nobody touched stays as it was saved: the next import finds the item by it.
+    const was = prev && namesOf(prev), typed = { baseName: l.baseName.trim(), colour: l.colour.trim(), size: l.size.trim() };
+    const names = prev && was && was.baseName === typed.baseName && was.colour === typed.colour && was.size === typed.size
+      ? { itemName: prev.itemName, baseName: prev.baseName, colour: prev.colour, size: prev.size, category: prev.category }
+      : { itemName: composeItemName(typed.baseName, typed.colour, typed.size), baseName: typed.baseName, colour: typed.colour || undefined, size: typed.size || undefined, category: classifyTrimsCategory(l.baseName) };
     const orderQty = formNumber(form.orderQty);
     return withQty(
       {
         ...(prev ?? { id: newItemId(base, added++), receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS' as const, consumptionSource: 'MERCHANDISER' as const, balanceQty: 0, deliveryBalance: 0 }),
-        itemName,
-        baseName: l.baseName.trim(),
-        colour: l.colour.trim() || undefined,
-        size: l.size.trim() || undefined,
-        category: classifyTrimsCategory(l.baseName),
+        ...names,
         unit: l.unit,
-        consumption: orderQty > 0 && required > 0 ? roundQty(required / orderQty) : prev?.consumption ?? 1,
+        consumption: perPiece ?? (orderQty > 0 && required > 0 ? roundQty(required / orderQty) : prev?.consumption ?? 1),
         consumptionUnit: l.unit === 'CONES' ? 'cone/order' : 'pc/garment',
         requiredQty: required,
         wastagePct,
-        totalOrderQty: roundQty(required * (1 + wastagePct / 100)),
+        perPiece,
+        pieces,
+        totalOrderQty: same ? prev.totalOrderQty : total,
         supplierName: l.supplierName.trim(),
+        imported: l.imported || undefined,
         rackNo: prev?.rackNo ?? '',
         shelfNo: prev?.shelfNo ?? '',
       },
@@ -717,7 +752,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
 
 export const TRIMS_UNITS: TrimsUnit[] = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
 
-const isBlankLine = (l: JobFormLine) => !l.id && !l.baseName.trim() && !l.colour.trim() && !l.size.trim() && !l.requiredQty.trim() && !l.wastagePct.trim() && !l.supplierName.trim();
+const isBlankLine = (l: JobFormLine) => !l.id && !l.baseName.trim() && !l.colour.trim() && !l.size.trim() && !l.pieces.trim() && !l.perPiece.trim() && !l.requiredQty.trim() && !l.wastagePct.trim() && !l.supplierName.trim();
 
 /** Puts pasted rows at row `at`, or at the first blank row without it. Only fully blank rows give way. */
 export function insertLines(lines: JobFormLine[], pasted: JobFormLine[], at?: number): JobFormLine[] {
@@ -727,7 +762,7 @@ export function insertLines(lines: JobFormLine[], pasted: JobFormLine[], at?: nu
 }
 
 /** A line that came from the buyer's list and has nothing entered yet. */
-const isOpen = (l: JobFormLine) => Boolean(l.common) && !l.id && ![l.colour, l.size, l.requiredQty, l.wastagePct, l.supplierName].some((v) => v.trim());
+const isOpen = (l: JobFormLine) => Boolean(l.common) && !l.id && ![l.colour, l.size, l.pieces, l.perPiece, l.requiredQty, l.wastagePct, l.supplierName].some((v) => v.trim());
 
 /** The lines with the buyer's common items in them. What was entered stays; open lines of another buyer's list go. */
 export function withCommonItems(lines: JobFormLine[], items: CommonItem[]): JobFormLine[] {
@@ -746,34 +781,39 @@ export function pasteLines(lines: JobFormLine[], pasted: JobFormLine[], at?: num
   return insertLines(lines, pasted, at).filter((l) => !(isOpen(l) && named.has(nameKey(l.baseName))));
 }
 
-const LINE_CELLS = ['baseName', 'colour', 'size', 'unit', 'requiredQty', 'wastagePct', 'supplierName'] as const;
+/** The columns of the item table, left to right. Required is worked out and takes nothing. */
+const LINE_CELLS = ['baseName', 'colour', 'size', 'unit', 'pieces', 'perPiece', 'requiredQty', 'wastagePct', '', 'supplierName'] as const;
+const plainNumber = (v: string) => v.replace(/[,%\s]/g, '');
 /** Cells copied from Excel go down and to the right from the cell they are pasted in, as in Excel. */
 export function fillCells(lines: JobFormLine[], text: string, row: number, column: number, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
   const next = [...lines];
   text.replace(/\r/g, '').replace(/\n$/, '').split('\n').forEach((line, r) => {
-    const cells = line.split('\t').slice(0, LINE_CELLS.length - column).map((value, c) => {
+    const cells = line.split('\t').slice(0, LINE_CELLS.length - column).flatMap((value, c) => {
       const key = LINE_CELLS[column + c], v = value.trim();
-      return [key, key === 'unit' ? toUnit(v) : key === 'requiredQty' ? v.replace(/,/g, '') : key === 'wastagePct' ? v.replace('%', '') : v];
+      return key === '' ? [] : [[key, key === 'unit' ? toUnit(v) : ['pieces', 'perPiece', 'requiredQty', 'wastagePct'].includes(key) ? plainNumber(v) : v]];
     });
     next[row + r] = { ...(next[row + r] ?? emptyLine()), ...Object.fromEntries(cells) };
   });
   return next;
 }
 
-/** Rows copied from Excel in the order Item, Colour, Size, Unit, Required, Extra %, Supplier. */
+/** Rows copied from Excel in the order Item, Colour, Size, Unit, Quantity, Extra %, Supplier, or with all columns of the item table. */
 export function linesFromPaste(text: string, toUnit: (raw: string) => TrimsUnit): JobFormLine[] {
   return text
     .replace(/\r/g, '')
     .split('\n')
     .map((row) => row.split('\t').map((c) => c.trim()))
     .filter((c) => c.some(Boolean) && !/^(name of )?item( name)?$/i.test(c[0]))
-    .map(([baseName = '', colour = '', size = '', unit = '', requiredQty = '', wastagePct = '', supplierName = '']) => ({
+    .map((c) => (c.length > 7 ? c : [...c.slice(0, 4), ...Array(Math.max(0, 4 - c.length)).fill(''), '', '', c[4], c[5], '', c[6]]))
+    .map(([baseName = '', colour = '', size = '', unit = '', pieces = '', perPiece = '', requiredQty = '', wastagePct = '', , supplierName = '']) => ({
       baseName,
       colour,
       size,
       unit: TRIMS_UNITS.includes(unit.toUpperCase() as TrimsUnit) ? (unit.toUpperCase() as TrimsUnit) : toUnit(unit),
-      requiredQty: requiredQty.replace(/,/g, ''),
-      wastagePct: wastagePct.replace('%', ''),
+      pieces: plainNumber(pieces),
+      perPiece: plainNumber(perPiece),
+      requiredQty: plainNumber(requiredQty),
+      wastagePct: plainNumber(wastagePct),
       supplierName,
     }));
 }
@@ -805,6 +845,8 @@ function matchItems(old: TrimsItem[], inc: TrimsItem[]): Map<TrimsItem, TrimsIte
     }
   };
   pair((it) => nameKey(it.itemName), false);
+  // The colour or measurement may stand in the name on one side and in its own column on the other.
+  pair(partsKey, false);
   pair((it) => nameKey(it.baseName ?? it.itemName), true);
   return match;
 }
@@ -864,6 +906,10 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         leftoverQty: prev.leftoverQty,
         openingLots: prev.stockEntry === 'CORRECTED' ? prev.openingLots : mergeOpening(prev.openingLots, it),
         checklistLineId: prev.checklistLineId,
+        // The sheets have no number per piece: one entered here stays, with its extra %, and gives the quantity.
+        imported: prev.imported || it.imported,
+        ...(prev.pieces ? { pieces: prev.pieces } : {}),
+        ...(prev.perPiece ? { perPiece: prev.perPiece, wastagePct: prev.wastagePct, unit: prev.unit } : {}),
         failRemarks: prev.qualityStatus === 'FAIL' ? prev.failRemarks : it.failRemarks,
         ...(it.locationConfirmed ? {} : { rackNo: prev.rackNo, shelfNo: prev.shelfNo, locationConfirmed: prev.locationConfirmed }),
       };
@@ -888,7 +934,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       acceptedBy: old.acceptedBy,
       storeReviewNote: old.storeReviewNote,
       reviewRequestedAt: old.reviewRequestedAt,
-      items: unique,
+      items: unique.map((it) => withNeed(it, inc.orderQty)),
     });
   }
   return [...merged.values()].map((j) => ({ ...j, presentStatus: computeJobStatus(j) }));
@@ -1175,6 +1221,9 @@ export function searchJobs(jobs: TrimsJob[], query: string): TrimsJob[] {
     return items.length === 0 ? [] : [items.length === job.items.length ? job : withItems(job, items)];
   });
 }
+
+/** Marks an item that comes from abroad, or takes the mark away. */
+export const setImported = (job: TrimsJob, itemId: string, imported: boolean): { job: TrimsJob; movements: Movement[] } => ({ job: { ...job, items: job.items.map((it) => (it.id === itemId ? { ...it, imported: imported || undefined } : it)) }, movements: [] });
 
 export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_REQUESTED', today: string, note = ''): TrimsJob {
   const next: TrimsJob = status === 'ACCEPTED'

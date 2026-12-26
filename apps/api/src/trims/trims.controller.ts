@@ -32,6 +32,9 @@ class ItemDto {
   @IsNumber(QTY) @Min(0) @Max(1e9) requiredQty!: number;
   @IsNumber(QTY) @Min(0) @Max(1000) wastagePct!: number;
   @IsNumber(QTY) @Min(0) @Max(1e10) totalOrderQty!: number;
+  @IsOptional() @IsNumber(QTY) @Min(0.0001) @Max(1e6) perPiece?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(1e9) pieces?: number;
+  @IsOptional() @IsBoolean() imported?: boolean;
   @IsNumber(QTY) @Min(0) @Max(1e10) receivedQty!: number;
   @IsNumber(QTY) @Min(0) @Max(1e10) deliveredQty!: number;
   @IsString() @MaxLength(20) rackNo!: string;
@@ -158,7 +161,7 @@ function jobOut({ createdRevision: _c, sortNo: _s, revision: _r, items, ...j }: 
   return {
     ...j, shipmentDate: ymd(j.shipmentDate) ?? '', ccd: ymd(j.ccd), requestDate: ymd(j.requestDate) ?? '', reviewRequestedAt: ymd(j.reviewRequestedAt), acceptedAt: ymd(j.acceptedAt),
     items: items.map(({ jobId: _j, sortNo: _n, ...it }) => ({
-      ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty),
+      ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty), perPiece: it.perPiece === null ? undefined : Number(it.perPiece), pieces: it.pieces ?? undefined,
       receivedQty: Number(it.receivedQty), deliveredQty: Number(it.deliveredQty), leftoverQty: Number(it.leftoverQty), lastUpdated: ymd(it.lastUpdated),
     })),
   };

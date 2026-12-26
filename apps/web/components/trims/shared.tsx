@@ -157,7 +157,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
 }
 
 /** Slide-in panel from the right; a full screen sheet on phones. */
-export function SidePanel({ title, subtitle, onClose, footer, children, wide = false }: { title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
+export function SidePanel({ title, subtitle, onClose, footer, children, wide = false, popup = false }: { /** a small window in the middle */ popup?: boolean; title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -169,7 +169,7 @@ export function SidePanel({ title, subtitle, onClose, footer, children, wide = f
     return () => { document.removeEventListener('keydown', esc); before?.focus?.(); };
   }, []);
   return (
-    <div className="ts-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`ts-backdrop ${popup ? 'is-popup' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`ts-panel ${wide ? 'is-wide' : ''}`} role="dialog" aria-modal="true" tabIndex={-1} ref={panelRef} data-nos>
         <header>
           <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
@@ -218,6 +218,12 @@ export const shelfTone = (c: ShelfContent) => (c.stored.some((l) => !isSuggested
 
 export function BackButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className="ts-icon" aria-label="Back to the list" onClick={onClick}><ArrowLeft size={16} /></button>;
+}
+
+/** What still has to come in, or with a plus what came in above the required quantity. */
+export function Balance({ item: it }: { item: TrimsItem }) {
+  const more = it.totalOrderQty > 0 ? it.receivedQty - it.totalOrderQty : 0, show = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
+  return more > 0.004 ? <span className="is-done" title="More than required">+{show(more)}</span> : <span className={it.balanceQty > 0 ? 'is-balance' : ''}>{show(it.balanceQty)}</span>;
 }
 
 export function Facts({ items }: { items: [string, React.ReactNode][] }) {

@@ -21,6 +21,7 @@ export const factoryToday = (now = Date.now()) => new Date(now + 6 * 3600_000).t
 export function checkMovement(m: MovementLine, today: string): string | null {
   if (!m.jobId || !m.itemId) return `${m.itemName}: the job or item is missing`;
   if (m.day > today) return 'Date cannot be in the future';
+  if (m.type === 'RECEIVE' && !m.ref.trim()) return `${m.itemName}: the challan number is missing`;
   const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN'].includes(m.type) && m.qty > 0);
   return wrong ? `${m.itemName}: wrong quantity` : null;
 }
@@ -106,6 +107,7 @@ export function mergeChecklist<T extends StoreItem>(items: T[], lines: Checklist
         id: old?.id ?? `C-${l.id}`, itemName, baseName: l.name.trim(), colour: l.spec?.trim() || null, size: null, unit, category: old && plain(old.baseName ?? old.itemName) === plain(l.name) ? old.category : '',
         consumption: l.perPc, consumptionUnit: unit === 'CONES' ? 'cone/order' : 'pc/garment', consumptionSource: 'MERCHANDISER',
         requiredQty: round(l.orderQty * l.perPc), wastagePct: l.wastePct, totalOrderQty: l.requiredQty,
+        perPiece: l.perPc > 0 && !['CONES', 'ROLL', 'GROSS'].includes(unit) ? l.perPc : null, pieces: l.orderQty > 0 ? Math.round(l.orderQty) : null,
         rackNo: sameGoods ? old.rackNo : '', shelfNo: sameGoods ? old.shelfNo : '', checklistLineId: l.id,
       },
     };

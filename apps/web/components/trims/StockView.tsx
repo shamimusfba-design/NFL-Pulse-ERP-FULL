@@ -4,10 +4,11 @@ import { Printer } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn, type GridFold } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { inStockQty, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { partsOf, type GoodsParts } from '../../lib/trims-name';
 import { lotsByItem, type Lot } from '../../lib/trims-lots';
-import { Place, QC, dateCell, countText, foldedPlace, jobColumn, placeText, type ViewProps } from './shared';
+import { Balance, Place, QC, dateCell, countText, foldedPlace, jobColumn, placeText, type ViewProps } from './shared';
 
-export interface StockRow { key: string; job: TrimsJob; item: TrimsItem; stock: number; lots: Lot[] }
+export interface StockRow { key: string; job: TrimsJob; item: TrimsItem; part: GoodsParts; stock: number; lots: Lot[] }
 
 const FILTERS = [
   { key: 'STOCK', label: 'In stock', test: (r: StockRow) => r.stock > 0 },
@@ -23,13 +24,15 @@ const qty = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
 export default function StockView({ data, jobs, openItem, openJob, printBin }: ViewProps & { openItem: (jobId: string, itemId: string) => void }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('STOCK');
   const lots = useMemo(() => lotsByItem(jobs, data.movements), [jobs, data.movements]);
-  const all = useMemo(() => jobs.flatMap((job) => job.items.map((item): StockRow => ({ key: `${job.id}|${item.id}`, job, item, stock: inStockQty(item), lots: lots.get(`${job.id}|${item.id}`)! }))), [jobs, lots]);
+  const all = useMemo(() => jobs.flatMap((job) => job.items.map((item): StockRow => ({ key: `${job.id}|${item.id}`, job, item, part: partsOf(item), stock: inStockQty(item), lots: lots.get(`${job.id}|${item.id}`)! }))), [jobs, lots]);
   const rows = useMemo(() => all.filter(FILTERS.find((f) => f.key === filter)!.test), [all, filter]);
   // Quantities are never totalled here: the lines are in different units.
   const columns = useMemo((): GridColumn<StockRow>[] => [
     { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.job.buyer },
     jobColumn((r) => r.job.jobNo),
-    { key: 'item', header: 'Item', width: 260, value: (r) => r.item.itemName, render: (r) => <span title={r.item.itemName}>{r.item.itemName}</span> },
+    { key: 'item', header: 'Item', width: 220, value: (r) => r.part.name, render: (r) => <span title={r.part.name}>{r.part.name}</span> },
+    { key: 'colour', header: 'Colour', width: 140, value: (r) => r.part.colour, render: (r) => <span title={r.part.colour}>{r.part.colour}</span> },
+    { key: 'measure', header: 'Measurement', width: 130, value: (r) => r.part.measure, render: (r) => <span title={r.part.measure}>{r.part.measure}</span> },
     { key: 'category', header: 'Type', width: 110, value: (r) => r.item.category },
     { key: 'unit', header: 'Unit', width: 80, value: (r) => r.item.unit },
     { key: 'order', header: 'Required', width: 105, numeric: true, value: (r) => r.item.totalOrderQty, render: (r) => qty(r.item.totalOrderQty) },
@@ -37,7 +40,7 @@ export default function StockView({ data, jobs, openItem, openJob, printBin }: V
     { key: 'lots', header: 'Lots', width: 80, numeric: true, value: (r) => r.lots.length },
     { key: 'stock', header: 'Stock', width: 100, numeric: true, value: (r) => r.stock, render: (r) => <span className="is-done">{qty(r.stock)}</span> },
     { key: 'issued', header: 'Delivered', width: 110, numeric: true, value: (r) => r.item.deliveredQty, render: (r) => qty(r.item.deliveredQty) },
-    { key: 'balance', header: 'Balance', width: 105, numeric: true, value: (r) => r.item.balanceQty, render: (r) => <span className={r.item.balanceQty > 0 ? 'is-balance' : ''}>{qty(r.item.balanceQty)}</span> },
+    { key: 'balance', header: 'Balance', width: 105, numeric: true, value: (r) => r.item.balanceQty, render: (r) => <Balance item={r.item} /> },
     { key: 'qc', header: 'Inspection', width: 110, value: (r) => QC[r.item.qualityStatus].label, render: (r) => <Badge tone={QC[r.item.qualityStatus].tone}>{QC[r.item.qualityStatus].label}</Badge> },
     { key: 'remarks', header: 'Fail reason', width: 180, value: (r) => (r.item.qualityStatus === 'FAIL' ? r.item.failRemarks ?? '' : '') },
     { key: 'supplier', header: 'Supplier', width: 170, value: (r) => r.item.supplierName, render: (r) => <span title={r.item.supplierName}>{r.item.supplierName}</span> },

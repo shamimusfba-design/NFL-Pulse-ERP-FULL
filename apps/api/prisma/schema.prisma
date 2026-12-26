@@ -2197,6 +2197,9 @@ model TrimsItem {
   consumptionSource String
   requiredQty       Decimal   @db.Decimal(14, 3)
   wastagePct        Decimal   @db.Decimal(7, 3)
+  perPiece          Decimal?  @db.Decimal(14, 4) // on one garment, as given by a person; empty = the quantity was entered
+  pieces            Int?      // garments this item is for, when not the whole order
+  imported          Boolean   @default(false) // comes from abroad and is followed up on its own
   totalOrderQty     Decimal   @db.Decimal(14, 3)
   receivedQty       Decimal   @db.Decimal(14, 3)
   deliveredQty      Decimal   @db.Decimal(14, 3)

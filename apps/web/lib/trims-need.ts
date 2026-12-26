@@ -1,0 +1,31 @@
+import type { TrimsItem } from './trims-store';
+import type { TrimsUnit } from './trims-workbook-parser';
+
+/** What is on a cone or a roll differs, so a number per garment does not give these quantities: they are entered. */
+export const countsPerPiece = (unit: TrimsUnit) => unit !== 'CONES' && unit !== 'ROLL';
+
+const whole = (unit: TrimsUnit, n: number) => { const v = Math.round(n * 1e4) / 1e4; return unit === 'PCS' ? Math.ceil(v) : Math.round(v * 100) / 100; };
+
+/**
+ * Required = garments × per piece × (1 + extra %). Pieces are rounded up to a whole one. A gross is 144 pieces, and per
+ * piece is then said in pieces: 5 buttons on a garment.
+ */
+export function needOf(n: { pieces: number; perPiece: number; extraPct: number; unit: TrimsUnit }): { quantity: number; required: number } {
+  const plain = (n.pieces * n.perPiece) / (n.unit === 'GROSS' ? 144 : 1);
+  return { quantity: whole(n.unit, plain), required: whole(n.unit, plain * (1 + n.extraPct / 100)) };
+}
+
+/** 5, 0.85, 0.0125: no more digits than were given. */
+export const perText = (n?: number) => (n ? n.toLocaleString('en-US', { maximumFractionDigits: 4 }) : '');
+
+/** The garments an item is for: its own number when it goes on some colours only, else the whole order. */
+export const piecesOf = (it: Pick<TrimsItem, 'pieces'>, orderQty: number) => it.pieces || orderQty;
+
+/** After the order quantity changed, items with a number per piece are worked out again. Entered quantities stay. */
+export function withNeed(it: TrimsItem, orderQty: number): TrimsItem {
+  const pieces = piecesOf(it, orderQty);
+  if (!it.perPiece || it.checklistLineId || !countsPerPiece(it.unit) || pieces <= 0) return it;
+  const { quantity, required } = needOf({ pieces, perPiece: it.perPiece, extraPct: it.wastagePct, unit: it.unit });
+  if (quantity === it.requiredQty && required === it.totalOrderQty) return it;
+  return { ...it, requiredQty: quantity, totalOrderQty: required, balanceQty: Math.round(Math.max(0, required - it.receivedQty) * 100) / 100 };
+}

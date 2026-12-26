@@ -42,6 +42,7 @@ function wireItem(it: TrimsItem): WireItem {
     id: it.id, itemName: it.itemName, baseName: it.baseName, colour: it.colour, size: it.size, category: it.category, unit: it.unit,
     consumption: round4(it.consumption), consumptionUnit: it.consumptionUnit, consumptionSource: it.consumptionSource,
     requiredQty: roundQty(it.requiredQty), wastagePct: roundQty(it.wastagePct), totalOrderQty: roundQty(it.totalOrderQty),
+    perPiece: it.perPiece ? round4(it.perPiece) : undefined, pieces: it.pieces ? Math.round(it.pieces) : undefined, imported: Boolean(it.imported),
     receivedQty: roundQty(it.receivedQty), deliveredQty: roundQty(it.deliveredQty), rackNo: it.rackNo, shelfNo: it.shelfNo,
     locationConfirmed: Boolean(it.locationConfirmed), qualityStatus: it.qualityStatus, failRemarks: it.failRemarks, supplierName: it.supplierName,
     lotBatchNo: it.lotBatchNo, lastUpdated: it.lastUpdated || undefined, stockEntry: it.stockEntry,

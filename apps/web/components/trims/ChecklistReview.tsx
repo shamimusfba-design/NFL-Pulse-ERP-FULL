@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Alert, Badge } from '../ui';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
+import { partsOf } from '../../lib/trims-name';
 import { changesOf, factOf, isPast, orderFacts, planChecklists, type Checklist, type ChecklistChange, type OrderFact } from '../../lib/trims-checklist';
 import type { TrimsItem, TrimsJob } from '../../lib/trims-store';
 import { countText, dateCell } from './shared';
@@ -105,15 +106,15 @@ function Items({ c }: { c: ChecklistChange }) {
   const state = (it: TrimsItem) => (added.has(it.id) ? !c.isNew && <Badge tone="done">New</Badge> : filled.has(it.id) ? <Badge tone="mid">Quantity added</Badge> : from.has(it.id) ? <Badge tone="mid">{`Was ${fmtNum(from.get(it.id)!)}`}</Badge> : <Badge tone="quiet">Stays</Badge>);
   return (
     <table className="ts-table">
-      <thead><tr><th>Item</th><th>Colour</th><th>Size</th><th>Order qty</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Supplier</th><th /></tr></thead>
+      <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Quantity</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Supplier</th><th /></tr></thead>
       <tbody>
         {c.job.items.map((it) => (
           <tr key={it.id}>
-            <td>{it.baseName ?? it.itemName}</td><td>{it.colour}</td><td>{it.size}</td><td>{it.requiredQty ? fmtNum(it.requiredQty) : ''}</td><td>{it.wastagePct || ''}</td>
+            <td>{partsOf(it).name}</td><td>{partsOf(it).colour}</td><td>{partsOf(it).measure}</td><td>{it.requiredQty ? fmtNum(it.requiredQty) : ''}</td><td>{it.wastagePct || ''}</td>
             <td>{it.totalOrderQty > 0 ? <strong>{fmtNum(it.totalOrderQty)}</strong> : <Badge tone="mid">Quantity missing</Badge>}</td><td>{it.unit}</td><td>{it.supplierName}</td><td>{state(it)}</td>
           </tr>
         ))}
-        {c.removed.map((it) => <tr key={it.id}><td>{it.baseName ?? it.itemName}</td><td>{it.colour}</td><td>{it.size}</td><td colSpan={5} /><td><Badge tone="balance">Removed</Badge></td></tr>)}
+        {c.removed.map((it) => <tr key={it.id}><td>{partsOf(it).name}</td><td>{partsOf(it).colour}</td><td>{partsOf(it).measure}</td><td colSpan={5} /><td><Badge tone="balance">Removed</Badge></td></tr>)}
       </tbody>
     </table>
   );

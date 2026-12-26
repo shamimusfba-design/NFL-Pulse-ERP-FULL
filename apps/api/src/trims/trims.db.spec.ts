@@ -18,7 +18,7 @@ const store = () => as('TRIMS_STORE');
 const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
 const item = (over = {}) => ({ id: 'A', itemName: 'Zipper - Black', category: 'ZIPPER', unit: 'PCS', consumption: 1, consumptionUnit: 'pc/garment', consumptionSource: 'MERCHANDISER', requiredQty: 100, wastagePct: 0, totalOrderQty: 100, receivedQty: 0, deliveredQty: 0, rackNo: 'RACK-01A', shelfNo: 'S-01', qualityStatus: 'PASS', supplierName: 'YKK', ...over });
 const job = (id, over = {}, items = [item()]) => ({ id, jobNo: `${id}-${tag}`, buyer: 'BUYER', styleNo: 'S', itemDescription: '', orderQty: 100, merchandiser: '', shipmentDate: '2026-12-30', tnaSlot: '', sewingLine: '', requestDate: '', checklistStatus: 'PENDING_REVIEW', items, ...over });
-const move = (j, type, qty, over = {}) => ({ id: `m-${tag}-${++seq}`, at: '2020-01-01T00:00:00.000Z', day: '2026-12-01', type, jobId: j.id, itemId: 'A', jobNo: j.jobNo, buyer: j.buyer, itemName: 'Zipper - Black', qty, unit: 'PCS', ref: '', party: '', ...over });
+const move = (j, type, qty, over = {}) => ({ id: `m-${tag}-${++seq}`, at: '2020-01-01T00:00:00.000Z', day: '2026-12-01', type, jobId: j.id, itemId: 'A', jobNo: j.jobNo, buyer: j.buyer, itemName: 'Zipper - Black', qty, unit: 'PCS', ref: type === 'RECEIVE' ? 'CH-1' : '', party: '', ...over });
 const pass = (j, qty) => { const no = `GP-${tag}-${++seq}`; return { gatePasses: [{ no, jobNo: j.jobNo, buyer: j.buyer, styleNo: 'S', sewingLine: 'L1', issuedAt: '2020-01-01T00:00:00.000Z', lines: [{ itemId: 'A', itemName: 'Zipper - Black', qty, unit: 'PCS', location: '' }] }], movements: [move(j, 'ISSUE', -qty, { ref: no })] }; };
 const send = async (over, who = store()) => {
   const r = await api.save({ base: rev, clientRef: `test-${tag}-${++seq}`, kind: 'CHANGE', jobs: [], deletedJobIds: [], racks: [], gatePasses: [], movements: [], ...over }, who);
@@ -190,6 +190,15 @@ test('an issue keeps the receipt it was taken from', { skip }, async () => {
   const seen = rev;
   await send({ jobs: [stock(5, 5)], ...slip, movements: [{ ...line, qty: -2, lotId: receipt.id }, { ...line, id: `${line.id}b`, qty: -3 }] });
   assert.deepEqual((await api.changes(String(seen), store())).movements.map((m) => [m.qty, m.lotId ?? null]).sort((a, b) => b[0] - a[0]), [[-2, receipt.id], [-3, null]]);
+});
+
+test('the number per piece and the garments of an item are saved, and can be taken away again', { skip }, async () => {
+  const j = job('PP', {}, [item({ perPiece: 0.125, pieces: 1200, imported: true, requiredQty: 150, totalOrderQty: 150 })]);
+  const got = async () => { const [it] = (await api.changes('0', store())).jobs.find((x) => x.id === 'PP').items; return [it.perPiece, it.pieces, it.imported]; };
+  await send({ jobs: [j] });
+  assert.deepEqual(await got(), [0.125, 1200, true]);
+  await send({ jobs: [job('PP', {}, [item()])] });
+  assert.deepEqual(await got(), [undefined, undefined, false]);
 });
 
 test('the lots of the workbook stock are saved with the item, and a wrong one is refused', { skip }, async () => {

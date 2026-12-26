@@ -298,7 +298,7 @@ export function mergeChecklist(old: TrimsJob | null, list: Checklist, today: str
     if (was) {
       let it = was.supplierName || !l.supplier ? was : { ...was, supplierName: l.supplier };
       if (l.qty > 0 && was.totalOrderQty <= 0) { it = withNeed(it, was.unit === l.unit || was.receivedQty <= 0 ? l : { ...l, unit: was.unit }, orderQty); if (was.receivedQty <= 0) it = { ...it, unit: l.unit }; filled.push(it); }
-      else if (l.qty > 0 && was.id.startsWith(MARK) && was.totalOrderQty !== l.qty) { it = withNeed(it, l, orderQty); changed.push({ item: it, from: was.totalOrderQty }); }
+      else if (l.qty > 0 && !was.perPiece && was.id.startsWith(MARK) && was.totalOrderQty !== l.qty) { it = withNeed(it, l, orderQty); changed.push({ item: it, from: was.totalOrderQty }); }
       if (it !== was) next.set(was, it);
     } else if (!known.has(w)) {
       const word = words.get(w.kind), baseName = word && w.kind !== 'elastic' && (w.kind !== 'thread' || l.name === NAMES.thread) ? word : l.name;
