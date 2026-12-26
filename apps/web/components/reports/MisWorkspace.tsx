@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { behind, cutDesks, cutPeople, Desk, deskTone, EntryData, NO_PICK, Person, State, stateOf, STATE_NAME } from '../../lib/entry-status';
 import { fmtDate, fmtNum, fmtTime } from '../../lib/format';
+import { Quick } from '../../lib/quick';
 import { group } from '../../lib/ie';
 import { QualityFilter, Tone, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
@@ -18,6 +19,7 @@ const BADGE = { done: 'done', mid: 'info', due: 'balance', '': 'quiet' } as cons
 const time = fmtTime;
 const idle = (d: Desk) => (d.idleDays === null ? 'Never' : d.idleDays === 0 ? 'Today' : `${fmtNum(d.idleDays)} d ago`);
 
+const DESK_QUICK: Quick<Desk>[] = ([['IDLE', 'red'], ['NEVER', 'red'], ['OK', 'amber'], ['TODAY', 'green']] as const).map(([key, tone]) => ({ key, label: STATE_NAME[key], tone, test: (d) => stateOf(d) === key }));
 /** Which department enters its data and which does not. */
 export default function MisWorkspace() {
   const router = useRouter(), [data, setData] = useState<EntryData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<'board' | 'desks' | 'people'>('board'), [filter, setFilter] = useState<QualityFilter>(startFilter);
@@ -36,7 +38,7 @@ export default function MisWorkspace() {
           <Tools><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['desks', 'Departments', desks.length], ['people', 'People', people.length]]} /></Tools>
           <FilterBar filter={filter} setFilter={setFilter} hint={HINT}>{selects}</FilterBar>
           {tab === 'board' && <StatusBoard data={data} desks={desks} people={people} filter={filter} setFilter={setFilter} filters={selects} onDesk={(d) => router.push(d.href)} />}
-          {tab === 'desks' && <DataGrid storageKey="mis-status" exportName="entry-status" rows={desks} rowKey={(d) => d.name} emptyText="No department here" onRowClick={(d) => router.push(d.href)} columns={[
+          {tab === 'desks' && <DataGrid storageKey="mis-status" exportName="entry-status" rows={desks} rowKey={(d) => d.name} emptyText="No department here" quick={DESK_QUICK} onRowClick={(d) => router.push(d.href)} columns={[
             { key: 'name', header: 'Department', width: 210, value: (d) => d.name }, { key: 'section', header: 'Section', width: 120, value: (d) => d.section }, { key: 'state', header: 'Status', width: 150, value: (d) => STATE_NAME[stateOf(d)], render: (d) => <Badge tone={BADGE[deskTone(d)]}>{STATE_NAME[stateOf(d)]}</Badge> }, { key: 'work', header: 'Entry', width: 130, value: (d) => (d.daily ? 'Every day' : 'When needed') },
             { key: 'today', header: 'Entries today', width: 130, numeric: true, total: true, value: (d) => d.today }, { key: 'week', header: 'Last 7 days', width: 130, numeric: true, total: true, value: (d) => d.week, render: (d) => fmtNum(d.week) }, { key: 'last', header: 'Last entry', width: 160, value: (d) => time(d.last) }, { key: 'by', header: 'By', width: 200, value: (d) => d.by || '' }, { key: 'idle', header: 'Days since', width: 115, numeric: true, value: (d) => d.idleDays },
           ]} />}

@@ -1,13 +1,12 @@
 'use client';
 import { PageSheet } from '../ui/PageSheet';
-import React, { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import React, { useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { audited, ColorRow, dueTone, num, packLimit, poOf, sheetEntries, sum, Typed } from '../../lib/packing';
 import { Field, Pick, post, Text } from '../fabric/kit';
 import { SHIP_MODE, todayDhaka } from '../production/floor';
-import { Alert, Badge, Button } from '../ui';
+import { Alert, Badge, Button, Choice } from '../ui';
 
 type Key = keyof Typed[string];
 export type Sheet = { typed: Typed; date: string; mode: string; challanNo: string; party: string; remarks: string };
@@ -16,8 +15,7 @@ const PAGE = 200;
 
 /** Many jobs on one sheet: the day of finishing and packing, or everything that leaves on one challan. All rows are saved together, or none. */
 export default function PackSheet({ desk, rows, all, today, sheet, setSheet, onSaved }: { desk: 'finishing' | 'shipment'; /** what the filter shows */ rows: ColorRow[]; all: ColorRow[]; today: string; sheet: Sheet; setSheet: (s: Sheet) => void; onSaved: (t: string) => void }) {
-  const ship = desk === 'shipment', [busy, setBusy] = useState(false), [error, setError] = useState(''), [parties, setParties] = useState<string[]>([]), [count, setCount] = useState(PAGE);
-  useEffect(() => { if (ship) api('/production/parties?process=SHIP').then((r) => Array.isArray(r) && setParties(r)).catch(() => {}); }, [ship]);
+  const ship = desk === 'shipment', [busy, setBusy] = useState(false), [error, setError] = useState(''), [count, setCount] = useState(PAGE);
   const { typed } = sheet, set = (id: string, k: Key) => (v: string) => setSheet({ ...sheet, typed: { ...typed, [id]: { ...typed[id], [k]: v } } });
   // Typed rows stay on the sheet when the filter changes, so nothing is saved out of sight.
   const has = (id: string) => Object.entries(typed[id] || {}).some(([k, v]) => k !== 'po' && v && v !== '0'), seen = new Set(rows.map((r) => r.id)), work = (r: ColorRow) => (ship ? r.stock > 0 : r.toFinish > 0 || r.toPack > 0);
@@ -37,7 +35,7 @@ export default function PackSheet({ desk, rows, all, today, sheet, setSheet, onS
     <form className="fl-page" onSubmit={save}>
       <div className="pk-head">
         <Field label="Date"><Text type="date" required value={sheet.date} max={today} onText={(date) => setSheet({ ...sheet, date })} /></Field>
-        {ship && <><Field label="Challan / invoice no."><Text required maxLength={60} value={sheet.challanNo} onText={(challanNo) => setSheet({ ...sheet, challanNo })} /></Field><Field label="Mode"><Pick required value={sheet.mode} onText={(mode) => setSheet({ ...sheet, mode })} empty="Select" options={SHIP_MODE} /></Field><Field label="Forwarder"><Text maxLength={120} value={sheet.party} list="pk-parties" onText={(party) => setSheet({ ...sheet, party })} /></Field><datalist id="pk-parties">{parties.map((p) => <option key={p} value={p} />)}</datalist><Field label="Vehicle, remarks"><Text maxLength={300} value={sheet.remarks} onText={(remarks) => setSheet({ ...sheet, remarks })} /></Field></>}
+        {ship && <><Field label="Challan / invoice no."><Text required maxLength={60} value={sheet.challanNo} onText={(challanNo) => setSheet({ ...sheet, challanNo })} /></Field><Field label="Mode"><Pick required value={sheet.mode} onText={(mode) => setSheet({ ...sheet, mode })} empty="Select" options={SHIP_MODE} /></Field><Field label="Forwarder"><Choice maxLength={120} list="FORWARDER" value={sheet.party} onText={(party) => setSheet({ ...sheet, party })} /></Field><Field label="Vehicle, remarks"><Text maxLength={300} value={sheet.remarks} onText={(remarks) => setSheet({ ...sheet, remarks })} /></Field></>}
       </div>
       <PageSheet className="pk-sheet"><table>
         <thead><tr><th>Buyer</th><th>Job</th><th>Colour</th><th>Style</th><th>Ship date</th>{ship ? <><th>PO</th><th>Audit</th><th>Packed stock</th><th>Ship pcs</th><th>Cartons</th></> : <><th>To finish</th><th>Finished</th><th>Reject</th><th>To pack</th><th>Packed</th><th>Cartons</th></>}</tr></thead>

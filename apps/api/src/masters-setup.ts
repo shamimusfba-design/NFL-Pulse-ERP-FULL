@@ -7,7 +7,7 @@ import { isDay } from './production/production.rules';
 import { PrismaService } from './prisma.service';
 
 /** The lists every department picks from. Rows are switched off, never deleted: old jobs still point at them. */
-export class BuyerDto { @IsString() @MaxLength(30) code!: string; @IsString() @MaxLength(120) name!: string; @IsOptional() @IsBoolean() active?: boolean; }
+export class BuyerDto { /** left empty for a new buyer: made from the name */ @IsOptional() @IsString() @MaxLength(30) code?: string; @IsString() @MaxLength(120) name!: string; @IsOptional() @IsBoolean() active?: boolean; }
 export class MergeDto { @IsString() intoId!: string; }
 export class FloorDto { @IsString() factoryId!: string; @IsString() @MaxLength(60) name!: string; }
 export class LineDto {
@@ -17,10 +17,9 @@ export class LineDto {
   @IsIn(['GENERAL', 'SHIFTING']) lineType!: string;
   @IsOptional() @IsBoolean() active?: boolean;
 }
-export class ReferenceDto { @IsString() @MaxLength(60) category!: string; @IsString() @MaxLength(200) value!: string; @IsOptional() @IsBoolean() active?: boolean; }
 
 const LINE_ROLES = ['ADMIN', 'PLANNING', 'IE'];
-const BUYER_ROLES = ['ADMIN', 'MERCH_HEAD'];
+export const BUYER_ROLES = ['ADMIN', 'MANAGEMENT', 'MERCH_HEAD'];
 const text = (v: string, what: string) => { const t = v.trim().replace(/\s+/g, ' '); if (!t) throw new BadRequestException(`Enter the ${what}`); return t; };
 const same = (a: string, b: string) => a.replace(/\s+/g, '').toUpperCase() === b.replace(/\s+/g, '').toUpperCase();
 const capabilityOf = (lineType: string) => ({ lineType, shiftMode: lineType === 'SHIFTING' ? 'A+B' : 'GENERAL', defaultHours: lineType === 'SHIFTING' ? 16 : 8, shiftAHours: 8, shiftBHours: lineType === 'SHIFTING' ? 8 : 0, otAllowed: lineType !== 'SHIFTING', plannerEditable: true });
@@ -34,14 +33,13 @@ export class MastersSetupController {
   @Get('setup')
   async setup(@Req() req: any) {
     const a = actorOf(req);
-    const [factories, buyers, lines, references] = await Promise.all([
+    const [factories, buyers, lines] = await Promise.all([
       this.prisma.factory.findMany({ orderBy: { code: 'asc' }, include: { sections: { orderBy: { code: 'asc' }, include: { floors: { orderBy: { code: 'asc' } } } } } }),
       this.prisma.buyer.findMany({ orderBy: { name: 'asc' }, include: { _count: { select: { orders: true } } } }),
       this.prisma.line.findMany({ include: { machinePools: true, floor: { include: { section: { include: { factory: true } } } } } }),
-      this.prisma.referenceValue.findMany({ orderBy: [{ category: 'asc' }, { value: 'asc' }], take: 5000 }),
     ]);
     return {
-      can: { lines: a.roles.some((r) => LINE_ROLES.includes(r)), buyers: a.roles.some((r) => BUYER_ROLES.includes(r)), references: a.roles.includes('ADMIN') },
+      can: { lines: a.roles.some((r) => LINE_ROLES.includes(r)), buyers: a.roles.some((r) => BUYER_ROLES.includes(r)) },
       factories: factories.map((f) => ({ id: f.id, code: f.code, name: f.name, active: f.active, floors: f.sections.flatMap((s) => s.floors.map((x) => ({ id: x.id, name: x.name, active: x.active }))) })),
       buyers: buyers.map((b) => ({ id: b.id, code: b.code, name: b.name, active: b.active, jobs: b._count.orders })),
       // SEW-TNA rows are copies made by the T&A import, not lines on the floor.
@@ -50,7 +48,6 @@ export class MastersSetupController {
         machineCount: l.machinePools.filter((m) => m.active).reduce((s, m) => s + m.machineCount, 0),
         lineType: String((l.machinePools[0]?.capability as any)?.lineType || 'GENERAL'),
       })),
-      references: references.map((r) => ({ id: r.id, category: r.category, value: r.value, active: r.active })),
     };
   }
 
@@ -84,7 +81,7 @@ export class MastersSetupController {
   private async saveBuyer(id: string | null, dto: BuyerDto, req: any) {
     const a = actorOf(req);
     requireRole(a, BUYER_ROLES, 'Buyer setup');
-    const code = text(dto.code, 'buyer code').toUpperCase(); const name = text(dto.name, 'buyer name');
+    const name = text(dto.name, 'buyer name'), code = text(dto.code?.trim() || (id ? '' : name.slice(0, 30)), 'buyer code').toUpperCase();
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('masters'))`;
       const all = await tx.buyer.findMany();
@@ -159,27 +156,5 @@ export class MastersSetupController {
          OR s."sourceMetadata"->'ganttPlan'->'splitPlan' @> jsonb_build_array(jsonb_build_object('lineId', ${lineId}::text))
       ORDER BY 1`;
     return rows.filter((r) => { const d = String(r.finish || '').slice(0, 10); return isDay(d) && d >= today; }).map((r) => r.jobNo);
-  }
-
-  @Post('references')
-  addReference(@Body() dto: ReferenceDto, @Req() req: any) { return this.saveReference(null, dto, req); }
-  @Put('references/:id')
-  editReference(@Param('id') id: string, @Body() dto: ReferenceDto, @Req() req: any) { return this.saveReference(id, dto, req); }
-
-  private async saveReference(id: string | null, dto: ReferenceDto, req: any) {
-    const a = actorOf(req);
-    requireRole(a, ['ADMIN'], 'List setup');
-    const category = text(dto.category, 'list').toUpperCase().replace(/[^A-Z0-9]+/g, '_'); const value = text(dto.value, 'value');
-    const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() || value; // the same key the imports use
-    return this.prisma.$transaction(async (tx) => {
-      const was = id ? await tx.referenceValue.findUnique({ where: { id } }) : null;
-      if (id && !was) throw new NotFoundException('Value not found');
-      const twin = await tx.referenceValue.findFirst({ where: { category, normalized, ...(id ? { id: { not: id } } : {}) } });
-      if (twin) throw new ConflictException(`${value} is already in this list${twin.active ? '' : ', switched off'}`);
-      const data = { category, value, normalized, active: dto.active ?? was?.active ?? true };
-      const row = id ? await tx.referenceValue.update({ where: { id }, data }) : await tx.referenceValue.create({ data: { ...data, source: 'SETUP' } });
-      await audit(tx, a, id ? 'LIST_VALUE_CHANGED' : 'LIST_VALUE_ADDED', 'REFERENCE_VALUE', row.id, was, row);
-      return row;
-    });
   }
 }

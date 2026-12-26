@@ -1,0 +1,21 @@
+/* The opening of the ERP: the look of the sign-in page. Only transform, opacity and the line of the thread move. */
+.opening{position:fixed;inset:60px 0 0 232px;z-index:40;display:grid;place-items:center;background:var(--nos-page);color:var(--nos-done);pointer-events:none;opacity:0;animation:open-in .25s ease-out .45s forwards}
+.shell.is-narrow>.main>.opening{left:60px}
+.open-scene{display:grid;justify-items:center;gap:18px;text-align:center}
+/* the logo keeps its black, so it stands on white */
+.open-logo{width:150px;padding:10px 14px;border-radius:14px;background:#fff;box-shadow:var(--sh-raised,0 1px 3px rgba(0,0,0,.12))} .open-logo img{display:block;width:100%;height:auto}
+.open-scene svg{width:min(210px,52vw);height:auto;overflow:visible}
+.open-scene p{margin:0;font-size:14px;font-weight:500;color:var(--nos-ink-2)}
+.open-thread{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;animation:open-draw 2.8s cubic-bezier(.5,.1,.3,1) var(--open-at,0ms) infinite}
+.open-cloth{opacity:0;clip-path:inset(100% 0 0 0);animation:open-knit 2.8s ease-in-out var(--open-at,0ms) infinite}
+.open-cone path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@keyframes open-in{to{opacity:1}}
+@keyframes open-draw{0%{stroke-dashoffset:100}48%,86%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes open-knit{0%,34%{opacity:.75;clip-path:inset(100% 0 0 0)}74%,86%{opacity:.75;clip-path:inset(0 0 0 0)}100%{opacity:0;clip-path:inset(0 0 0 0)}}
+/* after the sign-in: the whole window, at once, on the blue of the sign-in page */
+.open-full,html[data-opening] .opening{position:fixed;inset:0!important;z-index:9500;display:grid;place-items:center;opacity:1;animation:none;pointer-events:auto;color:#69d34b;background:radial-gradient(60vw 60vw at 100% 0,rgba(0,168,255,.35),transparent 70%),linear-gradient(115deg,#0a4bb0,#082b5b 40%,#061a3a)}
+.open-full{animation:open-in .2s ease-out both;opacity:0}
+:is(.open-full,html[data-opening] .opening) .open-scene p{color:#dff0ff;font-size:16px} :is(.open-full,html[data-opening] .opening) .open-logo{width:190px}
+@media(max-width:760px){.opening,.shell.is-narrow>.main>.opening{left:0}}
+@media(prefers-reduced-motion:reduce){.opening,.open-full{animation-duration:.01s} .open-thread{animation:none;stroke-dashoffset:0} .open-cloth{animation:none;opacity:.75;clip-path:none}}
+@media print{.opening{display:none}}

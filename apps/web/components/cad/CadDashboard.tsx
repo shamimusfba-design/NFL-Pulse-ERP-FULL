@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { avgKgDz, By, cadPool, cadReport, CadRow, cadTone, cutCad, isDue, Need, NEED, needs, NEEDS, overPct, Report, STATE_TEXT, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { QuickTone } from '../../lib/quick';
 import { monthName } from '../../lib/merch';
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
@@ -18,6 +19,7 @@ import { FilterBar, Selects } from '../yarnknit/shared';
 import CadBoard, { HINT } from './CadBoard';
 import { CadPanel } from './CadPanel';
 
+const QUICK: [Need, QuickTone][] = [['late', 'red'], ['todo', 'amber'], ['recheck', 'amber'], ['sheet', 'amber'], ['over', 'red'], ['file', 'amber']];
 const NONE: CadRow[] = [], TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
 type Tab = 'board' | 'jobs' | 'report';
 
@@ -45,7 +47,7 @@ function Page() {
 
 function Styles({ rows, today, onJob }: { rows: CadRow[]; today: string; onJob: (r: CadRow) => void }) {
   const rank = (r: CadRow) => (needs(r, 'todo', today) || needs(r, 'recheck', today) ? 0 : isDue(r) ? 1 : r.state === 'DONE' ? 2 : 3), list = useMemo(() => [...rows].sort((a, b) => rank(a) - rank(b) || (a.shipDate || '9').localeCompare(b.shipDate || '9')), [rows, today]);
-  return <DataGrid storageKey="cad-styles" exportName="cad-consumption" rows={list} rowKey={(r) => r.styleId} emptyText="No style here" onRowClick={onJob} columns={[
+  return <DataGrid storageKey="cad-styles" exportName="cad-consumption" rows={list} rowKey={(r) => r.styleId} emptyText="No style here" onRowClick={onJob} quick={QUICK.map(([key, tone]) => ({ key, label: NEED[key], tone, test: (r: CadRow) => needs(r, key, today) }))} columns={[
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 120, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'state', header: 'State', width: 115, value: (r) => STATE_TEXT[r.state], render: (r) => <Badge tone={TONE[cadTone(r, today)]}>{STATE_TEXT[r.state]}</Badge> }, { key: 'wait', header: 'Waits, days', width: 105, numeric: true, value: (r) => waitDays(r, today) }, { key: 'item', header: 'Item', width: 170, value: (r) => r.item }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
     { key: 'qty', header: 'Order', width: 95, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty }, { key: 'ship', header: 'Ship date', width: 105, value: (r) => r.shipDate, render: (r) => fmtDate(r.shipDate) }, { key: 'fabric', header: 'Fabric', width: 170, value: (r) => r.fabric }, { key: 'gsm', header: 'GSM', width: 70, numeric: true, value: (r) => r.gsm },

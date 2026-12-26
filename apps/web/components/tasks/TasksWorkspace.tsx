@@ -3,6 +3,7 @@ import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { statusQuick } from '../../lib/quick';
 import { LIMIT } from '../../lib/limits';
 import { isFiltered, QualityFilter, startFilter } from '../../lib/quality';
 import { taskPage } from '../../lib/task-modules';
@@ -54,7 +55,8 @@ function TaskGrid({ tab, rows, today, nameOf, onOpen }: { tab: Tab; rows: Task[]
       { key: 'due', header: 'Due', width: 95, value: (t: Task) => fmtDate(t.dueOn) }, { key: 'left', header: 'Days', width: 110, value: (t: Task) => dueText(t, today) }, ...who, { key: 'ship', header: 'Ship date', width: 95, value: (t: Task) => fmtDate(t.ccd) }, { key: 'why', header: 'Stopped because', width: 200, value: (t: Task) => t.blockedReason || '' },
     ]),
   ]; }, [tab, today, nameOf]);
-  return <DataGrid storageKey={`tasks-${tab}`} exportName="tasks" rows={rows} columns={columns} rowKey={(t) => t.id} onRowClick={onOpen} emptyText={tab === 'coming' ? 'Nothing is coming' : tab === 'mine' ? 'Nothing to do' : 'No tasks'} />;
+  const quick = tab === 'done' || tab === 'coming' ? undefined : [...statusQuick<Task>(STATE, (t) => taskState(t, today), ['LATE', 'BLOCKED', 'SOON', 'OPEN']), { key: 'new', label: 'Not started', tone: null, test: (t: Task) => t.status === 'PENDING' }];
+  return <DataGrid storageKey={`tasks-${tab}`} exportName="tasks" rows={rows} columns={columns} rowKey={(t) => t.id} onRowClick={onOpen} emptyText={tab === 'coming' ? 'Nothing is coming' : tab === 'mine' ? 'Nothing to do' : 'No tasks'} quick={quick} />;
 }
 
 function TaskBoard({ rows, today, nameOf, filter, setFilter, filters, onTask }: { rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onTask: (t: Task) => void }) {

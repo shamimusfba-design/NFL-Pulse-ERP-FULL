@@ -7,7 +7,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { Cut, cutRows, isCut, NO_CUT, picks, Who } from '../../lib/reports';
 import { Kpis, LoadError, Text } from '../fabric/kit';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, FilterRow } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 import { AMBER, BLUE, Chart } from './charts';
@@ -32,7 +32,7 @@ export default function ReportsWorkspace() {
   return (
     <Shell title="Lead Time">
       <div className="fl-page">
-        <div className="qc-filter"><Text aria-label="Search job or style" placeholder="Job or style" className={cut.q ? 'is-on' : ''} value={cut.q} onText={(q) => setCut({ ...cut, q })} /><FactorySelect keep={false} value={cut.factory} onPick={(factory) => setCut({ ...cut, factory })} />{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{isCut(cut) && <Button size="sm" variant="quiet" onClick={() => setCut(NO_CUT)}>Clear</Button>}</div>
+        <FilterRow><Text aria-label="Search job or style" placeholder="Job or style" className={cut.q ? 'is-on' : ''} value={cut.q} onText={(q) => setCut({ ...cut, q })} /><FactorySelect keep={false} value={cut.factory} onPick={(factory) => setCut({ ...cut, factory })} />{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{isCut(cut) && <Button size="sm" variant="quiet" onClick={() => setCut(NO_CUT)}>Clear</Button>}</FilterRow>
         <LoadError error={error} retry={load} />
         {!all && !error && <SkeletonTable rows={8} />}
         {all && <LeadTime rows={rows} open={open} />}
