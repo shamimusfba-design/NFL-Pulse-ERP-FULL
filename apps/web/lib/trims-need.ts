@@ -1,5 +1,5 @@
 import type { TrimsItem } from './trims-store';
-import type { TrimsUnit } from './trims-workbook-parser';
+import { classifyTrimsCategory, type TrimsCategory, type TrimsUnit } from './trims-workbook-parser';
 
 /** What is on a cone or a roll differs, so a number per garment does not give these quantities: they are entered. */
 export const countsPerPiece = (unit: TrimsUnit) => unit !== 'CONES' && unit !== 'ROLL';
@@ -28,4 +28,18 @@ export function withNeed(it: TrimsItem, orderQty: number): TrimsItem {
   const { quantity, required } = needOf({ pieces, perPiece: it.perPiece, extraPct: it.wastagePct, unit: it.unit });
   if (quantity === it.requiredQty && required === it.totalOrderQty) return it;
   return { ...it, requiredQty: quantity, totalOrderQty: required, balanceQty: Math.round(Math.max(0, required - it.receivedQty) * 100) / 100 };
+}
+
+const PACKING: TrimsCategory[] = ['HANGTAG', 'POLY', 'CARTON', 'PACKAGING'];
+
+/**
+ * The factory's own extra % (Section Wise Matrix of Excess Requirement, 04-Aug-22): sewing items 3% up to 1,200 pieces of
+ * a colour and 2% above, finishing and packing items 1%. It fills an empty box and a person may change it. The one place
+ * for this rule. undefined: the name does not tell what kind of item it is.
+ */
+export function usualExtraPct(itemName: string, pieces: number): number | undefined {
+  const kind = classifyTrimsCategory(itemName);
+  // "Main & Size Label (Heat Seal Sticker)" is a label of the garment, not a sticker on the pack.
+  if (PACKING.includes(kind) && !(kind === 'HANGTAG' && /label|heat\s*seal/i.test(itemName))) return 1;
+  return kind === 'OTHER' ? undefined : pieces > 1200 ? 2 : 3;
 }

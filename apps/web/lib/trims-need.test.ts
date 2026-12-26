@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { needOf } from './trims-need';
-import { emptyLine, fillCells, formFromJob, jobFromForm, lineNeed, linesFromPaste, mergeJobs, validateJobForm, type TrimsJob } from './trims-store';
+import { needOf, usualExtraPct } from './trims-need';
+import { emptyLine, fillCells, formFromJob, jobFromForm, lineNeed, linesFromPaste, mergeJobs, validateJobForm, withUsualExtra, type TrimsJob } from './trims-store';
 import { normalizeTrimsUnit } from './trims-workbook-parser';
 
 const line = (over: object) => ({ ...emptyLine(), baseName: 'Button', ...over });
@@ -60,4 +60,16 @@ test('the job form shows item, colour and measurement apart and leaves an untouc
   assert.deepEqual(jobFromForm(edit, old, '2026-12-27').items[0], old.items[0]);
   const [red] = jobFromForm({ ...edit, lines: [{ ...l, colour: 'Red' }] }, old, '2026-12-27').items;
   assert.deepEqual([red.id, red.itemName], [old.items[0].id, 'Sewing Thread - Red (50/2)']);
+});
+
+test("the factory's usual extra %: sewing items 3 or 2, packing items 1, and a person's figure stays", () => {
+  assert.deepEqual(['Plastic Button', 'Main & Size Label Heat seal sticker', 'Hanger Loop', 'Price Sticker', 'Blister Poly', 'Carton', 'Hanger'].map((n) => [usualExtraPct(n, 1200), usualExtraPct(n, 1201)]), [[3, 2], [3, 2], [3, 2], [1, 1], [1, 1], [1, 1], [undefined, undefined]]);
+  const first = withUsualExtra(line({ perPiece: '5' }), '5000');
+  assert.deepEqual([first.wastagePct, lineNeed(first, '5000').required], ['2', 25500]);
+  assert.equal(withUsualExtra({ ...first, pieces: '800' }, '5000').wastagePct, '3');
+  assert.equal(withUsualExtra({ ...first, perPiece: '' }, '5000').wastagePct, '');
+  assert.equal(withUsualExtra({ ...first, wastagePct: '', extra: 'TYPED' }, '5000').wastagePct, '');
+  assert.equal(withUsualExtra(line({ requiredQty: '900' }), '5000').wastagePct, '');
+  // A saved item opens with what was saved, also without extra.
+  assert.equal(withUsualExtra(formFromJob(save([{ perPiece: '5' }])).lines[0], '5000').wastagePct, '');
 });

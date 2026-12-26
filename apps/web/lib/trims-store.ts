@@ -2,7 +2,7 @@
 import { monthOf, monthText, weekOf, weekText } from './week';
 import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
 import { partsKey, partsOf } from './trims-name';
-import { countsPerPiece, needOf, withNeed } from './trims-need';
+import { countsPerPiece, needOf, usualExtraPct, withNeed } from './trims-need';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
   classifyTrimsCategory,
@@ -593,6 +593,8 @@ export interface JobFormLine {
   perPiece: string;
   requiredQty: string;
   wastagePct: string;
+  /** Where the extra % is from: the factory's usual figure, or a person, whose figure stays. */
+  extra?: 'USUAL' | 'TYPED';
   supplierName: string;
   /** Comes from abroad. */
   imported?: boolean;
@@ -644,6 +646,7 @@ export function formFromJob(job: TrimsJob | null): JobForm {
           // Challan-only workbook lines have a total but no required quantity.
           requiredQty: n(it.requiredQty || it.totalOrderQty),
           wastagePct: n(it.wastagePct),
+          extra: it.perPiece ? 'TYPED' as const : undefined,
           supplierName: it.supplierName,
           imported: Boolean(it.imported),
         }))
@@ -659,6 +662,15 @@ export function lineNeed(l: JobFormLine, orderQty: string): { calculated: boolea
   if (perPiece > 0) return { calculated: true, ...needOf({ pieces: formNumber(l.pieces) || formNumber(orderQty), perPiece, extraPct, unit: l.unit }) };
   const quantity = formNumber(l.requiredQty);
   return { calculated: false, quantity, required: roundQty(quantity * (1 + extraPct / 100)) };
+}
+
+/** A line with a number per piece and an empty extra % gets the factory's usual one, which follows the quantity until a person types over it. */
+export function withUsualExtra(l: JobFormLine, orderQty: string): JobFormLine {
+  if (l.extra === 'TYPED' || (!l.extra && l.wastagePct.trim())) return l;
+  const pieces = formNumber(l.pieces) || formNumber(orderQty);
+  const pct = lineNeed(l, orderQty).calculated && pieces > 0 ? usualExtraPct(l.baseName, pieces) : undefined;
+  const wastagePct = pct === undefined ? '' : String(pct), extra = pct === undefined ? undefined : 'USUAL' as const;
+  return wastagePct === l.wastagePct && extra === l.extra ? l : { ...l, wastagePct, extra };
 }
 
 export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
@@ -792,7 +804,7 @@ export function fillCells(lines: JobFormLine[], text: string, row: number, colum
       const key = LINE_CELLS[column + c], v = value.trim();
       return key === '' ? [] : [[key, key === 'unit' ? toUnit(v) : ['pieces', 'perPiece', 'requiredQty', 'wastagePct'].includes(key) ? plainNumber(v) : v]];
     });
-    next[row + r] = { ...(next[row + r] ?? emptyLine()), ...Object.fromEntries(cells) };
+    next[row + r] = { ...(next[row + r] ?? emptyLine()), ...Object.fromEntries(cells), ...(cells.some(([key]) => key === 'wastagePct') ? { extra: 'TYPED' as const } : {}) };
   });
   return next;
 }
