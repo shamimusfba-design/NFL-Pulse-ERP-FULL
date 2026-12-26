@@ -253,7 +253,7 @@ PINK MARSHMELLOW 1,00 $ SEA 14 Dec 2026 15 Mar 2027 Piece 5 6 5 4 0 20
 LAVENDER LUSTRE 1,00 $ SEA 14 Dec 2026 15 Mar 2027 Piece 5 6 5 4 0 20
 TOTAL 15 18 15 12 0 60
 `;
-const resOvs = ovs.parse(ovsBrief, 'OVS_Brief_271PJA416SP-903.pdf', 'OVS');
+const resOvs = ovs.parse(ovsBrief, 'OVS_Brief_271PJA416SP-903.pdf');
 if (resOvs.styles[0].totalQty !== 43366 || resOvs.styles[0].orderReferences.length !== 6 || resOvs.validation.status !== 'VALIDATED') {
   throw new Error(`Test 3 Failed: OVS expected 43,366 pcs and 6 markets, got ${resOvs.styles[0].totalQty}`);
 }
@@ -275,7 +275,7 @@ Price 1,00 USD
 XS S M L XL 2XL 3XL
 8735 Sea Spray 17-6212 tcx 63 168 248 182 139 AN621C1XH-M11
 `;
-const resUtg = utg.parse(utgDoc, 'UTG_Production_Card.pdf', 'UTG');
+const resUtg = utg.parse(utgDoc, 'UTG_Production_Card.pdf');
 if (resUtg.styles[0].totalQty !== 800 || resUtg.validation.status !== 'VALIDATED') {
   throw new Error(`Test 4 Failed: UTG expected 800 pcs, got ${resUtg.styles[0].totalQty}`);
 }
