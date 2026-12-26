@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
+import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -71,4 +71,9 @@ test('colour and size quantities must add up to the order qty', () => {
   assert.throws(() => cleanBreakdown([...rows, { color: 'black', size: 'S', qty: 1 }], 101), /twice/);
   assert.throws(() => cleanBreakdown([{ color: '', size: 'S', qty: 1 }], 1), /colour and a size/);
   assert.throws(() => cleanBreakdown([{ color: 'A', size: 'S', qty: 1.5 }], 2), /whole number/);
+});
+
+test('the pieces say more than the papers: a shipped or cut job does not wait at CAD', () => {
+  const w = defaultSteps(); assert.deepEqual([stageBy(w, {}, 1000), stageBy(w, { CUT: 10 }, 1000), stageBy(w, { CUT: 1000, SHIP: 900 }, 1000), stageBy(w, { CUT: 1000, SHIP: 970 }, 1000)], ['CAD / IE work', 'In production', 'In production', 'Shipped']);
+  assert.equal(stepsBy(w, false, { CUT: 10 }).CAD, 'DONE'); assert.equal(stepsBy(w, false, {}).CAD, 'READY'); assert.equal(stepsBy(w, true, { CUT: 10 }).CAD, 'READY', 'papers that are kept in the ERP stay as they are');
 });

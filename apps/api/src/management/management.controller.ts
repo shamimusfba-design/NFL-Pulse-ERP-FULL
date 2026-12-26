@@ -92,6 +92,12 @@ export class ManagementController {
     });
   }
 
+  /** The present status and the pieces of every style, for the lists of other departments. */
+  async statusByStyle() {
+    const ent = await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } });
+    return new Map((await this.jobRows((ent?.data as any) || {}, factoryToday(), true)).map((j) => [j.id, { now: j.now, made: Object.fromEntries(PROCESSES.map((p) => [p, j[p]])) as Partial<Record<string, number>> }]));
+  }
+
   /** The web pages ask this to know that they talk to the real server. */
   @Get('ping')
   ping() { return { ok: true }; }

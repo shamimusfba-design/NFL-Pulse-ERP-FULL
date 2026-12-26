@@ -5,18 +5,19 @@ import { cutJobs, merchPool, MerchRow, Need, NEED, needs, NEEDS } from '../../li
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { StatusMap } from '../fabric/kit';
 import { Button, FilterSelect } from '../ui';
+import { NowFilter } from '../planning/NowStatus';
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
 export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Sent back', 'red'], NOT_RECEIVED: ['Not in-house', 'red'], DRAFT: ['Draft', null], TO_ORDER: ['To order', 'amber'], ORDERING: ['Part ordered', 'amber'], ORDERED: ['Ordered', 'blue'], PARTLY_RECEIVED: ['Partial in-house', 'amber'], ALL_RECEIVED: ['In-house', 'green'] };
 
 /** The filters of the merchandising screens: search, shipment week, merchandiser, buyer, stage and what a job still needs. */
-export function useMerchFilter(rows: MerchRow[], today: string) {
-  const [filter, set] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
-  const setFilter = (f: QualityFilter) => { set(f); if (f === NO_FILTER) setNeed(''); };
+export function useMerchFilter(all: MerchRow[], today: string, /** the list filters by the present status, the board by the stage of the papers */ byNow = false) {
+  const [now, setNow] = useState(''), rows = useMemo(() => (now ? all.filter((r) => r.now.includes(now)) : all), [all, now]), [filter, set] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
+  const setFilter = (f: QualityFilter) => { set(f); if (f === NO_FILTER) { setNeed(''); setNow(''); } };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutJobs(part, filter), [part, filter]), pool = useMemo(() => merchPool(part), [part]);
   const has = useMemo(() => { const l = cutJobs(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);
-  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /><FilterSelect aria-label="What is missing" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
-  const on = isFiltered(filter) || !!need;
-  return { filter, setFilter, need, setNeed, shown, selects, on, bar: <FilterBar filter={filter} setFilter={setFilter} hint="Job, style, PO or buyer" after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
+  const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} extra={byNow ? [] : [['line', 'Stage', 'All stages']]} />{byNow && <NowFilter rows={all} value={now} onPick={setNow} />}<FilterSelect aria-label="What is missing" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
+  const on = isFiltered(filter) || !!need || !!now;
+  return { filter, setFilter, need, setNeed, shown, selects, on, bar: <FilterBar filter={filter} setFilter={setFilter} hint="Job, style, PO or buyer" after={(need || now) && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => { setNeed(''); setNow(''); }}>Clear</Button> : null}>{selects}</FilterBar> };
 }
