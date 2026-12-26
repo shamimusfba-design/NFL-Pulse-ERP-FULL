@@ -47,6 +47,7 @@ let pressed = 0;
 
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
+  if (!['Enter', 'Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) pressed = 0; // something was typed since: the next Enter is a new one
   if (e.defaultPrevented || e.isComposing || !(el instanceof HTMLElement)) return;
   if (el instanceof HTMLSelectElement) {
     if (listOpen === el) { if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab') listOpen = null; return; }
@@ -87,6 +88,7 @@ function enter(e: KeyboardEvent, el: HTMLElement) {
     if (hit && (el as HTMLInputElement).value.trim() && !e.repeat) { pressed = Date.now(); hit.click(); setTimeout(() => focusFirst(panel, `.body :is(${BOX})`), 60); }
     return;
   }
+  if (el.matches('[type=search],.ts-search input') && !el.closest('[data-enter-area]')) { e.preventDefault(); return; } // a search only narrows a list, Enter there must not save or import
   const button = mainButton(el, e.ctrlKey || e.metaKey);
   if (!button) return;
   e.preventDefault();
