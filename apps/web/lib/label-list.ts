@@ -240,7 +240,6 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Line to bulletin",
   "Lines",
   "Lines today",
-  "List",
   "Load",
   "Location",
   "Lost min",
@@ -521,7 +520,6 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Used",
   "Used, kg",
   "User",
-  "Value",
   "Value $",
   "Version",
   "Waiting",
@@ -723,7 +721,6 @@ export const LABEL_LIST: Record<string, string[]> = {
  ],
  "Figures and titles": [
   "Achievement",
-  "Active buyers",
   "Active lines",
   "Administrators",
   "At embroidery",

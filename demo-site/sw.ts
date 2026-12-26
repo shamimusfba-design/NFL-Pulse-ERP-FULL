@@ -1,6 +1,7 @@
 // Service worker of the demo: answers /api/* with the ERP's own API on a sample database in this browser.
 // sw.js loads it, so pages, tabs and the older iframe screens all use the same database.
 import { migrate } from './migrate';
+import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
@@ -41,8 +42,11 @@ type Kept = { salt: string; key: CryptoKey } | undefined;
 /** The key of this device. The password itself is not kept. */
 const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.get('key')); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
 const locked = async () => !!DEMO.lock && !(await keptKey());
-/** Empties the store but for the key: a new release does not ask for the password again. */
-const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
+/** Empties the store but for the key and what was set on the Settings pages: a new release does not ask for them again. */
+const clearStore = async (settingsToo = false) => {
+  const keep = await Promise.all((settingsToo ? ['key'] : ['key', 'settings']).map(async (name) => [name, await store<unknown>('readonly', (s) => s.get(name))] as const));
+  await store('readwrite', (s) => s.clear()); for (const [name, value] of keep) if (value) await store('readwrite', (s) => s.put(value, name));
+};
 /** Opens the lock with the password of this login. False: unknown address or wrong password. */
 async function unlock(email: string, password: unknown): Promise<boolean> {
   const lock = DEMO.lock!, door = Object.hasOwn(lock.doors, email) ? bytes(lock.doors[email]) : null; if (!door) return false;
@@ -94,6 +98,7 @@ async function start() {
   if (!ready) {
     if (DEMO.migrations) await migrate(server.db, await (await asset(DEMO.migrations)).json());
     await bringUpToDate(server.db);
+    const kept = await store<KeptSettings | undefined>('readonly', (s) => s.get('settings')); if (kept) await writeSettings(server.db, kept);
     await server.save();
     await store('readwrite', (s) => s.put(name, 'ready'));
     for (const old of await caches.keys()) if (old.startsWith('nfl-demo-') && old !== ASSETS) await caches.delete(old);
@@ -211,6 +216,7 @@ async function answer(request: Request): Promise<Response> {
   const response = await s.handle(request);
   if (request.method !== 'GET') await s.save();
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
+  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters)\b/.test(path)) { const kept = await readSettings(s.db); await store('readwrite', (x) => x.put(kept, 'settings')); }
   return response;
 }
 
@@ -244,7 +250,7 @@ self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
-    await clearStore();
+    await clearStore(true);
     server = tidied = null;
     await running();
     event.source.postMessage('DEMO_RESET_DONE');

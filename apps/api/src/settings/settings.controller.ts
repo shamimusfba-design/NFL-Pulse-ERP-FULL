@@ -4,12 +4,20 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
 import { cleanWords, Words, wordsProblem } from './formats';
+import { LISTS, mayChange } from './lists';
+import { allLists } from './lists.controller';
+import { cleanColours, Colours, NO_COLOURS } from './theme';
+import { BUYER_ROLES } from '../masters-setup';
 import { DEFAULTS, LIMIT, Limits, LIMITS, limitsProblem, LIMIT_KEYS, setLimits } from './limits';
 
 const ROLES = ['MANAGEMENT'];
 class LimitsDto { @IsObject() values!: Record<string, number>; }
 class WordsDto { @IsObject() formats!: Record<string, string>; @IsObject() labels!: Record<string, string>; }
+const HEX = /^(#[0-9a-f]{6})?$/;
+class ColoursDto { @Matches(HEX) accent!: string; @Matches(HEX) menu!: string; }
 class PreferenceDto {
+  /** own colours; empty is the colour of the factory */
+  @IsOptional() @Matches(HEX) accent?: string; @IsOptional() @Matches(HEX) menu?: string;
   @IsOptional() @IsIn(['light', 'dark']) theme?: string; @IsOptional() @IsIn(['small', 'medium', 'large']) text?: string;
   /** a page of this site only */
   @IsOptional() @IsString() @MaxLength(200) @Matches(/^(\/(?!\/)[\w\-/]*)?$/) startPage?: string;
@@ -27,8 +35,9 @@ export class SettingsController implements OnModuleInit {
   /** What every page needs when it opens. */
   @Get()
   async all(@Req() req: any) {
-    const a = actorOf(req), [rows, mine, words] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } }), this.words()]);
-    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null, words };
+    const a = actorOf(req), [rows, mine, words, colours, lists] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } }), this.words(), this.colours(), allLists(this.prisma)]);
+    const can = [...Object.keys(LISTS).filter((k) => mayChange(k, a.roles)), ...(a.roles.some((r) => BUYER_ROLES.includes(r)) ? ['BUYER'] : [])];
+    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null, words, colours, lists: { values: lists, can } };
   }
   @Get('limits')
   async limits(@Req() req: any) {
@@ -62,9 +71,20 @@ export class SettingsController implements OnModuleInit {
       await audit(tx, a, 'WORDS_CHANGED', 'SETTINGS', 'NFL', flat(was, next), flat(next, was)); return next;
     });
   }
+  private async colours(tx: Pick<PrismaService, 'factorySetting'> = this.prisma): Promise<Colours> { return cleanColours((await tx.factorySetting.findUnique({ where: { key: 'colours' } }))?.value); }
+  /** The colours of everyone who has not chosen own ones. */
+  @Put('colours')
+  async saveColours(@Req() req: any, @Body() b: ColoursDto) {
+    const a = actorOf(req); requireRole(a, ROLES, 'Colours for everyone');
+    return this.prisma.$transaction(async (tx) => {
+      const was = await this.colours(tx), next = cleanColours(b); if (was.accent === next.accent && was.menu === next.menu) return next;
+      const value = toJson(next); await tx.factorySetting.upsert({ where: { key: 'colours' }, update: { value, updatedByName: a.name || null }, create: { key: 'colours', value, updatedByName: a.name || null } });
+      const text = (c: Colours) => ({ Buttons: c.accent || 'Standard', Menu: c.menu || 'Standard' }); await audit(tx, a, 'COLOURS_CHANGED', 'SETTINGS', 'NFL', text(was), text(next)); return next;
+    });
+  }
   @Put('me')
   async saveMine(@Req() req: any, @Body() b: PreferenceDto) {
-    const userId = actorOf(req).id, data = toJson({ theme: b.theme, text: b.text, startPage: b.startPage || undefined });
+    const userId = actorOf(req).id, data = toJson({ theme: b.theme, text: b.text, startPage: b.startPage || undefined, ...cleanColours({ ...NO_COLOURS, ...b }) });
     await this.prisma.userPreference.upsert({ where: { userId }, update: { data }, create: { userId, data } }); return { ok: true };
   }
   /** Changes of the limits, the quality and IE settings, the lists and the user accounts, newest first. */
