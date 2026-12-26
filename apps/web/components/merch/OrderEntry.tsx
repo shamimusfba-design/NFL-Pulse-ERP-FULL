@@ -6,6 +6,8 @@ import { buyerShortCode } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { addStyles, cellTotal, formTotal, formValue, fromFile, newPo, newStyle, poTotal, problems, setPerPo, StyleForm, styleUsed, toOrder } from '../../lib/order-entry';
 import { Field, LoadError, N, Num, Pick, post, SidePanel, Tabs, Text, useLists } from '../fabric/kit';
+import { useMayChange } from '../../lib/list-store';
+import BuyerPanel from '../settings/BuyerPanel';
 import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
@@ -19,6 +21,7 @@ type Base = { base: string; buyer: string; nextLot: string };
 const EMPTY = (): Draft => ({ type: 'NEW', buyerId: '', merchandiserId: '', base: '', lot: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || ''); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
 
+const NEW_BUYER = '+';
 export default function OrderEntry() { return <Shell title="Order Entry"><Page /></Shell>; }
 function Page() {
   const { data, ready, error, load } = useLists({ buyers: '/masters/buyers', people: '/merch/bulk/merchandisers', bases: '/orders/repeat-bases', next: '/orders/job-sequence' });
@@ -29,6 +32,7 @@ function Page() {
 /** One order: buyer, styles, POs and colour × size, typed or read from the buyer's file. What is typed stays in this browser until it is saved. */
 function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; name: string; code: string }[]; people: { users: { id: string; name: string }[]; canAssign: boolean; canEdit: boolean }; bases: Base[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
   const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobNo: string; styles: number; qty: number } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
+  const [addBuyer, setAddBuyer] = useState(false), mayAdd = useMayChange('BUYER');
   useEffect(() => { try { if (d.styles.some(styleUsed)) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT); } catch { /* a full browser store must not stop the entry */ } }, [d]);
   const set = (x: Partial<Draft>) => { setD((o) => ({ ...o, ...x })); setError(''); setDone(null); }, style = (i: number, x: Partial<StyleForm>) => set({ styles: d.styles.map((s, j) => (j === i ? { ...s, ...x } : s)) });
   const buyer = buyers.find((b) => b.id === d.buyerId), base = bases.find((b) => b.base === d.base.trim()), used = d.styles.filter(styleUsed), today = todayDhaka();
@@ -66,14 +70,14 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
   }
   if (!people.canEdit) return <Alert tone="info">Orders are entered by merchandising.</Alert>;
   const value = formValue(used), wrong = problems(d.styles), review = d.files.length > 0 && used.length > 0 && !edit;
-  return (
+  return (<>
     <form className="fl-page" onSubmit={save}>
       {done && <Alert tone="info" action={<Link className="nos-btn nos-btn-secondary nos-btn-sm" href={`/jobs/${encodeURIComponent(done.jobNo)}`}>Open job</Link>}>{done.jobNo} saved: {fmtNum(done.qty)} pcs in {done.styles} {done.styles === 1 ? 'style' : 'styles'}. CAD and IE have their work.</Alert>}
       <Card>
         <div className="oe-head">
           <Tabs value={d.type} onChange={(type) => set({ type })} items={[['NEW', 'New job'], ['REPEAT', 'Repeat']]} />
           {d.type === 'REPEAT' && <><Field label="Job repeated"><Text list="oe-bases" inputMode="numeric" value={d.base} onText={chooseBase} /></Field><datalist id="oe-bases">{bases.slice(0, 400).map((b) => <option key={b.base} value={b.base}>{b.buyer}</option>)}</datalist><Field label="Lot"><Text value={d.lot} maxLength={6} placeholder="2nd" onText={(lot) => set({ lot })} /></Field></>}
-          <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => set({ buyerId })} empty="Select" options={names} /></Field>
+          <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => (buyerId === NEW_BUYER ? setAddBuyer(true) : set({ buyerId }))} empty="Select" options={mayAdd ? [...names, [NEW_BUYER, '+ New buyer']] : names} /></Field>
           {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Give later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
           <div className="oe-job"><small>Job no.</small><b>{buyer && jobNo ? `${buyerShortCode(buyer.code || buyer.name)} ` : ''}{jobNo || '—'}</b>{d.type === 'NEW' && people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
@@ -101,8 +105,10 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
       <div><Button type="button" onClick={() => set({ styles: [...d.styles, newStyle()] })}>+ Style</Button></div></>}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="pk-save"><span><b>{fmtNum(formTotal(used))} pcs</b>{value ? ` · $${fmtNum(Math.round(value))}` : ''}{used.length > 0 && missing.length > 0 ? <em className="mj-bad"> · {missing.slice(0, 2).join(' · ')}{missing.length > 2 ? ` · ${missing.length - 2} more` : ''}</em> : past.length > 0 ? <em className="mj-warn"> · CCD already passed: {past.slice(0, 3).join(', ')}</em> : null}</span>{used.length > 0 && <Button type="button" variant="quiet" onClick={() => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={Boolean(busy) || missing.length > 0}>{busy === 'save' ? 'Saving…' : 'Save order'}</Button></div>
-      {seq && <Sequence last={next.lastJobNo || 0} onClose={() => setSeq(false)} onDone={() => { setSeq(false); reload(); }} />}
     </form>
+    {addBuyer && <BuyerPanel row={null} onClose={() => setAddBuyer(false)} onSaved={(_text, buyerId) => { setAddBuyer(false); set({ buyerId }); reload(); }} />}
+    {seq && <Sequence last={next.lastJobNo || 0} onClose={() => setSeq(false)} onDone={() => { setSeq(false); reload(); }} />}
+    </>
   );
 }
 function Sequence({ last, onClose, onDone }: { last: number; onClose: () => void; onDone: () => void }) {

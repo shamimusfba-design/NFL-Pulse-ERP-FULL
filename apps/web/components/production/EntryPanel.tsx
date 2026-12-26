@@ -3,7 +3,8 @@ import { DateInput } from '../ui/DateInput';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtNum } from '../../lib/format';
-import { Alert, Button, useUnsaved } from '../ui';
+import { SUPPLIERS_OF } from '../../lib/lists';
+import { Alert, Button, Choice, useUnsaved } from '../ui';
 import { PROCESS, Process, SHIP_MODE, StyleHit, todayDhaka } from './floor';
 import { StylePicker } from './StylePicker';
 
@@ -25,8 +26,6 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
   const { leave, clean, watch, ask } = useUnsaved(onClose);
   useEffect(() => { setColor(style?.colors.length === 1 ? style.colors[0].color : style && style === initial && start?.color ? start.color : ''); setSizes({}); setF((x) => ({ ...x, poNo: style?.pos?.length === 1 ? style.pos[0] : '' })); }, [style?.styleId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [parties, setParties] = useState<string[]>([]);
-  useEffect(() => { if (def.party) api(`/production/parties?process=${process}`).then((r) => Array.isArray(r) && setParties(r)).catch(() => {}); }, [def.party, process]);
 
   const [tables, setTables] = useState<{ code: string; floor: string }[]>([]);
   useEffect(() => { if (def.table) api('/production/cutting/tables').then((r) => Array.isArray(r) && setTables(r)).catch(() => {}); }, [def.table]);
@@ -105,7 +104,7 @@ export function EntryPanel({ process, lines, initial, start, party, onClose, onS
             {picked?.holders && <div className="fl-f fl-wide">{def.party} with these pieces
               {picked.holders.length ? <div className="fl-chips">{picked.holders.map((h) => <button type="button" key={h.party} aria-pressed={f.party === h.party} onClick={() => setF((x) => ({ ...x, party: h.party }))}>{h.party}<small>{fmtNum(h.qty)} pcs</small></button>)}</div> : <b>None</b>}
             </div>}
-            {def.party && !picked?.holders?.length && <label className="fl-f">{def.party}<input className="fl-input" value={f.party} onChange={set('party')} required={process !== 'SHIP'} list="fl-parties" /><datalist id="fl-parties">{parties.map((n) => <option key={n} value={n} />)}</datalist></label>}
+            {def.party && !picked?.holders?.length && <label className="fl-f">{def.party}<Choice list={SUPPLIERS_OF[process]} value={f.party} onText={(party) => setF((x) => ({ ...x, party }))} required={process !== 'SHIP'} /></label>}
             {def.challan && <label className="fl-f">{def.challan}<input className="fl-input" value={f.challanNo} onChange={set('challanNo')} required /></label>}
             {process === 'SHIP' && <>
               {!!style.pos?.length && <label className="fl-f">PO<select className="fl-input" value={f.poNo} onChange={set('poNo')}><option value="">By ship date</option>{style.pos.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>}

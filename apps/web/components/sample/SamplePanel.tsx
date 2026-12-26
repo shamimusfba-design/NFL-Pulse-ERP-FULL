@@ -3,13 +3,14 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { Alert, Button } from '../ui';
+import { useList } from '../../lib/list-store';
+import { Alert, Button, Choice } from '../ui';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Status, statusText, Text } from '../fabric/kit';
 import { todayDhaka, StyleHit } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import { Files } from './Files';
 import { BACK, KIND, LAB_DIP, newestSheet, SampleRow, STAGE, STATE, TNA, TRIMS } from './sample';
-import { MAKE_STAGES, PLACES, REASONS } from './schedule';
+import { MAKE_STAGES } from './schedule';
 import { stageFrom, Track } from '../../lib/sample-track';
 import { TrackFields } from './TrackFields';
 import './sample.css';
@@ -57,7 +58,8 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
   const orderKind = mode === 'again' ? 'SMS' : kind;
   const last = sheet || [...row.sheets].reverse()[0] || null, resend = row.state === 'RETURNED' ? sheet : null;
   const [track, setTrack] = useState<Track>(sheet?.track || {});
-  const [f, setF] = useState<Record<string, string>>({ date: today, qty: row.state === 'MAKING' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: act === 'progress' || room ? sheet?.makeNote || '' : '', stage: sheet?.makeStage || '', sewnQty: String(sheet?.sewnQty || ''), sewnOn: sheet?.sewnOn || '', place: sheet?.place || PLACES[0], delayReason: sheet?.delayReason || '', reason: '', labDip: last?.labDipStatus || 'NOT_STARTED', trims: last?.trimsStatus || 'NOT_STARTED', fob: last?.fob ? String(last.fob) : '', designer: row.designer || '', reference: '' });
+  const places = useList('SAMPLE_PLACE', [sheet?.place]);
+  const [f, setF] = useState<Record<string, string>>({ date: today, qty: row.state === 'MAKING' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: act === 'progress' || room ? sheet?.makeNote || '' : '', stage: sheet?.makeStage || '', sewnQty: String(sheet?.sewnQty || ''), sewnOn: sheet?.sewnOn || '', place: sheet?.place || 'Sample room', delayReason: sheet?.delayReason || '', reason: '', labDip: last?.labDipStatus || 'NOT_STARTED', trims: last?.trimsStatus || 'NOT_STARTED', fob: last?.fob ? String(last.fob) : '', designer: row.designer || '', reference: '' });
   const set = (k: string) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const [colors, setColors] = useState(last?.colors.length ? last.colors.map((c) => ({ color: c.color, qty: String(c.qty) })) : [{ color: '', qty: '' }]);
   const [fabric, setFabric] = useState<string[][]>(last?.fabric?.length ? last.fabric : [['', '', '', '']]);
@@ -121,7 +123,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
         {resend?.returnReason && <div className="fl-wide"><Alert tone="warn">{resend.returnReason}</Alert></div>}
         <Field label="Needed by"><Text type="date" required min={today} value={f.requiredDate} onText={set('requiredDate')} /></Field>
         <div className="sm-lines">
-          {colors.map((c, i) => <div className="r c" key={i}><Text aria-label="Colour" placeholder="Colour" value={c.color} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, color: v } : x)))} /><Num aria-label="Pcs" placeholder="Pcs" step="1" value={c.qty} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, qty: v } : x)))} /></div>)}
+          {colors.map((c, i) => <div className="r c" key={i}><Choice list="COLOUR" cell aria-label="Colour" placeholder="Colour" value={c.color} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, color: v } : x)))} /><Num aria-label="Pcs" placeholder="Pcs" step="1" value={c.qty} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, qty: v } : x)))} /></div>)}
           <span><Button type="button" size="sm" onClick={() => setColors([...colors, { color: '', qty: '' }])}>+ Colour</Button></span>
         </div>
         {needsFabric && <div className="sm-lines">
@@ -138,11 +140,10 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       {act === 'return' && <Field label="Reason" wide><Area autoFocus required value={f.note} maxLength={500} onText={set('note')} /></Field>}
       {act === 'progress' && sheet && <>
         <h3 className="sm-sec">{name} sample in the sample room</h3>
-        <Field label="Status"><Pick value={f.stage} onText={(v) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? String(sheet.qty) : x.sewnQty }))} options={MAKE_STAGES} /></Field><Field label="Place"><Pick value={f.place} onText={set('place')} options={PLACES} /></Field>
+        <Field label="Status"><Pick value={f.stage} onText={(v) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? String(sheet.qty) : x.sewnQty }))} options={MAKE_STAGES} /></Field><Field label="Place"><Pick value={f.place} onText={set('place')} options={places} /></Field>
         <Field label={`Sewn, of ${fmtNum(sheet.qty)} pcs`}><Num step="1" max={sheet.qty} value={f.sewnQty} onText={set('sewnQty')} /></Field><Field label="Sewn on"><Text type="date" max={today} value={f.sewnOn} onText={set('sewnOn')} /></Field>
-        <Field label="Delay reason"><Text list="sm-why" maxLength={80} value={f.delayReason} onText={set('delayReason')} /></Field><Field label="Note"><Text maxLength={300} value={f.note} onText={set('note')} /></Field>
+        <Field label="Delay reason"><Choice list="SAMPLE_DELAY" maxLength={80} value={f.delayReason} onText={set('delayReason')} /></Field><Field label="Note"><Text maxLength={300} value={f.note} onText={set('note')} /></Field>
         <TrackFields track={track} finish={null} today={today} onChange={(t) => { setTrack(t); setF((x) => ({ ...x, stage: stageFrom(t, x.stage) })); }} />
-        <datalist id="sm-why">{REASONS.map((x) => <option key={x} value={x} />)}</datalist>
       </>}
       {act === 'back' && <><h3 className="sm-sec">Take back: {BACK[row.back || '']}</h3><Field label="Reason" wide><Text autoFocus required value={f.reason} maxLength={300} onText={set('reason')} /></Field></>}
       {act === 'follow' && last && <>

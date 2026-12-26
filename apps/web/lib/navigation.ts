@@ -128,11 +128,17 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Factory Reports', href: '/modules/factory-reports' },
     ] },
     { id: 'nfl-live-data', name: 'NFL Live Data', href: '/modules/nfl-live-data' },
-    { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Masters', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
+    { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Lines', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
       { name: 'Users', href: '/modules/admin-access' },
-      { name: 'Masters', href: '/modules/masters' },
+      { name: 'Lines and floors', href: '/modules/masters' },
     ] },
-    { id: 'settings', name: 'Settings', href: '/settings' },
+    { id: 'settings', name: 'Settings', href: '/settings', pages: [
+      { name: 'My settings', href: '/settings' },
+      { name: 'Lists', href: '/settings?view=lists' },
+      { name: 'Formats and labels', href: '/settings?view=words' },
+      { name: 'Rules and limits', href: '/settings?view=limits' },
+      { name: 'Change history', href: '/settings?view=history' },
+    ] },
   ] },
 ];
 

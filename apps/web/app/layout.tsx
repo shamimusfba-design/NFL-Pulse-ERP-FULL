@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('nos-theme')||'light';document.documentElement.dataset.theme=t;}catch(e){}})();`
+            __html: `(function(){try{var t=localStorage.getItem('nos-theme')||'light';document.documentElement.dataset.theme=t;var c=localStorage.getItem('nos-colours');if(c){var s=document.createElement('style');s.id='nos-colours';s.textContent=c;document.head.appendChild(s);}}catch(e){}})();`
           }}
         />
       </head>

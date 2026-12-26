@@ -14,7 +14,8 @@ import { PageActions } from '../shell/PageTabs';
 import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { useList } from '../../lib/list-store';
+import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
 import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
@@ -28,7 +29,6 @@ const STATUS: StatusMap = { 'Plan pending': ['Plan pending', 'red'], 'Loading pe
 const DIP: StatusMap = { 'Not recorded': ['Not recorded', null], Submitted: ['Submitted', 'amber'], Approved: ['Approved', 'green'], Rejected: ['Rejected', 'red'] };
 const RESULT: StatusMap = { 'Not recorded': ['Not done', null], Pass: ['Pass', 'green'], Fail: ['Fail', 'red'], Retest: ['Retest', 'amber'], Hold: ['Hold', 'amber'], RFT: ['RFT', 'green'], NRFT: ['NRFT', 'red'] };
 const WO: StatusMap = { 'Awaiting approval': ['Waiting for approval', 'amber'], Approved: ['Approved', 'green'] };
-const HOLDS = ['Shade not ok', 'Crease mark', 'Shrinkage', 'GSM low', 'GSM high', 'Rib / S.J not ok', 'Uneven dyeing', 'Spot / stain', 'Handfeel', 'Brush / peach not ok', 'Wrong fabric', 'Hold', 'Other'];
 const ENTRY: { t: string; label: string; role: string }[] = ['dye', 'drcv', 'psend', 'prcv', 'offer', 'dlv', 'grcv', 'giss', 'gsub'].map((t) => ({ t, label: ENTRY_NAME[t], role: t.startsWith('g') ? 'Greige Store' : 'Dyeing Production' }));
 const lotName = (l: { b: string }) => l.b || 'No batch no.';
 const lineText = (r: DyeRow) => `${displayJobNo(r.job, r.buyer)} · ${r.colour}`;
@@ -163,7 +163,7 @@ function EntryPanel({ desk, rows, today, onClose, onDone }: P & { rows: DyeRow[]
           {split ? PARTS.map((p) => <Field key={p.id} label={`${p.name} (kg)`}><Num value={f[p.id]} onText={set(p.id)} /></Field>) : <Field label="Quantity (kg)"><Num required value={f.q} onText={set('q')} /></Field>}
           {['dye', 'drcv'].includes(f.t) && <Field label="Batch no."><Text value={f.b} onText={set('b')} /></Field>}
           {['psend', 'prcv'].includes(f.t) && <Field label="Process"><Pick value={f.k} onText={set('k')} options={PROCESSES.slice(1)} /></Field>}
-          {['gsub', 'psend'].includes(f.t) && <Field label="Factory"><Text required value={f.f} onText={set('f')} /></Field>}
+          {['gsub', 'psend'].includes(f.t) && <Field label="Factory"><Choice list={f.t === 'gsub' ? 'SUPPLIER_DYEING' : 'SUPPLIER_FABRIC_FINISH'} required value={f.f} onText={set('f')} /></Field>}
         </>}
       </>}
     </SidePanel>
@@ -181,7 +181,7 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
   const canPlan = open && desk.can('Dyeing Planner');
   const others = rows.filter((r) => r.id !== row.id && r.job === row.job && r.b === row.b && r.status === 'Plan pending');
   const [route, setRoute] = useState(row.route || ''); const [fac, setFac] = useState(row.factory === 'NFL' ? '' : row.factory); const [proc, setProc] = useState<string[]>([]); const [all, setAll] = useState(others.length > 0);
-  const [hold, setHold] = useState<string>(s.hold?.[row.id]?.rs || ''); const [note, setNote] = useState<string>(s.hold?.[row.id]?.n || '');
+  const [hold, setHold] = useState<string>(s.hold?.[row.id]?.rs || ''), problems = useList('DYE_PROBLEM', [s.hold?.[row.id]?.rs]); const [note, setNote] = useState<string>(s.hold?.[row.id]?.n || '');
   const [cond, setCond] = useState(''), [pick, setPick] = useState(''), stuck = row.lots.filter((l) => l.open && !l.ok), one = stuck.find((l) => (l.b || NO_BATCH) === pick) || (stuck.length === 1 ? stuck[0] : null);
   const canHold = desk.can('Dyeing Planner', 'Dyeing Production', 'Finishing QC', 'Testing Lab'), canRelease = desk.can('Merchandiser', 'Management') && stuck.length > 0;
   const planned = canPlan && route && (route !== row.route || (route === 'Subcontract' && fac !== row.factory) || row.status === 'Plan pending');
@@ -214,10 +214,10 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
       <Lots lots={row.lots} />
       {canPlan && <><h3 className="fb-h fl-wide">Dyeing plan</h3>
         <Field label="Where"><Pick value={route} empty="Select" onText={setRoute} options={['In-house', 'Subcontract']} /></Field>
-        {route === 'Subcontract' && <Field label="Factory"><Text value={fac} onText={setFac} /></Field>}
+        {route === 'Subcontract' && <Field label="Factory"><Choice list="SUPPLIER_DYEING" value={fac} onText={setFac} /></Field>}
         <div className="fl-f fl-wide">Process<div className="fl-chips">{PROCESSES.map(([k, label]) => <button type="button" key={k} aria-pressed={proc.includes(k)} onClick={() => setProc((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))}>{label}</button>)}</div></div>
         {others.length > 0 && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Also the {others.length} other unplanned colours of this job</label>}</>}
-      {canHold && <><Field label="Problem"><Pick value={hold} empty="None" onText={setHold} options={HOLDS} /></Field><Field label="Remarks"><Text value={note} onText={setNote} /></Field></>}
+      {canHold && <><Field label="Problem"><Pick value={hold} empty="None" onText={setHold} options={problems} /></Field><Field label="Remarks"><Text value={note} onText={setNote} /></Field></>}
       {canRelease && stuck.length > 1 && <Field label="Batch to release" wide><Pick value={pick} empty="Select" onText={setPick} options={stuck.map((l) => [l.b || NO_BATCH, `${lotName(l)} · ${kg(l.left)} kg`])} /></Field>}
       {canRelease && <Field label="Release without full QC, reason" wide><Text value={cond} onText={setCond} /></Field>}
       {ents.length > 0 && <><h3 className="fb-h fl-wide">Entries</h3>{ents.map((e, i) => <div className="fl-job fl-wide" key={i}><span>{fmtDate(e.d)} · {ENTRY.find((x) => x.t === e.t)?.label || e.t}{batchNo(e.b) ? ` · ${batchNo(e.b)}` : ''}{e.f ? ` · ${e.f}` : ''}</span><b>{kg(e.q)} kg</b></div>)}</>}

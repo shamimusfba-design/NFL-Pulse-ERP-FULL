@@ -5,7 +5,7 @@ import { QualityFilter, startFilter } from '../../lib/quality';
 import { arrivals, cutYarn, isOpen, KnitRow, Lot, Outside, Pipe, slotOf, sum, toIssue, YarnBy, yarnChoices, YarnCount, YarnData, YarnMove, YarnReport, yarnReport } from '../../lib/yarn';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
 import YarnBoard from '../yarnknit/YarnBoard';
 import { Tools, day, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text } from './kit';
@@ -22,6 +22,7 @@ const QC_OPTIONS = Object.keys(QC).map((k) => [k, QC[k][0]] as [string, string])
 const ENTRY: StatusMap = { SAVED: ['Saved', 'green'], CORRECTION: ['Correction', 'amber'], REVERSED: ['Reversed', null], COUNT: ['Counted', 'blue'] };
 const KIND: Record<YarnMove['kind'], string> = { RECEIPT: 'Receive', ISSUE: 'Issue', RETURN: 'Return', COUNT: 'Stock count' }, PATH: Record<string, string> = { RECEIPT: 'receipts', ISSUE: 'issues', RETURN: 'returns' };
 
+const IN_HOUSE = ['NFL Knitting'];
 type View = 'purchase' | 'store';
 type Row = Record<string, any>;
 type Open = { kind: 'req' | 'po' | 'receive' | 'issue' | 'import'; line?: KnitRow; count?: YarnCount } | { kind: 'reqView' | 'lot' | 'pipe' | 'move'; id: string };
@@ -176,7 +177,7 @@ function PoPanel({ counts, reqs, onClose, onDone }: P & { counts: Row[]; reqs: R
     <SidePanel title="Yarn purchase order" onClose={onClose} onSave={async () => { await post('/yarn/purchase-orders', { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), supplier: f.supplier, poNo: f.poNo, lines: cleanLines(lines) }); return onDone(`PO ${f.poNo} saved`); }}>
       <Field label="Requisition" wide><Pick value={f.requisitionId} onText={pick} empty="Without requisition" options={reqs.map((r) => [r.id, `${r.reqNo} · ${r.styleNo || r.buyerName || 'Stock'} · ${kg(r.totalKg)} kg`])} /></Field>
       <Field label="PO no."><Text required value={f.poNo} maxLength={40} onText={set('poNo')} /></Field>
-      <Field label="Supplier"><Text required value={f.supplier} maxLength={60} onText={set('supplier')} /></Field>
+      <Field label="Supplier"><Choice list="SUPPLIER_YARN" required value={f.supplier} maxLength={60} onText={set('supplier')} /></Field>
       <Field label="PI no."><Text value={f.piNo} onText={set('piNo')} /></Field>
       <Field label="ETA"><Text type="date" value={f.eta} onText={set('eta')} /></Field>
       <Field label="LC no."><Text value={f.lcNo} onText={set('lcNo')} /></Field>
@@ -246,7 +247,7 @@ function IssuePanel({ lots, lines, initial, onClose, onDone }: P & { lots: Lot[]
         {other && <div className="fl-wide" style={{ color: 'var(--nos-mid)', fontSize: 13, fontWeight: 600 }}>The program asks for {k!.countCode}, this lot is {l.countCode}</div>}
         <Field label="Job no."><Text required maxLength={60} value={f.jobCode} readOnly={!!k} onText={set('jobCode')} /></Field>
         <Field label="Colour"><Text value={f.colour} readOnly={!!k} onText={set('colour')} /></Field>
-        <Field label="Issued to"><Text required maxLength={60} value={f.party} onText={set('party')} /></Field>
+        <Field label="Issued to"><Choice list="SUPPLIER_KNITTING" used={IN_HOUSE} required maxLength={60} value={f.party} onText={set('party')} /></Field>
         <Field label="Program no."><Text required maxLength={40} value={f.programNo} onText={set('programNo')} /></Field>
         <Field label="Date"><Text type="date" required max={todayDhaka()} value={f.date} onText={set('date')} /></Field>
         <Field label="Issue (kg)"><Num required max={l.balanceKg} value={f.kg} onText={set('kg')} /></Field>

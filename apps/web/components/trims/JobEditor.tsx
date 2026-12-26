@@ -6,6 +6,7 @@ import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, jobFromFo
 import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
 import { GENERAL_ITEMS, LISTED_BUYERS, commonItems, nameKey, withBuyerList } from '../../lib/trims-common-items';
 import { storeBuyer } from '../../lib/trims-buyer';
+import { oneOfEach, useList } from '../../lib/list-store';
 import CommonItems from './CommonItems';
 import { SidePanel, type ViewProps } from './shared';
 
@@ -27,15 +28,16 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const settingItems = useList('TRIMS_ITEM'), settingSuppliers = useList('SUPPLIER_TRIMS');
   const lists = useMemo(() => {
     const items = data.jobs.flatMap((j) => j.items);
     return {
       buyer: uniq([...LISTED_BUYERS, ...data.jobs.map((j) => storeBuyer(j.buyer))]),
       merchandiser: uniq(data.jobs.map((j) => j.merchandiser)),
-      item: uniq(items.map((it) => it.baseName ?? it.itemName)),
-      supplier: uniq(items.map((it) => it.supplierName)),
+      item: oneOfEach([...settingItems, ...uniq(items.map((it) => it.baseName ?? it.itemName))]),
+      supplier: oneOfEach([...settingSuppliers, ...uniq(items.map((it) => it.supplierName))]),
     };
-  }, [data.jobs]);
+  }, [data.jobs, settingItems, settingSuppliers]);
 
   const set = (patch: Partial<JobForm>) => { setForm((f) => ({ ...f, ...patch })); setDirty(true); };
   const setLine = (i: number, patch: Partial<JobFormLine>) => set({ lines: form.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) });

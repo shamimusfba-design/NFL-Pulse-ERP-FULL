@@ -2,4 +2,4 @@
 import ServerGate from '../../../components/ServerGate';
 import MastersWorkspace from '../../../components/setup/MastersWorkspace';
 
-export default function Page() { return <ServerGate title="Masters"><MastersWorkspace /></ServerGate>; }
+export default function Page() { return <ServerGate title="Lines and floors"><MastersWorkspace /></ServerGate>; }
