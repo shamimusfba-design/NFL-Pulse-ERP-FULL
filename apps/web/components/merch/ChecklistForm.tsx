@@ -10,7 +10,7 @@ import { merchandiserLines } from '../../lib/trims-common-items';
 import { openWorkbook } from '../../lib/trims-workbook-parser';
 import { LinePicker, LoadError, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { focusFirst } from '../shell/keyboard';
-import { Alert, Button, SkeletonTable } from '../ui';
+import { Alert, Button, Choice, SkeletonTable } from '../ui';
 import { PageSheet } from '../ui/PageSheet';
 import '../packing/packing.css';
 import { headOf } from './checklist-head';
@@ -70,7 +70,7 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
         <thead><tr><th>SL</th><th>Item</th><th>Colour</th><th>Measurement</th><th>For garment colour</th><th>Garments</th><th>Per pc</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Supplier</th><th>Import item</th><th>Remarks</th>{can ? <th /> : <><th>Booking date</th><th>Received</th></>}</tr></thead>
         <tbody>{rows.map((l, i) => { const each = Number(l.perPc) > 0, off = !can, name = l.name || `line ${i + 1}`; return <tr key={l.key} className={l.name.trim() && lineProblem(l, g) ? 'is-bad' : undefined} title={l.name.trim() ? lineProblem(l, g) || undefined : undefined}>
           <td>{i + 1}</td>
-          <td className="bom-w"><Text aria-label="Item" maxLength={180} value={l.name} disabled={off} onText={(v) => set(l.key, { name: v })} /></td>
+          <td className="bom-w"><Choice cell list="TRIMS_ITEM" aria-label="Item" maxLength={180} value={l.name} disabled={off} onText={(v) => set(l.key, { name: v })} /></td>
           <td><Text aria-label={`Colour of ${name}`} maxLength={100} value={l.colour} disabled={off} onText={(colour) => set(l.key, { colour })} /></td>
           <td><Text aria-label={`Measurement of ${name}`} maxLength={100} value={l.size} disabled={off} onText={(size) => set(l.key, { size })} /></td>
           <td><Pick aria-label={`Garment colour for ${name}`} value={l.forColour} disabled={off} onText={(forColour) => forColour === EACH ? put(i, perColour(l, g), 1) : set(l.key, { forColour, ...(!l.colour || l.colour === l.forColour ? { colour: forColour } : {}) })} empty="All" options={[...(g.colours.length > 1 && !l.forColour ? [[EACH, 'One row per colour'] as [string, string]] : []), ...g.colours.map((c) => c.name), ...(l.forColour && !g.colours.some((c) => c.name === l.forColour) ? [l.forColour] : [])]} /></td>
@@ -79,7 +79,7 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
           <td className="bom-n"><Num aria-label={`Extra % of ${name}`} value={l.wastePct} disabled={off || !each} onText={(wastePct) => set(l.key, { wastePct })} /></td>
           <td className="bom-need">{each || off ? fmtNum(requiredOf(l, g)) : <Num aria-label={`Required quantity of ${name}`} value={l.typedQty} onText={(typedQty) => set(l.key, { typedQty })} />}</td>
           <td className="bom-u"><Pick aria-label={`Unit of ${name}`} value={l.unit} disabled={off} onText={(unit) => set(l.key, { unit })} options={[...new Set([...UNITS, l.unit])]} /></td>
-          <td className="bom-s"><Text aria-label={`Supplier of ${name}`} maxLength={180} value={l.supplier} disabled={off} onText={(supplier) => set(l.key, { supplier })} /></td>
+          <td className="bom-s"><Choice cell list="SUPPLIER_TRIMS" aria-label={`Supplier of ${name}`} maxLength={180} value={l.supplier} disabled={off} onText={(supplier) => set(l.key, { supplier })} /></td>
           <td><input type="checkbox" aria-label={`${name} is an import item`} checked={l.imported} disabled={off} onChange={(e) => set(l.key, { imported: e.target.checked })} /></td>
           <td><Text aria-label={`Remarks of ${name}`} maxLength={200} value={l.spec} disabled={off} onText={(spec) => set(l.key, { spec })} /></td>
           {can ? <td className="bom-acts">
