@@ -2,19 +2,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
+import { buyerName } from '../../lib/buyer';
 import { buyerShortCode } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { addStyles, cellTotal, formTotal, formValue, fromFile, newPo, newStyle, poTotal, problems, setPerPo, StyleForm, styleUsed, toOrder } from '../../lib/order-entry';
 import { Field, LoadError, N, Num, Pick, post, SidePanel, Tabs, Text, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
+import { orderMonths } from '../../lib/quota';
+import { OrderRoom, useSubBrands } from '../quota/QuotaCheck';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
 import OrderReview from './OrderReview';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
-type Draft = { type: 'NEW' | 'REPEAT'; buyerId: string; merchandiserId: string; base: string; lot: string; styles: StyleForm[]; files: Source[] };
+type Draft = { type: 'NEW' | 'REPEAT'; buyerId: string; merchandiserId: string; quotaLineId?: string; base: string; lot: string; styles: StyleForm[]; files: Source[] };
 type Base = { base: string; buyer: string; nextLot: string };
 const EMPTY = (): Draft => ({ type: 'NEW', buyerId: '', merchandiserId: '', base: '', lot: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || ''); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
@@ -33,7 +36,8 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
   const set = (x: Partial<Draft>) => { setD((o) => ({ ...o, ...x })); setError(''); setDone(null); }, style = (i: number, x: Partial<StyleForm>) => set({ styles: d.styles.map((s, j) => (j === i ? { ...s, ...x } : s)) });
   const buyer = buyers.find((b) => b.id === d.buyerId), base = bases.find((b) => b.base === d.base.trim()), used = d.styles.filter(styleUsed), today = todayDhaka();
   const names = useMemo(() => buyers.map((b) => [b.id, buyers.some((o) => o.id !== b.id && same(o.name, b.name)) ? `${b.name} (${b.code})` : b.name] as [string, string]), [buyers]);
-  const missing = [...(d.buyerId ? [] : ['Select the buyer']), ...(d.type === 'REPEAT' ? [!d.base.trim() && 'Enter the job that is repeated', d.base.trim() && !d.lot.trim() && 'Enter the lot'].filter(Boolean) as string[] : []), ...problems(d.styles)];
+  const brands = useSubBrands().filter((l) => buyer && l.buyers.includes(buyerName(buyer.name))), brand = brands.length === 1 ? brands[0] : brands.find((l) => l.id === d.quotaLineId);
+  const missing = [...(d.buyerId ? [] : ['Select the buyer']), ...(brands.length && !brand ? ['Select the sub-brand'] : []), ...(d.type === 'REPEAT' ? [!d.base.trim() && 'Enter the job that is repeated', d.base.trim() && !d.lot.trim() && 'Enter the lot'].filter(Boolean) as string[] : []), ...problems(d.styles)];
   const past = used.flatMap((s) => s.pos.filter((p) => p.ccd && p.ccd < today).map((p) => p.poNumber || s.styleNo));
   const jobNo = d.type === 'REPEAT' ? [d.base, d.lot].filter(Boolean).join(' ') : String(next.nextJobNo || '');
 
@@ -59,7 +63,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
     e.preventDefault(); if (busy || missing.length) return; setBusy('save'); setError('');
     try {
       const f = d.files, source = !f.length ? undefined : f.length === 1 ? f[0] : { fileName: f.map((x) => x.fileName).join(', ').slice(0, 300), parserFamily: f[0].parserFamily, parserVersion: f[0].parserVersion, warnings: f.flatMap((x) => x.warnings || []) };
-      const { order } = await post('/orders', { buyerId: d.buyerId, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), jobType: d.type, ...(d.type === 'REPEAT' ? { repeatBaseJobNo: d.base.trim(), repeatLotNo: d.lot.trim() } : {}), styles: toOrder(d.styles), ...(source ? { source } : {}) });
+      const { order } = await post('/orders', { buyerId: d.buyerId, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), ...(brand ? { quotaLineId: brand.id } : {}), jobType: d.type, ...(d.type === 'REPEAT' ? { repeatBaseJobNo: d.base.trim(), repeatLotNo: d.lot.trim() } : {}), styles: toOrder(d.styles), ...(source ? { source } : {}) });
       if (!order?.jobNo) throw new Error('The ERP server is not connected');
       setDone({ jobNo: order.jobNo, styles: used.length, qty: formTotal(used) }); setD({ ...EMPTY(), buyerId: d.buyerId, merchandiserId: d.merchandiserId }); setNotes([]); setEdit(false); reload(); window.scrollTo({ top: 0 });
     } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(''); }
@@ -74,12 +78,14 @@ function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; n
           <Tabs value={d.type} onChange={(type) => set({ type })} items={[['NEW', 'New job'], ['REPEAT', 'Repeat']]} />
           {d.type === 'REPEAT' && <><Field label="Job repeated"><Text list="oe-bases" inputMode="numeric" value={d.base} onText={chooseBase} /></Field><datalist id="oe-bases">{bases.slice(0, 400).map((b) => <option key={b.base} value={b.base}>{b.buyer}</option>)}</datalist><Field label="Lot"><Text value={d.lot} maxLength={6} placeholder="2nd" onText={(lot) => set({ lot })} /></Field></>}
           <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => set({ buyerId })} empty="Select" options={names} /></Field>
+          {brands.length > 1 && <Field label="Sub-brand"><Pick value={brand?.id || ''} onText={(quotaLineId) => set({ quotaLineId })} empty="Select" options={brands.map((l) => [l.id, l.name])} /></Field>}
           {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Give later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
           <div className="oe-job"><small>Job no.</small><b>{buyer && jobNo ? `${buyerShortCode(buyer.code || buyer.name)} ` : ''}{jobNo || '—'}</b>{d.type === 'NEW' && people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
           <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; if (l.length) read(l); }} />
           <Button type="button" disabled={Boolean(busy)} onClick={() => file.current?.click()}>{busy === 'file' ? 'Reading…' : 'Read PO file'}</Button>
         </div>
+        {brand && <OrderRoom line={brand} months={orderMonths(used.flatMap((s) => s.pos.map((p) => ({ ccd: p.ccd, qty: p.qty }))))} />}
         {d.type === 'REPEAT' && base && buyer && !same(base.buyer, buyer.name) && <p className="mj-bad">Job {base.base} is of {base.buyer}</p>}
       </Card>
       {notes.length > 0 && <Alert tone="warn" action={<Button type="button" size="sm" onClick={() => setNotes([])}>OK</Button>}>{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}{notes.length > 5 && <div>{notes.length - 5} more</div>}</Alert>}

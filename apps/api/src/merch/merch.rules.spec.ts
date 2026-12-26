@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistNeed, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
+import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistNeed, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -64,7 +64,6 @@ test('lab dip summary, lots, quota, sheet no, roles', () => {
   assert.equal(labDipSummary([{ status: 'APPROVED' }]), 'ALL_APPROVED');
   assert.equal(ordinal(2), '2nd'); assert.equal(ordinal(11), '11th'); assert.equal(ordinal(22), '22nd');
   assert.equal(nextLotNo(['ONL 48216', 'ONL 48216 2nd', 'ONL 49000'], '48216'), '3rd');
-  assert.equal(quotaCheck(9, 10, 2).over, true);
   assert.equal(sampleSheetNo(7, new Date('2026-10-28T00:00:00Z')), 'SMP-2610-0007');
   assert.equal(canAct(['ADMIN'], ['CAD']), true); assert.equal(canAct(['IE'], ['CAD']), false);
 });

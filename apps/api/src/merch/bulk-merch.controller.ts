@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Logger, Param, Patch, Post,
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
+import { checkJob, loadQuota, passQuota } from '../quota/quota.data';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
@@ -45,6 +46,8 @@ const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 /** The merchandiser's FOB, else the price that came with the order entry or the import. */
 const fobOf = (s: { fob: unknown; sourceMetadata: unknown }) => { const m = (s.sourceMetadata || {}) as any; return s.fob != null ? num(s.fob) : num(m.pricePerItem) || num(m.fobPrice) || null; };
 const num = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; };
+
+class QuotaReasonDto { @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; }
 
 @Controller('merch/bulk')
 @UseGuards(JwtAuthGuard)
@@ -224,14 +227,16 @@ export class BulkMerchController {
   }
 
   @Post('jobs/:styleId/fabric-sheet/approve')
-  async approveFabric(@Param('styleId') id: string, @Req() req: any) {
+  async approveFabric(@Param('styleId') id: string, @Req() req: any, @Body() dto?: QuotaReasonDto) {
     const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Fabric order sheet approval');
+    const check = checkJob(await loadQuota(this.prisma), id);
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).FABRIC_SHEET !== 'SENT') throw new BadRequestException('No fabric order sheet is waiting for approval');
       if (!stepDataOf(s.merchSteps, 'FABRIC_SHEET').signedCopy) throw new BadRequestException('Record the signed physical fabric order sheet first (Planning approvals → Signed copy received)');
       if (stepDataOf(s.merchSteps, 'FABRIC_SHEET').reuseHold?.open) throw new BadRequestException('Reuse fabric check is on hold — record "Use stock" or "Not suitable" in Planning approvals first');
-      return changeStep(tx, a, s, 'FABRIC_SHEET', 'DONE');
+      // The first yes of Planning to an order: its sub-brand must have room, or there is a reason.
+      return changeStep(tx, a, s, 'FABRIC_SHEET', 'DONE', { quota: passQuota(check, dto?.quotaReason, a) });
     });
   }
 

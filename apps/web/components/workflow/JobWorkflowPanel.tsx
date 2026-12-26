@@ -1,6 +1,7 @@
 'use client';
 import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useState } from 'react';
+import { QuotaCheck } from '../quota/QuotaCheck';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -142,6 +143,7 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
   const x = d.stepData[doc] || {};
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
+  const [why, setWhy] = useState(''), [room, setRoom] = useState(false); // the quota of the sub-brand is looked at with the fabric order sheet, Planning's first yes
   const [rows, setRows] = useState<Record<string, { s: string; e: string; d?: number }>>(x.rows || {});
   useEffect(() => setRows(x.rows || {}), [x.rows]);
   const isTna = doc === 'TNA', path = isTna ? 'tna' : 'fabric-sheet';
@@ -159,12 +161,13 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
           {!ONE_DATE.includes(k) && <DateInput className="fl-input" aria-label={`${TNA_LABEL[k]} finish`} value={r.e} onChange={(e) => setRows({ ...rows, [k]: { ...r, e: e.target.value } })} />}
         </div>
       ))}
+      {!isTna && <QuotaCheck of="job" id={d.style.id} reason={why} onReason={setWhy} onState={setRoom} />}
       <div className="wf-actions">
         {isTna && !x.rows && <Button variant="primary" disabled={busy} onClick={() => send('T&A dates made', `${bulk}/tna/generate`)}>Make dates</Button>}
         {isTna && x.rows && dirty && <Button data-enter="save" variant="primary" disabled={busy || empty} onClick={() => send('T&A dates saved', `${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT')}>Save dates</Button>}
         {making && x.rows && !dirty && <Button variant="primary" disabled={busy || !sheetSent || (extra && !rows.aop)} onClick={() => send('T&A sent to Planning', `${bulk}/tna/send`)}>Send to Planning</Button>}
         {!making && (!isTna || x.rows) && !dirty && !x.signedCopy && <Button variant="primary" disabled={busy} onClick={() => send('Signed copy recorded', `${desk}/signed-copy`, { doc }, 'PUT')}>Signed copy received</Button>}
-        {!making && x.signedCopy && !dirty && <Button variant="primary" disabled={busy} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`)}>Approve</Button>}
+        {!making && x.signedCopy && !dirty && <Button variant="primary" disabled={busy || (!isTna && !room)} onClick={() => send(`${STEP_LABEL[doc]} approved`, `${bulk}/${path}/approve`, isTna ? undefined : { quotaReason: why || undefined })}>Approve</Button>}
         {!making && !returning && <Button disabled={busy} onClick={() => setReturning(true)}>Return</Button>}
       </div>
       {making && x.rows && !sheetSent && <div className="wf-meta">The fabric order sheet goes first</div>}

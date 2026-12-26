@@ -91,6 +91,7 @@ export class CreateOrderDto {
   @IsOptional() @IsIn(['NEW', 'REPEAT']) jobType?: 'NEW' | 'REPEAT';
   @IsOptional() @IsString() repeatBaseJobNo?: string;
   @IsOptional() @IsString() repeatLotNo?: string;
+  @IsOptional() @IsString() quotaLineId?: string;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StyleDto) styles!: StyleDto[];
   @IsOptional() @ValidateNested() @Type(() => SourceDto) source?: SourceDto;
 }

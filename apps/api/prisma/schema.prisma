@@ -1288,6 +1288,7 @@ model SampleOrderSheet {
   delayReason     String?
   makeNote        String?
   track           Json? // day of every step, as on SampleScheduleLine
+  quotaNote       Json? // approved over the sub-brand's quota: the figures, who and why
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
@@ -1352,13 +1353,54 @@ model SampleOrderColor {
   @@index([sheetId])
 }
 
-model SampleQuota {
-  id       String @id @default(cuid())
-  month    String
-  line     String
-  odQuota  Int    @default(0)
-  smsQuota Int    @default(0)
-  @@unique([month, line])
+/// One sub-brand with its team: the only record of "who may take how much". Pieces, Offer/Development and Others are per month, SMS per collection. Null = no limit set, 0 = none allowed.
+model QuotaLine {
+  id            String       @id @default(cuid())
+  team          String       @default("")
+  leader        String       @default("")
+  name          String       @unique
+  buyers        String[]
+  monthQty      Int?
+  devQuota      Int?
+  smsQuota      Int?
+  otherQuota    Int?
+  position      Int          @default(0)
+  active        Boolean      @default(true)
+  updatedByName String?
+  updatedAt     DateTime     @updatedAt
+  aliases       QuotaAlias[]
+  months        QuotaMonth[]
+}
+
+/// Picked by hand: "job:50011", "ONLY|merchandiser" or "ONLY=heading" belongs to this sub-brand.
+model QuotaAlias {
+  key           String    @id
+  lineId        String
+  line          QuotaLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  updatedByName String?
+  updatedAt     DateTime  @updatedAt
+  @@index([lineId])
+}
+
+/// Planning's month figures by its own row name. A typed projection carries the line.
+model QuotaMonth {
+  id            String     @id @default(cuid())
+  month         String
+  name          String
+  lineId        String?
+  line          QuotaLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  projected     Int?
+  confirmed     Int?
+  updatedByName String?
+  updatedAt     DateTime   @updatedAt
+  @@unique([month, name])
+  @@index([lineId])
+}
+
+/// Sales target of the factory in a month.
+model QuotaTarget {
+  month  String @id
+  target Int
 }
 
 model YarnRequisition {

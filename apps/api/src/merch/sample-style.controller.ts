@@ -23,7 +23,7 @@ const MAKERS = ['SAMPLE', ...MERCH_ROLES], FILERS = [...MAKERS, 'TECHNICAL', 'CA
 
 class StyleDto {
   @IsString() buyerId!: string;
-  @IsOptional() @IsString() @MaxLength(60) subBrand?: string;
+  @IsOptional() @IsString() @MaxLength(120) subBrand?: string;
   @IsString() @MaxLength(60) styleNo!: string;
   @IsOptional() @IsString() @MaxLength(120) styleName?: string;
   @IsOptional() @IsString() @MaxLength(40) season?: string;
@@ -141,7 +141,7 @@ export class SampleStyleController {
     const a = actorOf(req), d = await loadDev(this.prisma, id); this.mine(a, d);
     const sheet: SheetDto = { buyerName: d.buyer.name, subBrand: d.subBrand || undefined, styleNo: d.styleNo, styleName: d.styleName || undefined, sampleTypes: [dto.kind], requiredDate: dto.requiredDate, fabric: dto.fabric, instructions: dto.instructions, colors: dto.colors, overQuota: true };
     // Over the month's quota is not refused here: Sample Planning sees it on the order and decides.
-    const quota = await checkSheet(this.prisma, sheet);
+    const quota = await checkSheet(this.prisma, sheet, a.name);
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "SampleStyle" WHERE id = ${id} FOR UPDATE`;
       const now = await loadDev(tx, id), blocked = orderBlocked({ ...now, ppDone: ppStep(now) === 'DONE' }, dto.kind);

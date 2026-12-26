@@ -467,3 +467,14 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
     - Print send and embroidery send: Cutting hands over, or Printing / Embroidery sends to an outside house; each corrects only what it entered itself.
     - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
   - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.
+
+## Quota of the sub-brands (person, 2026-12-26)
+- Every team has sub-brands, and every sub-brand its own quotas: bulk pieces a month, and samples in three groups: Offer / Development (with Proto) a month, SMS a collection, Others (PP, Fit, Photo, BPS, Test ...) a month. An empty quota means no limit, 0 means none allowed.
+- **Before the yes the quota is looked at.** Planning approves the fabric order sheet of a bulk job, and Sample Planning the T&A of a sample, only with a sub-brand and with its quota in view. Over the quota the approval needs a written reason, which stays with the approval (assumed: a reason, not a hard stop).
+- Page **Quota** (Central Planning; samples also in the Sample Room): quota, ordered, projected and left per sub-brand and month, all months side by side, the orders and samples behind each figure, and the sub-brands themselves. Planning, Sample Planning and the administrator can change it.
+- An order counts in the month of the buyer's closing date, a sample in the month of its order. An order counts as soon as it is entered; an approval compares with what is accepted already.
+- The bulk quota of a month follows the sales target of that month, as in Planning's Order Summary (quota x target / sum of quotas). Without a target the quota stands as it is.
+- Projection is the promised quantity without a PO. It comes from the Order Summary, and Planning can type over it.
+- The sub-brand of an order: a choice made for the job, then the heading or name in the reports, then the sub-brand the merchandiser's other jobs of that buyer have. What stays open is listed under Sub-brands; one choice for a merchandiser places all their work. A new order asks for the sub-brand.
+- **Factory Reports** takes two more files: the buyer wise quota and the Order Summary. The same file is taken once, so later changes on the page stay. Figures and names are data and never stand in the code.
+- Table for teams and sub-brands: `QuotaLine`; choices: `QuotaAlias`; projection: `QuotaMonth`; sales target: `QuotaTarget`. Code: `apps/api/src/quota`.
