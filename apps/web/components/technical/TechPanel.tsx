@@ -16,7 +16,7 @@ import './technical.css';
 
 type Check = { result: '' | 'OK' | 'PROBLEM'; note?: string; on?: string };
 export type TechJob = {
-  styleId: string; updatedAt?: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; sizes: string[]; colours: string[]; departments: string[]; files: JobFile[]; imageUrl: string | null; steps: Record<string, string>;
+  styleId: string; updatedAt?: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; sizes: string[]; colours: string[]; departments: string[]; files: JobFile[]; imageUrl: string | null; backImageUrl?: string | null; steps: Record<string, string>;
   size: { route: Route; checks: Record<string, Check>; log: Found[]; measure: { point: string; tol: number; spec: Record<string, number>; got: Record<string, number> }[]; accepted?: string; note?: string }; /** the measurement chart of the buyer's PO sheet */ sheetMeasures?: SheetMeasures[]; sizeBy: string | null; sizeOn: string | null;
   call: { date: string; time?: string; note?: string } | null; meeting: { date: string | null; time: string; note: string; people: string[]; by: string | null } | null; points: Point[];
   can: { size: boolean; call: boolean; meet: boolean; points: boolean; file: boolean; roles: string[]; backSize: boolean; backMeet: boolean };
@@ -55,7 +55,7 @@ export function TechPanel({ styleId, onClose, onSaved }: { styleId: string; onCl
       extra={<>{(j.can.backMeet || j.can.backSize) && <Button type="button" onClick={() => setBack('')}>Take back</Button>}<Button type="button" onClick={() => window.open(`/print/pp-meeting/${styleId}`, '_blank')}>Print</Button></>}>
       <div className="fl-wide mj-wide tc-form">
         <LoadError error={error} retry={() => load(true)} />
-        <div className="tc-head">{j.imageUrl && <img src={j.imageUrl} alt={j.styleNo} />}<Facts rows={[['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Print / emb', j.printEmb], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.join(', ')]]} /></div>
+        <div className="tc-head">{j.imageUrl && <img src={j.imageUrl} alt={j.styleNo} />}{j.backImageUrl && <img src={j.backImageUrl} alt={`${j.styleNo}, back`} />}<Facts rows={[['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Print / emb', j.printEmb], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.join(', ')]]} /></div>
         <Files files={j.files} owner={{ styleId }} kinds={PAPERS} readOnly={!j.can.file} onChange={() => load(true)} />
         <Section title={direct ? 'Report correction' : 'Size set'}>
           {j.sizeOn && <p className="tc-done"><Badge tone="done">Finished</Badge> {fmtDate(j.sizeOn)} {j.sizeBy}</p>}

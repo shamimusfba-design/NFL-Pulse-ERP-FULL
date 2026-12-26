@@ -9,7 +9,9 @@ import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTota
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, Tabs, Text } from '../fabric/kit';
 import { Badge, Button } from '../ui';
 import { CostSheetForm, useCostSheet } from './CostSheet';
+import { Pictures as PictureSet, storePictures } from '../../lib/pictures';
 import { withSheet } from '../../lib/po-sheet';
+import Pictures from './Pictures';
 import { PoTable, SizeTable } from './OrderParts';
 import { PoSheetView, sheetViews } from './PoSheet';
 import type { SheetStyle } from '../../lib/po-review';
@@ -17,6 +19,8 @@ import './merch.css';
 
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['Submitted', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], ALL_APPROVED: ['Approved', 'green'] };
 export const PACKING: StatusMap = { NOT_STARTED: ['Not started', null], PREPARED: ['Prepared', 'amber'], SENT_TO_BUYER: ['Sent to buyer', 'green'] };
+/** Empty for a job that came from the factory's reports without a picture. */
+export const PICTURE: StatusMap = { FRONT_DUE: ['Front due', 'amber'], BACK_DUE: ['Back due', 'amber'], ADDED: ['Added', 'green'] };
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
 type Tab = 'job' | 'po' | 'sheet' | 'colour' | 'labdip' | 'trims' | 'cost';
 type Trim = { id?: string; name: string; spec: string; unit: string; perPc: string; wastePct: string; requiredQty?: number; orderStatus?: string; receivedQty?: number };
@@ -43,16 +47,19 @@ type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: (
 function Job({ d, can, saved, onClose, onWorkflow, title, tabs, onPos }: P & { onPos: () => void }) {
   const s = d.style, po = s.purchaseOrders || [];
   const [f, setF] = useState({ fob: String(s.fob ?? s.sourceMetadata?.fobPrice ?? s.sourceMetadata?.pricePerItem ?? ''), printEmbType: s.printEmbType || 'None', packingListStatus: s.packingListStatus || 'NOT_STARTED', qty: String(s.quantity), reason: '' });
+  const first: PictureSet = { front: s.imageUrl || undefined, back: s.backImageUrl || undefined, backPrint: !!s.backPrint }, [pics, setPics] = useState(first);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), revised = N(f.qty) !== s.quantity;
   const save = async () => {
     if (revised) await post(`/orders/styles/${s.id}/quantity`, { newQuantity: N(f.qty), reason: f.reason }, 'PATCH');
     await post(`/merch/bulk/jobs/${s.id}/fields`, { ...(f.fob ? { fob: N(f.fob) } : {}), printEmbType: f.printEmbType, packingListStatus: f.packingListStatus }, 'PATCH');
+    if (pics.front !== first.front || pics.back !== first.back || !!pics.backPrint !== first.backPrint) { const p = await storePictures(pics); setPics(p); await post(`/orders/styles/${s.id}/pictures`, { front: p.front || null, back: p.back || null, backPrint: !!p.backPrint }, 'PATCH'); }
     await saved('Job saved');
   };
   return (
     <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<><Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
       {tabs}
       <Facts rows={[['Buyer', s.order.buyer?.name], ['Item', s.planningItemDesc || s.itemDescription], ['Stage', d.stage], ['Line', d.line ? `${d.line.name}, ${fmtDate(d.line.start)}` : ''], ['CCD', po.map((p: any) => fmtDate(p.ccd || p.shipmentDate)).filter(Boolean)[0]], ['Order value', N(f.fob) ? `$${fmtNum(Math.round(N(f.fob) * N(f.qty)))}` : ''], ['Cost sheet FOB', d.costSheet?.fob ? `$${Number(d.costSheet.fob).toFixed(2)}` : '']]} />
+      <div className="fl-wide"><Pictures value={pics} onChange={setPics} disabled={!can} /></div>
       {/* With POs the quantity is their sum, so it is changed there. */}
       {po.length ? <Field label="Order qty, pcs"><span className="mj-qty"><b>{fmtNum(s.quantity)}</b>{can && <Button type="button" size="sm" onClick={onPos}>Change POs</Button>}</span></Field> : <Field label="Order qty, pcs"><Num required min={1} step={1} value={f.qty} disabled={!can} onText={set('qty')} /></Field>}
       <Field label="FOB, $ per pc"><Num value={f.fob} disabled={!can} onText={set('fob')} /></Field>

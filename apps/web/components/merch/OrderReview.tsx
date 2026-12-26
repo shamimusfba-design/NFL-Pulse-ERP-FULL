@@ -3,16 +3,18 @@ import React, { useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { cellTotal, poPrice, poTotal, rowTotal, StyleForm, styleUsed } from '../../lib/order-entry';
 import { notInFile, sheetStyles, summary } from '../../lib/po-review';
+import type { Pictures as Value } from '../../lib/pictures';
 import { N, Tabs } from '../fabric/kit';
 import { PageSheet } from '../ui/PageSheet';
 import { Badge, Button } from '../ui';
+import Pictures from './Pictures';
 import { Sheet, SheetTable, SheetView, sheetViews } from './PoSheet';
 
 type View = 'pos' | 'sizes' | SheetView;
 const range = (a: string, b: string) => (a === b ? fmtDate(a) : `${fmtDate(a)} to ${fmtDate(b)}`);
 
 /** The order as the buyer's file gives it, to be looked over before it is saved: the figures in one line, then one table for one subject. */
-export default function OrderReview({ styles, files, wrong, onEdit }: { styles: StyleForm[]; files: string[]; /** what is still missing or does not add up */ wrong: string[]; onEdit: () => void }) {
+export default function OrderReview({ styles, files, wrong, onEdit, onPictures }: { styles: StyleForm[]; files: string[]; /** what is still missing or does not add up */ wrong: string[]; onEdit: () => void; onPictures: (styleKey: string, v: Value) => void }) {
   const [view, setView] = useState<View>('pos'), used = styles.filter(styleUsed), sheets = sheetStyles(used), s = summary(used), none = notInFile(used);
   const tabs: [View, string, number?][] = [['pos', 'POs', s.pos], ['sizes', 'Colour and size', s.colours], ...sheetViews(sheets)], now = tabs.some(([v]) => v === view) ? view : 'pos';
   const figures: [string, React.ReactNode][] = [s.styles === 1 ? ['Style', used[0].styleNo] : ['Styles', fmtNum(s.styles)], ['Item', s.styles === 1 ? used[0].item : ''], ['POs', fmtNum(s.pos)], ['Pcs', fmtNum(s.qty)], ['Value', s.value ? `$${fmtNum(Math.round(s.value))}` : ''], ['CCD', s.first ? range(s.first, s.last) : '']];
@@ -20,6 +22,7 @@ export default function OrderReview({ styles, files, wrong, onEdit }: { styles: 
     <section className="oe-review" aria-label="Order from the file">
       <div className="oe-sum">{figures.filter(([, v]) => v).map(([k, v]) => <span key={k}><small>{k}</small><b>{v}</b></span>)}<Badge tone={wrong.length ? 'balance' : 'done'}>{wrong.length ? `${wrong.length} to correct` : 'Quantities agree'}</Badge></div>
       <p className="oe-none">{none.length > 0 && <><b>Not in the file</b> {none.join(' · ')}</>}<span className="oe-files" title={files.join(', ')}>{files.join(' · ')}</span></p>
+      <div className="oe-pics">{used.map((x) => <Pictures key={x.key} title={used.length > 1 ? x.styleNo : undefined} value={x.pictures || {}} onChange={(v) => onPictures(x.key, v)} />)}</div>
       <div className="oe-tabs"><Tabs value={now} onChange={setView} items={tabs} /><Button type="button" size="sm" onClick={onEdit}>Edit</Button></div>
       {now === 'pos' ? <Pos styles={used} /> : now === 'sizes' ? <Sizes styles={used} /> : <SheetTable view={now} styles={sheets} />}
     </section>
