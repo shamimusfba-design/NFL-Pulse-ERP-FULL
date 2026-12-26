@@ -12,7 +12,7 @@ import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
-import OrderReview, { JobNote } from './OrderReview';
+import OrderReview, { JobNote, PrintTicks } from './OrderReview';
 import Pictures from './Pictures';
 import '../packing/packing.css';
 
@@ -135,6 +135,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
           <Field label={cur && cur !== 'USD' ? `FOB, $ per pc (file: ${s.more?.metadata?.pricePerItem ?? s.more?.metadata?.price ?? ''} ${cur})` : 'FOB, $ per pc'}><Num value={s.fob} onText={(fob) => style(s.key, { fob })} /></Field>
           {d.styles.length > 1 && <Button type="button" size="sm" variant="quiet" aria-label={`Remove style ${s.styleNo || i + 1}`} onClick={() => set({ styles: d.styles.filter((x) => x.key !== s.key) })}>✕ Style</Button>}
         </div>
+        <PrintTicks style={s} onStyle={style} />
         {p && <JobNote plan={p} known={known[s.key]} />}
         {(!mates || mates[0].key === s.key) && <Pictures value={jobPictures(mates || [s])} styles={mates} onChange={(pictures) => style(s.key, { pictures })} />}
         <div className="oe-two">

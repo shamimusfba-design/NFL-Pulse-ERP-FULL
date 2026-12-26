@@ -62,7 +62,7 @@
 @media(max-width:1100px){.oe-cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.oe-style:has(.oe-jobno){grid-template-columns:1fr 1fr}.oe-tabs{flex-wrap:wrap}}
 .oe-plain{overflow-x:auto;max-width:100%;border:1px solid var(--nos-line);border-radius:var(--r-sm)} .oe-plain tr:last-child td{border-bottom:0} .oe-plain tfoot td{border-top:1px solid var(--nos-line)}
-.oe-item1{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start} .oe-ones{display:grid;gap:10px;flex:1 1 240px;min-width:0} .oe-one+.oe-one{padding-top:10px;border-top:1px solid var(--nos-line)}
+.oe-item1{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start} .oe-has{display:flex;flex-wrap:wrap;gap:4px 16px} .oe-has label{display:inline-flex;align-items:center;gap:8px;min-height:28px;cursor:pointer} .oe-ones{display:grid;gap:10px;flex:1 1 240px;min-width:0} .oe-one+.oe-one{padding-top:10px;border-top:1px solid var(--nos-line)}
 .oe-facts{display:grid;gap:4px;margin:0} .oe-facts>div{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:8px;font-size:var(--fs-sm)} .oe-facts dt{color:var(--nos-ink-2)} .oe-facts dd{margin:0;color:var(--nos-ink);overflow-wrap:anywhere}
 /* POs of one shipment date, added together for Cutting */
 .sc{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:14px;align-items:start} .sc>*{min-width:0} .sc-cut{display:grid;gap:10px} .sc-cut .oe-tabs .fb-h{margin:0} .sc input[type=checkbox]{width:18px;height:18px;vertical-align:middle} .sc .sc-day td{background:var(--nos-inset)}

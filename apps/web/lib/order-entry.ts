@@ -89,6 +89,9 @@ export function setPerPo(s: StyleForm, perPo: boolean): StyleForm {
   const m = new Map<string, SizeRow>(); for (const r of s.pos.flatMap((p) => toRows(p.cells))) { const k = `${low(r.color)}|${r.size}`, x = m.get(k); if (x) x.qty += r.qty; else m.set(k, { ...r }); }
   return { ...s, perPo, cells: m.size ? toCells([...m.values()]) : s.cells };
 }
+/** What Order Entry says of print and embroidery: there or not. Nothing ticked by anyone stays empty. */
+export const hasPrint = (v: string | undefined, k: 'Print' | 'Embroidery') => (v || '').split(' + ').includes(k);
+export const withPrint = (v: string | undefined, k: 'Print' | 'Embroidery', on: boolean) => (['Print', 'Embroidery'] as const).filter((x) => (x === k ? on : hasPrint(v, x))).join(' + ') || 'None';
 export const styleUsed = (s: StyleForm) => Boolean(s.styleNo.trim() || s.item.trim() || s.pictures?.front || s.pictures?.back || s.fob || cellTotal(s.cells) || s.pos.some(poUsed));
 const own = (s: StyleForm) => { const pos = s.pos.filter(poUsed); return { pos, split: s.perPo && pos.length > 1 }; };
 export function problems(styles: StyleForm[]): string[] {

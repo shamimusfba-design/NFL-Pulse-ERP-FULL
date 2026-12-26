@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Known, Plan } from '../../lib/job-plan';
-import { cellTotal, poPrice, poTotal, rowTotal, setPerPo, StyleForm, toRows } from '../../lib/order-entry';
+import { cellTotal, hasPrint, poPrice, poTotal, rowTotal, setPerPo, StyleForm, toRows, withPrint } from '../../lib/order-entry';
 import { jobHead, colourTotals, notInFile, placeRows, sheetStyles } from '../../lib/po-review';
 import { N, Pick, Tabs } from '../fabric/kit';
 import { PageSheet } from '../ui/PageSheet';
@@ -46,6 +46,10 @@ const Part = ({ title, children }: { title: string; children: React.ReactNode })
 
 const cutStyles = (jobs: Job[], buyers: [string, string][]): CutStyle[] => jobs.flatMap((j) => { const pic = jobPictures(j.styles); return j.styles.map((s) => ({ key: s.key, jobNo: j.jobNo, buyer: buyers.find(([id]) => id === s.buyerId)?.[1] || '', styleNo: s.styleNo, item: s.item, picture: pic.front, ...(pic.set ? { set: unitOf(j.styles) === 'sets', bottom: pic.bottom } : {}), print: s.print, aop: isAop(s.more?.metadata?.sheet, s.item), rows: toRows(s.cells), pos: s.pos.map((p) => ({ key: p.key, poNumber: p.poNumber, qty: N(p.qty), ccd: p.ccd, rows: s.perPo ? toRows(p.cells) : [], deliveries: p.more?.fileQty === N(p.qty) ? p.more?.deliveries : undefined })) })); });
 
+/** Only if there is a print or an embroidery. The type is Planning's, the time depends on it (owner, 26 December 2026). */
+export function PrintTicks({ style: s, onStyle }: { style: StyleForm; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
+  return <span className="oe-has">{(['Print', 'Embroidery'] as const).map((k) => <label key={k}><input type="checkbox" aria-label={`${k} on ${s.styleNo || 'the style'}`} checked={hasPrint(s.print, k)} onChange={(e) => onStyle(s.key, { print: withPrint(s.print, k, e.target.checked) })} /> {k}</label>)}</span>;
+}
 /** One job: the item with its picture, fabric and trims on the left; the pcs of each colour, then of each PO, on the right. */
 function JobCard({ job, plan, known, jobBox, buyers, onStyle }: { job: Job; plan: Map<string, Plan>; known: Record<string, Known | null>; jobBox: (s: StyleForm) => React.ReactNode; buyers: [string, string][]; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
   const { styles } = job, h = jobHead(styles), pics = jobPictures(styles), /** a PO of a set counts sets, as a pyjama set of OVS does */ unit = unitOf(styles) === 'sets' ? 'Sets' : 'Pcs', many = styles.length > 1, buyer = buyers.find(([id]) => id === styles[0].buyerId)?.[1], colours = colourTotals(styles), code = colours.some((c) => c.code), sheets = sheetStyles(styles), has = sheetViews(sheets).filter(([v]) => v === 'fabric' || v === 'trims'), pos = styles.flatMap((s) => s.pos.map((p, k) => ({ s, p, first: !k })));
@@ -60,7 +64,7 @@ function JobCard({ job, plan, known, jobBox, buyers, onStyle }: { job: Job; plan
         <div className="oe-part">
           <div className="oe-item1"><Pictures value={pics} styles={styles} onChange={(pictures) => onStyle(styles[0].key, { pictures })} /><div className="oe-ones">
           {styles.map((s) => { const more = s.more?.metadata?.sheet || {}, price = [...new Set(s.pos.map((p) => poPrice(s, p)).filter(Boolean))];
-            const facts: [string, React.ReactNode][] = [['Job no.', jobBox(s)], ['Style no.', <b key="s">{s.styleNo}</b>], ['Item', s.item], ['Type', [more.category, more.gender].filter(Boolean).join(', ')], ['Season', s.more?.season], [unit, many ? fmtNum(poTotal(s.pos)) : ''], ['Print', <Pick key="p" aria-label={`Print or embroidery of ${s.styleNo}`} value={s.print || ''} empty="Not given" options={['None', 'Print', 'Embroidery', 'Print + Embroidery']} onText={(print) => onStyle(s.key, { print })} />], ['FOB', price.length ? price.map((v) => `$${v.toFixed(2)}`).join(', ') : '']];
+            const facts: [string, React.ReactNode][] = [['Job no.', jobBox(s)], ['Style no.', <b key="s">{s.styleNo}</b>], ['Item', s.item], ['Type', [more.category, more.gender].filter(Boolean).join(', ')], ['Season', s.more?.season], [unit, many ? fmtNum(poTotal(s.pos)) : ''], ['Has', <PrintTicks key="p" style={s} onStyle={onStyle} />], ['FOB', price.length ? price.map((v) => `$${v.toFixed(2)}`).join(', ') : '']];
             return <div key={s.key} className="oe-one"><dl className="oe-facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><JobNote plan={plan.get(s.key)!} known={known[s.key]} /></div>; })}</div></div>
           {has.map(([v, title]) => <Part key={v} title={title}><SheetTable view={v} styles={sheets} /></Part>)}
         </div>
