@@ -1,6 +1,6 @@
 /* NOS DataGrid styles (docs/UX-STANDARD.md).
    Table text never below 12px; header row and the left Job/Style columns stay frozen;
-   the page keeps one vertical scroll, the grid only scrolls sideways. */
+   the page is the only vertical scroll, the grid only scrolls sideways. */
 
 .nos-dg{display:flex;flex-direction:column;gap:var(--sp-2)}
 
@@ -21,28 +21,40 @@
 .nos-dg-bulk .spacer{flex:1}
 
 /* ---- the table ---- */
-.nos-dg-scroller{overflow:auto;overscroll-behavior:contain;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
-.nos-dg-scroller::-webkit-scrollbar{height:12px}
+/* The header rests under the top bar (--dg-rest) and the totals with the one sideways scrollbar at the bottom of the
+   screen, while the page itself scrolls. Nothing here may scroll up and down: a wheel would stick between two scrolls. */
+.main{--dg-rest:60px} .fl-panel,[role=dialog],.tv-board{--dg-rest:0px}
+.nos-dg-box{position:relative;border:1px solid var(--nos-line);background:var(--nos-card)}
+.nos-dg-head{position:sticky;top:var(--dg-rest,0px);z-index:22;overflow:hidden;background:var(--nos-inset)}
+.nos-dg-scroller{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}
+.nos-dg-scroller::-webkit-scrollbar{display:none}
+.nos-dg-foot{position:sticky;bottom:0;z-index:21;background:var(--nos-card)}
+.nos-dg-sums{overflow:hidden}
+/* An entry sheet (PageSheet) rests in the same way; its Save row stays in sight below the totals. */
+.nos-sheet{position:relative;border:1px solid var(--nos-line);background:var(--nos-card)} :is(.pk-save,.sw-save){position:sticky;bottom:0;z-index:24;padding:8px 0;background:var(--nos-page)} .nos-sheet:has(~ :is(.pk-save,.sw-save)) .nos-dg-foot{bottom:50px}
+@media print{.nos-sheet :is(.nos-dg-head,.nos-dg-foot){display:none} .nos-sheet .nos-dg-scroller{margin:0!important;overflow:visible}}
+/* A field reached with Tab is not hidden under the resting header or totals. */
+html:has(.nos-dg-box,.nos-sheet){scroll-padding-block:104px 96px}
+.nos-dg-top{position:sticky;bottom:58px;z-index:23;align-self:flex-end;display:grid;place-items:center;width:34px;height:34px;margin:-42px 10px 8px 0;border:1px solid var(--nos-line-strong);border-radius:50%;background:var(--nos-card);color:var(--nos-ink-2);box-shadow:var(--sh-overlay);cursor:pointer}
+.nos-dg-top:hover{color:var(--nos-accent);border-color:var(--nos-accent)}
 .nos-dg-table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:var(--fs-sm);color:var(--nos-ink)}
 .nos-dg-table tbody tr{height:34px}
-.nos-dg-scroller.compact .nos-dg-table tbody tr{height:27px}
+.nos-dg-box.compact .nos-dg-table tbody tr{height:27px}
 .nos-dg-table th,.nos-dg-table td{
   padding:0 10px;
   border-right:1px solid var(--nos-line);
   border-bottom:1px solid var(--nos-line);
-  text-align:left;
+  text-align:center;
   vertical-align:middle;
   white-space:nowrap;
   background:var(--nos-card);
 }
 .nos-dg-table :is(th,td):last-child{border-right:0}
-.nos-dg-scroller.compact .nos-dg-table th,.nos-dg-scroller.compact .nos-dg-table td{padding:0 8px}
+.nos-dg-box.compact .nos-dg-table th,.nos-dg-box.compact .nos-dg-table td{padding:0 8px}
 .nos-dg-table td{overflow:hidden;text-overflow:ellipsis}
 .nos-dg-table thead th{
   overflow:visible;
-  position:sticky;
-  top:0;
-  z-index:20;
+  position:relative;
   height:36px;
   background:var(--nos-inset);
   color:var(--nos-ink-2);
@@ -51,22 +63,20 @@
 }
 .nos-dg-table tbody tr:hover > td{background:var(--nos-inset)}
 .nos-dg-table tbody tr.is-selected > td{background:color-mix(in srgb,var(--nos-accent) 9%,var(--nos-card))}
-.nos-dg-table .ta-r{text-align:right;font-variant-numeric:tabular-nums}
-.nos-dg-table .ta-c{text-align:center}
+.nos-dg-table .is-num{font-variant-numeric:tabular-nums}
 .nos-dg-table .nos-dg-joblink{color:var(--nos-accent);font-weight:var(--fw-semibold)} .nos-dg-joblink:hover{text-decoration:underline}
 
 /* frozen left columns */
 .nos-dg-frozen{position:sticky;z-index:10}
-.nos-dg-table thead th.nos-dg-frozen{position:sticky;top:0;z-index:30}
+.nos-dg-table thead th.nos-dg-frozen{position:sticky;z-index:30}
 .nos-dg-table tbody tr:hover > td.nos-dg-frozen{background:var(--nos-inset)}
 .nos-dg-table tbody tr.is-selected > td.nos-dg-frozen{background:color-mix(in srgb,var(--nos-accent) 9%,var(--nos-card))}
 .nos-dg-tick{width:36px;text-align:center}
-.nos-dg-table thead th.nos-dg-tick{position:sticky;top:0;z-index:35}
+.nos-dg-table thead th.nos-dg-tick{position:sticky;z-index:35}
 
 /* header cell with the filter button */
 .nos-dg-th{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-width:0}
 .nos-dg-htext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.nos-dg-table .ta-r .nos-dg-htext{text-align:right}
 .nos-dg-fbtn{display:inline-grid;place-items:center;flex:none;width:20px;height:22px;margin-right:-5px;padding:0;border:0;border-radius:4px;background:none;color:var(--nos-ink-3);cursor:pointer;opacity:.6}
 .nos-dg-table th:hover .nos-dg-fbtn,.nos-dg-fbtn:focus-visible{opacity:1} .nos-dg-fbtn:hover{background:var(--nos-line);color:var(--nos-ink)}
 .nos-dg-fbtn.on{background:var(--nos-accent);color:var(--nos-on-accent);opacity:1}
@@ -80,12 +90,13 @@
 /* one row per job, opened by its arrow */
 .nos-dg-arrow{display:inline-grid;place-items:center;width:22px;height:22px;margin:0 4px 0 -6px;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-accent);font:inherit;line-height:1;cursor:pointer}
 .nos-dg-arrow:hover{background:var(--nos-inset)}
-.nos-dg-scroller.compact .nos-dg-arrow{height:18px}
+.nos-dg-box.compact .nos-dg-arrow{height:18px}
 
 /* group and totals rows */
-.nos-dg-group > td{background:var(--nos-inset);font-weight:var(--fw-medium)}
+.nos-dg-group .nos-dg-linkbtn{position:sticky;left:12px}
+.nos-dg-group > td{overflow:visible;background:var(--nos-inset);font-weight:var(--fw-medium)}
 .nos-dg-subtotal > td{background:var(--nos-inset);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
-.nos-dg-table tfoot td{position:sticky;bottom:0;z-index:15;height:34px;background:var(--nos-inset);font-weight:var(--fw-semibold);border-top:1px solid var(--nos-line-strong)}
+.nos-dg-table tfoot td{height:34px;background:var(--nos-inset);font-weight:var(--fw-semibold);border-top:1px solid var(--nos-line-strong)}
 
 /* ---- dropdown menus (columns, views, column filter) ---- */
 .nos-dg-menu-wrap{position:relative}
@@ -105,27 +116,28 @@
 .nos-dg-x{background:none;border:0;cursor:pointer;color:var(--nos-ink-3);font-size:14px;line-height:1;padding:0 4px}
 
 /* ---- horizontal scrollbar pinned to the bottom of the screen ---- */
-.nos-dg-hbar{position:sticky;bottom:0;z-index:25;overflow-x:auto;overflow-y:hidden;height:14px;background:var(--nos-card);border-top:1px solid var(--nos-line)}
+.nos-dg-hbar{overflow-x:auto;overflow-y:hidden;height:14px;background:var(--nos-card);border-top:1px solid var(--nos-line)}
 .nos-dg-hbar::-webkit-scrollbar{height:12px}
 
 /* ---- one scrollbar style across the app ---- */
-.nos-dg-scroller::-webkit-scrollbar-thumb,.nos-dg-hbar::-webkit-scrollbar-thumb,.nos-dg-list::-webkit-scrollbar-thumb{background:var(--nos-line-strong);border-radius:6px}
-.nos-dg-scroller::-webkit-scrollbar-track,.nos-dg-hbar::-webkit-scrollbar-track{background:var(--nos-inset)}
-.nos-dg-scroller,.nos-dg-hbar,.nos-dg-list{scrollbar-width:thin;scrollbar-color:var(--nos-line-strong) var(--nos-inset)}
+.nos-dg-hbar::-webkit-scrollbar-thumb,.nos-dg-list::-webkit-scrollbar-thumb{background:var(--nos-line-strong);border-radius:6px}
+.nos-dg-hbar::-webkit-scrollbar-track{background:var(--nos-inset)}
+.nos-dg-hbar,.nos-dg-list{scrollbar-width:thin;scrollbar-color:var(--nos-line-strong) var(--nos-inset)}
 
 @media (max-width:640px){
   .nos-dg-bar{gap:6px}
   .nos-dg-menu{max-width:min(300px,92vw)}
-  /* the grid scrolls in its own box, so its table keeps its full width */
-  .nos-dg .nos-dg-scroller .nos-dg-table{display:table;max-width:none;overflow:visible}
+  .main{--dg-rest:56px}
+  /* the grid scrolls sideways by itself, so its table keeps its full width */
+  .nos-dg .nos-dg-box .nos-dg-table{display:table;max-width:none;overflow:visible}
   /* only the last frozen column (the job) stays in place: more would fill the screen */
   .nos-dg-table .nos-dg-frozen{left:0!important}
   .nos-dg-table .nos-dg-frozen:has(+ .nos-dg-frozen){left:auto!important}
 }
-/* On paper the whole table is printed, not only what its box shows. */
+/* On paper the whole table is printed, not only the rows on screen. */
 @media print{
   .nos-dg .nos-dg-scroller{max-height:none!important;height:auto!important;overflow:visible!important}
-  .nos-dg .nos-dg-hbar{display:none!important}
+  .nos-dg :is(.nos-dg-hbar,.nos-dg-top){display:none!important}
   .nos-dg .nos-dg-table th,.nos-dg .nos-dg-table td{position:static!important}
 }
 .nos-dg-list.is-tall{max-height:320px}

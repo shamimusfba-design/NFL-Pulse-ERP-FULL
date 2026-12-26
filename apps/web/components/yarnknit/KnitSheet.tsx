@@ -1,4 +1,5 @@
 'use client';
+import { PageSheet } from '../ui/PageSheet';
 import React, { useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byQueue, canDeliver, KnitData, KnitRow, num, placeOf, sheetRows, Typed } from '../../lib/knit';
@@ -28,14 +29,14 @@ export default function KnitSheet({ rows, data, sheet, setSheet, onSaved }: { /*
   return (
     <form className="fl-page" onSubmit={save}>
       <div className="pk-head"><Field label="Date"><Text type="date" required value={sheet.date} max={data.today} onText={(date) => setSheet({ ...sheet, date })} /></Field><Tabs value={show} onChange={setShow} items={[['now', 'Running'], ['all', 'All programs']]} /></div>
-      <div className="pk-sheet yk-sheet" data-no-export="true"><table>
+      <PageSheet className="pk-sheet yk-sheet"><table>
         <thead><tr><th>Machine</th><th>Job</th><th>Colour</th><th>Fabric</th><th>T&A close</th><th>Plan today</th><th>To knit</th><th>Knitted</th><th>Rejected</th><th>To deliver</th><th>Delivered</th></tr></thead>
         <tbody>{!list.length && <tr><td colSpan={11}>No program here</td></tr>}{list.slice(0, count).map((l) => { const t = typed[l.id] || {}, ready = canDeliver(l, t); return <tr key={l.id}>
           <td>{placeOf(l)}</td><td>{l.jobNo}<small>{placeOf(l)} · {l.colour} · {l.fabric}</small></td><td>{l.colour}</td><td>{l.fabric}</td><td className={l.late ? 'r' : ''}>{fmtDate(l.taClose) || '—'}</td><td>{plan.has(l.id) ? kg(plan.get(l.id)!) : '—'}</td><td>{kg(l.balanceKg)}</td>
           <td>{cell(l, 'knitted', l.balanceKg * 1.1 + 1)}</td><td>{cell(l, 'rejected', num(t.knitted))}</td><td>{ready > 0 ? <button type="button" title="Deliver all" onClick={() => set(l.id, 'delivered')(String(ready))}>{kg(ready)}</button> : 0}</td><td>{cell(l, 'delivered', ready)}</td>
         </tr>; })}</tbody>
         <tfoot><tr><td>Total</td><td /><td /><td /><td /><td>{kg(sum(list, (l) => plan.get(l.id) || 0))}</td><td>{kg(sum(list, (l) => l.balanceKg))}</td><td>{kg(total('knitted'))}</td><td>{kg(total('rejected'))}</td><td>{kg(sum(list, (l) => l.toDeliverKg))}</td><td>{kg(total('delivered'))}</td></tr></tfoot>
-      </table></div>
+      </table></PageSheet>
       {list.length > count && <Button type="button" variant="quiet" onClick={() => setCount(count + PAGE)}>{fmtNum(list.length - count)} more</Button>}
       {message && <Alert tone="danger">{message}</Alert>}
       <div className="pk-save"><span>{entries.length ? `${fmtNum(entries.length)} ${entries.length === 1 ? 'row' : 'rows'} to save` : ''}</span>{entries.length > 0 && <Button type="button" variant="quiet" onClick={() => { setSheet({ ...sheet, typed: {} }); setError(''); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={busy || !entries.length || wrong.length > 0}>{busy ? 'Saving…' : 'Save'}</Button></div>

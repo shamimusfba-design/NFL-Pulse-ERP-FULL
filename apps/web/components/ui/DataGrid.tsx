@@ -4,17 +4,18 @@
  *
  * Frozen header row, frozen Job/Style columns, Excel-style column filters,
  * Group By with subtotals, a totals row, column chooser, density, saved views,
- * row selection with a bulk action bar, CSV export, and a horizontal scrollbar
- * that stays visible at the bottom of the screen.
+ * row selection with a bulk action bar and CSV export.
  *
- * The page keeps ONE vertical scroll: the grid never puts the table in its own
- * scroll box, so rows are never half cut and no empty space is left underneath.
+ * The page is the ONLY vertical scroll. The table is as tall as its rows; its header
+ * row rests under the top bar and its totals row, with the one sideways scrollbar,
+ * rests at the bottom of the screen. Never give the table a height or a vertical
+ * scroll of its own: a wheel then sticks between the two scrolls.
  */
-import { Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
+import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, Rows3, Rows4, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { dateOrder } from '../../lib/format';
+import { dateOrder, fmtDate } from '../../lib/format';
 import { label } from '../../lib/labels';
 import './datagrid.css';
 
@@ -30,8 +31,9 @@ export type GridColumn<T> = {
   /** what the cell shows; defaults to value() */
   render?: (row: T) => React.ReactNode;
   width?: number;
+  /** kept for older columns: every cell is centred */
   align?: Align;
-  /** column of numbers: right aligned, can be totalled */
+  /** column of numbers: digits of one width, can be totalled */
   numeric?: boolean;
   /** show a sum of this column in the totals row */
   total?: boolean;
@@ -60,7 +62,7 @@ export type GridFold<T> = {
   cells?: Record<string, (rows: T[]) => React.ReactNode>;
   onClick?: (rows: T[]) => void;
 };
-type Line<T> = { fold: string; rows: T[] } | { row: T };
+type Line<T> = { fold: string; rows: T[] } | { row: T; inGroup?: boolean } | { group: string; rows: T[] } | { subtotal: string; rows: T[] };
 
 export type DataGridProps<T> = {
   columns: GridColumn<T>[];
@@ -68,8 +70,6 @@ export type DataGridProps<T> = {
   rowKey: (row: T) => string;
   /** columns frozen on the left — usually Job and Style */
   frozenColumns?: number;
-  /** px from the top of the viewport where the sticky header rests */
-  stickyTop?: number;
   onRowClick?: (row: T) => void;
   selectedRowKey?: string | null;
   /** turn on tick boxes and the bulk action bar */
@@ -101,9 +101,10 @@ const num = (v: unknown): number => {
 const byText = (a: string, b: string) => { const x = dateOrder(a), y = dateOrder(b); return x !== null && y !== null ? x - y : a.localeCompare(b, undefined, { numeric: true }); };
 const DEFAULT_COL_W = 130;
 /** A job number and a buyer's name are read whole on every page. */
-const MIN_W: Record<string, number> = { job: 112, jobNo: 112, buyer: 128 };
+const MIN_W: Record<string, number> = { job: 146, jobNo: 146, buyer: 128 };
 const WINDOW_FROM = 150;   // below this, draw every row
-const OVERSCAN = 12;       // rows kept ready above and below the screen
+const OVERSCAN = 14;       // rows kept ready above and below the screen
+const STEP = 6;            // the drawn part moves on by this many rows, not at every pixel
 /** 42480 → "42,480"; 3.5942 → "3.59". Text and codes stay as they are. */
 const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): string => {
   if (!c.numeric || !/^-?\d+(\.\d+)?$/.test(txt(v))) return txt(v);
@@ -112,7 +113,7 @@ const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): st
 const fmtN = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function DataGrid<T>({
-  columns: given, rows, rowKey, frozenColumns = 0, stickyTop = 0,
+  columns: given, rows, rowKey, frozenColumns = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
   toolbarLeft, loading = false, fold,
@@ -132,28 +133,8 @@ export function DataGrid<T>({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [views, setViews] = useState<SavedView[]>([]);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  // The grid fills from its own top to the bottom of the screen: one scroll inside it,
-  // the header row frozen, no half-cut rows and no empty space underneath.
-  const [scrollerH, setScrollerH] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const measure = () => {
-      const top = el.getBoundingClientRect().top;
-      const h = Math.max(240, Math.round(window.innerHeight - top - 12));
-      setScrollerH(h);
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    const t = window.setInterval(measure, 800);   // toolbar chips/filters change the top
-    return () => { window.removeEventListener('resize', measure); window.clearInterval(t); };
-  }, []);
-  const bodyRef = useRef<HTMLTableSectionElement>(null);
-  const [win, setWin] = useState<{ from: number; to: number }>({ from: 0, to: 60 });
-  const proxyRef = useRef<HTMLDivElement>(null);
-  const [tableWidth, setTableWidth] = useState(0);
-  const [needsHScroll, setNeedsHScroll] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null), headRef = useRef<HTMLDivElement>(null), scrollerRef = useRef<HTMLDivElement>(null), footRef = useRef<HTMLDivElement>(null), barRef = useRef<HTMLDivElement>(null);
+  const [boxW, setBoxW] = useState(0);
 
   /* ---- per-user settings (server-backed later; the browser for now) ---- */
   useEffect(() => {
@@ -257,13 +238,16 @@ export function DataGrid<T>({
     for (const r of list) { const k = fold.keyOf(r); const arr = map.get(k); if (arr) arr.push(r); else map.set(k, [r]); }
     return [...map].flatMap(([k, inside]): Line<T>[] => [{ fold: k, rows: inside }, ...(isOpen(k) ? inside.map(row => ({ row })) : [])]);
   }, [fold, isOpen]);
-  const lines = useMemo(() => (groupBy ? [] : linesOf(sorted)), [groupBy, linesOf, sorted]);
+  const lines = useMemo(() => (!groups ? linesOf(sorted) : groups.flatMap(([group, list]): Line<T>[] => [
+    { group, rows: list },
+    ...(collapsed.has(group) ? [] : [...linesOf(list).map((l) => ('row' in l ? { ...l, inGroup: true } : l)), ...(hasTotals ? [{ subtotal: group, rows: list }] : [])]),
+  ])), [groups, collapsed, hasTotals, linesOf, sorted]);
   const allOpen = Boolean(folds?.size) && [...folds!.keys()].every(isOpen);
 
   /* ---- only draw the rows on screen: 5,000-row tables stay instant ---- */
   const rowH = density === 'compact' ? 27 : 34;
   const [printing, setPrinting] = useState(false);
-  const windowed = !groupBy && !printing && lines.length > WINDOW_FROM;
+  const windowed = !printing && lines.length > WINDOW_FROM;
 
   // Paper needs every row, and the browser takes its picture right after beforeprint.
   useEffect(() => {
@@ -273,39 +257,24 @@ export function DataGrid<T>({
     return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); };
   }, []);
 
-  useEffect(() => {
-    if (!windowed) { setWin({ from: 0, to: lines.length }); return; }
-    // The grid scrolls inside its own box, so the row window follows that box, not the page.
-    const recalc = () => {
-      const sc = scrollerRef.current; if (!sc) return;
-      const first = Math.floor(sc.scrollTop / rowH) - OVERSCAN;
-      // Before its height is set, the box is as tall as the whole table. Without this limit every row is drawn once.
-      const count = Math.ceil(Math.min(sc.clientHeight, window.innerHeight * 2) / rowH) + OVERSCAN * 2;
-      const from = Math.max(0, first);
-      setWin({ from, to: Math.min(lines.length, from + count) });
-    };
-    recalc();
-    const sc = scrollerRef.current;
-    sc?.addEventListener('scroll', recalc, { passive: true });
-    window.addEventListener('resize', recalc);
-    return () => { sc?.removeEventListener('scroll', recalc); window.removeEventListener('resize', recalc); };
-  }, [windowed, lines.length, rowH, scrollerH]);
-
-  const shown = windowed ? lines.slice(win.from, win.to) : lines;
-  const padTop = windowed ? win.from * rowH : 0;
-  const padBottom = windowed ? Math.max(0, (lines.length - win.to) * rowH) : 0;
-
-  /* ---- sticky bottom scrollbar, kept in step with the table ---- */
+  /* ---- sideways: header, rows, totals and the bar at the bottom of the screen move as one ---- */
   useEffect(() => {
     const el = scrollerRef.current; if (!el) return;
-    const measure = () => { setTableWidth(el.scrollWidth); setNeedsHScroll(el.scrollWidth > el.clientWidth + 2); };
-    measure();
-    const ro = new ResizeObserver(measure); ro.observe(el);
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth)); ro.observe(el);
     return () => ro.disconnect();
-  }, [visibleCols.length, sorted.length, density]);
-
-  const syncFromProxy = () => { if (scrollerRef.current && proxyRef.current) scrollerRef.current.scrollLeft = proxyRef.current.scrollLeft; };
-  const syncFromTable = () => { if (scrollerRef.current && proxyRef.current) proxyRef.current.scrollLeft = scrollerRef.current.scrollLeft; };
+  }, []);
+  const syncX = (e: React.UIEvent<HTMLDivElement>) => {
+    const x = e.currentTarget.scrollLeft;
+    for (const r of [headRef, scrollerRef, footRef, barRef]) if (r.current && r.current !== e.currentTarget && r.current.scrollLeft !== x) r.current.scrollLeft = x;
+  };
+  /** Another filter or order is read from its first row, not from the middle of the old list. */
+  const toFirstRow = useCallback((always = false) => {
+    const box = boxRef.current, head = headRef.current; if (!box || !head) return;
+    const rest = parseFloat(getComputedStyle(head).top) || 0, by = box.getBoundingClientRect().top - rest;
+    if (always || by < 0) (scrollParent(box) || window).scrollBy({ top: by });
+  }, []);
+  const firstRun = useRef(true);
+  useEffect(() => { if (firstRun.current) firstRun.current = false; else toFirstRow(); }, [filters, sort, groupBy, toFirstRow]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest('.nos-dg-menu,.nos-dg-fbtn,.nos-dg-tool')) setOpenMenu(null); };
@@ -336,6 +305,8 @@ export function DataGrid<T>({
     () => visibleCols.reduce((s2, c) => s2 + colW(c), selectable ? 36 : 0),
     [visibleCols, selectable, colW],
   );
+  const needsHScroll = boxW > 0 && totalW > boxW + 1;
+  const span = visibleCols.length + (selectable ? 1 : 0);
 
   const activeChips = Object.entries(filters).filter(([, f]) => f.picked.size > 0);
 
@@ -368,7 +339,7 @@ export function DataGrid<T>({
   const renderCells = (r: T, inGroup: boolean) => visibleCols.map((c, i) => (
     <td
       key={c.key}
-      className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric || c.align === 'right' ? 'ta-r' : c.align === 'center' ? 'ta-c' : ''}`}
+      className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric ? 'is-num' : ''}`}
       style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c), paddingLeft: inGroup && i === 0 ? 22 : undefined }}
     >
       {fold?.once.includes(c.key) ? null : c.render ? c.render(r) : (c.key === 'jobNo' || c.key === 'job') && valueOf(c, r) ? (
@@ -389,7 +360,7 @@ export function DataGrid<T>({
       {visibleCols.map((c, i) => (
         <td
           key={c.key}
-          className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric || c.align === 'right' ? 'ta-r' : c.align === 'center' ? 'ta-c' : ''}`}
+          className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric ? 'is-num' : ''}`}
           style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c) }}
         >
           {c.key === fold!.arrow && (
@@ -410,7 +381,7 @@ export function DataGrid<T>({
       <tr className="nos-dg-subtotal" key={`st-${key}`}>
         {selectable && <td />}
         {visibleCols.map((c, i) => (
-          <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
+          <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'is-num' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
             {i === 0 ? `${list.length} rows` : c.totalOf ? c.totalOf(list) : c.total ? `${fmtN(t[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
           </td>
         ))}
@@ -418,6 +389,128 @@ export function DataGrid<T>({
     );
   };
 
+  const renderLine = (line: Line<T>) => {
+    if ('group' in line) {
+      const open = !collapsed.has(line.group);
+      return (
+        <tr className="nos-dg-group" key={`g-${line.group}`}>
+          <td colSpan={span}>
+            <button
+              type="button" className="nos-dg-linkbtn" aria-expanded={open}
+              onClick={() => { const n = new Set(collapsed); if (open) n.add(line.group); else n.delete(line.group); setCollapsed(n); }}
+            >
+              {open ? '▾' : '▸'} {line.group} · {line.rows.length} rows
+            </button>
+          </td>
+        </tr>
+      );
+    }
+    if ('subtotal' in line) return subtotalRow(line.subtotal, line.rows);
+    if ('fold' in line) return foldRow(line.fold, line.rows);
+    const r = line.row, k = rowKey(r);
+    return (
+      <tr
+        key={k}
+        className={selectedRowKey === k ? 'is-selected' : ''}
+        onClick={onRowClick ? () => onRowClick(r) : undefined}
+        style={onRowClick ? { cursor: 'pointer' } : undefined}
+      >
+        {selectable && (
+          <td className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }} onClick={e => e.stopPropagation()}>
+            <input
+              type="checkbox" aria-label={`Select ${k}`} checked={selected.has(k)}
+              onChange={() => { const n = new Set(selected); if (n.has(k)) n.delete(k); else n.add(k); setSelected(n); }}
+            />
+          </td>
+        )}
+        {renderCells(r, Boolean(line.inGroup))}
+      </tr>
+    );
+  };
+
+  const cols = (
+    <colgroup>
+      {selectable && <col style={{ width: 36 }} />}
+      {visibleCols.map(c => <col key={c.key} style={{ width: colW(c) }} />)}
+    </colgroup>
+  );
+  const width = { width: totalW, minWidth: '100%' };
+  const head = (
+    <thead>
+      <tr>
+        {selectable && (
+          <th className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }}>
+            <input
+              type="checkbox" aria-label="Select all rows"
+              checked={sorted.length > 0 && selected.size === sorted.length}
+              onChange={e => setSelected(e.target.checked ? new Set(sorted.map(rowKey)) : new Set())}
+            />
+          </th>
+        )}
+        {visibleCols.map((c, i) => {
+          // counted only while this column's menu is open, so wide tables stay fast
+          const opts = (c.filterable === false || openMenu !== c.key) ? [] : (() => {
+            const counts = new Map<string, number>();
+            for (const r of rowsExcept(c.key)) { const v = txt(valueOf(c, r)) || '—'; counts.set(v, (counts.get(v) ?? 0) + 1); }
+            return [...counts.entries()].sort((a, b) => byText(a[0], b[0]));
+          })();
+          const picked = filters[c.key]?.picked ?? new Set<string>();
+          return (
+            <th
+              key={c.key}
+              className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric ? 'is-num' : ''}`}
+              style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c) }}
+            >
+              <span className="nos-dg-th">
+                {c.key === fold?.arrow && (
+                  <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === (folds!.size === 1) ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
+                )}
+                <span className="nos-dg-htext" title={c.header}>{c.header}</span>
+                {c.filterable !== false && (
+                  <button
+                    type="button"
+                    className={`nos-dg-fbtn ${picked.size ? 'on' : ''}`}
+                    aria-label={`Filter ${c.header}`}
+                    title={picked.size ? `Filter active (${picked.size} selected) - click to change` : `Filter by ${c.header}`}
+                    onClick={e => { e.stopPropagation(); setAnchor(e.currentTarget.closest('th')!.getBoundingClientRect()); setOpenMenu(openMenu === c.key ? null : c.key); }}
+                  >
+                    {picked.size ? <Filter size={12} fill="currentColor" aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+                  </button>
+                )}
+              </span>
+              <i className="nos-dg-grip" aria-hidden title="Drag to resize" onPointerDown={e => startResize(e, c)} onDoubleClick={() => ownWidth(c.key)} />
+              {openMenu === c.key && anchor && (
+                <ColumnFilterMenu
+                  anchor={anchor}
+                  header={c.header}
+                  options={opts}
+                  picked={picked}
+                  onSort={dir => { setSort({ key: c.key, dir }); setOpenMenu(null); }}
+                  onApply={next => {
+                    const f = { ...filters };
+                    if (next.size === 0 || next.size === opts.length) delete f[c.key]; else f[c.key] = { picked: next };
+                    setFilters(f); setOpenMenu(null);
+                  }}
+                />
+              )}
+            </th>
+          );
+        })}
+      </tr>
+    </thead>
+  );
+  const foot = hasTotals && !loading && sorted.length > 0 ? (
+    <tfoot>
+      <tr>
+        {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
+        {visibleCols.map((c, i) => (
+          <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'is-num' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
+            {i === 0 ? 'Total' : c.totalOf ? c.totalOf(sorted) : c.total ? `${fmtN(grandTotals[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
+          </td>
+        ))}
+      </tr>
+    </tfoot>
+  ) : null;
   return (
     <div className="nos-dg" data-nos>
       {/* toolbar: what is shown, then group by, columns, row height, views, export */}
@@ -514,179 +607,72 @@ export function DataGrid<T>({
         </div>
       )}
 
-      {/* the table: page keeps one vertical scroll; only sideways scrolls here */}
-      <div className={`nos-dg-scroller ${density}`} ref={scrollerRef} onScroll={syncFromTable} style={{ height: scrollerH ? Math.min(scrollerH, Math.max(sorted.length ? 0 : 140, ((groupBy ? sorted.length : lines.length) + (hasTotals ? 2 : 1)) * rowH + 6)) : undefined, maxHeight: scrollerH }}>
-        <table className="nos-dg-table" style={{ width: totalW, minWidth: '100%' }}>
-          <colgroup>
-            {selectable && <col style={{ width: 36 }} />}
-            {visibleCols.map(c => <col key={c.key} style={{ width: colW(c) }} />)}
-          </colgroup>
-          <thead style={{ top: stickyTop }}>
-            <tr>
-              {selectable && (
-                <th className="nos-dg-frozen nos-dg-tick" style={{ left: 0, top: stickyTop }}>
-                  <input
-                    type="checkbox" aria-label="Select all rows"
-                    checked={sorted.length > 0 && selected.size === sorted.length}
-                    onChange={e => setSelected(e.target.checked ? new Set(sorted.map(rowKey)) : new Set())}
-                  />
-                </th>
-              )}
-              {visibleCols.map((c, i) => {
-                // counted only while this column's menu is open, so wide tables stay fast
-                const opts = (c.filterable === false || openMenu !== c.key) ? [] : (() => {
-                  const counts = new Map<string, number>();
-                  for (const r of rowsExcept(c.key)) { const v = txt(valueOf(c, r)) || '—'; counts.set(v, (counts.get(v) ?? 0) + 1); }
-                  return [...counts.entries()].sort((a, b) => byText(a[0], b[0]));
-                })();
-                const picked = filters[c.key]?.picked ?? new Set<string>();
-                return (
-                  <th
-                    key={c.key}
-                    className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.numeric || c.align === 'right' ? 'ta-r' : ''}`}
-                    style={{ left: i < frozenColumns ? leftOffsets[i] : undefined, width: colW(c), top: stickyTop }}
-                  >
-                    <span className="nos-dg-th">
-                      {c.key === fold?.arrow && (
-                        <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === (folds!.size === 1) ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
-                      )}
-                      <span className="nos-dg-htext" title={c.header}>{c.header}</span>
-                      {c.filterable !== false && (
-                        <button
-                          type="button"
-                          className={`nos-dg-fbtn ${picked.size ? 'on' : ''}`}
-                          aria-label={`Filter ${c.header}`}
-                          title={picked.size ? `Filter active (${picked.size} selected) - click to change` : `Filter by ${c.header}`}
-                          onClick={e => { e.stopPropagation(); setAnchor(e.currentTarget.closest('th')!.getBoundingClientRect()); setOpenMenu(openMenu === c.key ? null : c.key); }}
-                        >
-                          {picked.size ? <Filter size={12} fill="currentColor" aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-                        </button>
-                      )}
-                    </span>
-                    <i className="nos-dg-grip" aria-hidden title="Drag to resize" onPointerDown={e => startResize(e, c)} onDoubleClick={() => ownWidth(c.key)} />
-                    {openMenu === c.key && anchor && (
-                      <ColumnFilterMenu
-                        anchor={anchor}
-                        header={c.header}
-                        options={opts}
-                        picked={picked}
-                        onSort={dir => { setSort({ key: c.key, dir }); setOpenMenu(null); }}
-                        onApply={next => {
-                          const f = { ...filters };
-                          if (next.size === 0 || next.size === opts.length) delete f[c.key]; else f[c.key] = { picked: next };
-                          setFilters(f); setOpenMenu(null);
-                        }}
-                      />
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-
-          <tbody ref={bodyRef}>
-            {padTop > 0 && <tr aria-hidden="true" style={{ height: padTop }}><td colSpan={visibleCols.length + (selectable ? 1 : 0)} style={{ padding: 0, border: 0 }} /></tr>}
-            {loading && (
-              <tr><td colSpan={visibleCols.length + (selectable ? 1 : 0)}>
-                <div style={{ padding: 12 }}>{Array.from({ length: 6 }).map((_, i) => <span key={i} className="nos-sk" style={{ display: 'block', height: 12, margin: '8px 0' }} />)}</div>
-              </td></tr>
-            )}
-
-            {!loading && sorted.length === 0 && (
-              <tr><td colSpan={visibleCols.length + (selectable ? 1 : 0)}>
-                <div className="nos-empty"><b>{emptyLabel}</b>{activeChips.length > 0 && <span>Change or clear the column filters above.</span>}</div>
-              </td></tr>
-            )}
-
-            {!loading && groups
-              ? groups.map(([gname, list]) => {
-                  const open = !collapsed.has(gname);
-                  return (
-                    <React.Fragment key={gname}>
-                      <tr className="nos-dg-group">
-                        <td colSpan={visibleCols.length + (selectable ? 1 : 0)}>
-                          <button
-                            type="button" className="nos-dg-linkbtn"
-                            onClick={() => { const n = new Set(collapsed); if (open) n.add(gname); else n.delete(gname); setCollapsed(n); }}
-                          >
-                            {open ? '▾' : '▸'} {gname} · {list.length} rows
-                          </button>
-                        </td>
-                      </tr>
-                      {open && linesOf(list).map(line => {
-                        if ('fold' in line) return foldRow(line.fold, line.rows);
-                        const r = line.row, k = rowKey(r);
-                        return (
-                          <tr
-                            key={k}
-                            className={selectedRowKey === k ? 'is-selected' : ''}
-                            onClick={onRowClick ? () => onRowClick(r) : undefined}
-                            style={onRowClick ? { cursor: 'pointer' } : undefined}
-                          >
-                            {selectable && (
-                              <td className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }} onClick={e => e.stopPropagation()}>
-                                <input
-                                  type="checkbox" aria-label={`Select ${k}`} checked={selected.has(k)}
-                                  onChange={() => { const n = new Set(selected); if (n.has(k)) n.delete(k); else n.add(k); setSelected(n); }}
-                                />
-                              </td>
-                            )}
-                            {renderCells(r, true)}
-                          </tr>
-                        );
-                      })}
-                      {open && hasTotals && subtotalRow(gname, list)}
-                    </React.Fragment>
-                  );
-                })
-              : !loading && shown.map(line => {
-                  if ('fold' in line) return foldRow(line.fold, line.rows);
-                  const r = line.row, k = rowKey(r);
-                  return (
-                    <tr
-                      key={k}
-                      className={selectedRowKey === k ? 'is-selected' : ''}
-                      onClick={onRowClick ? () => onRowClick(r) : undefined}
-                      style={onRowClick ? { cursor: 'pointer' } : undefined}
-                    >
-                      {selectable && (
-                        <td className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }} onClick={e => e.stopPropagation()}>
-                          <input
-                            type="checkbox" aria-label={`Select ${k}`} checked={selected.has(k)}
-                            onChange={() => { const n = new Set(selected); if (n.has(k)) n.delete(k); else n.add(k); setSelected(n); }}
-                          />
-                        </td>
-                      )}
-                      {renderCells(r, false)}
-                    </tr>
-                  );
-                })}
-            {padBottom > 0 && <tr aria-hidden="true" style={{ height: padBottom }}><td colSpan={visibleCols.length + (selectable ? 1 : 0)} style={{ padding: 0, border: 0 }} /></tr>}
-          </tbody>
-
-          {hasTotals && !loading && sorted.length > 0 && (
-            <tfoot>
-              <tr>
-                {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
-                {visibleCols.map((c, i) => (
-                  <td key={c.key} className={`${i < frozenColumns ? 'nos-dg-frozen' : ''} ${c.total || c.totalOf ? 'ta-r' : ''}`} style={{ left: i < frozenColumns ? leftOffsets[i] : undefined }}>
-                    {i === 0 ? 'Total' : c.totalOf ? c.totalOf(sorted) : c.total ? `${fmtN(grandTotals[c.key] ?? 0, c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : ''}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
-
-      {/* horizontal scrollbar pinned to the bottom of the screen */}
-      {needsHScroll && (
-        <div className="nos-dg-hbar" ref={proxyRef} onScroll={syncFromProxy} aria-hidden="true">
-          <div style={{ width: tableWidth, height: 1 }} />
+      {/* the table: only the page scrolls down; the header and the totals rest at the edges of the screen */}
+      <div className={`nos-dg-box ${density}`} ref={boxRef}>
+        {!printing && <div className="nos-dg-head" ref={headRef} onScroll={syncX}><table className="nos-dg-table" style={width}>{cols}{head}</table></div>}
+        <div className="nos-dg-scroller" ref={scrollerRef} onScroll={syncX}>
+          <table className="nos-dg-table" style={width}>
+            {cols}
+            {printing && head}
+            {loading || sorted.length === 0 ? (
+              <tbody><tr><td colSpan={span}>
+                {loading
+                  ? <div style={{ padding: 12 }}>{Array.from({ length: 6 }).map((_, i) => <span key={i} className="nos-sk" style={{ display: 'block', height: 12, margin: '8px 0' }} />)}</div>
+                  : <div className="nos-empty"><b>{emptyLabel}</b>{activeChips.length > 0 && <span>Change or clear the column filters above.</span>}</div>}
+              </td></tr></tbody>
+            ) : <GridRows count={lines.length} rowH={rowH} windowed={windowed} span={span} render={(i) => renderLine(lines[i])} />}
+            {printing && foot}
+          </table>
         </div>
-      )}
+        {!printing && (foot || needsHScroll) && (
+          <div className="nos-dg-foot">
+            {foot && <div className="nos-dg-sums" ref={footRef} onScroll={syncX}><table className="nos-dg-table" style={width}>{cols}{foot}</table></div>}
+            {needsHScroll && <div className="nos-dg-hbar" ref={barRef} onScroll={syncX} aria-hidden="true"><div style={{ width: totalW, height: 1 }} /></div>}
+          </div>
+        )}
+      </div>
+      {windowed && <button type="button" className="nos-dg-top" title="Back to the first row" aria-label="Back to the first row" onClick={() => toFirstRow(true)}><ArrowUp size={16} aria-hidden /></button>}
     </div>
   );
+}
+
+/** The nearest box that scrolls down around the table, or null when that is the page. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  return null;
+}
+
+/* ---------------- the rows ----------------
+   Only the rows near the screen are drawn. They live apart from the grid, so that scrolling
+   draws the few new rows and never the header, the totals or the toolbar again. */
+function GridRows({ count, rowH, windowed, span, render }: { count: number; rowH: number; windowed: boolean; span: number; render: (i: number) => React.ReactNode }) {
+  const ref = useRef<HTMLTableSectionElement>(null);
+  const [win, setWin] = useState({ from: 0, to: 40 });
+  // Rows already drawn are kept as they are until the grid itself changes.
+  const drawn = useMemo(() => ({ render, rows: new Map<number, React.ReactNode>() }), [render]);
+
+  useEffect(() => {
+    if (!windowed) return;
+    const recalc = () => {
+      const el = ref.current; if (!el) return;
+      const above = -el.getBoundingClientRect().top;
+      const from = Math.max(0, Math.floor((above / rowH - OVERSCAN) / STEP) * STEP);
+      const to = Math.max(0, Math.ceil(((above + window.innerHeight) / rowH + OVERSCAN) / STEP) * STEP);
+      setWin((w) => (w.from === from && w.to === to ? w : { from, to }));
+    };
+    recalc();
+    // Caught on the way down, so a panel that scrolls around the table counts too.
+    document.addEventListener('scroll', recalc, { passive: true, capture: true });
+    window.addEventListener('resize', recalc);
+    return () => { document.removeEventListener('scroll', recalc, { capture: true }); window.removeEventListener('resize', recalc); };
+  }, [windowed, rowH, count]);
+
+  const from = windowed ? Math.min(win.from, count) : 0, to = windowed ? Math.min(win.to, count) : count;
+  const rows: React.ReactNode[] = [];
+  for (let i = from; i < to; i++) { if (!drawn.rows.has(i)) drawn.rows.set(i, drawn.render(i)); rows.push(drawn.rows.get(i)); }
+  for (const i of drawn.rows.keys()) if (i < from || i >= to) drawn.rows.delete(i);
+  const pad = (h: number) => h > 0 && <tr aria-hidden="true" style={{ height: h }}><td colSpan={span} style={{ padding: 0, border: 0 }} /></tr>;
+  return <tbody ref={ref}>{pad(from * rowH)}{rows}{pad((count - to) * rowH)}</tbody>;
 }
 
 /* ---------------- Excel-style column filter ---------------- */
@@ -705,6 +691,13 @@ function ColumnFilterMenu({ anchor, header, options, picked, onApply, onSort }: 
     () => options.filter(([v]) => v.toLowerCase().includes(search.toLowerCase())),
     [options, search],
   );
+  // A column of dates is also chosen by the month.
+  const months = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const [v] of options) { const d = dateOrder(v); if (d) { const m = Math.floor(d / 100), l = map.get(m); if (l) l.push(v); else map.set(m, [v]); } }
+    return map.size > 1 ? [...map].sort((a, b) => a[0] - b[0]) : [];
+  }, [options]);
+  const month = months.find(([, l]) => l.length === local.size && l.every((v) => local.has(v)))?.[0] ?? '';
   const allShownPicked = shown.length > 0 && shown.every(([v]) => local.has(v));
 
   // As in Excel: with a search typed, only the values in sight are taken.
@@ -716,6 +709,12 @@ function ColumnFilterMenu({ anchor, header, options, picked, onApply, onSort }: 
         <button type="button" className="nos-dg-linkbtn" onClick={() => onSort('asc')}>Sort A → Z</button>
         <button type="button" className="nos-dg-linkbtn" onClick={() => onSort('desc')}>Z → A</button>
       </div>
+      {months.length > 0 && (
+        <select className="nos-dg-search" aria-label={`${header}: month`} value={month} onChange={e => { setSearch(''); setLocal(new Set(months.find(([m]) => m === Number(e.target.value))?.[1] ?? options.map(o => o[0]))); }}>
+          <option value="">All months</option>
+          {months.map(([m]) => <option key={m} value={m}>{fmtDate(`${Math.floor(m / 100)}-${String(m % 100).padStart(2, '0')}-01T00:00:00`, 'MMM-YY')}</option>)}
+        </select>
+      )}
       <input className="nos-dg-search" placeholder={`Search ${header}`} value={search} onChange={e => setSearch(e.target.value)} autoFocus />
       <label className="nos-dg-opt nos-dg-all">
         <input

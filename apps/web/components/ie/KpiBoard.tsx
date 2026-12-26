@@ -1,4 +1,5 @@
 'use client';
+import { PageSheet } from '../ui/PageSheet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import history from '../../data/factory-kpi-master.json';
 import { api } from '../../lib/api';
@@ -38,13 +39,13 @@ function Board() {
     <div className="fl-page">
       <Tools><PickList aria-label="Year" value={String(year)} onText={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map(String)} /><div className="fl-seg"><button type="button" aria-pressed={!section} onClick={() => setSection('')}>All</button>{KPI_DEPARTMENTS.map((d) => <button type="button" key={d} aria-pressed={section === d} onClick={() => setSection(d)}>{d}</button>)}</div></Tools>
       <LoadError error={error} retry={load} />
-      {!data ? !error && <SkeletonTable rows={10} /> : <div className="ie-scroll"><table className="ie-kpi">
+      {!data ? !error && <SkeletonTable rows={10} /> : <PageSheet><table className="ie-kpi">
         <thead><tr><th>KPI</th><th>Target</th>{MONTHS.map((m) => <th key={m}>{m[0].toUpperCase() + m.slice(1)}</th>)}<th>Year</th></tr></thead>
         <tbody>{KPI_DEPARTMENTS.filter((d) => !section || d === section).map((d) => <React.Fragment key={d}><tr className="is-group"><th colSpan={15}>{d}</th></tr>{KPI_METRICS_BY_DEPARTMENT[d].map((k) => <tr key={k.particular}>
           <th scope="row">{k.particular.replace(/ ?-2026$/, '')}</th><td>{k.defaultTarget ? show1(k.defaultTarget) : ''}</td>
           {MONTHS.map((m, i) => { const c = cells.get(k, i + 1); return <td key={m}><button type="button" className={c ? `${tone(k, c.value)} ${c.from === 'auto' ? 'is-auto' : ''}` : ''} aria-label={`${k.particular}, ${m}`} title={c ? { typed: 'Typed', auto: 'From the ERP', sheet: 'From the KPI sheet' }[c.from] : undefined} onClick={() => setOpen({ m: k, month: i + 1, cell: c, auto: cells.auto(k, i + 1) })}>{c ? show1(c.value) : '·'}</button></td>; })}
           <td>{(() => { const t = total(k); return t === null ? '' : <b className={SUM.has(k.unit) ? '' : tone(k, t)}>{show1(t)}</b>; })()}</td></tr>)}</React.Fragment>)}</tbody>
-      </table></div>}
+      </table></PageSheet>}
       {open && <CellPanel key={`${open.m.particular}${open.month}`} open={open} year={year} canWrite={write} onClose={() => setOpen(null)} onDone={(t) => { show(t); setOpen(null); load(); }} />}
     </div>
   );

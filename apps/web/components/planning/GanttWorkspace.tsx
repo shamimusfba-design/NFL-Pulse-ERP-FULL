@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthOf, monthText, weekText } from '../../lib/week';
 import { DateInput } from '../ui/DateInput';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Shell from '../Shell';
@@ -67,7 +67,7 @@ export default function SewingPlanningPage(){
  // On the saved plans lie, in this order, the plans of a what-if and the bar that was just dropped. The saved rows themselves only change after a save.
  const rows=useMemo(()=>withTrial(savedRows,trial).map(r=>withLine(pendingMove?.row.styleId===r.styleId?pendingMove!.row:r)),[savedRows,withLine,trial,pendingMove]);
  const [factory,setFactory]=useState('ALL'); const [floor,setFloor]=useState('ALL'); const [buyer,setBuyer]=useState('ALL'); const [risk,setRisk]=useState('ALL'); const [planStatus,setPlanStatus]=useState('ALL'); const [query,setQuery]=useState('');
- const [itemCategory,setItemCategory]=useState('ALL'); const [week,setWeek]=useState(''); const [mr,setMr]=useState('');
+ const [itemCategory,setItemCategory]=useState('ALL'); const [month,setMonth]=useState(''); const [week,setWeek]=useState(''); const [mr,setMr]=useState('');
  const [windowDays,setWindowDays]=useState(60); const [windowStart,setWindowStart]=useState(()=>dateInput(addDays(new Date(),-7)));
  const [moveHours,setMoveHours]=useState(0); // 0 = the hours already in the plan
  const [showBaseline,setShowBaseline]=useState(true); const [history,setHistory]=useState<any[]>([]);
@@ -117,12 +117,14 @@ export default function SewingPlanningPage(){
   return true;
  }
  const buyerOptions=useMemo(()=>Array.from(new Set(planned.map(r=>buyerShortCode(r.buyerCode||r.buyer)))).sort(),[planned]);
- const weekOptions=useMemo(()=>[...new Set([...planned.map(r=>weekOf(r.ccd)),week])].filter(Boolean).sort(),[planned,week]);
+ const monthOptions=useMemo(()=>[...new Set([...planned.map(r=>monthOf(r.ccd)),month])].filter(Boolean).sort(),[planned,month]);
+ const weekOptions=useMemo(()=>[...new Set([...planned.map(r=>weekOf(r.ccd)),week])].filter(Boolean).filter(w=>!month||w===week||planned.some(r=>weekOf(r.ccd)===w&&monthOf(r.ccd)===month)).sort(),[planned,week,month]);
  const mrOptions=useMemo(()=>[...new Set([...planned.map(r=>r.merchandiser),mr])].filter(Boolean).sort(),[planned,mr]);
  const filteredRows=useMemo(()=>planned.filter(r=>{
    if(factory!=='ALL'&&(r.ganttPlan?.factoryCode||'NFL')!==factory)return false;
    if(buyer!=='ALL'&&buyerShortCode(r.buyerCode||r.buyer)!==buyer)return false;
    if(risk!=='ALL'&&r.ganttPlan?.risk!==risk)return false;
+   if(month&&monthOf(r.ccd)!==month)return false;
    if(week&&weekOf(r.ccd)!==week)return false;
    if(mr&&r.merchandiser!==mr)return false;
    if(view==='RISK'&&(r.ganttPlan?.risk==='ON_TRACK'||!r.ganttPlan?.risk))return false;
@@ -130,7 +132,7 @@ export default function SewingPlanningPage(){
    if(!matchesItem(`${r.itemDescription||''} ${r.styleNo||''}`,itemCategory))return false;
    if(query.trim()&&!`${displayJobNo(r.jobNo,r.buyerCode||r.buyer)} ${r.styleNo} ${r.itemDescription}`.toLowerCase().includes(query.trim().toLowerCase()))return false;
    return true;
- }),[planned,factory,buyer,risk,planStatus,itemCategory,query,view,week,mr]);
+ }),[planned,factory,buyer,risk,planStatus,itemCategory,query,view,month,week,mr]);
  // In the week and month view one heading stands for the days from Monday to Sunday.
  const wStart=useMemo(()=>d(windowStart)||new Date(),[windowStart]);
  const dates=useMemo(()=>Array.from({length:windowDays},(_,i)=>addDays(wStart,i)),[wStart,windowDays]);
@@ -172,7 +174,7 @@ export default function SewingPlanningPage(){
  },[filteredRows,lineById,lineByCode,lineByFacAndCode]);
  function jobsForLine(line:LineMaster){return jobsByLine.get(line.id)||[]}
  // A filter for jobs leaves only the lines that have such a job in these days.
- const jobFilter=buyer!=='ALL'||risk!=='ALL'||planStatus!=='ALL'||itemCategory!=='ALL'||!!week||!!mr||!!query.trim();
+ const jobFilter=buyer!=='ALL'||risk!=='ALL'||planStatus!=='ALL'||itemCategory!=='ALL'||!!month||!!week||!!mr||!!query.trim();
  // Kept between draws: a new list here would draw the whole board again on every key typed in the job editor.
  const shownLines=useMemo(()=>{const floorOf=(l:any)=>`${masterFactory(l)}|${l.floor.code}`,plannedFloors=new Set(visibleLines.filter(l=>jobsForLine(l).length).map(floorOf));
   // Floors with a plan come first: an empty floor on top would hide the plan below the screen.
@@ -234,7 +236,7 @@ export default function SewingPlanningPage(){
  useEffect(()=>{setSure(false)},[reviewed]);
  const unplanned=useMemo(()=>rows.filter(r=>!r.ganttPlan?.lineCode||!r.ganttPlan?.startDate),[rows]);
  const toLoad=unplanned.filter(r=>r.taApproved!==false&&!r.ganttPlan?.fromLinePlan).length;
- const tray=useMemo(()=>unplanned.filter(r=>(factory==='ALL'||(r.ganttPlan?.factoryCode||'NFL')===factory)&&(buyer==='ALL'||buyerShortCode(r.buyerCode||r.buyer)===buyer)&&(!week||weekOf(r.ccd)===week)&&(!mr||r.merchandiser===mr)&&(!query.trim()||`${displayJobNo(r.jobNo,r.buyerCode||r.buyer)} ${r.styleNo} ${r.itemDescription}`.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b)=>String(a.ganttPlan?.startDate||a.sewingStart||'9').localeCompare(String(b.ganttPlan?.startDate||b.sewingStart||'9'))),[unplanned,factory,buyer,week,mr,query]);
+ const tray=useMemo(()=>unplanned.filter(r=>(factory==='ALL'||(r.ganttPlan?.factoryCode||'NFL')===factory)&&(buyer==='ALL'||buyerShortCode(r.buyerCode||r.buyer)===buyer)&&(!month||monthOf(r.ccd)===month)&&(!week||weekOf(r.ccd)===week)&&(!mr||r.merchandiser===mr)&&(!query.trim()||`${displayJobNo(r.jobNo,r.buyerCode||r.buyer)} ${r.styleNo} ${r.itemDescription}`.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b)=>String(a.ganttPlan?.startDate||a.sewingStart||'9').localeCompare(String(b.ganttPlan?.startDate||b.sewingStart||'9'))),[unplanned,factory,buyer,week,mr,query]);
  const inStatus=(v:string)=>v==='ALL'?planned.length:planned.filter(r=>r.ganttPlan?.status===v).length;
  const selectedLine=selected?lines.find(l=>l.id===selected.ganttPlan?.lineId):null;
  const selectedIsShifting=!selected?.ganttPlan?.fromLinePlan&&(lineIsShifting(selectedLine)||(selected?rowIsShifting(selected):false));
@@ -274,10 +276,10 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
   </Tools>
   <div className="qc-filter">
    <Text aria-label="Search job, style or item" placeholder="Job, style or item" className={query?'is-on':''} value={query} onText={setQuery} onKeyDown={e=>{if(e.key==='Enter')jumpToSearch()}}/>
-   {setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,weekText(w)]),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
+   {setOf(month,setMonth,'Shipment month','All shipment months',monthOptions.map(m=>[m,monthText(m)]),'')}{setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,weekText(w)]),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
    <FactorySelect keep={false} value={factory} none="ALL" onPick={v=>{setFactory(v);setFloor('ALL')}}/>{setOf(floor,setFloor,'Floor','All floors',floors.map(x=>{const [f,,name]=x.split('|');return [x,`${f} · ${name}`]}))}
    {setOf(risk,setRisk,'Risk','Any risk',[['ON_TRACK','On time'],['RISK','Risk'],['CRITICAL','Will miss ship date'],['UNKNOWN','No ship date']])}{setOf(itemCategory,setItemCategory,'Item','All items',[['SWEATSHIRT','Sweatshirt'],['TSHIRT','T-shirt'],['PANTS','Pants'],['POLO','Polo'],['HOODIE','Hoodie, jacket']])}
-   {filtered&&<Button size="sm" variant="quiet" onClick={()=>{setFactory('ALL');setFloor('ALL');setBuyer('ALL');setRisk('ALL');setPlanStatus('ALL');setItemCategory('ALL');setWeek('');setMr('');setQuery('')}}>Clear</Button>}
+   {filtered&&<Button size="sm" variant="quiet" onClick={()=>{setFactory('ALL');setFloor('ALL');setBuyer('ALL');setRisk('ALL');setPlanStatus('ALL');setItemCategory('ALL');setMonth('');setWeek('');setMr('');setQuery('')}}>Clear</Button>}
   </div>
   <Tools>
    <Tabs value={planStatus} onChange={setPlanStatus} items={[['ALL','All',inStatus('ALL')],['DRAFT','Draft',inStatus('DRAFT')],['REVIEWED','Reviewed',inStatus('REVIEWED')],['APPROVED','Approved',inStatus('APPROVED')]]}/><span className="spacer"/>

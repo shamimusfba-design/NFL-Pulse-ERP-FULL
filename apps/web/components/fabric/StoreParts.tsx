@@ -5,7 +5,7 @@ import { fmtDate } from '../../lib/format';
 import { todayDhaka } from '../production/floor';
 import { Button, FilterSelect } from '../ui';
 import { Facts, Field, kg, LinePicker, N, newId, Num, Pick, SidePanel, Text, useDesk } from './kit';
-import { FabricFilter, filterOptions, LeftOver, Rack, shelfKeys, shelfName, StoreKind, suggestTake, Take, weekName } from './shelves';
+import { FabricFilter, filterOptions, LeftOver, Rack, shelfKeys, shelfName, StoreKind, suggestTake, Take, monthName, weekName } from './shelves';
 
 type Row = Record<string, any>;
 type Desk = ReturnType<typeof useDesk<Record<string, Row[]>>>;
@@ -13,8 +13,8 @@ export const storeRole = (kind: StoreKind) => (kind === 'greige' ? 'Greige Store
 
 export function FabricFilterBar({ rows, filter, setFilter, className }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void; className?: string }) {
   const o = useMemo(() => filterOptions(rows, filter), [rows, filter]);
-  const select = (key: 'week' | 'mr' | 'fabric' | 'buyer', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} className={className} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{o[key].map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <>{select('week', 'Shipment week', 'All shipment weeks', weekName)}{select('mr', 'Merchandiser', 'All merchandisers')}{select('fabric', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}</>;
+  const select = (key: 'month' | 'week' | 'mr' | 'fabric' | 'buyer', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} className={className} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{o[key].map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  return <>{select('month', 'Shipment month', 'All shipment months', monthName)}{select('week', 'Shipment week', 'All shipment weeks', weekName)}{select('mr', 'Merchandiser', 'All merchandisers')}{select('fabric', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}</>;
 }
 
 /** Rack, then shelf. An empty choice means the fabric has no shelf yet. */

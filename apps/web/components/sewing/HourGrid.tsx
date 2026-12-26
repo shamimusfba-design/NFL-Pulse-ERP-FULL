@@ -1,4 +1,5 @@
 'use client';
+import { PageSheet } from '../ui/PageSheet';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
@@ -34,7 +35,7 @@ export default function HourGrid({ rows, date, normalHours, can, typed, setTyped
   if (!rows.length) return <div className="nos-empty">No line has pieces to sew. Enter the sewing input first.</div>;
   return <>
     {errors.length > 0 && <Alert tone="danger">{errors.slice(0, 8).map((e) => <div key={e}>{e}</div>)}{errors.length > 8 && <div>{errors.length - 8} more</div>}</Alert>}
-    <div className="sw-sheet" data-no-export>
+    <PageSheet className="sw-sheet">
       <table>
         <thead><tr><th>Line</th><th>Job</th><th>Colour</th><th>On line</th><th>Target / h</th>{hours.map((h) => <th key={h}>{h}{h > normalHours ? '*' : ''}</th>)}{loose && <th>Day</th>}<th>Reject</th><th>Total</th></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={r.id} className={i && rows[i - 1].floor !== r.floor ? 'is-floor' : ''}>
@@ -47,7 +48,7 @@ export default function HourGrid({ rows, date, normalHours, can, typed, setTyped
         </tr>)}</tbody>
         <tfoot><tr><td>Total</td><td /><td /><td>{fmtNum(sum(rows, (r) => r.wip))}</td><td />{hours.map((h) => <td key={h}>{total(h) ? fmtNum(total(h)) : ''}</td>)}{loose && <td>{fmtNum(sum(rows, (r) => r.day?.qty || 0))}</td>}<td>{fmtNum(sum(rows, (r) => r.reject))}</td><td>{fmtNum(sum(rows, (r) => r.total) + pieces)}</td></tr></tfoot>
       </table>
-    </div>
+    </PageSheet>
     {can && <div className="sw-save">
       <span>{list.length ? <><b>{fmtNum(pieces)}</b> pcs typed in {fmtNum(list.length)} {list.length === 1 ? 'entry' : 'entries'}</> : ''}</span>
       {hours.length < 16 && <Button size="sm" variant="quiet" onClick={() => setExtra(extra + 1)}>+ Overtime hour</Button>}

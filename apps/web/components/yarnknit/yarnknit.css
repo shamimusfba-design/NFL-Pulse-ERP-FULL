@@ -11,7 +11,6 @@
 @media(max-width:1100px){.yk-tv .tv-cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.yk-tv .tv-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.yk-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
 .fb-bar.is-dim{opacity:.18}
-.yk-sheet :is(th,td):nth-child(-n+4){text-align:left}
 .yk-sheet :is(th,td):nth-child(2){font-weight:700}
 .qc-tv.yk-tv .qc-line:not(.is-done,.is-mid,.is-due) em{color:var(--tv-ink)}
 .yk-sheet td small{display:none}
