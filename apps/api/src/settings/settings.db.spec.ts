@@ -7,6 +7,7 @@ import { expiryState } from '../hr/hr.rules';
 import { DEFAULTS, LIMIT } from './limits';
 import { LISTS } from './lists';
 import { ListsController } from './lists.controller';
+import { loadParts } from '../planning-records/parts';
 import { SettingsController } from './settings.controller';
 
 const RUN = !!process.env.SETTINGS_DB_TEST, opt = { skip: !RUN }, tag = Date.now().toString(36); let db: any, c: SettingsController, md: any, store: any, kept: any[] = [];
@@ -45,4 +46,11 @@ test('management gives everyone a colour, a user keeps an own one', opt, async (
   await rejects(c.saveColours(store, { accent: '#0f766e', menu: '' }), /not allowed/); await c.saveColours(md, { accent: '#0f766e', menu: '#17191d' }); await c.saveMine(store, { theme: 'light', accent: '#7c3aed' });
   const r = await c.all(store); assert.deepEqual(r.colours, { accent: '#0f766e', menu: '#17191d' }); assert.equal((r.mine as any).accent, '#7c3aed');
   if (was) await db.factorySetting.update({ where: { key: 'colours' }, data: { value: was.value } }); else await db.factorySetting.delete({ where: { key: 'colours' } });
+});
+test('Planning keeps the parts and types of print and embroidery', opt, async () => {
+  const lists = new ListsController(db), key = 'PRINT_TYPE', planner = { user: { ...md.user, roles: ['PLANNING'] } }, was = await db.referenceValue.findMany({ where: { category: key } }), types = async () => (await loadParts(db, 'none')).words.types.PRINT; await db.referenceValue.deleteMany({ where: { category: key } });
+  try {
+    await rejects(lists.add(key, { values: ['Velvet'] }, { user: { ...md.user, roles: ['MERCH_BULK'] } }), /not allowed/); await lists.add(key, { values: ['Velvet'] }, planner); await lists.change(key, { was: 'Suede', value: 'Suede', active: false }, planner);
+    const now = await types(); assert.ok(now.includes('Velvet') && now.includes('Rubber') && !now.includes('Suede'));
+  } finally { await db.referenceValue.deleteMany({ where: { category: key } }); if (was.length) await db.referenceValue.createMany({ data: was }); }
 });

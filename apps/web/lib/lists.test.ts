@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PARTS, TYPES } from './garment-parts';
 import { LISTS, listRows, listValues, mayChange } from './lists';
 import { ACCENTS, contrast, coloursCss, MENUS, NO_COLOURS } from './theme';
 
@@ -18,3 +19,4 @@ test('every colour can be read by day and by night', () => {
   for (const accent of [...ACCENTS.map(([h]) => h), '#ffff00', '#ffffff', '#000000', '#ff0000']) { const [day, night] = [...coloursCss({ accent, menu: '' }).matchAll(/--nos-accent:(#\w+)/g)].map((m) => m[1]); assert.ok(contrast(day, '#ffffff') >= 4.5, accent); assert.ok(contrast(night, '#1b1e23') >= 4.5, accent); assert.ok(contrast(night, '#0c1526') >= 4.5, accent); }
   for (const menu of [...MENUS.map(([h]) => h), '#ffffff', '#ff8800']) { const m = coloursCss({ accent: '', menu }).match(/--side-bg:(#\w+)/)![1]; assert.ok(contrast(m, '#d5dceb') >= 7, menu); }
 });
+test('the parts and types of Planning are the start of their lists', () => { assert.deepEqual([LISTS.GARMENT_PART.start, LISTS.PRINT_TYPE.start, LISTS.EMB_TYPE.start], [PARTS, TYPES.PRINT, TYPES.EMB]); });

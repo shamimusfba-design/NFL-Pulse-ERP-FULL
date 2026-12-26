@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Logger, Param, Patch, Post,
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
+import { garmentOf } from '../planning-records/parts.rules';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownsJob, requireJobOwner, requireRole, stepDataOf, stepMapOf, toJson } from './merch.common';
@@ -166,7 +167,7 @@ export class BulkMerchController {
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
-      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), stage: stageBy(steps, made, s.quantity),
+      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), jobStyles: await this.prisma.style.count({ where: { orderId: s.orderId } }), stage: stageBy(steps, made, s.quantity),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),
@@ -318,7 +319,7 @@ export class BulkMerchController {
     const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Item and print/emb description');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
-      const after = await tx.style.update({ where: { id }, data: { planningItemDesc: dto.itemDescription ?? s.planningItemDesc, printEmbDesc: dto.printEmbDescription ?? s.printEmbDesc } });
+      const after = await tx.style.update({ where: { id }, data: { planningItemDesc: dto.itemDescription ?? s.planningItemDesc, printEmbDesc: garmentOf(s.sourceMetadata) ? s.printEmbDesc : dto.printEmbDescription ?? s.printEmbDesc } });
       await audit(tx, a, 'MERCH_DESCRIPTIONS', 'STYLE', id, { item: s.planningItemDesc, pe: s.printEmbDesc }, { item: after.planningItemDesc, pe: after.printEmbDesc });
       return { itemDescription: after.planningItemDesc, printEmbDescription: after.printEmbDesc };
     });
@@ -376,6 +377,7 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       const data: any = {};
+      if (dto.printEmbType !== undefined && dto.printEmbType !== s.printEmbType && garmentOf(s.sourceMetadata)) throw new BadRequestException('Planning has entered print and embroidery by part. Ask Planning to change it');
       if (dto.printEmbType !== undefined) data.printEmbType = dto.printEmbType;
       if (dto.fob !== undefined) data.fob = dto.fob;
       if (dto.packingListStatus !== undefined) data.packingListStatus = dto.packingListStatus;
