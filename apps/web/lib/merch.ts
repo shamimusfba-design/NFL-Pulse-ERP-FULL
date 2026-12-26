@@ -7,6 +7,7 @@ import type { Now } from './job-status';
 
 export type MerchRow = Now & {
   /** good pieces of every process */ made: Partial<Record<string, number>>;
+  /** has T&A dates */ ta?: boolean;
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; itemDescription: string | null; qty: number; merchandiserId?: string | null; merchandiser: string | null; mine: boolean; colors: number; sized: number; pos: string[]; shipped: number; enteredOn: string | null; stage: string; labDip: string; checklist: string;
   trims: { ordered: string; inHouse: string; orderedLines: number; lines: number; imported?: number } | null; trimsStore: { status: string; items: number; inHouse: number; received: boolean } | null; shipDate: string | null; fob: number | null; orderValue: number | null; printEmbType: string | null; packingList: string | null; /** front or back picture that is still missing */ picture?: string | null;
 };
