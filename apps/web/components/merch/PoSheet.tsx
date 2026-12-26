@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { label } from '../../lib/labels';
 import { factRows, noteTexts, placeRows, sharedRows, SheetStyle } from '../../lib/po-review';
 import { PageSheet } from '../ui/PageSheet';
 import './merch.css';
@@ -15,7 +16,7 @@ export function Sheet({ rows, cols, className = '' }: { rows: number; cols: (Col
   const at = [...Array(rows).keys()], cells = (cols.filter(Boolean) as Col[]).map(([head, cell, total]) => ({ head, total, list: at.map(cell) })).filter((c) => c.list.some((v) => v !== '' && v !== null && v !== undefined)), sums = cells.some((c) => c.total !== undefined);
   return (
     <PageSheet className={`oe-sheet ${className}`}><table>
-      <thead><tr>{cells.map((c) => <th key={c.head}>{c.head}</th>)}</tr></thead>
+      <thead><tr>{cells.map((c) => <th key={c.head}>{label(c.head)}</th>)}</tr></thead>
       <tbody>{at.map((i) => <tr key={i}>{cells.map((c) => <td key={c.head}>{c.list[i]}</td>)}</tr>)}</tbody>
       {sums && <tfoot><tr>{cells.map((c, k) => <td key={c.head}>{c.total ?? (k ? '' : 'Total')}</td>)}</tr></tfoot>}
     </table></PageSheet>
@@ -36,8 +37,8 @@ export function SheetTable({ view, styles }: { view: SheetView; styles: SheetSty
   if (view === 'places') {
     const l = placeRows(styles), sum = (f: (r: (typeof l)[number]) => number) => fmtNum(l.reduce((n, r) => n + f(r), 0)), bag = (i: number) => (typeof l[i].d.polybag === 'boolean' ? (l[i].d.polybag ? 'Yes' : 'No') : '');
     // What is the same for every destination is said once above the table, not in a column.
-    const way: [string, (i: number) => string][] = [['Poly bag', bag], ['Transport', (i) => l[i].d.transport || ''], ['Port', (i) => l[i].d.port || ''], ['Terms', (i) => l[i].d.terms || '']], same = way.filter(([, f]) => l.length > 1 && f(0) && l.every((_, i) => f(i) === f(0)));
-    return <>{same.length > 0 && <p className="oe-none">{same.map(([k, f]) => `${k}: ${f(0)}`).join(' · ')}</p>}<Sheet rows={l.length} cols={[many && ['Style', (i) => l[i].styleNo], ['PO', (i) => l[i].po], ['Destination', (i) => l[i].d.destination], ['Pcs', (i) => fmtNum(l[i].d.qty), sum((r) => r.d.qty)], ['CCD', (i) => fmtDate(l[i].d.ccd || '')], ['Cancel date', (i) => fmtDate(l[i].d.cancelDate || '')],
+    const way: [string, (i: number) => string][] = [['Poly bag', (i) => bag(i)], ['Transport', (i) => l[i].d.transport || ''], ['Port', (i) => l[i].d.port || ''], ['Terms', (i) => l[i].d.terms || '']], same = way.filter(([, f]) => l.length > 1 && f(0) && l.every((_, i) => f(i) === f(0)));
+    return <>{same.length > 0 && <p className="oe-none">{same.map(([k, f]) => `${label(k)}: ${f(0)}`).join(' · ')}</p>}<Sheet rows={l.length} cols={[many && ['Style', (i) => l[i].styleNo], ['PO', (i) => l[i].po], ['Destination', (i) => l[i].d.destination], ['Pcs', (i) => fmtNum(l[i].d.qty), sum((r) => r.d.qty)], ['CCD', (i) => fmtDate(l[i].d.ccd || '')], ['Cancel date', (i) => fmtDate(l[i].d.cancelDate || '')],
       ['Pack', (i) => l[i].d.pack], ['Pcs per box', (i) => l[i].d.perBox || ''], ['Boxes', (i) => (l[i].d.boxes ? fmtNum(l[i].d.boxes!) : ''), sum((r) => r.d.boxes || 0)], ...way.filter((w) => !same.includes(w))]} /></>;
   }
   if (view === 'fabric') { const l = sharedRows(styles, (s) => s.sheet?.fabrics); return <Sheet className="wrap" rows={l.length} cols={[many && ['Style', (i) => l[i].of], ['Part', (i) => l[i].row.part], ['Fabric', (i) => l[i].row.fabric], ['Composition', (i) => l[i].row.composition], ['GSM', (i) => l[i].row.gsm], ['Note', (i) => l[i].row.note]]} />; }
