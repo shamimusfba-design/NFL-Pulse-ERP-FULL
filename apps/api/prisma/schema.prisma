@@ -272,7 +272,9 @@ model Style {
   printEmbType      String?
   printEmbDesc      String?
   planningItemDesc  String?
-  imageUrl          String?
+  imageUrl          String? // front of the garment
+  backImageUrl      String?
+  backPrint         Boolean  @default(false) // a print on the back: then the back picture is needed too
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
   qualityChecks     QualityCheck[]

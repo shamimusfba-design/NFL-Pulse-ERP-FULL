@@ -94,3 +94,12 @@ test('a cancelled PO leaves; pieces that are shipped stay', opt, async () => {
   const n = await now(); assert.equal(n.quantity, 710); assert.deepEqual(n.purchaseOrders.map((p: any) => p.poNumber), [`A${tag}`, `C${tag}`]);
   const r = (await bulk.list(as('merch'), undefined, undefined, undefined, undefined, '1', '1')).rows.find((x: any) => x.styleId === style.id); assert.equal(r.shipped, 250); assert.equal(r.pos.length, 2);
 });
+test('front and back picture: saved with the order, changed by its own merchandiser, shown as due', opt, async () => {
+  const front = '/api/uploads/items/aa-11.jpg', back = '/api/uploads/items/bb-22.jpg', of = async (id: string) => (await bulk.list(as('merch'), undefined, undefined, undefined, undefined, '1', '1')).rows.find((x: any) => x.styleId === id).picture;
+  const { order: o } = await c.create({ buyerId: buyer.id, styles: [sheet({ styleNo: `P${tag}`, itemImageUrl: front, backPrint: true })] }, as('merch')), id = o.styles[0].id;
+  assert.equal(o.styles[0].imageUrl, front); assert.equal(await of(id), 'BACK_DUE'); assert.equal(await of(style.id), 'FRONT_DUE');
+  await rejects(c.savePictures(id, { back }, as('other')), /Only the job merchandiser/); await rejects(c.savePictures(id, { back }, as('cad')), /not allowed|cannot|only/i);
+  assert.deepEqual(await c.savePictures(id, { back }, as('merch')), { imageUrl: front, backImageUrl: back, backPrint: true }); assert.equal(await of(id), 'ADDED');
+  await c.savePictures(id, { front: null, backPrint: false }, as('merch')); assert.equal(await of(id), 'FRONT_DUE');
+  assert.equal(await db.auditLog.count({ where: { action: 'STYLE_PICTURES', entityId: id } }), 2);
+});
