@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
@@ -56,8 +56,8 @@ function Workspace({ start }: { start: FloorTab }) {
   const pool = useMemo(() => [...days, ...stops, ...changes], [days, stops, changes]), names = useMemo(() => new Map(data?.lines.map((l) => [l.key, l.line])), [data]);
   // On the plan every line can be chosen, also one without a job yet.
   const places = useMemo(() => [...pool, ...(tab === 'plan' && data ? data.lines.map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line })) : [])], [pool, tab, data]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
+  const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
   const openTodo = (t: ToDo) => {
     if (t.kind === 'SMV') { window.location.href = `/modules/ie-bulletin?job=${encodeURIComponent(data!.jobs[t.styleId!]?.jobNo || '')}`; return; }
@@ -104,7 +104,7 @@ type PlanLine = { key: string; line: string; floor: string; lineId: string; line
 /** Every line of the factory on one day, also the ones that have no plan yet. */
 function DayPlan({ data, rows, date, filter, onOpen, copy }: { data: IeData; rows: Joined<Slice>[]; date: string; filter: QualityFilter; onOpen?: (line: string) => void; copy?: () => void }) {
   const list = useMemo(() => {
-    const jobFilter = filter.week || filter.mr || filter.buyer, slices = group(rows.filter((r) => r.date === date), (r) => r.key), plans = group(data.plans.filter((p) => p.date === date), (p) => p.key), people = new Map(data.people.filter((p) => p.date === date).map((p) => [p.key, p.counted]));
+    const jobFilter = filter.month || filter.week || filter.mr || filter.buyer, slices = group(rows.filter((r) => r.date === date), (r) => r.key), plans = group(data.plans.filter((p) => p.date === date), (p) => p.key), people = new Map(data.people.filter((p) => p.date === date).map((p) => [p.key, p.counted]));
     return data.lines.flatMap((l): PlanLine[] => {
       const planned = plans.get(l.key) || [], own = slices.get(l.key) || [], ids = [...new Set([...planned.map((p) => p.styleId || ''), ...own.map((s) => s.styleId || '')])].filter((id) => data.jobs[id]), jobs = ids.map((id) => data.jobs[id]);
       const row = { ...l, lineId: l.key, lineName: l.line, state: planned.length ? 'PLANNED' : people.has(l.key) ? 'PEOPLE' : 'NONE', jobs: jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', '), buyer: [...new Set(jobs.map((j) => j.buyer))].join(', '), people: people.get(l.key) ?? null, planned, slices: own } as PlanLine;

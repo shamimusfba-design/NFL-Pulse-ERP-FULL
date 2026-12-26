@@ -17,6 +17,7 @@ test('DHU and OQL never mix, and sums are divided once', () => {
 test('a filter changes the rows, and offers only choices that exist', () => {
   const rows = [row({}), row({ buyer: 'OVS', styleId: 's2', jobNo: '50001', lineId: 'l2', lineName: 'L2', ccd: null })];
   assert.equal(filterQuality(rows, { ...NO_FILTER, week: '2027-01-03' }).length, 1);
+  assert.equal(filterQuality(rows, { ...NO_FILTER, month: '2027-01' }).length, filterQuality(rows, { ...NO_FILTER }).filter((r) => r.ccd?.startsWith('2027-01')).length);
   assert.deepEqual(choices(rows, { ...NO_FILTER, buyer: 'OVS' }, 'line'), ['l2']);
   assert.equal(filterQuality(rows, { ...NO_FILTER, q: 'ovs l2' })[0].jobNo, '50001');
   assert.equal(byLine(rows).length, 2);

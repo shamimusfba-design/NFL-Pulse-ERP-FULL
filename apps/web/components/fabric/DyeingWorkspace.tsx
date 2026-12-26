@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthOf, monthText, weekText } from '../../lib/week';
 import { DateInput } from '../ui/DateInput';
 import { displayJobNo } from '../../lib/display';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -281,16 +281,16 @@ const TESTS = ['Shrinkage', 'GSM', 'Wash fastness', 'Rubbing fastness', 'pH', 'S
 const LOOKS: [string, string][] = [['sh', 'Shade'], ['gs', 'GSM'], ['wd', 'Width / dia'], ['hf', 'Handfeel']];
 type KeyRow = Row & { key: string; /** batch no. of the lab test and the inspection; the lab dip is for the whole colour */ b: string; row: DyeRow };
 /** Filters above the lab and inspection lists: they change the figures and the list. */
-type LabFilter = { week: string; mr: string; buyer: string; f: string; q: string };
-const NO_LAB: LabFilter = { week: '', mr: '', buyer: '', f: '', q: '' };
-const LAB_KEY: Record<Exclude<keyof LabFilter, 'q'>, (r: KeyRow) => string> = { week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
+type LabFilter = { month: string; week: string; mr: string; buyer: string; f: string; q: string };
+const NO_LAB: LabFilter = { month: '', week: '', mr: '', buyer: '', f: '', q: '' };
+const LAB_KEY: Record<Exclude<keyof LabFilter, 'q'>, (r: KeyRow) => string> = { month: (r) => monthOf(r.tpe), week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
 const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
   const on = (Object.keys(LAB_KEY) as (keyof typeof LAB_KEY)[]).filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
   const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('month', 'T&A end month', 'All T&A months', (m) => monthText(m, 'No T&A date'))}{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {

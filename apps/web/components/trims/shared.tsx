@@ -4,7 +4,7 @@ import { ArrowLeft, Search, X } from 'lucide-react';
 import { Badge, FilterSelect, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
-import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, monthLabel, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 
 export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
 
@@ -74,7 +74,7 @@ export function jobColumn<T>(jobOf: (r: T) => string): GridColumn<T> {
 
 const TYPE_NAME: Record<string, string> = { LABEL: 'Labels', HANGTAG: 'Tags and stickers', THREAD: 'Thread', ELASTIC: 'Elastic', ZIPPER: 'Zippers', BUTTON: 'Buttons', TAPE: 'Tapes and drawstrings', PACKAGING: 'Packaging', POLY: 'Poly', CARTON: 'Cartons', OTHER: 'Other' };
 
-/** Shipment week, merchandiser, item and buyer. The same choice applies to every tab and the TV. */
+/** Shipment month and week, merchandiser, item and buyer. The same choice applies to every tab and the TV. */
 export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filter: StoreFilter; setFilter: (f: StoreFilter) => void }) {
   const options = useMemo(() => filterOptions(jobs, filter), [jobs, filter]);
   const select = (key: keyof StoreFilter, label: string, all: string, children: React.ReactNode) => (
@@ -82,6 +82,7 @@ export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filte
   );
   return (
     <>
+      {select('month', 'Shipment month', 'All shipment months', options.months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>))}
       {select('week', 'Shipment week', 'All shipment weeks', options.weeks.map((w) => <option key={w} value={w}>{weekLabel(w)}</option>))}
       {select('merchandiser', 'Merchandiser', 'All merchandisers', options.merchandisers.map((m) => <option key={m}>{m}</option>))}
       {select('item', 'Item', 'All items', options.types.map(({ type, items }) => (

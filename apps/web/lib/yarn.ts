@@ -25,13 +25,13 @@ const rowOf = (l: KnitRow): Filterable & { row: KnitRow } => ({ jobNo: l.jobNo, 
 export type YarnCut = { lines: KnitRow[]; counts: YarnCount[]; lots: Lot[]; pipe: Pipe[]; reqs: Requisition[]; moves: YarnMove[] };
 /** Stock does not belong to a job. A shipment week, merchandiser or buyer finds the jobs, and through them the counts they are knitted from. */
 export function cutYarn(d: YarnData, f: QualityFilter): YarnCut {
-  const lines = filterQuality(d.lines.map(rowOf), f).map((r) => r.row), job = !!(f.week || f.mr || f.buyer), words = f.q.toLowerCase().split(/\s+/).filter(Boolean), has = (t: (string | null | undefined)[]) => { const s = t.filter(Boolean).join(' ').toLowerCase(); return words.every((w) => s.includes(w)); };
+  const lines = filterQuality(d.lines.map(rowOf), f).map((r) => r.row), job = !!(f.month || f.week || f.mr || f.buyer), words = f.q.toLowerCase().split(/\s+/).filter(Boolean), has = (t: (string | null | undefined)[]) => { const s = t.filter(Boolean).join(' ').toLowerCase(); return words.every((w) => s.includes(w)); };
   const wanted = new Set(lines.map((l) => l.countCode)), ids = new Set(lines.map((l) => l.id)), jobs = new Set(lines.map((l) => l.jobNo));
   const keep = (count: string | null, text: (string | null | undefined)[]) => (!f.floor || count === f.floor) && (!job || wanted.has(count)) && (!words.length || has([count, ...text]) || (count !== null && wanted.has(count)));
   const lots = d.lots.filter((l) => l.balanceKg > 0 && keep(l.countCode, [l.yarnDesc, l.lotNo, l.lpNo, l.supplier, l.lcNo, l.location])), pipe = d.pipe.filter((p) => keep(p.countCode, [p.poNo, p.supplier, p.lcNo, p.piNo])), found = new Set([...lots.map((l) => l.countCode), ...pipe.filter(isOpen).map((p) => p.countCode)]);
   return {
     lines, lots, pipe, counts: d.counts.filter((c) => (words.length && found.has(c.code) && (!f.floor || f.floor === c.code)) || keep(c.code, [c.composition, c.shade])),
-    reqs: d.reqs.filter((r) => { const own = r.lines.map((l) => l.countCode), mine = lines.some((l) => l.styleNo && l.styleNo === r.styleNo); return (!f.floor || own.includes(f.floor)) && (!f.buyer || r.buyerName === f.buyer || mine) && (!(f.week || f.mr) || mine) && (!words.length || mine || has([r.reqNo, r.styleNo, r.buyerName, ...own])); }),
+    reqs: d.reqs.filter((r) => { const own = r.lines.map((l) => l.countCode), mine = lines.some((l) => l.styleNo && l.styleNo === r.styleNo); return (!f.floor || own.includes(f.floor)) && (!f.buyer || r.buyerName === f.buyer || mine) && (!(f.month || f.week || f.mr) || mine) && (!words.length || mine || has([r.reqNo, r.styleNo, r.buyerName, ...own])); }),
     moves: d.moves.filter((m) => (m.jobNo ? (!f.floor || m.countCode === f.floor) && ((!job && has([m.jobNo, m.styleNo, m.colour, m.no, m.party, m.lotNo, m.yarnDesc, m.countCode, m.challanNo])) || (m.lineId ? ids.has(m.lineId) : jobs.has(m.jobNo))) : keep(m.countCode, [m.yarnDesc, m.lotNo, m.no, m.supplier, m.poNo, m.challanNo]))),
   };
 }
