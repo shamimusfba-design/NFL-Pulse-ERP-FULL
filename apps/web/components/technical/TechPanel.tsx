@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { measureLines, SheetMeasures } from '../../lib/po-sheet';
 import { countOut, Found, isOut, Measure, pasteMeasures, Point } from '../../lib/technical';
 import { Facts, Field, LoadError, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import '../merch/merch.css';
@@ -16,7 +17,7 @@ import './technical.css';
 type Check = { result: '' | 'OK' | 'PROBLEM'; note?: string; on?: string };
 export type TechJob = {
   styleId: string; updatedAt?: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; printEmb: string; shipDate: string | null; sizes: string[]; colours: string[]; departments: string[]; files: JobFile[]; imageUrl: string | null; steps: Record<string, string>;
-  size: { route: Route; checks: Record<string, Check>; log: Found[]; measure: { point: string; tol: number; spec: Record<string, number>; got: Record<string, number> }[]; accepted?: string; note?: string }; sizeBy: string | null; sizeOn: string | null;
+  size: { route: Route; checks: Record<string, Check>; log: Found[]; measure: { point: string; tol: number; spec: Record<string, number>; got: Record<string, number> }[]; accepted?: string; note?: string }; /** the measurement chart of the buyer's PO sheet */ sheetMeasures?: SheetMeasures[]; sizeBy: string | null; sizeOn: string | null;
   call: { date: string; time?: string; note?: string } | null; meeting: { date: string | null; time: string; note: string; people: string[]; by: string | null } | null; points: Point[];
   can: { size: boolean; call: boolean; meet: boolean; points: boolean; file: boolean; roles: string[]; backSize: boolean; backMeet: boolean };
 };
@@ -33,7 +34,7 @@ export function TechPanel({ styleId, onClose, onSaved }: { styleId: string; onCl
   const load = useCallback(async (keep = false) => {
     try {
       const x: TechJob = await api(`/technical/jobs/${styleId}`); if (!x?.size) throw new Error('The ERP server is not connected'); setJ(x); setError(''); if (keep) return;
-      setChecks(x.size.checks); setRoute(x.size.route); setMeasure(x.size.measure.map((m) => ({ point: m.point, tol: m.tol ? String(m.tol) : '', spec: strings(m.spec), got: strings(m.got) }))); setAccepted(x.size.accepted || ''); setNote(x.size.note || ''); setCall({ date: x.call?.date || '', time: x.call?.time || '' }); setMeet((m) => ({ ...m, time: x.call?.time || '', people: x.departments.filter((d) => (x.printEmb === 'None' ? !['Print', 'Embroidery'].includes(d) : true)) })); setTodo([NO_TODO]);
+      setChecks(x.size.checks); setRoute(x.size.route); setMeasure(x.size.measure.length || x.steps.SIZE_SET !== 'READY' ? x.size.measure.map((m) => ({ point: m.point, tol: m.tol ? String(m.tol) : '', spec: strings(m.spec), got: strings(m.got) })) : measureLines(x.sheetMeasures)); setAccepted(x.size.accepted || ''); setNote(x.size.note || ''); setCall({ date: x.call?.date || '', time: x.call?.time || '' }); setMeet((m) => ({ ...m, time: x.call?.time || '', people: x.departments.filter((d) => (x.printEmb === 'None' ? !['Print', 'Embroidery'].includes(d) : true)) })); setTodo([NO_TODO]);
     } catch (e: any) { setError(e.message); }
   }, [styleId]);
   useEffect(() => { load(); }, [load]);

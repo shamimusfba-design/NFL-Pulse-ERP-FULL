@@ -35,6 +35,8 @@ export interface ImportedDelivery {
 export interface ImportedFabric { part: string; fabric?: string; composition?: string; gsm?: number; note?: string }
 /** A label, tag or other trim named in the buyer's sheet. qty only where the sheet gives one. */
 export interface ImportedTrim { name: string; ref?: string; supplier?: string; qty?: number; unit?: string }
+/** The measurement chart of one garment of the style, in cm. */
+export interface ImportedMeasures { garment: string; rows: { point: string; tol?: number; spec: Record<string, number> }[] }
 /** What the buyer's sheet says about the garment. Kept as sourceMetadata.sheet of the style. */
 export interface StyleSheet {
   gender?: string;
@@ -46,6 +48,9 @@ export interface StyleSheet {
   description?: string[];
   fabrics?: ImportedFabric[];
   trims?: ImportedTrim[];
+  /** fit, neck, wash, shrinkage limit: a name and a value as the buyer writes them */
+  details?: { name: string; value: string }[];
+  measures?: ImportedMeasures[];
   /** the pcs that the trims quantities are for */
   forQty?: number;
 }
@@ -57,6 +62,9 @@ export interface PoSheet {
   changedDate?: string;
   payment?: string;
   polybag?: string;
+  /** how much more than the order the buyer takes */
+  overShip?: string;
+  warehouseDate?: string;
   inStoreDate?: string;
   transport?: string;
   port?: string;

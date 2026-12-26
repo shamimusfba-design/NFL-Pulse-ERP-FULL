@@ -16,8 +16,9 @@ export function PageSheet({ className = '', children }: { className?: string; /*
   useEffect(() => {
     const table = body.current?.querySelector('table'); if (!table) return;
     const measure = () => {
+      if (!body.current) return; // the sheet was closed while the observer still had a message
       const px = (el: Element | null) => el?.getBoundingClientRect().height || 0;
-      const next = { cols: [...(table.tHead?.rows[0]?.cells || [])].map((c) => c.getBoundingClientRect().width).filter(Boolean), head: px(table.tHead), foot: px(table.tFoot), room: body.current!.clientWidth };
+      const next = { cols: [...(table.tHead?.rows[0]?.cells || [])].map((c) => c.getBoundingClientRect().width).filter(Boolean), head: px(table.tHead), foot: px(table.tFoot), room: body.current.clientWidth };
       setAt((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     measure();
