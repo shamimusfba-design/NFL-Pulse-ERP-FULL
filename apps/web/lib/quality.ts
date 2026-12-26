@@ -1,5 +1,5 @@
 /** Garment quality: figures of the quality screens. DHU = defects / checked from line checks only; OQL = defective / audited from audits only. */
-import { weekOf } from './week';
+import { monthOf, weekOf } from './week';
 export type CheckType = 'END_LINE' | 'IN_LINE' | 'AUDIT';
 export const CHECK_NAME: Record<CheckType, string> = { END_LINE: 'End line', IN_LINE: 'In line', AUDIT: 'Final audit' };
 type Job = { jobNo: string; buyer: string; styleNo: string; ccd: string | null; merchandiser: string | null };
@@ -16,12 +16,12 @@ export type AuditLine = Job & { id: string; styleId: string; color: string; pack
 export type Limits = { dhu: number; oql: number };
 export type QualityData = { limits: Limits; defects: string[]; more: boolean; rows: Check[]; actions: Action[] };
 
-export { isWeek, weekEnd, weekOf, weekText } from './week';
+export { isWeek, monthOf, monthText, weekEnd, weekOf, weekText } from './week';
 
 /** The two factories. Cutting, sewing, finishing and what they need belong to one of them; all other sections work for both. */
 export const FACTORIES = ['NFL', 'NCL'];
-export type QualityFilter = { factory: string; week: string; mr: string; buyer: string; floor: string; line: string; q: string };
-export const NO_FILTER: QualityFilter = { factory: '', week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
+export type QualityFilter = { factory: string; month: string; week: string; mr: string; buyer: string; floor: string; line: string; q: string };
+export const NO_FILTER: QualityFilter = { factory: '', month: '', week: '', mr: '', buyer: '', floor: '', line: '', q: '' };
 /** Filter of a page that was opened from a task or a link with ?q=48000. */
 export const startFilter = (): QualityFilter => ({ ...NO_FILTER, q: typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('q') || '').slice(0, 80) });
 export const isFiltered = (f: QualityFilter) => Object.values(f).some(Boolean);
@@ -30,7 +30,7 @@ export const inFactory = (f: QualityFilter, factory: string): QualityFilter => (
 export type Filterable = Partial<Job> & { /** the factory of the plan */ factory?: string | null; floor?: string | null; lineId?: string | null; lineName?: string | null; color?: string | null };
 /** The factory where the pieces are: the line or floor of the row, else the one of the plan. */
 export const factoryOf = (r: Pick<Filterable, 'factory' | 'floor' | 'lineId'>) => (/^([A-Z]{2,5})\|/.exec(r.lineId || '') || /^([A-Z]{2,5}) · /.exec(r.floor || ''))?.[1] || r.factory || '';
-const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { factory: factoryOf, week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };
+const KEY: Record<Exclude<keyof QualityFilter, 'q'>, (r: Filterable) => string> = { factory: factoryOf, month: (r) => (r.jobNo ? monthOf(r.ccd) : ''), week: (r) => (r.jobNo ? weekOf(r.ccd) : ''), mr: (r) => r.merchandiser || '', buyer: (r) => r.buyer || '', floor: (r) => r.floor || '', line: (r) => r.lineId || '' };
 const KEYS = Object.keys(KEY) as (keyof typeof KEY)[];
 export function filterQuality<T extends Filterable>(rows: T[], f: QualityFilter, skip?: keyof QualityFilter): T[] {
   const on = KEYS.filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);

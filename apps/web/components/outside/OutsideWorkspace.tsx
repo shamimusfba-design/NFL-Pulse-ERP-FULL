@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
@@ -65,8 +65,8 @@ function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
     setPanel({ kind: 'entry', process, style: Array.isArray(hits) ? hits.find((h: StyleHit) => h.styleId === j?.styleId) : null, party: to || (party && data?.holding.find((h) => h.partyKey === party)?.party) || undefined });
   };
   const suppliers = useMemo(() => [...new Map([...(data?.holding || []).map((h) => [h.partyKey, h.party] as const), ...(data?.orders || []).map((o) => [key(o.vendorName), o.vendorName] as const)])].sort((a, b) => a[1].localeCompare(b[1])), [data]);
-  const select = (f: 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(data?.jobs || [], filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
+  const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(data?.jobs || [], filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
     <FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{suppliers.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</FilterSelect></>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, can = (p: Process) => !!data && (p === k.send ? data.canSend : data.canReceive);
   return (

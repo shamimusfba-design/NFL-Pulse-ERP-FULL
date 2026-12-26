@@ -1,4 +1,5 @@
 'use client';
+import { PageSheet } from '../ui/PageSheet';
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
@@ -38,7 +39,7 @@ export default function PackSheet({ desk, rows, all, today, sheet, setSheet, onS
         <Field label="Date"><Text type="date" required value={sheet.date} max={today} onText={(date) => setSheet({ ...sheet, date })} /></Field>
         {ship && <><Field label="Challan / invoice no."><Text required maxLength={60} value={sheet.challanNo} onText={(challanNo) => setSheet({ ...sheet, challanNo })} /></Field><Field label="Mode"><Pick required value={sheet.mode} onText={(mode) => setSheet({ ...sheet, mode })} empty="Select" options={SHIP_MODE} /></Field><Field label="Forwarder"><Text maxLength={120} value={sheet.party} list="pk-parties" onText={(party) => setSheet({ ...sheet, party })} /></Field><datalist id="pk-parties">{parties.map((p) => <option key={p} value={p} />)}</datalist><Field label="Vehicle, remarks"><Text maxLength={300} value={sheet.remarks} onText={(remarks) => setSheet({ ...sheet, remarks })} /></Field></>}
       </div>
-      <div className="pk-sheet" data-no-export="true"><table>
+      <PageSheet className="pk-sheet"><table>
         <thead><tr><th>Buyer</th><th>Job</th><th>Colour</th><th>Style</th><th>Ship date</th>{ship ? <><th>PO</th><th>Audit</th><th>Packed stock</th><th>Ship pcs</th><th>Cartons</th></> : <><th>To finish</th><th>Finished</th><th>Reject</th><th>To pack</th><th>Packed</th><th>Cartons</th></>}</tr></thead>
         <tbody>{!list.length && <tr><td colSpan={11}>{ship ? 'No packed stock' : 'Nothing waits for finishing or packing'}</td></tr>}{list.slice(0, count).map((r) => { const t = typed[r.id] || {}, c = dueTone(r.due, today), off = ship && r.audit === 'FAILED'; return <tr key={r.id}>
           <td>{r.buyer}</td><td>{displayJobNo(r.jobNo, r.buyer)}</td><td>{r.color}</td><td>{r.styleNo}</td><td className={c === 'due' ? 'r' : c === 'mid' ? 'a' : ''}>{fmtDate(r.due) || '—'}</td>
@@ -46,7 +47,7 @@ export default function PackSheet({ desk, rows, all, today, sheet, setSheet, onS
             : <><td>{fill(r, 'finish', Math.max(0, r.toFinish - num(t.reject)))}</td><td>{cell(r, 'finish', r.toFinish - num(t.reject))}</td><td>{cell(r, 'reject', r.toFinish)}</td><td>{fill(r, 'pack', packLimit(r, t))}</td><td>{cell(r, 'pack', packLimit(r, t))}</td><td>{cell(r, 'packCartons')}</td></>}
         </tr>; })}</tbody>
         <tfoot><tr><td>Total</td><td /><td /><td /><td />{ship ? <><td /><td /><td>{fmtNum(sum(list, (r) => r.stock))}</td><td>{fmtNum(add('ship'))}</td><td>{fmtNum(add('shipCartons'))}</td></> : <><td>{fmtNum(sum(list, (r) => r.toFinish))}</td><td>{fmtNum(add('finish'))}</td><td>{fmtNum(add('reject'))}</td><td>{fmtNum(sum(list, (r) => r.toPack))}</td><td>{fmtNum(add('pack'))}</td><td>{fmtNum(add('packCartons'))}</td></>}</tr></tfoot>
-      </table></div>
+      </table></PageSheet>
       {list.length > count && <Button type="button" variant="quiet" onClick={() => setCount(count + PAGE)}>{fmtNum(list.length - count)} more</Button>}
       {(message || stopped.length > 0) && <Alert tone="danger">{message || `${stopped[0].jobNo} ${stopped[0].color}: the final audit failed`}</Alert>}
       <div className="pk-save"><span>{entries.length ? `${fmtNum(entries.length)} ${entries.length === 1 ? 'row' : 'rows'} to save` : ''}</span>{entries.length > 0 && <Button type="button" variant="quiet" onClick={() => { setSheet({ ...sheet, typed: {} }); setError(''); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={busy || !entries.length || wrong.length > 0 || stopped.length > 0}>{busy ? 'Saving…' : 'Save'}</Button></div>

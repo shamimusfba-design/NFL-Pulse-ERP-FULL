@@ -11,13 +11,12 @@
 .sw-tv.is-one .qc-line{gap:7px;padding:12px 14px}.sw-tv.is-one .qc-line strong{font-size:28px}.sw-tv.is-one .qc-line em{font-size:36px}
 .sw-tv.is-one .qc-line dl{font-size:20px}.sw-tv.is-one .qc-line small{font-size:16px}.sw-tv.is-one .qc-hours i{padding:4px 0;font-size:15px}.sw-tv.is-one .ct-meter{height:8px}}
 /* Hourly sheet */
-.sw-sheet{overflow:auto;max-height:calc(100vh - 330px);min-height:260px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.sw-sheet{border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
 .sw-sheet table{border-collapse:separate;border-spacing:0;width:100%;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;color:var(--nos-ink)}
-.sw-sheet :is(th,td){padding:3px 6px;border-bottom:1px solid var(--nos-line);text-align:right;white-space:nowrap}
-.sw-sheet :is(th,td):nth-child(-n+3){text-align:left}
+.sw-sheet :is(th,td){padding:3px 6px;border-bottom:1px solid var(--nos-line);text-align:center;white-space:nowrap}
 .sw-sheet td:nth-child(3){max-width:130px;overflow:hidden;text-overflow:ellipsis}
-.sw-sheet thead th{position:sticky;top:0;z-index:2;padding:7px 6px;background:var(--nos-inset);color:var(--nos-ink-2);font-weight:600}
-.sw-sheet tfoot td{position:sticky;bottom:0;z-index:2;padding:7px 6px;background:var(--nos-inset);font-weight:700}
+.sw-sheet thead th{padding:7px 6px;background:var(--nos-inset);color:var(--nos-ink-2);font-weight:600}
+.sw-sheet tfoot td{padding:7px 6px;background:var(--nos-inset);font-weight:700}
 .sw-sheet :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--nos-card);font-weight:700}
 .sw-sheet :is(thead,tfoot) :first-child:is(th,td){z-index:3;background:var(--nos-inset)}
 .sw-sheet tr.is-floor td{border-top:3px solid var(--nos-line-strong)}

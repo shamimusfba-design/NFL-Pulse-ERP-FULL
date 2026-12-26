@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
@@ -69,8 +69,8 @@ function Workspace({ start }: { start: CuttingTab }) {
   const names = useMemo(() => new Map(data?.sewing.map((l) => [l.key, l.line])), [data]);
   // Every line on the board can be chosen, also one that has no open job yet.
   const pool = useMemo<Filterable[]>(() => [...(all ? [...all.jobs, ...all.plan, ...all.flow] : []), ...(data?.sewing || []).map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line }))], [all, data]);
-  const select = (key: 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}<FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
+  const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const filters = <>{tab !== 'plan' && <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />}<FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
 
   return (

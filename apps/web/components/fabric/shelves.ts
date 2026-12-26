@@ -1,5 +1,5 @@
 /** Racks and shelves of the two fabric stores. The server checks every save with the same formulas (stores.rules.ts). */
-import { weekOf, weekText } from '../../lib/week';
+import { monthOf, monthText, weekOf, weekText } from '../../lib/week';
 import { buyerName } from '../../lib/buyer';
 import { fmtDate } from '../../lib/format';
 import { FINISHED_LOCATIONS, GREIGE_LOCATIONS, tri } from './desk';
@@ -66,11 +66,11 @@ export const leftOvers = (lines: Row[], racks: Rack[]): LeftOver[] => lines.map(
 }).filter((r) => r.kg > 0);
 
 // ---------- filters ----------
-export type FabricFilter = { week: string; mr: string; fabric: string; buyer: string; q: string };
-export const NO_FABRIC_FILTER: FabricFilter = { week: '', mr: '', fabric: '', buyer: '', q: '' };
+export type FabricFilter = { month: string; week: string; mr: string; fabric: string; buyer: string; q: string };
+export const NO_FABRIC_FILTER: FabricFilter = { month: '', week: '', mr: '', fabric: '', buyer: '', q: '' };
 export const isFiltered = (f: FabricFilter) => Object.values(f).some((v) => v.trim());
-export { weekOf, weekText as weekName };
-const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => buyerName(r.b) };
+export { monthText as monthName, weekOf, weekText as weekName };
+const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { month: (r) => monthOf(r.ship), week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => buyerName(r.b) };
 export function filterRows<T extends Row>(rows: T[], f: FabricFilter, skip?: keyof FabricFilter): T[] {
   const words = skip === 'q' ? [] : f.q.toLowerCase().split(/\s+/).filter(Boolean), keys = (Object.keys(KEY) as (keyof typeof KEY)[]).filter((k) => k !== skip && f[k]);
   return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!words.length || words.every((w) => `${r.j} ${r.b} ${buyerName(r.b)} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
@@ -78,7 +78,7 @@ export function filterRows<T extends Row>(rows: T[], f: FabricFilter, skip?: key
 /** Each list offers only what the other filters leave. */
 export function filterOptions(rows: Row[], f: FabricFilter) {
   const of = (k: keyof typeof KEY) => [...new Set(filterRows(rows, f, k).map(KEY[k]))].filter(Boolean).sort();
-  return { week: of('week'), mr: of('mr'), fabric: of('fabric'), buyer: of('buyer') };
+  return { month: of('month'), week: of('week'), mr: of('mr'), fabric: of('fabric'), buyer: of('buyer') };
 }
 
 /** Which shelves to empty for this quantity, in shelf order. What is left over comes from the goods without a shelf. */

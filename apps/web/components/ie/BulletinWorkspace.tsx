@@ -1,5 +1,5 @@
 'use client';
-import { weekText } from '../../lib/week';
+import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
@@ -38,7 +38,7 @@ function Workspace() {
   const all = useMemo(() => (rows || []).map((r) => ({ ...r, lineId: r.line, lineName: r.line })), [rows]), found = useMemo(() => filterQuality(all, filter), [all, filter]), count = (s: Bulletin['status']) => found.filter((r) => r.status === s).length;
   const shown = tab === 'open' ? found.filter((r) => r.status !== 'RELEASED') : tab === 'released' ? found.filter((r) => r.status === 'RELEASED') : found;
   const soon = new Date(Date.parse(todayDhaka()) + 14 * 86400_000).toISOString().slice(0, 10), urgent = found.filter((r) => r.status !== 'RELEASED' && r.start && r.start <= soon && r.start >= todayDhaka(-30)).length;
-  const select = (key: 'week' | 'mr' | 'buyer' | 'line', label: string, none: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{none}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
+  const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'line', label: string, none: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{none}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const done = (text: string) => { toast(text); if (open) go(null); setExcel(false); load(); };
   const columns: GridColumn<Bulletin>[] = [
     { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'status', header: 'Bulletin', width: 135, value: (r) => statusText(STATUS, r.status), render: (r) => <Status map={STATUS} value={r.status} /> }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 150, value: (r) => r.item || '' },
@@ -55,7 +55,7 @@ function Workspace() {
       {tab === 'library' ? <Library rows={library} canWrite={ie} onOpen={(r) => { const own = !r.variant && rows?.find((x) => x.jobNo === r.jobNo && x.styleNo === r.styleNo); go(own ? { job: own.styleId } : { doc: r.id }); }} onDone={done} /> : <>
         <div className="qc-filter">
           <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />
-          <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('line', 'Line', 'All lines')}
+          <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('line', 'Line', 'All lines')}
           {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
         </div>
         <LoadError error={error} retry={load} />

@@ -344,9 +344,9 @@ test('shipment weeks are those of the T&A report: Sunday to Saturday, cut at New
 test('filters: with an item chosen the figures are about those goods only', () => {
   const label = item({ id: 'a', itemName: 'Main Label - Red', baseName: 'Main Label', category: 'LABEL', receivedQty: 100, rackNo: 'RACK-01A', shelfNo: 'S-02' });
   const jobs = [job([label, item({ id: 'b' })], { id: '1', jobNo: '1' }), job([item({ id: 'c' })], { id: '2', jobNo: '2', buyer: 'OVS', shipmentDate: '' })];
-  const pick = (over: object) => filterJobs(jobs, { week: '', merchandiser: '', item: '', buyer: '', ...over });
+  const pick = (over: object) => filterJobs(jobs, { month: '', week: '', merchandiser: '', item: '', buyer: '', ...over });
   assert.deepEqual(pick({}), jobs);
-  assert.deepEqual([pick({ week: 'No ship date' }).length, pick({ buyer: 'OVS' })[0].id, pick({ week: '2026-W53', buyer: 'OVS' }).length], [1, '2', 0]);
+  assert.deepEqual([pick({ week: 'No ship date' }).length, pick({ month: 'No ship date' }).length, pick({ buyer: 'OVS' })[0].id, pick({ week: '2026-W53', buyer: 'OVS' }).length], [1, 1, '2', 0]);
   assert.equal(inHouseState(jobs[0]), 'PARTIAL');
   for (const choice of ['main label', 'type:LABEL']) {
     const only = pick({ item: choice });
@@ -354,8 +354,8 @@ test('filters: with an item chosen the figures are about those goods only', () =
     const shows = shownLines(only, true);
     assert.deepEqual([shows(jobs[0], ['a']), shows(jobs[0], ['b']), shows(jobs[1], ['c'])], [true, false, false]);
   }
-  const options = filterOptions(jobs, { week: '', merchandiser: '', item: '', buyer: 'OVS' });
-  assert.deepEqual([options.buyers, options.weeks, options.types.map((t) => t.type)], [['NAME IT', 'OVS'], ['No ship date'], ['THREAD']]);
+  const options = filterOptions(jobs, { month: '', week: '', merchandiser: '', item: '', buyer: 'OVS' });
+  assert.deepEqual([options.buyers, options.months, options.weeks, options.types.map((t) => t.type)], [['NAME IT', 'OVS'], ['No ship date'], ['No ship date'], ['THREAD']]);
 });
 
 test('the ticker says so when goods are held up by a missing order quantity', () => {

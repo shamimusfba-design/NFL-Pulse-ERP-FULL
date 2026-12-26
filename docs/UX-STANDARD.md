@@ -36,8 +36,12 @@ Requirements" document.
   plus one button.
 
 ## Tables
-- The section's main table: full width, as tall as the screen allows, one vertical scroll; when scrolling only the
-  table header row stays frozen. No half-cut rows, no empty space under the table. Small tables sit in the page.
+- **The page is the only thing that scrolls up and down.** One movement goes past the cards to the table; from there the
+  header row rests under the top bar, the totals and the sideways scrollbar rest at the bottom of the screen, and only
+  the rows move. Never give a table a height or a vertical scroll of its own: the wheel then sticks between two scrolls.
+  `DataGrid` does this for lists, `PageSheet` for entry sheets. Nothing long stands under a long table.
+- Every cell and header is **centred**, words and numbers alike. Only a heading across the whole table stands at its left. Papers keep the factory's own form.
+- Every filter row with a shipment week also has the shipment **month** before it; a date column's own filter has a month list too.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
 - Clicking a row opens a right-side edit panel (fields top to bottom in two columns; long values full width).

@@ -4,15 +4,14 @@
 .pk-more{margin-top:6px!important;font-size:14px;color:var(--tv-ink-2)}
 @media(min-width:1700px){.pk-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px}.pk-tv .qc-line{gap:6px;padding:12px 16px}.qc-tv.pk-tv .qc-line strong.ct-name{font-size:20px}.pk-tv .qc-line em{font-size:27px}.pk-tv .qc-line :is(dl,small){font-size:15px}.qc-tv.pk-tv .qc-line strong.pk-week{font-size:17px}.qc-tv.pk-tv .qc-line strong.pk-week+em{font-size:21px}}
 .pk-head{display:flex;flex-wrap:wrap;gap:8px;align-items:end} .pk-head .fl-f{flex:0 1 190px}
-.pk-sheet{overflow:auto;max-height:calc(100vh - 330px);min-height:240px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.pk-sheet{border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
 .pk-sheet table{border-collapse:separate;border-spacing:0;width:100%;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;color:var(--nos-ink)}
-.pk-sheet :is(th,td){padding:4px 8px;border-bottom:1px solid var(--nos-line);text-align:right;white-space:nowrap}
-.pk-sheet :is(th,td):nth-child(-n+4){text-align:left}
-.pk-sheet thead th{position:sticky;top:0;z-index:2;padding:7px 8px;background:var(--nos-inset);color:var(--nos-ink-2);font-weight:600}
-.pk-sheet tfoot td{position:sticky;bottom:0;z-index:2;padding:7px 8px;background:var(--nos-inset);font-weight:700}
+.pk-sheet :is(th,td){padding:4px 8px;border-bottom:1px solid var(--nos-line);text-align:center;white-space:nowrap}
+.pk-sheet thead th{padding:7px 8px;background:var(--nos-inset);color:var(--nos-ink-2);font-weight:600}
+.pk-sheet tfoot td{padding:7px 8px;background:var(--nos-inset);font-weight:700}
 .pk-sheet :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--nos-card);font-weight:700}
 .pk-sheet :is(thead,tfoot) :first-child:is(th,td){z-index:3;background:var(--nos-inset)}
-.pk-sheet input{width:76px;padding:5px;border:1px solid var(--nos-line-strong);border-radius:4px;background:var(--nos-card);color:var(--nos-ink);font:inherit;text-align:right}
+.pk-sheet input{width:76px;padding:5px;border:1px solid var(--nos-line-strong);border-radius:4px;background:var(--nos-card);color:var(--nos-ink);font:inherit;text-align:center}
 .pk-sheet input:focus{outline:2px solid var(--nos-required);outline-offset:-1px}
 .pk-sheet input:not([value=""]){border-color:var(--nos-required);font-weight:700}
 .pk-sheet input[aria-invalid=true]{border-color:var(--nos-balance);color:var(--nos-balance)}
