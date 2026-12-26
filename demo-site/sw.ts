@@ -43,14 +43,15 @@ const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.g
 const locked = async () => !!DEMO.lock && !(await keptKey());
 /** Empties the store but for the key: a new release does not ask for the password again. */
 const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
-async function unlock(request: Request) {
-  const lock = DEMO.lock; if (!lock) return json(200, { ok: true });
-  const { password } = await request.json().catch(() => ({ password: '' }));
+/** Opens the lock with the password of the sign-in. False: it is not the right one. */
+async function unlock(password: unknown): Promise<boolean> {
+  const lock = DEMO.lock!;
   const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(lock.salt), iterations: lock.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  try { await unseal(key, bytes(lock.check)); } catch { return json(403, { message: 'Wrong password', statusCode: 403 }); }
+  try { await unseal(key, bytes(lock.check)); } catch { return false; }
+  await tidy().catch(() => undefined); // it empties the store after a new release
   await store('readwrite', (s) => s.put({ salt: lock.salt, key }, 'key'));
-  return json(200, { ok: true });
+  return true;
 }
 async function firstData(): Promise<Blob> {
   const file = await (await asset(DEMO.sample)).blob(); if (!DEMO.lock) return file;
@@ -143,11 +144,21 @@ const saveAccounts = async (db: any) => {
     from "User" u left join "UserRole" x on x."userId" = u.id left join "Role" r on r.id = x."roleId" where u.active group by u.id`);
   await store('readwrite', (s) => s.put({ build: DEMO.build, users: rows }, 'users'));
 };
-/** The demo holds nothing to protect: any password opens it. A department's address gives that department's rights, any other address the administrator's. */
+/**
+ * A department's address gives that department's rights, any other address the administrator's. The sample holds nothing to protect, so any
+ * password opens it. The factory's own data opens with its password, and that is the password of the sign-in: nobody is asked a second time.
+ * An employee ID was checked by NFL Live with its own password (login page), which cannot open the lock: it needs a device that was opened before.
+ */
 async function signIn(path: string, request: Request) {
   if (path === '/api/auth/logout') return json(201, { ok: true });
   const body = await request.json().catch(() => ({}));
-  if (path === '/api/auth/login') return json(201, session(await account(body.email)));
+  if (path === '/api/auth/login') {
+    if (DEMO.lock && !(await unlock(body.password))) {
+      const employee = /^\d{3,}$/.test(String(body.email ?? '').trim());
+      if (!employee || (await locked())) return json(401, { message: employee ? 'Sign in on this device once with a department address, such as cutting@nflbd.com' : 'Wrong password', statusCode: 401 });
+    }
+    return json(201, session(await account(body.email)));
+  }
   const known = verify(String(body.refreshToken), ACCESS_SECRET);
   return known?.type === 'refresh' ? json(201, session(await account(known.email))) : json(401, { message: 'Session expired. Please sign in again.', statusCode: 401 });
 }
@@ -186,8 +197,7 @@ async function answer(request: Request): Promise<Response> {
   // NFL Live brings its own data, so its page needs no database either
   const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');
   if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
-  if (path === '/api/demo-lock') return unlock(request);
-  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js asks for the password
+  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js goes to the sign-in
   if (!server && DEMO.tv && tv && page === '/modules/finished-fabric/entry') {
     const known = path.startsWith('/api/stores/') ? await onTv() : {};
     return path in known ? json(200, known[path]) : withoutServer(path, request);

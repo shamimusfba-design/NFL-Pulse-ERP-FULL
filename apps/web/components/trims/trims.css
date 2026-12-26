@@ -212,15 +212,17 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-area{display:contents}
 /* receive and issue of one job, side by side */
 .ts-slips{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-bottom:var(--sp-3)}
-.ts-slip{display:flex;flex:1 1 380px;flex-wrap:wrap;align-items:flex-end;gap:var(--sp-2) var(--sp-3);min-width:0;padding:8px 12px 10px;border:1px solid var(--nos-line);border-left:4px solid var(--nos-done);border-radius:var(--r-md)}
-.ts-slip.is-out{flex-grow:.7;border-left-color:var(--nos-required)}
+.ts-slip{display:flex;flex:1 1 560px;flex-wrap:wrap;align-items:flex-end;align-content:flex-start;gap:var(--sp-2) var(--sp-3);min-width:0;padding:8px 12px 10px;border:1px solid var(--nos-line);border-left:4px solid var(--nos-done);border-radius:var(--r-md)}
+.ts-slip.is-out{flex:1 1 340px;border-left-color:var(--nos-required)}
 .ts-slip h3{flex:1 1 100%;margin:0;font-size:var(--fs-sm)}
-.ts-slip .ts-field{flex:1 1 130px;max-width:190px}
-.ts-slip .ts-field:has(.ts-place){flex-basis:210px;max-width:250px}
-.ts-both td{padding:4px 5px}
-.ts-both td:first-child{min-width:170px;font-weight:var(--fw-medium)}
+.ts-slip .ts-field{flex:1 1 112px;max-width:190px}
+.ts-slip .ts-field:has(.ts-place){flex-basis:170px;max-width:250px}
+.ts-slip .ts-place{grid-template-columns:minmax(90px,1.4fr) minmax(70px,1fr)}
+.ts-both td{padding:4px}
+.ts-both td:first-child{min-width:160px;font-weight:var(--fw-medium)}
 .ts-both .is-qty{width:88px!important}
-.ts .ts-both .is-challan{width:104px}
-.ts-both .ts-place{grid-template-columns:104px 66px}
+.ts .ts-both .is-challan{width:92px}
+.ts-both .ts-place{grid-template-columns:92px 72px}
 .ts-both thead .is-in{color:var(--nos-done)}
 .ts-both thead .is-out{color:var(--nos-required)}
+@media(max-width:760px){.ts-both :is(th,td):first-child:not([colspan]){position:sticky;left:0;z-index:1;min-width:120px;max-width:130px;background:var(--nos-card)}.ts-both th:first-child{z-index:3!important;background:var(--nos-inset)!important}}
