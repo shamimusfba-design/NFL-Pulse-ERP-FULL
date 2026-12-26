@@ -14,7 +14,7 @@ import { ManagementController } from '../management/management.controller';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
+import { checklistInHouse, checklistNeed, cleanBreakdown, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
@@ -37,7 +37,7 @@ class MerchFieldsDto {
 }
 class AssignDto { @IsArray() @ArrayNotEmpty() @IsString({ each: true }) styleIds!: string[]; @IsString() merchandiserId!: string; }
 class BreakdownDto { @IsArray() @ArrayMaxSize(1000) rows!: Array<{ color: string; colorCode?: string; size: string; qty: number }>; /** colour and size of one PO instead of the whole job */ @IsOptional() @IsString() poId?: string; }
-class ChecklistDto { @IsArray() lines!: Array<{ id?: string; name: string; spec?: string; unit?: string; perPc: number; wastePct?: number }>; }
+class ChecklistDto { @IsArray() @ArrayMaxSize(300) lines!: Array<{ id?: string; name: string; colour?: string; size?: string; spec?: string; supplier?: string; imported?: boolean; forColour?: string; unit?: string; perPc: number; wastePct?: number; /** counts only without a per piece figure */ requiredQty?: number }>; }
 class LineOrderDto { @IsIn(['NOT_ORDERED', 'ORDERED']) status!: string; }
 
 /** When the merchandiser sends a returned document again, the 'Returned by Planning' task is done. */
@@ -62,14 +62,14 @@ export class BulkMerchController {
     if (q) where.AND.push({ OR: [{ styleNo: { contains: q, mode: 'insensitive' } }, { order: { jobNo: { contains: q, mode: 'insensitive' } } }] });
     const rows = await this.prisma.style.findMany({
       where, orderBy: { order: { createdAt: 'desc' } },
-      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true } } } } },
+      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true, imported: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const [store, status] = await Promise.all([readStore(this.prisma, rows), new ManagementController(this.prisma).statusByStyle()]);
     const out = rows.map((s) => {
       const { now = [], made = {} } = status.get(s.id) || {}, steps = stepsBy(stepMapOf(s.merchSteps), s.merchSteps.length > 0, made);
       const ship = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
-      const trims = s.trimsChecklist ? checklistInHouse(s.trimsChecklist.lines.map(store.line).map((l) => ({ orderStatus: l.orderStatus, requiredQty: num(l.requiredQty), receivedQty: l.receivedQty }))) : null;
+      const trims = s.trimsChecklist ? { imported: s.trimsChecklist.lines.filter((l) => l.imported).length, ...checklistInHouse(s.trimsChecklist.lines.map(store.line).map((l) => ({ orderStatus: l.orderStatus, requiredQty: num(l.requiredQty), receivedQty: l.receivedQty }))) } : null;
       const fob = fobOf(s);
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
@@ -139,6 +139,10 @@ export class BulkMerchController {
       await tx.styleBreakdown.createMany({ data: rows.map((r) => ({ ...r, styleId: id })) });
       await tx.labDip.deleteMany({ where: { styleId: id, color: { in: gone }, status: 'NOT_STARTED' } });
       await audit(tx, a, 'MERCH_BREAKDOWN', 'STYLE', id, s.breakdowns.map((b) => [b.color, b.size, b.qty]), rows.map((r) => [r.color, r.size, r.qty]));
+      // Trims of one garment colour follow the pieces of that colour.
+      const perColour = (s.trimsChecklist?.lines ?? []).filter((l) => l.forColour && l.orderStatus !== 'ORDERED');
+      for (const l of perColour) await tx.trimsChecklistLine.update({ where: { id: l.id }, data: { requiredQty: checklistNeed(l, s.quantity, rows) } });
+      if (perColour.length && s.trimsChecklist?.status === 'READY') await sendToStore(tx, a, s.orderId);
       return { colors: keep.size, rows: rows.length };
     });
   }
@@ -403,9 +407,12 @@ export class BulkMerchController {
   async saveChecklist(@Param('styleId') id: string, @Body() dto: ChecklistDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Trims & accessories checklist');
     if (dto.lines.some((l) => !String(l.name || '').trim() || !(num(l.perPc) >= 0))) throw new BadRequestException('Every line needs an item name and a per-piece quantity');
+    if (dto.lines.some((l) => num(l.wastePct) < 0 || num(l.requiredQty) < 0)) throw new BadRequestException('Quantities cannot be negative');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      const cl = s.trimsChecklist;
+      const colours = new Set(s.breakdowns.map((b) => b.color)), strange = dto.lines.find((l) => l.forColour && !colours.has(l.forColour));
+      if (strange) throw new BadRequestException(`${strange.name}: the job has no colour ${strange.forColour}`);
+      const cl = s.trimsChecklist, text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max) || null;
       const store = await readStore(tx, [s]), sentBack = store.job(s)?.status === 'REVIEW_REQUESTED';
       if (!sentBack && cl?.lines.some((l) => l.orderStatus === 'ORDERED')) throw new BadRequestException('Some items are already ordered. Change those lines from the ordering screen.');
       const old = new Map((cl?.lines ?? []).map((l) => [l.id, l])), again = dto.lines.flatMap((l) => (l.id && old.has(l.id) ? [l.id] : [])), kept = new Set(again);
@@ -415,7 +422,8 @@ export class BulkMerchController {
       const checklist = cl || (await tx.trimsChecklist.create({ data: { styleId: id } }));
       await tx.trimsChecklistLine.deleteMany({ where: { checklistId: checklist.id, id: { notIn: [...kept] } } });
       for (const [i, l] of dto.lines.entries()) {
-        const data = { sortNo: i + 1, name: l.name.trim(), spec: l.spec || null, unit: l.unit || 'pcs', perPc: num(l.perPc), wastePct: num(l.wastePct), requiredQty: checklistRequiredQty(s.quantity, num(l.perPc), num(l.wastePct), l.unit || 'pcs') };
+        const own = { unit: l.unit || 'pcs', perPc: num(l.perPc), wastePct: num(l.wastePct), forColour: l.forColour || null };
+        const data = { ...own, sortNo: i + 1, name: l.name.trim().slice(0, 180), colour: text(l.colour, 100), size: text(l.size, 100), spec: text(l.spec, 200), supplier: text(l.supplier, 180), imported: l.imported === true, requiredQty: checklistNeed({ ...own, requiredQty: l.requiredQty }, s.quantity, s.breakdowns) };
         // A line keeps its id, so what the store has for it stays with it.
         if (l.id && kept.has(l.id)) await tx.trimsChecklistLine.update({ where: { id: l.id }, data });
         else await tx.trimsChecklistLine.create({ data: { ...data, checklistId: checklist.id } });
@@ -434,8 +442,7 @@ export class BulkMerchController {
       if (!s.trimsChecklist?.lines.length) throw new BadRequestException('Add the checklist items first');
       await tx.trimsChecklist.update({ where: { id: s.trimsChecklist.id }, data: { status: 'READY' } });
       await audit(tx, a, 'MERCH_CHECKLIST_READY', 'STYLE', id, s.trimsChecklist.status, 'READY');
-      await sendToStore(tx, a, s.orderId);
-      return { status: 'READY' };
+      return { status: 'READY', store: await sendToStore(tx, a, s.orderId) };
     });
   }
 

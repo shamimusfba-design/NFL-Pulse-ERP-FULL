@@ -16,7 +16,7 @@ export interface Lot {
   /** YYYY-MM-DD; '' when the workbook does not say it. */
   day: string;
   type: Movement['type'] | typeof OPENING;
-  /** Challan, or the job that gave the goods. */
+  /** Challan, or the job that gave the goods. A supplier's name is no challan and is left out. */
   ref: string;
   received: number;
   left: number;
@@ -70,7 +70,7 @@ export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
   };
   for (const m of [...moves].reverse()) {
     if (m.qty < 0) take(-m.qty, m.lotId);
-    else if (m.type === 'RECEIVE' || m.type === 'TRANSFER' || m.type === 'COUNT') add({ id: m.id, day: m.day, type: m.type, ref: m.ref || m.party, received: m.qty });
+    else if (m.type === 'RECEIVE' || m.type === 'TRANSFER' || m.type === 'COUNT') add({ id: m.id, day: m.day, type: m.type, ref: m.ref || (m.type === 'RECEIVE' ? '' : m.party), received: m.qty });
     else giveBack(m.qty, m.lotId);
   }
   // A workbook may correct a received quantity afterwards; what is on the shelf is always right.
@@ -116,6 +116,9 @@ export function typeLot(lots: Lot[], typed: Typed, lot: Lot, text: string): Type
   if (typedOf(next, lot) < lot.left) for (const newer of lots.slice(lots.indexOf(lot) + 1)) delete next[newer.id];
   return next;
 }
+
+/** Goods cannot leave before the day they came. The days of the workbook are only the days of its forms, so they do not count. */
+export const leftBefore = (lots: Lot[], typed: Typed, day: string) => lots.some((l) => typedOf(typed, l) > 0 && l.type !== OPENING && l.day > day);
 
 export interface LotQty { lotId: string; qty: number }
 
