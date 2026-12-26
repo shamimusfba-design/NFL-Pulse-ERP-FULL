@@ -39,3 +39,15 @@
 .oe-sheet.wrap td{white-space:normal;overflow-wrap:break-word;min-width:56px}
 .oe-sheet :is(thead th,tfoot td){background:var(--nos-inset)} .oe-sheet thead th{color:var(--nos-ink-2);font-weight:var(--fw-semibold)} .oe-sheet tfoot td{font-weight:var(--fw-semibold)}
 .oe-sheet tr.next td{border-top:1px solid var(--nos-line-strong)}
+/* Front and back picture of the garment */
+.pics{display:grid;gap:6px;justify-items:start;align-content:start} .pics-t{font-size:var(--fs-sm);color:var(--nos-ink)} .pics-row{display:flex;flex-wrap:wrap;gap:10px} .pics-print{display:flex;align-items:center;align-self:center;gap:8px;min-height:28px;font-size:var(--fs-sm);color:var(--nos-ink);cursor:pointer} .pics p{margin:0;font-size:var(--fs-sm)}
+.pic{position:relative;display:grid;align-content:start;gap:4px;width:104px;text-align:center} .pic small{font-size:var(--fs-xs);color:var(--nos-ink-2)} .pic.is-due small{color:var(--nos-mid);font-weight:var(--fw-semibold)}
+.pic :is(label,a,.pic-none){display:grid;place-items:center;height:120px;border-radius:var(--r-sm)} .pic label{cursor:pointer} .pic input{position:absolute;width:1px;height:1px;opacity:0}
+.pic img{width:104px;height:120px;object-fit:contain;background:#fff;border:1px solid var(--nos-line);border-radius:var(--r-sm)}
+.pic-none{width:104px;align-content:center;gap:4px;border:1px dashed var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink-2);font-size:var(--fs-sm)} .pic.is-due .pic-none{border-color:var(--nos-mid);color:var(--nos-mid)}
+.pic label:focus-within :is(img,.pic-none){outline:2px solid var(--nos-focus);outline-offset:1px} .pic label:hover .pic-none{border-color:var(--nos-accent);color:var(--nos-accent)}
+.pic .pic-x{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--nos-line);border-radius:50%;background:var(--nos-card);color:var(--nos-ink);cursor:pointer}
+.oe-pics{display:flex;flex-wrap:wrap;gap:12px 32px}
+/* Order entry opens with the buyer's file */
+.oe-start{display:grid;justify-items:center;align-content:center;gap:14px;min-height:min(380px,55vh);padding:24px;border:2px dashed var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-card);text-align:center} .oe-start.is-over{border-color:var(--nos-accent);background:var(--nos-tint)}
+.oe-start h2{margin:0;font-size:var(--fs-xl);color:var(--nos-ink)} .oe-start p{margin:0;color:var(--nos-ink-2);font-size:var(--fs-sm)} .oe-start svg{color:var(--nos-accent)} .oe-start .nos-btn-primary{height:44px;padding:0 28px;font-size:var(--fs-md)}

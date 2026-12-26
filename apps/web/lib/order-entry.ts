@@ -1,8 +1,9 @@
 /** The order entry form: styles, POs and colour × size as typed. Nothing is filled in for the user; the server checks the same rules again (order.rules.ts). */
+import type { Pictures } from './pictures';
 import { deliveriesFor } from './po-sheet';
 export type Cells = { sizes: string[]; rows: { color: string; code: string; qty: string[] }[] };
 export type PoForm = { key: string; id?: string; poNumber: string; qty: string; ccd: string; destination: string; cells: Cells; /** what the buyer's file says and the form does not show */ more?: Record<string, any> };
-export type StyleForm = { key: string; styleNo: string; item: string; fob: string; perPo: boolean; cells: Cells; pos: PoForm[]; more?: Record<string, any> };
+export type StyleForm = { key: string; styleNo: string; item: string; fob: string; perPo: boolean; cells: Cells; pos: PoForm[]; pictures?: Pictures; more?: Record<string, any> };
 export type SizeRow = { color: string; colorCode?: string | null; size: string; qty: number; ean?: string | null };
 
 let made = 0; const key = () => `k${++made}${Date.now().toString(36)}`;
@@ -88,7 +89,7 @@ export function setPerPo(s: StyleForm, perPo: boolean): StyleForm {
   const m = new Map<string, SizeRow>(); for (const r of s.pos.flatMap((p) => toRows(p.cells))) { const k = `${low(r.color)}|${r.size}`, x = m.get(k); if (x) x.qty += r.qty; else m.set(k, { ...r }); }
   return { ...s, perPo, cells: m.size ? toCells([...m.values()]) : s.cells };
 }
-export const styleUsed = (s: StyleForm) => Boolean(s.styleNo.trim() || s.item.trim() || s.fob || cellTotal(s.cells) || s.pos.some(poUsed));
+export const styleUsed = (s: StyleForm) => Boolean(s.styleNo.trim() || s.item.trim() || s.pictures?.front || s.pictures?.back || s.fob || cellTotal(s.cells) || s.pos.some(poUsed));
 const own = (s: StyleForm) => { const pos = s.pos.filter(poUsed); return { pos, split: s.perPo && pos.length > 1 }; };
 export function problems(styles: StyleForm[]): string[] {
   const used = styles.filter(styleUsed), out: string[] = [], seen = new Set<string>();
@@ -108,7 +109,7 @@ export const poPrice = (s: StyleForm, p: PoForm) => (N(s.fob) && N(s.fob) === N(
 export const formValue = (styles: StyleForm[]) => styles.reduce((a, s) => a + s.pos.reduce((n, p) => n + N(p.qty) * poPrice(s, p), 0), 0);
 export const toOrder = (styles: StyleForm[]) => styles.filter(styleUsed).map((s) => {
   const { pos, split } = own(s), { eans, ...more } = s.more || {}, ean = (rows: SizeRow[], e?: Record<string, string>) => rows.map((r) => { const v = e?.[`${low(r.color)}|${r.size}`]; return v ? { ...r, ean: v } : r; });
-  return { ...more, styleNo: s.styleNo.trim(), itemDescription: s.item.trim() || undefined, ...(N(s.fob) ? { fobPrice: N(s.fob) } : {}), quantity: poTotal(pos), breakdowns: split ? [] : ean(toRows(s.cells), eans), pos: pos.map((p) => { const { eans: e, deliveries, fileCcd, fileQty, ...m } = p.more || {}, sent = deliveriesFor(deliveries, { qty: fileQty, ccd: fileCcd }, { qty: N(p.qty), ccd: p.ccd }); return { ...m, ...(sent ? { deliveries: sent } : {}), poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, ...(p.destination.trim() ? { destination: p.destination.trim() } : {}), ...(split ? { breakdowns: ean(toRows(p.cells), e) } : {}) }; }) };
+  return { ...more, styleNo: s.styleNo.trim(), itemDescription: s.item.trim() || undefined, ...(N(s.fob) ? { fobPrice: N(s.fob) } : {}), ...(s.pictures?.front ? { itemImageUrl: s.pictures.front } : {}), ...(s.pictures?.back ? { backImageUrl: s.pictures.back } : {}), ...(s.pictures?.backPrint ? { backPrint: true } : {}), quantity: poTotal(pos), breakdowns: split ? [] : ean(toRows(s.cells), eans), pos: pos.map((p) => { const { eans: e, deliveries, fileCcd, fileQty, ...m } = p.more || {}, sent = deliveriesFor(deliveries, { qty: fileQty, ccd: fileCcd }, { qty: N(p.qty), ccd: p.ccd }); return { ...m, ...(sent ? { deliveries: sent } : {}), poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, ...(p.destination.trim() ? { destination: p.destination.trim() } : {}), ...(split ? { breakdowns: ean(toRows(p.cells), e) } : {}) }; }) };
 });
 
 // ---------- the buyer's file ----------
@@ -122,7 +123,7 @@ export function fromFile(preview: { styles: any[] }): StyleForm[] {
     const refs: any[] = s.orderReferences || [], price = N(s.metadata?.pricePerItem ?? s.metadata?.price), usd = !s.metadata?.currency || s.metadata.currency === 'USD';
     const pos: PoForm[] = refs.map((r) => { const rows = flat(r.colors); return { key: key(), poNumber: r.reference || '', qty: r.totalQty ? String(r.totalQty) : '', ccd: iso(r.ccd || r.shipmentDate), destination: r.destination || r.market || '', cells: toCells(rows), more: clean({ referenceType: r.referenceType, market: r.market, shipmentDate: iso(r.shipmentDate), cancelDate: iso(r.cancelDate), metadata: r.metadata, ...(r.deliveries?.length ? { deliveries: r.deliveries, fileCcd: iso(r.ccd || r.shipmentDate), fileQty: r.totalQty } : {}), ...eansOf(rows) }) }; });
     const all = flat(s.colors);
-    return { key: key(), styleNo: s.styleNo || '', item: s.styleDescription || '', fob: price && usd ? String(price) : '', perPo: pos.length > 1 && refs.some((r) => r.colors?.length), cells: toCells(all), pos: pos.length ? pos : [newPo()], more: clean({ collection: s.collection, season: s.season, metadata: s.metadata, ...eansOf(all) }) };
+    return { key: key(), styleNo: s.styleNo || '', item: s.styleDescription || '', fob: price && usd ? String(price) : '', perPo: pos.length > 1 && refs.some((r) => r.colors?.length), cells: toCells(all), pos: pos.length ? pos : [newPo()], ...(s.picture ? { pictures: { front: s.picture, fromFile: true } } : {}), more: clean({ collection: s.collection, season: s.season, metadata: s.metadata, ...eansOf(all) }) };
   });
 }
 /** Buyers often send one file per PO: the POs of the same style come together. Returns the PO numbers that were already there. */
@@ -130,10 +131,10 @@ export function addStyles(now: StyleForm[], next: StyleForm[]): { styles: StyleF
   const styles = now.filter(styleUsed), twice: string[] = [];
   for (const s of next) {
     const at = styles.findIndex((x) => s.styleNo && low(x.styleNo) === low(s.styleNo)); if (at < 0) { styles.push(s); continue; }
-    const old = styles[at], fresh = s.pos.filter((p) => { const has = old.pos.some((o) => low(o.poNumber) === low(p.poNumber)); if (has) twice.push(p.poNumber); return !has; }); if (!fresh.length) continue;
+    const old = styles[at], fresh = s.pos.filter((p) => { const has = old.pos.some((o) => low(o.poNumber) === low(p.poNumber)); if (has) twice.push(p.poNumber); return !has; }); if (!old.pictures?.front && s.pictures?.front) styles[at] = { ...old, pictures: { ...old.pictures, ...s.pictures } }; if (!fresh.length) continue;
     // One PO keeps its table at the style; with a second PO each gets its own.
     const mine = old.perPo || old.pos.length > 1 ? old.pos : old.pos.map((p) => ({ ...p, cells: old.cells })), theirs = s.perPo || s.pos.length > 1 ? fresh : fresh.map((p) => ({ ...p, cells: s.cells }));
-    styles[at] = { ...old, perPo: [...mine, ...theirs].some((p) => cellTotal(p.cells) > 0), pos: [...mine, ...theirs] };
+    styles[at] = { ...styles[at], perPo: [...mine, ...theirs].some((p) => cellTotal(p.cells) > 0), pos: [...mine, ...theirs] };
   }
   return { styles, twice };
 }

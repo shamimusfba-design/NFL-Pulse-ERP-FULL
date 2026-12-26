@@ -1,12 +1,12 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import { actorOf, audit, requireJobOwner, requireRole } from './merch/merch.common';
 import { MERCH_EDIT_ROLES, nextLotNo } from './merch/merch.rules';
-import { baseOf, cleanPos, firstCcd, poChanges, PoInput } from './order.rules';
+import { baseOf, cleanPos, firstCcd, PICTURE, poChanges, PoInput } from './order.rules';
 import { reviseQty, saveOrder } from './order-save';
 import { highestJob } from './job-number';
 import { sendToStore } from './trims/trims.link';
@@ -67,7 +67,9 @@ class StyleDto {
   @IsOptional() @IsString() @MaxLength(160) collection?: string;
   @IsOptional() @IsString() @MaxLength(120) season?: string;
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
-  @IsOptional() @IsString() itemImageUrl?: string;
+  @IsOptional() @Matches(PICTURE) itemImageUrl?: string;
+  @IsOptional() @Matches(PICTURE) backImageUrl?: string;
+  @IsOptional() @IsBoolean() backPrint?: boolean;
   @IsOptional() @IsNumber() @Min(0) fobPrice?: number;
   @IsInt() @Min(0) quantity!: number;
   @IsArray() @ValidateNested({ each: true }) @Type(() => BreakdownDto) breakdowns!: BreakdownDto[];
@@ -80,6 +82,12 @@ class SourceDto {
   @IsOptional() @IsString() @MaxLength(40) parserVersion?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) warnings?: string[];
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
+}
+/** Null takes a picture away; what is not sent stays. */
+class PicturesDto {
+  @IsOptional() @Matches(PICTURE) front?: string | null;
+  @IsOptional() @Matches(PICTURE) back?: string | null;
+  @IsOptional() @IsBoolean() backPrint?: boolean;
 }
 class PosDto {
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PoDto) pos!: PoDto[];
@@ -267,6 +275,20 @@ export class OrdersController {
     if (!style) throw new BadRequestException('Style not found');
     const shipped = (await tx.productionEntry.aggregate({ where: { styleId, process: 'SHIP' }, _sum: { qty: true } }))._sum.qty || 0;
     return { style, shipped, allocated: style.purchaseOrders.reduce((n, p) => n + p.lotAllocations.reduce((x, l) => x + l.qty, 0), 0) };
+  }
+
+  /** Front and back picture of the garment. */
+  @Patch('styles/:styleId/pictures')
+  async savePictures(@Param('styleId') styleId: string, @Body() dto: PicturesDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Changing a picture');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await tx.style.findUnique({ where: { id: styleId }, include: { order: true } }); if (!s) throw new BadRequestException('Style not found');
+      requireJobOwner(a, s.order);
+      const data = { ...(dto.front !== undefined ? { imageUrl: dto.front } : {}), ...(dto.back !== undefined ? { backImageUrl: dto.back } : {}), ...(typeof dto.backPrint === 'boolean' ? { backPrint: dto.backPrint } : {}) };
+      const { imageUrl, backImageUrl, backPrint } = await tx.style.update({ where: { id: styleId }, data });
+      await audit(tx, a, 'STYLE_PICTURES', 'STYLE', styleId, { imageUrl: s.imageUrl, backImageUrl: s.backImageUrl, backPrint: s.backPrint }, data);
+      return { imageUrl, backImageUrl, backPrint };
+    });
   }
 
   /** The buyer added, changed or cancelled a PO. The list is saved as a whole; the quantity of the style follows it. */

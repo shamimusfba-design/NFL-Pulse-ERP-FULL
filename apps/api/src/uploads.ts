@@ -24,8 +24,8 @@ export class UploadsController {
     mkdirSync(uploadRoot, { recursive: true });
     const filename = `${randomUUID()}${safeExt === '.jpeg' ? '.jpg' : safeExt}`;
     writeFileSync(join(uploadRoot, filename), file.buffer);
-    const base = process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.API_PORT || 4000}`;
-    return { url: `${base}/api/uploads/items/${filename}` };
+    // Without a host, so that it opens on every PC and phone, not only on the server itself.
+    return { url: `/api/uploads/items/${filename}` };
   }
 
   @Get('items/:filename')
