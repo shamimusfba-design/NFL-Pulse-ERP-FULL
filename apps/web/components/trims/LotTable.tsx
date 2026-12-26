@@ -12,23 +12,25 @@ import { moveLabel } from './HistoryView';
 /** Where a lot came from, when it is no ordinary receipt. */
 const sourceOf = (l: Lot) => (l.type === OPENING ? 'From Excel' : l.type === 'RECEIVE' ? '' : moveLabel({ type: l.type, qty: l.received }).label);
 
-/** The lots of one item, a row for each day goods came. With `onType`, goods are issued from the row, the oldest lot first. */
-export default function LotTable({ name, lots, typed = {}, disabled, onType }: { name: string; lots: Lot[]; typed?: Typed; disabled?: boolean; onType?: (typed: Typed) => void }) {
+/** The lots of one item, a row for each day goods came. With `onType`, goods are issued from the row, the oldest lot first. `children` are rows for goods that come in now. */
+export default function LotTable({ name, lots, typed = {}, disabled, onType, children }: { children?: React.ReactNode; name: string; lots: Lot[]; typed?: Typed; disabled?: boolean; onType?: (typed: Typed) => void }) {
   return (
     <table className="ts-lot-table" data-no-export="true">
-      <thead><tr><th>Lot</th><th>Date</th><th className="n">Received</th><th className="n">Delivered</th><th className="n">Stock</th>{onType && <th>Issue now</th>}</tr></thead>
+      <thead><tr><th>Lot</th><th>Date</th><th>Challan No</th><th className="n">Received</th><th className="n">Delivered</th><th className="n">Stock</th>{onType && <th>Issue now</th>}</tr></thead>
       <tbody>
         {lots.map((l) => {
           const locked = isLocked(lots, typed, l), over = !(Number(typed[l.id] || 0) >= 0 && Number(typed[l.id] || 0) <= l.left);
           return (
             <tr key={l.id} className={l.left > 0 ? '' : 'is-finished'}>
               <td><b>{lotName(l.no)}</b></td>
-              <td>{l.day ? fmtDate(l.day) : 'No date'}{(sourceOf(l) || l.ref) && <small>{[sourceOf(l), l.ref].filter(Boolean).join(' · ')}</small>}</td>
+              <td>{l.day ? fmtDate(l.day) : 'No date'}</td>
+              <td>{l.ref || (l.type === 'RECEIVE' && <span className="is-quiet">No challan</span>)}{sourceOf(l) && <small>{sourceOf(l)}</small>}</td>
               <td className="n">{showQty(l.received)}</td><td className="n">{showQty(roundQty(l.received - l.left))}</td><td className="n is-done">{showQty(l.left)}</td>
               {onType && <td>{l.left > 0 && <input type="number" min={0} max={l.left} step="any" inputMode="decimal" className={`is-qty ${over ? 'is-missing' : ''}`} aria-label={`Issue ${name}, ${lotName(l.no)}`} title={locked ? 'Finish the older lot first' : undefined} disabled={disabled || locked} value={typed[l.id] ?? ''} onChange={(e) => onType(typeLot(lots, typed, l, e.target.value))} />}</td>}
             </tr>
           );
         })}
+        {children}
       </tbody>
     </table>
   );

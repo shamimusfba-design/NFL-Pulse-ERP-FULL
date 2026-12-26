@@ -42,6 +42,10 @@ function mainButton(el: HTMLElement, print: boolean): HTMLButtonElement | null {
 
 /** An open drop-down list keeps its own arrows and Enter. */
 let listOpen: Element | null = null;
+const knowsOpen = typeof CSS !== 'undefined' && CSS.supports('selector(:open)');
+/** An older browser does not tell whether the list is open; there we remember who opened it. */
+const isOpen = (el: HTMLSelectElement) => (knowsOpen ? el.matches(':open') : listOpen === el);
+function openList(el: HTMLSelectElement) { try { el.showPicker(); listOpen = el; } catch { /* a browser that cannot: Space opens it */ } }
 /** When Enter last did something. */
 let pressed = 0;
 
@@ -50,8 +54,10 @@ function onKey(e: KeyboardEvent) {
   if (!['Enter', 'Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) pressed = 0; // something was typed since: the next Enter is a new one
   if (e.defaultPrevented || e.isComposing || !(el instanceof HTMLElement)) return;
   if (el instanceof HTMLSelectElement) {
-    if (listOpen === el) { if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab') listOpen = null; return; }
+    if (isOpen(el)) { if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab') listOpen = null; return; }
     if (e.key === ' ' || e.key === 'F4' || (e.altKey && WAY[e.key])) { listOpen = el; return; }
+    // Enter opens the list, it never saves from here. In the open list the browser itself takes the arrows and the Enter that chooses.
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) openList(el); return; }
   }
   if (e.key === 'Enter') return enter(e, el);
   const way = WAY[e.key];

@@ -2,14 +2,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
-import { merchandiserLines } from '../../lib/trims-common-items';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTotal, toCells, toRows } from '../../lib/order-entry';
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, Tabs, Text } from '../fabric/kit';
 import { Badge, Button } from '../ui';
 import { CostSheetForm, useCostSheet } from './CostSheet';
-import { withSheet } from '../../lib/po-sheet';
 import { PoTable, SizeTable } from './OrderParts';
 import { PoSheetView, sheetViews } from './PoSheet';
 import type { SheetStyle } from '../../lib/po-review';
@@ -19,7 +17,6 @@ export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTE
 export const PACKING: StatusMap = { NOT_STARTED: ['Not started', null], PREPARED: ['Prepared', 'amber'], SENT_TO_BUYER: ['Sent to buyer', 'green'] };
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
 type Tab = 'job' | 'po' | 'sheet' | 'colour' | 'labdip' | 'trims' | 'cost';
-type Trim = { id?: string; name: string; spec: string; unit: string; perPc: string; wastePct: string; requiredQty?: number; orderStatus?: string; receivedQty?: number };
 
 export function JobPanel({ styleId, onClose, onChanged, onWorkflow, onTa }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void; onTa?: () => void }) {
   const [d, setD] = useState<any>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('job');
@@ -119,35 +116,20 @@ function LabDips({ d, can, saved, onClose, title, tabs }: P) {
   );
 }
 
+/** The checklist as it stands, for ordering. It is written on its own page, in the factory's columns. */
 function Trims({ d, can, saved, onClose, title, tabs }: P) {
-  const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ordered = !sentBack && !!cl?.lines.some((l: any) => l.orderStatus === 'ORDERED'), ready = cl?.status === 'READY';
-  const [edit, setEdit] = useState(!cl || !ready || sentBack), [error, setError] = useState('');
-  const [lines, setLines] = useState<Trim[]>(() => (cl?.lines.length ? cl.lines.map((l: any) => ({ ...l, spec: l.spec || '', perPc: String(Number(l.perPc)), wastePct: String(Number(l.wastePct)) })) : withSheet(merchandiserLines(s.order.buyer?.name || ''), s.sourceMetadata?.sheet)));
-  // The store may have changed the list of common items of this buyer.
-  useEffect(() => {
-    if (cl?.lines.length) return;
-    const first = lines;
-    api('/trims/buyer-items').then((saved) => { if (Array.isArray(saved)) setLines((now) => (now === first ? withSheet(merchandiserLines(s.order.buyer?.name || '', saved), s.sourceMetadata?.sheet) : now)); }).catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const set = (i: number, c: Partial<Trim>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...c } : l)));
-  const base = `/merch/bulk/jobs/${s.id}/checklist`;
-  const save = async () => { await post(base, { lines: lines.filter((l) => l.name.trim()).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: N(l.perPc), wastePct: N(l.wastePct) })) }, 'PUT'); await post(`${base}/ready`); await saved('Trims list saved'); };
+  const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ready = cl?.status === 'READY', lines: any[] = cl?.lines || [], [error, setError] = useState('');
   const run = async (label: string, path: string, body: unknown, method: string) => { try { await post(path, body, method); setError(''); await saved(label); } catch (e: any) { setError(e.message); } };
-  const editing = can && edit && !ordered;
   return (
-    <SidePanel title={title} onClose={onClose} onSave={editing ? save : undefined} extra={!editing && can && <>{!ordered && <Button type="button" onClick={() => setEdit(true)}>Edit list</Button>}{cl?.lines.some((l: any) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `${base}/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
+    <SidePanel title={title} onClose={onClose} extra={<><Link className="nos-btn nos-btn-secondary" href={`/modules/checklist?job=${s.id}`}>{lines.length ? 'Open checklist' : can ? 'Make checklist' : 'Checklist'}</Link>{can && ready && lines.some((l) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `/merch/bulk/jobs/${s.id}/checklist/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
       {tabs}
       <div className="fl-wide mj-wide fl-scroll">
         {error && <p className="mj-bad">{error}</p>}
         {store && <p className={sentBack ? 'mj-bad' : undefined}>{sentBack ? `Sent back by the store: ${store.note || ''}` : `Store: ${store.status === 'ACCEPTED' ? 'accepted' : 'not accepted yet'} · ${fmtNum(store.inHouse)} of ${fmtNum(store.items)} items in-house`}</p>}
-        <table className="mj-table">
-          <thead><tr><th>Item</th><th>Details</th><th>Unit</th><th className="n">Per pc</th><th className="n">Extra %</th><th className="n">Required</th>{!editing && <><th className="n">Received</th><th>Order</th></>}{editing && <th />}</tr></thead>
-          <tbody>{lines.map((l, i) => editing ? <tr key={i}>
-            <td><Text aria-label="Item" maxLength={120} value={l.name} onText={(name) => set(i, { name })} /></td><td><Text aria-label="Details" maxLength={200} value={l.spec} onText={(spec) => set(i, { spec })} /></td><td><Pick aria-label="Unit" value={l.unit} onText={(unit) => set(i, { unit })} options={[...new Set(['pcs', 'm', 'yds', 'cone', 'kg', 'set', l.unit])]} /></td><td><Num aria-label="Per piece" value={l.perPc} onText={(perPc) => set(i, { perPc })} /></td><td><Num aria-label="Extra %" value={l.wastePct} onText={(wastePct) => set(i, { wastePct })} /></td><td className="n">{fmtNum(Math.ceil(s.quantity * N(l.perPc) * (1 + N(l.wastePct) / 100)))}</td><td><Button type="button" size="sm" variant="quiet" aria-label={`Remove ${l.name}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</Button></td>
-          </tr> : <tr key={l.id || i}><td>{l.name}</td><td>{l.spec}</td><td>{l.unit}</td><td className="n">{N(l.perPc)}</td><td className="n">{N(l.wastePct)}</td><td className="n">{fmtNum(N(l.requiredQty))}</td><td className="n">{N(l.receivedQty) ? fmtNum(N(l.receivedQty)) : ''}</td><td>{can && ready && !N(l.receivedQty) ? <Button type="button" size="sm" variant={l.orderStatus === 'ORDERED' ? 'quiet' : 'secondary'} onClick={() => run('Saved', `/merch/bulk/checklist-lines/${l.id}/order`, { status: l.orderStatus === 'ORDERED' ? 'NOT_ORDERED' : 'ORDERED' }, 'PATCH')}>{l.orderStatus === 'ORDERED' ? 'Ordered ✓' : 'Mark ordered'}</Button> : l.orderStatus === 'ORDERED' ? <Badge tone="done">Ordered</Badge> : <Badge tone="quiet">Not ordered</Badge>}</td></tr>)}</tbody>
-        </table>
-        {editing && <div style={{ marginTop: 8 }}><Button type="button" size="sm" onClick={() => setLines([...lines, { name: '', spec: '', unit: 'pcs', perPc: '1', wastePct: '3' }])}>+ Item</Button></div>}
+        {lines.length ? <table className="mj-table">
+          <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Per pc</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Received</th><th>Order</th></tr></thead>
+          <tbody>{lines.map((l) => <tr key={l.id}><td title={l.spec || undefined}>{l.name}{l.imported && <> <Badge tone="mid">Import</Badge></>}</td><td>{l.colour}</td><td>{l.size}</td><td>{N(l.perPc) || ''}</td><td>{N(l.perPc) ? N(l.wastePct) : ''}</td><td>{fmtNum(N(l.requiredQty))}</td><td>{l.unit}</td><td>{N(l.receivedQty) ? fmtNum(N(l.receivedQty)) : ''}</td><td>{can && ready && !N(l.receivedQty) ? <Button type="button" size="sm" variant={l.orderStatus === 'ORDERED' ? 'quiet' : 'secondary'} onClick={() => run('Saved', `/merch/bulk/checklist-lines/${l.id}/order`, { status: l.orderStatus === 'ORDERED' ? 'NOT_ORDERED' : 'ORDERED' }, 'PATCH')}>{l.orderStatus === 'ORDERED' ? 'Ordered ✓' : 'Mark ordered'}</Button> : l.orderStatus === 'ORDERED' ? <Badge tone="done">Ordered</Badge> : <Badge tone="quiet">Not ordered</Badge>}</td></tr>)}</tbody>
+        </table> : <p>No checklist yet</p>}
       </div>
     </SidePanel>
   );

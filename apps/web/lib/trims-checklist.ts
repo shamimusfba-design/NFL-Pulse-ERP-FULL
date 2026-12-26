@@ -6,6 +6,7 @@ import {
   classifyTrimsCategory, cleanCellText, cleanHeaderKey, composeItemName, dateToMonthSlot, normalizeTrimsUnit, parseFlexibleDate, parseNumber, roundQty, storeBuyer, withPlay,
   type TrimsUnit,
 } from './trims-workbook-parser';
+import { countsPerPiece } from './trims-need';
 import { computeJobStatus, type TrimsItem, type TrimsJob } from './trims-store';
 
 export interface ChecklistItem {
@@ -22,6 +23,12 @@ export interface ChecklistItem {
   /** Metres of thread per piece. */
   metres: number;
   supplier: string;
+  /** Per garment, where the sheet has a column for it; else 0. */
+  perPc: number;
+  /** The garments this item goes on, where the sheet has a per piece column. */
+  garments?: number;
+  /** Marked as an import item: it comes from abroad and needs special follow-up. */
+  imported: boolean;
 }
 
 export interface Checklist {
@@ -97,26 +104,32 @@ function near(a: string, b: string): boolean {
 }
 
 // ---------- reading ----------
-type Column = 'no' | 'job' | 'buyer' | 'style' | 'item' | 'colour' | 'size' | 'unit' | 'actual' | 'required' | 'supplier' | 'booking';
+type Column = 'no' | 'job' | 'buyer' | 'style' | 'item' | 'colour' | 'size' | 'unit' | 'actual' | 'required' | 'supplier' | 'booking' | 'each' | 'imported' | 'remarks' | 'extra';
 const COLUMNS: [Column, RegExp][] = [
   ['no', /^(s|sl|sr|s\/l|serial)( no| n| l)?$|^no$/],
   ['job', /^job( no| number)?$/],
   ['buyer', /^(buyer|customer)( name)?$/],
   ['style', /^style( no| number)?$/],
+  ['imported', /^(import(ed)?|foreign|source|origin)\b/],
+  ['each', /^(qty |required |requirement )?per (pc|pcs|piece|garment|gmt|body)\b|^consumption/],
+  ['remarks', /^remarks?$/],
+  ['extra', /^(extra|excess|wastage|allowance)\b/],
   ['booking', /book.*date|order date/],
   ['supplier', /^(supplier|supply|vendor)( name)?$/],
   ['unit', /^(unit|uom)$/],
   ['item', /^(name of )?(the )?(acc|accessor(y|ies)|trims?|items?|materials?)( and accessories)?( name| description| details| item)?$|^description$/],
   ['colour', /^colou?r/],
-  ['size', /^(size|width|dimension)/],
+  ['size', /^(size|width|dimension|measure)/],
   ['required', /requir|^req\b|need|booking qty|total (order )?qty/],
-  ['actual', /^actual|^(garments?|gmts?|order|body) qty/],
+  ['actual', /^actual|^(garments?|gmts?|order|body) (qty|quantity)/],
 ];
 const START = /check\s*-?\s*list|bill of material|\bbom\b/i;
 const END = /^(\+|(fit|size set|app|pp|shipping|approval) sample|approval trim|fabric (del|test)|mini marker|copy of|prepared by|checked by|total\b|n\.?b\b|note\b|buyer\b)/i;
 const NOT_USED = /^(n\/?a|no|nil|not (required|needed|applicable))$/i;
 
 interface Table { row: number; at: Partial<Record<Column, number>> }
+/** "Yes" or a tick in the import column, or the word beside the item. "Local" is the opposite. */
+const IMPORTED = /^(y|yes|√|✓|✔|x|1|true|import(ed)?|foreign)\b|^[√✓✔]/i, SAYS_IMPORTED = /\bimport(ed)?( item)?\b/i, NOT_IMPORTED = /\b(not?|non)[ -]?import/i;
 /** A heading row: the item, a quantity, and one more column that the store's own forms do not have. */
 function findTable(rows: string[][], from: number, titled: boolean): Table | null {
   for (let r = from; r < rows.length; r++) {
@@ -208,7 +221,9 @@ export function parseChecklists(wb: XLSX.WorkBook, utils: typeof XLSX.utils): Ch
         }
         const rawItem = get('item');
         if (rawItem) name = rawItem;
-        const actual = get('actual'), required = get('required'), colour = get('colour'), numbers = [actual, required].map((v) => (/\d/.test(v) ? parseNumber(v) : 0));
+        const each = Number(get('each').match(/\d*\.?\d+/)?.[0] ?? 0), // to the last digit: 0.0417 carton a garment
+          garments = parseNumber(get('actual')) || 0;
+        const actual = each > 0 && garments > 0 ? String((garments * each) / (/^gross/i.test(get('unit')) ? 144 : 1)) : get('actual'), required = get('required'), colour = get('colour'), numbers = [actual, required].map((v) => (/\d/.test(v) ? parseNumber(v) : 0));
         const qtyText = /[a-z]{3}/i.test(required || actual) && !numbers[0] && !numbers[1] && !NOT_USED.test(required || actual);
         // The form lists every usual item. One without quantity, colour, supplier or booking of its own is not in this job.
         const used = numbers[0] > 0 || numbers[1] > 0 || (!NOT_USED.test(get('booking')) && (qtyText || Boolean(colour || get('supplier') || (get('size') && rawItem))));
@@ -220,7 +235,8 @@ export function parseChecklists(wb: XLSX.WorkBook, utils: typeof XLSX.utils): Ch
         const qty = numbers[1] || numbers[0], baseQty = numbers[0] > 0 && numbers[0] <= qty ? numbers[0] : qty;
         const itemName = tidyName(parts.name).slice(0, 180), unit = unitOf(itemName, get('unit') || (/\bcones?\b/i.test(actual) ? 'cone' : ''), qty > 0);
         const whole = (n: number) => (unit === 'PCS' || unit === 'CONES' ? (n > 0 ? Math.max(1, Math.round(n)) : 0) : roundQty(n));
-        list.items.push({ name: itemName, colour: (onlySize ? '' : colour).slice(0, 100), size: (parts.size || (onlySize ? colour : '') || get('size')).slice(0, 100), unit, baseQty: whole(baseQty), qty: whole(qty), extra: baseQty > 0 ? Math.round((qty / baseQty - 1) * 1000) / 10 : 0, metres: parts.metres, supplier: wide('supplier').slice(0, 180) });
+        list.items.push({ name: itemName, colour: (onlySize ? '' : colour).slice(0, 100), size: (parts.size || (onlySize ? colour : '') || get('size')).slice(0, 100), unit, baseQty: whole(baseQty), qty: whole(qty), extra: each > 0 && /\d/.test(get('extra')) ? parseNumber(get('extra')) : baseQty > 0 ? Math.round((qty / baseQty - 1) * 1000) / 10 : 0, metres: parts.metres, supplier: wide('supplier').slice(0, 180),
+          perPc: each > 0 ? each : 0, ...(each > 0 && garments > 0 ? { garments } : {}), imported: IMPORTED.test(get('imported')) || [rawItem, get('remarks'), get('supplier')].some((t) => SAYS_IMPORTED.test(t) && !NOT_IMPORTED.test(t)) });
       }
       const signed = rows.slice(r).findIndex((x) => x.some((c) => /^prepared by/i.test(c)));
       const person = base.merchandiser || (signed < 0 ? '' : (() => { const line = rows[r + signed], c = line.findIndex((x) => /^prepared by/i.test(x)); return line[c].match(/:\s*(.+)$/)?.[1] || rows[r + signed + 1]?.[c] || ''; })());
@@ -253,6 +269,8 @@ export interface ChecklistChange {
   added: TrimsItem[];
   /** Items of the store that had no quantity and get one. */
   filled: TrimsItem[];
+  /** Items of the store that the checklist marks as import items. */
+  marked: TrimsItem[];
   /** Items of an earlier checklist with another quantity now. */
   changed: { item: TrimsItem; from: number }[];
   /** Items of an earlier checklist that the newer one leaves out; nothing had come in. */
@@ -262,6 +280,7 @@ export interface ChecklistChange {
 const withNeed = (it: TrimsItem, l: ChecklistItem, orderQty: number): TrimsItem => ({
   ...it, requiredQty: l.baseQty, wastagePct: Math.min(1000, l.extra), totalOrderQty: l.qty,
   consumption: l.metres || (orderQty > 0 && l.baseQty > 0 ? roundQty(l.baseQty / orderQty) : 1), consumptionUnit: l.metres ? 'metre/garment' : l.unit === 'CONES' ? 'cone/order' : 'pc/garment',
+  ...(l.perPc > 0 && countsPerPiece(l.unit) ? { perPiece: l.perPc, pieces: l.garments } : {}),
   balanceQty: roundQty(Math.max(0, l.qty - it.receivedQty)),
 });
 
@@ -291,21 +310,22 @@ export function mergeChecklist(old: TrimsJob | null, list: Checklist, today: str
   const known = new Set(wanted.filter((w) => !match.has(w) && w.l.qty <= 0 && before.some((it) => alike(w, it))));
 
   const newer = Boolean(old) && list.updated > (old!.requestDate ?? '');
-  const added: TrimsItem[] = [], filled: TrimsItem[] = [], changed: ChecklistChange['changed'] = [], removed: TrimsItem[] = [];
+  const added: TrimsItem[] = [], filled: TrimsItem[] = [], marked: TrimsItem[] = [], changed: ChecklistChange['changed'] = [], removed: TrimsItem[] = [];
   const next = new Map<TrimsItem, TrimsItem>();
   for (const w of wanted) {
     const was = match.get(w), l = w.l;
     if (was) {
       let it = was.supplierName || !l.supplier ? was : { ...was, supplierName: l.supplier };
       if (l.qty > 0 && was.totalOrderQty <= 0) { it = withNeed(it, was.unit === l.unit || was.receivedQty <= 0 ? l : { ...l, unit: was.unit }, orderQty); if (was.receivedQty <= 0) it = { ...it, unit: l.unit }; filled.push(it); }
-      else if (l.qty > 0 && was.id.startsWith(MARK) && was.totalOrderQty !== l.qty) { it = withNeed(it, l, orderQty); changed.push({ item: it, from: was.totalOrderQty }); }
+      else if (l.qty > 0 && (!was.perPiece || l.perPc > 0) && was.id.startsWith(MARK) && was.totalOrderQty !== l.qty) { it = withNeed(it, l, orderQty); changed.push({ item: it, from: was.totalOrderQty }); }
+      if (l.imported && !it.imported) { it = { ...it, imported: true }; marked.push(it); }
       if (it !== was) next.set(was, it);
     } else if (!known.has(w)) {
       const word = words.get(w.kind), baseName = word && w.kind !== 'elastic' && (w.kind !== 'thread' || l.name === NAMES.thread) ? word : l.name;
       added.push(withNeed({
         id: w.id, itemName: composeItemName(baseName, l.colour, l.size), baseName, colour: l.colour || undefined, size: l.size || undefined, category: classifyTrimsCategory(baseName), unit: l.unit,
         consumption: 1, consumptionUnit: '', consumptionSource: 'MERCHANDISER', requiredQty: 0, wastagePct: 0, totalOrderQty: 0, receivedQty: 0, balanceQty: 0, deliveredQty: 0, deliveryBalance: 0,
-        rackNo: '', shelfNo: '', qualityStatus: 'PASS', supplierName: l.supplier,
+        rackNo: '', shelfNo: '', qualityStatus: 'PASS', supplierName: l.supplier, imported: l.imported || undefined,
       }, l, orderQty));
     }
   }
@@ -324,10 +344,10 @@ export function mergeChecklist(old: TrimsJob | null, list: Checklist, today: str
         id: `JOB-CL-${slug(list.jobNo)}`, jobNo: list.jobNo.slice(0, 60), buyer: buyer || 'GENERAL', styleNo: (list.styleNo || '—').slice(0, 200), itemDescription: list.description, orderQty: list.orderQty, merchandiser: list.merchandiser,
         shipmentDate: '', tnaSlot: list.updated ? dateToMonthSlot(list.updated) : '', sewingLine: '', requestDate: list.updated || today, checklistStatus: 'ACCEPTED', acceptedAt: today, acceptedBy: 'Checklist import', presentStatus: 'Ordering Due', items,
       };
-  return { list, job: { ...job, presentStatus: computeJobStatus(job) }, isNew: !old, added, filled, changed, removed };
+  return { list, job: { ...job, presentStatus: computeJobStatus(job) }, isNew: !old, added, filled, marked, changed, removed };
 }
 
-export const changesOf = (c: ChecklistChange) => c.added.length + c.filled.length + c.changed.length + c.removed.length;
+export const changesOf = (c: ChecklistChange) => c.added.length + c.filled.length + c.marked.length + c.changed.length + c.removed.length;
 
 /** What every checklist would do to the store. */
 export function planChecklists(jobs: TrimsJob[], lists: Checklist[], today: string): ChecklistChange[] {
