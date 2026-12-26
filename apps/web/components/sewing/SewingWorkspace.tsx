@@ -107,7 +107,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
       </>}
       {job && <JobPanel key={job.styleId} job={job} states={STATE} canSew={output} canInput={!!can?.canInput} onEntry={openEntry} onClose={close} />}
       {panel?.kind === 'entry' && <EntryPanel key={panel.process} process={panel.process} initial={panel.style} start={panel.start} lines={lineOptions} onClose={close} onSaved={saved} />}
-      {panel?.kind === 'excel' && <ImportPanel processes={['SEW', 'INPUT']} onClose={close} onSaved={saved} />}
+      {panel?.kind === 'excel' && <ImportPanel processes={can?.canInput ? ['SEW', 'INPUT'] : ['SEW']} onClose={close} onSaved={saved} />}
       {panel?.kind === 'reverse' && <ReversePanel row={panel.row} onClose={close} onSaved={saved} />}
     </div>
   );

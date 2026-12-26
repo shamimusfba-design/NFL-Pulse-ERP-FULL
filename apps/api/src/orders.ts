@@ -111,7 +111,6 @@ class MerchFollowUpDto {
   @IsOptional() @IsDateString() trimsOrderingActualDate?: string;
   @IsOptional() @IsDateString() fileHandoverActualDate?: string;
   @IsOptional() @IsDateString() workOrderActualDate?: string;
-  @IsOptional() @IsString() presentStatus?: string;
   @IsOptional() @IsString() merchandiser?: string;
   @IsOptional() @IsString() remarks?: string;
 }

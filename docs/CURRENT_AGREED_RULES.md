@@ -286,7 +286,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Imported jobs that never went through the workflow are counted as "Old jobs", not as work to do. Saving a consumption for one opens its workflow.
 
 ## Technical: size set, PP meeting, points (2026-12-24)
-- Pre-production: a department ticks that it has the file; Planning can tick any department.
+- Pre-production: a department ticks that it has the file; Planning can tick for the others, but not for CAD (that tick is CAD's status of the job).
 - Each check of the size set is OK or a problem. A problem needs a note, holds the size set open, and stays in the record with the day it was solved.
 - Measurements are optional: sheet and garment per size with a tolerance. Outside the tolerance the size set ends only when it is written who accepted it.
 - A PP meeting is called for a day and saved when it was held, with the departments that were there, the decisions and the points. A point has a department and a date, and is a task of that department: closing it on the task page or in the Technical panel is the same.
@@ -434,4 +434,9 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
   - Print: `Print Approval Due`, `Print Wash Test`, `Print Run`, `Print Ok`; approval and wash test come from the in-house printing pages. `Emb Run`, `Emb Ok`.
   - Sewing: `Sewing Running`; `Sewing Stop` when a job that has begun was sewn on neither of the factory's last two sewing days (assumed); `Sewing Completed`.
   - Inspection: `Ready for Inspection` when finishing has entered the packing (brought forward pieces do not count); `Inspection Pass` or `Inspection Fail` from the last audit in Quality; then `Shipped`.
+  - **A section changes only its own status** (person, 2026-12-26; checked by the server, not only by the screen; the administrator may correct everything):
+    - File or PO sheet: the job's own merchandiser. CAD: CAD. Size set and report correction: Technical (role SAMPLE). PP meeting: the job's own merchandiser.
+    - Cut and sewing input: Cutting. Print receive: Printing. Embroidery receive: Embroidery. Sewing output: Sewing. Finishing and packing: Finishing. Inspection: Quality. Shipment: Shipment.
+    - Print send and embroidery send: Cutting hands over, or Printing / Embroidery sends to an outside house; each corrects only what it entered itself.
+    - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
   - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.

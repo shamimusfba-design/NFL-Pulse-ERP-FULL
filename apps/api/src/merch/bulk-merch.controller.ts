@@ -10,7 +10,7 @@ import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
 import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { furtherLot } from '../management/management.rules';
-import { DEPARTMENT } from '../technical/technical.rules';
+import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
 import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
@@ -158,7 +158,7 @@ export class BulkMerchController {
     const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order);
     // Which forms the screen shows this user. The same rules are checked again on every save.
     const can: Record<string, boolean> = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), EDIT: own && canAct(a.roles, MERCH_EDIT_ROLES), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
-    const preDepts = ((stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || []) as string[]).filter((d) => can.PRE_PRODUCTION || a.roles.includes(DEPARTMENT[d]?.role)); // a department ticks its own file
+    const preDepts = ((stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || []) as string[]).filter((d) => mayTick(a.roles, d));
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
@@ -348,7 +348,7 @@ export class BulkMerchController {
 
   @Post('jobs/:styleId/pre-production')
   async preProduction(@Param('styleId') id: string, @Body() dto: PreProductionDto, @Req() req: any) {
-    const a = actorOf(req), planning = canAct(a.roles, STEP_ROLES.PRE_PRODUCTION), mine = (d: string) => planning || a.roles.includes(DEPARTMENT[d]?.role);
+    const a = actorOf(req), mine = (d: string) => mayTick(a.roles, d);
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       if (stepMapOf(s.merchSteps).PRE_PRODUCTION !== 'READY') throw new BadRequestException('Pre-production is not open for this job');

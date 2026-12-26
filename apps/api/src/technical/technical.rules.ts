@@ -60,6 +60,8 @@ export const DEPARTMENT: Record<string, { role: string }> = {
   CAD: { role: 'CAD' }, Sample: { role: 'SAMPLE' }, 'Trims store': { role: 'TRIMS_STORE' }, Cutting: { role: 'CUTTING' }, Print: { role: 'PRINTING' }, Embroidery: { role: 'EMBROIDERY' },
   Sewing: { role: 'SEWING' }, Finishing: { role: 'FINISHING' }, Quality: { role: 'QUALITY' }, IE: { role: 'IE' }, Merchandising: { role: 'MERCH_BULK' }, Planning: { role: 'PLANNING' },
 };
+/** A department ticks that it has the file. Planning ticks for the others, but not for CAD: that tick is CAD's status of the job. */
+export const mayTick = (roles: string[], dept: string) => roles.includes('ADMIN') || roles.includes(DEPARTMENT[dept]?.role) || (dept !== 'CAD' && roles.includes('PLANNING'));
 export type Todo = { text: string; owner: string; due: string | null };
 export function cleanPoints(rows: any, isDay: (v: string) => boolean): { points: Todo[]; error: string | null } {
   const points: Todo[] = [];
