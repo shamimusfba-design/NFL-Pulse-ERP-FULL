@@ -6,6 +6,7 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Badge, Button } from '../ui';
 import '../production/production.css';
+import { PartsPanel } from '../planning/PartsPanel';
 import { CadPanel } from '../cad/CadPanel';
 import { TechPanel } from '../technical/TechPanel';
 import { Files } from '../sample/Files';
@@ -32,7 +33,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cad, setCad] = useState(false), [tech, setTech] = useState(false);
+  const [cad, setCad] = useState(false), [tech, setTech] = useState(false), [parts, setParts] = useState(false);
   const [sample, setSample] = useState<SampleRow | null>(null);
   const load = useCallback(async () => {
     try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps || !x.can) throw new Error('The ERP server is not connected'); setD(x); } catch (e: any) { setError(e.message); }
@@ -51,6 +52,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
   if (sample) return <SamplePanel key={`${sample.stage}|${sample.state}|${sample.sheets.length}`} row={sample} onClose={() => { setSample(null); load(); }} onDone={(t, row) => { onChanged(t); setSample(row); }} onReload={async () => { const row = await api(`/merch/samples/${sample.id}`); setSample(row); return row; }} />;
 
   if (tech) return <TechPanel styleId={styleId} onClose={() => { setTech(false); load(); }} onSaved={onChanged} />;
+  if (parts && s) return <PartsPanel styleId={styleId} title={`${displayJobNo(s.order.jobNo, s.order.buyer?.name)} · ${s.styleNo}`} onClose={() => setParts(false)} onSaved={(t) => { setParts(false); onChanged(t); load(); }} />;
   if (cad) return <CadPanel styleId={styleId} onClose={() => setCad(false)} onSaved={(t) => { setCad(false); onChanged(t); load(); }} />;
 
   return (
@@ -73,7 +75,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {w.FABRIC_SHEET === 'SENT' && can.PLANNING && <Approval {...common} doc="FABRIC_SHEET" />}
             {w.TNA === 'READY' && can.TNA && <Approval {...common} doc="TNA" making />}
             {w.TNA === 'SENT' && can.PLANNING && <Approval {...common} doc="TNA" />}
-            {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} />}
+            {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} onParts={() => setParts(true)} />}
             {(data('FABRIC_SHEET').finishKg || data('TNA').rows) && <Section title="Print"><div className="wf-actions">
               {data('FABRIC_SHEET').finishKg && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-BULK_FABRIC_ORDER`}>Fabric order sheet</a>}
               {data('TNA').rows && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-TNA_PLAN`}>T&A plan</a>}
@@ -176,17 +178,16 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
 
 // An order entered without a colour breakdown gives no draft lines: Planning types the colour and fabric.
 const NEW_LINE = { colour: '', part: '', fabric: '', typed: true };
-function ReleaseForm({ d, busy, send, desk, bulk }: P) {
+function ReleaseForm({ d, busy, send, desk, onParts }: P & { onParts: () => void }) {
   const [lines, setLines] = useState<any[] | null>(null);
   const [approved, setApproved] = useState(0);
   const [error, setError] = useState('');
-  const [desc, setDesc] = useState({ itemDescription: d.style.planningItemDesc || d.style.itemDescription || '', printEmbDescription: d.style.printEmbDesc || '' });
   useEffect(() => { api(`${desk}/release-draft`).then((x) => { setLines(x.lines?.length ? x.lines : [{ ...NEW_LINE, finishKg: x.approvedFinishKg || 0 }]); setApproved(x.approvedFinishKg || 0); }).catch((e) => setError(e.message)); }, [desk]);
   const total = Math.round((lines || []).reduce((s, l) => s + (Number(l.finishKg) || 0), 0) * 10) / 10;
   return (
     <Section title="Release to knitting">
       {error && <Alert tone="danger">{error}</Alert>}
-      {!d.style.planningItemDesc && <div className="wf-row"><input className="fl-input" aria-label="Item description" placeholder="Item description" value={desc.itemDescription} onChange={(e) => setDesc({ ...desc, itemDescription: e.target.value })} /><input className="fl-input" aria-label="Print / embroidery description" placeholder="Print / embroidery description" value={desc.printEmbDescription} onChange={(e) => setDesc({ ...desc, printEmbDescription: e.target.value })} /><Button disabled={busy || !desc.itemDescription.trim()} onClick={() => send('Description saved', `${bulk}/descriptions`, desc, 'PUT')}>Save</Button></div>}
+      <div className="wf-row wf-two"><span className="wf-meta">{[d.style.planningItemDesc || d.style.itemDescription, d.style.printEmbDesc].filter(Boolean).join(' · ')}</span><Button disabled={busy} onClick={onParts}>Item, print and emb</Button></div>
       {(lines || []).map((l, i) => <div key={i} className="wf-row wf-three">{l.typed
         ? (['colour', 'fabric'] as const).map((k) => <input key={k} className="fl-input" placeholder={k === 'colour' ? 'Colour' : 'Fabric'} aria-label={k === 'colour' ? 'Colour' : 'Fabric'} value={l[k]} onChange={(e) => setLines(lines!.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />)
         : <><span>{l.colour}{l.part ? ` · ${l.part}` : ''}</span><span>{l.fabric}</span></>}<Num label="Finish kg" value={String(l.finishKg)} onChange={(v) => setLines(lines!.map((x, j) => (j === i ? { ...x, finishKg: v } : x)))} /></div>)}

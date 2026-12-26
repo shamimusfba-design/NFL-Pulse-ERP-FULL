@@ -12,11 +12,12 @@ Requirements" document.
   | Menu, top bar, page tabs, Ctrl+K search | `lib/navigation.ts` (the only list of pages) and `components/shell/` |
   | Table with column filters, groups, views, Excel | `DataGrid` |
   | Filter above a page | `FilterSelect` (`PickList` for a period or year), a drop-in for `<select>` |
+  | Text box with the values of a list | `Choice`, lists in `lib/lists.ts` (Settings > Lists) |
   | Views inside a page | `Tabs` |
   | Side panel, fields, messages | `SidePanel`, `Field`, `Alert`, `useToast` |
   | Chart colours and movement | `components/fx`, `CHART-STANDARD.md` |
   | Boards, in the page and on a TV | `components/tv`, `--tv-*` in `components/trims/tv-board.css` |
-- Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour.
+- Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour, unless the user chose another theme: always `--nos-accent` for what can be pressed and `--nos-required` for the state.
 - No gradients, no coloured bar on one side of a box, no emoji. Icons come from `lucide-react`.
 - A new page: add it to `lib/navigation.ts`; menu, tabs, title, search and start page follow from there.
 - The sign-in page (`app/login`) is the one page with a look of its own: the owner's brief of 25 Dec 2026 asks for gradients, glass and movement there. The logo and the building photo are never redrawn or recoloured.
