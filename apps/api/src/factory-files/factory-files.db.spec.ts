@@ -53,6 +53,12 @@ test('the print report fills the print house: own parts with their panels, and t
   // A renamed part is still the part of the report, it does not come a second time.
   await db.printProgram.updateMany({ data: { part: 'Chest', updatedById: admin.id } }); await applyFiles(db, admin, TODAY, false); assert.deepEqual((await parts()).map((p: any) => p.part), ['Chest']);
 });
+test('print and embroidery that Planning entered by part stay when the reports come again', { skip: !RUN }, async () => {
+  const s = await db.style.findFirst({ where: { order: { jobNo: { contains: '59001' } } } }), garment = { item: 'T-shirt', rows: [{ kind: 'PRINT', part: 'Chest', type: 'Rubber', clr: 2, colors: [], note: '' }] };
+  await db.style.update({ where: { id: s.id }, data: { printEmbType: 'Print', printEmbDesc: 'Chest 2 clr Rubber print', sourceMetadata: { ...s.sourceMetadata, garment } } });
+  await applyFiles(db, admin, TODAY, false);
+  const after = await db.style.findUnique({ where: { id: s.id } }); assert.equal(after.printEmbType, 'Print'); assert.equal(after.printEmbDesc, 'Chest 2 clr Rubber print'); assert.deepEqual(after.sourceMetadata.garment, garment);
+});
 test('the backup puts the cleared data back', { skip: !RUN }, async () => {
   const kept = JSON.parse(JSON.stringify(await backup(db))), had = await cutRows(); await db.productionEntry.deleteMany(); await restore(db, admin, kept); assert.deepEqual(await cutRows(), had);
   await assert.rejects(restore(db, admin, { tables: { User: [] } }), /not a backup/);

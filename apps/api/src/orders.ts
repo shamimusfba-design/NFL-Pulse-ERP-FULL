@@ -1,13 +1,13 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, ArrayMaxSize, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import { actorOf, audit, requireJobOwner, requireRole } from './merch/merch.common';
 import { MERCH_EDIT_ROLES, nextLotNo } from './merch/merch.rules';
-import { baseOf, cleanPos, firstCcd, poChanges, PoInput } from './order.rules';
-import { reviseQty, saveOrder } from './order-save';
+import { baseOf, cleanPos, firstCcd, PICTURE, poChanges, PoInput } from './order.rules';
+import { knownJobs, reviseQty, saveOrder, saveOrders } from './order-save';
 import { highestJob } from './job-number';
 import { sendToStore } from './trims/trims.link';
 
@@ -67,7 +67,14 @@ class StyleDto {
   @IsOptional() @IsString() @MaxLength(160) collection?: string;
   @IsOptional() @IsString() @MaxLength(120) season?: string;
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
-  @IsOptional() @IsString() itemImageUrl?: string;
+  @IsOptional() @Matches(PICTURE) itemImageUrl?: string;
+  @IsOptional() @Matches(PICTURE) backImageUrl?: string;
+  @IsOptional() @IsBoolean() backPrint?: boolean;
+  @IsOptional() @IsBoolean() topBottom?: boolean;
+  @IsOptional() @Matches(PICTURE) bottomImageUrl?: string;
+  @IsOptional() @Matches(PICTURE) bottomBackImageUrl?: string;
+  @IsOptional() @IsBoolean() bottomBackPrint?: boolean;
+  @IsOptional() @IsIn(['None', 'Print', 'Embroidery', 'Print + Embroidery']) printEmbType?: string;
   @IsOptional() @IsNumber() @Min(0) fobPrice?: number;
   @IsInt() @Min(0) quantity!: number;
   @IsArray() @ValidateNested({ each: true }) @Type(() => BreakdownDto) breakdowns!: BreakdownDto[];
@@ -81,6 +88,16 @@ class SourceDto {
   @IsOptional() @IsArray() @IsString({ each: true }) warnings?: string[];
   @IsOptional() @IsObject() metadata?: Record<string, unknown>;
 }
+/** Null takes a picture away; what is not sent stays. */
+class PicturesDto {
+  @IsOptional() @Matches(PICTURE) front?: string | null;
+  @IsOptional() @Matches(PICTURE) back?: string | null;
+  @IsOptional() @IsBoolean() backPrint?: boolean;
+  @IsOptional() @IsBoolean() topBottom?: boolean;
+  @IsOptional() @Matches(PICTURE) bottom?: string | null;
+  @IsOptional() @Matches(PICTURE) bottomBack?: string | null;
+  @IsOptional() @IsBoolean() bottomBackPrint?: boolean;
+}
 class PosDto {
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PoDto) pos!: PoDto[];
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
@@ -88,11 +105,26 @@ class PosDto {
 export class CreateOrderDto {
   @IsString() buyerId!: string;
   @IsOptional() @IsString() merchandiserId?: string;
+  @IsOptional() @IsString() @MaxLength(24) jobNo?: string;
   @IsOptional() @IsIn(['NEW', 'REPEAT']) jobType?: 'NEW' | 'REPEAT';
   @IsOptional() @IsString() repeatBaseJobNo?: string;
   @IsOptional() @IsString() repeatLotNo?: string;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StyleDto) styles!: StyleDto[];
   @IsOptional() @ValidateNested() @Type(() => SourceDto) source?: SourceDto;
+}
+/** The jobs of one import, saved together. */
+class JobsDto {
+  @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => CreateOrderDto) jobs!: CreateOrderDto[];
+}
+class FileStyleDto {
+  @IsString() @MaxLength(80) styleNo!: string;
+  @IsInt() @Min(0) qty!: number;
+  @IsString() @MaxLength(10) ccd!: string;
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) pos!: string[];
+}
+class KnownDto {
+  @IsString() buyerId!: string;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => FileStyleDto) styles!: FileStyleDto[];
 }
 class JobSequenceDto {
   @IsInt() @Min(1) lastJobNo!: number;
@@ -269,6 +301,22 @@ export class OrdersController {
     return { style, shipped, allocated: style.purchaseOrders.reduce((n, p) => n + p.lotAllocations.reduce((x, l) => x + l.qty, 0), 0) };
   }
 
+  /** Front and back picture of the garment, for all styles of its job. */
+  @Patch('styles/:styleId/pictures')
+  async savePictures(@Param('styleId') styleId: string, @Body() dto: PicturesDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Changing a picture');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await tx.style.findUnique({ where: { id: styleId }, include: { order: true } }); if (!s) throw new BadRequestException('Style not found');
+      requireJobOwner(a, s.order);
+      const data = { ...(dto.front !== undefined ? { imageUrl: dto.front } : {}), ...(dto.back !== undefined ? { backImageUrl: dto.back } : {}), ...(typeof dto.backPrint === 'boolean' ? { backPrint: dto.backPrint } : {}),
+        ...(typeof dto.topBottom === 'boolean' ? { topBottom: dto.topBottom } : {}), ...(dto.bottom !== undefined ? { bottomImageUrl: dto.bottom } : {}), ...(dto.bottomBack !== undefined ? { bottomBackImageUrl: dto.bottomBack } : {}), ...(typeof dto.bottomBackPrint === 'boolean' ? { bottomBackPrint: dto.bottomBackPrint } : {}) };
+      const now = (x: typeof data & Record<string, any>) => ({ imageUrl: x.imageUrl, backImageUrl: x.backImageUrl, backPrint: x.backPrint, topBottom: x.topBottom, bottomImageUrl: x.bottomImageUrl, bottomBackImageUrl: x.bottomBackImageUrl, bottomBackPrint: x.bottomBackPrint });
+      await tx.style.updateMany({ where: { orderId: s.orderId }, data });
+      await audit(tx, a, 'STYLE_PICTURES', 'STYLE', styleId, now(s as any), data);
+      return { ...now(s as any), ...data };
+    });
+  }
+
   /** The buyer added, changed or cancelled a PO. The list is saved as a whole; the quantity of the style follows it. */
   @Put('styles/:styleId/pos')
   async savePos(@Param('styleId') styleId: string, @Body() dto: PosDto, @Req() req: any) {
@@ -310,13 +358,23 @@ export class OrdersController {
   }
 
   @Post()
-  async create(@Body() dto: CreateOrderDto, @Req() req: any) {
+  async create(@Body() dto: CreateOrderDto, @Req() req: any) { return { order: await saveOrder(this.prisma, actorOf(req), this.ownJob(dto, req)) }; }
+
+  /** The jobs of one import: all are saved, or none. */
+  @Post('jobs')
+  async createJobs(@Body() dto: JobsDto, @Req() req: any) { return { orders: await saveOrders(this.prisma, actorOf(req), dto.jobs.map((j) => this.ownJob(j, req))) }; }
+
+  /** The jobs that the styles of a file had before. Nothing is saved. */
+  @Post('known-styles')
+  async knownStyles(@Body() dto: KnownDto) { return { styles: await knownJobs(this.prisma, dto.buyerId, dto.styles) }; }
+
+  private ownJob(dto: CreateOrderDto, req: any) {
     const roles: string[] = req.user.roles || [];
     if (!roles.some((role) => ['ADMIN', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'].includes(role))) {
       throw new ForbiddenException('Bulk Order Entry is not allowed for this user');
     }
     // A merchandiser enters own jobs; the head and the admin choose whose job it is.
     const own = roles.some((r) => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD');
-    return { order: await saveOrder(this.prisma, actorOf(req), { ...dto, merchandiserId: own ? req.user.id : dto.merchandiserId }) };
+    return { ...dto, merchandiserId: own ? req.user.id : dto.merchandiserId };
   }
 }

@@ -43,3 +43,12 @@
 /* On a TV the tiles use the width of the screen. */
 @media(min-width:1700px){.pl-tv .qc-lines{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px}.pl-tv .qc-line{gap:6px;padding:14px 16px}.qc-tv.pl-tv .qc-line strong{font-size:20px}.qc-tv.pl-tv .qc-line strong+em{font-size:26px}.pl-tv .qc-line :is(dl,small){font-size:15px}}
 @media(min-width:1700px){.qc-tv.pl-tv .qc-line strong.pl-week{font-size:17px}.qc-tv.pl-tv .qc-line strong.pl-week+em{font-size:21px}}
+/* Print and embroidery by part */
+.fl-panel:has(.pt-form){width:min(920px,100vw)}
+.pt-form{display:grid;gap:var(--sp-3)}
+.pt-form fieldset{border:0;margin:0;padding:0;display:grid;gap:var(--sp-3);justify-items:start}
+.pt-form fieldset>*{width:100%} .pt-form fieldset>.nos-btn{width:auto}
+.pt-head{display:grid;grid-template-columns:1fr 3fr;gap:var(--sp-3)}
+.pt-row{display:grid;grid-template-columns:1.1fr 1.2fr 1.2fr .8fr 2fr auto;gap:var(--sp-2);align-items:end;padding-bottom:var(--sp-3);border-bottom:1px solid var(--nos-line)}
+.pt-row .fl-chips{grid-column:1/-1}
+@media (max-width:760px){.pt-head{grid-template-columns:1fr}.pt-row{grid-template-columns:1fr 1fr}}
