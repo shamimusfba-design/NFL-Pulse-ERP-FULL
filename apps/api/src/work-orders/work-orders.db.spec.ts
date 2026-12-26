@@ -19,7 +19,7 @@ before(async () => {
   db = new PrismaClient(); api = new WorkOrdersController(db); plan = new PlanningRecordsController(db);
   user = await db.user.create({ data: { email: `wo.${tag}@test`, name: 'Tester', passwordHash: 'x' } });
   buyer = await db.buyer.create({ data: { code: `W${tag}`, name: `Buyer ${tag}` } }); factory = await db.factory.create({ data: { code: `W${tag}`, name: 'Test factory' } });
-  a = await make(`${tag}`, { trimsChecklist: { create: { status: 'READY', lines: { create: [{ sortNo: 1, name: 'Main label', unit: 'pcs', perPc: 1, wastePct: 3, requiredQty: 1030 }, { sortNo: 2, name: 'Thread', spec: '50/2', unit: 'cone', perPc: 0.031, wastePct: 2, requiredQty: 32 }] } } } });
+  a = await make(`${tag}`, { trimsChecklist: { create: { status: 'READY', lines: { create: [{ sortNo: 1, name: 'Main label', unit: 'pcs', perPc: 1, wastePct: 3, requiredQty: 1029.99 }, { sortNo: 2, name: 'Thread', spec: '50/2', unit: 'cone', perPc: 0.031, wastePct: 2, requiredQty: 32 }] } } } });
   b = await make(`${tag} 2nd`);
 });
 after(async () => {

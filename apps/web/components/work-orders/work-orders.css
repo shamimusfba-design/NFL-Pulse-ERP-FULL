@@ -8,7 +8,7 @@
 .wo-more summary{cursor:pointer;color:var(--nos-ink-2);font-size:var(--fs-sm);margin-bottom:6px} .wo-more .wo-notes{min-height:180px}
 @media(max-width:760px){.fl-panel:has(.wo-lines) .body{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* The paper */
-.wo-paper .nf-sheet-head h1 small{white-space:nowrap}
+.wo-paper .nf-sheet-head h1 small{white-space:nowrap} .wo-paper .nf-sheet-head p{margin:0;font-size:8pt;line-height:1.3}
 .wo-paper{max-width:210mm;margin:0 auto;box-sizing:border-box} .wo-paper.is-wide{max-width:297mm}
 .wo-paper .print-table{margin-top:3mm} .wo-paper .print-table :is(th,td){font-size:8.5pt;line-height:1.25;vertical-align:middle;overflow-wrap:anywhere} .wo-paper .print-table th{font-size:8pt;text-align:center;background:#f1f1f1} .wo-paper .print-table .n{text-align:center;font-variant-numeric:tabular-nums}
 .wo-paper .print-table th.wo-job{text-align:left;font-size:9pt;background:#fff} .wo-total td{font-weight:700}
@@ -22,5 +22,5 @@
 .wo-text{margin-top:3mm;font-size:8.5pt;line-height:1.35} .wo-text h2{margin:0 0 1mm;font-size:9pt;text-decoration:underline} .wo-text p{margin:0;white-space:pre-line} .wo-text ol{margin:0;padding-left:5mm} .wo-text li{break-inside:avoid} .wo-text:last-of-type{break-inside:avoid;break-after:avoid} /* signatures never stand alone on a page */
 .wo-signs{display:flex;justify-content:space-between;gap:5mm;margin-top:13mm;font-size:8.5pt;text-align:center;break-inside:avoid} .wo-signs>div{flex:1;display:grid} .wo-signs b{min-height:5mm;font-weight:400} .wo-signs span{padding-top:1mm;border-top:1px solid #111;font-weight:700} .wo-signs em{font-style:normal}
 /* Landscape has little height: the sheet of one or two jobs stays on one page. */
-.is-wide .print-table{margin-top:2mm} .is-wide .print-table :is(th,td){padding:.55mm 1.4mm} .is-wide .wo-head{margin:2mm 0;gap:.6mm 6mm} .is-wide .wo-head>div{grid-template-columns:34mm 1fr;gap:1.5mm} .is-wide .wo-head dd.wo-pay{gap:1mm 1.3mm} .is-wide .wo-two>div{display:block;padding:1.2mm 2mm;line-height:1.35} .is-wide .wo-two b{display:block} .is-wide .wo-two span{margin-right:4mm} .is-wide .wo-two strong{display:block} .is-wide .wo-text{margin-top:1.5mm;font-size:8pt;line-height:1.25} .is-wide .wo-text ol{columns:3;column-gap:6mm} .is-wide .wo-signs{margin-top:5mm} .is-wide .wo-words{margin-top:1.5mm}
+.is-wide .print-table{margin-top:2mm} .is-wide .print-table :is(th,td){padding:.55mm 1.4mm} .is-wide .wo-head{margin:1.5mm 0;gap:.6mm 6mm} .is-wide .wo-head>div{grid-template-columns:34mm 1fr;gap:1.5mm} .is-wide .wo-head dd.wo-pay{gap:1mm 1.3mm} .is-wide .wo-two>div{display:block;padding:1.2mm 2mm;line-height:1.35} .is-wide .wo-two b{display:block} .is-wide .wo-two span{margin-right:4mm} .is-wide .wo-two strong{display:block} .is-wide .wo-text{margin-top:1.5mm;font-size:8pt;line-height:1.25} .is-wide .wo-text ol{columns:3;column-gap:6mm} .is-wide .wo-signs{margin-top:5mm} .is-wide .wo-words{margin-top:1.5mm}
 @media screen and (max-width:760px){.wo-paper{padding:12px;overflow-x:auto} .wo-head,.is-wide .wo-head,.wo-two{grid-template-columns:1fr} .wo-pos{grid-template-columns:1fr} .wo-paper .print-table{min-width:640px}}

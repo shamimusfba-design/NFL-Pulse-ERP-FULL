@@ -7,7 +7,7 @@ import { api } from '../../../../lib/api';
 import { displayJobNo } from '../../../../lib/display';
 import { fmtDate, fmtNum } from '../../../../lib/format';
 import useAddress from '../../../../lib/useAddress';
-import { amountOf, inWords, Kind, KIND, Line, orderQty, PAYMENTS, Sheet, totals, unitOf } from '../../../../lib/work-sheet';
+import { ADDRESS, amountOf, inWords, Kind, KIND, Line, orderQty, PAYMENTS, Sheet, totals, unitOf } from '../../../../lib/work-sheet';
 
 type Row = { no: string; kind: Kind; status: string; revision: number; updatedAt: string; createdByName: string | null; issuedByName: string | null; sheet: Sheet };
 const MONEY = { USD: '$', BDT: 'Tk' }, money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }), num = (v: number) => (v ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '');
@@ -29,9 +29,9 @@ export default function WorkOrderPrint() {
   let sl = 0;
   return (
     <main className={`print-page wo-paper${k.wide ? ' is-wide' : ''}`}>
-      <style>{`@page{size:A4 ${k.wide ? 'landscape' : 'portrait'};margin:9mm 9mm 12mm}`}</style>
+      <style>{`@page{size:A4 ${k.wide ? 'landscape' : 'portrait'};margin:${k.wide ? '7mm 9mm 11mm' : '9mm 9mm 12mm'}}`}</style>
       <div className="print-toolbar no-print"><button aria-pressed={!prices} onClick={() => setPrices(!prices)}>{prices ? 'Hide prices' : 'Show prices'}</button><button onClick={() => window.print()}>Print</button><button onClick={() => window.close()}>Close</button></div>
-      <PrintHead title={k.title} no={`${r.no}${r.revision ? ` Rev ${r.revision}` : ''}`} updated={r.updatedAt} />
+      <PrintHead title={k.title} no={`${r.no}${r.revision ? ` Rev ${r.revision}` : ''}`} updated={r.updatedAt} address={`Factory: ${ADDRESS}`} />
       {r.status !== 'ISSUED' && <p className="wo-draft">{r.status === 'DRAFT' ? 'DRAFT, not issued' : 'CANCELLED'}</p>}
       <dl className="wo-head">{head.filter(([, v]) => v).map(([n, v]) => <div key={n}><dt>{n}</dt><dd>{v}</dd></div>)}<div><dt>Mode of payment</dt><dd className="wo-pay">{[...PAYMENTS, ...(s.payment && !PAYMENTS.includes(s.payment) ? [s.payment] : [])].map((p) => <span key={p}><i>{p === s.payment ? '✓' : ''}</i>{p}</span>)}</dd></div></dl>
       <div className="wo-two"><div><b>{k.signs[0][1]}</b><strong>{s.supplier}</strong><span>{s.address}</span>{s.contact && <span>Attn: {s.contact}</span>}</div><div><b>Delivery address</b><span>{s.delivery}</span></div></div>

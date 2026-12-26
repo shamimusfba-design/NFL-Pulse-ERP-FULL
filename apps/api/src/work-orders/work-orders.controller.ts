@@ -237,8 +237,10 @@ export class WorkOrdersController {
       const lines = (await Promise.all(jobs.map(async (j) => {
         const list = lists.find((l) => l.styleId === j.styleId);
         if (list?.lines.length) return list.lines.map((l) => {
-          const extra = n(l.wastePct), required = n(l.requiredQty), need = j.qty * n(l.perPc), unit = l.unit, fits = orderQty(kind, { qty: need, extra, unit }) === required;
-          return { ...line(j, { item: [l.name, l.spec].filter(Boolean).join(', '), unit, extra, qty: fits ? need : Math.floor((required / (1 + extra / 100)) * 100) / 100, checklistLineId: l.id }), pick: false };
+          const extra = n(l.wastePct), required = n(l.requiredQty), need = j.qty * n(l.perPc), unit = l.unit, order = orderQty(kind, { qty: required, extra: 0, unit }), back = required / (1 + extra / 100);
+          // The store counts with the ordered quantity. The need before the extra % is the plainest figure that gives the same order.
+          const qty = [need, Math.round(back)].find((q) => q > 0 && orderQty(kind, { qty: q, extra, unit }) === order) ?? Math.floor(back * 100) / 100;
+          return { ...line(j, { item: [l.name, l.spec].filter(Boolean).join(', '), unit, extra, qty, checklistLineId: l.id }), pick: false };
         });
         // A job that only the store knows: its items there.
         const same = heads.filter((h) => jobKey(h.jobNo) === jobKey(j.job)), own = same.find((h) => h.buyer.toLowerCase() === j.buyer.toLowerCase()) ?? (same.length === 1 ? same[0] : null);

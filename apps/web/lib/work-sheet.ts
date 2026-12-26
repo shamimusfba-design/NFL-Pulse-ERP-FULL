@@ -25,7 +25,9 @@ export const KIND: Record<Kind, KindInfo> = {
   YARN_DYEING: { name: 'Yarn dyeing', title: 'Purchase / Work Order Sheet - Yarn Dyeing', prefix: 'YD', signs: [['Accepted by', 'Manufacturer'], ['Prepared by', 'APO / PO / SPO'], ['Checked by', 'Deputy Manager'], ['Authorized by', 'Manager'], ['Approved by', 'DGM / GM / Director']], columns: [['count', 'Yarn count'], ['colour', 'Colour'], ['item', 'Approved shade / LD no.'], ['qty', 'Grey yarn kg']] },
 };
 
-export const DELIVERY = 'Northern Fashions Ltd., Plot # 16-18, Dakhin Panishail, EPZ-Kaliakoir Road, Kashimpur, Gazipur';
+/** The factory's address as the factory wrote it (2026-12-26): on top of every sheet, and where the goods go unless the sheet says otherwise. */
+export const ADDRESS = 'Plot - 17, Dakhin Panishail, EPZ - Kaliakoir Road (P.O. # 1349), Zirani, Kashimpur, Gazipur';
+export const DELIVERY = `Northern Fashions Ltd., Factory: ${ADDRESS}`;
 export const PAYMENTS = ['LC', 'TT', 'Cheque', 'Cash/IOU'];
 
 const GOODS = [

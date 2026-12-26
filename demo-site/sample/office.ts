@@ -1,4 +1,5 @@
 // Samples, planning, trims store, HR.
+import { DELIVERY } from '../../apps/api/src/work-orders/sheet';
 import { type Ctx, date, day, type Job, pick, rnd } from './common';
 import { PEOPLE, TRIMS_SUPPLIERS } from './names';
 
@@ -107,7 +108,7 @@ export async function workOrders({ jobs, api }: Ctx) {
   const make = async (kind: string, own: Job[], supplier: string, price: number, more: any = {}, keep: (l: any, i: number) => boolean = () => true) => {
     if (!own.length) return;
     const p = await api('GET', `/work-orders/prefill?kind=${kind}&styles=${own.map((j) => j.styleId).join(',')}`), lines = p.lines.filter(keep).map((l: any, i: number) => ({ ...l, qty: l.qty || 40 + i * 15, item: l.item || NAME[kind] || '', part: l.part || (NAME[kind] ? 'Front' : ''), count: l.count || (kind === 'YARN_DYEING' ? '30/1 combed' : ''), price })); if (!lines.length) return;
-    const { id } = await api('POST', '/work-orders', { kind, supplier, address: 'Sample Industrial Area, Gazipur', contact: 'Demo Karim', payment: 'LC', delivery: 'Factory store', currency: 'BDT', per: 'dz', issueDate: day(-3), closeDate: day(12), lines, ...more });
+    const { id } = await api('POST', '/work-orders', { kind, supplier, address: 'Sample Industrial Area, Gazipur', contact: 'Demo Karim', payment: 'LC', delivery: DELIVERY, currency: 'BDT', per: 'dz', issueDate: day(-3), closeDate: day(12), lines, ...more });
     return api('POST', `/work-orders/${id}/issue`);
   };
   await make('TRIMS', jobs.slice(0, 2), pick(TRIMS_SUPPLIERS, 1), 0.0006, { currency: 'USD' }, (l) => /thread/i.test(l.item));
