@@ -125,7 +125,7 @@ Confirmed: job list, samples and files are visible to all staff; changing stays 
 Built this way, not confirmed by the factory yet:
 - **Merchandiser of a job**: only the merchandising head or admin gives jobs. Imported jobs start without one.
 - **Sub-contract**: print and embroidery quantities come only from the send / receive challans of the floor. A work order holds supplier, quantity and return date. Suppliers match on name without spaces, dots and capitals. Other processes are typed.
-- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; replace them in Masters (`CUTTING_TABLE`). Sundays and closed days are skipped.
+- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; change them in Settings > Lists > Cutting tables. Sundays and closed days are skipped.
 - **Lay plan**: 2% extra fabric, 10–80 plies, up to 6 garments a marker, 3% over-cut; approved by CUTTING.
 - **Sewing forecast**: pieces left ÷ average daily output of the last 14 days (plan target when there is none). "Will miss CCD" when that date is after the CCD.
 - **Line board**: green from 100% of target, amber from 80%, red below.
@@ -197,7 +197,7 @@ Code: `apps/api/src/production/outside.controller.ts`, `apps/web/lib/outside.ts`
 
 ## In-house printing: parts, panels, targets (2026-12-26)
 Code: `apps/api/src/production/print-house.controller.ts`, `print.rules.ts` (= `apps/web/lib/print-house.ts`, a test compares them), `apps/web/lib/print-desk.ts`, `apps/web/components/print-house`; tables `PrintProgram`, `PrintRun`.
-- A **printed part** (chest, sleeve) belongs to a job and colour. Panels = garments x panels of the part in one garment. A part may have several tables or machines; the list is `PRINT_PLACE` in Masters, else Manual, Table, M/C-1, M/C-2, M/C-3.
+- A **printed part** (chest, sleeve) belongs to a job and colour. Panels = garments x panels of the part in one garment. A part may have several tables or machines; the list is Settings > Lists > Print tables and machines (`PRINT_PLACE`): Manual, Table, M/C-1, M/C-2, M/C-3 to begin with.
 - **Target an hour** (the factory's print sheet) = workers x 3600 / (total cycle x stroke time + lay time + cycle time x 5 + 18 + 20). Cycle time = screens x strokes, total cycle = cycle time x cycles. Body size 1, 2, 3: stroke 1.25, 1.5, 1.75 and lay 20, 28, 36 seconds. **Hours** = panels / target + size sets x screens x 3 / 60.
 - **Goods** stay in the one ledger: Print send and Print receive with the supplier **In-house**. Only panels that cutting has sent can be printed. The print house gives back only garments that have **every part** printed (the part furthest behind decides). An entry is not reversed when its garments are handed over.
 - **Steps before printing** (the person's list, 2026-12-26): print approval (buyer), wash test, then print running and print OK. The wash test is a strike-off on two dummy pieces that must stand 5 washes; it is kept with day, number of washes and pass or fail. The bulk approval settles both, unless the last wash test failed: *assumed, not confirmed*. `printSteps()` in `print.steps.ts` gives the step of a job, the part furthest behind decides; `statusFacts()` hands it to the Present Status.
@@ -352,6 +352,15 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
 - Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
 
+## Settings: lists and theme (2026-12-26)
+Asked for by the owner: buyers, suppliers of each section, items and more are added in Settings so that every drop-down has them; colours and theme can be chosen.
+- **Settings → Lists** holds buyers, the suppliers of each section, forwarders, trims items, colours, reasons and places. Lists with a page of their own (lines, quality defects, trims items per buyer, SMV) are linked there, never copied.
+- `apps/web/lib/lists.ts` names every list, who may change it (the department itself, Management, administrator) and its start values; `apps/api/src/settings/lists.ts` is the same file and a test compares them. Saved values are `ReferenceValue` rows. A new list: one line there, then `<Choice list="…">` for a text box (`cell` inside an entry sheet) or `useList('…')` for a `<select>`.
+- `Choice` offers the list and names typed in saved records; any other name can still be typed. Who may change the list adds the typed name from the same box.
+- Two spellings with the same letters are one value. A value is switched off, not deleted; a new name in the list does not change saved records. A few values the ERP itself reads (No defect, the sample places) cannot be changed.
+- "Not in list" shows names that were typed in records, with how often, so they need not be written again. Lines of a pasted Excel column are added together.
+- **Theme**: buttons and links, and the side menu, in a ready or any other colour; each user for themselves, Management for everyone. `lib/theme.ts` makes a chosen colour dark or light enough to read by day and by night. Status colours, TV boards and white prints never change.
+
 ## Tasks (2026-12-24)
 - My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
 - A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
@@ -493,7 +502,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 ## Print and embroidery by part of the garment (person, 2026-12-26)
 - **Planning** enters item type, item description, and every print and embroidery: part, type, number of colours, garment colours, description. Part, type and item are chosen from a list. Place: T&A Plan, view **Print and emb**; the same panel opens from the release to knitting in the order workflow. Everybody reads it; only Planning saves it.
 - **Merchandising only marks** that a job has print and / or embroidery; which part and type is Planning's to enter, because the time depends on the type (person, 2026-12-26). A marked job whose part or type is missing stands as **Due** in the view, with an empty row waiting for each mark. A job that nobody marked is Not marked.
-- **The item decides the parts** that stand first in the list; all other parts follow under Other parts. Lists: `ITEM_PARTS`, `PARTS`, `TYPES` in `apps/api/src/planning-records/parts.rules.ts` (= `apps/web/lib/garment-parts.ts`, a test compares them), made from the words of the factory's T&A reports. The lists GARMENT_PART, PRINT_TYPE and EMB_TYPE in Masters add words.
+- **The item decides the parts** that stand first in the list; all other parts follow under Other parts. Lists: `ITEM_PARTS` in `apps/api/src/planning-records/parts.rules.ts` (= `apps/web/lib/garment-parts.ts`, a test compares them), made from the words of the factory's T&A reports. Parts and types start with `PARTS` and `TYPES` there; Planning changes them in Settings > Lists (`GARMENT_PART`, `PRINT_TYPE`, `EMB_TYPE`). A type that is switched off is no longer offered, but a proposal from the T&A report can still be saved with it.
 - **A job has as many prints and embroideries as it needs** (person, 2026-12-26): one row each, also two on the same part (a back print and the neck label, or two prints on the front). Rows that read the same all stay. The lists hold all usual types, not only those of the reports.
 - **To check**: a job from the reports has a proposal, read from the positions and the text of the T&A report (`readParts`). The text stands beside it. Nothing counts as entered until Planning saves. A neck position without a type is proposed as Label: *assumed, not confirmed*.
 - Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.

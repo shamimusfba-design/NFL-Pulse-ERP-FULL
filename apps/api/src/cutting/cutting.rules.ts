@@ -2,13 +2,12 @@
  * Cutting plan rules (no database): cutting tables, automatic day plan, and the lay planner that turns a size breakdown
  * into cuttings (size ratio × plies).
  */
+import { LISTS } from '../settings/lists';
+
 export type CuttingTable = { code: string; floor: string };
-/** Tables of the cutting section and the sewing floor each one feeds. An active CUTTING_TABLE list in Masters ("T1 · Sewing-03") replaces it. */
-export const DEFAULT_TABLES: CuttingTable[] = [
-  { code: 'T1', floor: 'Sewing-03' }, { code: 'T2', floor: 'Sewing-03' }, { code: 'T3', floor: 'Sewing-02' }, { code: 'T4', floor: 'Sewing-02' },
-  { code: 'T5', floor: 'Sewing-01' }, { code: 'T6', floor: 'Sewing-01' }, { code: 'Y/D', floor: 'Yarn dyed' },
-];
 export const tableOf = (value: string): CuttingTable => { const [code, ...floor] = value.split('·').map((x) => x.trim()); return { code, floor: floor.join(' · ') }; };
+/** Tables of the cutting section and the sewing floor each one feeds, before anyone changes the list in Settings > Lists ("T1 · Sewing-03"). */
+export const DEFAULT_TABLES: CuttingTable[] = LISTS.CUTTING_TABLE.start!.map(tableOf);
 
 // ---------- plan against cut ----------
 export type Planned = { id: string; date: string; table: string; styleId: string; color: string; qty: number };

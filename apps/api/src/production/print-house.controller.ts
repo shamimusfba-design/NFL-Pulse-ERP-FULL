@@ -6,7 +6,8 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
-import { isOutside, OUTSIDE, PRINT_PLACES, targetPerHour, toPrint, WASHES } from './print.rules';
+import { listValues } from '../settings/lists';
+import { isOutside, OUTSIDE, targetPerHour, toPrint, WASHES } from './print.rules';
 import { partFigures, partKey, readyToHand } from './print.steps';
 import { isDay } from './production.rules';
 
@@ -52,10 +53,10 @@ type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, 'referenceValue'>;
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), day = (s: string) => new Date(`${s}T00:00:00.000Z`), today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), n = (v: number) => v.toLocaleString('en-US');
 
-/** The print tables and machines: the PRINT_PLACE list in Masters, or the ones of the factory's report while that list is empty. */
+/** The print tables and machines: Settings > Lists. */
 export async function printPlaces(db: Db) {
-  const rows = await db.referenceValue.findMany({ where: { category: 'PRINT_PLACE', active: true }, orderBy: { value: 'asc' } });
-  return rows.length ? rows.map((r) => r.value) : PRINT_PLACES;
+  const rows = await db.referenceValue.findMany({ where: { category: 'PRINT_PLACE' }, select: { value: true, active: true } });
+  return listValues('PRINT_PLACE', rows);
 }
 /** Printing inside the factory: the parts of every job, their approvals and the panels printed at every table and machine. */
 @Controller('production/print-house')

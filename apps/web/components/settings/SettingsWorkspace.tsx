@@ -1,65 +1,65 @@
 'use client';
-import Link from 'next/link';
-import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
 import { api, signOut } from '../../lib/api';
 import { fmtDate } from '../../lib/format';
 import { DEFAULTS, LIMIT_KEYS, LimitKey, LIMITS, Limits, limitsProblem } from '../../lib/limits';
-import { applyDisplay, DEFAULT_DISPLAY, Display, keepLimits, loadDisplay, saveDisplay, syncSettings } from '../../lib/settings';
-import { Field, LoadError, Num, Pick, post, Tabs, Text, Tools, useLists } from '../fabric/kit';
+import { applyDisplay, DEFAULT_DISPLAY, Display, factoryColours, keepFactoryColours, keepLimits, loadDisplay, saveDisplay, syncSettings } from '../../lib/settings';
+import { Colours, NO_COLOURS } from '../../lib/theme';
+import { Field, LoadError, Num, Pick, post, Tabs, Text, useLists } from '../fabric/kit';
 import { Change, ChangeTable } from '../setup/AccountsWorkspace';
 import { NAV_GROUPS } from '../../lib/navigation';
 import Shell from '../Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
+import ColourCard from './ColourCard';
+import Lists from './Lists';
 import WordCards from './Words';
 import './settings.css';
 
-type Tab = 'MINE' | 'WORDS' | 'LIMITS' | 'HISTORY';
 type Saved = { can: boolean; values: Limits; changed: Partial<Record<LimitKey, { by: string | null; at: string }>> };
 const GROUPS = [...new Set(LIMIT_KEYS.map((k) => LIMITS[k][0]))];
 const COLOURS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#16a34a', '#db2777', '#0891b2', '#ea580c', '#be123c', '#64748b'];
-/** Settings that have a page of their own. */
-const OTHERS: [string, string][] = [['Quality', '/quality'], ['IE', '/modules/ie-overview'], ['Users', '/modules/admin-access'], ['Lines, buyers, lists', '/modules/masters']];
 
 export default function SettingsWorkspace() {
-  return <Shell title="Settings"><ToastProvider><Workspace /></ToastProvider></Shell>;
+  return <Shell title="Settings"><ToastProvider><Suspense fallback={<SkeletonTable rows={8} />}><Workspace /></Suspense></ToastProvider></Shell>;
 }
 
+/** The screens of this page: ?view of the address, as in lib/navigation.ts. */
 function Workspace() {
-  const [tab, setTab] = useState<Tab>('MINE');
-  const { data, ready, error, load } = useLists({ limits: '/settings/limits' });
-  const saved: Saved | undefined = data.limits;
-  const items: [Tab, string][] = [['MINE', 'My settings'], ['WORDS', 'Formats and labels'], ['LIMITS', 'Rules and limits']]; if (saved?.can) items.push(['HISTORY', 'Change history']);
-  return (
-    <div className="fl-page">
-      <Tools><Tabs value={tab} onChange={setTab} items={items} /><span className="spacer" />{saved?.can && OTHERS.map(([label, href]) => <Link key={href} className="nos-btn nos-btn-secondary nos-btn-sm" href={href}>{label}</Link>)}</Tools>
-      {tab === 'MINE' && <Mine />}
-      {tab === 'WORDS' && (ready && saved ? <WordCards can={saved.can} onSaved={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />)}
-      {tab === 'LIMITS' && (ready && saved ? <LimitCards key={JSON.stringify(saved.values)} saved={saved} reload={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />)}
-      {tab === 'HISTORY' && <History />}
-    </div>
-  );
+  const view = useSearchParams().get('view') || '', { data, ready, error, load } = useLists({ limits: '/settings/limits' }), saved: Saved | undefined = data.limits;
+  const wait = error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  if (view === 'lists') return <Lists />;
+  if (view === 'words') return ready && saved ? <WordCards can={saved.can} onSaved={load} /> : wait;
+  if (view === 'limits') return ready && saved ? <LimitCards key={JSON.stringify(saved.values)} saved={saved} reload={load} /> : wait;
+  if (view === 'history') return !ready ? wait : saved?.can ? <History /> : <Alert tone="info">Management sees the change history</Alert>;
+  return <Mine can={!!saved?.can} />;
 }
 
 /** The day/night button in the header listens to this key. */
 const tellHeader = (theme: string) => window.dispatchEvent(new StorageEvent('storage', { key: 'nos-theme', newValue: theme }));
 
-function Mine() {
+function Mine({ can }: { can: boolean }) {
   const { show: toast } = useToast();
-  const [d, setD] = useState<Display>(DEFAULT_DISPLAY);
-  useEffect(() => { setD(loadDisplay()); syncSettings(true).then(({ display }) => { if (display) { applyDisplay(display); tellHeader(display.theme); setD(display); } }); }, []);
+  const [d, setD] = useState<Display>(DEFAULT_DISPLAY), [factory, setFactory] = useState<Colours>(NO_COLOURS);
+  useEffect(() => { setD(loadDisplay()); syncSettings(true).then(({ display }) => { if (display) { applyDisplay(display); tellHeader(display.theme); setD(display); } setFactory(factoryColours()); }); }, []);
   async function change(part: Partial<Display>) {
     const next = { ...d, ...part }; setD(next); applyDisplay(next);
     if (part.theme) tellHeader(part.theme);
     try { toast((await saveDisplay(next)) ? 'Saved for all your computers' : 'Saved on this computer'); } catch { toast('Saved on this computer only', 'err'); }
   }
+  // Everyone else keeps own colours; whoever sets it sees the factory's from now on.
+  async function everyone(c: Colours) {
+    try { const r = await post('/settings/colours', c, 'PUT'); if (typeof r?.accent !== 'string') throw new Error('The ERP server is not connected'); const next = { ...d, ...NO_COLOURS }; setFactory(r); setD(next); await saveDisplay(next); keepFactoryColours(r); toast('Saved for everyone'); } catch (e: any) { toast(e.message || 'Could not save', 'err'); }
+  }
   const pages = NAV_GROUPS.flatMap((g) => g.sections).filter((p) => p.id !== 'settings').map((p): [string, string] => [p.href, p.name]);
   return (
     <div className="st-cards">
       <section className="st-card"><h2>Display</h2><div className="st-mine">
-        <div className="fl-f">Colours<Tabs value={d.theme} onChange={(theme) => change({ theme })} items={[['light', 'Day'], ['dark', 'Night']]} /></div>
+        <div className="fl-f">Day or night<Tabs value={d.theme} onChange={(theme) => change({ theme })} items={[['light', 'Day'], ['dark', 'Night']]} /></div>
         <div className="fl-f">Text size<Tabs value={d.text} onChange={(text) => change({ text })} items={[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]} /></div>
         <Field label="First page after sign-in"><Pick value={d.startPage} onText={(startPage) => change({ startPage })} empty="Dashboard" options={pages.filter(([href]) => href !== '/')} /></Field>
       </div></section>
+      <ColourCard mine={d} factory={factory} can={can} onMine={({ accent, menu }) => change({ accent, menu })} onEveryone={everyone} />
       <Password />
     </div>
   );

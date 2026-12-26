@@ -24,7 +24,7 @@ export function PartsPanel({ styleId, title, onClose, onSaved }: { styleId: stri
     try { const d: PartsData = await api(`/planning/parts?style=${styleId}`), j = d?.jobs?.[0]; if (!j) throw new Error('The ERP server is not connected'); setData(d); setItem(j.item); setDesc(j.desc); setRows(j.rows); setError(''); } catch (e: any) { setError(e.message); }
   }, [styleId]);
   useEffect(() => { load(); }, [load]);
-  const j = data?.jobs[0], words = data?.words, usual = ITEM_PARTS[item] || [], line = useMemo(() => describe(rows.filter((r) => r.part && r.type)), [rows]);
+  const j = data?.jobs[0], words = data?.words, usual = (ITEM_PARTS[item] || []).filter((p) => words?.parts.includes(p) || rows.some((r) => r.part === p)), line = useMemo(() => describe(rows.filter((r) => r.part && r.type)), [rows]);
   if (!j || !words) return <SidePanel title={title} onClose={onClose}><div className="fl-wide">{error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={5} />}</div></SidePanel>;
   const set = (i: number, x: Partial<PartRow>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...x } : r))), open = rows.some((r) => !r.part || !r.type);
   const save = async () => { await post(`/planning/parts/${styleId}`, { item, desc, rows: rows.map((r) => ({ ...r, clr: r.clr || undefined })) }, 'PUT'); onSaved(`${title}: ${rows.length ? 'print and embroidery saved' : 'saved without print or embroidery'}`); };
