@@ -46,7 +46,8 @@ class RunDto {
 }
 class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
 
-const WORK = ['PRINTING'], APPROVE = ['PRINTING', 'PRINT_QC', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
+/** Only the Print section writes here: a section never changes the status of another one. */
+const WORK = ['PRINTING'], APPROVE = ['PRINTING', 'PRINT_QC'];
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, 'referenceValue'>;
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), day = (s: string) => new Date(`${s}T00:00:00.000Z`), today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), n = (v: number) => v.toLocaleString('en-US');

@@ -37,7 +37,7 @@ test('parts of every colour, their setup and approvals', { skip }, async () => {
   assert.deepEqual(await add(), { saved: 2 }); await refused(add({ part: 'chest' }), /already in the program of Navy, Red/); await add({ part: 'Sleeve', perGarment: 2, colors: ['Navy'], places: ['Table', 'Manual'] });
   const l = await mine(); assert.deepEqual(l.map((p) => [p.color, p.part, p.panels, p.target]), [['Navy', 'Chest', 1000, 200], ['Navy', 'Sleeve', 2000, 200], ['Red', 'Chest', 500, 200]]);
   assert.deepEqual(await api.edit(l[0].id, { ...setup({ workers: 3 }), all: true }, me()), { saved: 2 }); await refused(api.edit(l[0].id, setup({ part: 'SLEEVE' }), me()), /already/);
-  await refused(api.approve(l[0].id, { kind: 'BULK', date: '2999-01-01' }, me()), /future/); assert.deepEqual(await api.approve(l[0].id, { kind: 'BULK', date: today, all: true }, as('MERCH_BULK')), { saved: 2 });
+  await refused(api.approve(l[0].id, { kind: 'BULK', date: '2999-01-01' }, me()), /future/); assert.deepEqual(await api.approve(l[0].id, { kind: 'BULK', date: today, all: true }, as('PRINT_QC')), { saved: 2 });
   assert.deepEqual((await mine()).map((p) => [p.target, p.bulkOk, p.buyerOk]), [[100, today, null], [200, null, null], [100, today, null]]);
 });
 
@@ -52,6 +52,17 @@ test('panels come from cutting, and garments leave when every part is printed', 
   assert.deepEqual((await mine()).map((p) => [p.printed, p.reject, p.came, p.back]), [[500, 10, 600, 300], [700, 0, 1200, 300], [0, 0, 0, 0]]);
   assert.equal((await api.runs(chest.id)).length, 3); await refused(api.edit(chest.id, setup({ perGarment: 2 }), me()), /printed already/); await refused(api.remove(chest.id, me()), /stays/); await api.remove(red.id, me());
   const out = await new OutsideController(db).outside(me(), 'PRINT', today, today); assert.deepEqual(out.holding.filter((h) => h.styleId === style.id).map((h) => [h.party, h.out]), [['In-house', 300]]);
+});
+
+test('only the Print section writes the approvals, the wash test and the panels, and it writes no other section', { skip }, async () => {
+  const [chest] = await mine(), others = ['CUTTING', 'SEWING', 'EMBROIDERY', 'FINISHING', 'SHIPMENT', 'QUALITY', 'CUTTING_QC', 'PLANNING', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD', 'MANAGEMENT'], run = await db.printRun.findFirst({ where: { programId: chest.id } }), before = await mine();
+  for (const role of others) {
+    const who = as(role); for (const kind of ['BUYER', 'BULK', 'WASH']) for (const date of [today, undefined]) await refused(api.approve(chest.id, { kind, date, passed: true }, who), /not allowed/);
+    await refused(api.print({ programId: chest.id, date: today, place: 'M/C-1', qty: 1 }, who), /not allowed/); await refused(api.reverse(run.id, { reason: 'x' }, who), /not allowed/);
+    await refused(api.edit(chest.id, setup(), who), /not allowed/); await refused(api.remove(chest.id, who), /not allowed/);
+  }
+  assert.deepEqual(await mine(), before); const count = () => db.productionEntry.count({ where: { styleId: style.id } }), was = await count(); const own = await api.print({ programId: chest.id, date: today, place: 'M/C-1', qty: 1 }, me()); await api.reverse(own.id, { reason: 'x' }, me()); assert.equal(await count(), was);
+  for (const process of ['CUT', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP', 'EMB_SEND', 'EMB_RECEIVE']) await refused(floor.create({ entries: [{ date: today, process, styleId: style.id, color: 'Navy', qty: 1 }] }, me()), /not allowed/);
 });
 
 test('a part that a supplier prints: approval, wash test, then its challans', { skip }, async () => {
