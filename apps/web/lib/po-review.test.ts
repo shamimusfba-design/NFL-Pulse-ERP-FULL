@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formValue, fromFile } from './order-entry';
-import { factRows, noteTexts, notInFile, placeRows, sharedRows, sheetStyles, summary } from './po-review';
+import { factRows, noteTexts, notInFile, placeRows, sharedRows, sheetStyles, jobHead, colourTotals } from './po-review';
 
 const colors = [{ color: 'Red', colorCode: '19-1', sizes: [{ size: 'S', qty: 40, ean: '57' }, { size: 'M', qty: 60, ean: '58' }] }];
 const po = (reference: string, ccd: string, sheet: object = {}, more: object = {}) => ({ reference, referenceType: 'PO', totalQty: 100, ccd, colors, metadata: { sheet, ...more }, deliveries: [{ lineNo: 1, destination: 'A', qty: 60, ccd, boxes: 6, perBox: 10, pack: 'MIX' }, { lineNo: 2, destination: 'B', qty: 40, ccd, boxes: 4, perBox: 10, pack: 'MIX' }] });
@@ -13,7 +13,8 @@ const two = () => fromFile({ styles: [
 ] });
 
 test('the order in one line', () => {
-  assert.deepEqual(summary(two()), { styles: 2, pos: 3, colours: 2, qty: 300, value: 700, first: '2030-05-06', last: '2030-06-01' });
+  assert.deepEqual(jobHead(two()), { pos: 3, qty: 300, value: 700, first: '2030-05-06', last: '2030-06-01' });
+  assert.deepEqual(colourTotals(two()).map((c) => [c.styleNo, c.color, c.qty]), [['S1', 'Red', 200], ['S2', 'Red', 100]]);
 });
 test('what is the same in several styles is one row', () => {
   const s = sheetStyles(two());
