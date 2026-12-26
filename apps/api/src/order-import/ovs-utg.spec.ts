@@ -53,6 +53,7 @@ test('UTG: fabric, trims with their quantity, price and CCD come from the produc
 const ovs = t(`Style Code: 000PJA000-1>Style Description: TEST SET>Creation Season: 20301
 PM: X>Commodity: 90 PYJAMAS>Buying O ce: OVS BD
 Department: 903 NIGHTWEAR WOMAN>Theme: X>Main Supplier: 1 NORTHERN FASHION LTD.
+>Main Supplier: 1 NORTHERN FASHION LTD.>Fit: REGULAR
 >Supplier Style Description: TEST SET>Main Composition: 100% COTTON
 Year Period: 20301>Supply Lot: 1>Shipment Date: 14 Dec 2030>Status: 160>Style Coll Id: 1
 Supplier Agreed Date: 14 Dec 2030>Del Terms: FOB>W/H Arrival Date: 02 Mar 2031>Net Cost (Local Currency): 1,11 $
@@ -75,11 +76,30 @@ Colourways
 20>3 Label>L1XXX00003 HT1 HEAT TRANSFER>TOP
 30>4 Ticket>C1XXX00004 TO100 MAIN TAG
 TECHNICAL INFORMATIONS
+>Technical Notes
+Type>Value>Note
+NECK>ROUND>Title
+SLEEVE>SHORT
+>Text
+LUREX>NO
+BOTTOM LENGTH
+Printed By: X>06 Aug 2030 - 12:00:00>Page 5 of 9
+GRADING>Type>Rule>Grading description>Sample size>Technical option
+33 T-SHIRT>0751>OVS_31 WOMAN>S
+Measurement Specs
+POM>Description>Comments>Revised Tracking>Tol Dis>S>M>L>XL>XXL
+A1>ACROSS FRONT (HPS)>1>35>37>39>41.5>44
+A12>WAISTBAND HEIGHT>elastic inside>0.2 X>3>3>3>3>3
+J5>OUTSEAM>1>X>36>37.5>39>40.5>42
+J1>½ THIGH>36>37.5>39>41>43
+Printed By: X>06 Aug 2030 - 12:00:00>Page 9 of 9
 HEADING : 1 OVS ITALY>YEAR PERIOD :>20301
 Delivery/color>Net Cost>Means of Transport>Shipment Date>In Store Date>Packing Type
 TEST BLUE>1,11 $>SEA>10 Dec 2030>15 Mar 2031>Kit
 >1,00 €>018 CHITTAGONG>14 Dec 2030>15 Mar 2031
->Delivery Terms>Hanging / Flat>W/A Date>20>20>20>20>20>100`);
+>Delivery Terms>Hanging / Flat>W/A Date>20>20>20>20>20>100
+1111 11-0000 TCX TEST BLUE
+>FOB>FLAT>02 Mar 2031`);
 
 test('OVS: bill of material, price and the dates of each market come along', () => {
   const p = new OvsParser().parse(ovs, 'made-up.pdf'), s = p.styles[0], sheet = s.metadata!.sheet as any, m = s.orderReferences[0];
@@ -88,4 +108,13 @@ test('OVS: bill of material, price and the dates of each market come along', () 
   assert.deepEqual(sheet.fabrics, [{ part: 'Main fabric', fabric: 'JERSEY', gsm: 140, composition: '100% ORGANIC COTTON', note: 'GOTS (Example)' }, { part: 'COLLAR', fabric: 'RIB 1X1', gsm: 160 }]);
   assert.deepEqual(sheet.trims, [{ name: 'INTERNAL ELASTIC' }, { name: 'HT1 HEAT TRANSFER', ref: 'L1XXX00003, TOP' }, { name: 'TO100 MAIN TAG', ref: 'C1XXX00004' }]);
   assert.deepEqual([m.reference, m.ccd, (m.metadata!.sheet as any).inStoreDate, (m.metadata!.sheet as any).transport, (m.metadata!.sheet as any).port], ['ITALY', '2030-12-10', '2031-03-15', 'SEA', 'CHITTAGONG']);
+});
+
+test('OVS: the measurement chart, the style details and the price of each market come along', () => {
+  const s = new OvsParser().parse(ovs, 'made-up.pdf').styles[0], sheet = s.metadata!.sheet as any, m = s.orderReferences[0];
+  assert.deepEqual(sheet.measures, [{ garment: 'T-SHIRT', rows: [
+    { point: 'A1 ACROSS FRONT (HPS)', tol: 1, spec: { S: 35, M: 37, L: 39, XL: 41.5, XXL: 44 } }, { point: 'A12 WAISTBAND HEIGHT, elastic inside', tol: 0.2, spec: { S: 3, M: 3, L: 3, XL: 3, XXL: 3 } },
+    { point: 'J5 OUTSEAM', tol: 1, spec: { S: 36, M: 37.5, L: 39, XL: 40.5, XXL: 42 } }, { point: 'J1 ½ THIGH', spec: { S: 36, M: 37.5, L: 39, XL: 41, XXL: 43 } }] }]);
+  assert.deepEqual(sheet.details, [{ name: 'Fit', value: 'REGULAR' }, { name: 'Neck', value: 'ROUND' }, { name: 'Sleeve', value: 'SHORT' }]);
+  assert.deepEqual([(m.metadata!.sheet as any).terms, (m.metadata!.sheet as any).warehouseDate, m.metadata!.pricePerItem], ['FOB', '2031-03-02', 1.11]);
 });

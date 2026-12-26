@@ -20,12 +20,13 @@ const ok = { result: 'OK' }, all = Object.fromEntries(['Test cutting', 'Test sew
 const step = async (k: string) => (await db.merchStep.findUnique({ where: { styleId_step: { styleId: s.id, step: k } } })).status, set = (k: string, status: string, data?: any) => db.merchStep.update({ where: { styleId_step: { styleId: s.id, step: k } }, data: { status, ...(data ? { data } : {}) } }), row = async () => (await c.jobs()).rows.find((r: any) => r.styleId === s.id);
 const open = (title: string) => db.task.count({ where: { entityId: s.id, status: 'PENDING', title: { startsWith: title } } });
 
+const CHART = [{ garment: 'TOP', rows: [{ point: 'A1 CHEST', tol: 1, spec: { M: 49 } }] }];
 before(async () => {
   if (!RUN) return;
   db = new PrismaClient();
   for (const [k, role] of [['merch', 'MERCH_BULK'], ['tech', 'TECHNICAL'], ['room', 'SAMPLE'], ['plan', 'PLANNING'], ['cut', 'CUTTING'], ['cad', 'CAD']]) { const r = await db.role.findUnique({ where: { code: role } }), u = await db.user.create({ data: { email: `${k}.${tag}@tech.test`, name: k, passwordHash: 'x', roles: { create: { roleId: r.id } } } }); U[k] = { id: u.id, name: k, roles: [role] }; }
   c = new TechnicalController(db); bulk = new BulkMerchController(db); const buyer = await db.buyer.create({ data: { code: `T${tag}`, name: `Tech ${tag}` } });
-  const { order } = await new OrdersController(db).create({ buyerId: buyer.id, styles: [{ styleNo: `S${tag}`, quantity: 100, breakdowns: [{ color: 'Black', size: 'M', qty: 100 }], pos: [{ poNumber: `P${tag}`, totalQty: 100, ccd: day(60) }] }] }, as('merch')); s = order.styles[0];
+  const { order } = await new OrdersController(db).create({ buyerId: buyer.id, styles: [{ styleNo: `S${tag}`, quantity: 100, metadata: { sheet: { measures: CHART } }, breakdowns: [{ color: 'Black', size: 'M', qty: 100 }], pos: [{ poNumber: `P${tag}`, totalQty: 100, ccd: day(60) }] }] }, as('merch')); s = order.styles[0];
   for (const k of ['CAD', 'IE', 'PP_SAMPLE', 'THREAD', 'FABRIC_SHEET', 'TNA']) await set(k, 'DONE'); await set('FILE_HANDOVER', 'DONE', { departments: ['Cutting', 'CAD'] }); await set('PRE_PRODUCTION', 'READY');
 });
 after(async () => { if (db) await db.$disconnect(); });
@@ -34,6 +35,9 @@ test('a department ticks its own file, Planning any', opt, async () => {
   await rejects(bulk.preProduction(s.id, { done: { Cutting: true } }, as('merch')), /not allowed/);
   await bulk.preProduction(s.id, { done: { Cutting: true, CAD: true } }, as('cut')); assert.deepEqual((await row()).preWait, ['CAD']);
   await bulk.preProduction(s.id, { done: { CAD: true } }, as('cad')); assert.equal(await step('SIZE_SET'), 'READY');
+});
+test('the measurement chart of the PO sheet comes to the size set', opt, async () => {
+  const j = await c.job(s.id, as('tech')); assert.deepEqual(j.sheetMeasures, CHART); assert.deepEqual(j.size.measure, [], 'nothing is saved for Technical');
 });
 test('the size set ends when every check is right', opt, async () => {
   await rejects(c.sizeSet(s.id, { checks: all }, as('merch')), /not allowed/);

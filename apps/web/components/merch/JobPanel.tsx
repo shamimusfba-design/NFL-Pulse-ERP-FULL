@@ -11,7 +11,8 @@ import { Badge, Button } from '../ui';
 import { CostSheetForm, useCostSheet } from './CostSheet';
 import { withSheet } from '../../lib/po-sheet';
 import { PoTable, SizeTable } from './OrderParts';
-import { hasSheet, PoSheetView, SheetPo } from './PoSheet';
+import { PoSheetView, sheetViews } from './PoSheet';
+import type { SheetStyle } from '../../lib/po-review';
 import './merch.css';
 
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['Submitted', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], ALL_APPROVED: ['Approved', 'green'] };
@@ -26,11 +27,11 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   useEffect(() => { load(); }, [load]);
   const saved = async (t: string) => { onChanged(t); await load(); };
   if (!d) return <SidePanel title="Job" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={load} /></div></SidePanel>;
-  const sheet = d.style.sourceMetadata?.sheet, sheetPos: SheetPo[] = (d.style.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, sheet: p.sourceMetadata?.sheet, deliveries: p.deliveries }));
-  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ...(hasSheet(sheet, sheetPos) ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
+  const sheets: SheetStyle[] = [{ styleNo: d.style.styleNo, sheet: d.style.sourceMetadata?.sheet, pos: (d.style.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, sheet: p.sourceMetadata?.sheet, deliveries: p.deliveries })) }];
+  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ...(sheetViews(sheets).length ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   const pos = (d.style.purchaseOrders || []).map((p: any) => `${p.id}${p.totalQty}${p.ccd}`).join();
   if (tab === 'po') return <Pos key={pos} {...props} />;
-  if (tab === 'sheet') return <SidePanel title={props.title} onClose={onClose}>{props.tabs}<div className="fl-wide mj-wide"><PoSheetView sheet={sheet} pos={sheetPos} /></div></SidePanel>;
+  if (tab === 'sheet') return <SidePanel title={props.title} onClose={onClose}>{props.tabs}<div className="fl-wide mj-wide"><PoSheetView styles={sheets} /></div></SidePanel>;
   if (tab === 'colour') return <Colours key={pos} {...props} />;
   if (tab === 'labdip') return <LabDips {...props} />;
   if (tab === 'trims') return <Trims key={(d.style.trimsChecklist?.lines || []).map((l: any) => `${l.id}${l.orderStatus}`).join() + (d.trimsStore?.status || '')} {...props} />;
