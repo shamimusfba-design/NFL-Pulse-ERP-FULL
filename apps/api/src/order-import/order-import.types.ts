@@ -89,6 +89,8 @@ export interface ImportedOrderReference {
 export interface ImportedStyle {
   styleNo: string;
   styleDescription?: string;
+  /** the garment, from the file: a data address */
+  picture?: string;
   collection?: string;
   season?: string;
   totalQty: number;

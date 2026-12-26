@@ -11,7 +11,7 @@ import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useT
 import { TnaPopup } from '../planning/TnaPopup';
 import { nowColumn } from '../planning/NowStatus';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
-import { JobPanel, LAB_DIP, PACKING } from './JobPanel';
+import { JobPanel, LAB_DIP, PACKING, PICTURE } from './JobPanel';
 import { jobText, TRIMS, useMerchFilter } from './parts';
 
 const lab = (r: MerchRow) => (r.labDip.includes('/') ? `${r.labDip.replace('_APPROVED', '')} approved` : statusText(LAB_DIP, r.labDip));
@@ -35,6 +35,7 @@ function Workspace() {
     nowColumn<MerchRow>((r) => r.made),
     { key: 'colors', header: 'Colours', width: 90, numeric: true, value: (r) => r.colors || null, render: (r) => (r.colors ? <span className={r.sized !== r.qty ? 'mj-bad' : undefined} title={r.sized !== r.qty ? `${fmtNum(r.sized)} of ${fmtNum(r.qty)} pcs` : undefined}>{r.colors}</span> : '') }, { key: 'labDip', header: 'Lab dip', width: 115, value: lab, render: (r) => (r.labDip.includes('/') ? <Badge tone="mid">{lab(r)}</Badge> : <Status map={LAB_DIP} value={r.labDip} />) },
     { key: 'trims', header: 'Trims', width: 115, value: (r) => statusText(TRIMS, trims(r)), render: (r) => <Status map={TRIMS} value={trims(r)} /> }, { key: 'packing', header: 'Packing list', width: 115, value: (r) => statusText(PACKING, r.packingList || 'NOT_STARTED'), render: (r) => <Status map={PACKING} value={r.packingList || 'NOT_STARTED'} /> },
+    { key: 'picture', header: 'Picture', width: 105, value: (r) => statusText(PICTURE, r.picture), render: (r) => <Status map={PICTURE} value={r.picture} /> },
     { key: 'fob', header: 'FOB $', width: 80, numeric: true, decimals: 2, value: (r) => r.fob }, { key: 'orderValue', header: 'Order value $', width: 120, numeric: true, total: true, value: (r) => (r.orderValue === null ? null : Math.round(r.orderValue)), render: (r) => (r.orderValue === null ? '' : fmtNum(Math.round(r.orderValue))) },
   ];
   const assign = async (list: MerchRow[]) => { try { const r = await post('/merch/bulk/assign', { styleIds: list.map((x) => x.styleId), merchandiserId: person }, 'PUT'); toast(`${fmtNum(r.orders)} jobs given to ${r.merchandiser}`); load(); } catch (e: any) { toast(e.message, 'err'); } };
