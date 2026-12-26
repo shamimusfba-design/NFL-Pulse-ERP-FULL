@@ -1,0 +1,18 @@
+/* The merchandiser's checklist (BOM) of a job */
+.bom-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;margin:0;padding:10px 14px;border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}
+.bom-facts dt{font-size:var(--fs-xs);color:var(--nos-ink-3)} .bom-facts dd{margin:0;font-size:var(--fs-sm);color:var(--nos-ink);overflow-wrap:anywhere}
+.bom-table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;color:var(--nos-ink)}
+.bom-table th{padding:8px 4px;font-weight:var(--fw-semibold);color:var(--nos-ink-2);background:var(--nos-inset);line-height:1.2;text-align:center}
+.bom-table td{padding:3px 4px;text-align:center;border-top:1px solid var(--nos-line)}
+.bom-table .fl-input{width:100%;min-width:84px;padding-inline:6px;text-align:center;text-overflow:ellipsis} .bom-table .bom-w .fl-input{min-width:156px} .bom-table .bom-s .fl-input{min-width:112px} .bom-table .bom-n .fl-input{min-width:58px;width:64px} .bom-table .bom-u .fl-input{min-width:66px}
+.bom-table input[type=checkbox]{width:20px;height:20px;accent-color:var(--nos-accent)}
+.bom-table .bom-acts{white-space:nowrap} .bom-table .bom-need{min-width:76px;font-weight:var(--fw-semibold)} .bom-table .bom-need .fl-input{font-weight:inherit}
+.bom-table tr.is-bad .bom-need{color:var(--nos-balance)}
+.bom-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .bom-bar h2{margin:0;font-size:var(--fs-md);color:var(--nos-ink)} .bom-bar .spacer{flex:1}
+/* Paper: always black on white */
+.bom-paper .bom-facts{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:0;margin-top:10px;border:1px solid #111;border-radius:0;background:#fff}
+.bom-paper .bom-facts div{display:flex;gap:6px;padding:4px 6px;border:.5px solid #999;font-size:9px} .bom-paper .bom-facts dt{flex:none;width:56px;font-size:9px;color:#444} .bom-paper .bom-facts dd{font-size:9.5px;font-weight:700;color:#111}
+.bom-paper .print-table{margin-top:8px} .bom-paper .print-table :is(th,td){text-align:center;vertical-align:middle;font-size:9px;padding:4px} .bom-paper .print-table td.t{text-align:left} .bom-paper .print-table tr{break-inside:avoid}
+.bom-import{display:inline-block;margin-left:5px;padding:0 4px;border:1px solid #111;font-size:7.5px}
+.bom-draft{margin:8px 0 0;font-weight:800;letter-spacing:.2em}
+.bom-checks{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px;margin-top:12px;break-inside:avoid;font-size:9px} .bom-checks div{display:flex;gap:6px} .bom-checks i{flex:1;border-bottom:1px solid #777}

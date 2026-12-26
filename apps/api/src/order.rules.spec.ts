@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { baseOf, cleanOrder, fabricFor, firstCcd, lotName, poChanges, StyleInput, sumBreakdowns, trimsFor } from './order.rules';
+import { baseOf, cleanOrder, fabricFor, firstCcd, lotName, poChanges, StyleInput, sumBreakdowns } from './order.rules';
 
 const cell = (color: string, size: string, qty: number) => ({ color, size, qty });
 const style = (x: Partial<StyleInput> = {}): StyleInput => ({ styleNo: 'S1', quantity: 300, breakdowns: [], pos: [{ poNumber: 'P1', totalQty: 100, ccd: '2027-01-10' }, { poNumber: 'P2', totalQty: 200, ccd: '2027-01-20' }], ...x });
@@ -47,7 +47,6 @@ test('changes of POs are listed; lots and foreign ids are protected', () => {
 });
 test('fabric, trims and lots', () => {
   assert.equal(fabricFor([{ part: 'Body', consKgDz: 2.4 }], 1200), 240); assert.equal(fabricFor([], 10), null);
-  assert.equal(trimsFor({ perPc: '1', wastePct: '3', unit: 'pcs' }, 1000), 1030);
   assert.deepEqual(['2', '2nd', '11', '21ST', '3RD'].map(lotName), ['2nd', '2nd', '11th', '21st', '3rd']);
   assert.throws(() => lotName('x'), /2nd or 3rd/); assert.throws(() => lotName(''), /2nd/);
   assert.deepEqual(['47502 2nd', 'ONL 47502', '48158-Remake', 'BSON 9'].map(baseOf), ['47502', '47502', '48158', '']);

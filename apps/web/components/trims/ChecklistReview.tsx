@@ -102,8 +102,8 @@ function Outcome({ c }: { c: ChecklistChange }) {
 
 /** The items of the job as the store will have them. */
 function Items({ c }: { c: ChecklistChange }) {
-  const from = new Map(c.changed.map((x) => [x.item.id, x.from])), added = new Set(c.added.map((i) => i.id)), filled = new Set(c.filled.map((i) => i.id));
-  const state = (it: TrimsItem) => (added.has(it.id) ? !c.isNew && <Badge tone="done">New</Badge> : filled.has(it.id) ? <Badge tone="mid">Quantity added</Badge> : from.has(it.id) ? <Badge tone="mid">{`Was ${fmtNum(from.get(it.id)!)}`}</Badge> : <Badge tone="quiet">Stays</Badge>);
+  const from = new Map(c.changed.map((x) => [x.item.id, x.from])), added = new Set(c.added.map((i) => i.id)), filled = new Set(c.filled.map((i) => i.id)), marked = new Set(c.marked.map((i) => i.id));
+  const state = (it: TrimsItem) => (added.has(it.id) ? !c.isNew && <Badge tone="done">New</Badge> : filled.has(it.id) ? <Badge tone="mid">Quantity added</Badge> : from.has(it.id) ? <Badge tone="mid">{`Was ${fmtNum(from.get(it.id)!)}`}</Badge> : marked.has(it.id) ? <Badge tone="info">Import item</Badge> : <Badge tone="quiet">Stays</Badge>);
   return (
     <table className="ts-table">
       <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Quantity</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Supplier</th><th /></tr></thead>

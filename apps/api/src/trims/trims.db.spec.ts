@@ -174,6 +174,26 @@ test('the trims list goes from merchandising to the store and the receipts come 
   await refused(merch.saveChecklist(style, { lines: [{ name: 'Other', perPc: 1 }] }, m), /already received|already ordered/);
 });
 
+test('a checklist keeps colour, measurement, supplier and import mark, and follows the pieces of a colour', { skip }, async () => {
+  const merch = new BulkMerchController(db), m = as('MERCH_BULK'), t2 = `C${tag}`;
+  const buyer = await db.buyer.create({ data: { name: `Buyer ${t2}`, code: t2 } }), factory = await db.factory.create({ data: { name: `F ${t2}`, code: t2 } }), no = String(Date.now() % 100000 + 300000);
+  const row = (color, qty) => ({ color, size: 'M', qty });
+  const order = await db.order.create({ data: { jobNo: no, factoryId: factory.id, buyerId: buyer.id, totalQty: 1000, createdById: user.id, merchandiserId: user.id, styles: { create: { styleNo: `S-${t2}`, quantity: 1000, breakdowns: { create: [row('Black', 700), row('White', 300)] } } } }, include: { styles: true } }), style = order.styles[0].id;
+  const items = async () => (await api.changes('0', store())).jobs.find((j) => j.jobNo === no).items.map((i) => [i.itemName, i.colour ?? null, i.size ?? null, i.requiredQty, i.totalOrderQty, i.supplierName, i.perPiece ?? null, i.imported]);
+  await refused(merch.saveChecklist(style, { lines: [{ name: 'Zipper', perPc: 1, forColour: 'Red' }] }, m), /no colour Red/);
+  const { lines } = await merch.saveChecklist(style, { lines: [
+    { name: 'Button', colour: 'Horn', size: '18L', supplier: 'Button Co', imported: true, perPc: 5, wastePct: 3 }, { name: 'Zipper', colour: 'White', forColour: 'White', perPc: 1, wastePct: 5 }, { name: 'Carton', perPc: 0, requiredQty: 84 },
+  ] }, m);
+  assert.deepEqual(lines.map((l) => [l.name, l.colour, l.size, l.supplier, l.imported, Number(l.requiredQty)]), [['Button', 'Horn', '18L', 'Button Co', true, 5150], ['Zipper', 'White', null, null, false, 315], ['Carton', null, null, null, false, 84]]);
+  assert.deepEqual(await merch.checklistReady(style, m), { status: 'READY', store: true });
+  assert.deepEqual(await items(), [['Button - Horn (18L)', 'Horn', '18L', 5000, 5150, 'Button Co', 5, true], ['Zipper - White', 'White', null, 300, 315, '', 1, false], ['Carton', null, null, 84, 84, '', null, false]]);
+  assert.equal((await merch.list(m, no, undefined, undefined, undefined, '1', '1')).rows[0].trims.imported, 1);
+  await merch.breakdown(style, { rows: [row('Black', 600), row('White', 400)] }, m);
+  assert.deepEqual((await items()).map((i) => i[4]), [5150, 420, 84]);
+  rev = (await api.changes('0', store())).revision;
+  await db.trimsChecklist.updateMany({ where: { styleId: style }, data: { status: 'DRAFT' } }); // out of the way of the next test
+});
+
 test('a store that starts later gets the lists that are waiting', { skip }, async () => {
   await wipe(); rev = 0;
   const row = await db.order.findFirst({ where: { createdById: user.id } });
