@@ -13,8 +13,9 @@ export const jobPictures = (styles: Has[]): Pictures => { const own = styles[0]?
 export function setTicked(p: Pictures, set: boolean, styles: Has[]): Pictures { const bottom = p.bottom || (set ? styles.map((s) => s.pictures?.front).find((x) => x && x !== p.front) : undefined); return { ...p, set, ...(bottom ? { bottom } : {}) }; }
 /** The PO of a set counts sets. When top and bottom are two styles of the job, each counts its own pcs. */
 export const unitOf = (styles: Has[]): 'sets' | 'pcs' => (styles.length === 1 && jobPictures(styles).set ? 'sets' : 'pcs');
-const TOP = '(?:tops?|ts|t-?shirts?|tees?|shirts?|hood(?:y|ie)s?|jackets?|dress|body|sweat ?shirts?)', BOTTOM = '(?:shorts|short(?! ?sl| ?sleeve)|pants?|trousers?|leggings?|joggers?|skirts?|bottoms?|btm)';
-const SET = new RegExp(`\\b${BOTTOM} set\\b|\\b(?:pyjama|pajama|pj|top)s? set\\b|\\b${TOP}\\b.*(?:&|\\+|\\band\\b).*\\b${BOTTOM}\\b|\\b${BOTTOM} ?\\+`, 'i');
+// "Btm" alone is no sign: in the factory's reports it is mostly the hem ("LS TS w btm lace").
+const TOP = '(?:tops?|ts|t-?shirts?|tees?|shirts?|hood(?:y|ie)s?|hoddie|jackets?|blazers?|dress|frock|body|frt|vest)', BOTTOM = '(?:shorts|short(?! ?sl| ?sleeve)|pants?|trousers?|leggings?|joggers?|skirts?|pla(?:zz?|z)oo?)';
+const SET = new RegExp(`\\b${BOTTOM} set\\b|\\b(?:pyjama|pajama|pj|top)s? set\\b|\\btops? ?(?:&|\\+|and) ?(?:btm|bottoms?)\\b|\\b${TOP}\\b.*(?:&|\\+|\\band\\b).*\\b${BOTTOM}\\b|\\b${BOTTOM} ?\\+`, 'i');
 export const isSet = (text?: string) => SET.test(text || '');
 /** "Front picture due", or "S1: front picture due" when there are several styles. */
 export function dueText(styles: { styleNo: string; pictures?: Pictures }[]): string {

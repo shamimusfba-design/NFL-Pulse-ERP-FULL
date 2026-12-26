@@ -36,13 +36,17 @@ test('one picture for all styles of a job', () => {
   assert.deepEqual(setTicked({ front: 'one', set: true, bottom: 'two' }, false, []), { front: 'one', set: false, bottom: 'two' });
 });
 test('a set is known by its name', () => {
-  for (const t of ['PJA SHORT+ PRINT PYJAMAS', 'SHORT SET', 'LS tee and pants', 'SS TS w lace & Shorts', 'Top & BTM']) assert.equal(isSet(t), true, t);
-  for (const t of ['Tank Top w waist knot', 'Waist belt shorts w side pocket and drawstring', 'L/S TOP JRS NOOS', 'Set in sleeve tee', '', undefined]) assert.equal(isSet(t), false, String(t));
+  for (const t of ['PJA SHORT+ PRINT PYJAMAS', 'SHORT SET', 'LS tee and pants', 'SS TS w lace & Shorts', 'Top & BTM', 'SL frock Dress w lace & Legging', 'AOP LS nightwear shirt w collar and Plazoo']) assert.equal(isSet(t), true, t);
+  for (const t of ['Tank Top w waist knot', 'Waist belt shorts w side pocket and drawstring', 'L/S TOP JRS NOOS', 'Set in sleeve tee', 'LS hoodie w cuff & btm rib', 'LS body w shlder and btm snap btn', '', undefined]) assert.equal(isSet(t), false, String(t));
 });
 test('the pictures of a set go with the order', () => {
   const s = fromFile({ styles: [{ styleNo: 'S1', picture: 'data:x', styleDescription: 'SHORT SET', orderReferences: [{ reference: 'P1', totalQty: 5, ccd: '2030-01-02' }] }] })[0]; assert.equal(s.pictures?.set, true);
   const out = toOrder([{ ...s, pictures: { front: 'a', set: true, bottom: 'b', bottomBack: 'c', bottomBackPrint: true } }])[0]; assert.deepEqual([out.topBottom, out.bottomImageUrl, out.bottomBackImageUrl, out.bottomBackPrint], [true, 'b', 'c', true]);
   assert.equal('bottomImageUrl' in toOrder([{ ...s, pictures: { front: 'a', set: false, bottom: 'b' } }])[0], false);
+});
+test('the sheet of the buyer names a set', () => {
+  const one = (set?: boolean) => fromFile({ styles: [{ styleNo: 'S1', styleDescription: 'X', metadata: { sheet: { set } }, orderReferences: [] }] })[0].pictures?.set;
+  assert.equal(one(true), true); assert.equal(one(), undefined);
 });
 test('one style of a set counts sets, two styles count pcs', () => {
   const set = { pictures: { front: 'x', set: true } }; assert.deepEqual([unitOf([set]), unitOf([set, {}]), unitOf([{}])], ['sets', 'pcs', 'pcs']);

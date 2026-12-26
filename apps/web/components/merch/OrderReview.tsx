@@ -65,10 +65,10 @@ function JobCard({ job, plan, known, jobBox, buyers, onStyle }: { job: Job; plan
           {has.map(([v, title]) => <Part key={v} title={title}><SheetTable view={v} styles={sheets} /></Part>)}
         </div>
         <div className="oe-part">
-          {colours.length > 0 && <Part title={`${unit} by colour`}><div data-no-export="true" className="oe-plain oe-sheet"><table>
-            <thead><tr>{many && <th>Style no.</th>}<th>Colour</th>{code && <th>Colour code</th>}<th>{unit}</th></tr></thead>
-            <tbody>{colours.map((c, i) => <tr key={i} className={many && i && c.styleNo !== colours[i - 1].styleNo ? 'next' : undefined}>{many && <td>{c.styleNo !== colours[i - 1]?.styleNo && <b>{c.styleNo}</b>}</td>}<td className="oe-item">{c.color}</td>{code && <td>{c.code}</td>}<td>{fmtNum(c.qty)}</td></tr>)}</tbody>
-            <tfoot><tr><td>Total</td>{many && <td />}{code && <td />}<td>{fmtNum(colours.reduce((n, c) => n + c.qty, 0))}</td></tr></tfoot>
+          {colours.length > 0 && <Part title="Pcs by colour"><div data-no-export="true" className="oe-plain oe-sheet"><table>
+            <thead><tr>{many && <th>Style no.</th>}<th>Colour</th>{code && <th>Colour code</th>}{unit === 'Sets' ? <><th>Top, pcs</th><th>Bottom, pcs</th></> : <th>{unit}</th>}</tr></thead>
+            <tbody>{colours.map((c, i) => <tr key={i} className={many && i && c.styleNo !== colours[i - 1].styleNo ? 'next' : undefined}>{many && <td>{c.styleNo !== colours[i - 1]?.styleNo && <b>{c.styleNo}</b>}</td>}<td className="oe-item">{c.color}</td>{code && <td>{c.code}</td>}<td>{fmtNum(c.qty)}</td>{unit === 'Sets' && <td>{fmtNum(c.qty)}</td>}</tr>)}</tbody>
+            <tfoot><tr><td>Total</td>{many && <td />}{code && <td />}{unit === 'Sets' && <td>{fmtNum(colours.reduce((n, c) => n + c.qty, 0))}</td>}<td>{fmtNum(colours.reduce((n, c) => n + c.qty, 0))}</td></tr></tfoot>
           </table></div></Part>}
           <Part title={`${unit} by ${poHead(styles) === 'Market' ? 'market' : 'PO'}`}><div data-no-export="true" className="oe-plain oe-sheet"><table>
             <thead><tr>{many && <th>Style no.</th>}<th>{poHead(styles)}</th><th>{unit}</th><th>Shipment date</th></tr></thead>

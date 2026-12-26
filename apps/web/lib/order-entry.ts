@@ -122,7 +122,7 @@ export function fromFile(preview: { styles: any[] }): StyleForm[] {
   return preview.styles.map((s) => {
     const refs: any[] = s.orderReferences || [], price = N(s.metadata?.pricePerItem ?? s.metadata?.price), usd = !s.metadata?.currency || s.metadata.currency === 'USD';
     const pos: PoForm[] = refs.map((r) => { const rows = flat(r.colors); return { key: key(), poNumber: r.reference || '', qty: r.totalQty ? String(r.totalQty) : '', ccd: iso(r.ccd || r.shipmentDate), destination: r.destination || r.market || '', cells: toCells(rows), more: clean({ referenceType: r.referenceType, market: r.market, shipmentDate: iso(r.shipmentDate), cancelDate: iso(r.cancelDate), metadata: r.metadata, ...(r.deliveries?.length ? { deliveries: r.deliveries, fileCcd: iso(r.ccd || r.shipmentDate), fileQty: r.totalQty } : {}), ...eansOf(rows) }) }; });
-    const all = flat(s.colors), set = isSet([s.styleDescription, s.metadata?.sheet?.category].join(' '));
+    const all = flat(s.colors), set = s.metadata?.sheet?.set === true || isSet([s.styleDescription, s.metadata?.sheet?.category].join(' '));
     return { key: key(), styleNo: s.styleNo || '', item: s.styleDescription || '', fob: price && usd ? String(price) : '', perPo: pos.length > 1 && refs.some((r) => r.colors?.length), cells: toCells(all), pos: pos.length ? pos : [newPo()], ...(s.picture || set ? { pictures: { ...(s.picture ? { front: s.picture, fromFile: true } : {}), ...(set ? { set } : {}) } } : {}), more: clean({ collection: s.collection, season: s.season, metadata: s.metadata, ...eansOf(all) }) };
   });
 }

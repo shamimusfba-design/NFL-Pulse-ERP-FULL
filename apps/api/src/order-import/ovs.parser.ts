@@ -81,7 +81,7 @@ export class OvsParser implements BuyerPoParser {
       const [name, place] = /^\d+ \w+$/.test(c[1]) ? [c[2] || c[1], c[3]] : [c[1], c[2]], m = name.match(/^((?=\D*\d)[A-Z0-9]{8,})\s+(.+)$/);
       return clean({ name: m?.[2] || name, ref: [m?.[1], place].filter(Boolean).join(', ') }) as ImportedTrim;
     });
-    return clean({ category: say(/Commodity:\s*(?:\d+\s+)?([^\t\n]+)/i), gender: say(/Department:\s*(?:\d+\s+)?([^\t\n]+)/i), fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined, ...this.garment(text) });
+    return clean({ category: say(/Commodity:\s*(?:\d+\s+)?([^\t\n]+)/i), set: /(?:^|\t)Style:[ \t]*[^\t\n]*\bSET\b|Pieces\/Set:[ \t]*[2-9]/im.test(text) || undefined, gender: say(/Department:\s*(?:\d+\s+)?([^\t\n]+)/i), fabrics: fabrics.length ? fabrics : undefined, trims: trims.length ? trims : undefined, ...this.garment(text) });
   }
 
   /** Fit, neck, sleeve and so on, and the measurement chart of every garment of the set. */

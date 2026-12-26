@@ -41,6 +41,8 @@ export interface ImportedMeasures { garment: string; rows: { point: string; tol?
 export interface StyleSheet {
   gender?: string;
   category?: string;
+  /** the sheet says that the style is a set, such as top and shorts */
+  set?: true;
   hsCode?: string;
   knit?: string;
   yarnCount?: string;
