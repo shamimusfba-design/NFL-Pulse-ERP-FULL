@@ -8,7 +8,7 @@ import { isDay } from './production/production.rules';
 /** One destination of a PO, as the buyer's sheet gives it. */
 export type DeliveryInput = { lineNo?: number; destination: string; qty: number; ccd?: string; cancelDate?: string; port?: string; transport?: string; terms?: string; pack?: string; polybag?: boolean; boxes?: number; perBox?: number; cells?: { color: string; size: string; qty: number }[] };
 export type PoInput = { id?: string; poNumber: string; totalQty: number; ccd: string; shipmentDate?: string; cancelDate?: string; referenceType?: string; destination?: string; market?: string; metadata?: Record<string, unknown>; breakdowns?: BreakdownRow[]; deliveries?: DeliveryInput[] };
-export type StyleInput = { styleNo: string; itemDescription?: string; itemImageUrl?: string; fobPrice?: number; quantity: number; collection?: string; season?: string; metadata?: Record<string, unknown>; breakdowns: BreakdownRow[]; pos: PoInput[] };
+export type StyleInput = { styleNo: string; itemDescription?: string; itemImageUrl?: string; backImageUrl?: string; /** the garment has a print on its back */ backPrint?: boolean; fobPrice?: number; quantity: number; collection?: string; season?: string; metadata?: Record<string, unknown>; breakdowns: BreakdownRow[]; pos: PoInput[] };
 const text = (v?: string | null) => String(v || '').trim().replace(/\s+/g, ' '), pcs = (v: number) => v.toLocaleString('en-US'), sum = (l: { totalQty: number }[]) => l.reduce((a, p) => a + p.totalQty, 0);
 const day = (v: string | undefined, what: string) => { const d = String(v || '').slice(0, 10); if (!isDay(d) || d < '2015-01-01' || d > '2045-12-31') throw new Error(`${what}: enter a date`); return d; };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -65,6 +65,12 @@ export function sumBreakdowns(pos: { breakdowns?: BreakdownRow[] }[]): Breakdown
   for (const r of pos.flatMap((p) => p.breakdowns!)) { const k = `${r.color.toLowerCase()}|${r.size}`, x = m.get(k); if (x) x.qty += r.qty; else m.set(k, { color: r.color, colorCode: r.colorCode, size: r.size, qty: r.qty, ...(r.ean ? { ean: r.ean } : {}) }); }
   return [...m.values()];
 }
+
+// ---------- pictures ----------
+/** Only a picture that was uploaded to the ERP itself, see uploads.ts. */
+export const PICTURE = /^\/api\/uploads\/items\/[a-f0-9-]+\.(jpg|png|webp)$/;
+/** The front is always needed, the back only with a print on it. A job from the factory's reports was not entered here, so nothing is asked for it. */
+export const pictureOf = (s: { imageUrl?: string | null; backImageUrl?: string | null; backPrint?: boolean }, entered: boolean) => (!s.imageUrl ? (entered || s.backPrint ? 'FRONT_DUE' : null) : s.backPrint && !s.backImageUrl ? 'BACK_DUE' : 'ADDED');
 
 // ---------- changing the POs of a running job ----------
 export type PoNow = { id: string; poNumber: string; totalQty: number; ccd: string | null; destination?: string | null; market?: string | null; allocated: number };

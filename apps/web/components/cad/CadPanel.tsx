@@ -15,7 +15,7 @@ import { Alert, Button } from '../ui';
 import './cad.css';
 
 type Version = { version: number; qty: number; kgDz: number; finishKg: number; parts: CadPart[]; reason: string | null; remarks: string | null; by: string | null; at: string };
-type Job = { can: boolean; canFile: boolean; orderId: string; imageUrl: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; shipDate: string | null; state: CadState; note: string | null; colours: Colour[]; parts: CadPart[]; /** fabrics that the buyer's PO sheet names */ sheetFabrics?: SheetFabric[]; remarks: string; finishKg: number | null; sheet: string | null; sheetKg: number | null; files: JobFile[]; versions: Version[]; like: { styleId: string; jobNo: string; buyer: string; styleNo: string; parts: CadPart[] }[] };
+type Job = { can: boolean; canFile: boolean; orderId: string; imageUrl: string | null; backImageUrl?: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; shipDate: string | null; state: CadState; note: string | null; colours: Colour[]; parts: CadPart[]; /** fabrics that the buyer's PO sheet names */ sheetFabrics?: SheetFabric[]; remarks: string; finishKg: number | null; sheet: string | null; sheetKg: number | null; files: JobFile[]; versions: Version[]; like: { styleId: string; jobNo: string; buyer: string; styleNo: string; parts: CadPart[] }[] };
 const PARTS = ['Body', 'Sleeve', 'Neck rib', 'Neck tape', 'Cuff', 'Waistband', 'Bottom rib', 'Pocket', 'Hood', 'Contrast', 'Lining'], KINDS: [string, string][] = [['MARKER', 'Marker'], ['PATTERN', 'Pattern'], ['MEASUREMENT', 'Measurement sheet'], ['OTHER', 'Other']];
 const d2 = (v: number) => (v ? fmtNum(v, 3) : '');
 
@@ -41,7 +41,7 @@ export function CadPanel({ styleId, fabrics = [], onClose, onSaved }: { styleId:
       extra={done ? <Button type="button" onClick={() => window.open(`/print/fabric-order-sheet/${j.orderId}`, '_blank')}>Print</Button> : null}>
       <div className="fl-wide mj-wide cd-form">
         <LoadError error={error} retry={() => load(true)} />
-        {j.imageUrl && <img className="cd-pic" src={j.imageUrl} alt={j.styleNo} />}
+        <div className="cd-pics">{j.imageUrl && <img className="cd-pic" src={j.imageUrl} alt={j.styleNo} />}{j.backImageUrl && <img className="cd-pic" src={j.backImageUrl} alt={`${j.styleNo}, back`} />}</div>
         <Facts rows={head} />
         {j.state === 'RECHECK' && <Alert tone="warn">{j.note ? `Quantity changed: ${j.note} pcs` : 'Check the consumption again'}</Alert>}
         {j.sheetKg && j.finishKg && Math.abs(j.finishKg - j.sheetKg) > Math.max(1, j.sheetKg * 0.01) && (j.sheet === 'SENT' || j.sheet === 'DONE') ? <Alert tone="danger">{`The fabric order sheet was made with ${fmtNum(j.sheetKg)} kg`}</Alert> : null}
