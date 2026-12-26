@@ -7,6 +7,7 @@ import { fmtNum } from '../../lib/format';
 import { applyIssue, applyReceive, checklistDue, inStockQty, issuableQty, type GatePass, type Movement, type ReceiveEntry, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { leftBefore, lotName, lotsOf, movesOf, oldestFirst, type Typed } from '../../lib/trims-lots';
 import { partsOf } from '../../lib/trims-name';
+import { placeFinder } from '../../lib/trims-places';
 import { perText, piecesOf } from '../../lib/trims-need';
 import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { focusFirst } from '../shell/keyboard';
@@ -67,6 +68,9 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
   const set = (id: string, patch: Draft[string]) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
   const linesOf = (id: string): Line[] => draft[id]?.lines ?? (draft[id]?.qty || draft[id]?.challan ? [{ qty: draft[id].qty ?? '', challan: draft[id].challan }] : []);
   const receiptsOf = (id: string) => linesOf(id).map((l) => ({ qty: numberOf(l.qty), day: l.day || day, challan: challanOf(l) }));
+  const fixed = useMemo(() => placeFinder(data.places), [data.places]);
+  /** Where the row says the goods are: the chosen or saved place, else the item's fixed one. */
+  const placeOf = (it: TrimsItem) => { const d = draft[it.id]; return d?.rackNo !== undefined ? { rackNo: d.rackNo, shelfNo: d.shelfNo ?? '' } : it.locationConfirmed ? { rackNo: it.rackNo, shelfNo: it.shelfNo } : fixed(job.buyer, it) ?? NO_PLACE; };
   const entryOf = (it: TrimsItem): ReceiveEntry => {
     const e = draft[it.id] ?? {}, receipts = receiptsOf(it.id);
     return {
@@ -74,7 +78,8 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
       receipts,
       qualityStatus: e.qc ?? it.qualityStatus,
       failRemarks: e.remarks ?? (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined),
-      ...(e.rackNo === undefined ? {} : { rackNo: e.rackNo, shelfNo: e.shelfNo ?? '' }),
+      // Received goods are put where the row says.
+      ...(e.rackNo === undefined && (it.locationConfirmed || !placeOf(it).rackNo || !receipts.some((r) => r.qty > 0)) ? {} : placeOf(it)),
     };
   };
   /** One more receipt of the item. What stands in its row becomes the first one. */
@@ -228,7 +233,7 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
                       </select>
                       {e.qualityStatus === 'FAIL' && <input type="text" aria-label={`Fail reason ${it.itemName}`} placeholder="Fail reason" className={e.failRemarks?.trim() ? '' : 'is-missing'} value={e.failRemarks ?? ''} onChange={(ev) => set(it.id, { qc: 'FAIL', remarks: ev.target.value })} />}
                     </td>
-                    <td><PlaceSelect racks={data.racks} rackNo={e.rackNo ?? (it.locationConfirmed ? it.rackNo : '')} shelfNo={e.shelfNo ?? (it.locationConfirmed ? it.shelfNo : '')} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
+                    <td><PlaceSelect racks={data.racks} {...placeOf(it)} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
                   </tr>
                   {isOpen && <tr className="ts-lots"><td colSpan={15}><LotTable name={it.itemName} lots={list} typed={byLot[it.id]} disabled={stuck} onType={(typed) => setLots(it.id, typed)}>
                     {more?.map((l, i) => (

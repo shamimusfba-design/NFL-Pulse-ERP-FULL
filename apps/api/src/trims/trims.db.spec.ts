@@ -113,6 +113,16 @@ test('a changed list of common items reaches every screen and the merchandiser, 
   assert.deepEqual((await api.changes(String(rev), store())).buyerItems, []);
 });
 
+test('a fixed place of an item reaches every screen, also when the list is emptied, and a late change is refused', { skip }, async () => {
+  const seen = rev, list = (...places) => [{ buyer: 'BUYER', places }], label = { item: 'Main Label', rackNo: 'RACK-01A', shelfNo: 'S-02' };
+  await refused(send({ places: list(label) }, as('MERCHANDISER')), /not allowed/);
+  await send({ places: [...list(label), { buyer: '', places: [{ ...label, item: 'type:THREAD' }] }] });
+  assert.deepEqual((await api.changes(String(seen), as('MANAGEMENT'))).places.map((b) => [b.buyer, b.places.length]).sort(), [['', 1], ['BUYER', 1]]);
+  await refused(send({ base: seen, places: list() }), /same time/);
+  await send({ places: list() });
+  assert.deepEqual((await api.changes('0', store())).places.find((b) => b.buyer === 'BUYER'), { buyer: 'BUYER', places: [] });
+});
+
 test('restore: only an admin replaces a store in use; open screens reload all of it', { skip }, async () => {
   const old = rev, j = job('J5', {}, [item({ receivedQty: 9 })]);
   const whole = { kind: 'RESTORE', jobs: [j], movements: [move(j, 'RECEIVE', 9, { by: 'Rahim' }), move(job('GONE'), 'RETURN', -1)] };

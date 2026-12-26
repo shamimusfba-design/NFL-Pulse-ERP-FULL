@@ -34,7 +34,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
   const untouched = !job.items.some((it) => it.checklistLineId) && !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
 
   const setStatus = async (status: 'ACCEPTED' | 'REVIEW_REQUESTED') => {
-    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks) }))) {
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks, d.places) }))) {
       notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist marked as sent back');
       setAsking(null);
     }

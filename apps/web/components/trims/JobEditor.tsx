@@ -89,7 +89,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       const old = form.id ? d.jobs.find((j) => j.id === form.id) ?? null : null;
       const next = jobFromForm(form, old, today);
       savedId = next.id;
-      return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks) };
+      return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks, d.places) };
     });
     setSaving(false);
     if (ok) { notify(`Job ${form.jobNo.trim()} saved`); onSaved(savedId); }
