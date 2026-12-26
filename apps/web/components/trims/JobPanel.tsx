@@ -3,9 +3,11 @@ import React, { useMemo, useState } from 'react';
 import { ArrowDownUp, Pencil, Printer } from 'lucide-react';
 import { Alert, Badge, Button } from '../ui';
 import { fmtNum } from '../../lib/format';
+import { partsOf } from '../../lib/trims-name';
+import { perText } from '../../lib/trims-need';
 import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { lotsByItem } from '../../lib/trims-lots';
-import { CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
+import { Balance, CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
 
 interface Props {
   job: TrimsJob;
@@ -32,7 +34,7 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
   const untouched = !job.items.some((it) => it.checklistLineId) && !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
 
   const setStatus = async (status: 'ACCEPTED' | 'REVIEW_REQUESTED') => {
-    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks) }))) {
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks, d.places) }))) {
       notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist marked as sent back');
       setAsking(null);
     }
@@ -83,17 +85,20 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
       ]} />
       <div className="ts-scroll">
         <table className="ts-table" data-no-export="true">
-          <thead><tr><th>Item</th><th>Unit</th><th>Required</th><th>Received</th><th>Stock</th><th>Delivered</th><th>Balance</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Per piece</th><th>Required</th><th>Received</th><th>Stock</th><th>Delivered</th><th>Balance</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {job.items.map((it) => (
               <tr key={it.id}>
-                <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{it.itemName}</button>{lotCount(it) > 1 && <small>{lotCount(it)} lots</small>}</td>
+                <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{partsOf(it).name}</button> {it.imported && <Badge tone="info">Import</Badge>}{lotCount(it) > 1 && <small>{lotCount(it)} lots</small>}</td>
+                <td>{partsOf(it).colour}</td>
+                <td>{partsOf(it).measure}</td>
                 <td>{it.unit}</td>
+                <td>{perText(it.perPiece)}</td>
                 <td>{it.totalOrderQty > 0 ? fmtNum(it.totalOrderQty) : <Badge tone="mid">Missing</Badge>}</td>
                 <td>{fmtNum(it.receivedQty)}</td>
                 <td className="is-done">{fmtNum(inStockQty(it))}</td>
                 <td>{fmtNum(it.deliveredQty)}</td>
-                <td className={it.balanceQty > 0 ? 'is-balance' : ''}>{fmtNum(it.balanceQty)}</td>
+                <td><Balance item={it} /></td>
                 <td><QcBadge item={it} /></td>
                 <td><Place item={it} /></td>
               </tr>
