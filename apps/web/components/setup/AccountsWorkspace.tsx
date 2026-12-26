@@ -109,10 +109,10 @@ function History() {
 export function ChangeTable({ name, rows, empty, toolbar }: { name: string; rows: Change[] | null; empty: string; toolbar?: React.ReactNode }) {
   const [open, setOpen] = useState<Change | null>(null);
   const columns = useMemo<GridColumn<Change>[]>(() => [
-    { key: 'at', header: 'Time', width: 125, value: (r) => when(r.at) },
+    { key: 'at', header: 'Time', width: 150, value: (r) => when(r.at) },
     { key: 'user', header: 'User', width: 190, value: (r) => r.user },
     { key: 'action', header: 'Change', width: 280, value: (r) => words(r.action) },
-    { key: 'entityType', header: 'Record', width: 160, value: (r) => words(r.entityType) },
+    { key: 'entityType', header: 'Record', width: 160, value: (r) => (r.entityType === 'REFERENCE_VALUE' ? 'List' : words(r.entityType)) },
     { key: 'what', header: 'Details', width: 420, value: (r) => diff(r).map(([k, , b]) => `${k}: ${b}`).join(' · ').slice(0, 160) },
   ], []);
   return <>

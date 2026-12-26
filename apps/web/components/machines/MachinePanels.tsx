@@ -5,9 +5,8 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { Breakdown, isOpen, MachineData, minutes, placeOf, spent, TypeRow, waited } from '../../lib/machines';
 import { Facts, Field, kg, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
-import { Button } from '../ui';
+import { Button, Choice } from '../ui';
 
-const PROBLEMS = ['Thread breaks', 'Needle breaks', 'Skipped stitch', 'Oil leak', 'Motor or power', 'Noise or jam', 'Tension or feed'];
 /** Time fields hold Dhaka time, whatever the clock of the PC says. */
 const local = (t: number | string = Date.now()) => new Date(+new Date(t) + 6 * 3600_000).toISOString().slice(0, 16), iso = (v: string) => `${v}:00+06:00`;
 export const stamp = (t: string | null) => { if (!t) return ''; const v = local(t); return `${fmtDate(v.slice(0, 10))} ${v.slice(11)}`; };
@@ -24,7 +23,7 @@ export function ReportPanel({ data, onClose, onDone }: P) {
       <Field label="Line"><Pick value={f.line} empty="Not on a line" onText={(line) => { const n = data.lines.find((x) => x.key === line), t = data.types.find((x) => x.id === f.machineId); set({ line, ...(n && t && t.factory !== n.factory ? { machineId: '' } : {}) }); }} options={data.lines.map((x) => [x.key, `${x.line} · ${x.floor}${x.factory === 'NFL' ? '' : ` · ${x.factory}`}`])} /></Field>
       {f.line ? <Field label="Floor"><Text disabled value={l?.floor || ''} onText={() => {}} /></Field> : <Field label="Place"><Text required maxLength={60} value={f.floor} onText={(floor) => set({ floor })} placeholder="Cutting" /></Field>}
       <Field label="Machine"><Pick required value={f.machineId} empty="Select" onText={(machineId) => set({ machineId })} options={types.map((t) => [t.id, many && !l ? `${t.name} · ${t.factory}` : t.name])} /></Field><Field label="Machine no."><Text maxLength={40} value={f.machineNo} onText={(machineNo) => set({ machineNo })} /></Field>
-      <Field label="Problem"><Text required minLength={2} maxLength={160} list="mc-problems" value={f.problem} onText={(problem) => set({ problem })} /></Field><Time label="Since" value={f.at} onText={(at) => set({ at })} /><List id="mc-problems" items={PROBLEMS} />
+      <Field label="Problem"><Choice required minLength={2} maxLength={120} list="MACHINE_PROBLEM" value={f.problem} onText={(problem) => set({ problem })} /></Field><Time label="Since" value={f.at} onText={(at) => set({ at })} />
     </SidePanel>
   );
 }

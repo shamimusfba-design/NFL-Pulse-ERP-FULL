@@ -5,7 +5,9 @@ import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { CapacityData, cells, daysBetween, loadPct, PlanRow, slotDays, STEPS, stepTone } from '../../lib/planning';
 import { Field, post, SidePanel, Text } from '../fabric/kit';
-import { Alert, Button, SkeletonTable } from '../ui';
+import { Alert, Button, Choice, SkeletonTable } from '../ui';
+
+const OUTSIDE_LIST: Record<string, string> = { yarnDyeing: 'SUPPLIER_YARN', knitting: 'SUPPLIER_KNITTING', dyeing: 'SUPPLIER_DYEING', aop: 'SUPPLIER_FABRIC_FINISH', printing: 'SUPPLIER_PRINTING', embroidery: 'SUPPLIER_EMBROIDERY', garmentWash: 'SUPPLIER_WASH' };
 import { jobText } from './parts';
 
 /** step → the two date fields, the switch that turns it on, whether it can be done outside, and its capacity section */
@@ -80,7 +82,7 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
               <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>
               <td>{(late > 0 || form.reason[k]) && <input className="fl-input" type="text" aria-label={`${name} reason`} disabled={!can} value={form.reason[k]} onChange={(e) => setForm({ ...form, reason: { ...form.reason, [k]: e.target.value } })} />}</td>
-              <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], outside: e.target.checked } } })} /> {form.outside[k]?.outside && <input className="fl-input" type="text" aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor: e.target.value } } })} />}</>}</td>
+              <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], outside: e.target.checked } } })} /> {form.outside[k]?.outside && <Choice cell list={OUTSIDE_LIST[k] || 'SUPPLIER_OTHER'} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>
             </tr>;
           })}
         </tbody></table></div>

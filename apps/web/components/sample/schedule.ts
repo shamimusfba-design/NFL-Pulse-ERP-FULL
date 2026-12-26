@@ -10,8 +10,6 @@ export const DELIVERY: StatusMap = { LATE: ['Late', 'red'], PENDING: ['Pending',
 export const CATEGORY: Record<string, string> = { SMS: 'SMS', PP: 'PP', OTHERS: 'Others' };
 export const STAGES = ['Pattern due', 'Fabric due', 'Trims due', 'Fabric ok', 'Need cut', 'Print / Emb due', 'Print / Emb out', 'Ready for sewing', 'Sewing running', 'Sewing ok', 'Comments due', 'Approved', 'Revised', 'In stock', 'Cancelled'];
 export const MAKE_STAGES = STAGES.slice(0, 10);
-export const REASONS = ['Fabric Delay', 'Trims Delay', 'Pattern Delay', 'Cutting Delay', 'Print Delay', 'Sewing Delay', 'Cmmts Delay', 'Lace Delay', 'Import Fabric Delay'];
 export const SAMPLE_TYPES: Record<string, string[]> = { SMS: ['SMS'], PP: ['PP', 'Size set'], OTHERS: ['Development', 'Proto', 'Fit', 'Offer', 'Photo', 'APP', 'Size set'] };
-export const PLACES = ['Sample room', 'Line', 'Line B', 'NCL'];
 
 export * from '../../../api/src/samples/schedule.sheet';

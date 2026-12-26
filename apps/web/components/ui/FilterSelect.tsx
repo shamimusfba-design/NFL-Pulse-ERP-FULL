@@ -5,8 +5,9 @@
  * The option with the value '' or 'ALL' means "no filter". Closed it shows the name, and the chosen value with a cross to take it away.
  */
 import { Check, ChevronDown, Search, X } from 'lucide-react';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { placeAt } from './place';
 
 type Option = { value: string; text: string; group?: string; disabled?: boolean };
 type Props = { 'aria-label'?: string; value: string | number; onChange: (e: { target: { value: string } }) => void; children: React.ReactNode; className?: string; title?: string; disabled?: boolean };
@@ -21,7 +22,7 @@ function optionsOf(children: React.ReactNode, group?: string): Option[] {
   });
 }
 const isAny = (o: Option) => o.value === '' || o.value === 'ALL';
-const SEARCH_FROM = 9, GAP = 4;
+const SEARCH_FROM = 9;
 
 export default function FilterSelect({ value, onChange, children, className = '', title, disabled, 'aria-label': name }: Props) {
   const options = useMemo(() => optionsOf(children), [children]);
@@ -37,11 +38,7 @@ export default function FilterSelect({ value, onChange, children, className = ''
 
   useLayoutEffect(() => {
     if (!open) return;
-    const put = () => {
-      const r = wrap.current?.getBoundingClientRect(); if (!r) return;
-      const width = Math.min(Math.max(r.width, 220), window.innerWidth - 16), below = window.innerHeight - r.bottom - GAP - 8, up = below < 240 && r.top > below;
-      setPlace({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, maxHeight: Math.min(380, up ? r.top - GAP - 8 : below), ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }) });
-    };
+    const put = () => { if (wrap.current) setPlace(placeAt(wrap.current)); };
     put();
     const el = pop.current; (el?.querySelector<HTMLElement>(window.matchMedia('(pointer:fine)').matches ? 'input' : 'none') || el)?.focus({ preventScroll: true });
     el?.querySelector('[data-at=true]')?.scrollIntoView({ block: 'nearest' });

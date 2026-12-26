@@ -3,7 +3,7 @@ import React from 'react';
 import { fmtNum } from '../../lib/format';
 import { Cells, cellTotal, PoField, PoForm, pastePos, pasteCells, rowTotal } from '../../lib/order-entry';
 import { N, Num, Text } from '../fabric/kit';
-import { Button } from '../ui';
+import { Button, Choice } from '../ui';
 import './merch.css';
 
 /** Colour rows × size columns. A block copied from Excel can be pasted in any cell; pasted on the colour it may bring its sizes. */
@@ -16,7 +16,7 @@ export function SizeTable({ cells: c, onChange, can = true, of }: { cells: Cells
       <table className="mj-table mj-sizes">
         <thead><tr><th>Colour</th><th>Code</th>{c.sizes.map((z, i) => <th key={i}><Text aria-label={`Size ${i + 1}`} maxLength={20} value={z} disabled={!can} onText={(v) => onChange({ ...c, sizes: c.sizes.map((x, j) => (j === i ? v.toUpperCase() : x)) })} /></th>)}<th className="n">Total</th>{can && <th />}</tr></thead>
         <tbody>{c.rows.map((r, i) => <tr key={i}>
-          <td><Text aria-label="Colour" maxLength={80} value={r.color} disabled={!can} onPaste={(e) => paste(e, i, -1)} onText={(color) => row(i, { color })} /></td><td><Text aria-label="Colour code" maxLength={40} value={r.code} disabled={!can} onText={(code) => row(i, { code })} /></td>
+          <td><Choice list="COLOUR" cell aria-label="Colour" maxLength={80} value={r.color} disabled={!can} onPaste={(e) => paste(e, i, -1)} onText={(color) => row(i, { color })} /></td><td><Text aria-label="Colour code" maxLength={40} value={r.code} disabled={!can} onText={(code) => row(i, { code })} /></td>
           {c.sizes.map((_, k) => <td key={k}><Num aria-label={`${r.color} ${c.sizes[k]}`} step={1} value={r.qty[k] ?? ''} disabled={!can} onPaste={(e) => paste(e, i, k)} onText={(v) => { const qty = [...r.qty]; qty[k] = v; row(i, { qty }); }} /></td>)}
           <td className="n">{fmtNum(rowTotal(r))}</td>{can && <td><Button type="button" size="sm" variant="quiet" aria-label={`Remove colour ${r.color || i + 1}`} disabled={c.rows.length < 2} onClick={() => onChange({ ...c, rows: c.rows.filter((_, j) => j !== i) })}>✕</Button></td>}
         </tr>)}</tbody>

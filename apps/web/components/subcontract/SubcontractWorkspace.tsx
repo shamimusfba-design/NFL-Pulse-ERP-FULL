@@ -5,12 +5,13 @@ import { OrderRow, SupplierLoad, supplierLoads } from '../../lib/outside';
 import { filterQuality, isFiltered, QualityFilter, startFilter } from '../../lib/quality';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { SUPPLIERS_OF } from '../../lib/lists';
 import { Facts, Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { EntryPanel } from '../production/EntryPanel';
 import { type EntryRow, type Process, type StyleHit, todayDhaka } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import { Badge, Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Choice, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { Board, FilterBar, Found, Selects, SideLine, SideList, tone } from '../yarnknit/shared';
 
 type Row = OrderRow;
@@ -106,11 +107,10 @@ function OrderPanel({ row, can, onMove, onClose, onSaved, process, canMove }: { 
     workOrderNo: row?.workOrderNo || '', vendorName: row?.vendorName || '', processType: row?.processType || process || 'PRINTING', orderQty: String(row?.orderQty ?? (row ? row.sentQty : '')), sentDate: row?.sentDate || '', expectedReturnDate: row?.expectedReturnDate || '', remarks: row?.remarks || '',
     sentQty: String(row?.sentQty || ''), receivedQty: String(row?.receivedQty || ''), rejectQty: String(row?.rejectQty || ''), receivedDate: row?.receivedDate || '', challanNo: row?.challanNo || '',
   });
-  const [challans, setChallans] = useState<EntryRow[]>([]); const [names, setNames] = useState<string[]>([]);
+  const [challans, setChallans] = useState<EntryRow[]>([]);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const moves = MOVES[f.processType], isNew = !row?.workOrderNo;
   useEffect(() => { if (row && MOVES[row.processType]) api(`/production/entries?styleId=${row.styleId}&process=${MOVES[row.processType].join(',')}`).then((r) => Array.isArray(r) && setChallans(r.filter((e: EntryRow) => same(e.party, row.vendorName)))).catch(() => {}); }, [row]);
-  useEffect(() => { if (moves) api(`/production/parties?process=${moves[0]}`).then((r) => Array.isArray(r) && setNames(r)).catch(() => {}); }, [moves]);
   const save = async () => {
     const styleId = row?.styleId || style?.styleId; if (!styleId) throw new Error('Select the job');
     await post('/planning/subcontract', { ...f, styleId, isNew, orderQty: N(f.orderQty), ...(moves ? { sentDate: undefined, sentQty: undefined, receivedQty: undefined, rejectQty: undefined } : { sentQty: N(f.sentQty), receivedQty: N(f.receivedQty), rejectQty: N(f.rejectQty) }) });
@@ -123,7 +123,7 @@ function OrderPanel({ row, can, onMove, onClose, onSaved, process, canMove }: { 
       {row && <Facts rows={[['Sent', `${fmtNum(row.sentQty)} pcs`], ['Received', `${fmtNum(row.receivedQty)} pcs`], ['Reject', `${fmtNum(row.rejectQty)} pcs`], ['With supplier', `${fmtNum(row.balanceQty)} pcs`]]} />}
       <Field label="Work order no."><Text required maxLength={60} value={f.workOrderNo} disabled={!can || !isNew} onText={set('workOrderNo')} /></Field>
       <Field label="Process"><Pick value={f.processType} disabled={!can || !!row || !!process} onText={set('processType')} options={PROCESS} /></Field>
-      <Field label="Supplier" wide><Text required maxLength={120} list="sc-names" value={f.vendorName} disabled={!can || (!!row && !!moves && row.sentQty > 0)} onText={set('vendorName')} /><datalist id="sc-names">{names.map((n) => <option key={n} value={n} />)}</datalist></Field>
+      <Field label="Supplier" wide><Choice required maxLength={120} list={SUPPLIERS_OF[f.processType] || 'SUPPLIER_OTHER'} value={f.vendorName} disabled={!can || (!!row && !!moves && row.sentQty > 0)} onText={set('vendorName')} /></Field>
       <Field label="Work order qty"><Num required min={1} step={1} value={f.orderQty} disabled={!can} onText={set('orderQty')} /></Field>
       <Field label="Return due"><Text type="date" value={f.expectedReturnDate} disabled={!can} onText={set('expectedReturnDate')} /></Field>
       {!moves && <>

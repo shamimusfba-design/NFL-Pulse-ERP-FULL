@@ -125,7 +125,7 @@ Confirmed: job list, samples and files are visible to all staff; changing stays 
 Built this way, not confirmed by the factory yet:
 - **Merchandiser of a job**: only the merchandising head or admin gives jobs. Imported jobs start without one.
 - **Sub-contract**: print and embroidery quantities come only from the send / receive challans of the floor. A work order holds supplier, quantity and return date. Suppliers match on name without spaces, dots and capitals. Other processes are typed.
-- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; replace them in Masters (`CUTTING_TABLE`). Sundays and closed days are skipped.
+- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; change them in Settings > Lists > Cutting tables. Sundays and closed days are skipped.
 - **Lay plan**: 2% extra fabric, 10–80 plies, up to 6 garments a marker, 3% over-cut; approved by CUTTING.
 - **Sewing forecast**: pieces left ÷ average daily output of the last 14 days (plan target when there is none). "Will miss CCD" when that date is after the CCD.
 - **Line board**: green from 100% of target, amber from 80%, red below.
@@ -329,6 +329,15 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Only a value that differs from the default is stored (`FactoryLimit`). A page asks for the limits when it opens, at most every five minutes; the server reads them at start and with each request for them.
 - Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
 - Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
+
+## Settings: lists and theme (2026-12-26)
+Asked for by the owner: buyers, suppliers of each section, items and more are added in Settings so that every drop-down has them; colours and theme can be chosen.
+- **Settings → Lists** holds buyers, the suppliers of each section, forwarders, trims items, colours, reasons and places. Lists with a page of their own (lines, quality defects, trims items per buyer, SMV) are linked there, never copied.
+- `apps/web/lib/lists.ts` names every list, who may change it (the department itself, Management, administrator) and its start values; `apps/api/src/settings/lists.ts` is the same file and a test compares them. Saved values are `ReferenceValue` rows. A new list: one line there, then `<Choice list="…">` for a text box (`cell` inside an entry sheet) or `useList('…')` for a `<select>`.
+- `Choice` offers the list and names typed in saved records; any other name can still be typed. Who may change the list adds the typed name from the same box.
+- Two spellings with the same letters are one value. A value is switched off, not deleted; a new name in the list does not change saved records. A few values the ERP itself reads (No defect, the sample places) cannot be changed.
+- "Not in list" shows names that were typed in records, with how often, so they need not be written again. Lines of a pasted Excel column are added together.
+- **Theme**: buttons and links, and the side menu, in a ready or any other colour; each user for themselves, Management for everyone. `lib/theme.ts` makes a chosen colour dark or light enough to read by day and by night. Status colours, TV boards and white prints never change.
 
 ## Tasks (2026-12-24)
 - My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
