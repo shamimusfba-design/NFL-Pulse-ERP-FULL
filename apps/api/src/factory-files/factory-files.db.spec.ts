@@ -48,7 +48,10 @@ test('the print report fills the print house: own parts with their panels, and t
   await print([own({ machine: 'M/C-1', made: 600, madeToday: 100 }), own({ machine: 'Manual', parts: 2, made: 0 })], '2026-12-25'); await applyFiles(db, admin, TODAY, false);
   l = await parts(); assert.deepEqual(l.map((p: any) => [p.places, p.runs.reduce((s: number, r: any) => s + r.qty, 0)]), [[['M/C-3'], 600], [['Manual'], 0]]);
   await print([{ key: '59001', place: 'OUT', party: 'Print Shop', colour: 'Red', qty: 1000 }], '2026-12-26'); await applyFiles(db, admin, TODAY, false); assert.equal((await db.productionEntry.findFirst({ where: { process: 'PRINT_SEND' } })).party, 'Print Shop');
-  assert.deepEqual((await parts()).map((p: any) => p.part), ['Print 1']); // what somebody changed stays, the other one left with the report
+  assert.deepEqual((await parts()).map((p: any) => [p.part, p.places]), [['Print 1', ['M/C-3']]]); // what somebody changed stays, the other one left with the report
+  await db.printProgram.deleteMany(); await print([{ key: '59001', place: 'OUT', party: 'Print Shop', colour: 'Red', qty: 1000, approval: 'Bullk App Due' }], '2026-12-26'); await applyFiles(db, admin, TODAY, false); assert.deepEqual((await parts()).map((p: any) => [p.part, p.places, p.bulkOk]), [['Print', ['Outside'], null]]);
+  // A renamed part is still the part of the report, it does not come a second time.
+  await db.printProgram.updateMany({ data: { part: 'Chest', updatedById: admin.id } }); await applyFiles(db, admin, TODAY, false); assert.deepEqual((await parts()).map((p: any) => p.part), ['Chest']);
 });
 test('the backup puts the cleared data back', { skip: !RUN }, async () => {
   const kept = JSON.parse(JSON.stringify(await backup(db))), had = await cutRows(); await db.productionEntry.deleteMany(); await restore(db, admin, kept); assert.deepEqual(await cutRows(), had);

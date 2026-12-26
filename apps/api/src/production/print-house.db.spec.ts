@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { OutsideController } from './outside.controller';
 import { PrintHouseController } from './print-house.controller';
+import { printSteps } from './print.steps';
 import { ProductionController } from './production.controller';
 
 const skip = !process.env.PRINT_DB_TEST, tag = Date.now().toString(36).toUpperCase(), today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -53,4 +54,11 @@ test('panels come from cutting, and garments leave when every part is printed', 
   const out = await new OutsideController(db).outside(me(), 'PRINT', today, today); assert.deepEqual(out.holding.filter((h) => h.styleId === style.id).map((h) => [h.party, h.out]), [['In-house', 300]]);
 });
 
-test('goods of an outside supplier do not wait for the own print house', { skip }, async () => { await entry('PRINT_SEND', 100, { party: 'Sky Print' }); await entry('PRINT_RECEIVE', 100, { party: 'Sky Print' }); });
+test('a part that a supplier prints: approval, wash test, then its challans', { skip }, async () => {
+  await refused(api.add({ styleId: style.id, colors: ['Red'], ...setup({ part: 'Neck', places: ['Outside', 'Table'] }) }, me()), /not both/); await db.printProgram.deleteMany({ where: { styleId: style.id, color: 'Navy' } });
+  await api.add({ styleId: style.id, colors: ['Red'], ...setup({ part: 'Neck', places: ['Outside'] }) }, me()); const [neck] = await mine(), step = async () => (await printSteps(db, [style.id])).get(style.id), say = (kind, more = {}) => api.approve(neck.id, { kind, date: today, ...more }, me());
+  assert.deepEqual([neck.target, await step()], [null, 'APPROVAL']); await say('BUYER'); assert.equal(await step(), 'WASH'); await refused(say('WASH'), /pass or fail/); await say('WASH', { passed: false }); assert.equal(await step(), 'WASH_FAILED');
+  await say('WASH', { passed: true }); await say('BULK'); assert.equal(await step(), 'READY'); const [now] = await mine(); assert.deepEqual([now.washPassed, now.washes, now.washOn], [true, 5, today]);
+  await refused(api.print({ programId: neck.id, date: today, place: 'Table', qty: 5 }, me()), /supplier prints/); await entry('CUT', 500, { color: 'Red' });
+  await entry('PRINT_SEND', 500, { party: 'Sky Print', color: 'Red' }); assert.equal(await step(), 'RUN'); await entry('PRINT_RECEIVE', 495, { party: 'Sky Print', color: 'Red', rejectQty: 5 }); assert.equal(await step(), 'OK');
+});

@@ -64,8 +64,8 @@ export default function PrintHouseBoard({ house, rows, period, filter, setFilter
             <div className="tv-item"><dl><div><dt>Panels</dt><dd>{fmtNum(r.panels)}</dd></div><div><dt>From cutting</dt><dd>{fmtNum(r.came)}</dd></div><div><dt>Printed</dt><dd>{fmtNum(r.printed)}</dd></div><div><dt>Reject</dt><dd>{fmtNum(r.reject)}</dd></div></dl></div>
           </article>)}</div>
         </> : <>
-          <h3>Bulk approval due</h3>
-          <div className="tv-list">{!due.length && <p>None</p>}{due.slice(0, PAGE).map((r) => line(r, r.part, r.tone))}</div>
+          <h3>Approval and wash test due</h3>
+          <div className="tv-list">{!due.length && <p>None</p>}{due.slice(0, PAGE).map((r) => line(r, r.state === 'WASH' ? 'Wash test' : r.state === 'WASH_FAILED' ? 'Wash failed' : 'Approval', r.tone))}</div>
           <h3>Printed, to hand over</h3>
           <div className="tv-list">{!hand.length && <p>None</p>}{hand.slice(0, PAGE).map((r) => line(r, `${fmtNum(r.ready)} pcs`, startTone(r.sewingStart, house.today), `${r.styleId}${r.color}`))}</div>
         </>}</aside>

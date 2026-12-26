@@ -15,6 +15,9 @@ CREATE TABLE "PrintProgram" (
     "sizeSets" INTEGER,
     "bulkOk" DATE,
     "buyerOk" DATE,
+    "washOn" DATE,
+    "washPassed" BOOLEAN,
+    "washes" INTEGER,
     "remarks" TEXT,
     "updatedById" TEXT,
     "updatedByName" TEXT,
@@ -67,18 +70,21 @@ BEGIN
       left(trim(r.v->>'colour'), 80)) AS colour
     FROM r JOIN "Style" s ON s.id = r.sid
   )
-  SELECT c.*, v->>'place' AS side, row_number() OVER w AS nth, count(*) OVER (PARTITION BY sid, colour, v->>'place') AS many FROM c WINDOW w AS (PARTITION BY sid, colour, v->>'place' ORDER BY n);
+  SELECT c.*, v->>'place' AS side, row_number() OVER (PARTITION BY sid, colour ORDER BY v->>'place', n) AS nth, count(*) OVER (PARTITION BY sid, colour) AS many FROM c;
+  -- A colour that Printing has set up by hand stays the way they made it.
+  ALTER TABLE print_in ADD COLUMN pid text;
+  UPDATE print_in i SET pid = 'ff_pp_' || md5(sid || '|' || colour || '|' || nth) WHERE NOT EXISTS (SELECT 1 FROM "PrintProgram" p WHERE p."styleId" = i.sid AND p.color = i.colour AND p.id NOT LIKE 'ff\_%');
 
   DELETE FROM "PrintRun" WHERE id LIKE 'ff\_%';
   DELETE FROM "PrintProgram" p WHERE p.id LIKE 'ff\_%' AND p."updatedById" IS NULL AND NOT EXISTS (SELECT 1 FROM "PrintRun" r WHERE r."programId" = p.id)
-    AND NOT EXISTS (SELECT 1 FROM "PrintProgram" x JOIN print_in i ON i.side = 'IN' AND i.sid = x."styleId" AND i.colour = x.color WHERE x.id = p.id);
+    AND NOT EXISTS (SELECT 1 FROM print_in i WHERE i.pid = p.id);
   INSERT INTO "PrintProgram" (id, "styleId", color, part, qty, "perGarment", places, "bulkOk", remarks, "updatedAt")
-  SELECT 'ff_pp_' || md5(sid || '|' || colour || '|' || nth), sid, colour, CASE WHEN many > 1 THEN 'Print ' || nth ELSE 'Print' END, greatest(0, coalesce((v->>'qty')::int, 0)), greatest(1, coalesce((v->>'parts')::int, 1)),
-    ARRAY(SELECT CASE WHEN trim(t) ~ '^[0-9]+$' THEN 'M/C-' || trim(t) ELSE trim(t) END FROM unnest(string_to_array(coalesce(v->>'machine', ''), '+')) t WHERE trim(t) <> ''),
+  SELECT pid, sid, colour, CASE WHEN many > 1 THEN 'Print ' || nth ELSE 'Print' END, greatest(0, coalesce((v->>'qty')::int, 0)), greatest(1, coalesce((v->>'parts')::int, 1)),
+    CASE WHEN side = 'OUT' THEN ARRAY['Outside'] ELSE ARRAY(SELECT CASE WHEN trim(t) ~ '^[0-9]+$' THEN 'M/C-' || trim(t) ELSE trim(t) END FROM unnest(string_to_array(coalesce(v->>'machine', ''), '+')) t WHERE trim(t) <> '') END,
     -- The report has the bulk approval without its day: the day of the report stands for it. It does not say anything about the buyer.
     CASE WHEN v->>'approval' ~* 'ok' THEN day END, nullif(v->>'remarks', ''), now()
-  FROM print_in WHERE side = 'IN'
-  ON CONFLICT ("styleId", color, part) DO UPDATE SET qty = excluded.qty, "perGarment" = excluded."perGarment", places = excluded.places,
+  FROM print_in i WHERE pid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "PrintProgram" p WHERE p."styleId" = i.sid AND p.color = i.colour AND p.id <> i.pid AND p."updatedById" IS NOT NULL AND p.part = CASE WHEN i.many > 1 THEN 'Print ' || i.nth ELSE 'Print' END)
+  ON CONFLICT (id) DO UPDATE SET part = excluded.part, qty = excluded.qty, "perGarment" = excluded."perGarment", places = excluded.places,
     "bulkOk" = CASE WHEN excluded."bulkOk" IS NULL THEN NULL ELSE coalesce("PrintProgram"."bulkOk", excluded."bulkOk") END,
     remarks = excluded.remarks, "updatedAt" = now() WHERE "PrintProgram"."updatedById" IS NULL;
   GET DIAGNOSTICS added = ROW_COUNT;
@@ -87,7 +93,7 @@ BEGIN
     SELECT p.id, i.day, coalesce(p.places[1], 'Manual') AS place, coalesce((i.v->>'madeToday')::int, 0) AS today,
       coalesce((i.v->>'made')::int, 0) - coalesce((SELECT sum(r.qty) FROM "PrintRun" r WHERE r."programId" = p.id AND r."runDate" <= i.day), 0)::int AS made,
       coalesce((SELECT sum(r.qty) FROM "PrintRun" r WHERE r."programId" = p.id AND r."runDate" = i.day), 0)::int AS typed
-    FROM print_in i JOIN "PrintProgram" p ON p."styleId" = i.sid AND p.color = i.colour AND p.part = CASE WHEN i.many > 1 THEN 'Print ' || i.nth ELSE 'Print' END WHERE i.side = 'IN'
+    FROM print_in i JOIN "PrintProgram" p ON p.id = i.pid WHERE i.side = 'IN'
   ), d AS (SELECT m.*, least(greatest(0, made), greatest(0, today - typed)) AS now_ FROM m WHERE made > 0)
   INSERT INTO "PrintRun" (id, "programId", "runDate", place, qty, opening, remarks, "createdByName")
   SELECT 'ff_pr_' || md5(id || '|0'), id, day - 1, place, made - now_, true, 'Brought forward from the reports', 'Factory reports' FROM d WHERE made > now_

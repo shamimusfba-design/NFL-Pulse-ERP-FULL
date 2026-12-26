@@ -12,8 +12,10 @@ test('the target follows the formula of the print sheet', () => {
 });
 test('a garment is complete with its last part', () => { assert.equal(complete([{ perGarment: 1, printed: 900 }, { perGarment: 2, printed: 1001 }]), 500); assert.equal(complete([]), 0); });
 test('what a part waits for', () => {
-  const p = { panels: 1000, came: 0, printed: 0, reject: 0, bulkOk: null as string | null }, ok = { ...p, bulkOk: '2026-12-20' };
+  const p = { panels: 1000, came: 0, printed: 0, reject: 0, bulkOk: null as string | null, buyerOk: null as string | null, washPassed: null as boolean | null }, ok = { ...p, bulkOk: '2026-12-20' };
   assert.deepEqual([p, ok, { ...ok, came: 500 }, { ...p, came: 500, printed: 10 }, { ...ok, came: 1000, printed: 970, reject: 10 }].map(printState), ['APPROVAL', 'PANELS', 'READY', 'RUN', 'DONE']);
+  const buyer = { ...p, buyerOk: '2026-12-18' }, out = { ...ok, places: ['Outside'] };
+  assert.deepEqual([buyer, { ...buyer, washPassed: true }, { ...ok, washPassed: false }, out, { ...out, came: 100 }].map(printState), ['WASH', 'APPROVAL', 'WASH_FAILED', 'PANELS', 'RUN']);
   assert.equal(toPrint({ came: 500, printed: 300, reject: 20 }), 180); assert.equal(toPrint({ came: 0, printed: 300, reject: 0 }), 0);
 });
 test('names of the factory report', () => { assert.deepEqual(placesOf('M/C-2+1'), ['M/C-2', 'M/C-1']); assert.deepEqual(placesOf('M/C-1+Table'), ['M/C-1', 'Table']); assert.deepEqual(placesOf(null), []); assert.deepEqual(['In house', null, 'Sky Print'].map(isInHouse), [true, true, false]); });

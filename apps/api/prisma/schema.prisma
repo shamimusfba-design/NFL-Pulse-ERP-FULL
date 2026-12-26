@@ -1844,7 +1844,7 @@ model PrintProgram {
   part          String     // chest, back, sleeve
   qty           Int        // garments
   perGarment    Int        @default(1) // printed panels of this part in one garment
-  places        String[]   // Manual, Table, M/C-1
+  places        String[]   // Manual, Table, M/C-1, or Outside for a supplier
   screens       Int?
   strokes       Int?
   cycles        Int?
@@ -1853,6 +1853,9 @@ model PrintProgram {
   sizeSets      Int?       // gradings: screens are changed this many times
   bulkOk        DateTime?  @db.Date
   buyerOk       DateTime?  @db.Date
+  washOn        DateTime?  @db.Date // wash test of the strike-off
+  washPassed    Boolean?
+  washes        Int?
   remarks       String?
   updatedById   String?    // null: came from the factory's report and nobody changed it
   updatedByName String?
