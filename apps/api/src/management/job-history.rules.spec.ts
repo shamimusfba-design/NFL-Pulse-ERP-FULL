@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayRows, taRows } from './job-history.rules';
+import { dayRows, taRows, trimsNote } from './job-history.rules';
 
 test('plan against what happened', () => {
   const plan = {
@@ -20,4 +20,19 @@ test('early is a minus, nothing planned is an empty list', () => {
 test('days add up per process, and a reversed day disappears', () => {
   const rows = dayRows([{ date: '2026-12-02', process: 'SEW', qty: 100, reject: 2 }, { date: '2026-12-01', process: 'CUT', qty: 50, reject: 0 }, { date: '2026-12-02', process: 'SEW', qty: 20, reject: 0 }, { date: '2026-12-03', process: 'CUT', qty: 5, reject: 0 }, { date: '2026-12-03', process: 'CUT', qty: -5, reject: 0 }]);
   assert.deepEqual(rows, [{ date: '2026-12-01', reject: 0, CUT: 50 }, { date: '2026-12-02', reject: 2, SEW: 120 }]);
+});
+test('how much is finished: from the sections, 100 when done, empty where nobody counts', () => {
+  const plan = { knittingStart: '2026-12-01', knittingEnd: '2026-12-10', dyeingFinishingEnd: '2026-12-20', sewingEnd: '2026-12-30', ppMeetingDate: '2026-12-22' }, rows = (knit: number) => taRows(plan, { sewing: { start: '2026-12-21', done: false } }, '2026-12-25', { sewing: 98, dyeing: 40 }, { knitting: { pct: knit, start: '2026-12-02', end: '2026-12-12' }, dyeing: { pct: null, start: '2026-12-11', end: '2026-12-18' } }), of = (r: ReturnType<typeof rows>, k: string) => r.find((x) => x.key === k)!;
+  assert.deepEqual([of(rows(60), 'knitting').pct, of(rows(60), 'knitting').done, of(rows(60), 'knitting').actualEnd, of(rows(60), 'knitting').late], [60, false, null, 15]);
+  assert.deepEqual([of(rows(98), 'knitting').pct, of(rows(98), 'knitting').actualEnd, of(rows(98), 'knitting').late], [100, '2026-12-12', 2]);
+  assert.deepEqual([of(rows(60), 'dyeing').pct, of(rows(60), 'dyeing').actualStart, of(rows(60), 'dyeing').actualEnd], [40, '2026-12-11', null]);
+  assert.deepEqual([of(rows(60), 'sewing').pct, of(rows(60), 'pp').pct], [98, null]);
+});
+test('trims: the store counts first, then the words of the report', () => {
+  assert.deepEqual(trimsNote({ items: 9, inHouse: 6 }, 'ok'), { done: false, text: '6 of 9 items in' }); assert.deepEqual(trimsNote({ items: 9, inHouse: 9 }, 'poly due'), { done: true, text: null });
+  assert.deepEqual(trimsNote(null, 'care label due.'), { done: false, text: 'Care label due' }); assert.deepEqual(trimsNote(null, 'ok'), { done: true, text: null }); assert.deepEqual(trimsNote(null, null), { done: false, text: null });
+});
+test('ordered and finished quantity stand with the step', () => {
+  const r = taRows({ cuttingEnd: '2026-12-05', knittingEnd: '2026-12-01' }, {}, '2026-12-02', {}, { knitting: { pct: 50, start: null, end: null, qty: { need: 800, made: 400, unit: 'kg' } } }, { cutting: { need: 1000, made: 300, unit: 'pcs' } }, { cutting: 'x' });
+  assert.deepEqual(r.map((x) => [x.key, x.qty?.need, x.qty?.made, x.note]), [['knitting', 800, 400, null], ['cutting', 1000, 300, 'x']]);
 });

@@ -2,11 +2,11 @@ import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/co
 import { JwtAuthGuard } from '../auth';
 import { IeFloorController } from '../ie/floor.controller';
 import { batchesIn, lotKey } from '../dyeing/lots';
-import { loadActuals } from '../planning-records/actuals';
 import { shipPlans } from '../planning-records/ship-plan';
 import { PrismaService } from '../prisma.service';
 import { group, lineKey } from '../production/places';
-import { dayRows, taRows } from './job-history.rules';
+import { dayRows } from './job-history.rules';
+import { taOfJob } from './job-ta';
 import { jobKey } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -27,8 +27,8 @@ export class JobHistoryController {
     const found = await this.prisma.order.findFirst({ where: { jobNo: { equals: jobNo.trim(), mode: 'insensitive' } }, include: { buyer: true, styles: { select: { id: true, styleNo: true, sourceMetadata: true } } } });
     if (!found) throw new NotFoundException(`Job ${jobNo} not found`);
     const ids = found.styles.map((s) => s.id), of = { styleId: { in: ids } }, today = factoryToday();
-    const [moves, facts, ships, plans, cads, trims, samples, fabric, sewing] = await Promise.all([
-      this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'process'], where: of, _sum: { qty: true, rejectQty: true } }), loadActuals(this.prisma, ids),
+    const [moves, ta, ships, plans, cads, trims, samples, fabric, sewing] = await Promise.all([
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'process'], where: of, _sum: { qty: true, rejectQty: true } }), taOfJob(this.prisma, found.jobNo, found.styles, today),
       this.prisma.productionEntry.findMany({ where: { ...of, process: { in: ['SHIP', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE'] } }, orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }], take: 300, select: { id: true, styleId: true, process: true, entryDate: true, color: true, qty: true, cartons: true, poNo: true, shipMode: true, challanNo: true, party: true } }),
       shipPlans(this.prisma, ids), this.prisma.cadVersion.findMany({ where: of, orderBy: { version: 'desc' }, select: { id: true, styleId: true, version: true, qty: true, kgDz: true, finishKg: true, reason: true, createdAt: true, createdByName: true } }),
       this.trims(found.jobNo, found.buyer.name), this.samples(found.styles.map((s) => s.styleNo), found.buyer.name), this.fabric(found.jobNo), this.sewing(ids, found.jobNo),
@@ -36,7 +36,7 @@ export class JobHistoryController {
     return {
       today, fabric, sewing, trims, samples,
       styles: found.styles.map((s) => ({
-        id: s.id, styleNo: s.styleNo, ta: taRows((s.sourceMetadata as any)?.planning, facts.get(s.id)?.actuals || {}, today), ship: plans.get(s.id) || null,
+        id: s.id, styleNo: s.styleNo, ta: ta.get(s.id)!, ship: plans.get(s.id) || null,
         days: dayRows(moves.filter((m) => m.styleId === s.id).map((m) => ({ date: ymd(m.entryDate)!, process: m.process, qty: m._sum.qty || 0, reject: m._sum.rejectQty || 0 }))),
         challans: ships.filter((x) => x.styleId === s.id).map(({ styleId: _s, entryDate, ...x }) => ({ ...x, date: ymd(entryDate) })),
         cad: cads.filter((c) => c.styleId === s.id).map(({ styleId: _s, createdAt, ...c }) => ({ ...c, kgDz: n(c.kgDz), finishKg: n(c.finishKg), date: ymd(createdAt) })),

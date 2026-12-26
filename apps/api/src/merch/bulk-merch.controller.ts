@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Logger, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Logger, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -10,6 +10,7 @@ import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
 import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { ManagementController } from '../management/management.controller';
+import { taOfJob } from '../management/job-ta';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
@@ -42,6 +43,7 @@ class LineOrderDto { @IsIn(['NOT_ORDERED', 'ORDERED']) status!: string; }
 /** When the merchandiser sends a returned document again, the 'Returned by Planning' task is done. */
 const closeReturned = (tx: any, styleId: string, doc: string) => tx.task.updateMany({ where: { module: 'MERCH', entityId: styleId, title: { startsWith: `Returned by Planning (${doc})` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 /** The merchandiser's FOB, else the price that came with the order entry or the import. */
 const fobOf = (s: { fob: unknown; sourceMetadata: unknown }) => { const m = (s.sourceMetadata || {}) as any; return s.fob != null ? num(s.fob) : num(m.pricePerItem) || num(m.fobPrice) || null; };
 const num = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; };
@@ -73,12 +75,22 @@ export class BulkMerchController {
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
         mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: made.SHIP || 0, orderQty: s.quantity, now, made, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), steps, stage: stageBy(steps, made, s.quantity), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
-        fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
+        fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, /** has T&A dates */ ta: !!(s.sourceMetadata as any)?.planning?.sewingEnd, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
     if (all === '1') return { total: out.length, page: 1, pageSize: out.length, rows: out }; // the grid filters and sorts all rows itself
     const size = 50, p = Math.max(1, parseInt(page, 10) || 1);
     return { total: out.length, page: p, pageSize: size, rows: out.slice((p - 1) * size, p * size) };
+  }
+
+  /** The T&A of one job to look at: plan, what really happened and how much is finished. Dates are changed in Planning only. */
+  @Get('jobs/:styleId/ta')
+  async ta(@Param('styleId') styleId: string) {
+    const s = await this.prisma.style.findUnique({ where: { id: styleId }, select: { id: true, styleNo: true, quantity: true, sourceMetadata: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } }, itemDescription: true, planningItemDesc: true, printEmbType: true, printEmbDesc: true, purchaseOrders: { orderBy: { ccd: 'asc' }, select: { poNumber: true, totalQty: true, ccd: true, shipmentDate: true } } } });
+    if (!s) throw new NotFoundException('Job not found');
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), m = (s.sourceMetadata || {}) as any, p = m.planning || {}, rows = (await taOfJob(this.prisma, s.order.jobNo, [s], today)).get(s.id)!;
+    return { today, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, qty: s.quantity, item: s.planningItemDesc || s.itemDescription, print: s.printEmbDesc || (s.printEmbType && s.printEmbType !== 'None' ? s.printEmbType : null), fabric: m.fabricProfile?.fabricDescription || null, fabricKg: num(m.production?.fabricRequired) || null,
+      issued: day(p.taPlanDate), poReceived: day(p.poReceivedDate), taStatus: p.taStatus || null, pos: s.purchaseOrders.map((o) => ({ no: o.poNumber, qty: o.totalQty, date: ymd(o.ccd || o.shipmentDate) })), rows };
   }
 
   /** Who can be given a job, and whether this user may give it. */
