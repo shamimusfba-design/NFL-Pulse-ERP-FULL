@@ -103,7 +103,9 @@ export function problems(styles: StyleForm[]): string[] {
   return out;
 }
 export const formTotal = (styles: StyleForm[]) => styles.reduce((a, s) => a + poTotal(s.pos), 0);
-export const formValue = (styles: StyleForm[]) => styles.reduce((a, s) => a + poTotal(s.pos) * N(s.fob), 0);
+/** The file may give a PO or market its own price. It counts as long as the price of the style is the one of the file. */
+export const poPrice = (s: StyleForm, p: PoForm) => (N(s.fob) && N(s.fob) === N(s.more?.metadata?.pricePerItem) && N(p.more?.metadata?.pricePerItem)) || N(s.fob);
+export const formValue = (styles: StyleForm[]) => styles.reduce((a, s) => a + s.pos.reduce((n, p) => n + N(p.qty) * poPrice(s, p), 0), 0);
 export const toOrder = (styles: StyleForm[]) => styles.filter(styleUsed).map((s) => {
   const { pos, split } = own(s), { eans, ...more } = s.more || {}, ean = (rows: SizeRow[], e?: Record<string, string>) => rows.map((r) => { const v = e?.[`${low(r.color)}|${r.size}`]; return v ? { ...r, ean: v } : r; });
   return { ...more, styleNo: s.styleNo.trim(), itemDescription: s.item.trim() || undefined, ...(N(s.fob) ? { fobPrice: N(s.fob) } : {}), quantity: poTotal(pos), breakdowns: split ? [] : ean(toRows(s.cells), eans), pos: pos.map((p) => { const { eans: e, deliveries, fileCcd, fileQty, ...m } = p.more || {}, sent = deliveriesFor(deliveries, { qty: fileQty, ccd: fileCcd }, { qty: N(p.qty), ccd: p.ccd }); return { ...m, ...(sent ? { deliveries: sent } : {}), poNumber: p.poNumber.trim(), totalQty: N(p.qty), ccd: p.ccd, ...(p.destination.trim() ? { destination: p.destination.trim() } : {}), ...(split ? { breakdowns: ean(toRows(p.cells), e) } : {}) }; }) };

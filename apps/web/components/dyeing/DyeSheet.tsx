@@ -1,4 +1,5 @@
 'use client';
+import { PageSheet } from '../ui/PageSheet';
 import { displayJobNo } from '../../lib/display';
 import React, { useState } from 'react';
 import { PARTS, partsNeeded } from '../../lib/dye-lots';
@@ -34,7 +35,7 @@ export default function DyeSheet({ rows, all, today, batched, sheet, setSheet, o
   return (
     <form className="fl-page" onSubmit={save}>
       <div className="pk-head"><Field label="Date"><Text type="date" required value={sheet.date} max={today} onText={(date) => setSheet({ ...sheet, date })} /></Field><Tabs value={show} onChange={setShow} items={[['now', 'In work'], ['all', 'All open']]} /></div>
-      <div className="pk-sheet yk-sheet dy-sheet" data-no-export="true"><table>
+      <PageSheet className="pk-sheet yk-sheet dy-sheet"><table>
         <thead><tr><th>Buyer</th><th>Job</th><th>Colour</th><th>Fabric</th><th>Dyeing at</th><th>T&A end</th><th>To dye</th><th>Batch</th>{parts.map((p) => <th key={p.id}>Dyed {SHORT[p.id]}</th>)}<th>To QC</th><th>To deliver</th>{parts.map((p) => <th key={p.id}>{cap(SHORT[p.id])} out</th>)}<th>Challan</th></tr></thead>
         <tbody>{!list.length && <tr><td colSpan={cols}>No fabric here</td></tr>}{shown.map((r) => { const { line: l, lot, first } = r, t = typed[r.key] || {}, max = limitsOf(r, t), out = rowTotal.out(t), ok = Boolean(lot?.ok), many = partsNeeded(l.need).length > 1; return <tr key={r.key} className={first ? '' : 'dy-more'}>
           <td>{l.buyer}</td><td>{displayJobNo(l.job, l.buyer)}<small>{[l.colour, l.f, l.factory].filter(Boolean).join(' · ')}</small></td><td>{l.colour}</td><td>{l.f}</td><td>{l.factory || '—'}</td><td className={l.late ? 'r' : ''}>{l.tpe ? fmtDate(l.tpe) : '—'}</td>
@@ -45,7 +46,7 @@ export default function DyeSheet({ rows, all, today, batched, sheet, setSheet, o
           {parts.map((p) => <td key={p.id}>{cell(r, p.id, `${p.name.toLowerCase()} out`, out > max.delivered || num(t[p.id]) > l.inHand[p.id], !ok)}</td>)}<td><input type="text" maxLength={60} disabled={!ok} aria-label={label(r, 'challan')} value={t.ch || ''} aria-invalid={out > 0 && !t.ch?.trim()} onChange={(e) => set(r.key, { ch: e.target.value })} /></td>
         </tr>; })}</tbody>
         <tfoot><tr><td>Total</td><td /><td /><td /><td /><td /><td>{kg(sum(list, (l) => l.toDye))}</td><td />{parts.map((p) => <td key={p.id}>{kg(total(`d${p.id}` as TypedKey))}</td>)}<td>{kg(total('offered'))}</td><td>{kg(sum(list, (l) => l.toDeliver))}</td>{parts.map((p) => <td key={p.id}>{kg(total(p.id))}</td>)}<td /></tr></tfoot>
-      </table></div>
+      </table></PageSheet>
       {list.length > count && <Button type="button" variant="quiet" onClick={() => setCount(count + PAGE)}>{fmtNum(list.length - count)} more</Button>}
       {message && <Alert tone="danger">{message}</Alert>}
       <div className="pk-save"><span>{entries.length ? `${fmtNum(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'} to save` : ''}</span>{busyLines.size > 0 && <Button type="button" variant="quiet" onClick={() => { setSheet({ ...sheet, typed: {} }); setError(''); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={busy || !entries.length || wrong.length > 0}>{busy ? 'Saving…' : 'Save'}</Button></div>

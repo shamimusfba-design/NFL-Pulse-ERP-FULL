@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DATE_FORMATS, dateOrder, DEFAULT_FORMATS, fmtDate, fmtDay, fmtTime, setFormats, WEEK_FORMATS } from './format';
 import { label, setLabels } from './labels';
-import { weekEnd, weekName, weekOf, weekText } from './week';
+import { monthOf, monthText, weekEnd, weekName, weekOf, weekText } from './week';
 
 test('weeks have the number of the T&A report', () => {
   // ship date and week as they stand in the report of the factory
@@ -30,4 +30,9 @@ test('own names of labels', () => {
 test('the server knows the same formats', () => {
   const api = readFileSync(new URL('../../api/src/settings/formats.ts', import.meta.url), 'utf8');
   for (const f of [...DATE_FORMATS, ...WEEK_FORMATS]) assert.ok(api.includes(`'${f}'`), f); assert.equal(DEFAULT_FORMATS.date, DATE_FORMATS[0]);
+});
+
+test('months of the shipment filters', () => {
+  assert.deepEqual(['2026-12-31', '2027-01-01T18:00:00.000Z', '', null, 'soon'].map(monthOf), ['2026-12', '2027-01', 'none', 'none', 'none']);
+  assert.deepEqual([monthText('2026-12'), monthText('none'), monthText('none', 'No date')], ['Dec-26', 'No shipment date', 'No date']);
 });

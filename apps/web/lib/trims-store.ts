@@ -1,5 +1,5 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
-import { weekOf, weekText } from './week';
+import { monthOf, monthText, weekOf, weekText } from './week';
 import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
@@ -1186,13 +1186,16 @@ export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_R
 // ---------------------------------------------------------------------------
 
 /** `item` is a goods name in lower case, or a type as "type:LABEL". An empty string means all. */
-export interface StoreFilter { week: string; merchandiser: string; item: string; buyer: string }
-export const NO_FILTER: StoreFilter = { week: '', merchandiser: '', item: '', buyer: '' };
+export interface StoreFilter { month: string; week: string; merchandiser: string; item: string; buyer: string }
+export const NO_FILTER: StoreFilter = { month: '', week: '', merchandiser: '', item: '', buyer: '' };
 export const NO_DATE = 'No ship date';
 const NO_PERSON = 'Not given';
 
 /** First day of the shipment week, counted as in the T&A report. */
 export const shipWeek = (day: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? weekOf(day) : NO_DATE);
+/** 2026-12, or the same name as an order without a week */
+export const shipMonth = (day: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? monthOf(day) : NO_DATE);
+export const monthLabel = (month: string): string => (month === NO_DATE ? month : monthText(month));
 /** "W49 (29-Nov to 05-Dec)" */
 export const weekLabel = (week: string): string => (week === NO_DATE ? week : weekText(week));
 
@@ -1202,7 +1205,7 @@ const isItem = (it: TrimsItem, wanted: string) => (wanted.startsWith('type:') ? 
 
 /** The jobs a filter leaves. With an item chosen a job keeps only those goods, so every figure is about them. */
 export function filterJobs(jobs: TrimsJob[], f: StoreFilter): TrimsJob[] {
-  const kept = jobs.filter((j) => (!f.buyer || j.buyer === f.buyer) && (!f.merchandiser || merchandiserOf(j) === f.merchandiser) && (!f.week || shipWeek(j.shipmentDate) === f.week));
+  const kept = jobs.filter((j) => (!f.buyer || j.buyer === f.buyer) && (!f.merchandiser || merchandiserOf(j) === f.merchandiser) && (!f.month || shipMonth(j.shipmentDate) === f.month) && (!f.week || shipWeek(j.shipmentDate) === f.week));
   if (!f.item) return kept;
   return kept.flatMap((j) => {
     const items = j.items.filter((it) => isItem(it, f.item));
@@ -1210,11 +1213,11 @@ export function filterJobs(jobs: TrimsJob[], f: StoreFilter): TrimsJob[] {
   });
 }
 
-export interface FilterOptions { weeks: string[]; merchandisers: string[]; buyers: string[]; types: { type: string; items: { key: string; name: string }[] }[] }
+export interface FilterOptions { months: string[]; weeks: string[]; merchandisers: string[]; buyers: string[]; types: { type: string; items: { key: string; name: string }[] }[] }
 
-/** What each filter can still be set to, given the other three; the present choice always stays in its list. */
+/** What each filter can still be set to, given the others; the present choice always stays in its list. */
 export function filterOptions(jobs: TrimsJob[], f: StoreFilter): FilterOptions {
-  const list = (key: 'week' | 'merchandiser' | 'buyer', of: (j: TrimsJob) => string) => [...new Set([...filterJobs(jobs, { ...f, [key]: '' }).map(of), f[key]])].filter(Boolean).sort();
+  const list = (key: 'month' | 'week' | 'merchandiser' | 'buyer', of: (j: TrimsJob) => string) => [...new Set([...filterJobs(jobs, { ...f, [key]: '' }).map(of), f[key]])].filter(Boolean).sort();
   const types = new Map<string, Map<string, string>>();
   for (const j of filterJobs(jobs, { ...f, item: '' })) for (const it of j.items) {
     const names = types.get(it.category) ?? new Map<string, string>();
@@ -1223,6 +1226,7 @@ export function filterOptions(jobs: TrimsJob[], f: StoreFilter): FilterOptions {
     types.set(it.category, names);
   }
   return {
+    months: list('month', (j) => shipMonth(j.shipmentDate)),
     weeks: list('week', (j) => shipWeek(j.shipmentDate)), merchandisers: list('merchandiser', merchandiserOf), buyers: list('buyer', (j) => j.buyer),
     types: [...types].sort(([a], [b]) => a.localeCompare(b)).map(([type, names]) => ({ type, items: [...names].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name)) })),
   };

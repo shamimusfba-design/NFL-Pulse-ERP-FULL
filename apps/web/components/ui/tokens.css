@@ -136,3 +136,11 @@ html[data-theme="dark"]{
 .nos-alert-danger{background:color-mix(in srgb,var(--nos-balance-fill) 9%,var(--nos-card));border-color:color-mix(in srgb,var(--nos-balance-fill) 35%,var(--nos-card));color:var(--nos-balance)}
 .nos-alert-info{background:color-mix(in srgb,var(--nos-required-fill) 9%,var(--nos-card));border-color:color-mix(in srgb,var(--nos-required-fill) 35%,var(--nos-card));color:var(--nos-required)}
 .nos-alert .spacer{flex:1}
+
+/* ---- Tables: every cell is centred, words and numbers alike, on every page and panel. Papers keep the factory's own form. ---- */
+@media screen{
+  :is(.main,.fl-panel,.nos-drawer) table:not(.rc-paper,.ie-form-table,.print-table,.cf-grid,.cf-mini-table,.ts-preview table) :is(th,td,td input:not([type=checkbox],[type=date]),td button){text-align:center!important}
+  :is(.main,.fl-panel,.nos-drawer) table:not(.rc-paper,.ie-form-table,.nos-dg-table,.ts-preview table) td{vertical-align:middle}
+  /* a heading across the whole table stays at its left edge */
+  :is(.main,.fl-panel,.nos-drawer) table :is(.nos-dg-group td,.is-group th,.ts-goods-head th){text-align:left!important}
+}
