@@ -54,6 +54,13 @@ Requirements" document.
 - As little left-right scrolling as possible, but table text never below 12px; Job and Style columns frozen on the
   left; the horizontal scrollbar always visible at the bottom of the screen; one scrollbar style everywhere.
 
+- **One-click buttons.** Above a list stand three to six buttons for what people look for most (Late, Fabric due, Ready for input), each with its count. One click filters, a second click takes it off, and the filters on the columns stay. The count is the number of rows the click shows. Give `quick` to `DataGrid`; the rules that several sections share are in `lib/quick.ts`. A button that would never hold more or less than the whole list is left out.
+
+## Waiting
+
+- From page to page nothing covers the screen: the frame of the page comes at once, a thin line under the clicked menu entry shows that it is on its way.
+- Only the opening of the ERP (after the sign-in, or a first page that takes longer than half a second) shows `OpeningScene`: the logo and the thread that knits a shirt. It never adds time, it goes the moment the page has its figures, and it stands still for people who ask for less motion. The logo is never changed.
+
 ## Keyboard
 Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
 - **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; In a date, right and left go through day, month and year.

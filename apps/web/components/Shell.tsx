@@ -10,6 +10,7 @@ import { PageNameContext } from './PagePath';
 import { PagePrintHead } from './print/PagePrint';
 import { listenToKeys } from './shell/keyboard';
 import CommandPalette from './shell/CommandPalette';
+import Opening from './shell/Opening';
 import PageTabs from './shell/PageTabs';
 import Sidebar from './shell/Sidebar';
 import Topbar from './shell/Topbar';
@@ -130,6 +131,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
         <PagePrintHead title={[header.section?.full || header.section?.name, header.page].filter(Boolean).join(': ')} />
         <Topbar section={header.section} page={header.page} path={address} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />
         <PageTabs section={section} path={address} />
+        <Opening />
         <div key={`${pathname} ${limitsRound}`} className="page">
           <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </div>

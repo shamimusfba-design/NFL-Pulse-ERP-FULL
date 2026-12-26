@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDown } from 'lucide-react';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { menuFor, NavSection } from '../../lib/navigation';
 import { COMPANY } from '../PagePath';
@@ -11,6 +11,9 @@ import { readStore, writeStore } from './store';
 const CLOSED = 'nos-menu-closed';
 /** Every page draws its own menu, so the place of its scroll is kept here. */
 let scrolled = 0;
+
+/** On a slow line: the entry that was clicked shows at once that its page is coming. */
+function Going() { return useLinkStatus().pending ? <i className="side-going" aria-hidden /> : null; }
 
 export default function Sidebar({ path, section, roles, tasks, narrow }: { path: string; section: NavSection | null; roles?: string[]; tasks: number; narrow: boolean }) {
   const groups = useMemo(() => menuFor(roles), [roles]);
@@ -42,7 +45,7 @@ export default function Sidebar({ path, section, roles, tasks, narrow }: { path:
                 const Icon = SECTION_ICON[s.id], count = s.id === 'tasks' ? tasks : 0;
                 return (
                   <Link key={s.id} className="side-link" href={s.href} title={s.name} aria-current={s === section ? 'page' : undefined}>
-                    {Icon && <Icon size={17} strokeWidth={1.8} aria-hidden />}<span>{s.short || s.name}</span>{count > 0 && <em>{count > 99 ? '99+' : count}</em>}
+                    {Icon && <Icon size={17} strokeWidth={1.8} aria-hidden />}<span>{s.short || s.name}</span>{count > 0 && <em>{count > 99 ? '99+' : count}</em>}<Going />
                   </Link>
                 );
               })}
