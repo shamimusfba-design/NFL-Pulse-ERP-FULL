@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import workbook from '../data/trims-consolidated-default.json';
 import { doesBuyerMatchRack } from '../data/trims-master-racks';
 import { combineWorkbooks, normalizeTrimsUnit, parseTrimsWorkbook, storeBuyer } from './trims-workbook-parser';
+import { rackBuyer } from './trims-buyer';
 import {
   allocateJobs, applyIssue, applyLineReturn, deliverAll, deliveredBefore, undoDelivery, applyReceive, cancelGatePass, buildShelfContents, confirmShelf, countStock, defaultRacks, filterJobs, filterOptions, findJob, formFromJob, groupJobs,
   importPreview, inHouseState, inStockQty, insertLines, jobFromForm, linesFromPaste, localDay, mergeJobs, migrateV13Jobs, moveSurplus, personName,
@@ -434,4 +435,8 @@ test('a rack lists its goods by shelf, each job together, with what is still to 
   const jobs = [job([item({ ...at, receivedQty: 5 }), item({ id: 'i2', ...at })], { id: 'a', jobNo: '2' }), job([item({ ...at, receivedQty: 1 })], { id: 'b', jobNo: '1' })];
   const rack = defaultRacks().find((r) => r.rackId === 'RACK-05A')!;
   assert.deepEqual(rackGoods(rack, buildShelfContents(jobs)).map((s) => [s.shelfNo, s.lines.map((l) => `${l.jobNo}:${l.item.id}`)]), [[3, ['1:i1', '2:i1', '2:i2']]]);
+});
+
+test('racks on the TV carry the short name of the buyer', () => {
+  assert.deepEqual(['BS-Only & Sons', 'BS-ONLY', 'BS-Name It', 'OVS SPA', 'General', 'Asos / Miss Selfridge'].map(rackBuyer), ['ONS', 'ONLY', 'Name It', 'OVS', 'General', 'Asos +1']);
 });

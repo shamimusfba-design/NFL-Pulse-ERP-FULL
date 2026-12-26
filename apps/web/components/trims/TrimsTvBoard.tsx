@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useFxScope } from '../fx';
 import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
+import { rackBuyer } from '../../lib/trims-buyer';
 import { fmtDate, fmtNum } from '../../lib/format';
 import {
   EMPTY_SHELF,
@@ -196,7 +197,7 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
                   return (
                     <button key={r.rackId} type="button" aria-pressed={r.rackId === rackId} onClick={() => setRackId(r.rackId === rackId ? null : r.rackId)} className={`tv-rack ${r.rackId === rackId ? 'is-open' : ''} ${places ? (hit ? 'is-hit' : 'is-dim') : lit ? (isLit ? 'is-lit' : isDue ? '' : 'is-dim') : ''}`} style={{ '--buyer': getMasterRackBuyerColor(r.dedicatedBuyer) } as React.CSSProperties}>
                       <span className="tv-rack-name">{r.rackId.replace('RACK-', '')}</span>
-                      <span className="tv-rack-buyer" title={r.dedicatedBuyer}>{r.dedicatedBuyer}</span>
+                      <span className="tv-rack-buyer" title={r.dedicatedBuyer}>{rackBuyer(r.dedicatedBuyer)}</span>
                       <span className="tv-shelves">
                         {r.shelves.map((s) => {
                           const key = shelfKey(r.rackId, s.shelfNo);

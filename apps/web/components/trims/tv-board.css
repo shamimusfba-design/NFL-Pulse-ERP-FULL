@@ -192,7 +192,7 @@ html:not([data-theme="dark"]) .tv-board:not(.is-full):not(.is-wall){--tv-w:20 28
 .tv-racks.is-tight .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-tight .tv-shelf.is-lit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:12px}
 .tv-racks.is-tight .tv-rack,.tv-racks.is-narrow .tv-rack,.tv-racks.is-tiny .tv-rack{padding:3px 2px}
 .tv-racks.is-tight .tv-rack-name,.tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:15px}
-.tv-racks.is-tight .tv-rack-buyer,.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:10px}
+.tv-racks.is-tight .tv-rack-buyer,.tv-racks.is-narrow .tv-rack-buyer,.tv-racks.is-tiny .tv-rack-buyer{font-size:10px;letter-spacing:-.3px}
 .tv-racks.is-narrow .tv-shelf,.tv-racks.is-tiny .tv-shelf{font-size:0}
 .tv-racks.is-narrow .tv-shelf.is-hit,.tv-racks.is-tiny .tv-shelf.is-hit,.tv-racks.is-narrow .tv-shelf.is-lit,.tv-racks.is-tiny .tv-shelf.is-lit{font-size:10px}
 .tv-racks.is-narrow .tv-rack-name,.tv-racks.is-tiny .tv-rack-name{font-size:13px}
