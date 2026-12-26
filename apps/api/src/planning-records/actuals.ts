@@ -2,7 +2,7 @@ import { ManagementController } from '../management/management.controller';
 import { jobKey } from '../management/management.rules';
 import type { PrismaService } from '../prisma.service';
 import { inHouse } from '../trims/trims.rules';
-import { Actuals, actualsOf, Facts } from './actuals.rules';
+import { Actuals, actualsOf, Facts, sharesOf } from './actuals.rules';
 
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const STEP = { FILE_HANDOVER: 'file', SIZE_SET: 'testCutting', PP_MEETING: 'pp' } as const;
@@ -30,5 +30,5 @@ export async function loadActuals(prisma: PrismaService, ids?: string[], fabric?
   for (const m of moves) facts.get(m.styleId)?.moves.push({ process: m.process, date: ymd(m.entryDate)!, qty: m._sum.qty || 0 });
   for (const s of steps) { const f = facts.get(s.styleId); if (f) f.steps[STEP[s.step as keyof typeof STEP]] = ymd(s.doneAt || s.updatedAt); }
   for (const a of audits) { const f = facts.get(a.styleId); if (f) f.auditPassed = a.result === 'PASS' ? ymd(a.checkDate) : null; } // the last audit counts
-  return new Map([...facts].map(([id, f]) => [id, { actuals: actualsOf(f) as Actuals, trims: f.trims, fabricPct: f.fabricPct }]));
+  return new Map([...facts].map(([id, f]) => [id, { actuals: actualsOf(f) as Actuals, shares: sharesOf(f), trims: f.trims, fabricPct: f.fabricPct }]));
 }

@@ -8,6 +8,7 @@ import { Kpis, LoadError, Pick, post, Status, statusText, Tabs, Tools, useLists 
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { TnaPopup } from '../planning/TnaPopup';
 import { nowColumn } from '../planning/NowStatus';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
 import { JobPanel, LAB_DIP, PACKING } from './JobPanel';
@@ -21,12 +22,14 @@ function Workspace() {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', people: '/merch/bulk/merchandisers' });
   const [tab, setTab] = useState<'mine' | 'all' | 'open'>('all');
-  const [open, setOpen] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null), [person, setPerson] = useState('');
+  const [open, setOpen] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null), [ta, setTa] = useState<string | null>(null), [person, setPerson] = useState('');
   const rows: MerchRow[] = data.jobs?.rows || [], people = data.people || { users: [], canAssign: false };
   const lists = useMemo(() => ({ all: rows, mine: rows.filter((r) => r.mine), open: rows.filter((r) => !r.merchandiser) }), [rows]);
   const today = todayDhaka(), f = useMerchFilter(lists[tab], today, true), shown = f.shown;
   const columns: GridColumn<MerchRow>[] = [
-    { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
+    { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) },
+    { key: 'ta', header: 'T&A', width: 80, value: (r) => (r.ta ? 'T&A' : 'No T&A'), render: (r) => (r.ta ? <Button size="sm" aria-label={`T&A of ${jobText(r)}`} onClick={(e) => { e.stopPropagation(); setTa(r.styleId); }}>T&A</Button> : null) },
+    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 135, value: (r) => r.merchandiser || '' }, { key: 'po', header: 'PO', width: 130, value: (r) => r.pos.join(', ') }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) },
     { key: 'shipDate', header: 'CCD', width: 90, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && !isShipped(r) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate)}</span> },
     nowColumn<MerchRow>((r) => r.made),
@@ -47,7 +50,8 @@ function Workspace() {
       {f.bar}
       <DataGrid storageKey="merch-bulk" exportName="bulk-merchandising" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No jobs here" onRowClick={(r) => setOpen(r.styleId)}
         selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Give jobs</Button></>} />
-      {open && !flow && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(open)} />}
+      {open && !flow && !ta && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(open)} onTa={() => setTa(open)} />}
+      {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
       {flow && <JobWorkflowPanel key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={(t) => { toast(t); load(); }} />}
     </div>
   );

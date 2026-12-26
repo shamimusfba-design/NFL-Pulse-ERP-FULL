@@ -1,0 +1,54 @@
+/** The T&A of one job to look at: the steps of the factory's own "T&A Plan" paper, their state, and where they stand on the graph. */
+import { LIMIT } from './limits';
+import { daysBetween } from './planning';
+
+export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null };
+/** Names and order of the paper. Its "Sewing, Ironing, Folding, Packing & Finishing" is followed by the sewn pieces, Cartoning by the packed ones. */
+const PAPER: [key: string, name: string][] = [
+  ['yarnDyeing', 'Yarn Dyeing (Y/D)'], ['knitting', 'Knitting'], ['dyeing', 'Dyeing, Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'], ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cutting', 'Cutting'], ['printing', 'Printing'],
+  ['stone', 'Stone Attach'], ['embroidery', 'Embroidery / Sequence'], ['sewing', 'Sewing & Finishing'], ['garmentWash', 'Garment Washing / Dyeing'], ['finishing', 'Cartoning'], ['preFinal', 'Pre-final Inspection'], ['final', 'Final Inspection'], ['exFactory', 'Ex-Factory Date'],
+];
+/** Steps that the ERP plans too but the paper does not have, and the step they stand before. */
+const MORE: Record<string, string> = { yarn: 'yarnDyeing', testCutting: 'pp' };
+export type Line = Omit<TaRow, 'label'> & { name: string; /** days of work, first and last day included */ days: number | null };
+const none = (key: string): TaRow => ({ key, label: '', start: null, end: null, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null });
+
+/** Every line of the paper, also the steps this job does not need: they stay empty, as on the paper. */
+export function paperLines(rows: TaRow[]): Line[] {
+  const of = new Map(rows.map((r) => [r.key, r])), line = (key: string, name: string): Line => { const r = of.get(key) || none(key); return { ...r, name, days: r.start && r.end ? daysBetween(r.start, r.end) + 1 : null }; };
+  const fabric = ['aop', 'dyeing', 'knitting'].map((k) => of.get(k)?.end).find(Boolean), cut = of.get('cutting')?.start;
+  return PAPER.flatMap(([key, name]) => [
+    ...Object.entries(MORE).filter(([k, before]) => before === key && of.has(k)).map(([k]) => line(k, of.get(k)!.label)),
+    // Slack: the days between the last fabric step and the start of cutting
+    key === 'slack' ? { ...none(key), name, days: fabric && cut ? Math.max(0, daysBetween(fabric, cut) - 1) : null } : line(key, name),
+  ]);
+}
+/** From the first planned day to ex-factory. */
+export function totalDays(rows: TaRow[]): number | null {
+  const start = rows.flatMap((r) => [r.start, r.end]).filter(Boolean).sort()[0], end = rows.find((r) => r.key === 'exFactory')?.end;
+  return start && end && start < end ? daysBetween(start, end) + 1 : null;
+}
+
+export type TaState = 'done' | 'late' | 'behind' | 'run' | 'plan';
+export const TA_STATE: Record<TaState, string> = { done: 'Done', run: 'Running', behind: 'Behind', late: 'Late', plan: 'Planned' };
+/** Share of the planned days that is over, today included. */
+const elapsed = (r: Pick<TaRow, 'start' | 'end'>, today: string) => { const s = r.start || r.end!; return today < s ? 0 : Math.min(100, ((daysBetween(s, today) + 1) / (daysBetween(s, r.end!) + 1)) * 100); };
+/** Late: the last day is over. Behind: it should have started and has not, or it ends soon and less is finished than the days that are gone. */
+export function taState(r: Pick<TaRow, 'start' | 'end' | 'actualStart' | 'done' | 'pct'>, today: string): TaState {
+  if (r.done) return 'done';
+  if (r.end && r.end < today) return 'late';
+  const begun = !!r.actualStart || (r.pct ?? 0) > 0, soon = !!r.end && daysBetween(today, r.end) <= LIMIT.stepDue;
+  if (r.end && ((r.start && r.start < today && !begun) || (soon && r.start && r.pct !== null && r.pct < elapsed(r, today)) || (soon && !r.start))) return 'behind';
+  return begun ? 'run' : 'plan';
+}
+
+export type Scale = { from: string; days: number; /** place of a day, in % of the width */ at: (d: string) => number; months: { day: string; left: number; width: number }[]; ticks: string[]; today: number | null };
+const plus = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+/** The days of the graph: every planned and real day, and today while the job is open. */
+export function scaleOf(rows: Pick<TaRow, 'key' | 'start' | 'end' | 'actualStart' | 'actualEnd' | 'done'>[], today: string): Scale | null {
+  const days = rows.flatMap((r) => [r.start, r.end, r.actualStart, r.actualEnd]).filter((d): d is string => !!d).sort(); if (!days.length) return null;
+  const open = rows.some((r) => !r.done), from = plus(open && today < days[0] ? today : days[0], -2), to = plus(open && today > days[days.length - 1] ? today : days[days.length - 1], 2), n = daysBetween(from, to) + 1, at = (d: string) => (daysBetween(from, d) / n) * 100;
+  const months: Scale['months'] = []; for (let d = from; d <= to;) { const next = plus(`${d.slice(0, 7)}-01`, 32).slice(0, 7) + '-01', end = next > to ? plus(to, 1) : next; months.push({ day: d, left: at(d), width: at(end) - at(d) }); d = next; }
+  const step = [1, 2, 7, 14, 28, 56].find((s) => n / s <= 14) || 91, ticks: string[] = []; for (let d = plus(from, 2); d <= to; d = plus(d, step)) ticks.push(d);
+  return { from, days: n, at, months, ticks, today: today >= from && today <= to ? at(today) + 50 / n : null };
+}

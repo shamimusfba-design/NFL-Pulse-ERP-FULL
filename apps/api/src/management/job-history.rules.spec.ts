@@ -21,3 +21,10 @@ test('days add up per process, and a reversed day disappears', () => {
   const rows = dayRows([{ date: '2026-12-02', process: 'SEW', qty: 100, reject: 2 }, { date: '2026-12-01', process: 'CUT', qty: 50, reject: 0 }, { date: '2026-12-02', process: 'SEW', qty: 20, reject: 0 }, { date: '2026-12-03', process: 'CUT', qty: 5, reject: 0 }, { date: '2026-12-03', process: 'CUT', qty: -5, reject: 0 }]);
   assert.deepEqual(rows, [{ date: '2026-12-01', reject: 0, CUT: 50 }, { date: '2026-12-02', reject: 2, SEW: 120 }]);
 });
+test('how much is finished: from the sections, 100 when done, empty where nobody counts', () => {
+  const plan = { knittingStart: '2026-12-01', knittingEnd: '2026-12-10', dyeingFinishingEnd: '2026-12-20', sewingEnd: '2026-12-30', ppMeetingDate: '2026-12-22' }, rows = (knit: number) => taRows(plan, { sewing: { start: '2026-12-21', done: false } }, '2026-12-25', { sewing: 98, dyeing: 40 }, { knitting: { pct: knit, start: '2026-12-02', end: '2026-12-12' }, dyeing: { pct: null, start: '2026-12-11', end: '2026-12-18' } }), of = (r: ReturnType<typeof rows>, k: string) => r.find((x) => x.key === k)!;
+  assert.deepEqual([of(rows(60), 'knitting').pct, of(rows(60), 'knitting').done, of(rows(60), 'knitting').actualEnd, of(rows(60), 'knitting').late], [60, false, null, 15]);
+  assert.deepEqual([of(rows(98), 'knitting').pct, of(rows(98), 'knitting').actualEnd, of(rows(98), 'knitting').late], [100, '2026-12-12', 2]);
+  assert.deepEqual([of(rows(60), 'dyeing').pct, of(rows(60), 'dyeing').actualStart, of(rows(60), 'dyeing').actualEnd], [40, '2026-12-11', null]);
+  assert.deepEqual([of(rows(60), 'sewing').pct, of(rows(60), 'pp').pct], [98, null]);
+});

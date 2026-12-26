@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { computeCriticalPathAndRisk } from '../planning.rules';
-import { actualsOf, loadsOf, slotOf, spread } from './actuals.rules';
+import { sharesOf, actualsOf, loadsOf, slotOf, spread } from './actuals.rules';
 
 const facts = { orderQty: 1000, moves: [], fabricPct: null, trims: null, steps: {}, auditPassed: null };
 const move = (process: string, date: string, qty: number) => ({ process, date, qty });
@@ -39,4 +39,9 @@ test('a late step without dated steps after it uses its spare days first; finish
   assert.equal(computeCriticalPathAndRisk(style, on('2027-01-20')).ccdSlipDays, 0);
   const late = computeCriticalPathAndRisk(style, on('2027-03-30')).ccdSlipDays; assert.ok(late > 0 && late < 81, String(late));
   assert.equal(computeCriticalPathAndRisk(style, on('2027-03-30'), { sewing: { done: true, finish: '2027-01-08' } }).ccdSlipDays, 0);
+});
+test('the finished share counts good pieces, fabric at cutting and trims in house', () => {
+  const f = { orderQty: 1000, fabricPct: 55, trims: { items: 4, inHouse: 1 }, steps: {}, auditPassed: null, moves: [{ process: 'CUT', date: '2026-12-01', qty: 700 }, { process: 'CUT', date: '2026-12-02', qty: -100 }, { process: 'SEW', date: '2026-12-03', qty: 1200 }] };
+  const s = sharesOf(f); assert.deepEqual([s.cutting, s.sewing, s.printing, s.dyeing, s.trims], [60, 100, 0, 55, 25]);
+  assert.deepEqual(sharesOf({ ...f, orderQty: 0, fabricPct: null, trims: null }), {});
 });
