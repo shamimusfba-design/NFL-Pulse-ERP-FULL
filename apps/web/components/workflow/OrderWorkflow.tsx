@@ -7,9 +7,10 @@ import { useJobFilter } from '../planning/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
+import { Check, QuotaBadge, quotaState } from '../quota/QuotaCheck';
 import { JobWorkflowPanel, STEP_KEYS, STEP_LABEL } from './JobWorkflowPanel';
 
-type Row = { styleId: string; jobNo: string; buyer: string; styleNo: string; qty: number; shipDate: string | null; stage: string; steps?: Record<string, string>; nextAction?: string; ageDays?: number; finishKg?: number | null; merchandiser?: string | null; ccd: string | null };
+type Row = { styleId: string; jobNo: string; buyer: string; styleNo: string; qty: number; shipDate: string | null; stage: string; steps?: Record<string, string>; nextAction?: string; ageDays?: number; finishKg?: number | null; merchandiser?: string | null; ccd: string | null; quota?: Check | null };
 const dated = (list: any[]): Row[] => list.map((r) => ({ ...r, ccd: r.shipDate }));
 const TONE: Record<string, string> = { 'CAD / IE work': 'fl-blue', 'Thread consumption': 'fl-blue', 'Fabric sheet + TNA': 'fl-blue', 'With Planning': 'fl-amber', 'File handover due': 'fl-amber', 'Pre-production': 'fl-amber', 'Size set': 'fl-amber', 'PP meeting': 'fl-amber', 'In production': 'fl-green', Shipped: 'fl-green' };
 
@@ -58,7 +59,7 @@ function List({ mode }: { mode: 'orders' | 'approvals' }) {
     { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && !DONE.includes(r.stage) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate) || '—'}</span> },
     ...(mode === 'orders'
       ? [{ key: 'steps', header: 'Steps', width: 190, value: (r: Row) => STEP_KEYS.filter((k) => r.steps?.[k] === 'DONE').length, filterable: false, render: (r: Row) => <span className="wf-dots">{STEP_KEYS.map((k) => <i key={k} className={r.steps?.[k]} title={STEP_LABEL[k]} />)}</span> }]
-      : [{ key: 'finishKg', header: 'Finish fabric', width: 115, numeric: true, total: true, unit: 'kg', value: (r: Row) => r.finishKg ?? 0 }, { key: 'ageDays', header: 'Waiting (days)', width: 120, numeric: true, value: (r: Row) => r.ageDays ?? 0, render: (r: Row) => <span style={(r.ageDays || 0) > 3 ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{r.ageDays}</span> }]),
+      : [{ key: 'subBrand', header: 'Sub-brand', width: 200, value: (r: Row) => r.quota?.line || '' }, { key: 'quota', header: 'Quota', width: 125, value: (r: Row) => quotaState(r.quota), render: (r: Row) => <QuotaBadge check={r.quota} /> }, { key: 'finishKg', header: 'Finish fabric', width: 115, numeric: true, total: true, unit: 'kg', value: (r: Row) => r.finishKg ?? 0 }, { key: 'ageDays', header: 'Waiting (days)', width: 120, numeric: true, value: (r: Row) => r.ageDays ?? 0, render: (r: Row) => <span style={(r.ageDays || 0) > 3 ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{r.ageDays}</span> }]),
     { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
     { key: 'stage', header: mode === 'orders' ? 'Stage' : 'Next action', width: 210, value: (r) => r.stage, render: (r) => <Badge tone={DONE.includes(r.stage) ? 'done' : TONE[r.stage] === 'fl-blue' ? 'info' : 'mid'}>{r.stage}</Badge> },
   ];

@@ -1,4 +1,5 @@
 import { readBook, ReportLine } from '../dyeing/report.sheet';
+import { buyersIn } from '../quota/quota.rules';
 import { sheetName, sheetRows } from '../samples/schedule.sheet';
 import { addDays, Book, colourKey, day, firstJob, int, jobKeys, kg, monthIn, num, openBook, Row, text } from './cells';
 
@@ -11,6 +12,7 @@ export const KINDS = {
   FABRIC_STOCK: 'Finished Fabric Stock Report', KNITTING: 'Knitting Production Execution Summary', LINE_PLAN_NFL: 'NFL Sewing Line Plan', LINE_PLAN_NCL: 'NCL Sewing Line Plan', PRINT: 'Daily Print Production Report',
   PRINT_EMB: 'Print, Embroidery, Sequins, Wash Summary', SIZE_SET: 'Daily Size Set Status', TRIMS_STATUS: 'Trims & Accessories Tracking Sheet', MIS: 'Daily MIS', EXPORT: 'Daily Export Report', BULLETIN: 'IE Bulletin Summary',
   END_LINE: 'Daily End Line Inspection Report', LINE_AUDIT: 'Daily End-Line Audit Report', NEEDLE: 'Broken Needle Analysis Report', CUT_FEEDBACK: 'Stitching Feedback on Cutting Quality', OQL: 'Daily End-line (OQL) Audit Report', SAMPLES: 'Garments Sample Production & Delivery Schedule',
+  QUOTA: 'Buyer wise Quota', ORDER_SUMMARY: 'Month & Buyer Wise Order Summary',
 } as const;
 export type Kind = keyof typeof KINDS;
 /** part: a report that comes in pieces (a day of MIS, a month of exports) keeps every piece; the others keep only the newest file. */
@@ -242,7 +244,43 @@ const samples = (b: Book, _t: string, buffer: Buffer): Piece[] => {
   return rows.length ? [{ kind: 'SAMPLES', part: '', date: '', rows, extra: { month: last } }] : [];
 };
 
-const READERS: ((b: Book, today: string, buffer: Buffer) => Piece[])[] = [tna, tnaMonths, execution, sizeSet, trimsStatus, cutting, print, printEmb, samples, exports_, mis, quality, fabricStock, knitting, linePlan, bulletin, fabric];
+// ---------- quota of the sub-brands ----------
+const cell = (v: unknown) => (text(v) === '' ? undefined : int(v)); // an empty cell is no limit, 0 is "none allowed"
+const quota = (b: Book): Piece[] => {
+  for (const n of [...b.names].reverse()) { // an older table is kept on a hidden sheet before the one in use
+    if (/\bold\b/i.test(n)) continue; const rows = b.rows(n), top = headAt(rows, /monthly sales quota/i); if (top < 0 || !rows.slice(0, top).some((r) => has(r, /buyer wise quota/i))) continue;
+    const heads = [...(rows[top + 1] || [])].map((v, c) => text(v) || text(rows[top][c])), col = (w: RegExp) => heads.findIndex((h) => w.test(h)), at = { qty: rows[top].findIndex((v) => /monthly sales quota/i.test(text(v))), dev: col(/offer/i), sms: col(/^sms/i), other: col(/^others/i) };
+    let team = '', leaders = '', buyers: string[] = []; const out: any[] = [];
+    for (const r of rows.slice(top + 1)) {
+      if (/^total/i.test(text(r[0]))) break; const head = text(r[0]).match(/^(team\s*\d+)\s*(.*)$/i); if (head) { team = head[1]; leaders = head[2]; buyers = []; }
+      let name = text(r[1]); if (!name) continue; let leader = leaders;
+      // "(name)- Name It- NOOS": the leader of the team who runs this line stands before it.
+      const own = name.match(/^([a-z]+)\s*-\s*(.+)$/i); if (own && leaders.toLowerCase().split(/[\s,]+/).includes(own[1].toLowerCase())) { leader = own[1]; name = own[2]; }
+      buyers = buyersIn(name).length ? buyersIn(name) : buyers; // "Girl Dep-222" goes on with the buyer above it
+      out.push({ team, leader, name, buyers, monthQty: cell(r[at.qty]), dev: cell(r[at.dev]), sms: cell(r[at.sms]), other: cell(r[at.other]) });
+    }
+    return out.length ? [{ kind: 'QUOTA', part: '', date: rows.slice(0, top).flatMap((r) => r.map(day)).filter(Boolean).sort().pop() || '', rows: out }] : [];
+  }
+  return [];
+};
+/** The newest sheet: confirmed pieces of every sub-brand and month, the sales target, and below them the orders that are promised without a PO. */
+const orderSummary = (b: Book): Piece[] => {
+  const sheets = b.names.filter((n) => /^summary\b/i.test(n.trim()) && day(n)).sort((x, y) => day(y).localeCompare(day(x))); if (!sheets.length) return [];
+  const rows = b.rows(sheets[0]), cells = new Map<string, any>(), out: any[] = [], put = (name: string, month: string, f: 'projected' | 'confirmed', v: number) => { if (!v) return; const k = `${month}|${name.toLowerCase()}`, x = cells.get(k) || { name, month }; x[f] = (x[f] || 0) + v; cells.set(k, x); };
+  if (!rows.slice(0, 4).some((r) => has(r, /buyer wise order summary/i))) return [];
+  let part: 'confirmed' | 'projected' = 'confirmed', months: [number, string][] = [];
+  for (const r of rows) {
+    const name = text(r[0]), found: [number, string][] = []; for (let c = 1; c < r.length && !/total/i.test(text(r[c])); c++) { const m = typeof r[c] === 'string' ? monthIn(r[c]) : ''; if (m) found.push([c, m]); }
+    if (found.length >= 2) { months = found; continue; }
+    if (/^projected quantity/i.test(name)) { if (/confirmed/i.test(name)) { part = 'projected'; months = []; } continue; }
+    if (/^sales target/i.test(name)) { for (const [c, month] of months) if (int(r[c])) out.push({ month, target: int(r[c]) }); continue; }
+    if (!name || !months.length || /^(month total|sales balance|buyer|checked)/i.test(name)) { if (part === 'projected' && /^month total$/i.test(name)) break; continue; }
+    for (const [c, month] of months) put(name, month, part, int(r[c]));
+  }
+  out.push(...cells.values()); return cells.size ? [{ kind: 'ORDER_SUMMARY', part: '', date: day(sheets[0]), rows: out }] : [];
+};
+
+const READERS: ((b: Book, today: string, buffer: Buffer) => Piece[])[] = [tna, tnaMonths, execution, sizeSet, trimsStatus, cutting, print, printEmb, samples, exports_, mis, quality, fabricStock, knitting, linePlan, bulletin, quota, orderSummary, fabric];
 /** Every report of a workbook, or nothing when it is not one of ours. */
 export function readFactoryFile(buffer: Buffer, today: string): Piece[] {
   const b = openBook(buffer);

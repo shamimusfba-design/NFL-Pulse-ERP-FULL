@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
 import { SampleMerchController } from '../merch/sample-merch.controller';
 import { PlanningApprovalsController } from './planning-approvals.controller';
+import { QuotaController } from '../quota/quota.controller';
 import { KnittingController } from '../yarn-knit/knitting.controller';
 
 const RUN = !!process.env.PA_DB_TEST;
-let db: any, bulk: BulkMerchController, sample: SampleMerchController, pa: PlanningApprovalsController, knit: KnittingController;
+let db: any, quota: QuotaController, bulk: BulkMerchController, sample: SampleMerchController, pa: PlanningApprovalsController, knit: KnittingController;
 const U: Record<string, any> = {};
 const as = (k: string) => ({ user: U[k] });
 const tag = Date.now().toString(36).toUpperCase();
@@ -26,7 +27,7 @@ before(async () => {
   for (const [k, role] of [['merch', 'MERCH_BULK'], ['smerch', 'MERCH_SAMPLE'], ['central', 'PLANNING'], ['splan', 'SAMPLE'], ['kplan', 'KNIT_PLANNER']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@pa.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
-  bulk = new BulkMerchController(db); sample = new SampleMerchController(db); pa = new PlanningApprovalsController(db); knit = new KnittingController(db);
+  bulk = new BulkMerchController(db); sample = new SampleMerchController(db); pa = new PlanningApprovalsController(db); quota = new QuotaController(db); knit = new KnittingController(db);
 });
 after(async () => { if (db) await db.$disconnect(); });
 
@@ -85,15 +86,45 @@ test('bulk: queue → return → signed copy gate → approve both → release t
 });
 
 test('sample: queue shows quota use; over-quota sheet is flagged', { skip: !RUN }, async () => {
-  const line = `ONLY ${tag}`, m = new Date().toISOString().slice(0, 7);
-  await db.sampleQuota.create({ data: { month: m, line, odQuota: 1, smsQuota: 0 } });
+  const line = `ONLY ${tag}`;
+  await db.quotaLine.create({ data: { name: line, buyers: [`B${tag}`], devQuota: 1, smsQuota: 0 } });
   const mk = (st: string, over?: boolean) => sample.create({ buyerName: 'BESTSELLER', subBrand: line, styleNo: st, sampleTypes: ['Development'], colors: [{ color: 'Black', qty: 2 }], overQuota: over } as any, as('smerch'));
   await mk(`D1${tag}`);
   await rejects(mk(`D2${tag}`), /quota/);
   await mk(`D2${tag}`, true);
   const q = await pa.queue(as('splan'));
   const mine = q.sample.filter((x) => x.line === line);
-  assert.equal(mine.length, 2); assert.ok(mine.every((x) => x.quota.overQuota), 'both sheets show the line is over quota (2 of 1)');
-  const qb = q.quota.find((x) => x.line === line); assert.equal(qb.od.used, 2); assert.equal(qb.od.full, true);
+  assert.equal(mine.length, 2); assert.ok(mine.every((x) => !x.quota.over), 'nothing is approved yet: there is room for one of them');
+  const plan = { activities: { Sewing: { s: '2026-12-01', e: '2026-12-02' } }, plannedDelivery: '2026-12-05' }, [one, two] = mine;
+  await sample.approveTna(one.id, plan as any, as('splan'));
+  const left = (await pa.queue(as('splan'))).sample.find((x) => x.id === two.id).quota; assert.equal(left.over, true); assert.deepEqual([left.limits[0].used, left.limits[0].quota], [1, 1]);
+  await rejects(sample.approveTna(two.id, plan as any, as('splan')), /over its quota/);
+  await sample.approveTna(two.id, { ...plan, quotaReason: 'Buyer asked for it' } as any, as('splan'));
+  const kept = (await db.sampleOrderSheet.findUnique({ where: { id: two.id } })).quotaNote; assert.equal(kept.reason, 'Buyer asked for it'); assert.equal(kept.by, 'splan');
   assert.equal(q.bulk.length, 0, 'Sample Planning does not see the bulk desk');
+});
+
+test('bulk: an order over the quota of its sub-brand needs a reason, one without a sub-brand needs a pick', { skip: !RUN }, async () => {
+  const f = await db.factory.findFirst({ where: { code: `F${tag}` } }), name = `Shop ${tag}`, b = await db.buyer.create({ data: { code: `SH${tag}`, name } }), ccd = new Date('2031-05-10T00:00:00Z');
+  const line = await quota.add({ name: `Shop Kids ${tag}`, buyer: name, monthQty: 1000 } as any, as('central')); await quota.add({ name: `Shop Men ${tag}`, buyer: name, monthQty: 1000 } as any, as('central'));
+  await rejects(quota.add({ name: 'x' } as any, as('merch')), /not allowed/);
+  const job = async (n: number, qty: number) => {
+    const o = await db.order.create({ data: { jobNo: `${n} ${tag}`, factoryId: f.id, buyerId: b.id, merchandiserId: U.merch.id, totalQty: qty, createdById: U.merch.id, confirmedAt: new Date() } });
+    const s = await db.style.create({ data: { orderId: o.id, styleNo: `Q${n}${tag}`, quantity: qty, purchaseOrders: { create: [{ poNumber: `P${n}`, totalQty: qty, ccd }] } } });
+    for (const step of ['ORDER', 'CAD', 'IE', 'THREAD', 'FABRIC_SHEET', 'TNA']) await db.merchStep.create({ data: { styleId: s.id, step, status: step === 'FABRIC_SHEET' ? 'SENT' : step === 'TNA' ? 'READY' : 'DONE', data: step === 'FABRIC_SHEET' ? { signedCopy: { by: 'x' } } : undefined } });
+    return { id: s.id, jobNo: o.jobNo };
+  };
+  const no = 100000 + (Date.now() % 800000), first = await job(no, 700), second = await job(no + 1, 500), of = async (id: string) => (await pa.queue(as('central'))).bulk.find((x) => x.styleId === id).quota;
+  assert.equal((await of(first.id)).pick, true); await rejects(bulk.approveFabric(first.id, as('central')), /Choose the sub-brand/);
+  await quota.pick({ job: first.jobNo, lineId: line.id } as any, as('central')); await quota.pick({ job: second.jobNo, lineId: line.id } as any, as('central'));
+  await bulk.approveFabric(first.id, as('central'));
+  const check = await of(second.id); assert.equal(check.over, true); assert.deepEqual([check.months[0].month, check.months[0].used, check.months[0].after, check.months[0].quota], ['2031-05', 700, 1200, 1000]);
+  await rejects(bulk.approveFabric(second.id, as('central')), /over its quota/);
+  // More room in a month: the quota follows the sales target. With both lines at 1,000, a target of 4,000 doubles them.
+  const others = (await db.quotaLine.aggregate({ where: { active: true }, _sum: { monthQty: true } }))._sum.monthQty; await quota.setTarget({ month: '2031-05', target: others * 2 } as any, as('central')); assert.equal((await of(second.id)).over, false); await quota.setTarget({ month: '2031-05', target: null } as any, as('central'));
+  await bulk.approveFabric(second.id, as('central'), { quotaReason: 'Buyer moved it here' } as any);
+  const rows = (await quota.jobs('2031-05')).rows.filter((x) => x.lineId === line.id); assert.deepEqual(rows.map((x) => [x.qty, x.accepted, x.reason]).sort((x, y) => x[0] - y[0]), [[500, true, 'Buyer moved it here'], [700, true, null]]);
+  await quota.projection({ lineId: line.id, month: new Date().toISOString().slice(0, 7), qty: 300 } as any, as('central'));
+  const cell = (await quota.report(as('central'))).rows.find((x) => x.id === line.id).months[new Date().toISOString().slice(0, 7)]; assert.deepEqual([cell.projected, cell.typed, cell.quota], [300, true, 1000]);
+  await quota.change(line.id, { name: line.name, monthQty: null } as any, as('central')); assert.equal((await db.quotaLine.findUnique({ where: { id: line.id } })).monthQty, null);
 });

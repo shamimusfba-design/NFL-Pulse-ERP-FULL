@@ -1,14 +1,20 @@
 // Samples, planning, trims store, HR.
 import { type Ctx, date, day, pick, rnd } from './common';
+import { addMonths } from '../../apps/api/src/quota/quota.data';
 import { PEOPLE, TRIMS_SUPPLIERS } from './names';
 
 export async function samples({ prisma, jobs, api, admin }: Ctx) {
   const buyers = await prisma.buyer.findMany({ orderBy: { code: 'asc' } });
-  await prisma.sampleQuota.createMany({ data: buyers.map((b) => ({ month: day().slice(0, 7), line: b.name, odQuota: 12, smsQuota: 20 })) });
+  // One sub-brand for every buyer, two for the first. Its quota follows the made-up orders, so some months are full and one is over.
+  const months = [0, 1, 2].map((n) => addMonths(day().slice(0, 7), n)), base = 60_000;
+  await prisma.quotaLine.createMany({ data: [...buyers, buyers[0]].map((b, i) => ({ team: `Team ${1 + (i % 3)}`, leader: PEOPLE[i % 3], name: i < buyers.length ? `${b.name} Main` : `${b.name} Kids`, buyers: [b.name], monthQty: base + (i % 4) * 15_000, devQuota: 12 + (i % 3) * 4, smsQuota: 20, otherQuota: 25, position: i + 1 })) });
+  const lines0 = await prisma.quotaLine.findMany({ orderBy: { position: 'asc' } });
+  await prisma.quotaMonth.createMany({ data: lines0.flatMap((l, i) => months.slice(1).map((month, k) => ({ month, name: `#${l.id}`, lineId: l.id, projected: 10_000 + ((i + k) % 4) * 5_000 }))) });
+  await prisma.quotaTarget.create({ data: { month: months[0], target: lines0.reduce((n, l) => n + (l.monthQty || 0), 0) } });
   const colors = [{ color: 'Black', qty: 4 }, { color: 'Navy', qty: 4 }], fabric = [['Body', 'S/J', '2', '2']];
   for (let i = 0; i < 15; i++) {
     const depth = i % 6, post = (id: string, what: string, body: unknown) => api('POST', `/merch/samples/${id}/${what}`, body);
-    let d = await api('POST', '/merch/samples', { buyerId: buyers[i % buyers.length].id, styleNo: `DV-${6001 + i}`, styleName: pick(['Kids tee', 'Ladies top', 'Mens polo', 'Pyjama set'], i), season: 'SS27', techPackDate: day(-20), requiredDate: day(10 + i) });
+    let d = await api('POST', '/merch/samples', { buyerId: buyers[i % buyers.length].id, subBrand: `${buyers[i % buyers.length].name} Main`, styleNo: `DV-${6001 + i}`, styleName: pick(['Kids tee', 'Ladies top', 'Mens polo', 'Pyjama set'], i), season: 'SS27', techPackDate: day(-20), requiredDate: day(10 + i) });
     if (depth < 1) continue;
     await post(d.id, 'design', { date: day(-18), designer: pick(PEOPLE, i) });
     if (depth < 2) continue;

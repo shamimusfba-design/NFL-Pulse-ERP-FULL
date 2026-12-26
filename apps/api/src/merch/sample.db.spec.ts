@@ -192,9 +192,9 @@ test('the sample room writes progress, a wrong step is taken back, and the sched
   assert.equal(await db.auditLog.count({ where: { entityId: id, action: 'SAMPLE_TAKEN_BACK' } }), 5);
 
   // quota: a buyer without a sub-brand counts under its own name
-  await c.sheet.setQuota({ month: new Date().toISOString().slice(0, 7), line: buyer.name, odQuota: 1, smsQuota: 5 }, as('head')); const q = (await c.sheet.quota(as('merch'), new Date().toISOString().slice(0, 7))).rows.find((r) => r.line === buyer.name); assert.deepEqual([q.odUsed, q.smsUsed, q.odQuota], [1, 1, 1]);
+  await db.quotaLine.create({ data: { name: buyer.name, buyers: [buyer.name], devQuota: 1, smsQuota: 5 } });
   const e = await c.dev.create({ buyerId: buyer.id, styleNo: `Q${tag}`, rounds: ['Proto'] }, as('merch')); await c.dev.design(e.id, { date: today }, as('merch')); d = await c.dev.order(e.id, { kind: 'Proto', colors, requiredDate: later(5) }, as('merch'));
-  assert.equal((await db.auditLog.findFirst({ where: { entityId: d.sheets[0].id, action: 'SAMPLE_SHEET_CREATED' } })).after.quota.od.over, true, 'Sample Planning sees that the month is full');
+  assert.equal((await db.auditLog.findFirst({ where: { entityId: d.sheets[0].id, action: 'SAMPLE_SHEET_CREATED' } })).after.quota.over, true, 'Sample Planning sees that the month is full');
 });
 async function makeAndSend2(id: string) { const d = await c.dev.order(id, { kind: 'SMS', colors, fabric, requiredDate: later(10) }, as('other')); await c.sheet.approveTna(d.sheets.at(-1).id, { activities: { Sewing: { s: today, e: today } }, plannedDelivery: later(3) }, as('splan')); return c.dev.send(id, { date: today, qty: 2 }, as('splan')); }
 

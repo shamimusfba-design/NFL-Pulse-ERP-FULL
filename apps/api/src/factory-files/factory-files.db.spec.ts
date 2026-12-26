@@ -45,3 +45,11 @@ test('a newer yarn stock corrects the lots that nobody worked on', { skip: !RUN 
   await yarn.import({ asOf: '2026-09-28', counts: [], lots: [lot('A', 100), lot('B', 50)] }, req); await yarn.import({ asOf: '2026-12-20', counts: [], lots: [lot('A', 70)] }, req); assert.deepEqual(await kg(), [70]);
   await yarn.import({ asOf: '2026-12-20', counts: [], lots: [lot('A', 70)] }, req); assert.deepEqual(await kg(), [70]);
 });
+test('the quota file is taken once: a correction on the page stays until a newer file comes', { skip: !RUN }, async () => {
+  const row = (name: string, monthQty: number) => ({ team: 'Team 1', leader: 'L', name, buyers: ['Files Shop'], monthQty, dev: 0, other: 5 });
+  await give('QUOTA', [row('Files Kids', 100), row('Files Men', 300)], '2026-04-15'); await give('ORDER_SUMMARY', [{ month: '2027-01', target: 800 }, { name: 'Files Kids', month: '2027-01', confirmed: 10, projected: 20 }], '2026-12-15');
+  assert.deepEqual((await applyFiles(db, admin, TODAY, false)).failed, []); const get = (name: string) => db.quotaLine.findUnique({ where: { name } });
+  let l = await get('Files Kids'); assert.deepEqual([l.monthQty, l.devQuota, l.smsQuota, l.otherQuota], [100, 0, null, 5]); await db.quotaLine.update({ where: { id: l.id }, data: { monthQty: 150 } });
+  await applyFiles(db, admin, TODAY, false); assert.equal((await get('Files Kids')).monthQty, 150); assert.equal((await db.quotaMonth.findFirst({ where: { name: 'Files Kids' } })).projected, 20); assert.equal((await db.quotaTarget.findUnique({ where: { month: '2027-01' } })).target, 800);
+  await db.factoryFile.deleteMany({ where: { kind: 'QUOTA' } }); await give('QUOTA', [row('Files Kids', 200)], '2026-12-20'); await applyFiles(db, admin, TODAY, false); assert.equal((await get('Files Kids')).monthQty, 200); assert.equal((await get('Files Men')).active, false);
+});
