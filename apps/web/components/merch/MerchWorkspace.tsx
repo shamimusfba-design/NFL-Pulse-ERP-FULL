@@ -8,6 +8,7 @@ import { Kpis, LoadError, Pick, post, Status, statusText, Tabs, Tools, useLists 
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { nowColumn } from '../planning/NowStatus';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
 import { JobPanel, LAB_DIP, PACKING } from './JobPanel';
 import { jobText, TRIMS, useMerchFilter } from './parts';
@@ -23,12 +24,12 @@ function Workspace() {
   const [open, setOpen] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null), [person, setPerson] = useState('');
   const rows: MerchRow[] = data.jobs?.rows || [], people = data.people || { users: [], canAssign: false };
   const lists = useMemo(() => ({ all: rows, mine: rows.filter((r) => r.mine), open: rows.filter((r) => !r.merchandiser) }), [rows]);
-  const today = todayDhaka(), f = useMerchFilter(lists[tab], today), shown = f.shown;
+  const today = todayDhaka(), f = useMerchFilter(lists[tab], today, true), shown = f.shown;
   const columns: GridColumn<MerchRow>[] = [
     { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 135, value: (r) => r.merchandiser || '' }, { key: 'po', header: 'PO', width: 130, value: (r) => r.pos.join(', ') }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) },
     { key: 'shipDate', header: 'CCD', width: 90, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && !isShipped(r) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate)}</span> },
-    { key: 'stage', header: 'Stage', width: 150, value: (r) => r.stage, render: (r) => <Badge tone={r.stage === 'In production' ? 'done' : 'mid'}>{r.stage}</Badge> },
+    nowColumn<MerchRow>((r) => r.made),
     { key: 'colors', header: 'Colours', width: 90, numeric: true, value: (r) => r.colors || null, render: (r) => (r.colors ? <span className={r.sized !== r.qty ? 'mj-bad' : undefined} title={r.sized !== r.qty ? `${fmtNum(r.sized)} of ${fmtNum(r.qty)} pcs` : undefined}>{r.colors}</span> : '') }, { key: 'labDip', header: 'Lab dip', width: 115, value: lab, render: (r) => (r.labDip.includes('/') ? <Badge tone="mid">{lab(r)}</Badge> : <Status map={LAB_DIP} value={r.labDip} />) },
     { key: 'trims', header: 'Trims', width: 115, value: (r) => statusText(TRIMS, trims(r)), render: (r) => <Status map={TRIMS} value={trims(r)} /> }, { key: 'packing', header: 'Packing list', width: 115, value: (r) => statusText(PACKING, r.packingList || 'NOT_STARTED'), render: (r) => <Status map={PACKING} value={r.packingList || 'NOT_STARTED'} /> },
     { key: 'fob', header: 'FOB $', width: 80, numeric: true, decimals: 2, value: (r) => r.fob }, { key: 'orderValue', header: 'Order value $', width: 120, numeric: true, total: true, value: (r) => (r.orderValue === null ? null : Math.round(r.orderValue)), render: (r) => (r.orderValue === null ? '' : fmtNum(Math.round(r.orderValue))) },

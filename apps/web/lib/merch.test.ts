@@ -4,13 +4,14 @@ import { avgFob, buyerTiles, cutJobs, isShipped, jobTone, merchReport, MerchRow,
 import { NO_FILTER } from './quality';
 
 const T = '2026-12-24';
-const job = (x: Partial<MerchRow> = {}): MerchRow => ({ styleId: 'a', jobNo: '48001', buyer: 'ONLY', styleNo: 'S1', item: 'Tee', itemDescription: null, qty: 1000, merchandiser: 'Rina', mine: false, colors: 1, sized: 1000, pos: ['PO77'], shipped: 0, enteredOn: T, stage: 'CAD / IE work', labDip: 'ALL_APPROVED', checklist: 'READY', trims: { ordered: 'ORDERED', inHouse: 'NOT_RECEIVED', orderedLines: 1, lines: 1 }, trimsStore: null, shipDate: '2027-03-30', fob: 3, orderValue: 3000, printEmbType: null, packingList: null, ...x });
+const job = (x: Partial<MerchRow> = {}): MerchRow => ({ styleId: 'a', jobNo: '48001', buyer: 'ONLY', styleNo: 'S1', item: 'Tee', itemDescription: null, qty: 1000, orderQty: 1000, now: ['Need Cut'], made: {}, merchandiser: 'Rina', mine: false, colors: 1, sized: 1000, pos: ['PO77'], shipped: 0, enteredOn: T, stage: 'CAD / IE work', labDip: 'ALL_APPROVED', checklist: 'READY', trims: { ordered: 'ORDERED', inHouse: 'NOT_RECEIVED', orderedLines: 1, lines: 1 }, trimsStore: null, shipDate: '2027-03-30', fob: 3, orderValue: 3000, printEmbType: null, packingList: null, ...x });
 
 test('what a job needs', () => {
   const all = (r: MerchRow) => (['passed', 'near', 'dip', 'trims', 'size', 'fob', 'mr'] as const).filter((n) => needs(r, n, T));
   assert.deepEqual(all(job()), []);
   assert.deepEqual(all(job({ shipDate: '2027-02-07' })), ['near']); assert.deepEqual(all(job({ shipDate: '2027-02-08' })), []); assert.deepEqual(all(job({ shipDate: '2027-01-01', stage: 'In production' })), []);
   assert.deepEqual(all(job({ labDip: '1/2_APPROVED', trims: null, sized: 900, fob: null, merchandiser: null })), ['dip', 'trims', 'size', 'fob', 'mr']);
+  assert.deepEqual(all(job({ stage: 'In production', labDip: 'NOT_STARTED', checklist: 'NOT_STARTED', trims: null })), [], 'a job that is cut needs no lab dip and no trims order');
   assert.deepEqual(all(job({ shipDate: '2026-12-01', fob: null })), ['passed'], 'an old job is only counted as passed');
   assert.deepEqual(all(job({ shipDate: '2026-12-01', shipped: 970 })), []);
 });

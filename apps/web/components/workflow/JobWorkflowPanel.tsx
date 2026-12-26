@@ -81,7 +81,7 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {w.FILE_HANDOVER === 'READY' && can.FILE_HANDOVER && <HandoverForm {...common} />}
             {w.PRE_PRODUCTION === 'READY' && can.PRE_PRODUCTION && <PreProductionForm {...common} />}
             {(w.SIZE_SET === 'READY' || w.SIZE_SET === 'DONE') && <Section title="Size set and PP meeting"><Button variant={w.PP_MEETING === 'DONE' ? 'secondary' : 'primary'} onClick={() => setTech(true)}>Open</Button></Section>}
-            {d.stage === 'In production' && <Alert tone="info">All steps are done. The job is in production.</Alert>}
+            {d.stage === 'Shipped' ? <Alert tone="info">The job is shipped.</Alert> : d.stage === 'In production' && <Alert tone="info">The job is in production.</Alert>}
             {d.history.length > 0 && <Section title="History">{d.history.slice(0, 12).map((h, i) => <div key={i} className="wf-hist"><span>{h.action.replace(/^(MERCH_STEP_|MERCH_|PLANNING_)/, '').replace(/_/g, ' ').toLowerCase()}</span><span>{h.by || ''} · {fmtDate(h.at)}</span></div>)}</Section>}
           </>}
         </div>

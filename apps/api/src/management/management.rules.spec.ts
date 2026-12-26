@@ -20,8 +20,8 @@ test('the stage is the furthest step with an entry', () => {
   assert.equal(jobStage({ ...base, CUT: 10 }), 'CUTTING');
   assert.equal(jobStage({ ...base, CUT: 1000, INPUT: 500 }), 'SEWING');
   assert.equal(jobStage({ ...base, SEW: 10, PACK: 5 }), 'PACKING');
-  assert.equal(jobStage({ ...base, SHIP: 999 }), 'PART_SHIPPED');
-  assert.equal(jobStage({ ...base, SHIP: 1000 }), 'SHIPPED');
+  assert.equal(jobStage({ ...base, SHIP: 969 }), 'PART_SHIPPED');
+  assert.equal(jobStage({ ...base, SHIP: 970 }), 'SHIPPED');
 });
 test('days to the closing date', () => {
   assert.equal(daysTo('2026-12-30', '2026-12-23'), 7); assert.equal(daysTo('2026-12-20', '2026-12-23'), -3); assert.equal(daysTo(null, '2026-12-23'), null);

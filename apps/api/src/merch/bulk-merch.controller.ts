@@ -9,10 +9,11 @@ import { sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
 import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { ManagementController } from '../management/management.controller';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
+import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
@@ -63,16 +64,15 @@ export class BulkMerchController {
       include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-    const [store, sent] = await Promise.all([readStore(this.prisma, rows), this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SHIP' }, _sum: { qty: true } })]);
-    const shipped = new Map(sent.map((x) => [x.styleId, x._sum.qty || 0]));
+    const [store, status] = await Promise.all([readStore(this.prisma, rows), new ManagementController(this.prisma).statusByStyle()]);
     const out = rows.map((s) => {
-      const steps = stepMapOf(s.merchSteps);
+      const { now = [], made = {} } = status.get(s.id) || {}, steps = stepsBy(stepMapOf(s.merchSteps), s.merchSteps.length > 0, made);
       const ship = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
       const trims = s.trimsChecklist ? checklistInHouse(s.trimsChecklist.lines.map(store.line).map((l) => ({ orderStatus: l.orderStatus, requiredQty: num(l.requiredQty), receivedQty: l.receivedQty }))) : null;
       const fob = fobOf(s);
       return {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: shipped.get(s.id) || 0, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), steps, stage: stage(steps), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
+        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: made.SHIP || 0, orderQty: s.quantity, now, made, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), steps, stage: stageBy(steps, made, s.quantity), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus,
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
@@ -151,18 +151,18 @@ export class BulkMerchController {
       s = await loadStyle(this.prisma, styleId);
     }
     const store = await readStore(this.prisma, [s]);
-    const steps = stepMapOf(s.merchSteps);
+    const done = await this.prisma.productionEntry.groupBy({ by: ['process'], where: { styleId }, _sum: { qty: true } }), made = Object.fromEntries(done.map((x) => [x.process, x._sum.qty || 0])), steps = stepsBy(stepMapOf(s.merchSteps), s.merchSteps.length > 0, made);
     const history = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: styleId }, orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { name: true } } } });
     const cost = await this.prisma.costSheet.findUnique({ where: { entityType_entityId: { entityType: 'STYLE', entityId: styleId } } });
     const files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId }, { sampleStyle: { styleId } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
     const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order);
     // Which forms the screen shows this user. The same rules are checked again on every save.
-    const can: Record<string, boolean> = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), EDIT: own && canAct(a.roles, MERCH_EDIT_ROLES), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
+    const can: Record<string, boolean> = { ...Object.fromEntries(Object.entries(STEP_ROLES).map(([k, roles]) => [k, canAct(a.roles, roles) && (own || !OWNER_STEPS.includes(k))])), PLANNING: canAct(a.roles, PLANNING_ROLES), SKIP_PP: canAct(a.roles, ['MERCH_HEAD']), EDIT: own && canAct(a.roles, MERCH_EDIT_ROLES), PLAN_MEETING: canAct(a.roles, [...STEP_ROLES.PP_MEETING, ...STEP_ROLES.SIZE_SET, ...PLANNING_ROLES]), FILES: canAct(a.roles, ['TECHNICAL', 'SAMPLE', 'CAD', 'PLANNING', ...MERCH_ROLES]) };
     const preDepts = ((stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || []) as string[]).filter((d) => mayTick(a.roles, d));
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
-      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), stage: stage(steps),
+      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), stage: stageBy(steps, made, s.quantity),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),

@@ -13,10 +13,12 @@ export function jobKey(raw: string | null | undefined) {
 
 export type JobFigures = { orderQty: number; fabricRequired: number; fabricDelivered: number; fabricDyed: number } & Partial<Record<Process, number>>;
 export type JobStage = 'SHIPPED' | 'PART_SHIPPED' | 'PACKING' | 'FINISHING' | 'SEWING' | 'CUTTING' | 'FABRIC_READY' | 'DYEING' | 'NOT_STARTED';
+/** An order leaves a little short: from the share in Rules and limits on it is shipped, the same on every page. */
+export const shippedAll = (sent: number, qty: number) => qty > 0 && sent > 0 && sent >= (qty * LIMIT.doneShare) / 100;
 /** The furthest step the job has reached, from the entries. */
 export function jobStage(j: JobFigures): JobStage {
   const v = (p: Process) => j[p] || 0;
-  if (v('SHIP') > 0) return j.orderQty > 0 && v('SHIP') >= j.orderQty ? 'SHIPPED' : 'PART_SHIPPED';
+  if (v('SHIP') > 0) return shippedAll(v('SHIP'), j.orderQty) ? 'SHIPPED' : 'PART_SHIPPED';
   if (v('PACK') > 0) return 'PACKING';
   if (v('FINISH') > 0) return 'FINISHING';
   if (v('SEW') > 0 || v('INPUT') > 0) return 'SEWING';
@@ -62,7 +64,7 @@ export type StatusJob = Facts & { orderQty: number; made: Partial<Record<Process
  *  Steps that run at the same time stand side by side. */
 export function presentStatus(j: StatusJob): string[] {
   const v = (p: Process) => j.made[p] || 0, text = String(j.text || '').trim(), full = (n: number, share = LIMIT.doneShare / 100) => j.orderQty > 0 && n >= j.orderQty * share;
-  if (j.shipped || (j.orderQty > 0 && v('SHIP') >= j.orderQty)) return ['Shipped'];
+  if (j.shipped || shippedAll(v('SHIP'), j.orderQty)) return ['Shipped'];
   const part = v('SHIP') > 0 ? ['Part Shipped'] : [];
   if (full(v('SEW'))) return [j.audit === 'FAIL' ? 'Inspection Fail' : j.audit === 'PASS' ? 'Inspection Pass' : full(j.packed || 0) ? 'Ready for Inspection' : 'Sewing Completed', ...part];
   // Pieces that are on the line have passed the steps before it, also when somebody did not enter them there.
