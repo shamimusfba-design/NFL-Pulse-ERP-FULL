@@ -11,7 +11,7 @@ export class OvsParser implements BuyerPoParser {
     return /Style Code:/i.test(text) && /OVS BD/i.test(text) && /Main Supplier:/i.test(text);
   }
 
-  parse(source: string, sourceFileName: string, buyerCode?: string): OrderImportPreview {
+  parse(source: string, sourceFileName: string): OrderImportPreview {
     const text = source.replace(/\t/g, '  '), warnings: string[] = [];
     const cost = text.match(/Net Cost \(Local Currency\):\s*([\d.,]+)\s*([$€]|[A-Z]{3})/i);
     const styleNo = normalizeSpace(text.match(/Style Code:\s*([^\s]+)/i)?.[1] || '');
@@ -62,7 +62,7 @@ export class OvsParser implements BuyerPoParser {
     const styles = [style];
     const validation = validateImportedStyles(styles, warnings);
     return {
-      buyerCode: buyerCode || 'OVS', parserFamily: this.family, parserVersion: this.version,
+      buyerCode: 'OVS', parserFamily: this.family, parserVersion: this.version,
       sourceFileName, styles, warnings, validation,
       sourceMetadata: { ovsPoRule: 'Style Code is the style identifier. There is no traditional PO; Country/Market is the operational allocation selector.' },
     };
