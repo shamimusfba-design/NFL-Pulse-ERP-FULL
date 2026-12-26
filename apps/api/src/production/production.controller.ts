@@ -13,6 +13,8 @@ import { LIVE_USER, notLive } from '../nfl-live/live.cover';
 import { inErp } from '../nfl-live/live.rules';
 import { comesBack, recount } from '../nfl-live/live.sync';
 import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
+import { readyToHand } from './print.steps';
+import { isInHouse } from './print.rules';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, correctRoles, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
@@ -169,6 +171,7 @@ export class ProductionController {
       const tables = dto.entries.some((e) => e.table) ? await cuttingTables(tx) : [];
       const kinds = [...new Set(dto.entries.filter((e) => isOutside(e.process)).map((e) => kindOf(e.process)))];
       const held = new Map(await Promise.all(kinds.map(async (kind) => [kind, await this.held(tx, ids, kind)] as const)));
+      const printed = dto.entries.some((e) => e.process === 'PRINT_RECEIVE' && e.party?.trim() && isInHouse(e.party)) ? await readyToHand(tx, ids) : new Map<string, number>();
       const challans = new Set(kinds.length ? (await tx.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'party', 'challanNo'], where: { styleId: { in: ids }, party: { not: null }, challanNo: { not: null } }, _sum: { qty: true, rejectQty: true } })).filter((r) => r._sum.qty || r._sum.rejectQty).map((r) => `${keyOf(r.styleId, r.color)}|${r.process}|${partyKey(r.party)}|${r.challanNo!.toUpperCase()}`) : []);
       const audits = dto.entries.some((e) => e.process === 'SHIP') ? auditStates(await tx.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } })) : null;
       // Input minus output of each line, job and colour: output on a line that did not get these pieces is probably the wrong line.
@@ -233,6 +236,12 @@ export class ProductionController {
           const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
           const wrong = back ? checkReceive(at, e.process, party, e.qty + rejectQty) : null;
           if (wrong) return fail(`Job ${info.jobNo} ${color}. ${wrong}`);
+          // The own print house gives back garments that have every printed part.
+          if (e.process === 'PRINT_RECEIVE' && isInHouse(party) && printed.has(k)) {
+            const ready = Math.max(0, printed.get(k)!);
+            if (e.qty > ready) return fail(`Job ${info.jobNo} ${color}. ${ready.toLocaleString('en-US')} garments are printed in every part, entry is ${e.qty.toLocaleString('en-US')} pcs`);
+            printed.set(k, ready - e.qty);
+          }
           const h = at.get(pk) || { party, qty: 0 }; h.qty += back ? -(e.qty + rejectQty) : e.qty; at.set(pk, h); outside.set(k, at);
           const seen = `${k}|${e.process}|${pk}|${e.challanNo!.trim().toUpperCase()}`;
           if (challans.has(seen)) warnings.push(`${many ? `Row ${i + 1}: ` : ''}Challan ${e.challanNo!.trim()} of ${party} is already entered for job ${info.jobNo} ${color}`);
