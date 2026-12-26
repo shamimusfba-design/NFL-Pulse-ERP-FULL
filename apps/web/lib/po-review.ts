@@ -1,5 +1,5 @@
 /** An order that was read from the buyer's file, put in order for the review: one summary, one list per subject, nothing twice. */
-import { cellTotal, formTotal, formValue, StyleForm, styleUsed } from './order-entry';
+import { cellTotal, formTotal, formValue, rowTotal, setPerPo, StyleForm, styleUsed } from './order-entry';
 import { Delivery, PoSheet, StyleSheet } from './po-sheet';
 
 export type SheetPo = { key: string; poNumber: string; qty: number; sheet?: PoSheet; deliveries?: Delivery[] };
@@ -12,9 +12,13 @@ export const sheetStyles = (styles: StyleForm[]): SheetStyle[] => styles.filter(
   pos: s.pos.map((p, k) => ({ key: p.key, poNumber: p.poNumber || `PO ${k + 1}`, qty: N(p.qty), sheet: p.more?.metadata?.sheet, deliveries: p.more?.deliveries && p.more.fileQty === N(p.qty) ? p.more.deliveries : undefined })),
 }));
 
-export function summary(styles: StyleForm[]) {
-  const used = styles.filter(styleUsed), pos = used.flatMap((s) => s.pos), days = pos.map((p) => p.ccd).filter(Boolean).sort();
-  return { styles: used.length, pos: pos.length, colours: used.reduce((n, s) => n + s.cells.rows.filter((r) => r.color).length, 0), qty: formTotal(used), value: formValue(used), first: days[0] || '', last: days[days.length - 1] || '' };
+export function jobHead(styles: StyleForm[]) {
+  const pos = styles.flatMap((s) => s.pos), days = pos.map((p) => p.ccd).filter(Boolean).sort();
+  return { pos: pos.length, qty: formTotal(styles), value: formValue(styles), first: days[0] || '', last: days[days.length - 1] || '' };
+}
+/** The pcs of every colour, over all sizes and POs of the style. */
+export function colourTotals(styles: StyleForm[]): { styleNo: string; color: string; code: string; qty: number }[] {
+  return styles.flatMap((s) => (s.perPo ? setPerPo(s, false).cells : s.cells).rows.map((r) => ({ styleNo: s.styleNo, color: r.color, code: r.code, qty: rowTotal(r) })).filter((r) => r.qty));
 }
 
 const names = (l: string[], all: number, word: string) => (l.length === all && all > 1 ? `All ${word}` : l.length > 4 ? `${l.length} ${word}` : l.join(', '));

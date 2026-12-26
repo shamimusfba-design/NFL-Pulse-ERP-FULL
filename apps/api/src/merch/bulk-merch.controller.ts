@@ -167,7 +167,7 @@ export class BulkMerchController {
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
-      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), stage: stageBy(steps, made, s.quantity),
+      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), jobStyles: await this.prisma.style.count({ where: { orderId: s.orderId } }), stage: stageBy(steps, made, s.quantity),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),
