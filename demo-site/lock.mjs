@@ -1,4 +1,5 @@
-// The password lock of the factory's own data: AES-256-GCM, the key comes from the password by PBKDF2. sw.ts opens it in the browser.
+// The password lock of the factory's own data: AES-256-GCM, the key comes from FACTORY_PASSWORD by PBKDF2. Each login has a door of its own:
+// the same key, locked with the login's password. sw.ts opens it in the browser.
 import { webcrypto } from 'node:crypto';
 
 const ROUNDS = 600_000, b64 = (x) => Buffer.from(x).toString('base64');
@@ -21,5 +22,17 @@ export async function unlock(password, bytes, { salt, rounds }) {
 export async function lock(password, data, old) {
   if (plain(password).length < 16) throw new Error('FACTORY_PASSWORD needs at least 16 letters and digits, best four or more words picked by chance: anybody can download the locked file and try');
   const salt = old ? Buffer.from(old.salt, 'base64') : webcrypto.getRandomValues(new Uint8Array(16)), rounds = old?.rounds || ROUNDS, key = await keyOf(password, salt, rounds);
-  return { bytes: await seal(key, data), lock: { salt: b64(salt), rounds, check: b64(await seal(key, new TextEncoder().encode('open'))) } };
+  return { bytes: await seal(key, data), lock: { salt: b64(salt), rounds, check: b64(await seal(key, new TextEncoder().encode('open'))), ...(old?.doors && { doors: old.doors }) } };
+}
+
+/** `logins`: { address: password }. The addresses go into the public file, the passwords do not; a short one is quickly guessed by whoever tries. */
+export async function doors(password, logins, { salt, rounds, check }) {
+  const own = Buffer.from(salt, 'base64');
+  await unlock(password, Buffer.from(check, 'base64'), { salt, rounds });
+  const raw = await webcrypto.subtle.importKey('raw', new TextEncoder().encode(plain(password)), 'PBKDF2', false, ['deriveBits']);
+  const key = new Uint8Array(await webcrypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: own, iterations: rounds }, raw, 256));
+  return Object.fromEntries(await Promise.all(Object.entries(logins).map(async ([email, word]) => {
+    if (!plain(word)) throw new Error(`${email} has no password`);
+    return [email, b64(await seal(await keyOf(word, Buffer.concat([own, Buffer.from(email)]), rounds), key))];
+  })));
 }

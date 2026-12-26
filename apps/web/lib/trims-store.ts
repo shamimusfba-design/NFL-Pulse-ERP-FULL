@@ -305,6 +305,8 @@ function withQty(it: TrimsItem, receivedQty: number, deliveredQty = it.delivered
 
 export interface ReceiveEntry {
   receiveQty: number;
+  /** The item's own challan. Left out, the challan of the slip counts. */
+  challan?: string;
   qualityStatus: QualityStatus;
   failRemarks?: string;
   /** The place a person chose. Left out, the item stays where it was. */
@@ -332,7 +334,7 @@ export function applyReceive(
     // A note from the workbook is no reason: a new fail carries only what the person wrote.
     const remarks = e.qualityStatus === 'FAIL' ? e.failRemarks?.trim() || (it.qualityStatus === 'FAIL' ? it.failRemarks : undefined) : it.qualityStatus === 'FAIL' ? undefined : it.failRemarks;
     if (added === 0 && !moved && e.qualityStatus === it.qualityStatus && remarks === it.failRemarks) return it;
-    if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: slip.challan, party: it.supplierName }));
+    if (added > 0) movements.push(movement('RECEIVE', job, it, added, { day: slip.day, ref: e.challan?.trim() || slip.challan, party: it.supplierName }));
     if (e.qualityStatus === 'FAIL') failed.push(it.itemName);
     return {
       ...withQty(it, it.receivedQty + added),

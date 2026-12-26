@@ -1,4 +1,5 @@
 'use client';
+import { focusFirst } from '../shell/keyboard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
 import { Badge, FilterSelect, type GridColumn } from '../ui';
@@ -162,7 +163,7 @@ export function SidePanel({ title, subtitle, onClose, footer, children, wide = f
   closeRef.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    panelRef.current?.focus();
+    if (!panelRef.current?.contains(before)) { panelRef.current?.focus(); focusFirst(panelRef.current?.querySelector('.ts-panel-body')); }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('keydown', esc); before?.focus?.(); };

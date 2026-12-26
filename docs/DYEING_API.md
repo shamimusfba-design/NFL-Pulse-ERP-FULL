@@ -38,6 +38,8 @@ Slices: `ent` (daily entries per line), `hold`, `plan`, `edit`, `wos`, `woSeq`, 
 - **Delivery gate:** delivery to the finished fabric store needs testing lab Pass **and** final inspection Pass of that batch, or a written conditional release of it. Records in `tests`, `fqc` and `cond` are keyed `job|colour|batch` (`job|colour` for fabric without a batch no.) and carry `b` and the day `d`. An older record without `b` is for the whole colour, up to its day.
 - Entries may carry `body`, `lrib`, `sj`; they must add up to `q`. `offer` and `dlv` carry the batch in `b` (`-` is the fabric without a batch no.).
 - Batch kg ≤ machine capacity × safe load % (default 85). Issued batch cards cannot be changed or removed; they can be cancelled with a reason until they are dyed.
+- A batch may carry `mw` (matching with), `rm` (remarks) and `cc` (CC date). A bulk shade check (`rft`) carries `b`, `res`, `rs`, `a` (topping / addition), `nl` (new lab / recipe) and, copied from the batch, `buyer`, `job`, `c`, `f`, `kg`, `m`.
+- `data` keeps the challans of the parts in `chb`, `chl`, `chs` beside `ch`.
 - Work orders: Dyeing Planner creates; Planning & Control (or Dyeing Planner) approves; approved work orders cannot be changed or cancelled. In-house = NFL; subcontract needs a factory.
 - Tests / final inspection: not-Pass results need findings. Bulk RFT checks can only be added.
 

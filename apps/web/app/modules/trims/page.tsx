@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Tv, X } from 'lucide-react';
+import { ArrowDownUp, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Tv, X } from 'lucide-react';
 import { usePageName } from '../../../components/PagePath';
 import Shell from '../../../components/Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../../../components/ui';
 import Dashboard, { type JobPreset } from '../../../components/trims/Dashboard';
 import HistoryView from '../../../components/trims/HistoryView';
 import ImportPanel from '../../../components/trims/ImportPanel';
-import IssueView from '../../../components/trims/IssueView';
+import GoodsView from '../../../components/trims/GoodsView';
 import ItemPanel from '../../../components/trims/ItemPanel';
 import JobEditor from '../../../components/trims/JobEditor';
 import BinCards, { type GoodsRef } from '../../../components/trims/BinCard';
@@ -16,7 +16,6 @@ import JobStockPrint from '../../../components/trims/JobStockPrint';
 import JobPanel from '../../../components/trims/JobPanel';
 import JobsView from '../../../components/trims/JobsView';
 import LocationView from '../../../components/trims/LocationView';
-import ReceiveView from '../../../components/trims/ReceiveView';
 import ReuseView from '../../../components/trims/ReuseView';
 import StockView from '../../../components/trims/StockView';
 import TrimsTvBoard from '../../../components/trims/TrimsTvBoard';
@@ -30,9 +29,8 @@ import '../../../components/trims/trims.css';
 const TABS = [
   { key: 'DASHBOARD', label: 'Dashboard', Icon: LayoutDashboard },
   { key: 'JOBS', label: 'Jobs', Icon: ClipboardList },
-  { key: 'RECEIVE', label: 'Receive', Icon: ArrowDownToLine },
+  { key: 'RECEIVE', label: 'Receive & Issue', Icon: ArrowDownUp },
   { key: 'STOCK', label: 'Stock', Icon: Boxes },
-  { key: 'ISSUE', label: 'Issue', Icon: ArrowUpFromLine },
   { key: 'LOCATION', label: 'Locations', Icon: MapPin },
   { key: 'REUSE', label: 'Reuse', Icon: Recycle },
   { key: 'HISTORY', label: 'History', Icon: History },
@@ -40,7 +38,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['key'];
 /** Tab names used by links from the previous release. */
-const OLD_TABS: Record<string, Tab> = { CHECKLIST: 'JOBS', DELIVERY: 'ISSUE' };
+const OLD_TABS: Record<string, Tab> = { CHECKLIST: 'JOBS', DELIVERY: 'RECEIVE', ISSUE: 'RECEIVE' };
 
 type Panel = { kind: 'job'; jobId: string } | { kind: 'item'; jobId: string; itemId: string } | { kind: 'edit'; jobId: string | null } | { kind: 'import' } | null;
 
@@ -61,8 +59,7 @@ function TrimsStoreScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(NO_FILTER);
   const [preset, setPreset] = useState<JobPreset>('ALL');
-  const [receiveJob, setReceiveJob] = useState<string | null>(null);
-  const [issueJob, setIssueJob] = useState<string | null>(null);
+  const [goodsJob, setGoodsJob] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [printing, setPrinting] = useState<{ goods: GoodsRef[] } | { stockOf: string } | null>(null);
   const [today, setToday] = useState(() => localDay());
@@ -108,8 +105,7 @@ function TrimsStoreScreen() {
   const openFound = () => {
     const found = findJob(data.jobs, search) ?? (jobs.length === 1 ? jobs[0] : null);
     if (!found) return;
-    if (tab === 'RECEIVE') setReceiveJob(found.id);
-    else if (tab === 'ISSUE') setIssueJob(found.id);
+    if (tab === 'RECEIVE') setGoodsJob(found.id);
     else if (tab !== 'LOCATION') openJob(found.id);
   };
   const showJobs = (p: JobPreset) => { setPreset(p); go('JOBS'); };
@@ -125,13 +121,13 @@ function TrimsStoreScreen() {
   return (
     <div className="ts" data-nos>
       <nav className="ts-tabs" aria-label="Trims Store">
-        {TABS.filter((t) => canWrite || (t.key !== 'RECEIVE' && t.key !== 'ISSUE')).map(({ key, label, Icon }) => (
+        {TABS.filter((t) => canWrite || t.key !== 'RECEIVE').map(({ key, label, Icon }) => (
           <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}</button>
         ))}
       </nav>
       {state === 'OFFLINE' && tab !== 'TV' && <Alert tone="danger">Server not connected. Data of {staleSince?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Nothing can be saved now.</Alert>}
       {state === 'BROWSER_FULL' && <Alert tone="danger" action={<Button size="sm" onClick={backup}>Download data</Button>}>Not saved. This browser cannot store the data.</Alert>}
-      {tab !== 'TV' && !(tab === 'RECEIVE' && receiveJob) && !(tab === 'ISSUE' && issueJob) && (
+      {tab !== 'TV' && !(tab === 'RECEIVE' && goodsJob) && (
         <div className="ts-bar">
           <label className="ts-search"><Search size={16} aria-hidden /><input type="text" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') openFound(); }} placeholder="Job, buyer, style, item, supplier" aria-label="Search the store" />{search && <button type="button" className="ts-link" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</label>
           <FilterBar jobs={data.jobs} filter={filter} setFilter={setFilter} />
@@ -144,16 +140,15 @@ function TrimsStoreScreen() {
 
       {tab === 'DASHBOARD' && <Dashboard {...view} showJobs={showJobs} showTab={go} setBuyer={(buyer) => setFilter({ ...filter, buyer })} setMerchandiser={(merchandiser) => setFilter({ ...filter, merchandiser })} />}
       {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
-      {tab === 'RECEIVE' && canWrite && <ReceiveView {...view} jobId={receiveJob} setJobId={setReceiveJob} />}
+      {tab === 'RECEIVE' && canWrite && <GoodsView {...view} jobId={goodsJob} setJobId={setGoodsJob} />}
       {tab === 'STOCK' && <StockView {...view} openItem={openItem} />}
-      {tab === 'ISSUE' && canWrite && <IssueView {...view} jobId={issueJob} setJobId={setIssueJob} />}
       {tab === 'LOCATION' && <LocationView {...view} filtered={narrowed} openItem={openItem} />}
       {tab === 'REUSE' && <ReuseView {...view} />}
       {tab === 'HISTORY' && <HistoryView {...view} />}
       {tab === 'TV' && <TrimsTvBoard allJobs={data.jobs} jobs={filtered} filter={filter} setFilter={setFilter} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
 
       {panel?.kind === 'job' && job && (
-        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={() => printBin(job.items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onReceive={() => { setReceiveJob(job.id); go('RECEIVE'); }} onIssue={() => { setIssueJob(job.id); go('ISSUE'); }} onItem={(it) => openItem(job.id, it.id)} />
+        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={() => printBin(job.items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onGoods={() => { setGoodsJob(job.id); go('RECEIVE'); }} onItem={(it) => openItem(job.id, it.id)} />
       )}
       {panel?.kind === 'item' && job && item && <ItemPanel key={item.id} onPrint={() => printBin([{ jobId: job.id, itemId: item.id }])} job={job} item={item} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onJob={() => openJob(job.id)} />}
       {panel?.kind === 'edit' && <JobEditor key={panel.jobId ?? 'new'} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onSaved={openJob} />}

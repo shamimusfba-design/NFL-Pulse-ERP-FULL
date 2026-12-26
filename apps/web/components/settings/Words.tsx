@@ -40,6 +40,6 @@ export default function WordCards({ can, onSaved }: { can: boolean; onSaved: () 
         {!list.length && <p className="st-more">Not in the list.{can && typed && typed.length <= 60 ? <Button size="sm" onClick={() => { setGroup(''); setOwn({ ...own, [typed]: typed }); }}>Add &quot;{typed}&quot;</Button> : null}</p>}
       </section>
     </div>
-    {changed && <div className="st-save" role="status">{error ? <Alert tone="danger">{error}</Alert> : <span>{count} changed</span>}<span style={{ flex: 1 }} /><Button onClick={() => { setFormats(was.formats); setOwn(was.labels); setError(''); }}>Undo</Button><Button variant="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></div>}
+    {changed && <div className="st-save" role="status">{error ? <Alert tone="danger">{error}</Alert> : <span>{count} changed</span>}<span style={{ flex: 1 }} /><Button onClick={() => { setFormats(was.formats); setOwn(was.labels); setError(''); }}>Undo</Button><Button data-enter="save" variant="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button></div>}
   </>;
 }
