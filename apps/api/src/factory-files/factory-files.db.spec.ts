@@ -36,6 +36,12 @@ test('a newer report brings the job up to date, and what was entered by hand cou
   await cutting('2026-12-24', 1000, 100); await applyFiles(db, admin, TODAY, false);
   const { _sum } = await db.productionEntry.aggregate({ where: { process: 'CUT' }, _sum: { qty: true } }); assert.equal(_sum.qty, 1000);
 });
+test('print and embroidery that Planning entered by part stay when the reports come again', { skip: !RUN }, async () => {
+  const s = await db.style.findFirst({ where: { order: { jobNo: { contains: '59001' } } } }), garment = { item: 'T-shirt', rows: [{ kind: 'PRINT', part: 'Chest', type: 'Rub', clr: 2, colors: [], note: '' }] };
+  await db.style.update({ where: { id: s.id }, data: { printEmbType: 'Print', printEmbDesc: 'Chest 2 clr Rub print', sourceMetadata: { ...s.sourceMetadata, garment } } });
+  await applyFiles(db, admin, TODAY, false);
+  const after = await db.style.findUnique({ where: { id: s.id } }); assert.equal(after.printEmbType, 'Print'); assert.equal(after.printEmbDesc, 'Chest 2 clr Rub print'); assert.deepEqual(after.sourceMetadata.garment, garment);
+});
 test('the backup puts the cleared data back', { skip: !RUN }, async () => {
   const kept = JSON.parse(JSON.stringify(await backup(db))), had = await cutRows(); await db.productionEntry.deleteMany(); await restore(db, admin, kept); assert.deepEqual(await cutRows(), had);
   await assert.rejects(restore(db, admin, { tables: { User: [] } }), /not a backup/);

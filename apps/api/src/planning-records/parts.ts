@@ -1,0 +1,65 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import type { Prisma } from '@prisma/client';
+import { Actor, audit, toJson } from '../merch/merch.common';
+import type { PrismaService } from '../prisma.service';
+import { describe, garmentOf, itemOf, ITEMS, PARTS, PartRow, partsOf, readParts, TYPES, typeOf } from './parts.rules';
+
+class PartDto {
+  @IsIn(['PRINT', 'EMB']) kind!: 'PRINT' | 'EMB';
+  @IsString() @MaxLength(60) part!: string;
+  @IsString() @MaxLength(60) type!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) clr?: number;
+  @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) colors!: string[];
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+export class PartsDto {
+  @IsString() @MaxLength(60) item!: string;
+  @IsString() @MaxLength(300) desc!: string;
+  @IsArray() @ArrayMaxSize(80) @ValidateNested({ each: true }) @Type(() => PartDto) rows!: PartDto[];
+}
+
+type Db = Pick<Prisma.TransactionClient, 'referenceValue'>;
+/** The words of the drop-downs. A list in Masters (GARMENT_PART, PRINT_TYPE, EMB_TYPE) adds to them. */
+async function wordsOf(db: Db) {
+  const own = await db.referenceValue.findMany({ where: { category: { in: ['GARMENT_PART', 'PRINT_TYPE', 'EMB_TYPE'] }, active: true }, select: { category: true, value: true }, orderBy: { value: 'asc' } });
+  const more = (c: string, l: string[]) => [...new Set([...l, ...own.filter((r) => r.category === c).map((r) => r.value)])];
+  return { items: ITEMS, parts: more('GARMENT_PART', PARTS), types: { PRINT: more('PRINT_TYPE', TYPES.PRINT), EMB: more('EMB_TYPE', TYPES.EMB) } };
+}
+
+/** Item, description, and the print and embroidery by part of every job. Before Planning has saved them, what the reports say is proposed. */
+export async function loadParts(db: PrismaService, styleId?: string) {
+  const [words, styles] = await Promise.all([wordsOf(db), db.style.findMany({ where: styleId ? { id: styleId } : {}, select: { id: true, itemDescription: true, planningItemDesc: true, printEmbType: true, printEmbDesc: true, sourceMetadata: true, breakdowns: { select: { color: true }, distinct: ['color'], orderBy: { color: 'asc' } } } })]);
+  return {
+    words, jobs: styles.map((s) => {
+      const meta = (s.sourceMetadata || {}) as any, saved = garmentOf(meta), colors = s.breakdowns.map((b) => b.color), desc = s.planningItemDesc || s.itemDescription || '', from = meta.factoryFiles || {};
+      return {
+        id: s.id, item: saved?.item || itemOf(meta.item, desc), desc, type: s.printEmbType, colors, saved: !!saved, by: saved?.by || null, at: saved?.at || null,
+        /** what Planning typed in its report */ text: saved ? '' : s.printEmbDesc || '',
+        rows: saved ? saved.rows : s.printEmbType === 'None' ? [] : readParts(s.printEmbDesc || '', { PRINT: partsOf(from.printPos), EMB: partsOf(from.embPos) }, colors),
+      };
+    }),
+  };
+}
+
+export async function saveParts(tx: Prisma.TransactionClient, a: Actor, styleId: string, dto: PartsDto) {
+  await tx.$queryRaw`SELECT id FROM "Style" WHERE id = ${styleId} FOR UPDATE`;
+  const s = await tx.style.findUnique({ where: { id: styleId }, include: { breakdowns: { select: { color: true } } } }); if (!s) throw new NotFoundException('Job not found');
+  const words = await wordsOf(tx), colours = new Set(s.breakdowns.map((b) => b.color)), meta = (s.sourceMetadata || {}) as any, before = garmentOf(meta);
+  if (!words.items.includes(dto.item)) throw new BadRequestException('Choose the item');
+  const old = (r: PartDto, k: 'part' | 'type') => before?.rows.some((x) => x.kind === r.kind && x[k] === r[k]); // a word that was switched off since stays valid on its job
+  const rows: PartRow[] = [];
+  for (const [i, r] of dto.rows.entries()) {
+    if (!words.parts.includes(r.part) && !old(r, 'part')) throw new BadRequestException(`Row ${i + 1}: choose the part`);
+    if (!words.types[r.kind].includes(r.type) && !old(r, 'type')) throw new BadRequestException(`Row ${i + 1}: choose the type`);
+    const strange = r.colors.find((c) => !colours.has(c)); if (strange) throw new BadRequestException(`Row ${i + 1}: the job has no colour ${strange}`);
+    const row: PartRow = { kind: r.kind, part: r.part, type: r.type, clr: r.clr || null, colors: new Set(r.colors).size === colours.size ? [] : [...new Set(r.colors)], note: (r.note || '').trim() };
+    if (!rows.some((x) => JSON.stringify(x) === JSON.stringify(row))) rows.push(row);
+  }
+  const garment = { item: dto.item, rows, by: a.name, at: new Date().toISOString() }, type = typeOf(rows), on = meta.planning?.applicableProcesses;
+  const planning = on ? { planning: { ...meta.planning, applicableProcesses: { ...on, printing: type.includes('Print'), embroidery: type.includes('Emb') } } } : {};
+  const after = await tx.style.update({ where: { id: styleId }, data: { planningItemDesc: dto.desc.trim() || s.planningItemDesc, printEmbType: type, printEmbDesc: describe(rows) || null, sourceMetadata: toJson({ ...meta, ...planning, garment }) } });
+  await audit(tx, a, 'GARMENT_PARTS_SAVED', 'STYLE', styleId, { item: before?.item, desc: s.planningItemDesc, printEmbType: s.printEmbType, printEmb: s.printEmbDesc }, { item: dto.item, desc: after.planningItemDesc, printEmbType: type, printEmb: after.printEmbDesc });
+  return { printEmbType: type, printEmbDesc: after.printEmbDesc };
+}
