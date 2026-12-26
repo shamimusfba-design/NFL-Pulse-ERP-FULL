@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRow, balances, checkEntry, checkReceive, holders, checkReversal, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
+import { addRow, balances, checkEntry, checkReceive, holders, checkReversal, correctRoles, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
 
 const none = { print: false, emb: false };
 const ledger = (...rows: Array<[Process, number, number?]>) => rows.reduce((t, [process, qty, rejectQty]) => addRow(t, { process, qty, rejectQty }), emptyTotals());
@@ -63,4 +63,9 @@ test('a supplier returns only what it holds; the spelling of its name does not m
   assert.equal(checkReceive(h, 'PRINT_RECEIVE', 'sky print', 150), null);
   assert.match(checkReceive(h, 'PRINT_RECEIVE', 'Star', 120)!, /Star has 100 pcs, entry is 120 pcs \(at Sky Print 150\)/);
   assert.match(checkReceive(h, 'PRINT_RECEIVE', 'New House', 1)!, /New House has 0 pcs/);
+});
+
+test('an entry is corrected by the section that made it; an import belongs to the first section', () => {
+  assert.deepEqual(correctRoles('PRINT_SEND', ['PRINTING']), ['PRINTING']); assert.deepEqual(correctRoles('PRINT_SEND', ['CUTTING']), ['CUTTING']);
+  assert.deepEqual(correctRoles('EMB_SEND', ['ADMIN']), ['CUTTING']); assert.deepEqual(correctRoles('CUT', ['PLANNING']), ['CUTTING']);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanMeasure, cleanPoints, outOf, readSizeSet, saveSizeSet, sizeSetOpen } from './technical.rules';
+import { cleanMeasure, cleanPoints, mayTick, outOf, readSizeSet, saveSizeSet, sizeSetOpen } from './technical.rules';
 
 const ok = { result: 'OK' }, all = { 'Test cutting': ok, 'Test sewing': ok, Finishing: ok, 'Measurement check': ok };
 test('a check saved as true or false in the old way is still read', () => {
@@ -20,4 +20,12 @@ test('measurements against the sheet', () => {
 test('points of the meeting', () => {
   const day = (v: string) => /^\d{4}-\d\d-\d\d$/.test(v); assert.match(cleanPoints([{ text: 'Marker', owner: 'Nobody' }], day).error!, /Who does it/); assert.match(cleanPoints([{ text: 'x', owner: 'IE', due: '5' }], day).error!, /date/);
   assert.deepEqual(cleanPoints([{ text: ' ' }, { text: 'New marker', owner: 'CAD', due: '2026-12-30' }], day).points, [{ text: 'New marker', owner: 'CAD', due: '2026-12-30' }]);
+});
+test('a further lot goes direct to bulk: only the report is corrected', () => {
+  const x = readSizeSet({}, 'Print', true); assert.deepEqual([x.route, Object.keys(x.checks)], ['BULK', ['Report correction']]); assert.match(sizeSetOpen(x)!, /Report correction/);
+  assert.equal(sizeSetOpen(saveSizeSet(x, { checks: { 'Report correction': ok } }, '2026-12-26').next), null, 'no size set report is asked for');
+  assert.equal(readSizeSet({ checks: { 'Test cutting': ok } }, null, true).route, 'FULL', 'a size set that has begun stays one'); assert.equal(readSizeSet({ route: 'FULL' }, null, true).route, 'FULL');
+});
+test('CAD alone ticks that CAD has the file; Planning ticks for the others', () => {
+  assert.deepEqual([mayTick(['CAD'], 'CAD'), mayTick(['PLANNING'], 'CAD'), mayTick(['PLANNING'], 'Cutting'), mayTick(['PRINTING'], 'Cutting'), mayTick(['ADMIN'], 'CAD')], [true, false, true, false, true]);
 });

@@ -1,5 +1,5 @@
 /** The one format of every report. A report is a list of rows with plain sums and a list of columns; a percentage is always worked out from the sums of what is shown, so a total never averages averages. */
-import { fmtDate, fmtNum } from './format';
+import { fmtDate, fmtNum, fmtDay } from './format';
 
 export type Period = 'day' | 'week' | 'month' | 'year';
 export const PERIOD_NAME: Record<Period, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
@@ -25,7 +25,7 @@ export const daysOf = (s: Span) => Array.from({ length: Math.round((Date.parse(s
 /** The points of a trend: the days of a week or a month, the months of a year. */
 export function slotsOf(s: Span) {
   const long = daysOf(s).length > 62, of = (d: string) => (long ? d.slice(0, 7) : d);
-  const name = (k: string) => (long ? `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}` : fmtDate(k).slice(0, 5));
+  const name = (k: string) => (long ? `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}` : fmtDay(k));
   return { long, word: long ? 'month' : 'day', of, name, keys: [...new Set(daysOf(s).map(of))], /** the column of a table with one row for each point */ col: long ? text('slot', 'Month', 90) : date(), first: (d: string): Record<string, string> => (long ? { date: of(d), slot: name(of(d)) } : { date: d }) };
 }
 /** Sunday is the weekly holiday of the factory. */

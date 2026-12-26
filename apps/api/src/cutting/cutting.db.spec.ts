@@ -78,7 +78,7 @@ test('from cutting to the line: table, fabric, sizes, outside work and input in 
   try {
     await refused(send({ process: 'CUT', qty: 5, table: 'T99' }), /T99/);
     await send({ process: 'CUT', qty: 300, sizes: { M: 200, L: 100 }, table: 't2', fabricKg: 61.5 });
-    await send({ process: 'PRINT_SEND', qty: 250, party: 'Printer X', challanNo: '1', date: '2026-12-01' }); await send({ process: 'PRINT_RECEIVE', qty: 145, rejectQty: 5, party: 'printer x', challanNo: '9' });
+    await send({ process: 'PRINT_SEND', qty: 250, party: 'Printer X', challanNo: '1', date: '2026-12-01' }); await send({ process: 'PRINT_RECEIVE', qty: 145, rejectQty: 5, party: 'printer x', challanNo: '9' }, as('PRINTING'));
     let j = await row(); assert.deepEqual([j.cut, j.balance, j.atPrint, j.ready, j.outSince], [300, 0, 100, 145, '2026-12-01']);
     if (sewing) {
       await send({ process: 'INPUT', qty: 100, sizes: { M: 100 }, lineId: sewing.id });

@@ -61,7 +61,7 @@ export class PlanningBoardController {
       // The day sewing will finish at the present speed also moves the shipment.
       const slip = Math.max(cp.ccdSlipDays, !cp.shipped && j.ccd && j.forecast && j.forecast > j.ccd ? Math.round((Date.parse(j.forecast) - Date.parse(j.ccd)) / 864e5) : 0);
       return {
-        id: j.id, orderId: s.orderId, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, orderQty: j.orderQty, stage: j.stage, shipped: cp.shipped,
+        id: j.id, orderId: s.orderId, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, item: j.item, merchandiser: j.merchandiser, ccd: j.ccd, factory: j.factory, orderQty: j.orderQty, stage: j.stage, now: cp.shipped ? ['Shipped'] : j.now, shipped: cp.shipped,
         ta: p.taStatus === 'APPROVED' ? 'APPROVED' : p.taStatus ? 'DRAFT' : 'NONE', version: Number(p.taVersion || 1), slip: cp.shipped ? 0 : slip, exFactory: dateOnly(p.exFactoryDate),
         floor: at?.floor || j.floor, lineId: at?.key || null, lineName: at?.line || j.line, planState: j.line ? g.status || 'DRAFT' : null, start: j.start, finish: j.finish, forecast: j.forecast, sewingStatus: j.sewingStatus,
         fabricRequired: j.fabricRequired, fabricDelivered: j.fabricDelivered, fabricPct: j.fabricPct, trims: f.trims, cut: j.CUT, input: j.INPUT, sewn: j.SEW, packed: j.PACK, ship: j.SHIP, made: Object.fromEntries(PROCESSES.map((p) => [p, j[p]])), needs: needsOf(s),

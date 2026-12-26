@@ -1,6 +1,8 @@
 'use client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { fmtDate } from '../../lib/format';
+import { label as own } from '../../lib/labels';
 import { Alert, Badge, Button, FilterSelect, useUnsaved } from '../ui';
 import '../production/production.css';
 import './fabric.css';
@@ -12,24 +14,24 @@ export const day = (v: unknown) => (v ? String(v).slice(0, 10) : '');
 export type Tone = 'blue' | 'green' | 'amber' | 'red';
 export const TONE: Record<Tone, 'info' | 'done' | 'mid' | 'balance'> = { blue: 'info', green: 'done', amber: 'mid', red: 'balance' };
 export type StatusMap = Record<string, [label: string, tone: Tone | null]>;
-export const statusText = (map: StatusMap, v: string | null | undefined) => (v ? map[v]?.[0] ?? v : '');
+export const statusText = (map: StatusMap, v: string | null | undefined) => (v ? own(map[v]?.[0] ?? v) : '');
 export function Status({ map, value }: { map: StatusMap; value: string | null | undefined }) {
   if (!value) return null;
   const [label, tone] = map[value] || [value, null];
-  return <Badge tone={tone ? TONE[tone] : 'quiet'}>{label}</Badge>;
+  return <Badge tone={tone ? TONE[tone] : 'quiet'}>{own(label)}</Badge>;
 }
 
 export type Kpi = { label: string; value: number | string; unit?: string; tone: Tone };
 export function Kpis({ items }: { items: Kpi[] }) {
-  return <div className="fl-kpis">{items.map((k) => <div key={k.label} className={`fl-kpi fl-${k.tone}`}><span>{k.label}</span><strong data-fx-count>{typeof k.value === 'number' ? kg(k.value) : k.value}</strong>{k.unit && <small>{k.unit}</small>}</div>)}</div>;
+  return <div className="fl-kpis">{items.map((k) => <div key={k.label} className={`fl-kpi fl-${k.tone}`}><span>{own(k.label)}</span><strong data-fx-count>{typeof k.value === 'number' ? kg(k.value) : k.value}</strong>{k.unit && <small>{k.unit}</small>}</div>)}</div>;
 }
 export function Tabs<T extends string>({ items, value, onChange }: { items: [T, string, number?][]; value: T; onChange: (v: T) => void }) {
-  return <div className="fl-seg fb-tabs">{items.map(([id, label, count]) => <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}>{label}{count ? <em>{count}</em> : null}</button>)}</div>;
+  return <div className="fl-seg fb-tabs">{items.map(([id, label, count]) => <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}>{own(label)}{count ? <em>{count}</em> : null}</button>)}</div>;
 }
 export function Tools({ children }: { children: React.ReactNode }) { return <div className="nos-cmdbar fl-bar" style={{ margin: 0, padding: 0 }}>{children}</div>; }
-export function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) { return <label className={`fl-f${wide ? ' fl-wide' : ''}`}>{label}{children}</label>; }
+export function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) { return <label className={`fl-f${wide ? ' fl-wide' : ''}`}>{own(label)}{children}</label>; }
 type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'> & { onText: (v: string) => void };
-export function Text({ onText, className = '', ...p }: InputProps) { return <input {...p} className={`fl-input ${p.type === 'number' ? 'fl-num ' : ''}${className}`} onWheel={(e) => p.type === 'number' && e.currentTarget.blur()} onChange={(e) => onText(e.target.value)} />; }
+export function Text({ onText, className = '', ...p }: InputProps) { return <input {...p} data-date={p.type === 'date' && p.value ? fmtDate(String(p.value)) : undefined} className={`fl-input ${p.type === 'number' ? 'fl-num ' : ''}${className}`} onWheel={(e) => p.type === 'number' && e.currentTarget.blur()} onChange={(e) => onText(e.target.value)} />; }
 export function Num(p: InputProps) { return <Text type="number" min={0} step="any" inputMode="decimal" {...p} />; }
 export function Pick({ value, onText, options, empty, ...p }: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & { onText: (v: string) => void; options: (string | [string, string])[]; empty?: string }) {
   return <select {...p} className="fl-input" value={value} onChange={(e) => onText(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</select>;
@@ -39,7 +41,7 @@ export function PickList({ value, onText, options, empty, 'aria-label': label }:
   return <FilterSelect aria-label={label} value={value} onChange={(e) => onText(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect>;
 }
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
-  return <dl className="fb-facts fl-wide">{rows.filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+  return <dl className="fb-facts fl-wide">{rows.filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false).map(([k, v]) => <div key={k}><dt>{own(k)}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
 /** Right-side panel with one Save. onSave may throw: the message is shown and everything typed stays. */

@@ -55,7 +55,7 @@ function fakeDb() {
   return { db, style, tasks, audits, knitJobs, fabricLines };
 }
 const req = (id: string, roles: string[]) => ({ user: { id, name: id, roles } });
-const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH_BULK']), CAD = req('cad1', ['CAD']), IE = req('ie1', ['IE']), PLAN = req('plan1', ['PLANNING']), TECH = req('tech1', ['SAMPLE']);
+const MERCH = req('merch1', ['MERCH_BULK']), OTHER_MERCH = req('merch2', ['MERCH_BULK']), CAD = req('cad1', ['CAD']), IE = req('ie1', ['IE']), PLAN = req('plan1', ['PLANNING']), TECH = req('tech1', ['TECHNICAL']);
 
 test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merchandising → Planning → handover → pre-production → size set → PP meeting', async () => {
   const { db, style, tasks, audits, knitJobs, fabricLines } = fakeDb();

@@ -1,9 +1,10 @@
 'use client';
+import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import Shell from '../Shell';
 import { Alert, Badge, Button, Card, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
@@ -96,7 +97,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
         {desk.entry.map((p, i) => <Button key={p} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => setEntry({ process: p })}>+ {PROCESS[p].label}</Button>)}
         <Button onClick={() => setImporting(true)}>Import Excel</Button>
         <span className="spacer" />
-        <input className="fl-input" type="date" aria-label="Day" value={date} max={todayDhaka()} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        <DateInput className="fl-input" aria-label="Day" value={date} max={todayDhaka()} onChange={(e) => e.target.value && setDate(e.target.value)} />
       </div>
       {error && <Alert tone="danger" action={<Button size="sm" onClick={load}>Retry</Button>}>{error}</Alert>}
 
@@ -111,7 +112,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
             <ResponsiveContainer width="100%" height={210}>
               <BarChart data={overview.trend} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--nos-line)" />
-                <XAxis dataKey="date" tickFormatter={(d) => fmtDate(d).slice(0, 5)} tick={{ fontSize: 11, fill: 'var(--nos-ink-3)' }} tickLine={false} axisLine={false} />
+                <XAxis dataKey="date" tickFormatter={(d) => fmtDay(d)} tick={{ fontSize: 11, fill: 'var(--nos-ink-3)' }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: 'var(--nos-ink-3)' }} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} />
                 <Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => fmtNum(Number(v))} />
                 <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />
@@ -132,7 +133,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
                 setEntry({ process: desk.entry[0], style: Array.isArray(hits) ? hits.find((h: StyleHit) => h.styleId === r.styleId) : null });
               }} />
           : <DataGrid storageKey={`floor-${id}-entries`} exportName={`${id}-entries`} rows={entries} columns={entryColumns} rowKey={(r) => r.id} loading={loading} emptyText="No entries in this period"
-              toolbarLeft={<><ViewSwitch view={view} onChange={setView} /><span className="fl-bar"><input className="fl-input" type="date" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /></span></>}
+              toolbarLeft={<><ViewSwitch view={view} onChange={setView} /><span className="fl-bar"><DateInput className="fl-input" aria-label="From" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /></span></>}
               onRowClick={(r) => !r.reversalOfId && !r.reversed && desk.entry.includes(r.process) && setReversing(r)} />}
       </div>
 

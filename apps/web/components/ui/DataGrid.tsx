@@ -14,6 +14,8 @@ import { Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, Ro
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { dateOrder } from '../../lib/format';
+import { label } from '../../lib/labels';
 import './datagrid.css';
 
 export type Align = 'left' | 'right' | 'center';
@@ -23,6 +25,8 @@ export type GridColumn<T> = {
   header: string;
   /** value used for filtering, grouping, sorting and export */
   value?: (row: T) => string | number | null | undefined;
+  /** what to sort by when the shown text has another order, such as a week after New Year */
+  order?: (row: T) => string | number | null | undefined;
   /** what the cell shows; defaults to value() */
   render?: (row: T) => React.ReactNode;
   width?: number;
@@ -93,6 +97,8 @@ const num = (v: unknown): number => {
   const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.-]/g, ''));
   return Number.isFinite(n) ? n : 0;
 };
+/** Dates by the calendar, everything else by its text. */
+const byText = (a: string, b: string) => { const x = dateOrder(a), y = dateOrder(b); return x !== null && y !== null ? x - y : a.localeCompare(b, undefined, { numeric: true }); };
 const DEFAULT_COL_W = 130;
 /** A job number and a buyer's name are read whole on every page. */
 const MIN_W: Record<string, number> = { job: 112, jobNo: 112, buyer: 128 };
@@ -106,12 +112,13 @@ const shownValue = (c: { numeric?: boolean; decimals?: number }, v: unknown): st
 const fmtN = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function DataGrid<T>({
-  columns, rows, rowKey, frozenColumns = 0, stickyTop = 0,
+  columns: given, rows, rowKey, frozenColumns = 0, stickyTop = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
   toolbarLeft, loading = false, fold,
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
+  const columns = useMemo(() => given.map((c) => (label(c.header) === c.header ? c : { ...c, header: label(c.header) })), [given]);
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
   const [sort, setSort] = useState<SortState>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
@@ -206,8 +213,8 @@ export function DataGrid<T>({
     if (!col) return filtered;
     const out = [...filtered];
     out.sort((a, b) => {
-      const av = valueOf(col, a), bv = valueOf(col, b);
-      const cmp = col.numeric ? num(av) - num(bv) : txt(av).localeCompare(txt(bv), undefined, { numeric: true });
+      const av = (col.order || ((r: T) => valueOf(col, r)))(a), bv = (col.order || ((r: T) => valueOf(col, r)))(b);
+      const cmp = col.numeric ? num(av) - num(bv) : byText(txt(av), txt(bv));
       return sort.dir === 'asc' ? cmp : -cmp;
     });
     return out;
@@ -223,7 +230,7 @@ export function DataGrid<T>({
       const k = txt(valueOf(col, r)) || '—';
       const arr = map.get(k); if (arr) arr.push(r); else map.set(k, [r]);
     }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+    return [...map.entries()].sort((a, b) => byText(a[0], b[0]));
   }, [groupBy, sorted, columns, valueOf]);
 
   const totalsFor = useCallback((list: T[]) => {
@@ -530,7 +537,7 @@ export function DataGrid<T>({
                 const opts = (c.filterable === false || openMenu !== c.key) ? [] : (() => {
                   const counts = new Map<string, number>();
                   for (const r of rowsExcept(c.key)) { const v = txt(valueOf(c, r)) || '—'; counts.set(v, (counts.get(v) ?? 0) + 1); }
-                  return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+                  return [...counts.entries()].sort((a, b) => byText(a[0], b[0]));
                 })();
                 const picked = filters[c.key]?.picked ?? new Set<string>();
                 return (

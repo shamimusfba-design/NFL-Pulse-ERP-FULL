@@ -1,18 +1,21 @@
 'use client';
+import { weekName, weekOf, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { JobState, PlanData, planSteps, PlanRow, STEP_NAME, stepTone, toShip } from '../../lib/planning';
-import { choices, Filterable, filterQuality, isFiltered, isWeek, NO_FILTER, QualityFilter, weekEnd, startFilter, inFactory } from '../../lib/quality';
+import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, inFactory } from '../../lib/quality';
 import { Facts, SidePanel, StatusMap, Text } from '../fabric/kit';
-import { Button, FactorySelect, FilterSelect } from '../ui';
+import { Button, FactorySelect, FilterSelect, GridColumn } from '../ui';
 import '../cutting/cutting.css';
 import '../quality/quality.css';
 import './planning.css';
 
 export const STATE: Record<JobState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], MISS: ['Will miss ship date', 'red'], LATE: ['Step late', 'amber'], APPROVE: ['T&A to approve', 'amber'], NONE: ['No T&A', 'amber'], OK: ['On time', 'green'], SHIPPED: ['Shipped', 'green'] };
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
+/** W52 beside a ship date. */
+export const weekColumn = <T,>(on: (r: T) => string | null | undefined): GridColumn<T> => ({ key: 'week', header: 'Week', width: 75, value: (r) => weekName(on(r)), order: (r) => (on(r) ? weekOf(on(r)) : '') });
 export const percentText = (v: number | null) => (v === null ? '—' : `${v}%`);
 
 /** Every job with its plan. Read again every two minutes, so a TV stays up to date. */
@@ -27,7 +30,7 @@ export function usePlan() {
 export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true) {
   const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
   const select = (f: 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('week', 'Shipment week', 'All shipment weeks', (w) => (isWeek(w) ? `${fmtDate(w)} to ${fmtDate(weekEnd(w))}` : 'No shipment date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
+  const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);
   const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <div className="qc-filter"><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</div>;
   return { filter, setFilter, shown, selects, bar, on };

@@ -1,10 +1,11 @@
 'use client';
+import { weekName } from '../../lib/week';
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { sum } from '../../lib/cutting';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { addDays, byStep, byWeek, nextStep, passed, PlanData, PlanRow, STATE_TONE, stateOf, STEP_NAME, toShip, withStep } from '../../lib/planning';
-import { filterQuality, NO_FILTER, weekEnd } from '../../lib/quality';
+import { filterQuality, NO_FILTER } from '../../lib/quality';
 import { LoadError } from '../fabric/kit';
 import TvBoard from '../tv/TvBoard';
 import Shell from '../Shell';
@@ -56,7 +57,7 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
         <section className="qc-map" aria-label="Shipment weeks and steps">
           <div><h3>Shipment weeks · pieces to ship</h3>{!weeks.length && <p className="tv-none">No coming shipment</p>}<div className="qc-lines">
             {weeks.slice(0, 18).map((w) => <button type="button" key={w.week} className={`qc-line ${tone(w.tone)}`} aria-pressed={filter.week === w.week} onClick={() => setFilter({ ...filter, week: filter.week === w.week ? '' : w.week })}>
-              <span><strong className="pl-week">{fmtDate(w.week).slice(0, 5)}–{fmtDate(weekEnd(w.week)).slice(0, 5)}</strong><em>{fmtNum(w.left)}</em></span>
+              <span><strong className="pl-week">{weekName(w.week)}</strong><em>{fmtNum(w.left)}</em></span>
               <i className="ct-meter"><i style={{ width: `${w.sewn}%` }} /></i>
               <dl><span>Jobs <b>{w.jobs}</b></span><span>Sewn <b>{w.sewn}%</b></span></dl>
               <small>{w.miss ? `${w.miss} late or will miss` : w.late ? `${w.late} with a late step` : w.left ? 'In time' : 'Shipped'}</small>
@@ -71,12 +72,12 @@ function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnTyp
           </div></div>
           <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />In time</span><span><i style={{ background: 'var(--tv-mid)' }} />Due in {LIMIT.stepDue} days, or a step is late</span><span><i style={{ background: 'var(--tv-due)' }} />Late, or will miss the ship date</span></div>
         </section>
-        <aside className="tv-panel">{hits ? <><h3>{STEP_NAME[step]} · {fmtNum(hits.length)} jobs</h3><div className="tv-list">{!hits.length && <p>None</p>}{hits.slice(0, PAGE * 2).map(({ j, s }) => row(j, <><span>{fmtNum(j.orderQty)} pcs</span><b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{s.end < today ? `${s.days} d` : fmtDate(s.end).slice(0, 5)}</b></>, j.buyer))}</div></>
+        <aside className="tv-panel">{hits ? <><h3>{STEP_NAME[step]} · {fmtNum(hits.length)} jobs</h3><div className="tv-list">{!hits.length && <p>None</p>}{hits.slice(0, PAGE * 2).map(({ j, s }) => row(j, <><span>{fmtNum(j.orderQty)} pcs</span><b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{s.end < today ? `${s.days} d` : fmtDay(s.end)}</b></>, j.buyer))}</div></>
           : f.on ? <Found jobs={shown} today={today} onJob={onJob} /> : <>
             <h3>Will miss the ship date</h3>
-            <div className="tv-list">{!miss.length && <p>None</p>}{miss.slice(0, PAGE).map((j) => row(j, <><span>{fmtDate(j.ccd).slice(0, 5)}</span><b className="is-due">+{j.slip} d</b></>, j.lineName ? `line ${j.lineName}` : j.buyer))}</div>
+            <div className="tv-list">{!miss.length && <p>None</p>}{miss.slice(0, PAGE).map((j) => row(j, <><span>{fmtDay(j.ccd)}</span><b className="is-due">+{j.slip} d</b></>, j.lineName ? `line ${j.lineName}` : j.buyer))}</div>
             <h3>Late and next steps</h3>
-            <div className="tv-list">{!next.length && <p>None</p>}{next.slice(0, PAGE).map(({ j, s }) => row(j, <b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{fmtDate(s.end).slice(0, 5)}</b>, STEP_NAME[s.key]))}</div>
+            <div className="tv-list">{!next.length && <p>None</p>}{next.slice(0, PAGE).map(({ j, s }) => row(j, <b className={s.end < today ? 'is-due' : s.end <= addDays(today, 7) ? 'is-mid' : ''}>{fmtDay(s.end)}</b>, STEP_NAME[s.key]))}</div>
           </>}</aside>
       </div>
     </TvBoard>

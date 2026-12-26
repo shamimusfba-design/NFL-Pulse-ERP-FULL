@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { OutsideController } from './outside.controller';
 import { PrintHouseController } from './print-house.controller';
+import { statusFacts } from '../management/present-status';
 import { printSteps } from './print.steps';
 import { ProductionController } from './production.controller';
 
@@ -71,5 +72,5 @@ test('a part that a supplier prints: approval, wash test, then its challans', { 
   assert.deepEqual([neck.target, await step()], [null, 'APPROVAL']); await say('BUYER'); assert.equal(await step(), 'WASH'); await refused(say('WASH'), /pass or fail/); await say('WASH', { passed: false }); assert.equal(await step(), 'WASH_FAILED');
   await say('WASH', { passed: true }); await say('BULK'); assert.equal(await step(), 'READY'); const [now] = await mine(); assert.deepEqual([now.washPassed, now.washes, now.washOn], [true, 5, today]);
   await refused(api.print({ programId: neck.id, date: today, place: 'Table', qty: 5 }, me()), /supplier prints/); await entry('CUT', 500, { color: 'Red' });
-  await entry('PRINT_SEND', 500, { party: 'Sky Print', color: 'Red' }); assert.equal(await step(), 'RUN'); await entry('PRINT_RECEIVE', 495, { party: 'Sky Print', color: 'Red', rejectQty: 5 }); assert.equal(await step(), 'OK');
+  await entry('PRINT_SEND', 500, { party: 'Sky Print', color: 'Red' }); assert.equal(await step(), 'RUN'); await entry('PRINT_RECEIVE', 495, { party: 'Sky Print', color: 'Red', rejectQty: 5 }); assert.equal(await step(), 'OK'); assert.equal((await statusFacts(db, [style]))(style.id).print, 'OK');
 });

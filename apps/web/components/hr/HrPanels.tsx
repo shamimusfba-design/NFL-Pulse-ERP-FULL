@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { Dept, HrDay, Paper, paperState } from '../../lib/hr';
 import { showPct } from '../../lib/quality';
 import { Facts, Field, Pick, post, SidePanel, StatusMap, statusText, Text } from '../fabric/kit';
@@ -19,7 +19,7 @@ export function DeptPanel({ dept, days, onClose }: { dept: Dept; days: HrDay[]; 
   return (
     <SidePanel title={dept.name} onClose={onClose}>
       <Facts rows={[['Factory', dept.factory], ['On roll', fmtNum(dept.roll)], ['Present', dept.days ? `${fmtNum(dept.present)} (${showPct(dept.pct)})` : 'Not entered'], ['Absent', dept.days ? `${fmtNum(dept.absent)} (${showPct(dept.absentPct)})` : null], ['Leave', dept.days ? fmtNum(dept.leave) : null], ['Late', dept.days ? fmtNum(dept.late) : null], ['Overtime', dept.days ? `${fmtNum(dept.ot)} h, ${hours(dept.otEach)} each` : null], ['Joined / left', dept.days ? `${fmtNum(dept.joined)} / ${fmtNum(dept.quit)}` : null], ['Remarks', dept.remarks || null]]} />
-      {own.length > 1 && <div className="fl-wide"><Chart title="Absent, last 45 days" height={170} line data={own.map((x) => ({ name: fmtDate(x.date).slice(0, 5), absent: x.onRoll - x.present - x.leave }))} series={[['absent', 'Absent', RED]]} /></div>}
+      {own.length > 1 && <div className="fl-wide"><Chart title="Absent, last 45 days" height={170} line data={own.map((x) => ({ name: fmtDay(x.date), absent: x.onRoll - x.present - x.leave }))} series={[['absent', 'Absent', RED]]} /></div>}
       <div className="fl-wide hr-scroll"><table className="mj-table" data-no-export><thead><tr><th>Day</th><th className="n">Roll</th><th className="n">Present</th><th className="n">Leave</th><th className="n">Overtime</th><th>By</th></tr></thead><tbody>{[...own].reverse().map((x) => <tr key={x.date}><td>{fmtDate(x.date)}</td><td className="n">{fmtNum(x.onRoll)}</td><td className="n">{fmtNum(x.present)}</td><td className="n">{fmtNum(x.leave)}</td><td className="n">{fmtNum(x.otHours)}</td><td>{x.by}</td></tr>)}</tbody></table></div>
     </SidePanel>
   );

@@ -4,7 +4,7 @@ import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone, weekOf } from './quality';
 import { sum } from './yarn';
 
-export type JobRow = { id: string; jobNo: string; buyer: string; merchandiser?: string | null; factory?: string | null; line?: string | null; styleNo: string; item: string | null; orderQty: number; ccd: string | null; daysLeft: number | null; stage: string; fabricRequired: number; fabricDelivered: number; fabricPct: number | null; CUT: number; INPUT: number; SEW: number; FINISH: number; PACK: number; SHIP: number; reject: number };
+export type JobRow = { id: string; jobNo: string; buyer: string; merchandiser?: string | null; factory?: string | null; line?: string | null; styleNo: string; item: string | null; orderQty: number; ccd: string | null; daysLeft: number | null; stage: string; now: string[]; fabricRequired: number; fabricDelivered: number; fabricPct: number | null; CUT: number; INPUT: number; SEW: number; FINISH: number; PACK: number; SHIP: number; reject: number };
 export const STAGE_NAME: Record<string, string> = { NOT_STARTED: 'Not started', DYEING: 'Dyeing', FABRIC_READY: 'Fabric ready', CUTTING: 'Cutting', SEWING: 'Sewing', FINISHING: 'Finishing', PACKING: 'Packing', PART_SHIPPED: 'Part shipped', SHIPPED: 'Shipped' };
 export const STAGES = Object.values(STAGE_NAME);
 export const stageName = (r: JobRow) => STAGE_NAME[r.stage] || r.stage;

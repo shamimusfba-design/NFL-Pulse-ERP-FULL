@@ -1,4 +1,5 @@
 'use client';
+import { weekName } from '../../lib/week';
 import React, { useMemo } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { buyerTiles, isOpen, isWhen, JobRow, jobTone, stageName, stageTiles, Tile, toShip, weekTiles } from '../../lib/jobs';
@@ -19,7 +20,7 @@ export default function JobsBoard({ rows, today, filter, setFilter, filters, fou
     ['Not started', pcs(at('NOT_STARTED')), jobs(at('NOT_STARTED')), ''], ['In fabric', pcs(at('DYEING', 'FABRIC_READY')), jobs(at('DYEING', 'FABRIC_READY')), ''], ['In production', pcs(at('CUTTING', 'SEWING', 'FINISHING', 'PACKING')), jobs(at('CUTTING', 'SEWING', 'FINISHING', 'PACKING')), ''], ['Shipped', fmtNum(sum(rows, (r) => r.SHIP)), 'pcs', 'done'],
   ];
   const tiles = (list: Tile[], key: 'line' | 'buyer' | 'week') => <div className="qc-lines dy-stages">{list.slice(0, 16).map((x) => <button type="button" key={x.name} className={`qc-line ${load(x)}`} aria-pressed={filter[key] === x.name} onClick={() => setFilter({ ...filter, [key]: filter[key] === x.name ? '' : x.name })}>
-    <span><strong className="ct-name">{key === 'week' ? short(x.name) : x.name}</strong><em>{fmtNum(x.jobs)}</em></span><i className="ct-meter" title={`${fmtNum(x.late)} of ${fmtNum(x.jobs)} past the ship date`}><i style={{ width: `${(x.late / x.jobs) * 100}%` }} /></i>
+    <span><strong className="ct-name">{key === 'week' ? weekName(x.name) : x.name}</strong><em>{fmtNum(x.jobs)}</em></span><i className="ct-meter" title={`${fmtNum(x.late)} of ${fmtNum(x.jobs)} past the ship date`}><i style={{ width: `${(x.late / x.jobs) * 100}%` }} /></i>
     <dl><span>To ship <b>{fmtNum(x.left)}</b></span><span className={x.late ? 'is-bad' : ''}><b>{x.late ? `${fmtNum(x.late)} late` : ''}</b></span></dl>
   </button>)}</div>;
   const line = (r: JobRow) => <SideLine key={r.id} name={jobText(r)} sub={r.styleNo} mid={`${stageName(r)} · ${fmtNum(toShip(r))} pcs`} right={days(r)} color={jobTone(r)} onClick={() => onJob(r)} />;

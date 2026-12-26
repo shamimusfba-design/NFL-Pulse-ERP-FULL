@@ -10,9 +10,10 @@ import { Change, ChangeTable } from '../setup/AccountsWorkspace';
 import { NAV_GROUPS } from '../../lib/navigation';
 import Shell from '../Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
+import WordCards from './Words';
 import './settings.css';
 
-type Tab = 'MINE' | 'LIMITS' | 'HISTORY';
+type Tab = 'MINE' | 'WORDS' | 'LIMITS' | 'HISTORY';
 type Saved = { can: boolean; values: Limits; changed: Partial<Record<LimitKey, { by: string | null; at: string }>> };
 const GROUPS = [...new Set(LIMIT_KEYS.map((k) => LIMITS[k][0]))];
 const COLOURS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#16a34a', '#db2777', '#0891b2', '#ea580c', '#be123c', '#64748b'];
@@ -27,11 +28,12 @@ function Workspace() {
   const [tab, setTab] = useState<Tab>('MINE');
   const { data, ready, error, load } = useLists({ limits: '/settings/limits' });
   const saved: Saved | undefined = data.limits;
-  const items: [Tab, string][] = [['MINE', 'My settings'], ['LIMITS', 'Rules and limits']]; if (saved?.can) items.push(['HISTORY', 'Change history']);
+  const items: [Tab, string][] = [['MINE', 'My settings'], ['WORDS', 'Formats and labels'], ['LIMITS', 'Rules and limits']]; if (saved?.can) items.push(['HISTORY', 'Change history']);
   return (
     <div className="fl-page">
       <Tools><Tabs value={tab} onChange={setTab} items={items} /><span className="spacer" />{saved?.can && OTHERS.map(([label, href]) => <Link key={href} className="nos-btn nos-btn-secondary nos-btn-sm" href={href}>{label}</Link>)}</Tools>
       {tab === 'MINE' && <Mine />}
+      {tab === 'WORDS' && (ready && saved ? <WordCards can={saved.can} onSaved={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />)}
       {tab === 'LIMITS' && (ready && saved ? <LimitCards key={JSON.stringify(saved.values)} saved={saved} reload={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />)}
       {tab === 'HISTORY' && <History />}
     </div>

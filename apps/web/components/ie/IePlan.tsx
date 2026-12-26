@@ -1,8 +1,9 @@
 'use client';
+import { weekName } from '../../lib/week';
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { LineJob, lineJobs, MachineRow, machinePlan, planDates, PlanData, SkillRow, skillPlan } from '../../lib/ie-plan';
 import { Facts, Kpis, LoadError, PickList, SidePanel, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -46,7 +47,7 @@ function Targets({ rows, from, to }: { rows: LineJob[]; from: string; to: string
 function Machines({ rows, plan }: { rows: LineJob[]; plan: PlanData }) {
   const [open, setOpen] = useState<MachineRow | null>(null), { weeks, types } = useMemo(() => machinePlan(rows, plan.stock, [...new Set(rows.map((r) => r.factory))], plan.from, plan.to), [rows, plan]), short = types.filter((t) => t.short > 0), none = types.find((t) => !t.key), listed = plan.stock.length > 0;
   const columns: GridColumn<MachineRow>[] = [{ key: 'name', header: 'Machine', width: 170, value: (r) => r.name }, { key: 'have', header: 'In the factory', width: 115, numeric: true, value: (r) => r.have ?? '' }, { key: 'most', header: 'Most needed', width: 110, numeric: true, value: (r) => r.most }, { key: 'short', header: 'Short', width: 80, numeric: true, value: (r) => r.short || '', render: (r) => (r.short ? <Badge tone="balance">{r.short}</Badge> : '') },
-    ...weeks.map((w): GridColumn<MachineRow> => ({ key: w, header: `Week ${fmtDate(w)}`, width: 118, numeric: true, value: (r) => r.weeks[w] || '', render: (r) => (r.weeks[w] ? <span style={r.key && r.short && r.weeks[w] > (r.have || 0) ? { color: 'var(--nos-balance)', fontWeight: 700 } : undefined}>{r.weeks[w]}</span> : '') }))];
+    ...weeks.map((w): GridColumn<MachineRow> => ({ key: w, header: `${weekName(w)} (from ${fmtDay(w)})`, width: 118, numeric: true, value: (r) => r.weeks[w] || '', render: (r) => (r.weeks[w] ? <span style={r.key && r.short && r.weeks[w] > (r.have || 0) ? { color: 'var(--nos-balance)', fontWeight: 700 } : undefined}>{r.weeks[w]}</span> : '') }))];
   return <><Kpis items={[{ label: 'Machine types short', value: listed ? short.length : 'No machine list', tone: !listed ? 'amber' : short.length ? 'red' : 'green' }, { label: 'Machines short', value: listed ? short.reduce((a, t) => a + t.short, 0) : 'No machine list', tone: !listed ? 'amber' : short.length ? 'red' : 'green' }, { label: 'Type not given', value: none?.most || 0, unit: 'machines', tone: 'amber' }]} />
     <DataGrid storageKey="ie-plan-machines" exportName="machine-requirement-plan" rows={types} columns={columns} rowKey={(r) => r.key || 'none'} emptyText="No machine asked in these weeks" onRowClick={setOpen} />
     {open && <SidePanel title={open.name} onClose={() => setOpen(null)}><Facts rows={[['In the factory', open.have === null ? 'Not in the machine list' : fmtNum(open.have)], ['Most needed', fmtNum(open.most)], ['Short', open.short ? fmtNum(open.short) : '']]} />{[...new Set(open.jobs.map((j) => j.week))].map((w) => { const l = open.jobs.filter((j) => j.week === w).sort((a, b) => b.qty - a.qty); return <div key={w} className="fl-wide ie-plan-week"><h3>Heaviest day {fmtDate(l[0].day)}: {fmtNum(open.weeks[w])}</h3>{l.map((j, i) => <div key={i} className="fl-job"><span>{j.line || 'No line'} · {displayJobNo(j.jobNo, j.buyer)}</span><b>{j.qty}</b></div>)}</div>; })}</SidePanel>}</>;

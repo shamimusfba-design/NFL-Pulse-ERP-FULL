@@ -1,10 +1,12 @@
 'use client';
+import { weekText } from '../../lib/week';
+import { DateInput } from '../ui/DateInput';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Shell from '../Shell';
 import { api } from '../../lib/api';
 import { buyerShortCode, displayJobNo } from '../../lib/display';
 import { fmtDate } from '../../lib/format';
-import { isWeek, weekEnd, weekOf } from '../../lib/quality';
+import { weekOf } from '../../lib/quality';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DELAY_REASONS, delayName, newTrial, stackBars, Trial, withTrial, Zoom, ZOOM } from '../../lib/gantt';
 import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from '../../lib/planning-curve';
@@ -35,8 +37,7 @@ function dateInput(v:any){
  const y=x.getFullYear(); const m=String(x.getMonth()+1).padStart(2,'0'); const day=String(x.getDate()).padStart(2,'0');
  return `${y}-${m}-${day}`;
 }
-function fmt(v:any){const x=d(v);return x?x.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}):'—'}
-function fmtFull(v:any){const x=d(v);return x?x.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—'}
+function fmtFull(v:any){const x=d(v);return x?fmtDate(x):'—'}
 function n(v:any){return Number(v||0).toLocaleString()}
 function riskClass(r:string){return r==='CRITICAL'?'gantt-critical':r==='RISK'?'gantt-risk':r==='ON_TRACK'?'gantt-ok':'gantt-normal'}
 function addDays(v:Date,days:number){const x=new Date(v);x.setDate(x.getDate()+days);return x}
@@ -273,7 +274,7 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
   </Tools>
   <div className="qc-filter">
    <Text aria-label="Search job, style or item" placeholder="Job, style or item" className={query?'is-on':''} value={query} onText={setQuery} onKeyDown={e=>{if(e.key==='Enter')jumpToSearch()}}/>
-   {setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,isWeek(w)?`${fmtDate(w)} to ${fmtDate(weekEnd(w))}`:'No shipment date']),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
+   {setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,weekText(w)]),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
    <FactorySelect keep={false} value={factory} none="ALL" onPick={v=>{setFactory(v);setFloor('ALL')}}/>{setOf(floor,setFloor,'Floor','All floors',floors.map(x=>{const [f,,name]=x.split('|');return [x,`${f} · ${name}`]}))}
    {setOf(risk,setRisk,'Risk','Any risk',[['ON_TRACK','On time'],['RISK','Risk'],['CRITICAL','Will miss ship date'],['UNKNOWN','No ship date']])}{setOf(itemCategory,setItemCategory,'Item','All items',[['SWEATSHIRT','Sweatshirt'],['TSHIRT','T-shirt'],['PANTS','Pants'],['POLO','Polo'],['HOODIE','Hoodie, jacket']])}
    {filtered&&<Button size="sm" variant="quiet" onClick={()=>{setFactory('ALL');setFloor('ALL');setBuyer('ALL');setRisk('ALL');setPlanStatus('ALL');setItemCategory('ALL');setWeek('');setMr('');setQuery('')}}>Clear</Button>}
@@ -302,8 +303,8 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
      <label><span>Factory</span><select disabled={Boolean(selected.ganttPlan?.locked)} value={selected.ganttPlan?.factoryCode||'NFL'} onChange={e=>{const targetFactory=e.target.value;const first=lines.find(l=>masterFactory(l)===targetFactory);applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,factoryCode:targetFactory,lineId:first?.id||'',lineCode:first?displayLineName(first):'',floorCode:first?.floor.code||'',workingHours:lineIsShifting(first)?16:Math.min(13,Math.max(8,Number(selected.ganttPlan?.workingHours||8))),overtimeHours:lineIsShifting(first)?0:Number(selected.ganttPlan?.overtimeHours||0),shiftProfile:lineIsShifting(first)?'A+B':'GENERAL'}})}}>{factories.map(f=><option key={f} value={f}>{f}</option>)}</select></label>
      <label><span>Line</span><select disabled={Boolean(selected.ganttPlan?.locked)} value={selected.ganttPlan?.lineId||''} onChange={e=>{const l=lines.find(x=>x.id===e.target.value);if(l)applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,lineId:l.id,lineCode:displayLineName(l),factoryCode:masterFactory(l),floorCode:l.floor.code,workingHours:selected.ganttPlan?.fromLinePlan?Number(selected.ganttPlan.workingHours||10):lineIsShifting(l)?16:Math.min(13,Math.max(8,Number(selected.ganttPlan?.workingHours||8))),overtimeHours:lineIsShifting(l)?0:Number(selected.ganttPlan?.overtimeHours||0),shiftProfile:lineIsShifting(l)?'A+B':'GENERAL'}})}}>{!selected.ganttPlan?.lineId&&<option value="">Choose…</option>}{lines.filter(l=>masterFactory(l)===(selected.ganttPlan?.factoryCode||'NFL')).map(l=><option key={l.id} value={l.id}>{l.floor.name} · {displayLineName(l)}</option>)}</select></label>
      <label><span>Status</span><select disabled={Boolean(selected.ganttPlan?.locked)} value={selected.ganttPlan?.planningStatus||'PLANNED'} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,planningStatus:e.target.value}})}><option>PLANNED</option><option>CONFIRMED</option><option>HOLD</option><option>COMPLETED</option></select></label>
-     <label><span>Sewing Start</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="date" value={dateInput(selected.ganttPlan?.startDate)} onChange={e=>recalcSelected({startDate:e.target.value})}/></label>
-     <label><span>Auto / End Date</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="date" value={dateInput(selected.ganttPlan?.finishDate)} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,finishDate:e.target.value,autoFinish:false}})}/></label>
+     <label><span>Sewing Start</span><DateInput disabled={Boolean(selected.ganttPlan?.locked)} value={dateInput(selected.ganttPlan?.startDate)} onChange={e=>recalcSelected({startDate:e.target.value})}/></label>
+     <label><span>Auto / End Date</span><DateInput disabled={Boolean(selected.ganttPlan?.locked)} value={dateInput(selected.ganttPlan?.finishDate)} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,finishDate:e.target.value,autoFinish:false}})}/></label>
      <label><span>Working Hours</span><select disabled={Boolean(selected.ganttPlan?.locked)||selectedIsShifting} value={selectedIsShifting?16:Number(selected.ganttPlan?.workingHours||8)} onChange={e=>recalcSelected({workingHours:Number(e.target.value)})}>{(selectedIsShifting?[16]:[...new Set([8,9,10,11,12,13,Number(selected.ganttPlan?.workingHours||8)])]).map(h=><option key={h} value={h}>{h}H</option>)}</select></label>
      <label><span>OT Hours</span><input disabled={Boolean(selected.ganttPlan?.locked)||selectedIsShifting} type="number" min="0" max="8" step="0.5" value={selectedIsShifting?0:Number(selected.ganttPlan?.overtimeHours||0)} onChange={e=>recalcSelected({overtimeHours:Number(e.target.value)})}/></label>
      <label><span>SMV · IE</span><input disabled type="number" value={Number(selected.ieBulletin?.smv??selected.ganttPlan?.smv??0)||''}/></label>
@@ -324,7 +325,7 @@ Status ${r.presentStatus||'—'} · Remark ${remark}`}>{displayMode!=='PLAN'&&<d
    {editorTab==='ADVANCED'&&<>
     <div className="planner-popup-section"><h4>Advanced capacity settings</h4><div className="gantt-detail-grid">
      <label><span>Shift Profile</span><select disabled={Boolean(selected.ganttPlan?.locked)||selectedIsShifting} value={selectedIsShifting?'A+B':(selected.ganttPlan?.shiftProfile||'GENERAL')} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,shiftProfile:e.target.value}})}>{selectedIsShifting?<option value="A+B">A + B Shift · 16H</option>:<><option value="GENERAL">General</option><option value="EXTENDED">Extended</option><option value="RECOVERY">Recovery</option><option value="CUSTOM">Custom</option></>}</select></label>
-     <label><span>Pre-Start</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="date" value={dateInput(selected.ganttPlan?.preStartDate)} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,preStartDate:e.target.value}})}/></label>
+     <label><span>Pre-Start</span><DateInput disabled={Boolean(selected.ganttPlan?.locked)} value={dateInput(selected.ganttPlan?.preStartDate)} onChange={e=>applyLiveRow({...selected,ganttPlan:{...selected.ganttPlan,preStartDate:e.target.value}})}/></label>
      <label><span>Learning Start Eff. %</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="number" min="1" max="100" step="0.1" value={Number(selected.ganttPlan?.learningEfficiencyPct??Math.max(35,Number(selected.ganttPlan?.efficiencyPct||65)-10))} onChange={e=>recalcSelected({learningEfficiencyPct:Number(e.target.value)})}/></label>
      <label><span>Days to full speed</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="number" min="0" max="60" value={Number(selected.ganttPlan?.learningDays??LEARNING_DAYS)} onChange={e=>recalcSelected({learningDays:Math.min(60,Math.max(0,Math.round(Number(e.target.value))))})}/></label>
      <label><span>Changeover Minutes</span><input disabled={Boolean(selected.ganttPlan?.locked)} type="number" min="0" step="15" value={Number(selected.ganttPlan?.changeoverMinutes||0)} onChange={e=>recalcSelected({changeoverMinutes:Number(e.target.value)})}/></label>

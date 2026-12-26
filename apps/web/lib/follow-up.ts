@@ -1,5 +1,4 @@
 /** Production and shipment follow-up: one line per job from fabric to shipment, against the date the factory now ships it. */
-import { LIMIT } from './limits';
 import { daysBetween, isLateStep, planSteps, PlanRow } from './planning';
 
 export type ShipPlan = { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string; changes: { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string }[] };
@@ -30,14 +29,5 @@ export function followState(j: FollowRow, today: string): FollowState {
 const RANK: FollowState[] = ['PASSED', 'SHORT', 'MISS', 'LATE', 'OK', 'NODATE', 'SHIPPED', 'CANCELLED'];
 /** Open work first by ship date; shipped and cancelled jobs last. */
 export const inOrder = (l: FollowRow[], today: string) => { const closed = (j: FollowRow) => Number(RANK.indexOf(followState(j, today)) > 5); return [...l].sort((a, b) => closed(a) - closed(b) || (shipOn(a) || '9').localeCompare(shipOn(b) || '9')); };
-
-/** The stage that holds a job: the first one that is not complete, with its balance. */
-export function holdsAt(j: FollowRow): { name: string; left: number } | null {
-  if (j.shipped || j.shipPlan?.cancelled) return null;
-  // Cutting that is ahead of the fabric entries shows that the fabric is there and only not entered.
-  const cutPct = j.orderQty ? (j.cut / j.orderQty) * 100 : 0;
-  if (j.fabricRequired > 0 && (j.fabricPct || 0) < LIMIT.doneShare && cutPct <= (j.fabricPct || 0) + 5) return { name: 'Fabric', left: Math.max(0, Math.round(j.fabricRequired - j.fabricDelivered)) };
-  for (const [p, name] of STAGE_COLS) { const left = balanceAt(j, p); if (left !== null && (j.made[p] || 0) < j.orderQty * (LIMIT.doneShare / 100)) return { name: HOLD[p] || name, left }; }
-  return null;
-}
-const HOLD: Record<string, string> = { CUT: 'Cutting', PRINT_SEND: 'Printing', PRINT_RECEIVE: 'Printing', EMB_SEND: 'Embroidery', EMB_RECEIVE: 'Embroidery', INPUT: 'Sewing input', SEW: 'Sewing', FINISH: 'Finishing', PACK: 'Packing', SHIP: 'Shipment' };
+/** The present status, or that the order was cancelled. */
+export const nowOf = (j: FollowRow) => (j.shipPlan?.cancelled ? ['Cancelled'] : j.now);

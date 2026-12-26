@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
 import { startTone } from '../../lib/outside';
 import { approvals, byPlace, PrintHouse, PrintRow, toHand } from '../../lib/print-desk';
@@ -28,7 +28,7 @@ export default function PrintHouseBoard({ house, rows, period, filter, setFilter
     ['Printed', fmtNum(made.printed), 'panels', ''], ['Target', pct === null ? '—' : `${pct}%`, target > 0 ? `of ${fmtNum(target)} panels` : 'No target', pct === null ? '' : pct >= LIMIT.lineGreen ? 'done' : pct >= LIMIT.lineAmber ? 'mid' : 'due'], ['Reject', showPct(reject), `${fmtNum(made.reject)} panels`, reject === null ? '' : reject > LIMIT.outReject ? 'due' : 'done'], ['To print now', fmtNum(sum(now, (r) => r.now)), 'panels in hand', now.length ? 'mid' : ''],
     ['Work left', fmtNum(sum(at, (p) => p.left)), 'panels', ''], ['Hours of work', hours.length ? fmtNum(Math.round(sum(hours, (p) => p.hours!))) : '—', 'at the target', ''], ['Approval due', String(due.length), 'parts', due.some((r) => r.tone === 'due') ? 'due' : due.length ? 'mid' : 'done'], ['To hand over', fmtNum(sum(hand, (r) => r.ready)), 'garments', hand.length ? 'mid' : ''],
   ];
-  const line = (r: PrintRow, figure: string, t: string, key = r.id) => <button key={key} type="button" className="tv-wait" onClick={() => onPart(r.id)}><span><strong>{displayJobNo(r.jobNo, r.buyer)}</strong> {r.color}</span><span>{figure}</span><b className={tone(t)}>{r.sewingStart ? fmtDate(r.sewingStart).slice(0, 5) : '—'}</b></button>;
+  const line = (r: PrintRow, figure: string, t: string, key = r.id) => <button key={key} type="button" className="tv-wait" onClick={() => onPart(r.id)}><span><strong>{displayJobNo(r.jobNo, r.buyer)}</strong> {r.color}</span><span>{figure}</span><b className={tone(t)}>{r.sewingStart ? fmtDay(r.sewingStart) : '—'}</b></button>;
   return (
     <TvBoard className="qc-tv ie-tv ct-tv" section="Printing" title="In-house printing" period={period} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or style" aria-label="Search job or style on the board" /></label>
@@ -50,7 +50,7 @@ export default function PrintHouseBoard({ house, rows, period, filter, setFilter
             {now.slice(0, PAGE).map((r) => <button type="button" key={r.id} className={`qc-line ${tone(startTone(r.sewingStart, house.today))}`} onClick={() => onPart(r.id)}>
               <span><strong className="ct-name">{displayJobNo(r.jobNo, r.buyer)}</strong><em>{fmtNum(r.now)}</em></span>
               <i className="ct-meter"><i style={{ width: `${r.panels ? Math.min(100, (r.printed / r.panels) * 100) : 0}%` }} /></i>
-              <dl><span>{r.color}</span><span>{r.sewingStart ? `Sewing ${fmtDate(r.sewingStart).slice(0, 5)}` : 'No sewing date'}</span></dl>
+              <dl><span>{r.color}</span><span>{r.sewingStart ? `Sewing ${fmtDay(r.sewingStart)}` : 'No sewing date'}</span></dl>
               <small>{[r.part, r.places.join(' + ')].filter(Boolean).join(' · ')}</small>
             </button>)}
           </div></div>

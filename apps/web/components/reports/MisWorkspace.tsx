@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
 import { behind, cutDesks, cutPeople, Desk, deskTone, EntryData, NO_PICK, Person, State, stateOf, STATE_NAME } from '../../lib/entry-status';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtDate, fmtNum, fmtTime } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { QualityFilter, Tone, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
@@ -15,7 +15,7 @@ import { Board, CardT, FilterBar, SideLine, SideList, tone } from '../yarnknit/s
 import './mis.css';
 
 const BADGE = { done: 'done', mid: 'info', due: 'balance', '': 'quiet' } as const, HINT = 'Department or person';
-const time = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' }).replace(',', '').replace(/\//g, '.') : '');
+const time = fmtTime;
 const idle = (d: Desk) => (d.idleDays === null ? 'Never' : d.idleDays === 0 ? 'Today' : `${fmtNum(d.idleDays)} d ago`);
 
 /** Which department enters its data and which does not. */

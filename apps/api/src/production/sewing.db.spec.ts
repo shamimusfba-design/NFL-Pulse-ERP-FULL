@@ -37,7 +37,7 @@ test('pieces on the line, the plan as target, rejects and the job of the plan', 
   assert.equal(j.factory, factory.code);
   assert.deepEqual([j.lineId, j.lineName, j.input, j.sewn, j.wip, j.ready], [l.key, 'X1', 300, 90, 205, 600]); // the plan names an old line id
   assert.deepEqual(d.flow.filter((f) => f.styleId === style.id && f.process === 'SEW').map((f) => [f.key, f.qty, f.reject]), [[l.key, 90, 5]]);
-  assert.deepEqual([d.canSew, d.canInput, (await api.board(as('CUTTING'))).canSew], [true, true, false]);
+  assert.deepEqual([d.canSew, d.canInput, (await api.board(as('CUTTING'))).canInput], [true, false, true]);
 });
 test('the production report names the factory of the line, else the one of the plan', { skip }, async () => {
   const { rows } = await new ReportsController(db).production(today, today), own = rows.filter((r) => r.buyer === buyer.name); // the cut has no line

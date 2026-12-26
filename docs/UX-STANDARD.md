@@ -49,7 +49,7 @@ Requirements" document.
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).
 - Day mode: light surfaces, dark text. Night mode: dark surfaces, light text — cards and tables turn dark too.
   Use the variables of `components/ui/tokens.css`, never a fixed colour, so both modes work without extra rules.
-- One date format: `01.07.26`. Numbers always with thousands commas and a unit (t, kg, pcs).
+- One date format, `26-Dec-26` unless Settings says otherwise: always `fmtDate`, `fmtDay` (no year) or `fmtTime` from `lib/format.ts`. A shipment week is `weekName` from `lib/week.ts`. Numbers always with thousands commas and a unit (t, kg, pcs).
 
 ## Print
 - Every print uses `components/print`: `PrintView` (paper choice, then the printer), `PrintSheet`, `PrintHead`. White paper and black text, also in night mode; company, document name, print date and last update on top; nothing else of the screen.
@@ -77,7 +77,7 @@ Requirements" document.
 ## Settings
 - Company settings (admin, for everyone): master lists, rules & targets, users & access, default appearance.
 - My settings (each user, only for themselves): text sizes per element, card/chart size, table density, Day/Night.
-- Admin can lock or limit any appearance setting; colour rules, date format and master lists are always locked.
+- Admin can lock or limit any appearance setting; colour rules and master lists are always locked.
 
 ## How work is verified
 - Nothing is called fixed until the real hosting bundle is tested under Firebase rules (hosting emulator), on desktop

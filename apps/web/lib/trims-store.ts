@@ -1,4 +1,5 @@
 // Trims & Accessories Store rules, kept free of React so they can be tested on their own.
+import { weekOf, weekText } from './week';
 import { nameKey, type BuyerItems, type CommonItem } from './trims-common-items';
 import { SHELVES_PER_RACK, doesBuyerMatchRack, getRackSide, getRackZone, masterRacks } from '../data/trims-master-racks';
 import {
@@ -1190,26 +1191,10 @@ export const NO_FILTER: StoreFilter = { week: '', merchandiser: '', item: '', bu
 export const NO_DATE = 'No ship date';
 const NO_PERSON = 'Not given';
 
-const DAY_MS = 86400000;
-
-/** Monday to Sunday week of a shipment date, as "2026-W49". */
-export function shipWeek(day: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NO_DATE;
-  const date = new Date(`${day}T00:00:00Z`);
-  const thursday = new Date(date.getTime() + (3 - ((date.getUTCDay() + 6) % 7)) * DAY_MS);
-  const year = thursday.getUTCFullYear();
-  return `${year}-W${String(1 + Math.floor((thursday.getTime() - Date.UTC(year, 0, 1)) / DAY_MS / 7)).padStart(2, '0')}`;
-}
-
-/** "Week 49 (30.11 - 06.12)" */
-export function weekLabel(week: string): string {
-  const m = week.match(/^(\d{4})-W(\d{2})$/);
-  if (!m) return week;
-  const jan4 = Date.UTC(Number(m[1]), 0, 4);
-  const monday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY_MS + (Number(m[2]) - 1) * 7 * DAY_MS;
-  const dm = (t: number) => `${String(new Date(t).getUTCDate()).padStart(2, '0')}.${String(new Date(t).getUTCMonth() + 1).padStart(2, '0')}`;
-  return `Week ${Number(m[2])} (${dm(monday)} - ${dm(monday + 6 * DAY_MS)})`;
-}
+/** First day of the shipment week, counted as in the T&A report. */
+export const shipWeek = (day: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? weekOf(day) : NO_DATE);
+/** "W49 (29-Nov to 05-Dec)" */
+export const weekLabel = (week: string): string => (week === NO_DATE ? week : weekText(week));
 
 export const merchandiserOf = (job: TrimsJob) => personName(job.merchandiser) || NO_PERSON;
 const goodsName = (it: TrimsItem) => (it.baseName ?? it.itemName).trim().replace(/\s+/g, ' ');

@@ -3,10 +3,12 @@ import { IsIn, IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-
 import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
+import { cleanWords, Words, wordsProblem } from './formats';
 import { DEFAULTS, LIMIT, Limits, LIMITS, limitsProblem, LIMIT_KEYS, setLimits } from './limits';
 
 const ROLES = ['MANAGEMENT'];
 class LimitsDto { @IsObject() values!: Record<string, number>; }
+class WordsDto { @IsObject() formats!: Record<string, string>; @IsObject() labels!: Record<string, string>; }
 class PreferenceDto {
   @IsOptional() @IsIn(['light', 'dark']) theme?: string; @IsOptional() @IsIn(['small', 'medium', 'large']) text?: string;
   /** a page of this site only */
@@ -25,8 +27,8 @@ export class SettingsController implements OnModuleInit {
   /** What every page needs when it opens. */
   @Get()
   async all(@Req() req: any) {
-    const a = actorOf(req), [rows, mine] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } })]);
-    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null };
+    const a = actorOf(req), [rows, mine, words] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } }), this.words()]);
+    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null, words };
   }
   @Get('limits')
   async limits(@Req() req: any) {
@@ -46,6 +48,19 @@ export class SettingsController implements OnModuleInit {
       const name = (v: Limits) => Object.fromEntries(keys.map((k) => [LIMITS[k][1], v[k]])); await audit(tx, a, 'LIMITS_CHANGED', 'SETTINGS', 'NFL', name(was), name(next));
     });
     return this.limits(req);
+  }
+  private async words(tx: Pick<PrismaService, 'factorySetting'> = this.prisma): Promise<Words> { return cleanWords((await tx.factorySetting.findUnique({ where: { key: 'words' } }))?.value); }
+  /** Date and week format and the own names of the labels, for the whole factory. */
+  @Put('words')
+  async saveWords(@Req() req: any, @Body() b: WordsDto) {
+    const a = actorOf(req); requireRole(a, ROLES, 'Formats and labels'); const problem = wordsProblem(b); if (problem) throw new BadRequestException(problem);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('words'))`;
+      const was = await this.words(tx), next = cleanWords(b), value = toJson(next); if (JSON.stringify(was) === JSON.stringify(next)) return next;
+      await tx.factorySetting.upsert({ where: { key: 'words' }, update: { value, updatedByName: a.name || null }, create: { key: 'words', value, updatedByName: a.name || null } });
+      const flat = (v: Words, w: Words) => Object.fromEntries([['Date format', v.formats.date, w.formats.date], ['Week format', v.formats.week, w.formats.week], ...[...new Set([...Object.keys(v.labels), ...Object.keys(w.labels)])].map((k) => [k, v.labels[k] || k, w.labels[k] || k])].filter(([, x, y]) => x !== y).map(([k, x]) => [k, x]));
+      await audit(tx, a, 'WORDS_CHANGED', 'SETTINGS', 'NFL', flat(was, next), flat(next, was)); return next;
+    });
   }
   @Put('me')
   async saveMine(@Req() req: any, @Body() b: PreferenceDto) {

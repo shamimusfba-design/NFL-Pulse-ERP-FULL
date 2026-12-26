@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { byQueue, cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
@@ -118,7 +118,7 @@ function Report({ cut }: { cut: KnitCut }) {
   const columns = [by === 'date' ? dateCol('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 170), kgCol('knitted', 'Knitted'), kgCol('rejected', 'Rejected'), { key: 'rejectPct', header: 'Reject %', width: 90, align: 'right', value: (r: KnitReport) => (r.rejectPct === null ? '' : showPct(r.rejectPct)) } as GridColumn<any>, kgCol('delivered', 'Delivered'), kgCol('inspected', 'Inspected'), kgCol('qcReject', 'QC rejected', 110)];
   return <>
     <Kpis items={[{ label: 'Knitted', value: knitted, unit: 'kg', tone: 'blue' }, { label: 'Delivered', value: all((r) => r.delivered), unit: 'kg', tone: 'green' }, { label: 'Rejected', value: knitted ? showPct((all((r) => r.rejected) / knitted) * 100) : '—', unit: `${kg(all((r) => r.rejected))} kg`, tone: 'red' }, { label: 'Inspected', value: all((r) => r.inspected), unit: 'kg', tone: 'amber' }]} />
-    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDate(v).slice(0, 5)} bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By buyer (kg)" rows={buyers} x="name" bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
+    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By buyer (kg)" rows={buyers} x="name" bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
     <Tools><Tabs<KnitBy> value={by} onChange={setBy} items={BY} /></Tools>
     <DataGrid key={by} storageKey={`knit-report-${by}`} exportName={`knitting-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" />
   </>;

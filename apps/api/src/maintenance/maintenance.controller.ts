@@ -45,7 +45,7 @@ class FixDto {
 class ReasonDto { @IsString() @MinLength(2) @MaxLength(200) reason!: string; }
 class ImportDto { @IsOptional() @IsString() factory?: string; @IsOptional() @IsString() date?: string; @IsOptional() @IsString() save?: string; }
 
-const ROLES = ['MAINTENANCE'], REPORTERS = ['MAINTENANCE', 'SEWING', 'CUTTING', 'FINISHING', 'QUALITY', 'IE', 'PRINTING', 'EMBROIDERY', 'SAMPLE'], DAY = 864e5, AHEAD = 14, HISTORY = 180;
+const ROLES = ['MAINTENANCE'], REPORTERS = ['MAINTENANCE', 'SEWING', 'CUTTING', 'FINISHING', 'QUALITY', 'IE', 'PRINTING', 'EMBROIDERY', 'SAMPLE', 'TECHNICAL'], DAY = 864e5, AHEAD = 14, HISTORY = 180;
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const dhakaDay = (d: Date) => new Date(+d + 6 * 3600_000).toISOString().slice(0, 10);
 type Tx = Prisma.TransactionClient;

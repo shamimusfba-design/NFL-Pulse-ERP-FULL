@@ -8,7 +8,8 @@
     "start": "next start",
     "test": "tsx --test lib/*.test.ts",
     "check:charts": "node scripts/check-chart-standard.mjs",
-    "prebuild": "node scripts/clean-stale-types.mjs && node scripts/check-chart-standard.mjs && node scripts/check-ux-standard.mjs",
+    "labels": "node scripts/label-list.mjs",
+    "prebuild": "node scripts/label-list.mjs && node scripts/clean-stale-types.mjs && node scripts/check-chart-standard.mjs && node scripts/check-ux-standard.mjs",
     "check:ux": "node scripts/check-ux-standard.mjs"
   },
   "dependencies": {

@@ -37,7 +37,7 @@ after(async () => {
 test('cut → input → sew → finish → pack → ship, with every balance from the ledger', { skip }, async () => {
   const cut = await save(['CUTTING'], { process: 'CUT', color: 'black', qty: 1010, sizes: { S: 410, M: 600 } });
   assert.match(cut.warnings.join(), /10 pcs over the order/);
-  await save(['SEWING'], { process: 'INPUT', qty: 500, lineId: line.id });
+  await save(['CUTTING'], { process: 'INPUT', qty: 500, lineId: line.id });
   await save(['SEWING'], { process: 'SEW', qty: 300, rejectQty: 5, lineId: line.id, hour: 1 });
   await save(['FINISHING'], { process: 'FINISH', qty: 200 }, { process: 'PACK', qty: 150 });
   await save(['SHIPMENT'], { process: 'SHIP', qty: 100, challanNo: 'INV-1' });
@@ -157,6 +157,26 @@ test('print: goods come back only from the supplier that has them, and the desk 
     assert.deepEqual([sky.out, sky.since, sky.due, sky.workOrderNo], [105, '2026-12-01', '2026-12-20', `WO${tag}`]); assert.equal(d.holding.find((h) => h.party === Q).out, 0); assert.deepEqual([d.jobs[0].toSend, d.jobs[0].out, d.jobs[0].reject], [90, 105, 5]);
     assert.equal(d.flow.reduce((a, f) => a + f.back, 0), 300); assert.deepEqual([d.canSend, d.canReceive, d.canOrder], [true, true, true]); assert.equal((await read(['SEWING'])).canSend, false);
     const pick = (await api.styles(`PR${tag}`, 'PRINT_RECEIVE'))[0]; assert.deepEqual(pick.colors[0].holders.map((h) => h.qty), [105]);
-    const sent = await db.productionEntry.findFirst({ where: { styleId: id, party: Q, process: 'PRINT_SEND' } }); await refused(api.reverse(sent.id, { reason: 'x' }, as('PRINTING')), /already returned/);
+    const sent = await db.productionEntry.findFirst({ where: { styleId: id, party: Q, process: 'PRINT_SEND' } }); await refused(api.reverse(sent.id, { reason: 'x' }, as('CUTTING')), /already returned/);
   } finally { await db.planningRecord.deleteMany({ where: { styleId: id } }); await db.productionEntry.deleteMany({ where: { styleId: id } }); await db.order.delete({ where: { id: o.id } }); }
+});
+
+test('a section writes and corrects only its own entries, so it cannot change the status of another one', { skip }, async () => {
+  const S = ['CUTTING', 'PRINTING', 'EMBROIDERY', 'SEWING', 'FINISHING', 'SHIPMENT', 'QUALITY', 'PLANNING', 'IE', 'SAMPLE', 'CAD', 'MERCH_BULK', 'MERCH_HEAD', 'MANAGEMENT'], today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+  const own = { CUT: ['CUTTING'], INPUT: ['CUTTING'], PRINT_SEND: ['CUTTING', 'PRINTING'], PRINT_RECEIVE: ['PRINTING'], EMB_SEND: ['CUTTING', 'EMBROIDERY'], EMB_RECEIVE: ['EMBROIDERY'], SEW: ['SEWING'], FINISH: ['FINISHING'], PACK: ['FINISHING'], SHIP: ['SHIPMENT'] };
+  for (const [process, may] of Object.entries(own)) for (const role of S.filter((r) => !may.includes(r))) await refused(api.create({ entries: [{ process, date: today, styleId: style.id, color: 'Black', qty: 1 }], dryRun: true }, as(role)), /not allowed/);
+  // The sending has two sections; each corrects only what it sent itself.
+  const people = {};
+  try {
+    for (const code of ['CUTTING', 'PRINTING']) { const role = await db.role.upsert({ where: { code }, update: {}, create: { code, name: code } }); const u = await db.user.create({ data: { email: `${code}.${tag}@own.test`, name: code, passwordHash: 'x', roles: { create: { roleId: role.id } } } }); people[code] = { user: { id: u.id, name: u.name, roles: [code] } }; }
+    const o = await db.order.create({ data: { jobNo: `OW${tag}`, buyerId: buyer.id, factoryId: factory.id, createdById: user.id, totalQty: 100, styles: { create: { styleNo: `OW${tag}`, quantity: 100, printEmbType: 'Print', breakdowns: { create: [{ color: 'Red', size: 'S', qty: 100 }] } } } }, include: { styles: true } }), id = o.styles[0].id;
+    const add = (who, e) => api.create({ entries: [{ date: today, styleId: id, color: 'Red', party: 'Sky', challanNo: String(e.qty), ...e }] }, people[who]), last = (process) => db.productionEntry.findFirst({ where: { styleId: id, process, reversalOfId: null }, orderBy: { createdAt: 'desc' } });
+    try {
+      await add('CUTTING', { process: 'CUT', qty: 100, party: undefined }); await refused(api.reverse((await last('CUT')).id, { reason: 'x' }, people.PRINTING), /not allowed/);
+      await add('CUTTING', { process: 'PRINT_SEND', qty: 40 }); const cutSent = await last('PRINT_SEND');
+      await refused(api.reverse(cutSent.id, { reason: 'x' }, people.PRINTING), /CUTTING entered this/);
+      await add('PRINTING', { process: 'PRINT_SEND', qty: 30 }); const printSent = await db.productionEntry.findFirst({ where: { styleId: id, process: 'PRINT_SEND', qty: 30 } });
+      await refused(api.reverse(printSent.id, { reason: 'x' }, people.CUTTING), /PRINTING entered this/); await api.reverse(printSent.id, { reason: 'x' }, people.PRINTING); await api.reverse(cutSent.id, { reason: 'x' }, people.CUTTING);
+    } finally { await db.productionEntry.deleteMany({ where: { styleId: id } }); await db.order.delete({ where: { id: o.id } }); }
+  } finally { for (const p of Object.values(people)) { await db.auditLog.deleteMany({ where: { userId: p.user.id } }); await db.user.delete({ where: { id: p.user.id } }); } }
 });

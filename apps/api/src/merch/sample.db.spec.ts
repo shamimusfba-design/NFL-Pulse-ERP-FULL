@@ -28,7 +28,7 @@ const open = (id: string) => db.task.findMany({ where: { entityId: id, status: '
 before(async () => {
   if (!RUN) return;
   db = new PrismaClient();
-  for (const [k, role] of [['merch', 'MERCH_BOTH'], ['other', 'MERCH_BULK'], ['splan', 'SAMPLE'], ['plan', 'PLANNING'], ['cad', 'CAD'], ['ie', 'IE'], ['cut', 'CUTTING'], ['head', 'MERCH_HEAD']]) {
+  for (const [k, role] of [['merch', 'MERCH_BOTH'], ['other', 'MERCH_BULK'], ['splan', 'SAMPLE'], ['tech', 'TECHNICAL'], ['plan', 'PLANNING'], ['cad', 'CAD'], ['ie', 'IE'], ['cut', 'CUTTING'], ['head', 'MERCH_HEAD']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@merch.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
   c = { dev: new SampleStyleController(db), sheet: new SampleMerchController(db), sched: new SampleScheduleController(db), bulk: new BulkMerchController(db), tech: new TechnicalController(db), pa: new PlanningApprovalsController(db), orders: new OrdersController(db), cad: new CadController(db), prod: new ProductionController(db), ta: new PlanningController(db) };
@@ -101,7 +101,7 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   const cut = { process: 'CUT', date: today, styleId: s.id, color: 'Black', qty: 100 };
   await rejects(c.prod.create({ entries: [cut] }, as('cut')), /PP meeting before bulk cutting/);
   await c.bulk.preProduction(s.id, { done: { Cutting: true } }, as('plan'));
-  await c.tech.sizeSet(s.id, { checks: Object.fromEntries(['Test cutting', 'Test sewing', 'Finishing', 'Measurement check'].map((k) => [k, { result: 'OK' }])), note: 'OK', finish: true }, as('splan'));
+  await c.tech.sizeSet(s.id, { checks: Object.fromEntries(['Test cutting', 'Test sewing', 'Finishing', 'Measurement check'].map((k) => [k, { result: 'OK' }])), note: 'OK', finish: true }, as('tech'));
   await c.bulk.thread(s.id, { lines: [{ name: '40/2', metersPerPc: 100 }] }, as('ie'));
   await c.tech.meeting(s.id, { date: today }, as('merch'));
   assert.equal((await c.prod.create({ entries: [cut] }, as('cut'))).saved, 1);

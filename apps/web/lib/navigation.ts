@@ -143,7 +143,7 @@ export const groupOf = (section: NavSection | null) => NAV_GROUPS.find((g) => se
 /** The sections a role works in every day. A role that is not here (administrator, management) gets the full menu open. */
 const ROLE_SECTIONS: Record<string, string[]> = {
   MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'trims'], MERCH_BOTH: ['merchandising', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'sample-room', 'trims'],
-  SAMPLE: ['sample-room'], CAD: ['cad'], PLANNING: ['central-planning'],
+  SAMPLE: ['sample-room'], TECHNICAL: ['technical'], CAD: ['cad'], PLANNING: ['central-planning'],
   YARN_MANAGEMENT: ['yarn-knitting'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing'],
   KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['floor-entry', 'yarn-knitting', 'fabric-quality'],
   GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],

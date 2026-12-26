@@ -1,6 +1,6 @@
 'use client';
 import React, { useRef, useState } from 'react';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtDay } from '../../lib/format';
 import { kg } from './kit';
 
 const PX = 28;
@@ -19,7 +19,7 @@ export default function MachineBoard({ plan, hit, locked, onMove, onOpen }: { pl
   for (const l of live) by.set(l.machineId, [...(by.get(l.machineId) || []), l]);
   return (
     <div className="fb-board">
-      <div className="fb-row fb-head"><div className="fb-name">Machine</div><div className="fb-track" style={{ width }}>{Array.from({ length: Math.ceil(days / 3) }, (_, i) => <span key={i} style={{ left: i * 3 * PX + 3 }}>{fmtDate(shift(plan.today, i * 3)).slice(0, 5)}</span>)}</div></div>
+      <div className="fb-row fb-head"><div className="fb-name">Machine</div><div className="fb-track" style={{ width }}>{Array.from({ length: Math.ceil(days / 3) }, (_, i) => <span key={i} style={{ left: i * 3 * PX + 3 }}>{fmtDay(shift(plan.today, i * 3))}</span>)}</div></div>
       {plan.machines.map((m) => (
         <div className="fb-row" key={m.id}>
           <div className="fb-name">{m.id} · {m.dia}<small>{kg(m.capKgDay)} kg/day · {m.loadDays.toFixed(1)} days</small></div>
