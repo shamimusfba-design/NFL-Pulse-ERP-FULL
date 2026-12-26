@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addStyles, cellTotal, emptyCells, formTotal, fromFile, newPo, newStyle, pasteCells, pastePos, problems, readDate, setPerPo, StyleForm, toCells, toOrder, toRows } from './order-entry';
+import { addStyles, cellTotal, emptyCells, formTotal, fromFile, newPo, newStyle, pasteCells, pastePos, problems, readDate, setPerPo, StyleForm, toCells, toOrder, toRows, hasPrint, withPrint } from './order-entry';
 
 const filled = (): StyleForm => ({ ...newStyle(), styleNo: 'S1', fob: '3.5', pos: [{ ...newPo(), poNumber: 'P1', qty: '300', ccd: '2027-01-10' }] });
 
@@ -42,4 +42,7 @@ test('a file without a PO number or date stays empty there', () => {
 test('one table or one per PO: nothing typed is lost', () => {
   const s = { ...filled(), pos: [filled().pos[0], newPo()], cells: toCells([{ color: 'Red', size: 'M', qty: 300 }]) }, split = setPerPo(s, true);
   assert.equal(cellTotal(split.pos[0].cells), 300); split.pos[1].cells = toCells([{ color: 'red', size: 'M', qty: 20 }]); assert.deepEqual(toRows(setPerPo(split, false).cells).map((r) => [r.color, r.qty]), [['Red', 320]]);
+});
+test('print and embroidery are ticked apart', () => {
+  assert.equal(withPrint('', 'Embroidery', true), 'Embroidery'); assert.equal(withPrint('Embroidery', 'Print', true), 'Print + Embroidery'); assert.equal(withPrint('Print + Embroidery', 'Print', false), 'Embroidery'); assert.equal(withPrint('Print', 'Print', false), 'None'); assert.equal(hasPrint('None', 'Print'), false);
 });
