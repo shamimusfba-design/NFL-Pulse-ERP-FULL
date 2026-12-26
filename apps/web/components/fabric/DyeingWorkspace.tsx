@@ -1,4 +1,6 @@
 'use client';
+import { HasTa, isTa, TaPick } from '../../lib/ta';
+import { TaList } from '../planning/TaSelect';
 import { monthOf, monthText, weekText } from '../../lib/week';
 import { DateInput } from '../ui/DateInput';
 import { displayJobNo } from '../../lib/display';
@@ -80,7 +82,7 @@ function Dyeing() {
   const move = (id: string, m: string, d: string) => run(async () => { await desk.save((x) => ({ batches: x.batches.map((b: Batch) => (b.id === id ? { ...b, m, d } : b)) })); show('Batch moved'); });
   const line = open?.kind === 'line' ? lineById.get(open.id) : null;
   const dated = ['board', 'entries', 'report'].includes(view);
-  const selects = <Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
+  const selects = <Selects ta={{ step: 'dyeing', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
   const figures = <Figures items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid'], ['At QC', sum(cut, (r) => r.offered), 'kg', 'mid']]} />;
 
   return (
@@ -297,16 +299,20 @@ const TESTS = ['Shrinkage', 'GSM', 'Wash fastness', 'Rubbing fastness', 'pH', 'S
 const LOOKS: [string, string][] = [['sh', 'Shade'], ['gs', 'GSM'], ['wd', 'Width / dia'], ['hf', 'Handfeel']];
 type KeyRow = Row & { key: string; /** batch no. of the lab test and the inspection; the lab dip is for the whole colour */ b: string; row: DyeRow };
 /** Filters above the lab and inspection lists: they change the figures and the list. */
-type LabFilter = { month: string; week: string; mr: string; buyer: string; f: string; q: string };
-const NO_LAB: LabFilter = { month: '', week: '', mr: '', buyer: '', f: '', q: '' };
-const LAB_KEY: Record<Exclude<keyof LabFilter, 'q'>, (r: KeyRow) => string> = { month: (r) => monthOf(r.tpe), week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
+type LabFilter = { month: string; week: string; mr: string; buyer: string; f: string; q: string; ta: TaPick | null };
+const NO_LAB: LabFilter = { month: '', week: '', mr: '', buyer: '', f: '', q: '', ta: null };
+/** The T&A date of the colour; done when it is dyed, less the 2% that never comes. */
+const labTa = (r: KeyRow): HasTa => ({ jobNo: r.job, taEnd: { end: r.tpe || null, done: r.dyed > 0 && r.dyed >= r.required * 0.98 } });
+const LAB_KEY: Record<Exclude<keyof LabFilter, 'q' | 'ta'>, (r: KeyRow) => string> = { month: (r) => monthOf(r.tpe), week: (r) => weekOf(r.tpe), mr: (r) => r.mr, buyer: (r) => r.buyer, f: (r) => r.f };
 const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
   const on = (Object.keys(LAB_KEY) as (keyof typeof LAB_KEY)[]).filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return on.length || words.length ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
+  const ta = skip === 'ta' ? null : f.ta;
+  return on.length || words.length || ta ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && (!ta || isTa(labTa(r), ta)) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
+  const due = useMemo(() => labRows(rows, filter, 'ta').map(labTa), [rows, filter]);
   const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('month', 'T&A end month', 'All T&A months', (m) => monthText(m, 'No T&A date'))}{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('month', 'T&A end month', 'All T&A months', (m) => monthText(m, 'No T&A date'))}{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}<TaList step="" own rows={due} value={filter.ta} onPick={(ta) => setFilter({ ...filter, ta })} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {

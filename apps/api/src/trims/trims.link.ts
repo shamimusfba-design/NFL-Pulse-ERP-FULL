@@ -4,6 +4,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { jobKey } from '../management/management.rules';
 import { Actor, toJson, Tx } from '../merch/merch.common';
+import { garmentsFor } from '../merch/merch.rules';
 import { factoryToday, inHouse, mergeChecklist } from './trims.rules';
 
 type Db = Pick<PrismaClient, 'trimsItem' | 'trimsJob'> | Tx;
@@ -14,15 +15,16 @@ const STORE_TASK = 'Accept trims list', MERCH_TASK = 'Trims list sent back';
 export const lockStore = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('trims-store'))`;
 export const storeRevision = async (tx: Tx) => (await tx.trimsChange.aggregate({ _max: { revision: true } }))._max.revision ?? 0;
 
-const STYLES = { include: { purchaseOrders: true, trimsChecklist: { include: { lines: { orderBy: { sortNo: 'asc' as const } } } } } };
+const STYLES = { include: { breakdowns: { select: { color: true, qty: true } }, purchaseOrders: true, trimsChecklist: { include: { lines: { orderBy: { sortNo: 'asc' as const } } } } } };
 
-/** The merchandiser finished a list. A store that has not started yet gets it when it starts. */
+/** The merchandiser finished a list. A store that has not started yet gets it when it starts: false. */
 export async function sendToStore(tx: Tx, a: Actor, orderId: string) {
   await lockStore(tx);
   const revision = await storeRevision(tx) + 1;
-  if (revision === 1) return;
+  if (revision === 1) return false;
   await putInStore(tx, orderId, revision);
   await tx.trimsChange.create({ data: { revision, clientRef: randomUUID(), kind: 'CHECKLIST', deletedJobIds: [], createdById: a.id, createdByName: a.name } });
+  return true;
 }
 
 /** After the store was started or restored: the lists it does not have yet. */
@@ -35,7 +37,7 @@ export async function sendWaiting(tx: Tx, revision: number) {
 
 async function putInStore(tx: Tx, orderId: string, revision: number) {
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { buyer: true, styles: STYLES } });
-  const lines = order.styles.flatMap((s) => (s.trimsChecklist?.status === 'READY' ? s.trimsChecklist.lines : []).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: Number(l.perPc), wastePct: Number(l.wastePct), requiredQty: Number(l.requiredQty), orderQty: s.quantity })));
+  const lines = order.styles.flatMap((s) => (s.trimsChecklist?.status === 'READY' ? s.trimsChecklist.lines : []).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: Number(l.perPc), wastePct: Number(l.wastePct), requiredQty: Number(l.requiredQty), colour: l.colour, size: l.size, supplier: l.supplier, imported: l.imported, orderQty: garmentsFor(l.forColour, s.quantity, s.breakdowns) })));
   if (!lines.length) return;
   const old = await findJob(tx, order, lines.map((l) => l.id));
   const links = (old?.items ?? []).flatMap((i) => (i.checklistLineId ? [i.checklistLineId] : []));

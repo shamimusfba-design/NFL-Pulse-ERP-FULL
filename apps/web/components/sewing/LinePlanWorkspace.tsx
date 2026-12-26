@@ -19,7 +19,7 @@ export default function LinePlanWorkspace() {
   const router = useRouter();
   const { data, ready, error, load } = useLists({ rows: '/management/sewing-plan' });
   const [view, setView] = useState<View>('sewing'), [state, setState] = useState(''), [open, setOpen] = useState<PlanJob | null>(null);
-  const all: PlanJob[] = data.rows || EMPTY, f = useJobFilter(all), inFloor = f.shown;
+  const all: PlanJob[] = data.rows || EMPTY, f = useJobFilter(all, true, true, 'sewing'), inFloor = f.shown;
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), soon = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
   const live = inFloor.filter((r) => (view === 'sewing' ? r.sewingStatus !== 'DONE' : r.stage !== 'SHIPPED')), shown = (state ? live.filter((r) => r.sewingStatus === state) : live).sort((a, b) => (a[view === 'sewing' ? 'start' : 'ccd'] || '9').localeCompare(b[view === 'sewing' ? 'start' : 'ccd'] || '9'));
   const head: GridColumn<PlanJob>[] = [{ key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'line', header: 'Line', width: 135, value: lineOf }];

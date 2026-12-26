@@ -94,3 +94,36 @@ test('a cancelled PO leaves; pieces that are shipped stay', opt, async () => {
   const n = await now(); assert.equal(n.quantity, 710); assert.deepEqual(n.purchaseOrders.map((p: any) => p.poNumber), [`A${tag}`, `C${tag}`]);
   const r = (await bulk.list(as('merch'), undefined, undefined, undefined, undefined, '1', '1')).rows.find((x: any) => x.styleId === style.id); assert.equal(r.shipped, 250); assert.equal(r.pos.length, 2);
 });
+test('front and back picture: saved with the order, changed by its own merchandiser, shown as due', opt, async () => {
+  const front = '/api/uploads/items/aa-11.jpg', back = '/api/uploads/items/bb-22.jpg', of = async (id: string) => (await bulk.list(as('merch'), undefined, undefined, undefined, undefined, '1', '1')).rows.find((x: any) => x.styleId === id).picture;
+  const { order: o } = await c.create({ buyerId: buyer.id, styles: [sheet({ styleNo: `P${tag}`, itemImageUrl: front, backPrint: true })] }, as('merch')), id = o.styles[0].id;
+  assert.equal(o.styles[0].imageUrl, front); assert.equal(await of(id), 'BACK_DUE'); assert.equal(await of(style.id), 'FRONT_DUE');
+  await rejects(c.savePictures(id, { back }, as('other')), /Only the job merchandiser/); await rejects(c.savePictures(id, { back }, as('cad')), /not allowed|cannot|only/i);
+  const p = await c.savePictures(id, { back }, as('merch')); assert.deepEqual([p.imageUrl, p.backImageUrl, p.backPrint], [front, back, true]); assert.equal(await of(id), 'ADDED');
+  await c.savePictures(id, { front: null, backPrint: false }, as('merch')); assert.equal(await of(id), 'FRONT_DUE');
+  assert.equal(await db.auditLog.count({ where: { action: 'STYLE_PICTURES', entityId: id } }), 2);
+});
+test('one picture for the job: a change reaches all its styles; a set has a bottom too', opt, async () => {
+  const front = '/api/uploads/items/cc-11.jpg', bottom = '/api/uploads/items/dd-22.jpg', { order: o } = await c.create({ buyerId: buyer.id, styles: [sheet({ styleNo: `Q1${tag}` }), sheet({ styleNo: `Q2${tag}` })] }, as('merch'));
+  await c.savePictures(o.styles[0].id, { front, topBottom: true, bottom }, as('merch'));
+  const all = await db.style.findMany({ where: { orderId: o.id } }); assert.equal(all.length, 2); for (const s of all) assert.deepEqual([s.imageUrl, s.topBottom, s.bottomImageUrl], [front, true, bottom]);
+});
+test('one file, several jobs: all or none, each with its typed number', opt, async () => {
+  const count = () => db.order.count({ where: { buyerId: buyer.id } }), was = await count(), n = (await c.jobSequence()).nextJobNo, src = { fileName: 'many.pdf', fileSha256: `M${tag}` };
+  const one = (styleNo: string) => sheet({ styleNo: `${styleNo}${tag}`, pos: [{ poNumber: `${styleNo}${tag}`, totalQty: 300, ccd: later(60) }] });
+  await rejects(c.createJobs({ jobs: [{ buyerId: buyer.id, jobNo: String(n), source: src, styles: [one('J1')] }, { buyerId: buyer.id, jobNo: 'abc', styles: [one('J2')] }] }, as('merch')), /job number/); assert.equal(await count(), was, 'nothing is saved');
+  await rejects(c.create({ buyerId: buyer.id, jobNo: String(n + 5000), styles: [one('J2')] }, as('merch')), /far above/);
+  const { orders } = await c.createJobs({ jobs: [{ buyerId: buyer.id, jobNo: String(n), source: src, styles: [one('J1'), one('J2')] }, { buyerId: buyer.id, jobNo: String(n + 1), source: src, styles: [one('J3')] }] }, as('merch'));
+  assert.deepEqual(orders.map((o: any) => [o.jobNo.split(' ').at(-1), o.styles.length]), [[String(n), 2], [String(n + 1), 1]]);
+  await rejects(c.create({ buyerId: buyer.id, jobNo: String(n), styles: [one('J4')] }, as('merch')), /already exists/); await rejects(c.create({ buyerId: buyer.id, source: src, styles: [one('J4')] }, as('merch')), /This file is already job/);
+  const lot = (await c.create({ buyerId: buyer.id, jobNo: `${n} 2`, styles: [sheet({ styleNo: `J1${tag}`, pos: [{ poNumber: `J9${tag}`, totalQty: 300, ccd: later(90) }] })] }, as('merch'))).order; assert.match(lot.jobNo, new RegExp(`${n} 2nd$`));
+  const [a, b] = (await c.knownStyles({ buyerId: buyer.id, styles: [{ styleNo: `j1${tag}`, qty: 1, ccd: later(1), pos: [] }, { styleNo: `NONE${tag}`, qty: 1, ccd: '', pos: [] }] })).styles;
+  assert.deepEqual([a.base, a.last.jobNo, a.already, b], [String(n), lot.jobNo, null, null]);
+});
+test('an order that the factory reports already hold is not saved again', opt, async () => {
+  const f = await db.factory.findUnique({ where: { code: 'NFL' } }), no = `BAD${String(Date.now()).slice(-7)}`, job = String(10000 + (Date.now() % 30000));
+  await db.order.create({ data: { jobNo: `${job} 6th`, factoryId: f.id, buyerId: buyer.id, totalQty: 900, createdById: U.head.id, sourceMetadata: { factoryFiles: true }, styles: { create: [{ styleNo: `${no}E+F`, quantity: 900, purchaseOrders: { create: [{ poNumber: 'IMPORT-MASTER', totalQty: 900, ccd: new Date(later(40)) }] } }] } } });
+  const utg = (l: string) => sheet({ styleNo: `${no}${l}`, pos: [{ poNumber: `${no}${l}`, referenceType: 'ORDER', totalQty: 300, ccd: later(45) }] });
+  await rejects(c.create({ buyerId: buyer.id, styles: [utg('F')] }, as('merch')), new RegExp(`already in job ${job} 6th`));
+  assert.equal((await c.create({ buyerId: buyer.id, jobNo: `${job} 7th`, styles: [utg('G')] }, as('merch'))).order.styles.length, 1);
+});

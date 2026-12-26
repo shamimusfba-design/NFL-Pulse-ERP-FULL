@@ -1,5 +1,7 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import { describe, PartState, partState, positionText } from '../../lib/garment-parts';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { canMake, isLateStep, jobChecks, JobState, Meeting, nextStep, passed, planSteps, PlanRow, stateOf, STEP_NAME, STEPS } from '../../lib/planning';
@@ -9,12 +11,13 @@ import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvide
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, percentText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { nowColumn } from './NowStatus';
+import { JobParts, PartsData, PartsPanel } from './PartsPanel';
 import { TnaPanel } from './TnaPanel';
 import { LeadTimes } from './LeadTimes';
 
-type Tab = 'ta' | 'store' | 'meet' | 'lead';
+type Tab = 'ta' | 'parts' | 'store' | 'meet' | 'lead';
 type Plan = 'NONE' | 'AUTO' | 'DRAFT' | 'APPROVED';
-type Panel = { kind: 'job' | 'ta'; id: string } | { kind: 'meet'; id?: string; meeting?: Meeting };
+type Panel = { kind: 'job' | 'ta' | 'parts'; id: string } | { kind: 'meet'; id?: string; meeting?: Meeting };
 const ORDER: JobState[] = ['PASSED', 'MISS', 'LATE', 'APPROVE', 'NONE', 'OK', 'SHIPPED'], NONE: PlanRow[] = [];
 const VERSION: StatusMap = { APPROVED: ['Approved', 'green'], DRAFT: ['Draft', 'amber'], AUTO: ['To review', 'blue'], NONE: ['No T&A', null] };
 const planOf = (j: PlanRow): Plan => (j.auto ? 'AUTO' : j.ta);
@@ -24,11 +27,11 @@ const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => <s
 export default function TnaPage() { return <Shell title="T&A Plan"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 
 function Workspace() {
-  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [state, setState] = useState<JobState | ''>(''), [step, setStep] = useState(''), [plan, setPlan] = useState<Plan | ''>(''), [busy, setBusy] = useState(false), [panel, setPanel] = useState<Panel | null>(null);
+  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [state, setState] = useState<JobState | ''>(''), [step, setStep] = useState(''), [plan, setPlan] = useState<Plan | ''>(''), [busy, setBusy] = useState(false), [panel, setPanel] = useState<Panel | null>(null), [stamp, setStamp] = useState(0);
   const today = data?.today || '', counts = useMemo(() => { const m = {} as Record<JobState, number>; for (const j of f.shown) { const s = stateOf(j, today); m[s] = (m[s] || 0) + 1; } return m; }, [f.shown, today]);
   const rows = useMemo(() => f.shown.filter((j) => (!state || stateOf(j, today) === state) && (!step || nextStep(j)?.key === step) && (!plan || planOf(j) === plan)).sort((a, b) => Number(a.shipped) - Number(b.shipped) || (a.ccd || '9').localeCompare(b.ccd || '9')), [f.shown, state, step, plan, today]);
   const make = useMemo(() => f.shown.filter((j) => canMake(j, today)), [f.shown, today]), plans = useMemo(() => { const m: Partial<Record<Plan, number>> = {}; for (const j of f.shown) if (!j.shipped) m[planOf(j)] = (m[planOf(j)] || 0) + 1; return m; }, [f.shown]);
-  const close = () => setPanel(null), saved = (t: string) => { toast(t); close(); load(); },
+  const close = () => setPanel(null), saved = (t: string) => { toast(t); close(); setStamp((n) => n + 1); load(); },
     // After one automatic T&A is looked at, the next one of the list opens.
     checked = (t: string) => { const next = job?.auto ? rows[rows.findIndex((r) => r.id === job.id) + 1] || rows.find((r) => r.auto && r.id !== job.id) : undefined; saved(t); if (next?.auto && next.id !== job?.id) setPanel({ kind: 'ta', id: next.id }); },
     auto = async () => { setBusy(true); try { const r = await post('/planning/ta/generate-pending', { styleIds: make.map((j) => j.id) }); toast([`${fmtNum(r.made)} T&A made`, r.short && `${fmtNum(r.short)} too short for the ship date`].filter(Boolean).join(' · ')); await load(); setTab('ta'); setState(''); setStep(''); setPlan('AUTO'); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } }, job = panel?.id ? data?.jobs.find((j) => j.id === panel.id) : undefined;
@@ -38,7 +41,7 @@ function Workspace() {
         {data?.canMeet && <Button variant={tab === 'meet' ? 'primary' : 'secondary'} onClick={() => setPanel({ kind: 'meet' })}>+ Meeting</Button>}
         {data?.can && make.length > 0 && <Button variant={tab === 'ta' ? 'primary' : 'secondary'} disabled={busy} onClick={auto}>{busy ? 'Making T&A…' : `Auto T&A (${fmtNum(make.length)})`}</Button>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['store', 'Fabric and trims'], ['meet', 'Meetings'], ['lead', 'Lead times']]} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['parts', 'Print and emb'], ['store', 'Fabric and trims'], ['meet', 'Meetings'], ['lead', 'Lead times']]} />
       </Tools>
       {tab !== 'lead' && f.bar(tab === 'ta' && <>
         <FilterSelect aria-label="T&A" value={plan} onChange={(e) => setPlan(e.target.value as Plan | '')}><option value="">All T&amp;A</option>{(['NONE', 'AUTO', 'DRAFT', 'APPROVED'] as Plan[]).filter((k) => plans[k] || k === plan).map((k) => <option key={k} value={k}>{VERSION[k][0]} ({fmtNum(plans[k] || 0)})</option>)}</FilterSelect>
@@ -46,10 +49,11 @@ function Workspace() {
         <FilterSelect aria-label="Next step" value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</FilterSelect>
       </>, !!state || !!step || !!plan, () => { setState(''); setStep(''); setPlan(''); })}
       <LoadError error={error} retry={load} />
-      {tab === 'lead' ? <LeadTimes /> : !data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
+      {tab === 'lead' ? <LeadTimes /> : !data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'parts' ? <Parts rows={f.shown.filter((j) => !j.shipped)} stamp={stamp} onOpen={(id) => setPanel({ kind: 'parts', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
         : <Meetings rows={data.meetings.filter((m) => f.shown.some((j) => j.id === m.styleId))} today={today} onOpen={(meeting) => setPanel({ kind: 'meet', meeting })} />}
       {data && panel?.kind === 'meet' && <MeetingPanel jobs={data.jobs} job={job} meeting={panel.meeting} today={today} can={data.canMeet} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'ta' && <TnaPanel key={job.id} job={job} can={data.can} today={today} onClose={close} onSaved={checked} />}
+      {data && job && panel?.kind === 'parts' && <PartsPanel key={job.id} styleId={job.id} title={`${jobText(job)} · ${job.styleNo}`} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'job' && <PlanJobPanel job={job} today={today} can={data.can} canMeet={data.canMeet} onEdit={() => setPanel({ kind: 'ta', id: job.id })} onMeet={() => setPanel({ kind: 'meet', id: job.id })} onClose={close} />}
     </div>
   );
@@ -66,6 +70,27 @@ function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
   return <DataGrid storageKey="planning-ta" exportName="t-and-a" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" />;
+}
+
+const PART_STATE: StatusMap = { DUE: ['Due', 'red'], CHECK: ['To check', 'amber'], DONE: ['Entered', 'green'], NONE: ['No print or emb', null], OPEN: ['Not marked', null] };
+/** Item, print and embroidery of every job by part of the garment. Merchandising marks print and embroidery; "Due" is marked without part and type, "To check" is read from the T&A report. Both wait for Planning. */
+function Parts({ rows, stamp, onOpen }: { rows: PlanRow[]; /** changes after a save */ stamp: number; onOpen: (id: string) => void }) {
+  const [data, setData] = useState<PartsData | null>(null), [error, setError] = useState(''), [state, setState] = useState<PartState | ''>('');
+  const load = useCallback(async () => { try { const d = await api('/planning/parts'); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
+  useEffect(() => { load(); }, [load, stamp]);
+  const by = useMemo(() => new Map(data?.jobs.map((p) => [p.id, p])), [data]), shown = useMemo(() => rows.filter((r) => !state || partState(by.get(r.id)) === state), [rows, by, state]);
+  const columns = useMemo<GridColumn<PlanRow>[]>(() => {
+    const of = (r: PlanRow) => by.get(r.id), list = (r: PlanRow) => of(r)?.rows.filter((x) => x.part) || [];
+    return [
+      ...HEAD, { key: 'item', header: 'Item', width: 110, value: (r) => of(r)?.item || '' }, { key: 'desc', header: 'Item description', width: 200, value: (r) => of(r)?.desc || '' }, { key: 'mark', header: 'Print / emb', width: 150, value: (r) => (of(r)?.type === 'None' ? '' : of(r)?.type || '') }, { key: 'pe', header: 'Status', width: 130, value: (r) => statusText(PART_STATE, partState(of(r))), render: (r) => <Status map={PART_STATE} value={partState(of(r))} /> },
+      { key: 'print', header: 'Print position', width: 140, value: (r) => positionText(list(r), 'PRINT') }, { key: 'emb', header: 'Emb position', width: 125, value: (r) => positionText(list(r), 'EMB') }, { key: 'text', header: 'Print & emb description', width: 380, value: (r) => of(r)?.text || describe(list(r)) },
+      { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, weekColumn<PlanRow>((r) => r.ccd), { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
+    ];
+  }, [by]);
+  if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  const count = (s: PartState) => rows.filter((r) => partState(by.get(r.id)) === s).length;
+  return <><LoadError error={error} retry={load} /><Tools><Tabs<PartState | ''> value={state} onChange={setState} items={[['', 'All'], ...(['DUE', 'CHECK', 'DONE', 'NONE', 'OPEN'] as PartState[]).map((s) => [s, PART_STATE[s][0], count(s)] as [PartState, string, number])]} /></Tools>
+    <DataGrid storageKey="planning-parts" exportName="print-and-embroidery" rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" /></>;
 }
 
 const fabricState = (r: PlanRow) => (r.fabricPct === null ? 'NA' : r.fabricPct >= 97 ? 'YES' : r.fabricPct > 0 ? 'PART' : 'NO'), trimsState = (r: PlanRow) => (!r.trims?.items ? 'NA' : r.trims.inHouse >= r.trims.items ? 'YES' : r.trims.inHouse > 0 ? 'PART' : 'NO');

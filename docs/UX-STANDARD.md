@@ -46,6 +46,7 @@ Requirements" document.
 - **The table comes first.** People work in the table: above it stand one row of filters and one line with at most four figures (`Figures`, in the table's own toolbar), no row of cards. Dashboards and TV boards are pages of their own.
 - A table that follows a factory report has **every column of the report, in its order**. Columns with a common heading get `band` ("Dyeing" over "Send date"); "Go to" jumps to a band, the Columns menu hides a whole one. Zero is left blank. From 30 columns on only the columns in sight are drawn. Paper holds as many columns as fit: hide others in Columns before printing; Excel holds all of them.
 - Every filter row with a shipment week also has the shipment **month** before it; a date column's own filter has a month list too.
+- After them comes **T&A** (`components/planning/TaSelect.tsx`): T&A over, No T&A date, and the ten-day slots, each with its number of jobs. A new section page gives its own T&A step.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
 - Clicking a row opens a right-side edit panel (fields top to bottom in two columns; long values full width).
@@ -55,8 +56,9 @@ Requirements" document.
 
 ## Keyboard
 Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
-- **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; Space opens a drop-down list. In a date, right and left go through day, month and year.
+- **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; In a date, right and left go through day, month and year.
 - **Enter** presses the main button of the entry: Save, Issue, Receive. A held or second Enter does nothing. In a search it takes the first line found, and never saves or imports. Ctrl+Enter also prints, where the page has such a button.
+- **Drop-down list**: Enter (or Space) opens it and never saves from there; the arrows go through the choices, Enter takes one, Esc closes it. Closed, the arrows go on to the next box and the value stays.
 - In a list, the down arrow goes from the search into the rows, Enter opens the row, and closing the panel goes back to it.
 - An entry opens with the cursor in its first box (not on a phone).
 - A form with a submit button and a panel with its main button in the foot need nothing. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.

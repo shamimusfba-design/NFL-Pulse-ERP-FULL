@@ -13,3 +13,9 @@ export function storeBuyer(raw: string): string {
 export function withPlay(rawBuyer: string, description: string): string {
   return /only?\W*play/i.test(rawBuyer) && !/only?\W*play/i.test(description) ? ['ONLY PLAY', description].filter(Boolean).join(' · ') : description;
 }
+
+/** The buyer of a rack as short as it is said, for the narrow racks of the TV: "BS-Only & Sons" is ONS. A rack kept for two buyers shows the first. */
+export function rackBuyer(raw: string): string {
+  const [first, ...more] = raw.split('/').map((part) => { const name = buyerName(part); return name === 'Only & Sons' ? 'ONS' : name; });
+  return more.length ? `${first} +${more.length}` : first;
+}

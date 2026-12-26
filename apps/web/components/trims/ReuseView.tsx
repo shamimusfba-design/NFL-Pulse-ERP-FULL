@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Button, DataGrid, type GridColumn, type GridFold } from '../ui';
 import { fmtNum } from '../../lib/format';
+import { partsOf } from '../../lib/trims-name';
 import { moveSurplus, surplusLines, type SurplusLine } from '../../lib/trims-store';
 import { Facts, JobPicker, Place, SidePanel, countText, foldedPlace, jobColumn, placeText, type ViewProps } from './shared';
 
@@ -15,7 +16,9 @@ export default function ReuseView({ data, jobs, update, canWrite, notify, openJo
   const columns = useMemo((): GridColumn<SurplusLine>[] => [
     { key: 'buyer', header: 'Buyer', width: 130 },
     jobColumn((r) => r.originJobNo),
-    { key: 'item', header: 'Item', width: 300, value: (r) => r.item.itemName },
+    { key: 'item', header: 'Item', width: 220, value: (r) => partsOf(r.item).name },
+    { key: 'colour', header: 'Colour', width: 140, value: (r) => partsOf(r.item).colour },
+    { key: 'measure', header: 'Measurement', width: 130, value: (r) => partsOf(r.item).measure },
     { key: 'category', header: 'Type', width: 120, value: (r) => r.item.category },
     { key: 'qty', header: 'Surplus', width: 110, numeric: true, value: (r) => r.availableQty, render: (r) => <span className="is-done">{fmtNum(r.availableQty)}</span> },
     { key: 'unit', header: 'Unit', width: 80, value: (r) => r.item.unit },
@@ -43,8 +46,8 @@ export default function ReuseView({ data, jobs, update, canWrite, notify, openJo
     <>
       <DataGrid columns={columns} rows={rows} rowKey={(r) => r.id} fold={fold} frozenColumns={2} onRowClick={(r) => { if (!canWrite) return; setPickedId(r.id); setQty(String(r.availableQty)); setTarget(null); }} storageKey="trims-reuse" exportName="trims-surplus" emptyText="No surplus" />
       {line && (
-        <SidePanel title={line.item.itemName} subtitle={`Job ${line.originJobNo} · ${line.buyer}`} onClose={close} footer={<><span className="spacer" /><Button variant="primary" disabled={!to || to.id === line.jobId || !(Number(qty) > 0) || Number(qty) > line.availableQty} onClick={save}>Move to job</Button></>}>
-          <Facts items={[['Surplus', `${fmtNum(line.availableQty)} ${line.item.unit}`], ['Rack / shelf', <Place key="p" item={line.item} />], ['Supplier', line.item.supplierName]]} />
+        <SidePanel title={partsOf(line.item).name} subtitle={`Job ${line.originJobNo} · ${line.buyer}`} onClose={close} footer={<><span className="spacer" /><Button variant="primary" disabled={!to || to.id === line.jobId || !(Number(qty) > 0) || Number(qty) > line.availableQty} onClick={save}>Move to job</Button></>}>
+          <Facts items={[['Colour', partsOf(line.item).colour], ['Measurement', partsOf(line.item).measure], ['Surplus', `${fmtNum(line.availableQty)} ${line.item.unit}`], ['Rack / shelf', <Place key="p" item={line.item} />], ['Supplier', line.item.supplierName]]} />
           <div className="ts-field"><span>To job</span>{to ? <button type="button" className="ts-chip-x" onClick={() => setTarget(null)}>{to.jobNo} · {to.buyer} ✕</button> : <JobPicker jobs={data.jobs.filter((j) => j.id !== line.jobId)} onPick={(j) => setTarget(j.id)} />}</div>
           <label className="ts-field"><span>Quantity ({line.item.unit})</span><input type="number" min={0} max={line.availableQty} step="any" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
         </SidePanel>

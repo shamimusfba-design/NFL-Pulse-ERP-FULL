@@ -19,7 +19,7 @@ export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000)
 /** Machine, or the outside factory. */
 export const placeOf = (l: Pick<KnitRow, 'machineId' | 'factory'>) => l.machineId || l.factory;
 /** In these lists the "floor" of the shared filter is the fabric type and the "line" is the machine or factory. */
-const rowOf = (l: KnitRow): Filterable & { row: KnitRow } => ({ jobNo: l.jobNo, buyer: l.buyer, styleNo: l.styleNo || '', ccd: l.ccd, merchandiser: l.merchandiser, floor: l.fabricType, lineId: placeOf(l), lineName: placeOf(l), color: [l.colour, l.fabric, l.yarnCount, l.yarnLot, l.programNo].filter(Boolean).join(' '), row: l });
+const rowOf = (l: KnitRow): Filterable & { row: KnitRow } => ({ jobNo: l.jobNo, taEnd: { end: l.taClose, done: l.status === 'DONE' }, buyer: l.buyer, styleNo: l.styleNo || '', ccd: l.ccd, merchandiser: l.merchandiser, floor: l.fabricType, lineId: placeOf(l), lineName: placeOf(l), color: [l.colour, l.fabric, l.yarnCount, l.yarnLot, l.programNo].filter(Boolean).join(' '), row: l });
 export type Step = 'PLAN' | 'REPORT' | 'QTY' | 'ACTIVE' | 'DONE';
 export type JobRow = KnitJob & { own: KnitRow[]; step: Step; finishKg: number; knitKg: number; knittedKg: number };
 export type KnitCut = { lines: KnitRow[]; jobs: JobRow[]; flow: (KnitFlow & { line: KnitRow })[]; inspections: Inspection[]; machines: Machine[] };
@@ -28,10 +28,10 @@ export function cutKnit(d: KnitData, f: QualityFilter): KnitCut {
   const jobs = d.jobs.map((j) => {
     const o = own.get(j.id) || [], step: Step = j.status === 'PENDING_PLANNING' ? 'PLAN' : o.some((l) => l.stage === 'REPORT') ? 'REPORT' : o.some((l) => l.stage === 'QTY') ? 'QTY' : o.length && o.every((l) => l.status === 'DONE') ? 'DONE' : 'ACTIVE';
     return { ...j, own: o, step, finishKg: sum(j.lines, (l) => Number(l.finishKg) || 0), knitKg: sum(o, (l) => l.reqKg), knittedKg: sum(o, (l) => l.knittedKg) };
-  }).filter((j) => (j.own.length ? !any || j.own.some((l) => by.has(l.id)) : filterQuality([{ ...j, styleNo: j.styleNo || '', floor: null, lineId: null, color: j.lines.map((l) => `${l.colour} ${l.fabric}`).join(' ') }], { ...f, floor: '', line: '' }).length > 0 && !f.line && (!f.floor || j.lines.some((l) => l.fabricType === f.floor))));
+  }).filter((j) => (j.own.length ? !any || j.own.some((l) => by.has(l.id)) : filterQuality([{ ...j, taEnd: { end: j.taClose, done: false }, styleNo: j.styleNo || '', floor: null, lineId: null, color: j.lines.map((l) => `${l.colour} ${l.fabric}`).join(' ') }], { ...f, floor: '', line: '' }).length > 0 && !f.line && (!f.floor || j.lines.some((l) => l.fabricType === f.floor))));
   return { lines, jobs, flow: d.flow.flatMap((x) => { const line = by.get(x.lineId); return line ? [{ ...x, line }] : []; }), inspections: d.inspections.filter((x) => by.has(x.lineId)), machines: d.machines.filter((m) => (any ? places.has(m.id) : m.active || places.has(m.id))) };
 }
-export const knitChoices = (d: KnitData): Filterable[] => { const moved = new Set(d.flow.map((x) => x.lineId)); return [...d.lines.filter((l) => l.status !== 'DONE' || l.toDeliverKg > 0 || moved.has(l.id)).map(rowOf), ...d.jobs.filter((j) => j.status === 'PENDING_PLANNING').map((j) => ({ ...j, styleNo: j.styleNo || '' }))]; };
+export const knitChoices = (d: KnitData): Filterable[] => { const moved = new Set(d.flow.map((x) => x.lineId)); return [...d.lines.filter((l) => l.status !== 'DONE' || l.toDeliverKg > 0 || moved.has(l.id)).map(rowOf), ...d.jobs.filter((j) => j.status === 'PENDING_PLANNING').map((j) => ({ ...j, taEnd: { end: j.taClose, done: false }, styleNo: j.styleNo || '' }))]; };
 
 /** Yarn of a program: nothing issued yet, a part, or enough. A program from the old sheet without any issue says nothing. */
 export const yarnState = (l: KnitRow): 'NONE' | 'PART' | 'OK' | '' => (l.yarnNeedKg <= 0 ? 'OK' : l.yarnIssuedKg > 0 ? 'PART' : l.source === 'MACHINE_PROGRAM' && l.knittedKg > 0 ? '' : 'NONE');

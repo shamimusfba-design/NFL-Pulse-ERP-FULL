@@ -6,7 +6,7 @@ const T = '2026-12-25';
 const row = (x: Partial<ExecRow> = {}): ExecRow => ({ id: 'a', jobNo: '48001', buyer: 'ONLY', merchandiser: 'Rahim', styleNo: 'S1', color: 'Black', item: 'S/J', factory: 'In-house', due: '2026-12-20', order: 100, made: 0, doneOn: null, done: false, day: 0, week: 0, ...x });
 test('slots are day 1 to 10, 11 to 20 and the rest of the month', () => {
   assert.deepEqual(['2026-12-01', '2026-12-10', '2026-12-11', '2026-12-20', '2026-12-31', null].map(slotOf), ['2026-12-1', '2026-12-1', '2026-12-2', '2026-12-2', '2026-12-3', 'none']);
-  assert.equal(slotText('2026-12-2'), 'Dec 26, 2nd slot');
+  assert.equal(slotText('2026-12-2'), "Dec-2nd'26");
 });
 test('T&A: complete by the date passes, the date itself is still in time', () => {
   assert.deepEqual([row({ done: true, doneOn: '2026-12-20' }), row({ done: true, doneOn: '2026-12-21' }), row(), row({ due: T }), row({ done: true }), row({ due: null })].map((r) => taState(r, T)), ['PASS', 'LATE_DONE', 'LATE', 'OPEN', 'DONE', 'OPEN']);

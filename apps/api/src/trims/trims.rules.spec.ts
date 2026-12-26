@@ -40,6 +40,7 @@ test('ledger lines: sign, date and owner', () => {
   assert.match(checkMovement(move('ISSUE', 5), '2026-12-24')!, /wrong quantity/);
   assert.match(checkMovement(move('RECEIVE', 5, { day: '2026-12-25' }), '2026-12-24')!, /future/);
   assert.match(checkMovement(move('RECEIVE', 5, { itemId: undefined }), '2026-12-24')!, /missing/);
+  assert.match(checkMovement(move('RECEIVE', 5, { ref: ' ' }), '2026-12-24')!, /challan number is missing/);
   assert.equal(factoryToday(Date.parse('2026-12-23T19:00:00Z')), '2026-12-24');
 });
 

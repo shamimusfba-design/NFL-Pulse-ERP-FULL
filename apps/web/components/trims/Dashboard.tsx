@@ -7,7 +7,7 @@ import { fmtNum } from '../../lib/format';
 import { checklistDue, receivedByMonth, shortItems, stockAge, storeSummary, type GroupRow, type InHouseState } from '../../lib/trims-store';
 import { Progress, STATE, ShipBadge, type ViewProps } from './shared';
 
-export type JobPreset = 'ALL' | InHouseState | 'LATE' | 'DUE_7' | 'TO_ACCEPT' | 'CHECKLIST' | 'QC_FAIL' | 'NO_QTY' | 'NO_DATE';
+export type JobPreset = 'ALL' | 'IMPORTED' | InHouseState | 'LATE' | 'DUE_7' | 'TO_ACCEPT' | 'CHECKLIST' | 'QC_FAIL' | 'NO_QTY' | 'NO_DATE';
 
 interface Props extends ViewProps {
   showJobs: (preset: JobPreset) => void;

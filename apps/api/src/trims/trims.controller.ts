@@ -32,6 +32,9 @@ class ItemDto {
   @IsNumber(QTY) @Min(0) @Max(1e9) requiredQty!: number;
   @IsNumber(QTY) @Min(0) @Max(1000) wastagePct!: number;
   @IsNumber(QTY) @Min(0) @Max(1e10) totalOrderQty!: number;
+  @IsOptional() @IsNumber(QTY) @Min(0.0001) @Max(1e6) perPiece?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(1e9) pieces?: number;
+  @IsOptional() @IsBoolean() imported?: boolean;
   @IsNumber(QTY) @Min(0) @Max(1e10) receivedQty!: number;
   @IsNumber(QTY) @Min(0) @Max(1e10) deliveredQty!: number;
   @IsString() @MaxLength(20) rackNo!: string;
@@ -132,6 +135,16 @@ class BuyerItemsDto {
   @IsString() @MinLength(1) @MaxLength(80) buyer!: string;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => CommonItemDto) items!: CommonItemDto[];
 }
+class FixedPlaceDto {
+  @IsString() @MinLength(1) @MaxLength(160) item!: string;
+  @IsString() @MinLength(1) @MaxLength(20) rackNo!: string;
+  @IsString() @MinLength(1) @MaxLength(20) shelfNo!: string;
+}
+/** An empty buyer name stands for all buyers. */
+class BuyerPlacesDto {
+  @IsString() @MaxLength(80) buyer!: string;
+  @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => FixedPlaceDto) places!: FixedPlaceDto[];
+}
 export class ChangeDto {
   /** Revision of the data the change was made on. */
   @IsInt() @Min(0) base!: number;
@@ -144,6 +157,7 @@ export class ChangeDto {
   @IsArray() @ArrayMaxSize(200_000) @ValidateNested({ each: true }) @Type(() => MovementDto) movements!: MovementDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => CancelDto) cancelledPasses?: CancelDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerItemsDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerItemsDto) buyerItems?: BuyerItemsDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerPlacesDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerPlacesDto) places?: BuyerPlacesDto[];
 }
 
 const day = (s?: string | null) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
@@ -158,7 +172,7 @@ function jobOut({ createdRevision: _c, sortNo: _s, revision: _r, items, ...j }: 
   return {
     ...j, shipmentDate: ymd(j.shipmentDate) ?? '', ccd: ymd(j.ccd), requestDate: ymd(j.requestDate) ?? '', reviewRequestedAt: ymd(j.reviewRequestedAt), acceptedAt: ymd(j.acceptedAt),
     items: items.map(({ jobId: _j, sortNo: _n, ...it }) => ({
-      ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty),
+      ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty), perPiece: it.perPiece === null ? undefined : Number(it.perPiece), pieces: it.pieces ?? undefined,
       receivedQty: Number(it.receivedQty), deliveredQty: Number(it.deliveredQty), leftoverQty: Number(it.leftoverQty), lastUpdated: ymd(it.lastUpdated),
     })),
   };
@@ -220,21 +234,22 @@ export class TrimsController {
   private async delta(tx: Tx, since: number, a: Actor) {
     const revision = await storeRevision(tx);
     const canWrite = canAct(a.roles, TRIMS_ROLES);
-    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [] };
+    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [], places: [] };
     if (since === revision && revision > 0) return none;
     const later = await tx.trimsChange.findMany({ where: { revision: { gt: since } }, select: { kind: true, deletedJobIds: true } });
     // After a restore, or when the browser is ahead of a database brought back from a backup, only the whole store is right.
     const full = since === 0 || since > revision || later.some((c) => c.kind === 'RESTORE');
     const where = full ? {} : { revision: { gt: since } };
-    const [jobs, racks, gatePasses, movements, buyerItems] = [
+    const [jobs, racks, gatePasses, movements, buyerItems, places] = [
       await tx.trimsJob.findMany({ where, include: ITEMS, orderBy: [{ createdRevision: 'desc' }, { sortNo: 'asc' }] }),
       await tx.trimsRack.findMany({ where, orderBy: { sortNo: 'asc' } }),
       await tx.trimsGatePass.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
       await tx.trimsMovement.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
       await tx.trimsBuyerItems.findMany({ where, select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } }),
+      await tx.trimsBuyerPlaces.findMany({ where, select: { buyer: true, places: true }, orderBy: { buyer: 'asc' } }),
     ];
     return {
-      ...none, full, buyerItems, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
+      ...none, full, buyerItems, places, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
       racks: racks.map(({ revision: _r, sortNo: _s, ...r }) => r),
       gatePasses: gatePasses.map(({ revision: _r, sortNo: _s, ...p }) => p),
       movements: movements.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...m }) => ({ ...m, day: ymd(m.day), qty: Number(m.qty), by: createdByName })),
@@ -245,7 +260,7 @@ export class TrimsController {
   private async clear(tx: Tx, a: Actor, revision: number) {
     if (revision > 1) requireRole(a, ['ADMIN'], 'Replacing all Trims Store data');
     const [jobs, movements] = [await tx.trimsJob.count(), await tx.trimsMovement.count()];
-    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany();
+    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany(); await tx.trimsBuyerPlaces.deleteMany();
     await audit(tx, a, 'TRIMS_STORE_RESTORED', 'TRIMS_STORE', String(revision), { jobs, movements }, null);
   }
 
@@ -256,6 +271,7 @@ export class TrimsController {
     if (await tx.trimsChange.count({ where: { revision: { gt: dto.base }, kind: 'RESTORE' } })) stale();
     if (dto.racks.length && await tx.trimsRack.count({ where: { rackId: { in: dto.racks.map((r) => r.rackId) }, revision: { gt: dto.base } } })) stale();
     if (dto.buyerItems?.length && await tx.trimsBuyerItems.count({ where: { buyer: { in: dto.buyerItems.map((b) => b.buyer) }, revision: { gt: dto.base } } })) stale();
+    if (dto.places?.length && await tx.trimsBuyerPlaces.count({ where: { buyer: { in: dto.places.map((b) => b.buyer) }, revision: { gt: dto.base } } })) stale();
     if (dto.gatePasses.length && await tx.trimsGatePass.count({ where: { no: { in: dto.gatePasses.map((p) => p.no) } } })) stale();
     const missing = [...dto.jobs.map((j) => j.id), ...dto.deletedJobIds].filter((id) => !old.has(id));
     if (missing.length && await tx.trimsChange.count({ where: { revision: { gt: dto.base }, deletedJobIds: { hasSome: missing } } })) stale();
@@ -326,6 +342,10 @@ export class TrimsController {
     for (const { buyer, items: list } of dto.buyerItems ?? []) {
       const data = { items: list.map((x) => ({ name: x.name, unit: x.unit })), revision };
       await tx.trimsBuyerItems.upsert({ where: { buyer }, create: { buyer, ...data }, update: data });
+    }
+    for (const { buyer, places: list } of dto.places ?? []) {
+      const data = { places: list.map((x) => ({ item: x.item, rackNo: x.rackNo, shelfNo: x.shelfNo })), revision };
+      await tx.trimsBuyerPlaces.upsert({ where: { buyer }, create: { buyer, ...data }, update: data });
     }
     const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));
     for (const part of chunks(dto.gatePasses.map(({ cancelledAt, cancelledBy, cancelReason, ...p }, sortNo) => ({ ...p, ...(restore && cancelledAt ? { cancelledAt: new Date(cancelledAt), cancelledBy, cancelReason } : {}), issuedAt: restore ? new Date(p.issuedAt) : now, lines: toJson(p.lines), revision, sortNo })))) await tx.trimsGatePass.createMany({ data: part });

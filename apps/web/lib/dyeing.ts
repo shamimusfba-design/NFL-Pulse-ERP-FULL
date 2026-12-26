@@ -39,7 +39,7 @@ export function linesOf(rows: DyeRow[], ent: Record<string, Entry[]>, jobs: Reco
   });
 }
 /** In these lists the "floor" of the shared filter is the dyeing factory and the "line" is the stage. */
-const rowOf = (l: Line): Filterable & { row: Line } => ({ jobNo: displayJobNo(l.job, l.buyer), buyer: l.buyer, styleNo: l.st || '', ccd: l.ship, merchandiser: l.merch, floor: l.factory || 'Not planned', lineId: stageOf(l.status), lineName: stageOf(l.status), color: [l.colour, l.f, l.bn, l.factory].filter(Boolean).join(' '), row: l });
+const rowOf = (l: Line): Filterable & { row: Line } => ({ jobNo: displayJobNo(l.job, l.buyer), taEnd: { end: l.tpe || null, done: !isOpen(l) }, buyer: l.buyer, styleNo: l.st || '', ccd: l.ship, merchandiser: l.merch, floor: l.factory || 'Not planned', lineId: stageOf(l.status), lineName: stageOf(l.status), color: [l.colour, l.f, l.bn, l.factory].filter(Boolean).join(' '), row: l });
 export const cutLines = (lines: Line[], f: QualityFilter) => filterQuality(lines.map(rowOf), f).map((x) => x.row);
 export const dyeChoices = (lines: Line[]): Filterable[] => lines.filter(isOpen).map(rowOf);
 

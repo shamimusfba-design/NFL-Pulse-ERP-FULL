@@ -1,4 +1,5 @@
 'use client';
+import TaSelect from './TaSelect';
 import { monthText, weekName, weekOf, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
@@ -27,10 +28,10 @@ export function usePlan() {
 }
 
 /** The filters of the planning screens: search, factory, shipment week, merchandiser, buyer and floor. The choices follow each other. */
-export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true) {
+export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true, /** T&A step of the page; empty: the first open step of a job */ step = '') {
   const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
   const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
+  const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step={step} pool={rows} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);
   const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <div className="qc-filter"><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</div>;
   return { filter, setFilter, shown, selects, bar, on };

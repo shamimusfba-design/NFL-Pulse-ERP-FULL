@@ -6,6 +6,8 @@ import { fmtNum } from '../../lib/format';
 import { storeBuyer } from '../../lib/trims-workbook-parser';
 import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
 import { EMPTY_SHELF, allocateJobs, buildShelfContents, confirmShelf, inStockQty, isSuggested, rackGoods, shelfKey, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
+import { placeRows, withPlaceRows } from '../../lib/trims-places';
+import FixedPlaces from './FixedPlaces';
 import GoodsTable from './GoodsTable';
 import { SidePanel, countText, placeText, shelfTone, type ViewProps } from './shared';
 
@@ -16,6 +18,7 @@ type OpenItem = (jobId: string, itemId: string) => void;
 export default function LocationView({ data, jobs, filtered, update, canWrite, notify, openJob, openItem, printBin }: ViewProps & { filtered: boolean; openItem: OpenItem }) {
   const [rackId, setRackId] = useState<string | null>(null);
   const [noPlace, setNoPlace] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
   // A search that leaves only a few jobs also lists where their goods are.
   const found = filtered && jobs.length <= 3 ? jobs : [];
@@ -27,6 +30,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
       <div className="ts-bar">
         <span className="spacer" />
         <div className="ts-key"><span><i className={filtered ? 'is-lit' : 'is-stored'} />In stock</span>{!filtered && <span><i className="is-suggested" />Suggested place</span>}<span><i className="is-waiting" />Goods due</span><span><i />Empty</span></div>
+        <Button onClick={() => setFixing(true)}>Fixed places <b>{fmtNum(placeRows(data.places).length)}</b></Button>
         <Button onClick={() => setNoPlace(true)}>No place <b>{fmtNum(unplaced.length)}</b></Button>
       </div>
       {found.map((job) => (
@@ -57,11 +61,16 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
           </div>
         </section>
       ))}
+      {fixing && <FixedPlaces data={data} canWrite={canWrite} onClose={() => setFixing(false)} save={async (rows) => {
+        const ok = await update((d) => { const places = withPlaceRows(d.places, rows); return { ...d, places, jobs: allocateJobs(d.jobs, d.racks, places) }; });
+        if (ok) { setFixing(false); notify('Fixed places saved'); }
+        return ok;
+      }} />}
       {noPlace && <SidePanel wide title="No place" subtitle={`${fmtNum(unplaced.length)} items`} onClose={() => setNoPlace(false)}><GoodsTable groups={[{ key: 'none', lines: unplaced }]} onPrint={printBin} onJob={openJob} onItem={openItem} /></SidePanel>}
       {rack && <RackPanel onPrint={printBin} canWrite={canWrite} key={rack.rackId} rack={rack} contents={contents} buyers={[...new Set([...data.racks.map((r) => r.dedicatedBuyer), ...data.jobs.map((j) => j.buyer)])].sort()} onClose={() => setRackId(null)} onJob={openJob} onItem={openItem} onBuyer={async (buyer) => {
         const ok = await update((d) => {
           const racks = d.racks.map((r) => (r.rackId === rack.rackId ? { ...r, dedicatedBuyer: buyer } : r));
-          return { ...d, racks, jobs: allocateJobs(d.jobs, racks) };
+          return { ...d, racks, jobs: allocateJobs(d.jobs, racks, d.places) };
         });
         if (ok) notify(`${rack.rackId} saved`);
         return ok;

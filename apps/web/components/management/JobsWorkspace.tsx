@@ -30,7 +30,7 @@ export default function JobsWorkspace({ title = 'Job 360' }: { title?: string })
     const t = q.toLowerCase(), hits = cutJobs(all, { ...NO_FILTER, q }), exact = hits.filter((r) => [r.jobNo, displayJobNo(r.jobNo, r.buyer)].some((n) => n.toLowerCase() === t));
     if (exact.length === 1 || hits.length === 1) router.replace(`/jobs/${encodeURIComponent((exact[0] || hits[0]).jobNo)}`);
   }, [q, all, router]);
-  const selects = <><FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter({ ...filter, factory })} /><FilterSelect aria-label="Ship date" value={when} onChange={(e) => setWhen(e.target.value as When | '')}><option value="">All ship dates</option>{WHENS.map((w) => <option key={w} value={w}>{WHEN[w]}</option>)}</FilterSelect><Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /></>;
+  const selects = <><FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter({ ...filter, factory })} /><FilterSelect aria-label="Ship date" value={when} onChange={(e) => setWhen(e.target.value as When | '')}><option value="">All ship dates</option>{WHENS.map((w) => <option key={w} value={w}>{WHEN[w]}</option>)}</FilterSelect><Selects ta={{ step: '' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /></>;
   const live = rows.filter(isOpen), late = live.filter((r) => isWhen(r, 'late')), soon = live.filter((r) => isWhen(r, '30')), n = (l: JobRow[]) => sum(l, toShip);
   return (
     <Shell title={title}>

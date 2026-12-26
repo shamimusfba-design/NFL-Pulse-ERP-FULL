@@ -56,6 +56,12 @@ export interface ParsedTrimsItem {
   consumptionSource: 'SAMPLE_IE' | 'TECHNICAL' | 'MERCHANDISER';
   requiredQty: number;
   wastagePct: number;
+  /** On one garment, in the item's unit, as a person gave it. Empty: the quantity was entered or came from a sheet. */
+  perPiece?: number;
+  /** Garments this item is for, when it does not go on the whole order. */
+  pieces?: number;
+  /** Comes from abroad and is followed up on its own. */
+  imported?: boolean;
   totalOrderQty: number;
   receivedQty: number;
   balanceQty: number;

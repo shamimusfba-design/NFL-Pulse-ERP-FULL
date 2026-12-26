@@ -1,23 +1,28 @@
 'use client';
+import { FileUp } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
-import { buyerShortCode } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
+import { buyerIdOf, byJob, cleanJob, JobBase, Known, planJobs, setJob } from '../../lib/job-plan';
 import { addStyles, cellTotal, formTotal, formValue, fromFile, newPo, newStyle, poTotal, problems, setPerPo, StyleForm, styleUsed, toOrder } from '../../lib/order-entry';
+import { dueText, jobPictures, shrink, storePictures, unitOf } from '../../lib/pictures';
 import { Field, LoadError, N, Num, Pick, post, SidePanel, Tabs, Text, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { todayDhaka } from '../production/floor';
 import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
-import OrderReview from './OrderReview';
+import OrderReview, { JobNote, PrintTicks } from './OrderReview';
+import Pictures from './Pictures';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
-type Draft = { type: 'NEW' | 'REPEAT'; buyerId: string; merchandiserId: string; base: string; lot: string; styles: StyleForm[]; files: Source[] };
-type Base = { base: string; buyer: string; nextLot: string };
-const EMPTY = (): Draft => ({ type: 'NEW', buyerId: '', merchandiserId: '', base: '', lot: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || ''); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
+type Draft = { buyerId: string; merchandiserId: string; styles: StyleForm[]; files: Source[] };
+type Buyer = { id: string; name: string; code: string };
+const EMPTY = (): Draft => ({ buyerId: '', merchandiserId: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft-2', OLD = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Typed by hand before 26 December 2026: one buyer for the whole form. An import of that time is left out, its buyer may be wrong. */
+const older = (d: any) => (d && !d.files?.length ? { ...d, styles: d.styles?.map((s: StyleForm) => ({ ...s, buyerId: d.buyerId })) } : null);
+const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || 'null') || older(JSON.parse(localStorage.getItem(OLD) || 'null')); localStorage.removeItem(OLD); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
 
 export default function OrderEntry() { return <Shell title="Order Entry"><Page /></Shell>; }
 function Page() {
@@ -26,84 +31,132 @@ function Page() {
   return <Form buyers={data.buyers || []} people={data.people || { users: [] }} bases={data.bases || []} next={data.next || {}} reload={load} />;
 }
 
-/** One order: buyer, styles, POs and colour × size, typed or read from the buyer's file. What is typed stays in this browser until it is saved. */
-function Form({ buyers, people, bases, next, reload }: { buyers: { id: string; name: string; code: string }[]; people: { users: { id: string; name: string }[]; canAssign: boolean; canEdit: boolean }; bases: Base[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
-  const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobNo: string; styles: number; qty: number } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
-  useEffect(() => { try { if (d.styles.some(styleUsed)) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT); } catch { /* a full browser store must not stop the entry */ } }, [d]);
-  const set = (x: Partial<Draft>) => { setD((o) => ({ ...o, ...x })); setError(''); setDone(null); }, style = (i: number, x: Partial<StyleForm>) => set({ styles: d.styles.map((s, j) => (j === i ? { ...s, ...x } : s)) });
-  const buyer = buyers.find((b) => b.id === d.buyerId), base = bases.find((b) => b.base === d.base.trim()), used = d.styles.filter(styleUsed), today = todayDhaka();
-  const names = useMemo(() => buyers.map((b) => [b.id, buyers.some((o) => o.id !== b.id && same(o.name, b.name)) ? `${b.name} (${b.code})` : b.name] as [string, string]), [buyers]);
-  const missing = [...(d.buyerId ? [] : ['Select the buyer']), ...(d.type === 'REPEAT' ? [!d.base.trim() && 'Enter the job that is repeated', d.base.trim() && !d.lot.trim() && 'Enter the lot'].filter(Boolean) as string[] : []), ...problems(d.styles)];
-  const past = used.flatMap((s) => s.pos.filter((p) => p.ccd && p.ccd < today).map((p) => p.poNumber || s.styleNo));
-  const jobNo = d.type === 'REPEAT' ? [d.base, d.lot].filter(Boolean).join(' ') : String(next.nextJobNo || '');
+/** The jobs that the styles had before, asked again when a style, its buyer or its POs change. */
+function useKnown(styles: StyleForm[], bases: JobBase[]) {
+  const [known, setKnown] = useState<Record<string, Known | null>>({}), [asked, setAsked] = useState('');
+  const list = styles.filter((s) => s.buyerId && s.styleNo.trim()).map((s) => ({ key: s.key, buyerId: s.buyerId!, styleNo: s.styleNo.trim(), qty: poTotal(s.pos), ccd: s.pos.map((p) => p.ccd).filter(Boolean).sort()[0] || '', pos: s.pos.filter((p) => ['PO', 'ORDER'].includes(p.more?.referenceType || 'PO')).map((p) => p.poNumber.trim()).filter(Boolean) })), sign = JSON.stringify(list);
+  useEffect(() => {
+    if (sign === asked) return; let on = true;
+    const t = setTimeout(async () => {
+      const out: Record<string, Known | null> = {};
+      try {
+        for (const buyerId of new Set(list.map((s) => s.buyerId))) { const own = list.filter((s) => s.buyerId === buyerId), r = await post('/orders/known-styles', { buyerId, styles: own.map(({ key, buyerId: _, ...s }) => s) }); own.forEach((s, i) => { const k = r.styles?.[i]; out[s.key] = k ? { ...k, nextLot: bases.find((b) => b.base === k.base)?.nextLot || '2nd' } : null; }); }
+      } catch { /* the server checks again when the order is saved */ }
+      if (on) { setKnown(out); setAsked(sign); }
+    }, 300);
+    return () => { on = false; clearTimeout(t); };
+  }, [sign, asked, bases]);
+  return { known, busy: sign !== asked && list.length > 0 };
+}
 
-  const chooseBase = (v: string) => { const b = bases.find((x) => x.base === v.trim()), own = b && buyers.find((x) => same(x.name, b.buyer)); set({ base: v, ...(b ? { lot: b.nextLot, ...(own ? { buyerId: own.id } : {}) } : {}) }); };
-  async function read(list: File[]) {
-    setBusy('file'); setError(''); setDone(null);
-    let styles = d.styles, files = d.files, buyerId = d.buyerId; const say: string[] = [];
+type Job = ReturnType<typeof byJob>[number];
+const picsDue = (jobs: Job[]) => dueText(jobs.map((j) => ({ styleNo: j.jobNo, pictures: jobPictures(j.styles) })));
+/** A job has one set of pictures: they are sent once and go to all its styles. */
+async function withStored(styles: StyleForm[], jobs: Job[]) {
+  const of = new Map((await Promise.all(jobs.map(async (j) => { const p = await storePictures(jobPictures(j.styles)); return j.styles.map((s) => [s.key, p] as const); }))).flat());
+  return styles.map((s) => (of.has(s.key) ? { ...s, pictures: of.get(s.key) } : s));
+}
+
+/** One import or one typed order: styles with their job number, POs and colour × size. Styles with the same job number are one job. What is typed stays in this browser until it is saved. */
+function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people: { users: { id: string; name: string }[]; canAssign: boolean; canEdit: boolean }; bases: JobBase[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
+  const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobs: string[]; qty: number; due: string } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [hand, setHand] = useState(false), [over, setOver] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
+  // An import that was not saved does not come back by itself: it is offered, and a new file never joins it without a question.
+  const [waiting, setWaiting] = useState(() => d.files.length > 0), [ask, setAsk] = useState<File[] | null>(null);
+  useEffect(() => { try { if (d.styles.some(styleUsed)) localStorage.setItem(DRAFT, JSON.stringify(d)); else localStorage.removeItem(DRAFT); } catch { /* a full browser store must not stop the entry */ } }, [d]);
+  const set = (x: Partial<Draft>) => { setD((o) => ({ ...o, ...x })); setError(''); setDone(null); }, style = (key: string, x: Partial<StyleForm>) => set({ styles: d.styles.map((s) => (s.key === key ? { ...s, ...x } : s)) });
+  const used = d.styles.filter(styleUsed), today = todayDhaka(), { known, busy: looking } = useKnown(used, bases), plan = planJobs(used, known, bases, next.nextJobNo || 0), jobs = byJob(used, plan);
+  const names = useMemo(() => buyers.map((b) => [b.id, buyers.some((o) => o.id !== b.id && same(o.name, b.name)) ? `${b.name} (${b.code})` : b.name] as [string, string]), [buyers]);
+  const wrong = problems(d.styles), missing = [...new Set(used.map((s) => plan.get(s.key)!.problem && `${s.styleNo || 'Style'}: ${plan.get(s.key)!.problem}`).filter(Boolean)), ...wrong];
+  const past = used.flatMap((s) => s.pos.filter((p) => p.ccd && p.ccd < today).map((p) => p.poNumber || s.styleNo));
+  const clear = () => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); setHand(false); setWaiting(false); setAsk(null); };
+
+  const choose = (l: File[]) => { if (!l.length || busy) return; if (used.length) setAsk(l); else read(l, false); };
+  async function read(list: File[], add: boolean) {
+    setAsk(null); setWaiting(false); setBusy('file'); setError(''); setDone(null);
+    let styles = add ? d.styles : [newStyle()], files = add ? d.files : []; const say: string[] = [];
     for (const f of list) {
       try {
-        const form = new FormData(); form.append('file', f); if (buyer) form.append('buyerCode', buyer.name);
+        const form = new FormData(); form.append('file', f);
         const p = await api('/orders/import/preview', { method: 'POST', body: form });
         if (!Array.isArray(p?.styles)) throw new Error('The ERP server is not connected');
         if (!p.styles.length) throw new Error('No order found in this file');
-        const r = addStyles(styles, fromFile(p)); styles = r.styles;
+        // The buyer is the one that the PO names, never the one of the last order.
+        const buyerId = buyerIdOf(buyers, String(p.buyerCode || ''));
+        const fresh = await Promise.all(fromFile(p).map(async (s) => ({ ...s, buyerId, files: [f.name], ...(s.pictures?.front ? { pictures: { ...s.pictures, ...(await shrink(s.pictures.front).then((front) => ({ front, fromFile: true })).catch(() => ({ front: undefined, fromFile: false }))) } } : {}) })));
+        const r = addStyles(styles, fresh); styles = r.styles;
         files = [...files, { fileName: f.name, fileSha256: p.sourceMetadata?.fileSha256, parserFamily: p.parserFamily, parserVersion: p.parserVersion, warnings: p.warnings, metadata: p.sourceMetadata }];
         say.push(...(p.warnings || []).map((w: string) => `${f.name}: ${w}`), ...r.twice.map((x) => `${f.name}: PO ${x} is already here`));
-        if (!buyerId) buyerId = buyers.find((b) => same(b.name, String(p.buyerCode || '')))?.id || '';
       } catch (e: any) { say.push(`${f.name}: ${e.message || 'could not be read'}`); }
     }
-    set({ styles, files, buyerId }); setNotes(say); setBusy(''); setEdit(false);
+    set({ styles, files }); setNotes(say); setBusy(''); setEdit(false); setHand(false);
   }
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (busy || missing.length) return; setBusy('save'); setError('');
+    e.preventDefault(); if (busy || looking || missing.length) return; setBusy('save'); setError('');
+    const source = (l: StyleForm[]) => { const f = d.files.filter((x) => l.some((s) => s.files?.includes(x.fileName))); return !f.length ? undefined : f.length === 1 ? f[0] : { fileName: f.map((x) => x.fileName).join(', ').slice(0, 300), parserFamily: f[0].parserFamily, parserVersion: f[0].parserVersion, warnings: f.flatMap((x) => x.warnings || []) }; };
     try {
-      const f = d.files, source = !f.length ? undefined : f.length === 1 ? f[0] : { fileName: f.map((x) => x.fileName).join(', ').slice(0, 300), parserFamily: f[0].parserFamily, parserVersion: f[0].parserVersion, warnings: f.flatMap((x) => x.warnings || []) };
-      const { order } = await post('/orders', { buyerId: d.buyerId, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), jobType: d.type, ...(d.type === 'REPEAT' ? { repeatBaseJobNo: d.base.trim(), repeatLotNo: d.lot.trim() } : {}), styles: toOrder(d.styles), ...(source ? { source } : {}) });
-      if (!order?.jobNo) throw new Error('The ERP server is not connected');
-      setDone({ jobNo: order.jobNo, styles: used.length, qty: formTotal(used) }); setD({ ...EMPTY(), buyerId: d.buyerId, merchandiserId: d.merchandiserId }); setNotes([]); setEdit(false); reload(); window.scrollTo({ top: 0 });
-    } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(''); }
+      // The pictures go first. When the order is refused they are not sent a second time.
+      const styles = await withStored(d.styles, jobs); setD((o) => ({ ...o, styles }));
+      const { orders } = await post('/orders/jobs', { jobs: byJob(styles, plan).map((j) => { const from = source(j.styles); return { buyerId: j.styles[0].buyerId, jobNo: j.jobNo, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), styles: toOrder(j.styles), ...(from ? { source: from } : {}) }; }) });
+      if (!orders?.length) throw new Error('The ERP server is not connected');
+      setDone({ jobs: orders.map((o: { jobNo: string }) => o.jobNo), qty: formTotal(used), due: picsDue(jobs) }); clear(); setD({ ...EMPTY(), merchandiserId: d.merchandiserId }); reload(); window.scrollTo({ top: 0 });
+    } catch (err: any) { setError(err.message || 'Could not save'); reload(); } finally { setBusy(''); }
   }
   if (!people.canEdit) return <Alert tone="info">Orders are entered by merchandising.</Alert>;
-  const value = formValue(used), wrong = problems(d.styles), review = d.files.length > 0 && used.length > 0 && !edit;
+  const value = formValue(used), fromPo = d.files.length > 0 && used.length > 0, start = waiting || (!hand && !used.length && !d.files.length), review = fromPo && !edit && !start, due = picsDue(jobs), typed = d.styles.some((s) => !s.files?.length);
+  const pick = <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; choose(l); }} />;
+  const box = (s: StyleForm) => <JobBox value={plan.get(s.key)?.jobNo || ''} auto={plan.get(s.key)?.auto ?? true} bad={Boolean(plan.get(s.key)?.problem)} label={`Job no. of ${s.styleNo || 'the style'}`} onSet={(v) => set({ styles: setJob(d.styles, plan, s.key, v ? cleanJob(v, bases) : '') })} />;
+  const question = ask && <Alert tone="warn" action={<span className="oe-ask"><Button type="button" size="sm" variant="primary" onClick={() => read(ask, false)}>Start new</Button><Button type="button" size="sm" onClick={() => read(ask, true)}>Add to this order</Button><Button type="button" size="sm" variant="quiet" onClick={() => setAsk(null)}>Cancel</Button></span>}>{used.length} {used.length === 1 ? 'style is' : 'styles are'} not saved yet: {used.slice(0, 3).map((s) => s.styleNo || 'Style').join(', ')}{used.length > 3 ? '…' : ''}. &quot;Start new&quot; leaves {used.length === 1 ? 'it' : 'them'} out.</Alert>;
   return (
     <form className="fl-page" onSubmit={save}>
-      {done && <Alert tone="info" action={<Link className="nos-btn nos-btn-secondary nos-btn-sm" href={`/jobs/${encodeURIComponent(done.jobNo)}`}>Open job</Link>}>{done.jobNo} saved: {fmtNum(done.qty)} pcs in {done.styles} {done.styles === 1 ? 'style' : 'styles'}. CAD and IE have their work.</Alert>}
+      {done && <Alert tone="info" action={done.jobs.length === 1 ? <Link className="nos-btn nos-btn-secondary nos-btn-sm" href={`/jobs/${encodeURIComponent(done.jobs[0])}`}>Open job</Link> : undefined}>Saved, {fmtNum(done.qty)} pcs: {done.jobs.map((j, i) => <React.Fragment key={j}>{i > 0 && ', '}<Link href={`/jobs/${encodeURIComponent(j)}`}><b>{j}</b></Link></React.Fragment>)}. CAD and IE have their work.{done.due && <b className="mj-warn"> {done.due}, add it in the job.</b>}</Alert>}
+      {question}
+      {start && notes.length > 0 && <Alert tone="warn">{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}</Alert>}
+      {waiting && !ask && <Alert tone="info" action={<span className="oe-ask"><Button type="button" size="sm" onClick={() => setWaiting(false)}>Open it</Button><Button type="button" size="sm" variant="quiet" onClick={clear}>Delete</Button></span>}>An import was not saved: {d.files.map((f) => f.fileName).join(', ')}, {fmtNum(formTotal(used))} pcs.</Alert>}
+      {start ? <section className={`oe-start${over ? ' is-over' : ''}`} aria-label="New order" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); choose([...e.dataTransfer.files]); }}>
+        {pick}<FileUp size={40} aria-hidden /><h2>Read the buyer&apos;s PO</h2><p>PDF or Excel, one file or several</p>
+        <Button type="button" variant="primary" disabled={Boolean(busy)} onClick={() => file.current?.click()}>{busy === 'file' ? 'Reading…' : 'Choose PO file'}</Button>{!waiting && <Button type="button" disabled={Boolean(busy)} onClick={() => { setNotes([]); setHand(true); }}>Enter by hand</Button>}
+      </section> : <>
       <Card>
         <div className="oe-head">
-          <Tabs value={d.type} onChange={(type) => set({ type })} items={[['NEW', 'New job'], ['REPEAT', 'Repeat']]} />
-          {d.type === 'REPEAT' && <><Field label="Job repeated"><Text list="oe-bases" inputMode="numeric" value={d.base} onText={chooseBase} /></Field><datalist id="oe-bases">{bases.slice(0, 400).map((b) => <option key={b.base} value={b.base}>{b.buyer}</option>)}</datalist><Field label="Lot"><Text value={d.lot} maxLength={6} placeholder="2nd" onText={(lot) => set({ lot })} /></Field></>}
-          <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => set({ buyerId })} empty="Select" options={names} /></Field>
+          {typed && <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => set({ buyerId, styles: d.styles.map((s) => (s.files?.length ? s : { ...s, buyerId })) })} empty="Select" options={names} /></Field>}
           {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Give later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
-          <div className="oe-job"><small>Job no.</small><b>{buyer && jobNo ? `${buyerShortCode(buyer.code || buyer.name)} ` : ''}{jobNo || '—'}</b>{d.type === 'NEW' && people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
+          <div className="oe-job"><small>Next new job</small><b>{next.nextJobNo || '—'}</b>{people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
-          <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; if (l.length) read(l); }} />
+          {pick}
           <Button type="button" disabled={Boolean(busy)} onClick={() => file.current?.click()}>{busy === 'file' ? 'Reading…' : 'Read PO file'}</Button>
         </div>
-        {d.type === 'REPEAT' && base && buyer && !same(base.buyer, buyer.name) && <p className="mj-bad">Job {base.base} is of {base.buyer}</p>}
       </Card>
       {notes.length > 0 && <Alert tone="warn" action={<Button type="button" size="sm" onClick={() => setNotes([])}>OK</Button>}>{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}{notes.length > 5 && <div>{notes.length - 5} more</div>}</Alert>}
-      {review ? <OrderReview styles={d.styles} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} /> : <>
-      {d.files.length > 0 && <div className="oe-tabs"><span className="spacer" /><Button type="button" size="sm" onClick={() => setEdit(false)}>Back to review</Button></div>}
-      {d.styles.map((s, i) => { const total = poTotal(s.pos), many = s.pos.length > 1, cur = s.more?.metadata?.currency, k = Math.max(0, s.pos.findIndex((p) => p.key === at[s.key])), po = s.pos[k]; return <Card key={s.key}>
+      {review ? <OrderReview jobs={jobs} plan={plan} known={known} jobBox={box} buyers={names} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} onStyle={style} /> : <>
+      {fromPo && <div className="oe-tabs"><span className="spacer" /><Button type="button" size="sm" onClick={() => setEdit(false)}>Back to review</Button></div>}
+      {d.styles.map((s, i) => { const total = poTotal(s.pos), many = s.pos.length > 1, cur = s.more?.metadata?.currency, k = Math.max(0, s.pos.findIndex((p) => p.key === at[s.key])), po = s.pos[k], p = plan.get(s.key), mates = jobs.find((j) => j.styles.includes(s))?.styles; return <Card key={s.key}>
         <div className="oe-style">
-          <Field label="Style no."><Text maxLength={80} value={s.styleNo} onText={(styleNo) => style(i, { styleNo })} /></Field><Field label="Item"><Text maxLength={300} value={s.item} onText={(item) => style(i, { item })} /></Field>
-          <Field label={cur && cur !== 'USD' ? `FOB, $ per pc (file: ${s.more?.metadata?.pricePerItem ?? s.more?.metadata?.price ?? ''} ${cur})` : 'FOB, $ per pc'}><Num value={s.fob} onText={(fob) => style(i, { fob })} /></Field>
-          {d.styles.length > 1 && <Button type="button" size="sm" variant="quiet" aria-label={`Remove style ${s.styleNo || i + 1}`} onClick={() => set({ styles: d.styles.filter((_, j) => j !== i) })}>✕ Style</Button>}
+          <Field label="Style no."><Text maxLength={80} value={s.styleNo} onText={(styleNo) => style(s.key, { styleNo })} /></Field><Field label="Job no.">{box(s)}</Field><Field label="Item"><Text maxLength={300} value={s.item} onText={(item) => style(s.key, { item })} /></Field>
+          <Field label={cur && cur !== 'USD' ? `FOB, $ per pc (file: ${s.more?.metadata?.pricePerItem ?? s.more?.metadata?.price ?? ''} ${cur})` : 'FOB, $ per pc'}><Num value={s.fob} onText={(fob) => style(s.key, { fob })} /></Field>
+          {d.styles.length > 1 && <Button type="button" size="sm" variant="quiet" aria-label={`Remove style ${s.styleNo || i + 1}`} onClick={() => set({ styles: d.styles.filter((x) => x.key !== s.key) })}>✕ Style</Button>}
         </div>
+        <PrintTicks style={s} onStyle={style} />
+        {p && <JobNote plan={p} known={known[s.key]} />}
+        {(!mates || mates[0].key === s.key) && <Pictures value={jobPictures(mates || [s])} styles={mates} onChange={(pictures) => style(s.key, { pictures })} />}
         <div className="oe-two">
-          <section><h3 className="fb-h">POs</h3><PoTable pos={s.pos} blank={newPo} onChange={(pos) => style(i, { pos })} /></section>
-          <section><h3 className="fb-h">Colour and size {many && <Tabs value={s.perPo ? 'po' : 'all'} onChange={(v) => style(i, setPerPo(s, v === 'po'))} items={[['all', 'Whole style'], ['po', 'Per PO']]} />}</h3>
-            {many && s.perPo ? <><div className="oe-pick"><Pick aria-label="PO" value={po.key} onText={(v) => setAt({ ...at, [s.key]: v })} options={s.pos.map((p, j) => [p.key, `${p.poNumber || `PO ${j + 1}`}, ${fmtNum(N(p.qty))} pcs${cellTotal(p.cells) === N(p.qty) ? ' ✓' : ''}`])} /></div><SizeTable key={po.key} cells={po.cells} of={N(po.qty)} onChange={(cells) => style(i, { pos: s.pos.map((x, j) => (j === k ? { ...x, cells } : x)) })} /></> : <SizeTable cells={s.cells} of={total} onChange={(cells) => style(i, { cells })} />}
+          <section><h3 className="fb-h">POs</h3><PoTable pos={s.pos} blank={newPo} onChange={(pos) => style(s.key, { pos })} /></section>
+          <section><h3 className="fb-h">Colour and size {many && <Tabs value={s.perPo ? 'po' : 'all'} onChange={(v) => style(s.key, setPerPo(s, v === 'po'))} items={[['all', 'Whole style'], ['po', 'Per PO']]} />}</h3>
+            {many && s.perPo ? <><div className="oe-pick"><Pick aria-label="PO" value={po.key} onText={(v) => setAt({ ...at, [s.key]: v })} options={s.pos.map((x, j) => [x.key, `${x.poNumber || `PO ${j + 1}`}, ${fmtNum(N(x.qty))} pcs${cellTotal(x.cells) === N(x.qty) ? ' ✓' : ''}`])} /></div><SizeTable key={po.key} cells={po.cells} of={N(po.qty)} onChange={(cells) => style(s.key, { pos: s.pos.map((x, j) => (j === k ? { ...x, cells } : x)) })} /></> : <SizeTable cells={s.cells} of={total} onChange={(cells) => style(s.key, { cells })} />}
           </section>
         </div>
       </Card>; })}
-      <div><Button type="button" onClick={() => set({ styles: [...d.styles, newStyle()] })}>+ Style</Button></div></>}
+      <div><Button type="button" onClick={() => set({ styles: [...d.styles, { ...newStyle(), buyerId: d.buyerId }] })}>+ Style</Button></div></>}
       {error && <Alert tone="danger">{error}</Alert>}
-      <div className="pk-save"><span><b>{fmtNum(formTotal(used))} pcs</b>{value ? ` · $${fmtNum(Math.round(value))}` : ''}{used.length > 0 && missing.length > 0 ? <em className="mj-bad"> · {missing.slice(0, 2).join(' · ')}{missing.length > 2 ? ` · ${missing.length - 2} more` : ''}</em> : past.length > 0 ? <em className="mj-warn"> · CCD already passed: {past.slice(0, 3).join(', ')}</em> : null}</span>{used.length > 0 && <Button type="button" variant="quiet" onClick={() => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); }}>Clear</Button>}<Button type="submit" variant="primary" disabled={Boolean(busy) || missing.length > 0}>{busy === 'save' ? 'Saving…' : 'Save order'}</Button></div>
+      <div className="pk-save"><span><b>{fmtNum(formTotal(used))} {jobs.length === 1 ? unitOf(jobs[0].styles) : 'pcs'}</b>{value ? ` · $${fmtNum(Math.round(value))}` : ''}{jobs.length > 1 ? ` · ${jobs.length} jobs` : ''}{used.length > 0 && missing.length > 0 ? <em className="mj-bad"> · {missing.slice(0, 2).join(' · ')}{missing.length > 2 ? ` · ${missing.length - 2} more` : ''}</em> : past.length > 0 ? <em className="mj-warn"> · Ship date already passed: {past.slice(0, 3).join(', ')}</em> : null}{used.length > 0 && !missing.length && due && <em className="mj-warn"> · {due}</em>}</span>{(used.length > 0 || hand) && <Button type="button" variant="quiet" onClick={clear}>{used.length ? 'Clear' : 'Back'}</Button>}<Button type="submit" variant="primary" disabled={Boolean(busy) || looking || !used.length || missing.length > 0}>{busy === 'save' ? 'Saving…' : jobs.length > 1 ? `Save ${jobs.length} jobs` : 'Save order'}</Button></div></>}
       {seq && <Sequence last={next.lastJobNo || 0} onClose={() => setSeq(false)} onDone={() => { setSeq(false); reload(); }} />}
     </form>
   );
+}
+/** The number is taken over when the box is left, so that a job does not split while someone is typing. */
+function JobBox({ value, auto, bad, label, onSet }: { value: string; auto: boolean; bad: boolean; label: string; onSet: (v: string) => void }) {
+  const [v, setV] = useState(value); useEffect(() => setV(value), [value]);
+  const take = () => { if (v.trim() !== value) onSet(v.trim()); };
+  return <Text className={`oe-jobno${auto ? ' is-auto' : ''}${bad ? ' is-bad' : ''}`} aria-label={label} title="Styles with the same job no. are one job" maxLength={24} value={v} onText={setV} onBlur={take} onKeyDown={(e) => { if (e.key === 'Enter' && v.trim() !== value) { e.preventDefault(); e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); take(); } }} />;
 }
 function Sequence({ last, onClose, onDone }: { last: number; onClose: () => void; onDone: () => void }) {
   const [v, setV] = useState(String(last + 1));

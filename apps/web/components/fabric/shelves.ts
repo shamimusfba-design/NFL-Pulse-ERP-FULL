@@ -1,5 +1,6 @@
 /** Racks and shelves of the two fabric stores. The server checks every save with the same formulas (stores.rules.ts). */
 import { monthOf, monthText, weekOf, weekText } from '../../lib/week';
+import { HasTa, isTa, TaPick } from '../../lib/ta';
 import { buyerName } from '../../lib/buyer';
 import { fmtDate } from '../../lib/format';
 import { FINISHED_LOCATIONS, GREIGE_LOCATIONS, tri } from './desk';
@@ -66,15 +67,18 @@ export const leftOvers = (lines: Row[], racks: Rack[]): LeftOver[] => lines.map(
 }).filter((r) => r.kg > 0);
 
 // ---------- filters ----------
-export type FabricFilter = { month: string; week: string; mr: string; fabric: string; buyer: string; q: string };
-export const NO_FABRIC_FILTER: FabricFilter = { month: '', week: '', mr: '', fabric: '', buyer: '', q: '' };
-export const isFiltered = (f: FabricFilter) => Object.values(f).some((v) => v.trim());
+export type FabricFilter = { month: string; week: string; mr: string; fabric: string; buyer: string; q: string; ta: TaPick | null };
+export const NO_FABRIC_FILTER: FabricFilter = { month: '', week: '', mr: '', fabric: '', buyer: '', q: '', ta: null };
+export const isFiltered = (f: FabricFilter) => Object.values(f).some((v) => (typeof v === 'string' ? v.trim() : v));
 export { monthText as monthName, weekOf, weekText as weekName };
-const KEY: Record<Exclude<keyof FabricFilter, 'q'>, (r: Row) => string> = { month: (r) => monthOf(r.ship), week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => buyerName(r.b) };
+const KEY: Record<Exclude<keyof FabricFilter, 'q' | 'ta'>, (r: Row) => string> = { month: (r) => monthOf(r.ship), week: (r) => weekOf(r.ship), mr: (r) => r.mr || '', fabric: (r) => r.fabric || '', buyer: (r) => buyerName(r.b) };
 export function filterRows<T extends Row>(rows: T[], f: FabricFilter, skip?: keyof FabricFilter): T[] {
   const words = skip === 'q' ? [] : f.q.toLowerCase().split(/\s+/).filter(Boolean), keys = (Object.keys(KEY) as (keyof typeof KEY)[]).filter((k) => k !== skip && f[k]);
-  return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!words.length || words.every((w) => `${r.j} ${r.b} ${buyerName(r.b)} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
+  const ta = skip === 'ta' ? null : f.ta;
+  return rows.filter((r) => keys.every((k) => KEY[k](r) === f[k]) && (!ta || isTa(taRow(r), ta)) && (!words.length || words.every((w) => `${r.j} ${r.b} ${buyerName(r.b)} ${r.c} ${r.fabric} ${r.st || ''} ${r.shelf}`.toLowerCase().includes(w))));
 }
+/** A line of a store for the T&A filter: the fabric is finished when it has come, less the 2% that never does. */
+export const taRow = (r: Row): HasTa => ({ jobNo: String(r.j || ''), taEnd: { end: r.tpe || r.ke || null, done: n(r.received) > 0 && n(r.received) >= n(r.required) * 0.98 } });
 /** Each list offers only what the other filters leave. */
 export function filterOptions(rows: Row[], f: FabricFilter) {
   const of = (k: keyof typeof KEY) => [...new Set(filterRows(rows, f, k).map(KEY[k]))].filter(Boolean).sort();

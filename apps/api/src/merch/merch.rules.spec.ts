@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
+import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistNeed, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, quotaCheck, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -49,6 +49,11 @@ test('trims checklist quantities and status', () => {
   assert.equal(checklistRequiredQty(3600, 1, 3), 3708);
   assert.equal(checklistRequiredQty(3600, 0.0004, 5, 'cone'), 1.51);
   assert.throws(() => checklistRequiredQty(-1, 1, 0));
+  assert.equal(checklistRequiredQty(100, 1, 10), 110); // not 111
+  const black = [{ color: 'Black', qty: 600 }, { color: 'White', qty: 300 }, { color: 'Black', qty: 100 }];
+  assert.equal(checklistNeed({ perPc: '5', wastePct: '3', unit: 'pcs' }, 1000, black), 5150); // five buttons a garment
+  assert.equal(checklistNeed({ perPc: 5, wastePct: 3, unit: 'pcs', forColour: 'Black' }, 1000, black), 3605);
+  assert.equal(checklistNeed({ perPc: 0, wastePct: 3, unit: 'pcs', requiredQty: '84' }, 1000, black), 84); // cartons, typed
   const s = checklistInHouse([{ orderStatus: 'ORDERED', requiredQty: 100, receivedQty: 100 }, { orderStatus: 'ORDERED', requiredQty: 50, receivedQty: 10 }]);
   assert.equal(s.ordered, 'ORDERED'); assert.equal(s.inHouse, 'PARTLY_RECEIVED');
   assert.equal(checklistInHouse([{ orderStatus: 'NOT_ORDERED', requiredQty: 10, receivedQty: 0 }]).ordered, 'NOT_STARTED');

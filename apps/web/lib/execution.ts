@@ -1,6 +1,7 @@
 /** Execution summary: the jobs of one section against their T&A end date, by ten-day slot, buyer, merchandiser or factory. */
 import { group, sum } from './cutting';
 import { slotDays } from './planning';
+import { slotName, slotOf as slotOfDay } from './ta';
 
 export type SectionId = 'knitting' | 'dyeing' | 'cutting' | 'printing' | 'embroidery' | 'input' | 'sewing' | 'finishing' | 'shipment';
 export const SECTIONS: [SectionId, string][] = [['knitting', 'Knitting'], ['dyeing', 'Dyeing'], ['cutting', 'Cutting'], ['printing', 'Printing'], ['embroidery', 'Embroidery'], ['input', 'Input'], ['sewing', 'Sewing'], ['finishing', 'Packing'], ['shipment', 'Shipment']];
@@ -9,10 +10,10 @@ export type ExecData = { section: SectionId; date: string; unit: 'kg' | 'pcs'; r
 
 export const NO_SLOT = 'none';
 /** "2026-12-2": the second slot of December (day 11 to 20). */
-export const slotOf = (d: string | null) => (d ? `${d.slice(0, 7)}-${d.slice(8, 10) <= '10' ? 1 : d.slice(8, 10) <= '20' ? 2 : 3}` : NO_SLOT);
-const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], NTH = ['1st', '2nd', '3rd'];
+export const slotOf = (d: string | null) => (d ? slotOfDay(d) : NO_SLOT);
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthText = (m: string) => (m === NO_SLOT ? 'No T&A date' : `${MONTH[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`);
-export const slotText = (s: string) => (s === NO_SLOT ? 'No T&A date' : `${MONTH[Number(s.slice(5, 7)) - 1]} ${s.slice(2, 4)}, ${NTH[Number(s.slice(8)) - 1]} slot`);
+export const slotText = (s: string) => (s === NO_SLOT ? 'No T&A date' : slotName(s));
 
 export type TaState = 'PASS' | 'LATE_DONE' | 'LATE' | 'OPEN' | 'DONE';
 /** PASS and LATE_DONE: complete, in time or after the date. LATE: open and the date has passed. DONE: complete, but no day or no T&A date to compare. */

@@ -14,6 +14,9 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 - Stock changes only with ledger lines (`TrimsMovement`) that add up to the change. Failed goods cannot be issued. A gate pass must match its issue lines. Time and user come from the server.
 - An issue line may name the receipt the goods were taken from (`lotId`: the id of that movement, or `OPENING` for stock of the Excel sheet, which has no receipt date). Issues of one item from two receipts are two lines on one gate pass. Lines without `lotId` are counted from the oldest receipt (`apps/web/lib/trims-lots.ts`).
 - A failed item needs its reason (`failRemarks`); goods without a result count as passed.
+- A `RECEIVE` movement needs its challan number in `ref`; without it the save is refused. Receipts saved before keep what they have.
+- `places` (`TrimsBuyerPlaces`): the fixed rack and shelf of items, one list per buyer, `buyer` empty for all buyers. `item` is a name or a type such as `type:LABEL`. An emptied list stays, so that every screen hears of it.
+- Item fields: `colour`, `size` (measurement), `perPiece` (on one garment, in the item's unit; empty for cones and rolls), `pieces` (garments the item is for, empty for the whole order), `requiredQty` (before the extra), `wastagePct`, `totalOrderQty` (Required) and `imported`.
 - `kind`: `CHANGE` is normal work. `IMPORT` (Excel) may raise received stock without ledger lines, never the issued. `RESTORE` replaces the whole store: the store may do it once to start an empty database, later only an admin.
 
 - `DELIVERED` (Delivery all) takes out goods that had left before issues were entered here: no gate pass, and not an issue of today. A positive line undoes it.

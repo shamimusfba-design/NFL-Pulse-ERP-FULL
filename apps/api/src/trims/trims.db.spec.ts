@@ -18,7 +18,7 @@ const store = () => as('TRIMS_STORE');
 const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
 const item = (over = {}) => ({ id: 'A', itemName: 'Zipper - Black', category: 'ZIPPER', unit: 'PCS', consumption: 1, consumptionUnit: 'pc/garment', consumptionSource: 'MERCHANDISER', requiredQty: 100, wastagePct: 0, totalOrderQty: 100, receivedQty: 0, deliveredQty: 0, rackNo: 'RACK-01A', shelfNo: 'S-01', qualityStatus: 'PASS', supplierName: 'YKK', ...over });
 const job = (id, over = {}, items = [item()]) => ({ id, jobNo: `${id}-${tag}`, buyer: 'BUYER', styleNo: 'S', itemDescription: '', orderQty: 100, merchandiser: '', shipmentDate: '2026-12-30', tnaSlot: '', sewingLine: '', requestDate: '', checklistStatus: 'PENDING_REVIEW', items, ...over });
-const move = (j, type, qty, over = {}) => ({ id: `m-${tag}-${++seq}`, at: '2020-01-01T00:00:00.000Z', day: '2026-12-01', type, jobId: j.id, itemId: 'A', jobNo: j.jobNo, buyer: j.buyer, itemName: 'Zipper - Black', qty, unit: 'PCS', ref: '', party: '', ...over });
+const move = (j, type, qty, over = {}) => ({ id: `m-${tag}-${++seq}`, at: '2020-01-01T00:00:00.000Z', day: '2026-12-01', type, jobId: j.id, itemId: 'A', jobNo: j.jobNo, buyer: j.buyer, itemName: 'Zipper - Black', qty, unit: 'PCS', ref: type === 'RECEIVE' ? 'CH-1' : '', party: '', ...over });
 const pass = (j, qty) => { const no = `GP-${tag}-${++seq}`; return { gatePasses: [{ no, jobNo: j.jobNo, buyer: j.buyer, styleNo: 'S', sewingLine: 'L1', issuedAt: '2020-01-01T00:00:00.000Z', lines: [{ itemId: 'A', itemName: 'Zipper - Black', qty, unit: 'PCS', location: '' }] }], movements: [move(j, 'ISSUE', -qty, { ref: no })] }; };
 const send = async (over, who = store()) => {
   const r = await api.save({ base: rev, clientRef: `test-${tag}-${++seq}`, kind: 'CHANGE', jobs: [], deletedJobIds: [], racks: [], gatePasses: [], movements: [], ...over }, who);
@@ -113,6 +113,16 @@ test('a changed list of common items reaches every screen and the merchandiser, 
   assert.deepEqual((await api.changes(String(rev), store())).buyerItems, []);
 });
 
+test('a fixed place of an item reaches every screen, also when the list is emptied, and a late change is refused', { skip }, async () => {
+  const seen = rev, list = (...places) => [{ buyer: 'BUYER', places }], label = { item: 'Main Label', rackNo: 'RACK-01A', shelfNo: 'S-02' };
+  await refused(send({ places: list(label) }, as('MERCHANDISER')), /not allowed/);
+  await send({ places: [...list(label), { buyer: '', places: [{ ...label, item: 'type:THREAD' }] }] });
+  assert.deepEqual((await api.changes(String(seen), as('MANAGEMENT'))).places.map((b) => [b.buyer, b.places.length]).sort(), [['', 1], ['BUYER', 1]]);
+  await refused(send({ base: seen, places: list() }), /same time/);
+  await send({ places: list() });
+  assert.deepEqual((await api.changes('0', store())).places.find((b) => b.buyer === 'BUYER'), { buyer: 'BUYER', places: [] });
+});
+
 test('restore: only an admin replaces a store in use; open screens reload all of it', { skip }, async () => {
   const old = rev, j = job('J5', {}, [item({ receivedQty: 9 })]);
   const whole = { kind: 'RESTORE', jobs: [j], movements: [move(j, 'RECEIVE', 9, { by: 'Rahim' }), move(job('GONE'), 'RETURN', -1)] };
@@ -174,6 +184,26 @@ test('the trims list goes from merchandising to the store and the receipts come 
   await refused(merch.saveChecklist(style, { lines: [{ name: 'Other', perPc: 1 }] }, m), /already received|already ordered/);
 });
 
+test('a checklist keeps colour, measurement, supplier and import mark, and follows the pieces of a colour', { skip }, async () => {
+  const merch = new BulkMerchController(db), m = as('MERCH_BULK'), t2 = `C${tag}`;
+  const buyer = await db.buyer.create({ data: { name: `Buyer ${t2}`, code: t2 } }), factory = await db.factory.create({ data: { name: `F ${t2}`, code: t2 } }), no = String(Date.now() % 100000 + 300000);
+  const row = (color, qty) => ({ color, size: 'M', qty });
+  const order = await db.order.create({ data: { jobNo: no, factoryId: factory.id, buyerId: buyer.id, totalQty: 1000, createdById: user.id, merchandiserId: user.id, styles: { create: { styleNo: `S-${t2}`, quantity: 1000, breakdowns: { create: [row('Black', 700), row('White', 300)] } } } }, include: { styles: true } }), style = order.styles[0].id;
+  const items = async () => (await api.changes('0', store())).jobs.find((j) => j.jobNo === no).items.map((i) => [i.itemName, i.colour ?? null, i.size ?? null, i.requiredQty, i.totalOrderQty, i.supplierName, i.perPiece ?? null, i.imported]);
+  await refused(merch.saveChecklist(style, { lines: [{ name: 'Zipper', perPc: 1, forColour: 'Red' }] }, m), /no colour Red/);
+  const { lines } = await merch.saveChecklist(style, { lines: [
+    { name: 'Button', colour: 'Horn', size: '18L', supplier: 'Button Co', imported: true, perPc: 5, wastePct: 3 }, { name: 'Zipper', colour: 'White', forColour: 'White', perPc: 1, wastePct: 5 }, { name: 'Carton', perPc: 0, requiredQty: 84 },
+  ] }, m);
+  assert.deepEqual(lines.map((l) => [l.name, l.colour, l.size, l.supplier, l.imported, Number(l.requiredQty)]), [['Button', 'Horn', '18L', 'Button Co', true, 5150], ['Zipper', 'White', null, null, false, 315], ['Carton', null, null, null, false, 84]]);
+  assert.deepEqual(await merch.checklistReady(style, m), { status: 'READY', store: true });
+  assert.deepEqual(await items(), [['Button - Horn (18L)', 'Horn', '18L', 5000, 5150, 'Button Co', 5, true], ['Zipper - White', 'White', null, 300, 315, '', 1, false], ['Carton', null, null, 84, 84, '', null, false]]);
+  assert.equal((await merch.list(m, no, undefined, undefined, undefined, '1', '1')).rows[0].trims.imported, 1);
+  await merch.breakdown(style, { rows: [row('Black', 600), row('White', 400)] }, m);
+  assert.deepEqual((await items()).map((i) => i[4]), [5150, 420, 84]);
+  rev = (await api.changes('0', store())).revision;
+  await db.trimsChecklist.updateMany({ where: { styleId: style }, data: { status: 'DRAFT' } }); // out of the way of the next test
+});
+
 test('a store that starts later gets the lists that are waiting', { skip }, async () => {
   await wipe(); rev = 0;
   const row = await db.order.findFirst({ where: { createdById: user.id } });
@@ -190,6 +220,15 @@ test('an issue keeps the receipt it was taken from', { skip }, async () => {
   const seen = rev;
   await send({ jobs: [stock(5, 5)], ...slip, movements: [{ ...line, qty: -2, lotId: receipt.id }, { ...line, id: `${line.id}b`, qty: -3 }] });
   assert.deepEqual((await api.changes(String(seen), store())).movements.map((m) => [m.qty, m.lotId ?? null]).sort((a, b) => b[0] - a[0]), [[-2, receipt.id], [-3, null]]);
+});
+
+test('the number per piece and the garments of an item are saved, and can be taken away again', { skip }, async () => {
+  const j = job('PP', {}, [item({ perPiece: 0.125, pieces: 1200, imported: true, requiredQty: 150, totalOrderQty: 150 })]);
+  const got = async () => { const [it] = (await api.changes('0', store())).jobs.find((x) => x.id === 'PP').items; return [it.perPiece, it.pieces, it.imported]; };
+  await send({ jobs: [j] });
+  assert.deepEqual(await got(), [0.125, 1200, true]);
+  await send({ jobs: [job('PP', {}, [item()])] });
+  assert.deepEqual(await got(), [undefined, undefined, false]);
 });
 
 test('the lots of the workbook stock are saved with the item, and a wrong one is refused', { skip }, async () => {

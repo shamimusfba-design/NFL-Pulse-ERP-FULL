@@ -55,3 +55,12 @@
 .pl-lead .is-kinds td{min-width:130px}
 .pl-lead .is-kinds td:nth-child(4){min-width:76px}
 .pl-lead td:last-child:not(:nth-child(-n+3)):has(>button),.pl-lead .is-kinds td:last-child{min-width:34px;width:34px}
+/* Print and embroidery by part */
+.fl-panel:has(.pt-form){width:min(920px,100vw)}
+.pt-form{display:grid;gap:var(--sp-3)}
+.pt-form fieldset{border:0;margin:0;padding:0;display:grid;gap:var(--sp-3);justify-items:start}
+.pt-form fieldset>*{width:100%} .pt-form fieldset>.nos-btn{width:auto}
+.pt-head{display:grid;grid-template-columns:1fr 3fr;gap:var(--sp-3)}
+.pt-row{display:grid;grid-template-columns:1.1fr 1.2fr 1.2fr .8fr 2fr auto;gap:var(--sp-2);align-items:end;padding-bottom:var(--sp-3);border-bottom:1px solid var(--nos-line)}
+.pt-row .fl-chips{grid-column:1/-1}
+@media (max-width:760px){.pt-head{grid-template-columns:1fr}.pt-row{grid-template-columns:1fr 1fr}}

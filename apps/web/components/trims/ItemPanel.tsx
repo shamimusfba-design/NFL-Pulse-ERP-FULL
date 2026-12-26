@@ -2,9 +2,11 @@
 import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Badge, Button } from '../ui';
+import { DateInput } from '../ui/DateInput';
 import { fmtNum } from '../../lib/format';
-import { applyIssue, applyReceive, countStock, inStockQty, isSuggested, issuableQty, itemPlace, returnToSupplier, setOpeningLots, type GatePass, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
-import { OPENING, lotsOf, movesOf, type Typed } from '../../lib/trims-lots';
+import { applyIssue, applyReceive, countStock, inStockQty, isSuggested, issuableQty, itemPlace, returnToSupplier, setImported, setOpeningLots, type GatePass, type Movement, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
+import { OPENING, leftBefore, lotsOf, movesOf, type Typed } from '../../lib/trims-lots';
+import { partsOf } from '../../lib/trims-name';
 import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { moveLabel } from './HistoryView';
 import { GatePassPrint } from './GoodsView';
@@ -12,7 +14,7 @@ import LotTable, { OpeningLotsForm } from './LotTable';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
 export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
-  const stock = inStockQty(item);
+  const stock = inStockQty(item), part = partsOf(item);
   const [rackNo, setRack] = useState(item.locationConfirmed ? item.rackNo : '');
   const [shelfNo, setShelf] = useState(item.locationConfirmed ? item.shelfNo : '');
   const [qc, setQc] = useState<QualityStatus>(item.qualityStatus);
@@ -24,12 +26,13 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
   const [typed, setTyped] = useState<Typed>({});
   const [line, setLine] = useState(job.sewingLine);
   const [by, setBy] = useState('');
+  const [day, setDay] = useState(today);
   const [dating, setDating] = useState(false);
   const [pass, setPass] = useState<GatePass | null>(null);
   const plan = lots.map((l) => ({ lotId: l.id, qty: Number(typed[l.id] || 0), left: l.left }));
   const issuing = roundQty(plan.reduce((n, p) => n + p.qty, 0));
   const canIssue = canWrite && issuableQty(item) > 0;
-  const canSend = issuing > 0 && plan.every((p) => p.qty >= 0 && p.qty <= p.left);
+  const canSend = issuing > 0 && plan.every((p) => p.qty >= 0 && p.qty <= p.left) && day <= today && !leftBefore(lots, typed, day);
 
   const change = (fn: (j: TrimsJob) => { job: TrimsJob; movements: Movement[] }, message: string, done?: () => void, gatePass?: () => GatePass | null) =>
     update((d) => {
@@ -43,7 +46,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
   const issue = (print: boolean) => {
     let made: GatePass | null = null;
     change((j) => {
-      const r = applyIssue(j, { [item.id]: issuing }, { line: line.trim(), receivedBy: by.trim() }, { [item.id]: plan });
+      const r = applyIssue(j, { [item.id]: issuing }, { line: line.trim(), receivedBy: by.trim(), day }, { [item.id]: plan });
       made = r.pass;
       return r;
     }, `${fmtNum(issuing, Number.isInteger(issuing) ? 0 : 2)} ${item.unit} issued`, () => { setTyped({}); if (print) setPass(made); }, () => made);
@@ -56,14 +59,15 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
 
   return (
     <SidePanel
-      title={item.itemName}
+      title={part.name}
       subtitle={<button type="button" className="ts-link" onClick={onJob}>Job {job.jobNo} · {job.buyer}</button>}
       onClose={onClose}
       footer={<><Button onClick={onPrint}><Printer size={15} />Bin card</Button><span className="spacer" />{canWrite && <Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button>}</>}
     >
       <Facts items={[
+        ['Colour', part.colour], ['Measurement', part.measure], ['Supplier', item.supplierName],
         ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
-        ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`], ['Supplier', item.supplierName],
+        ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`],
       ]} />
       {lots.length > 0 && <div data-enter-area className="ts-area">
         <div className="ts-panel-head"><h3>Lots</h3>{canWrite && fromExcel.length > 0 && !dating && <Button size="sm" onClick={() => setDating(true)}>Dates</Button>}</div>
@@ -71,13 +75,14 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
           ? <OpeningLotsForm lots={fromExcel} today={today} onCancel={() => setDating(false)} onSave={(next) => change((j) => setOpeningLots(j, item.id, next), 'Lots saved', () => setDating(false))} />
           : <div className="ts-scroll ts-lots-box"><LotTable name={item.itemName} lots={lots} typed={typed} onType={canIssue ? setTyped : undefined} /></div>}
         {canIssue && !dating && <div className="ts-inline ts-wrap">
+          <DateInput value={day} max={today} aria-label="Issue date" onChange={(e) => setDay(e.target.value || today)} />
           <input type="text" value={line} onChange={(e) => setLine(e.target.value)} placeholder="Line" aria-label="Line" />
           <input type="text" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Received by" aria-label="Received by" />
           <Button size="sm" data-enter="save" disabled={!canSend} onClick={() => issue(false)}>Issue</Button>
           <Button size="sm" variant="primary" data-enter="print" disabled={!canSend} onClick={() => issue(true)}><Printer size={14} />Issue and print</Button>
         </div>}
       </div>}
-      {!canWrite && <Facts items={[['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.qualityStatus === 'FAIL' && item.failRemarks]]} />}
+      {!canWrite && <Facts items={[['Import item', item.imported && 'Yes'], ['Rack / shelf', <Place key="p" item={item} />], ['Inspection', QC[item.qualityStatus].label], ['Fail reason', item.qualityStatus === 'FAIL' && item.failRemarks]]} />}
       {canWrite && <>
       <div className="ts-field"><span>Rack / shelf{isSuggested(item) && ` (suggested ${itemPlace(item)})`}</span><PlaceSelect racks={data.racks} rackNo={rackNo} shelfNo={shelfNo} onChange={(r, s) => { setRack(r); setShelf(s); }} /></div>
       <label className="ts-field"><span>Inspection</span>
@@ -85,6 +90,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       </label>
       {qc === 'FAIL' && <label className="ts-field"><span>Fail reason *</span><input type="text" className={reason.trim() ? '' : 'is-missing'} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
       {item.qualityStatus === 'FAIL' && stock > 0 && <Button variant="danger" onClick={() => change((j) => returnToSupplier(j, item.id), `${fmtNum(stock)} ${item.unit} returned to supplier`, onClose)}>Return {fmtNum(stock)} {item.unit} to supplier</Button>}
+      <label className="ts-check"><input type="checkbox" checked={Boolean(item.imported)} onChange={(e) => { const on = e.target.checked; change((j) => setImported(j, item.id, on), on ? 'Marked as import item' : 'Import mark removed'); }} />Import item</label>
       <h3>Stock count</h3>
       <div className="ts-inline">
         <input type="number" min={0} step="any" value={count} onChange={(e) => setCount(e.target.value)} placeholder={`Counted ${item.unit}`} aria-label="Counted quantity" />
@@ -96,7 +102,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       <ul className="ts-moves">
         {moves.map((m) => <li key={m.id}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
       </ul>
-      {pass && <GatePassPrint pass={pass} onClose={() => setPass(null)} />}
+      {pass && <GatePassPrint jobs={data.jobs} pass={pass} onClose={() => setPass(null)} />}
     </SidePanel>
   );
 }

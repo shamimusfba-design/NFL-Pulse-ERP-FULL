@@ -66,14 +66,14 @@ export default function ImportPanel({ data, today, update, notify, onClose }: { 
     if (checks) {
       const lists = chosen.map((r) => r.change.list);
       setBusy(true);
-      const saved = await update((d) => ({ ...d, jobs: allocateJobs(applyChecklists(d.jobs, lists, today, facts), d.racks) }));
+      const saved = await update((d) => ({ ...d, jobs: allocateJobs(applyChecklists(d.jobs, lists, today, facts), d.racks, d.places) }));
       setBusy(false);
       if (saved) { notify(`${countText(lists.length, 'checklist')} imported`); onClose(); }
       return;
     }
     if (!state) return;
     setBusy(true);
-    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks) }), 'IMPORT');
+    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks, d.places) }), 'IMPORT');
     setBusy(false);
     if (ok) { notify(`${fmtNum(state.result.jobs.length)} jobs imported`); onClose(); }
   };

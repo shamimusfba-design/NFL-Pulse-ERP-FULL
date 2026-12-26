@@ -5,6 +5,7 @@ import { actorOf } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { SUBCONTRACT_ROLES } from '../planning-records/planning-records.controller';
 import { subcontractRows } from '../planning-records/subcontract';
+import { describe, garmentOf } from '../planning-records/parts.rules';
 import { PlanningController } from '../planning';
 import { dateOnly, followDates } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
@@ -48,8 +49,8 @@ export class OutsideController {
     const neededBy = (s: (typeof styles)[number], step: 'printing' | 'embroidery') => { const m = (s.sourceMetadata as any) || {}, moved = followDates(m.planning, m.ganttPlan?.startDate, {}, holidays).steps.find((x) => x.key === step); return moved?.end || dateOnly(m.planning?.[`${step}End`]); };
     const jobs = wanted.flatMap((s) => {
       const g = (s.sourceMetadata as any)?.ganttPlan || {}, at = place.find(g.factoryCode, g.lineCode), order = new Map<string, number>(); for (const b of s.breakdowns) order.set(b.color, (order.get(b.color) || 0) + b.qty);
-      const made = cutBy.get(s.id) || [], mine = moved.get(s.id) || [], need = needsOf(s), info = {
-        styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, artwork: s.printEmbDesc, needed: need[KIND[kind].need], both: need.print && need.emb,
+      const made = cutBy.get(s.id) || [], mine = moved.get(s.id) || [], need = needsOf(s), garment = garmentOf(s.sourceMetadata), info = {
+        styleId: s.id, ...heads.get(s.id)!, item: s.itemDescription, artwork: garment ? describe(garment.rows, kind) : s.printEmbDesc, needed: need[KIND[kind].need], both: need.print && need.emb,
         floor: at?.floor || g.floorName || g.floorCode || null, lineId: at?.key || null, lineName: at?.line || g.lineCode || null, sewingStart: g.startDate ? String(g.startDate).slice(0, 10) : null, neededBy: neededBy(s, KIND[kind].type === 'PRINTING' ? 'printing' : 'embroidery'),
       };
       return [...new Set([...order.keys(), ...made.map((c) => c.color), ...mine.map((m) => m.color)])].map((color) => {

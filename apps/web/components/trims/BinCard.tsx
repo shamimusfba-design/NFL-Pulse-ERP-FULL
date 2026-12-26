@@ -3,6 +3,7 @@ import React from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { inStockQty, itemPlace, personName, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { OPENING, lastUpdate, ledgerOf, lotName, lotsOf, movesOf, type LedgerLine } from '../../lib/trims-lots';
+import { partsOf } from '../../lib/trims-name';
 import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView, type Paper } from '../print/PrintView';
 import { moveLabel } from './HistoryView';
 
@@ -24,17 +25,17 @@ function Card({ job, item, data, paper }: { job: TrimsJob; item: TrimsItem; data
   const lines = paper.sticker ? all.slice(all.length - Math.min(all.length, LAST[paper.key])) : all;
   const stock = `${showQty(inStockQty(item))} ${item.unit}`;
   const small = paper.key === 'S75' || paper.key === 'S50';
-  const name = item.baseName ?? item.itemName;
+  const { name, colour, measure } = partsOf(item);
   return (
     <PrintSheet title="Bin card" updated={lastUpdate([item], moves)}>
       {small
         ? <PrintFacts items={[
             ['Buyer', job.buyer], ['Job', job.jobNo], ['Rack / shelf', placeOf(item)], ['Stock', stock],
-            ['Item', <b key="i">{name}</b>], ['Colour', item.colour], ['Size', item.size], ['Required', `${showQty(item.totalOrderQty)} ${item.unit}`],
+            ['Item', <b key="i">{name}</b>], ['Colour', colour], ['Measurement', measure], ['Required', `${showQty(item.totalOrderQty)} ${item.unit}`],
           ]} />
         : <PrintFacts items={[
             ['Buyer', job.buyer], ['Job', job.jobNo], ['Style', job.styleNo], ['Rack / shelf', placeOf(item)],
-            ['Item', name], ['Colour', item.colour], ['Size', item.size], ['Unit', item.unit],
+            ['Item', name], ['Colour', colour], ['Measurement', measure], ['Unit', item.unit],
             ['Required', showQty(item.totalOrderQty)], ['Received', showQty(item.receivedQty)], ['Delivered', showQty(item.deliveredQty)], ['Stock', showQty(inStockQty(item))],
             ['Supplier', item.supplierName], ['Merchandiser', personName(job.merchandiser)], ['Order pcs', fmtNum(job.orderQty)], ['Ship date', job.shipmentDate && fmtDate(job.shipmentDate)],
           ]} />}

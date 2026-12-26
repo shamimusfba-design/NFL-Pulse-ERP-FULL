@@ -5,6 +5,7 @@ import { OvsParser } from './ovs.parser';
 import { UtgParser } from './utg.parser';
 import { ExcelCsvParser } from './excel-csv.parser';
 import { BuyerPoParser, OrderImportPreview } from './order-import.types';
+import { stylePictures } from './pdf-pictures';
 import { PdfTextService } from './pdf-text.service';
 
 @Injectable()
@@ -23,7 +24,8 @@ export class OrderImportService {
     }
 
     const text = await this.pdfText.extractLayout(file.buffer), parser = this.selectParser(text, buyerCode);
-    return this.withSourceFingerprint(parser.parse(text, fileName, buyerCode), file.buffer);
+    const preview = parser.parse(text, fileName, buyerCode), pictures = await stylePictures(file.buffer, preview.styles.map((s) => s.styleNo));
+    return this.withSourceFingerprint({ ...preview, styles: preview.styles.map((s) => ({ ...s, ...(pictures.has(s.styleNo) ? { picture: pictures.get(s.styleNo) } : {}) })) }, file.buffer);
   }
 
   private withSourceFingerprint(preview: OrderImportPreview, buffer: Buffer): OrderImportPreview {

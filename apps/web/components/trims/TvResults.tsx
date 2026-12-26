@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { partsOf } from '../../lib/trims-name';
 import { inHouseState, inStockQty, isSuggested, itemPlace, type InHouseState, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 
 export const STATES: Record<InHouseState, { label: string; tone: string }> = {
@@ -12,11 +13,11 @@ export const STATES: Record<InHouseState, { label: string; tone: string }> = {
 
 /** One item with its quantities, all in the item's own unit. */
 export function ItemLine({ item, showPlace = false }: { item: TrimsItem; showPlace?: boolean }) {
-  const stock = inStockQty(item);
-    return (
+  const stock = inStockQty(item), part = partsOf(item);
+  return (
     <div className="tv-item">
       <div>
-        <span>{item.itemName}</span>
+        <span>{part.name}{(part.colour || part.measure) && <small>{part.colour && <i>{part.colour}</i>}{part.measure && <i>{part.measure}</i>}</small>}</span>
         {item.qualityStatus === 'FAIL' && <b className="is-due">Fail</b>}
         {showPlace && (isSuggested(item) ? <b className="is-suggested">Suggested {itemPlace(item)}</b> : <b className={stock > 0 && item.rackNo ? 'is-place' : ''}>{itemPlace(item) || 'No place'}</b>)}
       </div>

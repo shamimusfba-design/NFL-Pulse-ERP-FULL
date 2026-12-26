@@ -2,6 +2,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { fmtNum } from '../../lib/format';
+import { partsOf } from '../../lib/trims-name';
 import { isSuggested, type ShelfLine, type StoreRack } from '../../lib/trims-store';
 import { countText } from './shared';
 
@@ -23,12 +24,12 @@ export default function TvRack({ rack, shelves, onJob, onClose }: { rack: StoreR
               <tbody key={shelfNo}>
                 <tr className="tv-goods-shelf"><th colSpan={5} scope="rowgroup">Shelf {shelfNo}{goods.every((l) => isSuggested(l.item)) && <small>Suggested</small>}</th></tr>
                 {goods.map((l, i) => {
-                  const { item: it } = l;
+                  const { item: it } = l, part = partsOf(it);
                   return (
                     <React.Fragment key={`${l.jobId}|${it.id}`}>
                       {l.jobId !== goods[i - 1]?.jobId && <tr className="tv-goods-job"><th colSpan={5} scope="rowgroup"><button type="button" onClick={() => onJob(l.jobNo)}>{l.buyer} <strong>{l.jobNo}</strong></button></th></tr>}
                       <tr>
-                        <td>{it.itemName} <small>{it.unit}</small>{it.qualityStatus === 'FAIL' && <b className="is-due"> Fail</b>}</td>
+                        <td>{part.name} <small>{[part.colour, part.measure, it.unit].filter(Boolean).join(' · ')}</small>{it.qualityStatus === 'FAIL' && <b className="is-due"> Fail</b>}</td>
                         <td>{it.totalOrderQty > 0 ? fmtNum(it.totalOrderQty) : '-'}</td>
                         <td className={l.inStock > 0 ? 'is-done' : ''}>{fmtNum(l.inStock)}</td>
                         <td>{fmtNum(it.deliveredQty)}</td>

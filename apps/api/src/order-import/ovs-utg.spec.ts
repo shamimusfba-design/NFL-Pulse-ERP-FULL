@@ -52,6 +52,7 @@ test('UTG: fabric, trims with their quantity, price and CCD come from the produc
 
 const ovs = t(`Style Code: 000PJA000-1>Style Description: TEST SET>Creation Season: 20301
 PM: X>Commodity: 90 PYJAMAS>Buying O ce: OVS BD
+>Buying O ce: OVS BD>Style: SHORT SET
 Department: 903 NIGHTWEAR WOMAN>Theme: X>Main Supplier: 1 NORTHERN FASHION LTD.
 >Main Supplier: 1 NORTHERN FASHION LTD.>Fit: REGULAR
 >Supplier Style Description: TEST SET>Main Composition: 100% COTTON
@@ -103,6 +104,7 @@ TEST BLUE>1,11 $>SEA>10 Dec 2030>15 Mar 2031>Kit
 
 test('OVS: bill of material, price and the dates of each market come along', () => {
   const p = new OvsParser().parse(ovs, 'made-up.pdf'), s = p.styles[0], sheet = s.metadata!.sheet as any, m = s.orderReferences[0];
+  assert.equal(sheet.set, true); assert.equal('set' in (new OvsParser().parse(ovs.replace('SHORT SET', 'SHORT'), 'made-up.pdf').styles[0].metadata!.sheet as any), false);
   assert.deepEqual(p.warnings, []);
   assert.deepEqual([s.metadata!.pricePerItem, s.metadata!.currency, s.metadata!.departurePort], [1.11, 'USD', 'CHITTAGONG']);
   assert.deepEqual(sheet.fabrics, [{ part: 'Main fabric', fabric: 'JERSEY', gsm: 140, composition: '100% ORGANIC COTTON', note: 'GOTS (Example)' }, { part: 'COLLAR', fabric: 'RIB 1X1', gsm: 160 }]);
