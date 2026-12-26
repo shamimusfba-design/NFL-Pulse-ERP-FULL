@@ -51,14 +51,14 @@ export function SidePanel({ title, children, onClose, onSave, saveLabel = 'Save'
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { leave, watch, ask } = useUnsaved(onClose, !!onSave), body = useRef<HTMLDivElement>(null), [before] = useState(() => document.activeElement as HTMLElement | null);
+  const { leave, clean, watch, ask } = useUnsaved(onClose, !!onSave), body = useRef<HTMLDivElement>(null), [before] = useState(() => document.activeElement as HTMLElement | null);
   // The cursor starts in the first box, and goes back to the row that opened the panel.
   useEffect(() => { focusFirst(body.current); return () => before?.focus?.({ preventScroll: true }); }, [before]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!onSave || busy) return;
     setBusy(true); setError('');
-    try { await onSave(); } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
+    try { await onSave(); clean(); } catch (err: any) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
   }
   return (
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && leave()}>

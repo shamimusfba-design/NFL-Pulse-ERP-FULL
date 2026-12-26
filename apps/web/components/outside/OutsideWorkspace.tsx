@@ -8,9 +8,14 @@ import { daysSince, group, sum } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { bySupplier, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, placed, placeJobs, rejectPct, stateOf } from '../../lib/outside';
+import { PrintHouse, printRows } from '../../lib/print-desk';
+import { IN_HOUSE } from '../../lib/print-house';
 import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, showPct, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import PrintHouseBoard from '../print-house/PrintHouseBoard';
+import { PartPanel, RunPanel, SetupPanel } from '../print-house/PrintPanels';
+import { PrintPrograms } from '../print-house/PrintPrograms';
 import { EntryPanel } from '../production/EntryPanel';
 import { EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../production/floor';
 import { ImportPanel } from '../production/ImportPanel';
@@ -23,12 +28,12 @@ import { LIMIT } from '../../lib/limits';
 import '../quality/quality.css';
 import '../cutting/cutting.css';
 
-type Tab = 'board' | 'jobs' | 'orders' | 'entries' | 'report';
+type Tab = 'board' | 'house' | 'parts' | 'jobs' | 'orders' | 'entries' | 'report';
 type Period = 'today' | 'yesterday' | '7' | '30' | 'month' | 'dates';
 const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['dates', 'Dates']];
 const KIND = { PRINT: { name: 'Printing', type: 'PRINTING', send: 'PRINT_SEND', receive: 'PRINT_RECEIVE' }, EMB: { name: 'Embroidery', type: 'EMBROIDERY', send: 'EMB_SEND', receive: 'EMB_RECEIVE' } } as const;
 const STATE: StatusMap = { LATE: ['Late', 'red'], SEND: ['To send', 'amber'], OUT: ['Outside', 'blue'], SHORT: ['Partly done', 'amber'], CUT: ['Not cut yet', null], DONE: ['Back', 'green'] };
-type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: Process; style?: StyleHit | null; party?: string } | { kind: 'excel' } | { kind: 'challan'; row: EntryRow };
+type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: Process; style?: StyleHit | null; party?: string; color?: string } | { kind: 'excel' } | { kind: 'challan'; row: EntryRow } | { kind: 'part'; id: string } | { kind: 'setup'; id?: string } | { kind: 'run'; id?: string };
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer), key = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const Bold = ({ v, tone }: { v: number; tone: string }) => <b style={v ? { color: `var(--nos-${tone})` } : { opacity: 0.5 }}>{fmtNum(v)}</b>;
 
@@ -37,18 +42,18 @@ export default function OutsideWorkspace({ kind }: { kind: 'PRINT' | 'EMB' }) { 
 
 function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
   const { show: toast } = useToast(), k = KIND[kind];
-  const [data, setData] = useState<OutsideData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null);
+  const [data, setData] = useState<OutsideData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [house, setHouse] = useState<PrintHouse | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null);
   const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState('');
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
-  const asked = useRef(0), withEntries = tab === 'entries';
+  const asked = useRef(0), withEntries = tab === 'entries', inHouse = tab === 'house' || tab === 'parts';
   const load = useCallback(async () => {
     const n = ++asked.current; // a slow answer for an older period is dropped
     try {
-      const [d, e] = await Promise.all([api(`/production/outside?kind=${kind}&from=${from}&to=${to}`), withEntries ? api(`/production/entries?process=${KIND[kind].send},${KIND[kind].receive}&from=${from}&to=${to}`) : null]);
-      if (!Array.isArray(d?.holding) || (withEntries && !Array.isArray(e))) throw new Error('The ERP server is not connected');
-      if (n === asked.current) { setData(d); setEntries(e); setError(''); }
+      const [d, e, h] = await Promise.all([api(`/production/outside?kind=${kind}&from=${from}&to=${to}`), withEntries ? api(`/production/entries?process=${KIND[kind].send},${KIND[kind].receive}&from=${from}&to=${to}`) : null, inHouse ? api(`/production/print-house?from=${from}&to=${to}`) : null]);
+      if (!Array.isArray(d?.holding) || (withEntries && !Array.isArray(e)) || (inHouse && !Array.isArray(h?.programs))) throw new Error('The ERP server is not connected');
+      if (n === asked.current) { setData(d); setEntries(e); if (h) setHouse(h); setError(''); }
     } catch (err: any) { if (n === asked.current) setError(err.message); }
-  }, [kind, from, to, withEntries]);
+  }, [kind, from, to, withEntries, inHouse]);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
 
   const all = useMemo(() => { if (!data) return null; const places = placeJobs(data.jobs); return { jobs: data.jobs, holding: placed(data.holding, places), flow: placed(data.flow, places), orders: placed(data.orders, places) }; }, [data]);
@@ -59,42 +64,49 @@ function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
     const holding = cut.holding.filter((h) => h.partyKey === party), ids = new Set(holding.map((h) => `${h.styleId}|${h.color}`));
     return { jobs: cut.jobs.filter((j) => ids.has(j.id)), holding, flow: cut.flow.filter((f) => f.partyKey === party), orders: cut.orders.filter((o) => key(o.vendorName) === party) };
   }, [cut, party]);
+  const parts = useMemo(() => (house && data ? printRows(house.programs, placeJobs(data.jobs)) : null), [house, data]), shownParts = useMemo(() => parts && filterQuality(parts, filter), [parts, filter]);
   const seen = useMemo(() => { if (!entries || !data) return null; const places = placeJobs(data.jobs); return filterQuality(entries.map((e) => ({ merchandiser: null, ccd: null, ...places.get(e.styleId), ...e, floor: places.get(e.styleId)?.floor || null, lineId: places.get(e.styleId)?.lineId || null, lineName: places.get(e.styleId)?.lineName || null })), filter).filter((e) => !party || key(e.party) === party); }, [entries, data, filter, party]);
 
   const saved = useCallback((text: string) => { toast(text); load(); }, [toast, load]), close = useCallback(() => setPanel(null), []);
-  const openEntry = async (process: Process, j?: OutJob, to?: string) => {
+  const openEntry = async (process: Process, j?: { jobNo: string; styleId: string }, to?: string, color?: string) => {
     const hits = j ? await api(`/production/styles?q=${encodeURIComponent(j.jobNo)}&process=${process}`).catch(() => []) : [];
-    setPanel({ kind: 'entry', process, style: Array.isArray(hits) ? hits.find((h: StyleHit) => h.styleId === j?.styleId) : null, party: to || (party && data?.holding.find((h) => h.partyKey === party)?.party) || undefined });
+    setPanel({ kind: 'entry', process, color, style: Array.isArray(hits) ? hits.find((h: StyleHit) => h.styleId === j?.styleId) : null, party: to || (party && data?.holding.find((h) => h.partyKey === party)?.party) || undefined });
   };
   const suppliers = useMemo(() => [...new Map([...(data?.holding || []).map((h) => [h.partyKey, h.party] as const), ...(data?.orders || []).map((o) => [key(o.vendorName), o.vendorName] as const)])].sort((a, b) => a[1].localeCompare(b[1])), [data]);
   const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(data?.jobs || [], filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step={kind === 'PRINT' ? 'printing' : 'embroidery'} pool={data?.jobs || NO_JOBS} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}
-    <FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{suppliers.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</FilterSelect></>;
+    {!inHouse && <FilterSelect aria-label="Supplier" value={party} onChange={(e) => setParty(e.target.value)}><option value="">All suppliers</option>{suppliers.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</FilterSelect>}</>;
   const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, can = (p: Process) => !!data && (p === k.send ? data.canSend : data.canReceive);
   return (
     <div className="fl-page">
       <Tools>
-        {([k.send, k.receive] as Process[]).filter(can).map((p, i) => <Button key={p} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => openEntry(p)}>+ {PROCESS[p].label}</Button>)}
-        {data && (data.canSend || data.canReceive) && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
+        {inHouse && house?.canWork && <><Button variant="primary" onClick={() => setPanel({ kind: 'run' })}>+ Print production</Button><Button onClick={() => setPanel({ kind: 'setup' })}>+ Printed part</Button></>}
+        {!inHouse && ([k.send, k.receive] as Process[]).filter(can).map((p, i) => <Button key={p} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => openEntry(p)}>+ {PROCESS[p].label}</Button>)}
+        {!inHouse && data && (data.canSend || data.canReceive) && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={[['board', 'Board'], ['jobs', 'Jobs'], ['orders', 'Work orders'], ['entries', 'Challans'], ['report', 'Report']]} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={[['board', 'Board'], ...(kind === 'PRINT' ? [['house', 'In-house'], ['parts', 'Print program']] as [Tab, string][] : []), ['jobs', 'Jobs'], ['orders', 'Work orders'], ['entries', 'Challans'], ['report', 'Report']]} />
       </Tools>
       <div className="qc-filter">
         <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
-        {(isFiltered(filter) || party) && <Button size="sm" variant="quiet" onClick={() => { setFilter(NO_FILTER); setParty(''); }}>Clear</Button>}
+        {(isFiltered(filter) || (party && !inHouse)) && <Button size="sm" variant="quiet" onClick={() => { setFilter(NO_FILTER); setParty(''); }}>Clear</Button>}
       </div>
       <LoadError error={error} retry={load} />
-      {!data || !cut || !mine ? !error && <SkeletonTable rows={8} /> : <>
+      {!data || !cut || !mine || (inHouse && !shownParts) ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <OutsideBoard name={k.name} data={data} jobs={cut.jobs} holding={cut.holding} flow={cut.flow} period={periodText} filter={filter} setFilter={setFilter} party={party} setParty={setParty} filters={filters} onJob={(id) => setPanel({ kind: 'job', id })} />}
+        {tab === 'house' && house && shownParts && <PrintHouseBoard house={house} rows={shownParts} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onPart={(id) => setPanel({ kind: 'part', id })} />}
+        {tab === 'parts' && shownParts && <PrintPrograms rows={shownParts} onPart={(id) => setPanel({ kind: 'part', id })} />}
         {tab === 'jobs' && <Jobs rows={mine.jobs} data={data} holding={mine.holding} onOpen={(id) => setPanel({ kind: 'job', id })} />}
         {tab === 'orders' && <WorkOrders rows={mine.orders} can={data.canOrder} canMove={data.canSend} process={k.type} onSaved={saved} />}
         {tab === 'entries' && <Entries rows={seen} onOpen={(row) => setPanel({ kind: 'challan', row })} />}
         {tab === 'report' && <Report data={data} holding={mine.holding} flow={mine.flow} />}
       </>}
       {data && panel && (panel.kind === 'job' ? <JobPanel key={panel.id} rows={data.jobs.filter((j) => j.styleId === panel.id)} holding={data.holding.filter((h) => h.styleId === panel.id)} today={data.today} send={k.send} receive={k.receive} canSend={data.canSend} canReceive={data.canReceive} onEntry={openEntry} onClose={close} />
-        : panel.kind === 'entry' ? <EntryPanel key={panel.process} process={panel.process} initial={panel.style} party={panel.party} lines={[]} onClose={close} onSaved={saved} />
+        : panel.kind === 'entry' ? <EntryPanel key={panel.process} process={panel.process} initial={panel.style} start={{ color: panel.color }} party={panel.party} lines={[]} onClose={close} onSaved={saved} />
         : panel.kind === 'excel' ? <ImportPanel processes={([k.send, k.receive] as Process[]).filter(can)} onClose={close} onSaved={saved} />
+        : panel.kind === 'part' ? house && parts && (() => { const row = parts.find((p) => p.id === panel.id); return row ? <PartPanel key={row.id} house={house} row={row} rows={parts} onSetup={() => setPanel({ kind: 'setup', id: row.id })} onRun={() => setPanel({ kind: 'run', id: row.id })} onHand={data.canReceive ? () => openEntry('PRINT_RECEIVE', row, IN_HOUSE, row.color) : undefined} onClose={close} onSaved={saved} /> : null; })()
+        : panel.kind === 'setup' ? house && parts && <SetupPanel key={panel.id || 'new'} house={house} row={parts.find((p) => p.id === panel.id)} jobs={parts} onClose={close} onSaved={(t) => { close(); saved(t); }} />
+        : panel.kind === 'run' ? house && parts && <RunPanel key={panel.id || 'new'} house={house} rows={parts} start={parts.find((p) => p.id === panel.id)} onClose={close} onSaved={saved} />
         : <ChallanPanel row={panel.row} rows={entries || []} canCorrect={can(panel.row.process)} onClose={close} onSaved={(t) => { close(); saved(t); }} />)}
     </div>
   );

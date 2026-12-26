@@ -275,6 +275,7 @@ model Style {
   imageUrl          String?
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
+  printPrograms     PrintProgram[]
   qualityChecks     QualityCheck[]
   sectionChecks SectionCheck[]
   qualityActions QualityAction[]
@@ -1837,6 +1838,59 @@ model ProductionEntry {
   @@index([styleId, color, process])
   @@index([process, entryDate])
   @@index([entryDate, lineId])
+}
+
+/// One printed part of a job and colour in the own print house. Goods in and out are PRINT_SEND / PRINT_RECEIVE of the ledger, party "In-house".
+model PrintProgram {
+  id            String     @id @default(cuid())
+  styleId       String
+  style         Style      @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  color         String
+  part          String     // chest, back, sleeve
+  qty           Int        // garments
+  perGarment    Int        @default(1) // printed panels of this part in one garment
+  places        String[]   // Manual, Table, M/C-1, or Outside for a supplier
+  screens       Int?
+  strokes       Int?
+  cycles        Int?
+  bodySize      Int?       // 1 | 2 | 3
+  workers       Int?
+  sizeSets      Int?       // gradings: screens are changed this many times
+  bulkOk        DateTime?  @db.Date
+  buyerOk       DateTime?  @db.Date
+  washOn        DateTime?  @db.Date // wash test of the strike-off
+  washPassed    Boolean?
+  washes        Int?
+  remarks       String?
+  updatedById   String?    // null: came from the factory's report and nobody changed it
+  updatedByName String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  runs          PrintRun[]
+  @@unique([styleId, color, part])
+}
+
+/// Panels printed: one place, one day or one hour.
+model PrintRun {
+  id            String       @id @default(cuid())
+  programId     String
+  program       PrintProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+  runDate       DateTime     @db.Date
+  place         String
+  hour          Int?         // 1-16, null = whole shift
+  workers       Int?
+  hours         Decimal?     @db.Decimal(5, 2)
+  target        Int?         // panels, by the factory's formula when it was entered
+  qty           Int          // good panels
+  rejectQty     Int          @default(0)
+  opening       Boolean      @default(false) // printed before the first report
+  remarks       String?
+  reversalOfId  String?      @unique
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+  @@index([programId])
+  @@index([runDate])
 }
 
 // Garment quality checks. DHU uses IN_LINE / END_LINE rows; OQL uses AUDIT rows. The two are never mixed.

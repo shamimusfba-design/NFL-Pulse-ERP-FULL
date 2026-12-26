@@ -10,7 +10,7 @@ import { ExecutionController } from '../management/execution.controller';
 import { PlanningRecordsController } from './planning-records.controller';
 import { SECTIONS } from '../management/execution.rules';
 
-const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + 6 * 36e5 + n * 864e5).toISOString().slice(0, 10);
 let db, plan, board, user, buyer, factory, small, big;
 const as = (...roles) => ({ user: { id: user.id, name: 'Tester', roles } });
 const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
