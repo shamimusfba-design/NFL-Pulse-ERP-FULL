@@ -467,6 +467,8 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 ## Dates, weeks, labels and the present status (person, 2026-12-26)
 - Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
 - **T&A filter** (their wish of 26 December 2026) on every section page beside shipment month and week. The date is the last day of that section's own step: Cutting has the cutting end, Printing the printing end, and so on; Finishing the finishing end, Shipment the ex-factory date (without one the buyer's date), Quality the final inspection, Technical the PP meeting, CAD the file handover, IE the sewing end. Knitting, yarn, dyeing and the fabric stores take the date of each line. Planning, follow-up, merchandising and Job 360 take the first step that is still open.
+- **The order of a page** (their wish of 26 December 2026): dashboard on top, under it the one-click buttons, then the filters, then the list.
+- **One-click filter buttons** (their wish of 26 December 2026) above the lists of the sections, each with its count. Fabric counts as in from 97% of the need; "ships in 14 days" and "sewing in 7 days" count from today and leave out what is finished. Details: "One-click buttons" in docs/UX-STANDARD.md.
   - **T&A over**: the last day has passed and the step is not finished, the same "late" as in the Execution Summary (dyeing: as "Late" on the dyeing page). **No T&A date**: open work without a date.
   - **Slots**: day 1 to 10, 11 to 20 and the rest, written Jan-1st'27, Jan-2nd'27, Jan-3rd'27. Past slots stand below the coming ones.
   - The Trims Store does not have it: its jobs only know their shipment date.

@@ -10,7 +10,8 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, DataGrid, FactorySelect, FilterSelect, SkeletonTable } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
-import { JOB_COLUMNS } from './jobs';
+import { useTaOver } from '../planning/TaSelect';
+import { JOB_COLUMNS, jobQuick } from './jobs';
 import JobsBoard, { HINT } from './JobsBoard';
 import './management.css';
 
@@ -31,7 +32,7 @@ export default function JobsWorkspace({ title = 'Job 360' }: { title?: string })
     if (exact.length === 1 || hits.length === 1) router.replace(`/jobs/${encodeURIComponent((exact[0] || hits[0]).jobNo)}`);
   }, [q, all, router]);
   const selects = <><FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter({ ...filter, factory })} /><FilterSelect aria-label="Ship date" value={when} onChange={(e) => setWhen(e.target.value as When | '')}><option value="">All ship dates</option>{WHENS.map((w) => <option key={w} value={w}>{WHEN[w]}</option>)}</FilterSelect><Selects ta={{ step: '' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /></>;
-  const live = rows.filter(isOpen), late = live.filter((r) => isWhen(r, 'late')), soon = live.filter((r) => isWhen(r, '30')), n = (l: JobRow[]) => sum(l, toShip);
+  const over = useTaOver<JobRow>(''), live = rows.filter(isOpen), late = live.filter((r) => isWhen(r, 'late')), soon = live.filter((r) => isWhen(r, '30')), n = (l: JobRow[]) => sum(l, toShip);
   return (
     <Shell title={title}>
       <div className="fl-page">
@@ -42,7 +43,7 @@ export default function JobsWorkspace({ title = 'Job 360' }: { title?: string })
           <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={when && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setWhen('')}>Clear</Button> : null}>{selects}</FilterBar>
           {tab === 'board' ? <JobsBoard rows={rows} today={today} filter={filter} setFilter={setFilter} filters={selects} found={isFiltered(filter) || !!when} onJob={open} /> : <>
             <Kpis items={[{ label: `Open, ${live.length.toLocaleString('en-US')} jobs`, value: n(live), unit: 'pcs to ship', tone: 'blue' }, { label: `Ships in 30 days, ${soon.length.toLocaleString('en-US')} jobs`, value: n(soon), unit: 'pcs', tone: 'amber' }, { label: `Ship date passed, ${late.length.toLocaleString('en-US')} jobs`, value: n(late), unit: 'pcs', tone: 'red' }, { label: 'Sewn', value: sum(rows, (r) => r.SEW), unit: 'pcs', tone: 'green' }, { label: 'Shipped', value: sum(rows, (r) => r.SHIP), unit: 'pcs', tone: 'green' }]} />
-            <DataGrid storageKey="job-360" exportName="jobs" rows={rows} columns={JOB_COLUMNS} rowKey={(r) => r.id} frozenColumns={2} emptyText="No job here" onRowClick={open} />
+            <DataGrid storageKey="job-360" exportName="jobs" rows={rows} columns={JOB_COLUMNS} rowKey={(r) => r.id} frozenColumns={2} emptyText="No job here" onRowClick={open} quick={jobQuick(over)} />
           </>}
         </>}
       </div>

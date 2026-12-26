@@ -8,11 +8,13 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
+import { LIMIT } from '../../lib/limits';
+import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import type { LineOption } from '../production/EntryPanel';
 import { StyleHit, todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import LineBoard from './LineBoard';
 import { ActionPanel, CheckPanel, CheckView, SettingsPanel, SheetPanel } from './Panels';
 import './quality.css';
@@ -77,11 +79,11 @@ function Workspace() {
         <Tabs<Tab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['checks', 'Checks'], ['audits', 'Final audit', toAudit], ['follow', 'Follow-up', openFollow]]} />
         {data && can('QUALITY', 'MANAGEMENT') && <Button variant="quiet" onClick={() => setPanel({ kind: 'settings' })}>Settings</Button>}
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error || (data?.more ? 'Only the newest 20,000 checks are shown. Choose a shorter period.' : '')} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'lines' && <LineBoard rows={onBoard} follow={shownFollow} limits={data.limits} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onFollow={(item) => setPanel({ kind: 'action', item })} onJob={(id) => { const r = live.find((x) => x.styleId === id); if (r) { setFilter({ ...filter, q: `${r.jobNo} ${r.styleNo}` }); setTab('checks'); } }} />}
@@ -112,6 +114,7 @@ function Checks({ rows, all, data, onOpen }: { rows: Check[]; all: Check[]; data
     { key: 'result', header: 'Result', width: 100, value: (r) => statusText(AUDIT, state(r)), render: (r) => <Status map={{ ...AUDIT, VOID: ['Cancelled', null] }} value={state(r)} /> },
     { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '', hiddenByDefault: true }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => (r.ccd ? fmtDate(r.ccd) : ''), hiddenByDefault: true }, { key: 'createdByName', header: 'Entered by', width: 130, value: (r) => r.createdByName || '' },
   ];
+  const quick: Quick<Check>[] = [{ key: 'dhu', label: 'DHU over the limit', tone: 'red', test: (r) => !r.voidedAt && isLine(r) && dhuTone(dhuOf([r]), data.limits.dhu) === 'due' }, ...statusQuick<Check>(AUDIT, state, ['FAILED', 'RELEASED', 'PASSED']).map((q) => ({ ...q, label: `Audit ${q.label.toLowerCase()}` }))];
   return <>
     <Kpis items={[{ label: `DHU, limit ${data.limits.dhu}%`, value: showPct(k.dhu), tone: COLOR[dhuTone(k.dhu, data.limits.dhu)] }, { label: `OQL, limit ${data.limits.oql}%`, value: showPct(k.oql), tone: COLOR[oqlTone(k.oql, data.limits.oql)] }, { label: 'Checked', value: k.checked, unit: 'pcs', tone: 'blue' }, { label: 'Defective', value: k.defective, unit: 'pcs', tone: 'red' }, { label: 'Lines over the limit', value: k.linesOver, tone: k.linesOver ? 'red' : 'green' }, { label: 'Audits passed', value: k.passed, unit: `of ${k.audits}`, tone: 'green' }]} />
     {rows.length > 0 && <div className="qc-charts">
@@ -119,7 +122,7 @@ function Checks({ rows, all, data, onOpen }: { rows: Check[]; all: Check[]; data
       <Card title="DHU by hour (%)"><ResponsiveContainer width="100%" height={190}><BarChart data={hours} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="hour" tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(h) => `Hour ${h}`} formatter={(v) => `${v}%`} />{limit}<Bar {...FX_BAR} dataKey="dhu" name="DHU" fill="#d97706" maxBarSize={26} /></BarChart></ResponsiveContainer></Card>
       <Card title="Top defects"><ResponsiveContainer width="100%" height={190}><BarChart data={top} layout="vertical" margin={{ top: 0, right: 40, left: 12, bottom: 0 }}><XAxis type="number" hide /><YAxis type="category" dataKey="name" width={112} tick={{ fontSize: 11, fill: 'var(--nos-ink-2)' }} tickLine={false} axisLine={false} /><Tooltip /><Bar {...FX_BAR} dataKey="qty" name="Defects" fill="#dc2626" maxBarSize={16} label={{ position: 'right', fontSize: 11, fill: 'var(--nos-ink-2)' }} /></BarChart></ResponsiveContainer></Card>
     </div>}
-    <DataGrid storageKey="garment-quality" exportName="garment-quality" rows={all} columns={columns} rowKey={(r) => r.id} emptyText="No quality checks in this period" onRowClick={onOpen} />
+    <DataGrid storageKey="garment-quality" exportName="garment-quality" rows={all} columns={columns} rowKey={(r) => r.id} emptyText="No quality checks in this period" onRowClick={onOpen} quick={quick} />
   </>;
 }
 const state = (r: Check) => (r.voidedAt ? 'VOID' : !r.result ? null : r.result === 'PASS' ? 'PASSED' : r.releasedAt ? 'RELEASED' : 'FAILED');
@@ -133,9 +136,10 @@ function Audits({ rows, limit, onOpen }: { rows: AuditLine[]; limit: number; onO
     { key: 'ccd', header: 'Ship date', width: 95, value: (r) => (r.ccd ? fmtDate(r.ccd) : '') }, { key: 'packed', header: 'Packed', width: 95, numeric: true, value: (r) => r.packed }, { key: 'shipped', header: 'Shipped', width: 95, numeric: true, value: (r) => r.shipped }, { key: 'stock', header: 'Packed stock', width: 115, numeric: true, value: (r) => r.stock },
     { key: 'oql', header: 'Last OQL', width: 95, align: 'right', value: (r) => (r.oql === null ? '' : showPct(r.oql)), render: (r) => (r.oql === null ? '' : <b style={{ color: `var(--nos-${r.oql > limit ? 'balance' : 'done'})` }}>{showPct(r.oql)}</b>) }, { key: 'last', header: 'Last audit', width: 95, value: (r) => (r.last ? fmtDate(r.last) : '') }, { key: 'audits', header: 'Audits', width: 80, numeric: true, value: (r) => r.audits }, { key: 'failed', header: 'Failed', width: 80, numeric: true, value: (r) => r.failed }, { key: 'releaseNote', header: 'Release', width: 180, value: (r) => r.releaseNote || '' },
   ];
+  const today = todayDhaka(), quick: Quick<AuditLine>[] = [...statusQuick<AuditLine>(AUDIT, (r) => r.state, ['FAILED', 'NONE']), { key: 'soon', label: `To audit, ships in ${LIMIT.shipAmber} days`, tone: 'red', test: (r) => r.state === 'NONE' && isSoon(r.ccd, today, LIMIT.shipAmber) }, ...statusQuick<AuditLine>(AUDIT, (r) => r.state, ['RELEASED', 'PASSED'])];
   return <>
     <Kpis items={[{ label: 'To audit', value: pcs(count('NONE')), unit: 'pcs', tone: 'amber' }, { label: 'Failed, held', value: pcs(count('FAILED')), unit: 'pcs', tone: 'red' }, { label: 'Passed, ready to ship', value: pcs(count('PASSED')), unit: 'pcs', tone: 'green' }, { label: 'Released', value: pcs(count('RELEASED')), unit: 'pcs', tone: 'blue' }]} />
-    <DataGrid storageKey="final-audit" exportName="final-audit" rows={all ? rows : open} columns={columns} rowKey={(r) => r.id} emptyText="No packed goods are waiting" onRowClick={onOpen} toolbarLeft={<Tabs value={all ? 'all' : 'open'} onChange={(v) => setAll(v === 'all')} items={[['open', 'In factory'], ['all', 'All']]} />} />
+    <DataGrid storageKey="final-audit" exportName="final-audit" rows={all ? rows : open} columns={columns} rowKey={(r) => r.id} emptyText="No packed goods are waiting" onRowClick={onOpen} quick={quick} toolbarLeft={<Tabs value={all ? 'all' : 'open'} onChange={(v) => setAll(v === 'all')} items={[['open', 'In factory'], ['all', 'All']]} />} />
   </>;
 }
 
@@ -148,6 +152,6 @@ function Follow({ rows, onOpen }: { rows: FollowUp[]; onOpen: (f: FollowUp) => v
   ];
   return <>
     <Kpis items={[{ label: 'No action yet', value: count('NEW'), tone: 'red' }, { label: 'Late', value: count('LATE'), tone: 'red' }, { label: 'In progress', value: count('OPEN'), tone: 'amber' }, { label: 'Done', value: count('DONE'), tone: 'green' }]} />
-    <DataGrid storageKey="quality-follow-up" exportName="quality-follow-up" rows={rows} columns={columns} rowKey={(r) => r.refKey} emptyText="Nothing to follow up" onRowClick={onOpen} />
+    <DataGrid storageKey="quality-follow-up" exportName="quality-follow-up" rows={rows} columns={columns} rowKey={(r) => r.refKey} emptyText="Nothing to follow up" onRowClick={onOpen} quick={statusQuick<FollowUp>(FOLLOW, (r) => r.state, ['NEW', 'LATE', 'OPEN', 'DONE'])} />
   </>;
 }

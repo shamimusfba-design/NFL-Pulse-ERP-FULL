@@ -6,13 +6,15 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } 
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { LIMIT } from '../../lib/limits';
+import { Quick, statusQuick } from '../../lib/quick';
 import { byDay, byFloor, Change, counted, group, IeData, join, Joined, newJobs, showPct, Slice, Stop, ToDo, toDo, topReasons, toneOf, totals } from '../../lib/ie';
 import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import FloorBoard from './FloorBoard';
 import { ChangePanel, CopyPanel, DayPanel, ExcelPanel, RowPanel, SettingsPanel, StopPanel } from './FloorPanels';
 import '../quality/quality.css';
@@ -77,11 +79,11 @@ function Workspace({ start }: { start: FloorTab }) {
         <Tabs<FloorTab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['plan', 'Day plan'], ['days', 'Report'], ['stops', 'Stoppages'], ['changes', 'Changeovers', todo.filter((t) => t.kind === 'CHANGE').length]]} />
         {can('IE', 'MANAGEMENT') && data && <Button variant="quiet" onClick={() => setPanel({ kind: 'settings' })}>Settings</Button>}
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka(31)} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'lines' && <FloorBoard rows={onBoard} stops={boardStops} plans={data.plans} todo={todo} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onLine={openLine} onTodo={openTodo} />}
@@ -120,9 +122,10 @@ function DayPlan({ data, rows, date, filter, onOpen, copy }: { data: IeData; row
     { key: 'hour', header: 'Per hour', width: 95, align: 'right', value: (r) => r.planned.map((p) => p.perHour).join(' / ') }, { key: 'target', header: 'Target', width: 95, numeric: true, total: true, value: (r) => target(r) || '' }, { key: 'output', header: 'Output', width: 95, numeric: true, total: true, value: (r) => eff(r).output || '' },
     { key: 'reached', header: 'Reached', width: 95, align: 'right', value: (r) => (eff(r).achievement === null ? '' : showPct(eff(r).achievement)), render: (r) => (eff(r).achievement === null ? '' : <Reached v={eff(r).achievement} />) }, { key: 'by', header: 'Given by', width: 130, value: (r) => r.planned[0]?.by || '' },
   ];
+  const reached = (r: PlanLine) => eff(r).achievement, quick: Quick<PlanLine>[] = [...statusQuick<PlanLine>(PLAN, (r) => r.state, ['NONE', 'PEOPLE']), { key: 'low', label: `Under ${LIMIT.lineAmber}% of the target`, tone: 'red', test: (r) => reached(r) !== null && reached(r)! < LIMIT.lineAmber }, { key: 'made', label: 'Target reached', tone: 'green', test: (r) => (reached(r) ?? 0) >= LIMIT.lineGreen }];
   return <>
     <Kpis items={[{ label: `Lines planned, ${fmtDate(date)}`, value: list.filter((r) => r.state === 'PLANNED').length, unit: `of ${list.length}`, tone: 'green' }, { label: 'Not planned', value: list.filter((r) => r.state === 'NONE').length, tone: 'red' }, { label: 'People', value: add((r) => r.people || 0), tone: 'blue' }, { label: 'Target', value: add(target), unit: 'pcs', tone: 'blue' }, { label: 'Output', value: add((r) => eff(r).output), unit: 'pcs', tone: 'green' }]} />
-    <DataGrid storageKey="ie-day-plan" exportName={`line-plan-${date}`} rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No line found" onRowClick={onOpen ? (r) => onOpen(r.key) : undefined} toolbarLeft={copy && <Button size="sm" onClick={copy}>Copy an earlier day</Button>} />
+    <DataGrid storageKey="ie-day-plan" exportName={`line-plan-${date}`} rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No line found" quick={quick} onRowClick={onOpen ? (r) => onOpen(r.key) : undefined} toolbarLeft={copy && <Button size="sm" onClick={copy}>Copy an earlier day</Button>} />
   </>;
 }
 
@@ -138,13 +141,14 @@ function Report({ rows }: { rows: Joined<Slice>[] }) {
     ...[1, 4, 8].map((h): GridColumn<Joined<Slice>> => ({ key: `h${h}`, header: h === 1 ? 'Hour 1' : `To hour ${h}`, width: 100, numeric: true, hiddenByDefault: true, value: (r) => Object.entries(r.hours).reduce((s, [k, q]) => s + (Number(k) <= h ? q : 0), 0) || '' })),
     { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.merchandiser || '' }, { key: 'source', header: 'Source', width: 90, hiddenByDefault: true, value: (r) => (r.source === 'MIS' ? 'MIS sheet' : 'Hourly') },
   ];
+  const quick: Quick<Joined<Slice>>[] = [{ key: 'low', label: `Under ${LIMIT.lineAmber}% of the target`, tone: 'red', test: (r) => ach(r) !== null && ach(r)! < LIMIT.lineAmber }, { key: 'made', label: 'Target reached', tone: 'green', test: (r) => (ach(r) ?? 0) >= LIMIT.lineGreen }, { key: 'smv', label: 'No SMV', tone: 'amber', test: (r) => !r.smv }];
   return <>
     <Kpis items={[{ label: 'Efficiency', value: showPct(t.efficiency), tone: 'blue' }, { label: 'Target reached', value: showPct(t.achievement), tone: COLOR[toneOf(t.achievement)] }, { label: 'Output', value: t.output, unit: 'pcs', tone: 'green' }, { label: 'Average SMV', value: t.smv ?? '—', tone: 'blue' }, { label: 'People a day', value: t.people, tone: 'blue' }, { label: 'Overtime', value: t.overtime, unit: 'people hours', tone: 'amber' }]} />
     {rows.length > 0 && <div className="ie-charts">
       <Card title="Efficiency and target by day (%)"><ResponsiveContainer width="100%" height={200}><LineChart data={days} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="date" tickFormatter={(d) => fmtDay(d)} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} domain={[0, (m: number) => Math.max(100, Math.ceil(m / 10) * 10)]} /><Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${v}%`} /><Line {...FX_SERIES} dataKey="efficiency" name="Efficiency" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} connectNulls /><Line {...FX_SERIES} dataKey="achievement" name="Target reached" stroke="#16a34a" strokeWidth={2} dot={{ r: 3 }} connectNulls /></LineChart></ResponsiveContainer></Card>
       <Card title="Efficiency by floor (%)"><ResponsiveContainer width="100%" height={200}><BarChart data={floors} margin={{ top: 18, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="floor" tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} domain={[0, 100]} /><Tooltip formatter={(v) => `${v}%`} /><Bar {...FX_BAR} dataKey="efficiency" name="Efficiency" fill="#2563eb" maxBarSize={48} label={{ position: 'top', fontSize: 11, fill: 'var(--nos-ink-2)' }} /></BarChart></ResponsiveContainer></Card>
     </div>}
-    <DataGrid storageKey="ie-line-report" exportName="line-efficiency" rows={rows} columns={columns} rowKey={(r) => `${r.date}|${r.key}|${r.styleId || r.jobText}`} emptyText="No line output in this period" />
+    <DataGrid storageKey="ie-line-report" exportName="line-efficiency" rows={rows} columns={columns} rowKey={(r) => `${r.date}|${r.key}|${r.styleId || r.jobText}`} emptyText="No line output in this period" quick={quick} />
   </>;
 }
 
@@ -179,6 +183,6 @@ function Changes({ rows, open, onOpen, onEnter }: { rows: Joined<Change>[]; open
   ];
   return <>
     <Kpis items={[{ label: 'To enter', value: open.length, tone: open.length ? 'amber' : 'green' }, { label: 'Changeovers', value: live.length, tone: 'blue' }, { label: 'Average time', value: avg ?? '—', unit: 'min', tone: 'blue' }, { label: 'Within the standard', value: rated.length ? showPct(((rated.length - over.length) / rated.length) * 100) : '—', tone: over.length ? 'amber' : 'green' }, { label: 'Over the standard', value: over.reduce((s, r) => s + r.actual - r.standard!, 0), unit: 'min', tone: 'red' }]} />
-    <DataGrid storageKey="ie-changeovers" exportName="changeovers" rows={list} columns={columns} rowKey={(r) => r.id} emptyText="No changeover in this period" onRowClick={(r) => (r.row ? onOpen(r.row) : onEnter?.(r.open!))} />
+    <DataGrid storageKey="ie-changeovers" exportName="changeovers" rows={list} columns={columns} rowKey={(r) => r.id} emptyText="No changeover in this period" quick={statusQuick<ChangeLine>(CHANGE, (r) => r.state, ['OPEN', 'OVER', 'OK'])} onRowClick={(r) => (r.row ? onOpen(r.row) : onEnter?.(r.open!))} />
   </>;
 }

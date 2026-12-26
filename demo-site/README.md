@@ -21,3 +21,5 @@ Build, after `npm run build` and `node scripts/prepare-hosting.js`:
     node demo-site/build.mjs
 
 When an API change breaks the sample, the "Demo site" check of the pull request fails and names the request that was refused. Fix it in `sample/`.
+
+**Answers that are kept** (`kept.ts`): the database runs in the browser and changes only by a save from that browser. So the answer to a page is kept, apart for each person, role and day, and shown at once the next time. Every save clears all of them, so nothing old is shown after an entry; a new release and a new day clear them too. While nobody waits, the pages a person will most likely open next are asked ahead. On the sign-in page the big files are already fetched and prepared (`DEMO_PREPARE`). Sign-in, files and the Trims Store are never kept.

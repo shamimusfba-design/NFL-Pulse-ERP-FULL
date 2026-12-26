@@ -10,6 +10,7 @@ import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { audited, By, byMode, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
 import { choices, Filterable, isFiltered, NO_FILTER, QualityFilter, showPct, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Facts, Kpis, LoadError, PickList, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { isPast, Quick, statusQuick } from '../../lib/quick';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
 import { EntryPanel } from '../production/EntryPanel';
@@ -17,7 +18,7 @@ import { EntryRow, modeText, PROCESS, SHIP_MODE, Process, StyleHit, todayDhaka }
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import PackingBoard from './PackingBoard';
 import PackSheet, { AUDIT, EMPTY_SHEET, Sheet } from './PackSheet';
 import '../quality/quality.css';
@@ -78,11 +79,11 @@ function Workspace({ desk }: { desk: Desk }) {
         <span className="spacer" />
         <Tabs<Tab> value={tab} onChange={setTab} items={def.tabs.filter(([id]) => id !== 'sheet' || can)} />
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style, colour or PO" placeholder="Job, style, colour or PO" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <><Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} /><Text type="date" aria-label="To" value={dates.to} min={dates.from} max={todayDhaka()} onText={(v) => v && setDates({ ...dates, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !cut ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <PackingBoard desk={desk} data={data} cut={cut} weekPos={weekPos} period={from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} onJob={openJob} />}
@@ -102,7 +103,7 @@ function Workspace({ desk }: { desk: Desk }) {
 
 /** Every purchase order against what was shipped. */
 function Orders({ rows, today, onOpen }: { rows: PoRow[]; today: string; onOpen: (id: string) => void }) {
-  const [state, setState] = useState(''), open = rows.filter((r) => r.state !== 'SHIPPED'), of = (s: string) => (s ? rows.filter((r) => r.state === s) : open);
+  const isOpen = (r: PoRow) => r.state !== 'SHIPPED', open = rows.filter(isOpen), of = (s: string) => rows.filter((r) => r.state === s), quick = statusQuick<PoRow>({ ...PO_STATE, OPEN: ['Later', 'blue'] }, (r) => r.state, ['PASSED', 'SHORT', 'READY', 'OPEN', 'SHIPPED']);
   const columns = useMemo<GridColumn<PoRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 150, value: (r) => statusText(PO_STATE, r.state), render: (r) => <Status map={PO_STATE} value={r.state} /> }, { key: 'po', header: 'PO', width: 120, value: (r) => r.no }, { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'destination', header: 'Destination', width: 115, value: (r) => r.destination || '' },
     { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd), render: (r) => <Due d={r.ccd} today={today} open={r.left > 0} /> }, { key: 'days', header: 'Days left', width: 95, align: 'right', value: (r) => (r.left > 0 && r.ccd ? dayText(r.ccd, today) : '') },
@@ -111,15 +112,15 @@ function Orders({ rows, today, onOpen }: { rows: PoRow[]; today: string; onOpen:
   ], [today]);
   return <>
     <Kpis items={[{ label: 'To ship', value: sum(open, (r) => r.left), unit: `pcs · ${fmtNum(open.length)} orders`, tone: 'blue' }, { label: 'Packed for them', value: sum(open, (r) => r.ready), unit: 'pcs', tone: 'green' }, { label: 'Ships soon, short', value: of('SHORT').length, unit: 'orders', tone: 'red' }, { label: 'Date passed', value: of('PASSED').length, unit: 'orders', tone: 'red' }, { label: 'Shipped', value: sum(rows, (r) => r.shipped), unit: 'pcs', tone: 'green' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['', 'Open'], ...(['SHORT', 'PASSED', 'READY', 'OPEN', 'SHIPPED'] as const).map((s) => [s, s === 'OPEN' ? 'Later' : statusText(PO_STATE, s), of(s).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="shipment-orders" exportName="shipment-orders" rows={[...of(state)].sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'))} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No order here" />
+    <DataGrid storageKey="shipment-orders" exportName="shipment-orders" rows={[...rows].sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'))} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No order here" quick={quick} quickBase={isOpen} />
   </>;
 }
 
 /** Every job and colour, step by step. */
 function Jobs({ desk, rows, today, onOpen }: { desk: Desk; rows: ColorRow[]; today: string; onOpen: (id: string) => void }) {
   const ship = desk === 'shipment', states = ship ? (['READY', 'AUDIT', 'FAILED', 'SHIPPED'] as const) : (['FAILED', 'FINISH', 'PACK', 'AUDIT', 'READY', 'SHIPPED'] as const), base = ship ? rows.filter((r) => r.packed > 0) : rows;
-  const [state, setState] = useState(''), of = (s: string) => (!s ? base.filter((r) => r.state !== 'SHIPPED' && r.state !== 'SEWING' && (!ship || r.stock > 0)) : s === 'READY' && ship ? base.filter((r) => r.stock > 0 && audited(r)) : s === 'AUDIT' && ship ? base.filter((r) => r.stock > 0 && r.audit === 'NONE') : base.filter((r) => r.state === s)), list = of(state), add = (f: (r: ColorRow) => number) => sum(base, f);
+  const isOpen = (r: ColorRow) => r.state !== 'SHIPPED' && r.state !== 'SEWING' && (!ship || r.stock > 0), is = (r: ColorRow, s: string) => (s === 'READY' && ship ? r.stock > 0 && audited(r) : s === 'AUDIT' && ship ? r.stock > 0 && r.audit === 'NONE' : r.state === s);
+  const quick: Quick<ColorRow>[] = [{ key: 'late', label: 'Ship date passed', tone: 'red', test: (r) => isOpen(r) && isPast(r.due, today) }, ...states.map((s): Quick<ColorRow> => ({ key: s, label: STATE[s][0], tone: STATE[s][1], test: (r) => is(r, s) }))], add = (f: (r: ColorRow) => number) => sum(base, f);
   const columns = useMemo<GridColumn<ColorRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 125, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> }, { key: 'color', header: 'Colour', width: 120, value: (r) => r.color }, { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'due', header: 'Ship date', width: 95, value: (r) => fmtDate(r.due), render: (r) => <Due d={r.due} today={today} open={r.state !== 'SHIPPED'} /> },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty ?? '' }, { key: 'sewn', header: 'Sewn', width: 85, numeric: true, total: true, value: (r) => r.sewn }, { key: 'toFinish', header: 'To finish', width: 95, numeric: true, total: true, value: (r) => r.toFinish, render: (r) => <Bold v={r.toFinish} tone="mid" /> }, { key: 'finished', header: 'Finished', width: 90, numeric: true, total: true, value: (r) => r.finished }, { key: 'reject', header: 'Reject', width: 80, numeric: true, total: true, value: (r) => r.reject, render: (r) => <Bold v={r.reject} tone="balance" /> },
@@ -129,8 +130,7 @@ function Jobs({ desk, rows, today, onOpen }: { desk: Desk; rows: ColorRow[]; tod
   const shown = ship ? ['state', 'toFinish', 'finished', 'reject', 'toPack', 'sewn'] : [];
   return <>
     <Kpis items={ship ? [{ label: 'Ready to ship', value: add((r) => (audited(r) ? r.stock : 0)), unit: 'pcs', tone: 'green' }, { label: 'Not audited', value: add((r) => (r.audit === 'NONE' ? r.stock : 0)), unit: 'pcs', tone: 'amber' }, { label: 'Audit failed', value: add((r) => (r.audit === 'FAILED' ? r.stock : 0)), unit: 'pcs', tone: 'red' }, { label: 'Packed stock', value: add((r) => r.stock), unit: `pcs · ${fmtNum(add((r) => Math.max(0, r.cartons)))} cartons`, tone: 'blue' }] : [{ label: 'To finish', value: add((r) => r.toFinish), unit: 'pcs', tone: 'amber' }, { label: 'To pack', value: add((r) => r.toPack), unit: 'pcs', tone: 'amber' }, { label: 'Packed stock', value: add((r) => r.stock), unit: 'pcs', tone: 'green' }, { label: 'Audit open', value: add((r) => (audited(r) ? 0 : r.stock)), unit: 'pcs', tone: 'blue' }, { label: 'Reject', value: add((r) => r.reject), unit: 'pcs', tone: 'red' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['', 'Open'], ...states.map((s) => [s, statusText(STATE, s), of(s).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey={`packing-jobs-${desk}`} exportName={ship ? 'packed-goods' : 'finishing-jobs'} rows={[...list].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))} columns={columns.filter((c) => !shown.includes(c.key))} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" />
+    <DataGrid storageKey={`packing-jobs-${desk}`} exportName={ship ? 'packed-goods' : 'finishing-jobs'} rows={[...base].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))} columns={columns.filter((c) => !shown.includes(c.key))} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" quick={quick} quickBase={isOpen} />
   </>;
 }
 
