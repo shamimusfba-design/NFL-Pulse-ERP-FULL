@@ -9,6 +9,7 @@ import { storeBuyer } from '../../lib/trims-buyer';
 import CommonItems from './CommonItems';
 import { SidePanel, type ViewProps } from './shared';
 
+const OTHER = '+';
 const uniq = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort();
 
 export default function JobEditor({ job, data, today, update, notify, onClose, onSaved }: { job: TrimsJob | null; data: StoreData; today: string; update: ViewProps['update']; notify: ViewProps['notify']; onClose: () => void; onSaved: (id: string) => void }) {
@@ -18,6 +19,8 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     return items ? { ...f, lines: withCommonItems(f.lines, items) } : f;
   });
   const [editList, setEditList] = useState(false);
+  /** A buyer that is not in the list is typed. */
+  const [otherBuyer, setOtherBuyer] = useState(false);
   /** The buyer whose common items stand in the lines. A job that has items keeps them as they are. */
   const filledFor = useRef(job ? job.buyer : '');
   const [errors, setErrors] = useState<string[]>([]);
@@ -27,7 +30,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
   const lists = useMemo(() => {
     const items = data.jobs.flatMap((j) => j.items);
     return {
-      buyer: uniq([...LISTED_BUYERS, ...data.jobs.map((j) => j.buyer)]),
+      buyer: uniq([...LISTED_BUYERS, ...data.jobs.map((j) => storeBuyer(j.buyer))]),
       merchandiser: uniq(data.jobs.map((j) => j.merchandiser)),
       item: uniq(items.map((it) => it.baseName ?? it.itemName)),
       supplier: uniq(items.map((it) => it.supplierName)),
@@ -43,6 +46,12 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     const name = storeBuyer(buyer), items = name === filledFor.current || job?.items.length ? null : listOf(buyer) ?? (complete && name ? GENERAL_ITEMS : null);
     if (items) filledFor.current = name;
     if (items || buyer !== form.buyer) set({ buyer, ...(items ? { lines: withCommonItems(form.lines, items) } : {}) });
+  };
+  const pickBuyer = (value: string) => {
+    setOtherBuyer(value === OTHER);
+    if (value !== OTHER) { setBuyer(value, true); return; }
+    filledFor.current = '';
+    set({ buyer: '', ...(job?.items.length ? {} : { lines: withCommonItems(form.lines, []) }) });
   };
   const saveList: React.ComponentProps<typeof CommonItems>['save'] = async (items) => {
     const buyer = storeBuyer(form.buyer), lists = (saved: StoreData['buyerItems']) => withBuyerList(saved, buyer, items);
@@ -100,7 +109,13 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       {leaving && <Alert tone="warn" action={<><Button size="sm" onClick={() => setLeaving(false)}>Keep editing</Button><Button size="sm" variant="danger" onClick={onClose}>Discard</Button></>}>Changes are not saved.</Alert>}
       {errors.length > 0 && <div className="ts-errors" role="alert">{errors.slice(0, 5).map((e) => <p key={e}>{e}</p>)}</div>}
       <div className="ts-form">
-        {text('Buyer *', 'buyer', { list: 'ts-buyers', autoFocus: !job, onChange: (e) => setBuyer(e.target.value), onBlur: (e) => setBuyer(e.target.value, true) })}
+        {otherBuyer
+          ? text('Buyer *', 'buyer', { autoFocus: true, placeholder: 'New buyer', onChange: (e) => setBuyer(e.target.value), onBlur: (e) => (e.target.value.trim() ? setBuyer(e.target.value, true) : setOtherBuyer(false)) })
+          : <label className="ts-field"><span>Buyer *</span><select value={form.buyer} autoFocus={!job} onChange={(e) => pickBuyer(e.target.value)}>
+            <option value="" disabled>Select buyer</option>
+            {uniq([...lists.buyer, form.buyer]).map((v) => <option key={v}>{v}</option>)}
+            <option value={OTHER}>Other buyer…</option>
+          </select></label>}
         {text('Job No *', 'jobNo')}
         {text('Style', 'styleNo')}
         {text('Order pcs', 'orderQty', { inputMode: 'numeric' })}
@@ -110,7 +125,6 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
         {text('Line', 'sewingLine')}
         {text('Description', 'itemDescription')}
       </div>
-      <datalist id="ts-buyers">{lists.buyer.map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="ts-merch">{lists.merchandiser.map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="ts-items">{lists.item.map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="ts-suppliers">{lists.supplier.map((v) => <option key={v} value={v} />)}</datalist>

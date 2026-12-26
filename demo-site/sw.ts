@@ -46,7 +46,7 @@ const clearStore = async () => { const key = await store<Kept>('readonly', (s) =
 async function unlock(request: Request) {
   const lock = DEMO.lock; if (!lock) return json(200, { ok: true });
   const { password } = await request.json().catch(() => ({ password: '' }));
-  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password ?? '').trim()), 'PBKDF2', false, ['deriveKey']);
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(lock.salt), iterations: lock.rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   try { await unseal(key, bytes(lock.check)); } catch { return json(403, { message: 'Wrong password', statusCode: 403 }); }
   await store('readwrite', (s) => s.put({ salt: lock.salt, key }, 'key'));

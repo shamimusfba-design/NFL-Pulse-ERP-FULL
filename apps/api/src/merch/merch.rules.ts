@@ -2,6 +2,7 @@
  * Merchandising business rules (pure functions, no database).
  * Used by the bulk and sample merchandising controllers. Covered by merch.rules.spec.ts.
  */
+import { shippedAll } from '../management/management.rules';
 
 // ---------- bulk workflow ----------
 export const STEPS = ['ORDER', 'CAD', 'IE', 'PP_SAMPLE', 'THREAD', 'FABRIC_SHEET', 'TNA', 'FILE_HANDOVER', 'PRE_PRODUCTION', 'SIZE_SET', 'PP_MEETING'] as const;
@@ -68,6 +69,13 @@ export function recompute(w: StepMap): Step[] {
   for (const s of opened) w[s] = 'READY';
   return opened;
 }
+
+/** The papers of a job as its pieces show them: a job that is cut has its papers done, also when it came from the reports without any step. */
+export const stepsBy = (w: StepMap, known: boolean, made: Made): StepMap => (!known && begun(made) ? (Object.fromEntries(STEPS.map((s) => [s, 'DONE'])) as StepMap) : w);
+export type Made = Partial<Record<string, number>>;
+const begun = (m: Made) => !!(m.CUT || m.INPUT || m.SEW || m.SHIP);
+/** The stage in the lists: shipped and cut pieces say more than the papers. */
+export const stageBy = (w: StepMap, made: Made, qty: number) => (shippedAll(made.SHIP || 0, qty) ? 'Shipped' : begun(made) ? 'In production' : stage(w));
 
 export function stage(w: StepMap): string {
   if (w.ORDER !== 'DONE') return 'Order review';

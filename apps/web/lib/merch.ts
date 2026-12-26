@@ -3,12 +3,14 @@ import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
 import { LIMIT } from './limits';
+import type { Now } from './job-status';
 
-export type MerchRow = {
+export type MerchRow = Now & {
+  /** good pieces of every process */ made: Partial<Record<string, number>>;
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; itemDescription: string | null; qty: number; merchandiserId?: string | null; merchandiser: string | null; mine: boolean; colors: number; sized: number; pos: string[]; shipped: number; enteredOn: string | null; stage: string; labDip: string; checklist: string;
   trims: { ordered: string; inHouse: string; orderedLines: number; lines: number } | null; trimsStore: { status: string; items: number; inHouse: number; received: boolean } | null; shipDate: string | null; fob: number | null; orderValue: number | null; printEmbType: string | null; packingList: string | null;
 };
-export const STAGES = ['Order review', 'CAD / IE work', 'Fabric sheet + TNA', 'With Planning', 'PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting', 'In production'];
+export const STAGES = ['Order review', 'CAD / IE work', 'Fabric sheet + TNA', 'With Planning', 'PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting', 'In production', 'Shipped'];
 export const STAGE_SHORT: Record<string, string> = { 'Order review': 'Review', 'CAD / IE work': 'CAD / IE', 'Fabric sheet + TNA': 'Fabric sheet', 'With Planning': 'Planning', 'File handover due': 'Handover', 'Pre-production': 'Pre-prod.', 'Thread consumption': 'Thread', 'In production': 'Production' };
 export const MADE = 'In production';
 const DAY = 864e5;
@@ -29,8 +31,8 @@ export function needs(r: MerchRow, need: Need, today: string): boolean {
   if (need === 'passed') return isPassed(r, today);
   if (!isComing(r, today)) return false;
   if (need === 'near') return r.stage !== MADE && (daysTo(r.shipDate, today) ?? 999) <= LIMIT.nearDays;
-  if (need === 'dip') return r.colors > 0 && r.labDip !== 'ALL_APPROVED';
-  if (need === 'trims') return ['NONE', 'DRAFT', 'SENT_BACK', 'TO_ORDER', 'ORDERING'].includes(trimsOf(r));
+  if (need === 'dip') return r.stage !== MADE && r.colors > 0 && r.labDip !== 'ALL_APPROVED';
+  if (need === 'trims') return r.stage !== MADE && ['NONE', 'DRAFT', 'SENT_BACK', 'TO_ORDER', 'ORDERING'].includes(trimsOf(r));
   if (need === 'size') return r.sized !== r.qty;
   return need === 'fob' ? r.fob === null : !r.merchandiser;
 }
