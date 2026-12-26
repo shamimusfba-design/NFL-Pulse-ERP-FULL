@@ -1,9 +1,11 @@
 /**
  * Pieces to cut and to give to sewing above the order, by the factory's matrix (sheet of 04-08-22). The only place that holds these figures.
- * To cut = the cutting % of the matrix less the 3% that is wastage of the cutting itself; to input = the sewing input %. This reading waits for the owner's word (26 December 2026).
+ * To cut = the cutting % of the matrix less the 3% that is wastage of the cutting itself; to input = the sewing input %. This is one reading of the sheet and is not settled: the lines To cut and To input stay hidden until the owner has answered, then set AGREED.
  * The band goes by the pcs of the colour in the whole order, so that one shipment alone does not get a higher %.
  */
 export type Work = { print: string; aop?: boolean; fabricWash?: boolean; garmentWash?: boolean };
+/** While false, the shipment breakdown and its print show the order quantity only. */
+export const AGREED: boolean = false;
 const WASTAGE = 3;
 //        up to pcs     cutting: plain, print, print + embroidery; AOP and fabric wash more | input: the same three; garment wash more
 const BANDS = [
