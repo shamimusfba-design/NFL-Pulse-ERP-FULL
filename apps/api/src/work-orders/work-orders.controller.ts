@@ -240,14 +240,16 @@ export class WorkOrdersController {
           const extra = n(l.wastePct), required = n(l.requiredQty), need = j.qty * n(l.perPc), unit = l.unit, order = orderQty(kind, { qty: required, extra: 0, unit }), back = required / (1 + extra / 100);
           // The store counts with the ordered quantity. The need before the extra % is the plainest figure that gives the same order.
           const qty = [need, Math.round(back)].find((q) => q > 0 && orderQty(kind, { qty: q, extra, unit }) === order) ?? Math.floor(back * 100) / 100;
-          return { ...line(j, { item: [l.name, l.spec].filter(Boolean).join(', '), unit, extra, qty, checklistLineId: l.id }), pick: false };
+          return { ...line(j, { item: [l.name, l.spec].filter(Boolean).join(', '), colour: l.colour || '', size: l.size || '', remarks: l.forColour ? `For ${l.forColour} garments` : '', unit, extra, qty, checklistLineId: l.id }), pick: false };
         });
         // A job that only the store knows: its items there.
         const same = heads.filter((h) => jobKey(h.jobNo) === jobKey(j.job)), own = same.find((h) => h.buyer.toLowerCase() === j.buyer.toLowerCase()) ?? (same.length === 1 ? same[0] : null);
         const items = own ? await this.prisma.trimsItem.findMany({ where: { jobId: own.id }, orderBy: { sortNo: 'asc' } }) : [];
         return items.map((i) => ({ ...line(j, { item: i.itemName, colour: i.colour || '', size: i.size || '', unit: i.unit, extra: n(i.requiredQty) ? n(i.wastagePct) : 0, qty: n(i.requiredQty) || n(i.totalOrderQty) }), pick: false }));
       }))).flat();
-      return { lines, supplier: '' };
+      // The checklist may name the supplier of each item. Only when all of them have the same one is it the supplier of the sheet.
+      const suppliers = [...new Set(lists.flatMap((l) => l.lines.map((x) => x.supplier || '')))];
+      return { lines, supplier: suppliers.length === 1 ? suppliers[0] : '' };
     }
     if (kind === 'DYEING') {
       const rows = await this.prisma.dyeingLine.findMany({ where: { OR: jobs.map((j) => ({ jobNo: { contains: sameJob(j), mode: 'insensitive' as const } })) }, orderBy: [{ source: 'asc' }, { sourceRow: 'asc' }] });

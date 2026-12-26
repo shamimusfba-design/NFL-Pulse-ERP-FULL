@@ -51,6 +51,10 @@
         "destination": "/print/company-form/_/_.html"
       },
       {
+        "source": "/print/checklist/**",
+        "destination": "/print/checklist/_.html"
+      },
+      {
         "source": "/print/**",
         "destination": "/print/_/_.html"
       },

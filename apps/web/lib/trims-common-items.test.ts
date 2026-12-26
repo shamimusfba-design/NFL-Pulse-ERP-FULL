@@ -44,7 +44,7 @@ test('choosing the buyer fills the items; what was entered stays when the buyer 
 test('pasted rows take the place of the same open items; a pasted column fills down', () => {
   const lines = withCommonItems([emptyLine()], [X, Y]);
   assert.deepEqual(names(pasteLines(lines, [{ ...emptyLine(), baseName: 'x label', requiredQty: '9' }])), ['Y Tag', 'x label|9']);
-  const filled = fillCells(lines, '1,200\t3%\r\n40\r\n', 0, 4, normalizeTrimsUnit);
+  const filled = fillCells(lines, '1,200\t3%\r\n40\r\n', 0, 6, normalizeTrimsUnit);
   assert.deepEqual(filled.map((l) => [l.baseName, l.requiredQty, l.wastagePct]), [['X Label', '1200', '3'], ['Y Tag', '40', '']]);
   assert.deepEqual(fillCells(lines, 'Red\t\tcone', 1, 1, normalizeTrimsUnit).map((l) => [l.colour, l.unit]), [['', 'PCS'], ['Red', 'CONES']]);
 });

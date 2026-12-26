@@ -23,9 +23,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/orders/new'], pages: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
       { name: 'Order Entry', href: '/modules/order-entry' },
+      { name: 'Checklist (BOM)', href: '/modules/checklist' },
       { name: 'Order Workflow', href: '/order-workflow' },
       { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
       { name: 'Production Lots', href: '/modules/production-lots' },

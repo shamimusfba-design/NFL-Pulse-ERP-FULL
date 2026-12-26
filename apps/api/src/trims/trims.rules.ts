@@ -21,6 +21,7 @@ export const factoryToday = (now = Date.now()) => new Date(now + 6 * 3600_000).t
 export function checkMovement(m: MovementLine, today: string): string | null {
   if (!m.jobId || !m.itemId) return `${m.itemName}: the job or item is missing`;
   if (m.day > today) return 'Date cannot be in the future';
+  if (m.type === 'RECEIVE' && !m.ref.trim()) return `${m.itemName}: the challan number is missing`;
   const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN'].includes(m.type) && m.qty > 0);
   return wrong ? `${m.itemName}: wrong quantity` : null;
 }
@@ -69,8 +70,8 @@ export function checkGatePasses(passes: GatePassRef[], moves: MovementLine[], ca
 }
 
 /** A line of the merchandiser's trims list. requiredQty already holds the extra percentage. */
-export interface ChecklistLine { id: string; name: string; spec: string | null; unit: string; perPc: number; wastePct: number; requiredQty: number; orderQty: number }
-export interface StoreItem { id: string; itemName: string; baseName: string | null; colour: string | null; size: string | null; unit: string; category: string; receivedQty: number; rackNo: string; shelfNo: string; locationConfirmed: boolean; checklistLineId: string | null }
+export interface ChecklistLine { id: string; name: string; spec: string | null; colour?: string | null; size?: string | null; supplier?: string | null; imported?: boolean; unit: string; perPc: number; wastePct: number; requiredQty: number; /** the garments the item goes on */ orderQty: number }
+export interface StoreItem { id: string; itemName: string; baseName: string | null; colour: string | null; size: string | null; unit: string; category: string; receivedQty: number; rackNo: string; shelfNo: string; locationConfirmed: boolean; supplierName?: string; imported?: boolean; checklistLineId: string | null }
 
 /** The store counts in these units. */
 export function storeUnit(unit: string): string {
@@ -92,7 +93,12 @@ export function mergeChecklist<T extends StoreItem>(items: T[], lines: Checklist
   const linked = new Map(items.flatMap((it) => (it.checklistLineId && alive.has(it.checklistLineId) ? [[it.checklistLineId, it] as const] : [])));
   const free = items.filter((it) => !it.checklistLineId || !alive.has(it.checklistLineId));
   const taken = new Set<T>();
-  const itemNameOf = (l: ChecklistLine) => (l.spec?.trim() ? `${l.name.trim()} - ${l.spec.trim()}` : l.name.trim());
+  const has = (name: string, v: string) => plain(name).includes(plain(v));
+  const itemNameOf = (l: ChecklistLine) => {
+    let name = l.name.trim();
+    for (const v of [l.colour, l.spec]) if (v?.trim() && !has(name, v)) name += ` - ${v.trim()}`;
+    return l.size?.trim() && !has(name, l.size) ? `${name} (${l.size.trim()})` : name;
+  };
   const find = (name: string) => free.find((it) => !taken.has(it) && plain(it.itemName) === plain(name));
   const matched = new Map<string, T>();
   for (const l of lines) { const it = linked.get(l.id) ?? find(itemNameOf(l)); if (it) { taken.add(it); matched.set(l.id, it); } }
@@ -103,9 +109,11 @@ export function mergeChecklist<T extends StoreItem>(items: T[], lines: Checklist
     return {
       old,
       item: {
-        id: old?.id ?? `C-${l.id}`, itemName, baseName: l.name.trim(), colour: l.spec?.trim() || null, size: null, unit, category: old && plain(old.baseName ?? old.itemName) === plain(l.name) ? old.category : '',
-        consumption: l.perPc, consumptionUnit: unit === 'CONES' ? 'cone/order' : 'pc/garment', consumptionSource: 'MERCHANDISER',
-        requiredQty: round(l.orderQty * l.perPc), wastagePct: l.wastePct, totalOrderQty: l.requiredQty,
+        id: old?.id ?? `C-${l.id}`, itemName, baseName: l.name.trim(), colour: l.colour?.trim() || null, size: l.size?.trim() || null, unit, category: old && plain(old.baseName ?? old.itemName) === plain(l.name) ? old.category : '',
+        consumption: l.perPc, ...(l.supplier?.trim() && !old?.supplierName ? { supplierName: l.supplier.trim() } : {}), consumptionUnit: unit === 'CONES' ? 'cone/order' : 'pc/garment', consumptionSource: 'MERCHANDISER',
+        requiredQty: l.perPc > 0 ? round((l.orderQty * l.perPc) / (unit === 'GROSS' ? 144 : 1)) : l.requiredQty, wastagePct: l.wastePct, totalOrderQty: l.requiredQty,
+        perPiece: l.perPc > 0 && !['CONES', 'ROLL'].includes(unit) ? l.perPc : null, pieces: l.orderQty > 0 ? Math.round(l.orderQty) : null,
+        imported: Boolean(l.imported || old?.imported), // the store may have marked it by hand
         rackNo: sameGoods ? old.rackNo : '', shelfNo: sameGoods ? old.shelfNo : '', checklistLineId: l.id,
       },
     };

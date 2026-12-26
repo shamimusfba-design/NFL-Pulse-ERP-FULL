@@ -177,6 +177,8 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Hours each",
   "Idea",
   "Idle days",
+  "Import items",
+  "Imported due",
   "In house",
   "In lots",
   "In stock for it",

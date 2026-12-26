@@ -32,7 +32,7 @@ function Workspace() {
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <Tools><Tabs value={tab} onChange={setTab} items={[['jobs', 'Jobs to divide', jobs.length], ['lots', 'Lots', lots.length]]} /></Tools>
-      <FilterBar filter={filter} setFilter={setFilter} hint="Job, style or buyer"><Selects pool={tab === 'lots' ? d.lots : d.jobs} filter={filter} setFilter={setFilter} extra={[]} /></FilterBar>
+      <FilterBar filter={filter} setFilter={setFilter} hint="Job, style or buyer"><Selects ta={{ step: 'cutting' }} pool={tab === 'lots' ? d.lots : d.jobs} filter={filter} setFilter={setFilter} extra={[]} /></FilterBar>
       <Kpis items={[{ label: 'Lots', value: live.length, unit: `${fmtNum(live.reduce((a, l) => a + l.lotQty, 0))} pcs`, tone: 'blue' }, { label: 'To approve', value: of('DRAFT').length, tone: 'amber' }, { label: 'To release', value: of('APPROVED').length, tone: 'amber' }, { label: 'Released', value: of('RELEASED').length, tone: 'green' }]} />
       {tab === 'lots' ? <DataGrid storageKey="lots" exportName="production-lots" rows={lots} columns={lotColumns} rowKey={(r) => r.id} onRowClick={(r) => setOpen({ lot: r.id })} emptyText="No lots yet" />
         : <DataGrid storageKey="lots-jobs" exportName="jobs-to-divide" rows={jobs} columns={jobColumns} rowKey={(r) => r.styleId} onRowClick={(job) => setOpen({ job })} emptyText="No job with colour and size quantities is left" />}
