@@ -92,3 +92,15 @@ export type Garment = { item: string; rows: PartRow[]; by?: string; at?: string 
 export const garmentOf = (meta: any): Garment | null => (Array.isArray(meta?.garment?.rows) ? meta.garment : null);
 /** The word that the order, cutting, printing and embroidery read. */
 export const typeOf = (rows: PartRow[]) => [rows.some((r) => r.kind === 'PRINT') && 'Print', rows.some((r) => r.kind === 'EMB') && 'Embroidery'].filter(Boolean).join(' + ') || 'None';
+const marked = (type: string | null | undefined, kind: PartKind) => (kind === 'PRINT' ? /print/i : /emb/i).test(type || '');
+/** Merchandising only marks that a job has print or embroidery. What the mark says and no row holds yet is an empty row, for Planning to choose. */
+export const withMarked = (rows: PartRow[], type?: string | null): PartRow[] => [...rows, ...(['PRINT', 'EMB'] as PartKind[]).filter((kind) => marked(type, kind) && !rows.some((r) => r.kind === kind)).map((kind) => ({ kind, part: '', type: '', clr: null, colors: [], note: '' }))];
+export type PartState = 'DUE' | 'CHECK' | 'DONE' | 'NONE' | 'OPEN';
+/** DUE: marked, and a part or type is still missing. CHECK: a full proposal from the T&A report. OPEN: nobody has said yet whether there is any. */
+export function partState(job?: { saved: boolean; type: string | null; rows: PartRow[] }): PartState {
+  if (!job) return 'OPEN';
+  if (job.saved) return job.rows.length ? 'DONE' : 'NONE';
+  if (job.type === 'None') return 'NONE';
+  if (job.rows.some((r) => !r.part || !r.type)) return 'DUE';
+  return job.rows.length ? 'CHECK' : 'OPEN';
+}

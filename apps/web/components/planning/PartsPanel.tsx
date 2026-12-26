@@ -47,7 +47,7 @@ export function PartsPanel({ styleId, title, onClose, onSaved }: { styleId: stri
         </section>)}
         {data.can && <Button type="button" size="sm" onClick={() => setRows([...rows, { ...NEW, ...(rows.length ? { kind: rows[rows.length - 1].kind, colors: rows[rows.length - 1].colors } : {}) }])}>+ Print or emb</Button>}
       </fieldset>
-      <Facts rows={[['Result', line], ['Saved', j.saved && [j.by, fmtDate(j.at)].filter(Boolean).join(', ')]]} /></div>
+      {(line || j.saved) && <Facts rows={[['Result', line], ['Saved', j.saved && [j.by, fmtDate(j.at)].filter(Boolean).join(', ')]]} />}</div>
     </SidePanel>
   );
 }

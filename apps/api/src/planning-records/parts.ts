@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLengt
 import type { Prisma } from '@prisma/client';
 import { Actor, audit, toJson } from '../merch/merch.common';
 import type { PrismaService } from '../prisma.service';
-import { describe, garmentOf, itemOf, ITEMS, PARTS, PartRow, partsOf, readParts, TYPES, typeOf } from './parts.rules';
+import { describe, garmentOf, itemOf, ITEMS, PARTS, PartRow, partsOf, readParts, TYPES, typeOf, withMarked } from './parts.rules';
 
 class PartDto {
   @IsIn(['PRINT', 'EMB']) kind!: 'PRINT' | 'EMB';
@@ -37,7 +37,7 @@ export async function loadParts(db: PrismaService, styleId?: string) {
       return {
         id: s.id, item: saved?.item || itemOf(meta.item, desc), desc, type: s.printEmbType, colors, saved: !!saved, by: saved?.by || null, at: saved?.at || null,
         /** what Planning typed in its report */ text: saved ? '' : s.printEmbDesc || '',
-        rows: saved ? saved.rows : s.printEmbType === 'None' ? [] : readParts(s.printEmbDesc || '', { PRINT: partsOf(from.printPos), EMB: partsOf(from.embPos) }, colors),
+        rows: saved ? saved.rows : s.printEmbType === 'None' ? [] : withMarked(readParts(s.printEmbDesc || '', { PRINT: partsOf(from.printPos), EMB: partsOf(from.embPos) }, colors), s.printEmbType),
       };
     }),
   };

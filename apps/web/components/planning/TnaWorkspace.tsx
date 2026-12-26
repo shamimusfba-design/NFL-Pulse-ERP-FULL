@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { describe, positionText } from '../../lib/garment-parts';
+import { describe, PartState, partState, positionText } from '../../lib/garment-parts';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isLateStep, JobState, Meeting, nextStep, passed, planSteps, PlanRow, stateOf, STEP_NAME, STEPS } from '../../lib/planning';
@@ -63,10 +63,8 @@ function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen
   return <DataGrid storageKey="planning-ta" exportName="t-and-a" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" />;
 }
 
-type PartState = 'ENTER' | 'CHECK' | 'DONE' | 'NONE';
-const PART_STATE: StatusMap = { ENTER: ['To enter', 'red'], CHECK: ['To check', 'amber'], DONE: ['Entered', 'green'], NONE: ['No print or emb', null] };
-const partState = (p?: JobParts): PartState => (p?.saved ? (p.rows.length ? 'DONE' : 'NONE') : p?.type === 'None' ? 'NONE' : p?.rows.length ? 'CHECK' : 'ENTER');
-/** Item, print and embroidery of every job by part of the garment. "To check" is read from the T&A report and waits for Planning. */
+const PART_STATE: StatusMap = { DUE: ['Due', 'red'], CHECK: ['To check', 'amber'], DONE: ['Entered', 'green'], NONE: ['No print or emb', null], OPEN: ['Not marked', null] };
+/** Item, print and embroidery of every job by part of the garment. Merchandising marks print and embroidery; "Due" is marked without part and type, "To check" is read from the T&A report. Both wait for Planning. */
 function Parts({ rows, stamp, onOpen }: { rows: PlanRow[]; /** changes after a save */ stamp: number; onOpen: (id: string) => void }) {
   const [data, setData] = useState<PartsData | null>(null), [error, setError] = useState(''), [state, setState] = useState<PartState | ''>('');
   const load = useCallback(async () => { try { const d = await api('/planning/parts'); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
@@ -75,14 +73,14 @@ function Parts({ rows, stamp, onOpen }: { rows: PlanRow[]; /** changes after a s
   const columns = useMemo<GridColumn<PlanRow>[]>(() => {
     const of = (r: PlanRow) => by.get(r.id), list = (r: PlanRow) => of(r)?.rows.filter((x) => x.part) || [];
     return [
-      ...HEAD, { key: 'item', header: 'Item', width: 110, value: (r) => of(r)?.item || '' }, { key: 'desc', header: 'Item description', width: 200, value: (r) => of(r)?.desc || '' }, { key: 'pe', header: 'Print / emb', width: 130, value: (r) => statusText(PART_STATE, partState(of(r))), render: (r) => <Status map={PART_STATE} value={partState(of(r))} /> },
+      ...HEAD, { key: 'item', header: 'Item', width: 110, value: (r) => of(r)?.item || '' }, { key: 'desc', header: 'Item description', width: 200, value: (r) => of(r)?.desc || '' }, { key: 'mark', header: 'Print / emb', width: 150, value: (r) => (of(r)?.type === 'None' ? '' : of(r)?.type || '') }, { key: 'pe', header: 'Status', width: 130, value: (r) => statusText(PART_STATE, partState(of(r))), render: (r) => <Status map={PART_STATE} value={partState(of(r))} /> },
       { key: 'print', header: 'Print position', width: 140, value: (r) => positionText(list(r), 'PRINT') }, { key: 'emb', header: 'Emb position', width: 125, value: (r) => positionText(list(r), 'EMB') }, { key: 'text', header: 'Print & emb description', width: 380, value: (r) => of(r)?.text || describe(list(r)) },
       { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, weekColumn<PlanRow>((r) => r.ccd), { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
     ];
   }, [by]);
   if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const count = (s: PartState) => rows.filter((r) => partState(by.get(r.id)) === s).length;
-  return <><LoadError error={error} retry={load} /><Tools><Tabs<PartState | ''> value={state} onChange={setState} items={[['', 'All'], ...(['ENTER', 'CHECK', 'DONE', 'NONE'] as PartState[]).map((s) => [s, PART_STATE[s][0], count(s)] as [PartState, string, number])]} /></Tools>
+  return <><LoadError error={error} retry={load} /><Tools><Tabs<PartState | ''> value={state} onChange={setState} items={[['', 'All'], ...(['DUE', 'CHECK', 'DONE', 'NONE', 'OPEN'] as PartState[]).map((s) => [s, PART_STATE[s][0], count(s)] as [PartState, string, number])]} /></Tools>
     <DataGrid storageKey="planning-parts" exportName="print-and-embroidery" rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" /></>;
 }
 

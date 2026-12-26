@@ -126,6 +126,8 @@ test('item, print and embroidery by part: Planning saves, the reports only propo
   const s = await db.style.findUnique({ where: { id: small.id } });
   await db.style.update({ where: { id: small.id }, data: { printEmbType: 'Print', printEmbDesc: 'black-60 pcs 2 clr rub print', sourceMetadata: { ...(s.sourceMetadata || {}), item: 'TS', factoryFiles: { printPos: 'Chest,Nk' } } } });
   const read = async () => (await board.parts(as('CUTTING'), small.id)).jobs[0], first = await read();
+  // Marked by merchandising, not described yet: empty rows for Planning.
+  await db.style.update({ where: { id: big.id }, data: { printEmbType: 'Print + Embroidery', printEmbDesc: null } }); assert.deepEqual((await board.parts(as('PLANNING'), big.id)).jobs[0].rows.map((r) => [r.kind, r.part, r.type]), [['PRINT', '', ''], ['EMB', '', '']]);
   assert.equal((await board.parts(as('CUTTING'), small.id)).can, false); assert.equal(first.item, 'T-shirt'); assert.equal(first.saved, false);
   assert.deepEqual(first.rows.map((r) => [r.part, r.type, r.clr, r.colors.join()]), [['Chest', 'Rubber', 2, 'Black'], ['Neck', 'Label', null, '']]);
   const row = { kind: 'PRINT', part: 'Chest', type: 'Rubber', clr: 2, colors: ['Black'] }, body = (...rows) => ({ item: 'T-shirt', desc: 'SS o nk TS', rows });

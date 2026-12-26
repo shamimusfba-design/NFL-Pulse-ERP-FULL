@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { describe, itemOf, partsOf, PartRow, positionText, readParts, typeOf } from './garment-parts';
+import { describe, itemOf, partsOf, PartRow, partState, positionText, readParts, typeOf, withMarked } from './garment-parts';
 
 const row = (kind: PartRow['kind'], part: string, type: string, clr: number | null = null, colors: string[] = [], note = ''): PartRow => ({ kind, part, type, clr, colors, note });
 const read = (text: string, print = '', emb = '', colours = ['Black', 'White']) => readParts(text, { PRINT: partsOf(print), EMB: partsOf(emb) }, colours);
@@ -37,4 +37,11 @@ test('one line for lists and prints, and the word for the order', () => {
   const rows = [row('PRINT', 'Front', 'Rubber', 2, ['Black']), row('PRINT', 'Front', 'Glitter', 1, ['Black']), row('EMB', 'Chest', 'Flat', 1, [], 'logo')];
   assert.equal(describe(rows), 'Black: Front 2 clr Rubber, 1 clr Glitter print; Chest 1 clr Flat (logo) emb'); assert.equal(describe(rows, 'EMB'), 'Chest 1 clr Flat (logo) emb');
   assert.equal(positionText(rows, 'PRINT'), 'Front'); assert.equal(typeOf(rows), 'Print + Embroidery'); assert.equal(typeOf([]), 'None'); assert.equal(typeOf(rows.slice(2)), 'Embroidery');
+});
+test('merchandising marks, Planning enters: a mark without part and type is due', () => {
+  const job = (type: string | null, rows: PartRow[] = [], saved = false) => ({ type, saved, rows: saved ? rows : withMarked(rows, type) });
+  assert.deepEqual(job('Print + Embroidery').rows, [row('PRINT', '', ''), row('EMB', '', '')]); assert.equal(partState(job('Print')), 'DUE'); assert.equal(partState(job(null)), 'OPEN'); assert.equal(partState(job('None')), 'NONE');
+  const chest = [row('PRINT', 'Chest', 'Rubber', 2)];
+  assert.equal(partState(job('Print', chest)), 'CHECK'); assert.equal(partState(job('Print + Embroidery', chest)), 'DUE'); // the embroidery is still missing
+  assert.equal(partState(job('Print', chest, true)), 'DONE'); assert.equal(partState(job('None', [], true)), 'NONE');
 });
