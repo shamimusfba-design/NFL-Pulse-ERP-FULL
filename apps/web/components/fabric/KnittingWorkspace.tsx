@@ -5,6 +5,7 @@ import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { byQueue, cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
+import { Quick, statusQuick } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
@@ -61,7 +62,7 @@ function Workspace() {
         {tab === 'board' && <KnitBoard data={data} cut={cut} period={desk.label} filter={filter} setFilter={setFilter} filters={<>{desk.pick}{bar}</>} onLine={(l) => openLine(l.id)} onJobs={() => setTab('jobs')} />}
         {tab === 'sheet' && can?.report && <KnitSheet rows={cut.lines} data={data} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} />}
         {tab === 'lines' && <Lines rows={cut.lines} onOpen={openLine} />}
-        {tab === 'jobs' && <DataGrid storageKey="knit-jobs" exportName="knitting-jobs" rows={cut.jobs} columns={JOB_COLS} rowKey={(r) => r.id} emptyText="No jobs released to knitting" onRowClick={(row) => setOpen({ kind: 'job', id: row.id })} />}
+        {tab === 'jobs' && <DataGrid storageKey="knit-jobs" exportName="knitting-jobs" rows={cut.jobs} columns={JOB_COLS} rowKey={(r) => r.id} quick={JOB_QUICK} emptyText="No jobs released to knitting" onRowClick={(row) => setOpen({ kind: 'job', id: row.id })} />}
         {tab === 'plan' && plan && <>
           <LoadError error={moveError} retry={() => setMoveError('')} />
           {plan.machines.length > 0 ? <MachineBoard plan={hit ? { ...plan, machines: plan.machines.filter((m) => cut.machines.some((x) => x.id === m.id)) } : plan} hit={hit} locked={!can?.plan} onMove={move} onOpen={(l) => openLine(l.lineId)} /> : <Card title="Machines">No machines yet</Card>}
@@ -94,12 +95,19 @@ const JOB_COLS = [col('buyer', 'Buyer', 110), col('jobNo', 'Job', 140), statCol(
 const ENTRY_COLS = [col('buyer', 'Buyer', 110, (r) => r.line.buyer), col('jobNo', 'Job', 150, (r) => r.line.jobNo), dateCol('date', 'Date'), col('place', 'Machine', 120, (r) => r.machineId || r.line.factory), col('colour', 'Colour', 130, (r) => r.line.colour), col('fabric', 'Fabric', 160, (r) => r.line.fabric), kgCol('knittedKg', 'Knitted'), kgCol('rejectedKg', 'Rejected'), kgCol('deliveredKg', 'Delivered'), col('by', 'Entered by', 130), statCol('state', 'Status', ENTRY, 110, entryState), col('reason', 'Reason', 180)];
 const INSP_COLS = [col('buyer', 'Buyer', 110), col('jobCode', 'Job', 150), col('inspNo', 'No.', 110), dateCol('date', 'Date'), col('colour', 'Colour', 130), col('fabric', 'Fabric', 160), col('factory', 'Factory', 130), col('machine', 'Machine', 90), { key: 'rolls', header: 'Rolls', width: 75, numeric: true, value: (r: any) => r.rolls } as GridColumn<any>, kgCol('inspectedKg', 'Inspected'), col('defect', 'Defect', 150), kgCol('defectKg', 'Defect kg'), kgCol('rejectedKg', 'Rejected'), statCol('decision', 'Result', DECISION, 95), col('remarks', 'Remarks', 160)];
 
+const isOpenLine = (l: KnitRow) => l.status !== 'DONE';
+/** Without a button the list holds the open programs; Done is one click away. */
+const LINE_QUICK: Quick<KnitRow>[] = [
+  ...statusQuick<KnitRow>(LINE, (r) => r.status, ['LATE', 'ON_HOLD', 'NOT_STARTED', 'RUNNING']),
+  { key: 'yarn', label: 'Yarn not given', tone: 'red', test: (r) => isOpenLine(r) && r.balanceKg > 0 && yarnState(r) === 'NONE' }, { key: 'store', label: 'To deliver to store', tone: 'amber', test: (r) => r.toDeliverKg > 0 },
+  ...statusQuick<KnitRow>(LINE, (r) => r.status, ['DONE']),
+];
+const JOB_QUICK = statusQuick<JobRow>(STEP, (r) => r.step, ['PLAN', 'REPORT', 'QTY', 'ACTIVE', 'DONE']);
 function Lines({ rows, onOpen }: { rows: KnitRow[]; onOpen: (id: string) => void }) {
-  const [state, setState] = useState(''), of = (s: string) => (s ? rows.filter((l) => l.status === s) : rows.filter((l) => l.status !== 'DONE')), open = of(''), list = useMemo(() => [...of(state)].sort(byQueue), [rows, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = rows.filter(isOpenLine), late = rows.filter((l) => l.status === 'LATE'), list = useMemo(() => [...rows].sort(byQueue), [rows]);
   return <>
-    <Kpis items={[{ label: 'To knit', value: sum(open, (l) => l.balanceKg), unit: 'kg', tone: 'red' }, { label: 'Knitted', value: sum(rows, (l) => l.knittedKg), unit: 'kg', tone: 'green' }, { label: 'To deliver to store', value: sum(rows, (l) => l.toDeliverKg), unit: 'kg', tone: 'amber' }, { label: 'Late programs', value: of('LATE').length, tone: 'red' }, { label: 'Rejected', value: sum(rows, (l) => l.rejectedKg), unit: 'kg', tone: 'amber' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['', 'Open'], ...Object.keys(LINE).map((k) => [k, LINE[k][0], of(k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={LINE_COLS} rowKey={(r) => r.id} frozenColumns={2} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
+    <Kpis items={[{ label: 'To knit', value: sum(open, (l) => l.balanceKg), unit: 'kg', tone: 'red' }, { label: 'Knitted', value: sum(rows, (l) => l.knittedKg), unit: 'kg', tone: 'green' }, { label: 'To deliver to store', value: sum(rows, (l) => l.toDeliverKg), unit: 'kg', tone: 'amber' }, { label: 'Late programs', value: late.length, tone: 'red' }, { label: 'Rejected', value: sum(rows, (l) => l.rejectedKg), unit: 'kg', tone: 'amber' }]} />
+    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={LINE_COLS} rowKey={(r) => r.id} frozenColumns={2} quick={LINE_QUICK} quickBase={isOpenLine} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 function Quality({ rows, onOpen }: { rows: Inspection[]; onOpen: (id: string) => void }) {
