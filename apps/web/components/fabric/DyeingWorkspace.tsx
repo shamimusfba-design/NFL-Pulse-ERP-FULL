@@ -231,7 +231,7 @@ function WorkOrderPanel({ desk, wo, byId, onClose, onDone }: P & { wo: Row; byId
   const waiting = wo.st !== 'Approved', can = waiting && desk.can('Planning & Control', 'Dyeing Planner');
   const [cancel, setCancel] = useState(false);
   return (
-    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={can && desk.can('Dyeing Planner') && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>} onSave={can ? async () => {
+    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={<>{!waiting && wo.route === 'Subcontract' && desk.can('Planning & Control', 'Dyeing Planner', 'Dyeing Production') && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=DYEING&from=${encodeURIComponent(wo.no)}`}>Make sheet</a>}{can && desk.can('Dyeing Planner') && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>}</>} onSave={can ? async () => {
       if (cancel) await desk.save((s) => ({ wos: s.wos.filter((w: Row) => w.no !== wo.no), rowWo: Object.fromEntries(Object.entries(s.rowWo).filter(([, v]) => v !== wo.no)), plan: Object.fromEntries(Object.entries(s.plan).filter(([k]) => !wo.rows.includes(k))) }));
       else await desk.save((s) => ({ wos: s.wos.map((w: Row) => (w.no === wo.no ? { ...w, st: 'Approved', apBy: desk.can('Planning & Control') ? 'Planning & Control' : 'Dyeing Planner', apAt: todayDhaka() } : w)) }));
       onDone(`${wo.no} ${cancel ? 'cancelled' : 'approved'}`);

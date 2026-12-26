@@ -92,7 +92,7 @@ export function WorkOrders({ rows: shown, can, onSaved, tabs, process, canMove =
         { label: 'Received', value: sum('receivedQty'), unit: 'pcs', tone: 'green' }, { label: 'Reject', value: back ? `${((sum('rejectQty') / back) * 100).toFixed(1)}%` : '—', tone: sum('rejectQty') ? 'red' : 'green' },
         { label: 'Sent without work order', value: shown.filter((r) => r.status === 'NO_WORK_ORDER').length, tone: 'blue' },
       ]} />
-      <Tools>{tabs}<span className="spacer" />{can && <Button variant="primary" onClick={() => setOpen('new')}>+ Work order</Button>}</Tools>
+      <Tools>{tabs}<span className="spacer" />{can && <><a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?kind=${process || 'PRINTING'}`}>Work order sheets</a><Button variant="primary" onClick={() => setOpen('new')}>+ Work order</Button></>}</Tools>
       <DataGrid storageKey="subcontract" exportName="subcontract" rows={shown} columns={columns} rowKey={(r) => r.id} onRowClick={setOpen} emptyText="No work orders or challans" />
       {open && <OrderPanel key={open === 'new' ? 'new' : open.id} row={open === 'new' ? null : open} can={can} onMove={move} onClose={() => setOpen(null)} onSaved={(t) => { setOpen(null); onSaved(t); }} process={process} canMove={canMove} />}
       {entry && <EntryPanel process={entry.process} lines={[]} initial={entry.style} party={entry.row.vendorName} onClose={closeEntry} onSaved={onSaved} />}
@@ -100,8 +100,9 @@ export function WorkOrders({ rows: shown, can, onSaved, tabs, process, canMove =
   );
 }
 
-function OrderPanel({ row, can, onMove, onClose, onSaved, process, canMove }: { row: Row | null; can: boolean; process?: string; canMove: boolean; onMove: (r: Row, p: Process) => void; onClose: () => void; onSaved: (t: string) => void }) {
-  const [style, setStyle] = useState<StyleHit | null>(null);
+/** A work order that came from a sheet is changed on the sheet, so `can` is off for it. */
+function OrderPanel({ row, can: may, onMove, onClose, onSaved, process, canMove }: { row: Row | null; can: boolean; process?: string; canMove: boolean; onMove: (r: Row, p: Process) => void; onClose: () => void; onSaved: (t: string) => void }) {
+  const can = may && !row?.sheetId, [style, setStyle] = useState<StyleHit | null>(null);
   const [f, setF] = useState({
     workOrderNo: row?.workOrderNo || '', vendorName: row?.vendorName || '', processType: row?.processType || process || 'PRINTING', orderQty: String(row?.orderQty ?? (row ? row.sentQty : '')), sentDate: row?.sentDate || '', expectedReturnDate: row?.expectedReturnDate || '', remarks: row?.remarks || '',
     sentQty: String(row?.sentQty || ''), receivedQty: String(row?.receivedQty || ''), rejectQty: String(row?.rejectQty || ''), receivedDate: row?.receivedDate || '', challanNo: row?.challanNo || '',
@@ -118,7 +119,7 @@ function OrderPanel({ row, can, onMove, onClose, onSaved, process, canMove }: { 
   };
   return (
     <SidePanel title={row ? row.workOrderNo || 'No work order' : 'New work order'} onClose={onClose} onSave={can ? save : undefined}
-      extra={row && moves && canMove && <><Button type="button" onClick={() => onMove(row, moves[0])}>Send</Button><Button type="button" disabled={row.balanceQty <= 0} onClick={() => onMove(row, moves[1])}>Receive</Button></>}>
+      extra={<>{row?.sheetId && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?id=${row.sheetId}`}>Work order sheet</a>}{row && moves && canMove && <><Button type="button" onClick={() => onMove(row, moves[0])}>Send</Button><Button type="button" disabled={row.balanceQty <= 0} onClick={() => onMove(row, moves[1])}>Receive</Button></>}</>}>
       {row ? <div className="fl-job fl-wide"><span><b>{displayJobNo(row.jobNo, row.buyer)}</b> · {row.styleNo}<br />{row.buyer}</span><Status map={STATUS} value={row.status} /></div> : <StylePicker value={style} onChange={(s) => { setStyle(s); if (s && !f.orderQty) set('orderQty')(String(s.orderQty)); }} />}
       {row && <Facts rows={[['Sent', `${fmtNum(row.sentQty)} pcs`], ['Received', `${fmtNum(row.receivedQty)} pcs`], ['Reject', `${fmtNum(row.rejectQty)} pcs`], ['With supplier', `${fmtNum(row.balanceQty)} pcs`]]} />}
       <Field label="Work order no."><Text required maxLength={60} value={f.workOrderNo} disabled={!can || !isNew} onText={set('workOrderNo')} /></Field>

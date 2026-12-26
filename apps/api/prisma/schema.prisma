@@ -2351,3 +2351,23 @@ model FactoryFile {
   uploadedByName String?
   @@unique([kind, part])
 }
+
+/// A work order sheet for a supplier. `data` is the paper (src/work-orders/sheet.ts); once issued it is a fixed copy, a change makes a new revision.
+model WorkOrderSheet {
+  id            String    @id @default(cuid())
+  no            String    @unique
+  kind          String    // TRIMS | PRINTING | EMBROIDERY | DYEING | KNITTING | YARN_DYEING
+  status        String    @default("DRAFT") // DRAFT | ISSUED | CANCELLED
+  revision      Int       @default(0)
+  supplier      String
+  styleIds      String[]
+  data          Json
+  issuedAt      DateTime?
+  issuedByName  String?
+  cancelReason  String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  @@index([kind, status])
+}

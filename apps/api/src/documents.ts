@@ -27,11 +27,13 @@ export class DocumentsController {
   /** Every job and sample order with the papers that can be printed now. */
   @Get()
   async list() {
-    const [styles, sheets, users] = await Promise.all([
+    const [styles, sheets, users, orders] = await Promise.all([
       this.prisma.style.findMany({ select: { id: true, orderId: true, styleNo: true, quantity: true, sourceMetadata: true, merchSteps: { where: { step: { in: ['CAD', 'FABRIC_SHEET', 'TNA', 'SIZE_SET', 'PP_MEETING'] } }, select: { step: true, status: true } }, productionLots: { where: { status: { not: 'CANCELLED' } }, select: { id: true, code: true, totalQty: true }, orderBy: { code: 'asc' } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, order: { select: { jobNo: true, merchandiserId: true, sourceMetadata: true, buyer: { select: { name: true } } } } }, orderBy: { order: { createdAt: 'desc' } } }),
       this.prisma.sampleOrderSheet.findMany({ include: { colors: true }, orderBy: { createdAt: 'desc' }, take: 2000 }),
       this.prisma.user.findMany({ select: { id: true, name: true } }),
+      this.prisma.workOrderSheet.findMany({ where: { status: { not: 'CANCELLED' } }, select: { id: true, no: true, kind: true, supplier: true, status: true, styleIds: true }, orderBy: { no: 'asc' } }),
     ]);
+    const ordersOf = new Map<string, { id: string; no: string; kind: string; supplier: string; status: string }[]>(); for (const { styleIds, ...o } of orders) for (const id of styleIds) ordersOf.set(id, [...(ordersOf.get(id) || []), o]);
     const name = new Map(users.map((u) => [u.id, u.name]));
     return {
       jobs: styles.map((s) => {
@@ -39,7 +41,7 @@ export class DocumentsController {
         return {
           styleId: s.id, orderId: s.orderId, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, qty: s.quantity, merchandiser: name.get(s.order.merchandiserId || '') || null, ccd: s.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null,
           cad: cad ? 'READY' : 'NONE', fabric: !cad ? 'NONE' : step.FABRIC_SHEET === 'DONE' ? 'APPROVED' : step.FABRIC_SHEET === 'SENT' ? 'SENT' : 'DRAFT', tna: p.taStatus === 'APPROVED' ? 'APPROVED' : p.sewingStartDate || p.cuttingStart ? 'DRAFT' : 'NONE', meeting: step.PP_MEETING === 'DONE' ? 'APPROVED' : step.SIZE_SET === 'DONE' ? 'DRAFT' : 'NONE',
-          lots: s.productionLots,
+          lots: s.productionLots, workOrders: ordersOf.get(s.id) || [],
         };
       }),
       samples: sheets.map((x) => ({ id: x.id, sheetNo: x.sheetNo, buyer: x.buyerName, styleNo: x.styleNo, sampleType: x.sampleType, qty: x.colors.reduce((a, c) => a + c.qty, 0), merchandiser: name.get(x.merchandiserId || '') || null, requiredOn: ymd(x.requiredDate) || null, tna: x.status === 'APPROVED' ? 'APPROVED' : 'DRAFT' })),

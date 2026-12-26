@@ -58,7 +58,7 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
   });
   const actions = <>
     {can && <Button type="button" onClick={() => setCopy(true)}>Copy from a job</Button>}{can && <Button type="button" onClick={() => file.current?.click()}>Read Excel</Button>}
-    <Button type="button" onClick={excel} disabled={!used.length}>Download Excel</Button><a className="nos-btn nos-btn-secondary" aria-disabled={!cl || dirty} href={!cl || dirty ? undefined : `/print/checklist/${styleId}`} target="_blank" rel="noreferrer" title={dirty ? 'Save first' : undefined}>Print</a>
+    <Button type="button" onClick={excel} disabled={!used.length}>Download Excel</Button><a className="nos-btn nos-btn-secondary" aria-disabled={!cl || dirty} href={!cl || dirty ? undefined : `/print/checklist/${styleId}`} target="_blank" rel="noreferrer" title={dirty ? 'Save first' : undefined}>Print</a>{cl?.status === 'READY' && !dirty && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=TRIMS&styles=${styleId}`}>Work order sheet</a>}
   </>;
   return (
     <div className="fl-page">

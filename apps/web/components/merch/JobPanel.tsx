@@ -121,7 +121,7 @@ function Trims({ d, can, saved, onClose, title, tabs }: P) {
   const s = d.style, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED', ready = cl?.status === 'READY', lines: any[] = cl?.lines || [], [error, setError] = useState('');
   const run = async (label: string, path: string, body: unknown, method: string) => { try { await post(path, body, method); setError(''); await saved(label); } catch (e: any) { setError(e.message); } };
   return (
-    <SidePanel title={title} onClose={onClose} extra={<><Link className="nos-btn nos-btn-secondary" href={`/modules/checklist?job=${s.id}`}>{lines.length ? 'Open checklist' : can ? 'Make checklist' : 'Checklist'}</Link>{can && ready && lines.some((l) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `/merch/bulk/jobs/${s.id}/checklist/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
+    <SidePanel title={title} onClose={onClose} extra={<><Link className="nos-btn nos-btn-secondary" href={`/modules/checklist?job=${s.id}`}>{lines.length ? 'Open checklist' : can ? 'Make checklist' : 'Checklist'}</Link>{can && ready && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=TRIMS&styles=${s.id}`}>Work order sheet</a>}{can && ready && lines.some((l) => l.orderStatus !== 'ORDERED') && <Button type="button" variant="primary" onClick={() => run('Trims ordered', `/merch/bulk/jobs/${s.id}/checklist/order-all`, {}, 'POST')}>Mark all ordered</Button>}</>}>
       {tabs}
       <div className="fl-wide mj-wide fl-scroll">
         {error && <p className="mj-bad">{error}</p>}

@@ -55,6 +55,8 @@
     "test:planning:db": "PLANNING_DB_TEST=1 tsx --test src/planning-records/planning.db.spec.ts",
     "test:samples": "tsx --test src/samples/schedule.rules.spec.ts",
     "test:desk:db": "DESK_DB_TEST=1 tsx --test src/merch/desk.db.spec.ts",
+    "test:work-orders": "tsx --test src/work-orders/sheet.spec.ts",
+    "test:work-orders:db": "WORK_ORDERS_DB_TEST=1 tsx --test src/work-orders/work-orders.db.spec.ts",
     "test:buyer": "tsx --test src/buyer/buyer.rules.spec.ts",
     "test:buyer:db": "npm run build && BUYER_DB_TEST=1 node --test dist/src/buyer/buyer.db.spec.js",
     "test:hr": "tsx --test src/hr/hr.rules.spec.ts",
