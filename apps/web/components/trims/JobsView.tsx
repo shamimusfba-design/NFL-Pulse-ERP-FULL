@@ -13,6 +13,7 @@ export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'NOT_RECEIVED', label: 'Not in-house' },
   { key: 'LATE', label: 'T&A late' },
   { key: 'DUE_7', label: 'Due in 7 days' },
+  { key: 'IMPORTED', label: 'Imported' },
   { key: 'TO_ACCEPT', label: 'To accept' },
   { key: 'CHECKLIST', label: 'Checklist due' },
   { key: 'NO_QTY', label: 'Quantity missing' },
@@ -29,6 +30,7 @@ export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boole
   switch (preset) {
     case 'ALL': return true;
     case 'LATE': case 'DUE_7': case 'NO_DATE': return tnaState(job, today) === preset;
+    case 'IMPORTED': return job.items.some((it) => it.imported);
     case 'TO_ACCEPT': return job.checklistStatus === 'PENDING_REVIEW' && job.items.length > 0;
     case 'CHECKLIST': return checklistDue(job);
     case 'NO_QTY': return !checklistDue(job) && noQty(job) > 0;
@@ -58,6 +60,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
     { key: 'tna', header: 'T&A', width: 125, value: (j) => shipText(j, today), render: (j) => <ShipBadge job={j} today={today} /> },
     { key: 'items', header: 'Items', width: 80, numeric: true, total: true, value: (j) => j.items.length },
     { key: 'due', header: 'Items due', width: 100, numeric: true, total: true, value: (j) => shortItems(j).length },
+    { key: 'imported', header: 'Imported due', width: 115, numeric: true, total: true, value: (j) => j.items.filter((it) => it.imported && it.balanceQty > 0).length },
     { key: 'noQty', header: 'Qty missing', width: 110, numeric: true, total: true, value: noQty },
     { key: 'pct', header: 'Received', width: 125, filterable: false, value: (j) => Math.round((1 - shortItems(j).length / Math.max(1, j.items.length)) * 100), render: (j) => <Progress done={j.items.filter((it) => it.receivedQty > 0 && it.receivedQty >= it.totalOrderQty).length} total={j.items.length} /> },
     { key: 'state', header: 'Trims', width: 125, value: (j) => STATE[inHouseState(j)].label, render: (j) => <InHouseBadge job={j} /> },
@@ -70,14 +73,14 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
   const accept = async (picked: TrimsJob[]) => {
     const ids = new Set(picked.filter((j) => j.items.length > 0 && j.checklistStatus !== 'ACCEPTED').map((j) => j.id));
     if (ids.size === 0) return notify('No selected job has a checklist waiting', 'info');
-    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)), d.racks) }))) notify(`${ids.size} checklists accepted`);
+    if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (ids.has(j.id) ? setChecklistStatus(j, 'ACCEPTED', today) : j)), d.racks, d.places) }))) notify(`${ids.size} checklists accepted`);
   };
 
   return (
     <div className="ts-stack">
       <div className="ts-bar">
         <div className="ts-chips">
-          {PRESETS.filter((p) => p.key === 'ALL' || p.key === preset || counts.get(p.key)! > 0).map((p) => (
+          {PRESETS.filter((p) => p.key === 'ALL' || p.key === 'IMPORTED' || p.key === preset || counts.get(p.key)! > 0).map((p) => (
             <button key={p.key} type="button" className={preset === p.key ? 'is-on' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
           ))}
         </div>

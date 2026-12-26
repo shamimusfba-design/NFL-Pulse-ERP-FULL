@@ -65,7 +65,7 @@ export default function FilterSelect({ value, onChange, children, className = ''
       {on && <button type="button" className="flt-x" aria-label={`Clear ${label}`} title={`Clear ${label}`} onClick={() => any && pick(any)}><X size={14} aria-hidden /></button>}
       {open && createPortal(
         <div ref={pop} className="flt-pop" style={place} tabIndex={-1} onKeyDown={onKey}>
-          {options.length >= SEARCH_FROM && <label className="flt-q"><Search size={14} aria-hidden /><input value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder={`Search ${label.toLowerCase()}`} aria-label={`Search ${label}`} /></label>}
+          {options.length >= SEARCH_FROM && <label className="flt-q"><Search size={14} aria-hidden /><input value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder={`Search ${label.includes('&') ? label : label.toLowerCase()}`} aria-label={`Search ${label}`} /></label>}
           <div role="listbox" aria-label={label}>
             {shown.map((o, i) => (
               <React.Fragment key={o.value}>

@@ -38,7 +38,7 @@ function Workspace({ view }: { view: View }) {
   const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const cut = useMemo(() => (data ? cutYarn(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? yarnChoices(data) : []), [data]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), can = data?.can;
-  const bar = <Selects pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Yarn count', 'All counts']]} />;
+  const bar = <Selects ta={{ step: 'knitting', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Yarn count', 'All counts']]} />;
   const waiting = cut?.reqs.filter((r) => r.state === 'PENDING_STORE' || r.state === 'WITH_PURCHASE').length, issue = useMemo(() => (cut && data ? toIssue(cut.lines, data.lots) : []), [cut, data]);
   const lots = data?.lots.filter((l) => l.balanceKg > 0) || [], row = open && 'id' in open ? open : null, lot = row?.kind === 'lot' ? data?.lots.find((l) => l.id === row.id) : undefined, req = row?.kind === 'reqView' ? data?.reqs.find((r) => r.id === row.id) : undefined, pipe = row?.kind === 'pipe' ? data?.pipe.find((p) => p.id === row.id) : undefined, move = row?.kind === 'move' ? data?.moves.find((m) => m.id === row.id) : undefined;
   const openIssue = (line: KnitRow) => { if (can?.store) setOpen({ kind: 'issue', line }); };

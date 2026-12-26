@@ -26,6 +26,13 @@ export class PlanningBoardController {
   @Get('board')
   board(@Req() req: any) { return this.jobs(req, false); }
 
+  /** Only the last day of every T&A step and whether it is finished, for the T&A filter of all sections. The same dates and the same "done" as the board. */
+  @Get('ta-ends')
+  async taEnds(@Req() req: any) {
+    const { today, jobs } = await this.jobs(req, false);
+    return { today, jobs: jobs.map((j) => ({ id: j.id, jobNo: j.jobNo, ccd: j.ccd, shipped: j.shipped, steps: Object.fromEntries(j.steps.filter((s) => s.key !== 'ccd').map((s) => [s.key, [s.end, s.done ? 1 : 0]])) })) };
+  }
+
   /** One line per job from fabric to shipment, with the pieces of one day, the factory's own ship date and the cancelled orders. */
   @Get('follow-up')
   async followUp(@Req() req: any, @Query('date') date?: string) {

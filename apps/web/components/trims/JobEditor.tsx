@@ -2,9 +2,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, CopyPlus, ListChecks, Plus, Trash2 } from 'lucide-react';
 import { Alert, Button } from '../ui';
-import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, jobFromForm, linesFromPaste, pasteLines, validateJobForm, withCommonItems, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, jobFromForm, lineNeed, linesFromPaste, pasteLines, validateJobForm, withCommonItems, withUsualExtra, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
 import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
 import { GENERAL_ITEMS, LISTED_BUYERS, commonItems, nameKey, withBuyerList } from '../../lib/trims-common-items';
+import { countsPerPiece } from '../../lib/trims-need';
+import { fmtNum } from '../../lib/format';
 import { storeBuyer } from '../../lib/trims-buyer';
 import { oneOfEach, useList } from '../../lib/list-store';
 import CommonItems from './CommonItems';
@@ -39,7 +41,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     };
   }, [data.jobs, settingItems, settingSuppliers]);
 
-  const set = (patch: Partial<JobForm>) => { setForm((f) => ({ ...f, ...patch })); setDirty(true); };
+  const set = (patch: Partial<JobForm>) => { setForm((f) => { const next = { ...f, ...patch }; return { ...next, lines: next.lines.map((l) => withUsualExtra(l, next.orderQty)) }; }); setDirty(true); };
   const setLine = (i: number, patch: Partial<JobFormLine>) => set({ lines: form.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) });
   const hasStock = (l: JobFormLine) => (job?.items.find((it) => it.id === l.id)?.receivedQty ?? 0) > 0;
 
@@ -89,7 +91,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       const old = form.id ? d.jobs.find((j) => j.id === form.id) ?? null : null;
       const next = jobFromForm(form, old, today);
       savedId = next.id;
-      return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks) };
+      return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks, d.places) };
     });
     setSaving(false);
     if (ok) { notify(`Job ${form.jobNo.trim()} saved`); onSaved(savedId); }
@@ -138,7 +140,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
       </div>
       <div className="ts-scroll">
         <table className="ts-table ts-entry" data-no-export="true">
-          <thead><tr><th>Item</th><th>Colour</th><th>Size</th><th>Unit</th><th>Required</th><th>Extra %</th><th>Supplier</th><th aria-label="Add or remove" /></tr></thead>
+          <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Order qty</th><th>Per piece</th><th>Quantity</th><th>Extra %</th><th>Required</th><th>Supplier</th><th>Import</th><th aria-label="Add or remove" /></tr></thead>
           <tbody
             onPaste={(e) => {
               const t = e.clipboardData.getData('text');
@@ -150,19 +152,24 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
             }}
           >
             {form.lines.map((l, i) => {
-              const cell = (key: 'baseName' | 'colour' | 'size' | 'requiredQty' | 'wastagePct' | 'supplierName', label: string, over: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-                <td><input type="text" aria-label={`${label}, line ${i + 1}`} value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value, ...(key === 'baseName' ? { common: false } : {}) })} {...over} /></td>
+              const cell = (key: 'baseName' | 'colour' | 'size' | 'pieces' | 'perPiece' | 'requiredQty' | 'wastagePct' | 'supplierName', label: string, over: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+                <td><input type="text" aria-label={`${label}, line ${i + 1}`} value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value, ...(key === 'baseName' ? { common: false } : key === 'wastagePct' ? { extra: 'TYPED' } : {}) })} {...over} /></td>
               );
+              const need = lineNeed(l, form.orderQty), counted = countsPerPiece(l.unit);
               return (
                 <tr key={l.id ?? `new-${i}`}>
                   {cell('baseName', 'Item', { list: 'ts-items', title: l.baseName })}
                   {cell('colour', 'Colour')}
-                  {cell('size', 'Size')}
+                  {cell('size', 'Measurement')}
                   <td><select aria-label={`Unit, line ${i + 1}`} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value as TrimsUnit })}>{TRIMS_UNITS.map((u) => <option key={u}>{u}</option>)}</select></td>
-                  {cell('requiredQty', 'Required', { inputMode: 'decimal' })}
+                  {cell('pieces', 'Order qty', { inputMode: 'numeric', placeholder: form.orderQty, title: 'Garments this item is for. Empty: the whole order' })}
+                  {cell('perPiece', 'Per piece', { inputMode: 'decimal', disabled: !counted, ...(counted ? { title: l.unit === 'GROSS' ? 'Pieces on one garment' : `${l.unit} on one garment` } : { value: '', title: `Enter the quantity: ${l.unit.toLowerCase()} are not counted per piece` }) })}
+                  {cell('requiredQty', 'Quantity', { inputMode: 'decimal', ...(need.calculated ? { value: need.quantity ? String(need.quantity) : '', readOnly: true, title: 'Order qty × per piece' } : {}) })}
                   {cell('wastagePct', 'Extra %', { inputMode: 'decimal' })}
+                  <td><output aria-label={`Required, line ${i + 1}`}>{need.required > 0 && fmtNum(need.required, Number.isInteger(need.required) ? 0 : 2)}</output></td>
                   {cell('supplierName', 'Supplier', { list: 'ts-suppliers' })}
-                  <td className="ts-line-tools"><button type="button" className="ts-icon" aria-label={`Add ${l.baseName || 'item'} in another colour`} title="Same item, another colour" onClick={() => set({ lines: [...form.lines.slice(0, i + 1), { ...emptyLine(), baseName: l.baseName, unit: l.unit, wastagePct: l.wastagePct, supplierName: l.supplierName }, ...form.lines.slice(i + 1)] })}><CopyPlus size={15} /></button><button type="button" className="ts-icon" aria-label={`Remove line ${i + 1}`} disabled={hasStock(l)} title={hasStock(l) ? 'Already received' : 'Remove'} onClick={() => set({ lines: form.lines.filter((_, n) => n !== i) })}><Trash2 size={15} /></button></td>
+                  <td className="ts-tick"><input type="checkbox" aria-label={`Import item, line ${i + 1}`} title="Comes from abroad" checked={Boolean(l.imported)} onChange={(e) => setLine(i, { imported: e.target.checked })} /></td>
+                  <td className="ts-line-tools"><button type="button" className="ts-icon" aria-label={`Add ${l.baseName || 'item'} in another colour`} title="Same item, another colour" onClick={() => set({ lines: [...form.lines.slice(0, i + 1), { ...emptyLine(), baseName: l.baseName, unit: l.unit, perPiece: l.perPiece, wastagePct: l.wastagePct, extra: l.extra, supplierName: l.supplierName, imported: l.imported }, ...form.lines.slice(i + 1)] })}><CopyPlus size={15} /></button><button type="button" className="ts-icon" aria-label={`Remove line ${i + 1}`} disabled={hasStock(l)} title={hasStock(l) ? 'Already received' : 'Remove'} onClick={() => set({ lines: form.lines.filter((_, n) => n !== i) })}><Trash2 size={15} /></button></td>
                 </tr>
               );
             })}
