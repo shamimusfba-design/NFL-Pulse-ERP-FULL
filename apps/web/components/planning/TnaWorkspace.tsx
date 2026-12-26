@@ -1,5 +1,7 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import { describe, positionText } from '../../lib/garment-parts';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isLateStep, JobState, Meeting, nextStep, passed, planSteps, PlanRow, stateOf, STEP_NAME, STEPS } from '../../lib/planning';
@@ -9,10 +11,11 @@ import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvide
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, percentText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { nowColumn } from './NowStatus';
+import { JobParts, PartsData, PartsPanel } from './PartsPanel';
 import { TnaPanel } from './TnaPanel';
 
-type Tab = 'ta' | 'store' | 'meet';
-type Panel = { kind: 'job' | 'ta'; id: string } | { kind: 'meet'; id?: string; meeting?: Meeting };
+type Tab = 'ta' | 'parts' | 'store' | 'meet';
+type Panel = { kind: 'job' | 'ta' | 'parts'; id: string } | { kind: 'meet'; id?: string; meeting?: Meeting };
 const ORDER: JobState[] = ['PASSED', 'MISS', 'LATE', 'APPROVE', 'NONE', 'OK', 'SHIPPED'], NONE: PlanRow[] = [];
 const VERSION: StatusMap = { APPROVED: ['Approved', 'green'], DRAFT: ['Draft', 'amber'], NONE: ['No T&A', null] };
 const READY: StatusMap = { YES: ['In house', 'green'], PART: ['Partly', 'amber'], NO: ['Not in', 'red'], NA: ['No data', null] };
@@ -21,26 +24,27 @@ const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => <s
 export default function TnaPage() { return <Shell title="T&A Plan"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 
 function Workspace() {
-  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [state, setState] = useState<JobState | ''>(''), [step, setStep] = useState(''), [panel, setPanel] = useState<Panel | null>(null);
+  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [state, setState] = useState<JobState | ''>(''), [step, setStep] = useState(''), [panel, setPanel] = useState<Panel | null>(null), [stamp, setStamp] = useState(0);
   const today = data?.today || '', counts = useMemo(() => { const m = {} as Record<JobState, number>; for (const j of f.shown) { const s = stateOf(j, today); m[s] = (m[s] || 0) + 1; } return m; }, [f.shown, today]);
   const rows = useMemo(() => f.shown.filter((j) => (!state || stateOf(j, today) === state) && (!step || nextStep(j)?.key === step)).sort((a, b) => Number(a.shipped) - Number(b.shipped) || (a.ccd || '9').localeCompare(b.ccd || '9')), [f.shown, state, step, today]);
-  const close = () => setPanel(null), saved = (t: string) => { toast(t); close(); load(); }, job = panel?.id ? data?.jobs.find((j) => j.id === panel.id) : undefined;
+  const close = () => setPanel(null), saved = (t: string) => { toast(t); close(); setStamp((n) => n + 1); load(); }, job = panel?.id ? data?.jobs.find((j) => j.id === panel.id) : undefined;
   return (
     <div className="fl-page">
       <Tools>
         {data?.canMeet && <Button variant={tab === 'meet' ? 'primary' : 'secondary'} onClick={() => setPanel({ kind: 'meet' })}>+ Meeting</Button>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['store', 'Fabric and trims'], ['meet', 'Meetings']]} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={[['ta', 'T&A'], ['parts', 'Print and emb'], ['store', 'Fabric and trims'], ['meet', 'Meetings']]} />
       </Tools>
       {f.bar(tab === 'ta' && <>
         <FilterSelect aria-label="Shipment status" value={state} onChange={(e) => setState(e.target.value as JobState | '')}><option value="">All shipment status</option>{ORDER.filter((s) => counts[s] || s === state).map((s) => <option key={s} value={s}>{STATE[s][0]} ({fmtNum(counts[s] || 0)})</option>)}</FilterSelect>
         <FilterSelect aria-label="Next step" value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</FilterSelect>
       </>, !!state || !!step, () => { setState(''); setStep(''); })}
       <LoadError error={error} retry={load} />
-      {!data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
+      {!data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'parts' ? <Parts rows={f.shown.filter((j) => !j.shipped)} stamp={stamp} onOpen={(id) => setPanel({ kind: 'parts', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
         : <Meetings rows={data.meetings.filter((m) => f.shown.some((j) => j.id === m.styleId))} today={today} onOpen={(meeting) => setPanel({ kind: 'meet', meeting })} />}
       {data && panel?.kind === 'meet' && <MeetingPanel jobs={data.jobs} job={job} meeting={panel.meeting} today={today} can={data.canMeet} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'ta' && <TnaPanel key={job.id} job={job} can={data.can} today={today} onClose={close} onSaved={saved} />}
+      {data && job && panel?.kind === 'parts' && <PartsPanel key={job.id} styleId={job.id} title={`${jobText(job)} · ${job.styleNo}`} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'job' && <PlanJobPanel job={job} today={today} can={data.can} canMeet={data.canMeet} onEdit={() => setPanel({ kind: 'ta', id: job.id })} onMeet={() => setPanel({ kind: 'meet', id: job.id })} onClose={close} />}
     </div>
   );
@@ -57,6 +61,29 @@ function Plans({ rows, today, onOpen }: { rows: PlanRow[]; today: string; onOpen
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'ta', header: 'T&A', width: 95, value: (r) => statusText(VERSION, r.ta), render: (r) => <Status map={VERSION} value={r.ta} /> }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
   return <DataGrid storageKey="planning-ta" exportName="t-and-a" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" />;
+}
+
+type PartState = 'ENTER' | 'CHECK' | 'DONE' | 'NONE';
+const PART_STATE: StatusMap = { ENTER: ['To enter', 'red'], CHECK: ['To check', 'amber'], DONE: ['Entered', 'green'], NONE: ['No print or emb', null] };
+const partState = (p?: JobParts): PartState => (p?.saved ? (p.rows.length ? 'DONE' : 'NONE') : p?.type === 'None' ? 'NONE' : p?.rows.length ? 'CHECK' : 'ENTER');
+/** Item, print and embroidery of every job by part of the garment. "To check" is read from the T&A report and waits for Planning. */
+function Parts({ rows, stamp, onOpen }: { rows: PlanRow[]; /** changes after a save */ stamp: number; onOpen: (id: string) => void }) {
+  const [data, setData] = useState<PartsData | null>(null), [error, setError] = useState(''), [state, setState] = useState<PartState | ''>('');
+  const load = useCallback(async () => { try { const d = await api('/planning/parts'); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
+  useEffect(() => { load(); }, [load, stamp]);
+  const by = useMemo(() => new Map(data?.jobs.map((p) => [p.id, p])), [data]), shown = useMemo(() => rows.filter((r) => !state || partState(by.get(r.id)) === state), [rows, by, state]);
+  const columns = useMemo<GridColumn<PlanRow>[]>(() => {
+    const of = (r: PlanRow) => by.get(r.id), list = (r: PlanRow) => of(r)?.rows.filter((x) => x.part) || [];
+    return [
+      ...HEAD, { key: 'item', header: 'Item', width: 110, value: (r) => of(r)?.item || '' }, { key: 'desc', header: 'Item description', width: 200, value: (r) => of(r)?.desc || '' }, { key: 'pe', header: 'Print / emb', width: 130, value: (r) => statusText(PART_STATE, partState(of(r))), render: (r) => <Status map={PART_STATE} value={partState(of(r))} /> },
+      { key: 'print', header: 'Print position', width: 140, value: (r) => positionText(list(r), 'PRINT') }, { key: 'emb', header: 'Emb position', width: 125, value: (r) => positionText(list(r), 'EMB') }, { key: 'text', header: 'Print & emb description', width: 380, value: (r) => of(r)?.text || describe(list(r)) },
+      { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, weekColumn<PlanRow>((r) => r.ccd), { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
+    ];
+  }, [by]);
+  if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  const count = (s: PartState) => rows.filter((r) => partState(by.get(r.id)) === s).length;
+  return <><LoadError error={error} retry={load} /><Tools><Tabs<PartState | ''> value={state} onChange={setState} items={[['', 'All'], ...(['ENTER', 'CHECK', 'DONE', 'NONE'] as PartState[]).map((s) => [s, PART_STATE[s][0], count(s)] as [PartState, string, number])]} /></Tools>
+    <DataGrid storageKey="planning-parts" exportName="print-and-embroidery" rows={shown} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" /></>;
 }
 
 const fabricState = (r: PlanRow) => (r.fabricPct === null ? 'NA' : r.fabricPct >= 97 ? 'YES' : r.fabricPct > 0 ? 'PART' : 'NO'), trimsState = (r: PlanRow) => (!r.trims?.items ? 'NA' : r.trims.inHouse >= r.trims.items ? 'YES' : r.trims.inHouse > 0 ? 'PART' : 'NO');

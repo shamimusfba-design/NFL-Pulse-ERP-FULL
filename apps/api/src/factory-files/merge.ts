@@ -10,7 +10,7 @@ export type Move = { date: string; process: string; colour: string; qty: number;
 export type Segment = { factory: 'NFL' | 'NCL'; line: string; nth: number; start: string; end: string; qty: number; machines: number; note?: string };
 export type Job = {
   key: string; jobNo: string; buyer: string; brand: string; style: string; item: string; desc: string; qty: number; merch: string; factory: 'NFL' | 'NCL'; floor: string; lineText: string;
-  dates: Partial<Record<(typeof TNA_DAYS)[number], string>>; approved: boolean; status: string; remarks: string; pp: string; ppSent: string; printEmb: 'Print' | 'Embroidery' | 'Print + Embroidery' | 'None'; printEmbDesc: string;
+  dates: Partial<Record<(typeof TNA_DAYS)[number], string>>; approved: boolean; status: string; remarks: string; pp: string; ppSent: string; printEmb: 'Print' | 'Embroidery' | 'Print + Embroidery' | 'None'; printEmbDesc: string; printPos: string; embPos: string;
   fabricReq: number; fabricRcv: number; trims: { status: string; due: string; remarks: string } | null; size: any; bulletin: any; ship: string;
   colours: { colour: string; qty: number }[]; /** the colours come from the fabric plan, the pieces are shared by kg */ colourGuess: boolean;
   plan: Segment[]; moves: Move[]; from: string[]; totals: { cut: number; input: number; sewn: number; shipped: number };
@@ -79,7 +79,7 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
     const job: Job = {
       key, jobNo: jobName(key), buyer, brand: raw, style: a.style || c[0]?.style || last?.style || 'Not given', item: a.item || last?.item || '', desc: a.desc || last?.item || last?.name || '', qty, merch: a.merch || '', factory, floor: a.floor || '', lineText: a.line || last?.line || '',
       dates: Object.fromEntries(TNA_DAYS.filter((k) => a[k]).map((k) => [k, a[k]])), approved: !!(t || m), status: t?.status || z?.status || '', remarks: a.remarks || last?.remarks || '', pp: t?.pp || z?.pp || '', ppSent: /^\d{4}-/.test(t?.ppSent || '') ? t.ppSent : z?.ppSent || '',
-      printEmb: emb && (print || sent) ? (print ? 'Print + Embroidery' : 'Embroidery') : print || (sent && !emb) ? 'Print' : 'None', printEmbDesc: a.peDesc || [a.printPos || e.find((r) => r.print)?.print, a.embPos || e.find((r) => r.emb)?.emb].filter(Boolean).join(' · '),
+      printEmb: emb && (print || sent) ? (print ? 'Print + Embroidery' : 'Embroidery') : print || (sent && !emb) ? 'Print' : 'None', printPos: a.printPos || '', embPos: a.embPos || '', printEmbDesc: a.peDesc || [a.printPos || e.find((r) => r.print)?.print, a.embPos || e.find((r) => r.emb)?.emb].filter(Boolean).join(' · '),
       fabricReq: a.fabricReq || 0, fabricRcv: t?.fabRcv || 0, trims: tr ? { status: tr.status || '', due: tr.due || '', remarks: tr.remarks || '' } : null, size: z || null, bulletin: bul.get(key)?.slice(-1)[0] || null, ship: last?.ship || last?.firstShip || a.ccd || a.exFactory || '',
       colours: [], colourGuess: false, plan: segs, moves: [], from: [t && 'TNA', m && 'TNA_MONTHS', e.length && 'EXECUTION', c.length && 'CUTTING', segs.length && 'LINE_PLAN', fab.has(key) && 'FABRIC'].filter(Boolean) as string[], totals: { cut: 0, input: 0, sewn: 0, shipped: 0 },
     };

@@ -1,4 +1,5 @@
 // Cutting to shipment, garment quality, sewing lines and IE records.
+import { describe, itemOf } from '../../apps/api/src/planning-records/parts.rules';
 import { classify } from '../../apps/api/src/ie/library.rules';
 import { needsOf } from '../../apps/api/src/production/production.rules';
 import { GARMENT_DEFECTS, resultOf, type Stage, STAGES } from '../../apps/api/src/production/section.rules';
@@ -31,6 +32,12 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
   const poOf = new Map((await prisma.purchaseOrder.findMany({ where: { styleId: { in: jobs.map((j) => j.styleId) }, NOT: { poNumber: { startsWith: 'REF-' } } }, orderBy: { ccd: 'desc' } })).map((p) => [p.styleId, p.poNumber]));
   for (const [i, job] of jobs.entries()) {
     await prisma.style.update({ where: { id: job.styleId }, data: { printEmbType: job.print && job.emb ? 'Print + Embroidery' : job.print ? 'Print' : job.emb ? 'Embroidery' : 'None' } });
+    // The words of the T&A report: every third job is already entered by part, the others wait for Planning.
+    if (job.print || job.emb) {
+      const { sourceMetadata, itemDescription } = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId }, select: { sourceMetadata: true, itemDescription: true } }), first = job.colors[0].color, rows = [...(job.print ? [{ kind: 'PRINT' as const, part: 'Front', type: 'Rubber', clr: 2, colors: [first], note: '' }, { kind: 'PRINT' as const, part: 'Back', type: 'Puff', clr: 1, colors: [], note: '' }] : []), ...(job.emb ? [{ kind: 'EMB' as const, part: 'Chest', type: 'Flat', clr: 3, colors: [], note: 'logo' }] : [])], entered = i % 3 === 0;
+      const text = [job.print && `${first}-${job.colors[0].qty} pcs frt 2 clr rub 1 clr gltr back 1 clr puff print`, job.emb && 'chest 3 clr flat emb'].filter(Boolean).join(',, ');
+      await prisma.style.update({ where: { id: job.styleId }, data: { printEmbDesc: entered ? describe(rows) : text, sourceMetadata: { ...(sourceMetadata as object), factoryFiles: { ...(job.print && { printPos: 'Fr,Bk' }), ...(job.emb && { embPos: 'Chest' }) }, ...(entered && { garment: { item: itemOf(itemDescription) || 'T-shirt', rows, by: 'Planning', at: new Date().toISOString() } }) } } });
+    }
     const needs = needsOf({ printEmbType: job.print && job.emb ? 'both' : job.print ? 'print' : job.emb ? 'emb' : 'none' });
     for (const { color, qty } of job.colors) {
       // Share of the order that has passed each step. Every step has at most what the step before it has.

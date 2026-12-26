@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { ManagementController } from '../management/management.controller';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -13,6 +13,7 @@ import { sewingPlaces } from '../production/places';
 import { needsOf, PROCESSES } from '../production/production.rules';
 import { loadActuals } from './actuals';
 import { saveShipPlan, shipPlans, SHIP_REASONS } from './ship-plan';
+import { loadParts, PartsDto, saveParts } from './parts';
 
 const SHIP_ROLES = ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT'], factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 class ShipDateDto { @IsString() styleId!: string; @IsOptional() @IsString() date?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; @IsOptional() @IsBoolean() cancelled?: boolean; }
@@ -52,6 +53,16 @@ export class PlanningBoardController {
   async shipDate(@Req() req: any, @Body() b: ShipDateDto) {
     const a = actorOf(req); requireRole(a, SHIP_ROLES, 'Changing the ship date');
     return this.prisma.$transaction((tx) => saveShipPlan(tx, a, b.styleId, b, factoryToday()));
+  }
+
+  /** Item, description, print and embroidery by part of the garment: every job, or one. */
+  @Get('parts')
+  async parts(@Req() req: any, @Query('style') style?: string) { return { can: canAct(actorOf(req).roles, ['PLANNING']), ...(await loadParts(this.prisma, style)) }; }
+
+  @Put('parts/:styleId')
+  async setParts(@Req() req: any, @Param('styleId') styleId: string, @Body() dto: PartsDto) {
+    const a = actorOf(req); requireRole(a, ['PLANNING'], 'Print and embroidery parts');
+    return this.prisma.$transaction((tx) => saveParts(tx, a, styleId, dto));
   }
 
   private async jobs(req: any, all: boolean) {
