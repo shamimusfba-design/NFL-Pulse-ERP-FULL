@@ -9,6 +9,7 @@ import { sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, saveCad } from './cad.link';
 import { draftPlan, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
+import { furtherLot } from '../management/management.rules';
 import { DEPARTMENT } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
 import { checklistInHouse, cleanBreakdown, checklistRequiredQty, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stage, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
@@ -161,7 +162,7 @@ export class BulkMerchController {
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
-      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, stage: stage(steps),
+      style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), stage: stage(steps),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: cost.fob } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),
@@ -339,7 +340,7 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       if (stepMapOf(s.merchSteps).FILE_HANDOVER !== 'READY') throw new BadRequestException('File handover opens after the fabric order sheet, the TNA and the PP sample are approved');
-      const missing = handoverMissing({ printEmbType: s.printEmbType, comments: stepDataOf(s.merchSteps, 'PP_SAMPLE').comments }, dto.documents, !!dto.commentsDone);
+      const missing = handoverMissing({ further: furtherLot(s.order.jobNo), printEmbType: s.printEmbType, comments: stepDataOf(s.merchSteps, 'PP_SAMPLE').comments }, dto.documents, !!dto.commentsDone);
       if (missing) throw new BadRequestException(missing);
       return changeStep(tx, a, s, 'FILE_HANDOVER', 'DONE', { departments: dto.departments, documents: dto.documents, commentsDone: !!dto.commentsDone, at: new Date() });
     });

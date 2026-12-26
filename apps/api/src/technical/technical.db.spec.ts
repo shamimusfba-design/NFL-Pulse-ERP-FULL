@@ -58,3 +58,11 @@ test('the meeting is taken back only before cutting', opt, async () => {
   await c.meeting(s.id, { date: day() }, as('merch')); await db.productionEntry.create({ data: { entryDate: new Date(day()), process: 'CUT', styleId: s.id, color: 'Black', qty: 1, createdById: U.cut.id } });
   await rejects(c.back(s.id, { step: 'PP_MEETING', reason: 'x' }, as('merch')), /Cutting has started/);
 });
+test('a further lot needs no papers and no size set, unless Technical asks for one', opt, async () => {
+  await db.order.update({ where: { id: s.orderId }, data: { jobNo: `50011 2nd ${tag}` } }); await db.productionEntry.deleteMany({ where: { styleId: s.id } });
+  for (const k of ['PRE_PRODUCTION', 'SIZE_SET', 'PP_MEETING']) await set(k, 'WAIT', {}); await set('FILE_HANDOVER', 'READY', {});
+  await bulk.handover(s.id, { departments: ['Cutting'], documents: [] }, as('merch')); await bulk.preProduction(s.id, { done: { Cutting: true } }, as('cut')); let r = await row(); assert.deepEqual([r.stage, r.checks, r.next], ['Report correction', 1, 'Report correction']);
+  await c.sizeSet(s.id, { route: 'FULL' }, as('tech')); r = await row(); assert.deepEqual([r.stage, r.checks], ['Size set', 4]); await rejects(c.sizeSet(s.id, { finish: true }, as('tech')), /Not done yet/);
+  await c.sizeSet(s.id, { checks: { 'Test sewing': { result: 'PROBLEM', note: 'Neck' } } }, as('tech')); await rejects(c.sizeSet(s.id, { route: 'BULK' }, as('tech')), /Solve the open problem/); await c.sizeSet(s.id, { checks: { 'Test sewing': ok } }, as('tech'));
+  await c.sizeSet(s.id, { route: 'BULK', checks: { 'Report correction': ok }, finish: true }, as('tech')); assert.equal(await step('PP_MEETING'), 'READY'); assert.equal((await db.merchStep.findUnique({ where: { styleId_step: { styleId: s.id, step: 'SIZE_SET' } } })).data.checks['Test sewing'].result, 'OK', 'the checks made before stay');
+});

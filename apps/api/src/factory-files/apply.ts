@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { DyeingDeskController } from '../dyeing/desk.controller';
 import { Actor, audit, toJson } from '../merch/merch.common';
-import { STEPS } from '../merch/merch.rules';
+import { before } from '../management/management.rules';
+import { recompute, StepMap, STEPS } from '../merch/merch.rules';
 import type { PrismaService } from '../prisma.service';
 import { sewingPlaces, Places } from '../production/places';
 import { sheetEfficiency } from '../report-profiles';
@@ -95,10 +96,11 @@ function metaOf(old: any, j: Job, find: Finder, today: string) {
     ganttPlan: old.ganttPlan?.locked ? old.ganttPlan : gantt || old.ganttPlan,
   });
 }
+/** The T&A status says how far the papers are too: with a test cut the file is handed over, with "PPM Due" the size set is finished, with "Need Cut" the PP meeting is held. */
 function stepsOf(j: Job): Partial<Record<(typeof STEPS)[number], string>> {
-  const s = String(j.status).toLowerCase(), size = String(j.size?.status || '').toLowerCase(), cut = j.totals.cut > 0 || /cut (ok|run)/.test(s), pp = !!j.size?.ppmDone || cut, set = pp || /report ok|direct bulk|ppm d/.test(size), file = set || !!j.size?.fileIn, any = j.dates.po || j.dates.ta || '';
+  const s = String(j.status).toLowerCase(), told = before(j.status || ''), size = String(j.size?.status || '').toLowerCase(), cut = j.totals.cut > 0 || /cut (ok|run)/.test(s), pp = !!j.size?.ppmDone || cut || (told === 6 && !/\b(fb|fab)\b/.test(s)), set = pp || told === 5 || /report ok|direct bulk|ppm d/.test(size), file = set || told >= 1 || !!j.size?.fileIn, pre = set || told >= 2, any = j.dates.po || j.dates.ta || '';
   const done = (yes: unknown, d?: string) => (yes ? d || any || '2026-01-01' : undefined);
-  return { ORDER: done(1, j.dates.po), CAD: done(j.size?.cadDone || file, j.size?.cadDone), IE: done(j.bulletin, j.bulletin?.on), PP_SAMPLE: done(/ok|apv|app/i.test(j.pp) || file, j.ppSent), THREAD: done(cut), FABRIC_SHEET: done(j.approved, j.dates.ta), TNA: done(j.approved, j.dates.ta), FILE_HANDOVER: done(file, j.size?.fileIn || j.dates.file), PRE_PRODUCTION: done(set, j.size?.fileIn), SIZE_SET: done(set, j.size?.reportOn), PP_MEETING: done(pp, j.size?.ppmDone || j.dates.ppm) };
+  return { ORDER: done(1, j.dates.po), CAD: done(j.size?.cadDone || file, j.size?.cadDone), IE: done(j.bulletin, j.bulletin?.on), PP_SAMPLE: done(/ok|apv|app/i.test(j.pp) || file, j.ppSent), THREAD: done(cut), FABRIC_SHEET: done(j.approved, j.dates.ta), TNA: done(j.approved, j.dates.ta), FILE_HANDOVER: done(file, j.size?.fileIn || j.dates.file), PRE_PRODUCTION: done(pre, j.size?.fileIn), SIZE_SET: done(set, j.size?.reportOn), PP_MEETING: done(pp, j.size?.ppmDone || j.dates.ppm) };
 }
 
 /** Orders, styles, colours, dates and the pieces of every step. */
@@ -120,7 +122,7 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
       const seen = new Set<string>(); j.colours.forEach((c, i) => { let name = c.colour || 'All colours'; if (seen.has(name)) name = `${name} (${i + 1})`; seen.add(name); colours.push({ id: `${id('c', j.key)}_${i}`, styleId, color: name, size: 'ALL', qty: c.qty }); });
       pos.push({ id: id('p', j.key), styleId, poNumber: 'IMPORT-MASTER', referenceType: 'IMPORTED_TNA', totalQty: j.qty, ccd: at(closing(j)), shipmentDate: at(lastDate(j)) });
     }
-    if (j.approved && j.totals.shipped < j.qty * 0.95) { const s = stepsOf(j); for (const step of STEPS) steps.push({ id: `${id('m', j.key)}_${step}`, styleId, step, status: s[step] ? 'DONE' : step === 'IE' || step === 'CAD' || step === 'PP_SAMPLE' ? 'READY' : 'WAIT', doneAt: at(s[step]), data: toJson({ factoryFiles: true, ...(step === 'FABRIC_SHEET' && s[step] && (j.fabricReq > 0 || j.totals.cut > 0) && { release: { at: at(j.dates.knitStart || s[step]), by: 'Factory reports', totalFinishKg: j.fabricReq } }) }) }); }
+    if (j.approved && j.totals.shipped < j.qty * 0.95) { const s = stepsOf(j), map = Object.fromEntries(STEPS.map((x) => [x, s[x] ? 'DONE' : ['IE', 'CAD', 'PP_SAMPLE'].includes(x) ? 'READY' : 'WAIT'])) as StepMap; recompute(map); for (const step of STEPS) steps.push({ id: `${id('m', j.key)}_${step}`, styleId, step, status: map[step], doneAt: at(s[step]), data: toJson({ factoryFiles: true, ...(step === 'FABRIC_SHEET' && s[step] && (j.fabricReq > 0 || j.totals.cut > 0) && { release: { at: at(j.dates.knitStart || s[step]), by: 'Factory reports', totalFinishKg: j.fabricReq } }) }) }); }
   }
   await tx.styleBreakdown.deleteMany({ where: { id: { startsWith: MARK } } }); await tx.purchaseOrder.deleteMany({ where: { id: { startsWith: MARK } } });
   await many(orders, (data) => tx.order.createMany({ data })); await many(styles, (data) => tx.style.createMany({ data }), 500);
@@ -128,7 +130,7 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
   await many(styleFix, (p) => tx.$executeRaw`UPDATE "Style" s SET "styleNo" = x."styleNo", "itemDescription" = coalesce(x."itemDescription", s."itemDescription"), quantity = x.quantity, "printEmbType" = x."printEmbType", "printEmbDesc" = coalesce(x."printEmbDesc", s."printEmbDesc"), "planningItemDesc" = coalesce(s."planningItemDesc", x."planningItemDesc"), "sourceMetadata" = x."sourceMetadata" FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleNo" text, "itemDescription" text, quantity int, "printEmbType" text, "printEmbDesc" text, "planningItemDesc" text, "sourceMetadata" jsonb) WHERE s.id = x.id`, 500);
   await many(colours, (data) => tx.styleBreakdown.createMany({ data })); await many(pos, (data) => tx.purchaseOrder.createMany({ data }));
   // A step that is over stays over; the sheets only add what they know.
-  await many(steps, (p) => tx.$executeRaw`INSERT INTO "MerchStep" (id, "styleId", step, status, data, "doneAt", "updatedAt") SELECT x.id, x."styleId", x.step, x.status, x.data, x."doneAt", now() FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleId" text, step text, status text, data jsonb, "doneAt" timestamp) ON CONFLICT ("styleId", step) DO UPDATE SET status = excluded.status, "doneAt" = excluded."doneAt", "updatedAt" = now() WHERE "MerchStep".status <> 'DONE' AND excluded.status = 'DONE'`, 2000);
+  await many(steps, (p) => tx.$executeRaw`INSERT INTO "MerchStep" (id, "styleId", step, status, data, "doneAt", "updatedAt") SELECT x.id, x."styleId", x.step, x.status, x.data, x."doneAt", now() FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleId" text, step text, status text, data jsonb, "doneAt" timestamp) ON CONFLICT ("styleId", step) DO UPDATE SET status = excluded.status, "doneAt" = excluded."doneAt", "updatedAt" = now() WHERE "MerchStep".status <> 'DONE' AND (excluded.status = 'DONE' OR ("MerchStep".status = 'WAIT' AND excluded.status = 'READY'))`, 2000);
 
   // ---- pieces ----
   await tx.productionEntry.deleteMany({ where: { id: { startsWith: MARK } } });

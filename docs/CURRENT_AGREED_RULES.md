@@ -426,4 +426,12 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
   - Before cutting it is the text of the T&A report (File Due, Need Test Cut, PPM Due...) until the file, size set or PP meeting step in the ERP is further.
   - After that it comes from the entries: Cut Run / Cut Ok, Print Run / Print Ok, Emb Run / Emb Ok, Sewing Running / Sewing Completed, Part Shipped, Shipped. Steps that run at the same time stand side by side, each in its own colour, with how far it is.
   - A step is complete at the share set in Rules and limits (97%). Pieces that are on the line have passed the steps before it.
-  - Finishing and packing are not shown as a status, because no report has them.
+- **Order of the words** (person, 2026-12-26):
+  - Papers: `File Due` for a new style, `Po Sheet Due` for a further lot (2nd, 3rd ...), which is handed over without measurement sheet and artwork.
+  - Size set: `CAD` until CAD ticks the file; `Need Test Cut` CAD is ready, no fabric; `Ready Test Cut` fabric has arrived, not cut; `Size Set Run` with Print and Emb; `Size Set Sewing`; `Size Set Report Due`; `PPM Due` report ok, meeting due. These follow the checks of Technical and the finish fabric delivered to cutting.
+  - A further lot has no new size set and goes direct to bulk: Technical ticks the report correction, then the PP meeting is held. Technical can choose the other way for any job. A further lot for which the T&A report names a size set stage has a size set.
+  - Cutting: `Need Cut`; `Need Cut Fab Due` when no colour has fabric (`Need Cut FB` in the report); `Cut Run`; `Short Cutting Due` from 95% to under 99% of the order; `Cut Ok` from 99%, or when the T&A report says so. The factory's cutting matrix (extra %) is still to come.
+  - Print: `Print Approval Due`, `Print Wash Test`, `Print Run`, `Print Ok`; approval and wash test come from the in-house printing pages. `Emb Run`, `Emb Ok`.
+  - Sewing: `Sewing Running`; `Sewing Stop` when a job that has begun was sewn on neither of the factory's last two sewing days (assumed); `Sewing Completed`.
+  - Inspection: `Ready for Inspection` when finishing has entered the packing (brought forward pieces do not count); `Inspection Pass` or `Inspection Fail` from the last audit in Quality; then `Shipped`.
+  - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.

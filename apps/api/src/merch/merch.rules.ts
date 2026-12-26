@@ -86,9 +86,9 @@ export function canAct(roles: string[], allowed: string[]) {
 
 // ---------- file handover and size set ----------
 /** Papers that must go with the file. Buyer comments on the PP sample must be corrected first. Returns what is missing, or null. */
-export function handoverMissing(job: { printEmbType?: string | null; comments?: string | null }, documents: string[], commentsDone: boolean): string | null {
-  if (!documents.includes('MEASUREMENT')) return 'Add the measurement sheet';
-  if (job.printEmbType && job.printEmbType !== 'None' && !documents.includes('ARTWORK')) return 'Add the artwork';
+export function handoverMissing(job: { printEmbType?: string | null; comments?: string | null; /** a further lot needs no new file, only its PO sheet */ further?: boolean }, documents: string[], commentsDone: boolean): string | null {
+  if (!job.further && !documents.includes('MEASUREMENT')) return 'Add the measurement sheet';
+  if (!job.further && job.printEmbType && job.printEmbType !== 'None' && !documents.includes('ARTWORK')) return 'Add the artwork';
   if (job.comments && !commentsDone) return 'Correct the file by the buyer comments first';
   return null;
 }

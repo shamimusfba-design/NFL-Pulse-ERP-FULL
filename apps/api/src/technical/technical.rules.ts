@@ -6,14 +6,16 @@ export type Check = { result: Result; note?: string; on?: string };
 /** One problem of the size set, kept after it is solved. */
 export type Found = { check: string; problem: string; foundOn: string; fixedOn: string | null };
 export type Point = { point: string; tol: number; spec: Record<string, number>; got: Record<string, number> };
-export type SizeSet = { checks: Record<string, Check>; log: Found[]; measure: Point[]; accepted?: string; note?: string };
+export type Route = 'FULL' | 'BULK';
+export type SizeSet = { /** BULK: no size set, only the report is corrected before the PP meeting */ route: Route; checks: Record<string, Check>; log: Found[]; measure: Point[]; accepted?: string; note?: string };
 const text = (v: unknown, max: number) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max), num = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; };
-export const MEASURE = 'Measurement check';
+export const MEASURE = 'Measurement check', CORRECTION = 'Report correction';
 
-/** Reads what is saved. Before December 2026 a check was only true or false. */
-export function readSizeSet(data: any, printEmb?: string | null): SizeSet {
+/** Reads what is saved. Before December 2026 a check was only true or false. `direct`: a further lot, which goes direct to bulk unless Technical chooses a size set. */
+export function readSizeSet(data: any, printEmb?: string | null, direct = false): SizeSet {
   const saved = data?.checks || {}, one = (v: any): Check => (v === true ? { result: 'OK' } : v?.result ? v : { result: '' });
-  return { checks: Object.fromEntries(sizeSetChecks(printEmb).map((k) => [k, one(saved[k])])), log: Array.isArray(data?.log) ? data.log : [], measure: Array.isArray(data?.measure) ? data.measure : [], accepted: data?.accepted || '', note: data?.note || '' };
+  const begun = Object.entries(saved).some(([k, v]) => k !== CORRECTION && one(v).result), route: Route = data?.route === 'BULK' || data?.route === 'FULL' ? data.route : direct && !begun ? 'BULK' : 'FULL';
+  return { route, checks: Object.fromEntries((route === 'BULK' ? [CORRECTION] : sizeSetChecks(printEmb)).map((k) => [k, one(saved[k])])), log: Array.isArray(data?.log) ? data.log : [], measure: Array.isArray(data?.measure) ? data.measure : [], accepted: data?.accepted || '', note: data?.note || '' };
 }
 /** Sizes of a point whose garment is outside the tolerance. */
 export const outOf = (p: Point) => Object.keys(p.got).filter((s) => p.spec[s] > 0 && Math.abs(p.got[s] - p.spec[s]) > p.tol + 1e-9);
@@ -42,7 +44,7 @@ export function saveSizeSet(old: SizeSet, input: { checks?: any; measure?: any; 
     if (result === 'PROBLEM') { if (open) open.problem = note; else log.push({ check: k, problem: note, foundOn: today, fixedOn: null }); } else if (open && result === 'OK') open.fixedOn = today;
   }
   const { measure, error } = input.measure === undefined ? { measure: old.measure, error: null } : cleanMeasure(input.measure); if (error) return stop(error);
-  return { next: { checks, log, measure, accepted: text(input.accepted ?? old.accepted, 300), note: String(input.note ?? old.note ?? '').trim().slice(0, 2000) }, error: null };
+  return { next: { route: old.route, checks, log, measure, accepted: text(input.accepted ?? old.accepted, 300), note: String(input.note ?? old.note ?? '').trim().slice(0, 2000) }, error: null };
 }
 /** Why the size set cannot be finished yet. */
 export function sizeSetOpen(x: SizeSet): string | null {
@@ -50,7 +52,7 @@ export function sizeSetOpen(x: SizeSet): string | null {
   if (bad.length) return `Solve first: ${bad.join(', ')}`;
   if (left.length) return `Not done yet: ${left.join(', ')}`;
   if (out && !x.accepted) return `${out} ${out === 1 ? 'measurement is' : 'measurements are'} outside the tolerance. Correct them or write who accepted them`;
-  return x.note ? null : 'Write the size set report';
+  return x.note || x.route === 'BULK' ? null : 'Write the size set report';
 }
 
 /** The departments of the file handover and the PP meeting, with the role that works there. */

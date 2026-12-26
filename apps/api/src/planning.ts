@@ -11,7 +11,8 @@ import { syncTnaStep, withProcesses } from './merch/tna.link';
 import { loadActuals } from './planning-records/actuals';
 import { type Actuals, Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
 import { planningFollowUp } from './planning-records/planning-records.controller';
-import { presentStatus, stepsDone } from './management/management.rules';
+import { statusFacts } from './management/present-status';
+import { ahead, AHEAD_STEPS, presentStatus } from './management/management.rules';
 import { needsOf, PROCESSES } from './production/production.rules';
 import {
   TA_DATE_FIELDS,
@@ -766,13 +767,13 @@ export class PlanningController {
         order: { select: { id: true, jobNo: true, merchandiserId: true, buyer: { select: { name: true, code: true } } } },
         purchaseOrders: { select: { ccd: true, shipmentDate: true } },
         breakdowns: { select: { color: true } },
-        merchSteps: { where: { status: 'DONE', step: { in: ['FILE_HANDOVER', 'SIZE_SET', 'PP_MEETING'] } }, select: { step: true } },
+        merchSteps: { where: { step: { in: AHEAD_STEPS } }, select: { step: true, status: true, data: true } },
       },
       orderBy: { id: 'asc' },
     });
     const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : null;
     const toDate = to ? new Date(`${to}T23:59:59.999Z`) : null;
-    const search = String(q || '').trim().toLowerCase();
+    const search = String(q || '').trim().toLowerCase(), more = await statusFacts(this.prisma, styles);
     const rows: any[] = [];
     for (const style of styles) {
       const order = style.order;
@@ -801,7 +802,7 @@ export class PlanningController {
         fabricPct: f.fabricPct, trims: f.trims, cut: qty('CUT'), input: qty('INPUT'), sewn: qty('SEW'), print: need.print ? qty('PRINT_RECEIVE') : null, emb: need.emb ? qty('EMB_RECEIVE') : null, bulletin: sm.ieBulletin?.status || null,
       };
       const sectionData = { sewing: { ...old, productionQty: ready.sewn } }, plan = g && { ...g, actualQty: ready.sewn };
-      rows.push({ orderId: order.id, styleId: style.id, jobNo: order.jobNo, buyer: order.buyer?.name, buyerCode: order.buyer?.code, styleNo: style.styleNo, itemDescription: style.itemDescription, itemImageUrl: sm.itemImageUrl || null, orderQty: style.quantity, ccd: firstCcd(style), colors, presentStatus: presentStatus({ orderQty: style.quantity, made: Object.fromEntries(PROCESSES.map((x) => [x, qty(x)])), needs: need, text: sm.merchandisingFollowUp?.presentStatus, steps: stepsDone(style.merchSteps) }).join(' + '), sectionData, ready, merchandiserId: order.merchandiserId, ieBulletin: sm.ieBulletin || {}, shortBalance: sm.shortBalance || null, ganttPlan: plan, sewingStart: dateOnly(p.sewingStartDate), taApproved: p.taStatus === 'APPROVED', follow: this.followOf(style, f.actuals, holidays) });
+      rows.push({ orderId: order.id, styleId: style.id, jobNo: order.jobNo, buyer: order.buyer?.name, buyerCode: order.buyer?.code, styleNo: style.styleNo, itemDescription: style.itemDescription, itemImageUrl: sm.itemImageUrl || null, orderQty: style.quantity, ccd: firstCcd(style), colors, presentStatus: presentStatus({ ...more(style.id), fabric: f.fabricPct === null ? undefined : f.fabricPct > 0, orderQty: style.quantity, made: Object.fromEntries(PROCESSES.map((x) => [x, qty(x)])), needs: need, text: sm.merchandisingFollowUp?.presentStatus, steps: ahead(style.merchSteps, order.jobNo, sm.merchandisingFollowUp?.presentStatus) }).join(' + '), sectionData, ready, merchandiserId: order.merchandiserId, ieBulletin: sm.ieBulletin || {}, shortBalance: sm.shortBalance || null, ganttPlan: plan, sewingStart: dateOnly(p.sewingStartDate), taApproved: p.taStatus === 'APPROVED', follow: this.followOf(style, f.actuals, holidays) });
     }
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.flatMap((x) => x.merchandiserId || []))] as string[] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     return rows.map(({ merchandiserId, ...x }) => ({ ...x, merchandiser: people.get(merchandiserId) || null }));

@@ -2,11 +2,11 @@
  "lock": {
   "salt": "LoCxa8tgey5ZymP4Uisvfg==",
   "rounds": 600000,
-  "check": "8xDTeF1n4WPKgg3lvlx72ivvl0hBXdsARsibKvFqQCI="
+  "check": "MCgUngkBeIUvwQNVsiUePCTGZLzXjZC1IU331JDCH7M="
  },
  "users": [
   {
-   "id": "cmy3crz38001gpsp7anslx3og",
+   "id": "cmy3q64kp001gpsp7jfutndib",
    "email": "admin@nflbd.com",
    "name": "NFL Pulse Admin",
    "roles": [
@@ -14,7 +14,7 @@
    ]
   },
   {
-   "id": "cmy3crz3f001hpsp7qdsvcief",
+   "id": "cmy3q64kv001hpsp7sbm15g78",
    "email": "planning@nflbd.com",
    "name": "Central Planning",
    "roles": [
@@ -22,7 +22,7 @@
    ]
   },
   {
-   "id": "cmy3crz3l001ipsp7rv4zs9cc",
+   "id": "cmy3q64l1001ipsp7uat5o33l",
    "email": "ie@nflbd.com",
    "name": "IE User",
    "roles": [
@@ -30,7 +30,7 @@
    ]
   },
   {
-   "id": "cmy3crz3r001jpsp7g7vdwdwe",
+   "id": "cmy3q64l6001jpsp7bfv08m5o",
    "email": "cad@nflbd.com",
    "name": "CAD User",
    "roles": [
@@ -38,7 +38,7 @@
    ]
   },
   {
-   "id": "cmy3crz3x001kpsp7hdd1wqo9",
+   "id": "cmy3q64ld001kpsp7zzsckjlg",
    "email": "quality@nflbd.com",
    "name": "Quality User",
    "roles": [
@@ -46,7 +46,7 @@
    ]
   },
   {
-   "id": "cmy3crz43001lpsp79zoyna85",
+   "id": "cmy3q64lk001lpsp7acu1ffwm",
    "email": "cuttingqc@nflbd.com",
    "name": "Cutting Quality",
    "roles": [
@@ -54,7 +54,7 @@
    ]
   },
   {
-   "id": "cmy3crz49001mpsp7eo5c7pcu",
+   "id": "cmy3q64lp001mpsp78e1uzucz",
    "email": "printqc@nflbd.com",
    "name": "Print & Embroidery Quality",
    "roles": [
@@ -62,7 +62,7 @@
    ]
   },
   {
-   "id": "cmy3crz4g001npsp7gbnzbxgg",
+   "id": "cmy3q64lv001npsp70iy2gii2",
    "email": "sewingqc@nflbd.com",
    "name": "Sewing Line Quality",
    "roles": [
@@ -70,7 +70,7 @@
    ]
   },
   {
-   "id": "cmy3crz4m001opsp7zhpk84gd",
+   "id": "cmy3q64m1001opsp7fbvqmywx",
    "email": "finishingqc@nflbd.com",
    "name": "Finishing Quality",
    "roles": [
@@ -78,7 +78,7 @@
    ]
   },
   {
-   "id": "cmy3crz4u001ppsp7j1ntxc9m",
+   "id": "cmy3q64m7001ppsp70ed7brla",
    "email": "merch@nflbd.com",
    "name": "Bulk Merchandising User",
    "roles": [
@@ -86,7 +86,7 @@
    ]
   },
   {
-   "id": "cmy3crz51001qpsp77tisy1e4",
+   "id": "cmy3q64mc001qpsp7hyz1z9n7",
    "email": "samplemerch@nflbd.com",
    "name": "Sample Merchandising User",
    "roles": [
@@ -94,7 +94,7 @@
    ]
   },
   {
-   "id": "cmy3crz58001rpsp763s2ctc6",
+   "id": "cmy3q64mj001rpsp7r0wopbjm",
    "email": "bothmerch@nflbd.com",
    "name": "Sample + Bulk Merchandising User",
    "roles": [
@@ -102,7 +102,7 @@
    ]
   },
   {
-   "id": "cmy3crz5e001spsp764gp6dmc",
+   "id": "cmy3q64mo001spsp7jxj7i2ck",
    "email": "merchhead@nflbd.com",
    "name": "Merchandising Head",
    "roles": [
@@ -110,7 +110,7 @@
    ]
   },
   {
-   "id": "cmy3crz5l001tpsp7noefal7w",
+   "id": "cmy3q64ms001tpsp7qj5xnsju",
    "email": "sample@nflbd.com",
    "name": "Sample User",
    "roles": [
@@ -118,7 +118,7 @@
    ]
   },
   {
-   "id": "cmy3crz5s001upsp7v5wzkz8k",
+   "id": "cmy3q64my001upsp74oebofra",
    "email": "yarn@nflbd.com",
    "name": "Yarn Management User",
    "roles": [
@@ -126,7 +126,7 @@
    ]
   },
   {
-   "id": "cmy3crz5y001vpsp7k9vazejc",
+   "id": "cmy3q64n3001vpsp7n1ervk9k",
    "email": "scm@nflbd.com",
    "name": "Procurement / SCM User",
    "roles": [
@@ -134,7 +134,7 @@
    ]
   },
   {
-   "id": "cmy3crz65001wpsp70nfsz36i",
+   "id": "cmy3q64n9001wpsp7sakba5s8",
    "email": "yarnstore@nflbd.com",
    "name": "Yarn Store User",
    "roles": [
@@ -142,7 +142,7 @@
    ]
   },
   {
-   "id": "cmy3crz6b001xpsp7gdgj24fe",
+   "id": "cmy3q64ng001xpsp75ii9gdba",
    "email": "yarndyeing@nflbd.com",
    "name": "Yarn Dyeing User",
    "roles": [
@@ -150,7 +150,7 @@
    ]
   },
   {
-   "id": "cmy3crz6h001ypsp76zcs8lt6",
+   "id": "cmy3q64nl001ypsp7csa7zssp",
    "email": "knitting@nflbd.com",
    "name": "Knitting User",
    "roles": [
@@ -158,7 +158,7 @@
    ]
   },
   {
-   "id": "cmy3crz6o001zpsp7rxv70wag",
+   "id": "cmy3q64nr001zpsp74df5fi1z",
    "email": "knitplan@nflbd.com",
    "name": "Knitting Planner",
    "roles": [
@@ -166,7 +166,7 @@
    ]
   },
   {
-   "id": "cmy3crz6t0020psp7khrhvgki",
+   "id": "cmy3q64nx0020psp7f88j34tn",
    "email": "knitreport@nflbd.com",
    "name": "Knitting Reporter",
    "roles": [
@@ -174,7 +174,7 @@
    ]
   },
   {
-   "id": "cmy3crz700021psp7rfypzykt",
+   "id": "cmy3q64o40021psp7611760gw",
    "email": "knitincharge@nflbd.com",
    "name": "Knitting Production Incharge",
    "roles": [
@@ -182,7 +182,7 @@
    ]
   },
   {
-   "id": "cmy3crz760022psp7a9x7tkp3",
+   "id": "cmy3q64o90022psp7kpu2gtw4",
    "email": "knitqc@nflbd.com",
    "name": "Knitting Quality",
    "roles": [
@@ -190,7 +190,7 @@
    ]
   },
   {
-   "id": "cmy3crz7d0023psp7r7rl0oi9",
+   "id": "cmy3q64oe0023psp7dynqlp7n",
    "email": "dyeing@nflbd.com",
    "name": "Dyeing User",
    "roles": [
@@ -198,7 +198,7 @@
    ]
   },
   {
-   "id": "cmy3crz7i0024psp7byfxgbcm",
+   "id": "cmy3q64oj0024psp7qdmnkwwf",
    "email": "dyeplan@nflbd.com",
    "name": "Dyeing Planner",
    "roles": [
@@ -206,7 +206,7 @@
    ]
   },
   {
-   "id": "cmy3crz7p0025psp72pe52ebz",
+   "id": "cmy3q64op0025psp763xrt5jb",
    "email": "dyelab@nflbd.com",
    "name": "Dyeing Lab User",
    "roles": [
@@ -214,7 +214,7 @@
    ]
   },
   {
-   "id": "cmy3crz7v0026psp7qpb2hd5x",
+   "id": "cmy3q64ou0026psp7fiv4l6cl",
    "email": "greige@nflbd.com",
    "name": "Greige Store User",
    "roles": [
@@ -222,7 +222,7 @@
    ]
   },
   {
-   "id": "cmy3crz820027psp7gmimw00n",
+   "id": "cmy3q64p00027psp7slzd1z2r",
    "email": "finishedstore@nflbd.com",
    "name": "Finished Fabric Store User",
    "roles": [
@@ -230,7 +230,7 @@
    ]
   },
   {
-   "id": "cmy3crz890028psp75bkpuuze",
+   "id": "cmy3q64p50028psp7i0lcatli",
    "email": "fabricqc@nflbd.com",
    "name": "Fabric Finishing QC",
    "roles": [
@@ -238,7 +238,7 @@
    ]
   },
   {
-   "id": "cmy3crz8f0029psp73jpatosu",
+   "id": "cmy3q64pb0029psp79o1lwy6t",
    "email": "management@nflbd.com",
    "name": "Management User",
    "roles": [
@@ -246,7 +246,7 @@
    ]
   },
   {
-   "id": "cmy3crz8k002apsp7wr8icm19",
+   "id": "cmy3q64pi002apsp7n57d6pir",
    "email": "lab@nflbd.com",
    "name": "Lab User",
    "roles": [
@@ -254,7 +254,7 @@
    ]
   },
   {
-   "id": "cmy3crz8p002bpsp7hlcg5oab",
+   "id": "cmy3q64pp002bpsp7yk1xbnk6",
    "email": "cutting@nflbd.com",
    "name": "Cutting User",
    "roles": [
@@ -262,7 +262,7 @@
    ]
   },
   {
-   "id": "cmy3crz8v002cpsp7g0zyeev1",
+   "id": "cmy3q64pv002cpsp734g3z4jt",
    "email": "printing@nflbd.com",
    "name": "Printing User",
    "roles": [
@@ -270,7 +270,7 @@
    ]
   },
   {
-   "id": "cmy3crz91002dpsp7scizlb1e",
+   "id": "cmy3q64q2002dpsp7tazrnmnc",
    "email": "embroidery@nflbd.com",
    "name": "Embroidery User",
    "roles": [
@@ -278,7 +278,7 @@
    ]
   },
   {
-   "id": "cmy3crz98002epsp7hnhqwjdm",
+   "id": "cmy3q64q8002epsp7r9al946a",
    "email": "sewing@nflbd.com",
    "name": "Sewing User",
    "roles": [
@@ -286,7 +286,7 @@
    ]
   },
   {
-   "id": "cmy3crz9f002fpsp74t7folh8",
+   "id": "cmy3q64qe002fpsp7pd07rlh7",
    "email": "finishing@nflbd.com",
    "name": "Finishing User",
    "roles": [
@@ -294,7 +294,7 @@
    ]
   },
   {
-   "id": "cmy3crz9l002gpsp79hidf8tq",
+   "id": "cmy3q64ql002gpsp77axt78id",
    "email": "trims@nflbd.com",
    "name": "Trims Store User",
    "roles": [
@@ -302,7 +302,7 @@
    ]
   },
   {
-   "id": "cmy3crz9s002hpsp7ial7f1s0",
+   "id": "cmy3q64qr002hpsp7zq84dy65",
    "email": "shipment@nflbd.com",
    "name": "Shipment User",
    "roles": [
@@ -310,7 +310,7 @@
    ]
   },
   {
-   "id": "cmy3crz9z002ipsp7sgoc0669",
+   "id": "cmy3q64qw002ipsp7qm1unyrs",
    "email": "maintenance@nflbd.com",
    "name": "Maintenance User",
    "roles": [
@@ -318,7 +318,7 @@
    ]
   },
   {
-   "id": "cmy3crza7002jpsp7kkrv32to",
+   "id": "cmy3q64r2002jpsp7ljg2vuea",
    "email": "hr@nflbd.com",
    "name": "HR User",
    "roles": [

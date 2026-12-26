@@ -21,3 +21,8 @@ test('points of the meeting', () => {
   const day = (v: string) => /^\d{4}-\d\d-\d\d$/.test(v); assert.match(cleanPoints([{ text: 'Marker', owner: 'Nobody' }], day).error!, /Who does it/); assert.match(cleanPoints([{ text: 'x', owner: 'IE', due: '5' }], day).error!, /date/);
   assert.deepEqual(cleanPoints([{ text: ' ' }, { text: 'New marker', owner: 'CAD', due: '2026-12-30' }], day).points, [{ text: 'New marker', owner: 'CAD', due: '2026-12-30' }]);
 });
+test('a further lot goes direct to bulk: only the report is corrected', () => {
+  const x = readSizeSet({}, 'Print', true); assert.deepEqual([x.route, Object.keys(x.checks)], ['BULK', ['Report correction']]); assert.match(sizeSetOpen(x)!, /Report correction/);
+  assert.equal(sizeSetOpen(saveSizeSet(x, { checks: { 'Report correction': ok } }, '2026-12-26').next), null, 'no size set report is asked for');
+  assert.equal(readSizeSet({ checks: { 'Test cutting': ok } }, null, true).route, 'FULL', 'a size set that has begun stays one'); assert.equal(readSizeSet({ route: 'FULL' }, null, true).route, 'FULL');
+});
