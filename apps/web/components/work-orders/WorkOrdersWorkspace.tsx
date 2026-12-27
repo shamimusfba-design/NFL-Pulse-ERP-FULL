@@ -90,6 +90,8 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
   const store = async () => { const r = await post(saved ? `/work-orders/${saved.id}` : '/work-orders', body(), saved ? 'PUT' : 'POST'); return r as { id: string; no: string }; };
   const run = async (work: () => Promise<void>) => { if (busy) return; setBusy(true); setError(''); try { await work(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   const issue = () => run(async () => { const r = await store(); try { await post(`/work-orders/${r.id}/issue`); } catch (e: any) { if (saved) throw e; onDone(r.id, `${r.no} saved as draft: ${e.message}`); return; } onDone(r.id, `${r.no} issued`); });
+  // A new sheet is saved as a draft first: the print page reads it from the server. The tab is opened at the click, or the browser blocks it.
+  const print = () => run(async () => { const tab = window.open('', '_blank'); try { const r = await store(); if (tab) tab.location.href = `/print/work-order/${r.id}`; onDone(r.id, `${r.no} saved`); } catch (e) { tab?.close(); throw e; } });
   const act = (path: string, text: string, more = {}) => run(async () => { await post(`/work-orders/${saved!.id}/${path}`, more); onDone(saved!.id, `${saved!.no} ${text}`); });
   const blank = (): Edit => ({ ...toEdit({ styleId: jobs[jobs.length - 1].styleId, job: jobs[jobs.length - 1].job, item: '', colour: '', size: '', unit: kind === 'TRIMS' ? 'pcs' : '', count: '', width: '', part: '', qty: 0, extra: 0, finish: 0, rolls: 0, price: 0, remarks: '' }) });
   const printing = kind === 'PRINTING' || kind === 'EMBROIDERY', all = lines.length > 0 && picked.length === lines.length;
@@ -98,6 +100,7 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
       onSave={reason !== null ? async () => { await post(`/work-orders/${saved!.id}/cancel`, { reason }); onDone(saved!.id, `${saved!.no} cancelled`); } : can ? async () => { const r = await store(); onDone(r.id, `${r.no} saved`); } : undefined}
       extra={reason !== null ? <Button type="button" onClick={() => setReason(null)}>Back</Button> : <>
         {saved && <a className="nos-btn nos-btn-primary" target="_blank" rel="noreferrer" href={`/print/work-order/${saved.id}`}>Print</a>}
+        {!saved && can && <Button type="button" disabled={busy || !picked.length} onClick={print}>Save and print</Button>}
         {can && <Button type="button" disabled={busy || !picked.length} onClick={issue}>Save and issue</Button>}
         {saved?.can && saved.status === 'ISSUED' && <Button type="button" disabled={busy} onClick={() => act('revise', 'opened for a change')}>Revise</Button>}
         {saved?.can && saved.status !== 'CANCELLED' && <Button type="button" variant="quiet" onClick={() => setReason('')}>Cancel work order</Button>}
@@ -122,7 +125,7 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
           <thead><tr><th>{can && <input type="checkbox" aria-label="All lines" checked={all} onChange={() => setLines(lines.map((l) => ({ ...l, pick: !all })))} />}</th>{jobs.length > 1 && <th>Job</th>}{k.columns.map(([c, n]) => <th key={c}>{n}</th>)}<th>Price {SIGN[f.currency]}</th><th>Amount</th><th>Remarks</th></tr></thead>
           <tbody>{lines.map((l, i) => <tr key={i} className={l.pick ? undefined : 'is-off'}>
             <td>{can ? <input type="checkbox" aria-label={`Line ${i + 1}`} checked={l.pick} onChange={() => change(i, { pick: !l.pick })} /> : i + 1}</td>
-            {jobs.length > 1 && <td>{can ? <Pick aria-label="Job" value={l.styleId} onText={(styleId) => change(i, { styleId, job: jobs.find((j) => j.styleId === styleId)!.job })} options={jobs.map((j): [string, string] => [j.styleId, displayJobNo(j.job, j.buyer)])} /> : displayJobNo(l.job, jobs.find((j) => j.styleId === l.styleId)?.buyer)}</td>}
+            {jobs.length > 1 && <td className="is-job">{can ? <Pick aria-label="Job" value={l.styleId} onText={(styleId) => change(i, { styleId, job: jobs.find((j) => j.styleId === styleId)!.job })} options={jobs.map((j): [string, string] => [j.styleId, displayJobNo(j.job, j.buyer)])} /> : displayJobNo(l.job, jobs.find((j) => j.styleId === l.styleId)?.buyer)}</td>}
             {k.columns.map(([c, n]) => c === 'order' ? <td key={c}><b>{fmtNum(orderQty(kind, toLine(l)))}</b></td>
               : c === 'unit' ? <td key={c}>{can ? <Pick aria-label={n} value={l.unit} onText={(unit) => change(i, { unit })} options={[...new Set(['pcs', 'cone', 'm', 'yds', 'kg', 'set', ...(l.unit ? [l.unit] : [])])]} /> : unitOf(kind, l)}</td>
               : c === 'qty' || c === 'extra' || c === 'rolls' || c === 'finish' ? <td key={c}>{can ? <Num aria-label={n} value={l[c]} onText={(v) => change(i, { [c]: v, ...(v && !l.pick && c === 'qty' ? { pick: true } : {}) })} /> : fmtNum(N(l[c]))}</td>

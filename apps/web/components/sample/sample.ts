@@ -29,6 +29,8 @@ export const YARN: StatusMap = { NOT_STARTED: ['Not started', null], SENT_TO_PUR
 export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'SMS', Fit: 'Fit', PP: 'PP' };
 /** The samples a style starts with: Bestseller styles are sampled before the order, every other buyer gets the fit sample after it. Same rule: apps/api/src/merch/sample-tracking.rules.ts. */
 export const defaultRounds = (buyer: string | undefined) => (['ONLY', 'ONL', 'ONLYSONS', 'ONS', 'NAMEIT', 'NMT'].includes(String(buyer || '').toUpperCase().replace(/^(BS|GBX|UTG)\s*-\s*/, '').replace(/[^A-Z0-9]/g, '')) ? ['Proto', 'SMS'] : ['Fit']);
+/** Papers the buyer has approved: page Merchandising > Approved Docs, and Job 360. */
+export const APPROVED_KIND: [string, string][] = [['MMC', 'MMC'], ['ARTWORK', 'Artwork'], ['PP_COMMENTS', 'PP comments'], ['APPROVED_OTHER', 'Other document']];
 export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);

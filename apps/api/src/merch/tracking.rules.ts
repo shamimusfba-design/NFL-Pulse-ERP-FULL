@@ -38,7 +38,7 @@ const ROLE_OWNER: Record<string, string> = {
 export const ownerOf = (roles: string[]) => roles.map((r) => ROLE_OWNER[r]).find(Boolean) || null;
 
 /** What a section's record says about one task. `known` is false where no record exists, so later work may speak for it. */
-type Fact = { done?: boolean; begun?: boolean; na?: boolean; known?: boolean; date?: string | null; late?: number; pct?: number | null };
+type Fact = { done?: boolean; begun?: boolean; na?: boolean; known?: boolean; date?: string | null; late?: number; pct?: number | null; /** last day of the T&A */ plan?: string | null; /** the day it was really finished, when a section entered it */ real?: string | null };
 export type SampleFacts = { tech: boolean; rounds: string[]; proto: SampleState | null; sms: SampleState | null; cost: boolean; decision: string | null; protoDue?: string | null; smsDue?: string | null };
 export type TrackFacts = {
   /** the style as it was sampled, when it was sampled here */ sample: SampleFacts | null;
@@ -51,8 +51,8 @@ export type TrackFacts = {
   /** day of each task ticked by hand */ ticks: Record<string, string>;
   /** the T&A against what the sections entered */ ta: TaRow[]; /** steps the T&A has switched off */ off: string[];
 };
-/** state, day (the T&A day, or the real day once done), days late, finished part in % */
-export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null];
+/** state, day (the T&A day, or the real day once done), days late, finished part in %, last day of the T&A where the job has one, real last day once done */
+export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null, plan?: string | null, real?: string | null];
 
 const TA_KEY: Record<string, string> = { sizeSet: 'testCutting' };
 const STEP_OF: Record<string, Step> = { cad: 'CAD', ie: 'IE', file: 'FILE_HANDOVER', prePro: 'PRE_PRODUCTION', sizeSet: 'SIZE_SET', thread: 'THREAD', pp: 'PP_MEETING' };
@@ -89,7 +89,7 @@ function facts(f: TrackFacts): Record<string, Fact> {
     if (f.off.includes(k) || (!r && ['yarnDyeing', 'aop', 'garmentWash'].includes(k)) || (!r && k === 'printing' && !/print/.test(pe)) || (!r && k === 'embroidery' && !/emb/.test(pe))) { out[x.key] = { na: true }; continue; }
     if (!r) continue;
     const own = out[x.key] || {};
-    out[x.key] = { ...own, done: own.done || r.done, begun: own.begun || !!r.actualStart || (r.pct ?? 0) > 0, known: own.known || r.done, date: r.done ? r.actualEnd || r.end : r.end, late: r.late, pct: r.pct };
+    out[x.key] = { ...own, done: own.done || r.done, begun: own.begun || !!r.actualStart || (r.pct ?? 0) > 0, known: own.known || r.done, date: r.done ? r.actualEnd || r.end : r.end, late: r.late, pct: r.pct, plan: r.end, real: r.done ? r.actualEnd : null };
   }
   // A job entered here keeps a record of every paper: there nothing is guessed from later work.
   if ((w && !f.reported) || !f.order) for (const x of TRACK_TASKS) if (PAPER.has(x.owner) || TICKED.includes(x.key as any)) (out[x.key] ||= {}).known = true;
@@ -102,16 +102,35 @@ export function trackOf(f: TrackFacts, today: string): Cell[] {
   // Work that has begun says that the papers before it were made, where no record says otherwise.
   for (let i = TRACK_TASKS.length - 1; i >= 0; i--) { const x = TRACK_TASKS[i], me = get(x.key); if (me.done || me.begun) for (const n of x.needs) { const b = get(n); if (!b.known && !b.na) b.done = true; } }
   return TRACK_TASKS.map((x) => {
-    const me = get(x.key), date = me.date || null;
+    const me = get(x.key), date = me.date || null, plan = me.plan || null;
     if (me.na) return ['na', null, 0, null];
-    if (me.done) return ['done', date, 0, null];
-    if (date && date < today) return ['late', date, me.late || Math.round((Date.parse(today) - Date.parse(date)) / 864e5), me.pct ?? null];
+    // The real day only where a section entered one, and never a day after today (the import wrote planned days of the files there).
+    const real = me.real && me.real <= today ? me.real : null, cell = (c: Cell): Cell => (real ? [c[0], c[1], c[2], c[3], plan, real] : plan ? [c[0], c[1], c[2], c[3], plan] : c);
+    // Finished: the day is the real one only where a section entered it; the T&A page shows no "actual" otherwise.
+    if (me.done) return cell(['done', date, 0, null]);
+    if (date && date < today) return cell(['late', date, me.late || Math.round((Date.parse(today) - Date.parse(date)) / 864e5), me.pct ?? null]);
     const open = x.needs.every((n) => get(n).done || get(n).na);
     // Open: the work has begun, or everything before it is finished. A paper of a job from the reports, with no record at all, is not called open.
-    return [me.begun || (open && (me.known || !(PAPER.has(x.owner) || TICKED.includes(x.key as any)))) ? 'run' : 'plan', date, 0, me.pct ?? null];
+    return cell([me.begun || (open && (me.known || !(PAPER.has(x.owner) || TICKED.includes(x.key as any)))) ? 'run' : 'plan', date, 0, me.pct ?? null]);
   });
 }
 
+/** The step each kind of supplier work order is made for. */
+export const WO_STEP: Record<string, string> = { TRIMS: 'trims', PRINTING: 'printing', EMBROIDERY: 'embroidery' };
+/** A work order is asked for this many days before the T&A day of its step. */
+export const WO_AHEAD_DAYS = 14;
+/**
+ * Work order sheets a merchandiser still has to make: the job needs the step, the step has not begun, its T&A day is over or within WO_AHEAD_DAYS,
+ * and no sheet of that kind (draft or issued) names the job. Trims that the checklist shows as ordered need none.
+ * ASSUMPTIONS (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house; 14 days ahead.
+ */
+export function woDue(cells: Cell[], have: Set<string>, today: string, /** steps the sections have begun (a late cell does not say it) */ begun: Set<string> = new Set()): string[] {
+  const soon = new Date(Date.parse(today) + WO_AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
+  return Object.entries(WO_STEP).filter(([kind, key]) => {
+    const [state, date] = cells[AT.get(key)!];
+    return !have.has(kind) && !begun.has(key) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done');
+  }).map(([kind]) => kind);
+}
 /** The task a job is stuck on: the first one that is late and whose own needs are finished; -1 when nothing is late. */
 export function holdOf(cells: Cell[]): number {
   const late = cells.map((c, i) => (c[0] === 'late' ? i : -1)).filter((i) => i >= 0);
