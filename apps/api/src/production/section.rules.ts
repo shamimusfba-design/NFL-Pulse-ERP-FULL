@@ -1,5 +1,5 @@
 /** Quality checks of every section from knitting to the final inspection (no database), so they can be unit-tested. */
-export type Stage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | 'EMB' | 'BUYER_IN_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL';
+export type Stage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | 'EMB' | 'BUYER_IN_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL' | 'PRINT_IN_LINE' | 'PRINT_AUDIT' | 'EMB_IN_LINE' | 'EMB_AUDIT' | 'SEW_EARLY' | 'FIN_EARLY' | 'PACKING';
 /** Everything the quality centre counts: the section checks, and what other screens already keep. */
 export type Kind = Stage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
 
@@ -12,6 +12,7 @@ const FEEDBACK = ['Fabric fault', 'Fabric shading', 'Notch missing', 'Poor patte
 const FABRIC = ['Hole', 'Lycra out', 'Needle line', 'Oil spot', 'Slub', 'Thick & thin', 'Patta', 'Crease mark', 'Shading', 'Width variation', 'GSM variation', 'Shrinkage', 'Dyeing colour spot', 'Dirty stain', 'Contamination & fly yarn', 'Others'];
 const PRINTING = ['Placement out', 'Colour shade', 'Print missing', 'Smudge / spread', 'Poor curing / crack', 'Pinhole', 'Registration out', 'Size mistake', 'Dirty spot', 'Fabric damage', 'Part shading', 'Others'];
 const EMBROIDERY = ['Placement out', 'Thread break', 'Loose thread', 'Colour mistake', 'Gap / density', 'Puckering', 'Backing problem', 'Sequin missing', 'Needle hole', 'Dirty spot', 'Fabric damage', 'Others'];
+const PACKING = ['Wrong assortment', 'Short or excess pcs', 'Label / barcode mistake', 'Hang tag / price tag mistake', 'Folding problem', 'Polybag problem', 'Carton problem', 'Dirty spot', 'Others'];
 
 type StageRule = { name: string; roles: string[]; unit: 'pcs' | 'kg'; defects: string[]; /** needs a sewing line */ line?: boolean; /** passes or fails by AQL */ limit?: boolean };
 export const STAGES: Record<Stage, StageRule> = {
@@ -20,8 +21,15 @@ export const STAGES: Record<Stage, StageRule> = {
   CUT_FEEDBACK: { name: 'Cutting faults found in sewing', roles: ['CUTTING_QC', 'SEWING_QC'], unit: 'pcs', defects: FEEDBACK, line: true },
   PRINT: { name: 'Print end line', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING },
   EMB: { name: 'Embroidery end line', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY },
+  PRINT_IN_LINE: { name: 'Print in line', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING },
+  PRINT_AUDIT: { name: 'Print audit', roles: ['PRINT_QC'], unit: 'pcs', defects: PRINTING, limit: true },
+  EMB_IN_LINE: { name: 'Embroidery in line', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY },
+  EMB_AUDIT: { name: 'Embroidery audit', roles: ['PRINT_QC'], unit: 'pcs', defects: EMBROIDERY, limit: true },
   BUYER_IN_LINE: { name: 'In line by buyer', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true },
   LINE_AUDIT: { name: 'Line audit (OQL)', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true, limit: true },
+  SEW_EARLY: { name: 'Sewing early audit', roles: ['SEWING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, line: true, limit: true },
+  FIN_EARLY: { name: 'Finishing early audit', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, limit: true },
+  PACKING: { name: 'Packing check', roles: ['FINISHING_QC'], unit: 'pcs', defects: PACKING },
   FINISHING: { name: 'Finishing check', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS },
   PRE_FINAL: { name: 'Pre-final inspection', roles: ['FINISHING_QC'], unit: 'pcs', defects: GARMENT_DEFECTS, limit: true },
 };
@@ -83,4 +91,17 @@ export function sumChecks(rows: One[]): Sum[] {
     if (r.hour) { const h = s.hours[r.hour] || [0, 0]; s.hours[r.hour] = [h[0] + r.checked, h[1] + r.total]; }
   }
   return [...m.values()];
+}
+
+/** What the lines write in NFL Live beside the counts: the operators whose work had defects, and the pieces sent to repair and spot wash and back. */
+export function lineFindings(entries: unknown[]) {
+  const by = new Map<string, { name: string; process: string; defects: number; types: Set<string> }>(), repair = { sent: 0, back: 0, spotSent: 0, spotBack: 0 }, q = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+  for (const e of entries as any[]) {
+    const c = e?.inline || e; repair.sent += q(e?.defectSent); repair.back += q(e?.defectReceived); repair.spotSent += q(e?.spotSent); repair.spotBack += q(e?.spotReceived);
+    for (const o of Array.isArray(c?.defectiveOperators) ? c.defectiveOperators : []) {
+      const name = String(o?.name || '').trim(), process = String(o?.process || '').trim(), k = `${name}|${process}`.toUpperCase(); if (!name || !q(o.defects)) continue;
+      const r = by.get(k) || { name, process, defects: 0, types: new Set<string>() }; by.set(k, r); r.defects += q(o.defects); if (o.defectType) r.types.add(String(o.defectType));
+    }
+  }
+  return { operators: [...by.values()].map((r) => ({ ...r, types: [...r.types].join(', ') })).sort((a, b) => b.defects - a.defects || a.name.localeCompare(b.name)).slice(0, 10), repair };
 }

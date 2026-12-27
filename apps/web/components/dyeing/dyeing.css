@@ -27,3 +27,7 @@
 .fb-lines.dy-split>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .dy-sheet input:disabled{border-style:dashed;border-color:var(--nos-line);background:var(--nos-inset);opacity:.6}
 @media(min-width:761px) and (max-width:1600px){.dy-sheet :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}.dy-sheet td input[type=number]{width:56px}.dy-sheet .dy-part{white-space:normal;max-width:96px;margin-left:auto}}
+/* testing lab: one line a test, with its result and requirement when it applies */
+.dy-tests h3{margin:10px 0 4px;font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
+.dy-tests>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--nos-line);font-size:var(--fs-sm)}
+.dy-tests>div>.fl-input{min-width:0}

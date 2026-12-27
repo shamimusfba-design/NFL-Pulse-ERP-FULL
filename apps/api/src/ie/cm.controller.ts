@@ -19,7 +19,8 @@ class ChoiceDto {
   @IsOptional() @IsIn(['CHILD', 'ADULT']) wear?: 'CHILD' | 'ADULT';
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ExtraDto) extras?: ExtraDto[];
 }
-const CHART = 'CM_CHART', CHOICES = 'CM_CHOICES', MONEY = ['IE', ...MERCH_ROLES, 'MANAGEMENT'], DAY = 864e5, num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+class RateDto { /** what one person costs the factory in one working minute, everything included */ @Type(() => Number) @IsNumber() @Min(0.01) @Max(1000) taka!: number; @Type(() => Number) @IsNumber() @Min(1) @Max(1000) dollar!: number; }
+const RATE = 'COST_PER_MINUTE', CHART = 'CM_CHART', CHOICES = 'CM_CHOICES', MONEY = ['IE', ...MERCH_ROLES, 'MANAGEMENT'], DAY = 864e5, num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 
 /** SMV of the bulletin against the minutes that the lines really use and the SMV that the cost sheet pays for, with the CM chart. Prices are only for IE, merchandising and management. */
 @Controller('ie-cm')
@@ -27,6 +28,27 @@ const CHART = 'CM_CHART', CHOICES = 'CM_CHOICES', MONEY = ['IE', ...MERCH_ROLES,
 export class IeCmController {
   constructor(private prisma: PrismaService) {}
   private async chart(): Promise<(CmChart & { file?: string; savedAt?: string }) | null> { const r = await this.prisma.costRateSet.findUnique({ where: { id: CHART } }); return r ? { ...(r.data as any), savedAt: r.updatedAt.toISOString() } : null; }
+
+  /** Cost of one working minute of one person, in Tk, and the Tk of a dollar. Nothing is assumed when it was never entered. */
+  private async minute() { const r = await this.prisma.costRateSet.findUnique({ where: { id: RATE } }), d = r?.data as { taka: number; dollar: number } | undefined; return d && r ? { taka: d.taka, dollar: d.dollar, usd: d.taka / d.dollar, on: r.updatedAt.toISOString().slice(0, 10) } : null; }
+  @Get('minute')
+  async rate(@Req() req: any) { const a = actorOf(req); requireRole(a, MONEY, 'Cost per minute'); return { rate: await this.minute(), can: canAct(a.roles, ['IE', 'MANAGEMENT']) }; }
+  @Post('minute')
+  async setRate(@Req() req: any, @Body() dto: RateDto) {
+    const a = actorOf(req); requireRole(a, ['IE', 'MANAGEMENT'], 'Cost per minute'); const data = toJson({ taka: dto.taka, dollar: dto.dollar });
+    await this.prisma.$transaction(async (tx) => { await tx.costRateSet.upsert({ where: { id: RATE }, update: { data, updatedById: a.id }, create: { id: RATE, data, updatedById: a.id } }); await audit(tx, a, 'COST_PER_MINUTE_SAVED', 'COST_RATES', RATE, null, {}); });
+    return this.minute();
+  }
+
+  /** The CM that a job was taken with: of its cost sheet, else by the CM chart; and the cost of a minute. Null for a login that may not see prices. */
+  @Get('of/:styleId')
+  async of(@Req() req: any, @Param('styleId') styleId: string) {
+    if (!canAct(actorOf(req).roles, MONEY)) return { money: false };
+    const s = await this.prisma.style.findUnique({ where: { id: styleId }, select: { styleNo: true, itemDescription: true, quantity: true, sourceMetadata: true, order: { select: { buyer: { select: { name: true } } } } } }); if (!s) throw new NotFoundException('Job not found');
+    const [sheet, chart, chosen, rate] = await Promise.all([this.prisma.costSheet.findUnique({ where: { entityType_entityId: { entityType: 'STYLE', entityId: styleId } }, select: { data: true } }), this.chart(), this.prisma.costRateSet.findUnique({ where: { id: CHOICES } }), this.minute()]);
+    const ie = (s.sourceMetadata as any)?.ieBulletin || {}, own = num((sheet?.data as any)?.cm), smv = num(ie.smv), by = !own && smv && chart ? cmOf(chart, { smv, qty: s.quantity, buyer: s.order.buyer.name, garment: String(ie.garment || s.itemDescription || '') }, ((chosen?.data || {}) as Record<string, CmChoice>)[styleId]) : null;
+    return { money: true, cm: own || by?.cm || null, from: own ? 'COST_SHEET' : by ? 'CHART' : null, rate, can: canAct(actorOf(req).roles, ['IE', 'MANAGEMENT']) };
+  }
 
   /** first and last day, up to today */
   private span(days: number): [string, string] { const to = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10); return [new Date(Date.parse(to) - (Math.min(400, Math.max(1, Math.round(days))) - 1) * DAY).toISOString().slice(0, 10), to]; }

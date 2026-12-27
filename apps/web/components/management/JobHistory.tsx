@@ -3,7 +3,9 @@ import React, { useState } from 'react';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/ie';
 import type { TaRow } from '../../lib/tna-view';
-import { kg, Status, StatusMap } from '../fabric/kit';
+import type { SewDay } from '../../lib/job-sewing';
+import type { Value } from '../../lib/lab-tests';
+import { kg } from '../fabric/kit';
 import { AMBER, BLUE, Chart, GREEN } from '../reports/charts';
 import { Badge, Button, Card, EmptyState } from '../ui';
 import '../quality/quality.css';
@@ -11,11 +13,15 @@ import '../quality/quality.css';
 type Row = Record<string, any>;
 type Ta = TaRow;
 type Day = { date: string; reject: number } & Record<string, any>;
-export type StylePast = { id: string; styleNo: string; ta: Ta[]; ship: { date: string | null; reason: string; note: string; cancelled: boolean; changes: { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string }[] } | null; days: Day[]; challans: Row[]; cad: Row[] };
-type Colour = { color: string; labdip: Row | null; test: { result: string | null; date: string | null; note: string | null; items: Record<string, string> } | null; inspection: Row | null; released: boolean; rft: { right: number; all: number } | null };
-export type History = { today: string; styles: StylePast[]; fabric: { days: Day[]; colours: Colour[] }; sewing: { days: Row[]; stops: Row[]; changes: Row[] }; trims: Row[]; samples: Row[] };
+export type StylePast = {
+  id: string; styleNo: string; ta: Ta[]; ship: { date: string | null; reason: string; note: string; cancelled: boolean; changes: { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string }[] } | null; days: Day[]; challans: Row[]; cad: Row[];
+  /** the store's figures stand with the first style of a job */ use: { colour: string; received: number; issued: number; returned: number; used: number; pcs: number; cut: number }[]; toCut: number; fileKgDz: number | null; bookedKg: number | null;
+  bulletin: { smv: number; efficiency: number | null; machineQty: number | null; manpower: number | null; operator: number | null; helper: number | null; finishing: number | null; machines: { machineType: string; qty: number }[] } | null;
+};
+export type Colour = { color: string; colour: string; batch: string; labdip: Row | null; test: { result: string | null; date: string | null; note: string | null; items: Record<string, string>; values: Record<string, Value> } | null; inspection: Row | null; released: boolean; rft: { right: number; all: number } | null };
+type Batch = { batch: string; colour: string; fabric: string; factory: string; machine: string; date: string | null; kg: number; dyed: boolean; checks: number; reprocess: number; reasons: string };
+export type History = { today: string; styles: StylePast[]; fabric: { days: Day[]; colours: Colour[]; knitting: Row[]; greige: Row[]; batches: Batch[]; cutLots: number }; sewing: { days: (SewDay & Row)[]; stops: Row[]; changes: Row[] }; trims: Row[] };
 
-const RESULT: StatusMap = { Pass: ['Pass', 'green'], PASS: ['Pass', 'green'], Fail: ['Fail', 'red'], FAIL: ['Fail', 'red'], Hold: ['Hold', 'amber'], Retest: ['Retest', 'amber'], Approved: ['Approved', 'green'], Submitted: ['Submitted', 'amber'], Rejected: ['Rejected', 'red'] };
 const STEPS: [string, string][] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print received'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb received'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 const FABRIC: [string, string][] = [['KNIT', 'Knitted'], ['GREIGE', 'Greige received'], ['DYE', 'Dyed'], ['DELIVER', 'Dyeing delivered'], ['TO_CUT', 'To cutting']];
 const MOVE: Record<string, string> = Object.fromEntries(STEPS), SHOWN = 14, add = (l: Row[], k: string) => l.reduce((a, r) => a + (Number(r[k]) || 0), 0), short = (d: string) => fmtDay(d);
@@ -71,17 +77,6 @@ export function SewingDays({ data }: { data: History['sewing'] }) {
   </>;
 }
 
-/** Lab dip, every lab test and the fabric inspection, colour by colour. */
-export function LabResults({ rows }: { rows: Colour[] }) {
-  const tests = [...new Set(rows.flatMap((r) => Object.entries(r.test?.items || {}).filter(([, v]) => v !== 'N/A').map(([k]) => k)))];
-  if (!rows.length) return null;
-  const when = (d: string | null | undefined) => (d ? <small style={{ marginLeft: 6, color: 'var(--nos-ink-3)' }}>{fmtDate(d)}</small> : null);
-  return <Card title="Testing reports by colour"><Table head={['Colour', 'Lab dip', 'Round', 'Lab test', ...tests, 'Findings', 'Inspection', 'Rolls', 'Points', 'RFT']}>{rows.map((r) => <tr key={r.color}>
-    <td className="l"><b>{r.color || 'All colours'}</b></td><td><Status map={RESULT} value={r.labdip?.status} />{when(r.labdip?.date)}</td><td>{r.labdip?.round}</td><td><Status map={RESULT} value={r.test?.result} />{when(r.test?.date)}</td>
-    {tests.map((t) => { const v = r.test?.items[t]; return <td key={t} style={{ color: v === 'Fail' ? 'var(--nos-balance)' : v === 'Pass' ? 'var(--nos-done)' : undefined }}>{v === 'N/A' ? '' : v}</td>; })}
-    <td>{[r.test?.note, r.inspection?.note, r.released ? 'Released with a condition' : ''].filter(Boolean).join('; ')}</td><td><Status map={RESULT} value={r.inspection?.result} />{when(r.inspection?.date)}</td><td>{r.inspection?.rolls}</td><td>{r.inspection?.points}</td><td>{r.rft ? `${r.rft.right} of ${r.rft.all}` : ''}</td>
-  </tr>)}</Table></Card>;
-}
 export function FabricDays({ rows }: { rows: Day[] }) {
   const steps = FABRIC.filter(([k]) => rows.some((d) => d[k])), [shown, more] = useMore([...rows].reverse());
   if (!rows.length) return null;
@@ -94,13 +89,4 @@ export function OrderPapers({ style: s, past }: { style: Row; past?: StylePast }
     <div className="mg-list">{(past?.ship?.changes || []).map((c, i) => <div key={i}><span>Ship date changed {fmtDate(c.on)}{c.by ? ` · ${c.by}` : ''} · {c.reason}</span><b>{c.cancelled ? 'Cancelled' : c.date ? fmtDate(c.date) : 'CCD kept'}</b></div>)}</div>
     <div className="mg-list">{s.labDips.map((l: Row) => <div key={l.color}><span>Lab dip · {l.color}</span><b>{String(l.status).toLowerCase().replace(/_/g, ' ')}</b></div>)}{s.subcontracts.map((w: Row, i: number) => <div key={i}><span>Sub-contract · {w.workOrderNo}</span><b>{w.subcontractor || w.vendor || ''}</b></div>)}{(past?.cad || []).map((c) => <div key={c.id}><span>CAD version {c.version} · {fmtDate(c.date)}{c.reason ? ` · ${c.reason}` : ''}</span><b>{fmtNum(c.kgDz, 3)} kg/dz · {kg(c.finishKg)} kg</b></div>)}</div>
   </div>;
-}
-
-export function TrimsAndSamples({ past }: { past: History }) {
-  const { trims, samples } = past;
-  if (!trims.length && !samples.length) return <EmptyState title="No trims or samples are entered for this job yet" />;
-  return <>
-    {trims.length > 0 && <Card title="Trims and accessories"><Table left={2} head={['Item', 'Colour and size', 'Required', 'Received', 'Balance', 'Delivered', 'Unit', 'Quality']}>{trims.map((t) => { const left = Math.max(0, t.need - t.received); return <tr key={t.id}><td className="l">{t.name}</td><td className="l">{[t.colour, t.size].filter(Boolean).join(' · ')}</td><td>{kg(t.need)}</td><td>{kg(t.received)}</td><td style={{ color: left >= 1 ? 'var(--nos-balance)' : undefined }}>{left >= 1 ? kg(left) : ''}</td><td>{kg(t.delivered)}</td><td>{t.unit}</td><td>{t.quality === 'FAIL' ? <Badge tone="balance">Fail</Badge> : t.received ? <Badge tone="done">Pass</Badge> : ''}{t.note && ` ${t.note}`}</td></tr>; })}</Table></Card>}
-    {samples.length > 0 && <Card title="Samples"><Table left={2} head={['Sample', 'Colour', 'Pcs', 'Received', 'Due', 'Sewn', 'Delivered', 'Reason of delay']}>{samples.map((r) => <tr key={r.id}><td className="l">{r.types.join(', ')}</td><td className="l">{r.color}</td><td>{r.qty}</td><td>{r.receivedOn && fmtDate(r.receivedOn)}</td><td>{r.dueOn && fmtDate(r.dueOn)}</td><td>{r.sewnQty ? `${r.sewnQty}${r.sewnOn ? ` · ${fmtDate(r.sewnOn)}` : ''}` : ''}</td><td>{r.deliveredQty ? `${r.deliveredQty}${r.deliveredOn ? ` · ${fmtDate(r.deliveredOn)}` : ''}` : ''}</td><td>{r.reason}</td></tr>)}</Table></Card>}
-  </>;
 }

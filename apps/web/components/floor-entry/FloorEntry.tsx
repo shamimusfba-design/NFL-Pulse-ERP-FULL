@@ -19,8 +19,8 @@ import { CheckEntry, Kept, KnitEntry, NeedleEntry } from './EntryPanels';
 import './floor-entry.css';
 
 type Mine = { id: string; table: 'line' | 'section' | 'knit' | 'needle'; kind: FormId | 'NEEDLE'; jobNo: string; buyer: string; color: string | null; place: string | null; hour: number | null; checked: number; defective: number; total: number; result: string | null };
-const ICON: Record<EntryId, LucideIcon> = { KNIT: Spool, FABRIC: SearchCheck, CUT_PANEL: Scissors, PRINT: Paintbrush, EMB: Cable, IN_LINE: CircleDot, END_LINE: ClipboardCheck, BUYER_IN_LINE: UserCheck, LINE_AUDIT: Gauge, CUT_FEEDBACK: Scissors, NEEDLE: Wrench, FINISHING: Shirt, PRE_FINAL: PackageCheck, FINAL: Stamp, STOP: TimerOff, CHANGE: Repeat, OUTPUT: Clock };
-const KG = ['KNIT', 'FABRIC'], AUDITS = ['LINE_AUDIT', 'PRE_FINAL', 'FINAL'], TONE: Record<string, 'done' | 'balance' | 'mid'> = { PASS: 'done', FAIL: 'balance', REJECT: 'balance', HOLD: 'mid' };
+const ICON: Record<EntryId, LucideIcon> = { KNIT: Spool, FABRIC: SearchCheck, CUT_PANEL: Scissors, PRINT: Paintbrush, EMB: Cable, PRINT_IN_LINE: Paintbrush, PRINT_AUDIT: Gauge, EMB_IN_LINE: Cable, EMB_AUDIT: Gauge, SEW_EARLY: Gauge, FIN_EARLY: Gauge, PACKING: PackageCheck, IN_LINE: CircleDot, END_LINE: ClipboardCheck, BUYER_IN_LINE: UserCheck, LINE_AUDIT: Gauge, CUT_FEEDBACK: Scissors, NEEDLE: Wrench, FINISHING: Shirt, PRE_FINAL: PackageCheck, FINAL: Stamp, STOP: TimerOff, CHANGE: Repeat, OUTPUT: Clock };
+const KG = ['KNIT', 'FABRIC'], AUDITS = ['LINE_AUDIT', 'PRE_FINAL', 'FINAL', 'PRINT_AUDIT', 'EMB_AUDIT', 'SEW_EARLY', 'FIN_EARLY'], TONE: Record<string, 'done' | 'balance' | 'mid'> = { PASS: 'done', FAIL: 'balance', REJECT: 'balance', HOLD: 'mid' };
 const share = (m: Mine) => (m.checked ? ((KG.includes(m.kind) || AUDITS.includes(m.kind) ? m.defective : m.total) / m.checked) * 100 : null);
 
 export default function FloorEntry() { return <Shell title="Floor Entry"><ToastProvider><Desk /></ToastProvider></Shell>; }

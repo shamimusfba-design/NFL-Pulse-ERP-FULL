@@ -16,7 +16,7 @@ import { jobHeads } from './job.heads';
 import { sewingPlaces } from './places';
 import { isDay } from './production.rules';
 import { QUALITY_DEFAULTS } from './quality.rules';
-import { GARMENT_DEFECTS, One, resultOf, sectionProblem, Stage, STAGE_IDS, STAGES, STITCHING, sumChecks } from './section.rules';
+import { GARMENT_DEFECTS, One, lineFindings, resultOf, sectionProblem, Stage, STAGE_IDS, STAGES, STITCHING, sumChecks } from './section.rules';
 
 class DefectDto { @IsString() @MaxLength(80) name!: string; @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) qty!: number; }
 class SectionDto {
@@ -113,7 +113,7 @@ export class QualityCenterController {
     const date = { gte: day(start), lte: day(end) };
     const [rows, needles, setting, places] = await Promise.all([this.collect({ date }).then((x) => this.withHeads(by === 'month' ? { ...x, rows: perMonth(x.rows, start) } : x)), this.prisma.needleLog.findMany({ where: { logDate: date, voidedAt: null }, orderBy: [{ logDate: 'asc' }, { lineName: 'asc' }] }), this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' } }), sewingPlaces(this.prisma)]);
     return {
-      today: factoryToday(), from: start, to: end, limits: { dhu: setting?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit }, stitching: STITCHING, sheets: { CUT_PANEL: STAGES.CUT_PANEL.defects, PRINT: STAGES.PRINT.defects, EMB: STAGES.EMB.defects }, rows,
+      today: factoryToday(), from: start, to: end, limits: { dhu: setting?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit, oql: setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit }, stitching: STITCHING, sheets: Object.fromEntries(STAGE_IDS.filter((k) => k !== 'FABRIC' && k !== 'CUT_FEEDBACK' && STAGES[k].defects !== GARMENT_DEFECTS).map((k) => [k, STAGES[k].defects])), rows,
       needles: needles.map((n) => { const l = places.byId.get(n.lineId); return { id: n.id, date: ymd(n.logDate), lineId: l?.key || n.lineId, line: l?.line || n.lineName, floor: l ? `${l.factory} · ${l.floor}` : '', machines: n.machines, changed: n.changed, broken: n.broken, missing: n.missing, machine: n.machine, size: n.needleSize, remarks: n.remarks, by: n.createdByName }; }),
     };
   }
@@ -123,10 +123,10 @@ export class QualityCenterController {
   async job(@Param('styleId') styleId: string) {
     const head = (await jobHeads(this.prisma, [styleId])).get(styleId);
     if (!head) throw new NotFoundException('Job not found');
-    const [rows, st, lines] = await Promise.all([this.collect({ styleId }).then((x) => this.withHeads(x)), readSlices(this.prisma, ['tests', 'fqc', 'cond']), this.prisma.dyeingLine.findMany({ select: { data: true, colour: true }, where: { jobNo: { contains: head.jobNo } } })]);
+    const [rows, st, lines, live] = await Promise.all([this.collect({ styleId }).then((x) => this.withHeads(x)), readSlices(this.prisma, ['tests', 'fqc', 'cond']), this.prisma.dyeingLine.findMany({ select: { data: true, colour: true }, where: { jobNo: { contains: head.jobNo } } }), this.prisma.liveEntry.findMany({ where: { styleId, kind: { in: ['IN_LINE', 'END_LINE', 'LINE_AUDIT'] } }, select: { data: true } })]);
     const keys = [...new Set(lines.map((l) => { const d = l.data as any; return `${d.j}|${d.c ?? d.it ?? ''}`; }))].filter((k) => k.split('|')[0].replace(/\D/g, '') === head.jobNo.replace(/\D/g, ''));
     const fabric = keys.flatMap((key) => batchesIn(key, st.tests, st.fqc, st.cond).map((b) => ({ k: lotKey(key, b), b }))).map(({ k, b }) => ({ color: [k.split('|')[1], b].filter(Boolean).join(' · '), test: st.tests[k]?.res || null, testDate: st.tests[k]?.d || null, testNote: st.tests[k]?.find || null, inspection: st.fqc[k]?.res || null, inspectionDate: st.fqc[k]?.d || null, released: !!st.cond[k] })).filter((x) => x.test || x.inspection || x.released);
-    return { ...head, styleId, rows, fabric };
+    return { ...head, styleId, rows, fabric, ...lineFindings(live.map((x) => x.data)) };
   }
 
   /** What this user entered on a day, newest first, with everything that can still be cancelled. */

@@ -5,12 +5,12 @@ import { label } from '../../lib/labels';
 import { ColourView, completionOf, resultOf, scaleOf, TA_STATE, TaRow, TaState, taState, wordOf } from '../../lib/tna-view';
 import { useFxScope } from '../fx';
 import { Card, EmptyState } from '../ui';
+import type { JobTab as Tab } from './JobView';
 import { Anchor, StepPopup, Waiting } from './StepPopup';
 import './order-completion.css';
 
-type Tab = 'ta' | 'production' | 'sewing' | 'fabric' | 'quality' | 'materials';
 /** The view of Job 360 that holds the entries of a section. */
-const VIEW: Record<string, Tab> = { yarn: 'fabric', yarnDyeing: 'fabric', knitting: 'fabric', dyeing: 'fabric', aop: 'fabric', trims: 'materials', cutting: 'production', printing: 'production', stone: 'production', embroidery: 'production', sewing: 'sewing', garmentWash: 'production', finishing: 'production', preFinal: 'quality', final: 'quality', exFactory: 'production' };
+const VIEW: Record<string, Tab> = { yarn: 'fabric', yarnDyeing: 'fabric', knitting: 'fabric', dyeing: 'fabric', aop: 'fabric', trims: 'quality', cutting: 'production', printing: 'production', stone: 'production', embroidery: 'production', sewing: 'performance', garmentWash: 'production', finishing: 'production', preFinal: 'quality', final: 'quality', exFactory: 'production' };
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const next = (d: string) => new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10), days = (a: string | null, b: string | null) => (a && b && a !== b ? `${fmtDay(a)} to ${fmtDay(b)}` : fmtDay(a || b || ''));
 

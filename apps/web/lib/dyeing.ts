@@ -10,7 +10,7 @@ import { batchNo, madeOf, NO_BATCH, partsNeeded, partTotal, PARTS } from './dye-
 
 type Row = Record<string, any>;
 export type Entry = { id?: string; t: string; d: string; q: number; f?: string; k?: string; b?: string; bid?: string; ch?: string; by?: string; nm?: string; at?: string; body?: number; lrib?: number; sj?: number; x?: { by: string; at: string; rs: string; inc?: boolean } };
-export type Job = { ship?: string; mr?: string; st?: string };
+export type Job = { id?: string; ship?: string; mr?: string; st?: string };
 /** A program line with what the board needs on top: shipment, merchandiser and what is out of the house. */
 export type Line = DyeRow & { ship: string | null; merch: string; held: number; /** most that may still come back from the factory */ subMax: number; since: string | null; out: { process: string; at: string; kg: number; since: string | null }[]; toDye: number; toOffer: number; /** released by the lab and the inspection */ toDeliver: number; /** dyed by part minus delivered, for the limit while typing */ inHand: Record<string, number>; /** the columns of the factory's report */ p: Program };
 export const OPEN_STAGES = ['Plan pending', 'Loading pending', 'WO pending', 'WO approval', 'Not sent', 'Batched', 'At subcontract', 'In process', 'QC pending', 'Partly delivered'];

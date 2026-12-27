@@ -15,7 +15,7 @@ export type DocRow = { styleId: string; jobNo: string; buyer: string; styleNo: s
 const latest = (r: DocRow, kind: string) => r.files.find((f) => f.kind === kind);
 
 /** Every job needs these; "Other document" is extra. */
-const NEEDED = APPROVED_KIND.slice(0, 3);
+export const NEEDED = APPROVED_KIND.slice(0, 3);
 const statusOf = (r: DocRow) => NEEDED.map(([kind, name]) => (latest(r, kind) ? name : `${name} pending`)).join(' · ');
 const Status = ({ row }: { row: DocRow }) => <span className="ad-status">{NEEDED.map(([kind, name]) => <Badge key={kind} tone={latest(row, kind) ? 'done' : 'balance'}>{latest(row, kind) ? `✓ ${name}` : `${name} pending`}</Badge>)}</span>;
 
@@ -58,7 +58,7 @@ function SubmitPanel({ row, canAdd, onClose, onChange }: { row: DocRow; canAdd: 
   );
 }
 
-/** The papers of one style, the newest first, with who added each and when. Also shown in Job 360, read only. */
+/** The papers of one style, the newest first, with who added each and when. */
 export function DocList({ files, styleId, readOnly, onChange }: { files: DocFile[]; styleId: string; readOnly?: boolean; onChange: () => unknown }) {
   const name = Object.fromEntries(APPROVED_KIND);
   return (

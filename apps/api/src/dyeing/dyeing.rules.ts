@@ -194,13 +194,14 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
       else if (!has(c, ['Dyeing Planner', 'Planning & Control'])) errs.push(`${no}: only the Dyeing Planner or Planning & Control cancels`);
     }
   } else if (slice === 'labdip') {
-    for (const k of changedKeys(oldData, newData)) if (newData?.[k] && !LABDIP.includes(newData[k].st)) errs.push(`Lab dip status "${newData[k].st}" is not allowed`);
+    for (const k of changedKeys(oldData, newData)) if (newData?.[k]?.st !== undefined && !LABDIP.includes(newData[k].st)) errs.push(`Lab dip status "${newData[k].st}" is not allowed`); else if ([newData?.[k]?.pt, newData?.[k]?.ld, newData?.[k]?.op].some((x) => String(x ?? '').length > 60)) errs.push('Pantone, lab dip no. and shade are 60 letters at most');
   } else if (slice === 'tests' || slice === 'fqc') {
     for (const k of changedKeys(oldData, newData)) {
       const t = newData?.[k];
       if (!t) continue;
       if (!RESULTS.includes(t.res)) errs.push(`Result "${t.res}" is not allowed`);
       checkDay(t, c, errs);
+      if (Object.values((t.v || {}) as Record<string, any>).some((v) => [v?.got, v?.need].some((x) => String(x ?? '').length > 60))) errs.push('A test value is 60 letters at most');
       if (t.res !== 'Pass' && !String(t.find || '').trim()) errs.push('Write the findings for a fail, hold or retest');
     }
   } else if (slice === 'cond') {
