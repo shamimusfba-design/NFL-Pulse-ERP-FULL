@@ -14,7 +14,7 @@ import { leaderNames, loginOf, teamsFor, teamsOf } from './team.rules';
 import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf } from './tracking.rules';
 
 /** The teams of the quota lines that this person sees. */
-async function teamsSeen(prisma: PrismaService, a: Actor) {
+export async function teamsSeen(prisma: PrismaService, a: Actor) {
   const all = seesAllJobs(a), lines = await prisma.quotaLine.findMany({ where: { active: true }, orderBy: [{ position: 'asc' }, { name: 'asc' }], select: { id: true, team: true, leader: true, name: true } });
   const users = await prisma.user.findMany({ where: { active: true, roles: { some: { role: { code: { in: ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'] } } } } }, select: { id: true, name: true } });
   // Cheap first: is this person a leader at all? Only then the jobs are read to find the merchandisers of the lines.

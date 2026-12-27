@@ -550,6 +550,15 @@ Asked by the owner on 27 December 2026. Page: Merchandising > Sample. Rules: `ap
 - Which samples a style needs: ONLY, ONLY & SONS and NAME IT start with Proto and Salesman before the order and PP after it; every other buyer starts with a Fit sample after the order, then PP. The merchandiser changes it per style (only PP, only Fit). The PP sample is always there.
 - ASSUMED, not confirmed: the owner section of each step; Proto in the default of the three Bestseller brands; print and embroidery of samples as one step each.
 
+## Merchandising dashboard: orders, value, quota and CM
+Asked by the owner on 26 and 27 December 2026. Page: Merchandising > Dashboard > "Orders, value, quota and CM". Rules: `apps/api/src/merch/dashboard.rules.ts`, figures `GET /merch/dashboard`.
+- A merchandiser sees the own jobs, a team leader also the team's ("My team"), the head, the management and the admin all. Everyone sees pieces and $ of what they see (owner, 27 December 2026); the price of a single job stays with its own merchandiser, the admin and the management.
+- **Estimated FOB.** A job without an entered price gets an estimate, so that value can be shown before the POs are imported: CM a piece by the CM chart ÷ the share CM has in a FOB (Settings, "Estimated FOB", 20% until the owner gives the factory's own figure: ASSUMED). A job without SMV takes the average CM of its buyer, else of all jobs; with no CM at all there is no price. Every figure that holds an estimate is marked "est.", and the page says what share of the value is estimated. An entered or imported price replaces the estimate.
+- Orders and value: by month, the orders received, what ships in the month, shipped and in hand, in pieces and $; the buyers' projection and how much of it became orders; for the management the sales target and how much of it is reached. Shipped pieces count in the month the job ships.
+- Comparison: merchandisers, buyers and teams side by side: open jobs, in hand, share, shipped, average FOB, part that is estimated, jobs and pieces that went by air (shipments entered with Ship by Air or Sea-Air).
+- Quota: per sub-brand and month the bulk quota, ordered and left; for the month the sample quotas, used and left, samples ordered and sent. Same figures as the Quota page.
+- CM: by SMV range and by item, average SMV, CM a dozen and cents a minute. Only jobs with their own SMV count there.
+
 ## Team view of a team leader
 Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandising > Order Tracking > Team. Rules: `apps/api/src/merch/team.rules.ts`, list `GET /merch/tracking/team`.
 - Teams, leaders and sub-brands are the quota lines (`QuotaLine`); the merchandisers of a sub-brand are those who have its jobs and samples. Nothing is kept a second time.
