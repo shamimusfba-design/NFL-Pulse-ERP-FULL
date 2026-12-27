@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
-import { deliveryState, isDate, orderedLine, OrderedSheet, sampleKeys, scheduleLines, STAGES, cleanTrack, trackProblem } from './schedule.rules';
+import { deliveryState, isDate, orderedLine, OrderedSheet, planYear, sampleKeys, scheduleLines, STAGES, cleanTrack, trackProblem } from './schedule.rules';
 
 const ROLES = ['SAMPLE', 'MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -26,8 +26,8 @@ class AddDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(50) lines!: any[]; }
 export class SampleScheduleController {
   constructor(private prisma: PrismaService) {}
 
-  private view(r: any) {
-    const { rowKey, updatedById, createdAt, ...x } = r, dates = Object.fromEntries(['receivedOn', 'dyeClose', 'sewStart', 'sewClose', 'dueOn', 'sewnOn', 'deliveredOn'].map((k) => [k, ymd(r[k])])) as Record<string, string | null>;
+  private view(raw: any) {
+    const r = planYear(raw), { rowKey, updatedById, createdAt, ...x } = r, dates = Object.fromEntries(['receivedOn', 'dyeClose', 'sewStart', 'sewClose', 'dueOn', 'sewnOn', 'deliveredOn'].map((k) => [k, ymd(r[k])])) as Record<string, string | null>;
     return { ...x, ...dates, delivery: deliveryState({ stage: r.stage, qty: r.qty, deliveredQty: r.deliveredQty, dueOn: dates.dueOn }, factoryToday()) };
   }
 

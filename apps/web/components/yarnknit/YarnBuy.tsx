@@ -3,10 +3,10 @@ import React from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isPast, Quick } from '../../lib/quick';
 import { sum, YarnCount } from '../../lib/yarn';
-import { BuyJob, buyJobs, BuyRow, buySoon, buyWhen } from '../../lib/yarn-buy';
+import { BuyJob, buyJobs, BuyRow, buySoon, BuyWhen } from '../../lib/yarn-buy';
 import { Facts, Kpis, SidePanel, Status, StatusMap, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
-import { Button, Card, DataGrid, GridColumn, Info } from '../ui';
+import { BarKey, BarList, Button, Card, DataGrid, GridColumn, Info } from '../ui';
 import '../merch/merch.css';
 import './yarn-buy.css';
 
@@ -31,16 +31,16 @@ const quick = (today: string): Quick<BuyRow>[] => [
 ];
 
 /** The yarn buyer's page: what to buy for the jobs, how much of it is late, what is on order and in stock; when it is needed and which counts are the largest; then every count. */
-export default function YarnBuy({ rows, today, onOpen }: { rows: BuyRow[]; today: string; onOpen: (r: BuyRow) => void }) {
-  const fx = useFxScope(), when = buyWhen(rows, today), late = when.find((w) => w.late), buy = rows.filter((r) => r.forJobs), top = buy.slice(0, 6), most = Math.max(1, ...when.map((w) => w.kg)), big = Math.max(1, ...top.map((r) => r.need));
+export default function YarnBuy({ rows, today, when, need, onNeed, counts, count, onCount, onOpen }: { rows: BuyRow[]; today: string; /** the parts of the two charts, each added up without its own choice */ when: BuyWhen[]; need: string; onNeed: (id: string) => void; counts: BuyRow[]; count: string; onCount: (code: string) => void; onOpen: (r: BuyRow) => void }) {
+  const fx = useFxScope(), late = rows.flatMap((r) => r.lines).filter((l) => l.buy > 0 && isPast(l.due, today)), buy = rows.filter((r) => r.forJobs), top = counts.filter((r) => r.forJobs).slice(0, 6);
   return <>
     <Kpis items={[
-      { label: 'To buy for jobs', value: sum(buy, (r) => r.forJobs), unit: `kg · ${n(buy.length)} ${buy.length === 1 ? 'count' : 'counts'}`, tone: 'blue' }, { label: 'Date already passed', value: late?.kg || 0, unit: `kg · ${jobsText(late?.jobs || 0)}`, tone: 'red' },
+      { label: 'To buy for jobs', value: sum(buy, (r) => r.forJobs), unit: `kg · ${n(buy.length)} ${buy.length === 1 ? 'count' : 'counts'}`, tone: 'blue' }, { label: 'Date already passed', value: Math.round(sum(late, (l) => l.buy)), unit: `kg · ${jobsText(new Set(late.map((l) => l.jobNo)).size)}`, tone: 'red' },
       { label: 'On order', value: sum(rows, (r) => r.onOrder), unit: 'kg', tone: 'amber' }, { label: 'In stock', value: sum(rows, (r) => r.stock), unit: 'kg', tone: 'green' },
     ]} />
-    {buy.length > 0 && <div className="mh-two" {...fx}>
-      <Card title="When the yarn is needed" action={<Info text="Before the planned start of knitting; without a plan, before the last knitting day of the T&A." />}><ul className="mh-bars yb-bars">{when.map((w) => <li key={w.id}><span>{w.name}</span><i><b className={`fx-hbar ${w.late ? 'yb-red' : ''}`} style={{ width: `${(w.kg / most) * 100}%` }} /></i><strong>{n(w.kg)} kg</strong><small>{jobsText(w.jobs)}</small></li>)}</ul></Card>
-      <Card title="Largest counts to buy" action={<span className="yb-key"><i className="yb-green" />In stock or on order<i className="yb-amber" />To buy</span>}><ul className="mh-bars yb-bars">{top.map((r) => <li key={r.id}><button type="button" onClick={() => onOpen(r)}>{r.code}</button><i><span className="fx-hbar" style={{ width: `${(r.need / big) * 100}%` }}><b className="yb-green" style={{ width: `${(1 - r.forJobs / r.need) * 100}%` }} /><b className="yb-amber" style={{ width: `${(r.forJobs / r.need) * 100}%` }} /></span></i><strong>{n(r.forJobs)} kg</strong><small>{jobsText(r.jobs.length)}</small></li>)}</ul></Card>
+    {when.length > 0 && <div className="mh-two" {...fx}>
+      <Card title="When the yarn is needed" action={<Info text="Before the planned start of knitting; without a plan, before the last knitting day of the T&A." />}><BarList items={when.map((w) => ({ id: w.id, name: w.name, parts: [[w.kg, w.late ? 'red' : 'blue']], value: `${n(w.kg)} kg`, sub: jobsText(w.jobs) }))} picked={need} onPick={onNeed} /></Card>
+      <Card title="Largest counts to buy" action={<BarKey items={[['green', 'In stock or on order'], ['amber', 'To buy']]} />}><BarList items={top.map((r) => ({ id: r.code, name: r.code, parts: [[r.need - r.forJobs, 'green'], [r.forJobs, 'amber']], value: `${n(r.forJobs)} kg`, sub: jobsText(r.jobs.length) }))} picked={count} onPick={onCount} empty="Every job has its yarn" /></Card>
     </div>}
     <DataGrid storageKey="yarn-buy" exportName="yarn-to-buy" rows={rows} quick={quick(today)} columns={cols(today)} rowKey={(r) => r.id} frozenColumns={1} emptyText="No yarn count here" onRowClick={onOpen} />
   </>;

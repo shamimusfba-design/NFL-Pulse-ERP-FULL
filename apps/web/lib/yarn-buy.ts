@@ -33,11 +33,22 @@ export function buyRows(d: YarnData, cut: YarnCut, f: QualityFilter): BuyRow[] {
   return rows.sort((a, b) => b.forJobs - a.forJobs || b.forMinimum - a.forMinimum || b.need - a.need || a.code.localeCompare(b.code));
 }
 
+const whenOf = (l: BuyLine, today: string) => (isPast(l.due, today) ? '0' : l.due ? l.due.slice(0, 7) : '9');
+/** Only what is needed in one part of the chart above: the counts with those jobs, and the kg of those jobs. The minimum stock belongs to no date. */
+export function buyIn(rows: BuyRow[], when: string, today: string): BuyRow[] {
+  if (!when) return rows;
+  return rows.flatMap((r) => {
+    const lines = r.lines.filter((l) => l.buy > 0 && whenOf(l, today) === when); if (!lines.length) return [];
+    const forJobs = Math.round(sum(lines, (l) => l.buy)), due = lines[0].due;
+    return [{ ...r, lines, forJobs, forMinimum: 0, buy: forJobs, due, status: isPast(due, today) ? 'LATE' as const : 'BUY' as const, need: Math.round(sum(lines, (l) => l.yarnNeedKg)), jobs: [...new Set(lines.map((l) => l.jobNo))] }];
+  }).sort((a, b) => b.forJobs - a.forJobs);
+}
+
 export type BuyWhen = { id: string; name: string; kg: number; jobs: number; late: boolean };
 /** The kg to buy for jobs by the month in which the yarn is needed; what is past comes first. */
 export function buyWhen(rows: BuyRow[], today: string): BuyWhen[] {
   const lines = rows.flatMap((r) => r.lines).filter((l) => l.buy > 0);
-  return [...group(lines, (l) => (isPast(l.due, today) ? '0' : l.due ? l.due.slice(0, 7) : '9'))].sort(([a], [b]) => a.localeCompare(b)).map(([id, l]) => ({ id, name: id === '0' ? 'Date passed' : id === '9' ? 'No date' : monthText(id), kg: Math.round(sum(l, (x) => x.buy)), jobs: new Set(l.map((x) => x.jobNo)).size, late: id === '0' }));
+  return [...group(lines, (l) => whenOf(l, today))].sort(([a], [b]) => a.localeCompare(b)).map(([id, l]) => ({ id, name: id === '0' ? 'Date passed' : id === '9' ? 'No date' : monthText(id), kg: Math.round(sum(l, (x) => x.buy)), jobs: new Set(l.map((x) => x.jobNo)).size, late: id === '0' }));
 }
 export const buySoon = (r: BuyRow, today: string) => r.lines.some((l) => l.buy > 0 && isSoon(l.due, today, 14));
 export type BuyJob = { id: string; code: string; buyer: string; jobNo: string; merchandiser: string | null; ccd: string | null; colours: string; due: string | null; need: number; cover: number; buy: number };

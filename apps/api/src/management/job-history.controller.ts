@@ -4,6 +4,7 @@ import { IeFloorController } from '../ie/floor.controller';
 import { batchesIn, lotKey } from '../dyeing/lots';
 import { shipPlans } from '../planning-records/ship-plan';
 import { PrismaService } from '../prisma.service';
+import { planYear } from '../samples/schedule.rules';
 import { group, lineKey } from '../production/places';
 import { dayRows } from './job-history.rules';
 import { taOfJob } from './job-ta';
@@ -99,6 +100,6 @@ export class JobHistoryController {
 
   private async samples(styleNos: string[], buyer: string) {
     const rows = await this.prisma.sampleScheduleLine.findMany({ where: { styleNo: { in: styleNos, mode: 'insensitive' }, buyer: { equals: buyer, mode: 'insensitive' } }, orderBy: [{ receivedOn: 'asc' }, { rowKey: 'asc' }], take: 100 });
-    return rows.map((r) => ({ id: r.id, types: r.types, color: r.color, qty: r.qty, receivedOn: ymd(r.receivedOn), dueOn: ymd(r.dueOn), sewnQty: r.sewnQty, sewnOn: ymd(r.sewnOn), deliveredQty: r.deliveredQty, deliveredOn: ymd(r.deliveredOn), stage: r.stage, reason: r.delayReason }));
+    return rows.map(planYear).map((r) => ({ id: r.id, types: r.types, color: r.color, qty: r.qty, receivedOn: ymd(r.receivedOn), dueOn: ymd(r.dueOn), sewnQty: r.sewnQty, sewnOn: ymd(r.sewnOn), deliveredQty: r.deliveredQty, deliveredOn: ymd(r.deliveredOn), stage: r.stage, reason: r.delayReason }));
   }
 }

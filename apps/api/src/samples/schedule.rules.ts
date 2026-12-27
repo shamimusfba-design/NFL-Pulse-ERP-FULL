@@ -12,6 +12,14 @@ export type ScheduleInput = {
 const text = (v: unknown, max: number) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max) || null;
 export const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 const date = (v: unknown) => (isDate(v) ? new Date(`${v}T00:00:00.000Z`) : null);
+const HALF_YEAR = 182 * 864e5, PLAN_DAYS = ['dyeClose', 'sewStart', 'sewClose', 'dueOn'] as const;
+type PlanDays = Partial<Record<(typeof PLAN_DAYS)[number], Date | null>> & { receivedOn?: Date | null };
+/** Excel adds the present year to a day typed without one: "4-Jan" typed in December becomes the January that is long past. A planned day half a year or more before its order sheet belongs to the next year. */
+export function planYear<T extends PlanDays>(r: T): T {
+  const out = { ...r }, from = r.receivedOn; if (!from) return out;
+  for (const k of PLAN_DAYS) { const d = r[k]; if (d && +from - +d > HALF_YEAR) { const next = new Date(d); next.setUTCFullYear(d.getUTCFullYear() + 1); (out as PlanDays)[k] = next; } }
+  return out;
+}
 /** The days of the steps in the sample room. The web app works the status out from them (web/lib/sample-track.ts). */
 export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
 export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo', string>>;
@@ -42,11 +50,11 @@ export function scheduleLines(rows: ScheduleInput[], today = '9999') {
     const problem = !buyer ? 'buyer is missing' : !styleNo ? 'style is missing' : !qty ? 'quantity is missing' : !(CATEGORIES as readonly string[]).includes(category) ? 'sheet type is not known' : !(STAGES as readonly string[]).includes(r.stage) ? `status "${r.stage}" is not known` : '';
     if (problem) errors.push(`Line ${i + 1}: ${problem}`);
     const base = [category, buyer, styleNo, types.join('+'), color, text(r.coll, 40) || ''].join('|').toLowerCase(), n = (seen.get(base) || 0) + 1; seen.set(base, n);
-    return {
+    return planYear({
       rowKey: `${base}|${n}`, category, buyer: buyer || '', brand: text(r.brand, 80), merchandiser: text(r.merchandiser, 80), styleNo: styleNo || '', types, color, coll: text(r.coll, 40), finish: text(r.finish, 30), qty,
       receivedOn: date(r.receivedOn), dyeClose: date(r.dyeClose), sewStart: date(r.sewStart), sewClose: date(r.sewClose), dueOn: date(r.dueOn) || date(r.sewClose), sewnQty: Math.min(qty, int(r.sewnQty)), sewnOn: date(r.sewnOn), deliveredQty: Math.min(qty, int(r.deliveredQty)), deliveredOn: int(r.deliveredQty) ? date(r.deliveredOn) : null,
       stage: r.stage, place: text(r.place, 40), delayReason: text(r.delayReason, 80), note: text(r.note, 300), track: cleanTrack(r.track, today),
-    };
+    });
   });
   return { lines, errors };
 }

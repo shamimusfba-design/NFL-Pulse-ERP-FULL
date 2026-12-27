@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTrack, deliveryState, orderedLine, sampleKeys, scheduleLines, trackProblem } from './schedule.rules';
+import { cleanTrack, deliveryState, orderedLine, planYear, sampleKeys, scheduleLines, trackProblem } from './schedule.rules';
 
 const row = { category: 'sms', buyer: ' ONL  JRSY', styleNo: '15400558', types: ['SMS', 'SMS'], color: 'White', qty: 72, stage: 'Fabric due', sewClose: '2026-09-30', deliveredQty: 90, deliveredOn: '2026-10-01' };
 test('lines get a key that survives a second import, also when the same line is written twice', () => {
@@ -25,4 +25,10 @@ test('days of the steps: a person is told what is wrong, a wrong day of the Exce
   const T = '2026-12-25';
   assert.equal(trackProblem({ fabric: '2026-12-20', printOut: '2026-12-21', printIn: '2026-12-21' }, T), ''); assert.match(trackProblem({ cut: '2026-12-26' }, T), /future/); assert.match(trackProblem({ cut: '2026-02-30' }, T), /not valid/); assert.match(trackProblem({ embIn: '2026-12-20' }, T), /sent to embroidery/); assert.match(trackProblem({ printOut: '2026-12-21', printIn: '2026-12-20' }, T), /before/);
   assert.deepEqual(cleanTrack({ fabric: '2026-12-20', cut: '2027-12-01', printIn: '2026-12-20', printTo: 'x', other: 1 }, T), { fabric: '2026-12-20' }); assert.equal(cleanTrack({}, T), undefined); assert.equal(cleanTrack({ printOut: '2026-12-20', printTo: ' NCL ' }, T)?.printTo, 'NCL');
+});
+test('a planned day that Excel gave the present year belongs to the next one', () => {
+  const D = (x: string) => new Date(x), days = (r: any) => ['dyeClose', 'sewStart', 'sewClose', 'dueOn'].map((k) => r[k]?.toISOString().slice(0, 10) ?? null);
+  const l = scheduleLines([{ ...row, receivedOn: '2026-12-17', dyeClose: '2026-12-22', sewStart: '2026-12-25', sewClose: '2026-01-01' }]).lines[0]; assert.deepEqual(days(l), ['2026-12-22', '2026-12-25', '2027-01-01', '2027-01-01']);
+  assert.deepEqual(days(planYear({ receivedOn: D('2026-12-19'), dueOn: D('2026-12-12') })), [null, null, null, '2026-12-12']); // a week before its order sheet: that is written so in the sheet
+  assert.deepEqual(days(planYear({ receivedOn: null, dueOn: D('2026-01-04') })), [null, null, null, '2026-01-04']); assert.deepEqual(days(planYear({ receivedOn: D('2026-12-19'), dueOn: D('2027-01-04') })), [null, null, null, '2027-01-04']);
 });

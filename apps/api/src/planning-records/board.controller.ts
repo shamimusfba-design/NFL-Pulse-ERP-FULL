@@ -8,6 +8,7 @@ import { withProcesses } from '../merch/tna.link';
 import { PlanningController } from '../planning';
 import { computeCriticalPathAndRisk, dateOnly } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
+import { planYear } from '../samples/schedule.rules';
 import { jobHeads } from '../production/job.heads';
 import { sewingPlaces } from '../production/places';
 import { needsOf, PROCESSES } from '../production/production.rules';
@@ -101,7 +102,7 @@ export class PlanningBoardController {
     const months = Array.from({ length: n }, (_, i) => new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5)) - 1 + i, 1)).toISOString().slice(0, 7));
     const { policies, sections, slots, rows } = await new PlanningController(this.prisma).capacityLoad(months), heads = await jobHeads(this.prisma, [...new Set(rows.map((r) => r.styleId))]);
     // Sample room: colours to dye and samples to make, from the sample schedule.
-    const samples = await this.prisma.sampleScheduleLine.findMany({ select: { dyeClose: true, sewClose: true, dueOn: true } }), limits = policies.sample || {};
+    const samples = (await this.prisma.sampleScheduleLine.findMany({ select: { receivedOn: true, dyeClose: true, sewClose: true, dueOn: true } })).map(planYear), limits = policies.sample || {};
     const room = [{ section: 'sampleDyeing', label: 'Sample dyeing', unit: 'colours', limit: Number(limits.dyeing?.slotCapacity || 185), on: (s: (typeof samples)[number]) => s.dyeClose }, { section: 'sampleMaking', label: 'Sample making', unit: 'styles', limit: Math.round(Number(limits.making?.monthlyStyles || 800) / 3), on: (s: (typeof samples)[number]) => s.sewClose || s.dueOn }];
     const slotKey = (d: Date) => `${d.toISOString().slice(0, 7)}-${d.getUTCDate() <= 10 ? 1 : d.getUTCDate() <= 20 ? 2 : 3}`;
     return {

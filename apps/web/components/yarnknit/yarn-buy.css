@@ -1,7 +1,2 @@
-.yb-bars li{grid-template-columns:110px minmax(40px,1fr) 88px 60px} .yb-bars i>span{display:flex;height:100%;border-radius:5px;overflow:hidden;gap:1px} .yb-bars i>span b{border-radius:0}
-.yb-bars li>button{padding:0;border:0;background:none;color:var(--nos-required);font:inherit;font-weight:600;text-align:left;cursor:pointer} .yb-bars li>button:hover{text-decoration:underline}
-.yb-bars .yb-red{background:var(--nos-balance-fill)} .yb-green,.yb-bars .yb-green{background:var(--nos-done-fill)} .yb-amber,.yb-bars .yb-amber{background:var(--nos-mid-fill)}
-.yb-key{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--nos-ink-2)} .yb-key i{width:9px;height:9px;border-radius:2px} .yb-key i+i,.yb-key i:not(:first-child){margin-left:8px}
 .yb-late{white-space:nowrap;color:var(--nos-balance);font-weight:600}
 .yb-jobs{width:100%;grid-column:1/-1;border-collapse:collapse;font-size:var(--fs-sm)} .yb-jobs th,.yb-jobs td{padding:7px 6px;border-bottom:1px solid var(--nos-line);text-align:center} .yb-jobs td:nth-child(n+3):not(:only-child){white-space:nowrap} .yb-jobs th{color:var(--nos-ink-2);font-weight:600}
-@media(max-width:560px){.yb-bars li{grid-template-columns:92px minmax(30px,1fr) 92px}.yb-bars strong{white-space:nowrap}}
