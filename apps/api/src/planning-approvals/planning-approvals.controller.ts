@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -6,7 +6,8 @@ import { jobHeads } from '../production/job.heads';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, changeStep, closeTasks, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
 import { canAct, PLANNING_ROLES, RELEASE_TITLE } from '../merch/merch.rules';
-import { OD_TYPES, SAMPLE_PLANNING, sampleQuotaUse } from '../merch/sample-merch.controller';
+import { SAMPLE_PLANNING } from '../merch/sample-merch.controller';
+import { checkJob, checkSample, loadQuota } from '../quota/quota.data';
 import { styleReuse } from '../reuse/reuse.controller';
 import { openFinishLines } from '../stores/fabric.link';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
@@ -28,7 +29,6 @@ class ReleaseDto { @IsArray() @ValidateNested({ each: true }) @Type(() => LineDt
 
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const num = (v: unknown) => { const x = parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : 0; };
-const month = (d: Date) => d.toISOString().slice(0, 7);
 const PLANNERS = [...PLANNING_ROLES, ...SAMPLE_PLANNING];
 
 /**
@@ -44,15 +44,17 @@ export class PlanningApprovalsController {
   constructor(private prisma: PrismaService) {}
 
   @Get('queue')
-  async queue(@Req() req: any, @Query('month') m?: string) {
+  async queue(@Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNERS, 'Planning approvals');
-    const now = new Date(); const mm = m && /^\d{4}-\d{2}$/.test(m) ? m : month(now);
-    const out: { bulk: any[]; sample: any[]; quota: any[] } = { bulk: [], sample: [], quota: [] };
+    const now = new Date(), q = await loadQuota(this.prisma), out: { bulk: any[]; sample: any[] } = { bulk: [], sample: [] };
 
     if (canAct(a.roles, PLANNING_ROLES)) {
+      // What waits comes first: with a year of released orders the 500 would fill up and hide it.
+      const open = await this.prisma.$queryRaw<{ styleId: string }[]>`select "styleId" from "MerchStep" where step in ('FABRIC_SHEET', 'TNA') and status in ('SENT', 'DONE') group by "styleId"
+        order by bool_or(status = 'SENT') desc, bool_or(coalesce(jsonb_typeof(data->'release') = 'object', false)), max("updatedAt") desc limit 500`;
       const styles = await this.prisma.style.findMany({
-        where: { merchSteps: { some: { step: { in: DOCS }, status: { in: ['SENT', 'DONE'] } } } },
-        include: STYLE_INCLUDE, take: 500,
+        where: { id: { in: open.map((x) => x.styleId) } },
+        include: STYLE_INCLUDE,
       }), heads = await jobHeads(this.prisma, styles.map((s) => s.id));
       for (const s of styles) {
         const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
@@ -67,7 +69,7 @@ export class PlanningApprovalsController {
           fabric: { status: st.FABRIC_SHEET, signedCopy: fd.signedCopy || null, finishKg: fd.finishKg ?? null, greyKg: fd.greyKg ?? null, lossPct: fd.lossPct ?? null, returned: fd.returned || null },
           tna: { status: st.TNA, generated: !!td.rows, signedCopy: td.signedCopy || null, returned: td.returned || null },
           descriptions: { item: s.planningItemDesc, printEmbType: s.printEmbType, printEmb: s.printEmbDesc, missing: flags.descMissing },
-          release: fd.release || null, nextAction: action, ageDays: ageDays(waitingSince, now),
+          quota: fd.quota || checkJob(q, s.id), release: fd.release || null, nextAction: action, ageDays: ageDays(waitingSince, now),
           reuse: fd.reuse ? { matchKg: fd.reuse.matchKg, matchedLines: fd.reuse.matchedLines, hold: fd.reuseHold || null } : null,
         });
       }
@@ -76,27 +78,17 @@ export class PlanningApprovalsController {
 
     if (canAct(a.roles, SAMPLE_PLANNING)) {
       const sheets = await this.prisma.sampleOrderSheet.findMany({ where: { status: 'TNA_PENDING' }, include: { colors: true }, orderBy: { createdAt: 'asc' }, take: 500 });
-      const cache = new Map<string, any>();
       for (const sh of sheets) {
-        const line = sh.subBrand || sh.buyerName, sm = month(sh.createdAt), types = sh.sampleType.split('+').map((t) => t.trim());
-        const key = `${line}|${sm}|${types.join(',')}`;
-        if (!cache.has(key)) cache.set(key, await sampleQuotaUse(this.prisma, line, sm, types));
-        const q = cache.get(key);
-        const over = (c: any) => !!c && c.quota > 0 && c.used > c.quota; // this sheet is already counted in "used"
+        const row = q.samples.find((x) => x.id === sh.id);
         out.sample.push({
-          id: sh.id, sheetNo: sh.sheetNo, buyer: sh.buyerName, line, styleNo: sh.styleNo, styleName: sh.styleName, sampleType: sh.sampleType, coll: sh.coll,
+          id: sh.id, sheetNo: sh.sheetNo, buyer: sh.buyerName, line: row?.line?.name || sh.subBrand || null, styleNo: sh.styleNo, styleName: sh.styleName, sampleType: sh.sampleType, coll: sh.coll,
           requiredDate: ymd(sh.requiredDate), qty: sh.colors.reduce((t, c) => t + c.qty, 0), colours: sh.colors.map((c) => ({ colour: c.color, qty: c.qty })),
-          merchandiserId: sh.merchandiserId || sh.createdById, quota: { od: q.od, sms: q.sms, overQuota: over(q.od) || over(q.sms) }, ageDays: ageDays(sh.createdAt, now),
+          merchandiserId: sh.merchandiserId || sh.createdById, merchandiser: row?.merchandiser || null, quota: row && q.active.length ? checkSample(q, row.line, sh.buyerName, { ...row, styleNo: sh.styleNo }, false) : null, ageDays: ageDays(sh.createdAt, now),
           nextAction: 'Set sample TNA or return',
         });
       }
-      const quotas = await this.prisma.sampleQuota.findMany({ where: { month: mm }, orderBy: { line: 'asc' } });
-      for (const q of quotas) {
-        const u = await sampleQuotaUse(this.prisma, q.line, mm, [OD_TYPES[0], 'SMS']);
-        out.quota.push({ line: q.line, month: mm, od: { used: u.od?.used ?? 0, quota: q.odQuota, full: q.odQuota > 0 && (u.od?.used ?? 0) >= q.odQuota }, sms: { used: u.sms?.used ?? 0, quota: q.smsQuota, full: q.smsQuota > 0 && (u.sms?.used ?? 0) >= q.smsQuota } });
-      }
     }
-    return { ...out, counts: { bulk: out.bulk.length, sample: out.sample.length, overQuota: out.sample.filter((x) => x.quota.overQuota).length, releaseDue: out.bulk.filter((x) => x.nextAction === 'Release to knitting').length, over3Days: [...out.bulk, ...out.sample].filter((x) => x.ageDays > 3).length } };
+    return { ...out, counts: { bulk: out.bulk.length, sample: out.sample.length, overQuota: [...out.bulk, ...out.sample].filter((x) => x.quota?.over).length, releaseDue: out.bulk.filter((x) => x.nextAction === 'Release to knitting').length, over3Days: [...out.bulk, ...out.sample].filter((x) => x.ageDays > 3).length } };
   }
 
   /** Records that the physically signed copy reached Planning. Required before the approval click (agreed rule). */

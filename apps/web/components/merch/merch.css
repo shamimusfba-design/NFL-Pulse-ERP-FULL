@@ -72,6 +72,8 @@
 .sc-work{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:var(--fs-sm);color:var(--nos-ink-2)} .sc-work label{display:inline-flex;align-items:center;gap:6px;min-height:28px} .sc-table small{display:inline-block;margin-left:4px;font-weight:var(--fw-regular,400);color:var(--nos-ink-2)} .sc-table .is-cut td{font-weight:var(--fw-semibold)} .sc-table [rowspan]{white-space:normal}
 .nf-sheet .oe-plain{border:0;overflow:visible} .nf-sheet .sc-table :is(th,td){padding:1.2mm 1mm;border:1px solid #999;background:none;color:#111;font-size:9pt} .nf-sheet .sc-table small{color:#444} .nf-sheet .sc-table tbody{break-inside:avoid} .nf-sheet .oe-plain.sc-table tr:last-child td{border-bottom:1px solid #000}
 .pics-part{display:grid;gap:4px;align-content:start} .pics-set{font-weight:var(--fw-semibold)} .oe-item1 .pics{max-width:230px} .oe-one .oe-facts select{height:32px;min-height:0;max-width:200px}
+.oe-brand{display:flex;flex-wrap:wrap;align-items:end;gap:6px 18px;margin-bottom:10px} .oe-brand .fl-f{flex:0 1 300px} .oe-brand .qt-months{margin:0 0 9px}
+.oe-card>.oe-brand{margin-bottom:0}
 /* Order tracking */
 .ot-done{color:var(--nos-done);vertical-align:middle} .ot-plan{color:var(--nos-ink-3)}
 .ot-stages button{white-space:nowrap}

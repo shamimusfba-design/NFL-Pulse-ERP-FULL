@@ -42,12 +42,11 @@ Workflow steps (stored in `MerchStep`): ORDER opens CAD, IE and PP_SAMPLE at onc
 | Method | Path | Role |
 |---|---|---|
 | GET | `/sheets?status&buyer&q` | any (merchandisers see own) |
-| POST | `/sheets` | MERCH_SAMPLE / BOTH / HEAD — quota check, `overQuota:true` to send anyway; tasks: Sample TNA (SAMPLE), lab dip, trims, and costing + yarn for SMS |
+| POST | `/sheets` | MERCH_SAMPLE / BOTH / HEAD: shows the quota, `overQuota:true` to send anyway; tasks: Sample TNA (SAMPLE), lab dip, trims, and costing + yarn for SMS |
 | PUT | `/sheets/:id` | owner — edit and resend a RETURNED sheet |
 | POST | `/sheets/:id/tna` | SAMPLE — `{activities:{Knitting,Dyeing,AOP,Cutting,Print,Sewing:{s,e}},plannedDelivery}` |
 | POST | `/sheets/:id/return` | SAMPLE — `{reason}` |
 | PATCH | `/sheets/:id/follow` | owner — merchStatus, labDipStatus, trimsStatus |
-| GET / PUT | `/quota` | read: any · write: MERCH_HEAD |
 | POST / GET | `/yarn-requisitions` | create: sample merchandisers → task for PROCUREMENT |
 | PATCH | `/yarn-requisitions/:id/status` | PROCUREMENT |
 
@@ -76,9 +75,9 @@ Papers: `/api/merch/files` (POST, GET `/:id`, DELETE `/:id`), up to 25 MB, saved
 
 ## Assumptions to confirm
 1. Size set is marked by the `SAMPLE` role (no TECHNICAL role exists yet).
-2. Sample quota line = sub-brand (or buyer when no sub-brand).
+2. Quotas are kept per sub-brand: `apps/api/src/quota`, rules in CURRENT_AGREED_RULES.md, "Quota".
 3. Sample planning = `SAMPLE` role (Central Sample Department).
-4. Offer / Development / Proto count against the O/D quota; SMS against the SMS quota.
+4. Offer / Development / Proto count against the Offer/Development quota of the month, SMS against the SMS quota of the collection, every other type against the Others quota of the month.
 
 ## How to run
 ```bash
