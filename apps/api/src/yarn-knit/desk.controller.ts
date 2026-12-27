@@ -45,7 +45,7 @@ export class YarnKnitDeskController {
         id: l.id, jobId: l.jobId, jobNo: jobCode(l.buyer, l.jobCode), buyer: buyerName(l.buyer), styleId: h.styleId, styleNo: h.styleNo, merchandiser: h.merchandiser || nameOf(l.merchandiser, people), ccd: (l.shipDate && ymd(l.shipDate)) || h.ccd, colour: l.colour, part: l.part, fabric: l.fabric, fabricType: l.fabricType, gsm: l.gsm, dia: l.dia, finishWidth: l.finishWidth, stitchLength: l.stitchLength,
         mode: l.mode, stage: l.stage, source: l.source, factory: l.factory, outside: l.outside ? { factory: l.outside.factory, programNo: l.outside.programNo, startDate: l.outside.startDate && ymd(l.outside.startDate), endDate: l.outside.endDate && ymd(l.outside.endDate) } : null, machineId: l.machineId, position: l.position, hold: l.status === 'ON_HOLD',
         finishKg: l.finishKg === null ? null : n(l.finishKg), orderKg: n(l.orderKg), reqKg: l.knitReqKg, knittedKg: l.knittedKg, balanceKg: l.balanceKg, deliveredKg: l.deliveredKg, toDeliverKg: l.deliveryBalanceKg, rejectedKg: l.rejectedKg, start, finish: l.finish, taClose: l.taClose && ymd(l.taClose), late: l.late, status: l.status, delayReason: l.delayReason,
-        yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, programNo: l.programNo, remarks: l.remarks, countCode: y.count, yarnNeedKg: y.needKg, yarnIssuedKg: y.issuedKg,
+        yarnCount: l.yarnCount, brand: l.brand, yarnLot: l.yarnLot, programNo: l.programNo, remarks: l.remarks, countCode: y.count, yarnNeedKg: y.needKg, yarnIssuedKg: y.issuedKg, reqNos: y.reqNos,
       };
     }) };
   }
@@ -61,7 +61,7 @@ export class YarnKnitDeskController {
     const move = (kind: string, no: string, x: any) => { const l = lotOf.get(x.lotId), h = x.jobCode ? head(x.jobCode) : null; return { id: x.id, kind, no, date: ymd(x.date), kg: n(x.kg), lotId: x.lotId, yarnDesc: l?.yarnDesc || '', lotNo: l?.lotNo || '', countCode: l?.countCode || null, supplier: l?.supplier || null, jobNo: x.jobCode || '', colour: x.colour || null, lineId: x.knitLineId || null, party: x.party || null, programNo: x.programNo || null, poNo: x.purchaseLineId ? poOf.get(x.purchaseLineId)?.poNo || null : null, challanNo: x.challanNo || x.invoiceNo || null, bags: x.bags || null, styleNo: h?.styleNo || null, merchandiser: h?.merchandiser || null, ccd: h?.ccd || null, by: people.get(x.createdById) || null, reason: x.reversalReason || x.reason || x.note || null, reversalOfId: x.reversalOfId || null, reversed: undone.has(x.id) }; };
     const roles = actorOf(req).roles, may = (r: string[]) => canAct(roles, r);
     return {
-      today: p.today, from: p.from, to: p.to, can: { request: may(R.REQ), approve: may(R.STORE), store: may(R.STORE), purchase: may(R.PURCHASE), qc: may([...R.STORE, 'QUALITY']), import: may([]) }, counts, lines, lots, reqs, pipe,
+      today: p.today, from: p.from, to: p.to, can: { request: may(R.REQ), approve: may(R.STORE), store: may(R.STORE), purchase: may(R.PURCHASE), minimum: may(R.MINIMUM), qc: may([...R.STORE, 'QUALITY']), import: may([]) }, counts, lines, lots, reqs, pipe,
       outside: held.map((x) => ({ lotId: x.lotId, party: x.party, jobNo: x.jobCode, lineId: x.knitLineId, kg: r2(n(x._sum.kg) - (got.get(K(x)) || 0)) })).filter((x) => x.kg > 0),
       moves: [...receipts.map((x) => move('RECEIPT', x.grnNo, x)), ...issues.map((x) => move('ISSUE', x.issueNo, x)), ...returns.map((x) => move('RETURN', x.returnNo, x)), ...adjust.map((x) => move('COUNT', '', x))].sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)),
     };

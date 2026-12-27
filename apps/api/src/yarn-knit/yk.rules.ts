@@ -16,6 +16,7 @@ export const R = {
   MERCH: ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'],
   STORE: ['YARN_STORE'],
   PURCHASE: ['PROCUREMENT'],
+  MINIMUM: ['PROCUREMENT', 'YARN_MANAGEMENT', 'YARN_STORE'],
   CENTRAL: ['PLANNING'],
   PLANNER: ['KNIT_PLANNER'],
   REPORTER: ['KNIT_REPORTER', 'KNITTING'],
@@ -40,14 +41,28 @@ export function parseCount(code: string) {
 }
 
 // ---------- stock status ----------
-/** stock without rejected yarn · need = yarn that the open knitting lines still take from the store · pipeJob / pipeBase = on order for a merchandiser's requisition / for the safety stock; overdue deliveries are not counted as cover. */
-export type CountState = { stock: number; moq: number; pipeJob: number; pipeBase: number; overdueJob: number; overdueBase: number; need: number };
-/** Two demands that are never set off against each other: what jobs are short of, and what the safety stock is short of once the jobs have taken theirs. */
+/**
+ * Three stocks are kept apart (owner, 27 December 2026): the minimum in the store, the minimum on order, both kept with or without orders, and the yarn of the orders, bought by one requisition per order.
+ * stock without rejected yarn · need = yarn that the open knitting lines still take from the store · pipeJob / pipeBase = on order for the requisition of an order / for the minimum · coming = still to come by the requisitions of the orders that these lines knit, ordered or not · early = received for an order that has no knitting program yet.
+ */
+export type CountState = { stock: number; moq: number; /** minimum on order; without one the same as in the store */ pipeMin?: number; pipeJob: number; pipeBase: number; overdueJob: number; overdueBase: number; need: number; coming?: number; early?: number };
 export function countStatus(c: CountState) {
-  const reserved = r2(Math.min(c.need, Math.max(0, c.stock))), free = r2(c.stock - reserved);
-  const jobShort = r2(Math.max(0, c.need - reserved - (c.pipeJob - c.overdueJob))), baseShort = r2(Math.max(0, c.moq - free - (c.pipeBase - c.overdueBase)));
-  const status = jobShort + baseShort > 0 ? 'PIPELINE_LOW' : c.need > reserved || free < c.moq ? 'BELOW_MOQ_COVERED' : c.moq ? 'OK' : 'NO_MOQ';
-  return { reserved, free, jobShort, baseShort, urgent: r2(jobShort + baseShort), below: c.moq > 0 && free < c.moq, status };
+  const stock = Math.max(0, c.stock), reserved = r2(Math.min(c.need, stock)), free = r2(c.stock - reserved), pipeMin = c.pipeMin ?? c.moq;
+  // Is the yarn there for the jobs? A late delivery does not count.
+  const jobShort = r2(Math.max(0, c.need - reserved - (c.pipeJob - c.overdueJob)));
+  // Yarn of orders in the store: what their programs take and is not still coming by their own requisition.
+  const ordersYarn = Math.min(stock, Math.max(0, c.need - (c.coming || 0)) + (c.early || 0)), baseStock = r2(stock - ordersYarn);
+  // A late delivery is still on order: buying it again would bring it twice.
+  const storeGap = r2(Math.max(0, c.moq - baseStock)), pipeGap = r2(Math.max(0, pipeMin - c.pipeBase)), baseShort = r2(Math.max(0, storeGap + pipeMin - c.pipeBase));
+  const status = jobShort > 0 || storeGap > c.pipeBase ? 'PIPELINE_LOW' : c.need > reserved || storeGap > 0 ? 'BELOW_MOQ_COVERED' : c.moq ? 'OK' : 'NO_MOQ';
+  return { reserved, free, jobShort, baseStock, storeGap, pipeMin: r2(pipeMin), pipeGap, baseShort, urgent: r2(jobShort + baseShort), below: storeGap > 0, status };
+}
+/** Kg of a requisition that nobody has ordered yet, by count. A purchase order for the whole quantity closes it, also when another count was bought. */
+export function notOrdered(lines: { countCode: string; kg: number }[], po: { countCode: string; orderedKg: number; status?: string }[]) {
+  const L = po.filter((p) => p.status !== 'CANCELLED'), got = new Map<string, number>(), all = lines.reduce((a, l) => a + l.kg, 0); for (const p of L) got.set(p.countCode, (got.get(p.countCode) || 0) + p.orderedKg);
+  const out = new Map<string, number>(); if (L.reduce((a, p) => a + p.orderedKg, 0) >= all - 0.01) return out;
+  for (const l of lines) { const have = Math.min(got.get(l.countCode) || 0, l.kg), left = r2(l.kg - have); got.set(l.countCode, (got.get(l.countCode) || 0) - have); if (left > 0) out.set(l.countCode, r2((out.get(l.countCode) || 0) + left)); }
+  return out;
 }
 /** Yarn count of a knitting line. A program from the sheet has only text such as "30/1 Combed BCI": it gets a count only when that text leaves one choice. */
 export function countOf(codes: string[], countType?: string | null, text?: string | null): string | null {
