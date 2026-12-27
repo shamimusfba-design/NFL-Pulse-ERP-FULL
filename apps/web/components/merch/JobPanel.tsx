@@ -57,7 +57,7 @@ function Job({ d, can, saved, onClose, onWorkflow, onTa, title, tabs, onPos }: P
     await saved('Job saved');
   };
   return (
-    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<>{onTa && <Button type="button" onClick={onTa}>T&A</Button>}<Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
+    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<>{onTa && <Button type="button" onClick={onTa}>T&A</Button>}<Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href="/modules/production-lots">Lots</Link><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
       {tabs}
       <Facts rows={[['Buyer', s.order.buyer?.name], ['Item', s.planningItemDesc || s.itemDescription], ['Stage', d.stage], ['Line', d.line ? `${d.line.name}, ${fmtDate(d.line.start)}` : ''], ['CCD', po.map((p: any) => fmtDate(p.ccd || p.shipmentDate)).filter(Boolean)[0]], ['Order value', N(f.fob) ? `$${fmtNum(Math.round(N(f.fob) * N(f.qty)))}` : ''], ['Cost sheet FOB', d.costSheet?.fob ? `$${Number(d.costSheet.fob).toFixed(2)}` : '']]} />
       <div className="fl-wide"><Pictures value={pics} onChange={setPics} disabled={!can} /></div>

@@ -1,4 +1,5 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
@@ -9,7 +10,10 @@ import { TnaPopup } from '../planning/TnaPopup';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Badge, Button, DataGrid, Figures, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
-import { jobText } from './parts';
+import { JobPanel } from './JobPanel';
+import { BulkJobs } from './MerchWorkspace';
+import { JOB_VIEWS, jobText, ViewSwitch } from './parts';
+import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
 import './merch.css';
 
 type Data = { today: string; section: string | null; all: boolean; canTick: boolean; ticked: string[]; stages: string[]; tasks: TrackTask[]; rows: TrackRow[] };
@@ -27,11 +31,12 @@ export function TaskCell({ c }: { c: Cell }) {
   return <span className="ot-plan">{state === 'na' ? '–' : fmtDay(date)}</span>;
 }
 
-export default function OrderTracking() { return <Shell title="Order Tracking"><ToastProvider><Workspace /></ToastProvider></Shell>; }
+/** One page for every job: Tracking shows each job step by step, Job list (view=list) is the follow-up sheet with all its columns. Both open the same job. */
+export default function OrderTracking() { const list = useSearchParams().get('view') === 'list'; return <Shell title="Order Tracking"><ToastProvider>{list ? <BulkJobs switcher /> : <Workspace />}</ToastProvider></Shell>; }
 
 function Workspace() {
   const { data, ready, error, load } = useLists({ t: '/merch/tracking' });
-  const d: Data | undefined = data.t?.tasks ? data.t : undefined, [wide, setWide] = useState<Set<number>>(new Set()), [open, setOpen] = useState<string | null>(null), [ta, setTa] = useState<string | null>(null);
+  const d: Data | undefined = data.t?.tasks ? data.t : undefined, [wide, setWide] = useState<Set<number>>(new Set()), [open, setOpen] = useState<string | null>(null), [ta, setTa] = useState<string | null>(null), [job, setJob] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null), { show: toast } = useToast();
   const tasks = d?.tasks || [], section = d?.section || null, today = d?.today || todayDhaka();
   const columns = useMemo((): GridColumn<TrackRow>[] => [
     { key: 'buyer', header: 'Buyer', width: 92, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 108, value: name },
@@ -56,19 +61,21 @@ function Workspace() {
       <LoadError error={error} retry={load} />
       <DataGrid storageKey="order-tracking" exportName="order-tracking" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} selectedRowKey={open} onRowClick={(r) => setOpen(r.id)} emptyText="No open job here"
         top={<Figures items={[['Open jobs', rows.length, 'jobs'], ...(section ? [['My work due', rows.filter(mine).length, 'jobs', 'mid'] as [string, number, string, 'mid']] : []), [section ? 'Stuck on others' : 'Stuck', rows.filter(stuck).length, 'jobs', 'balance']]} />}
-        toolbarLeft={<div className="fl-seg ot-stages" role="group" aria-label="Show the tasks of a stage">{d.stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : d.stages.map((_, s) => s)))}>All tasks</button></div>} />
-      {row && !ta && <JobTrack row={row} d={d} onClose={() => setOpen(null)} onTa={() => setTa(row.styleId)} onChanged={load} />}
+        toolbarLeft={<><ViewSwitch value="tracking" items={JOB_VIEWS} /><div className="fl-seg ot-stages" role="group" aria-label="Show the tasks of a stage">{d.stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : d.stages.map((_, s) => s)))}>All tasks</button></div></>} />
+      {row && !ta && !job && !flow && <JobTrack row={row} d={d} onClose={() => setOpen(null)} onTa={() => setTa(row.styleId)} onJob={() => setJob(row.styleId)} onChanged={load} />}
+      {job && !flow && !ta && <JobPanel key={job} styleId={job} onClose={() => setJob(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(job)} onTa={() => setTa(job)} />}
+      {flow && <JobWorkflowPanel key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={(t) => { toast(t); load(); }} />}
       {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
     </div>
   );
 }
 
 /** Every task of one job, stage by stage: who does it, its day, and how it stands. */
-function JobTrack({ row, d, onClose, onTa, onChanged }: { row: TrackRow; d: Data; onClose: () => void; onTa: () => void; onChanged: () => void }) {
+function JobTrack({ row, d, onClose, onTa, onJob, onChanged }: { row: TrackRow; d: Data; onClose: () => void; onTa: () => void; onJob: () => void; onChanged: () => void }) {
   const { show: toast } = useToast(), [busy, setBusy] = useState(''), now = standing(row, d.tasks);
   const tick = async (key: string, done: boolean) => { setBusy(key); try { await post(`/merch/tracking/${row.styleId}/tick`, { key, done }, 'PUT'); toast(done ? 'Marked as done' : 'Mark taken back'); onChanged(); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(''); } };
   return (
-    <SidePanel title={`${name(row)} · ${row.styleNo}`} onClose={onClose} extra={row.styleId ? <Button type="button" onClick={onTa}>T&A</Button> : null}>
+    <SidePanel title={`${name(row)} · ${row.styleNo}`} onClose={onClose} extra={row.styleId ? <><Button type="button" onClick={onTa}>T&A</Button><Button type="button" variant="primary" onClick={onJob}>Open job</Button></> : null}>
       <div className="fl-wide ot-job">
         <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Stuck on {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All tasks done</Badge>}</p>
         <p className="ot-facts">{[row.buyer, row.item, row.qty ? `${fmtNum(row.qty)} pcs` : '', row.shipDate ? `CCD ${fmtDate(row.shipDate)}` : '', row.merchandiser].filter(Boolean).join(' · ')}</p>

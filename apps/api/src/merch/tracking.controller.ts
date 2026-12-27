@@ -6,7 +6,7 @@ import { taRows } from '../management/job-history.rules';
 import { shippedAll } from '../management/management.rules';
 import { loadActuals } from '../planning-records/actuals';
 import { PrismaService } from '../prisma.service';
-import { actorOf, audit, loadStyle, ownJobs, requireJobOwner, requireRole, seesAllJobs, stepMapOf, toJson } from './merch.common';
+import { actorOf, NOT_DROPPED, audit, loadStyle, ownJobs, requireJobOwner, requireRole, seesAllJobs, stepMapOf, toJson } from './merch.common';
 import { checklistInHouse, labDipSummary, MERCH_EDIT_ROLES } from './merch.rules';
 import { buyerKey, latest, sheetState } from './sample.rules';
 import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf } from './tracking.rules';
@@ -30,7 +30,7 @@ export class TrackingController {
       this.prisma.style.findMany({ where: all ? {} : { order: ownJobs(a) }, orderBy: { order: { createdAt: 'desc' } },
         select: { id: true, styleNo: true, quantity: true, itemDescription: true, planningItemDesc: true, printEmbType: true, packingListStatus: true, sourceMetadata: true, order: { select: { jobNo: true, source: true, merchandiserId: true, createdById: true, buyer: { select: { name: true } } } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } },
           purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { orderStatus: true } } } }, sampleStyle: { select: { techPackDate: true, designDoneAt: true, rounds: true, decision: true, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true } } } } } }),
-      this.prisma.sampleStyle.findMany({ where: { styleId: null, NOT: { decision: 'DROP' }, ...(all ? {} : ownJobs(a)) }, orderBy: { createdAt: 'desc' }, take: 2000,
+      this.prisma.sampleStyle.findMany({ where: { styleId: null, AND: [NOT_DROPPED, all ? {} : ownJobs(a)] }, orderBy: { createdAt: 'desc' }, take: 2000,
         select: { id: true, styleNo: true, styleName: true, merchandiserId: true, createdById: true, techPackDate: true, designDoneAt: true, requiredDate: true, rounds: true, decision: true, decisionQty: true, buyer: { select: { name: true } }, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true, requiredDate: true, plannedDelivery: true } } } }),
       new ManagementController(this.prisma).statusByStyle(), loadActuals(this.prisma),
       this.prisma.yarnRequisition.findMany({ where: { styleNo: { not: null } }, select: { styleNo: true, buyerName: true } }), this.prisma.costSheet.findMany({ where: { entityType: 'STYLE' }, select: { entityId: true } }), this.prisma.user.findMany({ select: { id: true, name: true } }),
@@ -53,7 +53,9 @@ export class TrackingController {
     const waiting = devs.map((d) => {
       const mr = d.merchandiserId || d.createdById;
       const cells = trackOf({ sample: sample(d), order: false, steps: null, labDip: null, checklist: null, yarnReq: false, cost: false, packing: null, printEmb: null, ticks: {}, ta: [], off: [] }, day);
-      return { id: d.id, styleId: null, jobNo: '', buyer: d.buyer.name, styleNo: d.styleNo, item: d.styleName, qty: d.decisionQty || 0, merchandiser: name.get(mr) || null, mine: mr === a.id, shipDate: null, ...row(cells) };
+      return { id: d.id, styleId: null, jobNo: '', buyer: d.buyer.name, styleNo: d.styleNo, item: d.styleName, qty: d.decisionQty || 0, merchandiser: name.get(mr) || null, mine: mr === a.id, shipDate: null, ...row(cells),
+        // After the salesman sample is sent the merchandiser may send an estimated yarn requisition, before the order.
+        smsSent: d.sheets.some((s) => s.sampleType === 'SMS' && s.sentAt), yarnAsked: asked.has(`${buyerKey(d.buyer.name)}|${d.styleNo.trim().toUpperCase()}`) };
     });
     return { today: day, section: ownerOf(a.roles), all, canTick: a.roles.includes('ADMIN') || a.roles.some((r) => MERCH_EDIT_ROLES.includes(r)), ticked: TICKED, stages: TRACK_STAGES, tasks: TRACK_TASKS.map(({ key, stage, name: n, owner }) => ({ key, stage, name: n, owner })), rows: [...waiting, ...jobs] };
   }

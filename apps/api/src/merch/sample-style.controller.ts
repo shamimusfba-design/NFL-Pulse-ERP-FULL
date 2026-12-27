@@ -13,7 +13,8 @@ import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
 import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/schedule.rules';
 import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
-import { Back, DEFAULT_ROUNDS, lastStep, latest, orderBlocked, SampleKind } from './sample.rules';
+import { Back, buyerKey, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
+import { defaultRounds } from './sample-tracking.rules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FILE_KIND = ['TECH_PACK', 'ARTWORK', 'MEASUREMENT', 'BUYER_COMMENTS', 'SIZE_SET', 'PATTERN', 'MARKER', 'OTHER'];
@@ -29,11 +30,11 @@ class StyleDto {
   @IsOptional() @IsString() @MaxLength(40) season?: string;
   @IsOptional() @Matches(DAY) techPackDate?: string;
   @IsOptional() @Matches(DAY) requiredDate?: string;
-  @IsOptional() @IsArray() @IsIn(DEFAULT_ROUNDS, { each: true }) rounds?: SampleKind[];
+  @IsOptional() @IsArray() @IsIn(ROUND_KINDS, { each: true }) rounds?: SampleKind[];
 }
 class DesignDto { @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(80) designer?: string; }
 class OrderDto {
-  @IsIn(['Proto', 'SMS', 'PP']) kind!: SampleKind;
+  @IsIn(['Proto', 'SMS', 'Fit', 'PP']) kind!: SampleKind;
   @IsArray() @ValidateNested({ each: true }) @Type(() => ColorDto) colors!: ColorDto[];
   @Matches(DAY) requiredDate!: string;
   @IsOptional() @IsArray() fabric?: Array<[string, string, string, string]>;
@@ -102,11 +103,11 @@ export class SampleStyleController {
     const a = actorOf(req); requireRole(a, MERCH_ROLES, 'Tech pack entry');
     const styleNo = dto.styleNo.trim(); if (!styleNo) throw new BadRequestException('Enter the style no.');
     if (dto.techPackDate) notFuture(dto.techPackDate);
-    if (!(await this.prisma.buyer.findUnique({ where: { id: dto.buyerId } }))) throw new BadRequestException('Select the buyer');
+    const buyer = await this.prisma.buyer.findUnique({ where: { id: dto.buyerId } }); if (!buyer) throw new BadRequestException('Select the buyer');
     const id = await this.prisma.$transaction(async (tx) => {
       const same = await tx.sampleStyle.findFirst({ where: { buyerId: dto.buyerId, styleNo: { equals: styleNo, mode: 'insensitive' }, styleId: null, OR: [{ decision: null }, { decision: 'ORDER' }] } });
       if (same) throw new BadRequestException(`Style ${styleNo} is already in the sample list`);
-      const d = await tx.sampleStyle.create({ data: { buyerId: dto.buyerId, subBrand: dto.subBrand?.trim() || null, styleNo, styleName: dto.styleName?.trim() || null, season: dto.season?.trim() || null, techPackDate: day(dto.techPackDate), requiredDate: day(dto.requiredDate), rounds: dto.rounds || DEFAULT_ROUNDS, merchandiserId: a.id, createdById: a.id } });
+      const d = await tx.sampleStyle.create({ data: { buyerId: dto.buyerId, subBrand: dto.subBrand?.trim() || null, styleNo, styleName: dto.styleName?.trim() || null, season: dto.season?.trim() || null, techPackDate: day(dto.techPackDate), requiredDate: day(dto.requiredDate), rounds: dto.rounds || defaultRounds(buyerKey(buyer.name)), merchandiserId: a.id, createdById: a.id } });
       await audit(tx, a, 'SAMPLE_STYLE_CREATED', 'SAMPLE_STYLE', d.id, null, dto); await refreshSampleTask(tx, d.id);
       return d.id;
     });

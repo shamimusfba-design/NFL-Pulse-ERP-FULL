@@ -13,7 +13,7 @@ const text = (v: unknown, max: number) => String(v ?? '').trim().replace(/\s+/g,
 export const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 const date = (v: unknown) => (isDate(v) ? new Date(`${v}T00:00:00.000Z`) : null);
 /** The days of the steps in the sample room. The web app works the status out from them (web/lib/sample-track.ts). */
-export const TRACK_DATES = ['pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart'] as const;
+export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
 export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo', string>>;
 /** Checks what a person has typed. Returns what is wrong, or ''. */
 export function trackProblem(raw: unknown, today: string): string {

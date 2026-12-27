@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 const MOVED: Record<string, string> = {
   lab: '/modules/testing-lab',
   administration: '/modules/admin-access', 'dyeing-machine-loading': '/modules/dyeing/entry', 'fabric-finishing': '/modules/dyeing/entry', 'floor-display': '/floor-display', 'garment-quality': '/quality', quality: '/quality', management: '/management',
-  merchandising: '/merchandising-bulk', 'sample-merchandising': '/merchandising-sample', 'sample-cad-technical': '/modules/sample-room',
+  merchandising: '/modules/order-tracking?view=list', 'sample-merchandising': '/merchandising-sample', 'sample-cad-technical': '/modules/sample-room',
 };
 export default async function ModulePage({ params }: { params: Promise<{ slug: string }> }) {
   const to = MOVED[(await params).slug];

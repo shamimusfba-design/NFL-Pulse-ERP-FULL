@@ -13,7 +13,7 @@ import { MERCH_ROLES, sampleSheetNo } from './merch.rules';
 
 export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 export const SAMPLE_PLANNING = ['SAMPLE'];
-const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
+const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'Fit', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
 const TNA_ACTIVITIES = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 const STATUS = ['NOT_STARTED', 'DRAFT', 'DONE', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'PARTLY_IN_HOUSE', 'IN_HOUSE', 'SENT_TO_PURCHASE', 'NOT_NEEDED'];
 const MERCH_STATUS = ['ORDER_SHEET_SENT', 'WAITING_BUYER_COMMENTS', 'COMMENTS_RECEIVED', 'APPROVED_BY_BUYER', 'DROPPED', 'ON_HOLD'];

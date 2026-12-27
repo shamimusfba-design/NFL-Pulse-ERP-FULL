@@ -2,7 +2,7 @@
 export type TrackState = 'done' | 'late' | 'run' | 'plan' | 'na';
 export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null];
 export type TrackTask = { key: string; stage: number; name: string; owner: string };
-export type TrackRow = { id: string; styleId: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; mine: boolean; shipDate: string | null; cells: Cell[]; /** place of the task the job is stuck on, -1 for none */ hold: number };
+export type TrackRow = { id: string; styleId: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; mine: boolean; shipDate: string | null; cells: Cell[]; /** place of the task the job is stuck on, -1 for none */ hold: number; /** a style without a job: its salesman sample is sent, and an estimated yarn requisition is sent */ smsSent?: boolean; yarnAsked?: boolean };
 
 export type StageCell = { state: TrackState; /** the task the cell speaks of */ task: number; late: number; date: string | null; done: number; of: number };
 /** One stage of a job in one cell: the task that is late, else the one that is open, else the day the stage ends. */
