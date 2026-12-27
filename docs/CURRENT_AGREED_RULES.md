@@ -523,7 +523,7 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 
 ## Merchandising: menu, own jobs, prices, dashboard
 Asked by the owner on 26 and 27 December 2026.
-- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), Work Orders, T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
 - A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
 - FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
 - Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
@@ -537,3 +537,13 @@ Asked by the owner on 27 December 2026, design approved the same day. Page: Merc
 - A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
 - A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
 - ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.
+
+## Work order sheets (person, 2026-12-26)
+- **Work Orders** (Merchandising; Knitting and Dyeing have it in their own menu) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
+- Trims, dyeing and yarn dyeing follow the factory's own sheets. No own sheet was found for printing, embroidery and knitting: they are built like the trims sheet, and their terms are a proposal.
+- One sheet is for one supplier and one or more jobs. The lines come from the job (checklist, colours, CAD, dyeing and knitting plan) and can be changed. Trims already ordered on another sheet are not offered again.
+- Grey kg of a dyeing or knitting sheet: the greige in the store; before that, finished kg ÷ (1 − loss) by the factory's loss matrix (`apps/api/src/fabric-loss.ts`). When the text does not tell what fabric it is, it stays empty and is typed.
+- Printing and embroidery lines come from what Planning entered by part of the garment; before that, one line per garment colour. A merchandiser sees the sheets of their own jobs, like in the other lists.
+- Order quantity = required + extra %, rounded up to a whole piece; kg keeps its decimals. Prices are optional and typed by hand; **Hide prices** prints the sheet without them.
+- Draft, issued, cancelled. Only an issued sheet counts: trims become Ordered in the checklist, print and embroidery go on the Sub-contract board. Revise opens it again with the next revision number; until it is issued again those lists keep the figures of the last issue. Cancel asks for the reason.
+- A subcontract work order approved in Dyeing gets its paper with **Make sheet**. The papers of a job stand in Forms & Print too.

@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { filterQuality, QualityFilter, startFilter } from '../../lib/quality';
+import { Kind, KIND } from '../../lib/work-sheet';
 import { LoadError, SidePanel, Status, StatusMap, statusText, Tabs, Tools, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { DataGrid, GridColumn, SkeletonTable } from '../ui';
@@ -9,7 +10,7 @@ import { FilterBar, Selects } from '../yarnknit/shared';
 import './forms.css';
 
 type Paper = 'NONE' | 'DRAFT' | 'SENT' | 'READY' | 'APPROVED';
-type Job = { styleId: string; orderId: string; jobNo: string; buyer: string; styleNo: string; qty: number; merchandiser: string | null; ccd: string | null; cad: Paper; fabric: Paper; tna: Paper; meeting: Paper; lots: { id: string; code: string; totalQty: number }[] };
+type Job = { styleId: string; orderId: string; jobNo: string; buyer: string; styleNo: string; qty: number; merchandiser: string | null; ccd: string | null; cad: Paper; fabric: Paper; tna: Paper; meeting: Paper; lots: { id: string; code: string; totalQty: number }[]; workOrders: { id: string; no: string; kind: Kind; supplier: string; status: string }[] };
 type Sample = { id: string; sheetNo: string; buyer: string; styleNo: string; sampleType: string; qty: number; merchandiser: string | null; requiredOn: string | null; tna: Paper };
 const PAPER: StatusMap = { NONE: ['Not yet', null], DRAFT: ['Draft', 'amber'], SENT: ['Waiting for approval', 'blue'], READY: ['Ready', 'green'], APPROVED: ['Approved', 'green'] };
 const DOCS: ['cad' | 'fabric' | 'tna' | 'meeting', string, /** what must be done first */ string, (j: Job) => string][] = [
@@ -19,7 +20,7 @@ const DOCS: ['cad' | 'fabric' | 'tna' | 'meeting', string, /** what must be done
 const paper = (key: 'cad' | 'fabric' | 'tna' | 'meeting', header: string): GridColumn<Job> => ({ key, header, width: 150, value: (j) => statusText(PAPER, j[key]), render: (j) => <Status map={PAPER} value={j[key]} /> });
 const JOBS: GridColumn<Job>[] = [
   { key: 'buyer', header: 'Buyer', width: 120, value: (j) => j.buyer }, { key: 'job', header: 'Job', width: 110, value: (j) => j.jobNo }, { key: 'style', header: 'Style', width: 140, value: (j) => j.styleNo }, { key: 'qty', header: 'Pcs', width: 90, numeric: true, value: (j) => j.qty }, { key: 'ship', header: 'Ship date', width: 95, value: (j) => fmtDate(j.ccd) },
-  ...DOCS.map(([key, name]) => paper(key, name)), { key: 'lots', header: 'Lots', width: 70, numeric: true, value: (j) => j.lots.length }, { key: 'mr', header: 'Merchandiser', width: 140, value: (j) => j.merchandiser || '' },
+  ...DOCS.map(([key, name]) => paper(key, name)), { key: 'orders', header: 'Work orders', width: 110, numeric: true, value: (j) => j.workOrders.length }, { key: 'lots', header: 'Lots', width: 70, numeric: true, value: (j) => j.lots.length }, { key: 'mr', header: 'Merchandiser', width: 140, value: (j) => j.merchandiser || '' },
 ];
 const SAMPLES: GridColumn<Sample>[] = [
   { key: 'buyer', header: 'Buyer', width: 130, value: (s) => s.buyer }, { key: 'sheet', header: 'Sample order', width: 140, value: (s) => s.sheetNo }, { key: 'style', header: 'Style', width: 150, value: (s) => s.styleNo }, { key: 'type', header: 'Sample', width: 120, value: (s) => s.sampleType }, { key: 'qty', header: 'Pcs', width: 80, numeric: true, value: (s) => s.qty },
@@ -44,6 +45,7 @@ function Workspace() {
         <div className="fl-job fl-wide"><span><b>{open.buyer} · {open.styleNo}</b><br />{fmtNum(open.qty)} pcs · {fmtDate(open.ccd) || 'No ship date'}</span></div>
         <div className="fl-wide fp-list">
           {DOCS.map(([key, name, first, href]) => <div key={key}><span><b>{name}</b>{open[key] === 'NONE' ? <small>{first}</small> : <Status map={PAPER} value={open[key]} />}</span>{open[key] !== 'NONE' && <Print href={href(open)} />}</div>)}
+          {open.workOrders.map((w) => <div key={w.id}><span><b>{w.no} · {KIND[w.kind].name}</b><small>{w.supplier}{w.status === 'DRAFT' ? ' · Draft' : ''}</small></span><Print href={`/print/work-order/${w.id}`} /></div>)}
           {open.lots.map((l) => <div key={l.id}><span><b>{l.code}</b><small>{fmtNum(l.totalQty)} pcs</small></span>{open.fabric !== 'NONE' && <Print label="Fabric order" href={`/print/company-form/${open.styleId}/live-BULK_FABRIC_ORDER?lot=${l.id}`} />}{open.tna !== 'NONE' && <Print label="T&A" href={`/print/company-form/${open.styleId}/live-TNA_PLAN?lot=${l.id}`} />}</div>)}
         </div>
       </SidePanel>}
