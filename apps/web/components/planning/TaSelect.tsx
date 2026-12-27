@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { filterQuality, Filterable, QualityFilter } from '../../lib/quality';
-import { endsOf, HasTa, NO_DATE, OVER, slotName, taChoices, TaEnds, TaJobs, TaPick } from '../../lib/ta';
+import { Quick } from '../../lib/quick';
+import { endsOf, HasTa, isTa, NO_DATE, OVER, slotName, taChoices, TaEnds, TaJobs, TaPick } from '../../lib/ta';
 import { todayDhaka } from '../production/floor';
 import { FilterSelect } from '../ui';
 
@@ -26,6 +27,12 @@ function useEnds(step: string, own: boolean): TaEnds | null {
     const first = setTimeout(load, 600), again = setInterval(load, KEEP); return () => { on = false; clearTimeout(first); clearInterval(again); };
   }, [own]);
   return useMemo(() => (own ? NONE : d && endsOf(d, step)), [d, step, own]);
+}
+
+/** "T&A over" as a one-click button above a list, with the same dates; empty until the dates are there. */
+export function useTaOver<T extends HasTa>(step: string): Quick<T>[] {
+  const ends = useEnds(step, false), today = todayDhaka();
+  return useMemo(() => (ends ? [{ key: 'ta', label: 'T&A over', tone: 'red', test: (r) => isTa(r, { pick: OVER, ends, today }) }] : []), [ends, today]);
 }
 
 export function TaList({ step, own = false, rows, value, onPick, className }: { /** step of the T&A; empty for the first open step of a job */ step: string; own?: boolean; /** what the other filters leave */ rows: HasTa[]; value: TaPick | null; onPick: (v: TaPick | null) => void; className?: string }) {

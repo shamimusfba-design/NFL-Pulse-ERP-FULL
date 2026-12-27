@@ -24,7 +24,7 @@ export function Entries({ lines, ent, rev, from, to, onOpen }: { lines: Line[]; 
   const columns = useMemo(() => (kind ? ENTRY_COLS : ENTRY_COLS.map((c) => (['q', 'body', 'lrib', 'sj'].includes(c.key) ? { ...c, total: false } : c))), [kind]); // kg of different steps are not added up
   return <>
     <Tools><Tabs value={kind} onChange={setKind} items={[['', 'All'], ...Object.keys(ENTRY_NAME).filter((k) => rows.some((r) => r.t === k)).map((k) => [k, ENTRY_NAME[k], rows.filter((r) => r.t === k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} toolbarLeft={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Given to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
+    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} top={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Given to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
   </>;
 }
 export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRow; can: boolean; onClose: () => void; onDone: (t: string) => Promise<void> }) {
@@ -41,7 +41,7 @@ export function DyeReport({ flow, lines, from, to }: { flow: Flow[]; lines: Line
   return <>
     <Tools><Tabs<Of> value={of} onChange={setOf} items={[...BY, ['slot', 'Slot'], ['size', 'Batch size']]} /></Tools>
     {of === 'slot' ? <SlotSummary lines={lines} /> : of === 'size' ? <BatchSizes lines={lines} from={from} to={to} /> : <>
-      <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" toolbarLeft={<Figures items={[['Dyed', kgOf(flow, 'dyed'), 'kg'], ['Delivered', kgOf(flow, 'delivered'), 'kg', 'done'], ['In time', showPct(onTime), '', onTime !== null && onTime < 70 ? 'balance' : 'done']]} />} />
+      <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" top={<Figures items={[['Dyed', kgOf(flow, 'dyed'), 'kg'], ['Delivered', kgOf(flow, 'delivered'), 'kg', 'done'], ['In time', showPct(onTime), '', onTime !== null && onTime < 70 ? 'balance' : 'done']]} />} />
       {chart.length > 0 && (by === 'date' || by === 'factory') && <KgChart title={by === 'date' ? 'By day (kg)' : 'By factory (kg)'} rows={chart} x={by === 'date' ? 'date' : 'name'} name={by === 'date' ? (v) => fmtDay(v) : undefined} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} />}
     </>}
   </>;

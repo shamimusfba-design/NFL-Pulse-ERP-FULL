@@ -202,6 +202,11 @@ Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/com
 - **Approval** needs the signed paper T&A. Changing a date of an approved T&A needs a reason and makes a new version; the first plan stays beside it.
 - **Capacity**: a job is spread over the working days of its step in ten-day slots. Sewing follows the line plan, before that the T&A. Steps without a date are counted apart, work given outside loads nothing. A T&A over the red limit is approved only with a reason.
 - Dates calculated from the ship date do not fall on Sundays or closed days (knitting runs on Sundays).
+- **T&A pop-up** (asked for by the owner, 2026-12-26): the T&A button of a job in Bulk Merchandising opens only its T&A, to look at: the graph on top, under it start and end with the actual start and end beside them. Its lines are those of the factory's "T&A Plan" paper in their order (`lib/tna-view.ts`); the steps the job does not need stand together in one line below; a step only the ERP plans, such as the size set, is added when it has a date.
+  - A bar fills with the finished share: pieces of the order, kg for knitting, dyed fabric that reached cutting, trims items in house. Nobody types it; where no section counts a step the share stays empty until it is done.
+  - Every production step shows ordered, produced up to today and balance: pieces, or kg for knitting and dyeing (owner, 2026-12-26). The status uses the factory's own words (File Due, Cut Run, PPM Done). Trims say what the store has in house, or without a store list what the trims report says is due; "ok" there means in house.
+  - Colours are those of the whole ERP: green done, blue running, amber behind, red past its end date, pale planned. Behind (*assumed*): the start day is over and nothing is entered, or it ends within the days of the setting "T&A step shows as due before" and less is finished than the days that are gone.
+  - *Assumed*: Slack Time is the days between the last fabric step and the start of cutting; Total Production Time runs from the first planned day to ex-factory; Cartoning is the finishing step of the ERP.
 - Everybody reads the board, T&A and capacity; only Planning changes them.
 
 ## Sewing: board, hourly entry, jobs (2026-12-24)
@@ -462,6 +467,8 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 ## Dates, weeks, labels and the present status (person, 2026-12-26)
 - Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
 - **T&A filter** (their wish of 26 December 2026) on every section page beside shipment month and week. The date is the last day of that section's own step: Cutting has the cutting end, Printing the printing end, and so on; Finishing the finishing end, Shipment the ex-factory date (without one the buyer's date), Quality the final inspection, Technical the PP meeting, CAD the file handover, IE the sewing end. Knitting, yarn, dyeing and the fabric stores take the date of each line. Planning, follow-up, merchandising and Job 360 take the first step that is still open.
+- **The order of a page** (their wish of 26 December 2026): dashboard on top, under it the one-click buttons, then the filters, then the list.
+- **One-click filter buttons** (their wish of 26 December 2026) above the lists of the sections, each with its count. Fabric counts as in from 97% of the need; "ships in 14 days" and "sewing in 7 days" count from today and leave out what is finished. Details: "One-click buttons" in docs/UX-STANDARD.md.
   - **T&A over**: the last day has passed and the step is not finished, the same "late" as in the Execution Summary (dyeing: as "Late" on the dyeing page). **No T&A date**: open work without a date.
   - **Slots**: day 1 to 10, 11 to 20 and the rest, written Jan-1st'27, Jan-2nd'27, Jan-3rd'27. Past slots stand below the coming ones.
   - The Trims Store does not have it: its jobs only know their shipment date.
@@ -501,9 +508,27 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 - Every team has sub-brands, and every sub-brand its own quotas: bulk pieces a month, and samples in three groups: Offer / Development (with Proto) a month, SMS a collection, Others (PP, Fit, Photo, BPS, Test ...) a month. An empty quota means no limit, 0 means none allowed.
 - **Before the yes the quota is looked at.** Planning approves the fabric order sheet of a bulk job, and Sample Planning the T&A of a sample, only with a sub-brand and with its quota in view. Over the quota the approval needs a written reason, which stays with the approval (assumed: a reason, not a hard stop).
 - Page **Quota** (Central Planning; samples also in the Sample Room): quota, ordered, projected and left per sub-brand and month, all months side by side, the orders and samples behind each figure, and the sub-brands themselves. Planning, Sample Planning and the administrator can change it.
+- A merchandiser sees the figures of every sub-brand, but only their own orders and samples behind them.
 - An order counts in the month of the buyer's closing date, a sample in the month of its order. An order counts as soon as it is entered; an approval compares with what is accepted already.
 - The bulk quota of a month follows the sales target of that month, as in Planning's Order Summary (quota x target / sum of quotas). Without a target the quota stands as it is.
 - Projection is the promised quantity without a PO. It comes from the Order Summary, and Planning can type over it.
 - The sub-brand of an order: a choice made for the job, then the heading or name in the reports, then the sub-brand the merchandiser's other jobs of that buyer have. What stays open is listed under Sub-brands; one choice for a merchandiser places all their work. A new order asks for the sub-brand.
 - **Factory Reports** takes two more files: the buyer wise quota and the Order Summary. The same file is taken once, so later changes on the page stay. Figures and names are data and never stand in the code.
 - Table for teams and sub-brands: `QuotaLine`; choices: `QuotaAlias`; projection: `QuotaMonth`; sales target: `QuotaTarget`. Code: `apps/api/src/quota`.
+
+## Merchandising: menu, own jobs, prices, dashboard
+Asked by the owner on 26 and 27 December 2026.
+- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
+- FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
+- Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
+
+## Order tracking (Merchandising)
+Asked by the owner on 27 December 2026, design approved the same day. Page: Merchandising > Order Tracking. Rules: `apps/api/src/merch/tracking.rules.ts`.
+- One row per open job, and per sampled style that has no PO yet. Six stages: Sample, Order, Approval, Material, Pre-production, Production. A stage opens into one column per task; a job opens into all its tasks with the section that owns each.
+- Nothing is entered on the page. Every task reads the record of the section that does the work: order workflow steps, lab dips, trims list, yarn requisition, cost sheet, packing list, the T&A against the production entries. Only strike-off, strike-off approval and shipping sample are ticked by the job's merchandiser, because no section keeps a record of them.
+- Done (green tick), late (red, days after the T&A day), open (blue), planned (grey, the T&A day), not needed (–). A task without a T&A day is never called late.
+- "Stuck on" is the section of the first late task whose own needs are finished.
+- A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
+- A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
+- ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.

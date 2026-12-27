@@ -123,7 +123,9 @@ test('bulk: an order over the quota of its sub-brand needs a reason, one without
   // More room in a month: the quota follows the sales target. With both lines at 1,000, a target of 4,000 doubles them.
   const others = (await db.quotaLine.aggregate({ where: { active: true }, _sum: { monthQty: true } }))._sum.monthQty; await quota.setTarget({ month: '2031-05', target: others * 2 } as any, as('central')); assert.equal((await of(second.id)).over, false); await quota.setTarget({ month: '2031-05', target: null } as any, as('central'));
   await bulk.approveFabric(second.id, as('central'), { quotaReason: 'Buyer moved it here' } as any);
-  const rows = (await quota.jobs('2031-05')).rows.filter((x) => x.lineId === line.id); assert.deepEqual(rows.map((x) => [x.qty, x.accepted, x.reason]).sort((x, y) => x[0] - y[0]), [[500, true, 'Buyer moved it here'], [700, true, null]]);
+  const rows = (await quota.jobs(as('central'), '2031-05')).rows.filter((x) => x.lineId === line.id); assert.deepEqual(rows.map((x) => [x.qty, x.accepted, x.reason]).sort((x, y) => x[0] - y[0]), [[500, true, 'Buyer moved it here'], [700, true, null]]);
+  // The merchandiser of the jobs finds them, another merchandiser does not.
+  const seen = async (user: any) => (await quota.jobs({ user }, '2031-05')).rows.filter((x) => x.lineId === line.id).length; assert.deepEqual([await seen({ id: U.merch.id, name: 'm', roles: ['MERCH_BULK'] }), await seen({ id: 'someone', name: 'o', roles: ['MERCH_BULK'] })], [2, 0]);
   await quota.projection({ lineId: line.id, month: new Date().toISOString().slice(0, 7), qty: 300 } as any, as('central'));
   const cell = (await quota.report(as('central'))).rows.find((x) => x.id === line.id).months[new Date().toISOString().slice(0, 7)]; assert.deepEqual([cell.projected, cell.typed, cell.quota], [300, true, 1000]);
   await quota.change(line.id, { name: line.name, monthQty: null } as any, as('central')); assert.equal((await db.quotaLine.findUnique({ where: { id: line.id } })).monthQty, null);

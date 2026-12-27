@@ -4,6 +4,8 @@ import { api } from '../../lib/api';
 import { findBulletins, ITEMS, LibraryRow, suggestion, suitable, Want } from '../../lib/bulletin';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { isSoon, Quick } from '../../lib/quick';
+import { todayDhaka } from '../production/floor';
 import { Bulletin } from '../../lib/ie';
 import { Field, Kpis, LoadError, Pick, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import Shell from '../Shell';
@@ -35,13 +37,14 @@ function Prep() {
     { key: 'best', header: 'Suggested bulletin', width: 190, value: (r) => (r.best ? nameOf(r.best) : '') }, { key: 'smv', header: 'SMV', width: 80, numeric: true, decimals: 2, value: (r) => r.smv ?? r.best?.smv ?? '' }, { key: 'status', header: 'Bulletin', width: 135, value: (r) => statusText(STATUS, r.status), render: (r) => <Status map={STATUS} value={r.status} /> },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => (r.ccd ? fmtDate(r.ccd) : '') }, { key: 'start', header: 'Sewing from', width: 105, value: (r) => (r.start ? fmtDate(r.start) : '') }, { key: 'wait', header: 'Waiting days', width: 110, numeric: true, value: (r) => r.wait ?? '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ];
-  const left = shown.filter((r) => r.status !== 'RELEASED');
+  const isOpen = (r: Row) => r.status !== 'RELEASED', quick: Quick<Row>[] = [{ key: 'soon', label: 'Sewing within 14 days', tone: 'red', test: (r) => isOpen(r) && isSoon(r.start, todayDhaka(-30), 44) }, { key: 'best', label: 'With a suggested bulletin', tone: 'green', test: (r) => isOpen(r) && !!r.best }, { key: 'none', label: 'Nothing to start from', tone: 'amber', test: (r) => r.status === 'MISSING' && !r.best && !r.operations.length }];
+  const left = shown.filter(isOpen);
   return <div className="fl-page">
     <Tools>{me?.ie && <Button variant="primary" onClick={() => go('new')}>+ Bulletin</Button>}<span className="spacer" /><Tabs value={tab} onChange={setTab} items={[['open', 'To make', all.filter((r) => r.status !== 'RELEASED').length], ['all', 'All jobs']]} /></Tools>{bar}
     <LoadError error={error} retry={load} />
     {!rows ? !error && <SkeletonTable rows={8} /> : <>
       <Kpis items={[{ label: 'To make', value: left.length, unit: 'jobs', tone: 'amber' }, { label: 'With a suggested bulletin', value: left.filter((r) => r.best).length, unit: 'jobs', tone: 'green' }, { label: 'Bulletins to start from', value: library.length, tone: 'blue' }, { label: 'Standard bulletins', value: library.filter((r) => typeof r.standard === 'string').length, tone: 'blue' }]} />
-      <DataGrid storageKey="ie-bulletin-prep" exportName="bulletin-preparation" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" onRowClick={(r) => go(r.styleId)} />
+      <DataGrid storageKey="ie-bulletin-prep" exportName="bulletin-preparation" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" onRowClick={(r) => go(r.styleId)} quick={quick} />
     </>}
   </div>;
 }

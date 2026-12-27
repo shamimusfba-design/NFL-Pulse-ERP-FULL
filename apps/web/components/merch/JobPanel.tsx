@@ -24,14 +24,14 @@ export const PICTURE: StatusMap = { FRONT_DUE: ['Front due', 'amber'], BACK_DUE:
 const PRINT = ['None', 'Print', 'Embroidery', 'Print + Embroidery'];
 type Tab = 'job' | 'po' | 'ship' | 'sheet' | 'colour' | 'labdip' | 'trims' | 'cost';
 
-export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void }) {
+export function JobPanel({ styleId, onClose, onChanged, onWorkflow, onTa }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; onWorkflow: () => void; onTa?: () => void }) {
   const [d, setD] = useState<any>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('job');
   const load = useCallback(async () => { try { const x = await api(`/merch/bulk/jobs/${styleId}`); if (!x?.steps) throw new Error('The ERP server is not connected'); setD(x); setError(''); } catch (e: any) { setError(e.message); } }, [styleId]);
   useEffect(() => { load(); }, [load]);
   const saved = async (t: string) => { onChanged(t); await load(); };
   if (!d) return <SidePanel title="Job" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={load} /></div></SidePanel>;
   const sheets: SheetStyle[] = [{ styleNo: d.style.styleNo, sheet: d.style.sourceMetadata?.sheet, pos: (d.style.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, sheet: p.sourceMetadata?.sheet, deliveries: p.deliveries })) }];
-  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['ship', 'Shipment'], ...(sheetViews(sheets).length ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
+  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, onTa, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['ship', 'Shipment'], ...(sheetViews(sheets).length ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   const pos = (d.style.purchaseOrders || []).map((p: any) => `${p.id}${p.totalQty}${p.ccd}`).join();
   if (tab === 'po') return <Pos key={pos} {...props} />;
   if (tab === 'ship') return <SidePanel title={props.title} onClose={onClose}>{props.tabs}<div className="fl-wide mj-wide"><ShipCut key={pos} styles={[cutStyle(d.style, d.jobStyles)]} /></div></SidePanel>;
@@ -43,9 +43,9 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow }: { styleId:
   return <Job key={d.style.quantity} {...props} onPos={() => setTab('po')} />;
 }
 const cutStyle = (s: any, jobStyles: number): CutStyle => ({ key: s.id, jobNo: displayJobNo(s.order.jobNo, s.order.buyer?.name), buyer: s.order.buyer?.name || '', styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription || '', picture: s.imageUrl || undefined, ...(s.topBottom ? { /* a job of the factory's reports counts pcs already */ set: !!s.order.sourceMetadata?.jobType && jobStyles === 1, bottom: s.bottomImageUrl || undefined } : {}), print: s.printEmbType || '', aop: isAop(s.sourceMetadata?.sheet, s.planningItemDesc || s.itemDescription), rows: s.breakdowns || [], pos: (s.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, ccd: day(p.ccd || p.shipmentDate), rows: p.breakdowns || [], deliveries: p.deliveries })) });
-type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: () => void; onWorkflow: () => void; title: string; tabs: React.ReactNode };
+type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: () => void; onWorkflow: () => void; onTa?: () => void; title: string; tabs: React.ReactNode };
 
-function Job({ d, can, saved, onClose, onWorkflow, title, tabs, onPos }: P & { onPos: () => void }) {
+function Job({ d, can, saved, onClose, onWorkflow, onTa, title, tabs, onPos }: P & { onPos: () => void }) {
   const s = d.style, po = s.purchaseOrders || [];
   const [f, setF] = useState({ fob: String(s.fob ?? s.sourceMetadata?.fobPrice ?? s.sourceMetadata?.pricePerItem ?? ''), printEmbType: s.printEmbType || 'None', packingListStatus: s.packingListStatus || 'NOT_STARTED', qty: String(s.quantity), reason: '' });
   const first: PictureSet = { front: s.imageUrl || undefined, back: s.backImageUrl || undefined, backPrint: !!s.backPrint, set: !!s.topBottom, bottom: s.bottomImageUrl || undefined, bottomBack: s.bottomBackImageUrl || undefined, bottomBackPrint: !!s.bottomBackPrint }, [pics, setPics] = useState(first);
@@ -57,7 +57,7 @@ function Job({ d, can, saved, onClose, onWorkflow, title, tabs, onPos }: P & { o
     await saved('Job saved');
   };
   return (
-    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<><Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
+    <SidePanel title={title} onClose={onClose} onSave={can ? save : undefined} extra={<>{onTa && <Button type="button" onClick={onTa}>T&A</Button>}<Button type="button" onClick={onWorkflow}>Workflow</Button><Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(s.order.jobNo)}`}>Job 360</Link></>}>
       {tabs}
       <Facts rows={[['Buyer', s.order.buyer?.name], ['Item', s.planningItemDesc || s.itemDescription], ['Stage', d.stage], ['Line', d.line ? `${d.line.name}, ${fmtDate(d.line.start)}` : ''], ['CCD', po.map((p: any) => fmtDate(p.ccd || p.shipmentDate)).filter(Boolean)[0]], ['Order value', N(f.fob) ? `$${fmtNum(Math.round(N(f.fob) * N(f.qty)))}` : ''], ['Cost sheet FOB', d.costSheet?.fob ? `$${Number(d.costSheet.fob).toFixed(2)}` : '']]} />
       <div className="fl-wide"><Pictures value={pics} onChange={setPics} disabled={!can} /></div>

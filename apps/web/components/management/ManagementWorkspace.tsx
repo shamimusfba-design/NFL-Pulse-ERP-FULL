@@ -6,11 +6,12 @@ import { Bar as RBar, BarChart, CartesianGrid, Legend, Line, LineChart, Tooltip,
 import { TASK_MODULE } from '../../lib/task-modules';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
-import { kg, Kpis, LoadError, statusText, Tabs, useLists } from '../fabric/kit';
+import { kg, Kpis, LoadError, statusText, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { Card, DataGrid, FactorySelect } from '../ui';
+import { useTaOver } from '../planning/TaSelect';
 import JobsWorkspace from './JobsWorkspace';
-import { JOB_COLUMNS, JobRow, STAGE, STAGE_ORDER } from './jobs';
+import { JOB_COLUMNS, jobQuick, JobRow, STAGE, STAGE_ORDER } from './jobs';
 import './management.css';
 
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
@@ -23,9 +24,9 @@ export default function ManagementWorkspace({ title }: { title: string }) {
   const router = useRouter();
   const [factory, setFactory] = useState(''), { data, ready, error, load } = useLists({ o: `/management/overview${factory ? `?factory=${factory}` : ''}` });
   const o = data.o;
-  const [focus, setFocus] = useState<'late' | 'soon' | 'all'>('soon');
+  const over = useTaOver<JobRow>('');
   const jobs: JobRow[] = o?.jobs || [];
-  const list = useMemo(() => jobs.filter((j) => (focus === 'all' ? true : j.stage !== 'SHIPPED' && j.daysLeft !== null && (focus === 'late' ? j.daysLeft < 0 : j.daysLeft >= 0 && j.daysLeft <= 30))).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9')), [jobs, focus]);
+  const list = useMemo(() => [...jobs].sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9')), [jobs]);
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
   const f = o?.fabric || {}, w = o?.wip || {};
   const seq: [string, number, string, string, string][] = [
@@ -58,7 +59,7 @@ export default function ManagementWorkspace({ title }: { title: string }) {
           </div>
           {waiting.length > 0 && <Card title="Waiting for work or approval"><div className="mg-list mg-cols">{waiting.map((t) => <Link key={t.name} href={t.href}><span>{t.name}{t.oldest ? ` · oldest ${fmtDate(t.oldest)}` : ''}</span><b>{t.count}</b></Link>)}</div></Card>}
         </>}
-        <DataGrid storageKey="management-jobs" exportName="jobs" rows={list} columns={JOB_COLUMNS} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No jobs here" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} toolbarLeft={<Tabs value={focus} onChange={setFocus} items={[['soon', 'Closing in 30 days', o?.orders.soonJobs], ['late', 'CCD passed', o?.orders.lateJobs], ['all', 'All jobs']]} />} />
+        <DataGrid storageKey="management-jobs" exportName="jobs" rows={list} columns={JOB_COLUMNS} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No jobs here" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} quick={jobQuick(over)} quickStart="30" />
       </div>
     </Shell>
   );

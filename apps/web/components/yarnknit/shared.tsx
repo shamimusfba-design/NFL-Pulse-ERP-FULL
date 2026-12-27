@@ -11,7 +11,7 @@ import { Facts, Field, PickList, post, SidePanel, Text } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import TvBoard from '../tv/TvBoard';
 import { todayDhaka } from '../production/floor';
-import { Button, Card, FilterSelect } from '../ui';
+import { Button, Card, FilterSelect, FilterRow } from '../ui';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -49,7 +49,7 @@ export function Selects({ pool, filter, setFilter, extra, week = ANY.week, ta }:
   return <>{(['month', 'week', 'mr', 'buyer', ...extra.map((e) => e[0])] as Key[]).map((key) => { const own = extra.find((e) => e[0] === key), [label, any] = own ? [own[1], own[2]] : key === 'week' ? week : key === 'month' ? [week[0].replace('week', 'month'), week[1].replace('week', 'month')] : ANY[key]; return <FilterSelect key={key} aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{key === 'week' || key === 'month' ? (key === 'week' ? weekText : monthText)(v, week === ANY.week ? 'No shipment date' : 'No date') : v}</option>)}</FilterSelect>; }).flatMap((list, i) => (ta && i === 2 ? [<TaSelect key="ta" {...ta} pool={pool} filter={filter} setFilter={setFilter} />, list] : [list]))}</>;
 }
 export function FilterBar({ filter, setFilter, hint, children, after }: { filter: QualityFilter; setFilter: (f: QualityFilter) => void; hint: string; children: React.ReactNode; after?: React.ReactNode }) {
-  return <div className="qc-filter"><Text aria-label={`Search ${hint}`} placeholder={hint} className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{children}{after}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</div>;
+  return <FilterRow><Text aria-label={`Search ${hint}`} placeholder={hint} className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{children}{after}{isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}</FilterRow>;
 }
 
 export type CardT = [label: string, value: string, unit: string, tone: Tone];

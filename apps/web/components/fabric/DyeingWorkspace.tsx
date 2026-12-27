@@ -9,6 +9,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'reac
 import { Card as BatchCard, cutLines, dyeChoices, EntryRow, flowOf, isDyed, isOpen, Line, linesOf, within } from '../../lib/dyeing';
 import { fmtDate } from '../../lib/format';
 import { isFiltered, QualityFilter, weekOf, startFilter } from '../../lib/quality';
+import { isSoon, Quick, QuickTone, statusQuick } from '../../lib/quick';
 import DyeBoard, { readyKg } from '../dyeing/DyeBoard';
 import { CapacityPanel, DyeReport, Entries, EntryDetail, ENTRY_NAME, ImportPanel } from '../dyeing/DyeLists';
 import { programColumns, Schedule } from '../dyeing/program';
@@ -17,7 +18,7 @@ import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { useList } from '../../lib/list-store';
-import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
 import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
@@ -55,6 +56,12 @@ type View = (typeof VIEWS)[number];
 type Open = { kind: 'entry' | 'import' | 'capacity' } | { kind: 'line'; id: string } | { kind: 'wo'; row: Row } | { kind: 'batch'; batch?: Batch; m?: string; d?: string } | { kind: 'saved'; entry: EntryRow };
 const PROGRAM: GridColumn<Line>[] = programColumns(stat('status', 'Status', STATUS, 145), ([{ key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || '' }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), { ...num<Line>('offered', 'At QC (kg)', (r) => r.offered, 95), render: (r) => (r.offered > 0.5 ? kg(r.offered) : '') }] as GridColumn<Line>[]));
 const WO_COLUMNS: GridColumn<Row>[] = [text('job', 'Job', 150), text('no', 'Work order', 130), date('at', 'Date'), text('fac', 'Factory', 130), text('proc', 'Process', 170, (r) => (r.proc || []).map((p: string) => PROCESSES.find(([k]) => k === p)?.[1] || p).join(', ')), { key: 'lines', header: 'Colours', width: 85, numeric: true, value: (r) => (r.rows || []).length }, num('kg', 'Quantity', (r) => N(r.kg)), stat('st', 'Status', WO, 150)];
+/** Fabric left to deliver, the lines that a planner or the floor has to act on first. */
+const quickOf = (today: string, allow?: number): Quick<Line>[] => [
+  { key: 'late', label: 'Late', tone: 'red', test: (r) => isOpen(r) && !!r.late }, { key: 'soon', label: 'T&A end in 7 days', tone: 'amber', test: (r) => isOpen(r) && isSoon(r.tpe, today, 7) },
+  ...statusQuick<Line>(STATUS as Record<string, [string, QuickTone]>, (r) => r.status, ['Plan pending', 'Loading pending']),
+  { key: 'ready', label: 'Ready to load', tone: 'green', test: (r) => isOpen(r) && readyKg(r, allow) > 0.5 }, { key: 'qc', label: 'At QC', tone: 'amber', test: (r) => r.offered > 0.5 },
+];
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), boot = desk.boot as any, { load } = desk;
   const asked = useSearchParams().get('view') as View, view: View = VIEWS.includes(asked) ? asked : '', day = usePeriod(), span = usePeriod('month'), period = view === 'board' ? day : span, [plan, setPlan] = useState<'week' | 'list'>('week'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
@@ -81,6 +88,7 @@ function Dyeing() {
   });
   const move = (id: string, m: string, d: string) => run(async () => { await desk.save((x) => ({ batches: x.batches.map((b: Batch) => (b.id === id ? { ...b, m, d } : b)) })); show('Batch moved'); });
   const line = open?.kind === 'line' ? lineById.get(open.id) : null;
+  const quick = useMemo(() => quickOf(today, N(s.set?.allow) || undefined), [today, s]);
   const dated = ['board', 'entries', 'report'].includes(view);
   const selects = <Selects ta={{ step: 'dyeing', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
   const figures = <Figures items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid'], ['At QC', sum(cut, (r) => r.offered), 'kg', 'mid']]} />;
@@ -96,7 +104,7 @@ function Dyeing() {
       <LoadError error={desk.error} retry={load} /><LoadError error={error} retry={() => setError('')} />
       <FilterBar filter={filter} setFilter={setFilter} hint="Job, colour, fabric or batch" after={dated && period.dates}>{dated && period.pick}{selects}</FilterBar>
       {loading ? <SkeletonTable rows={8} /> : boot && <>
-        {view === '' && <DataGrid storageKey="dyeing-program-2" exportName="dyeing-program" rows={table} columns={PROGRAM} rowKey={(r) => r.id} frozenColumns={2} toolbarLeft={figures} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
+        {view === '' && <DataGrid storageKey="dyeing-program-2" exportName="dyeing-program" rows={table} columns={PROGRAM} rowKey={(r) => r.id} frozenColumns={2} top={figures} quick={quick} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
         {view === 'board' && <DyeBoard lines={cut} pool={wide} flow={flow} machines={machines} batches={batches} ent={ent} rules={s.set || {}} today={today} reportDate={reportDate} period={period.label} filter={filter} setFilter={setFilter} filters={<>{period.pick}{selects}</>} onLine={(l) => l.status !== 'Item' && setOpen({ kind: 'line', id: l.id })} onBatch={(o) => setOpen({ kind: 'batch', ...o })} canPlan={planner} />}
         {view === 'entry' && (producer ? <DyeSheet rows={cut} all={lines} today={today} batched={batched} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} /> : <Alert tone="info">Day entry is for Dyeing Production and the Dyeing Planner</Alert>)}
         {view === 'machines' && <>
@@ -312,7 +320,7 @@ const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
   const due = useMemo(() => labRows(rows, filter, 'ta').map(labTa), [rows, filter]);
   const select = (k: keyof typeof LAB_KEY, label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{all}</option>{[...new Set([...labRows(rows, filter, k).map(LAB_KEY[k]), filter[k]])].filter(Boolean).sort().map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
-  return <div className="qc-filter"><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('month', 'T&A end month', 'All T&A months', (m) => monthText(m, 'No T&A date'))}{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}<TaList step="" own rows={due} value={filter.ta} onPick={(ta) => setFilter({ ...filter, ta })} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</div>;
+  return <FilterRow><Text aria-label="Search job, colour or batch" placeholder="Job, colour or batch" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('month', 'T&A end month', 'All T&A months', (m) => monthText(m, 'No T&A date'))}{select('week', 'T&A end week', 'All T&A weeks', (w) => weekText(w, 'No T&A date'))}<TaList step="" own rows={due} value={filter.ta} onPick={(ta) => setFilter({ ...filter, ta })} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('f', 'Fabric', 'All fabrics')}{select('buyer', 'Buyer', 'All buyers')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_LAB)}>Clear</Button>}</FilterRow>;
 }
 export function FabricCheckWorkspace({ kind }: { kind: Check }) { return <Shell title={TITLE[kind]}><ToastProvider><Checks kind={kind} /></ToastProvider></Shell>; }
 function Checks({ kind }: { kind: Check }) {

@@ -89,6 +89,7 @@ html[data-theme="dark"]{
 .flt-pop [role=option].nos-choice-add{color:var(--nos-accent);font-weight:var(--fw-medium)} .nos-choice-add svg{vertical-align:-2px} .flt-pop [role=option]:not(:first-child).nos-choice-add{border-top:1px solid var(--nos-line);border-radius:0 0 var(--r-sm) var(--r-sm)}
 
 /* ---- Filter bar: search first, then the filters, on one line ---- */
+.nos-filter-home{display:contents}
 .qc-filter,.fb-filter,.ts-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
 .qc-filter .fl-input,.fb-filter .fl-input{flex:0 1 220px;width:auto;min-width:0;height:var(--ctl);padding:0 10px;font-size:var(--fs-sm)}
 .qc-filter input:is([type=date],[type=month]),.fb-filter input[type=date]{flex:0 0 auto}

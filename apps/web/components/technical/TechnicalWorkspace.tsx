@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { QuickTone } from '../../lib/quick';
 import { monthName } from '../../lib/merch';
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { By, byDue, cutTech, due, isHeld, isLate, latePoints, Need, NEED, needs, NEEDS, openPoints, pace, problemReport, Report, sewSoon, stageOf, TechRow, techPool, techReport, techTone } from '../../lib/technical';
@@ -21,6 +22,7 @@ import { TechPanel } from './TechPanel';
 
 const NONE: TechRow[] = [], TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
 type Tab = 'board' | 'jobs' | 'report';
+const QUICK: [Need, QuickTone][] = [['late', 'red'], ['sew', 'red'], ['problem', 'red'], ['dept', 'amber'], ['call', 'amber'], ['point', 'amber']];
 
 export default function TechnicalWorkspace() { return <Shell title="Technical"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
@@ -46,7 +48,7 @@ function Workspace() {
 
 function Jobs({ rows, today, onJob }: { rows: TechRow[]; today: string; onJob: (r: TechRow) => void }) {
   const list = useMemo(() => [...rows].sort((a, b) => Number(isHeld(a)) - Number(isHeld(b)) || byDue(a, b)), [rows]), red = (bad: boolean, text: string) => (bad ? <strong style={{ color: 'var(--nos-balance)' }}>{text}</strong> : text);
-  return <DataGrid storageKey="technical-jobs" exportName="technical" rows={list} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No job here" onRowClick={onJob} columns={[
+  return <DataGrid storageKey="technical-jobs" exportName="technical" rows={list} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No job here" onRowClick={onJob} quick={QUICK.map(([key, tone]) => ({ key, label: NEED[key], tone, test: (r: TechRow) => needs(r, key, today) }))} columns={[
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 115, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'stage', header: 'Stage', width: 150, value: stageOf, render: (r) => <Badge tone={TONE[techTone(r, today)]}>{stageOf(r)}</Badge> }, { key: 'item', header: 'Item', width: 160, value: (r) => r.item }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
     { key: 'qty', header: 'Order', width: 90, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty }, { key: 'pe', header: 'Print / emb', width: 115, value: (r) => (r.printEmb === 'None' ? '' : r.printEmb) }, { key: 'file', header: 'File received', width: 115, value: (r) => r.fileOn, render: (r) => fmtDate(r.fileOn) }, { key: 'wait', header: 'Not received by', width: 150, value: (r) => r.preWait.join(', ') },
     { key: 'size', header: 'Size set', width: 85, value: (r) => `${r.checksDone}/${r.checks}` }, { key: 'next', header: 'Next', width: 140, value: (r) => (r.problems.length ? `Problem: ${r.problems.map((p) => p.check).join(', ')}` : r.next), render: (r) => (r.problems.length ? red(true, r.problems.map((p) => p.note).join(', ')) : r.next) }, { key: 'sizeDue', header: 'Size set due', width: 110, value: (r) => r.sizeDue, render: (r) => red(isLate(r, today) && due(r)!.what !== 'File' && r.steps.SIZE_SET !== 'DONE', fmtDate(r.sizeDue)) }, { key: 'sizeOn', header: 'Size set done', width: 115, value: (r) => r.sizeOn, render: (r) => fmtDate(r.sizeOn) },

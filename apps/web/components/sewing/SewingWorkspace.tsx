@@ -8,6 +8,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'rec
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import { Quick, statusQuick } from '../../lib/quick';
 import { group, IeData, showPct, toneOf, totals } from '../../lib/ie';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, FACTORIES, factoryOf, inFactory } from '../../lib/quality';
 import { build, Built, By, cut, dhuPct, hourRows, lateOnLine, missingHours, rejectPct, report, ReportRow, SewData, SewJob, sum } from '../../lib/sewing';
@@ -18,7 +19,7 @@ import { EntryRow, PROCESS, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import HourGrid from './HourGrid';
 import JobPanel from './JobPanel';
 import SewingBoard from './SewingBoard';
@@ -90,11 +91,11 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['board', 'Board'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
         <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target="_blank">TV screen</Link>
       </Tools>
-      <div className="qc-filter">
+      <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
         {period === 'dates' && <>{!hourly && <Text type="date" aria-label="From" value={dates.from} max={dates.to} onText={(v) => v && setDates({ ...dates, from: v })} />}<Text type="date" aria-label={hourly ? 'Day' : 'To'} value={dates.to} min={hourly ? undefined : dates.from} max={todayDhaka()} onText={(v) => v && setDates({ from: v < dates.from ? v : dates.from, to: v })} /></>}
         {isFiltered(filter) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
-      </div>
+      </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !rows ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && board}
@@ -121,8 +122,9 @@ function Day({ rows, day }: { rows: Built; day: string }) {
 
 /** Every job against its line plan. */
 function Jobs({ rows, onOpen }: { rows: SewJob[]; onOpen: (id: string) => void }) {
-  const [state, setState] = useState(''), live = rows.filter((r) => r.state !== 'DONE'), on = rows.filter((r) => r.wip > 0 || (r.state !== 'DONE' && (r.input || r.sewn))), of = (s: string) => (s === 'ON' ? on : s === 'DONE' ? rows.filter((r) => r.state === 'DONE') : s ? live.filter((r) => r.state === s) : live);
-  const shown = [...of(state)].sort((a, b) => Number(!(a.input || a.sewn)) - Number(!(b.input || b.sewn)) || (a.start || '9').localeCompare(b.start || '9'));
+  const isLive = (r: SewJob) => r.state !== 'DONE', isOn = (r: SewJob) => r.wip > 0 || (isLive(r) && !!(r.input || r.sewn)), live = rows.filter(isLive), on = rows.filter(isOn), status = (...keys: SewJob['state'][]) => statusQuick<SewJob>(STATE, (r) => r.state, keys);
+  const quick: Quick<SewJob>[] = [...status('LATE', 'BEHIND'), { key: 'ON', label: 'On the lines', tone: 'blue', test: isOn }, ...status('RUNNING', 'TO_START', 'NO_LINE', 'DONE')];
+  const shown = [...rows].sort((a, b) => Number(!(a.input || a.sewn)) - Number(!(b.input || b.sewn)) || (a.start || '9').localeCompare(b.start || '9'));
   const columns = useMemo<GridColumn<SewJob>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 170, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 130, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 80, value: (r) => r.lineName || '' },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'input', header: 'Input', width: 85, numeric: true, total: true, value: (r) => r.input }, { key: 'sewn', header: 'Sewn', width: 85, numeric: true, total: true, value: (r) => r.sewn }, { key: 'wip', header: 'On line', width: 95, numeric: true, total: true, value: (r) => r.wip }, { key: 'left', header: 'Left to sew', width: 115, numeric: true, total: true, value: (r) => Math.max(0, r.orderQty - r.sewn) }, { key: 'ready', header: 'Ready', width: 85, numeric: true, total: true, value: (r) => r.ready },
@@ -132,8 +134,7 @@ function Jobs({ rows, onOpen }: { rows: SewJob[]; onOpen: (id: string) => void }
   const late = lateOnLine(rows);
   return <>
     <Kpis items={[{ label: 'On the lines', value: sum(on, (r) => r.wip), unit: `pcs · ${fmtNum(on.length)} jobs`, tone: 'amber' }, { label: 'Left to sew', value: sum(live, (r) => Math.max(0, r.orderQty - r.sewn)), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue' }, { label: 'Will miss ship date', value: late.length, unit: 'jobs on the lines', tone: 'red' }, { label: 'Behind plan', value: sum(on, (r) => r.behind), unit: 'pcs, jobs on the lines', tone: 'red' }, { label: 'Ready for input', value: sum(live, (r) => r.ready), unit: 'pcs', tone: 'green' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['', 'Open'], ['ON', 'On the lines', on.length], ...(['LATE', 'BEHIND', 'RUNNING', 'TO_START', 'NO_LINE', 'DONE'] as const).map((s) => [s, statusText(STATE, s), of(s).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="sewing-jobs" exportName="sewing-jobs" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" />
+    <DataGrid storageKey="sewing-jobs" exportName="sewing-jobs" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" quick={quick} quickBase={isLive} />
   </>;
 }
 

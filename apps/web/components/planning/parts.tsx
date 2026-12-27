@@ -8,7 +8,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { JobState, PlanData, planSteps, PlanRow, STEP_NAME, stepTone, toShip } from '../../lib/planning';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, inFactory } from '../../lib/quality';
 import { Facts, SidePanel, StatusMap, Text } from '../fabric/kit';
-import { Button, FactorySelect, FilterSelect, GridColumn } from '../ui';
+import { Button, FactorySelect, FilterSelect, GridColumn, FilterRow } from '../ui';
 import '../cutting/cutting.css';
 import '../quality/quality.css';
 import './planning.css';
@@ -33,7 +33,7 @@ export function useJobFilter<T extends Filterable>(rows: T[], floors = true, fac
   const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step={step} pool={rows} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);
-  const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <div className="qc-filter"><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</div>;
+  const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <FilterRow><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</FilterRow>;
   return { filter, setFilter, shown, selects, bar, on };
 }
 

@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, NotFoundException, Param, P
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
-import { actorOf, audit, requireRole } from '../merch/merch.common';
+import { actorOf, audit, ownJobs, requireRole, seesAllJobs } from '../merch/merch.common';
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { addMonths, bulkCell, checkJob, checkSample, collections, jobKeyOf, loadQuota, sampleStyles, thisMonth } from './quota.data';
@@ -56,7 +56,7 @@ export class QuotaController {
     return {
       month: now, months, can: canAct(actorOf(req).roles, EDIT), summaryDate: await summaryDate(this.prisma), rows, targets: Object.fromEntries(months.map((m) => [m, q.target.get(m) ?? null])), stopped: q.lines.filter((l) => !l.active).map((l) => ({ id: l.id, name: l.name })),
       loose: Object.fromEntries(months.map((m) => [m, { ordered: loose.filter((j) => j.month === m).reduce((a, j) => a + j.qty, 0), jobs: new Set(loose.filter((j) => j.month === m).map((j) => j.styleId)).size, projected: others.filter((s) => s.month === m).reduce((a, s) => a + s.projected, 0), confirmed: others.filter((s) => s.month === m).reduce((a, s) => a + s.confirmed, 0) }])),
-      open: this.open(q, months),
+      open: seesAllJobs(actorOf(req)) ? this.open(q, months) : [],
     };
   }
 
@@ -69,21 +69,28 @@ export class QuotaController {
     return [...by].map(([key, g]) => ({ key, buyer: g.buyer, merchandiser: g.merchandiser, text: g.text, jobs: g.jobs.size, qty: g.qty, samples: g.samples.size, some: [...g.jobs].slice(0, 6), lines: q.active.filter((l) => l.buyers.includes(g.buyer)).map((l) => l.id) })).sort((x, y) => y.qty - x.qty || y.samples - x.samples);
   }
 
+  /** A merchandiser sees the figures of every sub-brand, but only the orders and samples that are theirs. null: sees all. */
+  private async mine(req: any) {
+    const a = actorOf(req); if (seesAllJobs(a)) return null;
+    const [styles, sheets] = await Promise.all([this.prisma.style.findMany({ where: { order: ownJobs(a) }, select: { id: true } }), this.prisma.sampleOrderSheet.findMany({ where: ownJobs(a), select: { id: true } })]);
+    return { styles: new Set(styles.map((x) => x.id)), sheets: new Set(sheets.map((x) => x.id)) };
+  }
+
   /** The orders behind the figures of a month. */
   @Get('jobs')
-  async jobs(@Query('month') m?: string) {
-    const q = await loadQuota(this.prisma), month = m && MONTH.test(m) ? m : thisMonth();
-    return { month, rows: q.bulk.filter((j) => j.month === month).map(({ line, note, ...j }) => ({ ...j, lineId: line?.id || null, reason: note?.reason || null, reasonBy: note?.by || null })).sort((x, y) => x.ccd.localeCompare(y.ccd)) };
+  async jobs(@Req() req: any, @Query('month') m?: string) {
+    const q = await loadQuota(this.prisma), mine = await this.mine(req), month = m && MONTH.test(m) ? m : thisMonth();
+    return { month, rows: q.bulk.filter((j) => j.month === month && (!mine || mine.styles.has(j.styleId))).map(({ line, note, ...j }) => ({ ...j, lineId: line?.id || null, reason: note?.reason || null, reasonBy: note?.by || null })).sort((x, y) => x.ccd.localeCompare(y.ccd)) };
   }
 
   /** Samples of a month per line and quota, with the styles behind them. */
   @Get('samples')
   async samples(@Req() req: any, @Query('month') m?: string) {
-    const q = await loadQuota(this.prisma), month = m && MONTH.test(m) ? m : thisMonth(), months = [...new Set([thisMonth(), ...q.samples.map((s) => s.month)])].filter((x) => MONTH.test(x)).sort().slice(-14);
+    const q = await loadQuota(this.prisma), mine = await this.mine(req), month = m && MONTH.test(m) ? m : thisMonth(), months = [...new Set([thisMonth(), ...q.samples.map((s) => s.month)])].filter((x) => MONTH.test(x)).sort().slice(-14);
     return {
       month, months, can: canAct(actorOf(req).roles, EDIT),
       rows: q.active.map((l) => ({ lineId: l.id, dev: sampleStyles(q, l, 'dev', month).size, other: sampleStyles(q, l, 'other', month).size, colls: collections(q, l, month), waiting: new Set(q.samples.filter((s) => s.month === month && s.line?.id === l.id && !s.accepted).map((s) => s.styleNo)).size })),
-      items: q.samples.filter((s) => s.month === month).map(({ line, note, ...s }) => ({ ...s, lineId: line?.id || null, reason: note?.reason || null, reasonBy: note?.by || null })).sort((x, y) => y.day.localeCompare(x.day)),
+      items: q.samples.filter((s) => s.month === month && (!mine || mine.sheets.has(s.id))).map(({ line, note, ...s }) => ({ ...s, lineId: line?.id || null, reason: note?.reason || null, reasonBy: note?.by || null })).sort((x, y) => y.day.localeCompare(x.day)),
     };
   }
 

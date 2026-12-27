@@ -2,9 +2,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { LIMIT } from '../../lib/limits';
+import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { allocations, cellOf, Lot, LotData, LotJob, lotRows, LotStatus, NEXT, Ref, typeCell } from '../../lib/lots';
 import { filterQuality, QualityFilter, startFilter } from '../../lib/quality';
 import { Facts, Field, Kpis, LoadError, Num, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools, useLists } from '../fabric/kit';
+import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Alert, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
@@ -15,7 +18,7 @@ type Open = { lot: string } | { job: LotJob } | null;
 
 export default function LotsWorkspace() { return <Shell title="Production Lots"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), { data, ready, error, load } = useLists({ d: '/production-lots' }), [tab, setTab] = useState<'lots' | 'jobs'>('jobs'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open>(null);
+  const { show } = useToast(), today = todayDhaka(), { data, ready, error, load } = useLists({ d: '/production-lots' }), [tab, setTab] = useState<'lots' | 'jobs'>('jobs'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open>(null);
   const d: LotData | undefined = data.d, lots = useMemo(() => filterQuality(d?.lots || [], filter), [d, filter]), jobs = useMemo(() => filterQuality(d?.jobs || [], filter), [d, filter]);
   const lotColumns = useMemo<GridColumn<Lot>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 110, value: (r) => r.jobNo }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'code', header: 'Lot', width: 90, value: (r) => r.code }, { key: 'name', header: 'Name', width: 140, value: (r) => r.name || '' },
@@ -28,14 +31,16 @@ function Workspace() {
   ], []);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const live = lots.filter((l) => l.status !== 'CANCELLED'), of = (s: LotStatus) => lots.filter((l) => l.status === s), current = open && 'lot' in open ? d.lots.find((l) => l.id === open.lot) : null, done = (t: string) => { show(t); setOpen(null); load(); };
+  const lotQuick = statusQuick<Lot>({ ...LOT, DRAFT: ['To approve', 'amber'], APPROVED: ['To release', 'amber'] }, (r) => r.status, ['DRAFT', 'APPROVED', 'RELEASED', 'CLOSED', 'CANCELLED']);
+  const jobQuick: Quick<LotJob>[] = [{ key: 'soon', label: `Ships in ${LIMIT.nearDays} days`, tone: 'amber', test: (r) => isSoon(r.ccd, today, LIMIT.nearDays) }, { key: 'none', label: 'No lot yet', tone: 'amber', test: (r) => !r.inLots }, { key: 'part', label: 'Partly in lots', tone: 'blue', test: (r) => r.inLots > 0 && r.inLots < r.qty }];
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <Tools><Tabs value={tab} onChange={setTab} items={[['jobs', 'Jobs to divide', jobs.length], ['lots', 'Lots', lots.length]]} /></Tools>
       <FilterBar filter={filter} setFilter={setFilter} hint="Job, style or buyer"><Selects ta={{ step: 'cutting' }} pool={tab === 'lots' ? d.lots : d.jobs} filter={filter} setFilter={setFilter} extra={[]} /></FilterBar>
       <Kpis items={[{ label: 'Lots', value: live.length, unit: `${fmtNum(live.reduce((a, l) => a + l.lotQty, 0))} pcs`, tone: 'blue' }, { label: 'To approve', value: of('DRAFT').length, tone: 'amber' }, { label: 'To release', value: of('APPROVED').length, tone: 'amber' }, { label: 'Released', value: of('RELEASED').length, tone: 'green' }]} />
-      {tab === 'lots' ? <DataGrid storageKey="lots" exportName="production-lots" rows={lots} columns={lotColumns} rowKey={(r) => r.id} onRowClick={(r) => setOpen({ lot: r.id })} emptyText="No lots yet" />
-        : <DataGrid storageKey="lots-jobs" exportName="jobs-to-divide" rows={jobs} columns={jobColumns} rowKey={(r) => r.styleId} onRowClick={(job) => setOpen({ job })} emptyText="No job with colour and size quantities is left" />}
+      {tab === 'lots' ? <DataGrid storageKey="lots" exportName="production-lots" rows={lots} columns={lotColumns} rowKey={(r) => r.id} onRowClick={(r) => setOpen({ lot: r.id })} emptyText="No lots yet" quick={lotQuick} />
+        : <DataGrid storageKey="lots-jobs" exportName="jobs-to-divide" rows={jobs} columns={jobColumns} rowKey={(r) => r.styleId} onRowClick={(job) => setOpen({ job })} emptyText="No job with colour and size quantities is left" quick={jobQuick} />}
       {open && 'job' in open && <NewLot job={open.job} onClose={() => setOpen(null)} onDone={done} />}
       {current && <LotPanel key={current.id} lot={current} onClose={() => setOpen(null)} onDone={done} />}
     </div>
