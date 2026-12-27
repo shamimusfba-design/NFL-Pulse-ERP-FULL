@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlan, dayTarget, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, outSince, shareCut, solveLay, tableOf, targetOf, sizeOrder } from './cutting.rules';
+import { allowedPct, autoPlan, dayTarget, DEFAULT_TABLES, GOALS, LayInput, layIssues, layProblem, layStats, outSince, shareCut, solveLay, tableOf, targetOf, sizeOrder } from './cutting.rules';
 
+test('the cutting matrix is the extra of the lay plan, by the pcs of each colour', () => {
+  const work = { print: 'Print' }, a = { mode: 'matrix' as const, value: 0, work };
+  assert.deepEqual([targetOf([300, 300, 300, 300], a), targetOf([1000, 2000], a), allowedPct([300, 900], { ...a, work: { print: 'Print', aop: true } })], [[327, 327, 327, 327], [1060, 2120], 14]);
+  const p: LayInput = { ...base, qty: { Navy: [300, 300, 300, 300] }, allowance: a, tolerancePct: 1 }, rows = solveLay(p);
+  assert.deepEqual([layIssues({ ...p, rows }), layProblem({ ...p, rows })], [[], null]);
+  assert.match(layIssues({ ...p, rows: [{ color: 'Navy', ratio: [1, 1, 1, 1], ply: 80 }, ...rows] }).join(), /over, the limit is/);
+});
 const base: LayInput = { sizes: ['S', 'M', 'L', 'XL'], qty: { Black: [170, 330, 310, 190] }, allowance: { mode: 'pct', value: 2 }, maxPly: 80, minPly: 10, maxGarments: 6, tolerancePct: 3, goal: 'balanced', ratio: [1, 2, 2, 1], rows: [] };
 
 test('extra cutting is added per size and rounded up', () => {

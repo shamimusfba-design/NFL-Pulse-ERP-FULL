@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { byDay, bySewingLine, byTable, CuttingData, fabricUse, filterLines, handTone, infoOf, inHand, Job, join, lateJobs, stateOf } from './cutting';
 import { NO_FILTER } from './quality';
 
-const job = (o: Partial<Job>): Job => ({ id: 'a|Black', styleId: 'a', jobNo: '100', buyer: 'Only', merchandiser: 'Rana', styleNo: 'S1', item: null, print: false, emb: false, ccd: '2026-12-30', floor: 'Sewing-01', line: 'A1', lineKey: 'NFL|A1', on: [], sewingStart: '2026-12-20', ppMeeting: 'HELD', fabricPct: 100, layPlan: null, kgDz: 2.4, color: 'Black', orderQty: 1000, cut: 0, input: 0, inCutting: 0, atPrint: 0, atEmb: 0, ready: 0, wip: 0, outSince: null, planned: 0, relaxed: 0, balance: 1000, ...o });
+const job = (o: Partial<Job>): Job => ({ id: 'a|Black', styleId: 'a', jobNo: '100', buyer: 'Only', merchandiser: 'Rana', styleNo: 'S1', item: null, print: false, emb: false, ccd: '2026-12-30', floor: 'Sewing-01', line: 'A1', lineKey: 'NFL|A1', on: [], sewingStart: '2026-12-20', ppMeeting: 'HELD', fabricPct: 100, layPlan: null, kgDz: 2.4, color: 'Black', orderQty: 1000, toCut: 1080, cutPct: 8, cut: 0, input: 0, inCutting: 0, atPrint: 0, atEmb: 0, ready: 0, wip: 0, outSince: null, planned: 0, relaxed: 0, balance: 1080, ...o });
 const line = (o = {}) => ({ id: '1', kind: 'CUT' as const, date: '2026-12-24', table: 'T1', styleId: 'a', jobNo: '100', buyer: 'Only', styleNo: 'S1', color: 'Black', qty: 500, fabricIn: false, cut: 0, sewingStart: null, ...o });
 const TODAY = '2026-12-24', tables = [{ code: 'T1', floor: 'Sewing-01' }, { code: 'T2', floor: 'Sewing-02' }];
 
