@@ -47,10 +47,10 @@ export function endsOf(d: TaJobs, step: string): TaEnds {
 
 export type SlotBar = { id: string; name: string; kg: number; jobs: number; late: boolean };
 /** Work left by the end of its T&A: what is over first, then the coming slots, then what has no date. `id` is what the T&A filter picks. */
-export function slotBars<T extends HasTa>(rows: T[], left: (r: T) => number, today: string, coming = 7): SlotBar[] {
+export function slotBars<T extends HasTa>(rows: T[], left: (r: T) => number, today: string, coming = 7, ends: TaEnds = {}): SlotBar[] {
   const by = new Map<string, { kg: number; jobs: Set<string> }>();
   for (const r of rows) {
-    const kg = left(r), t = r.taEnd; if (!t || kg <= 0) continue;
+    const kg = left(r), t = taOf(r, ends); if (!t || kg <= 0 || (t.done && (!t.end || t.end < today))) continue;
     const id = !t.end ? NO_DATE : t.end < today ? OVER : slotOf(t.end), x = by.get(id) || { kg: 0, jobs: new Set<string>() }; x.kg += kg; if (r.jobNo) x.jobs.add(r.jobNo); by.set(id, x);
   }
   const bar = (id: string, name: string): SlotBar[] => { const x = by.get(id); return x ? [{ id, name, kg: Math.round(x.kg), jobs: x.jobs.size, late: id === OVER }] : []; };

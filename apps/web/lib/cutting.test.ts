@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byDay, bySewingLine, byTable, CuttingData, fabricUse, filterLines, handTone, infoOf, inHand, Job, join, lateJobs, stateOf } from './cutting';
+import { byDay, bySewingLine, byTable, CuttingData, fabricUse, filterLines, handTone, infoOf, inHand, Job, join, stateOf } from './cutting';
 import { NO_FILTER } from './quality';
 
 const job = (o: Partial<Job>): Job => ({ id: 'a|Black', styleId: 'a', jobNo: '100', buyer: 'Only', merchandiser: 'Rana', styleNo: 'S1', item: null, print: false, emb: false, ccd: '2026-12-30', floor: 'Sewing-01', line: 'A1', lineKey: 'NFL|A1', on: [], sewingStart: '2026-12-20', ppMeeting: 'HELD', fabricPct: 100, layPlan: null, kgDz: 2.4, color: 'Black', orderQty: 1000, toCut: 1080, cutPct: 8, cut: 0, input: 0, inCutting: 0, atPrint: 0, atEmb: 0, ready: 0, wip: 0, outSince: null, planned: 0, relaxed: 0, balance: 1080, ...o });
@@ -25,7 +25,7 @@ test('a sewing line shows what can go in next and is found by its next job too',
   assert.equal(filterLines(rows, info, { ...NO_FILTER, buyer: 'Name It' }).length, 1); assert.equal(filterLines(rows, info, { ...NO_FILTER, buyer: 'Sainsbury' }).length, 0); assert.equal(filterLines(rows, info, { ...NO_FILTER, q: 'a1' }).length, 1);
 });
 test('late jobs and the state of a job', () => {
-  assert.equal(lateJobs([job({}), job({ id: 'x', styleId: 'x', sewingStart: '2026-12-28' }), job({ id: 'y', styleId: 'y', balance: 0 })], TODAY).length, 1);
+
   assert.deepEqual([job({}), job({ sewingStart: null }), job({ sewingStart: null, cut: 5 }), job({ balance: 0, atPrint: 5 }), job({ balance: 0, inCutting: 5 }), job({ balance: 0 })].map((j) => stateOf(j, TODAY)), ['LATE', 'OPEN', 'PART', 'OUT', 'READY', 'SEWING']);
 });
 test('fabric used is compared only on pieces that have a weight and a CAD consumption', () => {

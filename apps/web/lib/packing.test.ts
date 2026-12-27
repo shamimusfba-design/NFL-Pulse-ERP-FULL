@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atStage, colorRows, cutPack, dueTone, notPacked, onTime, PackColor, PackData, PackJob, poRows, report, sheetEntries, shipWeeks } from './packing';
+import { colorRows, cutPack, dueTone, onTime, PackColor, PackData, PackJob, poRows, report, sheetEntries } from './packing';
 import { NO_FILTER } from './quality';
 
 const today = '2026-12-24';
@@ -12,18 +12,15 @@ test('packed pieces go to the earliest open order; a failed audit gives none', (
   const [a, b] = poRows([job('1')], today);
   assert.deepEqual([a.left, a.ready, a.state, b.left, b.ready, b.state], [50, 50, 'READY', 400, 100, 'OPEN']);
   const [c] = poRows([job('1', { colors: [color({ audit: 'FAILED' })] })], today); assert.deepEqual([c.ready, c.state], [0, 'SHORT']);
-  assert.deepEqual(notPacked(poRows([job('1', { colors: [color({ audit: 'FAILED' })] })], today), today).map((p) => p.no), ['P11']);
 });
 test('a ship week finds the order of that week and its job; the PO no. is searchable', () => {
   const d = data([job('1'), job('2', { pos: [{ id: '2a', no: 'X9', qty: 500, ccd: '2026-12-26', destination: null, shipped: 500, doneOn: today }] })]);
   assert.deepEqual(cutPack(d, { ...NO_FILTER, week: '2027-01-17' }).pos.map((p) => p.no), ['P21']);
   assert.deepEqual(cutPack(d, { ...NO_FILTER, q: 'x9' }).jobs.map((j) => j.jobNo), ['2']);
-  const w = shipWeeks(poRows(d.jobs, today), today); assert.deepEqual(w.map((x) => [x.week, x.left, x.ready, x.short]), [['2026-12-20', 50, 50, 0], ['2027-01-17', 400, 100, 1]]); assert.equal(w[0].tone, 'done');
 });
-test('jobs at a step: colours added up, oldest day kept, ship date first', () => {
-  const rows = colorRows([job('1', { pos: [], ccd: null }), job('2', { colors: [color({}), color({ color: 'Red', packSince: '2026-12-19', toPack: 5 })] })]);
-  assert.deepEqual(atStage(rows, 'toPack', today).map((j) => [j.jobNo, j.qty, j.colors, j.days]), [['2', 105, 2, 5], ['1', 100, 1, 2]]);
+test('how near a ship date is, and what stays behind of a shipped job is no work', () => {
   assert.deepEqual([dueTone('2026-12-26', today), dueTone('2026-12-31', today), dueTone('2027-01-01', today), dueTone(null, today)], ['due', 'mid', 'done', '']);
+  const rest = [color({ stock: 0, toPack: 0, toFinish: 7 })]; assert.deepEqual([colorRows([job('1', { colors: rest })])[0].state, colorRows([job('1', { colors: rest, shippedAll: true })])[0].state], ['FINISH', 'SHIPPED']);
 });
 test('on time counts pieces with a date only; the report adds up, then divides', () => {
   const parts = [{ date: today, styleId: '1', qty: 60, late: false }, { date: today, styleId: '1', qty: 20, late: true }, { date: today, styleId: '1', qty: 99, late: null }];

@@ -5,6 +5,16 @@ import { group, lineKey, Places } from './places';
 const DAY = 86400_000, ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 export type OnLine = { styleId: string; wip: number; input: string | null; colors: { color: string; wip: number }[] };
 
+/** A job that moved to another line: its input is written on the first line and its output on the second. The pieces sewn there are taken from the lines that still show them, the fullest one first: the same colour, then the other colours of the job. What was sewn without any input stays below zero on its line. */
+export function settle<T extends { styleId: string; color: string; wip: number }>(rows: T[]): T[] {
+  const out = rows.map((r) => ({ ...r }));
+  for (const key of [(r: T) => `${r.styleId}#${r.color.trim().toUpperCase()}`, (r: T) => r.styleId]) for (const l of group(out, key).values()) {
+    const from = l.filter((r) => r.wip > 0).sort((a, b) => b.wip - a.wip);
+    for (const to of l.filter((r) => r.wip < 0)) for (const f of from) { const n = Math.min(f.wip, -to.wip); f.wip -= n; to.wip += n; if (!to.wip) break; }
+  }
+  return out;
+}
+
 /** Pieces that wait on every sewing line, and the line's day target: IE first, then the line plan, then the average of the last 14 days. */
 export async function lineLoad(prisma: PrismaService, place: Places, today: string) {
   const [flow, last, ie, plans] = await Promise.all([
@@ -20,10 +30,10 @@ export async function lineLoad(prisma: PrismaService, place: Places, today: stri
   for (const p of plans) { const k = place.find(p.factory || undefined, p.line || undefined)?.key; if (k) planBy.set(k, Math.max(planBy.get(k) || 0, p.target || 0)); }
   for (const r of last) { const k = place.byId.get(r.lineId!)?.key; if (!k || !r._sum.qty) continue; add(sewn, k, r._sum.qty); days.set(k, (days.get(k) || new Set()).add(ymd(r.entryDate)!)); }
   const pieces = (rows: typeof flow) => rows.reduce((a, r) => a + (r.process === 'INPUT' ? r._sum.qty || 0 : -(r._sum.qty || 0) - (r._sum.rejectQty || 0)), 0);
-  const on = new Map<string, OnLine[]>();
-  for (const [k, rows] of group(flow.filter((r) => place.byId.has(r.lineId!)), (r) => `${place.byId.get(r.lineId!)!.key}#${r.styleId}`)) {
-    const key = k.slice(0, k.lastIndexOf('#')), colors = [...group(rows, (r) => r.color)].map(([color, l]) => ({ color, wip: pieces(l) })).filter((c) => c.wip);
-    if (colors.length) on.set(key, [...(on.get(key) || []), { styleId: rows[0].styleId, wip: pieces(rows), colors, input: rows.filter((r) => r.process === 'INPUT').map((r) => ymd(r._max.entryDate)!).sort().pop() || null }]);
+  const on = new Map<string, OnLine[]>(), left = [...group(flow.filter((r) => place.byId.has(r.lineId!)), (r) => JSON.stringify([place.byId.get(r.lineId!)!.key, r.styleId, r.color])).values()].map((l) => ({ key: place.byId.get(l[0].lineId!)!.key, styleId: l[0].styleId, color: l[0].color, wip: pieces(l), input: l.filter((r) => r.process === 'INPUT').map((r) => ymd(r._max.entryDate)!).sort().pop() || null }));
+  for (const rows of group(settle(left), (r) => `${r.key}#${r.styleId}`).values()) {
+    const { key, styleId } = rows[0], colors = rows.filter((c) => c.wip).map(({ color, wip }) => ({ color, wip }));
+    if (colors.length) on.set(key, [...(on.get(key) || []), { styleId, wip: colors.reduce((n, c) => n + c.wip, 0), colors, input: rows.map((r) => r.input).filter(Boolean).sort().pop() || null }]);
   }
   return [...place.by.values()].map((l) => {
     const target = dayTarget(ieBy.get(l.key) || 0, planBy.get(l.key) || 0, (sewn.get(l.key) || 0) / Math.max(1, days.get(l.key)?.size || 0));

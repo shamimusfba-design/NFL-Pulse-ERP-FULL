@@ -29,3 +29,6 @@
 .sw-reject{display:inline-flex;align-items:center;gap:6px} .sw-reject em{font-style:normal;font-weight:600;color:var(--nos-balance)}
 .sw-save{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;color:var(--nos-ink-2);font-size:var(--fs-sm)} .sw-save>span{margin-right:auto}
 @media(max-width:760px){.sw-sheet :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}.sw-sheet td:nth-child(2){white-space:normal;min-width:84px}.sw-sheet td:nth-child(3){max-width:74px}.sw-sheet input{font-size:16px;min-height:36px}.sw-sheet button{min-height:36px}.sw-tv.is-wall{height:auto;min-height:100vh}.sw-tv.is-wall .tv-head{flex-wrap:wrap}}
+
+/* the hours of a line in a table */
+.sw-hours{height:18px;min-width:120px} .sw-hours i{max-width:22px;background:var(--nos-inset);color:var(--nos-ink-2);line-height:18px} .sw-hours i.is-done{background:var(--nos-done);color:#fff} .sw-hours i.is-mid{background:var(--nos-mid);color:#fff} .sw-hours i.is-due{background:var(--nos-balance);color:#fff}
