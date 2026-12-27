@@ -20,7 +20,7 @@ Requirements" document.
 - Colour means state only: blue required or plan, amber in between, green done, red balance or late. Blue is also the one action colour, unless the user chose another theme: always `--nos-accent` for what can be pressed and `--nos-required` for the state.
 - No gradients, no coloured bar on one side of a box, no emoji. Icons come from `lucide-react`.
 - A new page: add it to `lib/navigation.ts`; menu, tabs, title, search and start page follow from there.
-- The sign-in page (`app/login`) is the one page with a look of its own: the owner's brief of 25 Dec 2026 asks for gradients, glass and movement there. The logo and the building photo are never redrawn or recoloured.
+- The sign-in page (`app/login`) is the one page with a look of its own: the owner's brief of 25 Dec 2026 asks for gradients, glass and movement there. Its middle shows Northern Pulse joined to every department, and a bar with the way from order to delivery (`Network.tsx`, 27 Dec 2026). The logo and the building photo are never redrawn or recoloured.
 - NFL Live (`/nfl-live`) is a separate software, repository `nfl_live`. The ERP shows its published site in a frame; correct it there, never copy it here. Inside the ERP it has no menu, header, Day/Night or Logout of its own; its menu is one strip under the ERP's header.
 - Every API error is `{ statusCode, error, message, details? }` with a sentence the user can read (`apps/api/src/errors.ts`).
 

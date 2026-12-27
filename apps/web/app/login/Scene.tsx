@@ -28,21 +28,6 @@ function Cloth({ top, bottom, fill, folds = 9 }: { top: Curve; bottom: Curve; fi
 const Field = ({ className, children }: { className: string; children: React.ReactNode }) =>
   <svg className={`np-cloth ${className}`} viewBox="0 0 1672 941" preserveAspectRatio="none" aria-hidden>{children}</svg>;
 
-/** Ways from the factory in Dhaka to the world, in the field of world.svg. */
-const DHAKA = [744, 181];
-const WAYS = [[274, 124], [486, 88], [475, 125], [885, 141], [917, 373], [538, 373]].map(([x, y]) => {
-  const [a, b] = DHAKA;
-  const top = Math.min(b, y) - Math.abs(a - x) * 0.22;
-  // The same curve in ten steps for the light that travels along it: a moved layer costs the browser far less than a moved SVG shape
-  const steps = Array.from({ length: 11 }, (_, i) => {
-    const t = i / 10;
-    const px = a + (x - a) * t, py = b * (1 - t) ** 2 + 2 * top * t * (1 - t) + y * t * t;
-    return `${8 + i * 7}%{transform:translate(${(px / 10).toFixed(2)}%,${(py / 4.4).toFixed(2)}%)}`;
-  });
-  return { x, y, d: `M${a} ${b}Q${(a + x) / 2} ${top} ${x} ${y}`, steps: steps.join('') };
-});
-const TRAVEL = WAYS.map((w, i) => `@keyframes np-way-${i}{${w.steps}}`).join('');
-
 /** Fixed places, so that the server and the browser draw the same. */
 const PARTICLES = [[4, 84], [9, 31], [17, 62], [25, 12], [33, 90], [38, 44], [46, 8], [53, 74], [61, 28], [66, 92], [79, 6], [88, 95], [95, 40], [98, 70]];
 
@@ -50,19 +35,8 @@ export function Scene() {
   return (
     <div className="np-scene" aria-hidden>
       <i className="np-glow np-glow-blue" /><i className="np-glow np-glow-green" />
-      <div className="np-view">
-        <div className="np-photo"><img className="np-building" src="/branding/login/building.webp" alt="" width={1254} height={1254} fetchPriority="high" /></div>
-        <div className="np-map">
-          <img src="/branding/login/world.svg" alt="" width={1000} height={440} loading="lazy" />
-          <svg viewBox="0 0 1000 440">
-            {WAYS.map((w) => <g key={w.d}><path d={w.d} /><circle cx={w.x} cy={w.y} r={4} /></g>)}
-            <circle cx={DHAKA[0]} cy={DHAKA[1]} r={6} />
-          </svg>
-          <style>{TRAVEL}</style>
-          {WAYS.map((w, i) => <i key={i} className="np-goods" style={{ animationName: `np-way-${i}, np-blink`, animationDelay: `${i * -2.3}s` }} />)}
-        </div>
-      </div>
-      <i className="np-light" />
+      <img className="np-map" src="/branding/login/world.svg" alt="" width={1000} height={440} loading="lazy" />
+      <div className="np-view"><div className="np-photo"><img className="np-building" src="/branding/login/building.webp" alt="" width={1254} height={1254} fetchPriority="high" /></div></div>
       <Field className="np-cloth-a">
         <defs>
           <linearGradient id="np-green" x1="0" x2="1"><stop stopColor="#8be84f" /><stop offset=".45" stopColor="#2fa51f" /><stop offset="1" stopColor="#69d34b" /></linearGradient>

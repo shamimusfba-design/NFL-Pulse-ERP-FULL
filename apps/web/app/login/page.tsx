@@ -1,16 +1,16 @@
 'use client';
 
-import { AlertCircle, ArrowRight, CalendarDays, ChartColumnIncreasing, CheckCircle2, CircleCheckBig, Eye, EyeOff, LoaderCircle, Lock, Settings, ShieldCheck, UserRound, WifiOff, X, ZoomIn } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck, UserRound, WifiOff, X } from 'lucide-react';
 import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { forgetOpening, openNext, OpeningScene } from '../../components/shell/Opening';
 import { Alert, Button } from '../../components/ui';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
 import { isTv, tvBoardOf } from '../../lib/tv';
+import { Chain, Hub } from './Network';
 import { Scene, Style } from './Scene';
 import './login.css';
 
-const FEATURES = [['Plan', CalendarDays], ['Produce', Settings], ['Track', ChartColumnIncreasing], ['Analyse', ZoomIn], ['Improve', CircleCheckBig]] as const;
 const LOGO = <img className="np-logo" src="/branding/login/northern-group.webp" alt="Northern Group" width={800} height={526} />;
 
 export default function LoginPage() {
@@ -186,6 +186,7 @@ export default function LoginPage() {
         <h1>Northern Pulse <span>ERP</span></h1>
         <p>Clothing the <span>world in <Style /></span></p>
       </header>
+      <Hub />
       <div className="np-place">
         <form className="np-card" onSubmit={handleFormSubmit} noValidate aria-busy={loading}>
           <i className="np-ring" aria-hidden />
@@ -226,7 +227,7 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
-      <ul className="np-features">{FEATURES.map(([name, Icon]) => <li key={name}><i><Icon size={24} aria-hidden /></i>{name}</li>)}</ul>
+      <Chain />
       <footer className="np-foot">© 2026 Northern Group. All rights reserved.</footer>
       {opened && !isTv() && <div className="open-full"><OpeningScene /></div>}
       {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
