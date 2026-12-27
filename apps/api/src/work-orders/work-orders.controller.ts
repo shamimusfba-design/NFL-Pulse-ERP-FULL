@@ -1,6 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from '../auth';
+import { fabricLoss, greigeKg, LossInput } from '../fabric-loss';
 import { jobKey } from '../management/management.rules';
 import { Actor, actorOf, audit, ownsJob, requireRole, toJson, Tx } from '../merch/merch.common';
 import { canAct, MERCH_EDIT_ROLES } from '../merch/merch.rules';
@@ -54,14 +55,19 @@ async function jobsOf(db: Db, ids: string[]): Promise<SheetJob[]> {
   });
 }
 
-/** Lines of the dyeing program as they go to a dyeing factory: body, rib and single jersey apart. */
-function dyeLines(rows: { data: Prisma.JsonValue; colour: string | null }[], j: SheetJob): Line[] {
+/** Greige for a finished quantity, by the factory's loss matrix. 0 = nothing tells what fabric it is, so a person types it. */
+function greigeFor(finishKg: number, x: LossInput) { const l = fabricLoss(x); return l.known ? greigeKg(finishKg, l.pct) : 0; }
+type DyeRow = { data: Prisma.JsonValue; colour: string | null };
+const finishedOf = (d: any) => n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt), colourOf = (c: string | null) => String(c || '').trim().toUpperCase();
+/** Lines of the dyeing program as they go to a dyeing factory: body, rib and single jersey apart. `job` = all lines of the job, because the loss depends on the quantity of the whole colour. */
+function dyeLines(rows: DyeRow[], j: SheetJob, job: DyeRow[] = rows): Line[] {
   return rows.flatMap((r) => {
     const d = r.data as any; if (d.it) return [];
     const base = { ...EMPTY, styleId: j.styleId, job: j.job, item: [d.f, d.gsm && `${d.gsm} GSM`].filter(Boolean).join(' - ').slice(0, 300), colour: r.colour || '', width: text(d.dia, 80), unit: 'kg' };
     const parts: [string, unknown, unknown][] = [['Body', d.rb, d.gb], ['Rib', d.rl, d.gl], ['S/Jersey', d.rs, d.gs]], split = parts.some(([, need]) => n(need) > 0);
-    // Greige that is in the store is what goes out; before that the 12% the dyeing desk also counts with.
-    return (split ? parts : ([['', d.rt, n(d.gb) + n(d.gl) + n(d.gs)]] as typeof parts)).flatMap(([part, need, grey]) => (n(need) > 0 ? [{ ...base, part, finish: Math.round(n(need) * 100) / 100, qty: n(grey) > 0 ? Math.round(n(grey) * 100) / 100 : Math.round(n(need) * 1.12) }] : []));
+    const colourKg = job.filter((x) => !(x.data as any).it && colourOf(x.colour) === colourOf(r.colour)).reduce((a, x) => a + finishedOf(x.data), 0), finishing = [text(d.ap, 200), d.peach ? 'Peach' : '', d.brush ? 'Brush' : ''].filter(Boolean);
+    // Greige that is in the store is what goes out; before that the need by the loss matrix.
+    return (split ? parts : ([['', d.rt, n(d.gb) + n(d.gl) + n(d.gs)]] as typeof parts)).flatMap(([part, need, grey]) => (n(need) > 0 ? [{ ...base, part, finish: Math.round(n(need) * 100) / 100, qty: n(grey) > 0 ? Math.round(n(grey) * 100) / 100 : greigeFor(n(need), { fabric: text(d.f, 300), part, colour: r.colour, finishing, colourKg }) }] : []));
   });
 }
 
@@ -102,8 +108,9 @@ export class WorkOrdersController {
     const wos = ((await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'wos' } }))?.data || []) as any[], wo = wos.find((w) => w.no === no); if (!wo) throw new NotFoundException('Dyeing work order not found');
     const rows = await this.prisma.dyeingLine.findMany({ where: { id: { in: wo.rows || [] } } }), keys = new Set(rows.map((r) => jobKey(r.jobNo)));
     const orders = (await this.prisma.style.findMany({ where: { OR: [...keys].map((k) => ({ order: { jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } } })) }, select: { id: true, order: { select: { jobNo: true } } } })).filter((s) => keys.has(jobKey(s.order.jobNo)));
+    const all = await this.prisma.dyeingLine.findMany({ where: { OR: [...keys].map((k) => ({ jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } })) } });
     const jobs = await jobsOf(this.prisma, orders.map((s) => s.id)); if (!jobs.length) throw new BadRequestException(`Job ${rows[0]?.jobNo || wo.job} is not in the order list`);
-    return { jobs, supplier: String(wo.fac || ''), lines: rows.flatMap((r) => { const j = jobs.find((x) => jobKey(x.job) === jobKey(r.jobNo)); return j ? dyeLines([r], j) : []; }).map((l) => ({ ...l, pick: true, on: '' })) };
+    return { jobs, supplier: String(wo.fac || ''), lines: rows.flatMap((r) => { const j = jobs.find((x) => jobKey(x.job) === jobKey(r.jobNo)); return j ? dyeLines([r], j, all.filter((x) => jobKey(x.jobNo) === jobKey(r.jobNo))) : []; }).map((l) => ({ ...l, pick: true, on: '' })) };
   }
 
   @Get(':id')
@@ -273,9 +280,14 @@ export class WorkOrdersController {
   /** Fabric that is not in the program of the section yet, from the CAD consumption. */
   private async fromCad(jobs: SheetJob[], dyeing: boolean): Promise<Line[]> {
     if (!jobs.length) return [];
-    const styles = await this.prisma.style.findMany({ where: { id: { in: jobs.map((j) => j.styleId) } }, select: { id: true, order: { select: { sourceMetadata: true } } } });
-    return jobs.flatMap((j) => (((styles.find((s) => s.id === j.styleId)?.order.sourceMetadata as any)?.cadConsumption?.rows || []) as any[]).filter((r) => r.styleId === j.styleId).map((r) => ({
-      ...EMPTY, styleId: j.styleId, job: j.job, unit: 'kg', colour: text(r.color, 120), part: text(r.fabricType, 60), item: [r.fabricDescription, dyeing && r.gsm && `${r.gsm} GSM`].filter(Boolean).join(' - ').slice(0, 300), width: dyeing ? text(r.dia, 80) : [r.dia, r.gsm && `${r.gsm} GSM`].filter(Boolean).join(' / '), qty: Math.round(n(r.requiredKg) * 1.12), finish: dyeing ? Math.round(n(r.requiredKg) * 100) / 100 : 0,
-    })));
+    const styles = await this.prisma.style.findMany({ where: { id: { in: jobs.map((j) => j.styleId) } }, select: { id: true, order: { select: { sourceMetadata: true } }, merchSteps: { where: { step: 'FABRIC_SHEET' }, select: { data: true } } } });
+    return jobs.flatMap((j) => {
+      const style = styles.find((s) => s.id === j.styleId), rows = (((style?.order.sourceMetadata as any)?.cadConsumption?.rows || []) as any[]).filter((r) => r.styleId === j.styleId), sheet = style?.merchSteps[0]?.data as any;
+      return rows.map((r) => {
+        const finish = n(r.requiredKg), colourKg = rows.filter((x) => colourOf(x.color) === colourOf(r.color)).reduce((a, x) => a + n(x.requiredKg), 0);
+        return { ...EMPTY, styleId: j.styleId, job: j.job, unit: 'kg', colour: text(r.color, 120), part: text(r.fabricType, 60), item: [r.fabricDescription, dyeing && r.gsm && `${r.gsm} GSM`].filter(Boolean).join(' - ').slice(0, 300), width: dyeing ? text(r.dia, 80) : [r.dia, r.gsm && `${r.gsm} GSM`].filter(Boolean).join(' / '), finish: dyeing ? Math.round(finish * 100) / 100 : 0,
+          qty: finish > 0 ? greigeFor(finish, { fabric: text(r.fabricDescription, 300), part: r.fabricType, colour: r.color, finishing: sheet?.finishing, colourKg }) : 0 };
+      });
+    });
   }
 }

@@ -53,7 +53,10 @@ test('a printing sheet of two jobs becomes the work orders that Printing follows
 });
 test('dyeing and knitting fill from the program of the section', { skip }, async () => {
   await db.dyeingLine.create({ data: { source: `T${tag}`, sourceRow: 1, month: '2027-01', buyer: 'B', jobNo: tag, colour: 'Red', data: { j: tag, c: 'Red', f: 'S/J', gsm: '180', dia: '72', rb: 100, rl: 10, gb: 115 } } });
-  assert.deepEqual((await api.prefill('DYEING', `${a.id},${b.id}`)).lines.map((l) => [l.styleId === a.id, l.part, l.finish, l.qty, l.item]), [[true, 'Body', 100, 115, 'S/J - 180 GSM'], [true, 'Rib', 10, 11, 'S/J - 180 GSM']]);
+  assert.deepEqual((await api.prefill('DYEING', `${a.id},${b.id}`)).lines.map((l) => [l.styleId === a.id, l.part, l.finish, l.qty, l.item]), [[true, 'Body', 100, 115, 'S/J - 180 GSM'], [true, 'Rib', 10, 12, 'S/J - 180 GSM']]);
+  // No greige yet: by the loss matrix, on the quantity of the whole colour; a fabric nobody can name stays empty.
+  await db.dyeingLine.createMany({ data: [['Navy', 'S/J 100% combed cotton', 880], ['Black', 'CVC fleece', 95, 'Brush'], ['Pink', 'Imported', 50]].map(([c, f, rb, ap], i) => ({ source: `T${tag}`, sourceRow: 10 + i, month: '2027-01', buyer: 'B', jobNo: tag, colour: c, data: { j: tag, c, f, rb, ap } })) });
+  assert.deepEqual((await api.prefill('DYEING', a.id)).lines.slice(2).map((l) => [l.colour, l.finish, l.qty]), [['Navy', 880, 1000], ['Black', 95, 108], ['Pink', 50, 0]]);
   const k = { source: `T${tag}`, buyer: 'B', jobCode: tag, colour: 'Red', fabric: 'S/J', yarnCount: '30/1', orderKg: 120 };
   await db.knitLine.create({ data: k }); await db.knitLine.create({ data: { ...k, colour: 'Blue', mode: 'OUTSOURCE', finalKg: 90, outside: { create: { factory: 'Loop Knit', allocatedById: user.id } } } });
   const p = await api.prefill('KNITTING', a.id); assert.equal(p.supplier, 'Loop Knit'); assert.deepEqual(p.lines.map((l) => [l.colour, l.qty, l.pick]).sort(), [['Blue', 90, true], ['Red', 120, false]]);
