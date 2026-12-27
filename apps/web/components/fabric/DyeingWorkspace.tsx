@@ -57,10 +57,10 @@ type Open = { kind: 'entry' | 'import' | 'capacity' } | { kind: 'line'; id: stri
 const PROGRAM: GridColumn<Line>[] = programColumns(stat('status', 'Status', STATUS, 145), ([{ key: 'late', header: 'Late (days)', width: 95, numeric: true, value: (r) => r.late || '' }, date('ship', 'Shipment'), stat('labdip', 'Lab dip', DIP), stat('test', 'Lab test', RESULT, 95), stat('inspection', 'Inspection', RESULT, 100), { ...num<Line>('offered', 'At QC (kg)', (r) => r.offered, 95), render: (r) => (r.offered > 0.5 ? kg(r.offered) : '') }] as GridColumn<Line>[]));
 const WO_COLUMNS: GridColumn<Row>[] = [text('job', 'Job', 150), text('no', 'Work order', 130), date('at', 'Date'), text('fac', 'Factory', 130), text('proc', 'Process', 170, (r) => (r.proc || []).map((p: string) => PROCESSES.find(([k]) => k === p)?.[1] || p).join(', ')), { key: 'lines', header: 'Colours', width: 85, numeric: true, value: (r) => (r.rows || []).length }, num('kg', 'Quantity', (r) => N(r.kg)), stat('st', 'Status', WO, 150)];
 /** Fabric left to deliver, the lines that a planner or the floor has to act on first. */
-const quickOf = (today: string, allow?: number): Quick<Line>[] => [
+const quickOf = (today: string): Quick<Line>[] => [
   { key: 'late', label: 'Late', tone: 'red', test: (r) => isOpen(r) && !!r.late }, { key: 'soon', label: 'T&A end in 7 days', tone: 'amber', test: (r) => isOpen(r) && isSoon(r.tpe, today, 7) },
   ...statusQuick<Line>(STATUS as Record<string, [string, QuickTone]>, (r) => r.status, ['Plan pending', 'Loading pending']),
-  { key: 'ready', label: 'Ready to load', tone: 'green', test: (r) => isOpen(r) && readyKg(r, allow) > 0.5 }, { key: 'qc', label: 'At QC', tone: 'amber', test: (r) => r.offered > 0.5 },
+  { key: 'ready', label: 'Ready to load', tone: 'green', test: (r) => isOpen(r) && readyKg(r) > 0.5 }, { key: 'qc', label: 'At QC', tone: 'amber', test: (r) => r.offered > 0.5 },
 ];
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), boot = desk.boot as any, { load } = desk;
@@ -76,7 +76,7 @@ function Dyeing() {
   /** What is still to do stands first, by the end of its T&A. */
   const table = useMemo(() => [...cut].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (isOpen(a) ? (a.tpe || '9').localeCompare(b.tpe || '9') : 0)), [cut]);
   const flow = useMemo(() => within(flowOf(cut, ent), period.from, period.to), [cut, ent, period.from, period.to]);
-  const active = useMemo(() => cut.filter(isOpen), [cut]), late = active.filter((l) => l.late), waiting = active.filter((l) => l.status === 'Loading pending'), ready = active.filter((l) => readyKg(l, N(s.set?.allow) || undefined) > 0.5), orders = found ? wos.filter((w) => (w.rows || []).some((id: string) => ids.has(id))) : wos;
+  const active = useMemo(() => cut.filter(isOpen), [cut]), late = active.filter((l) => l.late), waiting = active.filter((l) => l.status === 'Loading pending'), ready = active.filter((l) => readyKg(l) > 0.5), orders = found ? wos.filter((w) => (w.rows || []).some((id: string) => ids.has(id))) : wos;
   const batched = useMemo(() => new Set(batches.filter((b) => b.conf && b.d <= today && !isDyed(b, ent)).flatMap((b) => b.parts.map((p) => p.i))), [batches, ent, today]);
   const planned = useMemo(() => batches.flatMap((b) => b.parts.filter((p) => !found || ids.has(p.i))), [batches, found, ids]);
   const planner = desk.can('Dyeing Planner'), producer = desk.can('Dyeing Production', 'Dyeing Planner');
@@ -88,7 +88,7 @@ function Dyeing() {
   });
   const move = (id: string, m: string, d: string) => run(async () => { await desk.save((x) => ({ batches: x.batches.map((b: Batch) => (b.id === id ? { ...b, m, d } : b)) })); show('Batch moved'); });
   const line = open?.kind === 'line' ? lineById.get(open.id) : null;
-  const quick = useMemo(() => quickOf(today, N(s.set?.allow) || undefined), [today, s]);
+  const quick = useMemo(() => quickOf(today), [today]);
   const dated = ['board', 'entries', 'report'].includes(view);
   const selects = <Selects ta={{ step: 'dyeing', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
   const figures = <Figures items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid'], ['At QC', sum(cut, (r) => r.offered), 'kg', 'mid']]} />;
@@ -239,7 +239,7 @@ function WorkOrderPanel({ desk, wo, byId, onClose, onDone }: P & { wo: Row; byId
   const waiting = wo.st !== 'Approved', can = waiting && desk.can('Planning & Control', 'Dyeing Planner');
   const [cancel, setCancel] = useState(false);
   return (
-    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={can && desk.can('Dyeing Planner') && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>} onSave={can ? async () => {
+    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={<>{!waiting && wo.route === 'Subcontract' && desk.can('Planning & Control', 'Dyeing Planner', 'Dyeing Production') && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=DYEING&from=${encodeURIComponent(wo.no)}`}>Make sheet</a>}{can && desk.can('Dyeing Planner') && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>}</>} onSave={can ? async () => {
       if (cancel) await desk.save((s) => ({ wos: s.wos.filter((w: Row) => w.no !== wo.no), rowWo: Object.fromEntries(Object.entries(s.rowWo).filter(([, v]) => v !== wo.no)), plan: Object.fromEntries(Object.entries(s.plan).filter(([k]) => !wo.rows.includes(k))) }));
       else await desk.save((s) => ({ wos: s.wos.map((w: Row) => (w.no === wo.no ? { ...w, st: 'Approved', apBy: desk.can('Planning & Control') ? 'Planning & Control' : 'Dyeing Planner', apAt: todayDhaka() } : w)) }));
       onDone(`${wo.no} ${cancel ? 'cancelled' : 'approved'}`);
@@ -254,7 +254,7 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
   const [parts, setParts] = useState<{ i: string; kg: string }[]>(batch?.parts.map((p) => ({ i: p.i, kg: String(p.kg) })) || []);
   const [m, setM] = useState(batch?.m || at.m || ''); const [d, setD] = useState(batch?.d || at.d || todayDhaka()); const [remove, setRemove] = useState(false), [reason, setReason] = useState(''), [on, setOn] = useState(today), [rib, setRib] = useState<Record<string, { lrib: string; sj: string }>>({}), [more, setMore] = useState({ mw: batch?.mw || '', rm: batch?.rm || '', cc: batch?.cc || '' });
   const planner = desk.can('Dyeing Planner') && !batch?.conf, maxl = N(s.set?.maxl) || 85;
-  const free = (r: DyeRow) => Math.max(0, greigeToDye(r, N(s.set?.allow) || 12) - r.allocated + (batch?.parts.filter((p) => p.i === r.id).reduce((a, p) => a + p.kg, 0) || 0));
+  const free = (r: DyeRow) => Math.max(0, greigeToDye(r) - r.allocated + (batch?.parts.filter((p) => p.i === r.id).reduce((a, p) => a + p.kg, 0) || 0));
   const ready = rows.filter((r) => r.status === 'Loading pending' && r.labdip === 'Approved' && colourKnown(r) && free(r) > 0.5);
   const first = parts[0] && byId.get(parts[0].i), group = first ? ready.filter((r) => colourGroup(r) === colourGroup(first) && !parts.some((p) => p.i === r.id)) : [];
   const total = parts.reduce((a, p) => a + N(p.kg), 0), machine = machines.find((x) => x.id === m);

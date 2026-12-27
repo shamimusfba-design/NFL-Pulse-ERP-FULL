@@ -17,6 +17,8 @@ import KnitSheet, { EMPTY_SHEET, Sheet } from '../yarnknit/KnitSheet';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
 import { Tools, day, Facts, Field, kg, Kpis, LinePicker, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, newId } from './kit';
 import { knitTemplate, readKnitBook } from './knit-import';
+import { LOSS_EXTRAS, LOSS_ROWS, lossKey } from '../../../api/src/fabric-loss';
+import { jobLoss } from '../../../api/src/yarn-knit/loss.rules';
 import MachineBoard, { Plan, PlanLine } from './MachineBoard';
 
 type Row = Record<string, any>;
@@ -189,7 +191,7 @@ function JobPanel({ job, loss, can, machines, onClose, onDone }: P & { job: JobR
     if (stage === 'REPORT') { for (const r of rows) await post(`/knitting/lines/${r.id}/report`, v[r.id], 'PUT'); await post(`/knitting/jobs/${job.id}/report-complete`); return onDone(`${job.jobNo}: yarn details saved`); }
     await post(`/knitting/jobs/${job.id}/approve-qty`, { lines: rows.map((r) => ({ lineId: r.id, finalKg: N(v[r.id].finalKg) })) }); return onDone(`${job.jobNo}: quantity approved`);
   };
-  const act = stage === 'PLAN' ? can.plan : stage === 'REPORT' ? can.report : stage === 'QTY' && can.incharge, lossOf = (r: Row) => loss.find((x) => x.fabricType === r.fabricType)?.lossPct;
+  const act = stage === 'PLAN' ? can.plan : stage === 'REPORT' ? can.report : stage === 'QTY' && can.incharge, losses = jobLoss(job.lines, Object.fromEntries(loss.map((x) => [x.fabricType, x.lossPct]))), lossOf = (r: Row) => losses[job.lines.findIndex((l) => l.colour === r.colour && l.fabric === r.fabric && (l.part || '') === (r.part || ''))];
   return (
     <SidePanel title={`${job.jobNo} · ${STEP[stage][0]}`} onClose={onClose} onSave={act ? save : undefined} saveLabel={stage === 'QTY' ? 'Approve' : 'Save'}>
       <Facts rows={[['Buyer', job.buyer], ['Style', job.styleNo], ['Merchandiser', job.merchandiser], ['Shipment', job.ccd && fmtDate(job.ccd)], ['Finish fabric', `${kg(job.finishKg)} kg`], ['T&A close', job.taClose && fmtDate(job.taClose)]]} />
@@ -197,7 +199,7 @@ function JobPanel({ job, loss, can, machines, onClose, onDone }: P & { job: JobR
         <h3 className="fb-h fl-wide">{r.colour}{r.part ? ` · ${r.part}` : ''} · {r.fabric} · {kg(r.finishKg)} kg</h3>
         {act && stage === 'PLAN' && <Field label="Machine" wide><Pick required value={v[r.id].place} onText={set(r.id, 'place')} empty="Select" options={[['OUT', 'Outside factory'], ...machineOptions(machines)]} /></Field>}
         {act && stage === 'REPORT' && <><Field label="Yarn count"><Text required value={v[r.id].yarnCount} onText={set(r.id, 'yarnCount')} /></Field><Field label="Yarn brand"><Text required value={v[r.id].brand} onText={set(r.id, 'brand')} /></Field><Field label="Yarn lot"><Text required value={v[r.id].yarnLot} onText={set(r.id, 'yarnLot')} /></Field><Field label="Program no."><Text value={v[r.id].programNo} onText={set(r.id, 'programNo')} /></Field></>}
-        {act && stage === 'QTY' && <><Field label="Knitting quantity (kg)"><Num required value={v[r.id].finalKg} onText={set(r.id, 'finalKg')} /></Field><div className="fl-f">Over finish fabric{lossOf(r) !== undefined ? ` (loss rule ${lossOf(r)}%)` : ''}<b style={{ fontSize: 15, padding: '8px 0' }}>{N(r.finishKg) ? `${((N(v[r.id].finalKg) / N(r.finishKg) - 1) * 100).toFixed(1)}%` : '—'}</b></div></>}
+        {act && stage === 'QTY' && <><Field label="Knitting quantity (kg)"><Num required value={v[r.id].finalKg} onText={set(r.id, 'finalKg')} /></Field><div className="fl-f">Over finish fabric<b style={{ fontSize: 15, padding: '8px 0' }}>{N(r.finishKg) ? `${((N(v[r.id].finalKg) / N(r.finishKg) - 1) * 100).toFixed(1)}%` : '—'}</b></div>{lossOf(r) && <div className="fl-f fl-wide">Process loss {lossOf(r).pct}%<small>{lossOf(r).parts.map((p) => `${p.name} ${p.pct}%`).join(' · ')}{lossOf(r).assumed.length ? ` · assumed: ${lossOf(r).assumed.join(', ')}` : ''}</small></div>}</>}
         {!act && r.factory && <Facts rows={[['Factory', r.factory], ['Machine', r.machineId], ['Required', `${kg(r.reqKg)} kg`], ['Balance', `${kg(r.balanceKg)} kg`]]} />}
       </React.Fragment>)}
     </SidePanel>
@@ -236,10 +238,12 @@ function LinePanel({ line, can, machines, planned, onClose, onDone }: P & { line
   );
 }
 
+const LOSS_GRID = 'minmax(0, 1fr) repeat(3, 64px)';
 function CapacityPanel({ machines, capacity, loss, can, onClose, onDone }: P & { machines: Machine[]; capacity: Row[]; loss: KnitData['loss']; can: Can }) {
   const [ls, setLs] = useState(() => loss.map((x) => ({ ...x, lossPct: String(x.lossPct) })));
   const [ms, setMs] = useState(() => [...machines.map((m) => ({ id: m.id, dia: m.dia, capKgDay: String(N(m.capKgDay)), active: m.active !== false })), { id: '', dia: '', capKgDay: '', active: true }]);
   const [fs, setFs] = useState(() => [...capacity.slice(1).map((c) => ({ factory: c.factory, tons: String(c.bookedTons) })), { factory: '', tons: '' }]);
+  const lossBox = (key: string, name: string) => <Num key={key} aria-label={`${name} loss`} min={-20} readOnly={!can.incharge} value={ls.find((x) => x.fabricType === key)?.lossPct ?? ''} onText={(lossPct) => setLs((o) => o.map((r) => (r.fabricType === key ? { ...r, lossPct } : r)))} />;
   const editM = (i: number, p: Partial<(typeof ms)[number]>) => setMs((x) => x.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const editF = (i: number, p: Partial<(typeof fs)[number]>) => setFs((x) => x.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return (
@@ -255,7 +259,9 @@ function CapacityPanel({ machines, capacity, loss, can, onClose, onDone }: P & {
       <h3 className="fb-h fl-wide">Outside factories (tons per day)</h3>
       <div className="fb-lines fl-wide">{fs.map((f, i) => <div key={i} style={{ gridTemplateColumns: '1fr 110px' }}><Choice list="SUPPLIER_KNITTING" cell aria-label="Factory" placeholder="Factory" value={f.factory} onText={(factory) => editF(i, { factory })} /><Num aria-label="Tons per day" value={f.tons} onText={(tons) => editF(i, { tons })} /></div>)}</div>
       <h3 className="fb-h fl-wide">Process loss (%)</h3>
-      <div className="fb-lines fl-wide">{ls.map((x, i) => <div key={x.fabricType} style={{ gridTemplateColumns: '1fr 110px' }}><span>{x.fabricType}</span><Num aria-label={`${x.fabricType} loss`} readOnly={!can.incharge} value={x.lossPct} onText={(lossPct) => setLs((o) => o.map((r, j) => (j === i ? { ...r, lossPct } : r)))} /></div>)}</div>
+      <div className="fb-lines fl-wide"><div style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>Fabric</span><span>White</span><span>Average</span><span>Black</span></div>
+        {LOSS_ROWS.map((r) => <div key={r.key} style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>{r.name}</span>{r.pct.map((_, i) => lossBox(lossKey(r.key, i), `${r.name}${r.pct.length > 1 ? ` ${['white', 'average', 'black'][i]}` : ''}`))}</div>)}
+        {LOSS_EXTRAS.map((x) => <div key={x.key} style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>{x.name}, added</span>{lossBox(x.key, x.name)}</div>)}</div>
     </SidePanel>
   );
 }

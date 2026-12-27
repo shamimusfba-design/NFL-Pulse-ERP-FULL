@@ -1,4 +1,4 @@
-/** Quality reports of every section, from the checks that the QC people enter on the floor. DHU = defects ÷ checked; OQL and defective % = defective ÷ checked. */
+/** Quality reports of every section, from the checks that the QC people enter on the floor. DHU = defects ÷ checked; OQL is the same of the audits; defective % = defective ÷ checked. */
 import { displayJobNo } from './display';
 import type { Filterable } from './quality';
 import { Chart, Col, date, JOB, Kpi, per, plain, ratio, Report, roll, Row, share, slotsOf, sortBy, Span, sum, text } from './report-center';
@@ -31,7 +31,7 @@ const add = <T,>(l: T[], f: (r: T) => number) => l.reduce((a, r) => a + f(r), 0)
 const of = (l: CenterRow[], ...k: Kind[]) => l.filter((r) => k.includes(r.kind));
 const dhu = (l: CenterRow[]) => ratio(add(l, (r) => r.total), add(l, (r) => r.checked)), bad = (l: CenterRow[]) => ratio(add(l, (r) => r.defective), add(l, (r) => r.checked)), passRate = (l: CenterRow[]) => ratio(add(l, (r) => r.passed), add(l, (r) => r.passed + r.failed + r.held));
 /** The figure by which a section is judged. */
-export const rateOf = (k: Kind, l: CenterRow[]) => (isKg(k) || isAudit(k) ? bad(l) : dhu(l));
+export const rateOf = (k: Kind, l: CenterRow[]) => (isKg(k) ? bad(l) : dhu(l));
 export const rateName = (k: Kind) => (isKg(k) ? 'Defect %' : isAudit(k) ? 'OQL %' : 'DHU %');
 const head = (r: CenterRow) => ({ buyer: r.buyer, job: r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '', jobNo: r.jobNo, floor: r.floor || '', line: r.lineName || '', color: r.color || '', place: r.place || '' });
 const base = (r: CenterRow) => ({ checks: r.checks, checked: r.checked, defective: r.defective, defects: r.total, lot: r.lot, passed: r.passed, failed: r.failed, held: r.held, results: r.passed + r.failed + r.held });
@@ -66,7 +66,7 @@ function summary({ data, now, was, span }: Input): Report {
     const l = of(now, k), p = of(was, k); return { id: k, section: KIND_NAME[k], unit: isKg(k) ? 'kg' : 'pcs', measure: rateName(k), rate: rateOf(k, l), before: rateOf(k, p), limit: isKg(k) ? null : isAudit(k) ? O : D, jobs: new Set(l.map((r) => r.jobNo)).size, main: mainDefects(l), ...l.map(base).reduce((a, b) => Object.fromEntries(Object.entries(b).map(([c, v]) => [c, (a as any)[c] + v])) as typeof b), ...(l.some((r) => r.passed + r.failed + r.held) ? {} : { passed: null, failed: null }) };
   });
   return {
-    kpis: [kpi('End line DHU', 'balance', (l) => dhu(end(l)), now, was, pct), kpi('In line DHU', 'mid', (l) => dhu(of(l, 'IN_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => bad(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Cutting DHU', 'mid', (l) => dhu(of(l, 'CUT_PANEL')), now, was, pct), kpi('Print DHU', 'mid', (l) => dhu(of(l, 'PRINT')), now, was, pct), kpi('Embroidery DHU', 'mid', (l) => dhu(of(l, 'EMB')), now, was, pct), kpi('Pre-final OQL', 'mid', (l) => bad(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
+    kpis: [kpi('End line DHU', 'balance', (l) => dhu(end(l)), now, was, pct), kpi('In line DHU', 'mid', (l) => dhu(of(l, 'IN_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => dhu(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Cutting DHU', 'mid', (l) => dhu(of(l, 'CUT_PANEL')), now, was, pct), kpi('Print DHU', 'mid', (l) => dhu(of(l, 'PRINT')), now, was, pct), kpi('Embroidery DHU', 'mid', (l) => dhu(of(l, 'EMB')), now, was, pct), kpi('Pre-final OQL', 'mid', (l) => bad(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
     charts: [trend(end(now), span, dhu, 'End line DHU %'), { title: 'Rate by section (%)', data: rows.map((r) => ({ name: r.section, v: Math.round(Number(r.rate || 0) * 100) / 100, limit: r.limit })), series: [['v', 'Rate', 'BLUE'], ['limit', 'Limit', 'AMBER']] }],
     columns: [text('section', 'Section', 210), sum('jobs', 'Jobs'), sum('checks', 'Checks'), sum('checked', 'Checked'), text('unit', 'Unit', 60), sum('defective', 'Defective'), sum('defects', 'Defects'), text('measure', 'Measure', 90), { ...plain('rate', 'Result', 1), pct: true, maxOf: 'limit' }, { ...plain('limit', 'Limit', 1), pct: true }, { ...plain('before', 'Period before', 1), pct: true }, sum('passed', 'Passed'), sum('failed', 'Failed'), text('main', 'Main defects', 300)], rows, total: false,
   };
@@ -98,9 +98,9 @@ function audit({ data, now, was, span }: Input): Report {
     return { ...base(r), hours: h.length, firstC: first?.[0] || 0, firstD: first?.[1] || 0, lastC: last?.[0] || 0, lastD: last?.[1] || 0 };
   }).sort(sortBy('floor', 'line', 'buyer', 'job'));
   return {
-    kpis: [kpi('OQL', 'balance', bad, l, p, pct), kpi('DHU', 'mid', dhu, l, p, pct), kpi('Lots', 'plan', (x) => add(x, (r) => r.checks), l, p), kpi('Failed lots', 'balance', (x) => add(x, (r) => r.failed), l, p, { better: 'down' }), kpi('Lots passed', 'done', passRate, l, p, { ...pct, better: 'up' })],
-    charts: [span.from === span.to ? { title: 'OQL % by line', data: byGroup(l, (r) => r.lineName || '', bad), series: [['v', 'OQL %', 'RED']] } : trend(l, span, bad, 'OQL %'), DEFECT_CHART(l)],
-    columns: [text('floor', 'Floor', 120), text('line', 'Line', 70), ...JOB, sum('checks', 'Lots'), sum('lot', 'Lot (pcs)'), sum('checked', 'Inspected (pcs)'), sum('defective', 'Defective (pcs)'), sum('defects', 'Defects'), share('oql', 'OQL %', 'defective', 'checked', { max: data.limits.oql }), share('dhu', 'DHU %', 'defects', 'checked'), sum('passed', 'Pass'), sum('failed', 'Fail'), share('failp', 'Fail %', 'failed', 'results'), share('first', 'First hour DHU', 'firstD', 'firstC'), share('last', 'Last hour DHU', 'lastD', 'lastC')], rows, total: true,
+    kpis: [kpi('OQL', 'balance', dhu, l, p, pct), kpi('Defective', 'mid', bad, l, p, pct), kpi('Lots', 'plan', (x) => add(x, (r) => r.checks), l, p), kpi('Failed lots', 'balance', (x) => add(x, (r) => r.failed), l, p, { better: 'down' }), kpi('Lots passed', 'done', passRate, l, p, { ...pct, better: 'up' })],
+    charts: [span.from === span.to ? { title: 'OQL % by line', data: byGroup(l, (r) => r.lineName || '', dhu), series: [['v', 'OQL %', 'RED']] } : trend(l, span, dhu, 'OQL %'), DEFECT_CHART(l)],
+    columns: [text('floor', 'Floor', 120), text('line', 'Line', 70), ...JOB, sum('checks', 'Lots'), sum('lot', 'Lot (pcs)'), sum('checked', 'Inspected (pcs)'), sum('defective', 'Defective (pcs)'), sum('defects', 'Defects'), share('oql', 'OQL %', 'defects', 'checked', { max: data.limits.oql }), share('badp', 'Defective %', 'defective', 'checked'), sum('passed', 'Pass'), sum('failed', 'Fail'), share('failp', 'Fail %', 'failed', 'results'), share('first', 'First hour DHU', 'firstD', 'firstC'), share('last', 'Last hour DHU', 'lastD', 'lastC')], rows, total: true,
   };
 }
 
@@ -108,9 +108,9 @@ function finalRate({ data, now, was, span }: Input): Report {
   const l = of(now, 'FINAL'), p = of(was, 'FINAL');
   const rows = roll(l, (r) => [r.floor, r.buyer].join('|'), (r) => ({ floor: r.floor || 'Not one floor', buyer: r.buyer, jobs: r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '' }), base).sort(sortBy('floor', 'buyer'));
   return {
-    kpis: [kpi('Inspections', 'plan', (x) => add(x, (r) => r.checks), l, p), kpi('Passed', 'done', (x) => add(x, (r) => r.passed), l, p, { better: 'up' }), kpi('Failed', 'balance', (x) => add(x, (r) => r.failed), l, p, { better: 'down' }), kpi('Pass rate', 'done', passRate, l, p, { ...pct, better: 'up' }), kpi('OQL', 'mid', bad, l, p, pct)],
-    charts: [{ title: 'Pass rate by buyer (%)', data: byGroup(l, (r) => r.buyer, passRate, 12), series: [['v', 'Pass rate', 'GREEN']] }, span.from === span.to ? DEFECT_CHART(l) : trend(l, span, bad, 'OQL %')],
-    columns: [text('floor', 'Floor', 140), text('buyer', 'Buyer', 140), sum('checks', 'Inspected'), sum('passed', 'Pass'), share('passp', 'Pass %', 'passed', 'results'), sum('failed', 'Fail'), share('failp', 'Fail %', 'failed', 'results'), sum('checked', 'Checked (pcs)'), sum('defective', 'Defective (pcs)'), share('oql', 'OQL %', 'defective', 'checked', { max: data.limits.oql }), text('jobs', 'Jobs', 320)], rows, total: true,
+    kpis: [kpi('Inspections', 'plan', (x) => add(x, (r) => r.checks), l, p), kpi('Passed', 'done', (x) => add(x, (r) => r.passed), l, p, { better: 'up' }), kpi('Failed', 'balance', (x) => add(x, (r) => r.failed), l, p, { better: 'down' }), kpi('Pass rate', 'done', passRate, l, p, { ...pct, better: 'up' }), kpi('OQL', 'mid', dhu, l, p, pct)],
+    charts: [{ title: 'Pass rate by buyer (%)', data: byGroup(l, (r) => r.buyer, passRate, 12), series: [['v', 'Pass rate', 'GREEN']] }, span.from === span.to ? DEFECT_CHART(l) : trend(l, span, dhu, 'OQL %')],
+    columns: [text('floor', 'Floor', 140), text('buyer', 'Buyer', 140), sum('checks', 'Inspected'), sum('passed', 'Pass'), share('passp', 'Pass %', 'passed', 'results'), sum('failed', 'Fail'), share('failp', 'Fail %', 'failed', 'results'), sum('checked', 'Checked (pcs)'), sum('defective', 'Defective (pcs)'), sum('defects', 'Defects'), share('oql', 'OQL %', 'defects', 'checked', { max: data.limits.oql }), text('jobs', 'Jobs', 320)], rows, total: true,
   };
 }
 
@@ -156,13 +156,13 @@ function floorKpi({ data, now, was, needles: nd }: Input): Report {
   const { dhu: D, oql: O } = data.limits, floors = [...new Set(now.flatMap((r) => (r.floor ? [r.floor] : [])))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const M: [string, string, number | null, (l: CenterRow[], floor: string | null) => number | null][] = [
     ['Cutting faults found in sewing', 'DHU', D, (l) => dhu(of(l, 'CUT_FEEDBACK'))], ['In line', 'DHU', D, (l) => dhu(of(l, 'IN_LINE'))], ['In line by buyer', 'DHU', D, (l) => dhu(of(l, 'BUYER_IN_LINE'))], ['End line', 'DHU', D, (l) => dhu(of(l, 'END_LINE'))],
-    ['Line audit: lots passed', '%', null, (l) => passRate(of(l, 'LINE_AUDIT'))], ['Line audit', 'OQL %', O, (l) => bad(of(l, 'LINE_AUDIT'))], ['Pre-final', 'DHU', D, (l) => dhu(of(l, 'PRE_FINAL'))], ['Final inspection', 'DHU', D, (l) => dhu(of(l, 'FINAL'))],
+    ['Line audit: lots passed', '%', null, (l) => passRate(of(l, 'LINE_AUDIT'))], ['Line audit', 'OQL %', O, (l) => dhu(of(l, 'LINE_AUDIT'))], ['Pre-final', 'DHU', D, (l) => dhu(of(l, 'PRE_FINAL'))], ['Final inspection', 'DHU', D, (l) => dhu(of(l, 'FINAL'))],
     ['Final inspections', 'Number', null, (l) => add(of(l, 'FINAL'), (r) => r.checks) || null], ['Final inspections passed', '%', null, (l) => passRate(of(l, 'FINAL'))], ['Broken needles', 'Number', null, (_l, f) => add(nd.filter((r) => !f || r.floor === f), (r) => r.broken + r.missing) || null],
   ];
   const rows = M.map(([name, unit, limit, f]): Row => ({ id: name, name, unit, limit, before: name === 'Broken needles' ? null : f(was, null), all: f(now, null), ...Object.fromEntries(floors.map((x) => [`f:${x}`, f(now.filter((r) => r.floor === x), x)])) })).filter((r) => r.all !== null || r.before !== null);
   return {
-    kpis: [kpi('End line DHU', 'balance', (l) => dhu(of(l, 'END_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => bad(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Pre-final DHU', 'mid', (l) => dhu(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
-    charts: [{ title: 'End line DHU by floor (%)', data: byGroup(of(now, 'END_LINE'), (r) => r.floor || '', dhu), series: [['v', 'DHU %', 'RED']] }, { title: 'Line audit OQL by floor (%)', data: byGroup(of(now, 'LINE_AUDIT'), (r) => r.floor || '', bad), series: [['v', 'OQL %', 'RED']] }],
+    kpis: [kpi('End line DHU', 'balance', (l) => dhu(of(l, 'END_LINE')), now, was, pct), kpi('Line audit OQL', 'balance', (l) => dhu(of(l, 'LINE_AUDIT')), now, was, pct), kpi('Pre-final DHU', 'mid', (l) => dhu(of(l, 'PRE_FINAL')), now, was, pct), kpi('Final inspection pass', 'done', (l) => passRate(of(l, 'FINAL')), now, was, { ...pct, better: 'up' })],
+    charts: [{ title: 'End line DHU by floor (%)', data: byGroup(of(now, 'END_LINE'), (r) => r.floor || '', dhu), series: [['v', 'DHU %', 'RED']] }, { title: 'Line audit OQL by floor (%)', data: byGroup(of(now, 'LINE_AUDIT'), (r) => r.floor || '', dhu), series: [['v', 'OQL %', 'RED']] }],
     columns: [text('name', 'KPI', 230), text('unit', 'Unit', 80), plain('limit', 'Limit', 1), ...floors.map((f) => ({ ...plain(`f:${f}`, f, 1), loose: true, width: 130, maxOf: 'limit' })), { ...plain('all', 'Factory', 1), loose: true, width: 110, maxOf: 'limit' }, { ...plain('before', 'Period before', 1), loose: true, width: 110 }], rows, total: false,
   };
 }

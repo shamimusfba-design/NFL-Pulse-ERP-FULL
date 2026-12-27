@@ -1,4 +1,5 @@
 import { buyerLead, daysOf, kindsOf, says } from './planning-records/lead.rules';
+import { buyerName } from './buyer-name';
 import { FLOW, flowTitle } from './tasks/flow.rules';
 
 export const TA_DATE_FIELDS = [
@@ -139,12 +140,21 @@ export function daysInSlot(
   return Number(equivalent.toFixed(2));
 }
 
+/** Finished fabric of a dozen by buyer, as Planning's own Order Summary estimates it; every other buyer 2.5 kg. */
+const KG_PER_DOZEN: Record<string, number> = { UTG: 3, OVS: 3, "Sainsbury's": 3, 'Only & Sons': 4.5 };
+/** Kg of one piece while no section has worked out the fabric of the job yet. */
+export function estimateKgPerPiece(style: any) {
+  const brand = String(style?.sourceMetadata?.factoryFiles?.brand || ''), raw = style?.order?.buyer?.name || style?.buyerName || brand, buyer = buyerName(raw), text = `${raw} ${brand} ${style?.itemDescription || ''} ${style?.planningItemDesc || ''}`;
+  if (buyer === 'New Look') return (/\b(mens?|boys?)\b/i.test(text) ? 3 : 4) / 12;
+  if (buyer === 'ONLY' && /sweat|\bswt?\b|hood/i.test(text)) return 5 / 12;
+  return (KG_PER_DOZEN[buyer] || 2.5) / 12;
+}
 export function styleFacts(style: any) {
   const sm = (style?.sourceMetadata || {}) as any;
   const sectionData = sm.sectionData || {};
   const production = sm.production || {};
   const qty = Math.max(1, Number(style?.quantity || 0));
-  const fabricKg = Math.max(0, Number(sm.planning?.fabricRequiredKg || production.fabricRequired || sectionData.knitting?.requiredKg || qty * 0.22));
+  const fabricKg = Math.max(0, Number(sm.planning?.fabricRequiredKg || production.fabricRequired || sectionData.knitting?.requiredKg || qty * estimateKgPerPiece(style)));
   const route = Array.isArray(sm.processRouting) ? sm.processRouting.map((x: any) => String(x).toUpperCase()) : [];
   const finishProcesses = Array.isArray(sectionData.fabricFinishing?.processes) ? sectionData.fabricFinishing.processes.map((x: any) => String(x).toUpperCase()) : [];
   const printApplicable = route.includes('PRINTING') || sectionData.printing?.applicable === true || Number(production.printQty || 0) > 0 || sm.planning?.printOutsidePlan === true;

@@ -12,7 +12,7 @@ import './dyeing.css';
 
 const kg = (n: number) => fmtNum(Math.round(n)), byDue = (a: Line, b: Line) => (a.tpe || '9').localeCompare(b.tpe || '9') || b.balance - a.balance;
 /** What can be put on a machine now: planned in-house, lab dip approved, greige in the store. */
-export const readyKg = (l: Line, allow?: number) => (l.status === 'Loading pending' && l.labdip === 'Approved' && l.greige > 0 && colourKnown(l) ? Math.max(0, greigeToDye(l, allow) - l.allocated) : 0);
+export const readyKg = (l: Line) => (l.status === 'Loading pending' && l.labdip === 'Approved' && l.greige > 0 && colourKnown(l) ? Math.max(0, greigeToDye(l) - l.allocated) : 0);
 export const noDip = (l: Line) => l.labdip !== 'Approved' && ['Plan pending', 'Loading pending', 'WO pending', 'WO approval', 'Not sent'].includes(l.status);
 
 const busy = (t: MachineTile) => t.today.length > 0 || t.late.length > 0 || Boolean(t.next);

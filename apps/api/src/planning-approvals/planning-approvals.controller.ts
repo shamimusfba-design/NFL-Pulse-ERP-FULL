@@ -147,7 +147,7 @@ export class PlanningApprovalsController {
       const job = await tx.knitJob.create({ data: {
         jobCode: s.order.jobNo, buyer: s.order.buyer.name, style: s.styleNo, merchandiser: s.order.merchandiserId || null,
         shipDate: s.purchaseOrders[0]?.ccd || null, taClose: knitEnd ? new Date(knitEnd) : null, approvedAt: new Date(), status: 'PENDING_PLANNING',
-        lines: toJson(lines.map((l) => ({ colour: l.colour, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, colourCode: l.colourCode, finishKg: l.finishKg }))), createdById: a.id,
+        lines: toJson(lines.map((l) => ({ colour: l.colour, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, colourCode: l.colourCode, finishing: fd.finishing || [], finishKg: l.finishKg }))), createdById: a.id,
       } });
       await openFinishLines(tx, { knitJobId: job.id, job: job.jobCode, buyer: job.buyer, style: job.style, merchandiser: s.order.merchandiserId ? (await tx.user.findUnique({ where: { id: s.order.merchandiserId }, select: { name: true } }))?.name : null, ship: job.shipDate, dye: td.rows?.dye || null, lines });
       await tx.task.create({ data: { title: `Plan knitting: ${job.jobCode} / ${s.styleNo}`, module: 'KNITTING', entityType: 'KNIT_JOB', entityId: job.id, orderId: s.orderId, ownerRoleCode: 'KNIT_PLANNER' } });

@@ -240,8 +240,8 @@ const DEFAULT_CAPACITY_POLICIES = {
     },
     dyeing: { label: 'Dyeing', unit: 'KG', dailyCapacity: 9500, sundayFactor: 0 },
     cutting: { label: 'Cutting', unit: 'PCS', dailyCapacity: 60000, sundayFactor: 0 },
-    printing: { label: 'Printing', unit: 'PCS', dailyCapacity: 30000, sundayFactor: 0 },
-    embroidery: { label: 'Embroidery', unit: 'PCS', dailyCapacity: 25000, sundayFactor: 0 },
+    printing: { label: 'Printing', unit: 'PCS', dailyCapacity: 58500, sundayFactor: 0 }, // Print & Emb Capacity of the factory: machines and tables 20,500, manual 35,000, heat press 3,000
+    embroidery: { label: 'Embroidery', unit: 'PCS', dailyCapacity: 7300, sundayFactor: 0 },
     sewing: { label: 'Sewing', unit: 'PCS', dailyCapacity: 42000, sundayFactor: 0 },
     finishing: { label: 'Finishing & Packing', unit: 'PCS', dailyCapacity: 45000, sundayFactor: 0 },
   },
@@ -365,7 +365,7 @@ export class PlanningController {
     const factor = (s: string) => Number(policies.bulk[s].sundayFactor ?? (s === 'knitting' ? 0.5 : 0));
     const slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
     const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
-    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, sourceMetadata: true, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
+    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, itemDescription: true, planningItemDesc: true, sourceMetadata: true, order: { select: { buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
     const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), wanted = new Set(slots.map((s) => s.key)), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
     for (const style of styles) {
       const sm = (style.sourceMetadata || {}) as any, planning = plans.get(style.id) || sm.planning || {};

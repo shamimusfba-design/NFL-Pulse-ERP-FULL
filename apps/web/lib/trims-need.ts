@@ -43,3 +43,9 @@ export function usualExtraPct(itemName: string, pieces: number): number | undefi
   if (PACKING.includes(kind) && !(kind === 'HANGTAG' && /label|heat\s*seal/i.test(itemName))) return 1;
   return kind === 'OTHER' ? undefined : pieces > 1200 ? 2 : 3;
 }
+/** The usual extra % of an item that goes on several colours: each colour takes its own %, by its own pieces. */
+export function usualExtraOf(itemName: string, colours: number[]): number | undefined {
+  const all = colours.reduce((a, x) => a + x, 0), each = colours.map((q) => usualExtraPct(itemName, q));
+  if (all <= 0 || each.includes(undefined)) return undefined;
+  return Math.round((colours.reduce((a, q, i) => a + q * each[i]!, 0) / all) * 100) / 100;
+}

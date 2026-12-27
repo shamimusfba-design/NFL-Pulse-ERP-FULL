@@ -1,7 +1,7 @@
 // The merchandiser's checklist (bill of material) of a job, made in the ERP: "Accessories & Others Check List".
 // It is the job's one trims list (TrimsChecklist): the store gets it from there, and work orders are made from it.
 import type { Checklist as ExcelList } from './trims-checklist';
-import { usualExtraPct } from './trims-need';
+import { usualExtraOf } from './trims-need';
 
 export interface BomLine {
   id?: string;
@@ -57,10 +57,10 @@ export function requiredOf(l: Pick<BomLine, 'forColour' | 'perPc' | 'wastePct' |
   return l.unit === 'pcs' || l.unit === 'set' ? Math.max(0, Math.ceil(raw - 1e-6)) : Math.round(raw * 100) / 100;
 }
 
-/** The factory's usual extra % for this item, by the pieces of a colour. An item it does not know counts as a sewing item. */
+/** The factory's usual extra % for this item, worked out for every colour by its own pieces. An item it does not know counts as a sewing item. */
 export function extraOf(l: Pick<BomLine, 'name' | 'forColour'>, g: Garments): string {
-  const perColour = l.forColour ? garmentsFor(l, g) : g.qty / Math.max(1, g.colours.length);
-  return String(usualExtraPct(l.name, perColour) ?? usualExtraPct('Zipper', perColour));
+  const colours = l.forColour || !g.colours.length ? [garmentsFor(l, g)] : g.colours.map((c) => c.qty);
+  return String(usualExtraOf(l.name, colours) ?? usualExtraOf('Zipper', colours) ?? 3);
 }
 /** A change of the item or its colour also changes the extra %, as long as nobody typed another one. */
 export function changed(l: BomLine, x: Partial<BomLine>, g: Garments): BomLine {

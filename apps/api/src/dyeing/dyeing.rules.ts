@@ -243,7 +243,7 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
     for (const m of list) { const id = String(m.id || '').trim(); if (!id) errs.push('Every machine needs a number'); else if (seen.has(id)) errs.push(`${id} is there twice`); seen.add(id); if (!(num(m.cap) > 0)) errs.push(`${id}: enter the capacity in kg`); }
     for (const id of new Set((c.state.batches || []).map((b: any) => b.m as string))) if (!seen.has(id as string)) errs.push(`${id} has batches; mark it out of use`);
   } else if (slice === 'set') {
-    const v = newData || {}; for (const [k, lo, hi, name] of [['maxl', 30, 100, 'Safe load'], ['cyc', 1, 6, 'Batches a day'], ['minf', 0, 100, 'Lowest load'], ['allow', 0, 60, 'Process allowance'], ['days', 1, 30, 'Days to plan'], ['win', 0, 60, 'T&A days together']] as [string, number, number, string][]) if (v[k] !== undefined && !(num(v[k]) >= lo && num(v[k]) <= hi)) errs.push(`${name} must be ${lo} to ${hi}`);
+    const v = newData || {}; for (const [k, lo, hi, name] of [['maxl', 30, 100, 'Safe load'], ['cyc', 1, 6, 'Batches a day'], ['minf', 0, 100, 'Lowest load'], ['days', 1, 30, 'Days to plan'], ['win', 0, 60, 'T&A days together']] as [string, number, number, string][]) if (v[k] !== undefined && !(num(v[k]) >= lo && num(v[k]) <= hi)) errs.push(`${name} must be ${lo} to ${hi}`);
   } else if (slice === 'woSeq' || slice === 'bcSeq') {
     if (!(num(newData) >= num(oldData ?? 0))) errs.push(`${slice} cannot go back`);
   }

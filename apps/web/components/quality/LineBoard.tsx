@@ -19,7 +19,7 @@ export default function LineBoard({ rows, follow, limits, period, filter, setFil
   const lines = useMemo(() => byLine(rows), [rows]), floors = useMemo(() => [...new Set(lines.map((l) => l.floor))], [lines]), k = useMemo(() => kpis(shown, limits), [shown, limits]);
   const open = follow.filter((f) => f.state !== 'DONE' && (!filter.line || f.lineId === filter.line)), hours = useMemo(() => HOURS.concat([...new Set(rows.flatMap((r) => (r.hour && r.hour > 10 ? [r.hour] : [])))].sort((a, b) => a - b)), [rows]);
   const cards: [string, string, string, string][] = [
-    ['DHU', showPct(k.dhu), `limit ${limits.dhu}%`, dhuTone(k.dhu, limits.dhu)], ['OQL', showPct(k.oql), `limit ${limits.oql}%`, oqlTone(k.oql, limits.oql)], ['Checked', fmtNum(k.checked), 'pcs', ''], ['Defective', fmtNum(k.defective), 'pcs', ''],
+    ['DHU', showPct(k.dhu), `limit ${limits.dhu}%`, dhuTone(k.dhu, limits.dhu)], ['OQL', showPct(k.oql), `goal ${limits.oql}%`, oqlTone(k.oql, limits.oql)], ['Checked', fmtNum(k.checked), 'pcs', ''], ['Defective', fmtNum(k.defective), 'pcs', ''],
     ['Lines over the limit', String(k.linesOver), `of ${byLine(shown).length}`, k.linesOver ? 'due' : 'done'], ['Audits passed', String(k.passed), `of ${k.audits}`, k.audits && k.passed === k.audits ? 'done' : ''],
     ['Audits failed', String(k.audits - k.passed), 'audits', k.audits > k.passed ? 'due' : ''], ['Follow-up open', String(open.length), `${open.filter((f) => f.state === 'LATE').length} late`, open.length ? 'mid' : 'done'],
   ];

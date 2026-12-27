@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buyerCode, jobCode, parseCount, countStatus, countOf, yarnNeed, lineIssueCheck, sheetRowCheck, idleClass, requisitionState, receiveCheck, issueCheck, suggestedKnitKg, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
+import { buyerCode, jobCode, parseCount, countStatus, countOf, yarnNeed, lineIssueCheck, sheetRowCheck, idleClass, requisitionState, receiveCheck, issueCheck, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
 
 test('codes', () => {
   assert.equal(buyerCode('BS ONS'), 'BS-ONS'); assert.equal(buyerCode('BS- NMT'), 'BS-NMT'); assert.equal(buyerCode('BS ONLY'), 'BS-ONL'); assert.equal(buyerCode('OVS SPA'), 'OVS'); assert.equal(buyerCode('TM LEWIN'), 'TML');
@@ -51,7 +51,6 @@ test('receive and issue checks', () => {
 });
 
 test('knitting quantity and production checks', () => {
-  assert.equal(suggestedKnitKg(1000, 12), 1137);
   assert.match(finalKgCheck(900, 1000)!, /less than finish/); assert.match(finalKgCheck(1600, 1000)!, /50%/); assert.equal(finalKgCheck(1120, 1000), null);
   assert.match(productionCheck(1000, 950, 900, 200, 0)!, /10% over/);
   assert.match(productionCheck(1000, 500, 500, 0, 10)!, /Only 0 kg/);

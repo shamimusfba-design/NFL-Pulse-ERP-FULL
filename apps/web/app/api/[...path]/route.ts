@@ -50,6 +50,7 @@ const NEST_PREFIXES = [
   'management',
   'stores',
   'trims',
+  'work-orders',
   'maintenance',
   'tasks',
   'uploads',
