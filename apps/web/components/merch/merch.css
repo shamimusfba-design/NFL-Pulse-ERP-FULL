@@ -101,3 +101,5 @@
 .mh-share li i{width:10px;height:10px;border-radius:2px} .mh-share li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mh-share li b{font-variant-numeric:tabular-nums;font-weight:var(--fw-medium)} .mh-share li em{font-style:normal;color:var(--nos-ink-2);text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.mh-share{grid-template-columns:minmax(0,1fr)}}
 .mh-share li button{all:unset;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nos-accent);min-height:24px} .mh-share li button:hover{text-decoration:underline} .mh-share li button:focus-visible{outline:2px solid var(--nos-accent);outline-offset:1px}
+.mh-on{font-weight:700;color:var(--nos-accent)} .mh-pale{opacity:.45}
+.mh-share li button[aria-pressed=true]{font-weight:700}

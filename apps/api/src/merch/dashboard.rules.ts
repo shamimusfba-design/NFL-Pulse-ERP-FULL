@@ -64,5 +64,7 @@ export function totals(jobs: Priced[]) {
 /** The brand of a job on the dashboard: the sub-brand of its quota line, with the buyer in front where the line's name does not say it; without a line, the buyer and "no sub-brand". */
 export function brandOf(buyer: string, line?: string | null) {
   if (!line) return `${buyer}, no sub-brand`;
-  return line.toLowerCase().includes(buyer.toLowerCase()) ? line : `${buyer}: ${line}`;
+  // Spaces and signs do not count: the quota file writes "Only&Sons Junior" for the buyer "Only & Sons".
+  const plain = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return plain(line).includes(plain(buyer)) ? line : `${buyer}: ${line}`;
 }

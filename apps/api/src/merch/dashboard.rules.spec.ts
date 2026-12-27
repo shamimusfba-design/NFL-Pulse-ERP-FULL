@@ -30,5 +30,6 @@ test('CM against SMV counts only jobs with their own SMV', () => {
 test('a brand always says its buyer', () => {
   assert.equal(brandOf('OVS', 'Woman Dept-6111'), 'OVS: Woman Dept-6111');
   assert.equal(brandOf('NAME IT', 'Name It Kids'), 'Name It Kids');
+  assert.equal(brandOf('Only & Sons', 'Only&Sons Junior'), 'Only&Sons Junior');
   assert.equal(brandOf('NAME IT', null), 'NAME IT, no sub-brand');
 });
