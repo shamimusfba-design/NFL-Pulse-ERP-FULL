@@ -236,7 +236,7 @@ export async function applyFiles(prisma: PrismaService, a: Actor, today: string,
   await own('Quota', () => loadQuotaFiles(prisma, stored, a.name || null));
   const sum = (f: (j: Job) => number) => m.jobs.reduce((x, j) => x + f(j), 0), result = {
     at: new Date().toISOString(), by: a.name || '', asOf: m.asOf, shippedTo, wiped: wipe, jobs: m.jobs.length, ...done, fabricLines: rowsOf('FABRIC').length, planned: m.jobs.filter((j) => j.plan.length).length,
-    pieces: { order: sum((j) => j.qty), cut: sum((j) => j.totals.cut), input: sum((j) => j.totals.input), sewn: sum((j) => j.totals.sewn), shipped: sum((j) => j.totals.shipped) }, notes: m.notes, failed,
+    pieces: { order: sum((j) => j.qty), cut: sum((j) => j.totals.cut), input: sum((j) => j.totals.input), sewn: sum((j) => j.totals.sewn), shipped: sum((j) => j.totals.shipped) }, notes: m.notes, differ: m.differ, failed,
   };
   await prisma.factoryFile.upsert({ where: { kind_part: { kind: 'RESULT', part: '' } }, update: { data: toJson(result), reportDate: m.asOf, uploadedAt: new Date(), uploadedByName: a.name || null }, create: { kind: 'RESULT', fileName: '-', data: toJson(result), reportDate: m.asOf, uploadedByName: a.name || null } });
   await prisma.auditLog.create({ data: { userId: a.id, action: 'FACTORY_FILES_APPLIED', entityType: 'FACTORY_FILES', entityId: m.asOf, after: toJson(result) } });

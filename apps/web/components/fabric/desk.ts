@@ -4,6 +4,7 @@
  * The server checks every save with the same formulas (apps/api/src/stores/stores.rules.ts, src/dyeing/dyeing.rules.ts).
  */
 import { buyerName } from '../../lib/buyer';
+import { fabricLoss, greigeKg } from '../../../api/src/fabric-loss';
 import { gateOf, isComplete, isLeft, Lot, lotsOf, madeOf, needOf, PartKg, partTotal, shortOf, worstOf } from '../../lib/dye-lots';
 
 type Row = Record<string, any>;
@@ -60,12 +61,13 @@ export function shadeOf(colour: string): string {
   if (/light|pale|ice|pastel|lilac|baby|sky|mist|cream|peach|lemon|mint|sand|beige|blush|dawn|soft|fairy|pink|orchid|tulle|winter pear/.test(c)) return 'Light';
   return 'Medium';
 }
-export type DyeRow = Row & { id: string; key: string; job: string; buyer: string; colour: string; required: number; greige: number; greigeIssued: number; dyed: number; offered: number; delivered: number; balance: number; factory: string; route: string; status: string; labdip: string; test: string; inspection: string; release: boolean; /** batches that are dyed, each with its own results */ lots: DyeLot[]; /** body, rib and single jersey: needed, still to deliver, still to dye */ need: PartKg; short: PartKg; undyed: PartKg; shade: string; allocated: number; late: number; reason: string };
+export type DyeRow = Row & { id: string; key: string; job: string; buyer: string; colour: string; required: number; greige: number; greigeIssued: number; dyed: number; offered: number; delivered: number; balance: number; factory: string; route: string; status: string; labdip: string; test: string; inspection: string; release: boolean; /** batches that are dyed, each with its own results */ lots: DyeLot[]; /** body, rib and single jersey: needed, still to deliver, still to dye */ need: PartKg; short: PartKg; undyed: PartKg; shade: string; allocated: number; late: number; reason: string; /** process loss % by the matrix */ loss: number };
 export type DyeLot = Lot & { test: string; inspection: string; release: boolean; /** may be delivered */ ok: boolean; /** not delivered yet */ open: boolean };
 /** Report line + ERP entries → what is dyed, offered and delivered, and which step the colour is waiting on. */
 export function dyeingRows(lines: Row[], s: Row, sms: Record<string, string>, asOf: string): DyeRow[] {
   const allocated = new Map<string, number>(), confirmed = new Set<string>();
   for (const b of s.batches || []) for (const p of b.parts || []) { add(allocated, p.i, n(p.kg)); if (b.conf) confirmed.add(p.i); }
+  const colourKg = new Map<string, number>(); for (const line of lines) { const r: Row = { ...line, ...(s.edit?.[line.id] || {}) }; if (!r.it) add(colourKg, `${r.j}|${r.c || ''}`, n(r.rb) + n(r.rl) + n(r.rs) || n(r.rt)); }
   const wo = new Map<string, Row>((s.wos || []).map((w: Row) => [w.no, w]));
   return lines.map((line) => {
     const r: Row = { ...line, ...(s.edit?.[line.id] || {}) };
@@ -92,13 +94,13 @@ export function dyeingRows(lines: Row[], s: Row, sms: Record<string, string>, as
     else if (!w) status = 'WO pending'; else if (w.st !== 'Approved') status = 'WO approval'; else status = 'Not sent';
     const late = !r.it && status !== 'Delivered' && status !== 'No quantity' && r.tpe && r.tpe < asOf ? dayDiff(r.tpe, asOf) : 0;
     return { ...r, id: line.id, key, job: r.j, buyer: buyerOf(r.b), colour: r.c || r.it || '', required, greige, greigeIssued: sub + (gi || (factory === 'NFL' ? dyed : 0)), dyed, offered, delivered, balance: partTotal(short), lots, need, short, undyed, factory, route: w?.route || p?.route || (df ? (df === 'NFL' ? 'In-house' : 'Subcontract') : ''), status,
-      labdip: s.labdip?.[key]?.st || sms[key] || 'Not recorded', test: one('test'), inspection: one('inspection'), release: seen.length ? seen.every((l) => l.release) : none.release, shade: s.shadeOv?.[key] || shadeOf(r.c || ''), allocated: allocated.get(line.id) || 0, late, reason: s.hold?.[line.id]?.rs || r.rm || '' } as DyeRow;
+      labdip: s.labdip?.[key]?.st || sms[key] || 'Not recorded', test: one('test'), inspection: one('inspection'), release: seen.length ? seen.every((l) => l.release) : none.release, shade: s.shadeOv?.[key] || shadeOf(r.c || ''), allocated: allocated.get(line.id) || 0, late, reason: s.hold?.[line.id]?.rs || r.rm || '', loss: fabricLoss({ fabric: r.f || '', colour: r.c, finishing: r.ap, colourKg: colourKg.get(key) }).pct } as DyeRow;
   });
 }
 /** Batches that may be delivered now. */
 export const okLots = (r: DyeRow) => r.lots.filter((l) => l.open && l.ok);
-/** Greige to dye: what is in store, or the required finished quantity plus process allowance when nothing is in store yet. */
-export const greigeToDye = (r: DyeRow, allow = 12) => r.greige || Math.round(r.required * (1 + allow / 100));
+/** Greige to dye: what is in store, or, when nothing is in store yet, the required finished quantity divided by what the process loss of the matrix leaves. */
+export const greigeToDye = (r: DyeRow) => r.greige || greigeKg(r.required, r.loss);
 
 export type Machine = { id: string; cap: number; brand: string };
 export type Batch = { id: string; m: string; d: string; kg: number; shade: string; c: string; f: string; gsm: string; parts: { i: string; kg: number }[]; tpe: string; ok: boolean; conf: boolean; note: string; jobs: number; card?: string; /** of the machine schedule: the other fabric it must match, remarks, CC date */ mw?: string; rm?: string; cc?: string };

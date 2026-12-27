@@ -15,7 +15,9 @@ export type Job = {
   colours: { colour: string; qty: number }[]; /** the colours come from the fabric plan, the pieces are shared by kg */ colourGuess: boolean;
   plan: Segment[]; moves: Move[]; from: string[]; totals: { cut: number; input: number; sewn: number; shipped: number };
 };
-export type Merged = { jobs: Job[]; asOf: string; notes: Record<string, number>; mis: MisRow[]; quality: QualityRow[] };
+/** What two reports say differently, or what has no job: it is shown to a person, never dropped. */
+export type Differ = { what: 'EXPORT_NO_JOB' | 'EXPORT_OVER' | 'SEWN_OVER_INPUT' | 'SEWN_OVER_CUT'; job: string; buyer: string; style: string; /** what the first section says */ says: number; /** what the other one says */ other: number };
+export type Merged = { jobs: Job[]; asOf: string; notes: Record<string, number>; differ: Differ[]; mis: MisRow[]; quality: QualityRow[] };
 export type MisRow = { date: string; key: string; keys: string[]; row: any };
 export type QualityRow = { kind: Kind; date: string; key: string; row: any };
 type Data = Partial<Record<Kind, any[]>>;
@@ -36,6 +38,9 @@ const KNOWN: [RegExp, string][] = [[/only ?(&|and) ?sons|\bons\b/i, 'Only & Sons
 export const buyerOf = (raw: string) => { const n = buyerName(raw); return KNOWN.some(([, k]) => k === n) ? n : KNOWN.find(([re]) => re.test(raw))?.[1] || n; };
 const styleTokens = (v: unknown) => { const t = text(v).toUpperCase().split(/[\/+,&\s]+/).filter((x) => x.length > 2); return [...new Set(t.flatMap((x) => { const base = x.split('-')[0]; return base.length >= 6 && base !== x ? [x, base] : [x]; }))]; };
 
+/** "BAD1468mamaAJ" of the T&A is "BAD1468AJ" in the export report. */
+const bareStyle = (x: string) => x.replace(/^([A-Z]{2,}\d{3,})(?:MAMA|NURS|M(?=[A-Z]))/, '$1');
+const stylesOf = (v: unknown) => [...new Set(styleTokens(v).flatMap((x) => [x, bareStyle(x)]))];
 /** One line of the plan sheet → a line for every job in it, one after the other by quantity. */
 function segments(d: Data, today: string) {
   const by = new Map<string, Segment[]>();
@@ -58,7 +63,7 @@ function segments(d: Data, today: string) {
 export const lastDate = (j: Job) => [j.ship, j.dates.exFactory].filter(Boolean).sort().pop() || '';
 /** `shippedTo`: jobs with a ship date up to this day have left the factory, whatever the reports still say. */
 export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merged {
-  const d: Data = {}, dates: Partial<Record<Kind, string>> = {}, notes: Record<string, number> = {}, note = (k: string, n = 1) => { notes[k] = (notes[k] || 0) + n; };
+  const d: Data = {}, dates: Partial<Record<Kind, string>> = {}, notes: Record<string, number> = {}, note = (k: string, n = 1) => { notes[k] = (notes[k] || 0) + n; }, differ: Differ[] = [];
   const newest = pieces.filter((p) => p.kind === 'CUTTING').map((p) => p.date).sort().pop() || '';
   // The totals of cutting, print and input come from the newest report, the pieces of each day from the report of that day.
   const daily = new Map<string, any[]>(); for (const p of pieces) if (p.kind === 'CUTTING') for (const r of p.rows) if (r.cutToday || r.sentToday || r.backToday || r.inToday) daily.set(r.key, [...(daily.get(r.key) || []), { ...r, date: p.date }]);
@@ -92,7 +97,11 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
 
   // ---------- which job a line, a style or a short job number means ----------
   const byBase = new Map<string, Job[]>(); for (const j of jobs.values()) { const b = j.key.split('|')[0]; byBase.set(b, [...(byBase.get(b) || []), j]); }
-  const byStyle = new Map<string, Job[]>(); for (const j of jobs.values()) for (const s of styleTokens(j.style)) byStyle.set(s, [...(byStyle.get(s) || []), j]);
+  // The sections write the style of a job in different ways, so it is known by every name it has in any report.
+  const byStyle = new Map<string, Job[]>(); for (const j of jobs.values()) for (const s of new Set([j.style, ...[ta, tm, pes, cut].flatMap((g) => (g.get(j.key) || []).map((r) => r.style)), ...(fab.get(j.key) || []).map((r) => r.st)].flatMap(stylesOf))) byStyle.set(s, [...(byStyle.get(s) || []), j]);
+  /** "271PJA416SP" is a delivery of style 271PJA416: a name that is longer by at most three signs. */
+  const jobsOfStyle = (style: unknown) => { const all = stylesOf(style).flatMap((s) => byStyle.get(s) || []); return [...new Set(all.length ? all : stylesOf(style).flatMap((s) => [1, 2, 3].map((n) => s.slice(0, -n)).filter((x) => x.length >= 9 && /[A-Z]/.test(x)).flatMap((x) => byStyle.get(x) || [])))]; };
+  const cutOf = (key: string) => sum(cut.get(key) || [], (r) => r.cut || 0);
   const inputOf = (key: string) => sum(cut.get(key) || [], (r) => r.input || 0);
   /** MIS writes "NMT-50017" for the lot that is on the line now: the lot with a plan on that day, then the one with input. */
   const lotFor = (key: string, date: string) => {
@@ -105,13 +114,14 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
   const shipped = new Map<string, number>(), ships = new Map<string, any[]>(), /** Top and bottom of a set stand on two rows of the execution report, each with the full order: they count once. */
     scale = (j: Job) => { const q = sum(pes.get(j.key) || [], (r) => r.qty || 0); return q > j.qty * 1.3 ? j.qty / q : 1; }, booked = (j: Job) => Math.round(sum(pes.get(j.key) || [], (r) => fair(r, j, 'shipped')) * scale(j)),
     /** pieces that left before the months of the export files */ before = (j: Job) => { const first = [...dates_(d.EXPORT)][0] || '9'; const l = (pes.get(j.key) || []).filter((r) => r.shipped && (r.ship || r.revised || r.firstShip || '') < first); return Math.round(sum(l, (r) => fair(r, j, 'shipped')) * scale(j)); };
-  const left = new Map<string, number>();
+  const left = new Map<string, number>(), over = new Map<string, Differ>(), lost = (what: Differ['what'], x: any, job: string, q: number) => { const k = `${what}|${x.buyer}|${x.style}`, had = over.get(k); if (had) had.says += q; else over.set(k, { what, job, buyer: buyerOf(x.buyer), style: text(x.style), says: q, other: 0 }); };
   for (const x of [...(d.EXPORT || [])].sort((p, q) => p.date.localeCompare(q.date))) {
-    const tokens = styleTokens(x.style), who = buyerOf(x.buyer), all = [...new Set(tokens.flatMap((s) => byStyle.get(s) || []))], same = all.filter((j) => j.buyer === who), list = same.length ? same : all; if (!list.length) { note('exportWithoutJob', x.qty); continue; }
+    const who = buyerOf(x.buyer), all = jobsOfStyle(x.style), same = all.filter((j) => j.buyer === who), list = same.length ? same : all; if (!list.length) { note('exportWithoutJob', x.qty); lost('EXPORT_NO_JOB', x, '', x.qty); continue; }
     // A repeat style has several jobs: first the one whose ship date is nearest, and what is more than its order goes to the next one.
-    const room = (j: Job) => left.get(j.key) ?? Math.round(j.qty * 1.05) - before(j), gap = (j: Job) => Math.abs(Date.parse(j.ship || j.dates.ccd || '2030-01-01') - Date.parse(x.date)); let rest: number = x.qty;
+    // No more leaves than was cut, where Cutting has the job.
+    const room = (j: Job) => left.get(j.key) ?? Math.min(Math.round(j.qty * 1.05), cutOf(j.key) || Infinity) - before(j), gap = (j: Job) => Math.abs(Date.parse(j.ship || j.dates.ccd || '2030-01-01') - Date.parse(x.date)); let rest: number = x.qty;
     for (const j of [...list].sort((p, q) => gap(p) - gap(q))) { const q = Math.min(rest, Math.max(0, room(j))); if (q <= 0) continue; left.set(j.key, room(j) - q); ships.set(j.key, [...(ships.get(j.key) || []), { ...x, qty: q, cartons: q === x.qty ? x.cartons : undefined }]); rest -= q; if (!rest) break; }
-    if (rest) note('exportMoreThanOrder', rest);
+    if (rest) { note('exportMoreThanOrder', rest); lost('EXPORT_OVER', x, [...list].sort((p, q) => gap(p) - gap(q))[0].jobNo, rest); }
   }
   for (const j of jobs.values()) { const exp = sum(ships.get(j.key) || [], (x) => x.qty); const both = exp + before(j); shipped.set(j.key, both > j.qty * 1.1 ? Math.max(exp, booked(j)) : Math.max(both, booked(j))); note('exportMatched', exp); }
 
@@ -138,15 +148,17 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
     // A job that is on a line now, or that the line plan still holds, has not left.
     const due = lastDate(j), busy = !!run || j.plan.some((s) => s.end >= asOf), emptied = /^cut ok/i.test(j.status) && !cutAll && !input && !sewn && due < asOf;
     let S = known; if (due && S < j.qty * 0.97 && (emptied || due <= shippedTo)) { if (busy) note('dueButOnLine'); else { note('assumedShipped'); if (!sewn && !emptied) note('assumedNotSewn'); sewn = Math.max(sewn, j.qty); S = sewn; note('assumedPieces', S - known); } }
-    if (sewn > input) { if (c.length && input) note('inputRaised'); input = sewn; } if (input > cutAll) cutAll = input;
+    // Cutting's own count of the cut pieces stands. Nothing is sewn that was not cut; what was sewn has been given to the line, also when the input sheet is behind.
+    const cutSaid = cutAll, inSaid = input; if (cutSaid && sewn > cutSaid) { differ.push({ what: 'SEWN_OVER_CUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: cutSaid, other: sewn }); note('sewnAboveCut'); sewn = cutSaid; S = Math.min(S, sewn); }
+    if (sewn > input) { if (c.length && (input || cutSaid)) { note('inputRaised'); differ.push({ what: 'SEWN_OVER_INPUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: inSaid, other: sewn }); } input = sewn; } if (input > cutAll) cutAll = input;
     const colours = j.colours, n = colours.length, row = (i: number, f: string) => (c.length ? sum(c.filter((r) => colourKey(r.colour) === (colourKey(colours[i].colour) || 'x')), (r) => r[f] || 0) : 0), weights = colours.map((x) => x.qty);
     const fit = (total: number, base: number[], max?: number[]) => { // spreads a total over the colours, near the known figures and never above the step before
       const have = sum(base, (x) => x); let out = have ? (total >= have ? base.map((b, i) => b + share(total - have, weights)[i]) : share(total, base)) : share(total, weights); if (!max) return out;
       let over = 0; out = out.map((q, i) => { const m = Math.min(q, max[i]); over += q - m; return m; }); for (let i = 0; i < out.length && over > 0; i++) { const g = Math.min(over, max[i] - out[i]); out[i] += g; over -= g; } return out;
     };
-    const idx = [...Array(n).keys()], shipC0 = fit(S, []), sewnC = idx.map(() => 0), sw = fit(sewn, idx.map((i) => row(i, 'input'))); sw.forEach((q, i) => { sewnC[i] = q; });
+    const idx = [...Array(n).keys()], shipC0 = fit(S, []), most = cutSaid ? idx.map((i) => row(i, 'cut')) : undefined, sewnC = fit(sewn, idx.map((i) => row(i, 'input')), most);
     const inC = idx.map((i) => Math.max(row(i, 'input'), sewnC[i])), cutC = idx.map((i) => Math.max(row(i, 'cut'), inC[i])), shipC = fit(S, shipC0, sewnC);
-    { const extra = input - sum(inC, (x) => x); if (extra > 0) share(extra, weights).forEach((q, i) => { inC[i] += q; cutC[i] = Math.max(cutC[i], inC[i]); }); }
+    { const extra = input - sum(inC, (x) => x); if (extra > 0) fit(extra, [], most?.map((q, i) => Math.max(0, q - inC[i]))).forEach((q, i) => { inC[i] += q; cutC[i] = Math.max(cutC[i], inC[i]); }); }
     j.totals = { cut: sum(cutC, (x) => x), input: sum(inC, (x) => x), sewn: sum(sewnC, (x) => x), shipped: sum(shipC, (x) => x) };
     const add = (m: Move) => { if (m.qty > 0) j.moves.push(m); }, line = run?.line || own[own.length - 1]?.line || '', plan0 = j.plan[0], lineOf = line || (plan0 ? `${plan0.line}#${plan0.nth}` : ''), factory = j.factory;
     // What was done before the daily reports begin has no day of its own. It gets the day of the T&A; without one, or when the work was ahead of it, a usual distance to the next step.
@@ -170,7 +182,7 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
       day('INPUT', inC[i], 'inToday', D.input, { line: lineOf });
     });
     // Days and lines of the MIS, colour after colour; what was sewn before stands as one opening entry.
-    const free = [...sewnC], early = sewn - sewnNow; let open = early;
+    const free = [...sewnC], early = Math.max(0, sewn - sewnNow); let open = early;
     for (const i of idx) { const q = Math.min(open, free[i]); add({ date: D.sew, process: 'SEW', colour: colours[i].colour, qty: q, opening: true, line: lineOf, factory }); free[i] -= q; open -= q; }
     for (const x of own) { let q = x.qty; for (const i of idx) { const g = Math.min(q, free[i]); add({ date: x.date, process: 'SEW', colour: colours[i].colour, qty: g, line: x.line, factory: 'NFL' }); free[i] -= g; q -= g; } }
     // No report has finishing or packing. A garment is finished the day after it is sewn, so what the lines made on the last day is on the finishing floor.
@@ -188,5 +200,6 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
   for (const p of pieces) if (['END_LINE', 'OQL', 'LINE_AUDIT', 'CUT_FEEDBACK', 'NEEDLE'].includes(p.kind)) for (const row of p.rows) {
     const key = p.kind === 'NEEDLE' ? '-' : row.key && lotFor(row.key, p.date) ? lotFor(row.key, p.date) : onLine.get(`${p.date}|${bare(row.line)}`) || ''; if (!key) { note('qualityWithoutJob'); continue; } quality.push({ kind: p.kind, date: p.date, key, row });
   }
-  return { jobs: [...jobs.values()], asOf, notes, mis, quality };
+  differ.unshift(...[...over.values()].sort((x, y) => y.says - x.says));
+  return { jobs: [...jobs.values()], asOf, notes, differ, mis, quality };
 }

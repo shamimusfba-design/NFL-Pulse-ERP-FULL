@@ -21,7 +21,9 @@ test('required is garments x per piece x (1 + extra %)', () => {
 
 test('the usual extra % comes from the factory matrix and gives way to a typed one', () => {
   assert.deepEqual(['Sewing Thread', 'Hang Tag+String', 'Carton', 'Something new'].map((name) => extraOf({ name, forColour: '' }, G)), ['3', '1', '1', '3']);
-  assert.equal(extraOf({ name: 'Zipper', forColour: '' }, { qty: 2402, colours: G.colours }), '2');
+  assert.equal(extraOf({ name: 'Zipper', forColour: '' }, { qty: 2600, colours: [{ name: 'Black', qty: 1300 }, { name: 'White', qty: 1300 }] }), '2');
+  // each colour takes its own %: 3% on 1,000 and 2% on 3,000 pieces
+  assert.equal(extraOf({ name: 'Zipper', forColour: '' }, { qty: 4000, colours: [{ name: 'Black', qty: 1000 }, { name: 'White', qty: 3000 }] }), '2.25');
   const l = changed(blankLine({ wastePct: '' }), { name: 'Hang Tag' }, G);
   assert.equal(l.wastePct, '1');
   assert.equal(changed({ ...l, wastePct: '4' }, { name: 'Zipper' }, G).wastePct, '4');

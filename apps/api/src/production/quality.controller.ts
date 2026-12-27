@@ -138,12 +138,12 @@ export class QualityController {
         const name = c.line?.trim().toUpperCase(), named = c.lineId ? lines.filter((l) => l.id === c.lineId) : name ? lines.filter((l) => l.name.toUpperCase() === name || l.code.toUpperCase() === name) : [];
         if (c.checkType !== 'AUDIT' && !named.length) return fail(name ? `Line ${c.line} not found` : 'Select the sewing line');
         if (named.length > 1) return fail(`Line ${c.line} is in more than one floor`);
-        const defects = c.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })).filter((d) => d.name), problem = checkProblem({ ...c, defects }, setting.oqlLimit);
+        const defects = c.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })).filter((d) => d.name), problem = checkProblem({ ...c, defects });
         if (problem) return fail(problem);
         const isAudit = c.checkType === 'AUDIT', line = named[0];
         const row = {
           checkDate: day(c.date), checkType: c.checkType, styleId: style.id, color: own || colour, lineId: line?.id, lineName: line?.name, hour: isAudit ? undefined : c.hour, lotQty: isAudit ? c.lotQty : undefined, checkedQty: c.checkedQty, defectiveQty: c.defectiveQty,
-          totalDefects: defects.reduce((s, d) => s + d.qty, 0), defects, result: isAudit ? auditResult(c, setting.oqlLimit) : null, remarks: c.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
+          totalDefects: defects.reduce((s, d) => s + d.qty, 0), defects, result: isAudit ? auditResult(c) : null, remarks: c.remarks?.trim() || null, createdById: a.id, createdByName: a.name,
         };
         if (!isAudit && known.has(same(row))) { const text = `${row.hour ? `hour ${row.hour} of ` : ''}line ${line.name}, job ${style.order.jobNo} is already entered for this day`; if (imported) return fail(text); warnings.push(text[0].toUpperCase() + text.slice(1)); }
         known.add(same(row)); rows.push(row);
@@ -169,7 +169,7 @@ export class QualityController {
   @Put('settings')
   async saveSetting(@Body() dto: SettingDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, ['QUALITY', 'MANAGEMENT'], 'Quality settings');
-    if (dto.dhuLimit !== undefined || dto.oqlLimit !== undefined) requireRole(a, ['MANAGEMENT'], 'Changing the DHU and OQL limit');
+    if (dto.dhuLimit !== undefined || dto.oqlLimit !== undefined) requireRole(a, ['MANAGEMENT'], 'Changing the DHU limit and the OQL goal');
     return this.prisma.$transaction(async (tx) => {
       const old = await this.setting(tx), names = dto.defects?.map((d) => d.trim()).filter(Boolean);
       const next = { dhuLimit: dto.dhuLimit ?? old.dhuLimit, oqlLimit: dto.oqlLimit ?? old.oqlLimit, defects: names?.length ? names.filter((d, i) => names.findIndex((x) => x.toLowerCase() === d.toLowerCase()) === i) : old.defects };

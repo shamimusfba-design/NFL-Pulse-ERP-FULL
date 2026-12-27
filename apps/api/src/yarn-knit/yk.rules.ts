@@ -95,10 +95,6 @@ export function issueCheck(lotBalance: number, qcStatus: string, kg: number) {
 }
 
 // ---------- knitting quantity ----------
-export const suggestedKnitKg = (finishKg: number, lossPct: number) => {
-  if (lossPct < 0 || lossPct >= 100) throw new Error('Loss % must be between 0 and 99.9');
-  return Math.ceil(finishKg / (1 - lossPct / 100));
-};
 export function finalKgCheck(finalKg: number, finishKg: number) {
   if (!(finalKg > 0)) return 'Enter the final knitting kg';
   if (finalKg < finishKg) return 'Knitting kg cannot be less than finish fabric kg';

@@ -115,9 +115,11 @@ export function dhu(rows: Array<{ checkedQty: number; totalDefects: number }>) {
   const checked = rows.reduce((s, r) => s + r.checkedQty, 0);
   return checked ? Math.round((rows.reduce((s, r) => s + r.totalDefects, 0) / checked) * 1000) / 10 : null;
 }
-export function oql(rows: Array<{ checkedQty: number; defectiveQty: number }>) {
-  const audited = rows.reduce((s, r) => s + r.checkedQty, 0);
-  return audited ? Math.round((rows.reduce((s, r) => s + r.defectiveQty, 0) / audited) * 1000) / 10 : null;
+/** OQL of the audits, by the factory's own formula: total defects × 100 ÷ sample size (OQL Goal 2026-2027: 5 in 125 = 4.0). */
+export const oql = dhu;
+export function defectivePct(rows: Array<{ checkedQty: number; defectiveQty: number }>) {
+  const checked = rows.reduce((s, r) => s + r.checkedQty, 0);
+  return checked ? Math.round((rows.reduce((s, r) => s + r.defectiveQty, 0) / checked) * 1000) / 10 : null;
 }
 
 export function needsOf(style: { printEmbType?: string | null; sourceMetadata?: any }): Needs {
