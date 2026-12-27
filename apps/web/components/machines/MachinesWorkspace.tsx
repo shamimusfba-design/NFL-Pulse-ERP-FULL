@@ -15,7 +15,7 @@ import '../management/management.css';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, BarItem, BarKey, BarList, Button, Card, ColumnChart, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { Badge, BarItem, Button, Card, ColumnChart, DataGrid, FactorySelect, FilterSelect, NameTable, Share, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { FilterBar } from '../yarnknit/shared';
 import { ImportPanel, RepairPanel, ReportPanel, stamp, TypePanel } from './MachinePanels';
 import './machines.css';
@@ -65,14 +65,14 @@ function Figures({ tab, setTab, ofType, ofBreak, data, all, types, breakdowns, u
   // the machines and the breakdowns are two tables: a card opens the one it counts
   const seenTypes = ofType.rows(types, 'cards'), seen = ofBreak.rows(breakdowns, 'cards'), onCard = (key: string) => { if (key === 'short') { setTab('types'); ofBreak.table(breakdowns).onPick(''); ofType.cards.onPick(key); } else { setTab('repairs'); ofType.table(types).onPick(''); ofBreak.cards.onPick(key); } }, cause = ofBreak.chart('problem');
   const fx = useFxScope(), n = (key: 'ready' | 'need' | 'short' | 'down' | 'total' | 'rent') => sum(seenTypes, (x) => x[key]), waiting = seen.filter((b) => stateOf(b) === 'WAITING'), broken = seen === breakdowns ? n('down') : seen.filter(isOpen).length, month = since(seen, addDays(today, -29)), t = totals(month);
-  const wants = ofType.rows(cutMachines(data, all, { ...filter, line: '' }).types).filter((x) => x.peak > 0 || x.down > 0).sort((a, b) => b.most - a.most || b.peak - a.peak).slice(0, 7).map((x): BarItem => ({ id: x.name, name: types.length && new Set(all.map((y) => y.factory)).size > 1 ? `${x.name}, ${x.factory}` : x.name, parts: [[Math.max(0, x.peak - x.most), 'blue'], [x.most, 'red']], value: `${fmtNum(x.peak)} needed`, sub: x.most ? `${fmtNum(x.most)} short` : `${fmtNum(x.ready)} ready` }));
+  const wants = ofType.rows(cutMachines(data, all, { ...filter, line: '' }).types).filter((x) => x.peak > 0 || x.down > 0).sort((a, b) => b.most - a.most || b.peak - a.peak).slice(0, 7).map((x): BarItem => ({ id: x.name, name: types.length && new Set(all.map((y) => y.factory)).size > 1 ? `${x.name}, ${x.factory}` : x.name, parts: [[Math.max(0, x.peak - x.most), 'blue'], [x.most, 'red']], value: fmtNum(x.ready) }));
   const causes = breakReport(since(ofBreak.rows(breakdowns, 'problem'), addDays(today, -29)), 'problem').sort((a, b) => b.stop - a.stop || b.count - a.count).slice(0, 7).map((r): BarItem => ({ id: r.id, name: r.id, parts: [[r.stop, 'red']], value: spent(r.stop), sub: `${fmtNum(r.count)} ${r.count === 1 ? 'time' : 'times'}` }));
   return <>
     <Kpis picked={tab === 'types' ? ofType.cards.picked : ofBreak.cards.picked} onPick={onCard} items={[{ label: 'Machines ready', value: n('ready'), unit: `of ${fmtNum(n('total') + n('rent'))}`, tone: 'green' }, { label: 'Short today', value: n('short'), unit: `of ${fmtNum(n('need'))} needed${untyped ? ` · ${fmtNum(untyped)} without type` : ''}`, tone: 'red', pick: 'short' }, { label: 'Broken', value: broken, unit: waiting.length ? `${fmtNum(waiting.length)} waiting, longest ${spent(Math.max(...waiting.map((b) => waited(b, now))))}` : undefined, tone: 'red', pick: 'open' }, { label: 'Repair time, 30 days', value: spent(t.repair), unit: t.wait === null ? undefined : `after ${spent(t.wait)} waiting`, tone: 'amber' }]} />
-    <div className="mh-two" {...fx}>
-      <Card title={`Machines needed in ${LIMIT.machineLook} days`} action={<BarKey items={[['blue', 'Ready'], ['red', 'Short']]} />}><BarList items={wants} picked={filter.line} empty="No machine in the line plan" onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
-      <Card title="Line stopped by machine problem, 30 days"><BarList items={causes} picked={cause.picked} onPick={(id) => { setTab('repairs'); cause.onPick(id); }} empty="No breakdown in 30 days" /></Card>
-    </div>
+    {(wants.length > 0 || causes.length > 0) && <div className="sh-band" {...fx}>
+      {wants.length > 0 && <NameTable title={`Machines, next ${LIMIT.machineLook} days`} items={wants} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} rows={[['Needed', (r) => fmtNum(r.parts[0][0] + r.parts[1][0])], ['Ready', (r) => r.value, 'green'], ['Short', (r) => fmtNum(r.parts[1][0]), 'red']]} />}
+      {causes.length > 0 && <Card title="Line stopped by machine problem, 30 days"><Share items={causes} picked={cause.picked} onPick={(id) => { setTab('repairs'); cause.onPick(id); }} /></Card>}
+    </div>}
   </>;
 }
 

@@ -11,7 +11,6 @@ import { Button, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, use
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
 import YarnStock from '../yarnknit/YarnStock';
 import YarnBuy, { BuyByJob, BuyPanel } from '../yarnknit/YarnBuy';
-import { toggle } from '../../lib/cross-filter';
 import { buyIn, buyRows, buyWhen } from '../../lib/yarn-buy';
 import { Tools, day, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, PickList, post, SidePanel, Status, StatusMap, statusText, Tabs, Text } from './kit';
 import { monthText } from '../../lib/week';
@@ -42,9 +41,7 @@ function Workspace({ view }: { view: View }) {
   const { show } = useToast(), store = view === 'store', desk = useDeskPeriod<YarnData>('/yarn/desk', (d) => Array.isArray(d?.counts) && Array.isArray(d?.moves)), { data, load } = desk;
   const [tab, setTab] = useState<Tab>(store ? 'lots' : 'buy'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const cut = useMemo(() => (data ? cutYarn(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? yarnChoices(data) : []), [data]);
-  const wide = useMemo(() => (data && store && filter.floor ? cutYarn(data, { ...filter, floor: '' }) : cut), [data, store, filter, cut]);
   const [need, setNeed] = useState(''), today = data?.today || todayDhaka(), all = useMemo(() => (data && cut && !store ? buyRows(data, cut, filter) : []), [data, cut, filter, store]), buy = useMemo(() => buyIn(all, need, today), [all, need, today]), when = useMemo(() => buyWhen(all, today), [all, today]);
-  const counts = useMemo(() => { if (!data || store || !filter.floor) return buy; const f = { ...filter, floor: '' }; return buyIn(buyRows(data, cutYarn(data, f), f), need, today); }, [data, store, filter, need, today, buy]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), can = data?.can;
   const bar = <Selects ta={{ step: 'knitting', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Yarn count', 'All counts']]} />;
   const waiting = cut?.reqs.filter((r) => r.state === 'PENDING_STORE' || r.state === 'WITH_PURCHASE').length, issue = useMemo(() => (cut && data ? toIssue(cut.lines, data.lots) : []), [cut, data]);
@@ -63,11 +60,11 @@ function Workspace({ view }: { view: View }) {
       <FilterBar filter={filter} setFilter={(f) => { setFilter(f); if (f === NO_FILTER) setNeed(''); }} hint="Job, count, lot or PO" after={dated && desk.dates}>{dated && desk.pick}{bar}{needList}</FilterBar>
       <LoadError error={desk.error} retry={load} />
       {!data || !cut ? !desk.error && <SkeletonTable rows={8} /> : <>
-        {tab === 'lots' && <YarnStock cut={cut} wide={wide || cut} issue={issue} filter={filter} setFilter={setFilter} quick={LOT_QUICK} lots={(table) => <DataGrid storageKey="yarn-lots" exportName="yarn-stock" {...table} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => setOpen({ kind: 'lot', id: r.id })} />} />}
+        {tab === 'lots' && <YarnStock cut={cut} issue={issue} filter={filter} setFilter={setFilter} quick={LOT_QUICK} lots={(table) => <DataGrid storageKey="yarn-lots" exportName="yarn-stock" {...table} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => setOpen({ kind: 'lot', id: r.id })} />} />}
         {tab === 'issue' && <DataGrid storageKey="yarn-to-issue" exportName="yarn-to-issue" rows={issue} quick={toIssueQuick(todayDhaka())} columns={ISSUE_COLS} rowKey={(r) => r.id} emptyText="No program pending for yarn" onRowClick={openIssue} />}
         {tab === 'entries' && <DataGrid storageKey="yarn-entries" exportName="yarn-entries" rows={cut.moves} columns={MOVE_COLS} rowKey={(r) => r.id} emptyText="No entry in this period" onRowClick={(r) => setOpen({ kind: 'move', id: r.id })} />}
         {tab === 'report' && <Report moves={cut.moves} />}
-        {tab === 'buy' && <YarnBuy rows={buy} today={today} need={need} onNeed={(id) => setNeed(need === id ? '' : id)} all={all} counts={counts} count={filter.floor} onCount={(code) => setFilter(toggle(filter, 'floor', code))} onOpen={(r) => setOpen({ kind: 'buy', id: r.id })} />}
+        {tab === 'buy' && <YarnBuy rows={buy} today={today} need={need} onNeed={(id) => setNeed(need === id ? '' : id)} all={all} onOpen={(r) => setOpen({ kind: 'buy', id: r.id })} />}
         {tab === 'jobs' && <BuyByJob rows={buy} today={data.today} />}
         {bought && <BuyPanel row={bought} today={data.today} onClose={close} onOrder={can?.minimum && can.request ? (count) => setOpen({ kind: 'req', count }) : undefined} onMinimum={can?.minimum ? async (code, moqKg, pipeKg) => { await post(`/yarn/minimum/${encodeURIComponent(code)}`, { moqKg, pipeKg }, 'PATCH'); return done(`Minimum of ${code} saved`); } : undefined} />}
         {tab === 'reqs' && <DataGrid storageKey="yarn-reqs" exportName="yarn-requisitions" rows={cut.reqs} quick={REQ_QUICK} columns={REQ_COLS} rowKey={(r) => r.id} emptyText="No requisition here" onRowClick={(r) => setOpen({ kind: 'reqView', id: r.id })} />}

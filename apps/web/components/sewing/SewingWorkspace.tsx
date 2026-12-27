@@ -1,5 +1,5 @@
 'use client';
-import TaSelect, { TaBars } from '../planning/TaSelect';
+import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -20,7 +20,7 @@ import { EntryRow, PROCESS, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Button, Card, ColumnChart, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, FilterRow, useFresh } from '../ui';
+import { Badge, Button, ColumnChart, DataGrid, FactorySelect, FilterRow, FilterSelect, GridColumn, NameTable, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import HourGrid from './HourGrid';
 import JobPanel from './JobPanel';
 import LineList from './LineList';
@@ -135,13 +135,12 @@ function Jobs({ rows, all, filter, setFilter, onOpen }: { rows: SewJob[]; /** wi
     { key: 'behind', header: 'Behind plan', width: 110, numeric: true, total: true, value: (r) => r.behind, render: (r) => <Red on={r.behind > 0}>{fmtNum(r.behind)}</Red> }, { key: 'dailyTarget', header: 'Target / day', width: 110, numeric: true, value: (r) => r.dailyTarget || '' }, { key: 'rate', header: 'Output / day', width: 115, numeric: true, value: (r) => r.rate ?? '' },
     { key: 'start', header: 'Plan start', width: 95, value: (r) => fmtDate(r.start) }, { key: 'finish', header: 'Plan finish', width: 100, value: (r) => fmtDate(r.finish) }, { key: 'started', header: 'Started', width: 95, value: (r) => fmtDate(r.started) }, { key: 'forecast', header: 'Expected end', width: 118, value: (r) => fmtDate(r.forecast), render: (r) => <Red on={r.state === 'LATE'}>{fmtDate(r.forecast)}</Red> }, { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], []);
-  const fx = useFxScope(), late = seen.filter((r) => r.state === 'LATE'), ofTa = useMemo(() => filterQuality<SewJob>(all, filter, 'ta'), [all, filter]), ofFloor = useMemo(() => filterQuality<SewJob>(all, filter, 'floor'), [all, filter]), byTa = x.rows(ofTa);
+  const fx = useFxScope(), late = seen.filter((r) => r.state === 'LATE'), ofFloor = useMemo(() => filterQuality<SewJob>(all, filter, 'floor'), [all, filter]);
   const of = (...states: SewJob['state'][]) => (r: SewJob) => (states.includes(r.state) ? leftOf(r) : 0), byFloor = barsBy(x.rows(ofFloor), (r) => r.floor, [['blue', of('RUNNING', 'TO_START', 'NO_LINE')], ['amber', of('BEHIND')], ['red', of('LATE')]], { none: 'No line planned', keep: filter.floor });
   return <>
     <Kpis {...x.cards} items={[{ label: 'On the lines', value: sum(on, (r) => r.wip), unit: `pcs · ${fmtNum(on.filter((r) => r.wip > 0).length)} jobs`, tone: 'amber', pick: 'wip' }, { label: 'Left to sew', value: sum(live, (r) => Math.max(0, r.orderQty - r.sewn)), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'left' }, { label: 'Will miss ship date', value: sum(late, leftOf), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'LATE' }, { label: 'Ready for input', value: sum(live, (r) => r.ready), unit: 'pcs', tone: 'green', pick: 'ready' }]} />
-    <div className="mh-two" {...fx}>
-      <TaBars title="Left to sew by T&A end" step="sewing" rows={byTa} left={leftOf} filter={filter} setFilter={setFilter} />
-      <Card title="Left to sew by floor" action={<BarKey items={[['blue', 'In time'], ['amber', 'Behind'], ['red', 'Will miss ship date']]} />}><BarList items={byFloor} picked={filter.floor} onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} /></Card>
+    <div className="sh-band" {...fx}>
+      <NameTable title="Left to sew, pcs" items={byFloor} picked={filter.floor} onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} rows={[['In time', (r) => fmtNum(r.parts[0][0])], ['Behind', (r) => fmtNum(r.parts[1][0]), 'amber'], ['Will miss ship date', (r) => fmtNum(r.parts[2][0]), 'red'], ['Jobs', (r) => (r.sub || '').replace(/ jobs?$/, '')]]} />
     </div>
     <DataGrid storageKey="sewing-jobs" exportName="sewing-jobs" {...x.table(shown)} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" quickBase={isLive} />
   </>;

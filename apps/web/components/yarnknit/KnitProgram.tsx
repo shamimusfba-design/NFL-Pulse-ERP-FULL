@@ -11,7 +11,7 @@ import { sum } from '../../lib/yarn';
 import { TaBars } from '../planning/TaSelect';
 import { Kpis, Status, StatusMap, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
-import { BarItem, BarKey, BarList, Card, DataGrid, GridColumn, useCross } from '../ui';
+import { BarItem, Card, DataGrid, GridColumn, Ring, useCross } from '../ui';
 import '../merch/merch.css';
 
 const n = (v: number) => fmtNum(Math.round(v)), kgOf = (l: KnitRow[], f: (x: KnitRow) => number = (x) => x.balanceKg) => sum(l, f), programs = (v: number) => `${n(v)} ${v === 1 ? 'program' : 'programs'}`;
@@ -21,15 +21,17 @@ const noPlace = (l: KnitRow) => l.factory === 'Not assigned' && !l.machineId;
 export default function KnitProgram({ rows, wide, today, filter, setFilter, columns, quick, onOpen }: { rows: KnitRow[]; /** the lines without one of the page's choices, for the chart of that choice */ wide: (without: Partial<QualityFilter>) => KnitRow[]; today: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; columns: GridColumn<any>[]; quick: Quick<KnitRow>[]; onOpen: (id: string) => void }) {
   const buttons = useMemo((): Quick<KnitRow>[] => [{ key: 'over', label: 'T&A overdue', tone: 'red', test: (l) => l.balanceKg > 0 && l.status !== 'DONE' && isPast(l.taClose, today) }, { key: 'free', label: 'No factory yet', tone: 'amber', card: true, test: (l) => l.balanceKg > 0 && l.status !== 'DONE' && noPlace(l) }, ...quick], [quick, today]), x = useCross<KnitRow>(buttons);
   const fx = useFxScope(), list = useMemo(() => [...rows].sort(byQueue), [rows]), seen = x.rows(list, 'cards'), open = left(seen), over = open.filter((l) => isPast(l.taClose, today)), free = open.filter(noPlace), store = seen.filter((l) => l.toDeliverKg > 0);
-  const dated = left(x.rows(wide({ ta: null }))).map((l) => ({ ...l, taEnd: { end: l.taClose, done: false } })), places = [...group(left(x.rows(wide({ line: '' }))), placeOf)].map(([id, l]) => ({ id, l, kg: kgOf(l), late: kgOf(l.filter((x) => isPast(x.taClose, today))) })).sort((a, b) => b.kg - a.kg).filter((p, i) => i < 7 || p.id === filter.line);
+  const dated = left(x.rows(wide({ ta: null }))).map((l) => ({ ...l, taEnd: { end: l.taClose, done: false } })), places = [...group(left(x.rows(wide({ line: '' }))), placeOf)].map(([id, l]) => ({ id, l, kg: kgOf(l), late: kgOf(l.filter((x) => isPast(x.taClose, today))) })).sort((a, b) => b.kg - a.kg), first = places.filter((p, i) => i < 3 || p.id === filter.line), rest = places.filter((p) => !first.includes(p));
+  // the largest on their own, the small ones together
+  const ring = [...first.map((p) => ({ id: p.id, name: p.id, kg: p.kg, count: p.l.length, tone: p.id === 'Not assigned' ? 'amber' : 'blue' })), ...(rest.length ? [{ id: '', name: rest.length === 1 ? '1 other' : `${n(rest.length)} others`, kg: sum(rest, (p) => p.kg), count: sum(rest, (p) => p.l.length), tone: 'grey' }] : [])].map((p) => ({ id: p.id, name: p.name, parts: [[p.kg, p.tone]], value: `${n(p.kg)} kg`, sub: programs(p.count) }) as BarItem);
   return <>
     <Kpis {...x.cards} items={[
       { label: 'To knit', value: kgOf(open), unit: `kg · ${programs(open.length)}`, tone: 'blue' }, { label: 'T&A overdue', value: kgOf(over), unit: `kg · ${programs(over.length)}`, tone: 'red', pick: 'over' },
       { label: 'No factory yet', value: kgOf(free), unit: `kg · ${programs(free.length)}`, tone: 'amber', pick: 'free' }, { label: 'To deliver to store', value: kgOf(store, (l) => l.toDeliverKg), unit: `kg · ${programs(store.length)}`, tone: 'green', pick: 'store' },
     ]} />
-    {(dated.length > 0 || places.length > 0) && <div className="mh-two" {...fx}>
+    {(dated.length > 0 || places.length > 0) && <div className="sh-band" {...fx}>
       <TaBars title="To knit by T&A end" step="knitting" own rows={dated} left={kgLeft} unit="kg" filter={filter} setFilter={setFilter} />
-      <Card title="To knit by machine or factory" action={<BarKey items={[['blue', 'In time'], ['red', 'T&A overdue']]} />}><BarList items={places.map((p) => ({ id: p.id, name: p.id, parts: [[p.kg - p.late, 'blue'], [p.late, 'red']] as BarItem['parts'], value: `${n(p.kg)} kg`, sub: programs(p.l.length) }))} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
+      <Card title="To knit by machine or factory"><Ring items={ring} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
     </div>}
     <DataGrid storageKey="knit-lines" exportName="knitting-program" {...x.table(list)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quickBase={(l) => l.status !== 'DONE'} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
   </>;

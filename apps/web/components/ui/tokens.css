@@ -56,6 +56,8 @@ html[data-theme="dark"]{
 .fl-amber,.nos-kpi[data-tone=mid]{--c:var(--nos-mid);--f:var(--nos-mid-fill)} .fl-red,.nos-kpi[data-tone=balance]{--c:var(--nos-balance);--f:var(--nos-balance-fill)}
 .nos-kpi[role=button],button.fl-kpi{cursor:pointer} .nos-kpi[role=button]:hover,button.fl-kpi:hover{border-color:var(--nos-line-strong)}
 button.fl-kpi{font:inherit} button.fl-kpi:focus-visible{outline:2px solid var(--nos-accent);outline-offset:1px} button.fl-kpi[aria-pressed=true]{border-color:var(--nos-accent);box-shadow:inset 0 0 0 1px var(--nos-accent)} .fl-kpi.is-pale{opacity:.55}
+/* four figures with their unit on one line of a 1366 px screen */
+@media (max-width:1500px){.fl-kpi,.nos-kpi{padding-inline:12px}.fl-kpi strong,.nos-kpi-v{font-size:22px}}
 @media (max-width:760px){.fl-kpis,.ts-kpis{grid-template-columns:1fr 1fr;gap:var(--sp-2)}.fl-kpi,.nos-kpi{padding:9px 11px}}
 
 /* ---- Buttons: one set, two sizes. One blue button in a view: the main action. ---- */

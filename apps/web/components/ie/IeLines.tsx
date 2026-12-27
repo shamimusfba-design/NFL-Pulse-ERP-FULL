@@ -9,10 +9,11 @@ import { filterQuality, QualityFilter } from '../../lib/quality';
 import { statusQuick } from '../../lib/quick';
 import { Kpis, Status, StatusMap, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
-import { BarItem, BarKey, BarList, Card, DataGrid, GridColumn, useCross } from '../ui';
+import { BarItem, BarKey, Card, DataGrid, GridColumn, LineMap, Share, useCross } from '../ui';
 import '../merch/merch.css';
 
 const STATE: StatusMap = { due: ['Behind target', 'red'], mid: ['Near target', 'amber'], done: ['Target reached', 'green'], '': ['No target', 'amber'], none: ['Nothing yet', null] }, INK = { due: 'balance', mid: 'mid', done: 'done', '': 'ink' } as const;
+const HAND = { due: 'red', mid: 'amber', done: 'green', '': 'grey' } as const;
 type Line = Omit<ReturnType<typeof byLine>[number], 'boxes'> & { boxes: ReturnType<typeof byLine>[number]['boxes']; lost: number; todo: ToDo[] };
 const stateOf = (l: Line) => (l.total.lines || l.total.due ? toneOf(l.total.achievement) : 'none');
 /** Every sewing line with target, output, efficiency, stopped minutes and what is still to enter. */
@@ -31,7 +32,7 @@ export default function IeLines({ data, days, stops, todo, filter, setFilter, on
   const of = <T extends { key: string }>(list: T[], skip: string) => { const l = x.rows(lines, skip), keys = l === lines ? null : new Set(l.map((r) => r.key)); return keys ? list.filter((r) => keys.has(r.key)) : list; };
   const seen = x.rows(lines, 'cards'), t = totals(of(rows, 'cards')), lostAll = Math.round(counted(of(standing, 'cards')).reduce((n, s) => n + s.lost, 0)), behind = seen.filter((l) => stateOf(l) === 'due').length, tasks = seen.reduce((n, l) => n + l.todo.length, 0);
   const wide = useMemo(() => { const l = byLine(filterQuality(days, filter, 'line'), data.plans), lost = group(counted(filterQuality(stops, filter, 'line')), (s) => s.key), open = group(todo, (r) => r.key); return l.map((r): Line => ({ ...r, lost: (lost.get(r.key) || []).reduce((n, s) => n + s.lost, 0), todo: open.get(r.key) || [] })); }, [days, stops, todo, filter, data.plans]);
-  const bars = x.rows(wide).filter((l) => l.total.due > 0).sort((a, b) => (a.total.achievement ?? 0) - (b.total.achievement ?? 0)).slice(0, 7).map((l): BarItem => ({ id: l.key, name: l.line, parts: [[l.total.against, 'green'], [Math.max(0, l.total.due - l.total.against), 'amber']], value: showPct(l.total.achievement), sub: `${fmtNum(l.total.against)} of ${fmtNum(l.total.due)}` }));
+  const bars = x.rows(wide).filter((l) => l.total.due > 0).sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true })).map((l): BarItem => ({ id: l.key, name: l.line, parts: [[1, HAND[toneOf(l.total.achievement)]]], value: showPct(l.total.achievement), sub: `${fmtNum(l.total.against)} of ${fmtNum(l.total.due)}` }));
   const reasons = topReasons(of(standing, 'reason')).slice(0, 7).map((r): BarItem => ({ id: r.name, name: r.name, parts: [[r.lost, 'red']], value: `${fmtNum(r.lost)} min`, sub: `${r.times} ${r.times === 1 ? 'time' : 'times'}` }));
   const columns: GridColumn<Line>[] = [
     { key: 'line', header: 'Line', width: 85, value: (l) => l.line }, { key: 'floor', header: 'Floor', width: 130, value: (l) => l.floor }, { key: 'state', header: 'Status', width: 135, value: (l) => statusText(STATE, stateOf(l)), render: (l) => <Status map={STATE} value={stateOf(l)} /> }, { key: 'jobs', header: 'Job', width: 180, value: (l) => l.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ') },
@@ -45,10 +46,10 @@ export default function IeLines({ data, days, stops, todo, filter, setFilter, on
       { label: 'Efficiency', value: showPct(t.efficiency), unit: t.smv ? `SMV ${t.smv} · ${fmtNum(Math.round(t.people))} people` : undefined, tone: 'blue' }, { label: 'Target reached', value: showPct(t.achievement), unit: `${fmtNum(t.against)} of ${fmtNum(t.due)} pcs`, tone: toneOf(t.achievement) === 'due' ? 'red' : toneOf(t.achievement) === 'mid' ? 'amber' : 'green' },
       { label: 'Lines behind', value: behind, unit: `of ${t.lines} · under ${LIMIT.lineAmber}%`, tone: 'red', pick: 'due' }, { label: 'Stopped', value: lostAll, unit: `minutes · ${fmtNum(tasks)} to enter`, tone: 'amber', pick: 'lost' },
     ]} />
-    <div className="mh-two" {...fx}>
-      <Card title="Output against target, furthest behind first" action={<BarKey items={[['green', 'Output'], ['amber', 'Missing']]} />}><BarList items={bars} picked={filter.line} empty="No target in this period" onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
-      <Card title="Stopped minutes by cause"><BarList items={reasons} {...x.chart('reason')} empty="No stoppage in this period" /></Card>
-    </div>
+    {(bars.length > 0 || reasons.length > 0) && <div className="sh-band" {...fx}>
+      {bars.length > 0 && <Card title="Lines, target reached" className="is-wide" action={<BarKey items={[['red', 'Behind'], ['amber', 'Near'], ['green', 'Reached']]} />}><LineMap items={bars} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>}
+      {reasons.length > 0 && <Card title="Stopped minutes by cause"><Share items={reasons} {...x.chart('reason')} /></Card>}
+    </div>}
     <DataGrid storageKey="ie-lines" exportName="ie-lines" {...x.table(lines)} columns={columns} rowKey={(l) => l.key} frozenColumns={2} emptyText="No target and no sewing output in this period" onRowClick={onLine ? (l) => onLine(l.key) : undefined} />
   </>;
 }

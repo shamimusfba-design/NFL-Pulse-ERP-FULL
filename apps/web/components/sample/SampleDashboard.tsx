@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { toggle } from '../../lib/cross-filter';
 import { LIMIT } from '../../lib/limits';
-import { buyerTiles, By, byDue, cutLines, cutStyles, daysToMake, isLive, isOpen, leftOf, needs, onTime, readyOf, Report, sampleReport, stageTiles, stylesOf, Tile, waiting } from '../../lib/sample-room';
+import { By, byDue, cutLines, cutStyles, daysToMake, isLive, isOpen, leftOf, needs, onTime, readyOf, Report, sampleReport, stageTiles, stylesOf, Tile, waiting } from '../../lib/sample-room';
 import type { QualityFilter } from '../../lib/quality';
 import { isPast, Quick } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
@@ -15,7 +15,7 @@ import '../management/management.css';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { BarItem, BarKey, BarList, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { BarItem, BarKey, Card, DataGrid, GridColumn, SkeletonTable, Steps, ToastProvider, useToast } from '../ui';
 import { useLineFilter, useSchedule } from './parts';
 import { lineColumns, lineQuick } from './lines';
 import { KIND, SampleRow } from './sample';
@@ -59,17 +59,15 @@ const ASK_QUICK = (today: string): Quick<Ask>[] => [{ key: 'late', label: 'Date 
 /** What the sample room follows: pieces still to deliver, what is late, waits or is only to be sent; how many styles stand at every step and for every buyer; then the samples. */
 function Samples({ rows, part, today, filter, setFilter, onOpen }: { rows: ScheduleRow[]; part: ScheduleRow[]; today: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; onOpen: (r: ScheduleRow) => void }) {
   const fx = useFxScope(), open = useMemo(() => rows.filter(isOpen), [rows]), late = open.filter((r) => r.delivery === 'LATE'), wait = open.filter((r) => needs(r, 'wait', today)), ready = open.filter((r) => needs(r, 'ready', today)), list = useMemo(() => [...rows].sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || byDue(a, b)), [rows]);
-  const stages = useMemo(() => stageTiles(cutLines(part, { ...filter, line: '' })), [part, filter]), buyers = useMemo(() => buyerTiles(cutLines(part, { ...filter, buyer: '' })), [part, filter]);
+  const stages = useMemo(() => stageTiles(cutLines(part, { ...filter, line: '' })), [part, filter]);
   const unit = (l: ScheduleRow[]) => `pcs · ${fmtNum(stylesOf(l))} ${stylesOf(l) === 1 ? 'style' : 'styles'}`, bars = (l: Tile[]) => l.map((x) => ({ id: x.name, name: x.name, parts: [[x.styles - x.lateStyles, 'blue'], [x.lateStyles, 'red']] as BarItem['parts'], value: `${fmtNum(x.styles)} ${x.styles === 1 ? 'style' : 'styles'}`, sub: `${fmtNum(x.left)} pcs`, note: x.lateStyles ? `${fmtNum(x.lateStyles)} late` : undefined }));
-  const key = <BarKey items={[['blue', 'In time'], ['red', 'Late']]} />;
   return <>
     <Kpis items={[
       { label: 'To deliver', value: sum(open, leftOf), unit: unit(open), tone: 'blue' }, { label: 'Late', value: sum(late, leftOf), unit: unit(late), tone: 'red' },
       { label: 'Waiting for fabric, trims, comments', value: sum(wait, leftOf), unit: unit(wait), tone: 'amber' }, { label: 'Sewn, not delivered', value: sum(ready, readyOf), unit: unit(ready), tone: 'green' },
     ]} />
-    <div className="mh-two" {...fx}>
-      <Card title="Styles at every step" action={key}><BarList items={bars(stages)} picked={filter.line} onPick={(v) => setFilter(toggle(filter, 'line', v))} empty="No open sample" /></Card>
-      <Card title="Styles by buyer" action={key}><BarList items={bars(buyers.slice(0, 10))} picked={filter.buyer} onPick={(v) => setFilter(toggle(filter, 'buyer', v))} empty="No open sample" /></Card>
+    <div className="sh-band" {...fx}>
+      <Card title="Styles at every step" action={<BarKey items={[['blue', 'In time'], ['red', 'Late']]} />}><Steps items={bars(stages)} picked={filter.line} onPick={(v) => setFilter(toggle(filter, 'line', v))} empty="No open sample" /></Card>
     </div>
     <DataGrid storageKey="sample-room-lines" exportName="samples" rows={list} rowKey={(r) => r.id} columns={lineColumns(today, true)} quick={lineQuick(today)} frozenColumns={2} emptyText="No samples here" onRowClick={onOpen} />
   </>;

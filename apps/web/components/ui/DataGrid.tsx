@@ -574,6 +574,8 @@ export function DataGrid<T>({
     <div className="nos-dg" data-nos>
       {top}
       {quick?.some(q => !q.card) && !loading && every.length > 0 && <QuickFilters items={quick} counts={quickCounts} pick={pick} onPick={setPick} />}
+      {/* the filters and, on the same lines, the tools of the table */}
+      <div className="nos-dg-line">
       <FilterSlot />
       {/* toolbar: what is shown, then group by, columns, row height, views, export */}
       <div className="nos-dg-bar">
@@ -663,6 +665,7 @@ export function DataGrid<T>({
           </div>
         )}
         {exportName !== null && <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>}
+      </div>
       </div>
 
       {/* active filter chips */}

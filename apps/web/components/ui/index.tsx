@@ -166,4 +166,5 @@ export { useCross } from './useCross';
 export { useFresh } from './useFresh';
 export { PickArea } from './PickArea';
 export { BarKey, BarList, type BarItem } from './BarList';
+export { Columns, LineMap, NameTable, Ring, Share, Steps, type NameRow } from './Shapes';
 export { default as useUnsaved } from './useUnsaved';

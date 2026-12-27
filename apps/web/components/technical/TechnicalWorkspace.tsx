@@ -17,7 +17,7 @@ import '../merch/merch.css';
 import { jobText } from '../merch/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Card, ColumnChart, DataGrid, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { Badge, BarKey, BarList, Card, ColumnChart, DataGrid, NameTable, SkeletonTable, Steps, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
 import { FilterBar, Selects } from '../yarnknit/shared';
 import { TechPanel } from './TechPanel';
@@ -55,12 +55,12 @@ function Jobs({ all, rows, filter, setFilter, today, onJob }: { all: TechRow[]; 
   const fx = useFxScope(), live = seen.filter((r) => !isHeld(r)), late = live.filter((r) => isLate(r, today)), sew = live.filter((r) => sewSoon(r, today)), points = sum(seen, (r) => openPoints(r).length), over = sum(seen, (r) => latePoints(r, today).length), unit = (l: TechRow[]) => `pcs · ${jobsText(l.length)}`, pcs = (l: TechRow[]) => sum(l, (r) => r.qty);
   const ofLine = useMemo(() => cutTech(all, filter, 'line').filter((r) => !isHeld(r)), [all, filter]), ofBuyer = useMemo(() => cutTech(all, filter, 'buyer').filter((r) => !isHeld(r)), [all, filter]);
   const bars = (key: 'line' | 'buyer') => { const urgent = (r: TechRow) => techTone(r, today) === 'due'; return barsBy(x.rows(key === 'line' ? ofLine : ofBuyer), key === 'line' ? stageOf : (r) => r.buyer, [['blue', (r) => (urgent(r) ? 0 : r.qty)], ['red', (r) => (urgent(r) ? r.qty : 0)]], { keep: filter[key], ...(key === 'line' ? { sort: STAGES } : {}) }); };
-  const stages = bars('line'), buyers = bars('buyer'), key = <BarKey items={[['blue', 'In time'], ['red', 'Late or sewing soon']]} />;
+  const stages = bars('line'), buyers = bars('buyer');
   return <>
     <Kpis {...x.cards} items={[{ label: 'No PP meeting yet', value: pcs(live), unit: unit(live), tone: 'blue', pick: 'live' }, { label: 'Late', value: pcs(late), unit: unit(late), tone: 'red', pick: 'liveLate' }, { label: `Sewing in ${LIMIT.sewNear} days, no PP meeting`, value: pcs(sew), unit: unit(sew), tone: 'red', pick: 'sew' }, { label: 'Open points of the meetings', value: points, unit: over ? `${fmtNum(over)} late` : undefined, tone: over ? 'red' : 'amber', pick: 'open' }]} />
-    <div className="mh-two" {...fx}>
-      <Card title="No PP meeting yet, by stage" action={key}><BarList items={stages} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
-      <Card title="No PP meeting yet, by buyer" action={key}><BarList items={buyers} picked={filter.buyer} onPick={(id) => setFilter(toggle(filter, 'buyer', id))} /></Card>
+    <div className="sh-band" {...fx}>
+      <Card title="No PP meeting yet, by stage" className="is-wide" action={<BarKey items={[['blue', 'In time'], ['red', 'Late or sewing soon']]} />}><Steps items={stages} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
+      <NameTable title="By buyer" items={buyers} picked={filter.buyer} onPick={(id) => setFilter(toggle(filter, 'buyer', id))} rows={[['Order, pcs', (r) => fmtNum(sum(r.parts, ([v]) => v))], ['Late or sewing soon, pcs', (r) => fmtNum(r.parts[1][0]), 'red'], ['Jobs', (r) => (r.sub || '').replace(/ jobs?$/, '')]]} />
     </div>
     <DataGrid storageKey="technical-jobs" exportName="technical" {...x.table(list)} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No job here" onRowClick={onJob} columns={[
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 115, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo }, { key: 'stage', header: 'Stage', width: 150, value: stageOf, render: (r) => <Badge tone={TONE[techTone(r, today)]}>{stageOf(r)}</Badge> }, { key: 'item', header: 'Item', width: 160, value: (r) => r.item }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
