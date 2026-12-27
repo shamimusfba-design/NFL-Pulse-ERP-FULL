@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchRow } from './merch';
-import { byPerson, byStage, dueLines, fitsWork, monthLines, NO_WORK_FILTER, stageNow, stuckBy, withBuyer } from './merch-home';
+import { byPerson, byStage, dueLines, fitsWork, woLines, monthLines, NO_WORK_FILTER, stageNow, stuckBy, withBuyer } from './merch-home';
 import { Cell, TrackRow, TrackTask } from './tracking';
 
 const STAGES = ['Order', 'Material'], TASKS: TrackTask[] = [{ key: 'po', stage: 0, name: 'PO entry', owner: 'Merchandising' }, { key: 'labOk', stage: 0, name: 'Lab dip approval', owner: 'Buyer' }, { key: 'knitting', stage: 1, name: 'Knitting', owner: 'Knitting' }];
@@ -34,4 +34,13 @@ test('a click on a card filters the jobs; the chart of that kind is added up wit
   assert.deepEqual(rows.filter((r) => fitsWork(r, TASKS, STAGES, { ...NO_WORK_FILTER, section: 'Knitting', stage: 'Material', merchandiser: 'Rahim' })), [b]);
   assert.equal(rows.filter((r) => fitsWork(r, TASKS, STAGES, { ...f, section: 'Knitting' })).length, 0);
   assert.deepEqual(byPerson(rows).map((l) => [l.name, l.jobs, l.late]), [['Rahim', 1, 1], ['No merchandiser', 1, 0]]);
+});
+
+test('work orders to make and teams filter like the other choices', () => {
+  const a = { ...row([c('done'), c('done'), c('late', 3)]), woDue: ['PRINTING'], team: 'Team 1' }, b = row([c('run'), c('plan'), c('plan')]), tasks = [...TASKS, { key: 'printing', stage: 1, name: 'Printing', owner: 'Print / Emb' }];
+  a.cells.push(c('late', 2)); b.cells.push(c('na'));
+  assert.deepEqual(woLines([a, b], tasks), [{ key: 'wo:PRINTING', name: 'Printing work order', jobs: 1, qty: 100, late: 1 }]);
+  assert.deepEqual([a, b].filter((r) => fitsWork(r, tasks, STAGES, { ...NO_WORK_FILTER, due: 'wo:PRINTING' })), [a]);
+  assert.deepEqual([a, b].filter((r) => fitsWork(r, tasks, STAGES, { ...NO_WORK_FILTER, team: 'No team' })), [b]);
+  assert.deepEqual(byPerson([a, b], (r) => r.team || 'No team').map((l) => l.name), ['Team 1', 'No team']);
 });

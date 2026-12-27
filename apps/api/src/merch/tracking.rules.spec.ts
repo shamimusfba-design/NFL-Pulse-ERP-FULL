@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultSteps } from './merch.rules';
-import { Cell, holdOf, ownerOf, TrackFacts, TRACK_TASKS, trackOf } from './tracking.rules';
+import { Cell, holdOf, ownerOf, TrackFacts, TRACK_TASKS, trackOf, woDue } from './tracking.rules';
 
 const TODAY = '2026-12-27';
 const base = (over: Partial<TrackFacts> = {}): TrackFacts => ({ sample: null, order: true, steps: null, labDip: null, checklist: null, yarnReq: false, cost: false, packing: null, printEmb: null, ticks: {}, ta: [], off: [], ...over });
@@ -65,3 +65,9 @@ test('a style without an order yet: the sample steps', () => {
 
 test('nothing late: the job is stuck on no one', () => assert.equal(holdOf(trackOf(base({ steps: defaultSteps() }), TODAY)), -1));
 test('the section of a login', () => { assert.equal(ownerOf(['MERCH_BULK']), 'Merchandising'); assert.equal(ownerOf(['MANAGEMENT']), null); });
+
+test('a work order is due while its step is open and no sheet names the job', () => {
+  const cells = TRACK_TASKS.map((x): [any, null, number, null] => [x.key === 'embroidery' ? 'na' : x.key === 'trims' ? 'done' : 'plan', null, 0, null]);
+  assert.deepEqual(woDue(cells, new Set()), ['PRINTING']);
+  assert.deepEqual(woDue(cells, new Set(['PRINTING'])), []);
+});

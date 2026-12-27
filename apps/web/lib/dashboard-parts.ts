@@ -22,7 +22,7 @@ export const DASH_PARTS: [id: string, page: string, name: string, groups: DashGr
   ['work.stages', 'Merchandising: work and follow-up', 'Jobs by stage', ['ALL', 'OWN']],
   ['work.due', 'Merchandising: work and follow-up', 'Pending with Merchandising', ['ALL', 'OWN']],
   ['work.stuck', 'Merchandising: work and follow-up', 'Delayed jobs by section', ['ALL', 'OWN']],
-  ['work.people', 'Merchandising: work and follow-up', 'Jobs by merchandiser', ['ALL', 'OWN']],
+  ['work.people', 'Merchandising: work and follow-up', 'Jobs by team and by merchandiser', ['ALL', 'OWN']],
   ['work.jobs', 'Merchandising: work and follow-up', 'Jobs of the selection', ['ALL', 'OWN']],
   ['work.months', 'Merchandising: work and follow-up', 'Orders and shipments by month', ['ALL', 'OWN']],
   ['fig.kpis', 'Orders, value, quota and CM', 'Figures on top', ['ALL', 'OWN']],

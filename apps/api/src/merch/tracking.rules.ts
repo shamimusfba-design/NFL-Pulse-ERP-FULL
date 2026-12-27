@@ -114,6 +114,16 @@ export function trackOf(f: TrackFacts, today: string): Cell[] {
   });
 }
 
+/** The step each kind of supplier work order is made for. */
+export const WO_STEP: Record<string, string> = { TRIMS: 'trims', PRINTING: 'printing', EMBROIDERY: 'embroidery' };
+/**
+ * Work order sheets a merchandiser still has to make: the job needs the step, the step is not finished, and no sheet of that kind (draft or issued) names the job.
+ * ASSUMPTION (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house.
+ */
+export function woDue(cells: Cell[], have: Set<string>): string[] {
+  // Trims that the checklist already shows as ordered need no sheet any more.
+  return Object.entries(WO_STEP).filter(([kind, key]) => { const c = cells[AT.get(key)!]; return !have.has(kind) && c[0] !== 'na' && c[0] !== 'done' && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done'); }).map(([kind]) => kind);
+}
 /** The task a job is stuck on: the first one that is late and whose own needs are finished; -1 when nothing is late. */
 export function holdOf(cells: Cell[]): number {
   const late = cells.map((c, i) => (c[0] === 'late' ? i : -1)).filter((i) => i >= 0);

@@ -12,7 +12,7 @@ import { yarnAsked } from '../yarn-knit/yk.data';
 import { latest, sheetState } from './sample.rules';
 import { addMonths, loadQuota, peopleOf, thisMonth } from '../quota/quota.data';
 import { leaderNames, loginOf, teamsFor, teamsOf } from './team.rules';
-import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf } from './tracking.rules';
+import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf, woDue } from './tracking.rules';
 
 /** The teams of the quota lines that this person sees. */
 export async function teamsSeen(prisma: PrismaService, a: Actor) {
@@ -51,7 +51,7 @@ export class TrackingController {
   /** `people`: the jobs of these merchandisers, whoever asks. */
   private async load(a: Actor, people?: string[]) {
     const all = !people && seesAllJobs(a), day = today(), own = people ? { OR: [{ merchandiserId: { in: people } }, { merchandiserId: null, createdById: { in: people } }] } : ownJobs(a);
-    const [styles, devs, status, facts, asked, costs, users] = await Promise.all([
+    const [styles, devs, status, facts, asked, costs, users, quota, sheets] = await Promise.all([
       this.prisma.style.findMany({ where: all ? {} : { order: own }, orderBy: { order: { createdAt: 'desc' } },
         select: { id: true, styleNo: true, quantity: true, itemDescription: true, planningItemDesc: true, printEmbType: true, packingListStatus: true, sourceMetadata: true, order: { select: { jobNo: true, source: true, merchandiserId: true, createdById: true, buyer: { select: { name: true } } } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } },
           purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { orderStatus: true } } } }, sampleStyle: { select: { id: true, techPackDate: true, designDoneAt: true, rounds: true, decision: true, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true } } } } } }),
@@ -59,7 +59,10 @@ export class TrackingController {
         select: { id: true, styleNo: true, styleName: true, merchandiserId: true, createdById: true, techPackDate: true, designDoneAt: true, requiredDate: true, rounds: true, decision: true, decisionQty: true, buyer: { select: { name: true } }, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true, requiredDate: true, plannedDelivery: true } } } }),
       new ManagementController(this.prisma).statusByStyle(), loadActuals(this.prisma),
       yarnAsked(this.prisma), this.prisma.costSheet.findMany({ where: { entityType: { in: ['STYLE', 'SAMPLE_STYLE'] }, status: 'DONE' }, select: { entityId: true } }), this.prisma.user.findMany({ select: { id: true, name: true } }),
+      loadQuota(this.prisma), this.prisma.workOrderSheet.findMany({ where: { status: { not: 'CANCELLED' } }, select: { kind: true, styleIds: true } }),
     ]);
+    // Team = the team of the job's sub-brand in the quota lines; work orders = the sheets that name the job.
+    const teamOf = new Map(quota.bulk.map((j) => [j.styleId, j.line?.team || null])), wo = new Map<string, Set<string>>(); for (const w of sheets) for (const id of w.styleIds) wo.set(id, (wo.get(id) || new Set()).add(w.kind));
     const name = new Map(users.map((u) => [u.id, u.name])), /* a cost sheet counts once it is submitted: a draft is still work due; the sheet of the style before the order counts for its job too */ costed = new Set(costs.map((c) => c.entityId));
     type Dev = { techPackDate: Date | null; designDoneAt: Date | null; rounds: string[]; decision: string | null; sheets: { sampleType: string; round: number; status: string; sentAt: Date | null; result: string | null; costingStatus: string; requiredDate?: Date | null; plannedDelivery?: Date | null }[] };
     const sample = (d: Dev) => { const of = (k: 'Proto' | 'SMS') => latest(d.sheets, k), due = (k: 'Proto' | 'SMS') => ymd(of(k)?.plannedDelivery || of(k)?.requiredDate); return { tech: !!(d.techPackDate || d.designDoneAt || d.sheets.length), rounds: d.rounds, proto: of('Proto') ? sheetState(of('Proto')) : null, sms: of('SMS') ? sheetState(of('SMS')) : null, cost: d.sheets.some((s) => !['NOT_STARTED', 'DRAFT'].includes(s.costingStatus)), decision: d.decision, protoDue: due('Proto'), smsDue: due('SMS') }; };
@@ -73,7 +76,7 @@ export class TrackingController {
         yarnReq: asked.job(s.order.jobNo, s.styleNo), cost: costed.has(s.id) || (!!s.sampleStyle && costed.has(s.sampleStyle.id)), packing: s.packingListStatus, printEmb: s.printEmbType, ticks: m.merchFollow || {},
         ta: taRows(p, f?.actuals || {}, day, f?.shares, {}, f?.pieces), off: Object.entries(SWITCH).filter(([on]) => p.applicableProcesses?.[on] === false).map(([, key]) => key),
       }, day);
-      return [{ id: s.id, styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: (mr && name.get(mr)) || null, merchandiserId: mr || s.order.createdById, mine: mr ? mr === a.id : s.order.createdById === a.id, shipDate: s.purchaseOrders.map((o) => ymd(o.ccd || o.shipmentDate)).filter(Boolean).sort()[0] || null, ...row(cells) }];
+      return [{ id: s.id, styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: (mr && name.get(mr)) || null, team: teamOf.get(s.id) || null, woDue: woDue(cells, wo.get(s.id) || new Set()), merchandiserId: mr || s.order.createdById, mine: mr ? mr === a.id : s.order.createdById === a.id, shipDate: s.purchaseOrders.map((o) => ymd(o.ccd || o.shipmentDate)).filter(Boolean).sort()[0] || null, ...row(cells) }];
     });
     const waiting = devs.map((d) => {
       const mr = d.merchandiserId || d.createdById;

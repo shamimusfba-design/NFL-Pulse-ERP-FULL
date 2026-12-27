@@ -896,6 +896,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Items received by month",
   "Jobs by merchandiser",
   "Jobs by stage",
+  "Jobs by team",
   "Jobs chosen by hand",
   "Jobs in store",
   "Jobs in the file",
