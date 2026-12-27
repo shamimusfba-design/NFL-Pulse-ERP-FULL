@@ -1,0 +1,21 @@
+.oc{--oc-name:150px;padding-bottom:18px;font-variant-numeric:tabular-nums}
+.oc .is-done{--c:var(--nos-done)} .oc .is-run,.oc .is-plan{--c:var(--nos-required)} .oc .is-behind{--c:var(--nos-mid)} .oc .is-late{--c:var(--nos-balance)}
+.oc-key{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 14px;font-size:var(--fs-xs);color:var(--nos-ink-2);margin-bottom:6px} .oc-key span{display:flex;align-items:center;gap:5px}
+.oc-key i{width:14px;height:8px;border-radius:2px;background:var(--c)} .oc-key i.is-plan{background:color-mix(in srgb,var(--c) 18%,var(--nos-card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,var(--nos-card))} .oc-key i.act{height:3px;background:var(--nos-ink-2)}
+.oc-row{display:grid;grid-template-columns:var(--oc-name) minmax(0,1fr);align-items:center;width:100%;height:32px;padding:0;border:0;background:none;color:var(--nos-ink);font:inherit;text-align:left}
+.oc-row>b{padding:0 8px;font-size:var(--fs-sm);font-weight:var(--fw-medium);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .oc-row>div{position:relative;height:100%;margin-right:10px}
+.oc-rows{position:relative;border-top:1px solid var(--nos-line);border-bottom:1px solid var(--nos-line)} button.oc-row{cursor:pointer} button.oc-row:nth-child(even){background:var(--nos-inset)} button.oc-row:hover{background:var(--nos-tint)} button.oc-row:focus-visible{outline:2px solid var(--nos-focus);outline-offset:-2px}
+.oc-top{height:36px} .oc-top span{position:absolute;font-size:var(--fs-xs);color:var(--nos-ink-2);white-space:nowrap} .oc-top .mon{top:0;height:18px;line-height:18px;text-align:center;border-left:1px solid var(--nos-line);font-weight:var(--fw-medium);box-sizing:border-box} .oc-top .tick{top:18px;transform:translateX(-50%);color:var(--nos-ink-3)}
+/* The share is written twice, dark on the pale bar and light on the filled part, so it can be read at any share. In a bar too short for it, it stands beside the bar. */
+.oc .bar{position:absolute;top:4px;height:20px;border-radius:4px;background:color-mix(in srgb,var(--c) 18%,var(--nos-card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,var(--nos-card));container-type:inline-size}
+.oc .bar i{position:absolute;inset:0;border-radius:4px;background:var(--c);font-style:normal} .oc em{font-style:normal;font-size:var(--fs-xs);font-weight:var(--fw-semibold);line-height:20px;white-space:nowrap;color:var(--c)}
+.oc .bar em{position:absolute;left:calc(100% + 5px)} .oc .bar i em{display:none}
+@container (min-width:40px){.oc .bar em{left:0;right:0;text-align:center;overflow:hidden} .oc .bar i em{display:block;color:var(--nos-card)}}
+.oc .mile{position:absolute;top:9px;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:color-mix(in srgb,var(--c) 18%,var(--nos-card));box-shadow:inset 0 0 0 1.5px var(--c)} .oc .is-done .mile{background:var(--c)} .oc .oc-word{position:absolute;top:4px} .oc .oc-word.no-day{color:var(--nos-ink-3)}
+/* The line of today runs behind the bars and the words, so every word stays readable. */
+.oc .bar,.oc .mile,.oc .oc-word{z-index:1} .oc .oc-word{background:var(--row,var(--nos-card))} button.oc-row:nth-child(even){--row:var(--nos-inset)} button.oc-row:hover{--row:var(--nos-tint)}
+.oc-row .act{position:absolute;top:26px;height:3px;border-radius:2px;background:var(--nos-ink-2);min-width:4px}
+.oc-now{position:absolute;inset:0 0 0 var(--oc-name);pointer-events:none} .oc-now>div{position:relative;height:100%;margin-right:10px} .oc-now span{position:absolute;top:0;bottom:0;border-left:1.5px dashed var(--nos-balance-fill)} .oc-now small{position:absolute;top:100%;left:0;font-size:11px;line-height:15px;padding:0 5px;border-radius:3px;background:var(--nos-balance-fill);color:#fff;white-space:nowrap}
+[data-fx="out"] .bar i{clip-path:inset(0 100% 0 0)!important} [data-fx="in"] .bar i{animation:oc-fill .6s var(--fx-ease) calc(var(--fx-i,0)*var(--fx-step)) backwards} @keyframes oc-fill{from{clip-path:inset(0 100% 0 0)}}
+@media(prefers-reduced-motion:reduce){[data-fx] .bar i{animation:none}}
+@media(max-width:760px){.oc{--oc-name:118px} .oc-row>b{padding:0 6px 0 2px;font-size:var(--fs-xs)} .oc-top .tick:nth-of-type(even){display:none}}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { paperLines, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
+import { completionOf, completionRows, paperLines, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
 
 const row = (key: string, start: string | null, end: string | null, more: Partial<TaRow> = {}): TaRow => ({ key, label: key, start, end, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null, ...more });
 const T = '2026-12-26';
@@ -29,4 +29,15 @@ test('the graph holds every day, and today only while the job is open', () => {
 test('the status speaks in the words of the factory', () => {
   assert.equal(wordOf(row('file', null, T)), 'File Due'); assert.equal(wordOf(row('file', null, T, { note: 'Po Sheet Due' })), 'Po Sheet Due'); assert.equal(wordOf(row('trims', null, T, { note: 'Care label due' })), 'Care label due');
   assert.equal(wordOf(row('trims', null, T, { done: true, note: 'Care label due' })), 'Trims In House'); assert.equal(wordOf(row('cutting', null, T, { pct: 4 })), 'Cut Run'); assert.equal(wordOf(row('exFactory', null, T, { done: true })), 'Shipped');
+});
+test('the completion chart: the real count of pieces, and no section is missing', () => {
+  const q = (made: number) => ({ need: 1000, made, unit: 'pcs' as const });
+  assert.deepEqual([completionOf(row('cutting', null, T, { done: true, pct: 100, qty: q(978) })), completionOf(row('cutting', null, T, { done: true, pct: 100, qty: q(1040) })), completionOf(row('cutting', null, T, { done: true, pct: 100, qty: q(0) })), completionOf(row('pp', null, T)), completionOf(row('sewing', null, T, { pct: 40, qty: q(400) }))], [97, 100, 100, null, 40]);
+  // Cut and sewn, never planned: packing and shipment are still to come
+  const rows = completionRows([row('cutting', null, null, { actualStart: '2026-08-17', done: true, pct: 100 }), row('sewing', null, null, { actualStart: '2026-08-28', done: true, pct: 100 })], { CUT: 1000, SEW: 1000 }, 1000, '2026-09-01T00:00:00.000Z', T);
+  assert.deepEqual(rows.map((r) => [r.key, r.pct, r.end, taState(r, T)]), [['cutting', 100, null, 'done'], ['sewing', 100, null, 'done'], ['finishing', 0, null, 'plan'], ['exFactory', 0, '2026-09-01', 'late']]);
+  assert.equal(rows[3].late, 116);
+  // The T&A's own ship day stays, and a missing section comes to its place
+  const own = completionRows([row('sewing', T, T), row('final', null, T), row('exFactory', null, '2027-01-10')], {}, 1000, '2027-01-12', T);
+  assert.deepEqual(own.map((r) => r.key), ['cutting', 'sewing', 'finishing', 'final', 'exFactory']); assert.equal(own[4].end, '2027-01-10');
 });

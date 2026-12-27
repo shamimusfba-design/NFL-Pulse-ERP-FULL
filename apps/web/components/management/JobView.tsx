@@ -3,10 +3,12 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate } from '../../lib/format';
+import { completionRows } from '../../lib/tna-view';
 import { kg, LoadError, Status, StatusMap, Tabs, useLists } from '../fabric/kit';
 import Shell from '../Shell';
 import { Badge, Card, SkeletonTable } from '../ui';
-import { FabricDays, History, LabResults, OrderPapers, ProductionDays, SewingDays, TaTable, TrimsAndSamples } from './JobHistory';
+import { FabricDays, History, LabResults, OrderPapers, ProductionDays, SewingDays, StylePast, TaTable, TrimsAndSamples } from './JobHistory';
+import { OrderCompletion } from './OrderCompletion';
 import JobQuality from '../quality/JobQuality';
 import './management.css';
 
@@ -34,6 +36,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
   const j: Row | undefined = data.j, h: History | undefined = past.data.h;
   const pieces = j ? j.styles.flatMap((s: Row) => s.production) as Row[] : [], many = (j?.styles.length || 0) > 1, of = (name: string, s: Row) => (many ? `${name} · ${s.styleNo}` : name);
   const late = h ? h.styles.flatMap((s) => s.ta.filter((r) => !r.done && r.late > 0).map((r) => ({ ...r, styleNo: s.styleNo }))) : [], past360 = (s: Row) => h?.styles.find((x) => x.id === s.id);
+  const chartRows = (s: StylePast) => { const x = j?.styles.find((y: Row) => y.id === s.id), made = (x?.production || []) as Row[]; return completionRows(s.ta, Object.fromEntries(PCS.map(([p]) => [p, sum(made, (r) => r[p])])), x?.qty || 0, x?.ccd || null, h!.today); };
   return (
     <Shell title="Job 360">
       <div className="fl-page">
@@ -46,6 +49,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
           {tab !== 'summary' && tab !== 'quality' && !past.ready && !past.error && <SkeletonTable rows={8} />}
 
           {tab === 'summary' && <>
+            {h ? h.styles.map((s) => <OrderCompletion key={s.id} title={of('Order completion', s)} rows={chartRows(s)} today={h.today} onOpen={open} />) : past.error ? <LoadError error={past.error} retry={past.load} /> : <SkeletonTable rows={8} />}
             <Card title="From yarn to shipment"><div className="mg-flow">
               <Step label="Yarn issued" done={j.yarn.issued} unit="kg" note={j.yarn.requisitions[0]?.reqNo} />
               <Step label="Knitted" done={sum(j.knitting, (r) => r.knitted)} need={sum(j.knitting, (r) => r.required)} unit="kg" />

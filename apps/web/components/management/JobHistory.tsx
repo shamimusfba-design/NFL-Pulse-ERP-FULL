@@ -2,13 +2,14 @@
 import React, { useState } from 'react';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { showPct } from '../../lib/ie';
+import type { TaRow } from '../../lib/tna-view';
 import { kg, Status, StatusMap } from '../fabric/kit';
 import { AMBER, BLUE, Chart, GREEN } from '../reports/charts';
 import { Badge, Button, Card, EmptyState } from '../ui';
 import '../quality/quality.css';
 
 type Row = Record<string, any>;
-type Ta = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; late: number; reason: string | null; outside: string | null };
+type Ta = TaRow;
 type Day = { date: string; reject: number } & Record<string, any>;
 export type StylePast = { id: string; styleNo: string; ta: Ta[]; ship: { date: string | null; reason: string; note: string; cancelled: boolean; changes: { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string }[] } | null; days: Day[]; challans: Row[]; cad: Row[] };
 type Colour = { color: string; labdip: Row | null; test: { result: string | null; date: string | null; note: string | null; items: Record<string, string> } | null; inspection: Row | null; released: boolean; rft: { right: number; all: number } | null };

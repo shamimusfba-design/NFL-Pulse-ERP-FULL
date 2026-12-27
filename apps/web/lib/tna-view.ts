@@ -61,3 +61,21 @@ export function scaleOf(rows: Pick<TaRow, 'key' | 'start' | 'end' | 'actualStart
   const step = [1, 2, 7, 14, 28, 56].find((s) => n / s <= 14) || 91, ticks: string[] = []; for (let d = plus(from, 2); d <= to; d = plus(d, step)) ticks.push(d);
   return { from, days: n, at, months, ticks, today: today >= from && today <= to ? at(today) + 50 / n : null };
 }
+
+/** The finished part written in a bar of the order completion chart. Pieces are the real count, also when the step is closed a little short; a step that is over without a count is 100. */
+export const completionOf = (r: Pick<TaRow, 'done' | 'pct' | 'qty'>) => (r.done && r.qty?.unit === 'pcs' && r.qty.made > 0 && r.qty.need > 0 ? Math.min(100, Math.floor((r.qty.made / r.qty.need) * 100)) : r.done ? 100 : r.pct);
+/** Sections every job goes through, the name and the floor process that fills them, and the T&A steps that stand after them. */
+const ALWAYS: [key: string, name: string, process: string, after: string[]][] = [
+  ['cutting', 'Cutting', 'CUT', ['printing', 'stone', 'embroidery', 'sewing', 'garmentWash', 'finishing', 'preFinal', 'final', 'exFactory']], ['sewing', 'Sewing', 'SEW', ['garmentWash', 'finishing', 'preFinal', 'final', 'exFactory']],
+  ['finishing', 'Finishing', 'PACK', ['preFinal', 'final', 'exFactory']], ['exFactory', 'Ex-factory', 'SHIP', []],
+];
+/** The steps of the chart. A job without a T&A would show only what is finished and look complete, so the sections still to come are added, and the shipment stands on the buyer's date. */
+export function completionRows(rows: TaRow[], made: Record<string, number>, order: number, ccd: string | null, today: string): TaRow[] {
+  const out = [...rows];
+  if (order > 0) for (const [key, label, process, after] of ALWAYS) if (!out.some((r) => r.key === key)) {
+    const n = Math.max(0, made[process] || 0), i = out.findIndex((r) => after.includes(r.key));
+    out.splice(i < 0 ? out.length : i, 0, { ...none(key), label, pct: Math.min(99, Math.floor((n / order) * 100)), qty: { need: order, made: n, unit: 'pcs' } });
+  }
+  const day = ccd?.slice(0, 10) || null;
+  return out.map((r) => (r.key !== 'exFactory' || r.end || !day ? r : { ...r, end: day, late: r.actualEnd ? daysBetween(day, r.actualEnd) : !r.done && day < today ? daysBetween(day, today) : 0 }));
+}
