@@ -86,7 +86,6 @@ export default function ImportPanel({ data, today, update, notify, onClose }: { 
       <input ref={input} type="file" multiple hidden accept=".xlsx,.xls,.csv,.json" onChange={(e) => void read(e.target.files)} />
       {error && <Alert tone="danger">{error}</Alert>}
       {backup && <Alert tone="warn">Replaces all present data with {fmtNum(backup.data.jobs.length)} jobs and {fmtNum(backup.data.movements.length)} stock movements.</Alert>}
-      {!state && !checks && !backup && !error && <p className="ts-hint">Store sheets, merchandising checklists (one job or many) or a backup</p>}
       {checks && checks.others.length > 0 && <Alert tone="warn">{`Not a checklist, import it apart: ${checks.others.join(', ')}`}</Alert>}
       {checks && <ChecklistReview rows={rows} noJob={checks.noJob} setPicks={setPicks} />}
       {preview && (

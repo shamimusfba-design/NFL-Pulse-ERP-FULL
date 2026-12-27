@@ -36,7 +36,7 @@ export default function WordCards({ can, onSaved }: { can: boolean; onSaved: () 
             <label htmlFor={`word-${name}`}>{name}<small>{kind}</small></label>
             <Text id={`word-${name}`} maxLength={60} disabled={!can} placeholder={name} value={own[name] ?? ''} onText={(v) => setOwn(({ [name]: _was, ...rest }) => (v ? { ...rest, [name]: v } : rest))} />
           </div>))}
-        {list.length > SHOWN && <p className="st-more">{SHOWN} of {list.length}. Search to see the others.</p>}
+        {list.length > SHOWN && <p className="st-more">{SHOWN} of {list.length}</p>}
         {!list.length && <p className="st-more">Not in the list.{can && typed && typed.length <= 60 ? <Button size="sm" onClick={() => { setGroup(''); setOwn({ ...own, [typed]: typed }); }}>Add &quot;{typed}&quot;</Button> : null}</p>}
       </section>
     </div>

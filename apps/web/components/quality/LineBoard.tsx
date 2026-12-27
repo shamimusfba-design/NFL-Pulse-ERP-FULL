@@ -39,7 +39,7 @@ export default function LineBoard({ rows, follow, limits, period, filter, setFil
               <small>{l.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ')}</small><small>{l.top || 'No defect'}</small>
             </button>)}
           </div></div>)}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />In control</span><span><i style={{ background: 'var(--tv-mid)' }} />{limits.dhu * 0.75}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />{limits.dhu}% or more</span><span>Small boxes: DHU by hour</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />In control</span><span><i style={{ background: 'var(--tv-mid)' }} />{limits.dhu * 0.75}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />{limits.dhu}% or more</span></div>
         </section>
         <aside className="tv-panel">{isFiltered(filter) ? <Found rows={shown} limits={limits} onJob={onJob} /> : <>
           <h3>Needs action</h3>
