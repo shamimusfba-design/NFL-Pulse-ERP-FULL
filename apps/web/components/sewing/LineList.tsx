@@ -30,6 +30,8 @@ export default function LineList({ data, all, missing, filter, setFilter, onLine
     { key: 'wip', header: 'On the line', width: 105, numeric: true, total: true, value: (l) => l.wip || '' }, { key: 'days', header: 'Days in hand', width: 115, numeric: true, decimals: 1, value: (l) => (l.wip ? l.days ?? '' : ''), render: (l) => (l.wip && l.days !== null ? <b style={{ color: `var(--nos-${INK[l.hand]})` }}>{l.days}</b> : '') }, { key: 'dhu', header: 'DHU', width: 80, value: (l) => (l.dhu === null ? '' : showPct(l.dhu)), render: (l) => (l.dhu === null ? '' : <b style={{ color: l.dhu >= data.dhuLimit ? 'var(--nos-balance)' : undefined }}>{showPct(l.dhu)}</b>) },
     { key: 'next', header: 'Next job', width: 120, value: (l) => (l.next ? jobText(l.next) : '') }, { key: 'nextBuyer', header: 'Next buyer', width: 120, value: (l) => l.next?.buyer || '' }, { key: 'nextStart', header: 'Next job starts', width: 125, value: (l) => fmtDate(l.next?.start) },
   ], [data.dhuLimit]);
+  // lines without work stand at the end
+  const listed = [...lines].sort((a, b) => Number(stateOf(a) === 'EMPTY') - Number(stateOf(b) === 'EMPTY'));
   const quick: Quick<Tile>[] = [...statusQuick<Tile>(STATE, stateOf, ['BEHIND']), { key: 'dry', label: 'Input runs out', tone: 'red', test: isDry }, { key: 'hours', label: 'Hours not entered', tone: 'amber', test: (l) => l.missing.length > 0 }, ...statusQuick<Tile>(STATE, stateOf, ['NEAR', 'REACHED', 'EMPTY'])];
   return <>
     <Kpis items={[
@@ -40,6 +42,6 @@ export default function LineList({ data, all, missing, filter, setFilter, onLine
       <Card title="Output against target by floor"><BarList items={floors} picked={filter.floor} empty="No output in this period" onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} /></Card>
       <Card title="Input in hand, shortest first"><BarList items={hand} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
     </div>}
-    <DataGrid storageKey="sewing-lines" exportName="sewing-lines" rows={lines} columns={columns} rowKey={(l) => l.key} frozenColumns={2} quick={quick} emptyText="No line here" onRowClick={(l) => onLine(l.key)} />
+    <DataGrid storageKey="sewing-lines" exportName="sewing-lines" rows={listed} columns={columns} rowKey={(l) => l.key} frozenColumns={2} quick={quick} emptyText="No line here" onRowClick={(l) => onLine(l.key)} />
   </>;
 }
