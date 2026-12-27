@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { QualityFilter, startFilter } from '../../lib/quality';
+import { isPast, isSoon, Quick, statusQuick } from '../../lib/quick';
 import { arrivals, cutYarn, isOpen, KnitRow, Lot, Outside, Pipe, slotOf, sum, toIssue, YarnBy, yarnChoices, YarnCount, YarnData, YarnMove, YarnReport, yarnReport } from '../../lib/yarn';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -56,11 +57,11 @@ function Workspace({ view }: { view: View }) {
       {!data || !cut ? !desk.error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <YarnBoard view={view} data={data} cut={cut} period={desk.label} filter={filter} setFilter={setFilter} filters={<>{desk.pick}{bar}</>} onIssue={openIssue} onLot={(l) => setOpen({ kind: 'lot', id: l.id })} onPipe={(id) => setOpen({ kind: 'pipe', id })} onReq={(id) => setOpen({ kind: 'reqView', id })} onOrder={(count) => can?.request && setOpen({ kind: 'req', count })} />}
         {tab === 'lots' && <Stock rows={cut.lots} onOpen={(id) => setOpen({ kind: 'lot', id })} />}
-        {tab === 'issue' && <DataGrid storageKey="yarn-to-issue" exportName="yarn-to-issue" rows={issue} columns={ISSUE_COLS} rowKey={(r) => r.id} emptyText="No program waits for yarn" onRowClick={openIssue} />}
+        {tab === 'issue' && <DataGrid storageKey="yarn-to-issue" exportName="yarn-to-issue" rows={issue} quick={toIssueQuick(todayDhaka())} columns={ISSUE_COLS} rowKey={(r) => r.id} emptyText="No program waits for yarn" onRowClick={openIssue} />}
         {tab === 'entries' && <DataGrid storageKey="yarn-entries" exportName="yarn-entries" rows={cut.moves} columns={MOVE_COLS} rowKey={(r) => r.id} emptyText="No entry in this period" onRowClick={(r) => setOpen({ kind: 'move', id: r.id })} />}
         {tab === 'report' && <Report moves={cut.moves} />}
         {tab === 'need' && <Need rows={cut.counts} onOrder={(count) => can?.request && setOpen({ kind: 'req', count })} />}
-        {tab === 'reqs' && <DataGrid storageKey="yarn-reqs" exportName="yarn-requisitions" rows={cut.reqs} columns={REQ_COLS} rowKey={(r) => r.id} emptyText="No requisition here" onRowClick={(r) => setOpen({ kind: 'reqView', id: r.id })} />}
+        {tab === 'reqs' && <DataGrid storageKey="yarn-reqs" exportName="yarn-requisitions" rows={cut.reqs} quick={REQ_QUICK} columns={REQ_COLS} rowKey={(r) => r.id} emptyText="No requisition here" onRowClick={(r) => setOpen({ kind: 'reqView', id: r.id })} />}
         {tab === 'pipe' && <Orders rows={cut.pipe} onOpen={(id) => setOpen({ kind: 'pipe', id })} />}
 
         {open?.kind === 'req' && <ReqPanel counts={data.counts} preset={open.count} onClose={close} onDone={done} />}
@@ -88,12 +89,26 @@ const LOT_COLS = [col('yarnDesc', 'Yarn', 230), col('countCode', 'Count', 135), 
 const ISSUE_COLS = [col('buyer', 'Buyer', 90), col('jobNo', 'Job', 150), dateCol('start', 'Start'), col('colour', 'Colour', 130), col('fabric', 'Fabric', 150), col('factory', 'Knitted at', 125, (r) => r.machineId || r.factory), col('countCode', 'Count', 135, (r) => r.countCode || r.yarnCount || ''), col('yarnLot', 'Program lot', 100), kgCol('reqKg', 'To knit'), kgCol('yarnIssuedKg', 'Given'), kgCol('yarnNeedKg', 'To give'), kgCol('cover', 'In stock for it', 120), kgCol('short', 'Short', 90, (r) => (r.countCode ? r.yarnNeedKg - r.cover : 0)), dateCol('ccd', 'Shipment'), col('merchandiser', 'Merchandiser', 130)];
 const MOVE_COLS = [dateCol('date', 'Date'), col('kind', 'Entry', 100, (r: YarnMove) => KIND[r.kind]), col('no', 'No.', 130), kgCol('kg', 'Quantity'), col('yarnDesc', 'Yarn', 210), col('countCode', 'Count', 135), col('lotNo', 'Lot', 95), col('jobNo', 'Job', 125), col('colour', 'Colour', 115), col('party', 'From / to', 140, (r: YarnMove) => r.party || r.supplier || ''), col('poNo', 'PO', 105), col('programNo', 'Program', 95), col('challanNo', 'Challan', 110), { key: 'bags', header: 'Bags', width: 70, numeric: true, value: (r: any) => r.bags || '' } as GridColumn<any>, col('by', 'Entered by', 125), statCol('state', 'Status', ENTRY, 110, moveState), col('reason', 'Reason', 170)];
 
+const LOT_QUICK: Quick<Lot>[] = [
+  { key: 'QC', label: 'QC not passed', tone: 'amber', test: (l) => l.qcStatus !== 'PASSED' }, { key: 'SLOW', label: 'Slow, 91 to 180 days', tone: 'amber', test: (l) => l.idleClass === 'SLOW' },
+  { key: 'DEAD', label: 'Dead, over 180 days', tone: 'red', test: (l) => l.idleClass === 'DEAD' }, { key: 'NONE', label: 'No count', tone: null, test: (l) => !l.countCode },
+];
+const NEED_QUICK: Quick<YarnCount>[] = [
+  { key: 'jobs', label: 'Order for jobs', tone: 'red', test: (c) => c.jobShort > 0 }, { key: 'safety', label: 'Order for safety stock', tone: 'amber', test: (c) => c.baseShort > 0 },
+  { key: 'overdue', label: 'Overdue', tone: 'red', test: (c) => c.overduePipe > 0 }, { key: 'free', label: 'Free stock', tone: 'green', test: (c) => c.free > 0 },
+];
+const REQ_QUICK = statusQuick<Row>(REQ, (r) => r.state, ['PENDING_STORE', 'WITH_PURCHASE', 'ORDERED', 'PARTLY_RECEIVED', 'RECEIVED']);
+/** Without a button the list holds the open orders. */
+const PO_QUICK: Quick<Pipe>[] = [{ key: 'late', label: 'Overdue', tone: 'red', test: (p) => isOpen(p) && !!p.overdue }, ...statusQuick<Pipe>(PIPE, (p) => p.state, ['IN_TRANSIT', 'AT_PORT', 'PARTLY_RECEIVED', 'RECEIVED'])];
+const toIssueQuick = (today: string): Quick<any>[] => [
+  { key: 'soon', label: 'Starts in 7 days', tone: 'amber', test: (r) => isSoon(day(r.start), today, 7) }, { key: 'past', label: 'Start date passed', tone: 'red', test: (r) => isPast(day(r.start), today) },
+  { key: 'full', label: 'In stock for it', tone: 'green', test: (r) => !!r.countCode && r.cover >= r.yarnNeedKg }, { key: 'short', label: 'Short', tone: 'red', test: (r) => !!r.countCode && r.yarnNeedKg - r.cover > 0.5 },
+];
 function Stock({ rows, onOpen }: { rows: Lot[]; onOpen: (id: string) => void }) {
-  const [state, setState] = useState(''), TABS: [string, string, (l: Lot) => boolean][] = [['', 'All', () => true], ['QC', 'QC not passed', (l) => l.qcStatus !== 'PASSED'], ['SLOW', 'Slow, 91 to 180 days', (l) => l.idleClass === 'SLOW'], ['DEAD', 'Dead, over 180 days', (l) => l.idleClass === 'DEAD'], ['NONE', 'No count', (l) => !l.countCode]], of = (k: string) => rows.filter(TABS.find((t) => t[0] === k)![2]), kgOf = (k: string) => sum(of(k), (l) => l.balanceKg);
+  const kgOf = (k: string) => sum(rows.filter(LOT_QUICK.find((q) => q.key === k)?.test || (() => true)), (l) => l.balanceKg);
   return <>
     <Kpis items={[{ label: 'Stock', value: kgOf(''), unit: `kg · ${kg(rows.length)} lots`, tone: 'green' }, { label: 'QC not passed', value: kgOf('QC'), unit: 'kg', tone: 'amber' }, { label: 'Slow', value: kgOf('SLOW'), unit: 'kg', tone: 'amber' }, { label: 'Dead', value: kgOf('DEAD'), unit: 'kg', tone: 'red' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={TABS.map(([k, label]) => [k, label, k ? of(k).length : undefined])} /></Tools>
-    <DataGrid storageKey="yarn-lots" exportName="yarn-stock" rows={of(state)} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => onOpen(r.id)} />
+    <DataGrid storageKey="yarn-lots" exportName="yarn-stock" rows={rows} quick={LOT_QUICK} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 function Need({ rows, onOrder }: { rows: YarnCount[]; onOrder: (c: YarnCount) => void }) {
@@ -101,15 +116,14 @@ function Need({ rows, onOrder }: { rows: YarnCount[]; onOrder: (c: YarnCount) =>
   return <>
     <Kpis items={[{ label: 'Stock', value: add((c) => c.phys), unit: 'kg', tone: 'green' }, { label: 'Reserved', value: add((c) => c.reserved), unit: 'kg', tone: 'amber' }, { label: 'Free', value: add((c) => c.free), unit: 'kg', tone: 'green' }, { label: 'On order', value: add((c) => c.pipe), unit: 'kg', tone: 'blue' }, { label: 'Order for jobs', value: add((c) => c.jobShort), unit: 'kg', tone: 'red' }, { label: 'Order for safety stock', value: add((c) => c.baseShort), unit: 'kg', tone: 'red' }]} />
     {short.length > 0 && <KgChart title="Counts to order (kg)" rows={short} x="code" bars={[['jobShort', 'For jobs', '#dc2626'], ['baseShort', 'For safety stock', '#d97706']]} />}
-    <DataGrid storageKey="yarn-need" exportName="yarn-stock-need" rows={rows} columns={NEED_COLS} rowKey={(r) => r.code} frozenColumns={2} emptyText="No yarn count here" onRowClick={onOrder} />
+    <DataGrid storageKey="yarn-need" exportName="yarn-stock-need" rows={rows} quick={NEED_QUICK} columns={NEED_COLS} rowKey={(r) => r.code} frozenColumns={2} emptyText="No yarn count here" onRowClick={onOrder} />
   </>;
 }
 function Orders({ rows, onOpen }: { rows: Pipe[]; onOpen: (id: string) => void }) {
-  const [state, setState] = useState<'open' | 'late' | 'all'>('open'), open = rows.filter(isOpen), late = open.filter((p) => p.overdue), list = state === 'open' ? open : state === 'late' ? late : rows, slots = arrivals(rows);
+  const open = rows.filter(isOpen), late = open.filter((p) => p.overdue), slots = arrivals(rows);
   return <>
     <Kpis items={[{ label: 'On order', value: sum(open, (p) => p.balanceKg), unit: `kg · ${open.length} lines`, tone: 'blue' }, { label: 'Overdue', value: sum(late, (p) => p.balanceKg), unit: 'kg', tone: 'red' }, ...slots.filter((s) => s.from).slice(0, 3).map((s) => ({ label: `${fmtDay(s.from!)} to ${fmtDay(s.to!)}`, value: s.kg, unit: 'kg', tone: 'green' as const }))]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['open', 'Open', open.length], ['late', 'Overdue', late.length], ['all', 'All']]} /></Tools>
-    <DataGrid storageKey="yarn-pipe" exportName="yarn-purchase-orders" rows={[...list].sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9'))} columns={PO_COLS} rowKey={(r) => r.id} emptyText="No purchase order here" onRowClick={(r) => onOpen(r.id)} />
+    <DataGrid storageKey="yarn-pipe" exportName="yarn-purchase-orders" quick={PO_QUICK} quickBase={isOpen} rows={[...rows].sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9'))} columns={PO_COLS} rowKey={(r) => r.id} emptyText="No purchase order here" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 const BY: [YarnBy, string][] = [['date', 'Day'], ['count', 'Count'], ['job', 'Job'], ['party', 'Supplier / factory']];

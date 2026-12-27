@@ -3,6 +3,7 @@ import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isShipped, MerchRow, Need, needs, trimsOf as trims } from '../../lib/merch';
+import { Quick, QuickTone } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Pick, post, Status, statusText, Tabs, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
@@ -40,6 +41,8 @@ function Workspace() {
   ];
   const assign = async (list: MerchRow[]) => { try { const r = await post('/merch/bulk/assign', { styleIds: list.map((x) => x.styleId), merchandiserId: person }, 'PUT'); toast(`${fmtNum(r.orders)} jobs given to ${r.merchandiser}`); load(); } catch (e: any) { toast(e.message, 'err'); } };
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
+  const ask = (key: Need, label: string, tone: QuickTone): Quick<MerchRow> => ({ key, label, tone, test: (r) => needs(r, key, today) });
+  const quick: Quick<MerchRow>[] = [ask('passed', 'Ship date passed', 'red'), ask('near', 'Ship in 45 days, not in production', 'red'), ask('dip', 'Lab dip to approve', 'amber'), ask('trims', 'Trims to order', 'amber'), ask('size', 'Colour and size missing', 'red'), ask('fob', 'FOB missing', 'red')];
   const card = (label: string, need: Need, tone: 'amber' | 'red') => ({ label, value: shown.filter((r) => needs(r, need, today)).length, unit: 'jobs', tone });
   return (
     <div className="fl-page">
@@ -49,7 +52,7 @@ function Workspace() {
       ]} />
       <Tools><Tabs value={tab} onChange={setTab} items={[['all', 'All jobs', lists.all.length], ['mine', 'My jobs', lists.mine.length], ['open', 'No merchandiser', lists.open.length]]} /><span className="spacer" />{people.canEdit && <Link className="nos-btn nos-btn-primary" href="/modules/order-entry">+ Order</Link>}</Tools>
       {f.bar}
-      <DataGrid storageKey="merch-bulk" exportName="bulk-merchandising" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} emptyText="No jobs here" onRowClick={(r) => setOpen(r.styleId)}
+      <DataGrid storageKey="merch-bulk" exportName="bulk-merchandising" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} quick={quick} emptyText="No jobs here" onRowClick={(r) => setOpen(r.styleId)}
         selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Give jobs</Button></>} />
       {open && !flow && !ta && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(open)} onTa={() => setTa(open)} />}
       {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
