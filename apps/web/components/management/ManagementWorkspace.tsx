@@ -6,10 +6,12 @@ import { Bar as RBar, BarChart, CartesianGrid, Legend, Line, LineChart, Tooltip,
 import { TASK_MODULE } from '../../lib/task-modules';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from '../fx';
-import { kg, Kpis, LoadError, statusText, useLists } from '../fabric/kit';
+import { kg, Kpis, LoadError, statusText, Tabs, Tools, useLists } from '../fabric/kit';
+import MerchFigures from '../merch/MerchFigures';
 import Shell from '../Shell';
-import { Card, DataGrid, FactorySelect } from '../ui';
+import { Card, DataGrid } from '../ui';
 import { useTaOver } from '../planning/TaSelect';
+import DashFilters, { DashFilter, filterOn, filterQuery, NO_FILTER } from './DashFilters';
 import JobsWorkspace from './JobsWorkspace';
 import { JOB_COLUMNS, jobQuick, JobRow, STAGE, STAGE_ORDER } from './jobs';
 import './management.css';
@@ -22,7 +24,7 @@ const SHORT: Record<string, string> = { NOT_STARTED: 'To start', FABRIC_READY: '
 /** Owner's screen: orders, material, floor, quality and what waits for a decision, all from the departments' own entries. */
 export default function ManagementWorkspace({ title }: { title: string }) {
   const router = useRouter();
-  const [factory, setFactory] = useState(''), { data, ready, error, load } = useLists({ o: `/management/overview${factory ? `?factory=${factory}` : ''}` });
+  const [filter, setFilter] = useState<DashFilter>(NO_FILTER), [part, setPart] = useState<'factory' | 'orders'>('factory'), query = filterQuery(filter), { data, ready, error, load } = useLists({ o: `/management/overview${query ? `?${query}` : ''}` });
   const o = data.o;
   const over = useTaOver<JobRow>('');
   const jobs: JobRow[] = o?.jobs || [];
@@ -46,10 +48,13 @@ export default function ManagementWorkspace({ title }: { title: string }) {
   return (
     <Shell title={title}>
       <div className="fl-page">
-        <div className="qc-filter"><FactorySelect keep={false} value={factory} onPick={setFactory} /></div>
+        <DashFilters value={filter} onChange={setFilter} choices={o?.choices} month={o?.month} />
+        <Tools><Tabs value={part} onChange={setPart} items={[['factory', 'Factory overview'], ['orders', 'Orders, value, quota and CM']]} /></Tools>
         <LoadError error={error} retry={load} />
-        {o && <>
+        {part === 'orders' && <MerchFigures filter={filter} />}
+        {part === 'factory' && o && <>
           <Kpis items={[{ label: `Open orders, ${kg(o.orders.jobs)} jobs`, value: o.orders.qty, unit: 'pcs', tone: 'blue' }, { label: `Closing in 30 days, ${kg(o.orders.soonJobs)} jobs`, value: o.orders.soonQty, unit: 'pcs', tone: 'amber' }, { label: `CCD passed, not shipped, ${kg(o.orders.lateJobs)} jobs`, value: o.orders.lateQty, unit: 'pcs', tone: 'red' }, { label: 'Shipped', value: o.orders.shippedQty, unit: 'pcs', tone: 'green' }, { label: 'DHU, 14 days', value: pct(o.quality.dhu), tone: 'amber' }, { label: 'OQL, 14 days', value: pct(o.quality.oql), tone: 'red' }]} />
+          {filterOn(filter) && <p className="mg-note">Fabric in kg and the waiting work below are of the whole company: the filter does not narrow them.</p>}
           <div className="mg-seq">{seq.map(([label, v, unit, href, tone]) => <Link key={label} href={href} className={`fl-${tone}`}><span>{label}</span><strong data-fx-count>{kg(v)}</strong><small>{unit}</small></Link>)}</div>
           <div className="mg-two">
             <Card title="Orders by closing month (pcs)"><ResponsiveContainer width="100%" height={230}><BarChart data={months} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={k} width={48} /><Tooltip formatter={(v) => kg(v)} /><Legend wrapperStyle={{ fontSize: 12 }} /><RBar {...FX_BAR} stackId="a" dataKey="shipped" name="Shipped" fill="#16a34a" maxBarSize={48} /><RBar {...FX_BAR} stackId="a" dataKey="left" name="To ship" fill="#2563eb" maxBarSize={48} /></BarChart></ResponsiveContainer></Card>
@@ -59,7 +64,7 @@ export default function ManagementWorkspace({ title }: { title: string }) {
           </div>
           {waiting.length > 0 && <Card title="Waiting for work or approval"><div className="mg-list mg-cols">{waiting.map((t) => <Link key={t.name} href={t.href}><span>{t.name}{t.oldest ? ` · oldest ${fmtDate(t.oldest)}` : ''}</span><b>{t.count}</b></Link>)}</div></Card>}
         </>}
-        <DataGrid storageKey="management-jobs" exportName="jobs" rows={list} columns={JOB_COLUMNS} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No jobs here" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} quick={jobQuick(over)} quickStart="30" />
+        {part === 'factory' && <DataGrid key={filter.period ? 'month' : 'all'} storageKey="management-jobs" exportName="jobs" rows={list} columns={JOB_COLUMNS} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No jobs here" onRowClick={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} quick={jobQuick(over)} quickStart={filter.period ? '' : '30'} />}
       </div>
     </Shell>
   );
