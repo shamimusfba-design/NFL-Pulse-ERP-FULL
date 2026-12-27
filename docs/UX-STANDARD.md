@@ -37,6 +37,7 @@ Requirements" document.
 - A page with a second menu on the left uses `components/shell/SubMenu.tsx`: an arrow folds it, the ☰ in the header folds the main menu, each apart from the other. While it is folded, and on a phone, the same choice is a drop-down above the page.
 - No teaching text, no Bengali text and no demo / prototype text on working screens. An urgent alert is one line
   plus one button.
+- **No explaining text** (owner, 27 Dec 2026): no paragraph, note or help line that explains a rule, a source or a formula, on a page, under a title, a chart or a table, or in a settings page. The names of the page, column and figure say what it is. Kept: column names, units, errors, a warning the user must act on, the line of an empty list, the question before something is replaced or deleted, and texts on prints. Where a figure would mislead without its meaning, `Info` (`components/ui/Info.tsx`) holds one short sentence behind a small icon.
 
 ## Tables
 - **The page is the only thing that scrolls up and down.** One movement goes past the cards to the table; from there the

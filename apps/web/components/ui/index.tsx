@@ -154,8 +154,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 export { default as DataGrid } from './DataGrid';
 export type { GridColumn, GridFold, DataGridProps, Align } from './DataGrid';
 export { default as FilterSelect } from './FilterSelect';
-export { default as Info } from './Info';
 export { default as Choice } from './Choice';
 export { default as FactorySelect } from './FactorySelect';
 export { FilterRow } from './FilterRow';
+export { Info } from './Info';
 export { default as useUnsaved } from './useUnsaved';

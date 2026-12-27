@@ -254,7 +254,6 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 @media(max-width:760px){.ts-both>:is(thead,tbody)>tr:not(.ts-lots)>:first-child{min-width:120px;max-width:130px}}
 /* Review of merchandising checklists */
 .ts-drop.is-small{display:flex;justify-content:center;padding:10px}
-.ts-hint{margin:0;color:var(--nos-ink-2)}
 .ts-plan-scroll{flex:1 1 auto!important;min-height:240px;overflow:auto;border:1px solid var(--nos-line);border-radius:var(--r-md)}
 .ts-plan th,.ts-plan td{text-align:center}
 .ts-plan input[type=checkbox]{width:16px;height:16px;cursor:pointer}

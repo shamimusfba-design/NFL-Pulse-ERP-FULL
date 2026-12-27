@@ -51,7 +51,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
               {l.next && <small title={`Next ${jobText(l.next)}, ${fmtDate(l.next.start)}`}>→ {jobText(l.next)} · {short(l.next.start)}</small>}
             </button>)}
           </div></div>; })}
-          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />{LIMIT.lineAmber}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below {LIMIT.lineAmber}%</span><span>Bar: input in hand, red under {LIMIT.inputRed} day</span></div>
+          <div className="tv-legend"><span><i style={{ background: 'var(--tv-done)' }} />Target reached</span><span><i style={{ background: 'var(--tv-mid)' }} />{LIMIT.lineAmber}% or more</span><span><i style={{ background: 'var(--tv-due)' }} />Below {LIMIT.lineAmber}%</span></div>
         </section>
         <aside className="tv-panel">{found ? <Found rows={rows} line={filter.line} onJob={onJob} /> : <>
           <h3>Behind the target</h3>

@@ -11,7 +11,7 @@ import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import { Files } from '../sample/Files';
 import type { JobFile } from '../sample/sample';
-import { Alert, Badge, Button } from '../ui';
+import { Alert, Badge, Button, Info } from '../ui';
 import './technical.css';
 
 type Check = { result: '' | 'OK' | 'PROBLEM'; note?: string; on?: string };
@@ -65,7 +65,7 @@ export function TechPanel({ styleId, onClose, onSaved }: { styleId: string; onCl
           {j.size.log.some((l) => l.fixedOn) && <ul className="tc-log">{j.size.log.filter((l) => l.fixedOn).map((l, i) => <li key={i}><b>{l.check}</b> {l.problem} <small>solved {fmtDate(l.fixedOn)}</small></li>)}</ul>}
           {measure.length > 0 && <div className="tc-scroll"><table className="mj-table tc-measure" aria-label="Measurements"><thead><tr><th>Measurement, cm</th><th>± Tol.</th>{sizes.map((s) => <th key={s} colSpan={2}>{s}</th>)}{edit && <th />}</tr><tr className="tc-sub"><th /><th />{sizes.map((s) => <React.Fragment key={s}><th>Sheet</th><th>Garment</th></React.Fragment>)}{edit && <th />}</tr></thead>
             <tbody>{measure.map((m, i) => <tr key={i}><td><Text aria-label="Measurement point" readOnly={!edit} value={m.point} onPaste={paste(i)} onText={(point) => setRow(i, { point })} /></td><td><Num aria-label="Tolerance" readOnly={!edit} value={m.tol} onText={(tol) => setRow(i, { tol })} /></td>{sizes.map((s) => <React.Fragment key={s}><td><Num aria-label={`${m.point} ${s} sheet`} readOnly={!edit} value={m.spec[s] || ''} onText={(v) => setRow(i, { spec: { ...m.spec, [s]: v } })} /></td><td><Num aria-label={`${m.point} ${s} garment`} className={isOut(m, s) ? 'is-out' : ''} readOnly={!edit} value={m.got[s] || ''} onText={(v) => setRow(i, { got: { ...m.got, [s]: v } })} /></td></React.Fragment>)}{edit && <td><Button type="button" size="sm" variant="quiet" aria-label={`Remove ${m.point || 'measurement'}`} onClick={() => setMeasure(measure.filter((_, n) => n !== i))}><X size={14} /></Button></td>}</tr>)}</tbody></table></div>}
-          {edit && !direct && <div><Button type="button" size="sm" onClick={() => setMeasure([...measure, NO_ROW])}>+ Measurement</Button>{measure.length > 0 && <small className="tc-hint">A table can be pasted from Excel in the first cell</small>}</div>}
+          {edit && !direct && <div><Button type="button" size="sm" onClick={() => setMeasure([...measure, NO_ROW])}>+ Measurement</Button>{measure.length > 0 && <Info side="right" text="A table can be pasted from Excel in the first cell" />}</div>}
           {out > 0 && <><Alert tone="danger">{`${fmtNum(out)} outside the tolerance`}</Alert><Field label="Accepted by, and why" wide><Text readOnly={!edit} maxLength={300} value={accepted} onText={setAccepted} /></Field></>}
           {(edit || j.size.note) && <Field label="Report" wide><textarea className="fl-input" rows={3} readOnly={!edit} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>}
         </Section>

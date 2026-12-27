@@ -90,7 +90,6 @@ function TaskPanel({ task: t, me, today, dept, onClose, onDone }: { task: Task; 
           {t.auto && <Button type="button" onClick={() => setMode('close')}>Close by hand</Button>}
         </>}
       </div>
-      {can && t.auto && !mode && <div className="fl-wide"><Alert tone="info">Closes when the work is saved</Alert></div>}
       {mode && <Field label={mode === 'stop' ? 'What stops it' : 'Why it is closed by hand'} wide><Text autoFocus required maxLength={300} value={reason} onText={setReason} /></Field>}
       {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
     </SidePanel>
