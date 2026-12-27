@@ -19,7 +19,7 @@ const days = (n: number) => `${fmtNum(n)} ${n === 1 ? 'day' : 'days'} late`;
 const name = (r: TrackRow) => (r.styleId ? jobText(r) : 'No PO yet');
 
 /** One task of one job: a tick, the days it is late, how far it is, or the day of its T&A. */
-function TaskCell({ c }: { c: Cell }) {
+export function TaskCell({ c }: { c: Cell }) {
   const [state, date, late, pct] = c;
   if (state === 'done') return <Check size={16} className="ot-done" aria-label="Done" />;
   if (state === 'late') return <Badge tone="balance">{days(late)}</Badge>;

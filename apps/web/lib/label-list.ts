@@ -415,6 +415,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Saving Tk/month",
   "Season",
   "Section",
+  "See",
   "Sent",
   "Sewing",
   "Sewing days",

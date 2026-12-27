@@ -155,9 +155,10 @@ function LineEditor({ counts, lines, onChange, locked }: { counts: Row[]; lines:
 }
 const cleanLines = (lines: LineDraft[]) => { const out = lines.filter((l) => l.countCode.trim() || N(l.kg)).map((l) => ({ countCode: l.countCode.trim(), kg: N(l.kg) })); if (!out.length || out.some((l) => !l.countCode || !(l.kg > 0))) throw new Error('Every line needs a count and kg'); return out; };
 
-function ReqPanel({ counts, row, preset, canApprove, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; canApprove?: boolean }) {
-  const [f, setF] = useState({ buyer: row?.buyerName || '', style: row?.styleNo || '', basis: row?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
-  const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: preset?.code || '', kg: preset?.urgent ? String(Math.ceil(preset.urgent)) : '' }]);
+/** `job`: a requisition for one job, from the merchandiser's list. Buyer and style come from the job, the kg from its fabric order sheet. */
+export function ReqPanel({ counts, row, preset, job, canApprove, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; job?: { buyer: string; style: string; kg?: number | null }; canApprove?: boolean }) {
+  const [f, setF] = useState({ buyer: row?.buyerName || job?.buyer || '', style: row?.styleNo || job?.style || '', basis: row?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
+  const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: preset?.code || '', kg: preset?.urgent ? String(Math.ceil(preset.urgent)) : job?.kg ? String(Math.ceil(job.kg)) : '' }]);
   const [back, setBack] = useState(''); const [returning, setReturning] = useState(false); const edited = useRef(false);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const review = canApprove && row?.state === 'PENDING_STORE'; const locked = Boolean(row) && !review;
@@ -172,8 +173,8 @@ function ReqPanel({ counts, row, preset, canApprove, onClose, onDone }: P & { co
   return (
     <SidePanel title={row ? row.reqNo : 'Yarn requisition'} onClose={() => (edited.current && row ? onDone(`${row.reqNo} changed, not approved`) : onClose())} onSave={locked ? undefined : save} saveLabel={!row ? 'Save' : returning ? 'Return' : 'Approve'} tone={returning ? 'danger' : 'primary'} extra={review && <Button type="button" onClick={() => setReturning(!returning)}>{returning ? 'Back' : 'Return'}</Button>}>
       {row && <Facts rows={[['Status', statusText(REQ, row.state)], ['Quantity', `${kg(row.totalKg)} kg`], ['Returned because', row.returnNote]]} />}
-      <Field label="Buyer"><Text value={f.buyer} readOnly={Boolean(row)} maxLength={40} onText={set('buyer')} /></Field>
-      <Field label="Style"><Text value={f.style} readOnly={Boolean(row)} maxLength={60} onText={set('style')} /></Field>
+      <Field label="Buyer"><Text value={f.buyer} readOnly={Boolean(row || job)} maxLength={40} onText={set('buyer')} /></Field>
+      <Field label="Style"><Text value={f.style} readOnly={Boolean(row || job)} maxLength={60} onText={set('style')} /></Field>
       <Field label="Basis"><Pick value={f.basis} disabled={locked} onText={set('basis')} options={[['CONFIRMED', 'Confirmed order'], ['PROJECTED', 'Projected']]} /></Field>
       <Field label="Need by"><Text type="date" value={f.requiredDate} readOnly={locked} onText={set('requiredDate')} /></Field>
       <LineEditor counts={counts} lines={lines} onChange={setLines} locked={locked} />

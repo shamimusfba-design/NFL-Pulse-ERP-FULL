@@ -23,15 +23,18 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/orders/new'], pages: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
       { name: 'Order Tracking', href: '/modules/order-tracking' },
       { name: 'Order Entry', href: '/modules/order-entry' },
-      { name: 'Checklist (BOM)', href: '/modules/checklist' },
+      { name: 'Fabric Order', href: '/modules/merch-work?view=fabric' },
+      { name: 'Yarn Requisition', href: '/modules/merch-work?view=yarn' },
+      { name: 'Trims Order (BOM)', href: '/modules/checklist' },
+      { name: 'T&A', href: '/modules/merch-work?view=ta' },
+      { name: 'Bulk Follow-up', href: '/merchandising-bulk' },
+      { name: 'Sample Follow-up', href: '/merchandising-sample' },
       { name: 'Order Workflow', href: '/order-workflow' },
-      { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
       { name: 'Production Lots', href: '/modules/production-lots' },
-      { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
