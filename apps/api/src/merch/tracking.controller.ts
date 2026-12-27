@@ -71,14 +71,15 @@ export class TrackingController {
     const jobs = styles.flatMap((s) => {
       const made = status.get(s.id)?.made || {}; if (shippedAll(made.SHIP || 0, s.quantity)) return [];
       const m = (s.sourceMetadata || {}) as any, p = m.planning || {}, f = facts.get(s.id), mr = s.order.merchandiserId;
+      // As the T&A of the job itself (job-ta.ts): knitting and dyeing from their own sheets, trims with the status of the reports.
+      const ta = taRows(p, actualsWithTrims(f, m).actuals, day, f?.shares, fabric(s.order.jobNo), f?.pieces), begun = new Set(ta.filter((r) => r.actualStart || (r.pct ?? 0) > 0).map((r) => r.key));
       const cells = trackOf({
         sample: s.sampleStyle ? sample(s.sampleStyle) : null, order: true, reported: s.order.source === 'IMPORT', steps: s.merchSteps.length ? stepMapOf(s.merchSteps) : null, labDip: s.labDips.length ? labDipSummary(s.labDips) : null,
         checklist: s.trimsChecklist ? { status: s.trimsChecklist.status, ordered: checklistInHouse(s.trimsChecklist.lines.map((l) => ({ orderStatus: l.orderStatus, requiredQty: 0, receivedQty: 0 }))).ordered } : null,
         yarnReq: asked.job(s.order.jobNo, s.styleNo), cost: costed.has(s.id) || (!!s.sampleStyle && costed.has(s.sampleStyle.id)), packing: s.packingListStatus, printEmb: s.printEmbType, ticks: m.merchFollow || {},
-        // As the T&A of the job itself (job-ta.ts): knitting and dyeing from their own sheets, trims with the status of the reports.
-        ta: taRows(p, actualsWithTrims(f, m).actuals, day, f?.shares, fabric(s.order.jobNo), f?.pieces), off: Object.entries(SWITCH).filter(([on]) => p.applicableProcesses?.[on] === false).map(([, key]) => key),
+        ta, off: Object.entries(SWITCH).filter(([on]) => p.applicableProcesses?.[on] === false).map(([, key]) => key),
       }, day);
-      return [{ id: s.id, styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: (mr && name.get(mr)) || null, team: teamOf.get(s.id) || null, woDue: woDue(cells, wo.get(s.id) || new Set(), day), merchandiserId: mr || s.order.createdById, mine: mr ? mr === a.id : s.order.createdById === a.id, shipDate: s.purchaseOrders.map((o) => ymd(o.ccd || o.shipmentDate)).filter(Boolean).sort()[0] || null, ...row(cells) }];
+      return [{ id: s.id, styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: (mr && name.get(mr)) || null, team: teamOf.get(s.id) || null, woDue: woDue(cells, wo.get(s.id) || new Set(), day, begun), merchandiserId: mr || s.order.createdById, mine: mr ? mr === a.id : s.order.createdById === a.id, shipDate: s.purchaseOrders.map((o) => ymd(o.ccd || o.shipmentDate)).filter(Boolean).sort()[0] || null, ...row(cells) }];
     });
     const waiting = devs.map((d) => {
       const mr = d.merchandiserId || d.createdById;

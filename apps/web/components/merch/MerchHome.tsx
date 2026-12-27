@@ -52,7 +52,7 @@ export default function MerchHome({ t, jobs }: { t: TrackData; jobs: MerchRow[] 
         { label: t.section ? 'Delayed at others' : 'Delayed', value: rows.filter((r) => stuckElsewhere(r, t.tasks, t.section)).length, unit: 'jobs', tone: 'red' },
         // No job with an open approval mostly means that the approvals are not recorded: a zero would mislead.
         ...(buyer ? [{ label: 'Waiting for the buyer', value: buyer, unit: 'jobs', tone: 'amber' as const }] : []),
-        { label: `Ship in ${LIMIT.nearDays} days`, value: sum(soon, (r) => r.qty), unit: `pcs · ${fmtNum(soon.length)} jobs`, tone: 'blue' },
+        { label: `Ship in ${LIMIT.nearDays} days`, value: sum(soon, (r) => Math.max(0, r.qty - r.shipped)), unit: `pcs · ${fmtNum(soon.length)} jobs`, tone: 'blue' },
       ]} />}
       {see('work.due') && due.length > 0 && <Card title="Pending with Merchandising">
         <div className="mh-due">{due.map((l) => <button type="button" key={l.key} aria-pressed={f.due === l.key} className={cls('due', l.key)} onClick={() => pick('due', l.key)}><span>{l.name}</span><strong>{fmtNum(l.jobs)}</strong><small>{fmtNum(l.qty)} pcs</small>{l.late > 0 && <em>{fmtNum(l.late)} delayed</em>}</button>)}</div>

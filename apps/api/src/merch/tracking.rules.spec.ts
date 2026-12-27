@@ -71,4 +71,5 @@ test('a work order is due when its step has not begun and its day is near or ove
   assert.deepEqual(woDue(cells, new Set(), '2026-12-27'), ['PRINTING']);
   assert.deepEqual(woDue(cells, new Set(['PRINTING']), '2026-12-27'), []);
   assert.deepEqual(woDue(cells, new Set(), '2026-12-01'), []);
+  assert.deepEqual(woDue(cells, new Set(), '2026-12-27', new Set(['printing'])), []);
 });

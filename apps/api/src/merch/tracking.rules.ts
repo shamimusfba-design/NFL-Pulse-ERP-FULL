@@ -124,11 +124,11 @@ export const WO_AHEAD_DAYS = 14;
  * and no sheet of that kind (draft or issued) names the job. Trims that the checklist shows as ordered need none.
  * ASSUMPTIONS (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house; 14 days ahead.
  */
-export function woDue(cells: Cell[], have: Set<string>, today: string): string[] {
+export function woDue(cells: Cell[], have: Set<string>, today: string, /** steps the sections have begun (a late cell does not say it) */ begun: Set<string> = new Set()): string[] {
   const soon = new Date(Date.parse(today) + WO_AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
   return Object.entries(WO_STEP).filter(([kind, key]) => {
     const [state, date] = cells[AT.get(key)!];
-    return !have.has(kind) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done');
+    return !have.has(kind) && !begun.has(key) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done');
   }).map(([kind]) => kind);
 }
 /** The task a job is stuck on: the first one that is late and whose own needs are finished; -1 when nothing is late. */
