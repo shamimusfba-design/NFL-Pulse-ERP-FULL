@@ -60,3 +60,9 @@ export function totals(jobs: Priced[]) {
     /** % of the order value that rests on an estimated FOB */ estShare: all.value ? Math.round((all.estValue / all.value) * 100) : 0, noPrice: jobs.filter((j) => !j.price).length, air: { jobs: all.airJobs, pcs: all.airPcs },
     /** jobs whose order date the reports did not give: they stand in no month of "orders received" */ noOrderDate: { jobs: jobs.filter((j) => !j.ordered).length, pcs: jobs.reduce((a, j) => a + (j.ordered ? 0 : j.qty), 0) } };
 }
+
+/** The brand of a job on the dashboard: the sub-brand of its quota line, with the buyer in front where the line's name does not say it; without a line, the buyer and "no sub-brand". */
+export function brandOf(buyer: string, line?: string | null) {
+  if (!line) return `${buyer}, no sub-brand`;
+  return line.toLowerCase().includes(buyer.toLowerCase()) ? line : `${buyer}: ${line}`;
+}

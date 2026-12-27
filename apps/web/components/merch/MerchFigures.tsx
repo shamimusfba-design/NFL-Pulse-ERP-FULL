@@ -2,9 +2,10 @@
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { shown } from '../../lib/dashboard-parts';
+import { displayJobNo } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { monthName } from '../../lib/merch';
-import { Kpis, LoadError, Tabs, Tools, useLists } from '../fabric/kit';
+import { Kpis, LoadError, SidePanel, Tabs, Tools, useLists } from '../fabric/kit';
 import { FX_BAR, FX_PIE, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import DashFilters, { DashChoices, DashFilter, filterOn, filterQuery, NO_FILTER } from '../management/DashFilters';
 import '../management/management.css';
@@ -31,13 +32,25 @@ const short = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1000 
 const money = (v: number) => `$${short(v)}`;
 const n = <T,>(key: string, header: string, of: (r: T) => number | null, o: Partial<GridColumn<T>> = {}): GridColumn<T> => ({ key, header, width: 110, numeric: true, total: true, value: (r) => of(r) || null, render: (r) => (of(r) ? fmtNum(Math.round(of(r)!)) : ''), ...o });
 
+type JobLine = { id: string; jobNo: string; styleNo: string | null; buyer: string; brand: string; merchandiser: string; qty: number; shipped: number; left: number; ship: string | null; price: number | null; est: boolean; value: number };
+/** The jobs behind one slice or line of the comparison, in the same view and filter. A click on a job opens it. */
+function JobsOf({ by, name, query, onClose }: { by: By; name: string; query: string; onClose: () => void }) {
+  const { data, ready, error, load } = useLists({ j: `/merch/dashboard?${[query, `list=${by}`, `key=${encodeURIComponent(name)}`].filter(Boolean).join('&')}` }), rows: JobLine[] = data.j?.jobs || [];
+  const cols: GridColumn<JobLine>[] = [
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo || '' }, { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
+    { key: 'ship', header: 'Shipment', width: 95, value: (r) => (r.ship ? monthName(r.ship) : ''), order: (r) => r.ship || '' }, n('qty', 'Order', (r) => r.qty, { unit: 'pcs', width: 95 }), n('shipped', 'Shipped', (r) => r.shipped, { unit: 'pcs', width: 95 }), n('left', 'In hand', (r) => r.left, { unit: 'pcs', width: 95 }),
+    { key: 'price', header: 'FOB $', width: 95, numeric: true, value: (r) => r.price, render: (r) => (r.price ? `${r.price.toFixed(2)}${r.est ? ' est.' : ''}` : '') }, n('value', 'Value $', (r) => r.value, { unit: '$', width: 105 }),
+  ];
+  return <SidePanel title={`${name} · ${ready ? `${fmtNum(rows.length)} jobs` : 'jobs'}`} onClose={onClose}><LoadError error={error} retry={load} /><DataGrid storageKey="merch-figures-jobs" exportName={`jobs-${name}`} rows={rows} columns={cols} rowKey={(r) => r.id} loading={!ready && !error} emptyText="No job here" onRowClick={(r) => window.open(`/jobs/${encodeURIComponent(r.jobNo)}`, '_self')} /></SidePanel>;
+}
+
 /**
  * Orders and value, the comparison of people, quota and CM: the second half of the merchandising dashboard, and a part of the main dashboard.
  * `filter`: the page holds the filter line itself (main dashboard); without it the line stands here.
  */
 export default function MerchFigures({ filter }: { filter?: DashFilter }) {
   const [team, setTeam] = useState(false), [own, setOwn] = useState<DashFilter>(NO_FILTER), f = filter || own, query = [team ? 'scope=team' : '', filterQuery(f)].filter(Boolean).join('&');
-  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs'), [shipBy, setShipBy] = useState<ShipBy>('byMonth'), [share, setShare] = useState<Share>('pcs');
+  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs'), [shipBy, setShipBy] = useState<ShipBy>('byMonth'), [share, setShare] = useState<Share>('pcs'), [picked, setPicked] = useState<{ by: By; name: string } | null>(null);
   const d: Data | undefined = data.d?.totals ? data.d : undefined;
   const bars = useMemo(() => (d?.months || []).map((m) => ({ name: monthName(m.month), Shipped: unit === 'pcs' ? m.due.shipped : m.due.shippedValue, 'In hand': unit === 'pcs' ? m.due.left : m.due.leftValue, Projected: unit === 'pcs' && m.month >= (d?.month || '') ? Math.max(0, (m.projected || 0) - m.due.pcs) : 0 })), [d, unit]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
@@ -71,7 +84,7 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
   // Share of each brand, buyer, merchandiser or team in all orders of the selection: the eight largest by name, the rest together.
   const all = d.byBuyer.reduce((a, r) => ({ jobs: a.jobs + r.jobs, pcs: a.pcs + r.pcs }), { jobs: 0, pcs: 0 }), avgQty = all.jobs ? Math.round(all.pcs / all.jobs) : 0;
   const ranked = [...people].sort((x, y) => y[share] - x[share]).filter((r) => r[share] > 0), whole = ranked.reduce((a, r) => a + r[share], 0), rest = ranked.slice(8).reduce((a, r) => a + r[share], 0);
-  const slices = [...ranked.slice(0, 8).map((r) => ({ name: r.key, value: r[share] })), ...(rest ? [{ name: `Others (${fmtNum(ranked.length - 8)})`, value: rest }] : [])].map((x, i) => ({ ...x, color: SLICES[i] })), shareText = (v: number) => (share === 'value' ? money(v) : fmtNum(v));
+  const slices = [...ranked.slice(0, 8).map((r) => ({ name: r.key, value: r[share], open: true })), ...(rest ? [{ name: `Others (${fmtNum(ranked.length - 8)})`, value: rest, open: false }] : [])].map((x, i) => ({ ...x, color: SLICES[i] })), shareText = (v: number) => (share === 'value' ? money(v) : fmtNum(v));
   const avgBars = [...people].filter((r) => r.jobs).sort((x, y) => y.pcs / y.jobs - x.pcs / x.jobs).slice(0, 15).map((r) => ({ name: r.key, 'Avg order qty': Math.round(r.pcs / r.jobs), jobs: r.jobs }));
   const now = d.quotaMonths.indexOf(d.month), cell = (l: QuotaLine, m: string) => l.months[m] || { quota: null, ordered: 0, projected: 0 };
   const quota: GridColumn<QuotaLine>[] = [
@@ -107,11 +120,12 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
       </>}
       {at === 'compare' && <>
         <div className="mg-two">
-          {shown(group, 'fig.share') && slices.length > 0 && <Card title={`${BY_NAME[by][1]}: share of all orders`} action={<Tabs value={share} onChange={setShare} items={[['jobs', 'Jobs'], ['pcs', 'Pieces'], ['value', `Value${mark}`]]} />}><div className="mh-share"><ResponsiveContainer width="100%" height={210}><PieChart><Pie {...FX_PIE} data={slices} dataKey="value" nameKey="name" innerRadius={56} outerRadius={88} paddingAngle={1}>{slices.map((x) => <Cell key={x.name} fill={x.color} />)}</Pie><Tooltip formatter={(v) => `${shareText(Number(v))} · ${fmtNum(Math.round((Number(v) / whole) * 100))}%`} /></PieChart></ResponsiveContainer>
-            <ul>{slices.map((x) => <li key={x.name}><i style={{ background: x.color }} /><span>{x.name}</span><b>{shareText(x.value)}</b><em>{fmtNum(Math.round((x.value / whole) * 100))}%</em></li>)}</ul></div></Card>}
+          {shown(group, 'fig.share') && slices.length > 0 && <Card title={`${BY_NAME[by][1]}: share of all orders`} action={<Tabs value={share} onChange={setShare} items={[['jobs', 'Jobs'], ['pcs', 'Pieces'], ['value', `Value${mark}`]]} />}><div className="mh-share"><ResponsiveContainer width="100%" height={210}><PieChart><Pie {...FX_PIE} data={slices} dataKey="value" nameKey="name" innerRadius={56} outerRadius={88} paddingAngle={1} onClick={(x: any) => { const of = x?.payload?.payload || x?.payload || x; if (of?.open) setPicked({ by, name: of.name }); }}>{slices.map((x) => <Cell key={x.name} fill={x.color} cursor={x.open ? 'pointer' : undefined} />)}</Pie><Tooltip formatter={(v) => `${shareText(Number(v))} · ${fmtNum(Math.round((Number(v) / whole) * 100))}%`} /></PieChart></ResponsiveContainer>
+            <ul>{slices.map((x) => <li key={x.name}><i style={{ background: x.color }} />{x.open ? <button type="button" title={`${x.name}: show the jobs`} onClick={() => setPicked({ by, name: x.name })}>{x.name}</button> : <span title={x.name}>{x.name}</span>}<b>{shareText(x.value)}</b><em>{fmtNum(Math.round((x.value / whole) * 100))}%</em></li>)}</ul></div></Card>}
           {shown(group, 'fig.avgqty') && avgBars.length > 1 && <Card title={`${BY_NAME[by][1]}: average order quantity, pcs a job`}><ResponsiveContainer width="100%" height={230}><BarChart data={avgBars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} angle={-25} textAnchor="end" height={58} tickFormatter={(v) => (String(v).length > 12 ? `${String(v).slice(0, 11)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={48} /><Tooltip formatter={(v, _n, p: any) => [`${fmtNum(Number(v))} pcs a job, ${fmtNum(p?.payload?.jobs || 0)} jobs`, 'Average']} /><Bar {...FX_BAR} dataKey="Avg order qty" fill="var(--nos-blue, #2563eb)" maxBarSize={40} /></BarChart></ResponsiveContainer></Card>}
         </div>
-        <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? "No job fits the filter" : "No job here"} />
+        <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? "No job fits the filter" : "No job here"} onRowClick={(r) => setPicked({ by, name: r.key })} />
+        {picked && <JobsOf by={picked.by} name={picked.name} query={query} onClose={() => setPicked(null)} />}
       </>}
       {at === 'shipment' && <>
         <Tools><Tabs value={shipBy} onChange={setShipBy} items={[['byMonth', 'Month'], ['byBuyer', 'Buyer'], ['byMerchandiser', 'Merchandiser']]} /></Tools>
