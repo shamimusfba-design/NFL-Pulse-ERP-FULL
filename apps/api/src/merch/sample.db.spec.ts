@@ -272,6 +272,7 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
     assert.equal(pcs, top.totals.inHand.pcs); assert.deepEqual(own.choices.merchandisers.length <= 1, true);
     const far = top.choices.merchandisers.find((m: string) => !own.choices.merchandisers.includes(m)); if (far) assert.equal((await c.dash.show(as('merch'), undefined, undefined, undefined, undefined, undefined, far)).totals.inHand.jobs, 0);
     await assert.rejects(() => c.dash.show(as('head'), undefined, '2026-13'), /month of the filter/);
+    const whole = (l: { jobs: number; pcs: number }[]) => [l.reduce((x, r) => x + r.jobs, 0), l.reduce((x, r) => x + r.pcs, 0)]; assert.deepEqual(whole(top.byBrand), whole(top.byBuyer)); // every job stands under one brand
     assert.equal(own.byMerchandiser.length, 1); assert.ok(own.totals.inHand.pcs >= 500); assert.ok(led.totals.inHand.pcs >= own.totals.inHand.pcs); assert.ok(top.totals.inHand.pcs >= led.totals.inHand.pcs);
     assert.deepEqual(led.quota.map((l: any) => l.name), [`Line ${tag}`]); assert.equal(Object.keys(led.quota[0].months).length, 8); assert.ok(led.months.some((m: any) => m.due.left >= 500)); assert.equal(led.samples.length, 1); assert.deepEqual(own.byTeam, []);
   } finally { await db.quotaLine.delete({ where: { id: line.id } }); await db.user.update({ where: { id: U.other.id }, data: { name: 'other' } }); await db.user.update({ where: { id: U.merch.id }, data: { name: 'merch' } }); }

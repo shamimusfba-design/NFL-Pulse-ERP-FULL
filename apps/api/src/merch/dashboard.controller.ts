@@ -61,6 +61,8 @@ export class MerchDashboardController {
       month, view, canTeam: lead, choices: choicesOf(visible.map(keys)), cmShare: LIMIT.estCmShare, hasChart: !!chart, totals: totals(mine),
       months: monthLines(mine, `${year}-01`, addMonths(month, 6), projected, view === 'all' && !fewer && !f.factory ? q.target : new Map()),
       byMerchandiser: by((j) => j.merchandiser), byBuyer: by((j) => j.buyer), byTeam: view === 'own' ? [] : by((j) => j.team),
+      // The brand is the sub-brand of the quota lines; a job that is tied to none stands under its buyer.
+      byBrand: by((j) => lineOf.get(j.id)?.name || j.buyer),
       cmBySmv: cmBy(mine, (j) => bandOf(j.smv!)).sort((x, y) => SMV_BANDS.findIndex((b) => b[0] === x.key) - SMV_BANDS.findIndex((b) => b[0] === y.key)), cmByItem: cmBy(mine, (j) => j.item || 'Not named').sort((x, y) => y.pcs - x.pcs).slice(0, 25),
       shipment: { byMonth: ship((j) => (j.ship && j.ship.startsWith(year) ? j.ship : null)).sort((x, y) => x.key.localeCompare(y.key)), byBuyer: ship((j) => j.buyer).sort((x, y) => y.order - x.order), byMerchandiser: ship((j) => j.merchandiser).sort((x, y) => y.order - x.order) },
       quotaMonths: months, quota: lines.map((l) => ({ id: l.id, name: l.name, team: l.team, months: Object.fromEntries(months.map((m) => { const c = bulkCell(q, l, m); return [m, { quota: c.quota, ordered: c.ordered, projected: c.projected }]; })) })),
