@@ -45,7 +45,7 @@ export function TaList({ step, own = false, rows, value, onPick, className }: { 
   const slot = (x: { slot: string; jobs: number }) => <option key={x.slot} value={x.slot}>{`${slotName(x.slot)} (${x.jobs})`}</option>;
   return <FilterSelect aria-label="T&A" className={className} disabled={!c} value={pick} onChange={(e) => onPick(e.target.value && ends ? { pick: e.target.value, ends, today } : null)}>
     <option value="">All T&amp;A dates</option>
-    <option value={OVER}>{`T&A over (${c?.over || 0})`}</option>
+    <option value={OVER}>{`T&A overdue (${c?.over || 0})`}</option>
     <option value={NO_DATE}>{`No T&A date (${c?.none || 0})`}</option>
     {!known && <option value={pick}>{slotName(pick)}</option>}
     {c && c.slots.length > 0 && <optgroup label="T&A slot">{c.slots.map(slot)}</optgroup>}

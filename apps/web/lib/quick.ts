@@ -13,7 +13,7 @@ export const notDone = (made: number, qty: number) => made < (qty * LIMIT.doneSh
 export const trimsDue = (t: { items: number; inHouse: number } | null | undefined) => !!t && t.items > 0 && t.inHouse < t.items;
 
 export type QuickTone = 'red' | 'amber' | 'blue' | 'green' | null;
-export type Quick<T> = { key: string; label: string; /** red: late or stopped, amber: due soon or waiting, blue: running, green: ready or done */ tone: QuickTone; test: (row: T) => boolean };
+export type Quick<T> = { key: string; label: string; /** red: late or stopped, amber: due soon or waiting, blue: running, green: ready or done */ tone: QuickTone; test: (row: T) => boolean; /** what a card of the page counts, for a click on the card; without a button of its own */ card?: boolean };
 export type QuickCount = { rows: number; jobs: number };
 
 const jobOf = (r: unknown): unknown => { const x = r as { jobNo?: string; styleId?: string }; return x.jobNo || x.styleId; };

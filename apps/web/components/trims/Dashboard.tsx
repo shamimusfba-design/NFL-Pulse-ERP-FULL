@@ -75,7 +75,7 @@ export default function Dashboard({ data, jobs, shows, today, openJob, showJobs,
             <div>
               <FxResponsiveContainer width="100%" height={190}>
                 <PieChart>
-                  <Pie {...FX_PIE} data={donut} dataKey="value" nameKey="name" innerRadius={54} outerRadius={78} paddingAngle={2}>
+                  <Pie {...FX_PIE} data={donut} dataKey="value" nameKey="name" innerRadius={54} outerRadius={78} paddingAngle={2} style={{ cursor: 'pointer' }} onClick={(_, i) => donut[i] && showJobs(donut[i].key)}>
                     {donut.map((d) => <Cell key={d.key} fill={d.color} />)}
                   </Pie>
                   <Tooltip formatter={(v) => `${fmtNum(Number(v))} jobs`} />
@@ -83,7 +83,7 @@ export default function Dashboard({ data, jobs, shows, today, openJob, showJobs,
               </FxResponsiveContainer>
               <strong>{fmtNum(s.total)}<small>jobs</small></strong>
             </div>
-            <ul>{donut.map((d) => <li key={d.key}><i style={{ background: d.color }} />{d.name}<b>{fmtNum(d.value)}</b></li>)}</ul>
+            <ul>{donut.map((d) => <li key={d.key}><i style={{ background: d.color }} /><button type="button" className="ts-link" onClick={() => showJobs(d.key)}>{d.name}</button><b>{fmtNum(d.value)}</b></li>)}</ul>
           </div>
         </Card>
         <Card title="Items received by month">

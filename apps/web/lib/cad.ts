@@ -73,9 +73,9 @@ export function useAgainst(rows: CadRow[]) {
 }
 export type By = 'month' | 'buyer' | 'merch' | 'fabric' | 'person';
 export type Report = Tile & { id: string; qty: number; avg: number | null; usedKg: number; dueKg: number; over: number | null; changed: number };
+export const cadGroup = (x: CadRow, by: By) => (by === 'month' ? x.shipDate?.slice(0, 7) || 'none' : by === 'buyer' ? x.buyer : by === 'fabric' ? x.fabric || 'No consumption' : by === 'person' ? x.doneBy || 'Not confirmed' : x.merchandiser || 'No merchandiser');
 export function cadReport(rows: CadRow[], by: By, today: string): Report[] {
-  const key = (x: CadRow) => (by === 'month' ? x.shipDate?.slice(0, 7) || 'none' : by === 'buyer' ? x.buyer : by === 'fabric' ? x.fabric || 'No consumption' : by === 'person' ? x.doneBy || 'Not confirmed' : x.merchandiser || 'No merchandiser');
-  const out = [...group(rows, key)].map(([id, l]) => { const u = useAgainst(l); return { ...tile(id, l, today), id, qty: sum(l, (x) => x.qty), avg: avgKgDz(l), usedKg: u.used, dueKg: Math.round(u.due), over: u.pct, changed: l.filter((x) => x.version > 1).length }; });
+  const out = [...group(rows, (x) => cadGroup(x, by))].map(([id, l]) => { const u = useAgainst(l); return { ...tile(id, l, today), id, qty: sum(l, (x) => x.qty), avg: avgKgDz(l), usedKg: u.used, dueKg: Math.round(u.due), over: u.pct, changed: l.filter((x) => x.version > 1).length }; });
   return out.sort((a, b) => (by === 'month' ? a.id.localeCompare(b.id) : b.kg - a.kg || b.styles - a.styles));
 }
 

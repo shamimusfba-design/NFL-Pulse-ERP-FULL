@@ -8,7 +8,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { JobState, PlanData, planSteps, PlanRow, STEP_NAME, stepTone, toShip } from '../../lib/planning';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, inFactory } from '../../lib/quality';
 import { Facts, SidePanel, StatusMap, Text } from '../fabric/kit';
-import { Button, FactorySelect, FilterSelect, GridColumn, FilterRow } from '../ui';
+import { Button, FactorySelect, FilterSelect, GridColumn, FilterRow, useFresh } from '../ui';
 import '../cutting/cutting.css';
 import '../quality/quality.css';
 import './planning.css';
@@ -23,7 +23,7 @@ export const percentText = (v: number | null) => (v === null ? '—' : `${v}%`);
 export function usePlan() {
   const [data, setData] = useState<PlanData | null>(null), [error, setError] = useState('');
   const load = useCallback(async () => { try { const d = await api('/planning/board'); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   return { data, error, load };
 }
 

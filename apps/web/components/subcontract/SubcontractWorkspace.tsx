@@ -15,7 +15,7 @@ import '../merch/merch.css';
 import { type EntryRow, type Process, type StyleHit, todayDhaka } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Button, Card, Choice, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, BarKey, BarList, Button, Card, Choice, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Row = OrderRow;
@@ -44,6 +44,7 @@ export default function SubcontractWorkspace() {
 function Workspace() {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ list: '/planning/subcontract' });
+  useFresh(load);
   const [tab, setTab] = useState('ALL'), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState(''), fx = useFxScope();
   const all = useMemo<Row[]>(() => data.list?.rows || [], [data.list]);
   const found = useMemo(() => filterQuality(all, filter).filter((r) => !party || same(r.vendorName, party)), [all, filter, party]);
@@ -54,9 +55,9 @@ function Workspace() {
   const change = (f: QualityFilter) => { setFilter(f); if (!isFiltered(f)) setParty(''); };
   // Each chart is added up without its own choice.
   const late = (r: Row) => (r.status === 'DELAYED' ? r.balanceQty : 0), inTime = (r: Row) => r.balanceQty - late(r), bySupplier = kind(tab, filterQuality(all, filter)), supplier = new Map(bySupplier.map((r) => [plain(r.vendorName), r.vendorName]));
-  const charts = <div className="mh-two" {...fx}>
-    <Card title="With suppliers" action={KEY}><BarList items={barsBy(bySupplier, (r) => plain(r.vendorName), [['blue', inTime], ['red', late]], { keep: plain(party), name: (id) => supplier.get(id) || id, none: 'No supplier' })} picked={plain(party)} empty="Nothing sent out" onPick={(id) => setParty(plain(party) === id ? '' : supplier.get(id) || '')} /></Card>
-    <Card title="With suppliers, by process" action={KEY}><BarList items={barsBy(found, (r) => (MOVES[r.processType] ? r.processType : 'OTHER'), [['blue', inTime], ['red', late]], { name: (id) => label(id) })} picked={tab === 'ALL' ? '' : tab} empty="Nothing sent out" onPick={(id) => setTab(tab === id ? 'ALL' : id)} /></Card>
+  const charts = (x: Cross) => <div className="mh-two" {...fx}>
+    <Card title="With suppliers" action={KEY}><BarList items={barsBy(x.rows(bySupplier), (r) => plain(r.vendorName), [['blue', inTime], ['red', late]], { keep: plain(party), name: (id) => supplier.get(id) || id, none: 'No supplier' })} picked={plain(party)} empty="Nothing sent out" onPick={(id) => setParty(plain(party) === id ? '' : supplier.get(id) || '')} /></Card>
+    <Card title="With suppliers, by process" action={KEY}><BarList items={barsBy(x.rows(found), (r) => (MOVES[r.processType] ? r.processType : 'OTHER'), [['blue', inTime], ['red', late]], { name: (id) => label(id) })} picked={tab === 'ALL' ? '' : tab} empty="Nothing sent out" onPick={(id) => setTab(tab === id ? 'ALL' : id)} /></Card>
   </div>;
   const tabs = <Tabs value={tab} onChange={setTab} items={[['ALL', 'All', found.length], ['PRINTING', 'Printing', kind('PRINTING', found).length], ['EMBROIDERY', 'Embroidery', kind('EMBROIDERY', found).length], ['OTHER', 'Other', kind('OTHER', found).length]]} />;
   return (
@@ -68,14 +69,16 @@ function Workspace() {
   );
 }
 
-const QUICK: Quick<Row>[] = statusQuick<Row>(STATUS, (r) => r.status, ['DELAYED', 'NO_WORK_ORDER', 'SENT_TO_VENDOR', 'IN_PROGRESS', 'NOT_SENT', 'COMPLETED']);
+const QUICK: Quick<Row>[] = statusQuick<Row>(STATUS, (r) => r.status, ['DELAYED', 'NO_WORK_ORDER', 'SENT_TO_VENDOR', 'IN_PROGRESS', 'NOT_SENT', 'COMPLETED']), CARDS: Quick<Row>[] = [...QUICK, ...([['out', 'With suppliers', (r) => r.balanceQty > 0], ['back', 'Received', (r) => r.receivedQty > 0], ['reject', 'Reject', (r) => r.rejectQty > 0]] as [string, string, (r: Row) => boolean][]).map(([key, label, test]) => ({ key, label, tone: null, card: true, test }))];
+type Cross = ReturnType<typeof useCross<Row>>;
 /** Work orders and the goods sent against them. The print and embroidery desks show their own part of this list. */
-export function WorkOrders({ rows: shown, can, onSaved, tabs, charts, process, canMove = true }: { rows: Row[]; can: boolean; onSaved: (text: string) => void; tabs?: React.ReactNode; charts?: React.ReactNode; process?: 'PRINTING' | 'EMBROIDERY'; canMove?: boolean }) {
+export function WorkOrders({ rows: shown, can, onSaved, tabs, charts, process, canMove = true }: { rows: Row[]; can: boolean; onSaved: (text: string) => void; tabs?: React.ReactNode; /** drawn with the rows that the cards and the table leave */ charts?: (x: Cross) => React.ReactNode; process?: 'PRINTING' | 'EMBROIDERY'; canMove?: boolean }) {
+  const x = useCross<Row>(CARDS), seen = x.rows(shown, 'cards');
   const [open, setOpen] = useState<Row | 'new' | null>(null);
   const [entry, setEntry] = useState<{ process: Process; row: Row; style: StyleHit | null } | null>(null);
   const columns = useMemo<GridColumn<Row>[]>(() => COLUMNS.filter((c) => !process || c.key !== 'processType'), [process]);
   const closeEntry = useCallback(() => setEntry(null), []);
-  const sum = (k: 'balanceQty' | 'receivedQty' | 'rejectQty', list = shown) => list.reduce((a, r) => a + r[k], 0), back = sum('receivedQty') + sum('rejectQty'), late = shown.filter((r) => r.status === 'DELAYED');
+  const sum = (k: 'balanceQty' | 'receivedQty' | 'rejectQty', list = seen) => list.reduce((a, r) => a + r[k], 0), back = sum('receivedQty') + sum('rejectQty'), late = seen.filter((r) => r.status === 'DELAYED');
   const move = async (row: Row, process: Process) => {
     const hits = await api(`/production/styles?q=${encodeURIComponent(row.jobNo)}&process=${process}`).catch(() => []);
     setOpen(null); setEntry({ process, row, style: (Array.isArray(hits) && hits.find((h: StyleHit) => h.styleId === row.styleId)) || null });
@@ -83,12 +86,12 @@ export function WorkOrders({ rows: shown, can, onSaved, tabs, charts, process, c
   return (
     <>
       <Tools>{tabs}<span className="spacer" />{can && <><a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?kind=${process || 'PRINTING'}`}>Work order sheets</a><Button variant="primary" onClick={() => setOpen('new')}>+ Work order</Button></>}</Tools>
-      <Kpis items={[
-        { label: 'With suppliers', value: sum('balanceQty'), unit: 'pcs', tone: 'amber' }, { label: 'Late', value: sum('balanceQty', late), unit: `pcs · ${late.length} orders`, tone: late.length ? 'red' : 'green' },
-        { label: 'Received', value: sum('receivedQty'), unit: 'pcs', tone: 'green' }, { label: 'Reject', value: back ? `${((sum('rejectQty') / back) * 100).toFixed(1)}%` : '—', tone: sum('rejectQty') ? 'red' : 'green' },
+      <Kpis {...x.cards} items={[
+        { label: 'With suppliers', value: sum('balanceQty'), unit: 'pcs', tone: 'amber', pick: 'out' }, { label: 'Late', value: sum('balanceQty', late), unit: `pcs · ${late.length} orders`, tone: late.length ? 'red' : 'green', pick: 'DELAYED' },
+        { label: 'Received', value: sum('receivedQty'), unit: 'pcs', tone: 'green', pick: 'back' }, { label: 'Reject', value: back ? `${((sum('rejectQty') / back) * 100).toFixed(1)}%` : '—', tone: sum('rejectQty') ? 'red' : 'green', pick: 'reject' },
       ]} />
-      {charts}
-      <DataGrid storageKey="subcontract" exportName="subcontract" rows={shown} columns={columns} rowKey={(r) => r.id} quick={QUICK} onRowClick={setOpen} emptyText="No work orders or challans" />
+      {charts?.(x)}
+      <DataGrid storageKey="subcontract" exportName="subcontract" {...x.table(shown)} columns={columns} rowKey={(r) => r.id} onRowClick={setOpen} emptyText="No work orders or challans" />
       {open && <OrderPanel key={open === 'new' ? 'new' : open.id} row={open === 'new' ? null : open} can={can} onMove={move} onClose={() => setOpen(null)} onSaved={(t) => { setOpen(null); onSaved(t); }} process={process} canMove={canMove} />}
       {entry && <EntryPanel process={entry.process} lines={[]} initial={entry.style} party={entry.row.vendorName} onClose={closeEntry} onSaved={onSaved} />}
     </>

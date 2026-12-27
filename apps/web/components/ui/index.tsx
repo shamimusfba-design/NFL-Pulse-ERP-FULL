@@ -23,9 +23,12 @@ export function Card({ title, action, children, className = '', style }: {
 }
 
 /* ---------------- Figures: the few numbers of a page in one line above its table ---------------- */
-export type Figure = [label: string, value: number | string, unit?: string, tone?: 'done' | 'mid' | 'balance'];
-export function Figures({ items }: { items: Figure[] }) {
-  return <dl className="nos-figs">{items.map(([name, value, unit, tone]) => <div key={name} className={tone && value ? `is-${tone}` : undefined}><dt>{label(name)}</dt><dd>{typeof value === 'number' ? fmtNum(Math.round(value)) : value}{unit && <small> {unit}</small>}</dd></div>)}</dl>;
+export type Figure = [label: string, value: number | string, unit?: string, tone?: 'done' | 'mid' | 'balance' | '', /** the button of the list that shows what this figure counts */ pick?: string];
+export function Figures({ items, picked = '', onPick }: { items: Figure[]; picked?: string; onPick?: (key: string) => void }) {
+  return <dl className="nos-figs">{items.map(([name, value, unit, tone, pick]) => {
+    const body = <>{typeof value === 'number' ? fmtNum(Math.round(value)) : value}{unit && <small> {unit}</small>}</>;
+    return <div key={name} className={tone && value ? `is-${tone}` : undefined} onClick={pick && onPick ? () => onPick(pick) : undefined}><dt>{label(name)}</dt><dd>{pick && onPick ? <button type="button" aria-label={label(name)} aria-pressed={picked === pick}>{body}</button> : body}</dd></div>;
+  })}</dl>;
 }
 
 /* ---------------- KPI card: label, big number, delta, sparkline ---------------- */
@@ -158,5 +161,9 @@ export { default as Choice } from './Choice';
 export { default as FactorySelect } from './FactorySelect';
 export { FilterRow } from './FilterRow';
 export { Info } from './Info';
+export { ColumnChart } from './ColumnChart';
+export { useCross } from './useCross';
+export { useFresh } from './useFresh';
+export { PickArea } from './PickArea';
 export { BarKey, BarList, type BarItem } from './BarList';
 export { default as useUnsaved } from './useUnsaved';

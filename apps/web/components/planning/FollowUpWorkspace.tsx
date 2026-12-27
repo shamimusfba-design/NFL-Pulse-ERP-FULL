@@ -7,11 +7,11 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { factoryOf } from '../../lib/quality';
 import { LIMIT } from '../../lib/limits';
 import { toShip } from '../../lib/planning';
-import { fabricDue, isSoon, notDone, Quick, trimsDue } from '../../lib/quick';
+import { fabricDue, isSoon, notDone, trimsDue } from '../../lib/quick';
 import { Facts, Field, Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
 import { NowFilter, NowStatus, nowColumn } from './NowStatus';
 import { weekColumn } from './parts';
 import { jobText, percentText, useJobFilter } from './parts';
@@ -27,10 +27,10 @@ function Workspace() {
     const n = ++asked.current;
     try { const d = await api(`/planning/follow-up?date=${on}`); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }
   }, [on]);
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   const all = useMemo<Row[]>(() => inOrder(data?.jobs || [], today).map((j) => ({ ...j, ccd: shipOn(j), buyerDate: j.ccd, state: followState(j, today), now: nowOf(j) })), [data, today]);
   const f = useJobFilter(all), byState = (r: Row) => (!state ? r.state !== 'CANCELLED' : state === 'open' ? !['SHIPPED', 'CANCELLED'].includes(r.state) : r.state === state), rows = useMemo(() => f.shown.filter((r) => byState(r) && (!now || r.now.includes(now))), [f.shown, state, now]); // eslint-disable-line react-hooks/exhaustive-deps
-  const live = rows.filter((r) => r.state !== 'SHIPPED' && r.state !== 'CANCELLED'), dayOf = (p: string) => sum(rows, (r) => r.day[p] || 0), one = open && data?.jobs.find((j) => j.id === open.id), end = today.slice(0, 7), month = live.filter((r) => r.ccd && r.ccd.slice(0, 7) <= end);
+  const isLive = (r: Row) => r.state !== 'SHIPPED' && r.state !== 'CANCELLED', one = open && data?.jobs.find((j) => j.id === open.id);
   const stages = STAGE_COLS.filter(([p]) => rows.some((r) => balanceAt(r, p) !== null));
   const columns: GridColumn<Row>[] = [
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: jobText }, { key: 'state', header: 'Shipment Status', width: 150, hiddenByDefault: true, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> },
@@ -40,19 +40,20 @@ function Workspace() {
     ...stages.map(([p, name]): GridColumn<Row> => ({ key: p, header: name, width: 88, numeric: true, total: true, value: (r) => (view === 'day' ? r.day[p] || '' : view === 'made' ? r.made[p] || '' : balanceAt(r, p) ?? '') })),
     { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'buyerDate', header: 'Buyer date', width: 100, value: (r) => fmtDate(r.buyerDate) }, { key: 'lastShip', header: 'Last shipment', width: 115, value: (r) => fmtDate(r.lastShip) }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 90, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'reason', header: 'Reason', width: 200, value: (r) => [r.shipPlan?.reason, r.shipPlan?.note].filter(Boolean).join('. ') },
   ];
-  const isLive = (r: Row) => r.state !== 'SHIPPED' && r.state !== 'CANCELLED', quick: Quick<Row>[] = [
+  const x = useCross<Row>([
     { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => r.state === 'PASSED' || r.state === 'SHORT' }, { key: 'miss', label: 'Will miss ship date', tone: 'red', test: (r) => r.state === 'MISS' },
     { key: 'soon', label: `Ships in ${LIMIT.shipAmber} days`, tone: 'amber', test: (r) => isLive(r) && isSoon(r.ccd, today, LIMIT.shipAmber) }, { key: 'step', label: 'Step late', tone: 'amber', test: (r) => r.state === 'LATE' },
     { key: 'fabric', label: 'Fabric due', tone: 'amber', test: (r) => isLive(r) && fabricDue(r.fabricPct) && notDone(r.cut, r.orderQty) }, { key: 'trims', label: 'Trims due', tone: 'amber', test: (r) => isLive(r) && trimsDue(r.trims) && notDone(r.sewn, r.orderQty) },
-  ];
+    { key: 'month', label: 'By the end of this month', tone: 'blue', test: (r) => isLive(r) && !!r.ccd && r.ccd.slice(0, 7) <= today.slice(0, 7) }, { key: 'moved', label: 'Date moved', tone: 'amber', test: (r) => isLive(r) && !!r.shipPlan?.date }, { key: 'open', label: 'To ship', tone: 'blue', card: true, test: (r) => isLive(r) && toShip(r) > 0 }, { key: 'day', label: 'Shipped', tone: 'green', card: true, test: (r) => !!r.day.SHIP },
+  ]), seen = x.rows(rows, 'cards'), live = seen.filter(isLive), late = seen.filter((r) => r.state === 'PASSED' || r.state === 'SHORT'), miss = seen.filter((r) => r.state === 'MISS'), dayOf = (p: string) => sum(seen, (r) => r.day[p] || 0);
   return (
     <div className="fl-page">
       {f.bar(<><FilterSelect aria-label="Shipment status" value={state} onChange={(e) => setState(e.target.value)}><option value="">All shipment status</option><option value="open">Open</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect><NowFilter rows={f.shown} value={now} onPick={setNow} /></>, !!state || !!now, () => { setState(''); setNow(''); })}
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
-        <Kpis items={[{ label: 'To ship', value: sum(live, toShip), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue' }, { label: 'To ship by month end', value: sum(month, toShip), unit: `pcs · ${fmtNum(month.length)} jobs`, tone: 'blue' }, { label: 'Ship date passed', value: rows.filter((r) => r.state === 'PASSED' || r.state === 'SHORT').length, unit: 'jobs', tone: 'red' }, { label: 'Will miss ship date', value: rows.filter((r) => r.state === 'MISS').length, unit: 'jobs', tone: 'red' }, { label: 'Date moved', value: live.filter((r) => r.shipPlan?.date).length, unit: 'jobs', tone: 'amber' }, { label: on === today ? 'Shipped today' : `Shipped ${fmtDate(on)}`, value: dayOf('SHIP'), unit: `pcs · ${fmtNum(dayOf('SEW'))} sewn`, tone: 'green' }]} />
+        <Kpis {...x.cards} items={[{ label: 'To ship', value: sum(live, toShip), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'open' }, { label: 'Ship date passed', value: sum(late, toShip), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'passed' }, { label: 'Will miss ship date', value: sum(miss, toShip), unit: `pcs · ${fmtNum(miss.length)} jobs`, tone: 'red', pick: 'miss' }, { label: on === today ? 'Shipped today' : `Shipped ${fmtDate(on)}`, value: dayOf('SHIP'), unit: `pcs · ${fmtNum(dayOf('SEW'))} sewn`, tone: 'green', pick: 'day' }]} />
         <Tools><Tabs<View> value={view} onChange={setView} items={[['balance', 'Balance'], ['made', 'Total done'], ['day', 'Day']]} /><span className="spacer" /><Text type="date" aria-label="Day" max={today} value={on} onText={(v) => { if (v) { setOn(v); setView('day'); } }} /></Tools>
-        <DataGrid storageKey="follow-up" exportName={`production-shipment-follow-up-${view}`} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} selectedRowKey={open?.id} onRowClick={(r) => setOpen({ id: r.id, edit: false })} emptyText="No job found" quick={quick} />
+        <DataGrid storageKey="follow-up" exportName={`production-shipment-follow-up-${view}`} {...x.table(rows)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} selectedRowKey={open?.id} onRowClick={(r) => setOpen({ id: r.id, edit: false })} emptyText="No job found" />
       </>}
       {data && one && open && (open.edit ? <ShipDatePanel job={one} reasons={data.reasons} today={today} onClose={() => setOpen({ id: one.id, edit: false })} onSaved={(t) => { toast(t); setOpen(null); load(); }} /> : <JobPanel job={one} today={today} date={on} can={data.can} onEdit={() => setOpen({ id: one.id, edit: true })} onClose={() => setOpen(null)} />)}
     </div>

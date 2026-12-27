@@ -62,7 +62,7 @@ export function build(d: SewData, ie: IeData) {
   };
 }
 export type Built = ReturnType<typeof build>;
-export function cut(b: Built, f: QualityFilter, skip?: 'line'): Built {
+export function cut(b: Built, f: QualityFilter, skip?: keyof QualityFilter): Built {
   return { plans: b.plans, rows: filterQuality(b.rows, f, skip), flow: filterQuality(b.flow, f, skip), checks: filterQuality(b.checks, f, skip), waiting: filterQuality(b.waiting, f, skip), jobs: filterQuality<SewJob>(b.jobs, f, skip) };
 }
 

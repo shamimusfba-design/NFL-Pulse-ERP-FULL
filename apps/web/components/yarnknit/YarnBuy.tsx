@@ -1,12 +1,12 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isPast, Quick } from '../../lib/quick';
 import { sum, YarnCount } from '../../lib/yarn';
-import { BuyJob, buyJobs, BuyRow, buySoon, BuyWhen } from '../../lib/yarn-buy';
+import { BuyJob, buyJobs, BuyRow, buySoon, buyWhen } from '../../lib/yarn-buy';
 import { Facts, Field, Kpis, N, Num, SidePanel, Status, StatusMap, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
-import { BarKey, BarList, Button, Card, DataGrid, GridColumn, Info } from '../ui';
+import { BarKey, BarList, Button, Card, DataGrid, GridColumn, Info, useCross } from '../ui';
 import '../merch/merch.css';
 import './yarn-buy.css';
 
@@ -32,18 +32,19 @@ const quick = (today: string): Quick<BuyRow>[] => [
 ];
 
 /** The supply chain's page. Three stocks side by side: the minimum in the store, the minimum in the pipeline, and the orders, each with its own requisition; then every count. */
-export default function YarnBuy({ rows, today, when, need, onNeed, counts, count, onCount, onOpen }: { rows: BuyRow[]; today: string; /** the parts of the two charts, each added up without its own choice */ when: BuyWhen[]; need: string; onNeed: (id: string) => void; counts: BuyRow[]; count: string; onCount: (code: string) => void; onOpen: (r: BuyRow) => void }) {
-  const fx = useFxScope(), late = rows.flatMap((r) => r.lines).filter((l) => l.buy > 0 && isPast(l.due, today)), buy = rows.filter((r) => r.forJobs), top = counts.filter((r) => r.forJobs).slice(0, 6);
+export default function YarnBuy({ rows, today, all, need, onNeed, counts, count, onCount, onOpen }: { rows: BuyRow[]; today: string; /** the rows of the two charts, each without its own choice */ all: BuyRow[]; need: string; onNeed: (id: string) => void; counts: BuyRow[]; count: string; onCount: (code: string) => void; onOpen: (r: BuyRow) => void }) {
+  const buttons = useMemo(() => quick(today), [today]), x = useCross<BuyRow>(buttons), seen = x.rows(rows, 'cards'), when = buyWhen(x.rows(all), today);
+  const fx = useFxScope(), late = seen.flatMap((r) => r.lines).filter((l) => l.buy > 0 && isPast(l.due, today)), buy = seen.filter((r) => r.forJobs), top = x.rows(counts).filter((r) => r.forJobs).filter((r, i) => i < 6 || r.code === count);
   return <>
-    <Kpis items={[
-      { label: 'In store', value: sum(rows, (r) => r.stock), unit: `kg · minimum ${n(sum(rows, (r) => r.minimum))}`, tone: 'green' }, { label: 'Pipeline', value: sum(rows, (r) => r.onOrder), unit: `kg · minimum ${n(sum(rows, (r) => r.count?.pipeMin || 0))}`, tone: 'blue' },
-      { label: 'Requisitions to order', value: sum(rows, (r) => r.ask), unit: 'kg for orders', tone: 'amber' }, { label: 'Orders short of yarn', value: sum(buy, (r) => r.forJobs), unit: `kg · ${n(Math.round(sum(late, (l) => l.buy)))} date passed`, tone: 'red' },
+    <Kpis {...x.cards} items={[
+      { label: 'In store', value: sum(seen, (r) => r.stock), unit: `kg · minimum ${n(sum(seen, (r) => r.minimum))}`, tone: 'green' }, { label: 'Pipeline', value: sum(seen, (r) => r.onOrder), unit: `kg · minimum ${n(sum(seen, (r) => r.count?.pipeMin || 0))}`, tone: 'blue' },
+      { label: 'Requisitions to order', value: sum(seen, (r) => r.ask), unit: 'kg for orders', tone: 'amber', pick: 'ask' }, { label: 'Orders short of yarn', value: sum(buy, (r) => r.forJobs), unit: `kg · ${n(Math.round(sum(late, (l) => l.buy)))} date passed`, tone: 'red', pick: 'jobs' },
     ]} />
     {when.length > 0 && <div className="mh-two" {...fx}>
       <Card title="Short, by the day it is needed" action={<Info text="Before the planned start of knitting; without a plan, before the last knitting day of the T&A." />}><BarList items={when.map((w) => ({ id: w.id, name: w.name, parts: [[w.kg, w.late ? 'red' : 'blue']], value: `${n(w.kg)} kg`, sub: jobsText(w.jobs) }))} picked={need} onPick={onNeed} /></Card>
       <Card title="Counts most short" action={<BarKey items={[['green', 'In stock or on order'], ['red', 'Short']]} />}><BarList items={top.map((r) => ({ id: r.code, name: r.code, parts: [[r.need - r.forJobs, 'green'], [r.forJobs, 'red']], value: `${n(r.forJobs)} kg`, sub: jobsText(r.jobs.length) }))} picked={count} onPick={onCount} empty="Every job has its yarn" /></Card>
     </div>}
-    <DataGrid storageKey="yarn-buy" exportName="yarn-to-buy" rows={rows} quick={quick(today)} columns={cols(today)} rowKey={(r) => r.id} frozenColumns={1} emptyText="No yarn count here" onRowClick={onOpen} />
+    <DataGrid storageKey="yarn-buy" exportName="yarn-to-buy" {...x.table(rows)} columns={cols(today)} rowKey={(r) => r.id} frozenColumns={1} emptyText="No yarn count here" onRowClick={onOpen} />
   </>;
 }
 
