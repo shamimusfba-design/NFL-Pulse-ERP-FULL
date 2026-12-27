@@ -32,6 +32,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Order Entry', href: '/modules/order-entry' },
       { name: 'Fabric Order', href: '/modules/merch-work?view=fabric' },
       { name: 'Trims Order (BOM)', href: '/modules/checklist' },
+      { name: 'Work Orders', href: '/modules/work-orders' },
       { name: 'T&A', href: '/modules/merch-work?view=ta' },
       // The job list (Bulk Follow-up), the workflow of a job and its lots open from here: one page for all work on a job.
       { name: 'Order Tracking', href: '/modules/order-tracking' },
@@ -64,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Yarn Store', href: '/modules/yarn-store' },
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
       { name: 'Knitting', href: '/modules/knitting' },
+      { name: 'Work Order Sheets', href: '/modules/work-orders?kind=KNITTING' },
     ] },
     { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
     { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', match: ['/modules/dyeing-lab'] },
@@ -72,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
       { name: 'Machine Loading', href: '/modules/dyeing/entry?view=machines' },
       { name: 'Work Orders', href: '/modules/dyeing/entry?view=orders' },
+      { name: 'Work Order Sheets', href: '/modules/work-orders?kind=DYEING' },
       { name: 'Entries', href: '/modules/dyeing/entry?view=entries' },
       { name: 'Report', href: '/modules/dyeing/entry?view=report' },
       { name: 'Dashboard', href: '/modules/dyeing' },
