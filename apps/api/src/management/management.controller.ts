@@ -14,6 +14,8 @@ import { cancelledStyles } from '../planning-records/ship-plan';
 import { planFactory, sewingPlaces } from '../production/places';
 import { statusFacts } from './present-status';
 import { cutNeed } from '../cutting/extra-cut.rules';
+import { sizeOrder } from '../cutting/cutting.rules';
+import { styleKeyOf } from '../merch/sample-list.rules';
 import { loadQuota } from '../quota/quota.data';
 import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter, without } from './dash-filter';
 import { brandOf } from '../merch/dashboard.rules';
@@ -27,6 +29,12 @@ const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 const add = <K>(m: Map<K, number>, k: K, v: number) => m.set(k, (m.get(k) || 0) + v);
 const tri = (o: any) => n(o?.body) + n(o?.lrib) + n(o?.sj);
+/** The picture that Sample Tracking has of a style, for a job without one of its own. */
+async function samplePictures(prisma: PrismaService, buyer: string, styleNos: string[]) {
+  if (!styleNos.length) return new Map<string, string>();
+  const key = new Map(styleNos.map((s) => [styleKeyOf(buyer, s), s])), rows = await prisma.sampleFollow.findMany({ where: { styleKey: { in: [...key.keys()] }, kind: '', month: '', image: { not: null } }, select: { styleKey: true, image: true } });
+  return new Map(rows.map((r) => [key.get(r.styleKey)!, r.image!]));
+}
 type Fabric = { required: number; dyed: number; delivered: number };
 
 /**
@@ -246,7 +254,7 @@ export class ManagementController {
         SELECT kind, i, data FROM (SELECT kind, data, (row_number() OVER (PARTITION BY desk, kind ORDER BY "sourceRow") - 1)::int AS i FROM "StoreLine" WHERE (desk = 'GREIGE' AND kind = 'G') OR (desk = 'FINISHED' AND kind = 'F')) x WHERE data->>'j' ILIKE ${`%${digits}%`}`,
       this.prisma.knitLine.findMany({ where: { jobCode: like }, include: { production: { select: { knittedKg: true, deliveredKg: true } } } }), this.prisma.yarnRequisition.findMany({ where: { styleNo: { in: found.styles.map((x) => x.styleNo) } } }), this.prisma.yarnIssue.findMany({ where: { jobCode: like }, select: { jobCode: true, kg: true } }),
     ]);
-    const mine = (j?: string | null) => jobKey(j) === key;
+    const mine = (j?: string | null) => jobKey(j) === key, pictures = await samplePictures(this.prisma, found.buyer.name, found.styles.filter((x) => !x.imageUrl).map((x) => x.styleNo));
     const now = new Map((await this.jobRows(s.ent || {}, today, true, found.id)).map((j) => [j.id, j])), kc = knit.filter((l) => mine(l.jobCode)).map((l) => ({ part: l.part, fabric: l.fabric, gsm: l.gsm, dia: l.dia, yarn: l.yarnCount || l.countType, color: l.colour, kg: orderOf(l) }));
     const dc = dye.filter((l) => mine(l.jobNo) && !('it' in (l.data as any))).map((l) => { const d = l.data as any; return { fabric: d.f || '', gsm: d.gsm, dia: d.dia, color: d.c || '', kg: n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt) }; }).filter((d) => d.fabric);
     const purchase = await this.prisma.yarnPurchaseLine.findMany({ where: { requisitionId: { in: reqs.map((r) => r.id) } } });
@@ -257,13 +265,13 @@ export class ManagementController {
       styles: found.styles.map((st, i) => {
         const meta = (st.sourceMetadata || {}) as any, p = meta.planning || {}, g = meta.ganttPlan, needs = needsOf(st), byColor = totals[i].get(st.id) || new Map<string, Totals>();
         const colors = new Map<string, number>(); for (const b of st.breakdowns) add(colors, b.color, b.qty); for (const c of byColor.keys()) if (!colors.has(c)) colors.set(c, 0);
-        const ccd = st.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null;
+        const ccd = st.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null, sized = st.breakdowns.filter((b) => b.size && b.size !== 'ALL'), order = sizeOrder(sized.map((b) => b.size));
         const dates = Object.entries(p).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v as string)).map(([k, v]) => [k, String(v).slice(0, 10)]);
         return {
-          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl, backImageUrl: st.backImageUrl, printEmb: st.printEmbType, printEmbDesc: st.printEmbDesc,
+          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl || pictures.get(st.styleNo) || null, backImageUrl: st.backImageUrl, printEmb: st.printEmbType, printEmbDesc: st.printEmbDesc,
           brand: meta.factoryFiles?.brand || null, season: st.season, collection: st.collection, smv: n(meta.ieBulletin?.smv) || n(g?.smv) || null, poReceived: p.poReceivedDate ? String(p.poReceivedDate).slice(0, 10) : null, now: now.get(st.id)?.now || [],
           fabrics: fabricRows(kc, meta.sheet?.fabrics || [], dc.length || !meta.fabricProfile?.fabricDescription ? dc : [{ fabric: meta.fabricProfile.fabricDescription, gsm: meta.fabricProfile.gsm, color: '', kg: n(meta.production?.fabricRequired) }]),
-          sizes: st.breakdowns.filter((b) => b.size && b.size !== 'ALL').map((b) => ({ color: b.color, size: b.size, qty: b.qty })), ccd, daysLeft: daysTo(ccd, today),
+          sizes: sized.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)).map((b) => ({ color: b.color, size: b.size, qty: b.qty })), ccd, daysLeft: daysTo(ccd, today),
           purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination })),
           steps: st.merchSteps.length ? STEPS.map((step) => ({ step, status: st.merchSteps.find((m) => m.step === step)?.status || 'WAIT', doneAt: ymd(st.merchSteps.find((m) => m.step === step)?.doneAt) })) : [],
           taStatus: p.taStatus || null, taDates: Object.fromEntries(dates), line: g?.lineId ? { name: [g.factoryCode, g.lineCode].filter(Boolean).join(' · '), start: String(g.startDate || '').slice(0, 10), finish: String(g.finishDate || '').slice(0, 10), target: g.dailyTarget || null } : null,

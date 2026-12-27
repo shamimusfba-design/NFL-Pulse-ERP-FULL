@@ -22,9 +22,9 @@ import { OrderRoom, useSubBrands } from '../quota/QuotaCheck';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
-type Draft = { buyerId: string; merchandiserId: string; styles: StyleForm[]; files: Source[] };
+type Draft = { buyerId: string; styles: StyleForm[]; files: Source[] };
 type Buyer = { id: string; name: string; code: string };
-const EMPTY = (): Draft => ({ buyerId: '', merchandiserId: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft-2', OLD = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const EMPTY = (): Draft => ({ buyerId: '', styles: [newStyle()], files: [] }), DRAFT = 'nos-order-draft-2', OLD = 'nos-order-draft', same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Typed by hand before 26 December 2026: one buyer for the whole form. An import of that time is left out, its buyer may be wrong. */
 const older = (d: any) => (d && !d.files?.length ? { ...d, styles: d.styles?.map((s: StyleForm) => ({ ...s, buyerId: d.buyerId })) } : null);
 const saved = (): Draft => { try { const d = JSON.parse(localStorage.getItem(DRAFT) || 'null') || older(JSON.parse(localStorage.getItem(OLD) || 'null')); localStorage.removeItem(OLD); return Array.isArray(d?.styles) && d.styles.length && Array.isArray(d.files) ? { ...EMPTY(), ...d } : EMPTY(); } catch { return EMPTY(); } };
@@ -64,7 +64,7 @@ async function withStored(styles: StyleForm[], jobs: Job[]) {
 }
 
 /** One import or one typed order: styles with their job number, POs and colour × size. Styles with the same job number are one job. What is typed stays in this browser until it is saved. */
-function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people: { users: { id: string; name: string }[]; canAssign: boolean; canEdit: boolean }; bases: JobBase[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
+function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people: { users: { id: string; name: string }[]; me?: string; canAssign: boolean; canEdit: boolean }; bases: JobBase[]; next: { nextJobNo?: number; lastJobNo?: number }; reload: () => void }) {
   const [d, setD] = useState<Draft>(saved), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notes, setNotes] = useState<string[]>([]), [done, setDone] = useState<{ jobs: string[]; qty: number; due: string } | null>(null), [seq, setSeq] = useState(false), [edit, setEdit] = useState(false), [hand, setHand] = useState(false), [over, setOver] = useState(false), [at, setAt] = useState<Record<string, string>>({}), file = useRef<HTMLInputElement>(null);
   // An import that was not saved does not come back by itself: it is offered, and a new file never joins it without a question.
   const [waiting, setWaiting] = useState(() => d.files.length > 0), [ask, setAsk] = useState<File[] | null>(null);
@@ -74,9 +74,11 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
   const mayAdd = useMayChange('BUYER'), /** the styles that a new buyer is for; empty: those typed by hand */ [buyerFor, setBuyerFor] = useState<string[] | null>(null);
   const names = useMemo(() => [...buyers.map((b) => [b.id, buyers.some((o) => o.id !== b.id && same(o.name, b.name)) ? `${b.name} (${b.code})` : b.name] as [string, string]), ...(mayAdd ? [[NEW_BUYER, '+ New buyer'] as [string, string]] : [])], [buyers, mayAdd]);
   const giveBuyer = (buyerId: string, keys: string[]) => set({ ...(keys.length ? {} : { buyerId }), styles: d.styles.map((s) => ((keys.length ? keys.includes(s.key) : !s.files?.length) ? { ...s, buyerId } : s)) });
-  // Every job takes the quota of one sub-brand. A style that was made before keeps the one of its earlier jobs unless another is chosen.
-  const brands = useSubBrands(), brandOf = (l: StyleForm[]) => { const name = buyerName(buyers.find((b) => b.id === l[0].buyerId)?.name), own = brands.filter((x) => name && x.buyers.includes(name)); return { own, line: own.find((x) => l.some((s) => s.quotaLineId === x.id)) || (own.length === 1 ? own[0] : undefined) }; };
-  const noBrand = jobs.filter((j) => { const { own, line } = brandOf(j.styles); return own.length && !line && !j.styles.some((s) => known[s.key]); }).map((j) => `${j.styles[0].styleNo || 'Style'}: sub-brand`);
+  // Every job takes the quota of one sub-brand. A style that was made before starts with the one of its last job.
+  const brands = useSubBrands(), brandOf = (l: StyleForm[]) => { const name = buyerName(buyers.find((b) => b.id === l[0].buyerId)?.name), own = brands.filter((x) => name && x.buyers.includes(name)); return { own, line: own.find((x) => l.some((s) => s.quotaLineId === x.id)) || own.find((x) => l.some((s) => known[s.key]?.lineId === x.id)) || (own.length === 1 ? own[0] : undefined) }; };
+  /** A typed job may get another merchandiser than the one of its sub-brand; a job from a file always follows the sub-brand. */
+  const byHand = (l: StyleForm[]) => (people.canAssign && !l.some((s) => s.files?.length) ? l.find((s) => s.merchandiserId)?.merchandiserId || '' : '');
+  const noBrand = jobs.filter((j) => { const { own, line } = brandOf(j.styles); return own.length && !line; }).map((j) => `${j.styles[0].styleNo || 'Style'}: sub-brand`);
   const wrong = problems(d.styles), missing = [...new Set(used.map((s) => plan.get(s.key)!.problem && `${s.styleNo || 'Style'}: ${plan.get(s.key)!.problem}`).filter(Boolean)), ...noBrand, ...wrong];
   const past = used.flatMap((s) => s.pos.filter((p) => p.ccd && p.ccd < today).map((p) => p.poNumber || s.styleNo));
   const clear = () => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); setHand(false); setWaiting(false); setAsk(null); };
@@ -107,16 +109,23 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
     try {
       // The pictures go first. When the order is refused they are not sent a second time.
       const styles = await withStored(d.styles, jobs); setD((o) => ({ ...o, styles }));
-      const { orders } = await post('/orders/jobs', { jobs: byJob(styles, plan).map((j) => { const from = source(j.styles); return { buyerId: j.styles[0].buyerId, jobNo: j.jobNo, ...(brandOf(j.styles).line ? { quotaLineId: brandOf(j.styles).line!.id } : {}), ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), styles: toOrder(j.styles), ...(from ? { source: from } : {}) }; }) });
+      const { orders } = await post('/orders/jobs', { jobs: byJob(styles, plan).map((j) => { const from = source(j.styles); return { buyerId: j.styles[0].buyerId, jobNo: j.jobNo, ...(brandOf(j.styles).line ? { quotaLineId: brandOf(j.styles).line!.id } : {}), ...(byHand(j.styles) ? { merchandiserId: byHand(j.styles) } : {}), styles: toOrder(j.styles), ...(from ? { source: from } : {}) }; }) });
       if (!orders?.length) throw new Error('The ERP server is not connected');
-      setDone({ jobs: orders.map((o: { jobNo: string }) => o.jobNo), qty: formTotal(used), due: picsDue(jobs) }); clear(); setD({ ...EMPTY(), merchandiserId: d.merchandiserId }); reload(); window.scrollTo({ top: 0 });
+      setDone({ jobs: orders.map((o: { jobNo: string }) => o.jobNo), qty: formTotal(used), due: picsDue(jobs) }); clear(); reload(); window.scrollTo({ top: 0 });
     } catch (err: any) { setError(err.message || 'Could not save'); reload(); } finally { setBusy(''); }
   }
   if (!people.canEdit) return <Alert tone="info">Orders are entered by merchandising.</Alert>;
   const value = formValue(used), fromPo = d.files.length > 0 && used.length > 0, start = waiting || (!hand && !used.length && !d.files.length), review = fromPo && !edit && !start, due = picsDue(jobs), typed = d.styles.some((s) => !s.files?.length);
   const pick = <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; choose(l); }} />;
   const box = (s: StyleForm) => <JobBox value={plan.get(s.key)?.jobNo || ''} auto={plan.get(s.key)?.auto ?? true} bad={Boolean(plan.get(s.key)?.problem)} label={`Job no. of ${s.styleNo || 'the style'}`} onSet={(v) => set({ styles: setJob(d.styles, plan, s.key, v ? cleanJob(v, bases) : '') })} />;
-  const brandBox = (l: StyleForm[]) => { const { own, line } = brandOf(l); return own.length > 0 && <div className="oe-brand"><Field label="Sub-brand"><Pick aria-label={`Sub-brand of ${l[0].styleNo || 'the style'}`} value={line?.id || ''} onText={(id) => set({ styles: d.styles.map((s) => (l.some((x) => x.key === s.key) ? { ...s, quotaLineId: id } : s)) })} empty="Select" options={own.map((x) => [x.id, x.name])} /></Field>{line && <OrderRoom line={line} months={orderMonths(l.flatMap((s) => s.pos))} />}</div>; };
+  const brandBox = (l: StyleForm[]) => {
+    const { own, line } = brandOf(l), auto = line?.people?.[0], hand = people.canAssign && !l.some((s) => s.files?.length), name = l[0].styleNo || 'the style', give = (x: Partial<StyleForm>) => set({ styles: d.styles.map((s) => (l.some((o) => o.key === s.key) ? { ...s, ...x } : s)) });
+    return (own.length > 0 || hand) && <div className="oe-brand">
+      {own.length > 0 && <Field label="Sub-brand"><Pick aria-label={`Sub-brand of ${name}`} value={line?.id || ''} onText={(id) => give({ quotaLineId: id, merchandiserId: undefined })} empty="Select" options={own.map((x) => [x.id, x.name])} /></Field>}
+      {hand ? <Field label="Merchandiser"><Pick aria-label={`Merchandiser of ${name}`} value={byHand(l) || auto?.id || ''} onText={(id) => give({ merchandiserId: id })} empty="Assign later" options={people.users.map((u) => [u.id, u.name])} /></Field> : line && auto && <p className="oe-who"><small>Merchandiser</small><b>{(line.people!.find((p) => p.id === people.me) || auto).name}</b></p>}
+      {line && <OrderRoom line={line} months={orderMonths(l.flatMap((s) => s.pos))} />}
+    </div>;
+  };
   const question = ask && <Alert tone="warn" action={<span className="oe-ask"><Button type="button" size="sm" variant="primary" onClick={() => read(ask, false)}>Start new</Button><Button type="button" size="sm" onClick={() => read(ask, true)}>Add to this order</Button><Button type="button" size="sm" variant="quiet" onClick={() => setAsk(null)}>Cancel</Button></span>}>{used.length} {used.length === 1 ? 'style is' : 'styles are'} not saved yet: {used.slice(0, 3).map((s) => s.styleNo || 'Style').join(', ')}{used.length > 3 ? '…' : ''}. &quot;Start new&quot; leaves {used.length === 1 ? 'it' : 'them'} out.</Alert>;
   return (<>
     <form className="fl-page" onSubmit={save}>
@@ -131,7 +140,6 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
       <Card>
         <div className="oe-head">
           {typed && <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => (buyerId === NEW_BUYER ? setBuyerFor([]) : giveBuyer(buyerId, []))} empty="Select" options={names} /></Field>}
-          {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Assign later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
           <div className="oe-job"><small>Next new job</small><b>{next.nextJobNo || '—'}</b>{people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
           {pick}

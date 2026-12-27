@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addStyles, cellTotal, emptyCells, formTotal, fromFile, newPo, newStyle, pasteCells, pastePos, problems, readDate, setPerPo, StyleForm, toCells, toOrder, toRows, hasPrint, withPrint } from './order-entry';
+import { addStyles, cellTotal, emptyCells, formTotal, fromFile, newPo, newStyle, pasteCells, pastePos, problems, readDate, setPerPo, StyleForm, toCells, toOrder, toRows, hasPrint, withPrint, withSizes } from './order-entry';
+import { LISTS, sizeSet } from './lists';
 
 const filled = (): StyleForm => ({ ...newStyle(), styleNo: 'S1', fob: '3.5', pos: [{ ...newPo(), poNumber: 'P1', qty: '300', ccd: '2027-01-10' }] });
 
@@ -45,4 +46,18 @@ test('one table or one per PO: nothing typed is lost', () => {
 });
 test('print and embroidery are ticked apart', () => {
   assert.equal(withPrint('', 'Embroidery', true), 'Embroidery'); assert.equal(withPrint('Embroidery', 'Print', true), 'Print + Embroidery'); assert.equal(withPrint('Print + Embroidery', 'Print', false), 'Embroidery'); assert.equal(withPrint('Print', 'Print', false), 'None'); assert.equal(hasPrint('None', 'Print'), false);
+});
+
+test('a size set changes the columns and keeps every typed quantity', () => {
+  const c = withSizes({ sizes: ['XS', 'S', 'M'], rows: [{ color: 'Red', code: '', qty: ['', '5', '7'] }] }, ['S', 'XXL']);
+  assert.deepEqual(c, { sizes: ['S', 'XXL', 'M'], rows: [{ color: 'Red', code: '', qty: ['5', '', '7'] }] });
+});
+test('a size set of Settings is a name and its sizes', () => {
+  assert.deepEqual(sizeSet('OVS, age: 5-6, 6-7,7-8'), { name: 'OVS, age', sizes: ['5-6', '6-7', '7-8'] });
+  for (const bad of ['5-6, 6-7', 'OVS:', ': S, M', 'X: S, s']) assert.equal(sizeSet(bad), null, bad);
+  assert.ok(LISTS.SIZE_SET.start!.every((v) => sizeSet(v)));
+});
+test('lace goes to the server with the facts of the file', () => {
+  const s = { ...newStyle(), styleNo: 'A1', lace: true, more: { metadata: { currency: 'USD' } } };
+  assert.deepEqual((toOrder([s])[0] as any).metadata, { currency: 'USD', lace: true });
 });

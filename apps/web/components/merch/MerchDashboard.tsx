@@ -20,17 +20,17 @@ const short = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1000 
 type Measure = 'qty' | 'value' | 'jobs';
 
 export default function MerchDashboard() { return <Shell title="Merchandising"><ToastProvider><Page /></ToastProvider></Shell>; }
-/** The dashboard, and under ?view=report the orders by month, buyer, merchandiser and stage. */
+/** The dashboard: the work, the figures, and the orders by month, buyer, merchandiser and stage (also under ?view=report). */
 function Page() {
-  const [part, setPart] = useState<'work' | 'figures'>('work');
-  const report = useSearchParams().get('view') === 'report', { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', ...(report ? {} : { t: '/merch/tracking' }) }), today = todayDhaka();
+  const [part, setPart] = useState<'work' | 'figures' | 'report'>(useSearchParams().get('view') === 'report' ? 'report' : 'work');
+  const report = part === 'report', { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', t: '/merch/tracking' }), today = todayDhaka();
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const all: MerchRow[] = data.jobs?.rows || [], f = useMerchFilter(all, today);
-  if (!ready || (!report && !data.t?.tasks)) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  if (!ready || !data.t?.tasks) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      {!report && <Tools><Tabs value={part} onChange={setPart} items={[['work', 'Work and follow-up'], ['figures', 'Orders, value, quota and CM']]} /></Tools>}
+      <Tools><Tabs value={part} onChange={setPart} items={[['work', 'Work and follow-up'], ['figures', 'Orders, value, quota and CM'], ['report', 'Report']]} /></Tools>
       {report ? <>{f.bar}<ReportTab rows={f.shown} today={today} /></> : part === 'figures' ? <MerchFigures /> : <MerchHome t={data.t} jobs={all} />}
     </div>
   );

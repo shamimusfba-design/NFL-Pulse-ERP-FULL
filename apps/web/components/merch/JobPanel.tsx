@@ -47,12 +47,12 @@ type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: (
 
 function Job({ d, can, saved, onClose, onWorkflow, onTa, title, tabs, onPos }: P & { onPos: () => void }) {
   const s = d.style, po = s.purchaseOrders || [];
-  const [f, setF] = useState({ fob: String(s.fob ?? s.sourceMetadata?.fobPrice ?? s.sourceMetadata?.pricePerItem ?? ''), printEmbType: s.printEmbType || 'None', packingListStatus: s.packingListStatus || 'NOT_STARTED', qty: String(s.quantity), reason: '' });
+  const [f, setF] = useState({ fob: String(s.fob ?? s.sourceMetadata?.fobPrice ?? s.sourceMetadata?.pricePerItem ?? ''), printEmbType: s.printEmbType || 'None', packingListStatus: s.packingListStatus || 'NOT_STARTED', qty: String(s.quantity), reason: '' }), [lace, setLace] = useState(!!d.lace);
   const first: PictureSet = { front: s.imageUrl || undefined, back: s.backImageUrl || undefined, backPrint: !!s.backPrint, set: !!s.topBottom, bottom: s.bottomImageUrl || undefined, bottomBack: s.bottomBackImageUrl || undefined, bottomBackPrint: !!s.bottomBackPrint }, [pics, setPics] = useState(first);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), revised = N(f.qty) !== s.quantity;
   const save = async () => {
     if (revised) await post(`/orders/styles/${s.id}/quantity`, { newQuantity: N(f.qty), reason: f.reason }, 'PATCH');
-    await post(`/merch/bulk/jobs/${s.id}/fields`, { ...(f.fob ? { fob: N(f.fob) } : {}), printEmbType: f.printEmbType, packingListStatus: f.packingListStatus }, 'PATCH');
+    await post(`/merch/bulk/jobs/${s.id}/fields`, { ...(f.fob ? { fob: N(f.fob) } : {}), printEmbType: f.printEmbType, packingListStatus: f.packingListStatus, ...(lace !== !!d.lace ? { lace } : {}) }, 'PATCH');
     if ((Object.keys(first) as (keyof PictureSet)[]).some((k) => pics[k] !== first[k])) { const p = await storePictures(pics); setPics(p); await post(`/orders/styles/${s.id}/pictures`, { front: p.front || null, back: p.back || null, backPrint: !!p.backPrint, topBottom: !!p.set, bottom: p.bottom || null, bottomBack: p.bottomBack || null, bottomBackPrint: !!p.bottomBackPrint }, 'PATCH'); }
     await saved('Job saved');
   };
@@ -66,6 +66,7 @@ function Job({ d, can, saved, onClose, onWorkflow, onTa, title, tabs, onPos }: P
       <Field label="FOB, $ per pc"><Num value={f.fob} disabled={!can} onText={set('fob')} /></Field>
       {revised && <Field label="Reason for the new quantity" wide><Text required maxLength={300} value={f.reason} onText={set('reason')} /></Field>}
       <Field label="Print / embroidery"><Pick value={f.printEmbType} disabled={!can} onText={set('printEmbType')} options={PRINT} /></Field>
+      <Field label="Lace"><Pick value={lace ? 'Yes' : 'No'} disabled={!can} onText={(v) => setLace(v === 'Yes')} options={['No', 'Yes']} /></Field>
       <Field label="Packing list"><Pick value={f.packingListStatus} disabled={!can} onText={set('packingListStatus')} options={Object.entries(PACKING).map(([k, v]) => [k, v[0]])} /></Field>
       {po.length > 0 && <div className="fl-wide fl-scroll"><h3 className="fb-h">Purchase orders</h3><table className="mj-table"><thead><tr><th>PO no.</th><th>Destination</th><th className="n">Pcs</th><th className="n">Shipment date</th></tr></thead><tbody>{po.map((p: any) => <tr key={p.id}><td>{p.poNumber}</td><td>{p.destination || p.market || ''}</td><td className="n">{fmtNum(p.totalQty)}</td><td className="n">{fmtDate(p.ccd || p.shipmentDate)}</td></tr>)}</tbody></table></div>}
     </SidePanel>

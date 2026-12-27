@@ -23,6 +23,7 @@ test('next action follows the signed-copy gate', () => {
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'SENT' }), 'Generate TNA');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'SENT', tnaGenerated: true }), 'Receive signed TNA');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'DONE' }), 'Release to knitting');
+  assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'WAIT' }), 'Release to knitting'); // the T&A may follow
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'DONE', released: true }), 'Write item and print/emb description');
 });
 test('age in whole days', () => { assert.equal(ageDays('2026-10-25T00:00:00Z', new Date('2026-10-28T12:00:00Z')), 3); assert.equal(ageDays(null), 0); });

@@ -48,7 +48,7 @@ function fakeDb() {
     $queryRaw: async () => [], quotaLine: { findMany: async () => [] }, quotaAlias: { findMany: async () => [] }, quotaMonth: { findMany: async () => [] }, quotaTarget: { findMany: async () => [] }, sampleOrderSheet: { findMany: async () => [] }, sampleScheduleLine: { findMany: async () => [] }, // no quota in this flow
     auditLog: { create: async ({ data }: any) => { audits.push(data); }, findMany: async () => [], findFirst: async () => null }, factorySetting: { findUnique: async () => null },
     costSheet: { findUnique: async () => null },
-    knitJob: { create: async ({ data }: any) => { knitJobs.push({ ...data, id: 'KJ' + (knitJobs.length + 1) }); return knitJobs[knitJobs.length - 1]; } },
+    knitJob: { create: async ({ data }: any) => { knitJobs.push({ ...data, id: 'KJ' + (knitJobs.length + 1) }); return knitJobs[knitJobs.length - 1]; }, updateMany: async ({ where, data }: any) => { for (const k of knitJobs) if (k.id === where.id && !k.taClose) Object.assign(k, data); } }, knitLine: { updateMany: async () => null },
     user: { findUnique: async () => ({ name: 'Merch One' }) }, storeLine: addLines, dyeingLine: addLines, $executeRaw: async () => 1,
     labDip: { upsert: async ({ create, update }: any) => { const r = style.labDips.find((l: any) => l.color === create.color); if (r) Object.assign(r, update); else style.labDips.push({ ...create }); return r || create; } },
   };
@@ -72,7 +72,17 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   await assert.rejects(c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE), /opens after the IE bulletin/);
   await c.ie('S1', { smv: 6.2, operations: 14, machines: 18 }, IE);
   // both have delivered: the merchandiser of the job has the fabric order sheet and the T&A to make, Planning has nothing yet
-  assert.equal(st().THREAD, 'READY'); assert.equal(st().TNA, 'READY');
+  assert.equal(st().THREAD, 'READY'); assert.equal(st().TNA, 'WAIT'); // the T&A waits for every consumption
+  await c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE);
+  assert.equal(st().TNA, 'READY');
+  // Lace ticked after CAD had finished: CAD gets its work back, and the T&A waits for the lace.
+  await c.fields('S1', { lace: true }, MERCH);
+  assert.ok(tasks.some((t) => t.status === 'PENDING' && t.ownerRoleCode === 'CAD' && t.title.endsWith(', lace')));
+  await assert.rejects(c.tnaGenerate('S1', MERCH), /Lace consumption pending/);
+  const parts = [{ part: 'Body', consKgDz: 3.9 }, { part: 'Neck rib', consKgDz: 0.31 }];
+  await assert.rejects(c.cad('S1', { parts } as any, CAD), /has lace/);
+  await assert.rejects(c.cad('S1', { parts, lace: [{ name: 'Neck lace', metersPerPc: 0 }] } as any, CAD), /metres per piece/);
+  await c.cad('S1', { parts, lace: [{ name: 'Neck lace', metersPerPc: 0.6 }] } as any, CAD);
   assert.ok(has('Fabric order sheet', 'MERCH_BULK') && has('T&A plan', 'MERCH_BULK') && !tasks.some((t) => t.ownerRoleCode === 'PLANNING'));
   assert.ok(tasks.filter((t) => t.ownerRoleCode === 'MERCH_BULK').every((t) => t.ownerUserId === 'merch1'));
   await assert.rejects(c.tnaSend('S1', MERCH), /fabric order sheet first/);
@@ -96,8 +106,20 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   await assert.rejects(c.approveFabric('S1', PLAN), /signed physical fabric order sheet/);
   await assert.rejects(pa.signed('S1', { doc: 'FABRIC_SHEET' } as any, MERCH), /not allowed/);
   await pa.signed('S1', { doc: 'FABRIC_SHEET', note: 'signed by GM' } as any, PLAN);
+  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 400 }] } as any, PLAN), /Approve the fabric order sheet/);
   await c.approveFabric('S1', PLAN);
   assert.equal(st().FABRIC_SHEET, 'DONE'); assert.equal(st().FILE_HANDOVER, 'WAIT'); // still waits for the TNA
+  assert.ok(has('Release fabric to knitting', 'PLANNING')); // knitting may begin on the fabric order sheet alone
+  // release to knitting: refused if far above the approved 842 kg, then released once
+  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 900 }] } as any, PLAN), /more than 5% above/);
+  const rel = await pa.release('S1', { lines: [{ colour: 'Black', part: 'Body', fabric: 'S/J', finishKg: 421 }, { colour: 'Cloud Dancer', part: 'Body', fabric: 'S/J', finishKg: 421 }] } as any, PLAN);
+  assert.ok(!has('Release fabric to knitting', 'PLANNING'));
+  assert.equal(knitJobs.length, 1); assert.equal(knitJobs[0].status, 'PENDING_PLANNING'); assert.equal(knitJobs[0].lines.length, 2);
+  assert.ok(tasks.some((t) => t.title.startsWith('Plan knitting:') && t.ownerRoleCode === 'KNIT_PLANNER'));
+  assert.equal(rel.release.totalFinishKg, 842);
+  // both colours now wait in dyeing and in the finished fabric store
+  assert.deepEqual(fabricLines.map((l) => [l.desk || 'DYEING', l.data.c, l.data.rb, l.data.mr]), [['FINISHED', 'Black', 421, 'Merch One'], ['FINISHED', 'Cloud Dancer', 421, 'Merch One'], ['DYEING', 'Black', 421, 'Merch One'], ['DYEING', 'Cloud Dancer', 421, 'Merch One']]);
+  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 10 }] } as any, PLAN), /Already released/);
 
   await assert.rejects(c.tnaSend('S1', MERCH), /Make the T&A dates first/);
   await assert.rejects(c.tnaGenerate('S1', PLAN), /not allowed/); await assert.rejects(c.tnaGenerate('S1', OTHER_MERCH), /Only the job merchandiser/);
@@ -113,21 +135,11 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   await assert.rejects(c.tnaEdit('S1', { rows: { cut: { s: '2026-11-10', e: '2026-11-01' } } }, PLAN), /end must be on or after start/);
   await assert.rejects(c.tnaApprove('S1', PLAN), /signed physical TNA/);
   await pa.signed('S1', { doc: 'TNA' } as any, PLAN);
-  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 400 }] } as any, PLAN), /Approve both/);
   await c.tnaApprove('S1', PLAN);
-  assert.ok(!has('Approve T&A plan', 'PLANNING') && has('Release fabric to knitting', 'PLANNING'));
+  assert.ok(!has('Approve T&A plan', 'PLANNING'));
+  assert.equal(knitJobs[0].taClose?.toISOString().slice(0, 10), rows.knit.e); // knitting gets its last day with the T&A
   assert.equal(st().TNA, 'DONE'); assert.equal(style.sourceMetadata.planning.taStatus, 'APPROVED');
   assert.equal(st().FILE_HANDOVER, 'WAIT'); // still waits for the PP sample
-  // release to knitting: refused if far above the approved 842 kg, then released once
-  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 900 }] } as any, PLAN), /more than 5% above/);
-  const rel = await pa.release('S1', { lines: [{ colour: 'Black', part: 'Body', fabric: 'S/J', finishKg: 421 }, { colour: 'Cloud Dancer', part: 'Body', fabric: 'S/J', finishKg: 421 }] } as any, PLAN);
-  assert.ok(!has('Release fabric to knitting', 'PLANNING'));
-  assert.equal(knitJobs.length, 1); assert.equal(knitJobs[0].status, 'PENDING_PLANNING'); assert.equal(knitJobs[0].lines.length, 2);
-  assert.ok(tasks.some((t) => t.title.startsWith('Plan knitting:') && t.ownerRoleCode === 'KNIT_PLANNER'));
-  assert.equal(rel.release.totalFinishKg, 842);
-  // both colours now wait in dyeing and in the finished fabric store
-  assert.deepEqual(fabricLines.map((l) => [l.desk || 'DYEING', l.data.c, l.data.rb, l.data.mr]), [['FINISHED', 'Black', 421, 'Merch One'], ['FINISHED', 'Cloud Dancer', 421, 'Merch One'], ['DYEING', 'Black', 421, 'Merch One'], ['DYEING', 'Cloud Dancer', 421, 'Merch One']]);
-  await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 10 }] } as any, PLAN), /Already released/);
 
   await assert.rejects(c.waivePp('S1', { reason: 'Repeat order' }, MERCH), /not allowed/);
   await c.waivePp('S1', { reason: 'Repeat order' }, req('head1', ['MERCH_HEAD']));
@@ -147,8 +159,7 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   const ok = { result: 'OK' }, checks = { 'Test cutting': ok, 'Test print': ok, 'Test sewing': ok, Finishing: ok, 'Measurement check': ok };
   await assert.rejects(t.sizeSet('S1', { checks, finish: true }, TECH), /report/);
   await t.sizeSet('S1', { checks, note: 'Fit OK', finish: true }, TECH);
-  assert.equal(st().PP_MEETING, 'WAIT'); // thread consumption is still open
-  await c.thread('S1', { lines: [{ name: '40/2', metersPerPc: 140 }] }, IE);
+  assert.equal(st().PP_MEETING, 'READY');
   await t.meeting('S1', { date: '2026-11-20', time: '10:00' }, MERCH);
   assert.equal(st().PP_MEETING, 'DONE');
 

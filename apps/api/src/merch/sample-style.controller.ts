@@ -351,13 +351,13 @@ export class JobFileController {
   async approved(@Req() req: any, @Query('jobNo') jobNo?: string) {
     const a = actorOf(req), one = jobNo ? { jobNo: String(jobNo) } : null, mine = one || seesAllJobs(a) ? {} : ownJobs(a);
     const [styles, files, users] = await Promise.all([
-      this.prisma.style.findMany({ where: { order: { ...mine, ...(one || {}) } }, orderBy: { order: { createdAt: 'desc' } }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true } } } }),
+      this.prisma.style.findMany({ where: { order: { ...mine, ...(one || {}) } }, orderBy: { order: { createdAt: 'desc' } }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
       this.prisma.jobFile.findMany({ where: { kind: { in: APPROVED_KIND }, OR: [{ styleId: { not: null } }, { sampleStyle: { styleId: { not: null } } }] }, select: { id: true, kind: true, name: true, size: true, uploadedByName: true, createdAt: true, styleId: true, sampleStyle: { select: { styleId: true } } }, orderBy: { createdAt: 'desc' } }),
       this.prisma.user.findMany({ select: { id: true, name: true } }),
     ]);
     const by = new Map<string, any[]>(), name = new Map(users.map((u) => [u.id, u.name]));
     for (const f of files) { const id = f.styleId || f.sampleStyle?.styleId; if (!id) continue; by.set(id, [...(by.get(id) || []), { id: f.id, kind: f.kind, name: f.name, size: f.size, uploadedByName: f.uploadedByName, createdAt: f.createdAt }]); }
-    return { kinds: APPROVED_KIND, canAdd: a.roles.some((r) => [...FILERS, 'ADMIN'].includes(r)), rows: styles.map((x) => ({ styleId: x.id, jobNo: x.order.jobNo, buyer: x.order.buyer?.name || '', styleNo: x.styleNo, qty: x.quantity, merchandiser: (x.order.merchandiserId && name.get(x.order.merchandiserId)) || null, shipDate: x.purchaseOrders.map((p) => p.ccd?.toISOString().slice(0, 10)).filter(Boolean).sort().at(-1) || null, files: by.get(x.id) || [] })) };
+    return { kinds: APPROVED_KIND, canAdd: a.roles.some((r) => [...FILERS, 'ADMIN'].includes(r)), rows: styles.map((x) => ({ styleId: x.id, jobNo: x.order.jobNo, buyer: x.order.buyer?.name || '', styleNo: x.styleNo, qty: x.quantity, merchandiser: (x.order.merchandiserId && name.get(x.order.merchandiserId)) || null, shipDate: x.purchaseOrders.map((p) => (p.ccd || p.shipmentDate)?.toISOString().slice(0, 10)).filter(Boolean).sort()[0] || null, files: by.get(x.id) || [] })) };
   }
 
   @Get(':id')

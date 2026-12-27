@@ -54,7 +54,7 @@ export function BulkJobs({ switcher }: { switcher?: boolean }) {
         selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Assign jobs</Button></>} />
       {open && !flow && !ta && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(open)} onTa={() => setTa(open)} />}
       {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
-      {flow && <JobWorkflowPanel key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={(t) => { toast(t); load(); }} />}
+      {flow && <JobWorkflowPanel merch key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={(t) => { toast(t); load(); }} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 .wf-steps{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 12px}
 .wf-sec{border-top:1px solid var(--nos-line);padding:12px 0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .wf-sec h3{margin:0;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--nos-ink)}
+.wf-need{list-style:none;margin:0;padding:0;width:100%} .wf-need li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:var(--fs-sm)} .wf-need li+li{border-top:1px solid var(--nos-line)}
 .wf-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;width:100%;align-items:center;font-size:var(--fs-sm)}
 .wf-row.wf-two{grid-auto-flow:row;grid-template-columns:1fr 1fr}
 .wf-row.wf-three{grid-auto-flow:row;grid-template-columns:1fr 1fr 1fr}

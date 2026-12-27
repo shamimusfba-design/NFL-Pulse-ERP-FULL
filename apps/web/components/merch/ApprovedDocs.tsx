@@ -4,17 +4,23 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { LoadError, SidePanel, useLists } from '../fabric/kit';
-import { Files } from '../sample/Files';
+import { FILE_TYPES, Files, sendFile } from '../sample/Files';
 import { APPROVED_KIND, JobFile } from '../sample/sample';
 import Shell from '../Shell';
-import { Badge, DataGrid, GridColumn, SkeletonTable } from '../ui';
+import { Badge, Button, DataGrid, GridColumn, SkeletonTable } from '../ui';
+import './merch.css';
 
 export type DocFile = JobFile & { uploadedByName?: string | null; createdAt?: string };
 export type DocRow = { styleId: string; jobNo: string; buyer: string; styleNo: string; qty: number; merchandiser: string | null; shipDate: string | null; files: DocFile[] };
 const latest = (r: DocRow, kind: string) => r.files.find((f) => f.kind === kind);
 
-/** The approved papers of every job in one place: the latest MMC, artwork, PP comments and others. Every section opens them from Job 360. */
-export default function ApprovedDocs() { return <Shell title="Approved Docs"><Docs /></Shell>; }
+/** Every job needs these; "Other document" is extra. */
+const NEEDED = APPROVED_KIND.slice(0, 3);
+const statusOf = (r: DocRow) => NEEDED.map(([kind, name]) => (latest(r, kind) ? name : `${name} pending`)).join(' · ');
+const Status = ({ row }: { row: DocRow }) => <span className="ad-status">{NEEDED.map(([kind, name]) => <Badge key={kind} tone={latest(row, kind) ? 'done' : 'balance'}>{latest(row, kind) ? `✓ ${name}` : `${name} pending`}</Badge>)}</span>;
+
+/** The papers of every job in one place: MMC, artwork, PP comments and others. Every section opens them from Job 360. */
+export default function ApprovedDocs() { return <Shell title="Submit Docs"><Docs /></Shell>; }
 
 function Docs() {
   const { data, ready, error, load } = useLists({ d: '/merch/files/approved' }), [open, setOpen] = useState<string | null>(null);
@@ -22,17 +28,33 @@ function Docs() {
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const columns: GridColumn<DocRow>[] = [
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 120, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
-    { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, value: (r) => r.qty, render: (r) => fmtNum(r.qty) }, { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9' },
-    ...APPROVED_KIND.map(([kind, name]): GridColumn<DocRow> => ({ key: kind, header: name, width: 130, value: (r) => { const f = latest(r, kind); return f ? fmtDate(f.createdAt) : 'Not uploaded'; }, order: (r) => latest(r, kind)?.createdAt || '', render: (r) => { const f = latest(r, kind), n = r.files.filter((x) => x.kind === kind).length; return f ? <span title={f.name}>{fmtDate(f.createdAt)}{n > 1 ? ` · ${n}` : ''}</span> : <Badge tone="quiet">Not uploaded</Badge>; } })),
+    { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, hiddenByDefault: true, value: (r) => r.qty, render: (r) => fmtNum(r.qty) }, { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9' },
+    { key: 'status', header: 'Submission status', width: 400, value: statusOf, render: (r) => <Status row={r} /> }, { key: 'last', header: 'Last submitted', width: 110, value: (r) => fmtDate(r.files[0]?.createdAt), order: (r) => r.files[0]?.createdAt || '' },
     { key: 'files', header: 'Files', width: 80, numeric: true, value: (r) => r.files.length || null },
   ];
-  const quick: Quick<DocRow>[] = [...APPROVED_KIND.slice(0, 3).map(([kind, name]): Quick<DocRow> => ({ key: kind, label: `${name} not uploaded`, tone: 'amber', test: (r) => !latest(r, kind) })), { key: 'has', label: 'With documents', tone: 'green', test: (r) => r.files.length > 0 }];
+  const quick: Quick<DocRow>[] = [...NEEDED.map(([kind, name]): Quick<DocRow> => ({ key: kind, label: `${name} pending`, tone: 'red', test: (r) => !latest(r, kind) })), { key: 'all', label: 'All submitted', tone: 'green', test: (r) => NEEDED.every(([kind]) => latest(r, kind)) }];
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <DataGrid storageKey="approved-docs" exportName="approved-documents" rows={d.rows} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} quick={quick} emptyText="No job here" onRowClick={(r) => setOpen(r.styleId)} />
-      {row && <SidePanel title={`${displayJobNo(row.jobNo, row.buyer)} · ${row.styleNo}`} onClose={() => setOpen(null)}><DocList files={row.files} styleId={row.styleId} readOnly={!d.canAdd} onChange={load} /></SidePanel>}
+      {row && <SubmitPanel key={row.styleId} row={row} canAdd={d.canAdd} onClose={() => setOpen(null)} onChange={load} />}
     </div>
+  );
+}
+
+/** All papers of a job on one panel: each is chosen by itself, then one Submit sends them together. */
+function SubmitPanel({ row, canAdd, onClose, onChange }: { row: DocRow; canAdd: boolean; onClose: () => void; onChange: () => Promise<unknown> }) {
+  const [files, setFiles] = useState<Record<string, File | undefined>>({}), chosen = APPROVED_KIND.filter(([kind]) => files[kind]);
+  // A paper that arrived leaves the form at once: after a mistake only the others are sent again.
+  const submit = async () => { try { for (const [kind] of chosen) { await sendFile(kind, { styleId: row.styleId }, files[kind]!); setFiles((f) => ({ ...f, [kind]: undefined })); } } finally { await onChange(); } };
+  return (
+    <SidePanel title={`${displayJobNo(row.jobNo, row.buyer)} · ${row.styleNo}`} onClose={onClose} {...(canAdd ? { onSave: submit, saveLabel: chosen.length > 1 ? `Submit ${chosen.length} documents` : 'Submit', disabled: !chosen.length } : {})}>
+      <div className="fl-wide ad-list">{APPROVED_KIND.map(([kind, name], i) => { const has = latest(row, kind), file = files[kind]; return (
+        <div key={kind}><b>{name}</b><Badge tone={has ? 'done' : i < NEEDED.length ? 'balance' : 'quiet'}>{has ? `Submitted ${fmtDate(has.createdAt)}` : 'Pending'}</Badge>
+          {canAdd && <span>{file ? <><em title={file.name}>{file.name}</em><Button type="button" size="sm" variant="quiet" aria-label={`Remove ${name}`} onClick={() => setFiles({ ...files, [kind]: undefined })}>✕</Button></> : <label className="nos-btn nos-btn-secondary nos-btn-sm">Choose file<input type="file" className="ad-file" aria-label={`${name} file`} accept={FILE_TYPES} onChange={(e) => { const f = e.target.files?.[0]; if (f) setFiles({ ...files, [kind]: f }); }} /></label>}</span>}
+        </div>); })}</div>
+      {row.files.length > 0 && <DocList files={row.files} styleId={row.styleId} readOnly onChange={onChange} />}
+    </SidePanel>
   );
 }
 

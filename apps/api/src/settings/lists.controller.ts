@@ -3,12 +3,13 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsString, MaxLength } 
 import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
-import { listKeyOf, LIST_ADMINS, LISTS, listRows, ListRow, listValues, mayChange } from './lists';
+import { listKeyOf, LIST_ADMINS, LISTS, listRows, ListRow, listValues, mayChange, sizeSet } from './lists';
 
 const LONGEST = 120, MOST = 1000;
 export class AddDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MOST) @IsString({ each: true }) @MaxLength(LONGEST, { each: true }) values!: string[]; }
 export class ChangeDto { /** the value as it is in the list now */ @IsString() @MaxLength(200) was!: string; @IsString() @MaxLength(LONGEST) value!: string; @IsBoolean() active!: boolean; }
 const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
+const sizesOk = (key: string, value: string) => { if (key === 'SIZE_SET' && !sizeSet(value)) throw new BadRequestException('Write a name, a colon and the sizes: OVS, age: 5-6, 6-7, 7-8'); };
 const nameOf = (key: string) => (Object.hasOwn(LISTS, key) ? `${LISTS[key].group}: ${LISTS[key].name}` : key);
 
 /** What every page needs: the values of all lists that fill a drop-down. */
@@ -42,6 +43,7 @@ export class ListsController {
   async add(@Param('key') key: string, @Body() dto: AddDto, @Req() req: any) {
     const a = this.allowed(key, req), values = [...new Map(dto.values.map(clean).filter(Boolean).map((v) => [listKeyOf(v), v])).values()];
     if (!values.length) throw new BadRequestException('Enter the name');
+    values.forEach((v) => sizesOk(key, v));
     return this.locked(key, async (tx) => {
       const now = new Map(listRows(key, await this.saved(key, tx)).map((r) => [listKeyOf(r.value), r])), fresh = values.filter((v) => !now.get(listKeyOf(v))?.active);
       if (!fresh.length) throw new ConflictException(`${now.get(listKeyOf(values[0]))!.value} is already in the list`);
@@ -53,7 +55,7 @@ export class ListsController {
 
   @Put(':key')
   async change(@Param('key') key: string, @Body() dto: ChangeDto, @Req() req: any) {
-    const a = this.allowed(key, req), value = clean(dto.value); if (!value) throw new BadRequestException('Enter the name');
+    const a = this.allowed(key, req), value = clean(dto.value); if (!value) throw new BadRequestException('Enter the name'); sizesOk(key, value);
     return this.locked(key, async (tx) => {
       const rows = listRows(key, await this.saved(key, tx)), from = listKeyOf(dto.was), to = listKeyOf(value), was = rows.find((r) => listKeyOf(r.value) === from), twin = to !== from && rows.find((r) => listKeyOf(r.value) === to);
       if (!was) throw new NotFoundException('This value is no longer in the list');

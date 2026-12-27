@@ -7,7 +7,9 @@ import { PrismaService } from './prisma.service';
 import { actorOf, audit, requireJobOwner, requireRole } from './merch/merch.common';
 import { MERCH_EDIT_ROLES, nextLotNo } from './merch/merch.rules';
 import { baseOf, cleanPos, firstCcd, PICTURE, poChanges, PoInput } from './order.rules';
-import { knownJobs, reviseQty, saveOrder, saveOrders } from './order-save';
+import { knownJobs, reviseQty, saveOrders } from './order-save';
+import { withMerchandiser } from './merch/job-holders';
+import { loadQuota } from './quota/quota.data';
 import { highestJob } from './job-number';
 import { sendToStore } from './trims/trims.link';
 
@@ -359,23 +361,28 @@ export class OrdersController {
   }
 
   @Post()
-  async create(@Body() dto: CreateOrderDto, @Req() req: any) { return { order: await saveOrder(this.prisma, actorOf(req), this.ownJob(dto, req)) }; }
+  async create(@Body() dto: CreateOrderDto, @Req() req: any) { return { order: (await this.save([dto], req))[0] }; }
 
   /** The jobs of one import: all are saved, or none. */
   @Post('jobs')
-  async createJobs(@Body() dto: JobsDto, @Req() req: any) { return { orders: await saveOrders(this.prisma, actorOf(req), dto.jobs.map((j) => this.ownJob(j, req))) }; }
+  async createJobs(@Body() dto: JobsDto, @Req() req: any) { return { orders: await this.save(dto.jobs, req) }; }
 
   /** The jobs that the styles of a file had before. Nothing is saved. */
   @Post('known-styles')
-  async knownStyles(@Body() dto: KnownDto) { return { styles: await knownJobs(this.prisma, dto.buyerId, dto.styles) }; }
+  async knownStyles(@Body() dto: KnownDto) {
+    const styles = await knownJobs(this.prisma, dto.buyerId, dto.styles); if (!styles.some(Boolean)) return { styles };
+    // A style that comes again stays with the sub-brand of its last job.
+    const q = await loadQuota(this.prisma), line = new Map(q.bulk.map((j) => [j.jobNo, j.line?.id]));
+    return { styles: styles.map((k) => k && { ...k, lineId: line.get(k.last.jobNo) || null }) };
+  }
 
-  private ownJob(dto: CreateOrderDto, req: any) {
+  private async save(jobs: CreateOrderDto[], req: any) {
     const roles: string[] = req.user.roles || [];
     if (!roles.some((role) => ['ADMIN', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'].includes(role))) {
       throw new ForbiddenException('Bulk Order Entry is not allowed for this user');
     }
-    // A merchandiser enters own jobs; the head and the admin choose whose job it is.
+    // The sub-brand says whose job it is. Only the head and the admin may choose somebody else.
     const own = roles.some((r) => MERCH_ROLES.includes(r)) && !roles.includes('MERCH_HEAD');
-    return { ...dto, merchandiserId: own ? req.user.id : dto.merchandiserId };
+    return saveOrders(this.prisma, actorOf(req), await withMerchandiser(this.prisma, own ? jobs.map((j) => ({ ...j, merchandiserId: undefined })) : jobs, own ? req.user.id : undefined));
   }
 }

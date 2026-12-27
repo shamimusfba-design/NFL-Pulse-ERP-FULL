@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistNeed, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, sampleSheetNo, sizeSetChecks, canAct } from './merch.rules';
+import { stageBy, stepsBy, cleanBreakdown, calcCost, handoverMissing, recompute, defaultSteps, stage, finishFabricKg, greyFabricKg, checklistNeed, checklistRequiredQty, checklistInHouse, labDipSummary, nextLotNo, ordinal, sampleSheetNo, sizeSetChecks, canAct, tnaPending } from './merch.rules';
 
 test('cost sheet matches the company sheet 13251813 NMFLANA LS DRESS (FOB 3.43)', () => {
   const r = calcCost({ rate: 115, fabs: [
@@ -22,15 +22,21 @@ test('workflow opens steps in the factory order', () => {
   assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'CAD / IE work');
   w.CAD = 'DONE'; assert.deepEqual(recompute(w), ['FABRIC_SHEET']);
   w.FABRIC_SHEET = 'SENT'; assert.deepEqual(recompute(w), []); // no T&A without the bulletin
-  w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD', 'TNA']); assert.equal(w.TNA, 'READY'); // merchandising makes it
+  w.IE = 'DONE'; assert.deepEqual(recompute(w), ['THREAD']); // the T&A needs every consumption
+  w.THREAD = 'DONE'; assert.deepEqual(recompute(w), ['TNA']); assert.equal(w.TNA, 'READY'); // merchandising makes it
   w.TNA = 'SENT'; assert.equal(stage(w), 'With Planning');
   w.FABRIC_SHEET = 'DONE'; w.TNA = 'DONE'; assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'PP sample');
   w.PP_SAMPLE = 'DONE'; assert.deepEqual(recompute(w), ['FILE_HANDOVER']);
   w.FILE_HANDOVER = 'DONE'; assert.deepEqual(recompute(w), ['PRE_PRODUCTION']);
   w.PRE_PRODUCTION = 'DONE'; assert.deepEqual(recompute(w), ['SIZE_SET']);
-  w.SIZE_SET = 'DONE'; assert.deepEqual(recompute(w), []); assert.equal(stage(w), 'Thread consumption');
-  w.THREAD = 'DONE'; assert.deepEqual(recompute(w), ['PP_MEETING']);
+  w.SIZE_SET = 'DONE'; assert.deepEqual(recompute(w), ['PP_MEETING']);
   w.PP_MEETING = 'DONE'; assert.equal(stage(w), 'In production');
+});
+test('the T&A names what it still waits for; lace only where the job has it', () => {
+  const w = { ...defaultSteps(), CAD: 'DONE' as const, IE: 'DONE' as const, THREAD: 'READY' as const, TNA: 'READY' as const };
+  assert.deepEqual(tnaPending(w, {}, {}), ['Thread consumption']); w.THREAD = 'DONE' as any;
+  assert.deepEqual(tnaPending(w, {}, {}), []); assert.deepEqual(tnaPending(w, { lace: true }, {}), ['Lace consumption']);
+  assert.deepEqual(tnaPending(w, { lace: true }, { lace: [{ name: 'Neck lace' }] }), []);
 });
 test('file handover papers and size set checks', () => {
   assert.match(handoverMissing({}, [], false)!, /measurement/); assert.equal(handoverMissing({ printEmbType: 'None' }, ['MEASUREMENT'], false), null);

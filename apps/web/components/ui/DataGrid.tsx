@@ -219,7 +219,7 @@ export function DataGrid<T>({
   const rows = useMemo(() => quickRows(every, quick, pick, quickBase), [every, quick, pick, quickBase]);
   const rowsExcept = useCallback((skipKey: string | null) => cut(rows, skipKey), [cut, rows]);
   const filtered = useMemo(() => cut(rows, null), [cut, rows]);
-  const quickCounts = useMemo(() => { const left = quick ? cut(every, null) : []; return new Map((quick || []).map(q => [q.key, quickCount(left, q)])); }, [cut, every, quick]);
+  const quickCounts = useMemo(() => { const left = quick ? cut(every, null) : []; /* a list folded by job counts jobs, not the rows inside them */ return new Map((quick || []).map(q => { const c = quickCount(left, q); return [q.key, fold?.name === 'jobs' ? { ...c, rows: c.jobs } : c]; })); }, [cut, every, quick, fold?.name]);
 
   const sorted = useMemo(() => {
     if (!sort) return filtered;

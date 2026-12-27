@@ -1,35 +1,36 @@
 /**
- * Order tracking: every task of a job from the sample to the shipment, who owns it and how it stands (pure functions).
+ * Order tracking: the tasks of an order from its papers to the shipment, who owns each and how it stands (pure functions).
  * One row per job, one cell per task. Nothing is entered here: each task reads the record of the section that does the work.
- * Asked by the factory on 2026-12-27. Covered by tracking.rules.spec.ts.
+ * Asked by the factory on 2026-12-27, and cut down the same evening to what a merchandiser really follows: no steps before the order
+ * (the Sample page has them), no PO entry, cost sheet, yarn in-house, packing list or shipping sample, and one lab dip. Covered by tracking.rules.spec.ts.
  */
 import type { TaRow } from '../management/job-history.rules';
 import type { StepMap, Step } from './merch.rules';
-import type { SampleState } from './sample.rules';
 
-export const TRACK_STAGES = ['Sample', 'Order', 'Approval', 'Material', 'Pre-production', 'Production'] as const;
+export const TRACK_STAGES = ['Order', 'Approval', 'Production'] as const;
 /** done: finished. late: its T&A day is over. run: open for work now. plan: not reached yet. na: this job does not need it. */
 export type TrackState = 'done' | 'late' | 'run' | 'plan' | 'na';
-export type TrackTask = { key: string; stage: number; name: string; /** the section that does the work */ owner: string; needs: string[] };
-const t = (key: string, stage: number, name: string, owner: string, needs = ''): TrackTask => ({ key, stage, name, owner, needs: needs ? needs.split(' ') : [] });
+export type TrackTask = { key: string; stage: number; name: string; /** the section that does the work */ owner: string; needs: string[]; /** counted by the rules, shown on the page of its paper, not a column of Order Tracking */ hidden?: boolean };
+const t = (key: string, stage: number, name: string, owner: string, needs = '', hidden = false): TrackTask => ({ key, stage, name, owner, needs: needs ? needs.split(' ') : [], ...(hidden ? { hidden } : {}) });
 
 /**
  * The tasks in the order of the work. `needs` is what must be finished before a task opens.
+ * The yarn requisition stands before CAD: it is mostly given at the sample stage (owner, 27 December 2026).
  * ASSUMPTIONS (not confirmed by the factory): the owner of each task; lab dip approval before dyeing; strike-off approval before bulk print and embroidery;
- * shipping sample and packing list before the shipment; trims in-house before sewing.
+ * trims in-house before sewing.
  */
 export const TRACK_TASKS: TrackTask[] = [
-  t('tech', 0, 'Tech pack', 'Merchandising'), t('proto', 0, 'Proto sample', 'Sample', 'tech'), t('protoOk', 0, 'Proto approval', 'Buyer', 'proto'), t('sms', 0, 'Salesman sample', 'Sample', 'protoOk'), t('cost', 0, 'Cost sheet', 'Merchandising', 'tech'), t('decision', 0, 'Buyer decision', 'Buyer', 'sms cost'),
-  t('po', 1, 'PO entry', 'Merchandising', 'decision'), t('cad', 1, 'CAD consumption', 'CAD', 'po'), t('ie', 1, 'IE bulletin', 'IE', 'po'), t('fabric', 1, 'Fabric order sheet', 'Merchandising', 'cad'), t('yarnReq', 1, 'Yarn requisition', 'Merchandising', 'po'), t('ta', 1, 'T&A', 'Merchandising', 'cad ie'), t('bom', 1, 'Trims list (BOM)', 'Merchandising', 'po'), t('planOk', 1, 'Planning approval', 'Planning', 'fabric ta'),
-  t('lab', 2, 'Lab dip', 'Merchandising', 'po'), t('labOk', 2, 'Lab dip approval', 'Buyer', 'lab'), t('strike', 2, 'Strike-off', 'Print / Emb', 'po'), t('strikeOk', 2, 'Strike-off approval', 'Buyer', 'strike'), t('pps', 2, 'PP sample', 'Sample', 'po'), t('ppsOk', 2, 'PP sample approval', 'Buyer', 'pps'),
-  t('yarn', 3, 'Yarn in-house', 'Yarn Store', 'yarnReq planOk'), t('yarnDyeing', 3, 'Yarn dyeing', 'Yarn Dyeing', 'yarn'), t('knitting', 3, 'Knitting', 'Knitting', 'yarn yarnDyeing'), t('dyeing', 3, 'Dyeing, finishing', 'Dyeing', 'knitting labOk'), t('aop', 3, 'AOP / brush', 'Dyeing', 'dyeing'), t('trimsOrder', 3, 'Trims, accessories order', 'Merchandising', 'bom'), t('trims', 3, 'Trims in-house', 'Trims Store', 'trimsOrder'),
-  t('file', 4, 'File handover', 'Merchandising', 'planOk ppsOk'), t('prePro', 4, 'Pre-production work', 'Planning', 'file'), t('sizeSet', 4, 'Size set', 'Technical', 'prePro'), t('thread', 4, 'Thread consumption', 'IE', 'ie'), t('pp', 4, 'PP meeting', 'Merchandising', 'sizeSet thread'),
-  t('cutting', 5, 'Cutting', 'Cutting', 'pp dyeing aop'), t('printing', 5, 'Printing', 'Print / Emb', 'cutting strikeOk'), t('embroidery', 5, 'Embroidery', 'Print / Emb', 'cutting strikeOk'), t('sewing', 5, 'Sewing', 'Sewing', 'cutting trims'), t('garmentWash', 5, 'Garment wash', 'Finishing', 'sewing'), t('finishing', 5, 'Finishing, packing', 'Finishing', 'sewing garmentWash'),
-  t('shipSample', 5, 'Shipping sample', 'Merchandising', 'sewing'), t('packing', 5, 'Packing list', 'Merchandising', 'po'), t('final', 5, 'Final inspection', 'Quality', 'finishing packing'), t('exFactory', 5, 'Shipment', 'Shipment', 'final shipSample'),
+  t('yarnReq', 0, 'Yarn requisition', 'Merchandising'), t('cad', 0, 'CAD consumption', 'CAD'), t('ie', 0, 'IE bulletin', 'IE'), t('thread', 0, 'Thread consumption', 'IE', 'ie', true), t('lace', 0, 'Lace consumption', 'CAD', '', true),
+  t('fabric', 0, 'Fabric order sheet', 'Merchandising', 'cad'), t('sheetOk', 0, 'Fabric order approval', 'Planning', 'fabric', true), t('ta', 0, 'T&A', 'Merchandising', 'cad ie thread lace'), t('planOk', 0, 'Planning approval', 'Planning', 'sheetOk ta'), t('bom', 0, 'Trims BOM', 'Merchandising'),
+  t('lab', 1, 'Lab dip', 'Merchandising'), t('strike', 1, 'Strike-off sent', 'Merchandising'), t('strikeOk', 1, 'Strike-off approval', 'Buyer', 'strike'), t('pps', 1, 'PP sample sent', 'Sample'), t('ppsOk', 1, 'PP comments', 'Buyer', 'pps'), t('file', 1, 'File handover', 'Merchandising', 'planOk ppsOk'),
+  t('yarnDyeing', 2, 'Yarn dyeing', 'Yarn Dyeing', 'yarnReq sheetOk'), t('knitting', 2, 'Knitting', 'Knitting', 'yarnReq sheetOk yarnDyeing'), t('dyeing', 2, 'Dyeing, finishing', 'Dyeing', 'knitting lab'), t('aop', 2, 'AOP / brush', 'Dyeing', 'dyeing'), t('trims', 2, 'Trims in-house', 'Trims Store', 'bom'),
+  t('sizeSet', 2, 'Size set', 'Technical', 'file'), t('pp', 2, 'PP meeting', 'Merchandising', 'sizeSet thread'),
+  t('cutting', 2, 'Cutting', 'Cutting', 'pp dyeing aop'), t('printing', 2, 'Printing', 'Print / Emb', 'cutting strikeOk'), t('embroidery', 2, 'Embroidery', 'Print / Emb', 'cutting strikeOk'), t('sewing', 2, 'Sewing', 'Sewing', 'cutting trims'), t('garmentWash', 2, 'Garment wash', 'Finishing', 'sewing'), t('finishing', 2, 'Finishing, packing', 'Finishing', 'sewing garmentWash'),
+  t('final', 2, 'Final inspection', 'Quality', 'finishing'), t('exFactory', 2, 'Shipment', 'Shipment', 'final'),
 ];
 const AT = new Map(TRACK_TASKS.map((x, i) => [x.key, i]));
 /** Tasks a merchandiser ticks by hand, because no section keeps a record of them. */
-export const TICKED = ['strike', 'strikeOk', 'shipSample'] as const;
+export const TICKED = ['strike', 'strikeOk'] as const;
 /** The section a login works for, as written on the tasks. */
 const ROLE_OWNER: Record<string, string> = {
   MERCH_SAMPLE: 'Merchandising', MERCH_BULK: 'Merchandising', MERCH_BOTH: 'Merchandising', MERCH_HEAD: 'Merchandising', CAD: 'CAD', IE: 'IE', PLANNING: 'Planning', SAMPLE: 'Sample', TECHNICAL: 'Technical', YARN_STORE: 'Yarn Store', YARN_DYEING: 'Yarn Dyeing', KNITTING: 'Knitting', DYEING: 'Dyeing',
@@ -39,15 +40,13 @@ export const ownerOf = (roles: string[]) => roles.map((r) => ROLE_OWNER[r]).find
 
 /** What a section's record says about one task. `known` is false where no record exists, so later work may speak for it. */
 type Fact = { done?: boolean; begun?: boolean; na?: boolean; known?: boolean; date?: string | null; late?: number; pct?: number | null; /** last day of the T&A */ plan?: string | null; /** the day it was really finished, when a section entered it */ real?: string | null };
-export type SampleFacts = { tech: boolean; rounds: string[]; proto: SampleState | null; sms: SampleState | null; cost: boolean; decision: string | null; protoDue?: string | null; smsDue?: string | null };
 export type TrackFacts = {
-  /** the style as it was sampled, when it was sampled here */ sample: SampleFacts | null;
-  /** a PO is entered */ order: boolean;
   /** the job came from the factory's reports: they say what is finished, and are silent about the rest */ reported?: boolean;
   /** the order workflow of the job; null for a job that came from the reports without it */ steps: StepMap | null;
   /** summary of the lab dips; null when the job has no colours yet */ labDip: string | null;
-  checklist: { status: string; ordered: string } | null;
-  yarnReq: boolean; cost: boolean; packing: string | null; printEmb: string | null;
+  checklist: { status: string } | null;
+  yarnReq: boolean; printEmb: string | null;
+  /** the garment has lace, and its consumption is there; null without lace */ lace: 'DUE' | 'DONE' | null;
   /** day of each task ticked by hand */ ticks: Record<string, string>;
   /** the T&A against what the sections entered */ ta: TaRow[]; /** steps the T&A has switched off */ off: string[];
 };
@@ -55,34 +54,23 @@ export type TrackFacts = {
 export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null, plan?: string | null, real?: string | null];
 
 const TA_KEY: Record<string, string> = { sizeSet: 'testCutting' };
-const STEP_OF: Record<string, Step> = { cad: 'CAD', ie: 'IE', file: 'FILE_HANDOVER', prePro: 'PRE_PRODUCTION', sizeSet: 'SIZE_SET', thread: 'THREAD', pp: 'PP_MEETING' };
+const STEP_OF: Record<string, Step> = { cad: 'CAD', ie: 'IE', file: 'FILE_HANDOVER', sizeSet: 'SIZE_SET', thread: 'THREAD', pp: 'PP_MEETING' };
 /** Sections whose work is a paper or an approval, not pieces or kg. */
 const PAPER = new Set(['Merchandising', 'Buyer', 'CAD', 'IE', 'Planning', 'Sample', 'Technical']);
-const made = (s: SampleState | null) => !!s && ['WITH_BUYER', 'REVISE', 'APPROVED'].includes(s);
 
 function facts(f: TrackFacts): Record<string, Fact> {
-  const said = (done: boolean): Fact => ({ done, known: done || !f.reported }), out: Record<string, Fact> = {}, w = f.steps, s = f.sample, pe = String(f.printEmb || '').toLowerCase(), deco = /print|emb/.test(pe);
-  if (s) {
-    out.tech = { done: s.tech, known: true };
-    out.proto = s.rounds.includes('Proto') ? { done: made(s.proto) && s.proto !== 'REVISE', begun: s.proto === 'MAKING', known: true, date: s.protoDue } : { na: true };
-    out.protoOk = s.rounds.includes('Proto') ? { done: s.proto === 'APPROVED', known: true } : { na: true };
-    out.sms = s.rounds.includes('SMS') ? { done: made(s.sms) && s.sms !== 'REVISE', begun: s.sms === 'MAKING', known: true, date: s.smsDue } : { na: true };
-    out.cost = { done: s.cost || f.cost, known: !f.order }; out.decision = { done: s.decision === 'ORDER' || f.order, known: true };
-  }
-  // The order is the buyer's answer: with a PO the sample stage is over, whatever was left open there.
-  if (f.order) for (const x of TRACK_TASKS) if (x.stage === 0 && !out[x.key]?.na) out[x.key] = { ...out[x.key], done: true, known: true };
-  out.po = { done: f.order, known: true };
+  const said = (done: boolean): Fact => ({ done, known: done || !f.reported }), out: Record<string, Fact> = {}, w = f.steps, pe = String(f.printEmb || '').toLowerCase(), deco = /print|emb/.test(pe);
   for (const [key, step] of Object.entries(STEP_OF)) if (w) out[key] = said(w[step] === 'DONE');
   if (w) {
     // Sent to Planning: merchandising has done its part, the paper waits for the approval.
     out.fabric = said(['SENT', 'DONE'].includes(w.FABRIC_SHEET)); out.ta = said(['SENT', 'DONE'].includes(w.TNA) || (!!f.reported && f.ta.length > 0));
-    out.planOk = said(w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE'); out.ppsOk = said(w.PP_SAMPLE === 'DONE');
+    out.sheetOk = said(w.FABRIC_SHEET === 'DONE'); out.planOk = said(w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE');
+    out.pps = said(['SENT', 'DONE'].includes(w.PP_SAMPLE)); out.ppsOk = said(w.PP_SAMPLE === 'DONE');
   } else if (f.ta.length) out.ta = { done: true };
-  out.yarnReq = { done: f.yarnReq }; out.pps = { done: out.ppsOk?.done };
-  out.bom = f.checklist ? { done: f.checklist.status === 'READY', known: true } : {}; out.trimsOrder = f.checklist ? { done: f.checklist.ordered === 'ORDERED', begun: f.checklist.ordered === 'ORDERING', known: true } : {};
-  out.lab = f.labDip === null ? {} : { done: f.labDip !== 'NOT_STARTED', known: true }; out.labOk = f.labDip === null ? {} : { done: f.labDip === 'ALL_APPROVED', known: true };
+  out.yarnReq = { done: f.yarnReq }; out.lace = f.lace ? { done: f.lace === 'DONE', known: true } : { na: true };
+  out.bom = f.checklist ? { done: f.checklist.status === 'READY', known: true } : {};
+  out.lab = f.labDip === null ? {} : { done: f.labDip === 'ALL_APPROVED', begun: f.labDip !== 'NOT_STARTED', known: true };
   for (const k of ['strike', 'strikeOk']) out[k] = deco ? { done: !!f.ticks[k], date: f.ticks[k] } : { na: true };
-  out.shipSample = { done: !!f.ticks.shipSample, date: f.ticks.shipSample }; out.packing = { done: f.packing === 'SENT_TO_BUYER', begun: f.packing === 'PREPARED', known: !!f.packing && f.packing !== 'NOT_STARTED' };
   const ta = new Map(f.ta.map((r) => [r.key, r]));
   for (const x of TRACK_TASKS) {
     const k = TA_KEY[x.key] || x.key, r = ta.get(k);
@@ -92,7 +80,7 @@ function facts(f: TrackFacts): Record<string, Fact> {
     out[x.key] = { ...own, done: own.done || r.done, begun: own.begun || !!r.actualStart || (r.pct ?? 0) > 0, known: own.known || r.done, date: r.done ? r.actualEnd || r.end : r.end, late: r.late, pct: r.pct, plan: r.end, real: r.done ? r.actualEnd : null };
   }
   // A job entered here keeps a record of every paper: there nothing is guessed from later work.
-  if ((w && !f.reported) || !f.order) for (const x of TRACK_TASKS) if (PAPER.has(x.owner) || TICKED.includes(x.key as any)) (out[x.key] ||= {}).known = true;
+  if (w && !f.reported) for (const x of TRACK_TASKS) if (PAPER.has(x.owner) || TICKED.includes(x.key as any)) (out[x.key] ||= {}).known = true;
   return out;
 }
 
@@ -124,11 +112,11 @@ export const WO_AHEAD_DAYS = 14;
  * and no sheet of that kind (draft or issued) names the job. Trims that the checklist shows as ordered need none.
  * ASSUMPTIONS (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house; 14 days ahead.
  */
-export function woDue(cells: Cell[], have: Set<string>, today: string, /** steps the sections have begun (a late cell does not say it) */ begun: Set<string> = new Set()): string[] {
+export function woDue(cells: Cell[], have: Set<string>, today: string, /** steps the sections have begun (a late cell does not say it) */ begun: Set<string> = new Set(), /** the checklist shows the trims as ordered */ trimsOrdered = false): string[] {
   const soon = new Date(Date.parse(today) + WO_AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
   return Object.entries(WO_STEP).filter(([kind, key]) => {
     const [state, date] = cells[AT.get(key)!];
-    return !have.has(kind) && !begun.has(key) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done');
+    return !have.has(kind) && !begun.has(key) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && trimsOrdered);
   }).map(([kind]) => kind);
 }
 /** The task a job is stuck on: the first one that is late and whose own needs are finished; -1 when nothing is late. */

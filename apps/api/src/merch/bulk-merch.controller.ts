@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Logger, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { jobHolders } from './job-holders';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -9,14 +10,14 @@ import { styleReuse } from '../reuse/reuse.controller';
 import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownJobs, ownsJob, requireJobOwner, requireRole, seesAllJobs, seesMoney, stepDataOf, stepMapOf, toJson } from './merch.common';
 import { pictureOf, sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
-import { CadDto, saveCad } from './cad.link';
+import { CadDto, RECHECK, saveCad } from './cad.link';
 import { draftPlan, readLead, finishIe, planFromRows, rowsFromPlan, TNA_FIELDS } from './tna.link';
 import { ManagementController } from '../management/management.controller';
 import { taOfJob } from '../management/job-ta';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, checklistNeed, cleanBreakdown, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS } from './merch.rules';
+import { checklistInHouse, checklistNeed, cleanBreakdown, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS, hasLace, laceDue, tnaPending } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
@@ -36,6 +37,7 @@ class MerchFieldsDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) fob?: number;
   @IsOptional() @IsIn(['NOT_STARTED', 'PREPARED', 'SENT_TO_BUYER']) packingListStatus?: string;
   @IsOptional() @IsString() @MaxLength(500) imageUrl?: string;
+  /** the garment has lace: CAD needs its consumption too */ @IsOptional() @IsBoolean() lace?: boolean;
 }
 class AssignDto { @IsArray() @ArrayNotEmpty() @IsString({ each: true }) styleIds!: string[]; @IsString() merchandiserId!: string; }
 class BreakdownDto { @IsArray() @ArrayMaxSize(1000) rows!: Array<{ color: string; colorCode?: string; size: string; qty: number }>; /** colour and size of one PO instead of the whole job */ @IsOptional() @IsString() poId?: string; }
@@ -103,8 +105,7 @@ export class BulkMerchController {
   /** Who can be given a job, and whether this user may give it. */
   @Get('merchandisers')
   async merchandisers(@Req() req: any) {
-    const users = await this.prisma.user.findMany({ where: { active: true, roles: { some: { role: { code: { in: MERCH_EDIT_ROLES } } } } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    return { users, canAssign: canAct(actorOf(req).roles, ['MERCH_HEAD']), canEdit: canAct(actorOf(req).roles, MERCH_EDIT_ROLES) };
+    return { users: await jobHolders(this.prisma), me: actorOf(req).id, canAssign: canAct(actorOf(req).roles, ['MERCH_HEAD']), canEdit: canAct(actorOf(req).roles, MERCH_EDIT_ROLES) };
   }
 
   /** Gives jobs to a merchandiser. Imported jobs come without one, and only the job's own merchandiser can work on it. */
@@ -185,6 +186,7 @@ export class BulkMerchController {
     const preDepts = ((stepDataOf(s.merchSteps, 'FILE_HANDOVER').departments || []) as string[]).filter((d) => mayTick(a.roles, d));
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
+      /** consumptions the T&A needs, each with its state */ consumptions: [['CAD', 'CAD consumption'], ['IE', 'IE bulletin'], ['THREAD', 'Thread consumption']].map(([key, name]) => ({ key, name, done: steps[key as Step] === 'DONE' })).concat(hasLace(s.sourceMetadata) ? [{ key: 'LACE', name: 'Lace consumption', done: !laceDue(s.sourceMetadata, stepDataOf(s.merchSteps, 'CAD')) }] : []), lace: hasLace(s.sourceMetadata),
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
       style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), jobStyles: await this.prisma.style.count({ where: { orderId: s.orderId } }), stage: stageBy(steps, made, s.quantity),
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
@@ -262,7 +264,11 @@ export class BulkMerchController {
   private tnaDesk(a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
     const at = stepMapOf(s.merchSteps).TNA;
     if (at === 'SENT') requireRole(a, PLANNING_ROLES, 'The T&A is with Planning. Changing it');
-    else if (at === 'READY') { requireRole(a, STEP_ROLES.TNA, 'T&A plan'); requireJobOwner(a, s.order); } else throw new BadRequestException(at === 'DONE' ? 'This T&A is already approved. Change the dates in the T&A screen, with a reason' : 'The T&A opens after the CAD consumption and the IE bulletin');
+    else if (at === 'READY') { requireRole(a, STEP_ROLES.TNA, 'T&A plan'); requireJobOwner(a, s.order); this.tnaReady(s); } else throw new BadRequestException(at === 'DONE' ? 'This T&A is already approved. Change the dates in the T&A screen, with a reason' : 'The T&A opens after the CAD consumption, the IE bulletin and the thread consumption');
+  }
+  private tnaReady(s: Awaited<ReturnType<typeof loadStyle>>) {
+    const pending = tnaPending(stepMapOf(s.merchSteps), s.sourceMetadata, stepDataOf(s.merchSteps, 'CAD'));
+    if (pending.length) throw new BadRequestException(`${pending.join(', ')} pending. The T&A needs every consumption`);
   }
   @Post('jobs/:styleId/tna/send')
   async tnaSend(@Param('styleId') id: string, @Req() req: any) {
@@ -270,6 +276,7 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       if (stepMapOf(s.merchSteps).TNA !== 'READY') throw new BadRequestException('TNA sheet is not due');
+      this.tnaReady(s);
       if (!['SENT', 'DONE'].includes(stepMapOf(s.merchSteps).FABRIC_SHEET)) throw new BadRequestException('Send the fabric order sheet first');
       const rows = stepDataOf(s.merchSteps, 'TNA').rows;
       if (!rows) throw new BadRequestException('Make the T&A dates first');
@@ -322,6 +329,9 @@ export class BulkMerchController {
       if (!stepDataOf(s.merchSteps, 'TNA').signedCopy) throw new BadRequestException('Record the signed physical TNA first (Planning approvals → Signed copy received)');
       const meta = (s.sourceMetadata || {}) as any, before = meta.planning || {}, now = new Date().toISOString();
       const res = await changeStep(tx, a, s, 'TNA', 'DONE');
+      // Knitting may have the fabric already: its last day comes with this T&A.
+      const knit = stepDataOf(s.merchSteps, 'FABRIC_SHEET').release?.knitJobId, end = day(stepDataOf(s.merchSteps, 'TNA').rows?.knit?.e);
+      if (knit && end) { await tx.knitJob.updateMany({ where: { id: knit, taClose: null }, data: { taClose: new Date(end) } }); await tx.knitLine.updateMany({ where: { jobId: knit, taClose: null }, data: { taClose: new Date(end) } }); }
       if (before.taStatus !== 'APPROVED') {
         const planning = { ...before, taStatus: 'APPROVED', taVersion: Number(before.taVersion || 1), baselinePlan: before.baselinePlan || planFromRows(rowsFromPlan(before)), taPlanDate: before.taPlanDate || now, taApprovedAt: now, taApprovedByUserId: a.id, taApprovedByName: a.name };
         await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
@@ -403,9 +413,17 @@ export class BulkMerchController {
       if (dto.fob !== undefined) data.fob = dto.fob;
       if (dto.packingListStatus !== undefined) data.packingListStatus = dto.packingListStatus;
       if (dto.imageUrl !== undefined) data.imageUrl = dto.imageUrl;
+      if (dto.lace !== undefined) data.sourceMetadata = toJson({ ...((s.sourceMetadata || {}) as object), lace: dto.lace });
       const after = await tx.style.update({ where: { id }, data });
-      await audit(tx, a, 'MERCH_FIELDS', 'STYLE', id, { printEmbType: s.printEmbType, fob: s.fob, packingListStatus: s.packingListStatus }, data);
-      return { printEmbType: after.printEmbType, fob: after.fob, packingListStatus: after.packingListStatus, imageUrl: after.imageUrl };
+      // CAD had finished without lace: its work comes back for the lace consumption, and goes again when the tick is taken off.
+      if (dto.lace !== undefined && dto.lace !== hasLace(s.sourceMetadata) && stepMapOf(s.merchSteps).CAD === 'DONE') {
+        const title = `${RECHECK}: ${s.order.jobNo} / ${s.styleNo}, lace`, open = { module: 'CAD', entityId: id, title, status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as ('PENDING' | 'IN_PROGRESS' | 'BLOCKED')[] } };
+        await tx.task.updateMany({ where: open, data: { status: 'CANCELLED' } });
+        if (dto.lace && laceDue({ lace: true }, stepDataOf(s.merchSteps, 'CAD'))) await tx.task.create({ data: { title, module: 'CAD', entityType: 'STYLE', entityId: id, orderId: s.orderId, ownerRoleCode: 'CAD', priority: 'HIGH' } });
+      }
+      const { sourceMetadata: _meta, ...changed } = data;
+      await audit(tx, a, 'MERCH_FIELDS', 'STYLE', id, { lace: hasLace(s.sourceMetadata), printEmbType: s.printEmbType, fob: s.fob, packingListStatus: s.packingListStatus }, { ...changed, ...(dto.lace !== undefined ? { lace: dto.lace } : {}) });
+      return { printEmbType: after.printEmbType, fob: after.fob, packingListStatus: after.packingListStatus, imageUrl: after.imageUrl, lace: hasLace(after.sourceMetadata) };
     });
   }
 
