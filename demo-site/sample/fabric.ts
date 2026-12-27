@@ -12,12 +12,13 @@ export async function yarnAndKnitting({ jobs, api }: Ctx) {
     lots: COUNTS.flatMap((countCode, i) => [0, 1, 2].map((k) => ({ yarnDesc: `${countCode} combed`, countCode, supplier: pick(SPINNERS, i + k), lotNo: `L-${100 + i * 3 + k}`, closingKg: 900 + Math.round(rnd(i, k) * 3200), receivedAt: day(-20 - k * 85), location: `Y-${i + 1}${k + 1}` }))),
   });
   for (const [i, countCode] of COUNTS.entries()) {
-    const job = jobs[i], req = await api('POST', '/yarn/requisitions', { buyer: job.buyer, style: job.styleNo, basis: i % 2 ? 'PROJECTED' : 'CONFIRMED', requiredDate: day(12 + i), lines: [{ countCode, kg: 2000 + i * 500 }] });
-    if (i === 5) continue; // one waits for the store
-    if (req.status === 'PENDING_STORE') await api('POST', `/yarn/requisitions/${req.id}/approve`, {});
+    const job = jobs[i], req = await api('POST', '/yarn/requisitions', { job: job.jobNo, buyer: job.buyer, style: job.styleNo, basis: i % 2 ? 'PROJECTED' : 'CONFIRMED', requiredDate: day(12 + i), lines: [{ countCode, kg: 2000 + i * 500 }] });
+    if (i === 5) continue; // one waits for the supply chain
     const [line] = await api('POST', '/yarn/purchase-orders', { requisitionId: req.id, supplier: pick(SPINNERS, i), poNo: `YP-${501 + i}`, piNo: `PI-${701 + i}`, lcNo: `LC-${801 + i}`, lcDate: day(-15), eta: day(i * 3 - 4), lines: [{ countCode, kg: 2000 + i * 500 }] });
     if (i < 3) await api('POST', '/yarn/receipts', { purchaseLineId: line.id, date: day(-i), yarnDesc: `${countCode} combed`, lotNo: `N-${i + 1}`, kg: 800 + i * 300, qcStatus: i === 2 ? 'PENDING' : 'PASSED', challanNo: `YC-${i + 1}`, bags: 20 });
   }
+  // On order for the minimum stock, without a requisition of an order.
+  for (const [i, countCode] of COUNTS.entries()) if (i % 3) await api('POST', '/yarn/purchase-orders', { supplier: pick(SPINNERS, i + 2), poNo: `YM-${601 + i}`, eta: day(10 + i * 4), lines: [{ countCode, kg: 2500 + i * 900 }] });
   const lots = (await api('GET', '/yarn/lots?withStock=1')).filter((l: any) => l.qcStatus === 'PASSED');
   for (let i = 0; i < 10; i++) await api('POST', '/yarn/issues', { lotId: lots[i].id, jobCode: jobs[i].jobNo, party: i % 3 ? 'NFL' : pick(KNITTERS, i), programNo: `KP-${i + 1}`, date: day(-(i % 6)), kg: 150 + i * 20 });
 
