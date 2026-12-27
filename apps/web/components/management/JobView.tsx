@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate } from '../../lib/format';
+import { DocList, DocRow } from '../merch/ApprovedDocs';
 import { coloursOf, completionRows, TaRow } from '../../lib/tna-view';
 import { kg, LoadError, Status, StatusMap, Tabs, useLists } from '../fabric/kit';
 import Shell from '../Shell';
@@ -30,7 +31,7 @@ const TABS: [Tab, string][] = [['summary', 'Summary'], ['completion', 'Order com
 
 /** One job from order to shipment, each figure from the department that owns it. */
 export default function JobView({ jobNo }: { jobNo: string }) {
-  const at = `/management/jobs/${encodeURIComponent(jobNo)}`, { data, ready, error, load } = useLists({ j: at }), past = useLists({ h: `${at}/history` });
+  const at = `/management/jobs/${encodeURIComponent(jobNo)}`, { data, ready, error, load } = useLists({ j: at }), docs = useLists({ d: `/merch/files/approved?jobNo=${encodeURIComponent(jobNo)}` }), past = useLists({ h: `${at}/history` });
   const [tab, setTab] = useState<Tab>('summary');
   useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab') as Tab; if (TABS.some(([k]) => k === t)) setTab(t); }, []);
   const open = (t: Tab) => { setTab(t); window.history.replaceState(window.history.state, '', `${window.location.pathname}${t === 'summary' ? '' : `?tab=${t}`}`); };
@@ -68,6 +69,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
               {s.steps.length > 0 && <div className="mg-flow" style={{ marginBottom: 10 }}>{s.steps.map((x: Row) => <div className="mg-step" key={x.step}><span>{STEP[x.step] || x.step}</span><div><Status map={STEP_STATUS} value={x.status} />{x.doneAt && <small> {fmtDate(x.doneAt)}</small>}</div></div>)}</div>}
               <OrderPapers style={s} past={past360(s)} />
             </Card>)}
+            {(docs.data.d?.rows || []).filter((r: DocRow) => r.files.length > 0).map((r: DocRow) => <Card key={r.styleId} title={of('Approved documents', r)} action={<Link href="/modules/approved-docs" style={{ fontSize: 13 }}>Approved Docs</Link>}><DocList files={r.files} styleId={r.styleId} readOnly onChange={docs.load} /></Card>)}
             {j.tasks.length > 0 && <Card title="Pending work"><div className="mg-list">{j.tasks.map((t: Row) => <div key={t.id}><span>{t.title}</span><b>{t.createdAt && fmtDate(t.createdAt)}</b></div>)}</div></Card>}
           </>}
 

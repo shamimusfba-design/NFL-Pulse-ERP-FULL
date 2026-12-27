@@ -24,3 +24,4 @@
 /* Landscape has little height: the sheet of one or two jobs stays on one page. */
 .is-wide .print-table{margin-top:2mm} .is-wide .print-table :is(th,td){padding:.55mm 1.4mm} .is-wide .wo-head{margin:1.5mm 0;gap:.6mm 6mm} .is-wide .wo-head>div{grid-template-columns:34mm 1fr;gap:1.5mm} .is-wide .wo-head dd.wo-pay{gap:1mm 1.3mm} .is-wide .wo-two>div{display:block;padding:1.2mm 2mm;line-height:1.35} .is-wide .wo-two b{display:block} .is-wide .wo-two span{margin-right:4mm} .is-wide .wo-two strong{display:block} .is-wide .wo-text{margin-top:1.5mm;font-size:8pt;line-height:1.25} .is-wide .wo-text ol{columns:3;column-gap:6mm} .is-wide .wo-signs{margin-top:5mm} .is-wide .wo-words{margin-top:1.5mm}
 @media screen and (max-width:760px){.wo-paper{padding:12px;overflow-x:auto} .wo-head,.is-wide .wo-head,.wo-two{grid-template-columns:1fr} .wo-pos{grid-template-columns:1fr} .wo-paper .print-table{min-width:640px}}
+.wo-table .is-job .fl-input{min-width:150px;text-align:left}

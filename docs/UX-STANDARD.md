@@ -128,3 +128,8 @@ Data entry works without the mouse on every page (their rule of 26 Dec 2026). On
 ## Words on the screens
 
 Factory and business words only, no everyday talk. **Pending:** waits for its turn or for the section before. **Delayed:** its date has passed. **On hold:** stopped by a decision. Not used: stuck, dead (say dead stock), give (say issue or assign), do now, make again, left out.
+
+## No page full of one kind of chart (owner, 27 December 2026)
+- Each figure gets the form that suits it: a number, a small doughnut for a share, bars for days or months, a strip for steps, a table for names with several figures. The same form is not repeated card after card.
+- Names with several figures (buyers, merchandisers, sub-brands) are one table, not a bar chart for each figure.
+- On a page people work in, the first rows of the table are visible without scrolling on a PC of 1366 x 768 (about 650 px of page in the browser).
