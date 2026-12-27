@@ -661,3 +661,11 @@ Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandi
 - Orders already received are checked against stock and pipeline: Yarn Purchasing, tab Orders, shows what each job needs, what is there for it, what is short and its requisition.
 - **Suggested count** (`apps/api/src/yarn-knit/yarn-suggest.ts`): the PO sheets of Bestseller, OVS and UTG give fabric, composition and GSM, not the count. Order of sources: the job's knitting program; the count most jobs of the same fabric had at that GSM in the factory's own knitting programs; else a general table of count by GSM. The merchandiser must confirm the count with knitting before the requisition can be sent.
 - The kg comes from the program, the CAD consumption or, before CAD, an estimate per dozen (marked "est."), with the process loss of the factory's matrix.
+
+### Work and follow-up: one kind of list only once (27 December 2026, evening)
+
+The person's rule for dashboards: not several charts of one kind, a table where it says it better, and the job table on the first screen (1366x768 and phone).
+
+- Stages stand as one line of buttons across the page.
+- Delayed by section, team and merchandiser share one small table beside the job table, with a switch on top. A click on a line filters as before.
+- "Pending with Merchandising" is a row of small cards without a frame; on a phone it scrolls sideways.
