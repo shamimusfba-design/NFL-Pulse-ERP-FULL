@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { endsOf, isTa, NO_DATE, OVER, slotName, slotOf, taChoices, TaJobs } from './ta';
+import { endsOf, isTa, NO_DATE, OVER, slotName, slotOf, taChoices, TaJobs, slotBars } from './ta';
 import { filterQuality, NO_FILTER, isFiltered, choices } from './quality';
 
 const today = '2026-12-26';
@@ -36,4 +36,8 @@ test('choices count jobs, the present slot first and the past ones after it', ()
 test('it works together with the other filters', () => {
   const f = { ...NO_FILTER, ta: { pick: NO_DATE, today, ends: endsOf(d, 'cutting') } };
   assert.equal(isFiltered(f), true); assert.deepEqual(filterQuality(rows, f).map((r) => r.jobNo), ['3', '9']); assert.deepEqual(choices(rows, f, 'buyer'), ['OVS']);
+});
+test('work left by the end of its T&A: over first, the coming slots, then without a date', () => {
+  const r = (jobNo: string, end: string | null, kg: number) => ({ jobNo, taEnd: { end, done: false }, kg }), rows = [r('A', '2026-12-20', 10), r('A', '2026-12-26', 5), r('B', '2026-12-27', 7), r('C', '2027-01-11', 3), r('D', null, 2), r('E', '2026-12-01', 0)];
+  assert.deepEqual(slotBars(rows, (x) => x.kg, '2026-12-27').map((b) => [b.id, b.name, b.kg, b.jobs, b.late]), [['over', 'T&A over', 15, 1, true], ['2026-12-3', "Dec-3rd'26", 7, 1, false], ['2027-01-2', "Jan-2nd'27", 3, 1, false], ['none', 'No T&A date', 2, 1, false]]);
 });

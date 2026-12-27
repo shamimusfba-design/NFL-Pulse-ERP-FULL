@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canDeliver, cutKnit, KnitData, knitReport, machineTiles, sheetRows, used, workDays, yarnState } from './knit';
 import { NO_FILTER } from './quality';
-import { arrivals, cutYarn, KnitRow, Lot, Pipe, slotOf, toIssue, YarnCount, YarnData, YarnMove, yarnReport } from './yarn';
+import { arrivals, cutYarn, KnitRow, Lot, Pipe, slotOf, toIssue, YarnCount, YarnData, YarnMove, yarnReport, countRows } from './yarn';
 
 const line = (p: Partial<KnitRow>): KnitRow => ({ id: 'l', jobId: null, jobNo: 'BS-ONL 1', buyer: 'BS-ONL', styleId: null, styleNo: 'S1', merchandiser: 'Rina', ccd: '2026-12-30', colour: 'Black', part: null, fabric: 'S/J', fabricType: 'S/J', gsm: null, dia: null, finishWidth: null, stitchLength: null, mode: 'IN_HOUSE', stage: 'ACTIVE', source: 'CENTRAL_PLANNING', factory: 'NFL (in-house)', outside: null, machineId: 'M-1', position: 'RUN', hold: false, finishKg: 900, orderKg: 1000, reqKg: 1000, knittedKg: 0, balanceKg: 1000, deliveredKg: 0, toDeliverKg: 0, rejectedKg: 0, start: '2026-12-24', finish: '2026-12-27', taClose: '2026-12-28', late: false, status: 'NOT_STARTED', delayReason: null, yarnCount: null, brand: null, yarnLot: null, programNo: null, remarks: null, countCode: '30/1', yarnNeedKg: 1000, yarnIssuedKg: 0, ...p });
 const count = (code: string, p: Partial<YarnCount> = {}): YarnCount => ({ code, cnt: code, composition: 'Cotton', shade: '', moq: 0, phys: 0, holdKg: 0, reserved: 0, free: 0, pipe: 0, pipeJob: 0, pipeBase: 0, overduePipe: 0, need: 0, jobShort: 0, baseShort: 0, urgent: 0, status: 'OK', ...p });
@@ -48,4 +48,9 @@ test('day sheet', () => {
   const l = line({ balanceKg: 100, toDeliverKg: 40 }); assert.equal(canDeliver(l, { knitted: '60', rejected: '5' }), 95);
   assert.deepEqual(sheetRows([l], { l: { knitted: '60', rejected: '5', delivered: '95' } }), { rows: [{ lineId: 'l', machineId: 'M-1', knittedKg: 60, rejectedKg: 5, deliveredKg: 95 }], wrong: [] });
   assert.match(sheetRows([l], { l: { knitted: '120' } }).wrong[0], /10% over/); assert.match(sheetRows([l], { l: { delivered: '41' } }).wrong[0], /only 40 kg/); assert.match(sheetRows([l], { l: { knitted: '1', rejected: '2' } }).wrong[0], /rejected/); assert.equal(sheetRows([l], { l: { knitted: '' } }).rows.length, 0);
+});
+test('stock by count: added up from the lots, lots without a count apart, a need without stock stays in the list', () => {
+  const l = (countCode: string | null, balanceKg: number, x: object = {}) => ({ id: `${countCode}${balanceKg}`, countCode, balanceKg, qcStatus: 'PASSED', idleClass: 'ACTIVE', ...x }) as any, c = (code: string, x: object) => ({ code, composition: '', shade: '', moq: 0, reserved: 0, free: 0, pipe: 0, need: 0, status: 'NO_MOQ', ...x }) as any;
+  const lots = [l('30/1', 60), l('30/1', 40, { qcStatus: 'HOLD', idleClass: 'DEAD' }), l(null, 5)], counts = [c('30/1', { need: 20 }), c('40/1', { need: 9 }), c('50/1', {})], of = (all: boolean) => countRows(lots, counts, all).map((r) => [r.code, r.stock, r.hold, r.dead, r.lots, r.need]);
+  assert.deepEqual(of(true), [['30/1', 100, 40, 40, 2, 20], ['No count written', 5, 0, 0, 1, 0], ['40/1', 0, 0, 0, 0, 9]]); assert.equal(of(false).length, 2);
 });

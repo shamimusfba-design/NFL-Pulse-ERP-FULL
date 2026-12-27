@@ -8,7 +8,7 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
-import YarnBoard from '../yarnknit/YarnBoard';
+import YarnStock from '../yarnknit/YarnStock';
 import YarnBuy, { BuyByJob, BuyPanel } from '../yarnknit/YarnBuy';
 import { toggle } from '../../lib/cross-filter';
 import { buyIn, buyRows, buyWhen } from '../../lib/yarn-buy';
@@ -30,7 +30,7 @@ const IN_HOUSE = ['NFL Knitting'];
 type View = 'purchase' | 'store';
 type Row = Record<string, any>;
 type Open = { kind: 'req' | 'po' | 'receive' | 'issue' | 'import'; line?: KnitRow; count?: YarnCount } | { kind: 'reqView' | 'lot' | 'pipe' | 'move' | 'buy'; id: string };
-type Tab = 'board' | 'lots' | 'issue' | 'entries' | 'buy' | 'jobs' | 'reqs' | 'pipe' | 'report';
+type Tab = 'lots' | 'issue' | 'entries' | 'buy' | 'jobs' | 'reqs' | 'pipe' | 'report';
 const moveState = (m: YarnMove) => (m.kind === 'COUNT' ? 'COUNT' : m.reversalOfId ? 'CORRECTION' : m.reversed ? 'REVERSED' : 'SAVED');
 
 export default function YarnWorkspace({ view }: { view: View }) {
@@ -39,8 +39,9 @@ export default function YarnWorkspace({ view }: { view: View }) {
 
 function Workspace({ view }: { view: View }) {
   const { show } = useToast(), store = view === 'store', desk = useDeskPeriod<YarnData>('/yarn/desk', (d) => Array.isArray(d?.counts) && Array.isArray(d?.moves)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>(store ? 'board' : 'buy'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const [tab, setTab] = useState<Tab>(store ? 'lots' : 'buy'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const cut = useMemo(() => (data ? cutYarn(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? yarnChoices(data) : []), [data]);
+  const wide = useMemo(() => (data && store && filter.floor ? cutYarn(data, { ...filter, floor: '' }) : cut), [data, store, filter, cut]);
   const [need, setNeed] = useState(''), today = data?.today || todayDhaka(), all = useMemo(() => (data && cut && !store ? buyRows(data, cut, filter) : []), [data, cut, filter, store]), buy = useMemo(() => buyIn(all, need, today), [all, need, today]), when = useMemo(() => buyWhen(all, today), [all, today]);
   const counts = useMemo(() => { if (!data || store || !filter.floor) return buy; const f = { ...filter, floor: '' }; return buyIn(buyRows(data, cutYarn(data, f), f), need, today); }, [data, store, filter, need, today, buy]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), can = data?.can;
@@ -48,7 +49,7 @@ function Workspace({ view }: { view: View }) {
   const waiting = cut?.reqs.filter((r) => r.state === 'PENDING_STORE' || r.state === 'WITH_PURCHASE').length, issue = useMemo(() => (cut && data ? toIssue(cut.lines, data.lots) : []), [cut, data]);
   const lots = data?.lots.filter((l) => l.balanceKg > 0) || [], row = open && 'id' in open ? open : null, lot = row?.kind === 'lot' ? data?.lots.find((l) => l.id === row.id) : undefined, req = row?.kind === 'reqView' ? data?.reqs.find((r) => r.id === row.id) : undefined, pipe = row?.kind === 'pipe' ? data?.pipe.find((p) => p.id === row.id) : undefined, bought = row?.kind === 'buy' ? buy.find((r) => r.id === row.id) : undefined, move = row?.kind === 'move' ? data?.moves.find((m) => m.id === row.id) : undefined;
   const openIssue = (line: KnitRow) => { if (can?.store) setOpen({ kind: 'issue', line }); };
-  const needList = !store && (tab === 'buy' || tab === 'jobs') && <PickList aria-label="Needed by" value={need} onText={setNeed} empty="Needed: all dates" options={[...when.map((w) => [w.id, w.name] as [string, string]), ...(need && !when.some((w) => w.id === need) ? [[need, need === '0' ? 'Date passed' : need === '9' ? 'No date' : monthText(need)] as [string, string]] : [])]} />;
+  const dated = tab === 'entries' || tab === 'report', needList = !store && (tab === 'buy' || tab === 'jobs') && <PickList aria-label="Needed by" value={need} onText={setNeed} empty="Needed: all dates" options={[...when.map((w) => [w.id, w.name] as [string, string]), ...(need && !when.some((w) => w.id === need) ? [[need, need === '0' ? 'Date passed' : need === '9' ? 'No date' : monthText(need)] as [string, string]] : [])]} />;
   return (
     <div className="fl-page">
       <Tools>
@@ -56,13 +57,12 @@ function Workspace({ view }: { view: View }) {
           ? <>{can?.store && <><Button variant="primary" onClick={() => setOpen({ kind: 'receive' })}>+ Receive</Button><Button onClick={() => setOpen({ kind: 'issue' })}>+ Issue</Button></>}{can?.import && <Button onClick={() => setOpen({ kind: 'import' })}>Import</Button>}</>
           : <>{can?.request && <Button variant="primary" onClick={() => setOpen({ kind: 'req' })}>+ Requisition</Button>}{can?.purchase && <Button onClick={() => setOpen({ kind: 'po' })}>+ Purchase order</Button>}</>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={store ? [['board', 'Board'], ['lots', 'Stock'], ['issue', 'To issue', issue.length], ['entries', 'Entries'], ['report', 'Report']] : [['buy', 'To buy'], ['jobs', 'By job'], ['reqs', 'Requisitions', waiting], ['pipe', 'Purchase orders', cut?.pipe.filter(isOpen).length]]} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={store ? [['lots', 'Stock'], ['issue', 'To issue', issue.length], ['entries', 'Entries'], ['report', 'Report']] : [['buy', 'To buy'], ['jobs', 'By job'], ['reqs', 'Requisitions', waiting], ['pipe', 'Purchase orders', cut?.pipe.filter(isOpen).length]]} />
       </Tools>
-      <FilterBar filter={filter} setFilter={(f) => { setFilter(f); if (f === NO_FILTER) setNeed(''); }} hint="Job, count, lot or PO" after={store && desk.dates}>{store && desk.pick}{bar}{needList}</FilterBar>
+      <FilterBar filter={filter} setFilter={(f) => { setFilter(f); if (f === NO_FILTER) setNeed(''); }} hint="Job, count, lot or PO" after={dated && desk.dates}>{dated && desk.pick}{bar}{needList}</FilterBar>
       <LoadError error={desk.error} retry={load} />
       {!data || !cut ? !desk.error && <SkeletonTable rows={8} /> : <>
-        {tab === 'board' && <YarnBoard data={data} cut={cut} period={desk.label} filter={filter} setFilter={setFilter} filters={<>{desk.pick}{bar}</>} onIssue={openIssue} onLot={(l) => setOpen({ kind: 'lot', id: l.id })} onPipe={(id) => setOpen({ kind: 'pipe', id })} />}
-        {tab === 'lots' && <Stock rows={cut.lots} onOpen={(id) => setOpen({ kind: 'lot', id })} />}
+        {tab === 'lots' && <YarnStock cut={cut} wide={wide || cut} issue={issue} filter={filter} setFilter={setFilter} lots={(rows) => <DataGrid storageKey="yarn-lots" exportName="yarn-stock" rows={rows} quick={LOT_QUICK} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => setOpen({ kind: 'lot', id: r.id })} />} />}
         {tab === 'issue' && <DataGrid storageKey="yarn-to-issue" exportName="yarn-to-issue" rows={issue} quick={toIssueQuick(todayDhaka())} columns={ISSUE_COLS} rowKey={(r) => r.id} emptyText="No program waits for yarn" onRowClick={openIssue} />}
         {tab === 'entries' && <DataGrid storageKey="yarn-entries" exportName="yarn-entries" rows={cut.moves} columns={MOVE_COLS} rowKey={(r) => r.id} emptyText="No entry in this period" onRowClick={(r) => setOpen({ kind: 'move', id: r.id })} />}
         {tab === 'report' && <Report moves={cut.moves} />}
@@ -98,7 +98,7 @@ const MOVE_COLS = [dateCol('date', 'Date'), col('kind', 'Entry', 100, (r: YarnMo
 
 const LOT_QUICK: Quick<Lot>[] = [
   { key: 'QC', label: 'QC not passed', tone: 'amber', test: (l) => l.qcStatus !== 'PASSED' }, { key: 'SLOW', label: 'Slow, 91 to 180 days', tone: 'amber', test: (l) => l.idleClass === 'SLOW' },
-  { key: 'DEAD', label: 'Dead, over 180 days', tone: 'red', test: (l) => l.idleClass === 'DEAD' }, { key: 'NONE', label: 'No count', tone: null, test: (l) => !l.countCode },
+  { key: 'DEAD', label: 'Dead, over 180 days', tone: 'red', test: (l) => l.idleClass === 'DEAD' }, { key: 'MINUS', label: 'Below zero', tone: 'red', test: (l) => l.balanceKg < 0 }, { key: 'NONE', label: 'No count', tone: null, test: (l) => !l.countCode },
 ];
 const REQ_QUICK = statusQuick<Row>(REQ, (r) => r.state, ['PENDING_STORE', 'WITH_PURCHASE', 'ORDERED', 'PARTLY_RECEIVED', 'RECEIVED']);
 /** Without a button the list holds the open orders. */
@@ -107,13 +107,6 @@ const toIssueQuick = (today: string): Quick<any>[] => [
   { key: 'soon', label: 'Starts in 7 days', tone: 'amber', test: (r) => isSoon(day(r.start), today, 7) }, { key: 'past', label: 'Start date passed', tone: 'red', test: (r) => isPast(day(r.start), today) },
   { key: 'full', label: 'In stock for it', tone: 'green', test: (r) => !!r.countCode && r.cover >= r.yarnNeedKg }, { key: 'short', label: 'Short', tone: 'red', test: (r) => !!r.countCode && r.yarnNeedKg - r.cover > 0.5 },
 ];
-function Stock({ rows, onOpen }: { rows: Lot[]; onOpen: (id: string) => void }) {
-  const kgOf = (k: string) => sum(rows.filter(LOT_QUICK.find((q) => q.key === k)?.test || (() => true)), (l) => l.balanceKg);
-  return <>
-    <Kpis items={[{ label: 'Stock', value: kgOf(''), unit: `kg · ${kg(rows.length)} lots`, tone: 'green' }, { label: 'QC not passed', value: kgOf('QC'), unit: 'kg', tone: 'amber' }, { label: 'Slow', value: kgOf('SLOW'), unit: 'kg', tone: 'amber' }, { label: 'Dead', value: kgOf('DEAD'), unit: 'kg', tone: 'red' }]} />
-    <DataGrid storageKey="yarn-lots" exportName="yarn-stock" rows={rows} quick={LOT_QUICK} columns={LOT_COLS} rowKey={(r) => r.id} emptyText="No yarn here" onRowClick={(r) => onOpen(r.id)} />
-  </>;
-}
 function Orders({ rows, onOpen }: { rows: Pipe[]; onOpen: (id: string) => void }) {
   const open = rows.filter(isOpen), late = open.filter((p) => p.overdue), slots = arrivals(rows);
   return <>

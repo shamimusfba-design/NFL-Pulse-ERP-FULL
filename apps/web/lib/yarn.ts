@@ -28,7 +28,8 @@ export function cutYarn(d: YarnData, f: QualityFilter): YarnCut {
   const lines = filterQuality(d.lines.map(rowOf), f).map((r) => r.row), job = !!(f.month || f.week || f.ta || f.mr || f.buyer), words = f.q.toLowerCase().split(/\s+/).filter(Boolean), has = (t: (string | null | undefined)[]) => { const s = t.filter(Boolean).join(' ').toLowerCase(); return words.every((w) => s.includes(w)); };
   const wanted = new Set(lines.map((l) => l.countCode)), ids = new Set(lines.map((l) => l.id)), jobs = new Set(lines.map((l) => l.jobNo));
   const keep = (count: string | null, text: (string | null | undefined)[]) => (!f.floor || count === f.floor) && (!job || wanted.has(count)) && (!words.length || has([count, ...text]) || (count !== null && wanted.has(count)));
-  const lots = d.lots.filter((l) => l.balanceKg > 0 && keep(l.countCode, [l.yarnDesc, l.lotNo, l.lpNo, l.supplier, l.lcNo, l.location])), pipe = d.pipe.filter((p) => keep(p.countCode, [p.poNo, p.supplier, p.lcNo, p.piNo])), found = new Set([...lots.map((l) => l.countCode), ...pipe.filter(isOpen).map((p) => p.countCode)]);
+  // A lot below zero was given out more than it was received: it counts in every total and stands in the list until it is corrected.
+  const lots = d.lots.filter((l) => Math.abs(l.balanceKg) > 0.005 && keep(l.countCode, [l.yarnDesc, l.lotNo, l.lpNo, l.supplier, l.lcNo, l.location])), pipe = d.pipe.filter((p) => keep(p.countCode, [p.poNo, p.supplier, p.lcNo, p.piNo])), found = new Set([...lots.map((l) => l.countCode), ...pipe.filter(isOpen).map((p) => p.countCode)]);
   return {
     lines, lots, pipe, counts: d.counts.filter((c) => (words.length && found.has(c.code) && (!f.floor || f.floor === c.code)) || keep(c.code, [c.composition, c.shade])),
     reqs: d.reqs.filter((r) => { const own = r.lines.map((l) => l.countCode), mine = lines.some((l) => l.styleNo && l.styleNo === r.styleNo); return (!f.floor || own.includes(f.floor)) && (!f.buyer || r.buyerName === f.buyer || mine) && (!(f.month || f.week || f.ta || f.mr) || mine) && (!words.length || mine || has([r.reqNo, r.styleNo, r.buyerName, ...own])); }),
@@ -45,6 +46,14 @@ export function toIssue(lines: KnitRow[], lots: Lot[]) {
     const left = l.countCode ? stock.get(l.countCode) || 0 : 0, cover = Math.min(left, l.yarnNeedKg); if (l.countCode) stock.set(l.countCode, left - cover);
     return { ...l, cover };
   });
+}
+export type CountRow = { id: string; code: string; composition: string; shade: string; status: YarnCount['status'] | 'NO_COUNT'; stock: number; reserved: number; free: number; minimum: number; onOrder: number; need: number; hold: number; dead: number; lots: number };
+/** One row per yarn count, added up from the given lots; lots without a count are one row. `empty`: also the counts without stock that jobs need, that are on order or have a minimum. */
+export function countRows(lots: Lot[], counts: YarnCount[], empty: boolean): CountRow[] {
+  const by = group(lots, (l) => l.countCode || ''), kg = (l: Lot[], f: (x: Lot) => boolean = () => true) => sum(l.filter(f), (x) => x.balanceKg);
+  const row = (code: string, l: Lot[], c?: YarnCount): CountRow => ({ id: code || 'none', code: code || 'No count written', composition: c?.composition || '', shade: c?.shade || '', status: code ? c?.status || 'NO_MOQ' : 'NO_COUNT', stock: kg(l), reserved: c?.reserved || 0, free: c?.free || 0, minimum: c?.moq || 0, onOrder: c?.pipe || 0, need: c?.need || 0, hold: kg(l, (x) => x.qcStatus !== 'PASSED'), dead: kg(l, (x) => x.idleClass === 'DEAD'), lots: l.length });
+  const known = new Map(counts.map((c) => [c.code, c])), codes = new Set([...by.keys(), ...(empty ? counts.filter((c) => c.need || c.pipe || c.moq).map((c) => c.code) : [])]);
+  return [...codes].map((c) => row(c, by.get(c) || [], known.get(c))).sort((a, b) => b.stock - a.stock || b.need - a.need || a.code.localeCompare(b.code));
 }
 /** Purchase slots of a month: 1–10, 11–20, 21–month end. */
 export function slotOf(d: string) { const n = Number(d.slice(8, 10)), last = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate(), [a, b] = n <= 10 ? [1, 10] : n <= 20 ? [11, 20] : [21, last]; return { from: `${d.slice(0, 8)}${String(a).padStart(2, '0')}`, to: `${d.slice(0, 8)}${String(b).padStart(2, '0')}` }; }

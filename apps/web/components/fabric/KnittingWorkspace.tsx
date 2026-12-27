@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
-import { byQueue, cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
+import { cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
 import { Quick, statusQuick } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
@@ -12,7 +12,7 @@ import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { useList } from '../../lib/list-store';
 import { Button, Card, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
-import KnitBoard from '../yarnknit/KnitBoard';
+import KnitProgram, { KnitMachines } from '../yarnknit/KnitProgram';
 import KnitSheet, { EMPTY_SHEET, Sheet } from '../yarnknit/KnitSheet';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
 import { Tools, day, Facts, Field, kg, Kpis, LinePicker, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, newId } from './kit';
@@ -22,13 +22,13 @@ import { jobLoss } from '../../../api/src/yarn-knit/loss.rules';
 import MachineBoard, { Plan, PlanLine } from './MachineBoard';
 
 type Row = Record<string, any>;
-const LINE: StatusMap = { NOT_STARTED: ['Not started', null], RUNNING: ['Running', 'blue'], LATE: ['Late', 'red'], ON_HOLD: ['On hold', 'amber'], DONE: ['Done', 'green'] };
+const LINE: StatusMap = { NOT_STARTED: ['Not started', null], RUNNING: ['Running', 'blue'], LATE: ['Plan ends late', 'red'], ON_HOLD: ['On hold', 'amber'], DONE: ['Done', 'green'] };
 const STEP: StatusMap = { PLAN: ['Choose machine', 'red'], REPORT: ['Yarn details', 'amber'], QTY: ['Approve quantity', 'amber'], ACTIVE: ['In production', 'blue'], DONE: ['Done', 'green'] };
 const YARN: StatusMap = { NONE: ['Not given', 'red'], PART: ['Part given', 'amber'], OK: ['Given', 'green'] };
 const DECISION: StatusMap = { PASS: ['Pass', 'green'], HOLD: ['Hold', 'amber'], REJECT: ['Reject', 'red'] };
 const ENTRY: StatusMap = { SAVED: ['Saved', 'green'], CORRECTION: ['Correction', 'amber'], REVERSED: ['Reversed', null] };
 type Open = { kind: 'production' | 'inspection' | 'import' | 'machines' } | { kind: 'job' | 'line' | 'inspectionRow' | 'entry'; id: string };
-type Tab = 'board' | 'lines' | 'plan' | 'sheet' | 'jobs' | 'entries' | 'quality' | 'report';
+type Tab = 'lines' | 'machines' | 'plan' | 'sheet' | 'jobs' | 'entries' | 'quality' | 'report';
 const entryState = (r: KnitFlow) => (r.reversalOfId ? 'CORRECTION' : r.reversed ? 'REVERSED' : 'SAVED');
 const col = (key: string, header: string, width = 120, value?: (r: any) => string): GridColumn<any> => ({ key, header, width, value: value || ((r) => r[key] || '') });
 const kgCol = (key: string, header: string, width = 105, f?: (r: any) => number): GridColumn<any> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f ? f(r) : N(r[key])) });
@@ -39,8 +39,9 @@ export default function KnittingWorkspace() { return <Shell title="Knitting"><To
 
 function Workspace() {
   const { show } = useToast(), desk = useDeskPeriod<KnitData>('/knitting/desk', (d) => Array.isArray(d?.lines) && Array.isArray(d?.machines)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [tab, setTab] = useState<Tab>('lines'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   const cut = useMemo(() => (data ? cutKnit(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? knitChoices(data) : []), [data]), hit = useMemo(() => (cut && isFiltered(filter) ? new Set(cut.lines.map((l) => l.id)) : null), [cut, filter]);
+  const dated = !['lines', 'plan', 'jobs', 'sheet'].includes(tab);
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), openLine = (id: string) => setOpen({ kind: 'line', id });
@@ -56,14 +57,14 @@ function Workspace() {
       <Tools>
         {can?.report && <Button variant="primary" onClick={() => setOpen({ kind: 'production' })}>+ Production</Button>}{can?.quality && <Button onClick={() => setOpen({ kind: 'inspection' })}>+ Inspection</Button>}{can?.import && <Button onClick={() => setOpen({ kind: 'import' })}>Import</Button>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={([['board', 'Board'], ['sheet', 'Day entry'], ['lines', 'Program'], ['plan', 'Machine plan'], ['jobs', 'New jobs', cut?.jobs.filter((j) => ['PLAN', 'REPORT', 'QTY'].includes(j.step)).length], ['entries', 'Entries'], ['quality', 'Quality'], ['report', 'Report']] as [Tab, string, number?][]).filter(([id]) => id !== 'sheet' || can?.report)} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={([['lines', 'Program'], ['sheet', 'Day entry'], ['machines', 'Machines'], ['plan', 'Machine plan'], ['jobs', 'New jobs', cut?.jobs.filter((j) => ['PLAN', 'REPORT', 'QTY'].includes(j.step)).length], ['entries', 'Entries'], ['quality', 'Quality'], ['report', 'Report']] as [Tab, string, number?][]).filter(([id]) => id !== 'sheet' || can?.report)} />
       </Tools>
-      <FilterBar filter={filter} setFilter={setFilter} hint="Job, colour, fabric or lot" after={desk.dates}>{desk.pick}{bar}</FilterBar>
+      <FilterBar filter={filter} setFilter={setFilter} hint="Job, colour, fabric or lot" after={dated && desk.dates}>{dated && desk.pick}{bar}</FilterBar>
       <LoadError error={desk.error} retry={load} />
       {!data || !cut ? !desk.error && <SkeletonTable rows={8} /> : <>
-        {tab === 'board' && <KnitBoard data={data} cut={cut} period={desk.label} filter={filter} setFilter={setFilter} filters={<>{desk.pick}{bar}</>} onLine={(l) => openLine(l.id)} onJobs={() => setTab('jobs')} />}
         {tab === 'sheet' && can?.report && <KnitSheet rows={cut.lines} data={data} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} />}
-        {tab === 'lines' && <Lines rows={cut.lines} onOpen={openLine} />}
+        {tab === 'lines' && <KnitProgram rows={cut.lines} wide={(x) => cutKnit(data, { ...filter, ...x }).lines} today={data.today} filter={filter} setFilter={setFilter} columns={LINE_COLS} quick={LINE_QUICK} onOpen={openLine} />}
+        {tab === 'machines' && <KnitMachines data={data} cut={cut} onLine={(l) => openLine(l.id)} />}
         {tab === 'jobs' && <DataGrid storageKey="knit-jobs" exportName="knitting-jobs" rows={cut.jobs} columns={JOB_COLS} rowKey={(r) => r.id} quick={JOB_QUICK} emptyText="No jobs released to knitting" onRowClick={(row) => setOpen({ kind: 'job', id: row.id })} />}
         {tab === 'plan' && plan && <>
           <LoadError error={moveError} retry={() => setMoveError('')} />
@@ -101,17 +102,10 @@ const isOpenLine = (l: KnitRow) => l.status !== 'DONE';
 /** Without a button the list holds the open programs; Done is one click away. */
 const LINE_QUICK: Quick<KnitRow>[] = [
   ...statusQuick<KnitRow>(LINE, (r) => r.status, ['LATE', 'ON_HOLD', 'NOT_STARTED', 'RUNNING']),
-  { key: 'yarn', label: 'Yarn not given', tone: 'red', test: (r) => isOpenLine(r) && r.balanceKg > 0 && yarnState(r) === 'NONE' }, { key: 'store', label: 'To deliver to store', tone: 'amber', test: (r) => r.toDeliverKg > 0 },
+  { key: 'store', label: 'To deliver to store', tone: 'amber', test: (r) => r.toDeliverKg > 0 },
   ...statusQuick<KnitRow>(LINE, (r) => r.status, ['DONE']),
 ];
 const JOB_QUICK = statusQuick<JobRow>(STEP, (r) => r.step, ['PLAN', 'REPORT', 'QTY', 'ACTIVE', 'DONE']);
-function Lines({ rows, onOpen }: { rows: KnitRow[]; onOpen: (id: string) => void }) {
-  const open = rows.filter(isOpenLine), late = rows.filter((l) => l.status === 'LATE'), list = useMemo(() => [...rows].sort(byQueue), [rows]);
-  return <>
-    <Kpis items={[{ label: 'To knit', value: sum(open, (l) => l.balanceKg), unit: 'kg', tone: 'red' }, { label: 'Knitted', value: sum(rows, (l) => l.knittedKg), unit: 'kg', tone: 'green' }, { label: 'To deliver to store', value: sum(rows, (l) => l.toDeliverKg), unit: 'kg', tone: 'amber' }, { label: 'Late programs', value: late.length, tone: 'red' }, { label: 'Rejected', value: sum(rows, (l) => l.rejectedKg), unit: 'kg', tone: 'amber' }]} />
-    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={LINE_COLS} rowKey={(r) => r.id} frozenColumns={2} quick={LINE_QUICK} quickBase={isOpenLine} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
-  </>;
-}
 function Quality({ rows, onOpen }: { rows: Inspection[]; onOpen: (id: string) => void }) {
   const checked = sum(rows, (r) => r.inspectedKg), share = (f: (r: Inspection) => number) => (checked ? `${((sum(rows, f) / checked) * 100).toFixed(1)}%` : '—'), defects = [...group(rows.filter((r) => r.defect !== 'No defect'), (r) => r.defect)].map(([name, l]) => ({ name, kg: sum(l, (r) => r.defectKg) })).sort((a, b) => b.kg - a.kg).slice(0, 8);
   const factories = [...group(rows, (r) => r.factory)].map(([name, l]) => ({ name, rejected: sum(l, (r) => r.rejectedKg), hold: sum(l, (r) => (r.decision === 'HOLD' ? r.inspectedKg : 0)) })).slice(0, 8);
