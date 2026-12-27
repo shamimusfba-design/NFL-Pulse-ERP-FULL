@@ -1,5 +1,6 @@
 /** How one user wants the screens, and the limits of the factory. The server keeps both; this browser keeps a copy, so a page opens with the right values at once. */
 import { api } from './api';
+import { keepParts } from './dashboard-parts';
 import { cleanFormats, Formats, setFormats } from './format';
 import { setLabels } from './labels';
 import { setLimits } from './limits';
@@ -56,7 +57,7 @@ let asked = 0;
 export async function syncSettings(force = false): Promise<{ limits: boolean; display: Display | null }> {
   const none = { limits: false, display: null }; if (!force && Date.now() - asked < 300_000) return none; asked = Date.now();
   const r = await api('/settings').catch(() => null); if (!r?.limits) { asked = 0; return none; }
-  const own = keepLimits(r.limits), words = r.words ? keepWords(r.words) : false, limits = own || words; if (r.lists) keepLists(r.lists); if (r.colours) keepFactoryColours(r.colours); if (!r.mine) return { limits, display: null };
+  const own = keepLimits(r.limits), words = r.words ? keepWords(r.words) : false, parts = r.dashboard ? keepParts(r.dashboard) : false, limits = own || words || parts; if (r.lists) keepLists(r.lists); if (r.colours) keepFactoryColours(r.colours); if (!r.mine) return { limits, display: null };
   const now = loadDisplay(), next = cleanDisplay(r.mine), same = JSON.stringify(now) === JSON.stringify(next); if (!same) keep(next);
   return { limits, display: same ? null : next };
 }

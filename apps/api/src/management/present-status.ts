@@ -4,6 +4,8 @@ import type { Facts } from './management.rules';
 
 /** What the import writes on entries that no report has day by day: they say nothing about the day. */
 export const BROUGHT = 'Brought forward from the reports';
+/** What the import writes on a shipment it only assumes because the ship date is over: its day is made up too. */
+export const ASSUMED = 'Assumed shipped, the ship date is over';
 /** What the present status needs besides the pieces and the steps: is the job still on a line, is it packed, did it pass the audit. */
 export async function statusFacts(db: PrismaService, styles: { id: string; sourceMetadata: any }[]): Promise<(styleId: string) => Facts> {
   const real = { OR: [{ remarks: null }, { remarks: { not: BROUGHT } }] }, sum = { _sum: { qty: true } } as const;

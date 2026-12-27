@@ -1,3 +1,4 @@
+import { ASSUMED, BROUGHT } from '../management/present-status';
 import { Prisma } from '@prisma/client';
 import { DyeingDeskController } from '../dyeing/desk.controller';
 import { Actor, audit, toJson } from '../merch/merch.common';
@@ -142,7 +143,7 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
     // The reports count what was typed here up to their day as well: it is taken off, never counted twice.
     const key = `${styleOf.get(j.key)}|${x.colour}|${x.process}`, own = typed.get(key) || 0, off = Math.min(Math.max(0, own), x.qty), qty = x.qty - off + Math.max(0, -own); if (own) typed.set(key, own > 0 ? own - off : 0); if (qty <= 0) continue;
     const line = x.process === 'INPUT' || x.process === 'SEW' ? lineText(find, x.factory || j.factory, x.line) : null;
-    entries.push({ id: `${MARK}e${++k}`, entryDate: at(x.date), process: x.process, styleId: styleOf.get(j.key), color: x.colour, qty, lineId: line?.ids[0] || null, lineName: line?.line || null, party: x.party || null, poNo: x.po || null, shipMode: x.mode ? (/air/i.test(x.mode) ? (/sea/i.test(x.mode) ? 'SEA_AIR' : 'AIR') : /road/i.test(x.mode) ? 'ROAD' : 'SEA') : null, challanNo: x.challan || null, cartons: x.cartons || null, remarks: x.assumed ? 'Assumed shipped, the ship date is over' : x.opening ? 'Brought forward from the reports' : null, createdById: a.id, createdByName: 'Factory reports' });
+    entries.push({ id: `${MARK}e${++k}`, entryDate: at(x.date), process: x.process, styleId: styleOf.get(j.key), color: x.colour, qty, lineId: line?.ids[0] || null, lineName: line?.line || null, party: x.party || null, poNo: x.po || null, shipMode: x.mode ? (/air/i.test(x.mode) ? (/sea/i.test(x.mode) ? 'SEA_AIR' : 'AIR') : /road/i.test(x.mode) ? 'ROAD' : 'SEA') : null, challanNo: x.challan || null, cartons: x.cartons || null, remarks: x.assumed ? ASSUMED : x.opening ? BROUGHT : null, createdById: a.id, createdByName: 'Factory reports' });
   }
   await many(entries, (data) => tx.productionEntry.createMany({ data }), 2000);
   return { styleOf, orders: orders.length, updated: orderFix.length, entries: entries.length };
