@@ -13,7 +13,7 @@ import { choices, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilt
 import { Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
+import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, useCross, ToastProvider, useToast, FilterRow } from '../ui';
 import BulletinEditor, { LibraryDoc } from './BulletinEditor';
 import { useFilters } from './Registers';
 import '../quality/quality.css';
@@ -37,10 +37,12 @@ function Workspace() {
   useEffect(() => { const q = new URLSearchParams(window.location.search).get('job'); if (q) { setFilter((f) => ({ ...f, q })); setTab('all'); } const move = () => setOpen(openOf()); move(); window.addEventListener('popstate', move); return () => window.removeEventListener('popstate', move); }, []);
   useEffect(() => { setDoc(null); if (open?.doc) api(`/ie-bulletins/library/${open.doc}`).then(setDoc).catch((e) => setError(e.message)); }, [open?.doc]);
   const go = (o: Open | null) => { const q = o?.job ? `?sheet=${o.job}` : o?.doc ? `?library=${o.doc}` : o ? '?new=1' : ''; window.history.pushState(null, '', window.location.pathname + q); setOpen(o); window.scrollTo(0, 0); };
-  const all = useMemo(() => (rows || []).map((r) => ({ ...r, lineId: r.line, lineName: r.line })), [rows]), found = useMemo(() => filterQuality(all, filter), [all, filter]), count = (s: Bulletin['status']) => found.filter((r) => r.status === s).length;
+  const all = useMemo(() => (rows || []).map((r) => ({ ...r, lineId: r.line, lineName: r.line })), [rows]), found = useMemo(() => filterQuality(all, filter), [all, filter]);
   const shown = tab === 'open' ? found.filter((r) => r.status !== 'RELEASED') : tab === 'released' ? found.filter((r) => r.status === 'RELEASED') : found;
-  const soon = new Date(Date.parse(todayDhaka()) + 14 * 86400_000).toISOString().slice(0, 10), isUrgent = (r: Bulletin) => r.status !== 'RELEASED' && !!r.start && r.start <= soon && r.start >= todayDhaka(-30), urgent = found.filter(isUrgent).length;
+  const soon = new Date(Date.parse(todayDhaka()) + 14 * 86400_000).toISOString().slice(0, 10), isUrgent = (r: Bulletin) => r.status !== 'RELEASED' && !!r.start && r.start <= soon && r.start >= todayDhaka(-30);
   const status = (...keys: Bulletin['status'][]) => statusQuick<Bulletin>(STATUS, (r) => r.status, keys), quick: Quick<Bulletin>[] = tab === 'released' ? [] : [{ key: 'urgent', label: 'Sewing within 14 days, not released', tone: 'red', test: isUrgent }, ...status('MISSING', 'DRAFT'), ...(tab === 'all' ? status('RELEASED') : [])];
+  // the cards count every job of the filter, also when only the open ones are listed
+  const x = useCross<Bulletin>(quick), seen = x.rows(found, 'cards'), count = (s: Bulletin['status']) => seen.filter((r) => r.status === s).length, urgent = seen.filter(isUrgent).length, onCard = (key: string) => { if (key === 'RELEASED') setTab(tab === 'released' ? 'open' : 'released'); else { if (tab === 'released') setTab('open'); x.cards.onPick(key); } };
   const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'line', label: string, none: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{none}</option>{choices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const done = (text: string) => { toast(text); if (open) go(null); setExcel(false); load(); };
   const columns: GridColumn<Bulletin>[] = [
@@ -63,8 +65,8 @@ function Workspace() {
         </FilterRow>
         <LoadError error={error} retry={load} />
         {!rows ? !error && <SkeletonTable rows={8} /> : <>
-          <Kpis items={[{ label: 'No SMV', value: count('MISSING'), unit: 'jobs', tone: 'red' }, { label: 'SMV not confirmed', value: count('DRAFT'), unit: 'jobs', tone: 'amber' }, { label: 'Sewing within 14 days, not released', value: urgent, unit: 'jobs', tone: urgent ? 'red' : 'green' }, { label: 'Released', value: count('RELEASED'), unit: 'jobs', tone: 'green' }]} />
-          <DataGrid storageKey="ie-bulletins" exportName="ie-bulletins" rows={shown} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" quick={quick} onRowClick={(r) => (ie && !r.operations.length ? router.push(`/modules/ie-bulletin-prep?sheet=${r.styleId}`) : go({ job: r.styleId }))} />
+          <Kpis picked={tab === 'released' ? 'RELEASED' : x.cards.picked} onPick={onCard} items={[{ label: 'No SMV', value: count('MISSING'), unit: 'jobs', tone: 'red', pick: 'MISSING' }, { label: 'SMV not confirmed', value: count('DRAFT'), unit: 'jobs', tone: 'amber', pick: 'DRAFT' }, { label: 'Sewing within 14 days, not released', value: urgent, unit: 'jobs', tone: urgent ? 'red' : 'green', pick: 'urgent' }, { label: 'Released', value: count('RELEASED'), unit: 'jobs', tone: 'green', pick: 'RELEASED' }]} />
+          <DataGrid storageKey="ie-bulletins" exportName="ie-bulletins" {...x.table(shown)} columns={columns} rowKey={(r) => r.styleId} emptyText="No job found" onRowClick={(r) => (ie && !r.operations.length ? router.push(`/modules/ie-bulletin-prep?sheet=${r.styleId}`) : go({ job: r.styleId }))} />
         </>}
       </>}
       {excel && <ExcelPanel onClose={() => setExcel(false)} onDone={done} />}

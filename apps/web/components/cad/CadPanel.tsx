@@ -38,7 +38,7 @@ export function CadPanel({ styleId, fabrics = [], onClose, onSaved }: { styleId:
   const save = async () => { const r = await post(`/cad/jobs/${styleId}`, { parts: used.map(toPart), remarks, ...(done && changed ? { reason } : {}) }, 'PUT'); onSaved(`${displayJobNo(j.jobNo, j.buyer)}: ${fmtNum(r.finishKg)} kg confirmed${r.sheetOutdated ? '. The fabric order sheet has the old kg' : ''}`); };
   const head: [string, React.ReactNode][] = [['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.map((c) => `${c.colour} ${fmtNum(c.qty)}`).join(', ')], ['PO sheet', j.sheetFabrics?.map((f) => f.note).filter(Boolean).join(', ')]];
   return (
-    <SidePanel title={`${displayJobNo(j.jobNo, j.buyer)} · ${j.styleNo}`} onClose={onClose} onSave={j.can ? save : undefined} saveLabel={j.state === 'RECHECK' && !changed ? 'Still right' : 'Confirm'} disabled={!used.length || (done && changed && !reason.trim())}
+    <SidePanel title={`${displayJobNo(j.jobNo, j.buyer)} · ${j.styleNo}`} onClose={onClose} onSave={j.can ? save : undefined} saveLabel={j.state === 'RECHECK' && !changed ? 'Confirm again' : 'Confirm'} disabled={!used.length || (done && changed && !reason.trim())}
       extra={done ? <Button type="button" onClick={() => window.open(`/print/fabric-order-sheet/${j.orderId}`, '_blank')}>Print</Button> : null}>
       <div className="fl-wide mj-wide cd-form">
         <LoadError error={error} retry={() => load(true)} />

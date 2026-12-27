@@ -5,7 +5,7 @@ import { Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMa
 import { todayDhaka } from '../production/floor';
 import { FACTORIES } from '../../lib/quality';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
+import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, FilterRow, useFresh } from '../ui';
 import '../quality/quality.css';
 import './ie.css';
 
@@ -30,15 +30,17 @@ const LEVEL = ['', '1 · Learning', '2 · Helped', '3 · Alone', '4 · Fast', '5
 export function SkillWorkspace() { return <Page title="Skill Matrix"><Skills /></Page>; }
 function Skills() {
   const { show } = useToast(), { data, ready, error, load } = useLists({ rows: '/ie-ops/skill-matrix', me: '/auth/me', lines: '/masters/lines' }), rows: Skill[] = data.rows || [], [open, setOpen] = useState<Partial<Skill> | null>(null), ie = isIe(data.me), master = useMasters(data.lines);
+  useFresh(load);
   const { shown, bar } = useFilters(rows, [['factory', 'Factory', (r) => r.factoryCode], ['floor', 'Floor', (r) => r.floorCode], ['line', 'Line', (r) => r.lineCode], ['operation', 'Operation', (r) => r.operation], ['machine', 'Machine', (r) => r.machineType]], (r) => `${r.employeeName} ${r.employeeId || ''} ${r.operation} ${r.lineCode || ''}`);
-  const people = useMemo(() => { const m = new Map<string, number>(); for (const r of shown) m.set(r.employeeId || r.employeeName, (m.get(r.employeeId || r.employeeName) || 0) + 1); return m; }, [shown]);
+  const skillsOf = (l: Skill[]) => { const m = new Map<string, number>(); for (const r of l) m.set(r.employeeId || r.employeeName, (m.get(r.employeeId || r.employeeName) || 0) + 1); return m; }, every = useMemo(() => skillsOf(shown), [shown]);
+  const x = useCross<Skill>([{ key: 'multi', label: 'Multi-skilled operators', tone: 'green', test: (r) => every.get(r.employeeId || r.employeeName)! > 1 }, { key: 'top', label: 'Level 4 and 5', tone: 'green', test: (r) => r.skillLevel >= 4 }]), seen = x.rows(shown, 'cards'), people = skillsOf(seen);
   const columns: GridColumn<Skill>[] = [
     { key: 'employeeName', header: 'Name', width: 170, value: (r) => r.employeeName }, { key: 'employeeId', header: 'Card no.', width: 95, value: (r) => r.employeeId || '' }, { key: 'factoryCode', header: 'Factory', width: 85, value: (r) => r.factoryCode }, { key: 'floorCode', header: 'Floor', width: 105, value: (r) => r.floorCode || '' }, { key: 'lineCode', header: 'Line', width: 75, value: (r) => r.lineCode || '' }, { key: 'operation', header: 'Operation', width: 180, value: (r) => r.operation }, { key: 'machineType', header: 'Machine', width: 130, value: (r) => r.machineType || '' },
     { key: 'skillLevel', header: 'Level', width: 125, value: (r) => LEVEL[r.skillLevel], render: (r) => <b style={{ color: `var(--nos-${r.skillLevel >= 4 ? 'done' : r.skillLevel === 3 ? 'required' : 'mid'})` }}>{LEVEL[r.skillLevel]}</b> }, { key: 'proficiencyPct', header: 'Speed %', width: 90, numeric: true, value: (r) => r.proficiencyPct ?? '' }, { key: 'remarks', header: 'Remarks', width: 200, value: (r) => r.remarks || '' },
   ];
   return <div className="fl-page"><Tools>{ie && <Button variant="primary" onClick={() => setOpen({})}>+ Skill</Button>}</Tools>{bar}<LoadError error={error} retry={load} />
-    {!ready ? !error && <SkeletonTable rows={8} /> : <><Kpis items={[{ label: 'People', value: people.size, tone: 'blue' }, { label: 'Know two operations or more', value: [...people.values()].filter((n) => n > 1).length, tone: 'green' }, { label: 'Operations', value: new Set(shown.map((r) => r.operation.toLowerCase())).size, tone: 'blue' }, { label: 'Level 4 and 5', value: shown.filter((r) => r.skillLevel >= 4).length, tone: 'green' }]} />
-      <DataGrid storageKey="ie-skill-matrix-2" exportName="skill-matrix" rows={shown} columns={columns} rowKey={(r) => r.id} emptyText="No skill entered yet" onRowClick={ie ? setOpen : undefined} /></>}
+    {!ready ? !error && <SkeletonTable rows={8} /> : <><Kpis {...x.cards} items={[{ label: 'People', value: people.size, tone: 'blue' }, { label: 'Multi-skilled operators', value: [...people.keys()].filter((k) => every.get(k)! > 1).length, tone: 'green', pick: 'multi' }, { label: 'Operations', value: new Set(seen.map((r) => r.operation.toLowerCase())).size, tone: 'blue' }, { label: 'Level 4 and 5', value: seen.filter((r) => r.skillLevel >= 4).length, tone: 'green', pick: 'top' }]} />
+      <DataGrid storageKey="ie-skill-matrix-2" exportName="skill-matrix" {...x.table(shown)} columns={columns} rowKey={(r) => r.id} emptyText="No skill entered yet" onRowClick={ie ? setOpen : undefined} /></>}
     {open && <SkillPanel key={open.id || 'new'} row={open} canWrite={ie} names={rows} master={master} onClose={() => setOpen(null)} onDone={(t) => { show(t); setOpen(null); load(); }} />}</div>;
 }
 function SkillPanel({ row, names, master, onClose, onDone }: PanelProps<Skill> & { names: Skill[]; master: ReturnType<typeof useMasters> }) {
@@ -58,6 +60,7 @@ type Duty = { id: string; factoryCode: string; floorCode: string; areaCode: stri
 export function DutyWorkspace() { return <Page title="Responsible People"><Duties /></Page>; }
 function Duties() {
   const { show } = useToast(), { data, ready, error, load } = useLists({ rows: '/ie-ops/responsibility', me: '/auth/me', lines: '/masters/lines' }), rows: Duty[] = data.rows || [], [open, setOpen] = useState<Partial<Duty> | null>(null), ie = isIe(data.me), master = useMasters(data.lines);
+  useFresh(load);
   const { shown, bar } = useFilters(rows, [['factory', 'Factory', (r) => r.factoryCode], ['floor', 'Floor', (r) => r.floorCode], ['department', 'Department', (r) => r.department], ['role', 'Role', (r) => r.role]], (r) => `${r.personName} ${r.areaCode || ''} ${r.lineCode || ''} ${r.role}`);
   const columns: GridColumn<Duty>[] = [{ key: 'factoryCode', header: 'Factory', width: 85, value: (r) => r.factoryCode }, { key: 'floorCode', header: 'Floor', width: 115, value: (r) => r.floorCode }, { key: 'areaCode', header: 'Area', width: 170, value: (r) => r.areaCode || '' }, { key: 'lineCode', header: 'Line', width: 75, value: (r) => r.lineCode || '' }, { key: 'department', header: 'Department', width: 120, value: (r) => r.department }, { key: 'role', header: 'Role', width: 160, value: (r) => r.role }, { key: 'personName', header: 'Person', width: 220, value: (r) => r.personName, render: (r) => <b>{r.personName}</b> }, { key: 'effectiveFrom', header: 'Since', width: 95, value: (r) => fmtDate(r.effectiveFrom) }];
   return <div className="fl-page"><Tools>{ie && <Button variant="primary" onClick={() => setOpen({})}>+ Person</Button>}</Tools>{bar}<LoadError error={error} retry={load} />
@@ -77,19 +80,20 @@ function DutyPanel({ row, rows, master, onClose, onDone }: PanelProps<Duty> & { 
 
 // ---------- kaizen ----------
 type Kaizen = { id: string; kaizenNo: string; title: string; category: string | null; employeeName: string | null; department: string | null; lineCode: string | null; beforeText: string | null; afterText: string | null; monthlySaving: number | null; status: string; implementationDate: string | null; submittedBy: string | null; remarks: string | null; createdAt: string };
-const KAIZEN: StatusMap = { SUBMITTED: ['New', 'amber'], APPROVED: ['Approved', 'blue'], IMPLEMENTED: ['In use', 'green'], SUSTAINED: ['Kept', 'green'], CLOSED: ['Closed', 'green'], REJECTED: ['Not taken', null] };
+const KAIZEN: StatusMap = { SUBMITTED: ['New', 'amber'], APPROVED: ['Approved', 'blue'], IMPLEMENTED: ['In use', 'green'], SUSTAINED: ['Sustained', 'green'], CLOSED: ['Closed', 'green'], REJECTED: ['Rejected', null] };
 export function KaizenWorkspace() { return <Page title="Kaizen"><Kaizens /></Page>; }
 function Kaizens() {
   const { show } = useToast(), { data, ready, error, load } = useLists({ rows: '/ie-ops/kaizen', me: '/auth/me' }), rows: Kaizen[] = data.rows || [], [open, setOpen] = useState<Partial<Kaizen> | null>(null), ie = isIe(data.me);
+  useFresh(load);
   const { shown, bar } = useFilters(rows, [['status', 'Status', (r) => statusText(KAIZEN, r.status)], ['department', 'Department', (r) => r.department], ['category', 'Category', (r) => r.category], ['month', 'Month', (r) => r.createdAt.slice(0, 7)]], (r) => `${r.kaizenNo} ${r.title} ${r.employeeName || ''} ${r.lineCode || ''}`);
-  const used = shown.filter((r) => ['IMPLEMENTED', 'SUSTAINED', 'CLOSED'].includes(r.status));
+  const inUse = (r: Kaizen) => ['IMPLEMENTED', 'SUSTAINED', 'CLOSED'].includes(r.status), x = useCross<Kaizen>([{ key: 'new', label: 'To decide', tone: 'amber', test: (r) => r.status === 'SUBMITTED' }, { key: 'used', label: 'In use', tone: 'green', test: inUse }]), seen = x.rows(shown, 'cards'), used = seen.filter(inUse);
   const columns: GridColumn<Kaizen>[] = [
     { key: 'status', header: 'Status', width: 100, value: (r) => statusText(KAIZEN, r.status), render: (r) => <Status map={KAIZEN} value={r.status} /> }, { key: 'kaizenNo', header: 'No.', width: 125, value: (r) => r.kaizenNo }, { key: 'title', header: 'Idea', width: 260, value: (r) => r.title }, { key: 'category', header: 'Category', width: 120, value: (r) => r.category || '' }, { key: 'employeeName', header: 'By', width: 150, value: (r) => r.employeeName || r.submittedBy || '' }, { key: 'department', header: 'Department', width: 120, value: (r) => r.department || '' }, { key: 'lineCode', header: 'Line', width: 75, value: (r) => r.lineCode || '' },
     { key: 'monthlySaving', header: 'Saving Tk/month', width: 140, numeric: true, value: (r) => r.monthlySaving ?? '' }, { key: 'createdAt', header: 'Sent', width: 90, value: (r) => fmtDate(r.createdAt) }, { key: 'implementationDate', header: 'In use since', width: 105, value: (r) => (r.implementationDate ? fmtDate(r.implementationDate) : '') },
   ];
   return <div className="fl-page"><Tools><Button variant="primary" onClick={() => setOpen({})}>+ Idea</Button></Tools>{bar}<LoadError error={error} retry={load} />
-    {!ready ? !error && <SkeletonTable rows={8} /> : <><Kpis items={[{ label: 'Ideas', value: shown.length, tone: 'blue' }, { label: 'To decide', value: shown.filter((r) => r.status === 'SUBMITTED').length, tone: 'amber' }, { label: 'In use', value: used.length, tone: 'green' }, { label: 'Saving of those in use', value: `Tk ${fmtNum(used.reduce((s, r) => s + (r.monthlySaving || 0), 0))}`, unit: 'a month', tone: 'green' }]} />
-      <DataGrid storageKey="ie-kaizen-2" exportName="kaizen" rows={shown} columns={columns} rowKey={(r) => r.id} emptyText="No idea sent yet" onRowClick={setOpen} /></>}
+    {!ready ? !error && <SkeletonTable rows={8} /> : <><Kpis {...x.cards} items={[{ label: 'Ideas', value: seen.length, tone: 'blue' }, { label: 'To decide', value: seen.filter((r) => r.status === 'SUBMITTED').length, tone: 'amber', pick: 'new' }, { label: 'In use', value: used.length, tone: 'green', pick: 'used' }, { label: 'Saving of those in use', value: `Tk ${fmtNum(used.reduce((s, r) => s + (r.monthlySaving || 0), 0))}`, unit: 'a month', tone: 'green' }]} />
+      <DataGrid storageKey="ie-kaizen-2" exportName="kaizen" {...x.table(shown)} columns={columns} rowKey={(r) => r.id} emptyText="No idea sent yet" onRowClick={setOpen} /></>}
     {open && <KaizenPanel key={open.id || 'new'} row={open} canWrite={ie} onClose={() => setOpen(null)} onDone={(t) => { show(t); setOpen(null); load(); }} />}</div>;
 }
 function KaizenPanel({ row, canWrite, onClose, onDone }: PanelProps<Kaizen>) {

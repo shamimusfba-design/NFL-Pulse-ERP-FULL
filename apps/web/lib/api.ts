@@ -1,3 +1,5 @@
+import { isWrite, tellSaved } from './fresh';
+
 const API = '/api';
 
 export function getToken() {
@@ -79,9 +81,9 @@ export async function api(path: string, init: RequestInit = {}) {
 
   // Static hosting answers every address with a web page: nothing was read or saved.
   if (/^\s*<(!doctype|html)/i.test(rawText)) {
-    const isWrite = Boolean(init.method) && init.method !== 'GET';
-    throw Object.assign(new Error(`The ERP server is not connected.${isWrite ? ' Nothing was saved.' : ''}`), { status: 404 }); // the Trims Store goes to its browser copy on 404
+    throw Object.assign(new Error(`The ERP server is not connected.${init.method && init.method !== 'GET' ? ' Nothing was saved.' : ''}`), { status: 404 }); // the Trims Store goes to its browser copy on 404
   }
 
+  if (isWrite(path, init.method)) tellSaved();
   return data;
 }

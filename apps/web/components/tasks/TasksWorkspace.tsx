@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { barsBy } from '../../lib/bars';
 import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { statusQuick } from '../../lib/quick';
+import { Quick, statusQuick } from '../../lib/quick';
 import { QualityFilter, startFilter } from '../../lib/quality';
 import { taskPage } from '../../lib/task-modules';
 import { byUrgency, comingOf, cutTasks, daysTaken, isOpen, nowOf, over, qtyText, Task, TaskData, taskState, TaskState, waited } from '../../lib/tasks';
@@ -14,11 +14,11 @@ import { useFxScope } from '../fx';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Tab = 'mine' | 'coming' | 'all' | 'done';
-const STATE: StatusMap = { BLOCKED: ['Stopped', 'red'], LATE: ['Late', 'red'], SOON: ['Do now', 'amber'], OPEN: ['Open', 'green'], COMING: ['Coming', null], DONE: ['Done', 'blue'] };
+const STATE: StatusMap = { BLOCKED: ['Stopped', 'red'], LATE: ['Late', 'red'], SOON: ['Due soon', 'amber'], OPEN: ['Open', 'green'], COMING: ['Coming', null], DONE: ['Done', 'blue'] };
 const PRIORITY: Record<string, string> = { CRITICAL: 'Very urgent', HIGH: 'Urgent', NORMAL: 'Normal', LOW: 'Normal' };
 const HINT = 'Job, style, task or person', OWN = 'No department';
 
@@ -26,10 +26,11 @@ export default function TasksWorkspace() { return <Shell title="My Pending Work"
 function Workspace() {
   const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<TaskData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('mine'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<string | null>(null);
   const load = useCallback(async () => { try { const d = await api('/tasks/board'); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   const nameOf = useMemo(() => { const m = new Map((data?.roles || []).map((r) => [r.code, r.name])); return (role: string | null) => (role ? m.get(role) || role : OWN); }, [data]);
   const pool = useMemo(() => { const r = data?.rows || []; return tab === 'mine' ? nowOf(r).filter((t) => t.own) : tab === 'coming' ? comingOf(r) : tab === 'done' ? r.filter((t) => !isOpen(t)) : nowOf(r); }, [data, tab]);
   const shown = useMemo(() => cutTasks(pool, filter, today, nameOf).sort(byUrgency(today)), [pool, filter, today, nameOf]);
+  const quick = useMemo((): Quick<Task>[] => (tab === 'done' || tab === 'coming' ? [] : [...statusQuick<Task>(STATE, (t) => taskState(t, today), ['LATE', 'BLOCKED', 'SOON', 'OPEN']), { key: 'new', label: 'Not started', tone: null, test: (t: Task) => t.status === 'PENDING' }]), [tab, today]), x = useCross<Task>(quick);
   if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const now = nowOf(data.rows), mine = now.filter((t) => t.own).length, current = data.rows.find((t) => t.id === open), done = (text: string) => { show(text); setOpen(null); load(); };
   const depts = [...new Set([...pool.map((t) => nameOf(t.role)), filter.floor])].filter(Boolean).sort();
@@ -41,9 +42,9 @@ function Workspace() {
       <LoadError error={error} retry={load} />
       <Tools><Button variant="primary" onClick={() => setOpen('new')}>+ Task</Button><span className="spacer" /><Tabs value={tab} onChange={(t) => { setTab(t); if (t === 'done' || t === 'coming') setFilter({ ...filter, line: '' }); }} items={[['mine', 'My work', mine], ['coming', 'Coming', comingOf(data.rows).length], ['all', 'All departments', now.length], ['done', 'Done in 30 days']]} /></Tools>
       <FilterBar filter={filter} setFilter={setFilter} hint={HINT}>{selects}</FilterBar>
-      {(tab === 'mine' || tab === 'all') && <TaskFigures rows={shown} today={today} />}
-      {tab === 'all' && <TaskCharts rows={data.rows} today={today} nameOf={nameOf} filter={filter} setFilter={setFilter} />}
-      <TaskGrid key={tab} tab={tab} rows={shown} today={today} nameOf={nameOf} onOpen={(t) => setOpen(t.id)} />
+      {(tab === 'mine' || tab === 'all') && <TaskFigures x={x} rows={x.rows(shown, 'cards')} today={today} />}
+      {tab === 'all' && <TaskCharts x={x} rows={data.rows} today={today} nameOf={nameOf} filter={filter} setFilter={setFilter} />}
+      <TaskGrid key={tab} tab={tab} x={x} rows={shown} today={today} nameOf={nameOf} onOpen={(t) => setOpen(t.id)} />
       {open === 'new' && <NewTask data={data} onClose={() => setOpen(null)} onDone={done} />}
       {current && <TaskPanel key={current.id} task={current} me={data.me} today={today} dept={nameOf(current.role)} onClose={() => setOpen(null)} onDone={done} />}
     </div>
@@ -51,7 +52,8 @@ function Workspace() {
 }
 
 const dueText = (t: Task, today: string) => { const o = over(t, today); return o === null ? `${fmtNum(waited(t, today))} d waiting` : o > 0 ? `${fmtNum(o)} d late` : o === 0 ? 'Today' : `in ${fmtNum(-o)} d`; };
-function TaskGrid({ tab, rows, today, nameOf, onOpen }: { tab: Tab; rows: Task[]; today: string; nameOf: (r: string | null) => string; onOpen: (t: Task) => void }) {
+type Cross = ReturnType<typeof useCross<Task>>;
+function TaskGrid({ tab, x, rows, today, nameOf, onOpen }: { tab: Tab; x: Cross; rows: Task[]; today: string; nameOf: (r: string | null) => string; onOpen: (t: Task) => void }) {
   const columns = useMemo<GridColumn<Task>[]>(() => { const who: GridColumn<Task>[] = [{ key: 'dept', header: 'Department', width: 170, value: (t) => nameOf(t.role) }, { key: 'owner', header: 'Who', width: 140, value: (t) => t.owner || '' }]; return [
     { key: 'buyer', header: 'Buyer', width: 120, value: (t) => t.buyer }, { key: 'job', header: 'Job', width: 110, value: (t) => t.jobNo }, { key: 'title', header: 'Task', width: 310, value: (t) => t.title },
     ...(tab === 'done' ? [] : [...(tab === 'coming' ? [] : [{ key: 'qty', header: 'Waiting', width: 115, align: 'right' as const, value: (t: Task) => t.qty || null, render: (t: Task) => qtyText(t) }]), { key: 'from', header: tab === 'coming' ? 'Waits for' : 'From', width: 150, value: (t: Task) => t.from || '' }]),
@@ -60,18 +62,17 @@ function TaskGrid({ tab, rows, today, nameOf, onOpen }: { tab: Tab; rows: Task[]
       { key: 'due', header: 'Due', width: 95, value: (t: Task) => fmtDate(t.dueOn) }, { key: 'left', header: 'Days', width: 110, value: (t: Task) => dueText(t, today) }, ...who, { key: 'ship', header: 'Ship date', width: 95, value: (t: Task) => fmtDate(t.ccd) }, { key: 'why', header: 'Stopped because', width: 200, value: (t: Task) => t.blockedReason || '' },
     ]),
   ]; }, [tab, today, nameOf]);
-  const quick = tab === 'done' || tab === 'coming' ? undefined : [...statusQuick<Task>(STATE, (t) => taskState(t, today), ['LATE', 'BLOCKED', 'SOON', 'OPEN']), { key: 'new', label: 'Not started', tone: null, test: (t: Task) => t.status === 'PENDING' }];
-  return <DataGrid storageKey={`tasks-${tab}`} exportName="tasks" rows={rows} columns={columns} rowKey={(t) => t.id} onRowClick={onOpen} emptyText={tab === 'coming' ? 'Nothing is coming' : tab === 'mine' ? 'Nothing to do' : 'No tasks'} quick={quick} />;
+  return <DataGrid storageKey={`tasks-${tab}`} exportName="tasks" {...x.table(rows)} columns={columns} rowKey={(t) => t.id} onRowClick={onOpen} emptyText={tab === 'coming' ? 'Nothing is coming' : tab === 'mine' ? 'Nothing to do' : 'No tasks'} />;
 }
 
-function TaskFigures({ rows, today }: { rows: Task[]; today: string }) {
+function TaskFigures({ x, rows, today }: { x: Cross; rows: Task[]; today: string }) {
   const of = (s: TaskState) => rows.filter((t) => taskState(t, today) === s).length;
-  return <Kpis items={[{ label: 'Open', value: rows.length, unit: 'tasks', tone: 'blue' }, { label: 'Late', value: of('LATE'), unit: 'tasks', tone: 'red' }, { label: 'Stopped', value: of('BLOCKED'), unit: 'tasks', tone: 'red' }, { label: 'Do now', value: of('SOON'), unit: 'tasks', tone: 'amber' }]} />;
+  return <Kpis {...x.cards} items={[{ label: 'Open', value: rows.length, unit: 'tasks', tone: 'blue' }, { label: 'Late', value: of('LATE'), unit: 'tasks', tone: 'red', pick: 'LATE' }, { label: 'Stopped', value: of('BLOCKED'), unit: 'tasks', tone: 'red', pick: 'BLOCKED' }, { label: 'Due soon', value: of('SOON'), unit: 'tasks', tone: 'amber', pick: 'SOON' }]} />;
 }
 /** The work of the departments: what is open and late, and what was done. */
-function TaskCharts({ rows, today, nameOf, filter, setFilter }: { rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
+function TaskCharts({ x, rows, today, nameOf, filter, setFilter }: { x: Cross; rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
   const fx = useFxScope(), dept = (t: Task) => nameOf(t.role), one = (on: boolean) => (on ? 1 : 0), bad = (t: Task) => ['LATE', 'BLOCKED'].includes(taskState(t, today)), pick = (id: string) => setFilter(toggle(filter, 'floor', id));
-  const open = useMemo(() => barsBy(cutTasks(nowOf(rows), { ...filter, floor: '' }, today, nameOf), dept, [['red', (t) => one(bad(t))], ['blue', (t) => one(!bad(t))]], { unit: '', keep: filter.floor, sub: (l) => { const n = l.filter(bad).length; return n ? `${fmtNum(n)} late` : ''; } }), [rows, filter, today, nameOf]);
+  const open = barsBy(x.rows(cutTasks(nowOf(rows), { ...filter, floor: '' }, today, nameOf)), dept, [['red', (t) => one(bad(t))], ['blue', (t) => one(!bad(t))]], { unit: '', keep: filter.floor, sub: (l) => { const n = l.filter(bad).length; return n ? `${fmtNum(n)} late` : ''; } });
   const done = useMemo(() => barsBy(cutTasks(rows.filter((t) => !isOpen(t)), { ...filter, floor: '', line: '' }, today, nameOf), dept, [['green', () => 1]], { unit: '', keep: filter.floor, sub: (l) => `${daysTaken(l)} days each` }), [rows, filter, today, nameOf]);
   return <div className="mh-two" {...fx}>
     <Card title="Open tasks by department" action={<BarKey items={[['red', 'Late or stopped'], ['blue', 'In time']]} />}><BarList items={open} picked={filter.floor} empty="No open task" onPick={pick} /></Card>
@@ -87,7 +88,7 @@ function TaskPanel({ task: t, me, today, dept, onClose, onDone }: { task: Task; 
     <SidePanel title={t.jobNo ? `Job ${t.jobNo}` : dept} onClose={onClose} saveLabel={mode === 'stop' ? 'Stop' : 'Done'} tone={mode === 'stop' ? 'danger' : 'primary'} disabled={(mode === 'stop' || (t.auto && mode === 'close')) && !reason.trim()}
       onSave={!can || (!mode && t.auto) ? undefined : () => (mode === 'stop' ? change({ status: 'BLOCKED', blockedReason: reason }, 'Task stopped') : change({ status: 'COMPLETED', note: reason || undefined }, 'Task done'))}>
       <div className="fl-job fl-wide"><span><b>{t.title}</b><br />{[dept, t.owner].filter(Boolean).join(' · ')}</span><Status map={STATE} value={taskState(t, today)} /></div>
-      <Facts rows={[['Buyer', t.buyer], ['Style', t.styleNo], ['Merchandiser', t.merchandiser], [t.readyAt ? 'Waiting here' : 'Waits for', t.flow && (t.readyAt ? qtyText(t) : t.from)], ['From', t.readyAt && t.from && `${t.from}, ${fmtDate(t.readyAt)}`], ['Ship date', t.ccd && fmtDate(t.ccd)], ['Due', t.dueOn && fmtDate(t.dueOn)], ['Given', `${fmtDate(t.createdAt)}${t.by ? `, ${t.by}` : ''}`], ['Priority', PRIORITY[t.priority]], ['Stopped because', t.blockedReason], ['Done', t.completedAt && fmtDate(t.completedAt)], ['Closed by', open ? null : t.closedBy || 'Saved work'], ['Note', t.closeNote]]} />
+      <Facts rows={[['Buyer', t.buyer], ['Style', t.styleNo], ['Merchandiser', t.merchandiser], [t.readyAt ? 'Waiting here' : 'Waits for', t.flow && (t.readyAt ? qtyText(t) : t.from)], ['From', t.readyAt && t.from && `${t.from}, ${fmtDate(t.readyAt)}`], ['Ship date', t.ccd && fmtDate(t.ccd)], ['Due', t.dueOn && fmtDate(t.dueOn)], ['Assigned', `${fmtDate(t.createdAt)}${t.by ? `, ${t.by}` : ''}`], ['Priority', PRIORITY[t.priority]], ['Stopped because', t.blockedReason], ['Done', t.completedAt && fmtDate(t.completedAt)], ['Closed by', open ? null : t.closedBy || 'Saved work'], ['Note', t.closeNote]]} />
       <div className="fl-bar fl-wide" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {page && <a className="nos-btn nos-btn-primary" href={page}>Open the work</a>}{t.jobNo && <Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(t.jobNo)}`}>Job 360</Link>}
         {can && !mode && <>

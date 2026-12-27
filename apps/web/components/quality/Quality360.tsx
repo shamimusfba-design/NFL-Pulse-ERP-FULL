@@ -11,7 +11,7 @@ import type { StyleHit } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import { BLUE, Chart, RED } from '../reports/charts';
 import Shell from '../Shell';
-import { Alert, Badge, Button, Card, DataGrid, EmptyState, GridColumn, KpiCard, SkeletonTable } from '../ui';
+import { Alert, Badge, Button, Card, DataGrid, EmptyState, GridColumn, KpiCard, SkeletonTable, useCross } from '../ui';
 import { DefectTable, FabricResults, SectionTable, useJobQuality } from './JobQuality';
 import './quality.css';
 
@@ -25,6 +25,7 @@ const COLUMNS: GridColumn<CenterRow>[] = [
 
 /** One job, quality only: every section from knitting to the final inspection, with lab and fabric results. */
 export default function Quality360() {
+  const x = useCross<CenterRow>([], { day: { of: (r) => r.date, name: fmtDate }, defect: { of: (r) => [...tally([r]).keys()] }, colour: { of: (r) => r.color }, line: { of: (r) => r.lineName || r.place } });
   const [style, setStyle] = useState<StyleHit | null>(null), [looking, setLooking] = useState(true), [error, setError] = useState(''), [kind, setKind] = useState<Kind | ''>('');
   useEffect(() => {
     const job = new URLSearchParams(window.location.search).get('job'); if (!job) return setLooking(false);
@@ -34,8 +35,8 @@ export default function Quality360() {
   const { data, error: failed } = useJobQuality(style?.styleId || ''), kinds = useMemo(() => KINDS.filter((k) => data?.rows.some((r) => r.kind === k)), [data]);
   const rows = useMemo(() => (data?.rows || []).filter((r) => !kind || r.kind === kind).sort((a, b) => b.date.localeCompare(a.date)), [data, kind]);
   // Without a chosen section the charts show the sewing line: kg of fabric and pieces are never mixed.
-  const shown: Kind[] = kind ? [kind] : kinds.includes('END_LINE') ? ['END_LINE'] : kinds.slice(-1), of = (data?.rows || []).filter((r) => shown.includes(r.kind)), one = shown[0];
-  const group = (key: (r: CenterRow) => string) => [...new Set(of.map(key))].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((k) => ({ name: k, v: Math.round((rateOf(one, of.filter((r) => key(r) === k)) || 0) * 100) / 100 }));
+  const shown: Kind[] = kind ? [kind] : kinds.includes('END_LINE') ? ['END_LINE'] : kinds.slice(-1), every = (data?.rows || []).filter((r) => shown.includes(r.kind)), one = shown[0];
+  const group = (dim: string, key: (r: CenterRow) => string) => { const of = x.rows(every, dim); return [...new Set(of.map(key))].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((k) => ({ name: k, v: Math.round((rateOf(one, of.filter((r) => key(r) === k)) || 0) * 100) / 100 })); };
   return (
     <Shell title="Quality 360">
       <div className="fl-page">
@@ -54,12 +55,12 @@ export default function Quality360() {
           {kinds.length > 0 && <>
             <Tabs<Kind | ''> value={kind} onChange={setKind} items={[['', 'All sections'], ...kinds.map((k): [Kind, string] => [k, KIND_NAME[k]])]} />
             <div className="rc-charts">
-              <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by day`} line data={group((r) => r.date).map((x) => ({ ...x, name: fmtDay(x.name) }))} series={[['v', rateName(one), RED]]} />
-              <Chart title={`${KIND_NAME[one]}: defects found most`} data={[...tally(of)].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, v]) => ({ name, v }))} series={[['v', 'Defects', RED]]} />
-              {group((r) => r.color || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by colour`} data={group((r) => r.color || '')} series={[['v', rateName(one), BLUE]]} />}
-              {group((r) => r.lineName || r.place || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by line`} data={group((r) => r.lineName || r.place || '')} series={[['v', rateName(one), BLUE]]} />}
+              <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by day`} line {...x.chart('day')} data={group('day', (r) => r.date).map((d) => ({ ...d, id: d.name, name: fmtDay(d.name) }))} series={[['v', rateName(one), RED]]} />
+              <Chart title={`${KIND_NAME[one]}: defects found most`} {...x.chart('defect')} data={[...tally(x.rows(every, 'defect'))].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, v]) => ({ name, v }))} series={[['v', 'Defects', RED]]} />
+              {group('colour', (r) => r.color || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by colour`} {...x.chart('colour')} data={group('colour', (r) => r.color || '')} series={[['v', rateName(one), BLUE]]} />}
+              {group('line', (r) => r.lineName || r.place || '').length > 1 && <Chart title={`${KIND_NAME[one]}: ${rateName(one)} by line`} {...x.chart('line')} data={group('line', (r) => r.lineName || r.place || '')} series={[['v', rateName(one), BLUE]]} />}
             </div>
-            <DataGrid<CenterRow> storageKey="quality-360" exportName={`quality-${data.jobNo}`} columns={COLUMNS} rows={rows} rowKey={(r) => [r.kind, r.date, r.color, r.lineId, r.place].join('|')} frozenColumns={1} emptyText="No checks" />
+            <DataGrid<CenterRow> storageKey="quality-360" exportName={`quality-${data.jobNo}`} columns={COLUMNS} {...x.table(rows)} rowKey={(r) => [r.kind, r.date, r.color, r.lineId, r.place].join('|')} frozenColumns={1} emptyText="No checks" />
           </>}
         </>}
       </div>

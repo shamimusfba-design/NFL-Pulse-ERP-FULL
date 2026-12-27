@@ -99,6 +99,13 @@ export type DataGridProps<T> = {
   quickBase?: (row: T) => boolean;
   /** the button that is on when the page opens */
   quickStart?: string;
+  /** the button that is on, when the page also needs it (useCross) */
+  pick?: string;
+  onPick?: (key: string) => void;
+  /** told when a filter in a heading changes: the question it asks of a row, or null */
+  onFilter?: (test: ((row: T) => boolean) | null) => void;
+  /** what is chosen in the charts, each with a cross to take it off */
+  chips?: { text: string; onClear: () => void }[];
 };
 
 type ColFilter = { picked: Set<string> };
@@ -132,7 +139,7 @@ export function DataGrid<T>({
   columns: given, rows: every, rowKey, frozenColumns = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions,
   storageKey, exportName = 'export', emptyText, emptyMessage,
-  toolbarLeft, loading = false, fold, top, quick, quickBase, quickStart = '',
+  toolbarLeft, loading = false, fold, top, quick, quickBase, quickStart = '', pick: pickNow, onPick, onFilter, chips,
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
   const columns = useMemo(() => {
@@ -141,7 +148,7 @@ export function DataGrid<T>({
     return given.map((c): GridColumn<T> & { named?: string } => { const header = label(c.header), band = c.band && label(c.band); return header === c.header && !band ? c : { ...c, header, band, named: band && times.get(c.header)! > 1 ? `${band}: ${header}` : undefined }; });
   }, [given]);
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
-  const [pick, setPick] = useState(quickStart);
+  const [ownPick, setOwnPick] = useState(quickStart), pick = pickNow ?? ownPick, setPick = onPick ?? setOwnPick;
   const [sort, setSort] = useState<SortState>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(columns.filter(c => c.hiddenByDefault).map(c => c.key)));
@@ -206,6 +213,9 @@ export function DataGrid<T>({
       return col ? f.picked.has(txt(valueOf(col, r)) || '—') : true;
     }));
   }, [filters, columns, valueOf]);
+  const tell = useRef({ cut, onFilter }); tell.current = { cut, onFilter };
+  useEffect(() => { tell.current.onFilter?.(Object.values(filters).some(f => f.picked.size) ? (r) => tell.current.cut([r], null).length > 0 : null); }, [filters]);
+  useEffect(() => () => tell.current.onFilter?.(null), []); // another list takes its place: its headings start empty
   const rows = useMemo(() => quickRows(every, quick, pick, quickBase), [every, quick, pick, quickBase]);
   const rowsExcept = useCallback((skipKey: string | null) => cut(rows, skipKey), [cut, rows]);
   const filtered = useMemo(() => cut(rows, null), [cut, rows]);
@@ -563,11 +573,12 @@ export function DataGrid<T>({
   return (
     <div className="nos-dg" data-nos>
       {top}
-      {quick && !loading && every.length > 0 && <QuickFilters items={quick} counts={quickCounts} pick={pick} onPick={setPick} />}
+      {quick?.some(q => !q.card) && !loading && every.length > 0 && <QuickFilters items={quick} counts={quickCounts} pick={pick} onPick={setPick} />}
       <FilterSlot />
       {/* toolbar: what is shown, then group by, columns, row height, views, export */}
       <div className="nos-dg-bar">
         {toolbarLeft}
+        {chips?.map(c => <button key={c.text} type="button" className="nos-dg-chip" aria-label={`${c.text}, take off`} onClick={c.onClear}>{c.text}<X size={13} aria-hidden /></button>)}
         <span className="nos-dg-count">{folds && `${fmtN(folds.size)} ${fold!.name} · `}{sorted.length === rows.length ? `${fmtN(rows.length)} rows` : `${fmtN(sorted.length)} of ${fmtN(rows.length)} rows`}</span>
         <span className="spacer" />
         {bands && needsHScroll && (

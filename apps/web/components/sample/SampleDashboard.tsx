@@ -41,7 +41,7 @@ function Page() {
       <Tools><Tabs value={tab} onChange={setTab} items={[['samples', 'Samples'], ['styles', 'Styles waiting', asks.length], ['report', 'Report']]} /><span className="spacer" />{s.pick}</Tools>
       {f.bar}
       {tab === 'samples' && <Samples rows={f.shown} part={f.part} today={today} filter={f.filter} setFilter={f.setFilter} onOpen={openLine} />}
-      {tab === 'styles' && <DataGrid storageKey="sample-styles-waiting" exportName="styles-waiting" rows={asks} rowKey={(r) => r.id} frozenColumns={2} emptyText="No style waits" onRowClick={(r) => setStyle(r.id)} quick={ASK_QUICK(today)} columns={ASK_COLS} />}
+      {tab === 'styles' && <DataGrid storageKey="sample-styles-waiting" exportName="styles-waiting" rows={asks} rowKey={(r) => r.id} frozenColumns={2} emptyText="No pending styles" onRowClick={(r) => setStyle(r.id)} quick={ASK_QUICK(today)} columns={ASK_COLS} />}
       {tab === 'report' && <ReportTab rows={f.shown} />}
       {line && <LinePanel key={line.id} row={line} rows={s.data.rows} can={s.data.can} onClose={() => setLine(null)} onSaved={(t) => { setLine(null); done(t); }} />}
       {style && <StylePanel key={style} id={style} onClose={() => setStyle('')} onChanged={done} />}
@@ -54,7 +54,7 @@ const ASK_COLS: GridColumn<Ask>[] = [
   { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'styleName', header: 'Name', width: 180, value: (r) => r.styleName || '' }, { key: 'kind', header: 'Sample', width: 100, value: (r) => (r.kind ? KIND[r.kind] || r.kind : '') },
   { key: 'why', header: 'Waiting for', width: 140, value: (r) => r.why }, { key: 'dueDate', header: 'Due', width: 95, value: (r) => fmtDate(r.dueDate), order: (r) => r.dueDate || '9' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'season', header: 'Season', width: 100, value: (r) => r.season || '' },
 ];
-const ASK_QUICK = (today: string): Quick<Ask>[] => [{ key: 'late', label: 'Date passed', tone: 'red', test: (r) => isPast(r.dueDate, today) && r.why !== 'With buyer' }, ...['Design to make', 'Dates to give', 'With buyer'].map((w) => ({ key: w, label: w, tone: 'amber' as const, test: (r: Ask) => r.why === w }))];
+const ASK_QUICK = (today: string): Quick<Ask>[] => [{ key: 'late', label: 'Date passed', tone: 'red', test: (r) => isPast(r.dueDate, today) && r.why !== 'With buyer' }, ...['Design to make', 'Dates to confirm', 'With buyer'].map((w) => ({ key: w, label: w, tone: 'amber' as const, test: (r: Ask) => r.why === w }))];
 
 /** What the sample room follows: pieces still to deliver, what is late, waits or is only to be sent; how many styles stand at every step and for every buyer; then the samples. */
 function Samples({ rows, part, today, filter, setFilter, onOpen }: { rows: ScheduleRow[]; part: ScheduleRow[]; today: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; onOpen: (r: ScheduleRow) => void }) {

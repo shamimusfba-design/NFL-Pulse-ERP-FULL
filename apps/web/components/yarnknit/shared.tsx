@@ -3,15 +3,13 @@ import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import { Search, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { choices, Filterable, isFiltered, NO_FILTER, QualityFilter, Tone } from '../../lib/quality';
 import { Facts, Field, PickList, post, SidePanel, Text } from '../fabric/kit';
-import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import TvBoard from '../tv/TvBoard';
 import { todayDhaka } from '../production/floor';
-import { Button, Card, FilterSelect, FilterRow } from '../ui';
+import { Button, ColumnChart, FilterSelect, FilterRow, useFresh } from '../ui';
 import '../trims/tv-board.css';
 import '../quality/quality.css';
 import '../ie/ie.css';
@@ -40,7 +38,7 @@ export function useDeskPeriod<T>(path: string, isReal: (d: any) => boolean) {
     const n = ++asked.current;
     try { const d = await api(`${path}?from=${from}&to=${to}`); if (!real.current(d)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message || 'The ERP server is not connected'); }
   }, [path, from, to]);
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   return { data, error, load, label: period.label, pick: period.pick, dates: period.dates };
 }
 type Key = 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line';
@@ -77,10 +75,7 @@ export function Found<T>({ list, one, many, children }: { list: T[]; one: string
   return <><h3>{fmtNum(list.length)} {list.length === 1 ? one : many} found</h3><div className="tv-list">{!list.length && <p className="tv-none">Nothing found</p>}{list.slice(0, count).map(children)}{list.length > count && <button type="button" className="tv-more" onClick={() => setMore({ list, count: count + PAGE })}>{fmtNum(list.length - count)} more</button>}</div></>;
 }
 
-const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
-export function KgChart({ title, rows, x, name = (v) => v, bars }: { title: string; rows: object[]; x: string; name?: (v: string) => string; bars: [key: string, name: string, fill: string][] }) {
-  return <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={rows} margin={{ top: 8, right: 8, left: -4, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey={x} tickFormatter={name} tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickFormatter={(v) => fmtNum(Number(v))} tickLine={false} axisLine={false} /><Tooltip labelFormatter={(v) => name(String(v))} formatter={(v) => `${fmtNum(Number(v))} kg`} />{bars.length > 1 && <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} />}{bars.map(([k, n, fill]) => <Bar {...FX_BAR} key={k} dataKey={k} name={n} fill={fill} maxBarSize={28} />)}</BarChart></ResponsiveContainer></Card>;
-}
+export const KgChart = (p: Omit<React.ComponentProps<typeof ColumnChart>, 'unit' | 'line' | 'limit'>) => <ColumnChart {...p} unit=" kg" />;
 /** A saved entry is never changed or deleted: an opposite entry with the reason takes it away. */
 export function CorrectPanel({ title, rows, path, onClose, onDone, note, fixed }: { title: string; rows: [string, React.ReactNode][]; path: string; onClose: () => void; onDone: (t: string) => Promise<void>; note?: string | null; /** already corrected, or not allowed */ fixed?: boolean }) {
   const [reason, setReason] = useState('');

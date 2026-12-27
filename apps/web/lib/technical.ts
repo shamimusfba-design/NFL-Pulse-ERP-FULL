@@ -56,9 +56,9 @@ export function pace(rows: TechRow[]) {
 }
 export type By = 'month' | 'buyer' | 'merch' | 'stage';
 export type Report = Tile & { id: string; held: number; problems: number; points: number; open: number; days: number | null; sizeOnTime: number | null; meetOnTime: number | null };
+export const techGroup = (r: TechRow, by: By) => (by === 'month' ? r.heldOn?.slice(0, 7) || 'none' : by === 'buyer' ? r.buyer : by === 'stage' ? stageOf(r) : r.merchandiser || 'No merchandiser');
 export function techReport(rows: TechRow[], by: By, today: string): Report[] {
-  const key = (r: TechRow) => (by === 'month' ? r.heldOn?.slice(0, 7) || 'none' : by === 'buyer' ? r.buyer : by === 'stage' ? stageOf(r) : r.merchandiser || 'No merchandiser');
-  const out = [...group(rows, key)].map(([id, l]) => ({ ...tile(id, l, today), id, held: l.filter(isHeld).length, problems: sum(l, (r) => r.found.length), points: sum(l, (r) => r.points.length), open: sum(l, (r) => openPoints(r).length), ...pace(l) }));
+  const out = [...group(rows, (r) => techGroup(r, by))].map(([id, l]) => ({ ...tile(id, l, today), id, held: l.filter(isHeld).length, problems: sum(l, (r) => r.found.length), points: sum(l, (r) => r.points.length), open: sum(l, (r) => openPoints(r).length), ...pace(l) }));
   return out.sort((a, b) => (by === 'month' ? a.id.localeCompare(b.id) : by === 'stage' ? STAGES.indexOf(a.id) - STAGES.indexOf(b.id) : b.jobs - a.jobs));
 }
 /** Which check finds how many problems, and how long they stay. */

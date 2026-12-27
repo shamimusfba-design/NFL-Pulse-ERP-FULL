@@ -18,7 +18,7 @@ import DyeSheet, { EMPTY_SHEET, Sheet } from '../dyeing/DyeSheet';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { useList } from '../../lib/list-store';
-import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
+import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow, useCross, useFresh } from '../ui';
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
 import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
@@ -65,7 +65,7 @@ const quickOf = (today: string): Quick<Line>[] => [
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), boot = desk.boot as any, { load } = desk;
   const asked = useSearchParams().get('view') as View, view: View = VIEWS.includes(asked) ? asked : '', day = usePeriod(), span = usePeriod('month'), period = view === 'board' ? day : span, [plan, setPlan] = useState<'week' | 'list'>('week'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
-  useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
+  useFresh(load);
   const close = useCallback(() => setOpen(null), []);
   const done = (t: string) => { show(t); setOpen(null); }, reload = async (t: string) => { done(t); await load(); };
   const run = async (f: () => Promise<unknown>) => { setError(''); try { await f(); } catch (e: any) { setError(e.message); } };
@@ -76,7 +76,8 @@ function Dyeing() {
   /** What is still to do stands first, by the end of its T&A. */
   const table = useMemo(() => [...cut].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || (isOpen(a) ? (a.tpe || '9').localeCompare(b.tpe || '9') : 0)), [cut]);
   const flow = useMemo(() => within(flowOf(cut, ent), period.from, period.to), [cut, ent, period.from, period.to]);
-  const active = useMemo(() => cut.filter(isOpen), [cut]), late = active.filter((l) => l.late), waiting = active.filter((l) => l.status === 'Loading pending'), ready = active.filter((l) => readyKg(l) > 0.5), orders = found ? wos.filter((w) => (w.rows || []).some((id: string) => ids.has(id))) : wos;
+  const quick = useMemo(() => quickOf(today), [today]), x = useCross<Line>(quick), seen = view === '' ? x.rows(cut, 'cards') : cut;
+  const active = seen.filter(isOpen), late = active.filter((l) => l.late), waiting = active.filter((l) => l.status === 'Loading pending'), ready = active.filter((l) => readyKg(l) > 0.5), orders = found ? wos.filter((w) => (w.rows || []).some((id: string) => ids.has(id))) : wos;
   const batched = useMemo(() => new Set(batches.filter((b) => b.conf && b.d <= today && !isDyed(b, ent)).flatMap((b) => b.parts.map((p) => p.i))), [batches, ent, today]);
   const planned = useMemo(() => batches.flatMap((b) => b.parts.filter((p) => !found || ids.has(p.i))), [batches, found, ids]);
   const planner = desk.can('Dyeing Planner'), producer = desk.can('Dyeing Production', 'Dyeing Planner');
@@ -88,10 +89,9 @@ function Dyeing() {
   });
   const move = (id: string, m: string, d: string) => run(async () => { await desk.save((x) => ({ batches: x.batches.map((b: Batch) => (b.id === id ? { ...b, m, d } : b)) })); show('Batch moved'); });
   const line = open?.kind === 'line' ? lineById.get(open.id) : null;
-  const quick = useMemo(() => quickOf(today), [today]);
   const dated = ['board', 'entries', 'report'].includes(view);
   const selects = <Selects ta={{ step: 'dyeing', own: true }} pool={pool} filter={filter} setFilter={setFilter} extra={[['floor', 'Dyeing factory', 'All factories'], ['line', 'Stage', 'All stages']]} />;
-  const figures = <Figures items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid'], ['At QC', sum(cut, (r) => r.offered), 'kg', 'mid']]} />;
+  const figures = <Figures {...(view === '' ? x.cards : {})} items={[['To deliver', sum(active, (r) => r.balance), 'kg'], ['Late', sum(late, (r) => r.balance), 'kg', 'balance', 'late'], ['Ready to load', sum(ready, (r) => readyKg(r)), 'kg', 'mid', 'ready'], ['At QC', sum(seen, (r) => r.offered), 'kg', 'mid', 'qc']]} />;
 
   return (
     <div className="fl-page">
@@ -104,7 +104,7 @@ function Dyeing() {
       <LoadError error={desk.error} retry={load} /><LoadError error={error} retry={() => setError('')} />
       <FilterBar filter={filter} setFilter={setFilter} hint="Job, colour, fabric or batch" after={dated && period.dates}>{dated && period.pick}{selects}</FilterBar>
       {loading ? <SkeletonTable rows={8} /> : boot && <>
-        {view === '' && <DataGrid storageKey="dyeing-program-2" exportName="dyeing-program" rows={table} columns={PROGRAM} rowKey={(r) => r.id} frozenColumns={2} top={figures} quick={quick} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
+        {view === '' && <DataGrid storageKey="dyeing-program-2" exportName="dyeing-program" {...x.table(table)} columns={PROGRAM} rowKey={(r) => r.id} frozenColumns={2} top={figures} emptyText="No dyeing lines" onRowClick={(row) => row.status !== 'Item' && setOpen({ kind: 'line', id: row.id })} />}
         {view === 'board' && <DyeBoard lines={cut} pool={wide} flow={flow} machines={machines} batches={batches} ent={ent} rules={s.set || {}} today={today} reportDate={reportDate} period={period.label} filter={filter} setFilter={setFilter} filters={<>{period.pick}{selects}</>} onLine={(l) => l.status !== 'Item' && setOpen({ kind: 'line', id: l.id })} onBatch={(o) => setOpen({ kind: 'batch', ...o })} canPlan={planner} />}
         {view === 'entry' && (producer ? <DyeSheet rows={cut} all={lines} today={today} batched={batched} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} /> : <Alert tone="info">Day entry is for Dyeing Production and the Dyeing Planner</Alert>)}
         {view === 'machines' && <>

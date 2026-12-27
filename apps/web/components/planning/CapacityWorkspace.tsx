@@ -6,7 +6,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { CapacityData, cells, Head, loadPct, loadTone, slotDays } from '../../lib/planning';
 import { Field, Kpis, LoadError, Pick, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
 import Shell from '../Shell';
-import { Button, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, SkeletonTable, ToastProvider, useToast, useFresh } from '../ui';
 import { jobText, percentText, useJobFilter } from './parts';
 
 type Job = Head & { id: string; floor: null; lineId: null; lineName: null };
@@ -18,7 +18,7 @@ export default function CapacityPage() { return <Shell title="Capacity Plan"><To
 function Workspace() {
   const { show: toast } = useToast(), [from, setFrom] = useState(monthNow), [months, setMonths] = useState('3'), [data, setData] = useState<CapacityData | null>(null), [error, setError] = useState(''), [pick, setPick] = useState(''), [settings, setSettings] = useState(false);
   const asked = useRef(0), load = useCallback(async () => { const n = ++asked.current; try { const d = await api(`/planning/capacity/load?from=${from}&months=${months}`); if (!Array.isArray(d?.sections)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); } }, [from, months]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   const jobs = useMemo<Job[]>(() => (data ? Object.entries(data.jobs).map(([id, h]) => ({ ...h, id, floor: null, lineId: null, lineName: null })) : NONE), [data]), f = useJobFilter(jobs, false);
   const map = useMemo(() => data && cells(data, f.on ? new Set(f.shown.map((j) => j.id)) : null), [data, f.on, f.shown]);
   const over = map ? [...map.values()].filter((c) => c.tone === 'due').length : 0, near = map ? [...map.values()].filter((c) => c.tone === 'mid').length : 0, undated = data ? sum(data.sections, (s) => s.undated) : 0;

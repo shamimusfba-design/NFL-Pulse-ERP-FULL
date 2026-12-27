@@ -63,7 +63,8 @@ export function arrivals(pipe: Pipe[]) {
 
 export type YarnBy = 'date' | 'count' | 'job' | 'party';
 export type YarnReport = { id: string; date: string; name: string; received: number; issued: number; returned: number; counted: number };
+export const yarnKey = (m: YarnMove, by: YarnBy) => (by === 'date' ? m.date : by === 'count' ? m.countCode || m.yarnDesc : by === 'job' ? m.jobNo : m.party || m.supplier) || 'none';
 export function yarnReport(moves: YarnMove[], by: YarnBy): YarnReport[] {
-  const key = (m: YarnMove) => (by === 'date' ? m.date : by === 'count' ? m.countCode || m.yarnDesc : by === 'job' ? m.jobNo : m.party || m.supplier || ''), of = (l: YarnMove[], k: YarnMove['kind']) => Math.round(sum(l, (m) => (m.kind === k ? m.kg : 0)));
-  return [...group(by === 'job' ? moves.filter((m) => m.jobNo) : moves, key)].map(([id, l]) => ({ id: id || 'none', date: l[0].date, name: id || 'Not written', received: of(l, 'RECEIPT'), issued: of(l, 'ISSUE'), returned: of(l, 'RETURN'), counted: of(l, 'COUNT') })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.received + b.issued - a.received - a.issued));
+  const of = (l: YarnMove[], k: YarnMove['kind']) => Math.round(sum(l, (m) => (m.kind === k ? m.kg : 0)));
+  return [...group(by === 'job' ? moves.filter((m) => m.jobNo) : moves, (m) => yarnKey(m, by))].map(([id, l]) => ({ id, date: l[0].date, name: id === 'none' ? 'Not written' : id, received: of(l, 'RECEIPT'), issued: of(l, 'ISSUE'), returned: of(l, 'RETURN'), counted: of(l, 'COUNT') })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.received + b.issued - a.received - a.issued));
 }

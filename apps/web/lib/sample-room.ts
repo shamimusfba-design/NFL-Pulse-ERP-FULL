@@ -38,7 +38,7 @@ export const cutStyles = (rows: SampleRow[], f: QualityFilter) => filterQuality(
 /** Styles that wait for a step outside the sample room: the design, the dates, the buyer. */
 export function waiting(r: SampleRow): string | null {
   if (r.stage === 'DESIGN') return 'Design to make';
-  if (r.state === 'PLANNING') return 'Dates to give';
+  if (r.state === 'PLANNING') return 'Dates to confirm';
   if (r.state === 'RETURNED') return 'Order returned';
   return r.state === 'WITH_BUYER' || r.stage === 'DECISION' ? 'With buyer' : null;
 }
