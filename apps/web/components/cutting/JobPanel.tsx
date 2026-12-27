@@ -11,7 +11,7 @@ import { Alert, Button } from '../ui';
 import { colour, pe, PP } from './PlanBoard';
 
 type Made = { bySize: number[]; total: number; noSize: number };
-type Detail = { sizes: string[]; orderQty: number; colors: { color: string; order: number[] | null; orderQty: number; cut: Made; input: Made }[]; party: { kind: string; party: string; sent: number; back: number; reject: number; since: string | null }[] };
+type Detail = { sizes: string[]; orderQty: number; colors: { color: string; order: number[] | null; orderQty: number; toCut: { pct: number; bySize: number[]; total: number } | null; /** cutting is over */ over: boolean; cut: Made; input: Made }[]; party: { kind: string; party: string; sent: number; back: number; reject: number; since: string | null }[] };
 
 /** One job: every colour by size (order, cut, left to cut, given to sewing), the goods outside, and the next entry. */
 export default function JobPanel({ rows, today, canPlan, onPlan, onEntry, onClose }: { rows: Job[]; today: string; canPlan: boolean; onPlan: (j: Job) => void; onEntry: (p: Process, j: Job, color?: string) => void; onClose: () => void }) {
@@ -26,13 +26,14 @@ export default function JobPanel({ rows, today, canPlan, onPlan, onEntry, onClos
       {canPlan && rows.some((r) => r.balance > 0) && <div className="fl-wide fl-chips">{rows.filter((r) => r.balance > 0).map((r) => <button type="button" key={r.id} onClick={() => onPlan(r)}>Plan {colour(r.color)}<small>{fmtNum(r.balance)} left</small></button>)}</div>}
       {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
       {d?.colors.map((c) => {
-        const left = c.order?.map((o, i) => o - c.cut.bySize[i]), loose = c.cut.noSize || c.input.noSize;
+        const goal = c.toCut && !c.over ? c.toCut : c.order ? { bySize: c.order, total: c.orderQty } : null, left = goal?.bySize.map((o, i) => o - c.cut.bySize[i]), loose = c.cut.noSize || c.input.noSize;
         return (
           <div key={c.color} className="fl-wide" style={{ overflowX: 'auto' }}>
             <table className="ct-size"><thead><tr><th>{c.color}</th>{d.sizes.map((s) => <th key={s}>{s}</th>)}{loose ? <th>No size</th> : null}<th>Total</th></tr></thead><tbody>
               {c.order && <tr><td>Order</td>{cells(c.order)}{loose ? <td /> : null}<td>{fmtNum(c.orderQty)}</td></tr>}
+              {c.toCut && <tr><td>To cut +{c.toCut.pct}%</td>{cells(c.toCut.bySize)}{loose ? <td /> : null}<td>{fmtNum(c.toCut.total)}</td></tr>}
               <tr><td>Cut</td>{cells(c.cut.bySize)}{loose ? <td>{fmtNum(c.cut.noSize)}</td> : null}<td>{fmtNum(c.cut.total)}</td></tr>
-              {left && <tr className="is-sum"><td>Left to cut</td>{c.cut.noSize ? d.sizes.map((s) => <td key={s}>—</td>) : left.map((n, i) => <td key={d.sizes[i]} className={n > 0 ? 'r' : 'g'}>{n > 0 ? fmtNum(n) : n < 0 ? `+${fmtNum(-n)}` : '0'}</td>)}{loose ? <td /> : null}<td className={c.orderQty > c.cut.total ? 'r' : 'g'}>{c.orderQty >= c.cut.total ? fmtNum(c.orderQty - c.cut.total) : `+${fmtNum(c.cut.total - c.orderQty)}`}</td></tr>}
+              {left && goal && <tr className="is-sum"><td>Left to cut</td>{c.cut.noSize ? d.sizes.map((s) => <td key={s}>—</td>) : left.map((n, i) => <td key={d.sizes[i]} className={n > 0 ? 'r' : 'g'}>{n > 0 ? fmtNum(n) : n < 0 ? `+${fmtNum(-n)}` : '0'}</td>)}{loose ? <td /> : null}<td className={goal.total > c.cut.total ? 'r' : 'g'}>{goal.total >= c.cut.total ? fmtNum(goal.total - c.cut.total) : `+${fmtNum(c.cut.total - goal.total)}`}</td></tr>}
               <tr><td>Given to sewing</td>{cells(c.input.bySize)}{loose ? <td>{fmtNum(c.input.noSize)}</td> : null}<td>{fmtNum(c.input.total)}</td></tr>
             </tbody></table>
           </div>

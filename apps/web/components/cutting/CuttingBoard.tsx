@@ -86,8 +86,8 @@ function Found({ jobs, today, onJob }: { jobs: Job[]; today: string; onJob: (id:
       {list.slice(0, count).map((j) => { const [label, c] = STATE[stateOf(j, today)], days = daysSince(j.colors.map((x) => x.outSince).filter(Boolean).sort()[0] || null, today); return <article key={j.styleId} className="tv-result">
         <button type="button" onClick={() => onJob(j.styleId)}><strong>{displayJobNo(j.jobNo, j.buyer)}</strong><span>{j.buyer}</span><b className={tone(c)}>{label}</b></button>
         <p>{[j.styleNo, j.ccd && `Ship ${fmtDate(j.ccd)}`, j.merchandiser].filter(Boolean).join(' · ')}</p>
-        <div className="tv-item"><div><span>{[j.line && `Line ${j.line}`, j.sewingStart && `sewing ${fmtDate(j.sewingStart)}`].filter(Boolean).join(', ') || 'No line planned'}</span></div>
-          <dl><div><dt>Order</dt><dd>{fmtNum(j.orderQty)}</dd></div><div><dt>Cut</dt><dd>{fmtNum(j.cut)}</dd></div><div><dt>Left</dt><dd className={j.balance ? tone(c) : 'is-done'}>{fmtNum(j.balance)}</dd></div><div><dt>Input</dt><dd>{fmtNum(j.input)}</dd></div></dl>
+        <div className="tv-item is-five"><div><span>{[j.line && `Line ${j.line}`, j.sewingStart && `sewing ${fmtDate(j.sewingStart)}`].filter(Boolean).join(', ') || 'No line planned'}</span></div>
+          <dl><div><dt>Order</dt><dd>{fmtNum(j.orderQty)}</dd></div><div><dt>To cut</dt><dd>{fmtNum(j.toCut)}</dd></div><div><dt>Cut</dt><dd>{fmtNum(j.cut)}</dd></div><div><dt>Left</dt><dd className={j.balance ? tone(c) : 'is-done'}>{fmtNum(j.balance)}</dd></div><div><dt>Input</dt><dd>{fmtNum(j.input)}</dd></div></dl>
           <p>{[j.ready ? `${fmtNum(j.ready)} ready` : '', j.atPrint + j.atEmb ? `${fmtNum(j.atPrint + j.atEmb)} outside${days ? ` for ${days} days` : ''}` : '', j.planned ? `${fmtNum(j.planned)} planned` : '', j.fabricPct === null ? '' : `Fabric ${j.fabricPct}%`].filter(Boolean).join(' · ')}</p></div>
       </article>; })}
       {list.length > count && <button type="button" className="tv-more" onClick={() => setMore({ jobs, count: count + PAGE })}>{fmtNum(list.length - count)} more</button>}

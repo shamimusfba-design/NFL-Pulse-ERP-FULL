@@ -1,3 +1,4 @@
+import { CUT_OK, saysCutOk } from '../cutting/extra-cut.rules';
 import { Process } from '../production/production.rules';
 import { LIMIT } from '../settings/limits';
 /**
@@ -56,10 +57,10 @@ export function ahead(steps: { step: string; status: string; data?: any }[], job
 /** Where a printed part is before and in print. Without it the challans decide. */
 export type PrintStep = 'APPROVAL' | 'WASH' | 'WASH_FAILED' | 'READY' | 'RUN' | 'OK';
 const PRINT_WORD: Partial<Record<PrintStep, string>> = { APPROVAL: 'Print Approval Due', WASH: 'Print Wash Test', WASH_FAILED: 'Print Wash Test Fail', RUN: 'Print Run' };
-/** Cut less than this is still Cut Run; from here to CUT_OK a short cutting is due. The factory's cutting matrix (extra %) will take its place. */
-const SHORT_FROM = 0.95, CUT_OK = 0.99;
+/** Cut less than this share of the pieces that sewing needs is still Cut Run; from here to CUT_OK a short cutting is due. */
+const SHORT_FROM = 0.95;
 export type Facts = { /** finish fabric of the job has reached cutting; undefined when no fabric plan is known */ fabric?: boolean; /** sewing has begun, but the job was on no line on the last two sewing days */ stopped?: boolean; /** pieces that finishing really entered as packed */ packed?: number; /** last audit before shipment */ audit?: 'PASS' | 'FAIL' | null; print?: PrintStep };
-export type StatusJob = Facts & { orderQty: number; made: Partial<Record<Process, number>>; needs: { print: boolean; emb: boolean }; /** text of the T&A report */ text?: string | null; steps?: Ahead; shipped?: boolean };
+export type StatusJob = Facts & { orderQty: number; /** good cut pieces that sewing needs: the order and the extra input of the cutting matrix (cutNeed) */ cutNeed?: number; made: Partial<Record<Process, number>>; needs: { print: boolean; emb: boolean }; /** text of the T&A report */ text?: string | null; steps?: Ahead; shipped?: boolean };
 /** The present status of a job. Nobody types it: before cutting it is the text of the T&A report until the ERP steps are further, after that the entries.
  *  Steps that run at the same time stand side by side. */
 export function presentStatus(j: StatusJob): string[] {
@@ -69,8 +70,8 @@ export function presentStatus(j: StatusJob): string[] {
   if (full(v('SEW'))) return [j.audit === 'FAIL' ? 'Inspection Fail' : j.audit === 'PASS' ? 'Inspection Pass' : full(j.packed || 0) ? 'Ready for Inspection' : 'Sewing Completed', ...part];
   // Pieces that are on the line have passed the steps before it, also when somebody did not enter them there.
   const onLine = full(v('INPUT')), running: string[] = []; let done = '';
-  const cutOk = onLine || full(v('CUT'), CUT_OK) || /cut ok/i.test(text), cutting = !cutOk && (v('CUT') > 0 || v('INPUT') > 0 || /^cut run/i.test(text));
-  if (cutOk) done = 'Cut Ok'; else if (cutting) running.push(full(v('CUT'), SHORT_FROM) ? 'Short Cutting Due' : 'Cut Run');
+  const need = j.cutNeed || j.orderQty, cutOk = onLine || full(v('PRINT_SEND')) || full(v('EMB_SEND')) || (need > 0 && v('CUT') >= need * CUT_OK) || saysCutOk(text), cutting = !cutOk && (v('CUT') > 0 || v('INPUT') > 0 || /^cut run/i.test(text));
+  if (cutOk) done = 'Cut Ok'; else if (cutting) running.push(need > 0 && v('CUT') >= need * SHORT_FROM ? 'Short Cutting Due' : 'Cut Run');
   const outside = (sent: Process, back: Process, goes: boolean, name: string) => { if (!goes && !v(sent) && !v(back)) return; if (full(v(back)) || onLine) done = `${name} Ok`; else if (v(sent) || v(back)) running.push(`${name} Run`); };
   if (!j.print || onLine) outside('PRINT_SEND', 'PRINT_RECEIVE', j.needs.print, 'Print');
   else if (j.print === 'OK') done = 'Print Ok'; else if (PRINT_WORD[j.print] && (cutOk || cutting)) running.push(PRINT_WORD[j.print]!);

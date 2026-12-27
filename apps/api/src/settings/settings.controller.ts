@@ -8,9 +8,11 @@ import { LISTS, mayChange } from './lists';
 import { allLists } from './lists.controller';
 import { cleanColours, Colours, NO_COLOURS } from './theme';
 import { BUYER_ROLES } from '../masters-setup';
+import { cleanParts, DashboardParts } from './dashboard-parts';
 import { DEFAULTS, LIMIT, Limits, LIMITS, limitsProblem, LIMIT_KEYS, setLimits } from './limits';
 
 const ROLES = ['MANAGEMENT'];
+class PartsDto { @IsObject() hidden!: Record<string, string[]>; }
 class LimitsDto { @IsObject() values!: Record<string, number>; }
 class WordsDto { @IsObject() formats!: Record<string, string>; @IsObject() labels!: Record<string, string>; }
 const HEX = /^(#[0-9a-f]{6})?$/;
@@ -35,9 +37,9 @@ export class SettingsController implements OnModuleInit {
   /** What every page needs when it opens. */
   @Get()
   async all(@Req() req: any) {
-    const a = actorOf(req), [rows, mine, words, colours, lists] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } }), this.words(), this.colours(), allLists(this.prisma)]);
+    const a = actorOf(req), [rows, mine, words, colours, lists, dashboard] = await Promise.all([this.refresh(), this.prisma.userPreference.findUnique({ where: { userId: a.id } }), this.words(), this.colours(), allLists(this.prisma), this.parts()]);
     const can = [...Object.keys(LISTS).filter((k) => mayChange(k, a.roles)), ...(a.roles.some((r) => BUYER_ROLES.includes(r)) ? ['BUYER'] : [])];
-    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null, words, colours, lists: { values: lists, can } };
+    return { limits: Object.fromEntries(rows.map((r) => [r.key, r.value])), mine: mine?.data ?? null, words, colours, dashboard, lists: { values: lists, can } };
   }
   @Get('limits')
   async limits(@Req() req: any) {
@@ -81,6 +83,20 @@ export class SettingsController implements OnModuleInit {
       const value = toJson(next); await tx.factorySetting.upsert({ where: { key: 'colours' }, update: { value, updatedByName: a.name || null }, create: { key: 'colours', value, updatedByName: a.name || null } });
       const text = (c: Colours) => ({ Buttons: c.accent || 'Standard', Menu: c.menu || 'Standard' }); await audit(tx, a, 'COLOURS_CHANGED', 'SETTINGS', 'NFL', text(was), text(next)); return next;
     });
+  }
+  private async parts(tx: Pick<PrismaService, 'factorySetting'> = this.prisma): Promise<DashboardParts> { return cleanParts((await tx.factorySetting.findUnique({ where: { key: 'dashboard' } }))?.value); }
+  @Get('dashboard')
+  async dashboard(@Req() req: any) { return { can: actorOf(req).roles.some((r) => r === 'ADMIN' || ROLES.includes(r)), ...(await this.parts()) }; }
+  /** The cards and charts the dashboards leave out, for those who see all jobs and for those on their own jobs. */
+  @Put('dashboard')
+  async saveDashboard(@Req() req: any, @Body() b: PartsDto) {
+    const a = actorOf(req); requireRole(a, ROLES, 'The parts of the dashboards');
+    await this.prisma.$transaction(async (tx) => {
+      const was = await this.parts(tx), next = cleanParts(b); if (JSON.stringify(was) === JSON.stringify(next)) return;
+      const value = toJson(next); await tx.factorySetting.upsert({ where: { key: 'dashboard' }, update: { value, updatedByName: a.name || null }, create: { key: 'dashboard', value, updatedByName: a.name || null } });
+      await audit(tx, a, 'DASHBOARD_PARTS_CHANGED', 'SETTINGS', 'NFL', { 'Hidden for management': was.hidden.ALL.join(', '), 'Hidden for merchandisers': was.hidden.OWN.join(', ') }, { 'Hidden for management': next.hidden.ALL.join(', '), 'Hidden for merchandisers': next.hidden.OWN.join(', ') });
+    });
+    return this.dashboard(req);
   }
   @Put('me')
   async saveMine(@Req() req: any, @Body() b: PreferenceDto) {

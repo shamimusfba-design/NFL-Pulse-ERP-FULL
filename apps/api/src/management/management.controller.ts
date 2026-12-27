@@ -13,6 +13,10 @@ import { readStore } from '../trims/trims.link';
 import { cancelledStyles } from '../planning-records/ship-plan';
 import { planFactory, sewingPlaces } from '../production/places';
 import { statusFacts } from './present-status';
+import { cutNeed } from '../cutting/extra-cut.rules';
+import { loadQuota } from '../quota/quota.data';
+import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter, without } from './dash-filter';
+import { brandOf } from '../merch/dashboard.rules';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -76,7 +80,7 @@ export class ManagementController {
   /** One row per job and style, with quantities from fabric to shipment. A cancelled order is left out unless it is asked for. */
   private async jobRows(ent: Record<string, any[]>, today: string, all = false) {
     const [every, totals, fabric, off] = await Promise.all([
-      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: AHEAD_STEPS } }, select: { step: true, status: true, data: true } } } }),
+      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, layPlan: { select: { data: true } }, breakdowns: { select: { color: true, qty: true } }, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: AHEAD_STEPS } }, select: { step: true, status: true, data: true } } } }),
       this.totals(), this.fabricByJob(ent), all ? new Set<string>() : cancelledStyles(this.prisma),
     ]), styles = every.filter((s) => !off.has(s.id)), more = await statusFacts(this.prisma, styles);
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(styles.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
@@ -88,7 +92,7 @@ export class ManagementController {
       const wip = byColor.map((t) => balances(t, needs)).reduce((a, b) => { for (const k of Object.keys(b) as (keyof typeof b)[]) a[k] = (a[k] || 0) + b[k]; return a; }, {} as Record<string, number>);
       const ccd = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
       const stage = jobStage({ orderQty: s.quantity, fabricRequired: f.required, fabricDelivered: f.delivered, fabricDyed: f.dyed, ...qty });
-      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null, line: (s.sourceMetadata as any)?.ganttPlan?.lineCode || null, factory: planFactory((s.sourceMetadata as any)?.ganttPlan), styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, now: presentStatus({ ...more(s.id), fabric: fabric.has(jobKey(s.order.jobNo)) ? f.delivered > 0 : undefined, orderQty: s.quantity, made: qty, needs, text: (s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus, steps: ahead(s.merchSteps, s.order.jobNo, (s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus) }), fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
+      return { id: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null, line: (s.sourceMetadata as any)?.ganttPlan?.lineCode || null, factory: planFactory((s.sourceMetadata as any)?.ganttPlan), styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, ccd, daysLeft: stage === 'SHIPPED' ? null : daysTo(ccd, today), stage, now: presentStatus({ ...more(s.id), fabric: fabric.has(jobKey(s.order.jobNo)) ? f.delivered > 0 : undefined, orderQty: s.quantity, cutNeed: cutNeed(s), made: qty, needs, text: (s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus, steps: ahead(s.merchSteps, s.order.jobNo, (s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus) }), fabricRequired: Math.round(f.required), fabricDelivered: Math.round(f.delivered), fabricPct: f.required ? Math.min(100, Math.round((f.delivered / f.required) * 100)) : null, ...qty, reject, wip };
     });
   }
 
@@ -145,40 +149,44 @@ export class ManagementController {
   }
 
   @Get('overview')
-  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string) {
+  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string, @Query('period') period?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string, @Query('brand') brand?: string) {
     requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
     if (date && !isDay(date)) throw new BadRequestException('The date is not valid');
+    const f = readFilter({ period, factory, buyer, brand, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
     const today = date || factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
-    const [every, allMoves, allChecks, tasks, store, place] = await Promise.all([
+    const [rows, allMoves, allChecks, tasks, store, place, q] = await Promise.all([
       this.jobRows(s.ent || {}, today),
       this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId', 'lineId'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
       this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true, styleId: true, lineId: true } }),
       this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, AND: [READY] }, _count: true, _min: { createdAt: true } }),
-      this.fabricStock(s), sewingPlaces(this.prisma),
+      this.fabricStock(s), sewingPlaces(this.prisma), loadQuota(this.prisma),
     ]);
-    // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories together.
-    const code = String(factory || '').trim().toUpperCase(), jobs = code ? every.filter((j) => j.factory === code) : every, own = new Set(jobs.map((j) => j.id));
-    const here = (r: { styleId: string; lineId: string | null }) => { if (!code) return true; const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
+    // The filter line (dash-filter.ts) works on the jobs: the team is the team of the job's sub-brand, the month is the closing month.
+    const lineOf = new Map(q.bulk.map((j) => [j.styleId, j.line])), every = rows.map((j) => ({ ...j, team: lineOf.get(j.id)?.team || NO_TEAM, brand: brandOf(j.buyer, lineOf.get(j.id)?.name) })), keys = (j: (typeof every)[number]) => ({ buyer: j.buyer, brand: j.brand, team: j.team, merchandiser: j.merchandiser || NO_MERCHANDISER, factory: j.factory, month: j.ccd && j.ccd.slice(0, 7) });
+    // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories and all jobs together.
+    const code = f.factory, fit = fits(f, today.slice(0, 4)), jobs = every.filter((j) => fit(keys(j))), own = new Set(jobs.map((j) => j.id)), narrow = narrows(f);
+    const here = (r: { styleId: string; lineId: string | null }) => { if (narrow && !own.has(r.styleId)) return false; if (!code) return true; if (code === NO_FACTORY) return own.has(r.styleId); const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
     const trendRows = allMoves.filter(here), checks = allChecks.filter(here);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
     const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
-    const group = (key: (j: (typeof jobs)[number]) => string | null) => {
-      const m = new Map<string, { name: string; jobs: number; order: number; shipped: number }>();
-      for (const j of jobs) { const k = key(j); if (!k) continue; const g = m.get(k) || { name: k, jobs: 0, order: 0, shipped: 0 }; g.jobs++; g.order += j.orderQty; g.shipped += j.SHIP; m.set(k, g); }
+    // A chart of the months or the buyers is added up without its own choice, so the chosen bar stands among the others (cross-filtering).
+    const group = (key: (j: (typeof jobs)[number]) => string | null, dim: 'period' | 'buyer') => {
+      const m = new Map<string, { name: string; jobs: number; order: number; shipped: number }>(), wide = fits(without(f, dim), today.slice(0, 4));
+      for (const j of f[dim] ? every.filter((x) => wide(keys(x))) : jobs) { const k = key(j); if (!k) continue; const g = m.get(k) || { name: k, jobs: 0, order: 0, shipped: 0 }; g.jobs++; g.order += j.orderQty; g.shipped += j.SHIP; m.set(k, g); }
       return [...m.values()];
     };
     const late = open.filter((j) => j.daysLeft !== null && j.daysLeft < 0), soon = open.filter((j) => j.daysLeft !== null && j.daysLeft >= 0 && j.daysLeft <= 30);
     const days = Array.from({ length: 14 }, (_, i) => ymd(new Date(from.getTime() + i * 864e5))!);
     return {
-      date: today,
+      date: today, month: today.slice(0, 7), choices: choicesOf(every.map(keys)),
       orders: { jobs: open.length, qty: sum(open, left), lateJobs: late.length, lateQty: sum(late, left), soonJobs: soon.length, soonQty: sum(soon, left), shippedQty: sum(jobs, (j) => j.SHIP) },
       wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
       fabric: store,
       quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')) },
       trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.reduce((a, x) => (x.process === p && ymd(x.entryDate) === d ? a + (x._sum.qty || 0) : a), 0)])) })),
-      months: group((j) => j.ccd && j.ccd.slice(0, 7)).sort((a, b) => a.name.localeCompare(b.name)),
-      buyers: group((j) => j.buyer).sort((a, b) => b.order - a.order),
+      months: group((j) => j.ccd && j.ccd.slice(0, 7), 'period').sort((a, b) => a.name.localeCompare(b.name)),
+      buyers: group((j) => j.buyer, 'buyer').sort((a, b) => b.order - a.order),
       stages: Object.entries(open.reduce((m, j) => ({ ...m, [j.stage]: (m[j.stage] || 0) + left(j) }), {} as Record<string, number>)).map(([stage, qty]) => ({ stage, qty, jobs: open.filter((j) => j.stage === stage).length })),
       waiting: tasks.map((t) => ({ module: t.module, count: t._count, oldest: ymd(t._min.createdAt) })).sort((a, b) => b.count - a.count),
       jobs: jobs.map(({ wip, ...j }) => j),

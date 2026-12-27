@@ -2,6 +2,8 @@
 import { useSearchParams, useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { allowedPct, targetOf } from '../../../api/src/cutting/cutting.rules';
+import type { Work } from '../../../api/src/cutting/extra-cut.rules';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Field, LoadError, N, Num, Pick, post, Text, Tools } from '../fabric/kit';
@@ -13,14 +15,12 @@ import './cutting.css';
 
 type Goal = 'balanced' | 'runs' | 'overcut' | 'ratio';
 type Row = { color: string; ratio: number[]; ply: number; locked?: boolean };
-type Plan = { sizes: string[]; qty: Record<string, number[]>; allowance: { mode: 'pct' | 'pcs' | 'none'; value: number }; maxPly: number; minPly: number; maxGarments: number; tolerancePct: number; goal: Goal; ratio: number[]; rows: Row[] };
-type Lay = { styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; orderQty: number; order: { sizes: string[]; qty: Record<string, number[]> } | null; outdated: boolean; plan: Plan | null; status: string | null; revision: number; version: number; approvedByName: string | null; approvedAt: string | null; issues: string[]; can: boolean };
+type Plan = { sizes: string[]; qty: Record<string, number[]>; allowance: { mode: 'matrix' | 'pct' | 'pcs' | 'none'; value: number; work?: Work }; maxPly: number; minPly: number; maxGarments: number; tolerancePct: number; goal: Goal; ratio: number[]; rows: Row[] };
+type Lay = { styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; work: Work; orderQty: number; order: { sizes: string[]; qty: Record<string, number[]> } | null; outdated: boolean; plan: Plan | null; status: string | null; revision: number; version: number; approvedByName: string | null; approvedAt: string | null; issues: string[]; can: boolean };
 type Compare = Partial<Record<Goal, { cuttings: number; pcs: number; over: number; short: number }>>;
 const GOAL: [Goal, string][] = [['balanced', 'Balanced'], ['runs', 'Fewest cuttings'], ['overcut', 'Least overcut'], ['ratio', 'Fixed ratio']];
-const START: Omit<Plan, 'sizes' | 'qty'> = { allowance: { mode: 'pct', value: 2 }, maxPly: 80, minPly: 10, maxGarments: 6, tolerancePct: 3, goal: 'balanced', ratio: [], rows: [] };
+const START: Omit<Plan, 'sizes' | 'qty'> = { allowance: { mode: 'matrix', value: 0 }, maxPly: 80, minPly: 10, maxGarments: 6, tolerancePct: 1, goal: 'balanced', ratio: [], rows: [] };
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-/** Same rule as the server: order plus extra cutting, per size, rounded up. */
-const targetOf = (qty: number[], a: Plan['allowance']) => qty.map((q) => q + (a.mode === 'pct' ? Math.ceil((q * a.value) / 100) : a.mode === 'pcs' && q ? Math.round(a.value) : 0));
 const planned = (rows: Row[], sizes: number) => Array.from({ length: sizes }, (_, k) => sum(rows.map((r) => (r.ratio[k] || 0) * r.ply)));
 
 export default function LayPlanWorkspace() {
@@ -41,7 +41,8 @@ function Editor({ styleId, onChange }: { styleId: string; onChange: () => void }
   const load = useCallback(async () => {
     try {
       const l: Lay = await api(`/production/cutting/lay/${styleId}`); if (!l?.styleId) throw new Error('The ERP server is not connected');
-      setLay(l); setP(l.plan || (l.order ? { ...START, ...l.order } : { ...START, sizes: ['S', 'M', 'L', 'XL'], qty: { 'ALL COLOURS': [0, 0, 0, 0] } })); setIssues(l.issues); setDirty(false); setError('');
+      const start = { ...START, allowance: { ...START.allowance, work: l.work } };
+      setLay(l); setP(l.plan || (l.order ? { ...start, ...l.order } : { ...start, sizes: ['S', 'M', 'L', 'XL'], qty: { 'ALL COLOURS': [0, 0, 0, 0] } })); setIssues(l.issues); setDirty(false); setError('');
     } catch (e: any) { setError(e.message); }
   }, [styleId]);
   useEffect(() => { load(); }, [load]);
@@ -73,8 +74,8 @@ function Editor({ styleId, onChange }: { styleId: string; onChange: () => void }
         </Card>
         <Card title="Limits">
           <div className="ct-form">
-            <Field label="Extra cutting"><Pick disabled={!can} value={p.allowance.mode} onText={(m) => edit({ allowance: { mode: m as Plan['allowance']['mode'], value: m === 'none' ? 0 : p.allowance.value } })} options={[['pct', 'Percent'], ['pcs', 'Pieces per size'], ['none', 'None']]} /></Field>
-            {p.allowance.mode !== 'none' ? <Field label={p.allowance.mode === 'pct' ? 'Extra %' : 'Extra pieces'}><Num disabled={!can} value={String(p.allowance.value)} onText={(v) => edit({ allowance: { ...p.allowance, value: N(v) } })} /></Field> : <span />}
+            <Field label="Extra cutting"><Pick disabled={!can} value={p.allowance.mode} onText={(m) => edit({ allowance: { mode: m as Plan['allowance']['mode'], value: m === 'pct' || m === 'pcs' ? p.allowance.value : 0, work: p.allowance.work || lay.work } })} options={[['matrix', 'Cutting matrix'], ['pct', 'Percent'], ['pcs', 'Pieces per size'], ['none', 'None']]} /></Field>
+            {p.allowance.mode === 'matrix' ? <div className="ct-work">{([['aop', 'AOP'], ['fabricWash', 'Fabric wash']] as const).map(([k, name]) => <label key={k}><input type="checkbox" disabled={!can} checked={!!p.allowance.work?.[k]} onChange={(e) => edit({ allowance: { ...p.allowance, work: { ...p.allowance.work, [k]: e.target.checked } } })} /> {name}</label>)}</div> : p.allowance.mode !== 'none' ? <Field label={p.allowance.mode === 'pct' ? 'Extra %' : 'Extra pieces'}><Num disabled={!can} value={String(p.allowance.value)} onText={(v) => edit({ allowance: { ...p.allowance, value: N(v) } })} /></Field> : <span />}
             <Field label="Highest plies"><Num disabled={!can} step={1} min={1} value={String(p.maxPly || '')} onText={(v) => edit({ maxPly: Math.round(N(v)) })} /></Field>
             <Field label="Lowest plies"><Num disabled={!can} step={1} min={1} value={String(p.minPly || '')} onText={(v) => edit({ minPly: Math.round(N(v)) })} /></Field>
             <Field label="Garments per marker"><Num disabled={!can} step={1} min={1} value={String(p.maxGarments || '')} onText={(v) => edit({ maxGarments: Math.round(N(v)) })} /></Field>
@@ -94,7 +95,7 @@ function Editor({ styleId, onChange }: { styleId: string; onChange: () => void }
                 <td>{can && !r.locked ? <Num aria-label={`Plies of cutting ${n + 1}`} step={1} min={1} value={String(r.ply || '')} onText={(v) => setRow(r.i, { ply: Math.round(N(v)) })} /> : r.ply}</td>
                 {r.ratio.map((v, k) => <td key={k}>{v ? fmtNum(v * r.ply) : '—'}</td>)}<td><b>{fmtNum(sum(r.ratio) * r.ply)}</b></td>
                 {can && <td className="ct-noprint"><Button size="sm" variant="quiet" onClick={() => setRow(r.i, { locked: !r.locked })}>{r.locked ? 'Unlock' : 'Lock'}</Button><Button size="sm" variant="quiet" aria-label={`Remove cutting ${n + 1}`} disabled={r.locked} onClick={() => setRow(r.i, null)}>✕</Button></td>}</tr>)}
-              <tr className="ct-sum"><td /><td colSpan={3}>To cut</td>{target.map((t, k) => <td key={k}>{fmtNum(t)}</td>)}<td>{fmtNum(sum(target))}</td>{can && <td className="ct-noprint" />}</tr>
+              <tr className="ct-sum"><td /><td colSpan={3}>To cut{allowedPct(p.qty[c], p.allowance) ? ` +${allowedPct(p.qty[c], p.allowance)}%` : ''}</td>{target.map((t, k) => <td key={k}>{fmtNum(t)}</td>)}<td>{fmtNum(sum(target))}</td>{can && <td className="ct-noprint" />}</tr>
               <tr className="ct-sum"><td /><td colSpan={3}>Difference</td>{target.map((t, k) => { const d = have[k] - t; return <td key={k} className={d < 0 ? 'r' : d > 0 ? 'a' : 'g'}>{d > 0 ? '+' : ''}{fmtNum(d)}</td>; })}<td>{fmtNum(sum(have) - sum(target))}</td>{can && <td className="ct-noprint"><Button size="sm" variant="quiet" onClick={() => edit({ rows: [...p.rows, { color: c, ratio: p.sizes.map(() => 1), ply: p.minPly || 1 }] })}>+ Cutting</Button></td>}</tr>
             </React.Fragment>;
           })}

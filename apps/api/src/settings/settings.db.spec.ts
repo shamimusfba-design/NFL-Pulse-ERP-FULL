@@ -47,6 +47,13 @@ test('management gives everyone a colour, a user keeps an own one', opt, async (
   const r = await c.all(store); assert.deepEqual(r.colours, { accent: '#0f766e', menu: '#17191d' }); assert.equal((r.mine as any).accent, '#7c3aed');
   if (was) await db.factorySetting.update({ where: { key: 'colours' }, data: { value: was.value } }); else await db.factorySetting.delete({ where: { key: 'colours' } });
 });
+test('management hides parts of the dashboards, only known kinds of names are kept', opt, async () => {
+  const was = await db.factorySetting.findUnique({ where: { key: 'dashboard' } });
+  await rejects(c.saveDashboard(store, { hidden: { ALL: ['main.stock'] } }), /not allowed/); if (!was) assert.deepEqual((await c.all(store)).dashboard, { hidden: { ALL: [], OWN: [] } });
+  const r = await c.saveDashboard(md, { hidden: { ALL: ['main.stock', 'main.stock', '<b>', 5 as any], OWN: ['fig.cm'], OTHER: ['x.y'] } as any });
+  assert.deepEqual([r.can, r.hidden], [true, { ALL: ['main.stock'], OWN: ['fig.cm'] }]); assert.deepEqual((await c.all(store)).dashboard, { hidden: { ALL: ['main.stock'], OWN: ['fig.cm'] } }); assert.equal((await c.dashboard(store)).can, false);
+  if (was) await db.factorySetting.update({ where: { key: 'dashboard' }, data: { value: was.value } }); else await db.factorySetting.delete({ where: { key: 'dashboard' } });
+});
 test('Planning keeps the parts and types of print and embroidery', opt, async () => {
   const lists = new ListsController(db), key = 'PRINT_TYPE', planner = { user: { ...md.user, roles: ['PLANNING'] } }, was = await db.referenceValue.findMany({ where: { category: key } }), types = async () => (await loadParts(db, 'none')).words.types.PRINT; await db.referenceValue.deleteMany({ where: { category: key } });
   try {

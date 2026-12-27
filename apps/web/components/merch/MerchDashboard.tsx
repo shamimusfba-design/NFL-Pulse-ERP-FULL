@@ -11,6 +11,7 @@ import '../management/management.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Card, DataGrid, SkeletonTable, ToastProvider } from '../ui';
+import MerchFigures from './MerchFigures';
 import MerchHome from './MerchHome';
 import { useMerchFilter } from './parts';
 
@@ -21,6 +22,7 @@ type Measure = 'qty' | 'value' | 'jobs';
 export default function MerchDashboard() { return <Shell title="Merchandising"><ToastProvider><Page /></ToastProvider></Shell>; }
 /** The dashboard, and under ?view=report the orders by month, buyer, merchandiser and stage. */
 function Page() {
+  const [part, setPart] = useState<'work' | 'figures'>('work');
   const report = useSearchParams().get('view') === 'report', { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', ...(report ? {} : { t: '/merch/tracking' }) }), today = todayDhaka();
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const all: MerchRow[] = data.jobs?.rows || [], f = useMerchFilter(all, today);
@@ -28,7 +30,8 @@ function Page() {
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      {report ? <>{f.bar}<ReportTab rows={f.shown} today={today} /></> : <MerchHome t={data.t} jobs={all} />}
+      {!report && <Tools><Tabs value={part} onChange={setPart} items={[['work', 'Work and follow-up'], ['figures', 'Orders, value, quota and CM']]} /></Tools>}
+      {report ? <>{f.bar}<ReportTab rows={f.shown} today={today} /></> : part === 'figures' ? <MerchFigures /> : <MerchHome t={data.t} jobs={all} />}
     </div>
   );
 }

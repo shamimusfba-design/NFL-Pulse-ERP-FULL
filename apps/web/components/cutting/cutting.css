@@ -36,3 +36,5 @@
 .ct-tv .qc-line dl{flex-wrap:wrap}
 .qc-tv .qc-line strong.ct-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;letter-spacing:-.01em}
 .qc-tv .qc-line .is-bad b{color:var(--tv-due)}
+.qc-tv .tv-item.is-five dl{grid-template-columns:repeat(5,minmax(min-content,1fr))}
+.ct-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:var(--fs-sm)} .ct-work label{display:inline-flex;align-items:center;gap:6px;min-height:32px}

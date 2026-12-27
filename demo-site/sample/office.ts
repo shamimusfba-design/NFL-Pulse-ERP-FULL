@@ -15,7 +15,7 @@ export async function samples({ prisma, jobs, api, admin }: Ctx) {
   const colors = [{ color: 'Black', qty: 4 }, { color: 'Navy', qty: 4 }], fabric = [['Body', 'S/J', '2', '2']];
   for (let i = 0; i < 15; i++) {
     const depth = i % 6, post = (id: string, what: string, body: unknown) => api('POST', `/merch/samples/${id}/${what}`, body);
-    let d = await api('POST', '/merch/samples', { buyerId: buyers[i % buyers.length].id, subBrand: `${buyers[i % buyers.length].name} Main`, styleNo: `DV-${6001 + i}`, styleName: pick(['Kids tee', 'Ladies top', 'Mens polo', 'Pyjama set'], i), season: 'SS27', techPackDate: day(-20), requiredDate: day(10 + i) });
+    let d = await api('POST', '/merch/samples', { buyerId: buyers[i % buyers.length].id, subBrand: `${buyers[i % buyers.length].name} Main`, styleNo: `DV-${6001 + i}`, styleName: pick(['Kids tee', 'Ladies top', 'Mens polo', 'Pyjama set'], i), season: 'SS27', rounds: ['Proto', 'SMS'], techPackDate: day(-20), requiredDate: day(10 + i) });
     if (depth < 1) continue;
     await post(d.id, 'design', { date: day(-18), designer: pick(PEOPLE, i) });
     if (depth < 2) continue;

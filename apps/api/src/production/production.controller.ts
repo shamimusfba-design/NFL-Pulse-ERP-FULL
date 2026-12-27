@@ -9,6 +9,7 @@ import { cuttingTables } from '../cutting/tables';
 import { group, sewingPlaces } from './places';
 import { vendorKey } from '../planning-records/subcontract';
 import { PrismaService } from '../prisma.service';
+import { cutPlan } from '../cutting/extra-cut.rules';
 import { LIVE_USER, notLive } from '../nfl-live/live.cover';
 import { inErp } from '../nfl-live/live.rules';
 import { comesBack, recount } from '../nfl-live/live.sync';
@@ -50,7 +51,7 @@ class EntriesDto {
 class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
 
 const STYLE_SELECT = {
-  id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true,
+  id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true, layPlan: { select: { data: true } },
   order: { select: { id: true, jobNo: true, buyer: { select: { name: true } } } },
   breakdowns: { select: { color: true, size: true, qty: true } },
   purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true }, orderBy: { ccd: 'asc' as const } },
@@ -245,7 +246,9 @@ export class ProductionController {
           if (e.process === 'SEW' && left < 0 && had >= 0) warnings.push(`${at}Job ${info.jobNo} ${color}: line ${line!.name} has output of ${(-left).toLocaleString('en-US')} pcs more than its input`);
         }
         const order = info.colors.find((c) => c.color === color)?.qty ?? null;
-        if (order && ['CUT', 'SHIP'].includes(e.process) && t[e.process].good > order) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - order).toLocaleString('en-US')} pcs over the order`);
+        // Cut pieces may go up to the cutting matrix, shipped pieces up to the order.
+        const most = !order ? null : e.process === 'SHIP' ? order : e.process === 'CUT' ? cutPlan(style).find((c) => c.color === color)?.cut ?? null : null;
+        if (most && t[e.process].good > most) warnings.push(`${at}Job ${info.jobNo} ${color}: ${PROCESS_LABEL[e.process].toLowerCase()} is ${(t[e.process].good - most).toLocaleString('en-US')} pcs over the ${e.process === 'CUT' ? `limit of ${most.toLocaleString('en-US')} pcs` : 'order'}`);
         sewnOn[i] = line?.id || null;
         rows.push({
           entryDate: day(e.date), process: e.process, styleId: style.id, color, qty: e.qty, rejectQty, sizes: sizeSum ? sizes : undefined, lineId: line?.id, lineName: line?.name,

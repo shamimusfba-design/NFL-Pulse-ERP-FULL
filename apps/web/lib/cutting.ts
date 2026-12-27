@@ -4,7 +4,7 @@ import { LIMIT } from './limits';
 export type PlanLine = { id: string; kind: 'CUT' | 'RELAX'; date: string; table: string; styleId: string; jobNo: string; buyer: string; styleNo: string; color: string; qty: number; fabricIn: boolean; cut: number; sewingStart: string | null };
 export type Job = {
   id: string; styleId: string; jobNo: string; buyer: string; merchandiser: string | null; factory?: string | null; styleNo: string; item: string | null; print: boolean; emb: boolean; ccd: string | null; floor: string | null; line: string | null; lineKey: string | null; on: string[]; sewingStart: string | null;
-  ppMeeting: 'HELD' | 'DUE' | 'NOT_RECORDED'; fabricPct: number | null; layPlan: string | null; kgDz: number | null; color: string; orderQty: number; cut: number; input: number; inCutting: number; atPrint: number; atEmb: number; ready: number; wip: number; outSince: string | null; planned: number; relaxed: number; balance: number;
+  ppMeeting: 'HELD' | 'DUE' | 'NOT_RECORDED'; fabricPct: number | null; layPlan: string | null; kgDz: number | null; color: string; orderQty: number; /** by the cutting matrix: the order and the extra % of the colour */ toCut: number; cutPct: number; cut: number; input: number; inCutting: number; atPrint: number; atEmb: number; ready: number; wip: number; outSince: string | null; planned: number; relaxed: number; balance: number;
 };
 export type Flow = { date: string; process: 'CUT' | 'PRINT_SEND' | 'PRINT_RECEIVE' | 'EMB_SEND' | 'EMB_RECEIVE' | 'INPUT'; styleId: string; color: string; sewLine: string | null; table: string | null; qty: number; reject: number; kg: number; kgPcs: number };
 export type Loose = { date: string; table: string | null; styleId: string; color: string; qty: number };
@@ -64,7 +64,7 @@ export const daysSince = (d: string | null, today: string) => (d ? Math.max(0, M
 export const outside = (jobs: Job[], today: string) => [...group(jobs.filter((j) => j.atPrint > 0 || j.atEmb > 0), (j) => j.styleId).values()].map((l) => { const since = l.map((j) => j.outSince).filter(Boolean).sort()[0] || null; return { ...l[0], qty: sum(l, (j) => j.atPrint + j.atEmb), days: daysSince(since, today) }; }).sort((a, b) => (b.days || 0) - (a.days || 0));
 
 export type JobTotal = ReturnType<typeof byJob>[number];
-export const byJob = (jobs: Job[]) => [...group(jobs, (j) => j.styleId).values()].map((l) => { const t = (k: 'orderQty' | 'cut' | 'balance' | 'input' | 'ready' | 'atPrint' | 'atEmb' | 'wip' | 'planned' | 'inCutting') => sum(l, (j) => j[k]); return { ...l[0], colors: l, orderQty: t('orderQty'), cut: t('cut'), balance: t('balance'), input: t('input'), ready: t('ready'), atPrint: t('atPrint'), atEmb: t('atEmb'), wip: t('wip'), planned: t('planned'), inCutting: t('inCutting') }; });
+export const byJob = (jobs: Job[]) => [...group(jobs, (j) => j.styleId).values()].map((l) => { const t = (k: 'orderQty' | 'toCut' | 'cut' | 'balance' | 'input' | 'ready' | 'atPrint' | 'atEmb' | 'wip' | 'planned' | 'inCutting') => sum(l, (j) => j[k]); return { ...l[0], colors: l, orderQty: t('orderQty'), toCut: t('toCut'), cut: t('cut'), balance: t('balance'), input: t('input'), ready: t('ready'), atPrint: t('atPrint'), atEmb: t('atEmb'), wip: t('wip'), planned: t('planned'), inCutting: t('inCutting') }; });
 
 export type State = 'LATE' | 'OPEN' | 'PART' | 'OUT' | 'READY' | 'SEWING';
 /** Where a job stands: the first thing that still has to happen. */

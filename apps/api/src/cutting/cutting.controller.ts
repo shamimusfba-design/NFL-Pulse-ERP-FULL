@@ -11,6 +11,7 @@ import { PlanningController } from '../planning';
 import { addRow, balances, emptyTotals, isDay, needsOf, Totals } from '../production/production.rules';
 import { PrismaService } from '../prisma.service';
 import { ALL, autoPlan, Cut, Goal, GOALS, LayInput, layIssues, layProblem, layStats, Need, outSince, shareCut, solveLay, targetOf, sizeOrder } from './cutting.rules';
+import { cutPlan, isAop, leftToCut, plus, saysCutOk, cutDone } from './extra-cut.rules';
 import { cuttingTables } from './tables';
 import { jobHeads } from '../production/job.heads';
 import { lineLoad } from '../production/line.load';
@@ -100,7 +101,7 @@ export class CuttingController {
   private async openJobs(place: Places) {
     const today = factoryToday();
     const [styles, made, sent, ahead, relaxed, stock, sewn] = await Promise.all([
-      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: ['ORDER', 'PP_MEETING', 'CAD'] } }, select: { step: true, status: true, data: true } }, layPlan: { select: { status: true } } } }),
+      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: ['ORDER', 'PP_MEETING', 'CAD'] } }, select: { step: true, status: true, data: true } }, layPlan: { select: { status: true, data: true } } } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], _sum: { qty: true, rejectQty: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process', 'entryDate'], where: { process: { in: ['PRINT_SEND', 'EMB_SEND'] } }, _sum: { qty: true } }),
       this.lines(today, addDays(today, 90)),
@@ -128,25 +129,30 @@ export class CuttingController {
       const stage = (colors: string[]) => {
         const t = colors.map((c) => own.get(c) || emptyTotals()), b = t.map((x) => balances(x, needs)), sum = (k: keyof (typeof b)[number]) => b.reduce((a, x) => a + Math.max(0, x[k]), 0), cut = t.reduce((a, x) => a + x.CUT.good, 0);
         const since = colors.flatMap((c, i) => [outSince((sentBy.get(`${s.id}|${c}|PRINT_SEND`) || []).map((r) => ({ date: ymd(r.entryDate)!, qty: r._sum.qty || 0 })), t[i].PRINT_RECEIVE.good + t[i].PRINT_RECEIVE.reject), outSince((sentBy.get(`${s.id}|${c}|EMB_SEND`) || []).map((r) => ({ date: ymd(r.entryDate)!, qty: r._sum.qty || 0 })), t[i].EMB_RECEIVE.good + t[i].EMB_RECEIVE.reject)]).filter(Boolean).sort()[0] || null;
-        return { cut, input: t.reduce((a, x) => a + x.INPUT.good, 0), inCutting: sum('inCutting'), atPrint: sum('atPrint'), atEmb: sum('atEmb'), ready: sum('readyForInput'), wip: sum('sewingWip'), outSince: since };
+        return { cut, input: t.reduce((a, x) => a + x.INPUT.good, 0), given: t.reduce((a, x) => a + Math.max(x.INPUT.good, x.SEW.good, x.PRINT_SEND.good, x.EMB_SEND.good), 0), inCutting: sum('inCutting'), atPrint: sum('atPrint'), atEmb: sum('atEmb'), ready: sum('readyForInput'), wip: sum('sewingWip'), outSince: since };
       };
       const rows = order.size
         ? [...order].map(([color, orderQty]) => ({ color, orderQty, ...stage([color]), planned: plannedBy.get(`${s.id}|${color}`) || 0, relaxed: relaxBy.get(`${s.id}|${color}`) || 0 }))
         : [{ color: ALL, orderQty: s.quantity, ...stage([...own.keys()]), planned: starts(plannedBy, s.id), relaxed: starts(relaxBy, s.id) }];
-      return rows.map((x) => ({ id: `${s.id}|${x.color}`, ...info, ...x, balance: Math.max(0, x.orderQty - x.cut) })).filter((x) => x.balance || x.inCutting || x.atPrint || x.atEmb || x.wip);
+      const plan = new Map(cutPlan(s, ALL).map((c) => [c.color, c])), ok = saysCutOk((s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus);
+      return rows.map(({ given, ...x }) => { const c = plan.get(x.color)!; return { id: `${s.id}|${x.color}`, ...info, ...x, toCut: c.cut, cutPct: c.pct, balance: leftToCut({ ...c, made: x.cut, given, ok }) }; }).filter((x) => x.balance || x.inCutting || x.atPrint || x.atEmb || x.wip);
     }).sort((a, b) => (a.sewingStart || '9').localeCompare(b.sewingStart || '9') || (a.ccd || '9').localeCompare(b.ccd || '9'));
   }
 
   /** One job by colour and size: ordered, cut and given to sewing, and the challans that are out. */
   @Get('job/:styleId')
   async job(@Param('styleId') styleId: string) {
-    const s = await this.prisma.style.findUnique({ where: { id: styleId }, select: { quantity: true, breakdowns: { select: { color: true, size: true, qty: true } } } }); if (!s) throw new NotFoundException('Job not found');
-    const rows = await this.prisma.productionEntry.findMany({ where: { styleId, process: { in: ['CUT', 'INPUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE'] } }, orderBy: { entryDate: 'asc' } });
+    const s = await this.prisma.style.findUnique({ where: { id: styleId }, select: { quantity: true, printEmbType: true, itemDescription: true, planningItemDesc: true, sourceMetadata: true, layPlan: { select: { data: true } }, breakdowns: { select: { color: true, size: true, qty: true } } } }); if (!s) throw new NotFoundException('Job not found');
+    const rows = await this.prisma.productionEntry.findMany({ where: { styleId, process: { in: ['CUT', 'INPUT', 'SEW', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE'] } }, orderBy: { entryDate: 'asc' } });
     const sizes = sizeOrder([...s.breakdowns.map((b) => b.size), ...rows.flatMap((r) => Object.keys((r.sizes as any) || {}))]), known = [...new Set(s.breakdowns.map((b) => b.color))], colors = [...new Set([...known, ...rows.map((r) => r.color)])];
     const made = (color: string, process: string) => { const own = rows.filter((r) => r.color === color && r.process === process), bySize = sizes.map((z) => own.reduce((a, r) => a + (Number((r.sizes as any)?.[z]) || 0), 0)), total = own.reduce((a, r) => a + r.qty, 0); return { bySize, total, noSize: total - bySize.reduce((a, x) => a + x, 0) }; };
     // Challans net of what was corrected; the balance of every supplier.
     const party = [...group(rows.filter((r) => r.party && /_(SEND|RECEIVE)$/.test(r.process)), (r) => `${r.process.split('_')[0]}|${r.party!.trim().toUpperCase()}`)].map(([k, l]) => { const q = (p: string) => l.filter((r) => r.process.endsWith(p)).reduce((a, r) => a + r.qty + r.rejectQty, 0); return { kind: k.split('|')[0], party: l[0].party!, sent: q('SEND'), back: q('RECEIVE'), reject: l.reduce((a, r) => a + r.rejectQty, 0), since: outSince(l.filter((r) => r.process.endsWith('SEND')).map((r) => ({ date: ymd(r.entryDate)!, qty: r.qty })), q('RECEIVE')) }; });
-    return { sizes, orderQty: s.quantity, colors: colors.map((color) => { const own = s.breakdowns.filter((b) => b.color === color), order = sizes.map((z) => own.filter((b) => b.size === z).reduce((a, b) => a + b.qty, 0)); return { color, order: known.length ? order : null, orderQty: order.reduce((a, x) => a + x, 0), cut: made(color, 'CUT'), input: made(color, 'INPUT') }; }), party };
+    const plan = new Map(cutPlan(s, ALL).map((c) => [c.color, c])), ok = saysCutOk((s.sourceMetadata as any)?.merchandisingFollowUp?.presentStatus);
+    return { sizes, orderQty: s.quantity, colors: colors.map((color) => { const own = s.breakdowns.filter((b) => b.color === color), order = sizes.map((z) => own.filter((b) => b.size === z).reduce((a, b) => a + b.qty, 0)); const cut = made(color, 'CUT'), input = made(color, 'INPUT'), c = known.length ? plan.get(color) : undefined;
+      // Once the cutting is over the pieces are compared with the order, as in the list of open jobs.
+      const over = !c || cutDone({ ...c, made: cut.total, given: Math.max(input.total, ...['SEW', 'PRINT_SEND', 'EMB_SEND'].map((p) => made(color, p).total)), ok });
+      return { color, order: known.length ? order : null, orderQty: order.reduce((a, x) => a + x, 0), toCut: c ? { pct: c.pct, bySize: order.map((q) => plus(q, c.pct)), total: c.cut } : null, over, cut, input }; }), party };
   }
 
   /** Suggests a plan for the coming days. Nothing is saved until the planner accepts it. */
@@ -240,7 +246,7 @@ export class CuttingController {
     const pieces = (z: string[], q: Record<string, number[]>) => JSON.stringify(Object.keys(q).sort().map((c) => [c, sizeOrder(z).map((x) => [x, q[c][z.indexOf(x)] || 0])]));
     const outdated = !!plan && sizes.length > 0 && pieces(plan.sizes, plan.qty) !== pieces(sizes, qty);
     return {
-      styleId, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, orderQty: s.quantity, order: sizes.length ? { sizes, qty } : null, outdated,
+      styleId, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, work: { print: s.printEmbType || 'None', aop: isAop((s.sourceMetadata as any)?.sheet, `${s.planningItemDesc || ''} ${s.itemDescription || ''}`), fabricWash: false }, orderQty: s.quantity, order: sizes.length ? { sizes, qty } : null, outdated,
       plan, status: s.layPlan?.status || null, revision: s.layPlan?.revision || 1, version: s.layPlan?.version || 0, approvedByName: s.layPlan?.approvedByName || null, approvedAt: s.layPlan?.approvedAt || null, issues: plan ? layIssues(plan) : [],
       can: actorOf(req).roles.some((r) => ['ADMIN', ...ROLES].includes(r)),
     };
@@ -281,6 +287,6 @@ export class CuttingController {
 
   private checked(p: LayInput): LayInput {
     const problem = layProblem(p); if (problem) throw new BadRequestException(problem);
-    return { sizes: p.sizes, qty: p.qty, allowance: { mode: p.allowance.mode, value: p.allowance.value }, maxPly: p.maxPly, minPly: p.minPly, maxGarments: p.maxGarments, tolerancePct: p.tolerancePct, goal: p.goal, ratio: p.ratio || [], rows: p.rows.map((r) => ({ color: r.color, ratio: r.ratio, ply: r.ply, ...(r.locked ? { locked: true } : {}) })) };
+    return { sizes: p.sizes, qty: p.qty, allowance: { mode: p.allowance.mode, value: p.allowance.value, ...(p.allowance.mode === 'matrix' ? { work: { print: String(p.allowance.work?.print || 'None').slice(0, 40), aop: !!p.allowance.work?.aop, fabricWash: !!p.allowance.work?.fabricWash } } : {}) }, maxPly: p.maxPly, minPly: p.minPly, maxGarments: p.maxGarments, tolerancePct: p.tolerancePct, goal: p.goal, ratio: p.ratio || [], rows: p.rows.map((r) => ({ color: r.color, ratio: r.ratio, ply: r.ply, ...(r.locked ? { locked: true } : {}) })) };
   }
 }

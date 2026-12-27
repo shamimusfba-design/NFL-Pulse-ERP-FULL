@@ -6,8 +6,7 @@ export type CutPo = { key: string; poNumber: string; qty: number; ccd: string; r
 export type CutStyle = { key: string; jobNo: string; buyer: string; styleNo: string; item: string; picture?: string; /** a style that is a top and bottom set and counts sets: the table is for the top and again for the bottom */ set?: boolean; bottom?: string; /** None, Print, Embroidery, Print + Embroidery */ print?: string; aop?: boolean; /** colour and size of the whole style */ rows: SizeRow[]; pos: CutPo[] };
 /** A PO, or the part of it that ships on one day. */
 export type ShipPart = { key: string; poNumber: string; qty: number; ccd: string; rows: SizeRow[] };
-/** An all over print is written in the cloth or in the name of the item. */
-export const isAop = (sheet: { fabrics?: { fabric?: string }[] } | undefined, item?: string | null) => /\baop\b/i.test([item, ...(sheet?.fabrics || []).map((f) => f.fabric)].join(' '));
+export { isAop } from '../../api/src/cutting/extra-cut.rules';
 const low = (v: string) => v.trim().toLowerCase(), day = (v?: string | null) => String(v || '').slice(0, 10), sum = (l: { qty: number }[]) => l.reduce((n, x) => n + x.qty, 0);
 
 export function shipParts(s: CutStyle): ShipPart[] {

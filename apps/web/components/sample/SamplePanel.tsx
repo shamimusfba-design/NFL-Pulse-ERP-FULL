@@ -11,7 +11,7 @@ import { todayDhaka, StyleHit } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import { QuotaCheck, SampleRoom, useSubBrands } from '../quota/QuotaCheck';
 import { Files } from './Files';
-import { BACK, KIND, LAB_DIP, newestSheet, SampleRow, STAGE, STATE, TNA, TRIMS } from './sample';
+import { BACK, defaultRounds, KIND, LAB_DIP, newestSheet, SampleRow, STAGE, STATE, TNA, TRIMS } from './sample';
 import { MAKE_STAGES } from './schedule';
 import { stageFrom, Track } from '../../lib/sample-track';
 import { TrackFields } from './TrackFields';
@@ -27,13 +27,15 @@ export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>(row ? [{ id: row.buyerId, name: row.buyer }] : []), [staff, setStaff] = useState<{ id: string; name: string }[]>([]), [mr, setMr] = useState(row?.merchandiserId || '');
   useEffect(() => { api('/masters/buyers').then((l) => Array.isArray(l) && setBuyers(l)).catch(() => null); api('/merch/bulk/merchandisers').then((m) => m?.canAssign && setStaff(m.users)).catch(() => null); }, []);
   const [f, setF] = useState({ buyerId: row?.buyerId || '', subBrand: row?.subBrand || '', styleNo: row?.styleNo || '', styleName: row?.styleName || '', season: row?.season || '', techPackDate: row ? row.techPackDate || '' : todayDhaka(), requiredDate: row?.requiredDate || '' });
-  const [rounds, setRounds] = useState<string[]>(row?.rounds || ['Proto', 'SMS']);
+  const [rounds, setRounds] = useState<string[]>(row?.rounds || ['Proto', 'SMS']), [touched, setTouched] = useState(false);
+  // A new style starts with the samples its buyer asks for; the chips change them for this style.
+  const buyerOf = (id: string) => buyers.find((b) => b.id === id)?.name, pickBuyer = (id: string) => { setF((x) => ({ ...x, buyerId: id })); if (!row && !touched) setRounds(defaultRounds(buyerOf(id))); };
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const fixed = Boolean(row?.styleId), brands = useSubBrands(), own = brands.filter((l) => l.buyers.includes(buyerName(buyers.find((b) => b.id === f.buyerId)?.name))).map((l) => l.name);
   const save = async () => { const body = { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), rounds }; let r: SampleRow = await post(row ? `${base}/${row.id}` : base, body, row ? 'PUT' : 'POST'); if (mr && mr !== r.merchandiserId) r = await post(`${base}/${r.id}/merchandiser`, { merchandiserId: mr }, 'PUT'); onDone(`${f.styleNo} saved`, r); };
   return (
     <SidePanel title={row ? `Edit ${row.styleNo}` : 'New tech pack'} onClose={onClose} onSave={save}>
-      <Field label="Buyer"><Pick required disabled={fixed} value={f.buyerId} onText={set('buyerId')} empty="Select" options={buyers.map((b) => [b.id, b.name])} /></Field>
+      <Field label="Buyer"><Pick required disabled={fixed} value={f.buyerId} onText={pickBuyer} empty="Select" options={buyers.map((b) => [b.id, b.name])} /></Field>
       <Field label="Sub-brand">{own.length ? <Pick required value={f.subBrand} onText={set('subBrand')} empty="Select" options={f.subBrand && !own.includes(f.subBrand) ? [f.subBrand, ...own] : own} /> : <Text value={f.subBrand} maxLength={120} onText={set('subBrand')} />}</Field>
       <Field label="Style no."><Text required readOnly={fixed} value={f.styleNo} maxLength={60} onText={set('styleNo')} /></Field>
       <Field label="Season"><Text value={f.season} maxLength={40} onText={set('season')} /></Field>
@@ -41,8 +43,8 @@ export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
       <Field label="Tech pack received"><Text type="date" max={todayDhaka()} value={f.techPackDate} onText={set('techPackDate')} /></Field>
       <Field label="Samples due"><Text type="date" value={f.requiredDate} onText={set('requiredDate')} /></Field>
       {staff.length > 0 && <Field label="Merchandiser"><Pick value={mr} onText={setMr} empty={row ? 'Not given' : 'Me'} options={staff.map((u) => [u.id, u.name])} /></Field>}
-      <div className="fl-f fl-wide">Samples before the order
-        <div className="fl-chips">{['Proto', 'SMS'].map((k) => <button type="button" key={k} disabled={fixed} aria-pressed={rounds.includes(k)} onClick={() => setRounds(rounds.includes(k) ? rounds.filter((x) => x !== k) : [...rounds, k])}>{KIND[k]}</button>)}</div>
+      <div className="fl-f fl-wide">Samples of this style
+        <div className="fl-chips">{['Proto', 'SMS', 'Fit'].map((k) => <button type="button" key={k} disabled={fixed && k !== 'Fit'} aria-pressed={rounds.includes(k)} onClick={() => { setTouched(true); setRounds(rounds.includes(k) ? rounds.filter((x) => x !== k) : [...rounds, k]); }}>{KIND[k]}</button>)}<button type="button" disabled aria-pressed>PP</button></div>
       </div>
     </SidePanel>
   );

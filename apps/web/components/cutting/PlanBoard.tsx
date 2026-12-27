@@ -5,7 +5,7 @@ import { CuttingData, Job, PlanLine } from '../../lib/cutting';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
-import { Button } from '../ui';
+import { Alert, Button } from '../ui';
 import './cutting.css';
 
 export type Kind = PlanLine['kind'];
@@ -64,18 +64,21 @@ export function PlanPanel({ at, kind, plan, onClose, onSaved }: { at: PlanTarget
   };
   const act = (fn: () => Promise<unknown>, text: string) => async () => { try { await fn(); onSaved(text); } catch (e: any) { setFail(e.message); } };
   const [fail, setFail] = useState('');
+  // More than the cutting matrix leaves for this colour.
+  const above = job && kind === 'CUT' ? Math.round(N(f.qty)) + job.planned - job.balance : 0;
   const shown = line || job;
   return (
     <SidePanel title={kind === 'CUT' ? 'Cutting target' : 'Fabric relaxation'} onClose={onClose} onSave={edit ? save : undefined} saveLabel={kind === 'RELAX' && !line ? 'Ask for fabric' : 'Save'} disabled={!shown}
       extra={line && edit && <><Button type="button" variant="danger" onClick={act(() => api(`/production/cutting/plan/${line.id}`, { method: 'DELETE' }), 'Removed')}>Remove</Button>{kind === 'RELAX' && <Button type="button" onClick={act(() => post(`/production/cutting/plan/${line.id}`, { fabricIn: !line.fabricIn }, 'PUT'), line.fabricIn ? 'Marked as not received' : 'Fabric received')}>{line.fabricIn ? 'Not received' : 'Fabric received'}</Button>}</>}>
       {!shown && <div className="fl-f fl-wide">Job / colour<input className="fl-input" autoFocus aria-label="Job / colour" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /><div className="fl-hits">{hits.map((j) => <button type="button" key={j.id} onClick={() => pick(j)}><span><b>{displayJobNo(j.jobNo, j.buyer)}</b> {colour(j.color)}</span><span>{fmtNum(j.balance)}</span></button>)}{!hits.length && <button type="button" disabled>Nothing found</button>}</div></div>}
       {shown && <div className="fl-job fl-wide"><span><b>{displayJobNo(shown.jobNo, shown.buyer)}</b> · {shown.styleNo}<br />{shown.buyer} · {colour(shown.color)}</span>{!line && !at.job && <Button type="button" size="sm" onClick={() => setJob(null)}>Change</Button>}</div>}
-      {job && <Facts rows={[['Balance', `${fmtNum(job.balance)} pcs`], ['Already planned', `${fmtNum(job.planned)} pcs`], ['Fabric received', job.fabricPct === null ? '—' : `${job.fabricPct}%`], ['PP meeting', PP[job.ppMeeting]], ['Sewing start', fmtDate(job.sewingStart) || '—'], ['Print / emb', pe(job)]]} />}
+      {job && <Facts rows={[['To cut', `${fmtNum(job.toCut)} pcs (+${job.cutPct}%)`], ['Balance', `${fmtNum(job.balance)} pcs`], ['Already planned', `${fmtNum(job.planned)} pcs`], ['Fabric received', job.fabricPct === null ? '—' : `${job.fabricPct}%`], ['PP meeting', PP[job.ppMeeting]], ['Sewing start', fmtDate(job.sewingStart) || '—'], ['Print / emb', pe(job)]]} />}
       {line && kind === 'CUT' && <Facts rows={[['Cut', `${fmtNum(line.cut)} pcs`], ['Sewing start', fmtDate(line.sewingStart) || '—']]} />}
       {job?.color === 'ALL' && <Field label="Colour" wide><Text maxLength={80} value={f.color === 'ALL' ? '' : f.color} placeholder="All colours" onText={(c) => setF({ ...f, color: c || 'ALL' })} /></Field>}
       {shown && <><Field label="Table"><Pick required disabled={!edit} value={f.table} onText={(table) => setF({ ...f, table })} empty="" options={plan.tables.map((t): [string, string] => [t.code, `${t.code} · ${t.floor}`])} /></Field>
         <Field label="Date"><Text required disabled={!edit} type="date" min={plan.today} value={f.date} onText={(date) => setF({ ...f, date })} /></Field>
         <Field label="Pieces"><Num required disabled={!edit} min={1} step={1} value={f.qty} onText={(qty) => setF({ ...f, qty })} /></Field></>}
+      {above > 0 && <div className="fl-wide"><Alert tone="warn">{fmtNum(above)} pcs over the cutting limit</Alert></div>}
       {fail && <div className="fl-wide" role="alert" style={{ color: 'var(--nos-balance)' }}>{fail}</div>}
     </SidePanel>
   );

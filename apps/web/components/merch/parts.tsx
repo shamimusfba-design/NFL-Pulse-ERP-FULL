@@ -1,5 +1,6 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import React, { useEffect, useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { cutJobs, merchPool, MerchRow, Need, NEED, needs, NEEDS } from '../../lib/merch';
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
@@ -7,6 +8,21 @@ import { StatusMap } from '../fabric/kit';
 import { Button, FilterSelect } from '../ui';
 import { NowFilter } from '../planning/NowStatus';
 import { FilterBar, Selects } from '../yarnknit/shared';
+
+/** Two views of one page, each with its own address: [key, label, address]. */
+export function ViewSwitch({ value, items }: { value: string; items: [string, string, string][] }) {
+  const router = useRouter();
+  return <div className="fl-seg" role="group" aria-label="View">{items.map(([k, label, href]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => value !== k && router.push(href)}>{label}</button>)}</div>;
+}
+export const JOB_VIEWS: [string, string, string][] = [['tracking', 'Tracking', '/modules/order-tracking'], ['list', 'Job list', '/modules/order-tracking?view=list']];
+const TEAM_KEY = 'nfl_merch_team';
+/** The views of Order Tracking. Team is there for a team leader, the head, the management and the admin: the server says so with the tracking list, and the answer is kept for the other views. */
+export function JobViews({ value, team }: { value: string; team?: boolean }) {
+  const [has, setHas] = useState(false);
+  useEffect(() => { if (team !== undefined) sessionStorage.setItem(TEAM_KEY, team ? '1' : ''); setHas(team ?? sessionStorage.getItem(TEAM_KEY) === '1'); }, [team]);
+  return <ViewSwitch value={value} items={has ? [...JOB_VIEWS, ['team', 'Team', '/modules/order-tracking?view=team']] : JOB_VIEWS} />;
+}
+export const SAMPLE_VIEWS: [string, string, string][] = [['tracking', 'Tracking', '/merchandising-sample'], ['styles', 'Styles', '/merchandising-sample?view=styles']];
 
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
 export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Sent back', 'red'], NOT_RECEIVED: ['Not in-house', 'red'], DRAFT: ['Draft', null], TO_ORDER: ['To order', 'amber'], ORDERING: ['Part ordered', 'amber'], ORDERED: ['Ordered', 'blue'], PARTLY_RECEIVED: ['Partial in-house', 'amber'], ALL_RECEIVED: ['In-house', 'green'] };

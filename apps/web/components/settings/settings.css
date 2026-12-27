@@ -26,3 +26,8 @@
 .st-colours>:is([aria-pressed=true],.is-own){outline:2px solid var(--nos-ink);outline-offset:2px} .st-colours input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer} .st-colours label:focus-within{outline:2px solid var(--nos-focus);outline-offset:2px}
 .st-under{display:flex;flex-wrap:wrap;gap:8px} .st-under:empty{display:none}
 @media(max-width:760px){.st-add .fl-input{flex:1} .st-add h2{flex:1 0 100%} .st-add .spacer{display:none} .st-colours>:is(button,label){width:40px;height:40px}}
+.st-part{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 16px;align-items:center;padding:8px var(--sp-3);font-size:var(--fs-sm);color:var(--nos-ink);border-bottom:1px solid var(--nos-line)}
+.st-part:last-child{border-bottom:0}
+.st-part label{display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--nos-ink-2);font-size:var(--fs-xs);white-space:nowrap;cursor:pointer}
+.st-part.is-own{background:color-mix(in srgb,var(--nos-mid) 9%,transparent)}
+@media(max-width:600px){.st-part{grid-template-columns:1fr 1fr}.st-part>span:first-child{grid-column:1/-1}.st-part label{min-height:40px}}

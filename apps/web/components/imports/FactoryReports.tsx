@@ -57,7 +57,7 @@ function Workspace() {
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       {canWrite && <div className={`im-drop ${over ? 'is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files); }}>
-        <FileSpreadsheet size={30} aria-hidden /><div><b>{busy === 'READ' ? `Reading ${fmtNum(done + 1)} of ${fmtNum(reads.length)}` : busy === 'APPLY' ? 'Updating every section' : 'Drop the reports here'}</b><small>All sections together. The ERP knows each report by its form.</small></div>
+        <FileSpreadsheet size={30} aria-hidden /><div><b>{busy === 'READ' ? `Reading ${fmtNum(done + 1)} of ${fmtNum(reads.length)}` : busy === 'APPLY' ? 'Updating every section' : 'Drop the reports here'}</b></div>
         <Button disabled={!!busy} onClick={() => folder.current?.click()}><FolderOpen size={16} aria-hidden /> Folder</Button><Button variant={waiting ? undefined : 'primary'} disabled={!!busy} onClick={() => files.current?.click()}><Upload size={16} aria-hidden /> Choose files</Button>
         {(waiting > 0 || shippedTo !== (last?.shippedTo || '')) && <Button variant="primary" disabled={!!busy} onClick={() => void apply()}>Update ERP</Button>}
         <input ref={files} type="file" hidden multiple accept=".xlsx,.xls,.xlsm,.xlsb" aria-label="Report files" onChange={(e) => void take(e.target.files)} /><input ref={folder} type="file" hidden multiple {...({ webkitdirectory: '' } as object)} aria-label="Report folder" onChange={(e) => void take(e.target.files)} />

@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, ownJobs, requireRole, seesAllJobs } from '../merch/merch.common';
 import { canAct, PLANNING_ROLES } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
-import { addMonths, bulkCell, checkJob, checkSample, collections, jobKeyOf, loadQuota, sampleStyles, thisMonth } from './quota.data';
+import { addMonths, bulkCell, checkJob, checkSample, collections, jobKeyOf, loadQuota, sampleStyles, thisMonth, peopleOf } from './quota.data';
 import { summaryDate } from './quota.load';
 import { askBuyer, buyersIn, groupAlias, jobAlias, textAlias } from './quota.rules';
 
@@ -48,9 +48,7 @@ export class QuotaController {
   async report(@Req() req: any) {
     const q = await loadQuota(this.prisma), now = thisMonth(), from = addMonths(now, -2), known = [...q.bulk.map((j) => j.month), ...q.summary.map((s) => s.month), ...q.target.keys()].filter((m) => m >= from).sort(), last = [[known[known.length - 1] || now, addMonths(now, 3)].sort().pop()!, addMonths(now, 8)].sort()[0];
     const months: string[] = []; for (let m = from; m <= last && months.length < 14; m = addMonths(m, 1)) months.push(m);
-    const people = new Map<string, Map<string, number>>(); for (const x of [...q.bulk, ...q.samples]) if (x.line && x.merchandiser && x.month >= from) { const p = people.get(x.line.id) || new Map(); p.set(x.merchandiser, (p.get(x.merchandiser) || 0) + 1); people.set(x.line.id, p); }
-    // A name on one odd job is not the merchandiser of the line.
-    const team = (id: string) => { const p = [...(people.get(id) || [])].sort((x, y) => y[1] - x[1]), top = p[0]?.[1] || 0; return p.filter((x) => x[1] >= top * 0.15).map((x) => x[0]); };
+    const team = peopleOf(q, from);
     const rows = q.active.map((l) => ({ ...l, people: team(l.id), months: Object.fromEntries(months.map((m) => [m, bulkCell(q, l, m)])) }));
     const loose = q.bulk.filter((j) => !j.line && months.includes(j.month)), others = q.summary.filter((s) => !s.line && months.includes(s.month) && (s.projected || s.confirmed));
     return {

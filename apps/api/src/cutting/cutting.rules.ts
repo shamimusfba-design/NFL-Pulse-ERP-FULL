@@ -3,6 +3,7 @@
  * into cuttings (size ratio × plies).
  */
 import { LISTS } from '../settings/lists';
+import { extraPct, plus, Work } from './extra-cut.rules';
 
 export type CuttingTable = { code: string; floor: string };
 export const tableOf = (value: string): CuttingTable => { const [code, ...floor] = value.split('·').map((x) => x.trim()); return { code, floor: floor.join(' · ') }; };
@@ -73,14 +74,16 @@ export type LayRow = { color: string; ratio: number[]; ply: number; locked?: boo
 export type LayInput = {
   sizes: string[]; qty: Record<string, number[]>;
   /** extra pieces cut on top of the order */
-  allowance: { mode: 'pct' | 'pcs' | 'none'; value: number };
+  allowance: { mode: 'matrix' | 'pct' | 'pcs' | 'none'; value: number; /** what the matrix goes by */ work?: Work };
   maxPly: number; minPly: number; maxGarments: number; tolerancePct: number; goal: Goal; ratio: number[]; rows: LayRow[];
 };
 type Limits = { maxPly: number; minPly: number; maxGarments: number };
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
-/** Pieces to cut per size: order plus allowance, rounded up. */
-export const targetOf = (qty: number[], a: LayInput['allowance']) => qty.map((q) => q + (a.mode === 'pct' ? Math.ceil((q * a.value) / 100) : a.mode === 'pcs' && q ? Math.round(a.value) : 0));
+/** % that is cut above the order for one colour. */
+export const allowedPct = (qty: number[], a: LayInput['allowance']) => (a.mode === 'matrix' ? extraPct({ qty: sum(qty), ...a.work }).cut : a.mode === 'pct' ? a.value : 0);
+/** Pieces to cut of one colour, per size: the order and the % of the matrix, or an allowance of the planner, rounded up. */
+export const targetOf = (qty: number[], a: LayInput['allowance']) => a.mode === 'matrix' ? qty.map((q) => plus(q, allowedPct(qty, a))) : qty.map((q) => q + (a.mode === 'pct' ? Math.ceil((q * a.value) / 100) : a.mode === 'pcs' && q ? Math.round(a.value) : 0));
 
 export function layStats(rows: LayRow[], target: number[]) {
   const planned = target.map((_, k) => sum(rows.map((r) => (r.ratio[k] || 0) * r.ply)));
@@ -100,7 +103,8 @@ function greedy(target: number[], o: Limits, extra: number[]): LayRow[] {
     for (const low of [min, 1]) {
       if (best) break;
       for (let ply = o.maxPly; ply >= low; ply--) {
-        let ratio = rest.map((x, k) => (x > 0 ? Math.floor((x + extra[k]) / ply) : 0));
+        // No size can have more than the whole marker, so the loop below stays short for a large order.
+        let ratio = rest.map((x, k) => (x > 0 ? Math.min(o.maxGarments, Math.floor((x + extra[k]) / ply)) : 0));
         // The last few pieces: one short cutting at the smallest practical ply.
         if (ratio.every((x) => x === 0) && ply === min && low === min && rest.every((x) => x <= min)) ratio = rest.map((x) => (x > 0 ? 1 : 0));
         while (sum(ratio) > o.maxGarments) {
@@ -189,7 +193,7 @@ export function layProblem(p: LayInput): string | null {
   if (!whole(p.minPly, 1, p.maxPly)) return 'The lowest plies cannot be more than the highest';
   if (!whole(p.maxGarments, 1, 40)) return 'Enter the garments per marker';
   if (!(p.tolerancePct >= 0 && p.tolerancePct <= 20)) return 'The overcut limit is between 0 and 20%';
-  if (!p.allowance || !['pct', 'pcs', 'none'].includes(p.allowance.mode) || !(p.allowance.value >= 0 && p.allowance.value <= (p.allowance.mode === 'pct' ? 20 : 10_000))) return 'Check the extra cutting';
+  if (!p.allowance || !['matrix', 'pct', 'pcs', 'none'].includes(p.allowance.mode) || !(p.allowance.value >= 0 && p.allowance.value <= (p.allowance.mode === 'pct' ? 20 : 10_000))) return 'Check the extra cutting';
   if (!GOALS.includes(p.goal)) return 'Choose how to plan';
   if (p.goal === 'ratio' && (!Array.isArray(p.ratio) || p.ratio.length !== p.sizes.length || !p.ratio.some((x) => x > 0) || p.ratio.some((x) => !whole(x, 0, 40)))) return 'Enter one ratio number for every size';
   if (!Array.isArray(p.rows) || p.rows.length > 2000 || p.rows.some((r) => !(r.color in p.qty) || !whole(r.ply, 1, 1000) || !Array.isArray(r.ratio) || r.ratio.length !== p.sizes.length || r.ratio.some((x) => !whole(x, 0, 40)) || !r.ratio.some((x) => x > 0))) return 'Check the ratio and plies of every cutting';

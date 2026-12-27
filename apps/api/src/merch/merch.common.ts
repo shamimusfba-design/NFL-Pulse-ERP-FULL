@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buyerKey } from './sample.rules';
+import { defaultRounds } from './sample-tracking.rules';
 import { APPROVAL_TITLE, canAct, defaultSteps, OLD_TNA_TITLE, recompute, RELEASE_TITLE, Step, StepMap, STEPS, STEP_TASK_ROLE, STEP_TASK_TITLE } from './merch.rules';
 
 export type Actor = { id: string; name?: string; roles: string[] };
@@ -24,6 +25,8 @@ export const seesAllJobs = (a: Actor) => !a.roles.some((r) => ['MERCH_SAMPLE', '
 /** The jobs of one merchandiser: given to them, or entered by them and given to no one yet. */
 export const ownJobs = (a: Actor) => ({ OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] });
 /** FOB and order value: the job's own merchandiser, the admin and the management, no one else. Told by the factory on 2026-12-26. */
+/** Sample styles the buyer has not dropped. A style without a decision counts: in SQL, NOT (decision = 'DROP') leaves those out. */
+export const NOT_DROPPED = { OR: [{ decision: null }, { decision: { not: 'DROP' } }] };
 export const seesMoney = (a: Actor, order: { merchandiserId: string | null; createdById: string }) => a.roles.includes('ADMIN') || a.roles.includes('MANAGEMENT') || (a.roles.some((r) => ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'].includes(r)) && (order.merchandiserId ? order.merchandiserId === a.id : order.createdById === a.id));
 
 export async function audit(tx: Tx, a: Actor, action: string, entityType: string, entityId: string, before: unknown, after: unknown) {
@@ -99,13 +102,13 @@ type WorkflowStyle = { id: string; styleNo: string; itemDescription?: string | n
 /** The buyer's order is the answer to the salesman sample that is still with the buyer. */
 export const salesmanAccepted = (tx: Tx, sampleStyleId: string, at: Date) => tx.sampleOrderSheet.updateMany({ where: { sampleStyleId, sampleType: 'SMS', sentAt: { not: null }, result: null }, data: { result: 'APPROVED', resultAt: at, merchStatus: 'APPROVED_BY_BUYER' } });
 
-/** Joins the job to the style it was sampled as. A job that was never sampled here gets its own row, for the PP sample. */
-export async function attachSampleStyle(tx: Tx, a: Actor, style: Omit<WorkflowStyle, 'merchSteps'>) {
+/** Joins the job to the style it was sampled as. A job that was never sampled here gets its own row, for the PP sample. `fresh`: the order is entered now, so a buyer who orders first gets the fit sample before the PP sample. */
+export async function attachSampleStyle(tx: Tx, a: Actor, style: Omit<WorkflowStyle, 'merchSteps'>, fresh = false) {
   const has = await tx.sampleStyle.findUnique({ where: { styleId: style.id } });
   if (has) return has;
   const open = await tx.sampleStyle.findMany({ where: { styleId: null, styleNo: { equals: style.styleNo.trim(), mode: 'insensitive' }, OR: [{ decision: null }, { decision: 'ORDER' }] }, include: { buyer: true }, orderBy: { createdAt: 'desc' } });
   const found = open.find((d) => buyerKey(d.buyer.name) === buyerKey(style.order.buyer.name));
-  if (!found) return tx.sampleStyle.create({ data: { buyerId: style.order.buyerId, styleNo: style.styleNo.trim(), styleName: style.itemDescription || null, rounds: [], merchandiserId: style.order.merchandiserId || null, styleId: style.id, createdById: a.id } });
+  if (!found) return tx.sampleStyle.create({ data: { buyerId: style.order.buyerId, styleNo: style.styleNo.trim(), styleName: style.itemDescription || null, rounds: fresh ? defaultRounds(buyerKey(style.order.buyer.name)).filter((k) => k === 'Fit') : [], merchandiserId: style.order.merchandiserId || null, styleId: style.id, createdById: a.id } });
   await tx.task.updateMany({ where: { module: 'SAMPLE', entityType: 'SAMPLE_STYLE', entityId: found.id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
   await salesmanAccepted(tx, found.id, found.decidedAt || new Date(new Date().toISOString().slice(0, 10)));
   await audit(tx, a, 'SAMPLE_STYLE_PO', 'SAMPLE_STYLE', found.id, null, { jobNo: style.order.jobNo, styleId: style.id });
@@ -120,7 +123,7 @@ export async function ensureWorkflow(tx: Tx, a: Actor, style: WorkflowStyle, fro
   if (style.merchSteps.length) return false;
   const map = defaultSteps();
   await tx.merchStep.createMany({ data: STEPS.map((s) => ({ styleId: style.id, step: s, status: map[s], ...(s === 'ORDER' && fromOrder ? { data: { cutAfterPpMeeting: true } } : {}) })) });
-  await attachSampleStyle(tx, a, style);
+  await attachSampleStyle(tx, a, style, fromOrder);
   for (const s of (fromOrder ? ['PP_SAMPLE'] : ['CAD', 'IE', 'PP_SAMPLE']) as Step[]) {
     const exists = await tx.task.findFirst({ where: { module: 'MERCH', entityId: style.id, title: { startsWith: `${STEP_TASK_TITLE[s]}:` } } });
     if (!exists) await openTask(tx, style, STEP_TASK_TITLE[s]!, STEP_TASK_ROLE[s]!);
