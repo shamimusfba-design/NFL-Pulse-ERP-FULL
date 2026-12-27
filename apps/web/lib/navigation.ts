@@ -23,8 +23,9 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/orders/new'], pages: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Tracking', href: '/modules/order-tracking' },
       { name: 'Order Entry', href: '/modules/order-entry' },
       { name: 'Checklist (BOM)', href: '/modules/checklist' },
       { name: 'Order Workflow', href: '/order-workflow' },

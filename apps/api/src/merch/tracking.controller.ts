@@ -1,0 +1,77 @@
+import { BadRequestException, Body, Controller, Get, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsIn } from 'class-validator';
+import { JwtAuthGuard } from '../auth';
+import { ManagementController } from '../management/management.controller';
+import { taRows } from '../management/job-history.rules';
+import { shippedAll } from '../management/management.rules';
+import { loadActuals } from '../planning-records/actuals';
+import { PrismaService } from '../prisma.service';
+import { actorOf, audit, loadStyle, requireJobOwner, requireRole, stepMapOf, toJson } from './merch.common';
+import { checklistInHouse, labDipSummary, MERCH_EDIT_ROLES, MERCH_ROLES } from './merch.rules';
+import { buyerKey, latest, sheetState } from './sample.rules';
+import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf } from './tracking.rules';
+
+class TickDto { @IsIn(TICKED as unknown as string[]) key!: string; @IsBoolean() done!: boolean; }
+const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+/** Switches of the T&A and the step each one turns off. */
+const SWITCH: Record<string, string> = { yarnDyeing: 'yarnDyeing', knitting: 'knitting', dyeing: 'dyeing', aop: 'aop', printing: 'printing', embroidery: 'embroidery', wash: 'garmentWash' };
+/** Logins that follow the jobs of everyone. A merchandiser sees the jobs that are theirs. */
+const seesAll = (roles: string[]) => !roles.some((r) => MERCH_ROLES.includes(r)) || roles.includes('MERCH_HEAD') || roles.includes('ADMIN') || roles.includes('MANAGEMENT');
+
+/** Order tracking: every open job with all its tasks from the sample to the shipment. Rules: tracking.rules.ts. */
+@Controller('merch/tracking')
+@UseGuards(JwtAuthGuard)
+export class TrackingController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get()
+  async list(@Req() req: any) {
+    const a = actorOf(req), all = seesAll(a.roles), day = today();
+    const [styles, devs, status, facts, reqs, costs, users] = await Promise.all([
+      this.prisma.style.findMany({ where: all ? {} : { order: { OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] } }, orderBy: { order: { createdAt: 'desc' } },
+        select: { id: true, styleNo: true, quantity: true, itemDescription: true, planningItemDesc: true, printEmbType: true, packingListStatus: true, sourceMetadata: true, order: { select: { jobNo: true, source: true, merchandiserId: true, createdById: true, buyer: { select: { name: true } } } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } },
+          purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { orderStatus: true } } } }, sampleStyle: { select: { techPackDate: true, designDoneAt: true, rounds: true, decision: true, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true } } } } } }),
+      this.prisma.sampleStyle.findMany({ where: { styleId: null, NOT: { decision: 'DROP' }, ...(all ? {} : { OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] }) }, orderBy: { createdAt: 'desc' }, take: 2000,
+        select: { id: true, styleNo: true, styleName: true, merchandiserId: true, createdById: true, techPackDate: true, designDoneAt: true, requiredDate: true, rounds: true, decision: true, decisionQty: true, buyer: { select: { name: true } }, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true, requiredDate: true, plannedDelivery: true } } } }),
+      new ManagementController(this.prisma).statusByStyle(), loadActuals(this.prisma),
+      this.prisma.yarnRequisition.findMany({ where: { type: 'BULK', styleNo: { not: null } }, select: { styleNo: true, buyerName: true } }), this.prisma.costSheet.findMany({ where: { entityType: 'STYLE' }, select: { entityId: true } }), this.prisma.user.findMany({ select: { id: true, name: true } }),
+    ]);
+    const name = new Map(users.map((u) => [u.id, u.name])), asked = new Set(reqs.map((r) => `${buyerKey(r.buyerName || '')}|${String(r.styleNo).trim().toUpperCase()}`)), costed = new Set(costs.map((c) => c.entityId));
+    type Dev = { techPackDate: Date | null; designDoneAt: Date | null; rounds: string[]; decision: string | null; sheets: { sampleType: string; round: number; status: string; sentAt: Date | null; result: string | null; costingStatus: string; requiredDate?: Date | null; plannedDelivery?: Date | null }[] };
+    const sample = (d: Dev) => { const of = (k: 'Proto' | 'SMS') => latest(d.sheets, k), due = (k: 'Proto' | 'SMS') => ymd(of(k)?.plannedDelivery || of(k)?.requiredDate); return { tech: !!(d.techPackDate || d.designDoneAt || d.sheets.length), rounds: d.rounds, proto: of('Proto') ? sheetState(of('Proto')) : null, sms: of('SMS') ? sheetState(of('SMS')) : null, cost: d.sheets.some((s) => !['NOT_STARTED', 'DRAFT'].includes(s.costingStatus)), decision: d.decision, protoDue: due('Proto'), smsDue: due('SMS') }; };
+    const row = (cells: ReturnType<typeof trackOf>) => ({ cells, hold: holdOf(cells) });
+    const jobs = styles.flatMap((s) => {
+      const made = status.get(s.id)?.made || {}; if (shippedAll(made.SHIP || 0, s.quantity)) return [];
+      const m = (s.sourceMetadata || {}) as any, p = m.planning || {}, f = facts.get(s.id), mr = s.order.merchandiserId;
+      const cells = trackOf({
+        sample: s.sampleStyle ? sample(s.sampleStyle) : null, order: true, reported: s.order.source === 'IMPORT', steps: s.merchSteps.length ? stepMapOf(s.merchSteps) : null, labDip: s.labDips.length ? labDipSummary(s.labDips) : null,
+        checklist: s.trimsChecklist ? { status: s.trimsChecklist.status, ordered: checklistInHouse(s.trimsChecklist.lines.map((l) => ({ orderStatus: l.orderStatus, requiredQty: 0, receivedQty: 0 }))).ordered } : null,
+        yarnReq: asked.has(`${buyerKey(s.order.buyer.name)}|${s.styleNo.trim().toUpperCase()}`), cost: costed.has(s.id), packing: s.packingListStatus, printEmb: s.printEmbType, ticks: m.merchFollow || {},
+        ta: taRows(p, f?.actuals || {}, day, f?.shares, {}, f?.pieces), off: Object.entries(SWITCH).filter(([on]) => p.applicableProcesses?.[on] === false).map(([, key]) => key),
+      }, day);
+      return [{ id: s.id, styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription, qty: s.quantity, merchandiser: (mr && name.get(mr)) || null, mine: mr ? mr === a.id : s.order.createdById === a.id, shipDate: s.purchaseOrders.map((o) => ymd(o.ccd || o.shipmentDate)).filter(Boolean).sort()[0] || null, ...row(cells) }];
+    });
+    const waiting = devs.map((d) => {
+      const mr = d.merchandiserId || d.createdById;
+      const cells = trackOf({ sample: sample(d), order: false, steps: null, labDip: null, checklist: null, yarnReq: false, cost: false, packing: null, printEmb: null, ticks: {}, ta: [], off: [] }, day);
+      return { id: d.id, styleId: null, jobNo: '', buyer: d.buyer.name, styleNo: d.styleNo, item: d.styleName, qty: d.decisionQty || 0, merchandiser: name.get(mr) || null, mine: mr === a.id, shipDate: null, ...row(cells) };
+    });
+    return { today: day, section: ownerOf(a.roles), all, canTick: a.roles.includes('ADMIN') || a.roles.some((r) => MERCH_EDIT_ROLES.includes(r)), ticked: TICKED, stages: TRACK_STAGES, tasks: TRACK_TASKS.map(({ key, stage, name: n, owner }) => ({ key, stage, name: n, owner })), rows: [...waiting, ...jobs] };
+  }
+
+  /** A task no section keeps a record of (strike-off, shipping sample): the job's merchandiser marks it done, or takes the mark back. */
+  @Put(':styleId/tick')
+  async tick(@Param('styleId') styleId: string, @Body() dto: TickDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Order tracking');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await loadStyle(tx, styleId); requireJobOwner(a, s.order);
+      const meta = (s.sourceMetadata || {}) as any, before = meta.merchFollow || {}, after = { ...before };
+      if (dto.key !== 'shipSample' && !/print|emb/i.test(s.printEmbType || '')) throw new BadRequestException('This job has no print or embroidery');
+      if (dto.done) after[dto.key] = before[dto.key] || today(); else delete after[dto.key];
+      await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toJson({ ...meta, merchFollow: after }) } });
+      await audit(tx, a, dto.done ? 'TRACK_TICKED' : 'TRACK_TICK_REMOVED', 'STYLE', styleId, before, after);
+      return { ticks: after };
+    });
+  }
+}

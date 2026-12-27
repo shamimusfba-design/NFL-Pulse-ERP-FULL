@@ -460,6 +460,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Stock",
   "Stopped because",
   "Stopped min",
+  "Stuck on",
   "Style",
   "Style name",
   "Style no.",

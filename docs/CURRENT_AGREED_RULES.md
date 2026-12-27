@@ -503,3 +503,13 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 - Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.
 - It is kept in `Style.sourceMetadata.garment`. CAD offers the fabric parts of the same item.
 - Not built: fabric and dyeing colour by part, and sewing input held back by the part that is not back yet.
+
+## Order tracking (Merchandising)
+Asked by the owner on 27 December 2026, design approved the same day. Page: Merchandising > Order Tracking. Rules: `apps/api/src/merch/tracking.rules.ts`.
+- One row per open job, and per sampled style that has no PO yet. Six stages: Sample, Order, Approval, Material, Pre-production, Production. A stage opens into one column per task; a job opens into all its tasks with the section that owns each.
+- Nothing is entered on the page. Every task reads the record of the section that does the work: order workflow steps, lab dips, trims list, yarn requisition, cost sheet, packing list, the T&A against the production entries. Only strike-off, strike-off approval and shipping sample are ticked by the job's merchandiser, because no section keeps a record of them.
+- Done (green tick), late (red, days after the T&A day), open (blue), planned (grey, the T&A day), not needed (–). A task without a T&A day is never called late.
+- "Stuck on" is the section of the first late task whose own needs are finished.
+- A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
+- A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
+- ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.
