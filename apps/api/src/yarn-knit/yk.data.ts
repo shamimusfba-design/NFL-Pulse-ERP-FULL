@@ -3,7 +3,8 @@ import { jobKey } from '../management/management.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
 import { factoryToday } from '../trims/trims.rules';
-import { countOf, countStatus, n, parseCount, r2, yarnNeed, ymd } from './yk.rules';
+import { buyerKey } from '../merch/sample.rules';
+import { countOf, countStatus, n, notOrdered, parseCount, r2, yarnNeed, ymd } from './yk.rules';
 
 export type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -29,24 +30,52 @@ export async function issuedNet(db: Db, ids?: string[]) {
   return out;
 }
 
+type Asked = { id: string; jobNo: string | null; styleNo: string | null; buyerName: string | null; createdAt: Date };
+const styleKey = (buyer: string, style: string) => `${buyerKey(buyer)}|${style.trim().toUpperCase()}`;
+/**
+ * Which job every yarn requisition belongs to: every order has its own (owner, 27 December 2026). One without a job number was sent before the order;
+ * it belongs to the first job of its buyer and style, and a later lot of that style needs a new one.
+ */
+export async function jobsOfRequisitions(db: Db, reqs: Asked[]) {
+  const early = reqs.filter((r) => !r.jobNo && r.styleNo), first = new Map<string, string>();
+  if (early.length) for (const s of await db.style.findMany({ where: { styleNo: { in: [...new Set(early.map((r) => r.styleNo!.trim()))], mode: 'insensitive' } }, select: { styleNo: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } }, orderBy: { order: { createdAt: 'asc' } } })) { const k = styleKey(s.order.buyer.name, s.styleNo); if (!first.has(k)) first.set(k, s.order.jobNo); }
+  return new Map(reqs.map((r) => [r.id, r.jobNo || (r.styleNo ? first.get(styleKey(r.buyerName || '', r.styleNo)) : undefined) || null]));
+}
+/** The jobs with a yarn requisition, and the styles that have one without a job. */
+export async function yarnAsked(db: Db) {
+  const reqs = await db.yarnRequisition.findMany({ where: { type: 'BULK', styleNo: { not: null }, status: { notIn: ['RETURNED', 'CANCELLED'] } }, select: { id: true, jobNo: true, styleNo: true, buyerName: true, createdAt: true } }), of = await jobsOfRequisitions(db, reqs);
+  const jobs = new Set(reqs.flatMap((r) => { const j = of.get(r.id); return j ? [`${j}|${r.styleNo!.trim().toUpperCase()}`] : []; })), styles = new Set(reqs.filter((r) => !r.jobNo).map((r) => styleKey(r.buyerName || '', r.styleNo!)));
+  return { job: (jobNo: string, style: string) => jobs.has(`${jobNo}|${style.trim().toUpperCase()}`), style: (buyer: string, style: string) => styles.has(styleKey(buyer, style)) };
+}
+
 /** Stock, reserved, free, on order and shortage of every count, and the yarn every open knitting line still takes from the store. */
 export async function yarnFigures(db: Db) {
-  const today = factoryToday();
   const [counts, lots, bal, pipe, reqs, lines, prod, issued] = await Promise.all([
     db.yarnCount.findMany({ orderBy: { code: 'asc' } }), db.yarnLot.findMany({ select: { id: true, countCode: true, qcStatus: true } }), db.yarnLedger.groupBy({ by: ['lotId'], _sum: { kg: true } }),
-    db.yarnPurchaseLine.findMany({ where: { status: { not: 'CANCELLED' } } }), db.yarnRequisition.findMany({ where: { type: 'BULK' }, select: { id: true } }),
-    db.knitLine.findMany({ select: { id: true, countType: true, yarnCount: true, orderKg: true, finalKg: true, openingKnitKg: true, stage: true } }), db.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } }), issuedNet(db),
+    db.yarnPurchaseLine.findMany({ where: { status: { not: 'CANCELLED' } } }), db.yarnRequisition.findMany({ where: { type: { in: ['BULK', 'SAMPLE'] }, status: { notIn: ['RETURNED', 'CANCELLED'] } }, orderBy: { createdAt: 'asc' } }),
+    db.knitLine.findMany({ select: { id: true, jobCode: true, countType: true, yarnCount: true, orderKg: true, finalKg: true, openingKnitKg: true, stage: true } }), db.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } }), issuedNet(db),
   ]);
-  const codes = counts.map((c) => c.code), B = new Map(bal.map((b) => [b.lotId, n(b._sum.kg)])), P = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)])), forJob = new Set(reqs.map((r) => r.id));
-  const blank = () => ({ phys: 0, holdKg: 0, rejected: 0, pipeJob: 0, pipeBase: 0, overdueJob: 0, overdueBase: 0, need: 0 }), F = new Map<string, ReturnType<typeof blank>>(), of = (c: string) => { let f = F.get(c); if (!f) F.set(c, (f = blank())); return f; };
+  const today = factoryToday(), codes = counts.map((c) => c.code), B = new Map(bal.map((b) => [b.lotId, n(b._sum.kg)])), P = new Map(prod.map((p) => [p.knitLineId, n(p._sum.knittedKg)])), forOrder = new Set(reqs.map((r) => r.id));
+  const jobOf = await jobsOfRequisitions(db, reqs), knit = new Set(lines.map((l) => jobKey(l.jobCode))), started = (id: string) => { const j = jobOf.get(id); return !!j && knit.has(jobKey(j)); };
+  const blank = () => ({ phys: 0, holdKg: 0, rejected: 0, pipeJob: 0, pipeBase: 0, overdueJob: 0, overdueBase: 0, need: 0, ask: 0, coming: 0, early: 0 }), F = new Map<string, ReturnType<typeof blank>>(), of = (c: string) => { let f = F.get(c); if (!f) F.set(c, (f = blank())); return f; };
   for (const l of lots) { const kg = B.get(l.id) || 0; if (!l.countCode || !kg) continue; const f = of(l.countCode); f.phys += kg; if (l.qcStatus !== 'PASSED') f.holdKg += kg; if (l.qcStatus === 'REJECTED') f.rejected += kg; }
-  for (const p of pipe) { const kg = Math.max(0, n(p.orderedKg) - n(p.receivedKg)); if (!kg) continue; const f = of(p.countCode), job = !!p.requisitionId && forJob.has(p.requisitionId), late = !!p.eta && ymd(p.eta) < today; f[job ? 'pipeJob' : 'pipeBase'] += kg; if (late) f[job ? 'overdueJob' : 'overdueBase'] += kg; }
-  const need = new Map<string, { count: string | null; needKg: number; issuedKg: number }>();
-  for (const l of lines) { const count = countOf(codes, l.countType, l.yarnCount), got = issued.get(l.id) || 0, kg = yarnNeed(orderOf(l), n(l.openingKnitKg), P.get(l.id) || 0, got); need.set(l.id, { count, needKg: kg, issuedKg: got }); if (count && kg) of(count).need += kg; }
+  const bought = new Map<string, typeof pipe>();
+  for (const p of pipe) {
+    const f = of(p.countCode), order = !!p.requisitionId && forOrder.has(p.requisitionId), kg = Math.max(0, n(p.orderedKg) - n(p.receivedKg)), late = !!p.eta && ymd(p.eta) < today;
+    if (order) { bought.set(p.requisitionId!, [...(bought.get(p.requisitionId!) || []), p]); if (started(p.requisitionId!)) f.coming += kg; else f.early += n(p.receivedKg); }
+    f[order ? 'pipeJob' : 'pipeBase'] += kg; if (late) f[order ? 'overdueJob' : 'overdueBase'] += kg;
+  }
+  const asked = new Map<string, string[]>();
+  for (const r of reqs) {
+    for (const [code, kg] of notOrdered(((r.lines as any[]) || []).map((l) => ({ countCode: String(l.countCode), kg: n(l.kg) })), (bought.get(r.id) || []).map((p) => ({ countCode: p.countCode, orderedKg: n(p.orderedKg) })))) { of(code).ask += kg; if (started(r.id)) of(code).coming += kg; }
+    const j = r.type === 'BULK' && jobOf.get(r.id); if (j) asked.set(jobKey(j), [...(asked.get(jobKey(j)) || []), r.reqNo]);
+  }
+  const need = new Map<string, { count: string | null; needKg: number; issuedKg: number; reqNos: string[] }>();
+  for (const l of lines) { const count = countOf(codes, l.countType, l.yarnCount), got = issued.get(l.id) || 0, kg = yarnNeed(orderOf(l), n(l.openingKnitKg), P.get(l.id) || 0, got); need.set(l.id, { count, needKg: kg, issuedKg: got, reqNos: asked.get(jobKey(l.jobCode)) || [] }); if (count && kg) of(count).need += kg; }
   const known = new Map(counts.map((c) => [c.code, c]));
   return { need, counts: [...new Set([...codes, ...F.keys()])].map((code) => {
     const c = known.get(code), pc = parseCount(code), f = of(code), moq = n(c?.moqKg);
-    return { code, cnt: c?.cnt || pc.cnt, composition: c?.composition || pc.composition, shade: c?.shade || pc.shade, yarnType: c?.yarnType || null, moq, phys: r2(f.phys), holdKg: r2(f.holdKg), pipe: r2(f.pipeJob + f.pipeBase), pipeJob: r2(f.pipeJob), pipeBase: r2(f.pipeBase), overduePipe: r2(f.overdueJob + f.overdueBase), need: r2(f.need), ...countStatus({ stock: r2(f.phys - f.rejected), moq, need: f.need, pipeJob: f.pipeJob, pipeBase: f.pipeBase, overdueJob: f.overdueJob, overdueBase: f.overdueBase }) };
+    return { code, cnt: c?.cnt || pc.cnt, composition: c?.composition || pc.composition, shade: c?.shade || pc.shade, yarnType: c?.yarnType || null, moq, phys: r2(f.phys), holdKg: r2(f.holdKg), pipe: r2(f.pipeJob + f.pipeBase), pipeJob: r2(f.pipeJob), pipeBase: r2(f.pipeBase), overduePipe: r2(f.overdueJob + f.overdueBase), need: r2(f.need), ask: r2(f.ask), ...countStatus({ stock: r2(f.phys - f.rejected), moq, pipeMin: c?.pipeKg == null ? moq : n(c.pipeKg), need: f.need, coming: f.coming, early: f.early, pipeJob: f.pipeJob, pipeBase: f.pipeBase, overdueJob: f.overdueJob, overdueBase: f.overdueBase }) };
   }) };
 }
 

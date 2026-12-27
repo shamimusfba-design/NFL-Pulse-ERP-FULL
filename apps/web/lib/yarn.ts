@@ -2,19 +2,19 @@
 import { group } from './ie';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 
-export type YarnCount = { code: string; cnt: string; composition: string; shade: string; moq: number; phys: number; holdKg: number; reserved: number; free: number; pipe: number; pipeJob: number; pipeBase: number; overduePipe: number; need: number; jobShort: number; baseShort: number; urgent: number; status: 'PIPELINE_LOW' | 'BELOW_MOQ_COVERED' | 'OK' | 'NO_MOQ' };
+export type YarnCount = { code: string; cnt: string; composition: string; shade: string; moq: number; phys: number; holdKg: number; reserved: number; free: number; pipe: number; pipeJob: number; pipeBase: number; overduePipe: number; need: number; jobShort: number; /** to buy for the minimum in the store and on order */ baseShort: number; /** stock without the yarn of orders */ baseStock: number; storeGap: number; pipeMin: number; pipeGap: number; /** requisitions of orders not ordered yet */ ask: number; urgent: number; status: 'PIPELINE_LOW' | 'BELOW_MOQ_COVERED' | 'OK' | 'NO_MOQ' };
 export type KnitRow = {
   id: string; jobId: string | null; jobNo: string; buyer: string; styleId: string | null; styleNo: string | null; merchandiser: string | null; ccd: string | null; colour: string; part: string | null; fabric: string; fabricType: string | null; gsm: string | null; dia: string | null; finishWidth: string | null; stitchLength: string | null;
   mode: 'IN_HOUSE' | 'OUTSOURCE'; stage: 'REPORT' | 'QTY' | 'ACTIVE'; source: string; factory: string; outside: { factory: string; programNo: string | null; startDate: string | null; endDate: string | null } | null; machineId: string | null; position: string | number | null; hold: boolean;
   finishKg: number | null; orderKg: number; reqKg: number; knittedKg: number; balanceKg: number; deliveredKg: number; toDeliverKg: number; rejectedKg: number; start: string | null; finish: string | null; taClose: string | null; late: boolean; status: 'NOT_STARTED' | 'RUNNING' | 'LATE' | 'ON_HOLD' | 'DONE'; delayReason: string | null;
-  yarnCount: string | null; brand: string | null; yarnLot: string | null; programNo: string | null; remarks: string | null; countCode: string | null; yarnNeedKg: number; yarnIssuedKg: number;
+  yarnCount: string | null; brand: string | null; yarnLot: string | null; programNo: string | null; remarks: string | null; countCode: string | null; yarnNeedKg: number; yarnIssuedKg: number; /** yarn requisitions of the job */ reqNos: string[];
 };
 export type Lot = { id: string; yarnDesc: string; countCode: string | null; supplier: string | null; lotNo: string; lpNo: string; lcNo: string | null; location: string | null; receivedAt: string | null; qcStatus: 'PASSED' | 'PENDING' | 'HOLD' | 'REJECTED'; balanceKg: number; idleDays: number | null; idleClass: 'ACTIVE' | 'SLOW' | 'DEAD' | 'NO_DATE'; deadAction: string | null };
 export type Pipe = { id: string; poNo: string; countCode: string; supplier: string; piNo: string | null; lcNo: string | null; eta: string | null; orderedKg: string; receivedKg: string; balanceKg: number; state: string; status: string; overdue: boolean; requisitionId: string | null };
-export type Requisition = { id: string; reqNo: string; type: string; styleNo: string | null; buyerName: string | null; basis: string; requiredDate: string | null; createdAt: string; note: string | null; returnNote: string | null; totalKg: string; state: string; lines: { countCode: string; kg: number }[] };
+export type Requisition = { id: string; reqNo: string; type: string; jobNo: string | null; styleNo: string | null; buyerName: string | null; basis: string; requiredDate: string | null; createdAt: string; note: string | null; returnNote: string | null; totalKg: string; state: string; lines: { countCode: string; kg: number }[] };
 export type YarnMove = { id: string; kind: 'RECEIPT' | 'ISSUE' | 'RETURN' | 'COUNT'; no: string; date: string; kg: number; lotId: string; yarnDesc: string; lotNo: string; countCode: string | null; supplier: string | null; jobNo: string; colour: string | null; lineId: string | null; party: string | null; programNo: string | null; poNo: string | null; challanNo: string | null; bags: number | null; styleNo: string | null; merchandiser: string | null; ccd: string | null; by: string | null; reason: string | null; reversalOfId: string | null; reversed: boolean };
 export type Outside = { lotId: string; party: string; jobNo: string; lineId: string | null; kg: number };
-export type YarnData = { today: string; from: string; to: string; can: Record<'request' | 'approve' | 'store' | 'purchase' | 'qc' | 'import', boolean>; counts: YarnCount[]; lines: KnitRow[]; lots: Lot[]; reqs: Requisition[]; pipe: Pipe[]; outside: Outside[]; moves: YarnMove[] };
+export type YarnData = { today: string; from: string; to: string; can: Record<'request' | 'approve' | 'store' | 'purchase' | 'minimum' | 'qc' | 'import', boolean>; counts: YarnCount[]; lines: KnitRow[]; lots: Lot[]; reqs: Requisition[]; pipe: Pipe[]; outside: Outside[]; moves: YarnMove[] };
 
 export const sum = <T,>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0);
 export const isOpen = (p: Pipe) => p.state !== 'CANCELLED' && p.balanceKg > 0;
@@ -32,12 +32,12 @@ export function cutYarn(d: YarnData, f: QualityFilter): YarnCut {
   const lots = d.lots.filter((l) => Math.abs(l.balanceKg) > 0.005 && keep(l.countCode, [l.yarnDesc, l.lotNo, l.lpNo, l.supplier, l.lcNo, l.location])), pipe = d.pipe.filter((p) => keep(p.countCode, [p.poNo, p.supplier, p.lcNo, p.piNo])), found = new Set([...lots.map((l) => l.countCode), ...pipe.filter(isOpen).map((p) => p.countCode)]);
   return {
     lines, lots, pipe, counts: d.counts.filter((c) => (words.length && found.has(c.code) && (!f.floor || f.floor === c.code)) || keep(c.code, [c.composition, c.shade])),
-    reqs: d.reqs.filter((r) => { const own = r.lines.map((l) => l.countCode), mine = lines.some((l) => l.styleNo && l.styleNo === r.styleNo); return (!f.floor || own.includes(f.floor)) && (!f.buyer || r.buyerName === f.buyer || mine) && (!(f.month || f.week || f.ta || f.mr) || mine) && (!words.length || mine || has([r.reqNo, r.styleNo, r.buyerName, ...own])); }),
+    reqs: d.reqs.filter((r) => { const own = r.lines.map((l) => l.countCode), mine = lines.some((l) => l.styleNo && l.styleNo === r.styleNo); return (!f.floor || own.includes(f.floor)) && (!f.buyer || r.buyerName === f.buyer || mine) && (!(f.month || f.week || f.ta || f.mr) || mine) && (!words.length || mine || has([r.reqNo, r.jobNo, r.styleNo, r.buyerName, ...own])); }),
     moves: d.moves.filter((m) => (m.jobNo ? (!f.floor || m.countCode === f.floor) && ((!job && has([m.jobNo, m.styleNo, m.colour, m.no, m.party, m.lotNo, m.yarnDesc, m.countCode, m.challanNo])) || (m.lineId ? ids.has(m.lineId) : jobs.has(m.jobNo))) : keep(m.countCode, [m.yarnDesc, m.lotNo, m.no, m.supplier, m.poNo, m.challanNo]))),
   };
 }
 /** Rows the filter choices come from: jobs that still take yarn or have some, and counts with stock, need or an order. */
-export const yarnChoices = (d: YarnData): Filterable[] => [...d.lines.map(rowOf), ...d.counts.filter((c) => c.phys || c.need || c.pipe || c.moq).map((c) => ({ floor: c.code }))];
+export const yarnChoices = (d: YarnData): Filterable[] => [...d.lines.map(rowOf), ...d.counts.filter((c) => c.phys || c.need || c.pipe || c.moq || c.ask).map((c) => ({ floor: c.code }))];
 
 /** Programs that wait for yarn, the first start first. `cover`: passed stock of the count that is left for this program after the earlier ones. */
 export function toIssue(lines: KnitRow[], lots: Lot[]) {
