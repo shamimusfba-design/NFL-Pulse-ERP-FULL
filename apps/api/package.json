@@ -71,7 +71,7 @@
     "test:factory-files": "tsx --test src/factory-files/factory-files.spec.ts",
     "test:factory-files:db": "FILES_DB_TEST=1 tsx --test src/factory-files/factory-files.db.spec.ts",
     "test:ie:db": "IE_DB_TEST=1 tsx --test src/ie/ie.db.spec.ts",
-    "test:management": "tsx --test src/management/entry.rules.spec.ts src/management/management.rules.spec.ts src/management/sewing.rules.spec.ts src/management/execution.rules.spec.ts src/management/job-history.rules.spec.ts src/management/dash-filter.spec.ts",
+    "test:management": "tsx --test src/management/entry.rules.spec.ts src/management/management.rules.spec.ts src/management/sewing.rules.spec.ts src/management/execution.rules.spec.ts src/management/job-history.rules.spec.ts src/management/job-summary.rules.spec.ts src/management/dash-filter.spec.ts",
     "test:stores:db": "STORES_DB_TEST=1 tsx --test src/stores/stores.db.spec.ts"
   },
   "dependencies": {

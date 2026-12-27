@@ -2,7 +2,7 @@
 import { LIMIT } from './limits';
 import { daysBetween } from './planning';
 
-export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null; qty?: { need: number; made: number; unit: 'pcs' | 'kg' } | null; note?: string | null };
+export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null; qty?: { need: number; made: number; unit: 'pcs' | 'kg' } | null; note?: string | null; /** the day is the buyer's CCD, the job has no T&A day */ byCcd?: boolean };
 /** Names and order of the paper. Its "Sewing, Ironing, Folding, Packing & Finishing" is followed by the sewn pieces, Cartoning by the packed ones. */
 const PAPER: [key: string, name: string][] = [
   ['yarnDyeing', 'Yarn Dyeing (Y/D)'], ['knitting', 'Knitting'], ['dyeing', 'Dyeing, Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'], ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cutting', 'Cutting'], ['printing', 'Printing'],
@@ -60,4 +60,56 @@ export function scaleOf(rows: Pick<TaRow, 'key' | 'start' | 'end' | 'actualStart
   const months: Scale['months'] = []; for (let d = from; d <= to;) { const next = plus(`${d.slice(0, 7)}-01`, 32).slice(0, 7) + '-01', end = next > to ? plus(to, 1) : next; months.push({ day: d, left: at(d), width: at(end) - at(d) }); d = next; }
   const step = [1, 2, 7, 14, 28, 56].find((s) => n / s <= 14) || 91, ticks: string[] = []; for (let d = plus(from, 2); d <= to; d = plus(d, step)) ticks.push(d);
   return { from, days: n, at, months, ticks, today: today >= from && today <= to ? at(today) + 50 / n : null };
+}
+
+/** The finished part written in a bar of the order completion chart. Pieces are the real count, also when the step is closed a little short; a step that is over without a count is 100. */
+export const completionOf = (r: Pick<TaRow, 'done' | 'pct' | 'qty'>) => (r.done && r.qty?.unit === 'pcs' && r.qty.made > 0 && r.qty.need > 0 ? Math.min(100, Math.floor((r.qty.made / r.qty.need) * 100)) : r.done ? 100 : r.pct);
+/** Sections every job goes through, the name and the floor process that fills them, and the T&A steps that stand after them. */
+const ALWAYS: [key: string, name: string, process: string, after: string[]][] = [
+  ['cutting', 'Cutting', 'CUT', ['printing', 'stone', 'embroidery', 'sewing', 'garmentWash', 'finishing', 'preFinal', 'final', 'exFactory']], ['sewing', 'Sewing', 'SEW', ['garmentWash', 'finishing', 'preFinal', 'final', 'exFactory']],
+  ['finishing', 'Finishing', 'PACK', ['preFinal', 'final', 'exFactory']], ['exFactory', 'Ex-factory', 'SHIP', []],
+];
+/** The steps of the chart. A job without a T&A would show only what is finished and look complete, so the sections still to come are added, and the shipment stands on the buyer's date. */
+export function completionRows(rows: TaRow[], made: Record<string, number>, order: number, ccd: string | null, today: string): TaRow[] {
+  const out = [...rows];
+  if (order > 0) for (const [key, label, process, after] of ALWAYS) if (!out.some((r) => r.key === key)) {
+    const n = Math.max(0, made[process] || 0), i = out.findIndex((r) => after.includes(r.key));
+    out.splice(i < 0 ? out.length : i, 0, { ...none(key), label, pct: Math.min(99, Math.floor((n / order) * 100)), qty: { need: order, made: n, unit: 'pcs' } });
+  }
+  const day = ccd?.slice(0, 10) || null;
+  return out.map((r) => (r.key !== 'exFactory' || r.end || !day ? r : { ...r, end: day, byCcd: true, late: r.actualEnd ? daysBetween(day, r.actualEnd) : !r.done && day < today ? daysBetween(day, today) : 0 }));
+}
+
+/** How a step stands against its T&A, in words: finished before or after the day, or late by now. */
+export function resultOf(r: TaRow, today: string): { text: string; tone: 'done' | 'run' | 'mid' | 'late' | '' } {
+  const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, st = taState(r, today);
+  if (r.late > 0) return { text: `${days(r.late)} late`, tone: 'late' };
+  if (r.done) return r.end && r.actualEnd ? { text: r.late < 0 ? `${days(-r.late)} early` : 'On time', tone: 'done' } : { text: TA_STATE.done, tone: 'done' };
+  return { text: TA_STATE[st], tone: st === 'behind' ? 'mid' : st === 'run' ? 'run' : '' };
+}
+
+type Made = Record<string, any> & { color: string };
+export type ColourRow = { color: string; need: number; cells: number[]; left: number; pct: number | null; word: string; tone: 'done' | 'run' | ''; more: string[] };
+export type ColourView = { unit: 'kg' | 'pcs'; heads: string[]; rows: ColourRow[] };
+/** Floor steps: the figures that say where a colour stands, the last one is what finishes the step. */
+const FLOOR: Record<string, [process: string, head: string][]> = {
+  cutting: [['CUT', 'Cut']], printing: [['PRINT_SEND', 'Sent'], ['PRINT_RECEIVE', 'Received']], embroidery: [['EMB_SEND', 'Sent'], ['EMB_RECEIVE', 'Received']], sewing: [['INPUT', 'Input'], ['SEW', 'Sewn']],
+  finishing: [['FINISH', 'Finished'], ['PACK', 'Packed']], exFactory: [['PACK', 'Packed'], ['SHIP', 'Shipped']],
+};
+/** The present status of a step colour by colour. null: no section counts this step by colour. */
+export function coloursOf(row: Pick<TaRow, 'key' | 'done'>, job: { production: Made[]; knitting: Made[]; dyeing: Made[] }): ColourView | null {
+  const kg = row.key === 'knitting' || row.key === 'dyeing', steps: [string, string][] | undefined = row.key === 'knitting' ? [['knitted', 'Knitted']] : row.key === 'dyeing' ? [['dyed', 'Dyed'], ['delivered', 'Delivered']] : FLOOR[row.key];
+  if (!steps) return null;
+  const by = new Map<string, { color: string; need: number; cells: number[]; more: string[] }>();
+  for (const r of row.key === 'knitting' ? job.knitting : row.key === 'dyeing' ? job.dyeing : job.production) {
+    const k = String(r.color || '').trim().toLowerCase(), x = by.get(k) || { color: r.color, need: 0, cells: steps.map(() => 0), more: [] }; by.set(k, x);
+    x.need += Number(kg ? r.required : r.orderQty) || 0; steps.forEach(([p], i) => { x.cells[i] += Number(r[p]) || 0; });
+    // A failed check of the lab explains fabric that does not move.
+    if (row.key === 'dyeing') for (const [f, name] of [['labdip', 'Lab dip'], ['test', 'Lab test'], ['inspection', 'Inspection']]) if (/^(fail|rejected|hold|retest)$/i.test(r[f] || '')) x.more.push(`${name} ${String(r[f]).toLowerCase()}`);
+  }
+  const rows = [...by.values()].filter((x) => x.need > 0 || x.cells.some(Boolean)).map((x): ColourRow => {
+    const made = x.cells[x.cells.length - 1], pct = x.need > 0 ? Math.min(100, Math.floor((made / x.need) * 100)) : null, begun = x.cells.some((n) => n > 0), over = (pct ?? 0) >= LIMIT.doneShare || (row.done && made > 0);
+    return { ...x, more: [...new Set(x.more)], left: Math.max(0, Math.round(x.need - made)), pct, word: wordOf({ key: row.key, done: over, pct: begun ? 1 : 0, actualStart: null, note: null }), tone: over ? 'done' : begun ? 'run' : '' };
+  });
+  return rows.length ? { unit: kg ? 'kg' : 'pcs', heads: steps.map(([, h]) => h), rows } : null;
 }
