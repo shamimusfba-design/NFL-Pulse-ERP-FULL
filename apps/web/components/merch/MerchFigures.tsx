@@ -88,7 +88,7 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
         { label: `Average FOB${mark}`, value: t.avgFob == null ? '—' : `$${t.avgFob.toFixed(2)}`, unit: t.noPrice ? `${fmtNum(t.noPrice)} jobs without a price` : undefined, tone: 'green' },
         { label: 'Value that is estimated', value: `${fmtNum(t.estShare)}%`, unit: est ? `CM ÷ ${fmtNum(d.cmShare)}%` : t.noPrice ? 'no CM to estimate the rest from' : 'all prices entered', tone: est ? 'amber' : 'green' },
         { label: 'Shipped by air', value: t.air.jobs, unit: `jobs · ${fmtNum(t.air.pcs)} pcs`, tone: t.air.jobs ? 'red' : 'blue' },
-        { label: 'Shipped in time', value: known ? `${fmtNum(Math.round((inTime / known) * 100))}%` : '—', unit: known ? `of ${fmtNum(known)} jobs${notKnown ? ` · ${fmtNum(notKnown)} without a day` : ''}` : notKnown ? `${fmtNum(notKnown)} jobs without a shipment day` : 'no job shipped yet', tone: known && inTime / known < 0.9 ? 'red' : 'green' },
+        { label: 'Shipped in time', value: known ? `${fmtNum(Math.round((inTime / known) * 100))}%` : '—', unit: known ? `of ${fmtNum(known)} finished jobs${notKnown ? ` · ${fmtNum(notKnown)} without a day` : ''}` : notKnown ? `${fmtNum(notKnown)} jobs without a shipment day` : 'no job shipped yet', tone: known && inTime / known < 0.9 ? 'red' : 'green' },
       ]} />}
       {est && <p className="mh-est">est. = the job has no price yet. Its FOB is estimated: CM of the job by the CM chart ÷ {fmtNum(d.cmShare)}% (Settings). A job without SMV takes the average CM of its buyer. An imported PO price replaces the estimate.</p>}
       {t.noOrderDate.jobs > 0 && <p className="mh-est">{fmtNum(t.noOrderDate.jobs)} jobs ({fmtNum(t.noOrderDate.pcs)} pcs) came from the reports without an order date: they stand in no month of Orders received.</p>}
@@ -104,7 +104,7 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
       </>}
       {at === 'shipment' && <>
         <Tools><Tabs value={shipBy} onChange={setShipBy} items={[['byMonth', 'Month'], ['byBuyer', 'Buyer'], ['byMerchandiser', 'Merchandiser']]} /></Tools>
-        <p className="mh-est">Jobs that count as shipped. In time = the last pieces left on or before the last closing date of the job. A job whose shipment came from the reports without a real day is "day not known" and stands outside the %.</p>
+        <p className="mh-est">Finished jobs only: a job that is past its closing date and not shipped yet is not in the % (it stands under "CCD passed, not shipped"). In time = the last pieces left on or before the last closing date of the job. A job whose shipment came from the reports without a real day is "day not known" and stands outside the %.</p>
         <DataGrid storageKey={`merch-figures-ship-${shipBy}`} exportName={`shipment-${shipBy}`} rows={shipRows} columns={shipCols} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? 'No shipped job fits the filter' : 'No job is shipped yet'} />
       </>}
       {at === 'quota' && <>
