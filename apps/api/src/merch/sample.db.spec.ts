@@ -286,6 +286,15 @@ test('a sample of the monthly report: picture, artwork, materials, T&A, and the 
   let x = await list(); const { id, styleKey } = x.row;
   assert.equal(x.row.qty, 10); assert.equal(x.row.colours.length, 2); assert.equal(x.row.jobNo, null); assert.equal(x.row.status, 'Fabric due'); assert.equal(x.row.tnaState, 'TO_APPROVE'); assert.equal(x.row.hit, 'OPEN'); assert.equal(x.row.tna.Sewing.e, later(60));
   assert.equal((await list('merch')).row, undefined); // a merchandiser sees the own samples only
+  // The leader of the sub-brand's team sees it, with the quota of the team only, and changes nothing there; under "My samples" it is gone
+  const bulk = await db.role.findFirst({ where: { code: 'MERCH_BULK' } }), line = await db.quotaLine.create({ data: { name: `ONLY ${tag}`, team: `S ${tag}`, leader: `Chief ${tag}`, buyers: ['ONLY'], smsQuota: 1 } });
+  await db.user.update({ where: { id: U.other.id }, data: { name: `Chief ${tag}`, roles: { deleteMany: {}, create: { roleId: bulk.id } } } });
+  try {
+    const led = await c.track.list(as('other')), own = await c.track.list(as('other'), 'own'), top = await c.track.list(as('head'));
+    assert.deepEqual([led.view, led.canTeam, led.can.merch, own.view, own.canTeam, own.can.merch, top.view, x.t.view, (await c.track.list(as('merch'), 'team')).view], ['team', true, false, 'own', true, true, 'all', 'all', 'own']);
+    assert.ok(led.rows.some((r: any) => r.styleNo === no && r.brand === `ONLY ${tag}`)); assert.equal(own.rows.some((r: any) => r.styleNo === no), false); assert.deepEqual(led.quota.lines.map((l: any) => l.name), [`ONLY ${tag}`]); assert.ok(led.rows.every((r: any) => r.brand === `ONLY ${tag}` || !top.quota.lines.some((l: any) => l.name === r.brand)));
+    assert.equal((await c.track.files(styleKey, as('other'))).samples, 1); await rejects(c.track.style({ styleKey, start: 'OFFER' }, as('other')), /Only the merchandiser/);
+  } finally { await db.quotaLine.delete({ where: { id: line.id } }); await db.user.update({ where: { id: U.other.id }, data: { name: 'other' } }); }
 
   await c.track.style({ styleKey, start: 'OFFER' }, as('head')); await rejects(c.track.style({ styleKey, decision: 'DROP' }, as('head')), /why|reason/i); await rejects(c.track.style({ styleKey, start: 'OFFER' }, as('cut')), /./); await rejects(c.track.style({ styleKey: 'ONLY|NOT THERE', start: 'OFFER' }, as('head')), /./);
   await c.track.style({ styleKey, decision: 'DROP', decisionNote: 'Price' }, as('head')); x = await list(); assert.equal(x.row.start, 'OFFER'); assert.equal(x.style.hit, 'DROPPED');

@@ -570,8 +570,9 @@ Rules: `sample-list.rules.ts`, `sample-lead.rules.ts`; page `apps/web/components
 - Only a PP sample shows a job; every other sample has only its style.
 - **Layout of the Dashboard** (owner, 27 December 2026: not many graphs of one kind, and the table must not come late): one band of six figures, each in the form that suits it (bars by day, a small doughnut, plain figures); the present status as one strip of steps with counts; then the filters and ONE table that shows the samples or a line per buyer, sub-brand, merchandiser or type. On a PC of 1366 x 768 the first samples stand on the first screen. A click on any figure filters the page.
 - **Started as**: Offer (the factory's own design) or Development (the buyer's design, tech pack or sample). Taken from the sample type where the report says it, otherwise set by the merchandiser, never guessed.
-- **SMS hit rate**, by style, only the three Bestseller brands have SMS: styles sampled as SMS against those with an order (a job with the same buyer and style number, or the buyer's yes on the style). The approval of a PP sample changes the status by itself; it has no tab.
-- **Samples against quota**: the figures of the Quota page by sub-brand and by merchandiser. The quota belongs to the sub-brand, so a merchandiser's own number stands beside the total of the sub-brand.
+- **Hit rate** (owner, 27 December 2026: of SMS and of PP, not of SMS alone), by style: styles sampled as SMS or PP against those with an order (a job with the same buyer and style number, or the buyer's yes on the style). SMS and PP also stand apart, with how many were sent. Only the three Bestseller brands have SMS. The approval of a PP sample changes the status by itself; it has no tab.
+- **Samples against quota**: the figures of the Quota page by sub-brand and by merchandiser. The quota belongs to the sub-brand, so a merchandiser's own number stands beside the total of the sub-brand. Always in words that can be read alone: used of quota, and what is left or over. The view Quota of the table lists every sub-brand and kind of sample.
+- **Who sees what** (owner, 27 December 2026): the head, the management, the admin and the sections see every sample. A merchandiser sees the own samples, without merchandiser column, filter or view, and "My quota" of the own sub-brands. A team leader starts with "My team" (the sub-brands of the led teams and "Team quota", who used how much) and can switch to "My samples"; the team's samples are read only.
 - Lab dip, trims and yarn: from the job's papers for a PP sample, from the order sheet for an ERP sample, otherwise set by the merchandiser. The report has none, so nothing entered is "No update", not "Pending".
 - A style has one picture and any number of files (artwork first), also when it stands only in the report (`SampleFollow`, `JobFile.styleKey`).
 - **Sample T&A**: counted back from the delivery date with the days of each section (T&A > Lead times, Planning changes them). Days that stand in the report are kept. When the days are too few all sections are pressed evenly and "Days short" tells by how much. Sample Planning or Planning approves, one or many at once; then every section gets the sample work order and accepts it or returns it with the reason. A changed day asks only the sections whose days changed.
@@ -663,3 +664,11 @@ Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandi
 - Orders already received are checked against stock and pipeline: Yarn Purchasing, tab Orders, shows what each job needs, what is there for it, what is short and its requisition.
 - **Suggested count** (`apps/api/src/yarn-knit/yarn-suggest.ts`): the PO sheets of Bestseller, OVS and UTG give fabric, composition and GSM, not the count. Order of sources: the job's knitting program; the count most jobs of the same fabric had at that GSM in the factory's own knitting programs; else a general table of count by GSM. The merchandiser must confirm the count with knitting before the requisition can be sent.
 - The kg comes from the program, the CAD consumption or, before CAD, an estimate per dozen (marked "est."), with the process loss of the factory's matrix.
+
+### Work and follow-up: one kind of list only once (27 December 2026, evening)
+
+The person's rule for dashboards: not several charts of one kind, a table where it says it better, and the job table on the first screen (1366x768 and phone).
+
+- Stages stand as one line of buttons across the page.
+- Delayed by section, team and merchandiser share one small table beside the job table, with a switch on top. A click on a line filters as before.
+- "Pending with Merchandising" is a row of small cards without a frame; on a phone it scrolls sideways.
