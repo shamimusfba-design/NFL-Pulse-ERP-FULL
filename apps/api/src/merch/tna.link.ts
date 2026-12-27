@@ -1,5 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { scheduleFromCcd, TaDateField } from '../planning.rules';
+import { firstCcd, HolidayEntry, scheduleFromCcd, TaDateField } from '../planning.rules';
+import { setLead } from '../planning-records/lead.rules';
 import { Actor, changeStep, loadStyle, stepDataOf, stepMapOf, toJson } from './merch.common';
 
 /**
@@ -11,7 +13,7 @@ export type TnaRows = Record<string, { s: string; e: string }>;
 export const TNA_FIELDS: Record<string, [TaDateField, TaDateField]> = {
   yd: ['yarnDyeingStart', 'yarnDyeingEnd'], knit: ['knittingStart', 'knittingEnd'], dye: ['dyeingFinishingStart', 'dyeingFinishingEnd'], aop: ['aopStart', 'aopEnd'],
   trims: ['trimsInhouseDate', 'trimsInhouseDate'], file: ['fileHandoverDate', 'fileHandoverDate'], size: ['testCuttingDate', 'testCuttingDate'], pp: ['ppMeetingDate', 'ppMeetingDate'],
-  cut: ['cuttingStart', 'cuttingEnd'], print: ['printingStart', 'printingEnd'], emb: ['embroideryStart', 'embroideryEnd'], sew: ['sewingStartDate', 'sewingEnd'],
+  cut: ['cuttingStart', 'cuttingEnd'], print: ['printingStart', 'printingEnd'], stone: ['stoneStart', 'stoneEnd'], emb: ['embroideryStart', 'embroideryEnd'], sew: ['sewingStartDate', 'sewingEnd'],
   wash: ['garmentWashStart', 'garmentWashEnd'], fin: ['finishingStart', 'finishingEnd'], prefinal: ['preFinalInspection', 'preFinalInspection'], final: ['finalInspection', 'finalInspection'], exf: ['exFactoryDate', 'exFactoryDate'],
 };
 const ymd = (v: unknown) => { const t = v instanceof Date ? v.toISOString() : String(v || ''); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : ''; };
@@ -39,13 +41,23 @@ export function withProcesses(meta: any, printEmbType: string | null, finishing?
   };
 }
 
-type TaStyle = { id: string; quantity: number; printEmbType: string | null; sourceMetadata: unknown; purchaseOrders: unknown[] };
-/** The dates merchandising starts from: those already in the T&A, or a new schedule. */
-export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Actor) {
-  const meta = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType, finishing), before = meta.planning || {}, now = new Date().toISOString();
-  if (before.taStatus === 'APPROVED' || before.cuttingStart) return { meta, planning: before };
-  const planning = { ...before, ...scheduleFromCcd({ ...style, sourceMetadata: meta }), taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taTemplateGeneratedAt: now, taLastUpdatedAt: now, taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name };
-  return { meta, planning };
+type TaStyle = { id: string; styleNo: string; quantity: number; printEmbType: string | null; printEmbDesc?: string | null; sourceMetadata: unknown; purchaseOrders: unknown[]; merchSteps?: { step: string; data: unknown }[]; order?: { buyer?: { name: string } | null } | null };
+export const LEAD_KEY = 'taLeadTimes';
+/** The lead times Planning has saved, read before every T&A that is made. */
+export async function readLead(db: { factorySetting: Tx['factorySetting'] }) { const row = await db.factorySetting.findUnique({ where: { key: LEAD_KEY } }); setLead(row?.value as any); return row; }
+
+/** The dates counted back from the ship date. An approved T&A is never touched; one that has dates only when `again` is asked for. */
+export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Actor, holidays: HolidayEntry[] = [], again = false) {
+  const step = (style.merchSteps || []).find((x) => x.step === 'FABRIC_SHEET')?.data as { finishing?: string[] } | undefined;
+  const meta = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType, finishing || step?.finishing), before = meta.planning || {}, now = new Date().toISOString();
+  if (before.taStatus === 'APPROVED' || (!again && before.cuttingStart)) return { meta, planning: before, made: false };
+  if (!firstCcd(style)) throw new BadRequestException(`${style.styleNo}: enter the ship date first`);
+  const { madeOutside, ...dates } = scheduleFromCcd({ ...style, sourceMetadata: meta }, undefined, holidays);
+  // Dates of steps that this job does not have go away; what the planner said about outside work stays.
+  const old = { ...before }; for (const [x, y] of Object.values(TNA_FIELDS)) { delete old[x]; delete old[y]; }
+  const outside = { ...Object.fromEntries(Object.keys(madeOutside).map((k) => [k, { outside: true }])), ...before.outsideProcesses };
+  const planning = { ...old, ...dates, ...(Object.keys(outside).length ? { outsideProcesses: outside } : {}), taStatus: 'DRAFT', taTemplateGenerated: true, autoSuggested: true, taReviewedAt: null, taTemplateGeneratedAt: before.taTemplateGeneratedAt || now, taLastUpdatedAt: now, taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name };
+  return { meta, planning, made: true };
 }
 
 /** Brings the order workflow in line after the T&A screen saved or approved the plan. */

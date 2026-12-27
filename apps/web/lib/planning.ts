@@ -5,7 +5,7 @@ import { LIMIT } from './limits';
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
   id: string; orderId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; stage: string; /** present status: every step that is running */ now: string[]; shipped: boolean;
-  ta: 'APPROVED' | 'DRAFT' | 'NONE'; version: number; slip: number; exFactory: string | null; floor: string | null; lineId: string | null; lineName: string | null; planState: string | null; start: string | null; finish: string | null; forecast: string | null; sewingStatus: string;
+  ta: 'APPROVED' | 'DRAFT' | 'NONE'; version: number; /** made by the ERP, not yet looked at by Planning */ auto?: boolean; /** days that are missing to the ship date */ short?: number; slip: number; exFactory: string | null; floor: string | null; lineId: string | null; lineName: string | null; planState: string | null; start: string | null; finish: string | null; forecast: string | null; sewingStatus: string;
   fabricRequired: number; fabricDelivered: number; fabricPct: number | null; trims: { items: number; inHouse: number } | null; cut: number; input: number; sewn: number; packed: number; ship: number; made?: Record<string, number>; steps: Step[];
 };
 export type Meeting = { id: string; styleId: string; jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; ccd: string | null; meetingDate: string; bottleneck: string; decision: string; revisedCommitmentDate: string; actionItems: { owner: string; department: string; action: string; dueDate: string; status: string }[]; recordedBy: string | null };
@@ -14,12 +14,28 @@ export type PlanData = { today: string; jobs: PlanRow[]; meetings: Meeting[]; ca
 /** Steps of the T&A in their order, with the department that does them. */
 export const STEPS: [key: string, name: string, dept: string][] = [
   ['yarnDyeing', 'Yarn dyeing', 'Yarn'], ['knitting', 'Knitting', 'Knitting'], ['dyeing', 'Dyeing', 'Dyeing'], ['aop', 'AOP / brush', 'Dyeing'], ['trims', 'Trims in house', 'Trims store'], ['file', 'File handover', 'Merchandising'],
-  ['testCutting', 'Size set', 'Technical'], ['pp', 'PP meeting', 'Merchandising'], ['cutting', 'Cutting', 'Cutting'], ['printing', 'Printing', 'Printing'], ['embroidery', 'Embroidery', 'Embroidery'], ['sewing', 'Sewing', 'Sewing'],
+  ['testCutting', 'Size set', 'Technical'], ['pp', 'PP meeting', 'Merchandising'], ['cutting', 'Cutting', 'Cutting'], ['printing', 'Printing', 'Printing'], ['stone', 'Stone attach', 'Printing'], ['embroidery', 'Embroidery', 'Embroidery'], ['sewing', 'Sewing', 'Sewing'],
   ['garmentWash', 'Garment wash', 'Wash'], ['finishing', 'Finishing', 'Finishing'], ['preFinal', 'Pre-final inspection', 'Quality'], ['final', 'Final inspection', 'Quality'], ['exFactory', 'Ex-factory', 'Shipment'],
 ];
 export const STEP_NAME = Object.fromEntries(STEPS.map(([k, n]) => [k, n])) as Record<string, string>;
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400_000).toISOString().slice(0, 10);
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400_000);
+
+/** What Planning must look at before a T&A is approved. The factory's two rules: no PP meeting without trims, and the fabric at least a week before it. */
+export function planChecks(end: Record<string, string | null | undefined>, start: Record<string, string | null | undefined>, short = 0) {
+  const out: string[] = [], pp = end.pp, last = end.aop || end.dyeing;
+  if (short > 0) out.push(`${short} days too short`);
+  if (pp && end.trims && end.trims >= pp) out.push('Trims come after the PP meeting');
+  if (pp && last && daysBetween(last, pp) < 7) out.push(daysBetween(last, pp) < 0 ? 'Fabric comes after the PP meeting' : `Fabric only ${daysBetween(last, pp)} days before the PP meeting`);
+  if (pp && end.file && end.file > pp) out.push('File comes after the PP meeting');
+  if (pp && start.cutting && start.cutting < pp) out.push('Cutting starts before the PP meeting');
+  if (start.cutting && start.sewing && start.sewing < start.cutting) out.push('Sewing starts before cutting');
+  if (end.sewing && end.exFactory && end.exFactory < end.sewing) out.push('Ex-factory is before the end of sewing');
+  return out;
+}
+export const jobChecks = (j: PlanRow) => (j.shipped || j.cut > 0 ? [] : planChecks(Object.fromEntries(j.steps.map((s) => [s.key, s.end])), Object.fromEntries(j.steps.map((s) => [s.key, s.start])), j.short));
+/** Jobs for which the ERP can make the T&A: no dates yet, a ship date ahead, nothing cut. */
+export const canMake = (j: PlanRow, today: string) => !j.shipped && j.ta !== 'APPROVED' && !!j.ccd && j.ccd > today && !j.cut && !j.sewn && !j.ship && !j.steps.some((s) => s.key === 'cutting');
 
 export const passed = (j: PlanRow, today: string) => !j.shipped && !!j.ccd && j.ccd < today;
 /** Late and due steps. A step stands for its last day. */

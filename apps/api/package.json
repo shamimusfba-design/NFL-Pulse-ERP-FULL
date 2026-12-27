@@ -51,7 +51,7 @@
     "test:cutting:db": "CUTTING_DB_TEST=1 tsx --test src/cutting/cutting.db.spec.ts",
     "test:accounts": "tsx --test src/accounts/accounts.rules.spec.ts",
     "test:accounts:db": "ACCOUNTS_DB_TEST=1 tsx --test src/accounts/accounts.db.spec.ts",
-    "test:planning:board": "tsx --test src/planning-records/actuals.rules.spec.ts",
+    "test:planning:board": "tsx --test src/planning-records/actuals.rules.spec.ts src/planning-records/lead.rules.spec.ts",
     "test:planning:db": "PLANNING_DB_TEST=1 tsx --test src/planning-records/planning.db.spec.ts",
     "test:samples": "tsx --test src/samples/schedule.rules.spec.ts",
     "test:desk:db": "DESK_DB_TEST=1 tsx --test src/merch/desk.db.spec.ts",
