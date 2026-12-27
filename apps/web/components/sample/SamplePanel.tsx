@@ -45,7 +45,6 @@ export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
       {staff.length > 0 && <Field label="Merchandiser"><Pick value={mr} onText={setMr} empty={row ? 'Not given' : 'Me'} options={staff.map((u) => [u.id, u.name])} /></Field>}
       <div className="fl-f fl-wide">Samples of this style
         <div className="fl-chips">{['Proto', 'SMS', 'Fit'].map((k) => <button type="button" key={k} disabled={fixed && k !== 'Fit'} aria-pressed={rounds.includes(k)} onClick={() => { setTouched(true); setRounds(rounds.includes(k) ? rounds.filter((x) => x !== k) : [...rounds, k]); }}>{KIND[k]}</button>)}<button type="button" disabled aria-pressed>PP</button></div>
-        <small className="sm-note">Proto and salesman come before the order, fit and PP after it. The PP sample can be waived on the job.</small>
       </div>
     </SidePanel>
   );

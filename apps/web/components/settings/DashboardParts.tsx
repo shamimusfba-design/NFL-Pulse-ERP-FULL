@@ -15,7 +15,6 @@ export default function DashboardParts({ saved, reload }: { saved: Parts & { can
     try { const r = await post('/settings/dashboard', { hidden }, 'PUT'); if (!r?.hidden) throw new Error('The ERP server is not connected'); keepParts(r); toast('Saved. The dashboards follow it when they are opened next.'); reload(); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
   return <>
-    <Alert tone="info">A tick shows the card or chart on the dashboard. Without the tick it is left out for that group. This is display only: nobody sees more jobs or prices than the login allows.{!saved.can && ' Management changes this.'}</Alert>
     <div className="st-cards">{PAGES.map((page, i) => (
       <section className="st-card" key={page} style={{ '--st': COLOURS[i % COLOURS.length] } as React.CSSProperties}><h2>{page}</h2>
         {DASH_PARTS.filter((p) => p[1] === page).map(([id, , name, groups]) => (

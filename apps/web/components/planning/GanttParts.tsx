@@ -12,7 +12,7 @@ export function TrialBar({ trial, busy, onBack, onKeep, onDrop, onJob }: { trial
   return <section className="gantt-trial" aria-label="What-if">
     <div className="gantt-trial-head">
       <strong>What-if</strong>
-      <span>{moved.length ? `${moved.length} ${moved.length === 1 ? 'job changes' : 'jobs change'}` : 'Move or edit a job. Nothing is saved.'}</span>
+      <span>{moved.length ? `${moved.length} ${moved.length === 1 ? 'job changes' : 'jobs change'}` : 'No job moved'}</span>
       {!!moved.length && <span>Will miss ship date: {before} now, <b className={after > before ? 'is-worse' : after < before ? 'is-better' : ''}>{after} in this plan</b></span>}
       <span className="spacer" />
       <Button size="sm" disabled={busy || !trial.changes.length} onClick={onBack}>Undo last</Button><Button size="sm" disabled={busy} onClick={onDrop}>Discard</Button><Button size="sm" variant="primary" disabled={busy || !trial.changes.length} onClick={onKeep}>Keep this plan</Button>

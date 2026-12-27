@@ -1,0 +1,5 @@
+.nos-info{position:relative;display:inline-flex;vertical-align:middle;margin-left:4px}
+.nos-info>button{display:inline-flex;padding:3px;border:0;border-radius:50%;background:none;color:var(--nos-ink-3);cursor:help} .nos-info>button:hover,.nos-info>button:focus-visible{color:var(--nos-accent)}
+.nos-info>[role=tooltip]{position:absolute;z-index:60;top:100%;width:max-content;max-width:min(260px,70vw);padding:8px 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-card);color:var(--nos-ink);box-shadow:var(--sh-overlay);font-size:var(--fs-xs);font-weight:400;line-height:1.45;text-align:left;white-space:normal}
+.nos-info.is-left>[role=tooltip]{right:0} .nos-info.is-right>[role=tooltip]{left:0}
+@media print{.nos-info{display:none}}
