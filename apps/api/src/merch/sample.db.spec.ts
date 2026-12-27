@@ -233,6 +233,10 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
   const data = { rate: '115', fabs: [{ d: 'Body', cons: '2.2', cw: '12', wp: '12', yarns: [{ c: '34/S Cotton', p: '3.6', pc: '100' }], knit: '60', dye: '90' }], cm: '8.5' };
   await rejects(c.cost.save('SAMPLE_STYLE', d.id, { data }, as('other')), /Only the merchandiser/);
   assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT');
+  // The cost sheet is the merchandiser's work due until it is submitted, that is sent to the buyer
+  const costCell = async () => { const t = await c.jobs.list(as('merch')); return t.rows.find((r: any) => r.styleNo === no).cells[t.tasks.findIndex((x: any) => x.key === 'cost')][0]; };
+  assert.equal(await costCell(), 'run'); assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data, submit: true }, as('merch'))).status, 'DONE'); assert.equal(await costCell(), 'done');
+  assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT'); assert.equal(await costCell(), 'run');
   await rejects(c.cost.get('SAMPLE_STYLE', d.id, as('splan')), /Only the merchandiser/);
   const mine = (await c.cost.list(as('merch'))).rows.find((r: any) => r.id === d.id), seen = (await c.cost.list(as('head'))).rows.find((r: any) => r.id === d.id);
   assert.equal(mine.status, 'DRAFT'); assert.ok(mine.fob > 0); assert.equal(mine.smsSent, true); assert.equal(seen.fob, null); assert.equal(seen.canSee, false); // the head sees the style, not the price
