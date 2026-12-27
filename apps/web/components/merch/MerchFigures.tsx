@@ -1,6 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
+import { shown } from '../../lib/dashboard-parts';
 import { fmtNum } from '../../lib/format';
 import { monthName } from '../../lib/merch';
 import { Kpis, LoadError, Tabs, Tools, useLists } from '../fabric/kit';
@@ -16,9 +17,11 @@ type MonthLine = { month: string; inJobs: number; inPcs: number; inValue: number
 type CmLine = { key: string; jobs: number; pcs: number; smv: number; cm: number; perMinute: number };
 type QuotaLine = { id: string; name: string; team: string; months: Record<string, { quota: number | null; ordered: number; projected: number }> };
 type SampleLine = { id: string; name: string; team: string; dev: number; devQuota: number | null; sms: number; smsQuota: number | null; other: number; otherQuota: number | null; ordered: number; sent: number };
-type Data = { month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; choices: DashChoices; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number }; noOrderDate: { jobs: number; pcs: number } };
+type ShipLine = { key: string; jobs: number; onTime: number; late: number; unknown: number; onTimePct: number | null; lateDays: number | null; order: number; shipped: number; short: number; over: number; shippedPct: number | null };
+type Data = { shipment: { byMonth: ShipLine[]; byBuyer: ShipLine[]; byMerchandiser: ShipLine[] }; month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; choices: DashChoices; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number }; noOrderDate: { jobs: number; pcs: number } };
   months: MonthLine[]; byMerchandiser: Sum[]; byBuyer: Sum[]; byTeam: Sum[]; cmBySmv: CmLine[]; cmByItem: CmLine[]; quotaMonths: string[]; quota: QuotaLine[]; samples: SampleLine[] };
-type Tab = 'value' | 'compare' | 'quota' | 'cm';
+type Tab = 'value' | 'compare' | 'shipment' | 'quota' | 'cm';
+type ShipBy = 'byMonth' | 'byBuyer' | 'byMerchandiser';
 type By = 'byMerchandiser' | 'byBuyer' | 'byTeam';
 
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
@@ -32,10 +35,11 @@ const n = <T,>(key: string, header: string, of: (r: T) => number | null, o: Part
  */
 export default function MerchFigures({ filter }: { filter?: DashFilter }) {
   const [team, setTeam] = useState(false), [own, setOwn] = useState<DashFilter>(NO_FILTER), f = filter || own, query = [team ? 'scope=team' : '', filterQuery(f)].filter(Boolean).join('&');
-  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs');
+  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs'), [shipBy, setShipBy] = useState<ShipBy>('byMonth');
   const d: Data | undefined = data.d?.totals ? data.d : undefined;
   const bars = useMemo(() => (d?.months || []).map((m) => ({ name: monthName(m.month), Shipped: unit === 'pcs' ? m.due.shipped : m.due.shippedValue, 'In hand': unit === 'pcs' ? m.due.left : m.due.leftValue, Projected: unit === 'pcs' && m.month >= (d?.month || '') ? Math.max(0, (m.projected || 0) - m.due.pcs) : 0 })), [d, unit]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
+  const group = d.view === 'all' ? 'ALL' : 'OWN', tabs = ([['value', 'Orders and value'], ['compare', 'Comparison'], ['shipment', 'Shipment'], ['quota', 'Quota'], ['cm', 'CM']] as [Tab, string][]).filter(([id]) => shown(group, `fig.${id}`)), at = tabs.some(([id]) => id === tab) ? tab : tabs[0]?.[0];
   const t = d.totals, est = t.estShare > 0, mark = est ? ' est.' : '', people = d[by], most = people.reduce((a, r) => a + r.leftValue, 0), mostPcs = people.reduce((a, r) => a + r.left, 0);
   const months: GridColumn<MonthLine>[] = [
     { key: 'month', header: 'Month', width: 96, value: (r) => monthName(r.month), order: (r) => r.month },
@@ -43,7 +47,7 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
     n('duePcs', 'Pieces', (r) => r.due.pcs, { band: 'Shipment of the month', unit: 'pcs' }), n('dueValue', `Value $${mark}`, (r) => r.due.value, { band: 'Shipment of the month', unit: '$' }), n('shipped', 'Shipped', (r) => r.due.shipped, { band: 'Shipment of the month', unit: 'pcs' }), n('shippedValue', `Shipped $${mark}`, (r) => r.due.shippedValue, { band: 'Shipment of the month', unit: '$' }),
     n('left', 'In hand', (r) => r.due.left, { band: 'Shipment of the month', unit: 'pcs' }), n('leftValue', `In hand $${mark}`, (r) => r.due.leftValue, { band: 'Shipment of the month', unit: '$' }), n('air', 'By air', (r) => r.due.airPcs, { band: 'Shipment of the month', unit: 'pcs', width: 90 }),
     n('projected', 'Projected', (r) => r.projected, { band: 'Forecast', unit: 'pcs' }), { key: 'turned', header: 'Ordered of it', band: 'Forecast', width: 110, numeric: true, value: (r) => (r.projected ? Math.round((r.due.pcs / r.projected) * 100) : null), render: (r) => (r.projected ? `${fmtNum(Math.round((r.due.pcs / r.projected) * 100))}%` : '') },
-    ...(d.view === 'all' ? [n<MonthLine>('target', 'Sales target', (r) => r.target, { band: 'Forecast', unit: 'pcs', width: 115 }), { key: 'reached', header: 'Target reached', band: 'Forecast', width: 120, numeric: true, value: (r: MonthLine) => (r.target ? Math.round((r.due.pcs / r.target) * 100) : null), render: (r: MonthLine) => (r.target ? `${fmtNum(Math.round((r.due.pcs / r.target) * 100))}%` : '') }] : []),
+    ...(d.view === 'all' ? [n<MonthLine>('target', 'Sales target', (r) => r.target, { band: 'Forecast', unit: 'pcs', width: 115 }), n<MonthLine>('free', 'Free of target', (r) => (r.target ? r.target - r.due.pcs : null), { band: 'Forecast', unit: 'pcs', width: 120, total: false, render: (r) => (r.target ? <span className={r.target - r.due.pcs < 0 ? 'mj-bad' : undefined}>{fmtNum(r.target - r.due.pcs)}</span> : '') }), { key: 'reached', header: 'Target reached', band: 'Forecast', width: 120, numeric: true, value: (r: MonthLine) => (r.target ? Math.round((r.due.pcs / r.target) * 100) : null), render: (r: MonthLine) => (r.target ? `${fmtNum(Math.round((r.due.pcs / r.target) * 100))}%` : '') }] : []),
   ];
   const compare: GridColumn<Sum>[] = [
     { key: 'key', header: by === 'byBuyer' ? 'Buyer' : by === 'byTeam' ? 'Team' : 'Merchandiser', width: 180, value: (r) => r.key },
@@ -54,6 +58,15 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
     { key: 'est', header: 'Estimated', width: 100, numeric: true, value: (r) => (r.value ? Math.round((r.estValue / r.value) * 100) : null), render: (r) => (r.value && r.estValue ? `${fmtNum(Math.round((r.estValue / r.value) * 100))}%` : '') },
     n('airJobs', 'Air jobs', (r) => r.airJobs, { width: 90, unit: 'jobs' }), n('airPcs', 'Air pieces', (r) => r.airPcs, { width: 100, unit: 'pcs' }),
   ];
+  const pctCol = (key: keyof ShipLine, header: string, band: string, bad?: (v: number) => boolean): GridColumn<ShipLine> => ({ key, header, band, width: 100, numeric: true, value: (r) => r[key] as number | null, render: (r) => (r[key] == null ? '' : <span className={bad?.(r[key] as number) ? 'mj-bad' : undefined}>{fmtNum(r[key] as number)}%</span>) });
+  const shipCols: GridColumn<ShipLine>[] = [
+    { key: 'key', header: shipBy === 'byMonth' ? 'Closing month' : shipBy === 'byBuyer' ? 'Buyer' : 'Merchandiser', width: 170, value: (r) => (shipBy === 'byMonth' ? monthName(r.key) : r.key), order: (r) => r.key },
+    n('jobs', 'Jobs shipped', (r) => r.jobs, { width: 105, unit: 'jobs' }), n('onTime', 'In time', (r) => r.onTime, { band: 'Shipped in time', width: 90, unit: 'jobs' }), n('late', 'Late', (r) => r.late, { band: 'Shipped in time', width: 80, unit: 'jobs' }), n('unknown', 'Day not known', (r) => r.unknown, { band: 'Shipped in time', width: 115, unit: 'jobs' }),
+    pctCol('onTimePct', 'In time %', 'Shipped in time', (v) => v < 90), { key: 'lateDays', header: 'Days late, avg', band: 'Shipped in time', width: 115, numeric: true, value: (r) => r.lateDays },
+    n('order', 'Order', (r) => r.order, { band: 'Order against shipped', unit: 'pcs' }), n('shipped', 'Shipped', (r) => r.shipped, { band: 'Order against shipped', unit: 'pcs' }), n('short', 'Short', (r) => r.short, { band: 'Order against shipped', unit: 'pcs', width: 95 }), n('over', 'Over', (r) => r.over, { band: 'Order against shipped', unit: 'pcs', width: 95 }), pctCol('shippedPct', 'Shipped %', 'Order against shipped'),
+  ];
+  const shipRows = d.shipment[shipBy], known = d.shipment.byBuyer.reduce((a, r) => a + r.onTime + r.late, 0), inTime = d.shipment.byBuyer.reduce((a, r) => a + r.onTime, 0), notKnown = d.shipment.byBuyer.reduce((a, r) => a + r.unknown, 0);
+  const shareBars = people.slice(0, 12).map((r) => ({ name: r.key, 'In hand': unit === 'pcs' ? r.left : r.leftValue, Shipped: unit === 'pcs' ? r.shipped : r.shippedValue }));
   const now = d.quotaMonths.indexOf(d.month), cell = (l: QuotaLine, m: string) => l.months[m] || { quota: null, ordered: 0, projected: 0 };
   const quota: GridColumn<QuotaLine>[] = [
     { key: 'team', header: 'Team', width: 110, value: (r) => r.team }, { key: 'name', header: 'Sub-brand', width: 170, value: (r) => r.name },
@@ -69,28 +82,37 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
     <>
       {!filter && <DashFilters value={own} onChange={setOwn} choices={d.choices} month={d.month} />}
       <LoadError error={error} retry={load} />
-      <Kpis items={[
+      {shown(group, 'fig.kpis') && <Kpis items={[
         { label: `Order in hand${mark}`, value: t.inHand.value ? money(t.inHand.value) : fmtNum(t.inHand.pcs), unit: t.inHand.value ? `${fmtNum(t.inHand.pcs)} pcs · ${fmtNum(t.inHand.jobs)} jobs` : `pcs · ${fmtNum(t.inHand.jobs)} jobs`, tone: 'blue' },
         { label: `Shipped this year${mark}`, value: t.shipped.value ? money(t.shipped.value) : fmtNum(t.shipped.pcs), unit: t.shipped.value ? `${fmtNum(t.shipped.pcs)} pcs` : 'pcs', tone: 'green' },
         { label: `Average FOB${mark}`, value: t.avgFob == null ? '—' : `$${t.avgFob.toFixed(2)}`, unit: t.noPrice ? `${fmtNum(t.noPrice)} jobs without a price` : undefined, tone: 'green' },
         { label: 'Value that is estimated', value: `${fmtNum(t.estShare)}%`, unit: est ? `CM ÷ ${fmtNum(d.cmShare)}%` : t.noPrice ? 'no CM to estimate the rest from' : 'all prices entered', tone: est ? 'amber' : 'green' },
         { label: 'Shipped by air', value: t.air.jobs, unit: `jobs · ${fmtNum(t.air.pcs)} pcs`, tone: t.air.jobs ? 'red' : 'blue' },
-      ]} />
+        { label: 'Shipped in time', value: known ? `${fmtNum(Math.round((inTime / known) * 100))}%` : '—', unit: known ? `of ${fmtNum(known)} jobs${notKnown ? ` · ${fmtNum(notKnown)} without a day` : ''}` : notKnown ? `${fmtNum(notKnown)} jobs without a shipment day` : 'no job shipped yet', tone: known && inTime / known < 0.9 ? 'red' : 'green' },
+      ]} />}
       {est && <p className="mh-est">est. = the job has no price yet. Its FOB is estimated: CM of the job by the CM chart ÷ {fmtNum(d.cmShare)}% (Settings). A job without SMV takes the average CM of its buyer. An imported PO price replaces the estimate.</p>}
       {t.noOrderDate.jobs > 0 && <p className="mh-est">{fmtNum(t.noOrderDate.jobs)} jobs ({fmtNum(t.noOrderDate.pcs)} pcs) came from the reports without an order date: they stand in no month of Orders received.</p>}
-      <Tools><Tabs value={tab} onChange={setTab} items={[['value', 'Orders and value'], ['compare', 'Comparison'], ['quota', 'Quota'], ['cm', 'CM']]} />{d.canTeam && <Tabs value={team ? 'team' : 'own'} onChange={(v) => setTeam(v === 'team')} items={[['own', 'My jobs'], ['team', 'My team']]} />}<span className="spacer" />
-        {tab === 'value' && <Tabs value={unit} onChange={setUnit} items={[['pcs', 'Pieces'], ['value', `Value${mark}`]]} />}{tab === 'compare' && <Tabs value={by} onChange={setBy} items={[['byMerchandiser', 'Merchandiser'], ['byBuyer', 'Buyer'], ...(d.byTeam.length ? [['byTeam', 'Team'] as [By, string]] : [])]} />}</Tools>
-      {tab === 'value' && <>
+      <Tools>{at && <Tabs value={at} onChange={setTab} items={tabs} />}{d.canTeam && <Tabs value={team ? 'team' : 'own'} onChange={(v) => setTeam(v === 'team')} items={[['own', 'My jobs'], ['team', 'My team']]} />}<span className="spacer" />
+        {(at === 'value' || at === 'compare') && <Tabs value={unit} onChange={setUnit} items={[['pcs', 'Pieces'], ['value', `Value${mark}`]]} />}{at === 'compare' && <Tabs value={by} onChange={setBy} items={[['byMerchandiser', 'Merchandiser'], ['byBuyer', 'Buyer'], ...(d.byTeam.length ? [['byTeam', 'Team'] as [By, string]] : [])]} />}</Tools>
+      {at === 'value' && <>
         <Card title={`Shipment by month: shipped, in hand${unit === 'pcs' ? ' and still projected' : ''}, ${unit === 'pcs' ? 'pcs' : `$${mark}`}`}><ResponsiveContainer width="100%" height={240}><BarChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} angle={-30} textAnchor="end" height={48} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={48} /><Tooltip formatter={(v) => `${unit === 'value' ? '$' : ''}${fmtNum(Math.round(Number(v)))}`} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar {...FX_BAR} dataKey="Shipped" stackId="a" fill="var(--nos-green, #16a34a)" /><Bar {...FX_BAR} dataKey="In hand" stackId="a" fill="var(--nos-blue, #2563eb)" />{unit === 'pcs' && <Bar {...FX_BAR} dataKey="Projected" stackId="a" fill="var(--nos-line-2, #cbd5e1)" />}</BarChart></ResponsiveContainer></Card>
         <DataGrid storageKey="merch-figures-months" exportName="orders-and-value-by-month" rows={d.months} columns={months} rowKey={(r) => r.month} emptyText="No order this year" />
       </>}
-      {tab === 'compare' && <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? "No job fits the filter" : "No job here"} />}
-      {tab === 'quota' && <>
+      {at === 'compare' && <>
+        {shareBars.length > 1 && <Card title={`${by === 'byBuyer' ? 'Buyers' : by === 'byTeam' ? 'Teams' : 'Merchandisers'}: in hand and shipped, ${unit === 'pcs' ? 'pcs' : `$${mark}`}`}><ResponsiveContainer width="100%" height={220}><BarChart data={shareBars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} angle={-20} textAnchor="end" height={54} tickFormatter={(v) => (String(v).length > 14 ? `${String(v).slice(0, 13)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={48} /><Tooltip formatter={(v) => `${unit === 'value' ? '$' : ''}${fmtNum(Math.round(Number(v)))}`} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar {...FX_BAR} dataKey="Shipped" stackId="a" fill="var(--nos-green, #16a34a)" maxBarSize={44} /><Bar {...FX_BAR} dataKey="In hand" stackId="a" fill="var(--nos-blue, #2563eb)" maxBarSize={44} /></BarChart></ResponsiveContainer></Card>}
+        <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? "No job fits the filter" : "No job here"} />
+      </>}
+      {at === 'shipment' && <>
+        <Tools><Tabs value={shipBy} onChange={setShipBy} items={[['byMonth', 'Month'], ['byBuyer', 'Buyer'], ['byMerchandiser', 'Merchandiser']]} /></Tools>
+        <p className="mh-est">Jobs that count as shipped. In time = the last pieces left on or before the last closing date of the job. A shipment taken over from the reports without a day is "day not known" and stands outside the %.</p>
+        <DataGrid storageKey={`merch-figures-ship-${shipBy}`} exportName={`shipment-${shipBy}`} rows={shipRows} columns={shipCols} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? 'No shipped job fits the filter' : 'No job is shipped yet'} />
+      </>}
+      {at === 'quota' && <>
         {(f.period || f.factory) && <p className="mh-est">A quota is of the sub-brand: the shipment month and the factory of the filter do not narrow it.</p>}
         <DataGrid storageKey="merch-figures-quota" exportName="bulk-quota" rows={d.quota} columns={quota} rowKey={(r) => r.id} frozenColumns={2} emptyText="No sub-brand with a quota is tied to these jobs yet" toolbarLeft={<strong className="ot-who">Bulk quota, pcs</strong>} />
         <DataGrid storageKey="merch-figures-samples" exportName="sample-quota" rows={d.samples} columns={samples} rowKey={(r) => r.id} frozenColumns={2} emptyText="No sub-brand here" toolbarLeft={<strong className="ot-who">Sample quota, {monthName(d.month)}, styles</strong>} />
       </>}
-      {tab === 'cm' && (d.cmBySmv.length ? <>
+      {at === 'cm' && (d.cmBySmv.length ? <>
         <DataGrid storageKey="merch-figures-cm-smv" exportName="cm-by-smv" rows={d.cmBySmv} columns={cm('SMV range')} rowKey={(r) => r.key} toolbarLeft={<strong className="ot-who">CM by SMV range</strong>} />
         <DataGrid storageKey="merch-figures-cm-item" exportName="cm-by-item" rows={d.cmByItem} columns={cm('Item')} rowKey={(r) => r.key} toolbarLeft={<strong className="ot-who">CM by item, jobs with an own SMV</strong>} />
       </> : <p className="mh-none">{d.hasChart ? 'No job here has an SMV yet' : 'The CM chart is not loaded yet (IE > CM)'}</p>)}

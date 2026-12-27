@@ -573,6 +573,13 @@ Asked by the owner on 27 December 2026. Pages: the main dashboard and Merchandis
 - Not narrowed: fabric in kg and the waiting work of the main dashboard (they are not kept by job; the page says so), and the quota by shipment month or factory (a quota is of the sub-brand). With a buyer, team, merchandiser or factory chosen the sales target is not shown: it is the company's.
 - The main dashboard has two parts: "Factory overview" and "Orders, value, quota and CM", the same figures as on the merchandising dashboard, for all jobs. The management sees them there (owner, 27 December 2026).
 
+## Dashboards: shipment in time, readiness, and parts that can be switched off
+Asked by the owner on 27 December 2026 ("give every option that is needed, the management follows it too; and a setting to leave out charts or cards later").
+- **Shipment** (tab of "Orders, value, quota and CM", rule `apps/api/src/merch/shipment.rules.ts`): of the jobs that count as shipped, by closing month, buyer or merchandiser: shipped in time, late, average days late, and order against shipped (short, over, %). In time = the last pieces left on or before the LAST closing date of the job's POs (ASSUMED; shipments are not kept by PO). A shipment the import brought forward from the reports has no day: the job is "day not known" and stands outside the %.
+- **Free of target**: sales target of the month less what ships in it. It is the room against the target, not against the lines; the load of the lines is on Planning > Capacity.
+- **Main dashboard, shipment of the coming days** (days of "Job must be in production before the ship date", Settings): open jobs closing in that time, and of them fabric not in, cutting not finished, sewing not started. Trims are not in it: what the store received is not kept by job on the server.
+- **Settings > Dashboard**: the management switches each card and chart of the main and the merchandising dashboards off and on, apart for those who see all jobs (management, head, admin) and for those on their own jobs (merchandiser, team leader). All are on until someone changes it. It is display only and never gives a login more than its rights. The list of parts is `apps/web/lib/dashboard-parts.ts`: a new card gets a line there. The order of the parts cannot be changed.
+
 ## Team view of a team leader
 Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandising > Order Tracking > Team. Rules: `apps/api/src/merch/team.rules.ts`, list `GET /merch/tracking/team`.
 - Teams, leaders and sub-brands are the quota lines (`QuotaLine`); the merchandisers of a sub-brand are those who have its jobs and samples. Nothing is kept a second time.

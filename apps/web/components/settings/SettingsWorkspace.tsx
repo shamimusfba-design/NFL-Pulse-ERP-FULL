@@ -12,6 +12,7 @@ import { NAV_GROUPS } from '../../lib/navigation';
 import Shell from '../Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
 import ColourCard from './ColourCard';
+import DashboardParts from './DashboardParts';
 import Lists from './Lists';
 import WordCards from './Words';
 import './settings.css';
@@ -31,6 +32,7 @@ function Workspace() {
   if (view === 'lists') return <Lists />;
   if (view === 'words') return ready && saved ? <WordCards can={saved.can} onSaved={load} /> : wait;
   if (view === 'limits') return ready && saved ? <LimitCards key={JSON.stringify(saved.values)} saved={saved} reload={load} /> : wait;
+  if (view === 'dashboard') return <DashboardView />;
   if (view === 'history') return !ready ? wait : saved?.can ? <History /> : <Alert tone="info">Management sees the change history</Alert>;
   return <Mine can={!!saved?.can} />;
 }
@@ -80,6 +82,11 @@ function Password() {
       {error && <Alert tone="danger">{error}</Alert>}<Button type="submit" variant="primary" disabled={busy}>Change password</Button>
     </form></section>
   );
+}
+
+function DashboardView() {
+  const { data, ready, error, load } = useLists({ d: '/settings/dashboard' });
+  return ready && data.d?.hidden ? <DashboardParts key={JSON.stringify(data.d.hidden)} saved={data.d} reload={load} /> : error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
 }
 
 function LimitCards({ saved, reload }: { saved: Saved; reload: () => void }) {

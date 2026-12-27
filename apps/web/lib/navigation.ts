@@ -148,6 +148,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Lists', href: '/settings?view=lists' },
       { name: 'Formats and labels', href: '/settings?view=words' },
       { name: 'Rules and limits', href: '/settings?view=limits' },
+      { name: 'Dashboard', href: '/settings?view=dashboard' },
       { name: 'Change history', href: '/settings?view=history' },
     ] },
   ] },
