@@ -11,8 +11,9 @@ import { PrismaService } from '../prisma.service';
 import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson, ownJobs, seesAllJobs } from './merch.common';
 import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
 import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/schedule.rules';
-import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SheetDto } from './sample-merch.controller';
+import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SAMPLE_ROOM, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
+import { styleKeyOf } from './sample-list.rules';
 import { Back, buyerKey, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
 import { defaultRounds } from './sample-tracking.rules';
 
@@ -33,6 +34,7 @@ class StyleDto {
   @IsOptional() @Matches(DAY) techPackDate?: string;
   @IsOptional() @Matches(DAY) requiredDate?: string;
   @IsOptional() @IsArray() @IsIn(ROUND_KINDS, { each: true }) rounds?: SampleKind[];
+  /** OFFER: our own design. DEVELOPMENT: from the buyer's design, tech pack or sample. */ @IsOptional() @IsIn(['OFFER', 'DEVELOPMENT']) start?: string;
 }
 class DesignDto { @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(80) designer?: string; }
 class OrderDto {
@@ -88,7 +90,7 @@ export class SampleStyleController {
       merchandiserId: mr, merchandiser: (mr && names.get(mr)) || null, back: this.back(d, a)?.what || null, stage: c.stage, kind: c.kind, state: c.state, next: next?.title || (c.state === 'PLANNING' ? 'Sample Planning sets the dates' : c.state === 'RETURNED' ? 'Correct the returned order' : c.state === 'TO_ORDER' ? 'Order the PP sample' : ''),
       dueDate: ymd(c.sheet && c.state === 'MAKING' ? c.sheet.plannedDelivery || c.sheet.requiredDate : c.sheet?.requiredDate || d.requiredDate),
       sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, track: s.track, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
-      files: d.files, can: { merch: this.owns(a, d), make: canAct(a.roles, MAKERS), plan: canAct(a.roles, SAMPLE_PLANNING), file: canAct(a.roles, FILERS) }, // which forms the screen shows this user
+      files: d.files, can: { merch: this.owns(a, d), make: canAct(a.roles, MAKERS), plan: canAct(a.roles, SAMPLE_PLANNING), room: canAct(a.roles, SAMPLE_ROOM), file: canAct(a.roles, FILERS) }, // which forms the screen shows this user
     };
   }
   private async names() { return new Map((await this.prisma.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name])); }
@@ -110,6 +112,7 @@ export class SampleStyleController {
       const same = await tx.sampleStyle.findFirst({ where: { buyerId: dto.buyerId, styleNo: { equals: styleNo, mode: 'insensitive' }, styleId: null, OR: [{ decision: null }, { decision: 'ORDER' }] } });
       if (same) throw new BadRequestException(`Style ${styleNo} is already in the sample list`);
       const d = await tx.sampleStyle.create({ data: { buyerId: dto.buyerId, subBrand: dto.subBrand?.trim() || null, styleNo, styleName: dto.styleName?.trim() || null, season: dto.season?.trim() || null, techPackDate: day(dto.techPackDate), requiredDate: day(dto.requiredDate), rounds: dto.rounds || defaultRounds(buyerKey(buyer.name)), merchandiserId: a.id, createdById: a.id } });
+      if (dto.start) { const styleKey = styleKeyOf(buyer.name, styleNo); await tx.sampleFollow.upsert({ where: { styleKey_kind_month: { styleKey, kind: '', month: '' } }, update: { start: dto.start, updatedByName: a.name || null }, create: { styleKey, start: dto.start, updatedByName: a.name || null } }); }
       await audit(tx, a, 'SAMPLE_STYLE_CREATED', 'SAMPLE_STYLE', d.id, null, dto); await refreshSampleTask(tx, d.id);
       return d.id;
     });
@@ -158,7 +161,7 @@ export class SampleStyleController {
   /** The sample room writes how far the sample is. Sending it to the buyer is a step of its own. */
   @Post(':id/progress')
   async progress(@Param('id') id: string, @Body() dto: ProgressDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, 'Sample room work'); if (dto.sewnOn) notFuture(dto.sewnOn);
+    const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'Sample room work'); if (dto.sewnOn) notFuture(dto.sewnOn);
     const wrong = dto.track && trackProblem(dto.track, factoryDay()); if (wrong) throw new BadRequestException(wrong);
     await this.prisma.$transaction(async (tx) => {
       const d = await loadDev(tx, id), c = where(d);
@@ -192,7 +195,8 @@ export class SampleStyleController {
         if (pp) await this.ppBack(tx, a, d, 'READY', reason);
         await edit({ sentAt: null, sentQty: null, sentRef: null, merchStatus: 'ORDER_SHEET_SENT' });
       } else if (last.what === 'DATES') {
-        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null, track: Prisma.DbNull });
+        await tx.task.updateMany({ where: { module: 'SAMPLE', entityType: 'SAMPLE_WORK_ORDER', entityId: s!.id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
+        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, sections: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null, track: Prisma.DbNull });
         await tx.task.create({ data: { title: `Sample TNA: ${s!.sheetNo} / ${s!.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: s!.id, ownerRoleCode: 'SAMPLE' } });
       } else if (last.what === 'ORDER') {
         if (await tx.yarnRequisition.count({ where: { sampleSheetId: s!.id, status: { notIn: ['RETURNED', 'CANCELLED'] } } })) throw new BadRequestException('Yarn is already requested for this sample. Ask the yarn store to return the requisition first');
@@ -315,6 +319,8 @@ export class SampleStyleController {
   }
 }
 
+/** The style stands in the monthly report of the sample section. */
+export const inReport = async (db: Pick<PrismaService, 'sampleScheduleLine'>, styleKey: string) => (await db.sampleScheduleLine.findMany({ where: { styleNo: { equals: styleKey.slice(styleKey.indexOf('|') + 1), mode: 'insensitive' } }, select: { buyer: true, styleNo: true, merchandiser: true } })).filter((l) => styleKeyOf(l.buyer, l.styleNo) === styleKey);
 /** Tech pack, artwork, measurement sheet and other papers. Only signed-in staff can open them. */
 @Controller('merch/files')
 @UseGuards(JwtAuthGuard)
@@ -331,10 +337,12 @@ export class JobFileController {
     if (!FILE_KIND.includes(body?.kind)) throw new BadRequestException('Select what the file is');
     const sampleStyleId = body.sampleStyleId ? String(body.sampleStyleId) : null, styleId = !sampleStyleId && body.styleId ? String(body.styleId) : null;
     const owner = sampleStyleId ? await this.prisma.sampleStyle.findUnique({ where: { id: sampleStyleId } }) : styleId ? await this.prisma.style.findUnique({ where: { id: styleId } }) : null;
-    if (!owner) throw new NotFoundException('Style not found');
+    // A style that stands only in the monthly report of the sample section has no record of its own.
+    const styleKey = !owner && !body.sampleStyleId && !body.styleId && body.styleKey ? String(body.styleKey).slice(0, 200) : null;
+    if (!owner && !(styleKey && (await inReport(this.prisma, styleKey)).length)) throw new NotFoundException('Style not found');
     mkdirSync(docRoot, { recursive: true });
     const storedAs = `${randomUUID()}${ext}`; writeFileSync(join(docRoot, storedAs), file.buffer);
-    const f = await this.prisma.jobFile.create({ data: { sampleStyleId, styleId, kind: body.kind, name, storedAs, mime: String(file.mimetype || 'application/octet-stream').slice(0, 100), size: file.size, uploadedById: a.id, uploadedByName: a.name || null } });
+    const f = await this.prisma.jobFile.create({ data: { sampleStyleId, styleId, styleKey, kind: body.kind, name, storedAs, mime: String(file.mimetype || 'application/octet-stream').slice(0, 100), size: file.size, uploadedById: a.id, uploadedByName: a.name || null } });
     return { id: f.id, kind: f.kind, name: f.name, size: f.size, uploadedByName: f.uploadedByName, createdAt: f.createdAt };
   }
 
@@ -363,7 +371,7 @@ export class JobFileController {
   async remove(@Param('id') id: string, @Req() req: any) {
     const a = actorOf(req), f = await this.prisma.jobFile.findUnique({ where: { id } }); if (!f) throw new NotFoundException('File not found');
     if (f.uploadedById !== a.id && !a.roles.some((r) => ['ADMIN', 'MERCH_HEAD'].includes(r))) throw new ForbiddenException('Only the person who added the file can remove it');
-    await this.prisma.$transaction(async (tx) => { await tx.jobFile.delete({ where: { id } }); await audit(tx, a, 'JOB_FILE_REMOVED', f.sampleStyleId ? 'SAMPLE_STYLE' : 'STYLE', (f.sampleStyleId || f.styleId)!, { name: f.name, kind: f.kind }, null); });
+    await this.prisma.$transaction(async (tx) => { await tx.jobFile.delete({ where: { id } }); await audit(tx, a, 'JOB_FILE_REMOVED', f.sampleStyleId ? 'SAMPLE_STYLE' : f.styleId ? 'STYLE' : 'SAMPLE_FOLLOW', (f.sampleStyleId || f.styleId || f.styleKey)!, { name: f.name, kind: f.kind }, null); });
     try { unlinkSync(join(docRoot, f.storedAs)); } catch { /* already gone */ }
     return { ok: true };
   }

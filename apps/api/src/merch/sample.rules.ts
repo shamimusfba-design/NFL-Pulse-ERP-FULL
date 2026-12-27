@@ -4,7 +4,7 @@
  * Told by the factory on 2026-12-24. Covered by sample.rules.spec.ts.
  */
 export type SampleKind = 'Proto' | 'SMS' | 'Fit' | 'PP';
-export const KIND_LABEL: Record<SampleKind, string> = { Proto: 'Proto', SMS: 'Salesman', Fit: 'Fit', PP: 'PP' };
+export const KIND_LABEL: Record<SampleKind, string> = { Proto: 'Proto', SMS: 'SMS', Fit: 'Fit', PP: 'PP' };
 /** The samples a style can be given, apart from the PP sample, which belongs to the job. */
 export const ROUND_KINDS: SampleKind[] = ['Proto', 'SMS', 'Fit'];
 /** ASSUMPTION: every buyer starts with both samples; each style can drop one when it is entered. */

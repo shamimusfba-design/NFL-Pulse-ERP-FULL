@@ -26,7 +26,7 @@ const Area = ({ value, onText, ...p }: { value: string; onText: (v: string) => v
 export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>(row ? [{ id: row.buyerId, name: row.buyer }] : []), [staff, setStaff] = useState<{ id: string; name: string }[]>([]), [mr, setMr] = useState(row?.merchandiserId || '');
   useEffect(() => { api('/masters/buyers').then((l) => Array.isArray(l) && setBuyers(l)).catch(() => null); api('/merch/bulk/merchandisers').then((m) => m?.canAssign && setStaff(m.users)).catch(() => null); }, []);
-  const [f, setF] = useState({ buyerId: row?.buyerId || '', subBrand: row?.subBrand || '', styleNo: row?.styleNo || '', styleName: row?.styleName || '', season: row?.season || '', techPackDate: row ? row.techPackDate || '' : todayDhaka(), requiredDate: row?.requiredDate || '' });
+  const [f, setF] = useState({ buyerId: row?.buyerId || '', subBrand: row?.subBrand || '', styleNo: row?.styleNo || '', styleName: row?.styleName || '', season: row?.season || '', techPackDate: row ? row.techPackDate || '' : todayDhaka(), requiredDate: row?.requiredDate || '', start: '' });
   const [rounds, setRounds] = useState<string[]>(row?.rounds || ['Proto', 'SMS']), [touched, setTouched] = useState(false);
   // A new style starts with the samples its buyer asks for; the chips change them for this style.
   const buyerOf = (id: string) => buyers.find((b) => b.id === id)?.name, pickBuyer = (id: string) => { setF((x) => ({ ...x, buyerId: id })); if (!row && !touched) setRounds(defaultRounds(buyerOf(id))); };
@@ -40,6 +40,7 @@ export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
       <Field label="Style no."><Text required readOnly={fixed} value={f.styleNo} maxLength={60} onText={set('styleNo')} /></Field>
       <Field label="Season"><Text value={f.season} maxLength={40} onText={set('season')} /></Field>
       <Field label="Style name" wide><Text value={f.styleName} maxLength={120} onText={set('styleName')} /></Field>
+      {!row && <Field label="Started as"><Pick value={f.start} onText={set('start')} empty="Not set" options={[['DEVELOPMENT', 'Development'], ['OFFER', 'Offer']]} /></Field>}
       <Field label="Tech pack received"><Text type="date" max={todayDhaka()} value={f.techPackDate} onText={set('techPackDate')} /></Field>
       <Field label="Samples due"><Text type="date" value={f.requiredDate} onText={set('requiredDate')} /></Field>
       {staff.length > 0 && <Field label="Merchandiser"><Pick value={mr} onText={setMr} empty={row ? 'Not given' : 'Me'} options={staff.map((u) => [u.id, u.name])} /></Field>}
@@ -57,7 +58,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
   const [mode, setMode] = useState<'' | 'drop' | 'return' | 'again' | 'back' | 'follow' | 'progress' | 'send'>('');
   const due = { DESIGN: 'design', DECISION: 'decide', WAITING_PO: 'link' }[row.stage] ?? ({ TO_ORDER: 'order', REVISE: 'order', RETURNED: 'order', PLANNING: 'plan', MAKING: 'send', WITH_BUYER: 'answer' }[row.state || ''] || '');
   // Only the form this user may save is shown.
-  const room = row.state === 'MAKING' && row.can.plan && !!sheet, sewn = room && sheet!.sewnQty >= sheet!.qty;
+  const room = row.state === 'MAKING' && row.can.room && !!sheet, sewn = room && sheet!.sewnQty >= sheet!.qty;
   const act = mode || (room && !sewn ? 'progress' : row.can[ACTOR[due]] ? due : '');
   const orderKind = mode === 'again' ? 'SMS' : kind;
   const last = sheet || [...row.sheets].reverse()[0] || null, resend = row.state === 'RETURNED' ? sheet : null;
@@ -164,7 +165,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       {act === 'send' && <><h3 className="sm-sec">Send {name} sample</h3>{DateField}<Field label="Pcs"><Num required step="1" min={1} value={f.qty} onText={set('qty')} /></Field><Field label="Courier / AWB no." wide><Text value={f.reference} maxLength={80} onText={set('reference')} /></Field></>}
       {act === 'answer' && <>
         <h3 className="sm-sec">Buyer&apos;s answer</h3>
-        <div className="fl-chips fl-wide">{([['APPROVED', 'Approved'], ['REVISE', 'Make again']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={answer === k} onClick={() => setAnswer(k)}>{l}</button>)}</div>
+        <div className="fl-chips fl-wide">{([['APPROVED', 'Approved'], ['REVISE', 'Remake']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={answer === k} onClick={() => setAnswer(k)}>{l}</button>)}</div>
         {DateField}<Field label="Comments" wide><Area required={answer === 'REVISE'} value={f.note} maxLength={2000} onText={set('note')} /></Field>
       </>}
       {act === 'decide' && <><h3 className="sm-sec">Buyer&apos;s decision</h3>{DateField}<Field label="Order (pcs)"><Num step="1" value={f.qty} onText={set('qty')} /></Field><Field label="Note" wide><Text value={f.note} maxLength={500} onText={set('note')} /></Field></>}
