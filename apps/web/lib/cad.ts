@@ -59,15 +59,11 @@ export const STATE_TEXT: Record<CadState, string> = { TODO: 'To do', RECHECK: 'C
 /** In these lists the "line" of the shared filter is the state. */
 const rowOf = (x: CadRow): Filterable & { row: CadRow } => ({ jobNo: x.jobNo, buyer: x.buyer, styleNo: x.styleNo, ccd: x.shipDate, merchandiser: x.merchandiser, lineId: STATE_TEXT[x.state], lineName: STATE_TEXT[x.state], color: [x.item, x.fabric, ...x.pos].filter(Boolean).join(' '), row: x });
 export const cadPool = (rows: CadRow[]): Filterable[] => rows.map(rowOf);
-export const cutCad = (rows: CadRow[], f: QualityFilter) => filterQuality(rows.map(rowOf), f).map((x) => x.row);
+export const cutCad = (rows: CadRow[], f: QualityFilter, skip?: keyof QualityFilter) => filterQuality(rows.map(rowOf), f, skip).map((x) => x.row);
 export const byUrgent = (a: CadRow, b: CadRow) => (a.shipDate || '9').localeCompare(b.shipDate || '9') || (a.askedOn || '9').localeCompare(b.askedOn || '9');
 
 export type Tile = { name: string; styles: number; todo: number; late: number; done: number; kg: number };
 const tile = (name: string, l: CadRow[], today: string): Tile => ({ name, styles: l.length, todo: l.filter(isDue).length, late: l.filter((x) => cadTone(x, today) === 'due').length, done: l.filter((x) => x.state === 'DONE').length, kg: sum(l, (x) => x.finishKg || 0) });
-/** Buyers with work at CAD first, the biggest pile on top. Old jobs that nobody asked for are left out. */
-export const buyerTiles = (rows: CadRow[], today: string) => [...group(rows.filter((x) => x.state !== 'IMPORTED'), (x) => x.buyer)].map(([k, l]) => tile(k, l, today)).sort((a, b) => b.todo - a.todo || b.kg - a.kg || a.name.localeCompare(b.name));
-export const merchTiles = (rows: CadRow[], today: string) => [...group(rows.filter(isDue), (x) => x.merchandiser || 'No merchandiser')].map(([k, l]) => tile(k, l, today)).sort((a, b) => b.todo - a.todo || a.name.localeCompare(b.name));
-
 /** Average kg per dozen by the pieces of the order. */
 export const avgKgDz = (rows: CadRow[]) => { const l = rows.filter((x) => x.kgDz), q = sum(l, (x) => x.qty); return q ? r(sum(l, (x) => x.kgDz! * x.qty) / q, 3) : null; };
 /** Fabric used against the consumption of the same pieces. */

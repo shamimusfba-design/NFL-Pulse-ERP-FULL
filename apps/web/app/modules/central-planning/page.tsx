@@ -1,5 +1,5 @@
 'use client';
 import ServerGate from '../../../components/ServerGate';
-import PlanningBoard from '../../../components/planning/PlanningBoard';
+import PlanningDesk from '../../../components/planning/PlanningDesk';
 
-export default function Page() { return <ServerGate title="Planning Board"><PlanningBoard /></ServerGate>; }
+export default function Page() { return <ServerGate title="Planning"><PlanningDesk /></ServerGate>; }

@@ -1,37 +1,40 @@
 'use client';
-import TaSelect from '../planning/TaSelect';
-import { monthText, weekText } from '../../lib/week';
+import TaSelect, { TaBars } from '../planning/TaSelect';
+import { monthText, weekName, weekOf, weekText } from '../../lib/week';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
+import { barsBy } from '../../lib/bars';
+import { toggle } from '../../lib/cross-filter';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
-import { audited, By, byMode, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, dueTone, made, onTime, PackData, PackJob, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
+import { audited, By, byMode, choiceRows, colorRows, ColorRow, Cut, cutPack, dayText, daysTo, dueTone, isWork, made, onTime, PackData, PackJob, pct, PoRow, poRows, rejectPct, report, ReportRow, sum } from '../../lib/packing';
 import { choices, Filterable, isFiltered, NO_FILTER, QualityFilter, showPct, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Facts, Kpis, LoadError, PickList, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
-import { isPast, Quick, statusQuick } from '../../lib/quick';
-import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import { isPast, isSoon, Quick, statusQuick } from '../../lib/quick';
+import { FX_BAR, FxResponsiveContainer as ResponsiveContainer, useFxScope } from '../fx';
 import { ChallanPanel } from '../outside/OutsidePanels';
 import { EntryPanel } from '../production/EntryPanel';
 import { EntryRow, modeText, PROCESS, SHIP_MODE, Process, StyleHit, todayDhaka } from '../production/floor';
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
-import PackingBoard from './PackingBoard';
+import { Badge, BarKey, BarList, Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import PackSheet, { AUDIT, EMPTY_SHEET, Sheet } from './PackSheet';
+import { LIMIT } from '../../lib/limits';
+import '../merch/merch.css';
 import '../quality/quality.css';
 import '../cutting/cutting.css';
 import './packing.css';
 
 type Desk = 'finishing' | 'shipment';
-type Tab = 'board' | 'orders' | 'jobs' | 'sheet' | 'entries' | 'report';
+type Tab = 'orders' | 'jobs' | 'sheet' | 'entries' | 'report';
 type Period = 'today' | 'yesterday' | '7' | '30' | 'month' | 'dates';
 const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['dates', 'Dates']];
 const DESK = {
-  finishing: { title: 'Finishing & Packing', entry: ['FINISH', 'PACK'] as Process[], tabs: [['board', 'Board'], ['sheet', 'Day entry'], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']] as [Tab, string][] },
-  shipment: { title: 'Shipment', entry: ['SHIP'] as Process[], tabs: [['board', 'Board'], ['orders', 'Orders'], ['jobs', 'Packed goods'], ['sheet', 'New challan'], ['entries', 'Challans'], ['report', 'Report']] as [Tab, string][] },
+  finishing: { title: 'Finishing & Packing', entry: ['FINISH', 'PACK'] as Process[], tabs: [['jobs', 'Jobs'], ['sheet', 'Day entry'], ['entries', 'Entries'], ['report', 'Report']] as [Tab, string][] },
+  shipment: { title: 'Shipment', entry: ['SHIP'] as Process[], tabs: [['orders', 'Orders'], ['jobs', 'Packed goods'], ['sheet', 'New challan'], ['entries', 'Challans'], ['report', 'Report']] as [Tab, string][] },
 };
 const STATE: StatusMap = { FAILED: ['Audit failed', 'red'], FINISH: ['To finish', 'amber'], PACK: ['To pack', 'amber'], AUDIT: ['Audit open', 'blue'], READY: ['Ready to ship', 'green'], SHIPPED: ['Shipped', 'green'], SEWING: ['In sewing', null] };
 const PO_STATE: StatusMap = { PASSED: ['Date passed', 'red'], SHORT: ['Ships soon, short', 'red'], READY: ['Ready', 'green'], OPEN: ['Open', 'blue'], SHIPPED: ['Shipped', null] };
@@ -44,7 +47,7 @@ export default function PackingWorkspace({ desk }: { desk: Desk }) { return <She
 
 function Workspace({ desk }: { desk: Desk }) {
   const { show: toast } = useToast(), def = DESK[desk], ship = desk === 'shipment', asked = useRef(0);
-  const [data, setData] = useState<PackData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [data, setData] = useState<PackData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>(ship ? 'orders' : 'jobs'), [panel, setPanel] = useState<Panel | null>(null), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const withEntries = tab === 'entries', steps = def.entry.join(',');
@@ -58,7 +61,7 @@ function Workspace({ desk }: { desk: Desk }) {
   }, [from, to, withEntries, steps]);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
 
-  const cut = useMemo(() => (data ? cutPack(data, filter) : null), [data, filter]), weekPos = useMemo(() => (data ? cutPack(data, filter, 'week').pos : []), [data, filter]), pool = useMemo<Filterable[]>(() => (data ? choiceRows(data, desk) : []), [data, desk]), all = useMemo(() => (data ? colorRows(data.jobs) : []), [data]);
+  const cut = useMemo(() => (data ? cutPack(data, filter) : null), [data, filter]), pool = useMemo<Filterable[]>(() => (data ? choiceRows(data, desk) : []), [data, desk]), all = useMemo(() => (data ? colorRows(data.jobs) : []), [data]);
   const seen = useMemo(() => { if (!entries || !cut) return null; const by = new Map(cut.jobs.map((j) => [j.styleId, j])); return entries.filter((e) => by.has(e.styleId)).map((e) => ({ ...e, ccd: by.get(e.styleId)!.ccd, floor: by.get(e.styleId)!.floor })); }, [entries, cut]);
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
@@ -86,9 +89,8 @@ function Workspace({ desk }: { desk: Desk }) {
       </FilterRow>
       <LoadError error={error} retry={load} />
       {!data || !cut ? !error && <SkeletonTable rows={8} /> : <>
-        {tab === 'board' && <PackingBoard desk={desk} data={data} cut={cut} weekPos={weekPos} period={from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} onJob={openJob} />}
-        {tab === 'orders' && <Orders rows={cut.pos} today={data.today} onOpen={openJob} />}
-        {tab === 'jobs' && <Jobs key={desk} desk={desk} rows={cut.colors} today={data.today} onOpen={openJob} />}
+        {tab === 'orders' && <Orders rows={cut.pos} data={data} filter={filter} setFilter={setFilter} onOpen={openJob} />}
+        {tab === 'jobs' && <Jobs key={desk} desk={desk} rows={cut.colors} data={data} filter={filter} setFilter={setFilter} today={data.today} onOpen={openJob} />}
         {tab === 'sheet' && can && <PackSheet desk={desk} rows={cut.colors} all={all} today={data.today} sheet={sheet} setSheet={setSheet} onSaved={saved} />}
         {tab === 'entries' && <Entries desk={desk} rows={seen} full={(entries?.length || 0) >= MAX} can={can} onOpen={(id) => { const row = entries!.find((e) => e.id === id)!; if (ship || can) setPanel({ kind: 'entryRow', row }); }} />}
         {tab === 'report' && <Report desk={desk} cut={cut} />}
@@ -102,8 +104,11 @@ function Workspace({ desk }: { desk: Desk }) {
 }
 
 /** Every purchase order against what was shipped. */
-function Orders({ rows, today, onOpen }: { rows: PoRow[]; today: string; onOpen: (id: string) => void }) {
-  const isOpen = (r: PoRow) => r.state !== 'SHIPPED', open = rows.filter(isOpen), of = (s: string) => rows.filter((r) => r.state === s), quick = statusQuick<PoRow>({ ...PO_STATE, OPEN: ['Later', 'blue'] }, (r) => r.state, ['PASSED', 'SHORT', 'READY', 'OPEN', 'SHIPPED']);
+function Orders({ rows, data, filter, setFilter, onOpen }: { rows: PoRow[]; data: PackData; filter: QualityFilter; setFilter: (f: QualityFilter) => void; onOpen: (id: string) => void }) {
+  const { today } = data, fx = useFxScope(), isOpen = (r: PoRow) => r.state !== 'SHIPPED', open = rows.filter(isOpen), past = open.filter((r) => r.state === 'PASSED'), soon = open.filter((r) => isSoon(r.ccd, today, LIMIT.shipAmber)), left = (l: PoRow[]) => sum(l, (r) => r.left), ready = (l: PoRow[]) => sum(l, (r) => r.ready), quick = statusQuick<PoRow>({ ...PO_STATE, OPEN: ['Later', 'blue'] }, (r) => r.state, ['PASSED', 'SHORT', 'READY', 'OPEN', 'SHIPPED']);
+  // what is past its date stands in one bar, the coming weeks after it
+  const weeks = useMemo(() => { const l = cutPack(data, filter, 'week').pos, gone = (r: PoRow) => r.state === 'PASSED'; return [...barsBy(l.filter(gone), () => '', [['red', (r) => r.left]], { none: 'Date passed' }), ...barsBy(l.filter((r) => !gone(r)), (r) => (r.ccd ? weekOf(r.ccd) : ''), [['green', (r) => r.ready], ['blue', (r) => r.left - r.ready]], { sort: 'id', top: 6, keep: filter.week, name: weekName, none: 'No ship date', rest: (n) => `${n} later weeks` })]; }, [data, filter]);
+  const buyers = useMemo(() => barsBy(cutPack(data, filter, 'buyer').pos, (r) => r.buyer, [['red', (r) => (r.state === 'PASSED' ? r.left : 0)], ['blue', (r) => (r.state === 'PASSED' ? 0 : r.left)]], { keep: filter.buyer, none: 'No buyer' }), [data, filter]);
   const columns = useMemo<GridColumn<PoRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 150, value: (r) => statusText(PO_STATE, r.state), render: (r) => <Status map={PO_STATE} value={r.state} /> }, { key: 'po', header: 'PO', width: 120, value: (r) => r.no }, { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'destination', header: 'Destination', width: 115, value: (r) => r.destination || '' },
     { key: 'ccd', header: 'Ship date', width: 95, value: (r) => fmtDate(r.ccd), render: (r) => <Due d={r.ccd} today={today} open={r.left > 0} /> }, { key: 'days', header: 'Days left', width: 95, align: 'right', value: (r) => (r.left > 0 && r.ccd ? dayText(r.ccd, today) : '') },
@@ -111,25 +116,38 @@ function Orders({ rows, today, onOpen }: { rows: PoRow[]; today: string; onOpen:
     { key: 'doneOn', header: 'Shipped on', width: 105, value: (r) => fmtDate(r.doneOn), render: (r) => <span style={r.doneOn && r.ccd && r.doneOn > r.ccd ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.doneOn)}</span> }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
   return <>
-    <Kpis items={[{ label: 'To ship', value: sum(open, (r) => r.left), unit: `pcs · ${fmtNum(open.length)} orders`, tone: 'blue' }, { label: 'Packed for them', value: sum(open, (r) => r.ready), unit: 'pcs', tone: 'green' }, { label: 'Ships soon, short', value: of('SHORT').length, unit: 'orders', tone: 'red' }, { label: 'Date passed', value: of('PASSED').length, unit: 'orders', tone: 'red' }, { label: 'Shipped', value: sum(rows, (r) => r.shipped), unit: 'pcs', tone: 'green' }]} />
+    <Kpis items={[{ label: 'To ship', value: left(open), unit: `pcs · ${fmtNum(open.length)} orders`, tone: 'blue' }, { label: 'Date passed', value: left(past), unit: `pcs · ${fmtNum(past.length)} orders`, tone: 'red' }, { label: `Ships in ${LIMIT.shipAmber} days`, value: left(soon), unit: `pcs · ${pct(ready(soon), left(soon)) ?? 0}% packed`, tone: 'amber' }, { label: 'Packed for them', value: ready(open), unit: 'pcs', tone: 'green' }]} />
+    <div className="mh-two" {...fx}>
+      <Card title="To ship by week" action={<BarKey items={[['green', 'Packed'], ['blue', 'To pack'], ['red', 'Date passed']]} />}><BarList items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
+      <Card title="To ship by buyer" action={<BarKey items={[['blue', 'In time'], ['red', 'Date passed']]} />}><BarList items={buyers} picked={filter.buyer} onPick={(id) => setFilter(toggle(filter, 'buyer', id))} /></Card>
+    </div>
     <DataGrid storageKey="shipment-orders" exportName="shipment-orders" rows={[...rows].sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'))} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No order here" quick={quick} quickBase={isOpen} />
   </>;
 }
 
+const workOf = (r: ColorRow) => (isWork(r) ? r.toFinish + r.toPack : 0);
+/** Days that the oldest pieces wait for finishing or packing. */
+const waitOf = (r: ColorRow, today: string) => { const since = [r.toFinish > 0 ? r.finishSince : null, r.toPack > 0 ? r.packSince : null].filter(Boolean).sort()[0]; return isWork(r) && since ? Math.max(0, -daysTo(since, today)!) : null; };
 /** Every job and colour, step by step. */
-function Jobs({ desk, rows, today, onOpen }: { desk: Desk; rows: ColorRow[]; today: string; onOpen: (id: string) => void }) {
+function Jobs({ desk, rows, data, filter, setFilter, today, onOpen }: { desk: Desk; rows: ColorRow[]; data: PackData; filter: QualityFilter; setFilter: (f: QualityFilter) => void; today: string; onOpen: (id: string) => void }) {
   const ship = desk === 'shipment', states = ship ? (['READY', 'AUDIT', 'FAILED', 'SHIPPED'] as const) : (['FAILED', 'FINISH', 'PACK', 'AUDIT', 'READY', 'SHIPPED'] as const), base = ship ? rows.filter((r) => r.packed > 0) : rows;
   const isOpen = (r: ColorRow) => r.state !== 'SHIPPED' && r.state !== 'SEWING' && (!ship || r.stock > 0), is = (r: ColorRow, s: string) => (s === 'READY' && ship ? r.stock > 0 && audited(r) : s === 'AUDIT' && ship ? r.stock > 0 && r.audit === 'NONE' : r.state === s);
-  const quick: Quick<ColorRow>[] = [{ key: 'late', label: 'Ship date passed', tone: 'red', test: (r) => isOpen(r) && isPast(r.due, today) }, ...states.map((s): Quick<ColorRow> => ({ key: s, label: STATE[s][0], tone: STATE[s][1], test: (r) => is(r, s) }))], add = (f: (r: ColorRow) => number) => sum(base, f);
+  const quick: Quick<ColorRow>[] = [{ key: 'late', label: 'Ship date passed', tone: 'red', test: (r) => isOpen(r) && isPast(r.due, today) }, ...states.map((s): Quick<ColorRow> => ({ key: s, label: STATE[s][0], tone: STATE[s][1], test: (r) => is(r, s) })), ...(ship ? [] : [{ key: 'long', label: `Waiting over ${LIMIT.packLong} days`, tone: 'amber' as const, test: (r: ColorRow) => (waitOf(r, today) || 0) > LIMIT.packLong }])], fx = useFxScope(), work = base.filter(isWork), add = (f: (r: ColorRow) => number) => sum(base, f);
+  const byTa = useMemo(() => (ship ? [] : cutPack(data, filter, 'ta').colors), [ship, data, filter]), byFloor = useMemo(() => (ship ? [] : barsBy(cutPack(data, filter, 'floor').colors.filter(isWork), (r) => r.floor, [['amber', (r) => r.toFinish], ['blue', (r) => r.toPack]], { none: 'No line planned', keep: filter.floor })), [ship, data, filter]);
+  const pace = (step: 'FINISH' | 'PACK', qty: number) => (data.pace[step] && !isFiltered(filter) && qty ? ` · ${Math.round((qty / data.pace[step]!) * 10) / 10} days of work` : ''), toFinish = sum(work, (r) => r.toFinish), toPack = sum(work, (r) => r.toPack), past = work.filter((r) => isPast(r.due, today) && workOf(r) > 0);
   const columns = useMemo<GridColumn<ColorRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }, { key: 'state', header: 'Status', width: 125, value: (r) => statusText(STATE, r.state), render: (r) => <Status map={STATE} value={r.state} /> }, { key: 'color', header: 'Colour', width: 120, value: (r) => r.color }, { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'due', header: 'Ship date', width: 95, value: (r) => fmtDate(r.due), render: (r) => <Due d={r.due} today={today} open={r.state !== 'SHIPPED'} /> },
     { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty ?? '' }, { key: 'sewn', header: 'Sewn', width: 85, numeric: true, total: true, value: (r) => r.sewn }, { key: 'toFinish', header: 'To finish', width: 95, numeric: true, total: true, value: (r) => r.toFinish, render: (r) => <Bold v={r.toFinish} tone="mid" /> }, { key: 'finished', header: 'Finished', width: 90, numeric: true, total: true, value: (r) => r.finished }, { key: 'reject', header: 'Reject', width: 80, numeric: true, total: true, value: (r) => r.reject, render: (r) => <Bold v={r.reject} tone="balance" /> },
     { key: 'toPack', header: 'To pack', width: 90, numeric: true, total: true, value: (r) => r.toPack, render: (r) => <Bold v={r.toPack} tone="mid" /> }, { key: 'packed', header: 'Packed', width: 85, numeric: true, total: true, value: (r) => r.packed }, { key: 'stock', header: 'Packed stock', width: 115, numeric: true, total: true, value: (r) => r.stock, render: (r) => <Bold v={r.stock} tone="done" /> }, { key: 'cartons', header: 'Cartons', width: 85, numeric: true, total: true, value: (r) => (r.cartons > 0 ? r.cartons : '') },
-    { key: 'audit', header: 'Final audit', width: 110, value: (r) => (r.packed ? AUDIT[r.audit] : ''), render: (r) => (r.packed ? <Badge tone={audited(r) ? 'done' : r.audit === 'FAILED' ? 'balance' : 'mid'}>{AUDIT[r.audit]}</Badge> : '') }, { key: 'shipped', header: 'Shipped', width: 90, numeric: true, total: true, value: (r) => r.shipped }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
+    { key: 'audit', header: 'Final audit', width: 110, value: (r) => (r.packed ? AUDIT[r.audit] : ''), render: (r) => (r.packed ? <Badge tone={audited(r) ? 'done' : r.audit === 'FAILED' ? 'balance' : 'mid'}>{AUDIT[r.audit]}</Badge> : '') }, { key: 'shipped', header: 'Shipped', width: 90, numeric: true, total: true, value: (r) => r.shipped }, { key: 'wait', header: 'Days waiting', width: 115, numeric: true, value: (r) => waitOf(r, today) ?? '' }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
-  const shown = ship ? ['state', 'toFinish', 'finished', 'reject', 'toPack', 'sewn'] : [];
+  const shown = ship ? ['state', 'toFinish', 'finished', 'reject', 'toPack', 'sewn', 'wait'] : [];
   return <>
-    <Kpis items={ship ? [{ label: 'Ready to ship', value: add((r) => (audited(r) ? r.stock : 0)), unit: 'pcs', tone: 'green' }, { label: 'Not audited', value: add((r) => (r.audit === 'NONE' ? r.stock : 0)), unit: 'pcs', tone: 'amber' }, { label: 'Audit failed', value: add((r) => (r.audit === 'FAILED' ? r.stock : 0)), unit: 'pcs', tone: 'red' }, { label: 'Packed stock', value: add((r) => r.stock), unit: `pcs · ${fmtNum(add((r) => Math.max(0, r.cartons)))} cartons`, tone: 'blue' }] : [{ label: 'To finish', value: add((r) => r.toFinish), unit: 'pcs', tone: 'amber' }, { label: 'To pack', value: add((r) => r.toPack), unit: 'pcs', tone: 'amber' }, { label: 'Packed stock', value: add((r) => r.stock), unit: 'pcs', tone: 'green' }, { label: 'Audit open', value: add((r) => (audited(r) ? 0 : r.stock)), unit: 'pcs', tone: 'blue' }, { label: 'Reject', value: add((r) => r.reject), unit: 'pcs', tone: 'red' }]} />
+    <Kpis items={ship ? [{ label: 'Ready to ship', value: add((r) => (audited(r) ? r.stock : 0)), unit: 'pcs', tone: 'green' }, { label: 'Not audited', value: add((r) => (r.audit === 'NONE' ? r.stock : 0)), unit: 'pcs', tone: 'amber' }, { label: 'Audit failed', value: add((r) => (r.audit === 'FAILED' ? r.stock : 0)), unit: 'pcs', tone: 'red' }, { label: 'Packed stock', value: add((r) => r.stock), unit: `pcs · ${fmtNum(add((r) => Math.max(0, r.cartons)))} cartons`, tone: 'blue' }] : [{ label: 'To finish', value: toFinish, unit: `pcs${pace('FINISH', toFinish)}`, tone: 'blue' }, { label: 'To pack', value: toPack, unit: `pcs${pace('PACK', toPack)}`, tone: 'blue' }, { label: 'Ship date passed', value: sum(past, workOf), unit: `pcs · ${fmtNum(new Set(past.map((r) => r.styleId)).size)} jobs`, tone: 'red' }, { label: 'Audit open', value: add((r) => (audited(r) ? 0 : r.stock)), unit: 'pcs packed', tone: 'amber' }]} />
+    {!ship && <div className="mh-two" {...fx}>
+      <TaBars title="To finish and pack by T&A end" step="finishing" rows={byTa} left={workOf} filter={filter} setFilter={setFilter} />
+      <Card title="To finish and pack by floor" action={<BarKey items={[['amber', 'To finish'], ['blue', 'To pack']]} />}><BarList items={byFloor} picked={filter.floor} onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} /></Card>
+    </div>}
     <DataGrid storageKey={`packing-jobs-${desk}`} exportName={ship ? 'packed-goods' : 'finishing-jobs'} rows={[...base].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))} columns={columns.filter((c) => !shown.includes(c.key))} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" quick={quick} quickBase={isOpen} />
   </>;
 }

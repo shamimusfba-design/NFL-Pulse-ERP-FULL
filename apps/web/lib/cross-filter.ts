@@ -7,7 +7,7 @@
  *   <Bar onClick={(e) => pick('buyer', nameOf(e))}>{rows.map((r) => <Cell key={r.name} {...paleOf(filter, 'buyer', r.name)} />)}</Bar>
  *   <DataGrid onRowClick={(r) => pick('buyer', r.key)} … />
  */
-export const toggle = <F extends Record<string, string>>(f: F, dim: keyof F, value: string): F => ({ ...f, [dim]: f[dim] === value ? '' : value });
+export const toggle = <F extends Record<string, any>>(f: F, dim: keyof F, value: string): F => ({ ...f, [dim]: f[dim] === value ? '' : value });
 export const isPale = <F extends Record<string, string>>(f: F, dim: keyof F, value: string) => !!f[dim] && f[dim] !== value;
 /** Props of a chart part: full colour when it is chosen or nothing is, pale otherwise; the hand shows that it can be clicked. */
 export const paleOf = <F extends Record<string, string>>(f: F, dim: keyof F, value: string) => ({ fillOpacity: isPale(f, dim, value) ? 0.25 : 1, cursor: 'pointer' as const });

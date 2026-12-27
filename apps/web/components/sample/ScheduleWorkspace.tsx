@@ -1,17 +1,15 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { fmtDate, fmtNum } from '../../lib/format';
-import { LIMIT } from '../../lib/limits';
-import { isSoon, Quick, statusQuick } from '../../lib/quick';
+import { fmtNum } from '../../lib/format';
 import { isLive, isOpen, leftOf, needs, readyOf } from '../../lib/sample-room';
 import { sum } from '../../lib/yarn';
-import { Kpis, LoadError, Status, statusText, Tabs, Tools } from '../fabric/kit';
+import { Kpis, LoadError, Tabs, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
-import { outside, TrackDate } from '../../lib/sample-track';
+import { Button, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { lineColumns, lineQuick } from './lines';
 import { useLineFilter, useSchedule } from './parts';
-import { CATEGORY, DELIVERY, ScheduleRow } from './schedule';
+import { CATEGORY, ScheduleRow } from './schedule';
 import { AddPanel, ImportPanel, LinePanel } from './SchedulePanels';
 import { StylePanel } from './StylePanel';
 
@@ -23,15 +21,7 @@ function Workspace() {
   const all = d?.rows || NONE, part = useMemo(() => (cat ? all.filter((r) => r.category === cat) : all), [all, cat]), f = useLineFilter(part, today);
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const scope = f.shown, of = (s: string) => scope.filter((r) => r.delivery === s), live = scope.filter(isLive), wait = scope.filter((r) => needs(r, 'wait', today)), lines = (l: ScheduleRow[]) => `pcs · ${fmtNum(l.length)} ${l.length === 1 ? 'line' : 'lines'}`;
-  const date = (key: keyof ScheduleRow, header: string, width = 95): GridColumn<ScheduleRow> => ({ key, header, width, value: (r) => fmtDate(r[key] as string) }), step = (key: TrackDate, header: string, width = 95): GridColumn<ScheduleRow> => ({ key, header, width, value: (r) => fmtDate(r.track?.[key] || null) }), text = (key: keyof ScheduleRow, header: string, width: number): GridColumn<ScheduleRow> => ({ key, header, width, value: (r) => (r[key] as string) || '' });
-  const columns: GridColumn<ScheduleRow>[] = [
-    text('buyer', 'Buyer', 125), text('styleNo', 'Style', 130), text('brand', 'Brand', 120), { key: 'types', header: 'Type', width: 110, value: (r) => r.types.join(' + ') }, text('color', 'Colour', 160), text('merchandiser', 'Merchandiser', 120), { key: 'qty', header: 'Qty', width: 75, numeric: true, total: true, value: (r) => r.qty },
-    text('stage', 'Status', 130), { key: 'delivery', header: 'Delivery', width: 175, value: (r) => statusText(DELIVERY, r.delivery), render: (r) => <Status map={DELIVERY} value={r.delivery} /> }, date('dueOn', 'Due'),
-    step('fabric', 'Fabric in'), step('cut', 'Cut on'), text('finish', 'Print / emb', 100), { key: 'out', header: 'Days at print', width: 110, numeric: true, value: (r) => (isOpen(r) ? outside(r.track, today)?.days ?? '' : '') },
-    { key: 'sewnQty', header: 'Sewn', width: 75, numeric: true, total: true, value: (r) => r.sewnQty }, { key: 'deliveredQty', header: 'Delivered', width: 100, numeric: true, total: true, value: (r) => r.deliveredQty }, date('deliveredOn', 'Delivered on', 115),
-    text('delayReason', 'Reason', 130), { key: 'note', header: 'Note', width: 220, value: (r) => r.note || '' }, text('place', 'Place', 110), text('coll', 'Coll', 70), date('receivedOn', 'Order sheet', 105), date('dyeClose', 'Dyeing end', 105), date('sewStart', 'Sewing start', 110), date('sewClose', 'Sewing end', 105), { key: 'sheetNo', header: 'ERP order', width: 130, value: (r) => r.sheetNo || '' },
-  ];
-  const status = (...keys: string[]) => statusQuick<ScheduleRow>(DELIVERY, (r) => r.delivery, keys), quick: Quick<ScheduleRow>[] = [...status('LATE'), { key: 'soon', label: `Due in ${LIMIT.sampleSoon} days`, tone: 'amber', test: (r) => isOpen(r) && isSoon(r.dueOn, today, LIMIT.sampleSoon) }, ...status('PENDING', 'PARTLY', 'DELIVERED', 'CLOSED')];
+  const columns = lineColumns(today), quick = lineQuick(today);
   const saved = (t: string) => { show(t); setOpen(null); setPanel(''); load(); };
   return (
     <div className="fl-page">

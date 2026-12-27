@@ -1,3 +1,4 @@
+import { settle } from '../production/line.load';
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
@@ -156,12 +157,13 @@ export class IeFloorController {
       this.prisma.misPerformanceRecord.aggregate({ _max: { date: true } }),
     ]);
     // What each line can sew on the last day of the period: pieces already on the line first, then the line plan.
-    const onLine = new Map<string, { key: string; styleId: string; wip: number }>();
+    const flow = new Map<string, { key: string; styleId: string; color: string; wip: number }>();
     for (const w of wip) {
       const l = lines.byId.get(w.lineId!); if (!l) continue;
-      const k = `${l.key}#${w.styleId}`, r = onLine.get(k) || { key: l.key, styleId: w.styleId, wip: 0 }; onLine.set(k, r);
+      const k = `${l.key}#${w.styleId}`, r = flow.get(k) || { key: l.key, styleId: w.styleId, color: '', wip: 0 }; flow.set(k, r);
       r.wip += w.process === 'INPUT' ? w._sum.qty || 0 : -(w._sum.qty || 0) - (w._sum.rejectQty || 0);
     }
+    const onLine = new Map(settle([...flow.values()]).map(({ color: _, ...r }) => [`${r.key}#${r.styleId}`, r]));
     for (const p of plans) { const key = keyOf(p.factory || 'NFL', p.line), k = `${key}#${p.id}`; if (lines.byKey.has(key) && !onLine.has(k)) onLine.set(k, { key, styleId: p.id, wip: 0 }); }
     const planned = new Set(plans.map((p) => p.id)), suggest = [...onLine.values()].filter((s) => s.wip > 0 || planned.has(s.styleId));
 

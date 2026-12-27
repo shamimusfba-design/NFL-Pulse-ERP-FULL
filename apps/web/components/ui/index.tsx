@@ -158,4 +158,5 @@ export { default as Choice } from './Choice';
 export { default as FactorySelect } from './FactorySelect';
 export { FilterRow } from './FilterRow';
 export { Info } from './Info';
+export { BarKey, BarList, type BarItem } from './BarList';
 export { default as useUnsaved } from './useUnsaved';

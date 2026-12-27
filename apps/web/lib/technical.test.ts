@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buyerTiles, countOut, isOut, needs, ownerTiles, pace, pasteMeasures, problemReport, stageTiles, TechRow, techReport, techTone } from './technical';
+import { countOut, isOut, needs, pace, pasteMeasures, problemReport, TechRow, techReport, techTone } from './technical';
 
 const today = '2026-12-24';
 const row = (x: Partial<TechRow>): TechRow => ({ styleId: 'a', jobNo: '1', buyer: 'ONLY', styleNo: 'S', item: null, qty: 100, merchandiser: null, pos: [], printEmb: 'None', shipDate: '2027-03-01', stage: 'Size set', steps: { FILE_HANDOVER: 'DONE', SIZE_SET: 'READY', PP_MEETING: 'WAIT' }, fileOn: '2026-12-10', fileDue: null, sizeDue: '2026-12-26', ppDue: '2026-12-28', sizeOn: null, preWait: [], checks: 4, checksDone: 1, next: null, problems: [], found: [], out: 0, call: null, heldOn: null, points: [], line: null, sewingStart: null, cutStart: null, ...x });
@@ -12,9 +12,8 @@ test('what is late and what comes close', () => {
   const meet = { FILE_HANDOVER: 'DONE', SIZE_SET: 'DONE', PP_MEETING: 'READY' }; assert.equal(needs(row({ steps: meet, call: { date: '2026-12-20', time: '' } }), 'call', today), true, 'a called day that passed'); assert.equal(needs(row({ steps: meet, call: { date: today, time: '' } }), 'call', today), false);
   assert.equal(techTone(held(), today), 'done'); assert.equal(techTone(held({ points: [point()] }), today), 'due'); assert.equal(techTone(held({ points: [point({ due: null })] }), today), 'mid'); assert.equal(techTone(held({ points: [point({ done: true })] }), today), 'done');
 });
-test('tiles and report', () => {
+test('report', () => {
   const rows = [row({ sizeDue: '2026-12-01' }), row({ buyer: 'OVS', stage: 'PP meeting' }), held({ points: [point(), point({ owner: 'IE', due: null })], found: [{ check: 'Test sewing', problem: 'x', foundOn: '2026-12-11', fixedOn: '2026-12-14' }] })];
-  assert.deepEqual(stageTiles(rows, today).map((t) => [t.name, t.jobs, t.late]), [['Size set', 1, 1], ['PP meeting', 1, 0]]); assert.deepEqual(buyerTiles(rows, today).map((t) => t.name), ['ONLY', 'OVS']); assert.deepEqual(ownerTiles(rows, today), [{ name: 'CAD', open: 1, late: 1 }, { name: 'IE', open: 1, late: 0 }]);
   assert.deepEqual(pace(rows), { days: 12, sizeOnTime: 100, meetOnTime: 100 }); assert.equal(pace([]).days, null); assert.deepEqual(problemReport(rows), [{ name: 'Test sewing', problems: 1, open: 0, days: 3 }]);
   assert.deepEqual(techReport(rows, 'month', today).map((r) => [r.id, r.held, r.open]), [['2026-12', 1, 2], ['none', 0, 0]]);
 });

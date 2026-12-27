@@ -30,8 +30,10 @@ export const isLeft = (p: Pick<Po, 'doneOn'>) => !p.doneOn;
 /** Ship date of the first purchase order that is still open. */
 export const dueOf = (j: PackJob) => (j.pos.find(isLeft) || j.pos[j.pos.length - 1])?.ccd ?? j.ccd;
 
+/** What stays behind of a job that is shipped in full is no work any more. */
+export const isWork = (r: { state: ColorState }) => r.state !== 'SHIPPED';
 export const colorState = (c: PackColor): ColorState => (c.stock > 0 && c.audit === 'FAILED' ? 'FAILED' : c.toFinish > 0 ? 'FINISH' : c.toPack > 0 ? 'PACK' : c.stock > 0 ? (audited(c) ? 'READY' : 'AUDIT') : c.shipped > 0 ? 'SHIPPED' : 'SEWING');
-export const colorRows = (jobs: PackJob[]): ColorRow[] => jobs.flatMap(({ pos, colors, shippedAll, sewn, ...h }) => colors.map((c) => ({ ...h, ...c, id: `${h.styleId}|${c.color}`, due: dueOf({ ...h, pos, colors, shippedAll, sewn }), state: colorState(c), pos: pos.filter((p) => p.no && isLeft(p)).map((p) => ({ no: p.no, left: Math.max(0, p.qty - p.shipped), ccd: p.ccd })) })));
+export const colorRows = (jobs: PackJob[]): ColorRow[] => jobs.flatMap(({ pos, colors, shippedAll, sewn, ...h }) => colors.map((c) => ({ ...h, ...c, id: `${h.styleId}|${c.color}`, due: dueOf({ ...h, pos, colors, shippedAll, sewn }), state: shippedAll && !(c.stock > 0) ? 'SHIPPED' as const : colorState(c), pos: pos.filter((p) => p.no && isLeft(p)).map((p) => ({ no: p.no, left: Math.max(0, p.qty - p.shipped), ccd: p.ccd })) })));
 
 /** Every purchase order; the packed pieces of a job go to its earliest open order. */
 export function poRows(jobs: PackJob[], today: string): PoRow[] {
@@ -56,28 +58,6 @@ export function cutPack(d: PackData, f: QualityFilter, skip?: keyof QualityFilte
 export function choiceRows(d: PackData, desk: 'finishing' | 'shipment'): Filterable[] {
   const moved = new Set(d.flow.map((f) => f.styleId));
   return poRows(d.jobs, d.today).filter((p) => moved.has(p.styleId) || (p.state !== 'SHIPPED' && (desk === 'shipment' || p.started)));
-}
-
-export type Stage = 'toFinish' | 'toPack' | 'stock';
-export type StageJob = Omit<Head, 'orderQty'> & { due: string | null; qty: number; colors: number; since: string | null; days: number | null; failed: number };
-const SINCE = { toFinish: 'finishSince', toPack: 'packSince', stock: 'stockSince' } as const;
-/** Jobs with pieces at one step, the first ship date first. */
-export function atStage(rows: ColorRow[], stage: Stage, today: string, only: (c: ColorRow) => boolean = () => true): StageJob[] {
-  return [...group(rows.filter((c) => c[stage] > 0 && only(c)), (c) => c.styleId).values()].map((l) => {
-    const since = l.map((c) => c[SINCE[stage]]).filter(Boolean).sort()[0] || null, n = daysTo(since, today);
-    return { ...l[0], due: l[0].due, qty: sum(l, (c) => c[stage]), colors: l.length, since, days: n === null ? null : -n, failed: sum(l, (c) => (c.audit === 'FAILED' ? c[stage] : 0)) };
-  }).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || b.qty - a.qty);
-}
-/** Orders that ship within a week, or should have shipped, and that the packed pieces do not cover. */
-export const notPacked = (pos: PoRow[], today: string) => pos.filter((p) => p.started && p.left > p.ready && (p.state === 'SHORT' || p.state === 'PASSED')).sort((a, b) => a.ccd!.localeCompare(b.ccd!));
-
-export type Week = { week: string; left: number; ready: number; pos: number; short: number; tone: Tone };
-/** Coming ship weeks. An order whose date has passed has a list of its own. */
-export function shipWeeks(pos: PoRow[], today: string): Week[] {
-  return [...group(pos.filter((p) => p.left > 0 && p.ccd && p.ccd >= today), (p) => weekOf(p.ccd))].map(([week, l]) => {
-    const left = sum(l, (p) => p.left), ready = sum(l, (p) => p.ready);
-    return { week, left, ready, pos: l.length, short: l.filter((p) => p.ready < p.left).length, tone: ready >= left ? 'done' as Tone : dueTone(l.map((p) => p.ccd!).sort()[0], today) === 'done' ? '' as Tone : dueTone(l.filter((p) => p.ready < p.left).map((p) => p.ccd!).sort()[0], today) };
-  }).sort((a, b) => a.week.localeCompare(b.week));
 }
 
 export const made = (flow: PackFlow[], p: PackFlow['process'], k: 'qty' | 'reject' | 'cartons' = 'qty') => sum(flow, (f) => (f.process === p ? f[k] : 0));

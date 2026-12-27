@@ -15,7 +15,7 @@ import { FX_BAR, FX_SERIES, FxResponsiveContainer as ResponsiveContainer } from 
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
-import FloorBoard from './FloorBoard';
+import IeLines from './IeLines';
 import { ChangePanel, CopyPanel, DayPanel, ExcelPanel, RowPanel, SettingsPanel, StopPanel } from './FloorPanels';
 import '../quality/quality.css';
 import './ie.css';
@@ -53,7 +53,7 @@ function Workspace({ start }: { start: FloorTab }) {
 
   const days = useMemo(() => (data ? join(data.days, data.jobs) : []), [data]), stops = useMemo(() => (data ? join(data.stops, data.jobs) : []), [data]), changes = useMemo(() => (data ? join(data.changes, data.jobs) : []), [data]);
   const todo = useMemo(() => (data ? toDo(days, data.people, data.changes) : []), [data, days]);
-  const rows = useMemo(() => filterQuality(days, filter), [days, filter]), onBoard = useMemo(() => filterQuality(days, filter, 'line'), [days, filter]), shownStops = useMemo(() => filterQuality(stops, filter), [stops, filter]), boardStops = useMemo(() => filterQuality(stops, filter, 'line'), [stops, filter]);
+  const rows = useMemo(() => filterQuality(days, filter), [days, filter]), shownStops = useMemo(() => filterQuality(stops, filter), [stops, filter]);
   const done = useCallback((text: string, keepOpen?: boolean) => { toast(text); if (!keepOpen) setPanel(null); load(); }, [toast, load]);
 
   const pool = useMemo(() => [...days, ...stops, ...changes], [days, stops, changes]), names = useMemo(() => new Map(data?.lines.map((l) => [l.key, l.line])), [data]);
@@ -61,7 +61,6 @@ function Workspace({ start }: { start: FloorTab }) {
   const places = useMemo(() => [...pool, ...(tab === 'plan' && data ? data.lines.map((l) => ({ floor: l.floor, lineId: l.key, lineName: l.line })) : [])], [pool, tab, data]);
   const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? places : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step="sewing" pool={pool} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
-  const periodText = from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
   const openTodo = (t: ToDo) => {
     if (t.kind === 'SMV') { window.location.href = `/modules/ie-bulletin?job=${encodeURIComponent(data!.jobs[t.styleId!]?.jobNo || '')}`; return; }
     if (t.kind === 'CHANGE') { if (floor) setPanel({ kind: 'change', start: { date: t.date, line: t.key, styleId: t.styleId!, before: t.text.split(' to ')[0] } }); return; }
@@ -86,7 +85,7 @@ function Workspace({ start }: { start: FloorTab }) {
       </FilterRow>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
-        {tab === 'lines' && <FloorBoard rows={onBoard} stops={boardStops} plans={data.plans} todo={todo} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onLine={openLine} onTodo={openTodo} />}
+        {tab === 'lines' && <IeLines data={data} days={days} stops={stops} todo={todo} filter={filter} setFilter={setFilter} onLine={openLine} onTodo={openTodo} />}
         {tab === 'plan' && <DayPlan data={data} rows={days} date={to} filter={filter} onOpen={openLine} copy={ie && data.lines.some((l) => !planned.has(l.key)) ? () => setPanel({ kind: 'copy' }) : undefined} />}
         {tab === 'days' && <Report rows={rows} />}
         {tab === 'stops' && <Stops rows={shownStops} days={rows} onOpen={(row) => setPanel({ kind: 'row', of: 'stops', row })} />}

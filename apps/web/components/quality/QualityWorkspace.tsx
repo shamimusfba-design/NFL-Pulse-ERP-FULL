@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
-import { fmtDate, fmtDay } from '../../lib/format';
+import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { Action, AuditLine, byHour, Check, CHECK_NAME, choices, filterQuality, FollowUp, followUps, isFiltered, isLine, kpis, NO_FILTER, oqlOf, dhuOf, dhuTone, oqlTone, QualityData, QualityFilter, showPct, topDefects, trend, startFilter, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tone, Tools } from '../fabric/kit';
 import { LIMIT } from '../../lib/limits';
@@ -15,7 +15,7 @@ import type { LineOption } from '../production/EntryPanel';
 import { StyleHit, todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, Card, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
-import LineBoard from './LineBoard';
+import QualityLines from './QualityLines';
 import { ActionPanel, CheckPanel, CheckView, SettingsPanel, SheetPanel } from './Panels';
 import './quality.css';
 
@@ -54,7 +54,7 @@ function Workspace() {
 
   const live = useMemo(() => (data?.rows || []).filter((r) => !r.voidedAt), [data]);
   const follow = useMemo(() => (data ? followUps(live, data.actions as Action[], data.limits, todayDhaka()) : []), [data, live]);
-  const rows = useMemo(() => filterQuality(live, filter), [live, filter]), onBoard = useMemo(() => filterQuality(live, filter, 'line'), [live, filter]);
+  const rows = useMemo(() => filterQuality(live, filter), [live, filter]);
   const shownFollow = useMemo(() => filterQuality(follow, filter), [follow, filter]), shownAudits = useMemo(() => filterQuality(audits || [], { ...filter, floor: '', line: '' }), [audits, filter]);
   const done = useCallback((text: string, keepOpen?: boolean) => { toast(text); if (!keepOpen) setPanel(null); load(); }, [toast, load]);
 
@@ -63,7 +63,6 @@ function Workspace() {
   const names = useMemo(() => new Map(live.flatMap((r) => (r.lineId ? [[r.lineId, r.lineName || ''] as const] : []))), [live]);
   const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, all: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{all}</option>{choices(key === 'floor' || key === 'line' ? live : pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step="final" pool={pool} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v)}</>;
-  const periodText = period === 'dates' ? `${fmtDate(dates.from)} to ${fmtDate(dates.to)}` : PERIODS.find(([v]) => v === period)![1];
   const openFollow = shownFollow.filter((f) => f.state !== 'DONE').length, toAudit = shownAudits.filter((a) => a.state === 'FAILED' || (a.state === 'NONE' && a.stock > 0)).length;
 
   async function auditOf(a: AuditLine) {
@@ -86,7 +85,7 @@ function Workspace() {
       </FilterRow>
       <LoadError error={error || (data?.more ? 'Only the newest 20,000 checks are shown. Choose a shorter period.' : '')} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
-        {tab === 'lines' && <LineBoard rows={onBoard} follow={shownFollow} limits={data.limits} period={periodText} filter={filter} setFilter={setFilter} filters={filters} onFollow={(item) => setPanel({ kind: 'action', item })} onJob={(id) => { const r = live.find((x) => x.styleId === id); if (r) { setFilter({ ...filter, q: `${r.jobNo} ${r.styleNo}` }); setTab('checks'); } }} />}
+        {tab === 'lines' && <QualityLines all={live} follow={shownFollow} limits={data.limits} filter={filter} setFilter={setFilter} onLine={(line) => { setFilter({ ...filter, line }); setTab('checks'); }} />}
         {tab === 'checks' && <Checks rows={rows} all={filterQuality(data.rows, filter)} data={data} onOpen={(row) => setPanel({ kind: 'view', row })} />}
         {tab === 'audits' && <Audits rows={shownAudits} limit={data.limits.oql} onOpen={auditOf} />}
         {tab === 'follow' && <Follow rows={shownFollow} onOpen={(item) => setPanel({ kind: 'action', item })} />}
@@ -116,7 +115,7 @@ function Checks({ rows, all, data, onOpen }: { rows: Check[]; all: Check[]; data
   ];
   const quick: Quick<Check>[] = [{ key: 'dhu', label: 'DHU over the limit', tone: 'red', test: (r) => !r.voidedAt && isLine(r) && dhuTone(dhuOf([r]), data.limits.dhu) === 'due' }, ...statusQuick<Check>(AUDIT, state, ['FAILED', 'RELEASED', 'PASSED']).map((q) => ({ ...q, label: `Audit ${q.label.toLowerCase()}` }))];
   return <>
-    <Kpis items={[{ label: `DHU, limit ${data.limits.dhu}%`, value: showPct(k.dhu), tone: COLOR[dhuTone(k.dhu, data.limits.dhu)] }, { label: `OQL, goal ${data.limits.oql}%`, value: showPct(k.oql), tone: COLOR[oqlTone(k.oql, data.limits.oql)] }, { label: 'Checked', value: k.checked, unit: 'pcs', tone: 'blue' }, { label: 'Defective', value: k.defective, unit: 'pcs', tone: 'red' }, { label: 'Lines over the limit', value: k.linesOver, tone: k.linesOver ? 'red' : 'green' }, { label: 'Audits passed', value: k.passed, unit: `of ${k.audits}`, tone: 'green' }]} />
+    <Kpis items={[{ label: `DHU, limit ${data.limits.dhu}%`, value: showPct(k.dhu), tone: COLOR[dhuTone(k.dhu, data.limits.dhu)] }, { label: `OQL, goal ${data.limits.oql}%`, value: showPct(k.oql), tone: COLOR[oqlTone(k.oql, data.limits.oql)] }, { label: 'Defective', value: k.defective, unit: `of ${fmtNum(k.checked)} pcs`, tone: 'red' }, { label: 'Audits passed', value: k.passed, unit: `of ${k.audits}`, tone: 'green' }]} />
     {rows.length > 0 && <div className="qc-charts">
       <Card title="DHU by day (%)"><ResponsiveContainer width="100%" height={190}><LineChart data={days} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="date" tickFormatter={(d) => fmtDay(d)} tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${v}%`} />{limit}<Line {...FX_SERIES} dataKey="dhu" name="DHU" stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} /></LineChart></ResponsiveContainer></Card>
       <Card title="DHU by hour (%)"><ResponsiveContainer width="100%" height={190}><BarChart data={hours} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="hour" tick={axis} tickLine={false} axisLine={false} />{scale}<Tooltip labelFormatter={(h) => `Hour ${h}`} formatter={(v) => `${v}%`} />{limit}<Bar {...FX_BAR} dataKey="dhu" name="DHU" fill="#d97706" maxBarSize={26} /></BarChart></ResponsiveContainer></Card>

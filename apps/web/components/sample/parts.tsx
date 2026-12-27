@@ -36,7 +36,7 @@ export function useLineFilter(rows: ScheduleRow[], today: string) {
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutLines(part, filter), [part, filter]), pool = useMemo(() => linePool(part), [part]);
   const has = useMemo(() => { const l = cutLines(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);
   const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[['line', 'Status', 'All statuses']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
-  return { filter, setFilter, need, shown, selects, on: isFiltered(filter) || !!need, bar: <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
+  return { filter, setFilter, shown, /** the lines before the search and the lists, for a chart that shows its own parts */ part, bar: <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
 }
 
 export function useStyleFilter(rows: SampleRow[]) {

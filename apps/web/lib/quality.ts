@@ -67,7 +67,7 @@ export function kpis(rows: Check[], limits: Limits) {
 }
 export function byLine(rows: Check[]) {
   return [...group(rows.filter((r) => isLine(r) && r.lineId), (r) => r.lineId!)].map(([lineId, list]) => ({
-    lineId, line: list[0].lineName || '', floor: list[0].floor || '', checked: total(list, 'checkedQty'), dhu: dhuOf(list), top: topDefects(list)[0]?.name || '',
+    lineId, line: list[0].lineName || '', floor: list[0].floor || '', checked: total(list, 'checkedQty'), defective: total(list, 'defectiveQty'), dhu: dhuOf(list), top: topDefects(list)[0]?.name || '',
     jobs: [...new Map(list.map((r) => [r.styleId, r])).values()], hours: new Map([...group(list.filter((r) => r.hour), (r) => String(r.hour))].map(([h, l]) => [Number(h), dhuOf(l)!])),
   })).sort((a, b) => a.floor.localeCompare(b.floor) || a.line.localeCompare(b.line, undefined, { numeric: true }));
 }

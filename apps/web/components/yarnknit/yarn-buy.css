@@ -1,0 +1,2 @@
+.yb-late{white-space:nowrap;color:var(--nos-balance);font-weight:600}
+.yb-jobs{width:100%;grid-column:1/-1;border-collapse:collapse;font-size:var(--fs-sm)} .yb-jobs th,.yb-jobs td{padding:7px 6px;border-bottom:1px solid var(--nos-line);text-align:center} .yb-jobs td:nth-child(n+3):not(:only-child){white-space:nowrap} .yb-jobs th{color:var(--nos-ink-2);font-weight:600}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { avgKgDz, buyerTiles, cadReport, CadRow, cadTone, EMPTY, grossOf, kgOf, merchTiles, needs, netOf, overPct, toLine, toPart, useAgainst, waitDays, cadParts } from './cad';
+import { avgKgDz, cadReport, CadRow, cadTone, EMPTY, grossOf, kgOf, needs, netOf, overPct, toLine, toPart, useAgainst, waitDays, cadParts } from './cad';
 
 const today = '2026-12-24', colours = [{ colour: 'Black', qty: 900 }, { colour: 'Red', qty: 300 }];
 const row = (x: Partial<CadRow>): CadRow => ({ styleId: 'a', jobNo: '1', buyer: 'ONLY', styleNo: 'S', item: null, qty: 1200, merchandiser: null, colors: 2, pos: [], shipDate: '2027-04-30', shipped: 0, state: 'TODO', note: null, askedOn: today, doneOn: null, doneBy: null, version: 0, kgDz: null, finishKg: null, importedKg: null, fabric: '', gsm: null, usedKg: 0, usedPcs: 0, sheet: null, sheetKg: null, files: 0, ...x });
@@ -23,9 +23,8 @@ test('fabric used against the consumption', () => {
   const over = done({ usedKg: 126, usedPcs: 600 }); assert.equal(overPct(over), 5); assert.equal(needs(over, 'over', today), true); assert.equal(overPct(done()), null);
   assert.equal(useAgainst([over, done({ usedKg: 114, usedPcs: 600 }), row({ usedKg: 50, usedPcs: 100 })]).pct, 0, 'a style without consumption is not compared');
 });
-test('tiles and report', () => {
+test('report', () => {
   const rows = [row({}), done({ buyer: 'OVS', merchandiser: 'Rina' }), row({ state: 'RECHECK', buyer: 'OVS', kgDz: 3, finishKg: 100, qty: 400 }), row({ state: 'IMPORTED', buyer: 'UTG' })];
-  assert.deepEqual(buyerTiles(rows, today).map((t) => [t.name, t.styles, t.todo, t.done]), [['OVS', 2, 1, 1], ['ONLY', 1, 1, 0]]); assert.deepEqual(merchTiles(rows, today).map((t) => [t.name, t.todo]), [['No merchandiser', 2]]);
   assert.equal(avgKgDz(rows), 2.55); assert.equal(avgKgDz([]), null); assert.deepEqual(cadReport(rows, 'buyer', today).map((r) => [r.id, r.kg]), [['OVS', 340], ['ONLY', 0], ['UTG', 0]]);
 });
 test('CAD offers the fabric parts of the item', () => {

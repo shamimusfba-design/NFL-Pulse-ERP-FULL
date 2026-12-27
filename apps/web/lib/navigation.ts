@@ -49,7 +49,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: 'planning', name: 'Planning', sections: [
     { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract', '/modules/quota'], pages: [
-      { name: 'Planning Board', href: '/modules/central-planning' },
+      { name: 'Planning', href: '/modules/central-planning' },
       { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
@@ -97,7 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery' },
     { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', match: ['/modules/sewing', '/modules/finishing', '/modules/shipment'], pages: [
       { name: 'Hourly Entry', href: '/modules/sewing/entry' },
-      { name: 'Sewing Board', href: '/modules/sewing' },
+      { name: 'Sewing Lines', href: '/modules/sewing' },
       { name: 'Line Plan', href: '/modules/sewing/line-plan' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Shipment', href: '/modules/shipment' },

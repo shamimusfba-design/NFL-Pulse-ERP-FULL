@@ -54,18 +54,7 @@ export function filterLines<T extends { key: string; line: string; floor: string
   return rows.filter((l) => { const place = { floor: l.floor, lineId: l.key, lineName: l.line }; return filterQuality<Filterable>([place, ...[...l.jobs, ...l.next].flatMap((j) => { const i = info.get(j.styleId); return i ? [{ ...i, ...place }] : []; })], f, skip).length > 0; });
 }
 
-/** Jobs whose sewing has started, or starts within `days`, while pieces are still to be cut. The nearest start comes first. */
-export function lateJobs(jobs: Job[], today: string, days = 3) {
-  const until = new Date(Date.parse(today) + days * 86400_000).toISOString().slice(0, 10);
-  return [...group(jobs.filter((j) => j.balance > 0 && j.sewingStart && j.sewingStart <= until), (j) => j.styleId).values()].map((l) => ({ ...l[0], balance: sum(l, (j) => j.balance), cut: sum(l, (j) => j.cut) })).sort((a, b) => b.sewingStart!.localeCompare(a.sewingStart!));
-}
 export const daysSince = (d: string | null, today: string) => (d ? Math.max(0, Math.round((Date.parse(today) - Date.parse(d)) / 86400_000)) : null);
-/** Pieces at the printer or embroiderer, the oldest challan first. */
-export const outside = (jobs: Job[], today: string) => [...group(jobs.filter((j) => j.atPrint > 0 || j.atEmb > 0), (j) => j.styleId).values()].map((l) => { const since = l.map((j) => j.outSince).filter(Boolean).sort()[0] || null; return { ...l[0], qty: sum(l, (j) => j.atPrint + j.atEmb), days: daysSince(since, today) }; }).sort((a, b) => (b.days || 0) - (a.days || 0));
-
-export type JobTotal = ReturnType<typeof byJob>[number];
-export const byJob = (jobs: Job[]) => [...group(jobs, (j) => j.styleId).values()].map((l) => { const t = (k: 'orderQty' | 'toCut' | 'cut' | 'balance' | 'input' | 'ready' | 'atPrint' | 'atEmb' | 'wip' | 'planned' | 'inCutting') => sum(l, (j) => j[k]); return { ...l[0], colors: l, orderQty: t('orderQty'), toCut: t('toCut'), cut: t('cut'), balance: t('balance'), input: t('input'), ready: t('ready'), atPrint: t('atPrint'), atEmb: t('atEmb'), wip: t('wip'), planned: t('planned'), inCutting: t('inCutting') }; });
-
 export type State = 'LATE' | 'OPEN' | 'PART' | 'OUT' | 'READY' | 'SEWING';
 /** Where a job stands: the first thing that still has to happen. */
 export const stateOf = (j: Pick<Job, 'balance' | 'cut' | 'sewingStart' | 'atPrint' | 'atEmb' | 'inCutting'>, today: string): State => (j.balance > 0 ? (j.sewingStart && j.sewingStart < today ? 'LATE' : j.cut ? 'PART' : 'OPEN') : j.atPrint > 0 || j.atEmb > 0 ? 'OUT' : j.inCutting > 0 ? 'READY' : 'SEWING');

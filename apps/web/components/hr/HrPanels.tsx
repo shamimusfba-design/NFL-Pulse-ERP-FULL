@@ -8,8 +8,8 @@ import { Facts, Field, Pick, post, SidePanel, StatusMap, statusText, Text } from
 import { todayDhaka } from '../production/floor';
 import { Chart, RED } from '../reports/charts';
 import { Button } from '../ui';
-import { hours } from './HrBoard';
 
+export const hours = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)} h`);
 export const PAPER: StatusMap = { VALID: ['Valid', 'green'], SOON: ['Renew soon', 'amber'], APPLIED: ['Applied', 'blue'], EXPIRED: ['Expired', 'red'], NONE: ['No expiry', null] };
 export const KIND: [string, string][] = [['LICENCE', 'Licence'], ['CERTIFICATE', 'Certificate'], ['AUDIT', 'Audit']];
 type Base = { can: boolean; onClose: () => void; onDone: (t: string) => void };
