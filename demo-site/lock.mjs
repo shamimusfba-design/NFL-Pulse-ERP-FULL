@@ -1,6 +1,6 @@
 // The password lock of the factory's own data: AES-256-GCM, the key comes from FACTORY_PASSWORD by PBKDF2. Each login has a door of its own:
 // the same key, locked with the login's password. sw.ts opens it in the browser.
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 
 const ROUNDS = 600_000, b64 = (x) => Buffer.from(x).toString('base64');
 /** Small letters and digits only: a phone or a TV remote may add a capital, a space or a dash. sw.ts does the same. */
@@ -22,7 +22,7 @@ export async function unlock(password, bytes, { salt, rounds }) {
 export async function lock(password, data, old) {
   if (plain(password).length < 16) throw new Error('FACTORY_PASSWORD needs at least 16 letters and digits, best four or more words picked by chance: anybody can download the locked file and try');
   const salt = old ? Buffer.from(old.salt, 'base64') : webcrypto.getRandomValues(new Uint8Array(16)), rounds = old?.rounds || ROUNDS, key = await keyOf(password, salt, rounds);
-  return { bytes: await seal(key, data), lock: { salt: b64(salt), rounds, check: b64(await seal(key, new TextEncoder().encode('open'))), ...(old?.doors && { doors: old.doors }) } };
+  return { bytes: await seal(key, data), lock: { salt: b64(salt), rounds, check: b64(await seal(key, new TextEncoder().encode('open'))), ...(old?.doors && { doors: old.doors }), ...(old?.people && { people: old.people }) } };
 }
 
 /** `logins`: { address: password }. The addresses go into the public file, the passwords do not; a short one is quickly guessed by whoever tries. */
@@ -35,4 +35,10 @@ export async function doors(password, logins, { salt, rounds, check }) {
     if (!plain(word)) throw new Error(`${email} has no password`);
     return [email, b64(await seal(await keyOf(word, Buffer.concat([own, Buffer.from(email)]), rounds), key))];
   })));
+}
+
+/** The logins of single people. Their addresses stay out of the public file: a door is filed under the SHA-256 of its address. */
+export async function peopleDoors(password, logins, lock) {
+  const named = await doors(password, Object.fromEntries(Object.entries(logins).map(([email, word]) => [email.trim().toLowerCase(), word])), lock);
+  return Object.fromEntries(Object.entries(named).map(([email, door]) => [createHash('sha256').update(email).digest('hex'), door]));
 }

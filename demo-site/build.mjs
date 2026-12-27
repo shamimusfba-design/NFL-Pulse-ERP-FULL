@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { bundle, here } from './bundle.mjs';
-import { doors, lock, unlock } from './lock.mjs';
+import { doors, lock, peopleDoors, unlock } from './lock.mjs';
 
 const root = path.join(here, '..');
 const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(root, '.firebase/nfl-erp/hosting');
@@ -30,7 +30,7 @@ const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sq
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
 await bundle('sample/make.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA, FACTORY_SHIPPED_TO, FACTORY_LOGINS } = process.env, locked = at('data/factory.bin'), forTv = at('data/tv.bin'), about = at('data/factory.json');
+const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA, FACTORY_SHIPPED_TO, FACTORY_LOGINS, FACTORY_PEOPLE } = process.env, locked = at('data/factory.bin'), forTv = at('data/tv.bin'), about = at('data/factory.json');
 const lockOf = () => (fs.existsSync(about) ? JSON.parse(fs.readFileSync(about, 'utf8')) : null);
 // FACTORY_FILES: a folder with the factory's own reports. They become data/factory.bin, locked with FACTORY_PASSWORD, and that file goes into the repository.
 if (FACTORY_FILES) {
@@ -42,6 +42,11 @@ if (FACTORY_LOGINS) {
   const now = lockOf(), logins = JSON.parse(fs.readFileSync(FACTORY_LOGINS, 'utf8')), missing = now.users.filter((u) => !logins[u.email]).map((u) => u.email);
   if (missing.length) throw new Error(`No password for ${missing.join(', ')}`);
   now.lock.doors = await doors(FACTORY_PASSWORD, logins, now.lock); fs.writeFileSync(about, JSON.stringify(now, null, 1));
+}
+// FACTORY_PEOPLE: a file { "address": "password" } for single people, such as each merchandiser of the reports. Neither goes into the repository.
+if (FACTORY_PEOPLE) {
+  const now = lockOf(); now.lock.people = await peopleDoors(FACTORY_PASSWORD, JSON.parse(fs.readFileSync(FACTORY_PEOPLE, 'utf8')), now.lock);
+  fs.writeFileSync(about, JSON.stringify(now, null, 1));
 }
 // The TV of the finished fabric store gets its own small file from the same data, with the same lock. FACTORY_PASSWORD alone makes it again.
 if (FACTORY_PASSWORD) {
