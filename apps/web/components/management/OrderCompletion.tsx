@@ -22,7 +22,7 @@ export function OrderCompletion({ title, rows, today, onOpen }: { title: string;
     <Card title={title}>
       <div className="oc" ref={fx.ref} data-fx={fx['data-fx']} data-fx-ignore="">
         <div className="oc-key">{used.map((k) => <span key={k}><i className={`is-${k}`} />{label(TA_STATE[k])}</span>)}<span><i className="act" />{label('Actual')}</span></div>
-        <div className="oc-row oc-top"><b /><div>{s.months.map((m) => <span key={m.day} className="mon" style={{ left: `${m.left}%`, width: `${m.width}%` }}>{m.width > 7 && `${MONTH[Number(m.day.slice(5, 7)) - 1]}${m.width > 24 ? ` ${m.day.slice(0, 4)}` : ''}`}</span>)}{s.ticks.map((t) => <span key={t} className="tick" style={{ left: `${s.at(t) + day / 2}%` }}>{Number(t.slice(8))}</span>)}</div></div>
+        <div className="oc-row oc-top"><b /><div>{s.months.map((m) => <span key={m.day} className="mon" style={{ left: `${m.left}%`, width: `${m.width}%` }}>{m.width > 7 && MONTH[Number(m.day.slice(5, 7)) - 1]}{m.width > 24 && <small> {m.day.slice(0, 4)}</small>}</span>)}{s.ticks.map((t) => <span key={t} className="tick" style={{ left: `${s.at(t) + day / 2}%` }}>{Number(t.slice(8))}</span>)}</div></div>
         <div className="oc-rows">
           {rows.map((r, i) => {
             const st = states[i], from = r.actualStart || r.actualEnd, to = r.actualEnd || (r.actualStart && !r.done ? today : r.actualStart), real = from && to ? order(from, to) : null, plan = r.start && r.end ? order(r.start, r.end) : null;
