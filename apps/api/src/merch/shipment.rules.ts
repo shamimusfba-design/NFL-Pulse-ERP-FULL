@@ -1,8 +1,12 @@
 /**
  * Shipment figures of the dashboards: was a finished job shipped in time, and how many pieces left against the order.
  * Only a job that counts as shipped stands here. It is on time when its last shipment left on or before the last closing date of its POs.
- * A shipment that the import only brought forward from the reports has no day: such a job is "day not known" and is left out of the %.
+ * A shipment that the import brought forward from the reports, or only assumed because the ship date was over, has no real day.
+ * The day of a job is known only when the pieces WITH a real day alone make it count as shipped: a few leftover pieces with a day say nothing about when the order left.
+ * A job without a known day is "day not known" and is left out of the %.
  */
+/** The day the job left, or null when it is not known. `done`: these pieces make the job count as shipped. */
+export const knownDay = (last: string | null, dated: number, qty: number, done: (shipped: number, qty: number) => boolean) => (last && done(dated, qty) ? last : null);
 export type ShipJob = { qty: number; shipped: number; /** counts as shipped */ done: boolean; /** YYYY-MM-DD, the last closing date */ due: string | null; /** YYYY-MM-DD the last pieces left, null when no entry has a real day */ last: string | null };
 export type ShipLine = { key: string; jobs: number; onTime: number; late: number; unknown: number; /** % of the jobs whose day is known */ onTimePct: number | null; /** days after the closing date, average of the late jobs */ lateDays: number | null; order: number; shipped: number; short: number; over: number; /** shipped ÷ order, % */ shippedPct: number | null };
 

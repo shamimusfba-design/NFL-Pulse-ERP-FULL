@@ -104,7 +104,7 @@ export default function MerchFigures({ filter }: { filter?: DashFilter }) {
       </>}
       {at === 'shipment' && <>
         <Tools><Tabs value={shipBy} onChange={setShipBy} items={[['byMonth', 'Month'], ['byBuyer', 'Buyer'], ['byMerchandiser', 'Merchandiser']]} /></Tools>
-        <p className="mh-est">Jobs that count as shipped. In time = the last pieces left on or before the last closing date of the job. A shipment taken over from the reports without a day is "day not known" and stands outside the %.</p>
+        <p className="mh-est">Jobs that count as shipped. In time = the last pieces left on or before the last closing date of the job. A job whose shipment came from the reports without a real day is "day not known" and stands outside the %.</p>
         <DataGrid storageKey={`merch-figures-ship-${shipBy}`} exportName={`shipment-${shipBy}`} rows={shipRows} columns={shipCols} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? 'No shipped job fits the filter' : 'No job is shipped yet'} />
       </>}
       {at === 'quota' && <>
