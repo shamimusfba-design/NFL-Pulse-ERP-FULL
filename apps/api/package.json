@@ -65,6 +65,7 @@
     "test:settings:db": "SETTINGS_DB_TEST=1 tsx --test src/settings/settings.db.spec.ts",
     "test:hr:db": "HR_DB_TEST=1 tsx --test src/hr/hr.db.spec.ts",
     "test:ie": "tsx --test src/ie/floor.rules.spec.ts src/ie/excel.rules.spec.ts src/ie/bulletin.sheet.spec.ts src/ie/library.rules.spec.ts src/ie/cm.rules.spec.ts",
+    "test:quota": "tsx --test src/quota/quota.rules.spec.ts",
     "test:factory-files": "tsx --test src/factory-files/factory-files.spec.ts",
     "test:factory-files:db": "FILES_DB_TEST=1 tsx --test src/factory-files/factory-files.db.spec.ts",
     "test:ie:db": "IE_DB_TEST=1 tsx --test src/ie/ie.db.spec.ts",

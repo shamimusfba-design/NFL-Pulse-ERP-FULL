@@ -6,10 +6,12 @@ import { familyOf, FileStyle, KnownJob, matchJobs } from './order-jobs';
 import { Actor, audit, ensureWorkflow, Tx, toJson } from './merch/merch.common';
 import { cleanOrder, fabricFor, StyleInput } from './order.rules';
 import { checklistNeed } from './merch/merch.rules';
+import { jobKeyOf } from './quota/quota.data';
+import { jobAlias } from './quota/quota.rules';
 import { PrismaService } from './prisma.service';
 
 export type OrderSource = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: Record<string, unknown> };
-export type NewOrder = { buyerId: string; /** as typed; without it the next free number is taken */ jobNo?: string; merchandiserId?: string; jobType?: 'NEW' | 'REPEAT'; repeatBaseJobNo?: string; repeatLotNo?: string; styles: StyleInput[]; /** the buyer's file, when the order came from one */ source?: OrderSource };
+export type NewOrder = { buyerId: string; /** as typed; without it the next free number is taken */ jobNo?: string; merchandiserId?: string; jobType?: 'NEW' | 'REPEAT'; repeatBaseJobNo?: string; repeatLotNo?: string; /** sub-brand whose quota it takes */ quotaLineId?: string; styles: StyleInput[]; /** the buyer's file, when the order came from one */ source?: OrderSource };
 const date = (v?: string) => (v ? new Date(v) : undefined);
 
 /** For every style of a file: the job that this style had before, and the job that already holds this order. */
@@ -73,6 +75,7 @@ async function saveJob(tx: Tx, a: Actor, dto: NewOrder) {
     { title: `CAD consumption required for ${job.jobNo}`, module: 'CAD', entityType: 'ORDER', entityId: order.id, orderId: order.id, ownerUserId: cad?.id, ownerRoleCode: 'CAD', priority: 'HIGH' as const },
   ] });
   for (const s of order.styles) await ensureWorkflow(tx, a, { ...s, order, merchSteps: [] }, true);
+  if (dto.quotaLineId) { const line = await tx.quotaLine.findUnique({ where: { id: dto.quotaLineId } }); if (!line) throw new BadRequestException('Choose the sub-brand again'); const pick = { lineId: line.id, updatedByName: a.name || null }, key = jobAlias(jobKeyOf(job.jobNo)); await tx.quotaAlias.upsert({ where: { key }, update: pick, create: { key, ...pick } }); }
   await audit(tx, a, dto.source ? 'ORDER_IMPORTED' : 'ORDER_CREATED', 'ORDER', order.id, null, { jobNo: job.jobNo, totalQty, jobType: job.jobType, file: dto.source?.fileName });
   return order;
 }
