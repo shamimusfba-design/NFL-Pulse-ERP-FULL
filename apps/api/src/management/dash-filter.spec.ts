@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { choicesOf, DashJobKeys, filterOn, fits, narrows, readFilter } from './dash-filter';
+import { choicesOf, DashJobKeys, filterOn, fits, narrows, readFilter, without } from './dash-filter';
 
-const job = (o: Partial<DashJobKeys>): DashJobKeys => ({ buyer: 'B1', team: 'Team A', merchandiser: 'M1', factory: 'NFL', month: '2026-12', ...o });
+const job = (o: Partial<DashJobKeys>): DashJobKeys => ({ buyer: 'B1', brand: 'B1 Kids', team: 'Team A', merchandiser: 'M1', factory: 'NFL', month: '2026-12', ...o });
 const jobs = [job({}), job({ buyer: 'B2', month: '2027-01', factory: 'NCL' }), job({ merchandiser: 'M2', team: 'No team', month: null, factory: null }), job({ buyer: 'B2', merchandiser: 'No merchandiser', month: '2026-03' })];
 
 test('the filter reads a month, the year or nothing, and refuses the rest', () => {
-  assert.deepEqual(readFilter({}), { period: '', factory: '', buyer: '', team: '', merchandiser: '' });
+  assert.deepEqual(readFilter({}), { period: '', factory: '', buyer: '', brand: '', team: '', merchandiser: '' });
   assert.equal(readFilter({ period: '2026-12', factory: ' ncl ' })?.factory, 'NCL');
   assert.equal(readFilter({ period: 'year' })?.period, 'year');
   for (const period of ['2026-13', '2026', 'month', '2026-1']) assert.equal(readFilter({ period }), null);
@@ -41,4 +41,10 @@ test('the factory alone does not count as narrowing', () => {
   assert.equal(filterOn(readFilter({ factory: 'NFL' })!), true);
   assert.equal(narrows(readFilter({ team: 'Team A' })!), true);
   assert.equal(filterOn(readFilter({})!), false);
+});
+
+test('a chart of one dimension keeps every choice but its own', () => {
+  const f = readFilter({ buyer: 'B2', period: 'year', brand: 'B1 Kids' })!, count = (x: typeof f) => jobs.filter(fits(x, '2026')).length;
+  assert.equal(count(f), 1); assert.equal(count(without(f, 'buyer')), 2); assert.equal(count(without(f, 'period')), 2); assert.equal(count(readFilter({ brand: 'Other' })!), 0);
+  assert.deepEqual(without(f, 'buyer'), { ...f, buyer: '' }); assert.equal(f.buyer, 'B2');
 });

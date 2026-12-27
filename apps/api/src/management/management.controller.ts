@@ -15,7 +15,8 @@ import { planFactory, sewingPlaces } from '../production/places';
 import { statusFacts } from './present-status';
 import { cutNeed } from '../cutting/extra-cut.rules';
 import { loadQuota } from '../quota/quota.data';
-import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter } from './dash-filter';
+import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter, without } from './dash-filter';
+import { brandOf } from '../merch/dashboard.rules';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -148,10 +149,10 @@ export class ManagementController {
   }
 
   @Get('overview')
-  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string, @Query('period') period?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string) {
+  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string, @Query('period') period?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string, @Query('brand') brand?: string) {
     requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
     if (date && !isDay(date)) throw new BadRequestException('The date is not valid');
-    const f = readFilter({ period, factory, buyer, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
+    const f = readFilter({ period, factory, buyer, brand, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
     const today = date || factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
     const [rows, allMoves, allChecks, tasks, store, place, q] = await Promise.all([
@@ -162,16 +163,17 @@ export class ManagementController {
       this.fabricStock(s), sewingPlaces(this.prisma), loadQuota(this.prisma),
     ]);
     // The filter line (dash-filter.ts) works on the jobs: the team is the team of the job's sub-brand, the month is the closing month.
-    const teamOf = new Map(q.bulk.map((j) => [j.styleId, j.line?.team])), every = rows.map((j) => ({ ...j, team: teamOf.get(j.id) || NO_TEAM })), keys = (j: (typeof every)[number]) => ({ buyer: j.buyer, team: j.team, merchandiser: j.merchandiser || NO_MERCHANDISER, factory: j.factory, month: j.ccd && j.ccd.slice(0, 7) });
+    const lineOf = new Map(q.bulk.map((j) => [j.styleId, j.line])), every = rows.map((j) => ({ ...j, team: lineOf.get(j.id)?.team || NO_TEAM, brand: brandOf(j.buyer, lineOf.get(j.id)?.name) })), keys = (j: (typeof every)[number]) => ({ buyer: j.buyer, brand: j.brand, team: j.team, merchandiser: j.merchandiser || NO_MERCHANDISER, factory: j.factory, month: j.ccd && j.ccd.slice(0, 7) });
     // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories and all jobs together.
     const code = f.factory, fit = fits(f, today.slice(0, 4)), jobs = every.filter((j) => fit(keys(j))), own = new Set(jobs.map((j) => j.id)), narrow = narrows(f);
     const here = (r: { styleId: string; lineId: string | null }) => { if (narrow && !own.has(r.styleId)) return false; if (!code) return true; if (code === NO_FACTORY) return own.has(r.styleId); const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
     const trendRows = allMoves.filter(here), checks = allChecks.filter(here);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
     const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
-    const group = (key: (j: (typeof jobs)[number]) => string | null) => {
-      const m = new Map<string, { name: string; jobs: number; order: number; shipped: number }>();
-      for (const j of jobs) { const k = key(j); if (!k) continue; const g = m.get(k) || { name: k, jobs: 0, order: 0, shipped: 0 }; g.jobs++; g.order += j.orderQty; g.shipped += j.SHIP; m.set(k, g); }
+    // A chart of the months or the buyers is added up without its own choice, so the chosen bar stands among the others (cross-filtering).
+    const group = (key: (j: (typeof jobs)[number]) => string | null, dim: 'period' | 'buyer') => {
+      const m = new Map<string, { name: string; jobs: number; order: number; shipped: number }>(), wide = fits(without(f, dim), today.slice(0, 4));
+      for (const j of f[dim] ? every.filter((x) => wide(keys(x))) : jobs) { const k = key(j); if (!k) continue; const g = m.get(k) || { name: k, jobs: 0, order: 0, shipped: 0 }; g.jobs++; g.order += j.orderQty; g.shipped += j.SHIP; m.set(k, g); }
       return [...m.values()];
     };
     const late = open.filter((j) => j.daysLeft !== null && j.daysLeft < 0), soon = open.filter((j) => j.daysLeft !== null && j.daysLeft >= 0 && j.daysLeft <= 30);
@@ -183,8 +185,8 @@ export class ManagementController {
       fabric: store,
       quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')) },
       trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.reduce((a, x) => (x.process === p && ymd(x.entryDate) === d ? a + (x._sum.qty || 0) : a), 0)])) })),
-      months: group((j) => j.ccd && j.ccd.slice(0, 7)).sort((a, b) => a.name.localeCompare(b.name)),
-      buyers: group((j) => j.buyer).sort((a, b) => b.order - a.order),
+      months: group((j) => j.ccd && j.ccd.slice(0, 7), 'period').sort((a, b) => a.name.localeCompare(b.name)),
+      buyers: group((j) => j.buyer, 'buyer').sort((a, b) => b.order - a.order),
       stages: Object.entries(open.reduce((m, j) => ({ ...m, [j.stage]: (m[j.stage] || 0) + left(j) }), {} as Record<string, number>)).map(([stage, qty]) => ({ stage, qty, jobs: open.filter((j) => j.stage === stage).length })),
       waiting: tasks.map((t) => ({ module: t.module, count: t._count, oldest: ymd(t._min.createdAt) })).sort((a, b) => b.count - a.count),
       jobs: jobs.map(({ wip, ...j }) => j),
