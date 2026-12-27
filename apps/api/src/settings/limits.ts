@@ -6,6 +6,7 @@ export const LIMITS = {
   nearDays: ['Orders and shipment', 'Job must be in production before the ship date by', 'days', 45, 1, 180],
   shipAmber: ['Orders and shipment', 'Ship date turns amber before', 'days', 7, 0, 60],
   shipRed: ['Orders and shipment', 'Ship date turns red before', 'days', 2, 0, 60],
+  estCmShare: ['Orders and shipment', 'Estimated FOB of a job without a price: CM is this share of the FOB', '%', 20, 5, 60],
   stepDue: ['Planning and T&A', 'T&A step shows as due before', 'days', 7, 1, 60],
   sewNear: ['Planning and T&A', 'PP meeting must be done before sewing by', 'days', 7, 1, 60],
   cadDays: ['CAD and samples', 'A job may wait at CAD', 'days', 2, 0, 30],
