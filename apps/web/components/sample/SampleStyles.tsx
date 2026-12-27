@@ -12,7 +12,7 @@ import { Badge, Button, DataGrid, GridColumn } from '../ui';
 import { Files } from './Files';
 import { FILE_KIND, JobFile } from './sample';
 import { StyleForm } from './SamplePanel';
-import { byDue, sampleName, SampleFilters, ViewProps } from './SampleTracking';
+import { byDue, forView, sampleName, SampleFilters, ViewProps } from './SampleTracking';
 
 type Line = StyleLine & { rows: SampleLine[]; now: SampleLine | null; colours: string[]; qty: number };
 const patch = (key: string, body: object) => post('/merch/sample-tracking/style', { styleKey: key, ...body }, 'PATCH');
@@ -43,25 +43,25 @@ export function SampleStyles({ d, filter, setFilter, onOpen, onOwn, onSaved }: V
     { key: 'due', header: 'Due', width: 92, value: (r) => fmtDate(r.now?.due), order: (r) => r.now?.due || '9', render: (r) => <span className={r.now?.delayed ? 'mj-bad' : undefined}>{fmtDate(r.now?.due)}</span> }, { key: 'status', header: 'Present status', width: 146, value: (r) => r.now?.status || (r.stage === 'DESIGN' ? 'Design' : ''), render: (r) => (r.now ? <Badge tone={statusTone(r.now)}>{r.now.status}</Badge> : r.stage === 'DESIGN' ? <Badge tone="mid">Design</Badge> : '') },
     { key: 'artwork', header: 'Artwork', width: 86, numeric: true, value: (r) => r.artwork || null }, { key: 'files', header: 'All files', width: 82, numeric: true, value: (r) => r.files || null }, { key: 'start', header: 'Started as', width: 112, value: (r) => (r.start ? SHOW_START[r.start] : '') }, { key: 'hit', header: 'Order', width: 124, value: (r) => (r.hit ? SHOW_HIT[r.hit] : ''), render: (r) => (r.hit ? <Badge tone={r.hit === 'ORDERED' ? 'done' : r.hit === 'DROPPED' ? 'balance' : 'quiet'}>{SHOW_HIT[r.hit]}</Badge> : '') },
   ];
-  const quick: Quick<Line>[] = [{ key: 'nopic', label: 'No picture', tone: 'amber', test: (r) => !r.image }, { key: 'noart', label: 'No artwork', tone: 'amber', test: (r) => !r.artwork }, { key: 'nostart', label: 'Offer or development not set', tone: null, test: (r) => !r.start && r.hit !== null }, { key: 'yes', label: 'Order confirmed', tone: 'green', test: (r) => r.hit === 'ORDERED' }, { key: 'open', label: 'No order yet', tone: null, test: (r) => r.hit === 'OPEN' }, { key: 'drop', label: 'Dropped', tone: 'red', test: (r) => r.hit === 'DROPPED' }];
+  const quick: Quick<Line>[] = [{ key: 'nopic', label: 'No picture', tone: 'amber', test: (r) => !r.image }, { key: 'noart', label: 'No artwork', tone: 'amber', test: (r) => !r.artwork }, { key: 'nostart', label: 'Offer or development not set', tone: null, test: (r) => !r.start && r.rows.some((x) => x.group === 'SMS') }, { key: 'yes', label: 'Order confirmed', tone: 'green', test: (r) => r.hit === 'ORDERED' }, { key: 'open', label: 'No order yet', tone: null, test: (r) => r.hit === 'OPEN' }, { key: 'drop', label: 'Dropped', tone: 'red', test: (r) => r.hit === 'DROPPED' }];
   return <>
     <SampleFilters d={d} filter={filter} setFilter={setFilter} />
-    <DataGrid storageKey="sample-styles" exportName="sample-styles" rows={rows} columns={columns} rowKey={(r) => r.key} frozenColumns={3} quick={quick} onRowClick={(r) => onOpen(r.key)} emptyText="No style here" toolbarLeft={d.can.merch && <Button variant="primary" onClick={() => setAdding(true)}>+ Tech pack</Button>} />
+    <DataGrid storageKey="sample-styles" exportName="sample-styles" rows={rows} columns={forView(d, columns)} rowKey={(r) => r.key} frozenColumns={3} quick={quick} onRowClick={(r) => onOpen(r.key)} emptyText="No style here" toolbarLeft={d.can.merch && <Button variant="primary" onClick={() => setAdding(true)}>+ Tech pack</Button>} />
     {adding && <StyleForm onClose={() => setAdding(false)} onDone={(text, row) => { setAdding(false); onSaved(text); onOwn(row.id); }} />}
   </>;
 }
 
 /** One style: picture, artwork and papers, how it began, the buyer's decision and its samples. */
 export function StyleCard({ row, d, onClose, onOwn, onSaved }: { row: StyleLine; d: SampleData; onClose: () => void; onOwn: () => void; onSaved: (t: string) => void }) {
-  const [files, setFiles] = useState<JobFile[] | null>(null), [error, setError] = useState(''), rows = d.rows.filter((r) => r.styleKey === row.key).sort(byDue), sms = rows.some((r) => r.group === 'SMS'), [f, setF] = useState({ start: row.start || '', decision: row.decision || '', why: '' });
-  const load = useCallback(async () => { try { setFiles((await api(`/merch/sample-tracking/files?style=${encodeURIComponent(row.key)}`)).files); setError(''); } catch (e: any) { setError(e.message); } }, [row.key]);
+  const [files, setFiles] = useState<JobFile[] | null>(null), [error, setError] = useState(''), rows = d.rows.filter((r) => r.styleKey === row.key).sort(byDue), asked = rows.some((r) => r.group === 'SMS' || r.group === 'PP'), [f, setF] = useState({ start: row.start || '', decision: row.decision || '', why: '' });
+  const load = useCallback(async () => { try { setFiles((await api(`/merch/sample-tracking/files?scope=${d.view}&style=${encodeURIComponent(row.key)}`)).files); setError(''); } catch (e: any) { setError(e.message); } }, [row.key, d.view]);
   useEffect(() => { load(); }, [load]);
   // The decision on a style that is entered in the ERP is made on its own form, where the next step opens.
-  const decides = sms && !row.sampleStyleId && !row.jobs.length, changed = f.start !== (row.start || '') || f.decision !== (row.decision || '');
+  const decides = asked && !row.sampleStyleId && !row.jobs.length, changed = f.start !== (row.start || '') || f.decision !== (row.decision || '');
   const save = async () => { await patch(row.key, { ...(f.start !== (row.start || '') && { start: f.start }), ...(f.decision !== (row.decision || '') && { decision: f.decision, decisionNote: f.why || undefined }) }); onSaved(`${row.styleNo} saved`); onClose(); };
   const chips = (name: string, k: 'start' | 'decision', list: [string, string][]) => <div className="fl-f fl-wide">{name}<div className="fl-chips">{list.map(([v, l]) => <button key={v} type="button" aria-pressed={f[k] === v} onClick={() => setF({ ...f, [k]: f[k] === v ? '' : v })}>{l}</button>)}</div></div>;
   return (
-    <SidePanel title={`${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={d.can.merch ? save : undefined} disabled={!changed || (f.decision === 'DROP' && row.decision !== 'DROP' && !f.why.trim())} extra={row.sampleStyleId ? <Button type="button" variant="primary" onClick={onOwn}>Open style</Button> : null}>
+    <SidePanel title={`${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={d.can.merch ? save : undefined} disabled={!changed || (f.decision === 'DROP' && row.decision !== 'DROP' && !f.why.trim())} extra={row.sampleStyleId && d.view !== 'team' ? <Button type="button" variant="primary" onClick={onOwn}>Open style</Button> : null}>
       <div className="fl-wide sl-style"><Picture row={row} can={d.can.picture} big onSaved={onSaved} />
         <div><p className="ot-now">{row.styleName || row.styleNo}</p><p className="ot-facts">{[row.brand, row.merchandiser, row.jobs.length ? `Job ${row.jobs.map((j) => displayJobNo(j, row.buyer)).join(', ')}` : ''].filter(Boolean).join(' · ')}</p>{row.hit && <p><Badge tone={row.hit === 'ORDERED' ? 'done' : row.hit === 'DROPPED' ? 'balance' : 'quiet'}>{SHOW_HIT[row.hit]}</Badge></p>}</div></div>
       <LoadError error={error} retry={load} />

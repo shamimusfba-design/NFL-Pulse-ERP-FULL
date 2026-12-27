@@ -7,7 +7,7 @@ import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import type { Quick } from '../../lib/quick';
 import { cutSamples, MATERIALS, NO_SAMPLE_FILTER, NONE, NOW, SampleData, SampleFilter, sampleFiltered, SampleLine, SHOW_HIT, SHOW_START, statusTone, TODO } from '../../lib/sample-list';
 import { Cell, stageCell, standing, TrackRow } from '../../lib/tracking';
-import { LoadError, Pick, post, SidePanel, Status, statusText, StatusMap, Text, useLists } from '../fabric/kit';
+import { LoadError, Pick, post, SidePanel, Status, statusText, StatusMap, Tabs, Text, useLists } from '../fabric/kit';
 import { TaskCell } from '../merch/OrderTracking';
 import { SAMPLE_VIEWS, ViewSwitch } from '../merch/parts';
 import Shell from '../Shell';
@@ -43,6 +43,8 @@ export function sampleColumns(today: string): Record<string, GridColumn<SampleLi
   ];
   return Object.fromEntries(list.map((c) => [c.key, c]));
 }
+/** A merchandiser's own list leaves the merchandiser out: every line would say the same name. */
+export const forView = <T,>(d: SampleData, columns: GridColumn<T>[]) => (d.view === 'own' ? columns.filter((c) => c.key !== 'merchandiser') : columns);
 export const TYPE_QUICK: Quick<SampleLine>[] = [{ key: 'offer', label: 'Offer', tone: null, test: (r) => /offer/i.test(r.kind) }, { key: 'dev', label: 'Development', tone: null, test: (r) => /development|proto/i.test(r.kind) }, { key: 'sms', label: 'SMS', tone: null, test: (r) => r.group === 'SMS' }, { key: 'fit', label: 'Fit', tone: null, test: (r) => /\bfit\b/i.test(r.kind) }, { key: 'pp', label: 'PP', tone: null, test: (r) => r.group === 'PP' }];
 /** Delayed first, then by the day they are due; finished samples last. */
 export const byDue = (a: SampleLine, b: SampleLine) => Number(a.ended) - Number(b.ended) || (a.due || '9').localeCompare(b.due || '9') || a.styleNo.localeCompare(b.styleNo);
@@ -51,14 +53,14 @@ export const byDue = (a: SampleLine, b: SampleLine) => Number(a.ended) - Number(
 export default function SampleTracking() { return <Shell title="Sample"><ToastProvider><Page /></ToastProvider></Shell>; }
 
 function Page() {
-  const at = useSearchParams(), asked = at.get('view') || '', view = SAMPLE_VIEWS.some(([k]) => k === asked) ? asked : 'dashboard', { show: toast } = useToast(), { data, ready, error, load } = useLists({ t: '/merch/sample-tracking' }), d: SampleData | undefined = data.t?.styles ? data.t : undefined;
+  const at = useSearchParams(), asked = at.get('view') || '', view = SAMPLE_VIEWS.some(([k]) => k === asked) ? asked : 'dashboard', { show: toast } = useToast(), [scope, setScope] = useState(''), { data, ready, error, load } = useLists({ t: `/merch/sample-tracking${scope}` }), d: SampleData | undefined = data.t?.styles ? data.t : undefined;
   const [filter, setFilter] = useState<SampleFilter>(() => ({ ...NO_SAMPLE_FILTER, q: at.get('q') || '' })), [open, setOpen] = useState<string | null>(null), [style, setStyle] = useState<string | null>(null), [own, setOwn] = useState<string | null>(null);
   const saved = useCallback((text: string) => { toast(text); load(); }, [toast, load]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const row = open ? d.rows.find((r) => r.id === open) : null, styleRow = style ? d.styles.find((s) => s.key === style) : null, p = { d, filter, setFilter, onSaved: saved };
   return (
     <div className="fl-page">
-      <div className="sl-views"><ViewSwitch value={view} items={SAMPLE_VIEWS} /></div>
+      <div className="sl-views"><ViewSwitch value={view} items={SAMPLE_VIEWS} />{d.canTeam && <Tabs value={d.view === 'team' ? 'team' : 'own'} onChange={(v) => { setFilter(NO_SAMPLE_FILTER); setScope(v === 'own' ? '?scope=own' : ''); }} items={[['team', 'My team'], ['own', 'My samples']]} />}</div>
       <LoadError error={error} retry={load} />
       {view === 'dashboard' && <SampleHome {...p} onOpen={setOpen} />}
       {view === 'styles' && <SampleStyles {...p} onOpen={setStyle} onOwn={setOwn} />}
@@ -77,11 +79,11 @@ export function SampleFilters({ d, filter: f, setFilter, short }: Pick2 & { /** 
   const set = (k: keyof SampleFilter) => (e: { target: { value: string } }) => setFilter({ ...f, [k]: e.target.value }), of = (g: (r: SampleLine) => string | null, order?: string[]) => [...new Set(d.rows.map(g).filter((v): v is string => !!v))].sort((a, b) => (order ? order.indexOf(a) - order.indexOf(b) : a.localeCompare(b)));
   const list = (k: keyof SampleFilter, name: string, all: string, options: (string | [string, string])[]) => options.length > 1 || f[k] ? <FilterSelect aria-label={name} value={f[k]} onChange={set(k)}><option value="">{all}</option>{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect> : null;
   return <FilterRow>
-    <Text aria-label="Search style, colour, buyer or merchandiser" placeholder="Style, colour or merchandiser" className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => setFilter({ ...f, q })} />
-    {list('buyer', 'Buyer', 'All buyers', of((r) => r.buyer))}{list('brand', 'Sub-brand', 'All sub-brands', of((r) => r.brand))}{list('merchandiser', 'Merchandiser', 'All merchandisers', of((r) => r.merchandiser))}
+    <Text aria-label={d.view === 'own' ? 'Search style, colour or buyer' : 'Search style, colour, buyer or merchandiser'} placeholder={d.view === 'own' ? 'Style, colour or buyer' : 'Style, colour or merchandiser'} className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => setFilter({ ...f, q })} />
+    {list('buyer', 'Buyer', 'All buyers', of((r) => r.buyer))}{list('brand', 'Sub-brand', 'All sub-brands', of((r) => r.brand))}{d.view !== 'own' && list('merchandiser', 'Merchandiser', 'All merchandisers', of((r) => r.merchandiser))}
     {list('kind', 'Sample type', 'All samples', of((r) => r.kind).map((k) => [k, KIND[k] || k]))}{(!short || f.status) && list('status', 'Present status', 'Present status', of((r) => r.status, d.status))}
     {MATERIALS.map(([k, name]) => <React.Fragment key={k}>{list(k, name, name, [[TODO, 'Not done'], ...Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l]), [NONE, 'No update']])}</React.Fragment>)}
-    {(!short || f.start) && list('start', 'Started as', 'Offer or development', [...Object.entries(SHOW_START), [NONE, 'Not set']])}{(!short || f.hit) && list('hit', 'Order', 'Order', of((r) => r.hit).map((v) => [v, SHOW_HIT[v]]))}
+    {(!short || f.start) && list('start', 'Started as', 'Offer or development', [...Object.entries(SHOW_START), [NONE, 'Not set']])}{f.group && list('group', 'SMS or PP', 'SMS and PP', ['SMS', 'PP'])}{(!short || f.hit) && list('hit', 'Order', 'Order', of((r) => r.hit).map((v) => [v, SHOW_HIT[v]]))}
     {sampleFiltered(f) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_SAMPLE_FILTER)}>Clear</Button>}
   </FilterRow>;
 }
@@ -118,7 +120,7 @@ function Tracking({ d, filter, setFilter, onOpen, onSaved }: ViewProps) {
   const save = async (list: SampleLine[]) => { const ids = list.filter((r) => r.from === 'REPORT').map((r) => r.id); try { if (!ids.length) throw new Error('These samples are ordered in the ERP. Open them to change the status'); await post('/merch/sample-tracking/materials', { ids, ...Object.fromEntries(Object.entries(mat).filter(([, v]) => v)) }, 'PATCH'); setMat({ labDip: '', trims: '', yarn: '' }); onSaved(`${fmtNum(ids.length)} samples updated`); } catch (e: any) { onSaved(e.message); } };
   return <>
     <SampleFilters d={d} filter={filter} setFilter={setFilter} />
-    <DataGrid storageKey="sample-tracking-2" exportName="sample-tracking" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} onRowClick={(r) => onOpen(r.id)} emptyText="No sample here" top={<NowTiles d={d} filter={filter} setFilter={setFilter} />}
+    <DataGrid storageKey="sample-tracking-2" exportName="sample-tracking" rows={rows} columns={forView(d, columns)} rowKey={(r) => r.id} frozenColumns={2} quick={quick} onRowClick={(r) => onOpen(r.id)} emptyText="No sample here" top={<NowTiles d={d} filter={filter} setFilter={setFilter} />}
       selectable={d.can.merch} bulkActions={(list) => <span className="sl-bulk">{MATERIALS.map(([k, name]) => <Pick key={k} aria-label={name} value={mat[k]} onText={(v) => setMat({ ...mat, [k]: v })} empty={name} options={Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l])} />)}<Button size="sm" variant="primary" disabled={!Object.values(mat).some(Boolean)} onClick={() => save(list)}>Save</Button></span>}
       toolbarLeft={<div className="fl-seg ot-stages" role="group" aria-label="Show the steps of a stage">{stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : stages.map((_, s) => s)))}>All steps</button></div>} />
   </>;
@@ -129,7 +131,7 @@ function SampleTrack({ row, d, onClose, onStyle, onOwn, onSaved }: { row: Sample
   const now = standing(as(row), d.tasks), edit = d.can.merch && row.from === 'REPORT', [m, setM] = useState({ labDip: row.labDip || '', trims: row.trims || '', yarn: row.yarn || '' }), changed = MATERIALS.filter(([k]) => m[k] !== (row[k] || '')), some = row.colours.some((c) => c.sent !== undefined);
   const save = async () => { await post('/merch/sample-tracking/materials', { ids: [row.id], ...Object.fromEntries(changed.map(([k]) => [k, m[k]])) }, 'PATCH'); onSaved(`${row.styleNo} saved`); onClose(); };
   return (
-    <SidePanel title={`${row.styleNo} · ${sampleName(row)} sample`} onClose={onClose} onSave={edit ? save : undefined} disabled={!changed.length} extra={<><Button type="button" onClick={onStyle}>Style</Button>{row.sampleStyleId && <Button type="button" variant="primary" onClick={onOwn}>{row.sheetId ? 'Open sample' : 'Order sample'}</Button>}</>}>
+    <SidePanel title={`${row.styleNo} · ${sampleName(row)} sample`} onClose={onClose} onSave={edit ? save : undefined} disabled={!changed.length} extra={<><Button type="button" onClick={onStyle}>Style</Button>{row.sampleStyleId && d.view !== 'team' && <Button type="button" variant="primary" onClick={onOwn}>{row.sheetId ? 'Open sample' : 'Order sample'}</Button>}</>}>
       <div className="fl-wide ot-job">
         <p className="ot-now"><Badge tone={statusTone(row)}>{row.status}</Badge> {row.ended ? '' : now.tone === 'late' ? `${now.what}, ${days(now.late)} at ${now.who}` : now.tone === 'run' ? `${now.what} open at ${now.who}` : ''}</p>
         <p className="ot-facts">{[row.buyer, row.brand, row.jobNo ? displayJobNo(row.jobNo, row.buyer) : '', row.styleName, row.due ? `Due ${fmtDate(row.due)}` : '', row.merchandiser, row.sheetNo, row.coll ? `Collection ${row.coll}` : '', row.finish, row.delayReason, row.note].filter(Boolean).join(' · ')}</p>
