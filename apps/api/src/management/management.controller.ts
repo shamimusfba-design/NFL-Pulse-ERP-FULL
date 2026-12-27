@@ -17,6 +17,8 @@ import { cutNeed } from '../cutting/extra-cut.rules';
 import { loadQuota } from '../quota/quota.data';
 import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter, without } from './dash-filter';
 import { brandOf } from '../merch/dashboard.rules';
+import { fabricRows } from './job-summary.rules';
+import { orderOf } from '../yarn-knit/yk.data';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -67,8 +69,8 @@ export class ManagementController {
     return out;
   }
 
-  private async totals(styleId?: string) {
-    const rows = await this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: styleId ? { styleId } : {}, _sum: { qty: true, rejectQty: true } });
+  private async totals(styleId?: string, orderId?: string) {
+    const rows = await this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: styleId ? { styleId } : orderId ? { style: { orderId } } : {}, _sum: { qty: true, rejectQty: true } });
     const out = new Map<string, Map<string, Totals>>();
     for (const r of rows) {
       const s = out.get(r.styleId) || new Map<string, Totals>(); out.set(r.styleId, s);
@@ -77,11 +79,11 @@ export class ManagementController {
     return out;
   }
 
-  /** One row per job and style, with quantities from fabric to shipment. A cancelled order is left out unless it is asked for. */
-  private async jobRows(ent: Record<string, any[]>, today: string, all = false) {
+  /** One row per job and style, with quantities from fabric to shipment. A cancelled order is left out unless it is asked for. `orderId`: only that job. */
+  private async jobRows(ent: Record<string, any[]>, today: string, all = false, orderId?: string) {
     const [every, totals, fabric, off] = await Promise.all([
-      this.prisma.style.findMany({ select: { id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, layPlan: { select: { data: true } }, breakdowns: { select: { color: true, qty: true } }, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: AHEAD_STEPS } }, select: { step: true, status: true, data: true } } } }),
-      this.totals(), this.fabricByJob(ent), all ? new Set<string>() : cancelledStyles(this.prisma),
+      this.prisma.style.findMany({ where: orderId ? { orderId } : {}, select: { id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, layPlan: { select: { data: true } }, breakdowns: { select: { color: true, qty: true } }, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } }, merchSteps: { where: { step: { in: AHEAD_STEPS } }, select: { step: true, status: true, data: true } } } }),
+      this.totals(undefined, orderId), this.fabricByJob(ent), all ? new Set<string>() : cancelledStyles(this.prisma),
     ]), styles = every.filter((s) => !off.has(s.id)), more = await statusFacts(this.prisma, styles);
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(styles.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     return styles.map((s) => {
@@ -245,18 +247,23 @@ export class ManagementController {
       this.prisma.knitLine.findMany({ where: { jobCode: like }, include: { production: { select: { knittedKg: true, deliveredKg: true } } } }), this.prisma.yarnRequisition.findMany({ where: { styleNo: { in: found.styles.map((x) => x.styleNo) } } }), this.prisma.yarnIssue.findMany({ where: { jobCode: like }, select: { jobCode: true, kg: true } }),
     ]);
     const mine = (j?: string | null) => jobKey(j) === key;
+    const now = new Map((await this.jobRows(s.ent || {}, today, true, found.id)).map((j) => [j.id, j])), kc = knit.filter((l) => mine(l.jobCode)).map((l) => ({ part: l.part, fabric: l.fabric, gsm: l.gsm, dia: l.dia, yarn: l.yarnCount || l.countType, color: l.colour, kg: orderOf(l) }));
+    const dc = dye.filter((l) => mine(l.jobNo) && !('it' in (l.data as any))).map((l) => { const d = l.data as any; return { fabric: d.f || '', gsm: d.gsm, dia: d.dia, color: d.c || '', kg: n(d.rb) + n(d.rl) + n(d.rs) || n(d.rt) }; }).filter((d) => d.fabric);
     const purchase = await this.prisma.yarnPurchaseLine.findMany({ where: { requisitionId: { in: reqs.map((r) => r.id) } } });
     const kdel: any[] = s['GREIGE:kdel'] || [], giss: any[] = s['GREIGE:giss'] || [], ddel: any[] = s['FINISHED:ddel'] || [], cut: any[] = s['FINISHED:cut'] || [], ret: any[] = s['FINISHED:ret'] || [];
     const G = store.filter((x) => x.kind === 'G' && mine(x.data.j)), F = store.filter((x) => x.kind === 'F' && mine(x.data.j)), sumOf = (a: any[], f: (x: any) => number) => a.reduce((t, x) => t + f(x), 0);
     return {
-      jobNo: found.jobNo, buyer: found.buyer.name, factory: found.factory.name, orderQty: found.totalQty, confirmedAt: ymd(found.confirmedAt), createdBy: found.createdBy?.name || null,
+      jobNo: found.jobNo, buyer: found.buyer.name, factory: found.factory.name, factoryCode: found.factory.code, merchandiser: [...now.values()][0]?.merchandiser || found.styles.map((x) => (x.sourceMetadata as any)?.merchandisingFollowUp?.merchandiser).find(Boolean) || null, orderQty: found.totalQty, confirmedAt: ymd(found.confirmedAt), createdBy: found.createdBy?.name || null,
       styles: found.styles.map((st, i) => {
         const meta = (st.sourceMetadata || {}) as any, p = meta.planning || {}, g = meta.ganttPlan, needs = needsOf(st), byColor = totals[i].get(st.id) || new Map<string, Totals>();
         const colors = new Map<string, number>(); for (const b of st.breakdowns) add(colors, b.color, b.qty); for (const c of byColor.keys()) if (!colors.has(c)) colors.set(c, 0);
         const ccd = st.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null;
         const dates = Object.entries(p).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v as string)).map(([k, v]) => [k, String(v).slice(0, 10)]);
         return {
-          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl, printEmb: st.printEmbType, ccd, daysLeft: daysTo(ccd, today),
+          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl, backImageUrl: st.backImageUrl, printEmb: st.printEmbType, printEmbDesc: st.printEmbDesc,
+          brand: meta.factoryFiles?.brand || null, season: st.season, collection: st.collection, smv: n(meta.ieBulletin?.smv) || n(g?.smv) || null, poReceived: p.poReceivedDate ? String(p.poReceivedDate).slice(0, 10) : null, now: now.get(st.id)?.now || [],
+          fabrics: fabricRows(kc, meta.sheet?.fabrics || [], dc.length || !meta.fabricProfile?.fabricDescription ? dc : [{ fabric: meta.fabricProfile.fabricDescription, gsm: meta.fabricProfile.gsm, color: '', kg: n(meta.production?.fabricRequired) }]),
+          sizes: st.breakdowns.filter((b) => b.size && b.size !== 'ALL').map((b) => ({ color: b.color, size: b.size, qty: b.qty })), ccd, daysLeft: daysTo(ccd, today),
           purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination })),
           steps: st.merchSteps.length ? STEPS.map((step) => ({ step, status: st.merchSteps.find((m) => m.step === step)?.status || 'WAIT', doneAt: ymd(st.merchSteps.find((m) => m.step === step)?.doneAt) })) : [],
           taStatus: p.taStatus || null, taDates: Object.fromEntries(dates), line: g?.lineId ? { name: [g.factoryCode, g.lineCode].filter(Boolean).join(' · '), start: String(g.startDate || '').slice(0, 10), finish: String(g.finishDate || '').slice(0, 10), target: g.dailyTarget || null } : null,

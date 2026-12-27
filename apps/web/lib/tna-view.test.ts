@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completionOf, completionRows, paperLines, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
+import { coloursOf, completionOf, completionRows, paperLines, resultOf, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
 
 const row = (key: string, start: string | null, end: string | null, more: Partial<TaRow> = {}): TaRow => ({ key, label: key, start, end, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null, ...more });
 const T = '2026-12-26';
@@ -40,4 +40,17 @@ test('the completion chart: the real count of pieces, and no section is missing'
   // The T&A's own ship day stays, and a missing section comes to its place
   const own = completionRows([row('sewing', T, T), row('final', null, T), row('exFactory', null, '2027-01-10')], {}, 1000, '2027-01-12', T);
   assert.deepEqual(own.map((r) => r.key), ['cutting', 'sewing', 'finishing', 'final', 'exFactory']); assert.equal(own[4].end, '2027-01-10');
+});
+test('how a step stands against its T&A', () => {
+  const say = (r: TaRow) => resultOf(r, T).text;
+  assert.equal(say(row('cutting', '2026-12-09', '2026-12-14', { done: true, actualEnd: '2026-12-17', late: 3 })), '3 days late'); assert.equal(say(row('pp', null, '2026-12-08', { done: true, actualEnd: '2026-12-07', late: -1 })), '1 day early');
+  assert.equal(say(row('pp', null, '2026-12-08', { done: true, actualEnd: '2026-12-08' })), 'On time'); assert.equal(say(row('trims', null, '2026-12-08', { done: true })), 'Done'); // the real day is not known
+  assert.equal(say(row('sewing', '2026-12-12', '2026-12-25', { pct: 40, late: 1 })), '1 day late'); assert.equal(say(row('sewing', '2027-01-12', '2027-01-25')), 'Planned');
+});
+test('the present status of a step, colour by colour', () => {
+  const job = { production: [{ color: 'Red', orderQty: 1000, CUT: 990, INPUT: 500, SEW: 400 }, { color: 'Blue', orderQty: 500, CUT: 0 }], knitting: [{ color: 'Red', required: 100, knitted: 40 }, { color: 'red ', required: 100, knitted: 60 }], dyeing: [{ color: 'Red', required: 100, dyed: 50, delivered: 0, test: 'Fail', labdip: 'Approved' }] };
+  const cut = coloursOf(row('cutting', null, null), job)!; assert.deepEqual(cut.rows.map((r) => [r.color, r.cells, r.left, r.pct, r.word]), [['Red', [990], 10, 99, 'Cut Ok'], ['Blue', [0], 500, 0, 'Need Cut']]);
+  const sew = coloursOf(row('sewing', null, null), job)!; assert.deepEqual([sew.heads, sew.rows[0].cells, sew.rows[0].left, sew.rows[0].word], [['Input', 'Sewn'], [500, 400], 600, 'Sewing Running']);
+  const knit = coloursOf(row('knitting', null, null), job)!; assert.deepEqual([knit.unit, knit.rows.length, knit.rows[0].pct], ['kg', 1, 50]);
+  assert.deepEqual(coloursOf(row('dyeing', null, null), job)!.rows.map((r) => [r.word, r.more]), [['Dyeing Run', ['Lab test fail']]]); assert.equal(coloursOf(row('pp', null, null), job), null);
 });

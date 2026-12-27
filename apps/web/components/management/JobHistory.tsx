@@ -91,7 +91,7 @@ export function FabricDays({ rows }: { rows: Day[] }) {
 /** Purchase orders, lab dips, sub-contracts, CAD versions and changes of the ship date. */
 export function OrderPapers({ style: s, past }: { style: Row; past?: StylePast }) {
   return <div className="mg-two">
-    <div className="mg-list">{s.purchaseOrders.map((p: Row) => <div key={p.poNumber}><span>PO {p.poNumber}{p.destination ? ` · ${p.destination}` : ''}</span><b>{kg(p.qty)} pcs{p.ccd ? ` · ${fmtDate(p.ccd)}` : ''}</b></div>)}{(past?.ship?.changes || []).map((c, i) => <div key={i}><span>Ship date changed {fmtDate(c.on)}{c.by ? ` · ${c.by}` : ''} · {c.reason}</span><b>{c.cancelled ? 'Cancelled' : c.date ? fmtDate(c.date) : 'CCD kept'}</b></div>)}</div>
+    <div className="mg-list">{(past?.ship?.changes || []).map((c, i) => <div key={i}><span>Ship date changed {fmtDate(c.on)}{c.by ? ` · ${c.by}` : ''} · {c.reason}</span><b>{c.cancelled ? 'Cancelled' : c.date ? fmtDate(c.date) : 'CCD kept'}</b></div>)}</div>
     <div className="mg-list">{s.labDips.map((l: Row) => <div key={l.color}><span>Lab dip · {l.color}</span><b>{String(l.status).toLowerCase().replace(/_/g, ' ')}</b></div>)}{s.subcontracts.map((w: Row, i: number) => <div key={i}><span>Sub-contract · {w.workOrderNo}</span><b>{w.subcontractor || w.vendor || ''}</b></div>)}{(past?.cad || []).map((c) => <div key={c.id}><span>CAD version {c.version} · {fmtDate(c.date)}{c.reason ? ` · ${c.reason}` : ''}</span><b>{fmtNum(c.kgDz, 3)} kg/dz · {kg(c.finishKg)} kg</b></div>)}</div>
   </div>;
 }
