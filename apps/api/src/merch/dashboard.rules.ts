@@ -5,8 +5,8 @@
  * An estimate is never mixed in silently: every sum says how much of it is estimated. Asked by the owner on 27 December 2026.
  */
 export type DashJob = {
-  id: string; buyer: string; item: string; merchandiserId: string | null; merchandiser: string; team: string; qty: number; shipped: number; /** pieces that went by air */ air: number;
-  /** YYYY-MM the order was confirmed, and the month it ships */ ordered: string; ship: string | null; /** the entered price */ fob: number | null; /** $ a dozen by the CM chart, only when the job has its own SMV */ cm: number | null; smv: number | null;
+  id: string; buyer: string; item: string; merchandiserId: string | null; merchandiser: string; team: string; qty: number; shipped: number; /** shipped in this year, by the day it left */ shippedYear: number; /** pieces that went by air */ air: number;
+  /** YYYY-MM the order was confirmed (null: the reports gave no order date), and the month it ships */ ordered: string | null; ship: string | null; /** the entered price */ fob: number | null; /** $ a dozen by the CM chart, only when the job has its own SMV */ cm: number | null; smv: number | null;
 };
 export type Priced = DashJob & { price: number | null; est: boolean; /** $ a dozen, the buyer's average where the job has none */ cmUsed: number | null; left: number };
 export type Sum = { key: string; jobs: number; pcs: number; value: number; /** part of the value that rests on an estimated FOB */ estValue: number; shipped: number; shippedValue: number; left: number; leftValue: number; openJobs: number; airJobs: number; airPcs: number };
@@ -53,9 +53,10 @@ export function cmBy(jobs: Priced[], keyOf: (j: Priced) => string): CmLine[] {
 }
 export const bandOf = (smv: number) => SMV_BANDS.find(([, to]) => smv <= to)![0];
 /** The few figures on top. */
-export function totals(jobs: Priced[], year: string) {
-  const all = empty(''), thisYear = empty(''); for (const j of jobs) { add(all, j); if (j.ship?.startsWith(year)) add(thisYear, j); }
+export function totals(jobs: Priced[]) {
+  const all = empty(''); let pcs = 0, value = 0; for (const j of jobs) { add(all, j); pcs += j.shippedYear; value += (j.price || 0) * j.shippedYear; }
   const pricedPcs = jobs.reduce((a, j) => a + (j.price ? j.qty : 0), 0);
-  return { inHand: { jobs: all.openJobs, pcs: all.left, value: Math.round(all.leftValue) }, shipped: { pcs: thisYear.shipped, value: Math.round(thisYear.shippedValue) }, avgFob: pricedPcs ? r2(all.value / pricedPcs) : null,
-    /** % of the order value that rests on an estimated FOB */ estShare: all.value ? Math.round((all.estValue / all.value) * 100) : 0, noPrice: jobs.filter((j) => !j.price).length, air: { jobs: all.airJobs, pcs: all.airPcs } };
+  return { inHand: { jobs: all.openJobs, pcs: all.left, value: Math.round(all.leftValue) }, /** by the day the pieces left */ shipped: { pcs, value: Math.round(value) }, avgFob: pricedPcs ? r2(all.value / pricedPcs) : null,
+    /** % of the order value that rests on an estimated FOB */ estShare: all.value ? Math.round((all.estValue / all.value) * 100) : 0, noPrice: jobs.filter((j) => !j.price).length, air: { jobs: all.airJobs, pcs: all.airPcs },
+    /** jobs whose order date the reports did not give: they stand in no month of "orders received" */ noOrderDate: { jobs: jobs.filter((j) => !j.ordered).length, pcs: jobs.reduce((a, j) => a + (j.ordered ? 0 : j.qty), 0) } };
 }

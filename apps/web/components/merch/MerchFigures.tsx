@@ -15,7 +15,7 @@ type MonthLine = { month: string; inJobs: number; inPcs: number; inValue: number
 type CmLine = { key: string; jobs: number; pcs: number; smv: number; cm: number; perMinute: number };
 type QuotaLine = { id: string; name: string; team: string; months: Record<string, { quota: number | null; ordered: number; projected: number }> };
 type SampleLine = { id: string; name: string; team: string; dev: number; devQuota: number | null; sms: number; smsQuota: number | null; other: number; otherQuota: number | null; ordered: number; sent: number };
-type Data = { month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number } };
+type Data = { month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number }; noOrderDate: { jobs: number; pcs: number } };
   months: MonthLine[]; byMerchandiser: Sum[]; byBuyer: Sum[]; byTeam: Sum[]; cmBySmv: CmLine[]; cmByItem: CmLine[]; quotaMonths: string[]; quota: QuotaLine[]; samples: SampleLine[] };
 type Tab = 'value' | 'compare' | 'quota' | 'cm';
 type By = 'byMerchandiser' | 'byBuyer' | 'byTeam';
@@ -70,6 +70,7 @@ export default function MerchFigures() {
         { label: 'Shipped by air', value: t.air.jobs, unit: `jobs · ${fmtNum(t.air.pcs)} pcs`, tone: t.air.jobs ? 'red' : 'blue' },
       ]} />
       {est && <p className="mh-est">est. = the job has no price yet. Its FOB is estimated: CM of the job by the CM chart ÷ {fmtNum(d.cmShare)}% (Settings). A job without SMV takes the average CM of its buyer. An imported PO price replaces the estimate.</p>}
+      {t.noOrderDate.jobs > 0 && <p className="mh-est">{fmtNum(t.noOrderDate.jobs)} jobs ({fmtNum(t.noOrderDate.pcs)} pcs) came from the reports without an order date: they stand in no month of Orders received.</p>}
       <Tools><Tabs value={tab} onChange={setTab} items={[['value', 'Orders and value'], ['compare', 'Comparison'], ['quota', 'Quota'], ['cm', 'CM']]} />{d.canTeam && <Tabs value={team ? 'team' : 'own'} onChange={(v) => setTeam(v === 'team')} items={[['own', 'My jobs'], ['team', 'My team']]} />}<span className="spacer" />
         {tab === 'value' && <Tabs value={unit} onChange={setUnit} items={[['pcs', 'Pieces'], ['value', `Value${mark}`]]} />}{tab === 'compare' && <Tabs value={by} onChange={setBy} items={[['byMerchandiser', 'Merchandiser'], ['byBuyer', 'Buyer'], ...(d.byTeam.length ? [['byTeam', 'Team'] as [By, string]] : [])]} />}</Tools>
       {tab === 'value' && <>
