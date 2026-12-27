@@ -12,7 +12,7 @@ import { TnaPopup } from '../planning/TnaPopup';
 import { nowColumn } from '../planning/NowStatus';
 import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
 import { JobPanel, LAB_DIP, PACKING, PICTURE } from './JobPanel';
-import { JOB_VIEWS, jobText, TRIMS, useMerchFilter, ViewSwitch } from './parts';
+import { JobViews, jobText, TRIMS, useMerchFilter } from './parts';
 
 const lab = (r: MerchRow) => (r.labDip.includes('/') ? `${r.labDip.replace('_APPROVED', '')} approved` : statusText(LAB_DIP, r.labDip));
 
@@ -48,7 +48,7 @@ export function BulkJobs({ switcher }: { switcher?: boolean }) {
       <Kpis items={[
         { label: 'Orders', value: sum(shown, (r) => r.qty), unit: `pcs · ${fmtNum(shown.length)} jobs`, tone: 'blue' }, card('Ship in 45 days, not in production', 'near', 'red'), card('Lab dip to approve', 'dip', 'amber'), card('Trims to order', 'trims', 'amber'), card('Colour and size missing', 'size', 'red'), card('FOB missing', 'fob', 'red'),
       ]} />
-      <Tools>{switcher && <ViewSwitch value="list" items={JOB_VIEWS} />}<Tabs value={tab} onChange={setTab} items={[['all', 'All jobs', lists.all.length], ['mine', 'My jobs', lists.mine.length], ['open', 'No merchandiser', lists.open.length]]} /><span className="spacer" />{people.canEdit && <Link className="nos-btn nos-btn-primary" href="/modules/order-entry">+ Order</Link>}</Tools>
+      <Tools>{switcher && <JobViews value="list" />}<Tabs value={tab} onChange={setTab} items={[['all', 'All jobs', lists.all.length], ['mine', 'My jobs', lists.mine.length], ['open', 'No merchandiser', lists.open.length]]} /><span className="spacer" />{people.canEdit && <Link className="nos-btn nos-btn-primary" href="/modules/order-entry">+ Order</Link>}</Tools>
       {f.bar}
       <DataGrid storageKey="merch-bulk" exportName="bulk-merchandising" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} quick={quick} emptyText="No jobs here" onRowClick={(r) => setOpen(r.styleId)}
         selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Give jobs</Button></>} />

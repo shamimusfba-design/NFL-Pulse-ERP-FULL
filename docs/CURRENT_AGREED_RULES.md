@@ -545,6 +545,13 @@ Asked by the owner on 27 December 2026. Page: Merchandising > Sample. Rules: `ap
 - Which samples a style needs: ONLY, ONLY & SONS and NAME IT start with Proto and Salesman before the order and PP after it; every other buyer starts with a Fit sample after the order, then PP. The merchandiser changes it per style (only PP, only Fit). The PP sample is always there.
 - ASSUMED, not confirmed: the owner section of each step; Proto in the default of the three Bestseller brands; print and embroidery of samples as one step each.
 
+## Team view of a team leader
+Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandising > Order Tracking > Team. Rules: `apps/api/src/merch/team.rules.ts`, list `GET /merch/tracking/team`.
+- Teams, leaders and sub-brands are the quota lines (`QuotaLine`); the merchandisers of a sub-brand are those who have its jobs and samples. Nothing is kept a second time.
+- A team leader sees one line per merchandiser of the led teams: open jobs, order quantity, work due at Merchandising, jobs stuck on other sections, the most days late, ship dates passed and to come in 45 days, styles without a PO. A click shows that person's jobs and every task of a job. The merchandising head, the management and the admin see every team. A merchandiser who leads no team has no Team view.
+- The leader's own lists stay the own jobs. The leader reads the team's jobs and changes nothing in them; prices stay with the job's own merchandiser.
+- A leader is a name on the quota line. It opens the team for the one login whose name has the same words (a one-word name: one of the words). A name that fits two logins opens nothing, and the head sees which leader has no login.
+
 ## Work order sheets (person, 2026-12-26)
 - **Work Orders** (Merchandising; Knitting and Dyeing have it in their own menu) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
 - Trims, dyeing and yarn dyeing follow the factory's own sheets. No own sheet was found for printing, embroidery and knitting: they are built like the trims sheet, and their terms are a proposal.

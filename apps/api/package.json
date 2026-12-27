@@ -27,7 +27,7 @@
     "test:technical:db": "TECHNICAL_DB_TEST=1 tsx --test src/technical/technical.db.spec.ts",
     "test:orders": "tsx --test src/order.rules.spec.ts src/order-import/*.spec.ts",
     "test:orders:db": "ORDERS_DB_TEST=1 tsx --test src/orders.db.spec.ts",
-    "test:merch": "tsx --test src/merch/merch.rules.spec.ts src/merch/sample.rules.spec.ts src/merch/merch.flow.spec.ts src/merch/tracking.rules.spec.ts src/merch/sample-tracking.rules.spec.ts",
+    "test:merch": "tsx --test src/merch/merch.rules.spec.ts src/merch/sample.rules.spec.ts src/merch/merch.flow.spec.ts src/merch/tracking.rules.spec.ts src/merch/sample-tracking.rules.spec.ts src/merch/team.rules.spec.ts",
     "test:merch:db": "MERCH_DB_TEST=1 tsx --test src/merch/sample.db.spec.ts",
     "test:yk": "tsx --test src/yarn-knit/yk.rules.spec.ts",
     "test:yk:db": "YK_DB_TEST=1 tsx --test src/yarn-knit/yk.db.spec.ts",

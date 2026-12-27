@@ -247,4 +247,17 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
   assert.equal(job.cells[yarn][0], 'done');
   const start = await c.cost.get('STYLE', order.styles[0].id, as('merch')); assert.equal(start.fromSample, true); assert.equal(start.status, ''); assert.deepEqual(start.data, data); // the job's sheet starts from the style's
   assert.equal((await c.dev.detail(d.id, as('merch'))).stage, 'PP_SAMPLE'); // this style asked for no fit sample
+
+  // Team view: the leader of the sub-brand's team sees this merchandiser's jobs, another merchandiser sees no team
+  assert.equal((await c.jobs.list(as('other'))).team, false); assert.deepEqual((await c.jobs.team(as('other'))).teams, []);
+  const bulkRole = await db.role.findFirst({ where: { code: 'MERCH_BULK' } }), names = { [U.other.id]: `Lead ${tag}`, [U.merch.id]: `Mita ${tag}` };
+  for (const [id, name] of Object.entries(names)) await db.user.update({ where: { id }, data: { name, roles: { deleteMany: {}, create: { roleId: bulkRole.id } } } });
+  const line = await db.quotaLine.create({ data: { name: `Line ${tag}`, team: `Team ${tag}`, leader: `lead ${tag}`, buyers: [buyer.name] } });
+  try {
+    assert.equal((await c.jobs.list(as('other'))).team, true); assert.equal((await c.jobs.list(as('merch'))).team, false);
+    const t = await c.jobs.team(as('other')); assert.deepEqual(t.teams.map((x: any) => [x.team, x.lines, x.people.map((p: any) => p.name)]), [[`Team ${tag}`, [`Line ${tag}`], [`Lead ${tag}`, `Mita ${tag}`]]]);
+    assert.ok(t.rows.some((r: any) => r.styleId === order.styles[0].id && r.merchandiserId === U.merch.id && !r.mine)); assert.ok(t.rows.every((r: any) => [U.merch.id, U.other.id].includes(r.merchandiserId)));
+    assert.equal((await c.jobs.list(as('other'))).rows.some((r: any) => r.styleId === order.styles[0].id), false); // the leader's own list stays the own jobs
+    assert.ok((await c.jobs.team(as('head'))).teams.some((x: any) => x.team === `Team ${tag}`));
+  } finally { await db.quotaLine.delete({ where: { id: line.id } }); await db.user.update({ where: { id: U.other.id }, data: { name: 'other' } }); await db.user.update({ where: { id: U.merch.id }, data: { name: 'merch' } }); }
 });
