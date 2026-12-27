@@ -108,7 +108,7 @@ export class WorkOrdersController {
   @Get('dyeing/:no')
   async fromDyeing(@Param('no') no: string) {
     const wos = ((await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'wos' } }))?.data || []) as any[], wo = wos.find((w) => w.no === no); if (!wo) throw new NotFoundException('Dyeing work order not found');
-    const rows = await this.prisma.dyeingLine.findMany({ where: { id: { in: wo.rows || [] } } }), keys = new Set(rows.map((r) => jobKey(r.jobNo)));
+    const rows = await this.prisma.dyeingLine.findMany({ where: { id: { in: wo.rows || [] } }, orderBy: [{ source: 'asc' }, { sourceRow: 'asc' }] }), keys = new Set(rows.map((r) => jobKey(r.jobNo)));
     const orders = (await this.prisma.style.findMany({ where: { OR: [...keys].map((k) => ({ order: { jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } } })) }, select: { id: true, order: { select: { jobNo: true } } } })).filter((s) => keys.has(jobKey(s.order.jobNo)));
     const all = await this.prisma.dyeingLine.findMany({ where: { OR: [...keys].map((k) => ({ jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } })) } });
     const jobs = await jobsOf(this.prisma, orders.map((s) => s.id)); if (!jobs.length) throw new BadRequestException(`Job ${rows[0]?.jobNo || wo.job} is not in the order list`);
@@ -266,12 +266,12 @@ export class WorkOrdersController {
       return { lines: all([...lines, ...(await this.fromCad(jobs.filter((j) => !has.has(j.styleId)), true))]), supplier: '' };
     }
     if (kind === 'KNITTING') {
-      const rows = (await this.prisma.knitLine.findMany({ where: { OR: jobs.map((j) => ({ jobCode: { contains: sameJob(j), mode: 'insensitive' as const } })) }, include: { outside: true } })), out = rows.some((r) => r.mode === 'OUTSOURCE');
+      const rows = (await this.prisma.knitLine.findMany({ where: { OR: jobs.map((j) => ({ jobCode: { contains: sameJob(j), mode: 'insensitive' as const } })) }, include: { outside: true }, orderBy: [{ fabric: 'asc' }, { colour: 'asc' }, { id: 'asc' }] })), out = rows.some((r) => r.mode === 'OUTSOURCE');
       const lines = jobs.flatMap((j) => rows.filter((r) => jobKey(r.jobCode) === jobKey(j.job)).map((r) => ({ ...line(j, { item: r.fabric, colour: r.colour, unit: 'kg', part: r.part || '', count: [r.yarnCount || r.countType, r.brand, r.yarnLot && `lot ${r.yarnLot}`].filter(Boolean).join(', '), width: [r.dia, r.gsm && `${r.gsm} GSM`].filter(Boolean).join(' / '), qty: n(r.finalKg ?? r.orderKg) }), pick: !out || r.mode === 'OUTSOURCE' }))), has = new Set(lines.map((l) => l.styleId));
       const factories = [...new Set(rows.flatMap((r) => (r.outside?.factory ? [r.outside.factory] : [])))];
       return { lines: [...lines, ...all(await this.fromCad(jobs.filter((j) => !has.has(j.styleId)), false))], supplier: factories.length === 1 ? factories[0] : '' };
     }
-    const styles = await this.prisma.style.findMany({ where: { id: { in: ids } }, include: { breakdowns: true } });
+    const styles = await this.prisma.style.findMany({ where: { id: { in: ids } }, include: { breakdowns: { orderBy: [{ color: 'asc' }, { size: 'asc' }] } } });
     return { supplier: '', lines: all(jobs.flatMap((j) => {
       const s = styles.find((x) => x.id === j.styleId)!, by = new Map<string, { code: string; qty: number }>(); for (const b of s.breakdowns) { const x = by.get(b.color) || by.set(b.color, { code: b.colorCode || '', qty: 0 }).get(b.color)!; x.qty += b.qty; }
       const colours = by.size ? [...by].map(([c, x]) => ({ colour: [c, x.code && !c.includes(x.code) && x.code].filter(Boolean).join(' '), qty: x.qty })) : [{ colour: '', qty: j.qty }];
