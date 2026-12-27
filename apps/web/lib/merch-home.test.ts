@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchRow } from './merch';
-import { byStage, monthLines, stageNow, stuckBy, withBuyer } from './merch-home';
+import { byPerson, byStage, dueLines, fitsWork, monthLines, NO_WORK_FILTER, stageNow, stuckBy, withBuyer } from './merch-home';
 import { Cell, TrackRow, TrackTask } from './tracking';
 
 const STAGES = ['Order', 'Material'], TASKS: TrackTask[] = [{ key: 'po', stage: 0, name: 'PO entry', owner: 'Merchandising' }, { key: 'labOk', stage: 0, name: 'Lab dip approval', owner: 'Buyer' }, { key: 'knitting', stage: 1, name: 'Knitting', owner: 'Knitting' }];
@@ -22,4 +22,16 @@ test('orders by the month they were confirmed, shipments by the month they are d
   assert.deepEqual(l.map((x) => x.id), ['2026-01', '2026-11', '2026-12', '2027-02']);
   assert.deepEqual([l[1].inJobs, l[1].inQty, l[1].inValue], [2, 2000, 3000]);
   assert.deepEqual([l[2].dueQty, l[2].shipped, l[2].left], [1000, 400, 600]); assert.deepEqual([l[0].shipped, l[0].left], [1000, 0]); assert.equal(l[3].dueValue, 3000);
+});
+
+test('a click on a card filters the jobs; the chart of that kind is added up without its own choice', () => {
+  const a = row([c('run'), c('plan'), c('plan')]), b = { ...row([c('done'), c('done'), c('late', 4)], 2, 300), merchandiser: 'Rahim' }, rows = [a, b];
+  assert.deepEqual(dueLines(rows, TASKS, 'Merchandising'), [{ key: 'po', name: 'PO entry', jobs: 1, qty: 100, late: 0 }]);
+  assert.deepEqual(dueLines(rows, TASKS, 'Merchandising', ['knitting']).map((l) => [l.key, l.jobs, l.late]), [['po', 1, 0], ['knitting', 1, 1]]);
+  const f = { ...NO_WORK_FILTER, due: 'po' };
+  assert.deepEqual(rows.filter((r) => fitsWork(r, TASKS, STAGES, f)), [a]);
+  assert.equal(rows.filter((r) => fitsWork(r, TASKS, STAGES, f, 'due')).length, 2);
+  assert.deepEqual(rows.filter((r) => fitsWork(r, TASKS, STAGES, { ...NO_WORK_FILTER, section: 'Knitting', stage: 'Material', merchandiser: 'Rahim' })), [b]);
+  assert.equal(rows.filter((r) => fitsWork(r, TASKS, STAGES, { ...f, section: 'Knitting' })).length, 0);
+  assert.deepEqual(byPerson(rows).map((l) => [l.name, l.jobs, l.late]), [['Rahim', 1, 1], ['No merchandiser', 1, 0]]);
 });

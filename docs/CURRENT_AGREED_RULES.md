@@ -595,6 +595,12 @@ Asked by the owner on 27 December 2026 ("give every option that is needed, the m
 - Shared part: `apps/web/lib/cross-filter.ts` (`toggle`, `isPale`, `paleOf`, `rowOf`); on the server a chart of one kind is added up from `without(filter, kind)` (`apps/api/src/management/dash-filter.ts`).
 - **No explaining text on the pages** (owner, 27 December 2026): no paragraph or note under a chart or table. The mark "est." stays on values; a meaning a figure needs sits behind the small info icon (`Info` of `components/ui`: hover, keyboard or tap). Jobs without an order date are a line "No order date" of the month table.
 
+## Merchandising pages, round of 27 December 2026 (owner)
+- **Dashboard > Work and follow-up** cross-filters like the other dashboards: cards "Pending with Merchandising" (every task of Merchandising that is open on a job, and trims in-house: jobs, pcs, delayed), "Jobs by stage", "Delayed jobs by section" and "Jobs by merchandiser" each filter the figures, the other charts and the table "Jobs" below. The chart of the chosen kind keeps its other parts, pale. Rules: `apps/web/lib/merch-home.ts` (`fitsWork`, `dueLines`, `byPerson`).
+- **T&A page** is the time and action plan itself: for every step from yarn to shipment the planned last day and the real one. Real day = the day a section entered; a step finished without an entered day says "Done"; an open step says Running (with %) or Delayed with its days. A job without T&A dates says To make, With Planning or Not due yet. "Open" shows the graph of the job.
+- **Work order**: the Job column of the lines is wide enough for the whole job number; "Save and print" saves a new sheet as a draft and opens its print.
+- **Approved Docs** (after Order Entry): per job the latest MMC, artwork, PP comments and other approved documents; older versions stay listed below the latest. The same list stands in Job 360, read only, for every section. Upload: the roles that may add job files. Kinds `APPROVED_KIND` in `apps/api/src/merch/sample-style.controller.ts`.
+
 ## Team view of a team leader
 Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandising > Order Tracking > Team. Rules: `apps/api/src/merch/team.rules.ts`, list `GET /merch/tracking/team`.
 - Teams, leaders and sub-brands are the quota lines (`QuotaLine`); the merchandisers of a sub-brand are those who have its jobs and samples. Nothing is kept a second time.

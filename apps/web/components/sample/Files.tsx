@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { api, getToken } from '../../lib/api';
 import { Button } from '../ui';
 import { Pick } from '../fabric/kit';
-import { FILE_KIND, JobFile } from './sample';
+import { APPROVED_KIND, FILE_KIND, JobFile } from './sample';
 import './sample.css';
 
 /** Papers of a style: open, add. owner: the sample style or the job's style. */
@@ -21,7 +21,7 @@ export function Files({ files, owner, kinds = FILE_KIND, readOnly, onChange }: {
     const body = new FormData(); body.append('kind', kind); Object.entries(owner).forEach(([k, v]) => v && body.append(k, v)); body.append('file', file);
     await api('/merch/files', { method: 'POST', body }); await onChange();
   }).finally(() => { input.value = ''; }); };
-  const label = Object.fromEntries(FILE_KIND);
+  const label = Object.fromEntries([...APPROVED_KIND, ...FILE_KIND]);
   return (
     <div className="sm-files fl-wide">
       {files.map((f) => <Button key={f.id} type="button" size="sm" disabled={busy} title={f.name} onClick={() => open(f)}><b>{label[f.kind] || f.kind}</b>&nbsp;{f.name}</Button>)}

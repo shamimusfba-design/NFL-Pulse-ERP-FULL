@@ -35,3 +35,35 @@ export function monthLines(jobs: MerchRow[], today: string): MonthLine[] {
   }
   return [...by.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
+
+/** The choices of the work dashboard: a click on a card, a bar or a line sets one of them (lib/cross-filter.ts). */
+export type WorkFilter = { stage: string; due: string; section: string; merchandiser: string };
+export const NO_WORK_FILTER: WorkFilter = { stage: '', due: '', section: '', merchandiser: '' };
+export const NO_MERCH = 'No merchandiser';
+const openOrLate = (row: TrackRow, i: number) => row.cells[i][0] === 'run' || row.cells[i][0] === 'late';
+/** Does the job fit every choice? `skip` leaves one out, for the chart of that kind. */
+export function fitsWork(row: TrackRow, tasks: TrackTask[], stages: string[], f: WorkFilter, skip?: keyof WorkFilter) {
+  const on = (k: keyof WorkFilter) => (k === skip ? '' : f[k]);
+  if (on('stage') && stages[stageNow(row, tasks, stages)] !== on('stage')) return false;
+  if (on('due')) { const i = tasks.findIndex((t) => t.key === on('due')); if (i < 0 || !openOrLate(row, i)) return false; }
+  if (on('section') && (row.hold < 0 || tasks[row.hold].owner !== on('section'))) return false;
+  if (on('merchandiser') && (row.merchandiser || NO_MERCH) !== on('merchandiser')) return false;
+  return true;
+}
+export type DueLine = { key: string; name: string; jobs: number; qty: number; late: number };
+/** Work that is open on the jobs for one section, task by task (also the tasks in `more`, e.g. trims in-house for a merchandiser). Tasks nobody has open are left out. */
+export function dueLines(rows: TrackRow[], tasks: TrackTask[], owner: string, more: string[] = []): DueLine[] {
+  return tasks.map((t, i): DueLine | null => {
+    if (t.owner !== owner && !more.includes(t.key)) return null;
+    const l: DueLine = { key: t.key, name: t.name, jobs: 0, qty: 0, late: 0 };
+    for (const r of rows) if (openOrLate(r, i)) { l.jobs++; l.qty += r.qty; if (r.cells[i][0] === 'late') l.late++; }
+    return l.jobs ? l : null;
+  }).filter((l): l is DueLine => !!l);
+}
+export type PersonLine = { name: string; jobs: number; qty: number; late: number };
+/** Jobs in hand per merchandiser, and how many of them are delayed anywhere; the one with the most delayed jobs first. */
+export function byPerson(rows: TrackRow[]): PersonLine[] {
+  const by = new Map<string, PersonLine>();
+  for (const r of rows) { const name = r.merchandiser || NO_MERCH, l = by.get(name) || { name, jobs: 0, qty: 0, late: 0 }; l.jobs++; l.qty += r.qty; if (r.hold >= 0) l.late++; by.set(name, l); }
+  return [...by.values()].sort((a, b) => b.late - a.late || b.jobs - a.jobs);
+}

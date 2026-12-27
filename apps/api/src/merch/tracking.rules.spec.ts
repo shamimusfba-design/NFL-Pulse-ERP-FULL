@@ -28,7 +28,7 @@ test('a sheet sent to Planning is done for merchandising and open for Planning',
 
 test('a T&A day that is over makes the task late, with its days', () => {
   const c = trackOf(base({ ta: [row('knitting', '2026-12-20', { late: 7, pct: 40, actualStart: '2026-12-10' }), row('dyeing', '2026-12-24', { late: 3 }), row('cutting', '2027-01-10')] }), TODAY), k = by(c);
-  assert.deepEqual(k.knitting, ['late', '2026-12-20', 7, 40]); assert.equal(k.dyeing[0], 'late'); assert.deepEqual(k.cutting, ['plan', '2027-01-10', 0, null]);
+  assert.deepEqual(k.knitting, ['late', '2026-12-20', 7, 40, '2026-12-20']); assert.equal(k.dyeing[0], 'late'); assert.deepEqual(k.cutting, ['plan', '2027-01-10', 0, null, '2027-01-10']);
   // dyeing waits for knitting, so the job is stuck on knitting
   assert.equal(TRACK_TASKS[holdOf(c)].key, 'knitting');
 });
@@ -43,7 +43,7 @@ test('a job from the reports with steps: what the reports do not say is left ope
   const c = by(trackOf(base({ reported: true, steps: { ...defaultSteps(), FABRIC_SHEET: 'DONE', TNA: 'DONE' }, ta: [row('cutting', '2027-01-10', { actualStart: '2026-12-26', pct: 5 }), row('file', '2026-12-20', { late: 7 })] }), TODAY));
   assert.equal(c.cad[0], 'done'); assert.equal(c.pp[0], 'done'); assert.equal(c.file[0], 'done'); assert.equal(c.bom[0], 'plan'); assert.equal(c.lab[0], 'done');
   const early = by(trackOf(base({ reported: true, steps: defaultSteps(), ta: [row('file', '2026-12-20', { late: 7 })] }), TODAY));
-  assert.equal(early.cad[0], 'done'); assert.equal(early.bom[0], 'plan'); assert.deepEqual(early.file, ['late', '2026-12-20', 7, null]);
+  assert.equal(early.cad[0], 'done'); assert.equal(early.bom[0], 'plan'); assert.deepEqual(early.file, ['late', '2026-12-20', 7, null, '2026-12-20']);
 });
 
 test('a record that says "not done" is not overruled by later work', () => {

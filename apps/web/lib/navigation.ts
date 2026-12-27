@@ -23,13 +23,14 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/modules/merchandising-overview', match: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/modules/cost-sheet', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/modules/merchandising-overview', match: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/approved-docs', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/modules/cost-sheet', '/orders/new'], pages: [
       // The order of the work itself (owner, 27 December 2026): a style is sampled, costed and its yarn estimated before the order comes.
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
       { name: 'Sample', href: '/merchandising-sample' },
       { name: 'Cost Sheet', href: '/modules/cost-sheet' },
       { name: 'Yarn Requisition', href: '/modules/merch-work?view=yarn' },
       { name: 'Order Entry', href: '/modules/order-entry' },
+      { name: 'Approved Docs', href: '/modules/approved-docs' },
       { name: 'Fabric Order', href: '/modules/merch-work?view=fabric' },
       { name: 'Trims Order (BOM)', href: '/modules/checklist' },
       { name: 'Work Orders', href: '/modules/work-orders' },
