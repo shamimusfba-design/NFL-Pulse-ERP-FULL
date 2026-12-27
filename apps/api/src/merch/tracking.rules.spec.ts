@@ -66,8 +66,9 @@ test('a style without an order yet: the sample steps', () => {
 test('nothing late: the job is stuck on no one', () => assert.equal(holdOf(trackOf(base({ steps: defaultSteps() }), TODAY)), -1));
 test('the section of a login', () => { assert.equal(ownerOf(['MERCH_BULK']), 'Merchandising'); assert.equal(ownerOf(['MANAGEMENT']), null); });
 
-test('a work order is due while its step is open and no sheet names the job', () => {
-  const cells = TRACK_TASKS.map((x): [any, null, number, null] => [x.key === 'embroidery' ? 'na' : x.key === 'trims' ? 'done' : 'plan', null, 0, null]);
-  assert.deepEqual(woDue(cells, new Set()), ['PRINTING']);
-  assert.deepEqual(woDue(cells, new Set(['PRINTING'])), []);
+test('a work order is due when its step has not begun and its day is near or over, and no sheet names the job', () => {
+  const cells = TRACK_TASKS.map((x): Cell => (x.key === 'embroidery' ? ['na', null, 0, null] : x.key === 'trims' ? ['run', '2026-12-28', 0, 20] : x.key === 'printing' ? ['plan', '2027-01-05', 0, null] : ['plan', '2027-03-01', 0, null]));
+  assert.deepEqual(woDue(cells, new Set(), '2026-12-27'), ['PRINTING']);
+  assert.deepEqual(woDue(cells, new Set(['PRINTING']), '2026-12-27'), []);
+  assert.deepEqual(woDue(cells, new Set(), '2026-12-01'), []);
 });

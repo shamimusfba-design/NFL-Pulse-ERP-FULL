@@ -27,6 +27,7 @@ export default function MerchHome({ t, jobs }: { t: TrackData; jobs: MerchRow[] 
   const rows = useMemo(() => of(), [all, f]), stages = useMemo(() => byStage(of('stage'), t.tasks, t.stages), [all, f]), stuck = useMemo(() => stuckBy(of('section'), t.tasks), [all, f]); // eslint-disable-line react-hooks/exhaustive-deps
   const due = useMemo(() => [...dueLines(of('due'), t.tasks, 'Merchandising', ['trims']), ...woLines(of('due'), t.tasks)], [all, f]), people = useMemo(() => byPerson(of('merchandiser')), [all, f]), teams = useMemo(() => byPerson(of('team'), (r) => r.team || NO_TEAM), [all, f]); // eslint-disable-line react-hooks/exhaustive-deps
   const ids = useMemo(() => new Set(rows.map((r) => r.styleId)), [rows]), mine = useMemo(() => (on ? jobs.filter((r) => ids.has(r.styleId)) : jobs), [jobs, ids, on]), open = useMemo(() => mine.filter((r) => isComing(r, today)), [mine, today]), months = useMemo(() => monthLines(mine, today), [mine, today]);
+  const hand = useMemo(() => jobs.filter((r) => ids.has(r.styleId)), [jobs, ids]), buyer = rows.filter((r) => withBuyer(r, t.tasks)).length;
   const priced = open.filter((r) => r.orderValue !== null), value = sum(priced, (r) => r.orderValue || 0), soon = open.filter((r) => (daysTo(r.shipDate, today) ?? 999) <= LIMIT.nearDays), most = Math.max(1, ...stages.map((s) => s.jobs)), fx = useFxScope();
   const n = (key: keyof MonthLine, header: string, unit: string, band: string, width = 110): GridColumn<MonthLine> => ({ key: String(key), header, band, width, numeric: true, total: true, unit, value: (r) => Math.round(Number(r[key])) || null, render: (r) => (Number(r[key]) ? fmtNum(Math.round(Number(r[key]))) : '') });
   const see = (id: string) => shown(t.all ? 'ALL' : 'OWN', id), cls = (dim: keyof WorkFilter, v: string) => (f[dim] === v ? 'is-on' : isPale(f, dim, v) ? 'is-pale' : undefined);
@@ -44,11 +45,13 @@ export default function MerchHome({ t, jobs }: { t: TrackData; jobs: MerchRow[] 
     <>
       {on && <div className="mh-chips">{chips.filter(([k]) => f[k]).map(([k, name]) => <button type="button" key={k} title="Remove" onClick={() => setF({ ...f, [k]: '' })}>{name}: <b>{k === 'due' ? dueName(f.due, t.tasks) : f[k]}</b> ✕</button>)}<Button size="sm" variant="quiet" onClick={() => setF(NO_WORK_FILTER)}>Reset</Button></div>}
       {see('work.kpis') && <Kpis items={[
-        { label: 'Orders in hand', value: sum(rows, (r) => r.qty), unit: `pcs · ${fmtNum(rows.length)} jobs`, tone: 'blue' },
+        // Pieces still to ship, as on the other pages: what has left is taken off.
+        { label: 'Orders in hand', value: sum(hand, (r) => Math.max(0, r.qty - r.shipped)), unit: `pcs · ${fmtNum(rows.length)} jobs`, tone: 'blue' },
         ...(priced.length ? [{ label: 'Order value', value: money(value), unit: `${fmtNum(open.length - priced.length)} jobs without FOB`, tone: 'green' as const }] : []),
         ...(t.section ? [{ label: 'My work due', value: rows.filter((r) => dueFor(r, t.tasks, t.section).length).length, unit: 'jobs', tone: 'amber' as const }] : []),
         { label: t.section ? 'Delayed at others' : 'Delayed', value: rows.filter((r) => stuckElsewhere(r, t.tasks, t.section)).length, unit: 'jobs', tone: 'red' },
-        { label: 'Waiting for the buyer', value: rows.filter((r) => withBuyer(r, t.tasks)).length, unit: 'jobs', tone: 'amber' },
+        // No job with an open approval mostly means that the approvals are not recorded: a zero would mislead.
+        ...(buyer ? [{ label: 'Waiting for the buyer', value: buyer, unit: 'jobs', tone: 'amber' as const }] : []),
         { label: `Ship in ${LIMIT.nearDays} days`, value: sum(soon, (r) => r.qty), unit: `pcs · ${fmtNum(soon.length)} jobs`, tone: 'blue' },
       ]} />}
       {see('work.due') && due.length > 0 && <Card title="Pending with Merchandising">

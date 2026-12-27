@@ -104,7 +104,8 @@ export function trackOf(f: TrackFacts, today: string): Cell[] {
   return TRACK_TASKS.map((x) => {
     const me = get(x.key), date = me.date || null, plan = me.plan || null;
     if (me.na) return ['na', null, 0, null];
-    const cell = (c: Cell): Cell => (!plan ? c : me.real ? [c[0], c[1], c[2], c[3], plan, me.real] : [c[0], c[1], c[2], c[3], plan]);
+    // The real day only where a section entered one, and never a day after today (the import wrote planned days of the files there).
+    const real = me.real && me.real <= today ? me.real : null, cell = (c: Cell): Cell => (real ? [c[0], c[1], c[2], c[3], plan, real] : plan ? [c[0], c[1], c[2], c[3], plan] : c);
     // Finished: the day is the real one only where a section entered it; the T&A page shows no "actual" otherwise.
     if (me.done) return cell(['done', date, 0, null]);
     if (date && date < today) return cell(['late', date, me.late || Math.round((Date.parse(today) - Date.parse(date)) / 864e5), me.pct ?? null]);
@@ -116,13 +117,19 @@ export function trackOf(f: TrackFacts, today: string): Cell[] {
 
 /** The step each kind of supplier work order is made for. */
 export const WO_STEP: Record<string, string> = { TRIMS: 'trims', PRINTING: 'printing', EMBROIDERY: 'embroidery' };
+/** A work order is asked for this many days before the T&A day of its step. */
+export const WO_AHEAD_DAYS = 14;
 /**
- * Work order sheets a merchandiser still has to make: the job needs the step, the step is not finished, and no sheet of that kind (draft or issued) names the job.
- * ASSUMPTION (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house.
+ * Work order sheets a merchandiser still has to make: the job needs the step, the step has not begun, its T&A day is over or within WO_AHEAD_DAYS,
+ * and no sheet of that kind (draft or issued) names the job. Trims that the checklist shows as ordered need none.
+ * ASSUMPTIONS (not confirmed by the factory): every job with print or embroidery gets a work order, also where the work is done in-house; 14 days ahead.
  */
-export function woDue(cells: Cell[], have: Set<string>): string[] {
-  // Trims that the checklist already shows as ordered need no sheet any more.
-  return Object.entries(WO_STEP).filter(([kind, key]) => { const c = cells[AT.get(key)!]; return !have.has(kind) && c[0] !== 'na' && c[0] !== 'done' && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done'); }).map(([kind]) => kind);
+export function woDue(cells: Cell[], have: Set<string>, today: string): string[] {
+  const soon = new Date(Date.parse(today) + WO_AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
+  return Object.entries(WO_STEP).filter(([kind, key]) => {
+    const [state, date] = cells[AT.get(key)!];
+    return !have.has(kind) && (state === 'late' || (state === 'plan' && !!date && date <= soon)) && !(kind === 'TRIMS' && cells[AT.get('trimsOrder')!][0] === 'done');
+  }).map(([kind]) => kind);
 }
 /** The task a job is stuck on: the first one that is late and whose own needs are finished; -1 when nothing is late. */
 export function holdOf(cells: Cell[]): number {
