@@ -28,7 +28,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
   const t = { back: sum(moved, (f) => f.back), reject: sum(moved, (f) => f.reject) }, pct = rejectPct(t), found = isFiltered(filter) || !!party;
   const cards: [string, string, string, string][] = [
     ['To send', fmtNum(sum(wait, (j) => j.toSend)), `${fmtNum(wait.length)} jobs`, wait.some((j) => j.tone === 'due') ? 'due' : wait.length ? 'mid' : 'done'], ['Sent', fmtNum(sum(moved, (f) => f.sent)), 'pcs', ''], ['With suppliers', fmtNum(sum(out, (h) => h.out)), 'pcs', out.length ? 'mid' : 'done'], ['Late', fmtNum(sum(late, (h) => h.out)), 'pcs overdue', late.length ? 'due' : 'done'],
-    ['Back', fmtNum(t.back), 'good pcs', ''], ['Reject', showPct(pct), `${fmtNum(t.reject)} pcs`, pct === null ? '' : pct > LIMIT.outReject ? 'due' : 'done'], ['Sewing waits', String(risky.length), 'jobs outside', risky.length ? 'due' : 'done'], ['Not cut yet', fmtNum(sum(shown.filter((j) => j.needed), (j) => Math.max(0, j.orderQty - j.cut))), 'pcs', ''],
+    ['Back', fmtNum(t.back), 'good pcs', ''], ['Reject', showPct(pct), `${fmtNum(t.reject)} pcs`, pct === null ? '' : pct > LIMIT.outReject ? 'due' : 'done'], ['Sewing waiting', String(risky.length), 'jobs outside', risky.length ? 'due' : 'done'], ['Not cut yet', fmtNum(sum(shown.filter((j) => j.needed), (j) => Math.max(0, j.orderQty - j.cut))), 'pcs', ''],
   ];
   return (
     <TvBoard className="qc-tv ie-tv ct-tv" section={name} title={name} period={period} tools={<>
@@ -59,7 +59,7 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
         <aside className="tv-panel">{found ? <Found jobs={shown} holding={held} today={today} onJob={onJob} /> : <>
           <h3>Late at suppliers</h3>
           <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((h) => <button key={`${h.styleId}${h.color}${h.partyKey}`} type="button" className="tv-wait" onClick={() => onJob(h.styleId)}><span><strong>{displayJobNo(h.jobNo, h.buyer)}</strong> {h.party}</span><span>{fmtNum(h.out)} pcs</span><b className="is-due">{daysSince(dueOf(h), today)} d</b></button>)}</div>
-          <h3>Sewing waits for these</h3>
+          <h3>Pending for sewing</h3>
           <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.lineName ? `line ${j.lineName}` : j.buyer}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDay(j.sewingStart)}</b></button>)}</div>
         </>}</aside>
       </div>

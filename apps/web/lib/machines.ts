@@ -69,7 +69,7 @@ const figures = (l: Breakdown[]) => ({ count: l.length, open: l.filter(isOpen).l
 export const since = (l: Breakdown[], day: string) => l.filter((b) => !b.cancelledAt && dayOf(b.reportedAt) >= day);
 export const dayOf = (t: string) => new Date(+new Date(t) + 6 * 3600_000).toISOString().slice(0, 10);
 export const totals = (l: Breakdown[]) => figures(l);
+export const breakGroup = (b: Breakdown, by: By) => (by === 'type' ? b.type : by === 'floor' ? b.floor : by === 'line' ? placeOf(b) : by === 'problem' ? b.problem : by === 'month' ? dayOf(b.reportedAt).slice(0, 7) : b.mechanic || 'Not started');
 export function breakReport(l: Breakdown[], by: By): Report[] {
-  const key = (b: Breakdown) => (by === 'type' ? b.type : by === 'floor' ? b.floor : by === 'line' ? placeOf(b) : by === 'problem' ? b.problem : by === 'month' ? dayOf(b.reportedAt).slice(0, 7) : b.mechanic || 'Not started');
-  return [...group(l, key)].map(([id, x]) => ({ id, ...figures(x) })).sort((a, b) => (by === 'month' ? a.id.localeCompare(b.id) : b.count - a.count || a.id.localeCompare(b.id)));
+  return [...group(l, (b) => breakGroup(b, by))].map(([id, x]) => ({ id, ...figures(x) })).sort((a, b) => (by === 'month' ? a.id.localeCompare(b.id) : b.count - a.count || a.id.localeCompare(b.id)));
 }

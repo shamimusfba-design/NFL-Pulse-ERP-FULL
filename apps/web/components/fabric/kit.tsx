@@ -22,9 +22,11 @@ export function Status({ map, value }: { map: StatusMap; value: string | null | 
   return <Badge tone={tone ? TONE[tone] : 'quiet'}>{own(label)}</Badge>;
 }
 
-export type Kpi = { label: string; value: number | string; unit?: string; tone: Tone };
-export function Kpis({ items }: { items: Kpi[] }) {
-  return <div className="fl-kpis">{items.map((k) => <div key={k.label} className={`fl-kpi fl-${k.tone}`}><span>{own(k.label)}</span><strong data-fx-count>{typeof k.value === 'number' ? kg(k.value) : k.value}</strong>{k.unit && <small>{k.unit}</small>}</div>)}</div>;
+export type Kpi = { label: string; value: number | string; unit?: string; tone: Tone; /** the key of the button that lists what this card counts */ pick?: string };
+/** With `onPick` (useCross) a click on a card that has a `pick` filters the page. */
+export function Kpis({ items, picked = '', onPick }: { items: Kpi[]; picked?: string; onPick?: (key: string) => void }) {
+  const one = items.some((k) => k.pick && k.pick === picked);
+  return <div className="fl-kpis">{items.map((k) => { const pick = k.pick, on = one && pick === picked, look = `fl-kpi fl-${k.tone}${one && !on ? ' is-pale' : ''}`, body = <><span>{own(k.label)}</span><strong data-fx-count>{typeof k.value === 'number' ? kg(k.value) : k.value}</strong>{k.unit && <small>{k.unit}</small>}</>; return pick && onPick ? <button key={k.label} type="button" aria-pressed={on} className={look} onClick={() => onPick(pick)}>{body}</button> : <div key={k.label} className={look}>{body}</div>; })}</div>;
 }
 export function Tabs<T extends string>({ items, value, onChange }: { items: [T, string, number?][]; value: T; onChange: (v: T) => void }) {
   return <div className="fl-seg fb-tabs">{items.map(([id, label, count]) => <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}>{own(label)}{count ? <em>{count}</em> : null}</button>)}</div>;

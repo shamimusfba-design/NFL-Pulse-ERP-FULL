@@ -34,7 +34,7 @@ export default function JobPanel({ rows, today, canPlan, onPlan, onEntry, onClos
               {c.toCut && <tr><td>To cut +{c.toCut.pct}%</td>{cells(c.toCut.bySize)}{loose ? <td /> : null}<td>{fmtNum(c.toCut.total)}</td></tr>}
               <tr><td>Cut</td>{cells(c.cut.bySize)}{loose ? <td>{fmtNum(c.cut.noSize)}</td> : null}<td>{fmtNum(c.cut.total)}</td></tr>
               {left && goal && <tr className="is-sum"><td>Left to cut</td>{c.cut.noSize ? d.sizes.map((s) => <td key={s}>—</td>) : left.map((n, i) => <td key={d.sizes[i]} className={n > 0 ? 'r' : 'g'}>{n > 0 ? fmtNum(n) : n < 0 ? `+${fmtNum(-n)}` : '0'}</td>)}{loose ? <td /> : null}<td className={goal.total > c.cut.total ? 'r' : 'g'}>{goal.total >= c.cut.total ? fmtNum(goal.total - c.cut.total) : `+${fmtNum(c.cut.total - goal.total)}`}</td></tr>}
-              <tr><td>Given to sewing</td>{cells(c.input.bySize)}{loose ? <td>{fmtNum(c.input.noSize)}</td> : null}<td>{fmtNum(c.input.total)}</td></tr>
+              <tr><td>Input to sewing</td>{cells(c.input.bySize)}{loose ? <td>{fmtNum(c.input.noSize)}</td> : null}<td>{fmtNum(c.input.total)}</td></tr>
             </tbody></table>
           </div>
         );

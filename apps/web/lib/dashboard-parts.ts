@@ -20,7 +20,7 @@ export const DASH_PARTS: [id: string, page: string, name: string, groups: DashGr
   ['main.figures', 'Main dashboard', 'Part "Orders, value, quota and CM"', ['ALL']],
   ['work.kpis', 'Merchandising: work and follow-up', 'Figures on top', ['ALL', 'OWN']],
   ['work.stages', 'Merchandising: work and follow-up', 'Jobs by stage', ['ALL', 'OWN']],
-  ['work.stuck', 'Merchandising: work and follow-up', 'Who the jobs are stuck on', ['ALL', 'OWN']],
+  ['work.stuck', 'Merchandising: work and follow-up', 'Delayed jobs by section', ['ALL', 'OWN']],
   ['work.months', 'Merchandising: work and follow-up', 'Orders and shipments by month', ['ALL', 'OWN']],
   ['fig.kpis', 'Orders, value, quota and CM', 'Figures on top', ['ALL', 'OWN']],
   ['fig.value', 'Orders, value, quota and CM', 'Orders and value', ['ALL', 'OWN']],

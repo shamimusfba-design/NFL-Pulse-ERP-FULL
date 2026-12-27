@@ -43,7 +43,7 @@ export function machineTiles(machines: Machine[], all: KnitRow[], dayPlan: KnitD
   const lines = group(all.filter((l) => l.machineId), (l) => l.machineId!), plan = group(dayPlan, (p) => p.machineId), made = group(flow.filter((x) => x.date === today && x.machineId), (x) => x.machineId!);
   return machines.map((m) => {
     const own = lines.get(m.id) || [], queue = own.filter((l) => !l.hold && l.balanceKg > 0).sort(byQueue), held = own.filter((l) => l.hold && l.balanceKg > 0).length, run = queue[0] || null;
-    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < LIMIT.knitFree ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < LIMIT.knitFree ? 'Free soon' : '';
+    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < LIMIT.knitFree ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < LIMIT.knitFree ? 'Available soon' : '';
     return { ...m, run, next: queue[1] || null, queue: queue.length, held, planned: sum(plan.get(m.id) || [], (p) => p.plannedKg), knitted: sum(made.get(m.id) || [], (x) => x.knittedKg), tone, note };
   }).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
@@ -52,9 +52,11 @@ export const used = (flow: (KnitFlow & { line: KnitRow })[], machines: Machine[]
 
 export type KnitBy = 'date' | 'place' | 'job' | 'buyer' | 'fabric';
 export type KnitReport = { id: string; date: string; name: string; knitted: number; delivered: number; rejected: number; rejectPct: number | null; inspected: number; qcReject: number };
+/** Where an entry or an inspection counts in the report. */
+export const knitKey = (l: KnitRow, date: string, machine: string | null, by: KnitBy) => (by === 'date' ? date : by === 'place' ? machine || placeOf(l) : by === 'job' ? l.jobNo : by === 'buyer' ? l.buyer : l.fabricType || l.fabric) || 'none';
 export function knitReport(c: Pick<KnitCut, 'flow' | 'inspections' | 'lines'>, by: KnitBy): KnitReport[] {
-  const at = new Map(c.lines.map((l) => [l.id, l])), key = (l: KnitRow, date: string, machine: string | null) => (by === 'date' ? date : by === 'place' ? machine || placeOf(l) : by === 'job' ? l.jobNo : by === 'buyer' ? l.buyer : l.fabricType || l.fabric);
-  const rows = new Map<string, KnitReport>(), of = (id: string, date: string) => { let r = rows.get(id); if (!r) rows.set(id, (r = { id: id || 'none', date, name: id || '—', knitted: 0, delivered: 0, rejected: 0, rejectPct: null, inspected: 0, qcReject: 0 })); return r; };
+  const at = new Map(c.lines.map((l) => [l.id, l])), key = (l: KnitRow, date: string, machine: string | null) => knitKey(l, date, machine, by);
+  const rows = new Map<string, KnitReport>(), of = (id: string, date: string) => { let r = rows.get(id); if (!r) rows.set(id, (r = { id, date, name: id === 'none' ? '—' : id, knitted: 0, delivered: 0, rejected: 0, rejectPct: null, inspected: 0, qcReject: 0 })); return r; };
   for (const x of c.flow) { const r = of(key(x.line, x.date, x.machineId), x.date); r.knitted += x.knittedKg; r.delivered += x.deliveredKg; r.rejected += x.rejectedKg; }
   for (const x of c.inspections) { const l = at.get(x.lineId); if (!l) continue; const r = of(key(l, x.date, x.machine), x.date); r.inspected += x.inspectedKg; r.qcReject += x.rejectedKg; }
   return [...rows.values()].map((r) => ({ ...r, knitted: Math.round(r.knitted), delivered: Math.round(r.delivered), rejected: Math.round(r.rejected), inspected: Math.round(r.inspected), qcReject: Math.round(r.qcReject), rejectPct: pct(r.rejected, r.knitted) })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.knitted - a.knitted));

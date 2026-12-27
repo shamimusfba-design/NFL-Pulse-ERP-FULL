@@ -1,30 +1,31 @@
 'use client';
 import { displayJobNo } from '../../lib/display';
 import React, { useMemo, useState } from 'react';
-import { By, Entry, entryRows, EntryRow, Flow, kgOf, Line, onTimePct, PROCESS_NAME, Report, reportOf, Rules } from '../../lib/dyeing';
+import { By, Entry, entryRows, EntryRow, Flow, flowKey, kgOf, Line, onTimePct, PROCESS_NAME, Report, reportOf, Rules } from '../../lib/dyeing';
 import { batchNo, PARTS } from '../../lib/dye-lots';
 import { DyeingBook, readDyeingFile } from '../../lib/dyeing-import';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
+import type { Quick } from '../../lib/quick';
 import { showPct } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Facts, Field, kg, N, Num, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
-import { Button, DataGrid, Figures, GridColumn } from '../ui';
+import { Button, DataGrid, Figures, GridColumn, useCross } from '../ui';
 import { CorrectPanel, KgChart } from '../yarnknit/shared';
 import { BatchSizes, SlotSummary } from './program';
 
 type Row = Record<string, any>;
-export const ENTRY_NAME: Record<string, string> = { dye: 'Dyed in-house', drcv: 'Received from subcontract', psend: 'Sent to process', prcv: 'Received from process', offer: 'Given to QC', dlv: 'Delivered to finished store', grcv: 'Greige received', giss: 'Greige to NFL dyeing', gsub: 'Greige to subcontract' };
+export const ENTRY_NAME: Record<string, string> = { dye: 'Dyed in-house', drcv: 'Received from subcontract', psend: 'Sent to process', prcv: 'Received from process', offer: 'Sent to QC', dlv: 'Delivered to finished store', grcv: 'Greige received', giss: 'Greige to NFL dyeing', gsub: 'Greige to subcontract' };
 const STATE: StatusMap = { SAVED: ['Saved', 'green'], REVERSED: ['Reversed', 'red'], REPORT: ['In the report', 'blue'] };
 const col = (key: string, header: string, width: number, value?: (r: any) => any): GridColumn<any> => ({ key, header, width, value: value || ((r) => r[key] || '') });
 const num = (key: string, header: string, width = 100): GridColumn<any> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => r[key], render: (r) => fmtNum(r[key] || 0) });
 const day = (key: string, header: string): GridColumn<any> => ({ key, header, width: 90, value: (r) => (r[key] ? fmtDate(r[key]) : '') });
 const ENTRY_COLS = [col('buyer', 'Buyer', 110, (r) => r.line.buyer), col('job', 'Job', 120, (r) => displayJobNo(r.line.job, r.line.buyer)), day('d', 'Date'), col('t', 'Entry', 190, (r) => ENTRY_NAME[r.t] || r.t), col('colour', 'Colour', 150, (r) => r.line.colour), col('fabric', 'Fabric', 160, (r) => r.line.f || ''), { ...num('q', 'Quantity'), value: (r: any) => (r.state === 'REVERSED' ? 0 : N(r.q)), render: (r: any) => fmtNum(Math.round(N(r.q))) } as GridColumn<any>, col('b', 'Batch', 130, (r) => batchNo(r.b)), num('body', 'Body', 85), num('lrib', 'Lycra rib', 85), num('sj', 'Single jersey', 105), col('place', 'Factory', 120, (r) => r.f || (r.k ? PROCESS_NAME[r.k] : '')), col('ch', 'Challan', 100), col('nm', 'Entered by', 130, (r) => r.nm || r.by || ''), { key: 'state', header: 'Status', width: 110, value: (r: any) => statusText(STATE, r.state), render: (r: any) => <Status map={STATE} value={r.state} /> } as GridColumn<any>, col('reason', 'Reason', 180, (r) => r.x?.rs || '')];
 export function Entries({ lines, ent, rev, from, to, onOpen }: { lines: Line[]; ent: Record<string, Entry[]>; rev: Record<string, Entry[]>; from: string; to: string; onOpen: (e: EntryRow) => void }) {
-  const [kind, setKind] = useState(''), rows = useMemo(() => entryRows(lines, ent, rev, from, to), [lines, ent, rev, from, to]), list = rows.filter((r) => !kind || r.t === kind), of = (...t: string[]) => sum(rows.filter((r) => t.includes(r.t) && r.state !== 'REVERSED'), (r) => N(r.q));
+  const [kind, setKind] = useState(''), rows = useMemo(() => entryRows(lines, ent, rev, from, to), [lines, ent, rev, from, to]), list = useMemo(() => rows.filter((r) => !kind || r.t === kind), [rows, kind]), x = useCross<EntryRow>(), seen = x.rows(rows), of = (...t: string[]) => sum(seen.filter((r) => t.includes(r.t) && r.state !== 'REVERSED'), (r) => N(r.q));
   const columns = useMemo(() => (kind ? ENTRY_COLS : ENTRY_COLS.map((c) => (['q', 'body', 'lrib', 'sj'].includes(c.key) ? { ...c, total: false } : c))), [kind]); // kg of different steps are not added up
   return <>
     <Tools><Tabs value={kind} onChange={setKind} items={[['', 'All'], ...Object.keys(ENTRY_NAME).filter((k) => rows.some((r) => r.t === k)).map((k) => [k, ENTRY_NAME[k], rows.filter((r) => r.t === k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} top={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Given to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
+    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" {...x.table(list)} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} top={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Sent to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
   </>;
 }
 export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRow; can: boolean; onClose: () => void; onDone: (t: string) => Promise<void> }) {
@@ -33,16 +34,17 @@ export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRo
 }
 
 const BY: [By, string][] = [['date', 'Day'], ['factory', 'Factory'], ['buyer', 'Buyer'], ['job', 'Job'], ['shade', 'Shade'], ['merch', 'Merchandiser']];
+const FLOW_QUICK: Quick<Flow>[] = [{ key: 'dyed', label: 'Dyed', tone: null, card: true, test: (r) => r.kind === 'dyed' }, { key: 'delivered', label: 'Delivered', tone: null, card: true, test: (r) => r.kind === 'delivered' }];
 type Of = By | 'slot' | 'size';
 export function DyeReport({ flow, lines, from, to }: { flow: Flow[]; lines: Line[]; from: string; to: string }) {
-  const [of, setOf] = useState<Of>('date'), by: By = of === 'slot' || of === 'size' ? 'date' : of, list = useMemo(() => reportOf(flow, by), [flow, by]), onTime = onTimePct(flow);
-  const chart = useMemo(() => (by === 'date' ? [...list].reverse() : [...list].sort((a, b) => b.dyed - a.dyed).slice(0, 10)), [list, by]);
-  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Given to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
+  const [of, setOf] = useState<Of>('date'), by: By = of === 'slot' || of === 'size' ? 'date' : of, x = useCross<Flow>(FLOW_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (r: Flow) => flowKey(r, k), name: (id: string) => (k === 'date' ? fmtDate(id) : id) }]))), seen = x.rows(flow, 'cards'), list = reportOf(x.rows(flow, by), by), onTime = onTimePct(seen), pick = x.chart(by);
+  const chart = by === 'date' ? [...list].reverse() : [...list].sort((a, b) => b.dyed - a.dyed).filter((r, i) => i < 10 || r.id === pick.picked);
+  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Sent to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
   return <>
     <Tools><Tabs<Of> value={of} onChange={setOf} items={[...BY, ['slot', 'Slot'], ['size', 'Batch size']]} /></Tools>
     {of === 'slot' ? <SlotSummary lines={lines} /> : of === 'size' ? <BatchSizes lines={lines} from={from} to={to} /> : <>
-      <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" top={<Figures items={[['Dyed', kgOf(flow, 'dyed'), 'kg'], ['Delivered', kgOf(flow, 'delivered'), 'kg', 'done'], ['In time', showPct(onTime), '', onTime !== null && onTime < 70 ? 'balance' : 'done']]} />} />
-      {chart.length > 0 && (by === 'date' || by === 'factory') && <KgChart title={by === 'date' ? 'By day (kg)' : 'By factory (kg)'} rows={chart} x={by === 'date' ? 'date' : 'name'} name={by === 'date' ? (v) => fmtDay(v) : undefined} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} />}
+      <DataGrid key={by} storageKey={`dyeing-report-${by}`} exportName={`dyeing-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} chips={x.chips} selectedRowKey={pick.picked || undefined} onRowClick={(r) => pick.onPick(r.id)} emptyText="Nothing in this period" top={<Figures {...x.cards} items={[['Dyed', kgOf(seen, 'dyed'), 'kg', '', 'dyed'], ['Delivered', kgOf(seen, 'delivered'), 'kg', 'done', 'delivered'], ['In time', showPct(onTime), '', onTime !== null && onTime < 70 ? 'balance' : 'done']]} />} />
+      {chart.length > 0 && by !== 'job' && <KgChart title={`By ${BY.find(([k]) => k === by)![1].toLowerCase()} (kg)`} rows={chart} x="id" {...pick} name={by === 'date' ? (v) => fmtDay(v) : undefined} bars={[['dyed', 'Dyed', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} />}
     </>}
   </>;
 }

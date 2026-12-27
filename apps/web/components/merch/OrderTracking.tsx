@@ -42,7 +42,7 @@ function Workspace() {
     { key: 'buyer', header: 'Buyer', width: 92, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 108, value: name },
     { key: 'styleNo', header: 'Style', width: 140, hiddenByDefault: true, value: (r) => r.styleNo }, { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.merchandiser || '' },
     { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9', render: (r) => <span className={r.shipDate && r.shipDate < today ? 'mj-bad' : undefined}>{fmtDate(r.shipDate)}</span> },
-    { key: 'hold', header: 'Stuck on', width: 100, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },
+    { key: 'hold', header: 'Delayed at', width: 100, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },
     ...(d?.stages || []).flatMap((stage, s): GridColumn<TrackRow>[] => (wide.has(s)
       ? tasks.flatMap((t, i) => (t.stage === s ? [{ key: t.key, header: t.name, band: stage, width: 112, value: (r: TrackRow) => WORD[r.cells[i][0]], order: (r: TrackRow) => r.cells[i][1] || '', render: (r: TrackRow) => <TaskCell c={r.cells[i]} /> }] : []))
       : [{ key: `stage${s}`, header: SHORT[stage] || stage, width: 106, filterable: false, value: (r) => { const c = stageCell(r, tasks, s); return c.task >= 0 ? `${tasks[c.task].name}${c.late ? `, ${days(c.late)}` : ''}` : WORD[c.state]; }, order: (r) => { const c = stageCell(r, tasks, s); return ['late', 'run', 'plan', 'done', 'na'].indexOf(c.state) * 1000 - c.late; },
@@ -52,7 +52,7 @@ function Workspace() {
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const rows = shown, mine = (r: TrackRow) => dueFor(r, tasks, section).length > 0, stuck = (r: TrackRow) => stuckElsewhere(r, tasks, section);
   const quick: Quick<TrackRow>[] = [
-    ...(section ? [{ key: 'mine', label: 'My work due', tone: 'amber' as const, test: mine }] : []), { key: 'stuck', label: section ? 'Stuck on others' : 'Stuck', tone: 'red', test: stuck },
+    ...(section ? [{ key: 'mine', label: 'My work due', tone: 'amber' as const, test: mine }] : []), { key: 'stuck', label: section ? 'Delayed at other sections' : 'Delayed', tone: 'red', test: stuck },
     { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => !!r.shipDate && r.shipDate < today }, { key: 'nopo', label: 'No PO yet', tone: 'blue', test: (r) => !r.styleId },
   ];
   const flip = (s: number) => setWide((w) => { const n = new Set(w); if (n.has(s)) n.delete(s); else n.add(s); return n; }), every = wide.size === d.stages.length, row = open ? rows.find((r) => r.id === open) : null;
@@ -60,7 +60,7 @@ function Workspace() {
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <DataGrid storageKey="order-tracking" exportName="order-tracking" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} selectedRowKey={open} onRowClick={(r) => setOpen(r.id)} emptyText="No open job here"
-        top={<Figures items={[['Open jobs', rows.length, 'jobs'], ...(section ? [['My work due', rows.filter(mine).length, 'jobs', 'mid'] as [string, number, string, 'mid']] : []), [section ? 'Stuck on others' : 'Stuck', rows.filter(stuck).length, 'jobs', 'balance']]} />}
+        top={<Figures items={[['Open jobs', rows.length, 'jobs'], ...(section ? [['My work due', rows.filter(mine).length, 'jobs', 'mid'] as [string, number, string, 'mid']] : []), [section ? 'Delayed at other sections' : 'Delayed', rows.filter(stuck).length, 'jobs', 'balance']]} />}
         toolbarLeft={<><JobViews value="tracking" team={!!d.team} /><div className="fl-seg ot-stages" role="group" aria-label="Show the tasks of a stage">{d.stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : d.stages.map((_, s) => s)))}>All tasks</button></div></>} />
       {row && !ta && !job && !flow && <JobTrack row={row} d={d} onClose={() => setOpen(null)} onTa={() => setTa(row.styleId)} onJob={() => setJob(row.styleId)} onChanged={load} />}
       {job && !flow && !ta && <JobPanel key={job} styleId={job} onClose={() => setJob(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(job)} onTa={() => setTa(job)} />}
@@ -77,7 +77,7 @@ function JobTrack({ row, d, onClose, onTa, onJob, onChanged }: { row: TrackRow; 
   return (
     <SidePanel title={`${name(row)} · ${row.styleNo}`} onClose={onClose} extra={row.styleId && onTa && onJob ? <><Button type="button" onClick={onTa}>T&A</Button><Button type="button" variant="primary" onClick={onJob}>Open job</Button></> : null}>
       <div className="fl-wide ot-job">
-        <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Stuck on {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All tasks done</Badge>}</p>
+        <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Delayed at {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All tasks done</Badge>}</p>
         <p className="ot-facts">{[row.buyer, row.item, row.qty ? `${fmtNum(row.qty)} pcs` : '', row.shipDate ? `CCD ${fmtDate(row.shipDate)}` : '', row.merchandiser].filter(Boolean).join(' · ')}</p>
         {d.stages.map((stage, s) => { const c = stageCell(row, d.tasks, s); if (c.state === 'na') return null; return (
           <details key={stage} className={`ot-stage is-${c.state}`} open={c.state !== 'done'}>
@@ -114,14 +114,14 @@ function TeamView() {
       { key: 'buyer', header: 'Buyer', width: 100, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 112, value: name }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, hiddenByDefault: true, value: (r) => r.item || '' },
       { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => (r.qty ? fmtNum(r.qty) : '') },
       { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9', render: (r) => <span className={r.shipDate && r.shipDate < today ? 'mj-bad' : undefined}>{fmtDate(r.shipDate)}</span> },
-      { key: 'who', header: 'Stuck on', width: 120, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },
+      { key: 'who', header: 'Delayed at', width: 120, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },
       { key: 'what', header: 'Task', width: 180, value: (r) => standing(r, tasks).what }, { key: 'late', header: 'Days late', width: 96, numeric: true, value: (r) => (r.hold >= 0 ? r.cells[r.hold][2] : null) },
     ];
-    const quick: Quick<TrackRow>[] = [{ key: 'due', label: 'Work due', tone: 'amber', test: (r) => dueFor(r, tasks, MERCH).length > 0 }, { key: 'stuck', label: 'Stuck on others', tone: 'red', test: (r) => stuckElsewhere(r, tasks, MERCH) }, { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => !!r.shipDate && r.shipDate < today }, { key: 'nopo', label: 'No PO yet', tone: 'blue', test: (r) => !r.styleId }];
+    const quick: Quick<TrackRow>[] = [{ key: 'due', label: 'Work due', tone: 'amber', test: (r) => dueFor(r, tasks, MERCH).length > 0 }, { key: 'stuck', label: 'Delayed at other sections', tone: 'red', test: (r) => stuckElsewhere(r, tasks, MERCH) }, { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => !!r.shipDate && r.shipDate < today }, { key: 'nopo', label: 'No PO yet', tone: 'blue', test: (r) => !r.styleId }];
     return (
       <div className="fl-page">
         <DataGrid storageKey="merch-team-jobs" exportName={`team-${who.name}`} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} selectedRowKey={open} onRowClick={(r) => setOpen(r.id)} emptyText="No open job"
-          top={<Figures items={[['Open jobs', who.jobs, 'jobs'], ['Work due', who.due, 'jobs', 'mid'], ['Stuck on others', who.stuck, 'jobs', 'balance'], ['Ship date passed', who.passed, 'jobs', 'balance']]} />}
+          top={<Figures items={[['Open jobs', who.jobs, 'jobs'], ['Work due', who.due, 'jobs', 'mid'], ['Delayed at other sections', who.stuck, 'jobs', 'balance'], ['Ship date passed', who.passed, 'jobs', 'balance']]} />}
           toolbarLeft={<><Button type="button" onClick={() => { setWho(null); setOpen(null); }}>Back to team</Button><strong className="ot-who">{who.name}</strong></>} />
         {row && <JobTrack row={row} d={{ ...d, section: MERCH, canTick: false, ticked: [] }} onClose={() => setOpen(null)} onChanged={load} />}
       </div>
@@ -131,18 +131,18 @@ function TeamView() {
     { key: 'team', header: 'Team', width: 130, value: (r) => r.team }, { key: 'name', header: 'Merchandiser', width: 170, value: (r) => r.name }, { key: 'lines', header: 'Sub-brand', width: 200, hiddenByDefault: true, value: (r) => r.lines },
     { key: 'jobs', header: 'Open jobs', width: 100, numeric: true, total: true, value: (r) => r.jobs }, { key: 'qty', header: 'Order qty', width: 110, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty },
     { key: 'due', header: 'Work due', width: 100, numeric: true, total: true, value: (r) => r.due, render: (r) => (r.due ? <Badge tone="mid">{fmtNum(r.due)}</Badge> : '') },
-    { key: 'stuck', header: 'Stuck on others', width: 130, numeric: true, total: true, value: (r) => r.stuck, render: (r) => (r.stuck ? <Badge tone="balance">{fmtNum(r.stuck)}</Badge> : '') },
+    { key: 'stuck', header: 'Delayed at other sections', width: 195, numeric: true, total: true, value: (r) => r.stuck, render: (r) => (r.stuck ? <Badge tone="balance">{fmtNum(r.stuck)}</Badge> : '') },
     { key: 'late', header: 'Most days late', width: 120, numeric: true, value: (r) => r.late || null }, { key: 'passed', header: 'Ship date passed', width: 130, numeric: true, total: true, value: (r) => r.passed || null },
     { key: 'soon', header: 'Ship in 45 days', width: 125, numeric: true, total: true, value: (r) => r.soon || null }, { key: 'noPo', header: 'No PO yet', width: 100, numeric: true, total: true, value: (r) => r.noPo || null },
   ];
   const unlinked = d.all ? d.teams.flatMap((t) => t.leaders.filter((l) => !l.userId).map((l) => l.name)) : [];
-  const quick: Quick<Member>[] = [{ key: 'due', label: 'Work due', tone: 'amber', test: (r) => r.due > 0 }, { key: 'stuck', label: 'Stuck on others', tone: 'red', test: (r) => r.stuck > 0 }, { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => r.passed > 0 }];
+  const quick: Quick<Member>[] = [{ key: 'due', label: 'Work due', tone: 'amber', test: (r) => r.due > 0 }, { key: 'stuck', label: 'Delayed at other sections', tone: 'red', test: (r) => r.stuck > 0 }, { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => r.passed > 0 }];
   const sum = (k: 'jobs' | 'due' | 'stuck') => new Set(d.rows.filter((r) => (k === 'jobs' ? r.styleId : k === 'due' ? dueFor(r, tasks, MERCH).length > 0 : stuckElsewhere(r, tasks, MERCH))).map((r) => r.id)).size;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <DataGrid storageKey="merch-team" exportName="team" rows={members} columns={columns} rowKey={(r) => r.key} frozenColumns={2} quick={quick} onRowClick={(r) => setWho(r)} emptyText="No merchandiser in this team yet"
-        top={<><Figures items={[['Merchandisers', new Set(members.map((m) => m.id)).size, 'people'], ['Open jobs', sum('jobs'), 'jobs'], ['Work due', sum('due'), 'jobs', 'mid'], ['Stuck on others', sum('stuck'), 'jobs', 'balance']]} />{unlinked.length > 0 && <p className="ot-facts">No login found for the leader: {[...new Set(unlinked)].join(', ')}</p>}</>}
+        top={<><Figures items={[['Merchandisers', new Set(members.map((m) => m.id)).size, 'people'], ['Open jobs', sum('jobs'), 'jobs'], ['Work due', sum('due'), 'jobs', 'mid'], ['Delayed at other sections', sum('stuck'), 'jobs', 'balance']]} />{unlinked.length > 0 && <p className="ot-facts">No login found for the leader: {[...new Set(unlinked)].join(', ')}</p>}</>}
         toolbarLeft={switcher} />
     </div>
   );

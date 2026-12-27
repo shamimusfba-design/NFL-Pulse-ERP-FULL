@@ -54,5 +54,5 @@ export function slotBars<T extends HasTa>(rows: T[], left: (r: T) => number, tod
     const id = !t.end ? NO_DATE : t.end < today ? OVER : slotOf(t.end), x = by.get(id) || { kg: 0, jobs: new Set<string>() }; x.kg += kg; if (r.jobNo) x.jobs.add(r.jobNo); by.set(id, x);
   }
   const bar = (id: string, name: string): SlotBar[] => { const x = by.get(id); return x ? [{ id, name, kg: Math.round(x.kg), jobs: x.jobs.size, late: id === OVER }] : []; };
-  return [...bar(OVER, 'T&A over'), ...[...by.keys()].filter((k) => k !== OVER && k !== NO_DATE).sort().slice(0, coming).flatMap((k) => bar(k, slotName(k))), ...bar(NO_DATE, 'No T&A date')];
+  return [...bar(OVER, 'T&A overdue'), ...[...by.keys()].filter((k) => k !== OVER && k !== NO_DATE).sort().slice(0, coming).flatMap((k) => bar(k, slotName(k))), ...bar(NO_DATE, 'No T&A date')];
 }

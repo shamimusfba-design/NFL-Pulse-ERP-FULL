@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Field, Kpis, LoadError, N, Num, Pick, post, SidePanel, Text, Tools, useLists } from '../fabric/kit';
 import { OnOff } from '../settings/BuyerPanel';
 import Shell from '../Shell';
-import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast, useFresh } from '../ui';
 
 type Line = { id: string; name: string; active: boolean; floorId: string; floor: string; factory: string; machineCount: number; lineType: string };
 type Factory = { id: string; code: string; name: string; floors: { id: string; name: string; active: boolean }[] };
@@ -18,6 +18,7 @@ export default function MastersWorkspace() {
 function Workspace() {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ setup: '/masters/setup' });
+  useFresh(load);
   const [line, setLine] = useState<Line | 'new' | null>(null); const [floor, setFloor] = useState(false);
   const s = data.setup; const lines: Line[] = s?.lines || []; const factories: Factory[] = s?.factories || [];
   const lineColumns = useMemo<GridColumn<Line>[]>(() => [

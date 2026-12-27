@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
-import { cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
+import { cutKnit, Inspection, KnitBy, knitChoices, KnitCut, knitKey, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
 import { Quick, statusQuick } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
@@ -11,7 +11,7 @@ import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { useList } from '../../lib/list-store';
-import { Button, Card, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useCross, useToast } from '../ui';
 import KnitProgram, { KnitMachines } from '../yarnknit/KnitProgram';
 import KnitSheet, { EMPTY_SHEET, Sheet } from '../yarnknit/KnitSheet';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
@@ -24,7 +24,7 @@ import MachineBoard, { Plan, PlanLine } from './MachineBoard';
 type Row = Record<string, any>;
 const LINE: StatusMap = { NOT_STARTED: ['Not started', null], RUNNING: ['Running', 'blue'], LATE: ['Plan ends late', 'red'], ON_HOLD: ['On hold', 'amber'], DONE: ['Done', 'green'] };
 const STEP: StatusMap = { PLAN: ['Choose machine', 'red'], REPORT: ['Yarn details', 'amber'], QTY: ['Approve quantity', 'amber'], ACTIVE: ['In production', 'blue'], DONE: ['Done', 'green'] };
-const YARN: StatusMap = { NONE: ['Not given', 'red'], PART: ['Part given', 'amber'], OK: ['Given', 'green'] };
+const YARN: StatusMap = { NONE: ['Not issued', 'red'], PART: ['Partly issued', 'amber'], OK: ['Issued', 'green'] };
 const DECISION: StatusMap = { PASS: ['Pass', 'green'], HOLD: ['Hold', 'amber'], REJECT: ['Reject', 'red'] };
 const ENTRY: StatusMap = { SAVED: ['Saved', 'green'], CORRECTION: ['Correction', 'amber'], REVERSED: ['Reversed', null] };
 type Open = { kind: 'production' | 'inspection' | 'import' | 'machines' } | { kind: 'job' | 'line' | 'inspectionRow' | 'entry'; id: string };
@@ -98,7 +98,6 @@ const JOB_COLS = [col('buyer', 'Buyer', 110), col('jobNo', 'Job', 140), statCol(
 const ENTRY_COLS = [col('buyer', 'Buyer', 110, (r) => r.line.buyer), col('jobNo', 'Job', 150, (r) => r.line.jobNo), dateCol('date', 'Date'), col('place', 'Machine', 120, (r) => r.machineId || r.line.factory), col('colour', 'Colour', 130, (r) => r.line.colour), col('fabric', 'Fabric', 160, (r) => r.line.fabric), kgCol('knittedKg', 'Knitted'), kgCol('rejectedKg', 'Rejected'), kgCol('deliveredKg', 'Delivered'), col('by', 'Entered by', 130), statCol('state', 'Status', ENTRY, 110, entryState), col('reason', 'Reason', 180)];
 const INSP_COLS = [col('buyer', 'Buyer', 110), col('jobCode', 'Job', 150), col('inspNo', 'No.', 110), dateCol('date', 'Date'), col('colour', 'Colour', 130), col('fabric', 'Fabric', 160), col('factory', 'Factory', 130), col('machine', 'Machine', 90), { key: 'rolls', header: 'Rolls', width: 75, numeric: true, value: (r: any) => r.rolls } as GridColumn<any>, kgCol('inspectedKg', 'Inspected'), col('defect', 'Defect', 150), kgCol('defectKg', 'Defect kg'), kgCol('rejectedKg', 'Rejected'), statCol('decision', 'Result', DECISION, 95), col('remarks', 'Remarks', 160)];
 
-const isOpenLine = (l: KnitRow) => l.status !== 'DONE';
 /** Without a button the list holds the open programs; Done is one click away. */
 const LINE_QUICK: Quick<KnitRow>[] = [
   ...statusQuick<KnitRow>(LINE, (r) => r.status, ['LATE', 'ON_HOLD', 'NOT_STARTED', 'RUNNING']),
@@ -106,24 +105,29 @@ const LINE_QUICK: Quick<KnitRow>[] = [
   ...statusQuick<KnitRow>(LINE, (r) => r.status, ['DONE']),
 ];
 const JOB_QUICK = statusQuick<JobRow>(STEP, (r) => r.step, ['PLAN', 'REPORT', 'QTY', 'ACTIVE', 'DONE']);
+const INSP_QUICK: Quick<Inspection>[] = [{ key: 'reject', label: 'Rejected', tone: 'red', test: (r) => r.rejectedKg > 0 }, { key: 'hold', label: 'On hold', tone: 'amber', test: (r) => r.decision === 'HOLD' }, { key: 'defect', label: 'With a defect', tone: 'amber', test: (r) => r.defectKg > 0 }];
 function Quality({ rows, onOpen }: { rows: Inspection[]; onOpen: (id: string) => void }) {
-  const checked = sum(rows, (r) => r.inspectedKg), share = (f: (r: Inspection) => number) => (checked ? `${((sum(rows, f) / checked) * 100).toFixed(1)}%` : '—'), defects = [...group(rows.filter((r) => r.defect !== 'No defect'), (r) => r.defect)].map(([name, l]) => ({ name, kg: sum(l, (r) => r.defectKg) })).sort((a, b) => b.kg - a.kg).slice(0, 8);
-  const factories = [...group(rows, (r) => r.factory)].map(([name, l]) => ({ name, rejected: sum(l, (r) => r.rejectedKg), hold: sum(l, (r) => (r.decision === 'HOLD' ? r.inspectedKg : 0)) })).slice(0, 8);
+  const x = useCross<Inspection>(INSP_QUICK, { defect: { of: (r) => r.defect }, factory: { of: (r) => r.factory } }), seen = x.rows(rows, 'cards');
+  const checked = sum(seen, (r) => r.inspectedKg), share = (f: (r: Inspection) => number) => (checked ? `${((sum(seen, f) / checked) * 100).toFixed(1)}%` : '—'), defects = [...group(x.rows(rows, 'defect').filter((r) => r.defect !== 'No defect'), (r) => r.defect)].map(([name, l]) => ({ name, kg: sum(l, (r) => r.defectKg) })).sort((a, b) => b.kg - a.kg).slice(0, 8);
+  const factories = [...group(x.rows(rows, 'factory'), (r) => r.factory)].map(([name, l]) => ({ name, rejected: sum(l, (r) => r.rejectedKg), hold: sum(l, (r) => (r.decision === 'HOLD' ? r.inspectedKg : 0)) })).slice(0, 8);
   return <>
-    <Kpis items={[{ label: 'Inspected', value: checked, unit: `kg · ${kg(rows.length)} inspections`, tone: 'blue' }, { label: 'Rejected', value: share((r) => r.rejectedKg), unit: `${kg(sum(rows, (r) => r.rejectedKg))} kg`, tone: 'red' }, { label: 'On hold', value: share((r) => (r.decision === 'HOLD' ? r.inspectedKg : 0)), tone: 'amber' }, { label: 'Defects', value: sum(rows, (r) => r.defectKg), unit: 'kg', tone: 'amber' }]} />
-    {defects.length > 0 && <div className="ct-charts"><KgChart title="Defects (kg)" rows={defects} x="name" bars={[['kg', 'Defect', '#dc2626']]} /><KgChart title="By factory (kg)" rows={factories} x="name" bars={[['rejected', 'Rejected', '#dc2626'], ['hold', 'On hold', '#d97706']]} /></div>}
-    <DataGrid storageKey="knit-quality" exportName="knitting-inspections" rows={rows} columns={INSP_COLS} rowKey={(r) => r.id} emptyText="No inspection in this period" onRowClick={(r) => onOpen(r.id)} />
+    <Kpis {...x.cards} items={[{ label: 'Inspected', value: checked, unit: `kg · ${kg(seen.length)} inspections`, tone: 'blue' }, { label: 'Rejected', value: share((r) => r.rejectedKg), unit: `${kg(sum(seen, (r) => r.rejectedKg))} kg`, tone: 'red', pick: 'reject' }, { label: 'On hold', value: share((r) => (r.decision === 'HOLD' ? r.inspectedKg : 0)), tone: 'amber', pick: 'hold' }, { label: 'Defects', value: sum(seen, (r) => r.defectKg), unit: 'kg', tone: 'amber', pick: 'defect' }]} />
+    {rows.length > 0 && <div className="ct-charts"><KgChart title="Defects (kg)" rows={defects} x="name" bars={[['kg', 'Defect', '#dc2626']]} {...x.chart('defect')} /><KgChart title="By factory (kg)" rows={factories} x="name" bars={[['rejected', 'Rejected', '#dc2626'], ['hold', 'On hold', '#d97706']]} {...x.chart('factory')} /></div>}
+    <DataGrid storageKey="knit-quality" exportName="knitting-inspections" {...x.table(rows)} columns={INSP_COLS} rowKey={(r) => r.id} emptyText="No inspection in this period" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 const BY: [KnitBy, string][] = [['date', 'Day'], ['place', 'Machine'], ['job', 'Job'], ['buyer', 'Buyer'], ['fabric', 'Fabric']];
+type Made = KnitCut['flow'][number] | Inspection;
+const MADE_QUICK: Quick<Made>[] = ([['knitted', 'Knitted', (r) => 'knittedKg' in r && r.knittedKg > 0], ['delivered', 'Delivered', (r) => 'deliveredKg' in r && r.deliveredKg > 0], ['rejected', 'Rejected', (r) => r.rejectedKg > 0], ['inspected', 'Inspected', (r) => 'inspectedKg' in r]] as [string, string, (r: Made) => boolean][]).map(([key, label, test]) => ({ key, label, tone: null, card: true, test }));
 function Report({ cut }: { cut: KnitCut }) {
-  const [by, setBy] = useState<KnitBy>('date'), list = useMemo(() => knitReport(cut, by), [cut, by]), days = useMemo(() => knitReport(cut, 'date').reverse(), [cut]), buyers = useMemo(() => knitReport(cut, 'buyer').slice(0, 12), [cut]), all = (f: (r: KnitReport) => number) => sum(days, f), knitted = all((r) => r.knitted);
+  const [by, setBy] = useState<KnitBy>('date'), at = useMemo(() => new Map(cut.lines.map((l) => [l.id, l])), [cut]), x = useCross<Made>(MADE_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (r: Made) => { const l = at.get(r.lineId); return l ? knitKey(l, r.date, 'machine' in r ? r.machine : r.machineId, k) : ''; }, name: (id: string) => (k === 'date' ? fmtDate(id) : id === 'none' ? '—' : id) }])));
+  const of = (k: KnitBy, skip: string = k) => knitReport({ lines: cut.lines, flow: x.rows(cut.flow, skip), inspections: x.rows(cut.inspections, skip) }, k), list = of(by), days = of('date').reverse(), buyers = of('buyer').filter((r, i) => i < 12 || r.id === x.chart('buyer').picked), seen = of('date', 'cards'), all = (f: (r: KnitReport) => number) => sum(seen, f), knitted = all((r) => r.knitted);
   const columns = [by === 'date' ? dateCol('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 170), kgCol('knitted', 'Knitted'), kgCol('rejected', 'Rejected'), { key: 'rejectPct', header: 'Reject %', width: 90, align: 'right', value: (r: KnitReport) => (r.rejectPct === null ? '' : showPct(r.rejectPct)) } as GridColumn<any>, kgCol('delivered', 'Delivered'), kgCol('inspected', 'Inspected'), kgCol('qcReject', 'QC rejected', 110)];
   return <>
-    <Kpis items={[{ label: 'Knitted', value: knitted, unit: 'kg', tone: 'blue' }, { label: 'Delivered', value: all((r) => r.delivered), unit: 'kg', tone: 'green' }, { label: 'Rejected', value: knitted ? showPct((all((r) => r.rejected) / knitted) * 100) : '—', unit: `${kg(all((r) => r.rejected))} kg`, tone: 'red' }, { label: 'Inspected', value: all((r) => r.inspected), unit: 'kg', tone: 'amber' }]} />
-    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /><KgChart title="By buyer (kg)" rows={buyers} x="name" bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} /></div>}
+    <Kpis {...x.cards} items={[{ label: 'Knitted', value: knitted, unit: 'kg', tone: 'blue', pick: 'knitted' }, { label: 'Delivered', value: all((r) => r.delivered), unit: 'kg', tone: 'green', pick: 'delivered' }, { label: 'Rejected', value: knitted ? showPct((all((r) => r.rejected) / knitted) * 100) : '—', unit: `${kg(all((r) => r.rejected))} kg`, tone: 'red', pick: 'rejected' }, { label: 'Inspected', value: all((r) => r.inspected), unit: 'kg', tone: 'amber', pick: 'inspected' }]} />
+    {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} {...x.chart('date')} /><KgChart title="By buyer (kg)" rows={buyers} x="id" bars={[['knitted', 'Knitted', '#2563eb'], ['delivered', 'Delivered', '#16a34a']]} {...x.chart('buyer')} /></div>}
     <Tools><Tabs<KnitBy> value={by} onChange={setBy} items={BY} /></Tools>
-    <DataGrid key={by} storageKey={`knit-report-${by}`} exportName={`knitting-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} emptyText="Nothing in this period" />
+    <DataGrid key={by} storageKey={`knit-report-${by}`} exportName={`knitting-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} chips={x.chips} selectedRowKey={x.chart(by).picked || undefined} onRowClick={(r) => x.chart(by).onPick(r.id)} emptyText="Nothing in this period" />
   </>;
 }
 
@@ -218,7 +222,7 @@ function LinePanel({ line, can, machines, planned, onClose, onDone }: P & { line
   };
   return (
     <SidePanel title={lineText(line)} onClose={onClose} onSave={save} saveLabel={planned?.hold ? 'Release' : 'Save'}>
-      <Facts rows={[['Buyer', line.buyer], ['Style', line.styleNo], ['Merchandiser', line.merchandiser], ['Shipment', line.ccd && fmtDate(line.ccd)], ['Fabric', line.fabric], ['GSM', line.gsm], ['Finish width', line.finishWidth], ['Stitch length', line.stitchLength], ['Required', `${kg(line.reqKg)} kg`], ['Knitted', `${kg(line.knittedKg)} kg`], ['Balance', `${kg(line.balanceKg)} kg`], ['Delivered', `${kg(line.deliveredKg)} kg`], ['Rejected', line.rejectedKg ? `${kg(line.rejectedKg)} kg` : ''], ['Yarn', line.countCode || line.yarnCount], ['Yarn lot', line.yarnLot], ['Yarn given', line.yarnIssuedKg ? `${kg(line.yarnIssuedKg)} kg` : ''], ['Program', line.programNo], ['Start', line.start && fmtDate(line.start)], ['Finish', line.finish && fmtDate(line.finish)], ['T&A close', line.taClose && fmtDate(line.taClose)], ['Note', line.remarks]]} />
+      <Facts rows={[['Buyer', line.buyer], ['Style', line.styleNo], ['Merchandiser', line.merchandiser], ['Shipment', line.ccd && fmtDate(line.ccd)], ['Fabric', line.fabric], ['GSM', line.gsm], ['Finish width', line.finishWidth], ['Stitch length', line.stitchLength], ['Required', `${kg(line.reqKg)} kg`], ['Knitted', `${kg(line.knittedKg)} kg`], ['Balance', `${kg(line.balanceKg)} kg`], ['Delivered', `${kg(line.deliveredKg)} kg`], ['Rejected', line.rejectedKg ? `${kg(line.rejectedKg)} kg` : ''], ['Yarn', line.countCode || line.yarnCount], ['Yarn lot', line.yarnLot], ['Yarn issued', line.yarnIssuedKg ? `${kg(line.yarnIssuedKg)} kg` : ''], ['Program', line.programNo], ['Start', line.start && fmtDate(line.start)], ['Finish', line.finish && fmtDate(line.finish)], ['T&A close', line.taClose && fmtDate(line.taClose)], ['Note', line.remarks]]} />
       {outside && can.incharge && <><h3 className="fb-h fl-wide">Outside factory</h3>
         <Field label="Factory"><Choice list="SUPPLIER_KNITTING" required maxLength={60} value={o.factory} onText={(factory) => setO({ ...o, factory })} /></Field><Field label="Program no."><Text value={o.programNo} onText={(programNo) => setO({ ...o, programNo })} /></Field>
         <Field label="Start"><Text type="date" required value={o.startDate} onText={(startDate) => setO({ ...o, startDate })} /></Field><Field label="End"><Text type="date" required min={o.startDate} value={o.endDate} onText={(endDate) => setO({ ...o, endDate })} /></Field></>}

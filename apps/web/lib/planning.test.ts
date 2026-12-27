@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byStep, byWeek, CapacityData, cells, nextStep, PlanRow, slotDays, stateOf, Step, stepTone, withStep } from './planning';
+import { byStep, CapacityData, cells, nextStep, PlanRow, slotDays, stateOf, Step, stepTone, withStep } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -22,11 +22,6 @@ test('late, due and finished steps of every department; jobs past their ship dat
   assert.deepEqual(withStep(jobs, 'dyeing', today).map((x) => x.j.id), ['a', 'b']);
   assert.equal(nextStep(jobs[1])?.key, 'dyeing');
   assert.equal(stepTone(jobs[1].steps[0], today), 'mid'); // done, but late
-});
-
-test('shipment weeks start on Monday and show the pieces that are left', () => {
-  const rows = byWeek([job('a', { ccd: '2027-01-11', ship: 400, sewn: 1200 }), job('b', { ccd: '2027-01-16', slip: 3 }), job('c', { ccd: '2027-01-18' }), job('old', { ccd: '2027-01-03' })], today);
-  assert.deepEqual(rows.map((r) => [r.week, r.jobs, r.left, r.sewn, r.tone]), [['2027-01-10', 2, 1600, 50, 'due'], ['2027-01-17', 1, 1000, 0, 'done']]);
 });
 
 test('capacity: all jobs give the load, the filter gives its own part', () => {

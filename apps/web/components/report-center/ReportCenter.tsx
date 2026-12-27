@@ -15,7 +15,7 @@ import { todayDhaka } from '../production/floor';
 import { AMBER, BLUE, Chart, GREEN, RED } from '../reports/charts';
 import Shell from '../Shell';
 import SubMenu from '../shell/SubMenu';
-import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, KpiCard, SkeletonTable } from '../ui';
+import { Alert, Button, DataGrid, FactorySelect, FilterSelect, GridColumn, KpiCard, SkeletonTable, useFresh } from '../ui';
 import '../quality/quality.css';
 import './report-center.css';
 import ReportSheet from './ReportSheet';
@@ -48,7 +48,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
     const n = ++asked.current;
     try { const d = await read(item.area, period, was, { from: span.from, to }); if (!Array.isArray(item.area === 'ie' ? d?.days : d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setGot({ area: item.area, period, from: was.from, to, data: d }); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }
   }, [item.area, period, was, span.from, to]);
-  useEffect(() => { if (ready) load(); }, [ready, load]);
+  useEffect(() => { if (ready) load(); }, [ready, load]); useFresh(load);
   const fresh = got && got.area === item.area && got.from === was.from && got.to === to && got.period === period ? got.data : null;
 
   // Entries of NFL Live whose job or line the ERP does not know are missing in every figure here.
@@ -65,9 +65,9 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
     const people = d.people.map((p) => { const j = jobsOf.get(`${p.date}#${p.key}`), l = place.get(p.key); return { ...p, line: l?.line || p.key, floor: l?.floor || '', lineId: p.key, lineName: l?.line || p.key, buyer: j?.buyer || '', merchandiser: j?.merchandiser || null, jobNo: j?.jobNo || '', styleNo: j?.styleNo || '' }; });
     return { d, days, stops: join(d.stops, d.jobs), changes: join(d.changes, d.jobs), people, all: days as Filterable[] };
   }, [fresh, item.area]);
-  const make = useCallback((full: boolean): Report | null => {
+  const make = useCallback((full: boolean, by: QualityFilter = filter): Report | null => {
     if (!pool) return null;
-    const cut = <T extends Filterable>(l: T[]) => filterQuality(l, filter), now = inSpan(span), old = inSpan(was), p = pool as any;
+    const cut = <T extends Filterable>(l: T[]) => filterQuality(l, by), now = inSpan(span), old = inSpan(was), p = pool as any;
     if (item.area === 'quality') { const rows = cut(p.rows as QualityCenter['rows']), n = cut(p.needles as QualityCenter['needles']); return qualityReport(item.id as QualityId, { data: p.d, now: rows.filter(now), was: rows.filter(old), needles: n.filter(now), needlesWas: n.filter(old), span, full }); }
     if (item.area === 'production') { const rows = cut(p.rows as ProductionRow[]); return productionReport(rows.filter(now), rows.filter(old), span); }
     const set = (f: (r: { date: string }) => boolean): IeSet => ({ days: cut(p.days as IeSet['days']).filter(f), stops: cut(p.stops as IeSet['stops']).filter(f), changes: cut(p.changes as IeSet['changes']).filter(f), people: cut(p.people as (IeSet['people'][number] & Filterable)[]).filter(f) });
@@ -76,6 +76,10 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
   const report = useMemo(() => make(false), [make]);
 
   const names = useMemo(() => new Map((pool?.all || []).flatMap((r) => (r.lineId ? [[r.lineId, r.lineName || ''] as const] : []))), [pool]);
+  // A click on a buyer, merchandiser, floor or line in a chart sets that filter; the clicked chart keeps its other columns.
+  const [bar, setBar] = useState<{ title: string; k: 'buyer' | 'mr' | 'floor' | 'line' } | null>(null), wide = useMemo(() => (bar && filter[bar.k] ? make(false, { ...filter, [bar.k]: '' }) : null), [bar, filter, make]);
+  const barOf = (title: string, name: string) => { for (const k of ['buyer', 'mr', 'floor'] as const) if (new RegExp({ buyer: 'buyer', mr: 'merchandiser', floor: 'floor' }[k], 'i').test(title) && choices(pool?.all || [], { ...filter, [k]: '' }, k).includes(name)) return { k, id: name }; const line = /line/i.test(title) ? [...names].filter(([, v]) => v === name) : []; return line.length === 1 ? { k: 'line' as const, id: line[0][0] } : null; };
+  const pickBar = (title: string, name: string) => { const hit = barOf(title, name); if (!hit) return; setBar({ title, k: hit.k }); setFilter({ ...filter, [hit.k]: filter[hit.k] === hit.id ? '' : hit.id }); };
   const select = (k: 'month' | 'buyer' | 'mr' | 'floor' | 'line', label: string, any: string) => { const l = choices(pool?.all || [], filter, k); return l.length > 0 && <FilterSelect aria-label={label} value={filter[k]} onChange={(e) => setFilter({ ...filter, [k]: e.target.value })}><option value="">{any}</option>{l.map((v) => <option key={v} value={v}>{k === 'line' ? names.get(v) || v : k === 'month' ? monthText(v) : v}</option>)}</FilterSelect>; };
   const heading = `${item.name}, ${PERIOD_NAME[period].toLowerCase()}`, when = spanText(span), shown = [filter.factory, filter.month && `Shipment ${monthText(filter.month)}`, filter.buyer, filter.mr, filter.floor, names.get(filter.line) || '', filter.q].filter(Boolean).join(' · ');
   const columns = useMemo((): GridColumn<Row>[] => (report?.columns || []).map((c) => ({
@@ -103,7 +107,7 @@ export default function ReportCenter({ areas, title }: { areas: Area[]; title: s
           {!report && !error && <SkeletonTable rows={8} />}
           {report && <>
             <div className="rc-kpis">{report.kpis.map((k) => <Figure key={k.label} k={k} />)}</div>
-            {report.rows.length > 0 && <div className="rc-charts">{report.charts.filter((c) => c.data.length > 0).map((c) => <Chart key={c.title} title={c.title} line={c.line} stack={c.stack} data={c.data} series={c.series.map(([a, b, t]) => [a, b, COLOR[t]])} />)}</div>}
+            {report.rows.length > 0 && <div className="rc-charts">{report.charts.map((c) => (bar?.title === c.title && wide?.charts.find((w) => w.title === c.title)) || c).filter((c) => c.data.length > 0).map((c) => <Chart key={c.title} title={c.title} picked={bar?.title === c.title && filter[bar.k] ? (bar.k === 'line' ? names.get(filter.line) || '' : filter[bar.k]) : ''} onPick={c.data.some((r) => barOf(c.title, String(r.name))) ? (id) => pickBar(c.title, id) : undefined} line={c.line} stack={c.stack} data={c.data} series={c.series.map(([a, b, t]) => [a, b, COLOR[t]])} />)}</div>}
             <DataGrid<Row> key={item.key} storageKey={`report-${item.key}`} exportName={null} columns={columns} rows={report.rows} rowKey={(r) => r.id} frozenColumns={frozen} onRowClick={open} emptyText={`Nothing entered ${span.from === span.to ? 'on this day' : 'in this period'}`} />
           </>}
         </div>

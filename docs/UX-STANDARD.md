@@ -52,6 +52,13 @@ Requirements" document.
 - After them comes **T&A** (`components/planning/TaSelect.tsx`): T&A over, No T&A date, and the ten-day slots, each with its number of jobs. A new section page gives its own T&A step.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
+- **Everything filters everything** (`useCross`, `components/ui/useCross.ts`). A click on a card, a bar, a one-click button or a filter in a heading narrows the cards, the charts and the table of the page; a second click takes it off.
+  - A card is clickable when it counts lines of the table (`pick`: the key of a button; `card: true` for a question that needs no button of its own). A total or a rate is not clickable.
+  - What was clicked keeps its other parts in sight, paler: a chart is added up without its own choice, the cards without the picked card.
+  - What the filter line can choose (buyer, week, line …) is set there; anything else shows as a chip beside the table.
+  - Two lists under one set of cards: the card opens the list it counts.
+  - Columns are clicked through `ColumnChart`, `Chart` or `PickArea`, never through the click event of recharts: on a phone that gives the column of the tap before.
+- **Figures stay fresh** (`useFresh(load)`): read again every two minutes, at once when another tab has saved something, and on coming back to the tab; never under an open side panel.
 - Clicking a row opens a right-side edit panel (fields top to bottom in two columns; long values full width).
   Quantities/values change only after pressing Edit.
 - As little left-right scrolling as possible, but table text never below 12px; Job and Style columns frozen on the
@@ -111,3 +118,7 @@ Data entry works without the mouse on every page (their rule of 26 Dec 2026). On
 - Nothing is called fixed until the real hosting bundle is tested under Firebase rules (hosting emulator), on desktop
   and phone, in Day and Night mode.
 - Find the root cause first; change only what was asked; show screenshots and get approval before pushing.
+
+## Words on the screens
+
+Factory and business words only, no everyday talk. **Pending:** waits for its turn or for the section before. **Delayed:** its date has passed. **On hold:** stopped by a decision. Not used: stuck, dead (say dead stock), give (say issue or assign), do now, make again, left out.

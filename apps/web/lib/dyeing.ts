@@ -88,9 +88,9 @@ export const stages = (lines: Line[]) => OPEN_STAGES.map((status) => { const l =
 
 export type By = 'date' | 'factory' | 'buyer' | 'job' | 'shade' | 'merch';
 export type Report = { id: string; date: string; name: string; dyed: number; offered: number; delivered: number; onTime: number | null };
+export const flowKey = (x: Flow, by: By) => (by === 'date' ? x.date : by === 'job' ? displayJobNo(x.line.job, x.line.buyer) : String(x.line[by] || '—'));
 export function reportOf(flow: Flow[], by: By): Report[] {
-  const key = (x: Flow) => (by === 'date' ? x.date : by === 'job' ? displayJobNo(x.line.job, x.line.buyer) : String(x.line[by] || '—'));
-  return [...group(flow, key)].map(([id, l]) => ({ id, date: l[0].date, name: id, dyed: Math.round(kgOf(l, 'dyed')), offered: Math.round(kgOf(l, 'offered')), delivered: Math.round(kgOf(l, 'delivered')), onTime: onTimePct(l) })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.delivered - a.delivered || b.dyed - a.dyed));
+  return [...group(flow, (x) => flowKey(x, by))].map(([id, l]) => ({ id, date: l[0].date, name: id, dyed: Math.round(kgOf(l, 'dyed')), offered: Math.round(kgOf(l, 'offered')), delivered: Math.round(kgOf(l, 'delivered')), onTime: onTimePct(l) })).sort((a, b) => (by === 'date' ? b.date.localeCompare(a.date) : b.delivered - a.delivered || b.dyed - a.dyed));
 }
 
 export type EntryRow = Entry & { key: string; line: Line; state: 'SAVED' | 'REVERSED' | 'REPORT' };

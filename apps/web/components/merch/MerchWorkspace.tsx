@@ -51,7 +51,7 @@ export function BulkJobs({ switcher }: { switcher?: boolean }) {
       <Tools>{switcher && <JobViews value="list" />}<Tabs value={tab} onChange={setTab} items={[['all', 'All jobs', lists.all.length], ['mine', 'My jobs', lists.mine.length], ['open', 'No merchandiser', lists.open.length]]} /><span className="spacer" />{people.canEdit && <Link className="nos-btn nos-btn-primary" href="/modules/order-entry">+ Order</Link>}</Tools>
       {f.bar}
       <DataGrid storageKey="merch-bulk" exportName="bulk-merchandising" rows={shown} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} quick={quick} emptyText="No jobs here" onRowClick={(r) => setOpen(r.styleId)}
-        selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Give jobs</Button></>} />
+        selectable={people.canAssign} bulkActions={(list) => <><Pick aria-label="Merchandiser" value={person} onText={setPerson} empty="Merchandiser" options={people.users.map((u: any) => [u.id, u.name])} /><Button size="sm" variant="primary" disabled={!person} onClick={() => assign(list)}>Assign jobs</Button></>} />
       {open && !flow && !ta && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} onWorkflow={() => setFlow(open)} onTa={() => setTa(open)} />}
       {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
       {flow && <JobWorkflowPanel key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={(t) => { toast(t); load(); }} />}

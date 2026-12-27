@@ -26,5 +26,5 @@ test('report: on time and days count only what is delivered in full', () => {
   assert.deepEqual(sampleReport(rows, 'reason').map((r) => [r.id, r.lines]), [['Fabric Delay', 1]]);
 });
 test('styles that wait for a step outside the sample room', () => {
-  assert.deepEqual([{ stage: 'DESIGN' }, { stage: 'PROTO', state: 'PLANNING' }, { stage: 'PROTO', state: 'MAKING' }, { stage: 'DECISION', state: null }].map((r) => waiting(r as any)), ['Design to make', 'Dates to give', null, 'With buyer']);
+  assert.deepEqual([{ stage: 'DESIGN' }, { stage: 'PROTO', state: 'PLANNING' }, { stage: 'PROTO', state: 'MAKING' }, { stage: 'DECISION', state: null }].map((r) => waiting(r as any)), ['Design to make', 'Dates to confirm', null, 'With buyer']);
 });
