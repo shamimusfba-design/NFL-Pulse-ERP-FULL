@@ -1,31 +1,31 @@
-import { GARMENT_DEFECTS } from './section.rules';
+import { GARMENT_DEFECTS, lotResult, mostDefective } from './section.rules';
 
 /** Garment quality rules (no database), so they can be unit-tested. DHU and OQL themselves are in production.rules.ts. */
 export const QUALITY_DEFAULTS = {
-  /** The factory's present limits: DHU must stay below, an audit passes at this OQL or less. */
+  /** The factory's present figures: DHU must stay below its limit; 4.5% is the goal of the OQL. The goal does not decide an audit, AQL 2.5 does. */
   dhuLimit: 4, oqlLimit: 4.5,
   defects: GARMENT_DEFECTS,
 };
 export type CheckType = 'IN_LINE' | 'END_LINE' | 'AUDIT';
 export type CheckInput = { checkType: string; checkedQty: number; defectiveQty: number; defects: { name: string; qty: number }[]; result?: string; remarks?: string; lotQty?: number };
 
-export const withinOql = (c: { checkedQty: number; defectiveQty: number }, limit: number) => (c.defectiveQty / c.checkedQty) * 100 <= limit + 1e-9;
+const passes = (c: { checkedQty: number; defectiveQty: number }) => lotResult(c.checkedQty, c.defectiveQty, '2.5') === 'PASS';
 
 /** Error text when the check cannot be right, or null. */
-export function checkProblem(c: CheckInput, oqlLimit: number): string | null {
+export function checkProblem(c: CheckInput): string | null {
   const total = c.defects.reduce((s, d) => s + d.qty, 0);
   if (c.defectiveQty > c.checkedQty) return 'Defective pieces cannot be more than checked pieces';
   if (total < c.defectiveQty) return 'Every defective piece needs at least one defect';
   if (total > 0 && c.defectiveQty === 0) return 'Write how many pieces are defective';
   if (c.checkType !== 'AUDIT') return null;
   if (c.lotQty && c.lotQty < c.checkedQty) return 'Audited pieces cannot be more than the lot';
-  const within = withinOql(c, oqlLimit);
-  if (c.result === 'PASS' && !within) return `OQL is above ${oqlLimit}%, so this audit cannot pass`;
+  const within = passes(c), most = mostDefective(c.checkedQty, '2.5');
+  if (c.result === 'PASS' && !within) return `AQL 2.5 allows ${most} defective in ${c.checkedQty} pieces, so this audit cannot pass`;
   if (c.result === 'FAIL' && within && !c.remarks?.trim()) return 'Write in the remarks why the audit fails';
   return null;
 }
-/** The OQL decides. An audit within the limit can still be failed by the auditor, for example for a critical defect. */
-export const auditResult = (c: CheckInput, oqlLimit: number): 'PASS' | 'FAIL' => (c.result === 'FAIL' || !withinOql(c, oqlLimit) ? 'FAIL' : 'PASS');
+/** AQL 2.5 decides. An audit that passes by it can still be failed by the auditor, for example for a critical defect. */
+export const auditResult = (c: CheckInput): 'PASS' | 'FAIL' => (c.result === 'FAIL' || !passes(c) ? 'FAIL' : 'PASS');
 
 export type AuditRow = { styleId: string; color: string | null; result: string | null; checkDate: Date; createdAt: Date; releasedAt?: Date | null };
 export type AuditState = 'PASSED' | 'RELEASED' | 'FAILED' | 'NONE';

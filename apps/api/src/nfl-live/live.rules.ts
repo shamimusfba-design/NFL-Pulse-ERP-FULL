@@ -125,7 +125,7 @@ export function lineDayOf(date: string, entries: Entry[]): LineDay {
         const defects = [...m].map(([name, qty]) => ({ name, qty })), found = defects.reduce((a, x) => a + x.qty, 0), total = Math.max(found, whole(c.totalDefects)), defective = Math.min(checked, whole(c.defectiveGarments));
         if (total > found) defects.push({ name: 'Others', qty: total - found });
         const audit = e.kind === 'LINE_AUDIT', given = d.auditResult === 'PASS' || d.auditResult === 'FAIL' ? d.auditResult : null;
-        out.checks.push({ src: e.id, kind: e.kind, hour: hour ?? (t ? hourOf(unit, `${t[0]} - ${t[0] + 1}`) : null), job: ref(jobAt(d, hour)), color: s(d.color), checked, defective, total, defects, lot: whole(d.lotQty) || null, result: audit || e.kind === 'PRE_FINAL' ? given || lotResult(checked, defective) : null, place: sectionOf(unit, s(d.floor)) === 'SEW' ? null : unitName(unit), remarks: s(d.remarks).slice(0, 300), by: who(d) });
+        out.checks.push({ src: e.id, kind: e.kind, hour: hour ?? (t ? hourOf(unit, `${t[0]} - ${t[0] + 1}`) : null), job: ref(jobAt(d, hour)), color: s(d.color), checked, defective, total, defects, lot: whole(d.lotQty) || null, result: audit || e.kind === 'PRE_FINAL' ? given || lotResult(checked, defective, audit ? '1.5' : '2.5') : null, place: sectionOf(unit, s(d.floor)) === 'SEW' ? null : unitName(unit), remarks: s(d.remarks).slice(0, 300), by: who(d) });
       }
     }
     const hours = Math.min(workHours(unit), Math.max(jobs.reduce((a, j) => a + j.hours, 0), last, 8));

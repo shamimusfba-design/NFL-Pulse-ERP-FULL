@@ -7,17 +7,20 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { openFinishLines, openGreigeLines, postKnitChallan } from '../stores/fabric.link';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
-import { addDays, buyerCode, dayLoad, finalKgCheck, moveInQueue, n, productionCheck, QItem, r2, R, sameDia, schedule, Slot, suggestedKnitKg, ymd } from './yk.rules';
+import { addDays, buyerCode, dayLoad, finalKgCheck, moveInQueue, n, productionCheck, QItem, r2, R, sameDia, schedule, Slot, ymd } from './yk.rules';
 import { factoryToday } from '../trims/trims.rules';
+import { greigeKg, LossSet, LOSS_EXTRAS, LOSS_ROWS, lossKey } from '../fabric-loss';
+import { jobLoss } from './loss.rules';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s?: string | null) => (s ? new Date(s + 'T00:00:00Z') : null);
 const iso = (d?: Date | null) => (d ? ymd(d) : null);
 type Tx = Prisma.TransactionClient;
-const DEFAULT_LOSS: Record<string, number> = { 'S/J': 8, Rib: 10, Fleece: 12, Terry: 11, Pique: 9, Other: 10 };
+/** The figures of the matrix that can be changed: one for each shade, then what is added. */
+const LOSS_KEYS = new Map([...LOSS_ROWS.flatMap((r) => r.pct.map((pct, i): [string, number] => [lossKey(r.key, i), pct!])), ...LOSS_EXTRAS.map((x): [string, number] => [x.key, x.pct])]);
 export const fabricTypeOf = (d: string) => { const t = String(d || '').toUpperCase(); return /RIB/.test(t) ? 'Rib' : /FLEECE/.test(t) ? 'Fleece' : /TERRY/.test(t) ? 'Terry' : /PIQUE|LACOSTE/.test(t) ? 'Pique' : /S\/J|JERSEY/.test(t) ? 'S/J' : 'Other'; };
 
-class JobLineDto { @IsString() colour!: string; @IsOptional() @IsString() part?: string; @IsString() fabric!: string; @IsOptional() @IsString() fabricType?: string; @IsOptional() @IsString() gsm?: string; @IsOptional() @IsString() dia?: string; @IsOptional() @IsString() countType?: string; @Type(() => Number) @IsNumber() @Min(0.01) finishKg!: number; }
+class JobLineDto { @IsString() colour!: string; @IsOptional() @IsString() part?: string; @IsString() fabric!: string; @IsOptional() @IsString() fabricType?: string; @IsOptional() @IsString() gsm?: string; @IsOptional() @IsString() dia?: string; @IsOptional() @IsString() countType?: string; @IsOptional() @IsString() composition?: string; @IsOptional() @IsArray() @IsString({ each: true }) finishing?: string[]; @Type(() => Number) @IsNumber() @Min(0.01) finishKg!: number; }
 class JobDto { @IsString() @MaxLength(60) jobCode!: string; @IsString() buyer!: string; @IsOptional() @IsString() style?: string; @IsOptional() @IsString() merchandiser?: string; @IsOptional() @Matches(D) shipDate?: string; @IsOptional() @Matches(D) taClose?: string; @IsArray() lines!: JobLineDto[]; }
 class PlanLineDto { @Type(() => Number) @IsNumber() index!: number; @IsIn(['IN_HOUSE', 'OUTSOURCE']) mode!: string; @IsOptional() @IsString() machineId?: string; @IsOptional() @Matches(D) notBefore?: string; }
 class PlanDto { @IsArray() lines!: PlanLineDto[]; }
@@ -42,7 +45,8 @@ const orderOf = (l: { stage: string; finalKg: any; orderKg: any }) => (l.stage =
 export class KnittingController {
   constructor(private prisma: PrismaService) {}
 
-  private async lossOf(tx: Tx | PrismaService, fabricType: string) { const r = await tx.knitLossRule.findUnique({ where: { fabricType } }); return r ? n(r.lossPct) : DEFAULT_LOSS[fabricType] ?? DEFAULT_LOSS.Other; }
+  /** Figures of the matrix that the knitting production incharge changed. */
+  private async lossSet(tx: Tx | PrismaService): Promise<LossSet> { return Object.fromEntries((await tx.knitLossRule.findMany()).filter((r) => LOSS_KEYS.has(r.fabricType)).map((r) => [r.fabricType, n(r.lossPct)])); }
   /** Builds the machine queues and the schedule from the database (holds excluded). */
   private async plan(tx: Tx | PrismaService) {
     const today = factoryToday();
@@ -64,11 +68,11 @@ export class KnittingController {
     const a = actorOf(req); requireRole(a, [], 'Machine list');
     return this.prisma.$transaction(async (tx) => { for (const m of dto.machines) { if (!m.id || !(n(m.capKgDay) > 0)) throw new BadRequestException('Every machine needs an id and kg per day'); await tx.knitMachine.upsert({ where: { id: m.id }, update: { dia: m.dia, capKgDay: n(m.capKgDay), active: m.active ?? true }, create: { id: m.id, dia: m.dia, capKgDay: n(m.capKgDay), active: m.active ?? true } }); } await audit(tx, a, 'KNIT_MACHINES', 'KNIT_MACHINE', 'all', null, dto.machines); return tx.knitMachine.findMany({ orderBy: { id: 'asc' } }); });
   }
-  @Get('loss-rules') async loss() { const r = await this.prisma.knitLossRule.findMany(); return Object.entries(DEFAULT_LOSS).map(([k, v]) => ({ fabricType: k, lossPct: n(r.find((x) => x.fabricType === k)?.lossPct ?? v) })).concat(r.filter((x) => !DEFAULT_LOSS[x.fabricType]).map((x) => ({ fabricType: x.fabricType, lossPct: n(x.lossPct) }))); }
+  @Get('loss-rules') async loss() { const set = await this.lossSet(this.prisma); return [...LOSS_KEYS].map(([key, pct]) => ({ fabricType: key, lossPct: set[key] ?? pct })); }
   @Put('loss-rules')
   async setLoss(@Body() dto: LossDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, R.INCHARGE, 'Process loss matrix');
-    return this.prisma.$transaction(async (tx) => { for (const r of dto.rules) { if (!(n(r.lossPct) >= 0 && n(r.lossPct) < 60)) throw new BadRequestException('Loss % must be between 0 and 60'); await tx.knitLossRule.upsert({ where: { fabricType: r.fabricType }, update: { lossPct: n(r.lossPct) }, create: { fabricType: r.fabricType, lossPct: n(r.lossPct) } }); } await audit(tx, a, 'KNIT_LOSS_MATRIX', 'KNIT', 'loss', null, dto.rules); return { saved: dto.rules.length }; });
+    return this.prisma.$transaction(async (tx) => { for (const r of dto.rules) { if (!LOSS_KEYS.has(r.fabricType)) throw new BadRequestException(`${r.fabricType} is not in the loss matrix`); if (!(n(r.lossPct) >= (LOSS_KEYS.get(r.fabricType)! < 0 ? -20 : 0) && n(r.lossPct) < 60)) throw new BadRequestException('Loss % must be between 0 and 60'); await tx.knitLossRule.upsert({ where: { fabricType: r.fabricType }, update: { lossPct: n(r.lossPct) }, create: { fabricType: r.fabricType, lossPct: n(r.lossPct) } }); } await audit(tx, a, 'KNIT_LOSS_MATRIX', 'KNIT', 'loss', null, dto.rules); return { saved: dto.rules.length }; });
   }
 
   // ---------- Central Planning → knitting ----------
@@ -89,9 +93,9 @@ export class KnittingController {
     return this.prisma.$transaction(async (tx) => {
       const j = await tx.knitJob.findUnique({ where: { id } }); if (!j) throw new NotFoundException('Job not found'); if (j.status !== 'PENDING_PLANNING') throw new BadRequestException('This job is already planned');
       const L = j.lines as any as JobLineDto[]; if (dto.lines.length !== L.length || L.some((_, i) => !dto.lines.find((x) => x.index === i))) throw new BadRequestException('Send a plan for every line of the job');
-      const machines = await tx.knitMachine.findMany(); const created: any[] = [];
+      const machines = await tx.knitMachine.findMany(), loss = jobLoss(L, await this.lossSet(tx)); const created: any[] = [];
       for (const p of dto.lines.sort((x, y) => x.index - y.index)) {
-        const x = L[p.index]; const ft = x.fabricType || fabricTypeOf(x.fabric); const order = suggestedKnitKg(n(x.finishKg), await this.lossOf(tx, ft));
+        const x = L[p.index]; const ft = x.fabricType || fabricTypeOf(x.fabric); const order = greigeKg(n(x.finishKg), loss[p.index].pct);
         if (p.mode === 'IN_HOUSE') { const m = machines.find((q) => q.id === p.machineId); if (!m) throw new BadRequestException(`Line ${p.index + 1}: choose a machine`); }
         const line = await tx.knitLine.create({ data: { jobId: j.id, source: 'CENTRAL_PLANNING', buyer: j.buyer, jobCode: j.jobCode, colour: x.colour, part: x.part || null, fabric: x.fabric, fabricType: ft, gsm: x.gsm || null, dia: x.dia || null, countType: x.countType || null, finishKg: n(x.finishKg), orderKg: order, mode: p.mode, stage: 'REPORT', taClose: j.taClose, shipDate: j.shipDate, merchandiser: j.merchandiser } });
         if (p.mode === 'IN_HOUSE') { const last = await tx.knitQueueItem.aggregate({ where: { machineId: p.machineId! }, _max: { position: true } }); await tx.knitQueueItem.create({ data: { knitLineId: line.id, machineId: p.machineId!, position: (last._max.position ?? -1) + 1, notBefore: day(p.notBefore) } }); }

@@ -156,17 +156,17 @@ export class QualityCenterController {
     const a = actorOf(req), rule = STAGES[dto.stage]; requireRole(a, ['QUALITY', ...rule.roles], rule.name);
     if (dto.date.slice(0, 10) > factoryToday()) throw new BadRequestException('Date cannot be in the future');
     const added = await this.prisma.$transaction(async (tx) => {
-      const [style, setting, line] = await Promise.all([tx.style.findUnique({ where: { id: dto.styleId }, select: { id: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }), tx.qualitySetting.findUnique({ where: { id: 'NFL' } }), this.line(tx, dto.lineId)]);
+      const [style, line] = await Promise.all([tx.style.findUnique({ where: { id: dto.styleId }, select: { id: true, order: { select: { jobNo: true } }, breakdowns: { select: { color: true }, distinct: ['color'] } } }), this.line(tx, dto.lineId)]);
       if (!style) throw new BadRequestException('Select the job');
       if (rule.line && !line) throw new BadRequestException('Select the sewing line');
       const text = dto.color?.trim() || null, own = style.breakdowns.find((b) => eq(b.color, text))?.color;
       if (text && style.breakdowns.length && !own) throw new BadRequestException(`Colour ${text} is not in job ${style.order.jobNo}`);
-      const defects = dto.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })).filter((d) => d.name), limit = setting?.oqlLimit ?? QUALITY_DEFAULTS.oqlLimit, problem = sectionProblem({ ...dto, defects }, limit);
+      const defects = dto.defects.map((d) => ({ name: d.name.trim(), qty: d.qty })).filter((d) => d.name), problem = sectionProblem({ ...dto, defects });
       if (problem) throw new BadRequestException(problem);
       const row = {
         checkDate: day(dto.date), stage: dto.stage, styleId: style.id, color: own || text, lineId: line?.id || null, lineName: line?.name || null, place: dto.place?.trim() || null, hour: dto.hour ?? null,
         lotQty: dto.lotQty || null, checkedQty: dto.checkedQty, defectiveQty: dto.defectiveQty, totalDefects: defects.reduce((s, d) => s + d.qty, 0), defects,
-        rectifiedQty: dto.stage === 'CUT_FEEDBACK' ? dto.rectifiedQty ?? 0 : null, points: dto.stage === 'FABRIC' ? dto.points ?? null : null, result: resultOf({ ...dto, defects }, limit), remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name || null,
+        rectifiedQty: dto.stage === 'CUT_FEEDBACK' ? dto.rectifiedQty ?? 0 : null, points: dto.stage === 'FABRIC' ? dto.points ?? null : null, result: resultOf({ ...dto, defects }), remarks: dto.remarks?.trim() || null, createdById: a.id, createdByName: a.name || null,
       };
       // An hour is entered once. A lot can be audited again in the same hour.
       const twice = row.hour && !rule.limit ? await tx.sectionCheck.findFirst({ where: { checkDate: row.checkDate, stage: row.stage, styleId: row.styleId, color: row.color, lineId: row.lineId, place: row.place, hour: row.hour, voidedAt: null, createdById: { not: LIVE_USER } } }) : null;

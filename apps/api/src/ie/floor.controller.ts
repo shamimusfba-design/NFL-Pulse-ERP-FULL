@@ -10,7 +10,7 @@ import { isLive, notLive } from '../nfl-live/live.cover';
 import { recount } from '../nfl-live/live.sync';
 import { jobHeads } from '../production/job.heads';
 import { lineKey } from '../production/places';
-import { dhu, isDay, oql } from '../production/production.rules';
+import { defectivePct, dhu, isDay } from '../production/production.rules';
 import { countedPeople, IE_DEFAULTS, IeSettings, lineDay, minutesBetween, People, planTarget, QCO_DEFAULTS, qcoStandard, QcoRule, Sewn, Slice, Target } from './floor.rules';
 
 class PlanJobDto {
@@ -339,8 +339,8 @@ export class IeFloorController {
       add('Production', 'Productivity / person / Hours-Pcs', available ? pieces / (available / 60) : null);
       const q = (type: string) => { const rows = checks.filter((c) => c.checkType === type && ymd(c.checkDate).startsWith(mm)); return rows.length ? dhu(rows) : null; };
       add('Quality', 'In Line DHU (Internal)', q('IN_LINE')); add('Quality', 'End Line Sewing DHU', q('END_LINE')); add('Quality', 'Final DHU', q('AUDIT'));
-      const own = (stage: string) => sections.filter((c) => c.stage === stage && ymd(c.checkDate).startsWith(mm)), ds = (stage: string) => (own(stage).length ? dhu(own(stage)) : null), share = (stage: string) => (own(stage).length ? oql(own(stage)) : null);
-      add('Quality', 'End Line Audit OQL', share('LINE_AUDIT')); add('Quality', 'Pre-Final DHU', ds('PRE_FINAL')); add('Quality', 'Stitching Feed Back DHU on Cutting', ds('CUT_FEEDBACK')); add('Printing', 'Defective % (Panel Inspected)', share('PRINT'));
+      const own = (stage: string) => sections.filter((c) => c.stage === stage && ymd(c.checkDate).startsWith(mm)), ds = (stage: string) => (own(stage).length ? dhu(own(stage)) : null), share = (stage: string) => (own(stage).length ? defectivePct(own(stage)) : null);
+      add('Quality', 'End Line Audit OQL', ds('LINE_AUDIT')); add('Quality', 'Pre-Final DHU', ds('PRE_FINAL')); add('Quality', 'Stitching Feed Back DHU on Cutting', ds('CUT_FEEDBACK')); add('Printing', 'Defective % (Panel Inspected)', share('PRINT'));
       add('Cutting', 'Monthly production (Pcs) -2026', sum(cut.filter((c) => ymd(c.entryDate).startsWith(mm)), (c) => c._sum.qty || 0));
       add('Kaizen', 'No. of Kaizen Project - NFL', kaizen.filter((k) => ymd(k.implementationDate!).startsWith(mm)).length);
     }

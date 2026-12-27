@@ -66,6 +66,7 @@ test("the factory's usual extra %: sewing items 3 or 2, packing items 1, and a p
   assert.deepEqual(['Plastic Button', 'Main & Size Label Heat seal sticker', 'Hanger Loop', 'Price Sticker', 'Blister Poly', 'Carton', 'Hanger'].map((n) => [usualExtraPct(n, 1200), usualExtraPct(n, 1201)]), [[3, 2], [3, 2], [3, 2], [1, 1], [1, 1], [1, 1], [undefined, undefined]]);
   const first = withUsualExtra(line({ perPiece: '5' }), '5000');
   assert.deepEqual([first.wastagePct, lineNeed(first, '5000').required], ['2', 25500]);
+  assert.equal(withUsualExtra(line({ perPiece: '5' }), '5000', '5').wastagePct, '3'); // 1,000 of each colour
   assert.equal(withUsualExtra({ ...first, pieces: '800' }, '5000').wastagePct, '3');
   assert.equal(withUsualExtra({ ...first, perPiece: '' }, '5000').wastagePct, '');
   assert.equal(withUsualExtra({ ...first, wastagePct: '', extra: 'TYPED' }, '5000').wastagePct, '');

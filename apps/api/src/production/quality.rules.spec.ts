@@ -4,18 +4,17 @@ import { auditResult, auditStates, checkProblem, stateFor } from './quality.rule
 
 const audit = (checkedQty: number, defectiveQty: number, x: object = {}) => ({ checkType: 'AUDIT', checkedQty, defectiveQty, defects: defectiveQty ? [{ name: 'Oil spot', qty: defectiveQty }] : [], ...x });
 
-test('the OQL decides an audit, and the limit itself still passes', () => {
-  assert.equal(auditResult(audit(200, 9), 4.5), 'PASS'); // exactly 4.5%
-  assert.equal(auditResult(audit(2200, 100), 4.5), 'FAIL'); // 4.545%: shown as 4.5% but above the limit
-  assert.match(checkProblem(audit(200, 10, { result: 'PASS' }), 4.5)!, /above 4.5%/);
-  assert.equal(auditResult(audit(200, 0, { result: 'FAIL' }), 4.5), 'FAIL'); // critical defect
-  assert.match(checkProblem(audit(200, 0, { result: 'FAIL' }), 4.5)!, /remarks/);
-  assert.equal(checkProblem(audit(200, 0, { result: 'FAIL', remarks: 'Needle found' }), 4.5), null);
-  assert.match(checkProblem(audit(200, 0, { lotQty: 150 }), 4.5)!, /more than the lot/);
+test("AQL 2.5 decides a final audit by the defective pieces, as the factory's OQL sheet says", () => {
+  for (const [sample, accept] of [[125, 7], [200, 10], [315, 14]]) { assert.equal(auditResult(audit(sample, accept)), 'PASS'); assert.equal(auditResult(audit(sample, accept + 1)), 'FAIL'); }
+  assert.match(checkProblem(audit(200, 11, { result: 'PASS' }))!, /allows 10 defective in 200/);
+  assert.equal(auditResult(audit(200, 0, { result: 'FAIL' })), 'FAIL'); // critical defect
+  assert.match(checkProblem(audit(200, 0, { result: 'FAIL' }))!, /remarks/);
+  assert.equal(checkProblem(audit(200, 0, { result: 'FAIL', remarks: 'Needle found' })), null);
+  assert.match(checkProblem(audit(200, 0, { lotQty: 150 }))!, /more than the lot/);
 });
 
 test('a check must add up', () => {
-  const line = (checkedQty: number, defectiveQty: number, qty: number) => checkProblem({ checkType: 'END_LINE', checkedQty, defectiveQty, defects: qty ? [{ name: 'Hole', qty }] : [] }, 4.5);
+  const line = (checkedQty: number, defectiveQty: number, qty: number) => checkProblem({ checkType: 'END_LINE', checkedQty, defectiveQty, defects: qty ? [{ name: 'Hole', qty }] : [] });
   assert.equal(line(100, 3, 5), null);
   assert.match(line(5, 6, 6)!, /more than checked/);
   assert.match(line(10, 3, 2)!, /at least one defect/);

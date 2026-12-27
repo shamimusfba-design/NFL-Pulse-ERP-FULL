@@ -13,7 +13,7 @@ const FABRIC = ['Hole', 'Lycra out', 'Needle line', 'Oil spot', 'Slub', 'Thick &
 const PRINTING = ['Placement out', 'Colour shade', 'Print missing', 'Smudge / spread', 'Poor curing / crack', 'Pinhole', 'Registration out', 'Size mistake', 'Dirty spot', 'Fabric damage', 'Part shading', 'Others'];
 const EMBROIDERY = ['Placement out', 'Thread break', 'Loose thread', 'Colour mistake', 'Gap / density', 'Puckering', 'Backing problem', 'Sequin missing', 'Needle hole', 'Dirty spot', 'Fabric damage', 'Others'];
 
-type StageRule = { name: string; roles: string[]; unit: 'pcs' | 'kg'; defects: string[]; /** needs a sewing line */ line?: boolean; /** PASS or FAIL comes from the OQL limit */ limit?: boolean };
+type StageRule = { name: string; roles: string[]; unit: 'pcs' | 'kg'; defects: string[]; /** needs a sewing line */ line?: boolean; /** passes or fails by AQL */ limit?: boolean };
 export const STAGES: Record<Stage, StageRule> = {
   FABRIC: { name: 'Fabric inspection', roles: ['FABRIC_FINISHING'], unit: 'kg', defects: FABRIC },
   CUT_PANEL: { name: 'Cutting end line', roles: ['CUTTING_QC'], unit: 'pcs', defects: PANEL },
@@ -28,19 +28,25 @@ export const STAGES: Record<Stage, StageRule> = {
 export const STAGE_IDS = Object.keys(STAGES) as Stage[];
 
 export type SectionInput = { stage: Stage; checkedQty: number; defectiveQty: number; defects: { name: string; qty: number }[]; lotQty?: number; rectifiedQty?: number; result?: string; remarks?: string };
-const over = (c: SectionInput, limit: number) => (c.defectiveQty / c.checkedQty) * 100 > limit + 1e-9;
-/** AQL 1.5, normal inspection, single sample: pieces inspected and the most defective ones a passed lot may have. NFL Live judges its audits the same way. */
-const AQL: [sample: number, most: number][] = [[8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]];
-export const mostDefective = (sample: number) => AQL.reduce((a, [size, most]) => (sample >= size ? most : a), 0);
-export const lotResult = (checked: number, defective: number) => (defective <= mostDefective(checked) ? ('PASS' as const) : ('FAIL' as const));
-/** The limit decides an audit; the auditor can still fail one within it. A fabric inspection is decided by the inspector. */
-export function resultOf(c: SectionInput, oqlLimit: number): 'PASS' | 'FAIL' | 'HOLD' | null {
-  if (c.stage === 'LINE_AUDIT') return c.result === 'FAIL' ? 'FAIL' : lotResult(c.checkedQty, c.defectiveQty);
-  if (STAGES[c.stage].limit) return c.result === 'FAIL' || over(c, oqlLimit) ? 'FAIL' : 'PASS';
+/**
+ * Normal inspection, single sample: pieces inspected and the most defective ones a passed lot may have. The line audit goes by AQL 1.5, as in NFL Live;
+ * the pre-final and the final inspection by AQL 2.5, the factory's own table (OQL Goal 2026-2027: 80 → 5, 125 → 7, 200 → 10).
+ * The web shows the same (apps/web/lib/floor-entry.ts).
+ */
+const AQL: Record<'1.5' | '2.5', [sample: number, most: number][]> = {
+  '1.5': [[8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]],
+  '2.5': [[5, 0], [20, 1], [32, 2], [50, 3], [80, 5], [125, 7], [200, 10], [315, 14], [500, 21]],
+};
+export type AqlLevel = keyof typeof AQL;
+export const mostDefective = (sample: number, level: AqlLevel = '1.5') => AQL[level].reduce((a, [size, most]) => (sample >= size ? most : a), 0);
+export const lotResult = (checked: number, defective: number, level: AqlLevel = '1.5') => (defective <= mostDefective(checked, level) ? ('PASS' as const) : ('FAIL' as const));
+/** AQL decides an audit; the auditor can still fail one that passes by it. A fabric inspection is decided by the inspector. */
+export function resultOf(c: SectionInput): 'PASS' | 'FAIL' | 'HOLD' | null {
+  if (STAGES[c.stage].limit) return c.result === 'FAIL' ? 'FAIL' : lotResult(c.checkedQty, c.defectiveQty, c.stage === 'LINE_AUDIT' ? '1.5' : '2.5');
   return c.stage === 'FABRIC' ? (c.result as 'PASS' | 'FAIL' | 'HOLD') || null : null;
 }
 /** Error text when the check cannot be right, or null. */
-export function sectionProblem(c: SectionInput, oqlLimit: number): string | null {
+export function sectionProblem(c: SectionInput): string | null {
   const s = STAGES[c.stage], total = c.defects.reduce((a, d) => a + d.qty, 0);
   if (!(c.checkedQty > 0)) return 'Write the checked quantity';
   if (s.unit === 'pcs' && [c.checkedQty, c.defectiveQty, c.lotQty ?? 0].some((q) => !Number.isInteger(q))) return 'Pieces must be a whole number';
@@ -51,7 +57,7 @@ export function sectionProblem(c: SectionInput, oqlLimit: number): string | null
   if (c.rectifiedQty && c.rectifiedQty > total) return 'Rectified cannot be more than the defects';
   if (c.stage === 'FABRIC' && !c.result) return 'Select pass, hold or fail';
   if (c.stage === 'FABRIC' && c.result !== 'PASS' && !total && !c.remarks?.trim()) return 'Write the reason in the remarks';
-  if (s.limit && c.result === 'FAIL' && resultOf({ ...c, result: undefined }, oqlLimit) === 'PASS' && !c.remarks?.trim()) return 'Write in the remarks why it fails';
+  if (s.limit && c.result === 'FAIL' && resultOf({ ...c, result: undefined }) === 'PASS' && !c.remarks?.trim()) return 'Write in the remarks why it fails';
   return null;
 }
 

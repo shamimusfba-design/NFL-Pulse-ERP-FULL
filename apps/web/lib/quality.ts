@@ -1,4 +1,4 @@
-/** Garment quality: figures of the quality screens. DHU = defects / checked from line checks only; OQL = defective / audited from audits only. */
+/** Garment quality: figures of the quality screens. DHU = defects / checked from line checks only; OQL = defects / audited from audits only. */
 import { monthOf, weekOf } from './week';
 export type CheckType = 'END_LINE' | 'IN_LINE' | 'AUDIT';
 export const CHECK_NAME: Record<CheckType, string> = { END_LINE: 'End line', IN_LINE: 'In line', AUDIT: 'Final audit' };
@@ -46,7 +46,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : nul
 const total = (rows: Check[], k: 'checkedQty' | 'defectiveQty' | 'totalDefects') => rows.reduce((s, r) => s + r[k], 0);
 export const isLine = (r: Check) => r.checkType !== 'AUDIT';
 export const dhuOf = (rows: Check[]) => { const l = rows.filter(isLine); return pct(total(l, 'totalDefects'), total(l, 'checkedQty')); };
-export const oqlOf = (rows: Check[]) => { const l = rows.filter((r) => !isLine(r)); return pct(total(l, 'defectiveQty'), total(l, 'checkedQty')); };
+export const oqlOf = (rows: Check[]) => { const l = rows.filter((r) => !isLine(r)); return pct(total(l, 'totalDefects'), total(l, 'checkedQty')); };
 export const showPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
 
 export type Tone = 'done' | 'mid' | 'due' | '';

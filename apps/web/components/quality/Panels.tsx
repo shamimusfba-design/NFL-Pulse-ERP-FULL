@@ -3,6 +3,7 @@ import Link from 'next/link';
 import React, { useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { mostFor } from '../../lib/floor-entry';
 import { Check, CHECK_NAME, dhuTone, FollowUp, Limits, oqlTone, SHEET_COLUMNS, sheetToChecks, showPct } from '../../lib/quality';
 import { Facts, Field, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import type { LineOption } from '../production/EntryPanel';
@@ -21,8 +22,8 @@ export function CheckPanel({ audit, start, lines, defects: names, limits, onClos
   const [found, setFound] = useState<Record<string, number>>({}), [other, setOther] = useState(''), [fail, setFail] = useState(false), [note, setNote] = useState('');
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const add = (name: string, by: number) => setFound((x) => ({ ...x, [name]: Math.max(0, (x[name] || 0) + by) }));
-  const total = Object.values(found).reduce((a, b) => a + b, 0), checked = int(f.checkedQty), value = audit ? share(int(f.defectiveQty), checked) : share(total, checked), over = audit && checked > 0 && (int(f.defectiveQty) / checked) * 100 > limits.oql + 1e-9;
-  const tone = audit ? oqlTone(checked ? (int(f.defectiveQty) / checked) * 100 : null, limits.oql) : dhuTone(value, limits.dhu);
+  const total = Object.values(found).reduce((a, b) => a + b, 0), checked = int(f.checkedQty), value = share(total, checked), most = mostFor('FINAL', checked), over = audit && checked > 0 && int(f.defectiveQty) > most;
+  const tone = !audit ? dhuTone(value, limits.dhu) : over ? 'due' : value === null ? '' : oqlTone(value, limits.oql) === 'due' ? 'mid' : 'done'; // over the OQL goal but passed: amber
   async function save() {
     const r = await post('/production/quality', {
       date: f.date, checkType: audit ? 'AUDIT' : type, styleId: style!.styleId, color: f.color || undefined, lineId: (!audit && f.lineId) || undefined, hour: audit || !f.hour ? undefined : int(f.hour), lotQty: audit && f.lotQty ? int(f.lotQty) : undefined, checkedQty: checked, defectiveQty: int(f.defectiveQty),
@@ -46,7 +47,7 @@ export function CheckPanel({ audit, start, lines, defects: names, limits, onClos
         <Field label="Defective (pcs)"><Num step={1} required value={f.defectiveQty} onText={set('defectiveQty')} /></Field>
         <div className="fl-f fl-wide">Defects<div className="qc-defects">{[...new Set([...names, ...Object.keys(found)])].map((n) => <div key={n} className={found[n] ? 'is-on' : ''}><button type="button" onClick={() => add(n, 1)}>{n}{found[n] ? <b>{found[n]}</b> : null}</button>{found[n] ? <button type="button" aria-label={`One less ${n}`} onClick={() => add(n, -1)}>−</button> : null}</div>)}</div></div>
         <div className="fl-f fl-wide">Other defect<span style={{ display: 'flex', gap: 6 }}><Text aria-label="Other defect" maxLength={80} value={other} onText={setOther} /><Button type="button" disabled={!other.trim()} onClick={() => { add(other.trim(), 1); setOther(''); }}>Add</Button></span></div>
-        <div className={`fl-job fl-wide qc-live is-${tone || 'none'}`}><span>{audit ? 'OQL' : 'DHU'} · limit {audit ? limits.oql : limits.dhu}%</span><b>{showPct(value)}{audit && value !== null ? (over || fail ? ' · Fail' : ' · Pass') : ''}</b></div>
+        <div className={`fl-job fl-wide qc-live is-${tone || 'none'}`}><span>{audit ? `OQL · goal ${limits.oql}%${checked > 0 ? ` · most ${most} defective` : ''}` : `DHU · limit ${limits.dhu}%`}</span><b>{showPct(value)}{audit && value !== null ? (over || fail ? ' · Fail' : ' · Pass') : ''}</b></div>
         {audit && !over && value !== null && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={fail} onChange={(e) => setFail(e.target.checked)} />Fail for another reason</label>}
         <Field label="Remarks" wide><Text required={audit && fail && !over} maxLength={300} value={f.remarks} onText={set('remarks')} /></Field>
       </>}
@@ -62,7 +63,7 @@ export function CheckView({ row, canWrite, onAction, onClose, onDone }: Done & {
     <SidePanel title={CHECK_NAME[row.checkType]} onClose={onClose} onSave={mode ? save : undefined} saveLabel={mode === 'void' ? 'Cancel check' : 'Release'} tone={mode === 'void' ? 'danger' : 'primary'} disabled={!reason.trim()}
       extra={canWrite && !row.voidedAt && (mode ? <Button type="button" onClick={() => setMode('')}>Back</Button> : <><Button type="button" onClick={() => setMode('void')}>Cancel check</Button>{failed && <Button type="button" onClick={() => setMode('release')}>Release</Button>}{failed && onAction && <Button type="button" onClick={onAction}>Action</Button>}</>)}>
       <Facts rows={[['Job', <Link key="j" href={`/jobs/${encodeURIComponent(row.jobNo)}`}>{displayJobNo(row.jobNo, row.buyer)}</Link>], ['Style', row.styleNo], ['Buyer', row.buyer], ['Colour', row.color || 'All colours'], ['Date', fmtDate(row.date)], ['Line', row.lineName], ['Hour', row.hour], ['Lot', row.lotQty && `${fmtNum(row.lotQty)} pcs`], ['Checked', `${fmtNum(row.checkedQty)} pcs`], ['Defective', `${fmtNum(row.defectiveQty)} pcs`],
-        row.checkType === 'AUDIT' ? ['OQL', showPct(share(row.defectiveQty, row.checkedQty))] : ['DHU', showPct(share(row.totalDefects, row.checkedQty))], ['Result', row.result && (row.result === 'PASS' ? 'Pass' : 'Fail')], ['Remarks', row.remarks], ['Released', row.releasedAt && `${row.releaseNote} · ${row.releasedByName || ''}`], ['Cancelled', row.voidedAt && row.voidReason], ['Entered by', row.createdByName]]} />
+        row.checkType === 'AUDIT' ? ['OQL', showPct(share(row.totalDefects, row.checkedQty))] : ['DHU', showPct(share(row.totalDefects, row.checkedQty))], ['Result', row.result && (row.result === 'PASS' ? 'Pass' : 'Fail')], ['Remarks', row.remarks], ['Released', row.releasedAt && `${row.releaseNote} · ${row.releasedByName || ''}`], ['Cancelled', row.voidedAt && row.voidReason], ['Entered by', row.createdByName]]} />
       {row.defects.map((d) => <div key={d.name} className="fl-job fl-wide"><span>{d.name}</span><b>{fmtNum(d.qty)}</b></div>)}
       {mode && <Field label={mode === 'void' ? 'Reason for cancelling' : 'Who approved the release, and why'} wide><Text autoFocus required maxLength={300} value={reason} onText={setReason} /></Field>}
     </SidePanel>
@@ -90,7 +91,7 @@ export function SettingsPanel({ limits, defects, canLimits, onClose, onDone }: D
   const [d, setD] = useState(String(limits.dhu)), [o, setO] = useState(String(limits.oql)), [list, setList] = useState([...defects, '']);
   return (
     <SidePanel title="Quality settings" onClose={onClose} onSave={async () => { await post('/production/quality/settings', { ...(canLimits ? { dhuLimit: Number(d), oqlLimit: Number(o) } : {}), defects: list.map((x) => x.trim()).filter(Boolean) }, 'PUT'); onDone('Settings saved'); }}>
-      <Field label="DHU stays below (%)"><Num required min={0.1} max={100} readOnly={!canLimits} value={d} onText={setD} /></Field><Field label="Audit passes up to OQL (%)"><Num required min={0.1} max={100} readOnly={!canLimits} value={o} onText={setO} /></Field>
+      <Field label="DHU stays below (%)"><Num required min={0.1} max={100} readOnly={!canLimits} value={d} onText={setD} /></Field><Field label="OQL goal (%)"><Num required min={0.1} max={100} readOnly={!canLimits} value={o} onText={setO} /></Field>
       <div className="fl-f fl-wide">Defects<div className="qc-list">{list.map((x, i) => <div key={i}><Text aria-label={`Defect ${i + 1}`} maxLength={80} value={x} onText={(v) => setList((l) => { const n = l.map((y, k) => (k === i ? v : y)); return n[n.length - 1] ? [...n, ''] : n; })} /><Button type="button" size="sm" variant="quiet" aria-label={`Remove ${x || 'empty line'}`} disabled={!x} onClick={() => setList((l) => l.filter((_, k) => k !== i))}>✕</Button></div>)}</div></div>
     </SidePanel>
   );

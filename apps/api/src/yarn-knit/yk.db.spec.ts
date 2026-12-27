@@ -131,7 +131,7 @@ test('corrections: every wrong entry is reversed once, never below zero', { skip
   const c = `40/1 CVC ${tag}`; await yarn.import({ asOf: today, counts: [{ code: c, moqKg: 500 }], lots: [{ yarnDesc: `40s CVC ${tag}`, countCode: c, lotNo: 'C1', closingKg: 1000 }] } as any, as('admin'));
   const again: any = await yarn.import({ asOf: today, counts: [], lots: [{ yarnDesc: `40s CVC ${tag}`, countCode: c, lotNo: 'C1', closingKg: 1000 }] } as any, as('admin')); assert.equal(again.known, 1); assert.equal(again.lotsWithOpening, 0);
   const lot = (await yarn.lots('0')).find((l: any) => l.countCode === c), bal = async () => (await yarn.lots('0')).find((l: any) => l.id === lot.id).balanceKg;
-  const job = await knit.createJob({ jobCode: `BS-ONL ${tag}`, buyer: 'BS-ONL', lines: [{ colour: 'Red', fabric: 'S/J', countType: c, finishKg: 460 }] } as any, as('central'));
+  const job = await knit.createJob({ jobCode: `BS-ONL ${tag}`, buyer: 'BS-ONL', lines: [{ colour: 'Red', fabric: 'S/J', countType: c, finishKg: 470 }] } as any, as('central'));
   const [l] = await knit.planJob(job.id, { lines: [{ index: 0, mode: 'OUTSOURCE' }] } as any, as('plan')); assert.equal(Number(l.orderKg), 500);
   const count = async () => (await yarn.counts()).find((x: any) => x.code === c);
   assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [500, 500, 0]);
