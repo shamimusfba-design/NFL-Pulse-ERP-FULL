@@ -2,59 +2,76 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
-import { avgKgDz, By, cadPool, cadReport, CadRow, cadTone, cutCad, isDue, Need, NEED, needs, NEEDS, overPct, Report, STATE_TEXT, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
+import { barsBy, weekBars } from '../../lib/bars';
+import { avgKgDz, By, byUrgent, cadPool, cadReport, CadRow, cadTone, cutCad, isComing, isDue, near, Need, NEED, needs, overPct, Report, STATE_TEXT, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
+import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { LIMIT } from '../../lib/limits';
 import { QuickTone } from '../../lib/quick';
 import { monthName } from '../../lib/merch';
-import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
+import { QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Tabs, Tools } from '../fabric/kit';
-import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import { FX_BAR, FxResponsiveContainer as ResponsiveContainer, useFxScope } from '../fx';
 import '../management/management.css';
+import '../merch/merch.css';
 import { jobText } from '../merch/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, BarKey, BarList, Card, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
-import CadBoard, { HINT } from './CadBoard';
 import { CadPanel } from './CadPanel';
 
-const QUICK: [Need, QuickTone][] = [['late', 'red'], ['todo', 'amber'], ['recheck', 'amber'], ['sheet', 'amber'], ['over', 'red'], ['file', 'amber']];
+const QUICK: [Need, QuickTone][] = [['late', 'red'], ['todo', 'amber'], ['recheck', 'amber'], ['sheet', 'amber'], ['over', 'red'], ['file', 'amber'], ['none', 'blue']];
 const NONE: CadRow[] = [], TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
-type Tab = 'board' | 'jobs' | 'report';
+type Tab = 'jobs' | 'report';
+const HINT = 'Job, style, PO, fabric or buyer';
 
 export default function CadDashboard() { return <Shell title="CAD"><ToastProvider><Page /></ToastProvider></Shell>; }
 function Page() {
-  const { show } = useToast(), today = todayDhaka(), [d, setD] = useState<{ can: boolean; rows: CadRow[] } | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState('');
+  const { show } = useToast(), today = todayDhaka(), [d, setD] = useState<{ can: boolean; rows: CadRow[] } | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('jobs'), [open, setOpen] = useState('');
   const load = useCallback(async () => { try { const x = await api('/cad/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setD(x); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
-  const rows = d?.rows || NONE, [filter, setF] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>(''), setFilter = (f: QualityFilter) => { setF(f); if (f === NO_FILTER) setNeed(''); };
-  const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutCad(part, filter), [part, filter]), pool = useMemo(() => cadPool(part), [part]), has = useMemo(() => { const l = cutCad(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
+  const rows = d?.rows || NONE, [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => cutCad(rows, filter), [rows, filter]), pool = useMemo(() => cadPool(rows), [rows]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const selects = <><Selects ta={{ step: 'file' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
+  const selects = <Selects ta={{ step: 'file' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} />;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <Tools><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['jobs', 'Styles', rows.filter((r) => needs(r, 'todo', today) || needs(r, 'recheck', today)).length], ['report', 'Report']]} /></Tools>
-      <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar>
-      {tab === 'board' && <CadBoard rows={shown} today={today} filter={filter} setFilter={setFilter} filters={selects} found={isFiltered(filter) || !!need} need={need} onJob={(r) => setOpen(r.styleId)} />}
-      {tab === 'jobs' && <Styles rows={shown} today={today} onJob={(r) => setOpen(r.styleId)} />}
+      <Tools><Tabs value={tab} onChange={setTab} items={[['jobs', 'Styles', rows.filter((r) => waits(r, today)).length], ['report', 'Report']]} /></Tools>
+      <FilterBar filter={filter} setFilter={setFilter} hint={HINT}>{selects}</FilterBar>
+      {tab === 'jobs' && <Styles all={rows} rows={shown} filter={filter} setFilter={setFilter} today={today} onJob={(r) => setOpen(r.styleId)} />}
       {tab === 'report' && <ReportTab rows={shown} today={today} />}
       {open && <CadPanel key={open} styleId={open} fabrics={fabrics} onClose={() => { setOpen(''); load(); }} onSaved={(t) => { show(t); setOpen(''); load(); }} />}
     </div>
   );
 }
 
-function Styles({ rows, today, onJob }: { rows: CadRow[]; today: string; onJob: (r: CadRow) => void }) {
-  const rank = (r: CadRow) => (needs(r, 'todo', today) || needs(r, 'recheck', today) ? 0 : isDue(r) ? 1 : r.state === 'DONE' ? 2 : 3), list = useMemo(() => [...rows].sort((a, b) => rank(a) - rank(b) || (a.shipDate || '9').localeCompare(b.shipDate || '9')), [rows, today]);
-  return <DataGrid storageKey="cad-styles" exportName="cad-consumption" rows={list} rowKey={(r) => r.styleId} emptyText="No style here" onRowClick={onJob} quick={QUICK.map(([key, tone]) => ({ key, label: NEED[key], tone, test: (r: CadRow) => needs(r, key, today) }))} columns={[
+/** Asked for, or changed after it was confirmed, and the shipment is still to come. */
+const waits = (r: CadRow, today: string) => isDue(r) && isComing(r, today);
+/** What CAD has to work out, for which week and for whom, and every style with its consumption. */
+function Styles({ all, rows, filter, setFilter, today, onJob }: { all: CadRow[]; rows: CadRow[]; filter: QualityFilter; setFilter: (f: QualityFilter) => void; today: string; onJob: (r: CadRow) => void }) {
+  const fx = useFxScope(), rank = (r: CadRow) => (waits(r, today) ? 0 : isDue(r) ? 1 : r.state === 'DONE' ? 2 : 3), list = useMemo(() => [...rows].sort((a, b) => rank(a) - rank(b) || byUrgent(a, b)), [rows, today]);
+  const todo = rows.filter((r) => waits(r, today)), late = todo.filter((r) => needs(r, 'late', today)), soon = todo.filter((r) => near(r, today)), over = rows.filter((r) => needs(r, 'over', today)), pcs = (l: CadRow[]) => `${fmtNum(sum(l, (r) => r.qty))} pcs`, unit = (l: CadRow[]) => `styles · ${pcs(l)}`;
+  const o = { unit: 'styles', sub: pcs }, one = () => 1, urgent = (r: CadRow) => cadTone(r, today) === 'due';
+  const weeks = useMemo(() => weekBars(cutCad(all, filter, 'week').filter((r) => waits(r, today)), (r) => r.shipDate, one, today, { ...o, keep: filter.week, red: urgent }), [all, filter, today]);
+  const people = useMemo(() => barsBy(cutCad(all, filter, 'mr').filter((r) => waits(r, today)), (r) => r.merchandiser, [['blue', (r) => (urgent(r) ? 0 : 1)], ['red', (r) => (urgent(r) ? 1 : 0)]], { ...o, keep: filter.mr, none: 'No merchandiser' }), [all, filter, today]);
+  const key = <BarKey items={[['blue', 'Waiting'], ['red', 'Late or ships soon']]} />;
+  return <>
+    <Kpis items={[{ label: 'Waiting for CAD', value: todo.length, unit: unit(todo), tone: 'blue' }, { label: `Waiting over ${LIMIT.cadDays} days`, value: late.length, unit: unit(late), tone: 'red' }, { label: `Waiting, ships in ${LIMIT.cadNear} days`, value: soon.length, unit: unit(soon), tone: 'red' }, { label: `Cutting uses ${LIMIT.cadOver}% more`, value: over.length, unit: unit(over), tone: 'amber' }]} />
+    <div className="mh-two" {...fx}>
+      <Card title="Waiting for CAD, by shipment week" action={key}><BarList items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
+      <Card title="Waiting for CAD, by merchandiser" action={key}><BarList items={people} picked={filter.mr} onPick={(id) => setFilter(toggle(filter, 'mr', id))} /></Card>
+    </div>
+    <DataGrid storageKey="cad-styles" exportName="cad-consumption" rows={list} rowKey={(r) => r.styleId} emptyText="No style here" onRowClick={onJob} quick={QUICK.map(([key, tone]) => ({ key, label: NEED[key], tone, test: (r: CadRow) => needs(r, key, today) }))} columns={[
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 120, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'state', header: 'State', width: 115, value: (r) => STATE_TEXT[r.state], render: (r) => <Badge tone={TONE[cadTone(r, today)]}>{STATE_TEXT[r.state]}</Badge> }, { key: 'wait', header: 'Waits, days', width: 105, numeric: true, value: (r) => waitDays(r, today) }, { key: 'item', header: 'Item', width: 170, value: (r) => r.item }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
     { key: 'qty', header: 'Order', width: 95, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty }, { key: 'ship', header: 'Ship date', width: 105, value: (r) => r.shipDate, render: (r) => fmtDate(r.shipDate) }, { key: 'fabric', header: 'Fabric', width: 170, value: (r) => r.fabric }, { key: 'gsm', header: 'GSM', width: 70, numeric: true, value: (r) => r.gsm },
     { key: 'kgdz', header: 'Kg / dozen', width: 100, numeric: true, value: (r) => r.kgDz, render: (r) => (r.kgDz ? fmtNum(r.kgDz, 3) : '') }, { key: 'kg', header: 'Fabric kg', width: 105, numeric: true, total: true, unit: 'kg', value: (r) => r.finishKg, render: (r) => (r.finishKg ? fmtNum(Math.round(r.finishKg)) : '') },
     { key: 'used', header: 'Cut, kg / dz', width: 110, numeric: true, value: (r) => usedKgDz(r), render: (r) => { const u = usedKgDz(r); return u === null ? '' : fmtNum(u, 3); } }, { key: 'over', header: 'Against CAD', width: 110, numeric: true, value: (r) => overPct(r), render: (r) => { const o = overPct(r); return o === null ? '' : `${o > 0 ? '+' : ''}${o}%`; } },
     { key: 'by', header: 'Confirmed by', width: 130, value: (r) => r.doneBy }, { key: 'on', header: 'Confirmed on', width: 115, value: (r) => r.doneOn, render: (r) => fmtDate(r.doneOn) }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => r.version || null }, { key: 'files', header: 'Files', width: 70, numeric: true, value: (r) => r.files || null },
-  ]} />;
+  ]} />
+  </>;
 }
 
 type Measure = 'kg' | 'styles' | 'todo';

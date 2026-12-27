@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { type RefCallback, useEffect, useState } from 'react';
 import { FX, prefersReducedMotion } from './motion';
 
 /**
@@ -11,12 +11,12 @@ import { FX, prefersReducedMotion } from './motion';
 export function useInView<T extends HTMLElement = HTMLDivElement>(opts?: { replay?: boolean; threshold?: number }) {
   const replay = opts?.replay ?? true;
   const threshold = opts?.threshold ?? FX.enterThreshold;
-  const ref = useRef<T | null>(null);
+  // Kept in state, not in a ref object: the element may appear later than the hook (a page that is still loading).
+  const [el, ref] = useState<T | null>(null);
   const [inView, setInView] = useState(false);
   const [plays, setPlays] = useState(0);
 
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
       setInView(true);
@@ -42,9 +42,9 @@ export function useInView<T extends HTMLElement = HTMLDivElement>(opts?: { repla
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [replay, threshold]);
+  }, [el, replay, threshold]);
 
-  return { ref, inView, plays };
+  return { ref: ref as RefCallback<any>, inView, plays };
 }
 
 /**

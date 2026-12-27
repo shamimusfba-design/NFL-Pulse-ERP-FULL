@@ -42,17 +42,11 @@ export const stageOf = (r: TechRow) => (isHeld(r) ? 'Meeting held' : r.stage);
 /** In these lists the "line" of the shared filter is the stage. */
 const rowOf = (r: TechRow): Filterable & { row: TechRow } => ({ jobNo: r.jobNo, buyer: r.buyer, styleNo: r.styleNo, ccd: r.shipDate, merchandiser: r.merchandiser, lineId: stageOf(r), lineName: stageOf(r), color: [r.item, r.line, ...r.pos].filter(Boolean).join(' '), row: r });
 export const techPool = (rows: TechRow[]): Filterable[] => rows.map(rowOf);
-export const cutTech = (rows: TechRow[], f: QualityFilter) => filterQuality(rows.map(rowOf), f).map((x) => x.row);
+export const cutTech = (rows: TechRow[], f: QualityFilter, skip?: keyof QualityFilter) => filterQuality(rows.map(rowOf), f, skip).map((x) => x.row);
 export const byDue = (a: TechRow, b: TechRow) => (due(a)?.date || '9').localeCompare(due(b)?.date || '9') || (a.shipDate || '9').localeCompare(b.shipDate || '9');
 
 export type Tile = { name: string; jobs: number; qty: number; late: number };
 const tile = (name: string, l: TechRow[], today: string): Tile => ({ name, jobs: l.length, qty: sum(l, (r) => r.qty), late: l.filter((r) => techTone(r, today) === 'due').length });
-export const stageTiles = (rows: TechRow[], today: string) => { const by = group(rows.filter((r) => !isHeld(r)), stageOf); return [...by.keys()].sort((a, b) => STAGES.indexOf(a) - STAGES.indexOf(b)).map((k) => tile(k, by.get(k)!, today)); };
-export const buyerTiles = (rows: TechRow[], today: string) => [...group(rows.filter((r) => !isHeld(r)), (r) => r.buyer)].map(([k, l]) => tile(k, l, today)).sort((a, b) => b.late - a.late || b.jobs - a.jobs || a.name.localeCompare(b.name));
-/** Open points of the meetings, by the department that does them. */
-export function ownerTiles(rows: TechRow[], today: string) {
-  const l = rows.flatMap((r) => openPoints(r)); return [...group(l, (p) => p.owner)].map(([name, x]) => ({ name, open: x.length, late: x.filter((p) => p.due && p.due < today).length })).sort((a, b) => b.late - a.late || b.open - a.open);
-}
 
 const mean = (l: number[]) => (l.length ? Math.round((sum(l, (x) => x) / l.length) * 10) / 10 : null), share = (l: boolean[]) => (l.length ? Math.round((l.filter(Boolean).length / l.length) * 1000) / 10 : null);
 /** Days from the file to the meeting, and the share that kept the planned day. */

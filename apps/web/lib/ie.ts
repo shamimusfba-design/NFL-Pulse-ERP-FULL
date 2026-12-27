@@ -31,8 +31,9 @@ const lineDay = (r: { date: string; key: string }) => `${r.date}#${r.key}`;
 export function totals(rows: Slice[]) {
   const known = rows.filter((r) => r.earned !== null && r.available), planned = rows.filter((r) => r.hasTarget), earned = sum(known, (r) => r.earned!), available = sum(known, (r) => r.available!), pieces = sum(known, (r) => r.output);
   // Output of a line without a target would push the achievement up, so only planned line-days are compared.
+  const due = sum(planned, (r) => r.due), against = sum(planned, (r) => r.output);
   return {
-    output: sum(rows, (r) => r.output), target: sum(planned, (r) => r.target), due: sum(planned, (r) => r.due), achievement: pct(sum(planned.filter((r) => r.due || r.output), (r) => r.output), sum(planned, (r) => r.due)),
+    output: sum(rows, (r) => r.output), target: sum(planned, (r) => r.target), due, /** output of the line-days with a target */ against, achievement: pct(against, due),
     earned, available, efficiency: pct(earned, available), smv: pieces ? Math.round((earned / pieces) * 100) / 100 : null, overtime: sum(rows, (r) => r.overtime) / 60,
     people: sum([...group(rows, lineDay).values()], (l) => Math.max(0, ...l.map((r) => r.people || 0))) / Math.max(1, new Set(rows.map((r) => r.date)).size), lines: new Set(rows.filter((r) => r.output > 0).map((r) => r.key)).size,
   };

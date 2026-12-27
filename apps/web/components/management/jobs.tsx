@@ -12,10 +12,12 @@ const TONE: Record<string, StatusMap[string][1]> = { DYEING: 'blue', FABRIC_READ
 export const STAGE: StatusMap = Object.fromEntries(Object.entries(STAGE_NAME).map(([k, name]) => [k, [name, TONE[k] || null]]));
 export const STAGE_ORDER = Object.keys(STAGE);
 const pcs = (key: keyof JobRow, header: string): GridColumn<JobRow> => ({ key, header, width: 95, numeric: true, total: true, unit: 'pcs', value: (r) => Number(r[key]) || 0, render: (r) => fmtNum(Number(r[key]) || 0) });
+/** Not one piece is cut. */
+export const notCut = (r: JobRow) => r.CUT === 0;
 /** What a job needs first, for the lists of all jobs. `over`: T&A over, once its dates are there. */
 export const jobQuick = (over: Quick<JobRow>[]): Quick<JobRow>[] => [
   { key: 'late', label: WHEN.late, tone: 'red', test: (r) => isWhen(r, 'late') }, ...over.map((q) => ({ ...q, test: (r: JobRow) => isOpen(r) && q.test(r) })),
-  { key: '14', label: WHEN['14'], tone: 'amber', test: (r) => isWhen(r, '14') }, { key: '30', label: WHEN['30'], tone: 'amber', test: (r) => isWhen(r, '30') },
+  { key: '14', label: WHEN['14'], tone: 'amber', test: (r) => isWhen(r, '14') }, { key: 'idle', label: 'Ships in 14 days, not cut', tone: 'red', test: (r) => isWhen(r, '14') && notCut(r) }, { key: '30', label: WHEN['30'], tone: 'amber', test: (r) => isWhen(r, '30') },
   { key: 'fabric', label: 'Fabric due', tone: 'amber', test: (r) => isOpen(r) && fabricDue(r.fabricPct) && notDone(r.CUT, r.orderQty) }, { key: 'packed', label: 'Packed, to ship', tone: 'green', test: (r) => isOpen(r) && r.PACK > r.SHIP },
 ];
 export const JOB_COLUMNS: GridColumn<JobRow>[] = [
