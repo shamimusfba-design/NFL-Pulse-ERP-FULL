@@ -1953,7 +1953,7 @@ model QualityCheck {
 model SectionCheck {
   id            String    @id @default(cuid())
   checkDate     DateTime  @db.Date
-  stage         String    // FABRIC, CUT_PANEL, CUT_FEEDBACK, PRINT, EMB, BUYER_IN_LINE, LINE_AUDIT, FINISHING, PRE_FINAL
+  stage         String    // FABRIC, CUT_PANEL, CUT_FEEDBACK, PRINT, EMB, BUYER_IN_LINE, LINE_AUDIT, FINISHING, PRE_FINAL and the others of section.rules.ts
   styleId       String
   style         Style     @relation(fields: [styleId], references: [id], onDelete: Restrict)
   color         String?

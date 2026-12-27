@@ -21,6 +21,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Papers the buyer has approved, which every section works from (owner, 27 December 2026): they have a page of their own and stand in Job 360. */
 export const APPROVED_KIND = ['MMC', 'ARTWORK', 'PP_COMMENTS', 'APPROVED_OTHER'];
 const FILE_KIND = ['TECH_PACK', 'ARTWORK', 'MEASUREMENT', 'BUYER_COMMENTS', 'SIZE_SET', 'PATTERN', 'MARKER', 'OTHER', ...APPROVED_KIND.filter((k) => k !== 'ARTWORK')];
+/** Reports that the sections add to a job, and who may add each beside those who add every paper. */
+const REPORT_KIND: Record<string, string[]> = { TEST_REPORT: ['LAB', 'DYEING_LAB'], LAB_DIP_REPORT: ['DYEING_LAB', 'LAB'], FABRIC_REPORT: ['KNITTING', 'KNIT_QUALITY', 'DYEING', 'DYEING_PLANNER', 'FABRIC_FINISHING', 'GREIGE_STORE', 'FINISHED_FABRIC_STORE', 'LAB', 'DYEING_LAB', 'QUALITY'], INSPECTION_REPORT: ['QUALITY', 'CUTTING_QC', 'PRINT_QC', 'SEWING_QC', 'FINISHING_QC'], PP_MEETING_REPORT: ['QUALITY'], TRIMS_REPORT: ['TRIMS_STORE', 'QUALITY'] };
 const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xlsx', '.xls', '.docx', '.doc', '.ai', '.eps', '.zip', '.dxf', '.plt', '.mrk'];
 const docRoot = join(process.cwd(), 'uploads', 'docs');
 const MAKERS = ['SAMPLE', ...MERCH_ROLES], FILERS = [...MAKERS, 'TECHNICAL', 'CAD', 'PLANNING'];
@@ -330,11 +332,11 @@ export class JobFileController {
   @Post()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
   async upload(@UploadedFile() file: any, @Body() body: any, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, FILERS, 'File upload');
+    const a = actorOf(req); requireRole(a, [...FILERS, ...(REPORT_KIND[body?.kind] || [])], 'File upload');
     if (!file?.buffer?.length) throw new BadRequestException('Choose a file');
     const name = Buffer.from(String(file.originalname || 'file'), 'latin1').toString('utf8').slice(-180), ext = extname(name).toLowerCase();
     if (!FILE_EXT.includes(ext)) throw new BadRequestException(`This file type cannot be added. Allowed: ${FILE_EXT.join(' ')}`);
-    if (!FILE_KIND.includes(body?.kind)) throw new BadRequestException('Select what the file is');
+    if (!FILE_KIND.includes(body?.kind) && !Object.hasOwn(REPORT_KIND, String(body?.kind))) throw new BadRequestException('Select what the file is');
     const sampleStyleId = body.sampleStyleId ? String(body.sampleStyleId) : null, styleId = !sampleStyleId && body.styleId ? String(body.styleId) : null;
     const owner = sampleStyleId ? await this.prisma.sampleStyle.findUnique({ where: { id: sampleStyleId } }) : styleId ? await this.prisma.style.findUnique({ where: { id: styleId } }) : null;
     // A style that stands only in the monthly report of the sample section has no record of its own.
@@ -346,19 +348,23 @@ export class JobFileController {
     return { id: f.id, kind: f.kind, name: f.name, size: f.size, uploadedByName: f.uploadedByName, createdAt: f.createdAt };
   }
 
-  /** Approved documents by job: the jobs this login follows (all of them for the other sections), each with its papers, the newest first. `jobNo` asks for one job, for Job 360. */
+  /** Approved documents by job: the jobs this login follows (all of them for the other sections), each with its papers, the newest first. `jobNo` asks for one job, for Job 360: then with the papers and reports of every section. */
   @Get('approved')
   async approved(@Req() req: any, @Query('jobNo') jobNo?: string) {
     const a = actorOf(req), one = jobNo ? { jobNo: String(jobNo) } : null, mine = one || seesAllJobs(a) ? {} : ownJobs(a);
     const [styles, files, users] = await Promise.all([
       this.prisma.style.findMany({ where: { order: { ...mine, ...(one || {}) } }, orderBy: { order: { createdAt: 'desc' } }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, merchandiserId: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }),
-      this.prisma.jobFile.findMany({ where: { kind: { in: APPROVED_KIND }, OR: [{ styleId: { not: null } }, { sampleStyle: { styleId: { not: null } } }] }, select: { id: true, kind: true, name: true, size: true, uploadedByName: true, createdAt: true, styleId: true, sampleStyle: { select: { styleId: true } } }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.jobFile.findMany({ where: one ? { OR: [{ style: { order: one } }, { sampleStyle: { style: { order: one } } }] } : { kind: { in: APPROVED_KIND }, OR: [{ styleId: { not: null } }, { sampleStyle: { styleId: { not: null } } }] }, select: { id: true, kind: true, name: true, size: true, uploadedByName: true, createdAt: true, styleId: true, sampleStyle: { select: { styleId: true } } }, orderBy: { createdAt: 'desc' } }),
       this.prisma.user.findMany({ select: { id: true, name: true } }),
     ]);
     const by = new Map<string, any[]>(), name = new Map(users.map((u) => [u.id, u.name]));
     for (const f of files) { const id = f.styleId || f.sampleStyle?.styleId; if (!id) continue; by.set(id, [...(by.get(id) || []), { id: f.id, kind: f.kind, name: f.name, size: f.size, uploadedByName: f.uploadedByName, createdAt: f.createdAt }]); }
-    return { kinds: APPROVED_KIND, canAdd: a.roles.some((r) => [...FILERS, 'ADMIN'].includes(r)), rows: styles.map((x) => ({ styleId: x.id, jobNo: x.order.jobNo, buyer: x.order.buyer?.name || '', styleNo: x.styleNo, qty: x.quantity, merchandiser: (x.order.merchandiserId && name.get(x.order.merchandiserId)) || null, shipDate: x.purchaseOrders.map((p) => (p.ccd || p.shipmentDate)?.toISOString().slice(0, 10)).filter(Boolean).sort()[0] || null, files: by.get(x.id) || [] })) };
+    return { kinds: APPROVED_KIND, canAdd: a.roles.some((r) => [...FILERS, 'ADMIN'].includes(r)), canReport: Object.keys(REPORT_KIND).filter((k) => canAct(a.roles, [...FILERS, ...REPORT_KIND[k]])), rows: styles.map((x) => ({ styleId: x.id, jobNo: x.order.jobNo, buyer: x.order.buyer?.name || '', styleNo: x.styleNo, qty: x.quantity, merchandiser: (x.order.merchandiserId && name.get(x.order.merchandiserId)) || null, shipDate: x.purchaseOrders.map((p) => (p.ccd || p.shipmentDate)?.toISOString().slice(0, 10)).filter(Boolean).sort()[0] || null, files: by.get(x.id) || [] })) };
   }
+
+  /** Reports of one kind of a job, for the form of the section that makes them. */
+  @Get('of/:styleId')
+  async of(@Param('styleId') styleId: string, @Query('kind') kind?: string) { return this.prisma.jobFile.findMany({ where: { styleId, kind: String(kind || '') }, orderBy: { createdAt: 'desc' }, select: { id: true, kind: true, name: true, size: true } }); }
 
   @Get(':id')
   async open(@Param('id') id: string, @Res() res: any) {

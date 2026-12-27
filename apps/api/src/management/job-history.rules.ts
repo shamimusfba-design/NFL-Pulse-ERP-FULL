@@ -45,3 +45,33 @@ export function dayRows(moves: Move[]) {
   for (const m of moves) { const r = by.get(m.date) || { reject: 0 }; by.set(m.date, r); r[m.process] = (r[m.process] || 0) + m.qty; r.reject += m.reject; }
   return [...by].filter(([, r]) => Object.values(r).some(Boolean)).sort((a, b) => a[0].localeCompare(b[0])).map(([date, r]) => ({ date, ...r }));
 }
+
+export type BatchCard = { card?: string; m?: string; d?: string; dn?: string; conf?: boolean; parts?: { i: string; kg: number }[] };
+export type ShadeCheck = { b?: string; res?: string; rs?: string; a?: string; d?: string; n?: string };
+export type BatchRow = { batch: string; colour: string; fabric: string; factory: string; machine: string; date: string | null; kg: number; dyed: boolean; checks: number; reprocess: number; reasons: string };
+/** Every dyeing batch of a job: what is dyed, and the issued cards that are not dyed yet. One batch of two fabrics of a colour is one row. A shade check that is not right is one reprocess, also when it only got a topping. */
+export function batchRows(lines: { id: string; colour: string; fabric: string; factory: string; lots: { b: string; dyed: number; d: string }[] }[], cards: BatchCard[], checks: ShadeCheck[], no: (b: unknown) => string): BatchRow[] {
+  const card = new Map(cards.filter((c) => c.card).map((c) => [no(c.card), c])), out = new Map<string, BatchRow>();
+  const put = (l: (typeof lines)[number], batch: string, kg: number, date: string, dyed: boolean) => {
+    const k = `${batch}|${l.colour}|${dyed}`, r = out.get(k);
+    if (r) { r.kg += kg; if (l.fabric && !r.fabric.includes(l.fabric)) r.fabric += `, ${l.fabric}`; if (date && (!r.date || date > r.date)) r.date = date; return; }
+    const own = batch ? checks.filter((c) => no(c.b) === batch) : [], bad = own.filter((c) => c.res === 'NRFT');
+    out.set(k, { batch, colour: l.colour, fabric: l.fabric, factory: l.factory, machine: card.get(batch)?.m || '', date: date || null, kg, dyed, checks: own.length, reprocess: bad.length, reasons: [...new Set(bad.map((c) => [c.a, c.rs].filter(Boolean).join(': ')))].filter(Boolean).join('; ') });
+  };
+  for (const l of lines) {
+    const made = new Set(l.lots.filter((x) => x.dyed > 0.5).map((x) => x.b));
+    for (const x of l.lots) if (x.dyed > 0.5) put(l, x.b, x.dyed, x.d, true);
+    for (const c of cards) if (c.conf && !c.dn && !made.has(no(c.card))) for (const p of c.parts || []) if (p.i === l.id) put(l, no(c.card), Number(p.kg) || 0, c.d || '', false);
+  }
+  return [...out.values()].map((r) => ({ ...r, kg: Math.round(r.kg * 10) / 10 })).sort((a, b) => a.colour.localeCompare(b.colour) || (a.date || '').localeCompare(b.date || '') || a.batch.localeCompare(b.batch));
+}
+
+export type FabricUse = { colour: string; received: number; issued: number; returned: number; used: number; /** pieces cut from the weighed fabric, rejects included */ pcs: number; cut: number };
+/** Kg of the finished fabric store and of the cutting tables beside each other, by colour. The two write a colour in their own way: case and spaces do not matter. */
+export function fabricUse(store: { colour: string; received: number; issued: number; returned: number }[], cut: { colour: string; kg: number; weighed: number; pcs: number }[]): FabricUse[] {
+  const by = new Map<string, FabricUse>(), at = (colour: string) => { const k = colour.trim().replace(/\s+/g, ' ').toUpperCase(); let r = by.get(k); if (!r) by.set(k, (r = { colour, received: 0, issued: 0, returned: 0, used: 0, pcs: 0, cut: 0 })); return r; };
+  for (const x of cut) { const r = at(x.colour); r.used += x.kg; r.pcs += x.weighed; r.cut += x.pcs; }
+  for (const x of store) { const r = at(x.colour); r.received += x.received; r.issued += x.issued; r.returned += x.returned; }
+  const round = (v: number) => Math.round(v * 10) / 10;
+  return [...by.values()].filter((r) => r.received || r.issued || r.used || r.cut).map((r) => ({ ...r, received: round(r.received), issued: round(r.issued), returned: round(r.returned), used: round(r.used) }));
+}

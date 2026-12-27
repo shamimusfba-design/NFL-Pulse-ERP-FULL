@@ -22,6 +22,10 @@ import { Alert, Button, Choice, DataGrid, Figures, FilterSelect, GridColumn, Ske
 import { FilterBar, Selects, usePeriod } from '../yarnknit/shared';
 import { Batch, buyerOf, colourGroup, colourKnown, DyeLot, DyeRow, dyeingRows, greigeToDye, Machine, makeBatch, okLots, PROCESSES, suggestBatches } from './desk';
 import { batchNo, lotKey, NO_BATCH, PARTS, partsNeeded, recordOf, worstOf } from '../../lib/dye-lots';
+import { LAB_TESTS, lastNeeds, testName } from '../../lib/lab-tests';
+import { api } from '../../lib/api';
+import { Files } from '../sample/Files';
+import { JobFile, REPORT_KIND } from '../sample/sample';
 import '../quality/quality.css';
 import { Tools, Facts, Field, kg, Kpis, LinePicker, LoadError, N, newId, Num, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, useDesk } from './kit';
 
@@ -303,7 +307,6 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
 // ==================== dyeing lab, testing lab, fabric inspection ====================
 type Check = 'dyeing-lab' | 'testing-lab' | 'fabric-quality';
 const TITLE: Record<Check, string> = { 'dyeing-lab': 'Dyeing Lab', 'testing-lab': 'Testing Lab', 'fabric-quality': 'Fabric Quality' };
-const TESTS = ['Shrinkage', 'GSM', 'Wash fastness', 'Rubbing fastness', 'pH', 'Spirality'];
 const LOOKS: [string, string][] = [['sh', 'Shade'], ['gs', 'GSM'], ['wd', 'Width / dia'], ['hf', 'Handfeel']];
 type KeyRow = Row & { key: string; /** batch no. of the lab test and the inspection; the lab dip is for the whole colour */ b: string; row: DyeRow };
 /** Filters above the lab and inspection lists: they change the figures and the list. */
@@ -338,7 +341,7 @@ function Checks({ kind }: { kind: Check }) {
       const parts = lab || !r.lots.length ? [{ b: '', dyed: r.dyed, offered: r.offered, delivered: r.delivered, open: r.status !== 'Delivered', test: r.test, inspection: r.inspection }] : r.lots;
       for (const l of parts) {
         const id = lotKey(r.key, l.b), k = m.get(id), rec = (lab ? s.labdip?.[r.key] : recordOf(s[slice], r.key, { b: l.b, d: (l as DyeLot).d || '' })) || {};
-        if (!k) m.set(id, { key: id, b: l.b, row: r, buyer: r.buyer, mr: r.mr || '', job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: l.dyed, offered: l.offered, delivered: l.delivered, tpe: r.tpe || '', open: l.open, labdip: r.labdip, test: l.test, inspection: l.inspection, round: rec.rd || null, d: rec.d || '', note: rec.n || rec.find || '', rec });
+        if (!k) m.set(id, { key: id, b: l.b, row: r, buyer: r.buyer, mr: r.mr || '', job: r.job, colour: r.colour, f: r.f || '', shade: r.shade, required: r.required, dyed: l.dyed, offered: l.offered, delivered: l.delivered, tpe: r.tpe || '', open: l.open, labdip: r.labdip, test: l.test, inspection: l.inspection, round: rec.rd || null, d: rec.d || '', ...(lab ? { pt: rec.pt, op: rec.op, ds: rec.ds, da: rec.da } : {}), note: rec.n || rec.find || '', rec });
         else { k.required += r.required; k.dyed += l.dyed; k.offered += l.offered; k.delivered += l.delivered; k.open = k.open || l.open; if (r.tpe && (!k.tpe || r.tpe < k.tpe)) k.tpe = r.tpe; if (r.f && !k.f.includes(r.f)) k.f += `, ${r.f}`; for (const f of ['test', 'inspection'] as const) if (k[f] !== l[f]) k[f] = worstOf([k[f], l[f]]) || 'Not recorded'; }
       }
     }
@@ -354,8 +357,9 @@ function Checks({ kind }: { kind: Check }) {
     return (s.rft || []).map((x: Row, i: number) => ({ ...shadeOf(x.b, cards.get(x.b), rows, byId), ...x, id: String(i) })).reverse();
   }, [s, rows, lab]);
   const right = rft.filter((x) => x.res === 'RFT').length;
-  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), ...(lab ? [] : [text<KeyRow>('b', 'Batch', 130)]), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
+  const columns: GridColumn<KeyRow>[] = [text('buyer', 'Buyer', 110), text('job', 'Job', 100), text('colour', 'Colour', 190), ...(lab ? [] : [text<KeyRow>('b', 'Batch', 130)]), text('f', 'Fabric', 190), text('shade', 'Shade', 80), num('required', 'Required', (r) => r.required), ...(lab ? [] : [num<KeyRow>('dyed', 'Dyed', (r) => r.dyed), num<KeyRow>('offered', 'Offered', (r) => r.offered)]), date('tpe', 'T&A end'), ...(lab ? [stat<KeyRow>('labdip', 'Lab dip', DIP), { key: 'round', header: 'Round', width: 75, numeric: true, value: (r: KeyRow) => r.round }, text<KeyRow>('pt', 'Pantone', 120), text<KeyRow>('op', 'Approved shade', 130), date<KeyRow>('ds', 'Submitted on'), date<KeyRow>('da', 'Approved on')] : [stat<KeyRow>('test', 'Lab test', RESULT, 100), stat<KeyRow>('inspection', 'Inspection', RESULT, 105)]), text('mr', 'Merchandiser', 125), date('d', 'Checked'), text('note', 'Findings', 220)];
   const rftCols: GridColumn<Row>[] = [text('buyer', 'Buyer', 118), text('job', 'Job', 146, (r) => r.job || r.jc || ''), date('d', 'Date'), text('c', 'Colour', 170), text('b', 'Batch no.', 140), text('f', 'Fabric type', 160), { ...num<Row>('kg', 'Quantity (kg)', (r) => N(r.kg)), render: (r) => (N(r.kg) ? kg(r.kg) : '') }, text('nl', 'New lab / recipe', 140), text('m', 'Machine no.', 115), stat('res', 'RFT / NRFT', RESULT, 105), text('a', 'Topping / addition', 145), text('rs', 'Reason', 180), text('n', 'Findings', 220)];
+  const jobs = (desk.boot as Row | undefined)?.jobs as Record<string, { id?: string }> | undefined, jobId = (k: KeyRow) => jobs?.[k.key.split('|')[0]]?.id, buyerOfJob = useMemo(() => new Map(rows.map((r) => [r.key.split('|')[0], r.buyer])), [rows]);
   const canRft = desk.can('Dyeing Lab', 'Testing Lab');
   return (
     <div className="fl-page">
@@ -371,38 +375,49 @@ function Checks({ kind }: { kind: Check }) {
         : [{ label: 'Waiting', value: todo.length, unit: 'batches', tone: 'amber' }, { label: 'Waiting quantity', value: sum(todo, (k) => k.offered || k.dyed), unit: 'kg', tone: 'blue' }, { label: 'Passed', value: count('Pass'), unit: 'batches', tone: 'green' }, { label: 'Failed', value: count('Fail'), unit: 'batches', tone: 'red' }, { label: 'Hold or retest', value: count('Hold') + count('Retest'), unit: 'batches', tone: 'amber' }]} />
       {tab === 'rft' ? <DataGrid storageKey="bulk-shade" exportName="bulk-shade-checks" rows={rft} columns={rftCols} rowKey={(r) => r.id} loading={loading} emptyText="No bulk shade checks yet" />
         : <DataGrid storageKey={`check-${kind}`} exportName={kind} rows={tab === 'todo' ? todo : keys} columns={columns} rowKey={(r) => r.key} loading={loading} emptyText="Nothing waiting" onRowClick={setOpen} />}
-      {open && open !== 'rft' && (lab ? <DipPanel k={open} rec={s.labdip?.[open.key]} desk={desk} onClose={() => setOpen(null)} onDone={done} /> : <ResultPanel kind={kind} k={open} rec={open.rec} desk={desk} onClose={() => setOpen(null)} onDone={done} />)}
+      {open && open !== 'rft' && (lab ? <DipPanel k={open} rec={s.labdip?.[open.key]} styleId={jobId(open)} desk={desk} onClose={() => setOpen(null)} onDone={done} /> : <ResultPanel kind={kind} k={open} rec={open.rec} styleId={jobId(open)} needs={lastNeeds(s.tests, (key) => buyerOfJob.get(key.split('|')[0]) === open.buyer)} desk={desk} onClose={() => setOpen(null)} onDone={done} />)}
       {open === 'rft' && <RftPanel s={s} rows={rows} desk={desk} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
 }
 const keyFacts = (k: KeyRow): [string, React.ReactNode][] => [['Batch', k.b], ['Fabric', k.f], ['Shade', k.shade], ['Required', `${kg(k.required)} kg`], ['Dyed', `${kg(k.dyed)} kg`], ['Offered', k.offered ? `${kg(k.offered)} kg` : ''], ['T&A end', k.tpe && fmtDate(k.tpe)]];
-function DipPanel({ k, rec, desk, onClose, onDone }: P & { k: KeyRow; rec?: Row }) {
-  const can = desk.can('Dyeing Lab', 'Merchandiser'); const [st, setSt] = useState(''); const [n, setN] = useState('');
+/** Reports of the lab on the job: they stand in Job 360 too. */
+function LabFiles({ styleId, kind, can }: { styleId?: string; kind: 'TEST_REPORT' | 'LAB_DIP_REPORT'; can: boolean }) {
+  const [files, setFiles] = useState<JobFile[]>([]), load = useCallback(async () => { if (styleId) setFiles(await api(`/merch/files/of/${styleId}?kind=${kind}`)); }, [styleId, kind]);
+  useEffect(() => { load().catch(() => setFiles([])); }, [load]);
+  return styleId ? <div className="fl-f fl-wide">Reports of this job<Files files={files} owner={{ styleId }} kinds={REPORT_KIND.filter(([x]) => x === kind)} readOnly={!can} onChange={load} /></div> : null;
+}
+function DipPanel({ k, rec, styleId, desk, onClose, onDone }: P & { k: KeyRow; rec?: Row; styleId?: string }) {
+  const can = desk.can('Dyeing Lab', 'Merchandiser'); const [st, setSt] = useState(''); const [n, setN] = useState(''); const [f, setF] = useState({ pt: String(rec?.pt || ''), ld: String(rec?.ld || ''), op: String(rec?.op || '') });
+  const typed = (['pt', 'ld', 'op'] as const).some((x) => f[x].trim() !== String(rec?.[x] || ''));
   return (
-    <SidePanel title={lineText(k.row)} onClose={onClose} disabled={!st} onSave={can ? async () => {
-      await desk.save((s) => { const o = s.labdip[k.key] || {}; let rd = N(o.rd); if (st === 'Submitted') rd += 1; else if (!rd) rd = 1; return { labdip: { ...s.labdip, [k.key]: { ...o, st, rd, d: todayDhaka(), by: desk.can('Dyeing Lab') ? 'Dyeing Lab' : 'Merchandiser', ...(n ? { n } : {}) } } }; }); onDone(`${lineText(k.row)}: ${st.toLowerCase()}`);
+    <SidePanel title={lineText(k.row)} onClose={onClose} disabled={!st && !typed} onSave={can ? async () => {
+      const facts = Object.fromEntries(Object.entries(f).map(([x, v]) => [x, v.trim()]));
+      if (!st) { await desk.save((s) => ({ labdip: { ...s.labdip, [k.key]: { ...s.labdip[k.key], ...facts } } })); return onDone(`${lineText(k.row)}: saved`); }
+      await desk.save((s) => { const o = s.labdip[k.key] || {}; let rd = N(o.rd); if (st === 'Submitted') rd += 1; else if (!rd) rd = 1; return { labdip: { ...s.labdip, [k.key]: { ...o, ...facts, st, rd, d: todayDhaka(), ...(st === 'Submitted' ? { ds: todayDhaka(), da: '' } : { da: st === 'Approved' ? todayDhaka() : '' }), by: desk.can('Dyeing Lab') ? 'Dyeing Lab' : 'Merchandiser', ...(n ? { n } : {}) } } }; }); onDone(`${lineText(k.row)}: ${st.toLowerCase()}`);
     } : undefined}>
-      <Facts rows={[...keyFacts(k), ['Lab dip', statusText(DIP, k.labdip)], ['Round', rec?.rd], ['Date', rec?.d && fmtDate(rec.d)], ['Findings', rec?.n]]} />
-      {can && <><div className="fl-f fl-wide">Lab dip<div className="fl-chips">{['Submitted', 'Approved', 'Rejected'].map((x) => <button type="button" key={x} aria-pressed={st === x} onClick={() => setSt(x)}>{x}</button>)}</div></div><Field label="Findings" wide><Text required={st === 'Rejected'} value={n} onText={setN} /></Field></>}
+      <Facts rows={[...keyFacts(k), ['Lab dip', statusText(DIP, k.labdip)], ['Round', rec?.rd], ['Pantone', !can && rec?.pt], ['Lab dip no.', !can && rec?.ld], ['Approved shade', !can && rec?.op], ['Submitted', rec?.ds && fmtDate(rec.ds)], ['Approved', rec?.da && fmtDate(rec.da)], ['Date', !rec?.ds && !rec?.da && rec?.d && fmtDate(rec.d)], ['Findings', rec?.n]]} />
+      {can && <><Field label="Pantone no."><Text maxLength={60} value={f.pt} onText={(pt) => setF({ ...f, pt })} /></Field><Field label="Lab dip no."><Text maxLength={60} value={f.ld} onText={(ld) => setF({ ...f, ld })} /></Field><Field label="Approved shade / option" wide><Text maxLength={60} value={f.op} onText={(op) => setF({ ...f, op })} /></Field><div className="fl-f fl-wide">Lab dip<div className="fl-chips">{['Submitted', 'Approved', 'Rejected'].map((x) => <button type="button" key={x} aria-pressed={st === x} onClick={() => setSt(x)}>{x}</button>)}</div></div><Field label="Findings" wide><Text required={st === 'Rejected'} value={n} onText={setN} /></Field></>}
+      <LabFiles styleId={styleId} kind="LAB_DIP_REPORT" can={desk.can('Dyeing Lab', 'Merchandiser')} />
     </SidePanel>
   );
 }
-function ResultPanel({ kind, k, rec, desk, onClose, onDone }: P & { kind: Check; k: KeyRow; rec?: Row }) {
+function ResultPanel({ kind, k, rec, styleId, needs, desk, onClose, onDone }: P & { kind: Check; k: KeyRow; rec?: Row; styleId?: string; /** what this buyer asked for last time */ needs: Record<string, string> }) {
   const test = kind === 'testing-lab', can = desk.can(test ? 'Testing Lab' : 'Finishing QC');
-  const [t, setT] = useState<Row>(rec?.t || {}); const [look, setLook] = useState<Row>(() => Object.fromEntries(LOOKS.map(([x]) => [x, rec?.[x] || 'OK'])));
+  const [t, setT] = useState<Row>(rec?.t || {}); const [v, setV] = useState<Record<string, { got?: string; need?: string }>>(rec?.v || {}); const [look, setLook] = useState<Row>(() => Object.fromEntries(LOOKS.map(([x]) => [x, rec?.[x] || 'OK'])));
   const [f, setF] = useState({ rl: String(rec?.rl || ''), pt: String(rec?.pt || ''), res: test ? '' : rec?.res || '', find: rec?.find || '' });
   const vals = Object.values(t).filter((v) => v === 'Pass' || v === 'Fail'); const result = test ? (f.res === 'Retest' ? 'Retest' : vals.includes('Fail') ? 'Fail' : vals.length ? 'Pass' : '') : f.res;
   return (
     <SidePanel title={lineText(k.row)} onClose={onClose} disabled={!result} onSave={can ? async () => {
       const base = { b: k.b, res: result, find: f.find.trim(), d: todayDhaka(), by: test ? 'Testing Lab' : 'Finishing QC' };
-      await desk.save((s) => (test ? { tests: { ...s.tests, [k.key]: { ...base, t: Object.fromEntries(TESTS.map((x) => [x, t[x] || 'N/A'])) } } } : { fqc: { ...s.fqc, [k.key]: { ...base, rl: N(f.rl), pt: N(f.pt), ...look } } })); onDone(`${lineText(k.row)}${k.b ? ` · ${k.b}` : ''}: ${result.toLowerCase()}`);
+      await desk.save((s) => (test ? { tests: { ...s.tests, [k.key]: { ...base, t: Object.fromEntries(Object.entries(t).filter(([, r]) => r === 'Pass' || r === 'Fail')), v: Object.fromEntries(Object.entries(t).filter(([, r]) => r === 'Pass' || r === 'Fail').map(([x]) => [x, { got: (v[x]?.got || '').trim(), need: (v[x]?.need ?? needs[x] ?? '').trim() }])) } } } : { fqc: { ...s.fqc, [k.key]: { ...base, rl: N(f.rl), pt: N(f.pt), ...look } } })); onDone(`${lineText(k.row)}${k.b ? ` · ${k.b}` : ''}: ${result.toLowerCase()}`);
     } : undefined}>
       <Facts rows={[...keyFacts(k), ['Lab test', statusText(RESULT, k.test)], ['Inspection', statusText(RESULT, k.inspection)], ['Last check', rec?.d && fmtDate(rec.d)]]} />
-      {test ? TESTS.map((x) => <div className="fl-f fl-wide" key={x}>{x}<div className="fl-seg">{['Pass', 'Fail', 'N/A'].map((v) => <button type="button" key={v} disabled={!can} aria-pressed={(t[x] || 'N/A') === v} onClick={() => setT({ ...t, [x]: v })}>{v}</button>)}</div></div>)
+      {test ? LAB_TESTS.map((g) => <section className="fl-wide dy-tests" key={g.group}><h3>{g.group}</h3>{g.tests.map((x) => { const on = t[x] === 'Pass' || t[x] === 'Fail'; return <div key={x} className={on ? 'is-on' : ''}><span>{testName(x)}</span><div className="fl-seg">{['Pass', 'Fail', 'N/A'].map((r) => <button type="button" key={r} disabled={!can} aria-pressed={(t[x] || 'N/A') === r} onClick={() => setT({ ...t, [x]: r })}>{r}</button>)}</div>{on && <><Text aria-label={`${testName(x)}: result`} placeholder="Result" maxLength={60} readOnly={!can} value={v[x]?.got || ''} onText={(got) => setV({ ...v, [x]: { ...v[x], got } })} /><Text aria-label={`${testName(x)}: requirement`} placeholder="Requirement" maxLength={60} readOnly={!can} value={v[x]?.need ?? needs[x] ?? ''} onText={(need) => setV({ ...v, [x]: { ...v[x], need } })} /></>}</div>; })}</section>)
         : <><Field label="Rolls checked"><Num step={1} readOnly={!can} value={f.rl} onText={(rl) => setF({ ...f, rl })} /></Field><Field label="Points per 100 yd²"><Num readOnly={!can} value={f.pt} onText={(pt) => setF({ ...f, pt })} /></Field>{LOOKS.map(([x, label]) => <div className="fl-f" key={x}>{label}<div className="fl-seg">{['OK', 'Not OK'].map((v) => <button type="button" key={v} disabled={!can} aria-pressed={look[x] === v} onClick={() => setLook({ ...look, [x]: v })}>{v}</button>)}</div></div>)}<div className="fl-f fl-wide">Result<div className="fl-chips">{['Pass', 'Fail', 'Hold'].map((x) => <button type="button" key={x} disabled={!can} aria-pressed={f.res === x} onClick={() => setF({ ...f, res: x })}>{x}</button>)}</div></div></>}
       {test && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" disabled={!can} checked={f.res === 'Retest'} onChange={(e) => setF({ ...f, res: e.target.checked ? 'Retest' : '' })} />Retest needed</label>}
       <Field label="Findings" wide><Text readOnly={!can} required={Boolean(result) && result !== 'Pass'} value={f.find} onText={(find) => setF({ ...f, find })} /></Field>
+      {test && <LabFiles styleId={styleId} kind="TEST_REPORT" can={can} />}
     </SidePanel>
   );
 }

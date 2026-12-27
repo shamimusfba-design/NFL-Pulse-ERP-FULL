@@ -243,7 +243,7 @@ export class ManagementController {
   /** Everything the departments know about one job. */
   @Get('jobs/:jobNo')
   async job(@Param('jobNo') jobNo: string) {
-    const found = await this.prisma.order.findFirst({ where: { jobNo: { equals: jobNo.trim(), mode: 'insensitive' } }, include: { buyer: true, factory: true, createdBy: { select: { name: true } }, styles: { include: { breakdowns: true, purchaseOrders: true, merchSteps: true, labDips: true, trimsChecklist: { include: { lines: true } }, planningRecords: true } } } });
+    const found = await this.prisma.order.findFirst({ where: { jobNo: { equals: jobNo.trim(), mode: 'insensitive' } }, include: { buyer: true, factory: true, createdBy: { select: { name: true } }, styles: { include: { breakdowns: true, purchaseOrders: { include: { breakdowns: { select: { color: true, size: true, qty: true } } } }, merchSteps: true, labDips: true, trimsChecklist: { include: { lines: true } }, planningRecords: true } } } });
     if (!found) throw new NotFoundException(`Job ${jobNo} not found`);
     const key = jobKey(found.jobNo), digits = key.split('#')[0], today = factoryToday(), styleIds = found.styles.map((s) => s.id), s = await this.slices(), trimsStore = await readStore(this.prisma, found.styles.map((x) => ({ ...x, order: found })));
     const like = { contains: digits, mode: 'insensitive' as const };
@@ -268,15 +268,15 @@ export class ManagementController {
         const ccd = st.purchaseOrders.map((x) => ymd(x.ccd || x.shipmentDate)).filter(Boolean).sort()[0] || null, sized = st.breakdowns.filter((b) => b.size && b.size !== 'ALL'), order = sizeOrder(sized.map((b) => b.size));
         const dates = Object.entries(p).filter(([, v]) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v as string)).map(([k, v]) => [k, String(v).slice(0, 10)]);
         return {
-          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl || pictures.get(st.styleNo) || null, backImageUrl: st.backImageUrl, printEmb: st.printEmbType, printEmbDesc: st.printEmbDesc,
+          id: st.id, styleNo: st.styleNo, item: st.itemDescription, qty: st.quantity, imageUrl: st.imageUrl || pictures.get(st.styleNo) || null, backImageUrl: st.backImageUrl, bottomImageUrl: st.topBottom ? st.bottomImageUrl : null, printEmb: st.printEmbType, printEmbDesc: st.printEmbDesc,
           brand: meta.factoryFiles?.brand || null, season: st.season, collection: st.collection, smv: n(meta.ieBulletin?.smv) || n(g?.smv) || null, poReceived: p.poReceivedDate ? String(p.poReceivedDate).slice(0, 10) : null, now: now.get(st.id)?.now || [],
           fabrics: fabricRows(kc, meta.sheet?.fabrics || [], dc.length || !meta.fabricProfile?.fabricDescription ? dc : [{ fabric: meta.fabricProfile.fabricDescription, gsm: meta.fabricProfile.gsm, color: '', kg: n(meta.production?.fabricRequired) }]),
           sizes: sized.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)).map((b) => ({ color: b.color, size: b.size, qty: b.qty })), ccd, daysLeft: daysTo(ccd, today),
-          purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination })),
+          purchaseOrders: st.purchaseOrders.map((x) => ({ poNumber: x.poNumber, qty: x.totalQty, ccd: ymd(x.ccd || x.shipmentDate), destination: x.destination, breakdowns: x.breakdowns })),
           steps: st.merchSteps.length ? STEPS.map((step) => ({ step, status: st.merchSteps.find((m) => m.step === step)?.status || 'WAIT', doneAt: ymd(st.merchSteps.find((m) => m.step === step)?.doneAt) })) : [],
           taStatus: p.taStatus || null, taDates: Object.fromEntries(dates), line: g?.lineId ? { name: [g.factoryCode, g.lineCode].filter(Boolean).join(' · '), start: String(g.startDate || '').slice(0, 10), finish: String(g.finishDate || '').slice(0, 10), target: g.dailyTarget || null } : null,
           labDips: st.labDips.map((l) => ({ color: l.color, status: l.status })), trims: trimsStore.job({ ...st, order: found }) ?? (st.trimsChecklist ? { status: null, items: st.trimsChecklist.lines.length, inHouse: 0 } : null),
-          production: [...colors].map(([color, qty]) => { const t = byColor.get(color) || emptyTotals(); return { color, orderQty: qty, ...Object.fromEntries(PROCESSES.map((x) => [x, t[x].good])), reject: PROCESSES.reduce((a, x) => a + t[x].reject, 0), ...balances(t, needs) }; }),
+          production: [...colors].map(([color, qty]) => { const t = byColor.get(color) || emptyTotals(); return { color, orderQty: qty, ...Object.fromEntries(PROCESSES.map((x) => [x, t[x].good])), reject: PROCESSES.reduce((a, x) => a + t[x].reject, 0), rejects: Object.fromEntries(PROCESSES.map((x) => [x, t[x].reject])), ...balances(t, needs) }; }),
           subcontracts: st.planningRecords.filter((r) => r.kind === 'SUBCONTRACT').map((r) => r.data),
         };
       }),

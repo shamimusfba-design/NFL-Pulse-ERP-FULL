@@ -22,8 +22,11 @@
 .mg-note{margin:0;color:var(--nos-ink-2);font-size:var(--fs-sm)}
 .dash-filter .nos-quick{flex:none;overflow:visible;margin:0;padding:0}
 /* Job 360, first page */
-.js-table th,.js-table td{text-align:center}
-.js-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 18px;padding-bottom:12px;border-bottom:1px solid var(--nos-line)} .js-figs span{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)} .js-figs b{font-size:var(--fs-xl,20px);font-variant-numeric:tabular-nums;color:var(--nos-ink)} .js-figs small{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
-.js-order{display:flex;gap:16px;padding-top:12px} .js-pic{display:flex;gap:8px;flex:none} .js-pic img{width:110px;height:130px;object-fit:contain;border:1px solid var(--nos-line);border-radius:var(--r-sm)}
+.js-table th,.js-table td{text-align:center} .js-table th{white-space:normal}
+.js-figs{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 18px;padding-bottom:12px;border-bottom:1px solid var(--nos-line)} .js-figs span{display:block;font-size:var(--fs-xs);color:var(--nos-ink-2)} .js-figs b{font-size:var(--fs-xl,20px);font-variant-numeric:tabular-nums;color:var(--nos-ink)} .js-figs small{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
+.js-order{display:flex;gap:18px} .js-main{flex:1;min-width:0;display:grid;gap:12px;align-content:start}
+.js-pic{display:flex;flex-wrap:wrap;gap:8px;flex:none;width:250px;align-content:start} .js-pic a{width:100%} .js-pic a.is-small{width:calc(50% - 4px)} .js-pic img{display:block;width:100%;height:290px;object-fit:contain;background:#fff;border:1px solid var(--nos-line);border-radius:var(--r-sm)} .js-pic .is-small img{height:120px}
+.js-none{width:100%;height:290px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:1px dashed var(--nos-line);border-radius:var(--r-sm);background:var(--nos-inset);color:var(--nos-ink-2);font-size:var(--fs-sm)}
+.js-day{white-space:nowrap} .js-table .is-sub td{font-weight:var(--fw-medium);background:var(--nos-inset)} .js-file{border:0;background:none;padding:0;color:var(--nos-accent);font:inherit;text-decoration:underline;cursor:pointer}
 .js-facts{flex:1;min-width:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 18px} .js-facts dt{font-size:var(--fs-xs);color:var(--nos-ink-3)} .js-facts dd{margin:0;font-size:var(--fs-sm);color:var(--nos-ink);overflow-wrap:anywhere}
-@media(max-width:760px){.js-table th,.js-table td{padding:7px 4px;white-space:normal} .js-figs,.js-facts{grid-template-columns:repeat(2,minmax(0,1fr))} .js-order{flex-direction:column}}
+@media(max-width:760px){.js-table th,.js-table td{padding:7px 4px;white-space:normal} .js-figs{display:grid} .js-figs,.js-facts{grid-template-columns:repeat(2,minmax(0,1fr))} .js-order{flex-direction:column} .js-pic{width:100%} .js-pic img,.js-none{height:240px}}

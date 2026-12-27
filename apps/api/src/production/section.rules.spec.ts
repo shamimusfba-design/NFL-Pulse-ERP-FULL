@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planFactory } from './places';
-import { resultOf, sectionProblem, SectionInput, STAGES, sumChecks, One } from './section.rules';
+import { lineFindings, resultOf, sectionProblem, SectionInput, STAGES, sumChecks, One } from './section.rules';
 
 const c = (o: Partial<SectionInput>): SectionInput => ({ stage: 'CUT_PANEL', checkedQty: 100, defectiveQty: 2, defects: [{ name: 'Hole', qty: 3 }], ...o });
 test('a section check must add up', () => {
@@ -32,3 +32,7 @@ test('checks of the same day, job, colour and line are added up, with the hours 
 });
 test('every stage has its own defects and people', () => { for (const s of Object.values(STAGES)) { assert.ok(s.defects.length > 5 && s.roles.length); assert.equal(new Set(s.defects).size, s.defects.length); } });
 test('the factory of a line plan', () => { assert.deepEqual([{ factoryCode: 'ncl', lineCode: '1' }, { lineCode: 'A1' }, { factoryCode: null, lineCode: '' }, null].map(planFactory), ['NCL', 'NFL', null, null]); });
+test('operators, repair and spots of the line entries', () => {
+  const r = lineFindings([{ defectSent: 5, defectReceived: 3, spotSent: '2', inline: { defectiveOperators: [{ name: 'A', process: 'Hem', defects: 2, defectType: 'Skip' }, { name: ' ', defects: 9 }] } }, { defectiveOperators: [{ name: 'a', process: 'hem', defects: 3, defectType: 'Open seam' }, { name: 'B', process: 'Neck', defects: 1 }] }, null]);
+  assert.deepEqual(r, { operators: [{ name: 'A', process: 'Hem', defects: 5, types: 'Skip, Open seam' }, { name: 'B', process: 'Neck', defects: 1, types: '' }], repair: { sent: 5, back: 3, spotSent: 2, spotBack: 0 } });
+});

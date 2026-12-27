@@ -19,8 +19,8 @@ export async function writeSlice(tx: any, slice: Slice, data: unknown, a: Actor,
 }
 /** Merchandiser and shipment date of every job that is in the order book. */
 export async function jobsOf(prisma: any, codes: string[]) {
-  const head = await headsByCode(prisma, codes), out: Record<string, { ship?: string; mr?: string; st?: string }> = {};
-  for (const c of codes) { const h = head(c); if (h.styleId) out[c] = { ship: h.ccd || undefined, mr: h.merchandiser || undefined, st: h.styleNo || undefined }; }
+  const head = await headsByCode(prisma, codes), out: Record<string, { id?: string; ship?: string; mr?: string; st?: string }> = {};
+  for (const c of codes) { const h = head(c); if (h.styleId) out[c] = { id: h.styleId, ship: h.ccd || undefined, mr: h.merchandiser || undefined, st: h.styleNo || undefined }; }
   return out;
 }
 

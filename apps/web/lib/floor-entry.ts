@@ -1,6 +1,6 @@
-import { mostDefective } from '../../api/src/production/section.rules';
+import { mostDefective, type Stage } from '../../api/src/production/section.rules';
 /** What the QC people enter on the floor, and how the entry screen names it. The rules live in the API (apps/api/src/production/section.rules.ts). */
-export type SectionStage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | 'EMB' | 'BUYER_IN_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL';
+export type SectionStage = Stage;
 export type FormId = SectionStage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
 export type EntryId = FormId | 'NEEDLE' | 'STOP' | 'CHANGE' | 'OUTPUT';
 export type Forms = {
@@ -12,13 +12,13 @@ export type Forms = {
 /** The way of an order through the factory. */
 export const ENTRY_GROUPS: { name: string; ids: EntryId[] }[] = [
   { name: 'Fabric', ids: ['KNIT', 'FABRIC'] },
-  { name: 'Cutting, print and embroidery', ids: ['CUT_PANEL', 'PRINT', 'EMB'] },
-  { name: 'Sewing lines', ids: ['IN_LINE', 'END_LINE', 'BUYER_IN_LINE', 'LINE_AUDIT', 'CUT_FEEDBACK', 'NEEDLE'] },
-  { name: 'Finishing and inspection', ids: ['FINISHING', 'PRE_FINAL', 'FINAL'] },
+  { name: 'Cutting, print and embroidery', ids: ['CUT_PANEL', 'PRINT_IN_LINE', 'PRINT', 'PRINT_AUDIT', 'EMB_IN_LINE', 'EMB', 'EMB_AUDIT'] },
+  { name: 'Sewing lines', ids: ['SEW_EARLY', 'IN_LINE', 'END_LINE', 'BUYER_IN_LINE', 'LINE_AUDIT', 'CUT_FEEDBACK', 'NEEDLE'] },
+  { name: 'Finishing and inspection', ids: ['FIN_EARLY', 'FINISHING', 'PACKING', 'PRE_FINAL', 'FINAL'] },
   { name: 'Line time and output', ids: ['STOP', 'CHANGE', 'OUTPUT'] },
 ];
 export const ENTRY_NAME: Record<EntryId, string> = {
-  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting end line', PRINT: 'Print end line', EMB: 'Embroidery end line', IN_LINE: 'In line', END_LINE: 'End line', BUYER_IN_LINE: 'In line by buyer', LINE_AUDIT: 'Line audit',
+  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting end line', PRINT: 'Print end line', EMB: 'Embroidery end line', PRINT_IN_LINE: 'Print in line', PRINT_AUDIT: 'Print audit', EMB_IN_LINE: 'Embroidery in line', EMB_AUDIT: 'Embroidery audit', SEW_EARLY: 'Sewing early audit', FIN_EARLY: 'Finishing early audit', PACKING: 'Packing', IN_LINE: 'In line', END_LINE: 'End line', BUYER_IN_LINE: 'In line by buyer', LINE_AUDIT: 'Line audit',
   CUT_FEEDBACK: 'Cutting faults', NEEDLE: 'Broken needle', FINISHING: 'Finishing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection', STOP: 'Line stoppage', CHANGE: 'Changeover', OUTPUT: 'Hourly output',
 };
 export function allowed(f: Forms, id: EntryId): boolean {
@@ -37,7 +37,7 @@ export type FormRule = { id: FormId; unit: 'pcs' | 'kg'; line: boolean; limit: b
 /** The fields of one form, whichever screen of the server keeps it. */
 export function formOf(f: Forms, id: FormId): FormRule {
   const s = f.stages.find((x) => x.id === id);
-  if (s) return { id, unit: s.unit, line: s.line, limit: s.limit, hour: id !== 'FABRIC' && id !== 'PRE_FINAL', defects: s.defects };
+  if (s) return { id, unit: s.unit, line: s.line, limit: s.limit, hour: id !== 'FABRIC' && (!s.limit || s.line), defects: s.defects };
   return { id, unit: 'pcs', line: id !== 'FINAL', limit: id === 'FINAL', hour: id !== 'FINAL', defects: f.garmentDefects };
 }
 /** DHU for running checks, OQL for an inspection that passes or fails. */

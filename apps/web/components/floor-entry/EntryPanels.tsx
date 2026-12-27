@@ -47,7 +47,7 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
     setF((x) => ({ ...x, hour: x.hour && int(x.hour) < 16 ? String(int(x.hour) + 1) : x.hour, lotQty: '', checkedQty: rule.limit || fabric ? '' : x.checkedQty, defectiveQty: '', rectifiedQty: '', points: '', result: '', remarks: '' }));
     onDone(`${ENTRY_NAME[id]} saved${r.result ? `: ${String(r.result).toLowerCase()}` : ''}`, true);
   }
-  const place = id === 'CUT_PANEL' ? 'Cutting table' : id === 'PRINT' ? 'Table or machine' : id === 'EMB' ? 'Machine' : id === 'FABRIC' ? 'Machine' : 'Table';
+  const place = id === 'CUT_PANEL' ? 'Cutting table' : id.startsWith('PRINT') ? 'Table or machine' : id.startsWith('EMB') ? 'Machine' : id === 'FABRIC' ? 'Machine' : 'Table';
   return (
     <SidePanel title={ENTRY_NAME[id]} onClose={onClose} onSave={save} disabled={!style}>
       <StylePicker value={style} onChange={(s) => onKeep({ ...kept, style: s, color: s?.colors.length === 1 ? s.colors[0].color : '' })} />
@@ -58,7 +58,7 @@ export function CheckEntry({ id, forms, kept, onKeep, onClose, onDone }: Done & 
         {rule.line || id === 'FINAL' ? <Field label="Line" wide={!style.colors.length}><Pick required={rule.line} value={lineId} empty={rule.line ? 'Select' : 'Not one line'} onText={(l) => onKeep({ ...kept, lineId: l })} options={lineChoices(forms)} /></Field> : <Field label={place}><Text maxLength={80} value={f.place} onText={set('place')} /></Field>}
         <Field label="Date"><Text type="date" required max={todayDhaka()} value={f.date} onText={set('date')} /></Field>
         {rule.hour ? <Field label="Hour"><Pick value={f.hour} empty="Whole day" onText={set('hour')} options={HOURS} /></Field> : <Field label={fabric ? 'Rolls' : 'Lot (pcs)'}><Num step={1} min={1} value={f.lotQty} onText={set('lotQty')} /></Field>}
-        {id === 'LINE_AUDIT' && <Field label="Lot (pcs)" wide><Num step={1} min={1} value={f.lotQty} onText={set('lotQty')} /></Field>}
+        {rule.limit && rule.hour && <Field label="Lot (pcs)" wide><Num step={1} min={1} value={f.lotQty} onText={set('lotQty')} /></Field>}
         <Field label={`Checked (${rule.unit})`}><Num step={whole ? 1 : 'any'} min={whole ? 1 : 0.1} required inputMode={whole ? 'numeric' : 'decimal'} value={f.checkedQty} onText={set('checkedQty')} /></Field>
         {whole ? <Stepper label="Defective (pcs)" required value={f.defectiveQty} onText={set('defectiveQty')} /> : <Field label="Defective (kg)"><Num required value={f.defectiveQty} onText={set('defectiveQty')} /></Field>}
         <DefectPad names={rule.defects} found={found} onChange={setFound} />

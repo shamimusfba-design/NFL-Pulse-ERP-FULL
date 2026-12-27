@@ -3,7 +3,7 @@ import { displayJobNo } from './display';
 import type { Filterable } from './quality';
 import { Chart, Col, date, JOB, Kpi, per, plain, ratio, Report, roll, Row, share, slotsOf, sortBy, Span, sum, text } from './report-center';
 
-export type Kind = 'KNIT' | 'FABRIC' | 'CUT_PANEL' | 'PRINT' | 'EMB' | 'CUT_FEEDBACK' | 'IN_LINE' | 'BUYER_IN_LINE' | 'END_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL' | 'FINAL';
+export type Kind = 'KNIT' | 'FABRIC' | 'CUT_PANEL' | 'PRINT' | 'EMB' | 'CUT_FEEDBACK' | 'IN_LINE' | 'BUYER_IN_LINE' | 'END_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL' | 'FINAL' | 'PRINT_IN_LINE' | 'PRINT_AUDIT' | 'EMB_IN_LINE' | 'EMB_AUDIT' | 'SEW_EARLY' | 'FIN_EARLY' | 'PACKING';
 export type CenterRow = Filterable & {
   date: string; kind: Kind; styleId: string | null; jobNo: string; buyer: string; styleNo: string; orderQty: number | null; place: string | null; checks: number; checked: number; defective: number; total: number; defects: Record<string, number>;
   lot: number; passed: number; failed: number; held: number; rectified: number; pointsKg: number; hours: Record<string, [number, number]>;
@@ -11,11 +11,11 @@ export type CenterRow = Filterable & {
 export type NeedleRow = Filterable & { id: string; date: string; line: string; machines: number | null; changed: number; broken: number; missing: number; machine: string | null; size: string | null; remarks: string | null; by: string | null };
 export type QualityCenter = { today: string; from: string; to: string; limits: { dhu: number; oql: number }; stitching: string[]; /** the defect list of the cutting, print and embroidery end line */ sheets: Partial<Record<Kind, string[]>>; rows: CenterRow[]; needles: NeedleRow[] };
 export const KIND_NAME: Record<Kind, string> = {
-  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting', PRINT: 'Print', EMB: 'Embroidery', CUT_FEEDBACK: 'Cutting faults found in sewing', IN_LINE: 'In line', BUYER_IN_LINE: 'In line by buyer', END_LINE: 'End line', LINE_AUDIT: 'Line audit', FINISHING: 'Finishing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection',
+  KNIT: 'Knitting', FABRIC: 'Fabric inspection', CUT_PANEL: 'Cutting', PRINT_IN_LINE: 'Print in line', PRINT: 'Print', PRINT_AUDIT: 'Print audit', EMB_IN_LINE: 'Embroidery in line', EMB: 'Embroidery', EMB_AUDIT: 'Embroidery audit', CUT_FEEDBACK: 'Cutting faults found in sewing', SEW_EARLY: 'Sewing early audit', IN_LINE: 'In line', BUYER_IN_LINE: 'In line by buyer', END_LINE: 'End line', LINE_AUDIT: 'Line audit', FIN_EARLY: 'Finishing early audit', FINISHING: 'Finishing', PACKING: 'Packing', PRE_FINAL: 'Pre-final', FINAL: 'Final inspection',
 };
 export const KINDS = Object.keys(KIND_NAME) as Kind[];
 /** The factory's defect list in its order, for the garment reports. Defects outside it follow by quantity. */
-const GARMENT: Kind[] = ['IN_LINE', 'BUYER_IN_LINE', 'END_LINE', 'LINE_AUDIT', 'FINISHING', 'PRE_FINAL', 'FINAL'], KG: Kind[] = ['KNIT', 'FABRIC'], AUDITS: Kind[] = ['LINE_AUDIT', 'PRE_FINAL', 'FINAL'];
+const GARMENT: Kind[] = ['IN_LINE', 'BUYER_IN_LINE', 'END_LINE', 'LINE_AUDIT', 'FINISHING', 'PRE_FINAL', 'FINAL', 'SEW_EARLY', 'FIN_EARLY'], KG: Kind[] = ['KNIT', 'FABRIC'], AUDITS: Kind[] = ['LINE_AUDIT', 'PRE_FINAL', 'FINAL', 'PRINT_AUDIT', 'EMB_AUDIT', 'SEW_EARLY', 'FIN_EARLY'];
 export const isGarment = (k: Kind) => GARMENT.includes(k);
 const isKg = (k: Kind) => KG.includes(k), isAudit = (k: Kind) => AUDITS.includes(k);
 
@@ -23,9 +23,9 @@ export type QualityId = 'summary' | Kind | 'audit' | 'final-rate' | 'defects' | 
 export const QUALITY_REPORTS: { group: string; items: [QualityId, string][] }[] = [
   { group: 'Overview', items: [['summary', 'Quality Summary'], ['kpi', 'Floor Quality KPI'], ['jobs', 'Job Quality'], ['defects', 'Defect Analysis']] },
   { group: 'Fabric', items: [['KNIT', 'Knitting Inspection'], ['FABRIC', 'Fabric Inspection']] },
-  { group: 'Cutting, print and embroidery', items: [['CUT_PANEL', 'Cutting End Line Inspection'], ['PRINT', 'Print End Line Inspection'], ['EMB', 'Embroidery End Line Inspection'], ['CUT_FEEDBACK', 'Cutting Faults Found in Sewing']] },
-  { group: 'Sewing', items: [['IN_LINE', 'In Line Inspection'], ['BUYER_IN_LINE', 'In Line Inspection by Buyer'], ['END_LINE', 'End Line Inspection'], ['audit', 'Line Audit (OQL)'], ['LINE_AUDIT', 'Line Audit Defects'], ['needles', 'Broken Needle']] },
-  { group: 'Finishing and inspection', items: [['FINISHING', 'Finishing Check'], ['PRE_FINAL', 'Pre-final Inspection'], ['FINAL', 'Final Inspection'], ['final-rate', 'Final Inspection Performance']] },
+  { group: 'Cutting, print and embroidery', items: [['CUT_PANEL', 'Cutting End Line Inspection'], ['PRINT_IN_LINE', 'Print In Line Inspection'], ['PRINT', 'Print End Line Inspection'], ['PRINT_AUDIT', 'Print Audit'], ['EMB_IN_LINE', 'Embroidery In Line Inspection'], ['EMB', 'Embroidery End Line Inspection'], ['EMB_AUDIT', 'Embroidery Audit'], ['CUT_FEEDBACK', 'Cutting Faults Found in Sewing']] },
+  { group: 'Sewing', items: [['SEW_EARLY', 'Sewing Early Audit'], ['IN_LINE', 'In Line Inspection'], ['BUYER_IN_LINE', 'In Line Inspection by Buyer'], ['END_LINE', 'End Line Inspection'], ['audit', 'Line Audit (OQL)'], ['LINE_AUDIT', 'Line Audit Defects'], ['needles', 'Broken Needle']] },
+  { group: 'Finishing and inspection', items: [['FIN_EARLY', 'Finishing Early Audit'], ['FINISHING', 'Finishing Check'], ['PACKING', 'Packing Check'], ['PRE_FINAL', 'Pre-final Inspection'], ['FINAL', 'Final Inspection'], ['final-rate', 'Final Inspection Performance']] },
 ];
 const add = <T,>(l: T[], f: (r: T) => number) => l.reduce((a, r) => a + f(r), 0);
 const of = (l: CenterRow[], ...k: Kind[]) => l.filter((r) => k.includes(r.kind));
@@ -78,7 +78,7 @@ function sheet(kind: Kind, { data, now, was, span, full }: Input): Report {
   const found = tally(l), own = data.sheets[kind], first = new Set(garment ? data.stitching : own || []), names = [...[...first].filter((d) => full || found.has(d)), ...[...found].filter(([d]) => !first.has(d)).sort((a, b) => b[1] - a[1]).map(([d]) => d)];
   const rows = roll(l, (r) => [r.floor, r.lineId, r.styleId || r.jobNo, (r.color || '').toLowerCase(), r.place].join('|'), (r) => ({ ...head(r), style: r.styleNo }), (r) => ({ ...base(r), stitch: add(Object.entries(r.defects).filter(([d]) => stitch.has(d)), ([, q]) => q), others: add(Object.entries(r.defects).filter(([d]) => !stitch.has(d)), ([, q]) => q), good: r.checked - r.defective, rectified: r.rectified, alter: r.total - r.rectified, pointsKg: r.pointsKg, ...Object.fromEntries(Object.entries(r.defects).map(([d, q]) => [`d:${d}`, q])) })).sort(line ? sortBy('floor', 'line', 'buyer', 'job') : own ? sortBy('place', 'buyer', 'job', 'color') : sortBy('buyer', 'job', 'color'));
   const u = kg ? 'kg' : 'pcs', dec = kg ? 1 : 0, main = (x: CenterRow[]) => rateOf(kind, x), name = rateName(kind);
-  const where = text('place', kind === 'PRINT' ? 'Table or machine' : kg || kind === 'EMB' ? 'Machine' : 'Table', 110), columns: Col[] = [
+  const where = text('place', kind.startsWith('PRINT') ? 'Table or machine' : kg || kind.startsWith('EMB') ? 'Machine' : 'Table', 110), columns: Col[] = [
     ...(line ? [text('floor', 'Floor', 120), text('line', 'Line', 70)] : own ? [where] : []), ...JOB, text('color', 'Colour', 120), ...(!line && !own ? [where] : []),
     ...(l.some((r) => r.lot) ? [sum('lot', kg ? 'Rolls' : 'Lot (pcs)')] : []), sum('checked', `Checked (${u})`, dec), sum('good', `OK (${u})`, dec), sum('defective', `Defective (${u})`, dec),
     ...names.map((d): Col => ({ ...sum(`d:${d}`, d), narrow: true })), ...(kind === 'KNIT' ? [] : [sum('defects', 'Total defects')]),

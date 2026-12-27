@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayRows, taRows, trimsNote } from './job-history.rules';
+import { batchNo } from '../dyeing/lots';
+import { batchRows, dayRows, fabricUse, taRows, trimsNote } from './job-history.rules';
 
 test('plan against what happened', () => {
   const plan = {
@@ -35,4 +36,12 @@ test('trims: the store counts first, then the words of the report', () => {
 test('ordered and finished quantity stand with the step', () => {
   const r = taRows({ cuttingEnd: '2026-12-05', knittingEnd: '2026-12-01' }, {}, '2026-12-02', {}, { knitting: { pct: 50, start: null, end: null, qty: { need: 800, made: 400, unit: 'kg' } } }, { cutting: { need: 1000, made: 300, unit: 'pcs' } }, { cutting: 'x' });
   assert.deepEqual(r.map((x) => [x.key, x.qty?.need, x.qty?.made, x.note]), [['knitting', 800, 400, null], ['cutting', 1000, 300, 'x']]);
+});
+test('dyeing batches of a job: dyed ones, issued cards still to dye, and reprocess by shade check', () => {
+  const line = (id: string, fabric: string, lots: { b: string; dyed: number; d: string }[]) => ({ id, colour: 'Red', fabric, factory: 'NFL', lots }), cards = [{ card: 'B1', m: 'M4', conf: true, parts: [{ i: 'a', kg: 200 }] }, { card: 'B2', m: 'M5', d: '2026-12-20', conf: true, parts: [{ i: 'a', kg: 100 }, { i: 'z', kg: 70 }] }, { card: 'B3', m: 'M6', parts: [{ i: 'a', kg: 50 }] }];
+  const r = batchRows([line('a', 'Jersey', [{ b: 'B1', dyed: 200, d: '2026-12-10' }]), line('b', 'Rib', [{ b: 'B1', dyed: 20, d: '2026-12-11' }])], cards, [{ b: 'B1', res: 'NRFT', a: 'Topping', rs: 'Shade light' }, { b: 'B1', res: 'RFT' }], batchNo);
+  assert.deepEqual(r.map((x) => [x.batch, x.machine, x.fabric, x.kg, x.dyed, x.date, x.checks, x.reprocess, x.reasons]), [['B1', 'M4', 'Jersey, Rib', 220, true, '2026-12-11', 2, 1, 'Topping: Shade light'], ['B2', 'M5', 'Jersey', 100, false, '2026-12-20', 0, 0, '']]);
+});
+test('fabric of the store and of the cutting tables meet by colour, however it is written', () => {
+  assert.deepEqual(fabricUse([{ colour: 'NAVY  BLUE', received: 500, issued: 480, returned: 12.34 }, { colour: 'Grey', received: 0, issued: 0, returned: 0 }], [{ colour: 'Navy Blue', kg: 450, weighed: 2000, pcs: 2100 }]), [{ colour: 'Navy Blue', received: 500, issued: 480, returned: 12.3, used: 450, pcs: 2000, cut: 2100 }]);
 });

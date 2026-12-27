@@ -32,5 +32,7 @@ export const defaultRounds = (buyer: string | undefined) => (['ONLY', 'ONL', 'ON
 /** Papers the buyer has approved: page Merchandising > Submit Docs, and Job 360. */
 export const APPROVED_KIND: [string, string][] = [['MMC', 'MMC'], ['ARTWORK', 'Artwork'], ['PP_COMMENTS', 'PP comments'], ['APPROVED_OTHER', 'Other document']];
 export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
+/** Reports that the sections add to a job in Job 360 and on their own forms. */
+export const REPORT_KIND: [string, string][] = [['TEST_REPORT', 'Test report'], ['LAB_DIP_REPORT', 'Lab dip report'], ['FABRIC_REPORT', 'Fabric report'], ['INSPECTION_REPORT', 'Inspection report'], ['PP_MEETING_REPORT', 'PP meeting report'], ['TRIMS_REPORT', 'Trims check report']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);
