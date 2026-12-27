@@ -200,6 +200,6 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
   for (const p of pieces) if (['END_LINE', 'OQL', 'LINE_AUDIT', 'CUT_FEEDBACK', 'NEEDLE'].includes(p.kind)) for (const row of p.rows) {
     const key = p.kind === 'NEEDLE' ? '-' : row.key && lotFor(row.key, p.date) ? lotFor(row.key, p.date) : onLine.get(`${p.date}|${bare(row.line)}`) || ''; if (!key) { note('qualityWithoutJob'); continue; } quality.push({ kind: p.kind, date: p.date, key, row });
   }
-  differ.push(...over.values());
+  differ.unshift(...[...over.values()].sort((x, y) => y.says - x.says));
   return { jobs: [...jobs.values()], asOf, notes, differ, mis, quality };
 }

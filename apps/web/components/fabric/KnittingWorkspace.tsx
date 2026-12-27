@@ -259,9 +259,9 @@ function CapacityPanel({ machines, capacity, loss, can, onClose, onDone }: P & {
       <h3 className="fb-h fl-wide">Outside factories (tons per day)</h3>
       <div className="fb-lines fl-wide">{fs.map((f, i) => <div key={i} style={{ gridTemplateColumns: '1fr 110px' }}><Choice list="SUPPLIER_KNITTING" cell aria-label="Factory" placeholder="Factory" value={f.factory} onText={(factory) => editF(i, { factory })} /><Num aria-label="Tons per day" value={f.tons} onText={(tons) => editF(i, { tons })} /></div>)}</div>
       <h3 className="fb-h fl-wide">Process loss (%)</h3>
-      <div className="fb-lines fl-wide"><div style={{ gridTemplateColumns: LOSS_GRID }}><span>Fabric</span><span>White</span><span>Average</span><span>Black</span></div>
-        {LOSS_ROWS.map((r) => <div key={r.key} style={{ gridTemplateColumns: LOSS_GRID }}><span>{r.name}</span>{r.pct.map((_, i) => lossBox(lossKey(r.key, i), `${r.name}${r.pct.length > 1 ? ` ${['white', 'average', 'black'][i]}` : ''}`))}</div>)}
-        {LOSS_EXTRAS.map((x) => <div key={x.key} style={{ gridTemplateColumns: LOSS_GRID }}><span>{x.name}, added</span>{lossBox(x.key, x.name)}</div>)}</div>
+      <div className="fb-lines fl-wide"><div style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>Fabric</span><span>White</span><span>Average</span><span>Black</span></div>
+        {LOSS_ROWS.map((r) => <div key={r.key} style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>{r.name}</span>{r.pct.map((_, i) => lossBox(lossKey(r.key, i), `${r.name}${r.pct.length > 1 ? ` ${['white', 'average', 'black'][i]}` : ''}`))}</div>)}
+        {LOSS_EXTRAS.map((x) => <div key={x.key} style={{ gridTemplateColumns: LOSS_GRID, alignItems: 'center' }}><span>{x.name}, added</span>{lossBox(x.key, x.name)}</div>)}</div>
     </SidePanel>
   );
 }
