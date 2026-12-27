@@ -7,11 +7,11 @@ export const LEDGER: Record<string, { send: string; receive: string }> = {
 };
 const PROCESS_OF: Record<string, string> = Object.fromEntries(Object.entries(LEDGER).flatMap(([k, v]) => [[v.send, k], [v.receive, k]]));
 
-export type WorkOrder = { styleId: string; workOrderNo: string; vendorName: string; processType: string; orderQty: number; sentDate?: string; expectedReturnDate?: string; sentQty?: number; receivedQty?: number; rejectQty?: number; receivedDate?: string; challanNo?: string; remarks?: string };
+export type WorkOrder = { styleId: string; workOrderNo: string; vendorName: string; processType: string; orderQty: number; sentDate?: string; expectedReturnDate?: string; sentQty?: number; receivedQty?: number; rejectQty?: number; receivedDate?: string; challanNo?: string; remarks?: string; /** the work order sheet it was given out with */ sheetId?: string };
 export type Move = { styleId: string; process: string; party: string | null; qty: number; rejectQty: number; date: string };
 export type SubcontractRow = {
   id: string; styleId: string; workOrderNo: string | null; vendorName: string; processType: string; orderQty: number | null; sentQty: number; receivedQty: number; rejectQty: number; balanceQty: number; toSendQty: number | null;
-  sentDate: string; receivedDate: string; expectedReturnDate: string; challanNo: string; remarks: string; status: 'NOT_SENT' | 'SENT_TO_VENDOR' | 'IN_PROGRESS' | 'DELAYED' | 'COMPLETED' | 'NO_WORK_ORDER';
+  sentDate: string; receivedDate: string; expectedReturnDate: string; challanNo: string; remarks: string; sheetId?: string; status: 'NOT_SENT' | 'SENT_TO_VENDOR' | 'IN_PROGRESS' | 'DELAYED' | 'COMPLETED' | 'NO_WORK_ORDER';
 };
 export const vendorKey = partyKey;
 
@@ -39,7 +39,7 @@ export function joinSubcontract(orders: WorkOrder[], moves: Move[], today: strin
   const rows: SubcontractRow[] = [], finish = (r: Omit<SubcontractRow, 'status' | 'balanceQty' | 'toSendQty'>) => rows.push({ ...r, balanceQty: r.sentQty - r.receivedQty - r.rejectQty, toSendQty: r.orderQty === null ? null : Math.max(0, r.orderQty - r.sentQty), status: subcontractStatus(r, today) });
   const sorted = [...orders].sort((a, b) => (a.sentDate || '').localeCompare(b.sentDate || '') || a.workOrderNo.localeCompare(b.workOrderNo));
   sorted.forEach((o, i) => {
-    const base = { id: `WO:${o.workOrderNo.toUpperCase()}`, styleId: o.styleId, workOrderNo: o.workOrderNo, vendorName: o.vendorName, processType: o.processType, orderQty: o.orderQty, expectedReturnDate: o.expectedReturnDate || '', challanNo: o.challanNo || '', remarks: o.remarks || '' };
+    const base = { id: `WO:${o.workOrderNo.toUpperCase()}`, styleId: o.styleId, workOrderNo: o.workOrderNo, vendorName: o.vendorName, processType: o.processType, orderQty: o.orderQty, expectedReturnDate: o.expectedReturnDate || '', challanNo: o.challanNo || '', remarks: o.remarks || '', ...(o.sheetId ? { sheetId: o.sheetId } : {}) };
     if (!LEDGER[o.processType]) return finish({ ...base, sentQty: o.sentQty || 0, receivedQty: o.receivedQty || 0, rejectQty: o.rejectQty || 0, sentDate: o.sentDate || '', receivedDate: o.receivedDate || '' });
     const k = key(o.styleId, o.processType, o.vendorName), g = groups.get(k), last = !sorted.slice(i + 1).some((x) => key(x.styleId, x.processType, x.vendorName) === k);
     const take = (field: 'sent' | 'good' | 'reject', limit: number) => { if (!g) return 0; const n = last ? g[field] : Math.min(g[field], Math.max(0, limit)); g[field] -= n; return n; };

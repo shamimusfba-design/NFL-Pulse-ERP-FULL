@@ -43,6 +43,10 @@
         "destination": "/print/pp-meeting/_.html"
       },
       {
+        "source": "/print/work-order/**",
+        "destination": "/print/work-order/_.html"
+      },
+      {
         "source": "/print/company-form/**",
         "destination": "/print/company-form/_/_.html"
       },

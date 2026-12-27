@@ -8,7 +8,7 @@ import type { DemoUser } from '../token';
 import { type Ctx, type Job } from './common';
 import { dyeingAndStores, yarnAndKnitting } from './fabric';
 import { floor, linePlan, lines } from './floor';
-import { hr, samples, trims, workflow } from './office';
+import { hr, samples, trims, workflow, workOrders } from './office';
 
 export type Made = { sample: Buffer; users: DemoUser[] };
 export function migrationsOf(root: string): Migration[] {
@@ -27,7 +27,7 @@ export async function makeSample(root: string): Promise<Made> {
   await require('../../apps/api/prisma/demo-data').loadDemoData(prisma, admin.id);
 
   const ctx: Ctx = { prisma, admin, jobs: await jobsOf(prisma), api: await signIn(handle) };
-  for (const part of [linePlan, workflow, floor, lines, yarnAndKnitting, dyeingAndStores, samples, trims, hr]) {
+  for (const part of [linePlan, workflow, floor, lines, yarnAndKnitting, dyeingAndStores, samples, trims, workOrders, hr]) {
     try { await part(ctx); } catch (e) { throw new Error(`Sample data: ${part.name} failed`, { cause: e }); }
   }
   await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
