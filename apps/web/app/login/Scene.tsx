@@ -1,93 +1,21 @@
 import React from 'react';
 
-/** The moving picture behind the sign-in form. It is drawn once; only CSS moves it (transform and opacity), so an ordinary office PC keeps up. */
+/** The picture behind the sign-in form: the whole factory building in clear daylight, with rays of light behind its roof. Only transform and opacity move, so an ordinary office PC keeps up. */
 
-type Curve = number[]; // x,y of a start point, then three points for every bend, in the 1672 x 941 field of the page
-const line = (c: Curve) => `M${c[0]} ${c[1]}C${c.slice(2).join(' ')}`;
-const between = (a: Curve, b: Curve, t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-const band = (a: Curve, b: Curve) => {
-  const back: number[] = [];
-  for (let i = b.length - 2; i >= 0; i -= 2) back.push(b[i], b[i + 1]);
-  return `${line(a)}L${back[0]} ${back[1]}C${back.slice(2).join(' ')}Z`;
-};
+/** Rays from behind the roof: their angle, and for some the pace in seconds of a light that travels out along them. */
+const RAYS: [number, number?][] = [[-174, 9], [-165], [-156, 12], [-146], [-135, 10], [-121], [-107, 13], [-92], [-77, 11], [-63], [-50, 9], [-39], [-29, 12], [-20], [-12, 10], [-4]];
 
-/** A length of cloth: the band and the fine folds that run along it. */
-function Cloth({ top, bottom, fill, folds = 9 }: { top: Curve; bottom: Curve; fill: string; folds?: number }) {
-  return (
-    <g fill="none">
-      <path d={band(top, bottom)} fill={`url(#np-${fill})`} />
-      {Array.from({ length: folds }, (_, i) => {
-        const t = (i + 0.5) / folds;
-        return <path key={i} d={line(between(top, bottom, t * t))} stroke="#fff" strokeWidth={i % 3 ? 1 : 2} opacity={0.2 * (1 - t) + 0.04} />;
-      })}
-      <path d={line(top)} stroke="#d9ffe9" strokeWidth={2} opacity={0.6} />
-    </g>
-  );
-}
-
-const Field = ({ className, children }: { className: string; children: React.ReactNode }) =>
-  <svg className={`np-cloth ${className}`} viewBox="0 0 1672 941" preserveAspectRatio="none" aria-hidden>{children}</svg>;
-
-/** Ways from the factory in Dhaka to the world, in the field of world.svg. */
-const DHAKA = [744, 181];
-const WAYS = [[274, 124], [486, 88], [475, 125], [885, 141], [917, 373], [538, 373]].map(([x, y]) => {
-  const [a, b] = DHAKA;
-  const top = Math.min(b, y) - Math.abs(a - x) * 0.22;
-  // The same curve in ten steps for the light that travels along it: a moved layer costs the browser far less than a moved SVG shape
-  const steps = Array.from({ length: 11 }, (_, i) => {
-    const t = i / 10;
-    const px = a + (x - a) * t, py = b * (1 - t) ** 2 + 2 * top * t * (1 - t) + y * t * t;
-    return `${8 + i * 7}%{transform:translate(${(px / 10).toFixed(2)}%,${(py / 4.4).toFixed(2)}%)}`;
-  });
-  return { x, y, d: `M${a} ${b}Q${(a + x) / 2} ${top} ${x} ${y}`, steps: steps.join('') };
-});
-const TRAVEL = WAYS.map((w, i) => `@keyframes np-way-${i}{${w.steps}}`).join('');
-
-/** Fixed places, so that the server and the browser draw the same. */
-const PARTICLES = [[4, 84], [9, 31], [17, 62], [25, 12], [33, 90], [38, 44], [46, 8], [53, 74], [61, 28], [66, 92], [79, 6], [88, 95], [95, 40], [98, 70]];
-
-export function Scene() {
-  return (
-    <div className="np-scene" aria-hidden>
-      <i className="np-glow np-glow-blue" /><i className="np-glow np-glow-green" />
-      <div className="np-view">
-        <div className="np-photo"><img className="np-building" src="/branding/login/building.webp" alt="" width={1254} height={1254} fetchPriority="high" /></div>
-        <div className="np-map">
-          <img src="/branding/login/world.svg" alt="" width={1000} height={440} loading="lazy" />
-          <svg viewBox="0 0 1000 440">
-            {WAYS.map((w) => <g key={w.d}><path d={w.d} /><circle cx={w.x} cy={w.y} r={4} /></g>)}
-            <circle cx={DHAKA[0]} cy={DHAKA[1]} r={6} />
-          </svg>
-          <style>{TRAVEL}</style>
-          {WAYS.map((w, i) => <i key={i} className="np-goods" style={{ animationName: `np-way-${i}, np-blink`, animationDelay: `${i * -2.3}s` }} />)}
-        </div>
-      </div>
-      <i className="np-light" />
-      <Field className="np-cloth-a">
-        <defs>
-          <linearGradient id="np-green" x1="0" x2="1"><stop stopColor="#8be84f" /><stop offset=".45" stopColor="#2fa51f" /><stop offset="1" stopColor="#69d34b" /></linearGradient>
-          <linearGradient id="np-blue" x1="0" x2="1" y2=".6"><stop stopColor="#075bea" /><stop offset=".4" stopColor="#082b5b" /><stop offset=".75" stopColor="#0750c8" /><stop offset="1" stopColor="#061a3a" /></linearGradient>
-          <linearGradient id="np-deep" x1="0" x2="1" y2="1"><stop stopColor="#0a3f96" /><stop offset=".35" stopColor="#061a3a" /><stop offset=".7" stopColor="#0757d8" /><stop offset="1" stopColor="#061a3a" /></linearGradient>
-          <linearGradient id="np-sky" x1="0" x2="1"><stop stopColor="#00a8ff" stopOpacity="0" /><stop offset=".6" stopColor="#00a8ff" stopOpacity=".55" /><stop offset="1" stopColor="#075bea" stopOpacity=".8" /></linearGradient>
-        </defs>
-        <Cloth fill="green" folds={11} top={[-60, 420, 110, 470, 250, 640, 520, 700, 760, 752, 930, 850, 1240, 900]} bottom={[-60, 590, 110, 590, 270, 700, 540, 735, 780, 770, 950, 880, 1240, 930]} />
-        <g className="np-cloth-top">
-          <Cloth fill="sky" top={[1290, 250, 1420, 250, 1540, 110, 1760, -40]} bottom={[1330, 280, 1480, 300, 1600, 190, 1760, 60]} />
-          <Cloth fill="green" top={[1380, 205, 1500, 190, 1580, 60, 1760, -90]} bottom={[1420, 240, 1580, 250, 1660, 160, 1760, 70]} />
-        </g>
-      </Field>
-      <Field className="np-cloth-b">
-        <Cloth fill="blue" folds={12} top={[-60, 555, 130, 590, 290, 690, 540, 735, 800, 775, 960, 890, 1260, 960]} bottom={[-60, 1000, 200, 1000, 500, 1000, 700, 1000, 900, 1000, 1100, 1000, 1260, 1000]} />
-        <Cloth fill="green" folds={9} top={[760, 790, 960, 800, 1120, 850, 1300, 895, 1470, 935, 1610, 870, 1740, 760]} bottom={[760, 794, 960, 840, 1120, 930, 1300, 960, 1480, 985, 1630, 950, 1740, 880]} />
-      </Field>
-      <Field className="np-cloth-c">
-        <Cloth fill="deep" folds={12} top={[-60, 700, 160, 640, 330, 690, 620, 790, 860, 872, 1080, 925, 1300, 905, 1490, 885, 1640, 860, 1740, 820]} bottom={[-60, 1000, 200, 1000, 400, 1000, 620, 1000, 900, 1000, 1100, 1000, 1300, 1000, 1500, 1000, 1650, 1000, 1740, 1000]} />
-        <Cloth fill="green" folds={7} top={[-60, 862, 60, 845, 180, 880, 290, 965]} bottom={[-60, 1000, 60, 1000, 180, 1000, 290, 1000]} />
-      </Field>
-      {PARTICLES.map(([x, y], i) => <i key={i} className="np-dot" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * -1.7}s`, animationDuration: `${9 + (i % 5) * 2}s` }} />)}
+export const Scene = () => (
+  <div className="np-scene" aria-hidden>
+    <img className="np-map" src="/branding/login/world.svg" alt="" width={1000} height={440} />
+    <div className="np-view">
+      <div className="np-rays"><b />{RAYS.map(([angle, pace], i) => <span key={angle} style={{ transform: `rotate(${angle}deg)` }}>{pace && <i style={{ animationDuration: `${pace}s`, animationDelay: `${i * -1.9}s` }} />}</span>)}</div>
+      <img className="np-building" src="/branding/login/building.webp" alt="" width={1254} height={1254} fetchPriority="high" />
     </div>
-  );
-}
+    <svg className="np-cloth np-cloth-left" viewBox="0 0 600 260" preserveAspectRatio="none"><path fill="#62c943" d="M0 40C170 30 360 90 600 190C400 150 180 100 0 130Z" /><path fill="#0b53b5" d="M0 96C170 80 330 120 500 165C300 150 130 180 0 250Z" /></svg>
+    <svg className="np-cloth np-cloth-right" viewBox="0 0 700 260" preserveAspectRatio="none"><path fill="#62c943" d="M0 260C260 210 480 100 700 10V130C480 150 300 220 160 260Z" /><path fill="#0a3f96" d="M90 260C290 200 480 110 700 70V260Z" /></svg>
+  </div>
+);
 
 /** "style." written as with a brush, and its underline. Drawn as shapes, so no extra font is loaded. */
 export const Style = () => (

@@ -188,12 +188,7 @@ export default function LoginPage() {
       </header>
       <div className="np-place">
         <form className="np-card" onSubmit={handleFormSubmit} noValidate aria-busy={loading}>
-          <i className="np-ring" aria-hidden />
           <div className="np-glass">
-            <svg className="np-corners" viewBox="0 0 520 690" preserveAspectRatio="none" aria-hidden>
-              <path d="M320 0C420 10 480 60 520 170V0Z" /><path d="M0 560C40 640 110 670 210 690H0Z" />
-              <path d="M280 0C410 20 480 90 520 215M0 520C40 625 130 675 250 690" />
-            </svg>
             {LOGO}
             <h2>Welcome Back</h2>
             <p className="np-sub">Sign in to continue</p>
@@ -226,7 +221,7 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
-      <ul className="np-features">{FEATURES.map(([name, Icon]) => <li key={name}><i><Icon size={24} aria-hidden /></i>{name}</li>)}</ul>
+      <ul className="np-features">{FEATURES.map(([name, Icon]) => <li key={name}><Icon aria-hidden />{name}</li>)}</ul>
       <footer className="np-foot">© 2026 Northern Group. All rights reserved.</footer>
       {opened && !isTv() && <div className="open-full"><OpeningScene /></div>}
       {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
