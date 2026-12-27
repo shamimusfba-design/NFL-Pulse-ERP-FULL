@@ -5,6 +5,7 @@ import { fmtNum } from '../../lib/format';
 import { monthName } from '../../lib/merch';
 import { Kpis, LoadError, Tabs, Tools, useLists } from '../fabric/kit';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import DashFilters, { DashChoices, DashFilter, filterOn, filterQuery, NO_FILTER } from '../management/DashFilters';
 import '../management/management.css';
 import { Card, DataGrid, GridColumn, SkeletonTable } from '../ui';
 import './merch.css';
@@ -15,7 +16,7 @@ type MonthLine = { month: string; inJobs: number; inPcs: number; inValue: number
 type CmLine = { key: string; jobs: number; pcs: number; smv: number; cm: number; perMinute: number };
 type QuotaLine = { id: string; name: string; team: string; months: Record<string, { quota: number | null; ordered: number; projected: number }> };
 type SampleLine = { id: string; name: string; team: string; dev: number; devQuota: number | null; sms: number; smsQuota: number | null; other: number; otherQuota: number | null; ordered: number; sent: number };
-type Data = { month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number }; noOrderDate: { jobs: number; pcs: number } };
+type Data = { month: string; view: 'all' | 'team' | 'own'; canTeam: boolean; choices: DashChoices; cmShare: number; hasChart: boolean; totals: { inHand: { jobs: number; pcs: number; value: number }; shipped: { pcs: number; value: number }; avgFob: number | null; estShare: number; noPrice: number; air: { jobs: number; pcs: number }; noOrderDate: { jobs: number; pcs: number } };
   months: MonthLine[]; byMerchandiser: Sum[]; byBuyer: Sum[]; byTeam: Sum[]; cmBySmv: CmLine[]; cmByItem: CmLine[]; quotaMonths: string[]; quota: QuotaLine[]; samples: SampleLine[] };
 type Tab = 'value' | 'compare' | 'quota' | 'cm';
 type By = 'byMerchandiser' | 'byBuyer' | 'byTeam';
@@ -25,9 +26,13 @@ const short = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1000 
 const money = (v: number) => `$${short(v)}`;
 const n = <T,>(key: string, header: string, of: (r: T) => number | null, o: Partial<GridColumn<T>> = {}): GridColumn<T> => ({ key, header, width: 110, numeric: true, total: true, value: (r) => of(r) || null, render: (r) => (of(r) ? fmtNum(Math.round(of(r)!)) : ''), ...o });
 
-/** Orders and value, the comparison of people, quota and CM: the second half of the merchandising dashboard. */
-export default function MerchFigures() {
-  const [team, setTeam] = useState(false), { data, ready, error, load } = useLists({ d: `/merch/dashboard${team ? '?scope=team' : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs');
+/**
+ * Orders and value, the comparison of people, quota and CM: the second half of the merchandising dashboard, and a part of the main dashboard.
+ * `filter`: the page holds the filter line itself (main dashboard); without it the line stands here.
+ */
+export default function MerchFigures({ filter }: { filter?: DashFilter }) {
+  const [team, setTeam] = useState(false), [own, setOwn] = useState<DashFilter>(NO_FILTER), f = filter || own, query = [team ? 'scope=team' : '', filterQuery(f)].filter(Boolean).join('&');
+  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs');
   const d: Data | undefined = data.d?.totals ? data.d : undefined;
   const bars = useMemo(() => (d?.months || []).map((m) => ({ name: monthName(m.month), Shipped: unit === 'pcs' ? m.due.shipped : m.due.shippedValue, 'In hand': unit === 'pcs' ? m.due.left : m.due.leftValue, Projected: unit === 'pcs' && m.month >= (d?.month || '') ? Math.max(0, (m.projected || 0) - m.due.pcs) : 0 })), [d, unit]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
@@ -62,6 +67,8 @@ export default function MerchFigures() {
   const cm = (first: string): GridColumn<CmLine>[] => [{ key: 'key', header: first, width: 190, value: (r) => r.key }, n('jobs', 'Jobs', (r) => r.jobs, { width: 80, unit: 'jobs' }), n('pcs', 'Pieces', (r) => r.pcs, { unit: 'pcs' }), { key: 'smv', header: 'Avg SMV', width: 96, numeric: true, decimals: 2, value: (r) => r.smv }, { key: 'cm', header: 'Avg CM $/dz', width: 110, numeric: true, decimals: 2, value: (r) => r.cm }, { key: 'perMinute', header: 'CM cent/min', width: 110, numeric: true, decimals: 2, value: (r) => r.perMinute }];
   return (
     <>
+      {!filter && <DashFilters value={own} onChange={setOwn} choices={d.choices} month={d.month} />}
+      <LoadError error={error} retry={load} />
       <Kpis items={[
         { label: `Order in hand${mark}`, value: t.inHand.value ? money(t.inHand.value) : fmtNum(t.inHand.pcs), unit: t.inHand.value ? `${fmtNum(t.inHand.pcs)} pcs · ${fmtNum(t.inHand.jobs)} jobs` : `pcs · ${fmtNum(t.inHand.jobs)} jobs`, tone: 'blue' },
         { label: `Shipped this year${mark}`, value: t.shipped.value ? money(t.shipped.value) : fmtNum(t.shipped.pcs), unit: t.shipped.value ? `${fmtNum(t.shipped.pcs)} pcs` : 'pcs', tone: 'green' },
@@ -77,8 +84,9 @@ export default function MerchFigures() {
         <Card title={`Shipment by month: shipped, in hand${unit === 'pcs' ? ' and still projected' : ''}, ${unit === 'pcs' ? 'pcs' : `$${mark}`}`}><ResponsiveContainer width="100%" height={240}><BarChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} angle={-30} textAnchor="end" height={48} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={48} /><Tooltip formatter={(v) => `${unit === 'value' ? '$' : ''}${fmtNum(Math.round(Number(v)))}`} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar {...FX_BAR} dataKey="Shipped" stackId="a" fill="var(--nos-green, #16a34a)" /><Bar {...FX_BAR} dataKey="In hand" stackId="a" fill="var(--nos-blue, #2563eb)" />{unit === 'pcs' && <Bar {...FX_BAR} dataKey="Projected" stackId="a" fill="var(--nos-line-2, #cbd5e1)" />}</BarChart></ResponsiveContainer></Card>
         <DataGrid storageKey="merch-figures-months" exportName="orders-and-value-by-month" rows={d.months} columns={months} rowKey={(r) => r.month} emptyText="No order this year" />
       </>}
-      {tab === 'compare' && <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText="No job here" />}
+      {tab === 'compare' && <DataGrid storageKey={`merch-figures-${by}`} exportName={`comparison-${by}`} rows={people} columns={compare} rowKey={(r) => r.key} frozenColumns={1} emptyText={filterOn(f) ? "No job fits the filter" : "No job here"} />}
       {tab === 'quota' && <>
+        {(f.period || f.factory) && <p className="mh-est">A quota is of the sub-brand: the shipment month and the factory of the filter do not narrow it.</p>}
         <DataGrid storageKey="merch-figures-quota" exportName="bulk-quota" rows={d.quota} columns={quota} rowKey={(r) => r.id} frozenColumns={2} emptyText="No sub-brand with a quota is tied to these jobs yet" toolbarLeft={<strong className="ot-who">Bulk quota, pcs</strong>} />
         <DataGrid storageKey="merch-figures-samples" exportName="sample-quota" rows={d.samples} columns={samples} rowKey={(r) => r.id} frozenColumns={2} emptyText="No sub-brand here" toolbarLeft={<strong className="ot-who">Sample quota, {monthName(d.month)}, styles</strong>} />
       </>}

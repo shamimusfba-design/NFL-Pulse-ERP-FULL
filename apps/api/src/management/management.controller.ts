@@ -14,6 +14,8 @@ import { cancelledStyles } from '../planning-records/ship-plan';
 import { planFactory, sewingPlaces } from '../production/places';
 import { statusFacts } from './present-status';
 import { cutNeed } from '../cutting/extra-cut.rules';
+import { loadQuota } from '../quota/quota.data';
+import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter } from './dash-filter';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -146,21 +148,24 @@ export class ManagementController {
   }
 
   @Get('overview')
-  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string) {
+  async overview(@Req() req: any, @Query('date') date?: string, @Query('factory') factory?: string, @Query('period') period?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string) {
     requireRole(actorOf(req), MANAGEMENT_ROLES, 'The management dashboard');
     if (date && !isDay(date)) throw new BadRequestException('The date is not valid');
+    const f = readFilter({ period, factory, buyer, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
     const today = date || factoryToday(), from = new Date(day(today).getTime() - 13 * 864e5);
     const s = await this.slices();
-    const [every, allMoves, allChecks, tasks, store, place] = await Promise.all([
+    const [rows, allMoves, allChecks, tasks, store, place, q] = await Promise.all([
       this.jobRows(s.ent || {}, today),
       this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'styleId', 'lineId'], where: { entryDate: { gte: from, lte: day(today) } }, _sum: { qty: true } }),
       this.prisma.qualityCheck.findMany({ where: { checkDate: { gte: from, lte: day(today) }, voidedAt: null }, select: { checkType: true, checkedQty: true, defectiveQty: true, totalDefects: true, styleId: true, lineId: true } }),
       this.prisma.task.groupBy({ by: ['module'], where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, AND: [READY] }, _count: true, _min: { createdAt: true } }),
-      this.fabricStock(s), sewingPlaces(this.prisma),
+      this.fabricStock(s), sewingPlaces(this.prisma), loadQuota(this.prisma),
     ]);
-    // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories together.
-    const code = String(factory || '').trim().toUpperCase(), jobs = code ? every.filter((j) => j.factory === code) : every, own = new Set(jobs.map((j) => j.id));
-    const here = (r: { styleId: string; lineId: string | null }) => { if (!code) return true; const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
+    // The filter line (dash-filter.ts) works on the jobs: the team is the team of the job's sub-brand, the month is the closing month.
+    const teamOf = new Map(q.bulk.map((j) => [j.styleId, j.line?.team])), every = rows.map((j) => ({ ...j, team: teamOf.get(j.id) || NO_TEAM })), keys = (j: (typeof every)[number]) => ({ buyer: j.buyer, team: j.team, merchandiser: j.merchandiser || NO_MERCHANDISER, factory: j.factory, month: j.ccd && j.ccd.slice(0, 7) });
+    // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories and all jobs together.
+    const code = f.factory, fit = fits(f, today.slice(0, 4)), jobs = every.filter((j) => fit(keys(j))), own = new Set(jobs.map((j) => j.id)), narrow = narrows(f);
+    const here = (r: { styleId: string; lineId: string | null }) => { if (narrow && !own.has(r.styleId)) return false; if (!code) return true; if (code === NO_FACTORY) return own.has(r.styleId); const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
     const trendRows = allMoves.filter(here), checks = allChecks.filter(here);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
     const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
@@ -172,7 +177,7 @@ export class ManagementController {
     const late = open.filter((j) => j.daysLeft !== null && j.daysLeft < 0), soon = open.filter((j) => j.daysLeft !== null && j.daysLeft >= 0 && j.daysLeft <= 30);
     const days = Array.from({ length: 14 }, (_, i) => ymd(new Date(from.getTime() + i * 864e5))!);
     return {
-      date: today,
+      date: today, month: today.slice(0, 7), choices: choicesOf(every.map(keys)),
       orders: { jobs: open.length, qty: sum(open, left), lateJobs: late.length, lateQty: sum(late, left), soonJobs: soon.length, soonQty: sum(soon, left), shippedQty: sum(jobs, (j) => j.SHIP) },
       wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
       fabric: store,

@@ -1,7 +1,9 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { CmChart, CmChoice, cmOf } from '../ie/cm.rules';
+import { choicesOf, fits, readFilter } from '../management/dash-filter';
 import { shippedAll } from '../management/management.rules';
+import { planFactory } from '../production/places';
 import { PrismaService } from '../prisma.service';
 import { addMonths, bulkCell, collections, loadQuota, peopleOf, sampleStyles, thisMonth } from '../quota/quota.data';
 import { LIMIT } from '../settings/limits';
@@ -10,23 +12,24 @@ import { actorOf, seesAllJobs } from './merch.common';
 import { teamsSeen } from './tracking.controller';
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
-type Raw = { id: string; qty: number; buyer: string; item: string | null; smv: string | null; garment: string | null; ship: string | null; ordered: string | null; shipped: number; shippedYear: number; air: number; fob: string | null; price: string | null; merchandiserId: string | null; createdById: string; merchandiser: string | null };
+type Raw = { id: string; qty: number; buyer: string; item: string | null; smv: string | null; garment: string | null; ship: string | null; ordered: string | null; shipped: number; shippedYear: number; air: number; fob: string | null; price: string | null; merchandiserId: string | null; createdById: string; merchandiser: string | null; plan: any };
 
-/** The figures of the merchandising dashboard. A merchandiser gets the own jobs, a team leader the team's with ?scope=team, the head, the management and the admin all. Rules: dashboard.rules.ts. */
+/** The figures of the merchandising dashboard. A merchandiser gets the own jobs, a team leader the team's with ?scope=team, the head, the management and the admin all. Rules: dashboard.rules.ts. The filter line (dash-filter.ts) narrows the jobs inside what the login sees. */
 @Controller('merch/dashboard')
 @UseGuards(JwtAuthGuard)
 export class MerchDashboardController {
   constructor(private prisma: PrismaService) {}
 
   @Get()
-  async show(@Req() req: any, @Query('scope') scope?: string) {
+  async show(@Req() req: any, @Query('scope') scope?: string, @Query('period') period?: string, @Query('factory') factory?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string) {
+    const f = readFilter({ period, factory, buyer, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
     const a = actorOf(req), all = seesAllJobs(a), month = thisMonth(), year = month.slice(0, 4);
     const [raw, chartRow, chosen, q, teams] = await Promise.all([
       this.prisma.$queryRaw<Raw[]>`
         SELECT s."id", s."quantity" AS qty, b."name" AS buyer, coalesce(nullif(s."planningItemDesc", ''), s."itemDescription") AS item, s."sourceMetadata"->'ieBulletin'->>'smv' AS smv, s."sourceMetadata"->'ieBulletin'->>'garment' AS garment,
           coalesce((SELECT to_char(min(coalesce(p."ccd", p."shipmentDate")), 'YYYY-MM') FROM "PurchaseOrder" p WHERE p."styleId" = s."id"), left(s."sourceMetadata"->'planning'->>'exFactoryDate', 7)) AS ship,
           CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM') END AS ordered, coalesce(e.shipped, 0)::int AS shipped, coalesce(e.year, 0)::int AS "shippedYear", coalesce(e.air, 0)::int AS air,
-          s."fob"::text AS fob, coalesce(s."sourceMetadata"->>'pricePerItem', s."sourceMetadata"->>'fobPrice') AS price, o."merchandiserId", o."createdById", u."name" AS merchandiser
+          s."fob"::text AS fob, coalesce(s."sourceMetadata"->>'pricePerItem', s."sourceMetadata"->>'fobPrice') AS price, o."merchandiserId", o."createdById", u."name" AS merchandiser, s."sourceMetadata"->'ganttPlan' AS plan
         FROM "Style" s JOIN "Order" o ON o."id" = s."orderId" JOIN "Buyer" b ON b."id" = o."buyerId" LEFT JOIN "User" u ON u."id" = o."merchandiserId"
         LEFT JOIN (SELECT "styleId", sum("qty") AS shipped, sum("qty") FILTER (WHERE "entryDate" >= ${new Date(`${year}-01-01T00:00:00Z`)}) AS year, sum("qty") FILTER (WHERE "shipMode" IN ('AIR', 'SEA_AIR')) AS air FROM "ProductionEntry" WHERE "process" = 'SHIP' GROUP BY 1) e ON e."styleId" = s."id"`,
       this.prisma.costRateSet.findUnique({ where: { id: 'CM_CHART' } }), this.prisma.costRateSet.findUnique({ where: { id: 'CM_CHOICES' } }), loadQuota(this.prisma), teamsSeen(this.prisma, a),
@@ -38,16 +41,19 @@ export class MerchDashboardController {
     // A job from the reports without an order date carries the day of the import: it is no order of that month. A bulletin may name the garment "0".
     // The CM is worked out on all jobs, so that a buyer's average does not change with who looks.
     const jobs: DashJob[] = raw.map((r) => { const smv = num(r.smv), line = lineOf.get(r.id), garment = /^[\s0\-.]*$/.test(r.garment || '') ? '' : r.garment!; return { id: r.id, buyer: r.buyer, item: garment || r.item || '', merchandiserId: r.merchandiserId, merchandiser: r.merchandiser || 'No merchandiser', team: line?.team || 'No team', qty: r.qty, shipped: r.shipped, shippedYear: r.shippedYear, air: r.air, ordered: r.ordered, ship: r.ship, fob: num(r.fob) ?? num(r.price), smv, cm: (smv && chart && cmOf(chart, { smv, qty: r.qty, buyer: r.buyer, garment: garment || r.item || '' }, choices[r.id])?.cm) || null }; });
-    const keep = new Set(raw.filter(seen).map((r) => r.id)), mine = price(jobs, LIMIT.estCmShare, shippedAll).filter((j) => keep.has(j.id));
-    // Sub-brands of this view: all, the led teams', or those the person has jobs and samples in.
-    const lines = q.active.filter((l) => view === 'all' || (view === 'team' ? teams.some((t) => t.lines.includes(l.name)) : !!a.name && names(l.id).includes(a.name))), ids = new Set(lines.map((l) => l.id));
+    const keep = new Set(raw.filter(seen).map((r) => r.id)), visible = price(jobs, LIMIT.estCmShare, shippedAll).filter((j) => keep.has(j.id));
+    const factoryOf = new Map(raw.map((r) => [r.id, planFactory(r.plan)])), keys = (j: DashJob) => ({ buyer: j.buyer, team: j.team, merchandiser: j.merchandiser, factory: factoryOf.get(j.id) || null, month: j.ship }), fit = fits(f, year), mine = visible.filter((j) => fit(keys(j)));
+    // Sub-brands of this view: all, the led teams', or those the person has jobs and samples in. A chosen team, merchandiser or buyer narrows them; the month and the factory do not, a quota is of the sub-brand.
+    const ofBuyer = new Set(f.buyer ? visible.filter((j) => j.buyer === f.buyer).map((j) => lineOf.get(j.id)?.id) : []), fewer = !!(f.team || f.merchandiser || f.buyer);
+    const lines = q.active.filter((l) => view === 'all' || (view === 'team' ? teams.some((t) => t.lines.includes(l.name)) : !!a.name && names(l.id).includes(a.name)))
+      .filter((l) => (!f.team || l.team === f.team) && (!f.merchandiser || names(l.id).includes(f.merchandiser)) && (!f.buyer || ofBuyer.has(l.id))), ids = new Set(lines.map((l) => l.id));
     const months: string[] = []; for (let m = addMonths(month, -2); m <= addMonths(month, 5); m = addMonths(m, 1)) months.push(m);
-    const projected = new Map<string, number>(); for (const s of q.summary) if (s.projected && (view === 'all' || (s.line && ids.has(s.line.id)))) projected.set(s.month, (projected.get(s.month) || 0) + s.projected);
+    const projected = new Map<string, number>(); for (const s of q.summary) if (s.projected && ((view === 'all' && !fewer) || (s.line && ids.has(s.line.id)))) projected.set(s.month, (projected.get(s.month) || 0) + s.projected);
     const sent = new Set((await this.prisma.sampleOrderSheet.findMany({ where: { sentAt: { not: null }, createdAt: { gte: new Date(`${month}-01T00:00:00Z`) } }, select: { id: true } })).map((s) => s.id));
     const by = (keyOf: Parameters<typeof sumBy>[1]) => sumBy(mine, keyOf).sort((x, y) => y.leftValue - x.leftValue || y.left - x.left);
     return {
-      month, view, canTeam: lead, cmShare: LIMIT.estCmShare, hasChart: !!chart, totals: totals(mine),
-      months: monthLines(mine, `${year}-01`, addMonths(month, 6), projected, view === 'all' ? q.target : new Map()),
+      month, view, canTeam: lead, choices: choicesOf(visible.map(keys)), cmShare: LIMIT.estCmShare, hasChart: !!chart, totals: totals(mine),
+      months: monthLines(mine, `${year}-01`, addMonths(month, 6), projected, view === 'all' && !fewer && !f.factory ? q.target : new Map()),
       byMerchandiser: by((j) => j.merchandiser), byBuyer: by((j) => j.buyer), byTeam: view === 'own' ? [] : by((j) => j.team),
       cmBySmv: cmBy(mine, (j) => bandOf(j.smv!)).sort((x, y) => SMV_BANDS.findIndex((b) => b[0] === x.key) - SMV_BANDS.findIndex((b) => b[0] === y.key)), cmByItem: cmBy(mine, (j) => j.item || 'Not named').sort((x, y) => y.pcs - x.pcs).slice(0, 25),
       quotaMonths: months, quota: lines.map((l) => ({ id: l.id, name: l.name, team: l.team, months: Object.fromEntries(months.map((m) => { const c = bulkCell(q, l, m); return [m, { quota: c.quota, ordered: c.ordered, projected: c.projected }]; })) })),
