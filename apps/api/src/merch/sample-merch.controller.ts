@@ -8,13 +8,15 @@ import { Actor, actorOf, audit, requireRole, toJson } from './merch.common';
 import { refreshSampleTask } from './sample.common';
 import { nextNo } from '../yarn-knit/yk.data';
 import { parseCount } from '../yarn-knit/yk.rules';
-import { checkSample, lineOfSample, loadQuota, passQuota, thisMonth } from '../quota/quota.data';
+import { checkSample, lineOfSample, loadQuota, thisMonth } from '../quota/quota.data';
 import { MERCH_ROLES, sampleSheetNo } from './merch.rules';
+import type { Tna } from './sample-lead.rules';
+import { approveSheet } from './sample-tna';
 
 export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
-export const SAMPLE_PLANNING = ['SAMPLE'];
+/** Sample Planning, and Central Planning, which issues the T&A of the factory. */
+export const SAMPLE_PLANNING = ['SAMPLE', 'PLANNING'], SAMPLE_ROOM = ['SAMPLE'];
 const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'Fit', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
-const TNA_ACTIVITIES = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 const STATUS = ['NOT_STARTED', 'DRAFT', 'DONE', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'PARTLY_IN_HOUSE', 'IN_HOUSE', 'SENT_TO_PURCHASE', 'NOT_NEEDED'];
 const MERCH_STATUS = ['ORDER_SHEET_SENT', 'WAITING_BUYER_COMMENTS', 'COMMENTS_RECEIVED', 'APPROVED_BY_BUYER', 'DROPPED', 'ON_HOLD'];
 
@@ -134,19 +136,7 @@ export class SampleMerchController {
   @Post('sheets/:id/tna')
   async approveTna(@Param('id') id: string, @Body() dto: TnaDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, 'Sample TNA');
-    const s = await this.loadSheet(id);
-    if (s.status !== 'TNA_PENDING') throw new BadRequestException('This sheet is not waiting for a TNA');
-    for (const k of Object.keys(dto.activities)) if (!TNA_ACTIVITIES.includes(k)) throw new BadRequestException(`Unknown activity ${k}`);
-    const sew = dto.activities.Sewing;
-    if (!sew?.s || !sew?.e || sew.e < sew.s) throw new BadRequestException('Sewing start and end are required, end on or after start');
-    const q = await loadQuota(this.prisma), row = q.samples.find((x) => x.id === id && x.sheet), note = passQuota(row && q.active.length ? checkSample(q, row.line, s.buyerName, { ...row, styleNo: s.styleNo }, false) : null, dto.quotaReason, a);
-    return this.prisma.$transaction(async (tx) => {
-      const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), plannedDelivery: new Date(dto.plannedDelivery), ...(note && { quotaNote: toJson(note) }) } });
-      await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
-      await audit(tx, a, 'SAMPLE_TNA_APPROVED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery, ...(note && { quota: note }) });
-      if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
-      return after;
-    });
+    return approveSheet(this.prisma, a, id, dto as { activities: Tna; plannedDelivery: string });
   }
 
   @Post('sheets/:id/return')

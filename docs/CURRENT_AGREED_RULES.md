@@ -557,10 +557,23 @@ Asked by the owner on 27 December 2026, design approved the same day. Page: Merc
 Asked by the owner on 27 December 2026. Page: Merchandising > Sample. Rules: `apps/api/src/merch/sample-tracking.rules.ts`, list `GET /merch/sample-tracking`.
 - At the sample stage there is a style number and no job. The job number comes when the order is confirmed; the samples stay with the style and show the job from then on.
 - One row per sample (a sample order sheet), plus a row for the sample that is due to be ordered. 16 steps in 4 stages. Order: sample order sheet, T&A from Sample Planning, yarn requisition, trims order. Material: knitting, dyeing, fabric in store, trims in house. Making: pattern, cutting, print, embroidery, sewing, finishing. Buyer: sent (courier number and date), buyer comments.
-- Own yarn and trims are bought for the Salesman and the PP sample only; for other samples those two steps are not asked unless a status is entered. Knitting and dyeing are not asked when the approved T&A has none (fabric from stock).
+- Own yarn and trims are bought for the SMS and the PP sample only; for other samples those two steps are not asked unless a status is entered. Knitting and dyeing are not asked when the approved T&A has none (fabric from stock).
 - Late is counted only against the days of the approved sample T&A and the delivery day. A later step that is done speaks for the earlier ones, except the order sheet and the T&A.
-- Which samples a style needs: ONLY, ONLY & SONS and NAME IT start with Proto and Salesman before the order and PP after it; every other buyer starts with a Fit sample after the order, then PP. The merchandiser changes it per style (only PP, only Fit). The PP sample is always there.
+- Which samples a style needs: ONLY, ONLY & SONS and NAME IT start with Proto and SMS before the order and PP after it; every other buyer starts with a Fit sample after the order, then PP. The merchandiser changes it per style (only PP, only Fit). The PP sample is always there.
 - ASSUMED, not confirmed: the owner section of each step; Proto in the default of the three Bestseller brands; print and embroidery of samples as one step each.
+
+### The Sample page: Dashboard, Styles, Tracking, T&A (owner, 27 December 2026)
+Rules: `sample-list.rules.ts`, `sample-lead.rules.ts`; page `apps/web/components/sample/`, figures `apps/web/lib/sample-list.ts`. The filter stays when the view changes.
+- **Two sources, one list.** Samples ordered in the ERP and the lines of the sample section's monthly report (Sample Room > Monthly Schedule). The report's lines are read, not copied: one sample per style, type and month, with its colours and quantities inside. Present status is the report's, the slowest colour counts. A sample carried to a newer month counts once. An ERP order replaces the line of the report.
+- Only a PP sample shows a job; every other sample has only its style.
+- **Started as**: Offer (the factory's own design) or Development (the buyer's design, tech pack or sample). Taken from the sample type where the report says it, otherwise set by the merchandiser, never guessed.
+- **SMS hit rate**, by style, only the three Bestseller brands have SMS: styles sampled as SMS against those with an order (a job with the same buyer and style number, or the buyer's yes on the style). The approval of a PP sample changes the status by itself; it has no tab.
+- **Samples against quota**: the figures of the Quota page by sub-brand and by merchandiser. The quota belongs to the sub-brand, so a merchandiser's own number stands beside the total of the sub-brand.
+- Lab dip, trims and yarn: from the job's papers for a PP sample, from the order sheet for an ERP sample, otherwise set by the merchandiser. The report has none, so nothing entered is "No update", not "Pending".
+- A style has one picture and any number of files (artwork first), also when it stands only in the report (`SampleFollow`, `JobFile.styleKey`).
+- **Sample T&A**: counted back from the delivery date with the days of each section (T&A > Lead times, Planning changes them). Days that stand in the report are kept. When the days are too few all sections are pressed evenly and "Days short" tells by how much. Sample Planning or Planning approves, one or many at once; then every section gets the sample work order and accepts it or returns it with the reason. A changed day asks only the sections whose days changed.
+- First lead times: medians of the monthly reports of October 2026 and January 2027. ASSUMED: knitting and dyeing are one figure in the reports and split in half; AOP has 7 days as in bulk.
+- ASSUMED, not confirmed: who accepts for a section (Knitting, Dyeing, Cutting, Printing or Embroidery, Sewing); the sample section may accept for all, because it has its own machines.
 
 ## Merchandising dashboard: orders, value, quota and CM
 Asked by the owner on 26 and 27 December 2026. Page: Merchandising > Dashboard > "Orders, value, quota and CM". Rules: `apps/api/src/merch/dashboard.rules.ts`, figures `GET /merch/dashboard`.

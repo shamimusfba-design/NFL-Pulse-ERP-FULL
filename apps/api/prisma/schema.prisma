@@ -1295,6 +1295,7 @@ model SampleOrderSheet {
   makeNote        String?
   track           Json? // day of every step, as on SampleScheduleLine
   quotaNote       Json? // approved over the sub-brand's quota: the figures, who and why
+  sections        Json? // answer of every section to its sample work order: { Knitting: { status, at, by, note } }
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   @@index([status])
@@ -1346,8 +1347,35 @@ model JobFile {
   uploadedById   String
   uploadedByName String?
   createdAt      DateTime     @default(now())
+  styleKey       String? // buyer and style number of a sample that stands only in the monthly report
   @@index([sampleStyleId])
   @@index([styleId])
+  @@index([styleKey])
+}
+
+/// What the ERP keeps beside the sample section's monthly report, which has no place for it.
+/// kind empty: the style (picture, how it began, the buyer's decision). kind given: one sample of it, "SMS" or "PP + Photo", and its month.
+model SampleFollow {
+  id              String    @id @default(cuid())
+  styleKey        String // buyer and style number
+  kind            String    @default("")
+  month           String    @default("")
+  image           String?
+  start           String? // OFFER, DEVELOPMENT
+  decision        String? // ORDER, DROP
+  decisionNote    String?
+  labDipStatus    String?
+  trimsStatus     String?
+  yarnReqStatus   String?
+  tna             Json? // days of every section, approved by Planning
+  plannedDelivery DateTime? @db.Date
+  sections        Json? // answer of every section to its sample work order
+  approvedAt      DateTime?
+  approvedByName  String?
+  updatedByName   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  @@unique([styleKey, kind, month])
 }
 
 model SampleOrderColor {
