@@ -37,7 +37,7 @@ test('day plan against what was cut', { skip }, async () => {
   await db.productionEntry.create({ data: { entryDate: new Date(today), process: 'CUT', styleId: style.id, color: 'Black', qty: 550, createdById: user.id } });
   let { lines, job } = await mine();
   assert.deepEqual(lines.map((l) => [l.table, l.qty, l.cut]).sort(), [['T1', 500, 500], ['T2', 100, 50]]);
-  assert.deepEqual([job.balance, job.planned], [450, 50]); // what is cut of today's plan is no longer planned
+  assert.deepEqual([job.toCut, job.cutPct, job.balance, job.planned], [1080, 8, 530, 50]); // what is cut of today's plan is no longer planned
   await api.edit(lines.find((l) => l.table === 'T2').id, { table: 'T1' }, me()); // same job on the same table: one line
   ({ lines } = await mine()); assert.deepEqual(lines.map((l) => [l.table, l.qty]), [['T1', 600]]);
   await api.edit(lines[0].id, { date: next }, me()); ({ lines } = await mine()); assert.equal(lines[0].date, next);
@@ -79,7 +79,7 @@ test('from cutting to the line: table, fabric, sizes, outside work and input in 
     await refused(send({ process: 'CUT', qty: 5, table: 'T99' }), /T99/);
     await send({ process: 'CUT', qty: 300, sizes: { M: 200, L: 100 }, table: 't2', fabricKg: 61.5 });
     await send({ process: 'PRINT_SEND', qty: 250, party: 'Printer X', challanNo: '1', date: '2026-12-01' }); await send({ process: 'PRINT_RECEIVE', qty: 145, rejectQty: 5, party: 'printer x', challanNo: '9' }, as('PRINTING'));
-    let j = await row(); assert.deepEqual([j.cut, j.balance, j.atPrint, j.ready, j.outSince], [300, 0, 100, 145, '2026-12-01']);
+    let j = await row(); assert.deepEqual([j.cut, j.balance, j.atPrint, j.ready, j.outSince], [300, 27, 100, 145, '2026-12-01']);
     if (sewing) {
       await send({ process: 'INPUT', qty: 100, sizes: { M: 100 }, lineId: sewing.id });
       const p = await api.plan(me(), today, today), l = p.sewing.find((x) => x.line === sewing.name && x.jobs.some((k) => k.styleId === id)); assert.equal(l.jobs.find((k) => k.styleId === id).wip, 100); assert.ok(p.jobs.find((k) => k.styleId === id).on.includes(l.key));

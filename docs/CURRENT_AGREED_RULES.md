@@ -126,7 +126,12 @@ Built this way, not confirmed by the factory yet:
 - **Merchandiser of a job**: only the merchandising head or admin gives jobs. Imported jobs start without one.
 - **Sub-contract**: print and embroidery quantities come only from the send / receive challans of the floor. A work order holds supplier, quantity and return date. Suppliers match on name without spaces, dots and capitals. Other processes are typed.
 - **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; change them in Settings > Lists > Cutting tables. Sundays and closed days are skipped.
-- **Lay plan**: 2% extra fabric, 10–80 plies, up to 6 garments a marker, 3% over-cut; approved by CUTTING.
+- **Cutting matrix** (owner, 2026-12-27: "as per matrix"; `apps/api/src/cutting/extra-cut.rules.ts`, the only place of the figures, used by API and web):
+  - To cut = order of the colour + the cutting % of the factory's sheet of 04-08-22. To input = the same less 3, because the sheet says that 3% of it is wastage and the rest extra input. 1,200 pcs with print: cut 1,308 (+9%), input 1,272 (+6%). The band goes by the pcs of the colour in the whole order.
+  - *Assumed*: embroidery alone goes with print; an order without a print type counts as no print; AOP is read from the item and the fabric; fabric wash is ticked in the lay plan. The sheet's smaller "sewing input" table is not used: its purpose is not explained yet.
+  - Left to cut (open jobs, day plan, automatic plan) goes up to To cut. It closes when the good cut pieces reach 99% of To input. A job past cutting (97% of the order is sent to print or embroidery, given to sewing or sewn, or the T&A report says Cut Ok) is only compared with the order, so it does not open again.
+  - More cut than To cut gives a warning at the entry and in the day plan; it is not refused.
+- **Lay plan**: the extra is the cutting matrix by colour (the planner can choose a %, pieces or none instead), 10–80 plies, up to 6 garments a marker, 1% over the matrix so that the plies come out even; approved by CUTTING.
 - **Sewing forecast**: pieces left ÷ average daily output of the last 14 days (plan target when there is none). "Will miss CCD" when that date is after the CCD.
 - **Line board**: green from 100% of target, amber from 80%, red below.
 - **Sample schedule**: importing a month again adds and updates lines, but keeps lines changed in the ERP.
@@ -283,7 +288,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
   - An order that is already a job is not saved again, also when that job came from the factory's reports (`knownJobs`). When earlier lots together have exactly the pcs of the file, the page asks if it is the same order.
   - The style number of UTG is its order number (BAD...), as in the factory's reports. Two such orders with one ship date are suggested as one job.
 - **Print and embroidery** (owner, 2026-12-26): Order Entry says only whether there is a print and whether there is an embroidery. The type is Planning's, because the time depends on it.
-- **Cutting by shipment date** (owner, 2026-12-26): the Shipment page, also in the job panel, adds the POs of the ticked dates together, colour by size, and prints it for Cutting (`lib/ship-cut.ts`, `ShipCut.tsx`). It shows the order quantity. The lines To cut and To input are built but hidden (`AGREED` in `lib/extra-cut.ts`, the only place of the %), because the note in the factory's matrix can be read in more than one way.
+- **Cutting by shipment date** (owner, 2026-12-26): the Shipment page, also in the job panel, adds the POs of the ticked dates together, colour by size, and prints it for Cutting (`lib/ship-cut.ts`, `ShipCut.tsx`). For every colour it shows Order, To cut and To input by the cutting matrix (see Lay plan). AOP and fabric wash can be ticked there.
 - **Not settled, so not shown:** To cut = order + table B less the 3% that the sheet's note calls cutting wastage; To input = order + table C; embroidery alone counts like print (the sheet has no column for it).
 - Real PO files and prices never go into the repository: tests use made-up sheets of the same layout.
 - Job numbers are one running number. The next one starts after the highest job in the system, imported jobs included. A repeat is the same number with the next lot (2nd, 3rd).
@@ -488,7 +493,7 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
   - Papers: `File Due` for a new style, `Po Sheet Due` for a further lot (2nd, 3rd ...), which is handed over without measurement sheet and artwork.
   - Size set: `CAD` until CAD ticks the file; `Need Test Cut` CAD is ready, no fabric; `Ready Test Cut` fabric has arrived, not cut; `Size Set Run` with Print and Emb; `Size Set Sewing`; `Size Set Report Due`; `PPM Due` report ok, meeting due. These follow the checks of Technical and the finish fabric delivered to cutting.
   - A further lot has no new size set and goes direct to bulk: Technical ticks the report correction, then the PP meeting is held. Technical can choose the other way for any job. A further lot for which the T&A report names a size set stage has a size set.
-  - Cutting: `Need Cut`; `Need Cut Fab Due` when no colour has fabric (`Need Cut FB` in the report); `Cut Run`; `Short Cutting Due` from 95% to under 99% of the order; `Cut Ok` from 99%, or when the T&A report says so. The factory's cutting matrix (extra %) is still to come.
+  - Cutting: `Need Cut`; `Need Cut Fab Due` when no colour has fabric (`Need Cut FB` in the report); `Cut Run`; `Short Cutting Due` from 95% to under 99% of the pieces that sewing needs (To input of the cutting matrix, *assumed*); `Cut Ok` from 99%, when the T&A report says so, or when the job is past cutting.
   - Print: `Print Approval Due`, `Print Wash Test`, `Print Run`, `Print Ok`; approval and wash test come from the in-house printing pages. `Emb Run`, `Emb Ok`.
   - Sewing: `Sewing Running`; `Sewing Stop` when a job that has begun was sewn on neither of the factory's last two sewing days (assumed); `Sewing Completed`.
   - Inspection: `Ready for Inspection` when finishing has entered the packing (brought forward pieces do not count); `Inspection Pass` or `Inspection Fail` from the last audit in Quality; then `Shipped`.

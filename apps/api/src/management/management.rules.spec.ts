@@ -39,6 +39,11 @@ test('the present status comes from the entries, and steps that run together sta
   assert.deepEqual(at({ CUT: 500, INPUT: 1000, SEW: 400 }), ['Sewing Running'], 'all pieces are on the line: cutting and print are behind them');
   assert.deepEqual([at({ SEW: 980 }), at({ SEW: 980, SHIP: 200 }), at({ SHIP: 1000 }), at({}, { shipped: true })], [['Sewing Completed'], ['Sewing Completed', 'Part Shipped'], ['Shipped'], ['Shipped']]);
 });
+test('Cut Ok and Short Cutting go by what sewing needs, order and extra input; a job past cutting does not fall back', () => {
+  const at = (made: any, more: any = {}) => presentStatus({ orderQty: 1200, cutNeed: 1272, made, needs: { print: true, emb: false }, ...more });
+  assert.deepEqual([1200, 1208, 1209, 1259, 1260].map((CUT) => at({ CUT })[0]), ['Cut Run', 'Cut Run', 'Short Cutting Due', 'Short Cutting Due', 'Cut Ok']);
+  assert.deepEqual([at({ CUT: 1200 }, { text: 'Cut Ok' }), at({ CUT: 1200, PRINT_SEND: 1200 }), at({ CUT: 1200, PRINT_SEND: 1200, PRINT_RECEIVE: 1200 }), at({ CUT: 1200, INPUT: 1200, SEW: 100 })], [['Cut Ok'], ['Print Run'], ['Print Ok'], ['Sewing Running']]);
+});
 test('before cutting the T&A report speaks, until the steps in the ERP are further', () => {
   const at = (text: string | null, steps: any = {}) => presentStatus({ orderQty: 1000, made: {}, needs: { print: false, emb: false }, text, steps })[0];
   assert.deepEqual([at('Po Sheet Due', { further: true }), at('CAD', { file: true }), at('Ready Test Cut Wash', { file: true }), at('Need Cut FB', { meeting: true }), at('Cut Ok'), at('Cut Run')], ['Po Sheet Due', 'CAD', 'Ready Test Cut Wash', 'Need Cut Fab Due', 'Cut Ok', 'Cut Run']);

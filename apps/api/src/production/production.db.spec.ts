@@ -35,14 +35,14 @@ after(async () => {
 });
 
 test('cut → input → sew → finish → pack → ship, with every balance from the ledger', { skip }, async () => {
-  const cut = await save(['CUTTING'], { process: 'CUT', color: 'black', qty: 1010, sizes: { S: 410, M: 600 } });
-  assert.match(cut.warnings.join(), /10 pcs over the order/);
+  const cut = await save(['CUTTING'], { process: 'CUT', color: 'black', qty: 1090, sizes: { S: 490, M: 600 } });
+  assert.match(cut.warnings.join(), /10 pcs over the limit of 1,080 pcs/);
   await save(['CUTTING'], { process: 'INPUT', qty: 500, lineId: line.id });
   await save(['SEWING'], { process: 'SEW', qty: 300, rejectQty: 5, lineId: line.id, hour: 1 });
   await save(['FINISHING'], { process: 'FINISH', qty: 200 }, { process: 'PACK', qty: 150 });
   await save(['SHIPMENT'], { process: 'SHIP', qty: 100, challanNo: 'INV-1' });
   const r = await row();
-  assert.deepEqual([r.readyForInput, r.sewingWip, r.finishingWip, r.packingWip, r.packedStock, r.SHIP, r.orderQty], [510, 195, 100, 50, 50, 100, 1000]);
+  assert.deepEqual([r.readyForInput, r.sewingWip, r.finishingWip, r.packingWip, r.packedStock, r.SHIP, r.orderQty], [590, 195, 100, 50, 50, 100, 1000]);
 });
 
 test('impossible entries are refused and nothing is saved', { skip }, async () => {
