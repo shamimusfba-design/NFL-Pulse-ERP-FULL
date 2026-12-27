@@ -15,11 +15,11 @@ const usd = (v: unknown, d = 2) => `$${N(v).toFixed(d)}`;
 const fab = (cw = '', wp = ''): Fab => ({ d: '', cons: '', cw, yarns: [{ c: '', p: '', pc: '100' }], knit: '', yd: '', dye: '', aop: '', brush: '', wp });
 
 /** Cost sheet in the company format. The server calculates every figure, so the screen and the saved sheet always agree. */
-export function useCostSheet(styleId: string, start: { d: string; cons: string }[]) {
+export function useCostSheet(styleId: string, start: { d: string; cons: string }[], /** SAMPLE_STYLE: a style that has no job yet */ entity: 'STYLE' | 'SAMPLE_STYLE' = 'STYLE') {
   const [v, setV] = useState<Sheet | null>(null), [result, setResult] = useState<any>(null), [status, setStatus] = useState('');
   useEffect(() => {
     let live = true;
-    Promise.all([api(`/merch/cost/sheets/STYLE/${styleId}`), api('/merch/cost/rates')]).then(([saved, rates]) => {
+    Promise.all([api(`/merch/cost/sheets/${entity}/${styleId}`), api('/merch/cost/rates')]).then(([saved, rates]) => {
       if (!live) return;
       const p = rates?.params || {}, s = (x: unknown) => (x === undefined || x === null ? '' : String(x));
       setStatus(saved?.status || '');
@@ -27,9 +27,9 @@ export function useCostSheet(styleId: string, start: { d: string; cons: string }
     }).catch(() => live && setV({ fabs: [fab()] }));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [styleId]);
+  }, [styleId, entity]);
   useEffect(() => { if (!v) return; const t = setTimeout(() => post('/merch/cost/calculate', { data: v }).then(setResult).catch(() => {}), 250); return () => clearTimeout(t); }, [v]);
-  const save = async (submit: boolean) => { const r = await post(`/merch/cost/sheets/STYLE/${styleId}`, { data: v, submit }, 'PUT'); setStatus(r.status); return r; };
+  const save = async (submit: boolean) => { const r = await post(`/merch/cost/sheets/${entity}/${styleId}`, { data: v, submit }, 'PUT'); setStatus(r.status); return r; };
   return { v, setV, result, status, save };
 }
 

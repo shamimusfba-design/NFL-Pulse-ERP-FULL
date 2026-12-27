@@ -15,9 +15,9 @@ export type SampleRow = {
 };
 
 export const STAGE: StatusMap = {
-  DESIGN: ['Design', 'blue'], PROTO: ['Proto', 'blue'], SALESMAN: ['Salesman sample', 'blue'], DECISION: ['Buyer decision', 'amber'], WAITING_PO: ['Waiting for PO', 'amber'], PP_SAMPLE: ['PP sample', 'blue'], APPROVED: ['PP approved', 'green'], DROPPED: ['Dropped', 'red'],
+  DESIGN: ['Design', 'blue'], PROTO: ['Proto', 'blue'], SALESMAN: ['Salesman sample', 'blue'], DECISION: ['Buyer decision', 'amber'], WAITING_PO: ['Waiting for PO', 'amber'], FIT_SAMPLE: ['Fit sample', 'blue'], PP_SAMPLE: ['PP sample', 'blue'], APPROVED: ['PP approved', 'green'], DROPPED: ['Dropped', 'red'],
 };
-export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_PO', 'PP_SAMPLE'];
+export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_PO', 'FIT_SAMPLE', 'PP_SAMPLE'];
 export const STATE: StatusMap = {
   TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Make again', 'red'], APPROVED: ['Approved', 'green'],
 };
@@ -25,7 +25,9 @@ export const STATE: StatusMap = {
 export const BACK: Record<string, string> = { DECISION: "Buyer's decision", RESULT: "Buyer's answer", SENT: 'Sent to buyer', DATES: 'Approved dates', ORDER: 'Sample order', DESIGN: 'Design done' };
 export const LAB_DIP: StatusMap = { NOT_STARTED: ['Not started', null], SUBMITTED: ['With buyer', 'blue'], APPROVED: ['Approved', 'green'], REJECTED: ['Rejected', 'red'], NOT_NEEDED: ['Not needed', null] };
 export const TRIMS: StatusMap = { NOT_STARTED: ['Not started', null], ORDERED: ['Ordered', 'blue'], PARTLY_IN_HOUSE: ['Partial in-house', 'amber'], IN_HOUSE: ['In-house', 'green'], NOT_NEEDED: ['Not needed', null] };
-export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'Salesman', PP: 'PP' };
+export const KIND: Record<string, string> = { Proto: 'Proto', SMS: 'Salesman', Fit: 'Fit', PP: 'PP' };
+/** The samples a style starts with: Bestseller styles are sampled before the order, every other buyer gets the fit sample after it. Same rule: apps/api/src/merch/sample-tracking.rules.ts. */
+export const defaultRounds = (buyer: string | undefined) => (['ONLY', 'ONL', 'ONLYSONS', 'ONS', 'NAMEIT', 'NMT'].includes(String(buyer || '').toUpperCase().replace(/^(BS|GBX|UTG)\s*-\s*/, '').replace(/[^A-Z0-9]/g, '')) ? ['Proto', 'SMS'] : ['Fit']);
 export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);

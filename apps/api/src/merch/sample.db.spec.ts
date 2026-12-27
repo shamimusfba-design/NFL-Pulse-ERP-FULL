@@ -17,6 +17,10 @@ import { BulkMerchController } from './bulk-merch.controller';
 import { SampleMerchController } from './sample-merch.controller';
 import { SampleStyleController } from './sample-style.controller';
 import { SampleScheduleController } from '../samples/schedule.controller';
+import { SampleTrackingController } from './sample-tracking.controller';
+import { TrackingController } from './tracking.controller';
+import { CostController } from './cost.controller';
+import { YarnController } from '../yarn-knit/yarn.controller';
 
 const RUN = !!process.env.MERCH_DB_TEST;
 let db: any, c: any;
@@ -31,7 +35,7 @@ before(async () => {
   for (const [k, role] of [['merch', 'MERCH_BOTH'], ['other', 'MERCH_BULK'], ['splan', 'SAMPLE'], ['tech', 'TECHNICAL'], ['plan', 'PLANNING'], ['cad', 'CAD'], ['ie', 'IE'], ['cut', 'CUTTING'], ['head', 'MERCH_HEAD']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@merch.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
-  c = { dev: new SampleStyleController(db), sheet: new SampleMerchController(db), sched: new SampleScheduleController(db), bulk: new BulkMerchController(db), tech: new TechnicalController(db), pa: new PlanningApprovalsController(db), orders: new OrdersController(db), cad: new CadController(db), prod: new ProductionController(db), ta: new PlanningController(db) };
+  c = { track: new SampleTrackingController(db), jobs: new TrackingController(db), cost: new CostController(db), dev: new SampleStyleController(db), sheet: new SampleMerchController(db), sched: new SampleScheduleController(db), bulk: new BulkMerchController(db), tech: new TechnicalController(db), pa: new PlanningApprovalsController(db), orders: new OrdersController(db), cad: new CadController(db), prod: new ProductionController(db), ta: new PlanningController(db) };
 });
 after(async () => { if (db) await db.$disconnect(); });
 
@@ -155,7 +159,7 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
 
 test('the sample room writes progress, a wrong step is taken back, and the schedule shows the sample once', { skip: !RUN, timeout: 60000 }, async () => {
   const buyer = await db.buyer.create({ data: { code: `NMT${tag}`, name: `NAME IT ${tag}` } }), styleNo = `R${tag}`, back = (who = 'merch', reason = 'Mistake') => c.dev.takeBack(id, { reason }, as(who));
-  let d = await c.dev.create({ buyerId: buyer.id, styleNo }, as('merch')); const id = d.id; assert.equal(d.merchandiser, 'merch'); assert.equal(d.back, null);
+  let d = await c.dev.create({ buyerId: buyer.id, styleNo, rounds: ['Proto', 'SMS'] }, as('merch')); const id = d.id; assert.equal(d.merchandiser, 'merch'); assert.equal(d.back, null);
   await rejects(back(), /nothing to take back/);
   await c.dev.design(id, { date: today }, as('splan')); d = await back('splan'); assert.equal(d.stage, 'DESIGN'); await c.dev.design(id, { date: today }, as('splan'));
   const order = () => c.dev.order(id, { kind: 'Proto', colors: [{ color: 'Red', qty: 2 }, { color: 'Blue', qty: 3 }], requiredDate: later(10) }, as('merch')), dates = (x: any) => c.sheet.approveTna(x.sheets.at(-1).id, { activities: { Sewing: { s: today, e: later(2) } }, plannedDelivery: later(3) }, as('splan'));
@@ -206,4 +210,54 @@ test('the approval of a PP sample is taken back until the file is handed over', 
   let d = await c.dev.takeBack(dev.id, { reason: 'Wrong style' }, as('merch')); assert.equal(d.stage, 'PP_SAMPLE'); assert.equal(d.state, 'WITH_BUYER'); assert.equal(await step('PP_SAMPLE'), 'SENT'); assert.equal((await db.style.findUnique({ where: { id: styleId } })).sourceMetadata.planning.actualDates.ppSampleApprovalDate, null);
   await c.dev.result(dev.id, { result: 'APPROVED', date: today }, as('merch')); await db.merchStep.update({ where: { styleId_step: { styleId, step: 'FILE_HANDOVER' } }, data: { status: 'DONE' } });
   await rejects(c.dev.takeBack(dev.id, { reason: 'Wrong style' }, as('merch')), /already handed over/); d = await c.dev.detail(dev.id, as('merch')); assert.equal(d.stage, 'APPROVED');
+});
+
+test('sample tracking, the cost sheet and the yarn estimate of a style that has no job yet', { skip: !RUN, timeout: 60000 }, async () => {
+  const buyer = await db.buyer.create({ data: { code: `K${tag}`, name: `Track ${tag}` } }), no = `K-${tag}`;
+  const row = async (who = 'merch') => { const t = await c.track.list(as(who)); return { t, rows: t.rows.filter((r: any) => r.styleNo === no), at: (k: string) => t.tasks.findIndex((x: any) => x.key === k) }; };
+  let d = await c.dev.create({ buyerId: buyer.id, styleNo: no, rounds: ['SMS'], techPackDate: today }, as('merch'));
+  assert.deepEqual((await c.dev.create({ buyerId: buyer.id, styleNo: `${no}-F` }, as('merch'))).rounds, ['Fit']); // a buyer who orders first
+  assert.equal((await row()).rows.length, 0); // nothing is due before the design
+  await c.dev.design(d.id, { date: today }, as('splan'));
+  let x = await row(); assert.equal(x.rows.length, 1); assert.equal(x.rows[0].sheetId, null); assert.equal(x.rows[0].cells[x.at('order')][0], 'run'); assert.match(x.rows[0].next, /Order the Salesman sample/);
+  assert.equal((await row('other')).rows.length, 0); assert.equal((await row('head')).rows.length, 1); // another merchandiser does not see it, the head does
+  d = await c.dev.order(d.id, { kind: 'SMS', colors, fabric, requiredDate: later(10) }, as('merch')); const sheet = d.sheets.at(-1);
+  await c.sheet.approveTna(sheet.id, { activities: { Knitting: { s: later(-6), e: later(-5) }, Sewing: { s: later(1), e: later(2) } }, plannedDelivery: later(5) }, as('splan'));
+  x = await row(); assert.equal(x.rows.length, 1); assert.equal(x.rows[0].sheetId, sheet.id); assert.equal(x.rows[0].cells[x.at('knit')][0], 'late'); assert.equal(x.t.tasks[x.rows[0].hold].key, 'knit'); assert.equal(x.rows[0].cells[x.at('dye')][0], 'na');
+  await c.dev.progress(d.id, { stage: 'Sewing ok', sewnQty: 2, track: { knit: later(-5), fabric: later(-4), cut: later(-1), sewStart: today, finish: today } }, as('splan'));
+  await c.dev.send(d.id, { date: today, qty: 2, reference: 'DHL 1' }, as('splan'));
+  x = await row(); assert.deepEqual(['sew', 'finish', 'sent', 'comments'].map((k) => x.rows[0].cells[x.at(k)][0]), ['done', 'done', 'done', 'run']); assert.equal(x.rows[0].sentRef, 'DHL 1'); assert.match(x.rows[0].next, /order decision/);
+
+  // The cost sheet of the style, before any job
+  const data = { rate: '115', fabs: [{ d: 'Body', cons: '2.2', cw: '12', wp: '12', yarns: [{ c: '34/S Cotton', p: '3.6', pc: '100' }], knit: '60', dye: '90' }], cm: '8.5' };
+  await rejects(c.cost.save('SAMPLE_STYLE', d.id, { data }, as('other')), /Only the merchandiser/);
+  assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT');
+  await rejects(c.cost.get('SAMPLE_STYLE', d.id, as('splan')), /Only the merchandiser/);
+  const mine = (await c.cost.list(as('merch'))).rows.find((r: any) => r.id === d.id), seen = (await c.cost.list(as('head'))).rows.find((r: any) => r.id === d.id);
+  assert.equal(mine.status, 'DRAFT'); assert.ok(mine.fob > 0); assert.equal(mine.smsSent, true); assert.equal(seen.fob, null); assert.equal(seen.canSee, false); // the head sees the style, not the price
+
+  // The estimated yarn requisition is known by buyer and style, so the job that comes later has it already
+  const early = async () => (await c.jobs.list(as('merch'))).rows.find((r: any) => r.styleNo === no);
+  assert.equal((await early()).smsSent, true); assert.equal((await early()).yarnAsked, false);
+  await db.yarnRequisition.create({ data: { reqNo: `YR-${tag}`, type: 'BULK', styleNo: no, buyerName: buyer.name, basis: 'PROJECTED', lines: [], totalKg: 100, createdById: U.merch.id } });
+  assert.equal((await early()).yarnAsked, true);
+  await c.dev.decide(d.id, { decision: 'ORDER', date: today, qty: 500 }, as('merch'));
+  const { order } = await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', styles: [{ styleNo: no, itemDescription: 'Top', quantity: 500, breakdowns: [{ color: 'Black', size: 'M', qty: 500 }], pos: [{ poNumber: `K${tag}`, totalQty: 500, ccd: later(60) }] }] }, as('merch'));
+  const job = (await c.jobs.list(as('merch'))).rows.find((r: any) => r.styleId === order.styles[0].id), yarn = (await c.jobs.list(as('merch'))).tasks.findIndex((t: any) => t.key === 'yarnReq');
+  assert.equal(job.cells[yarn][0], 'done');
+  const start = await c.cost.get('STYLE', order.styles[0].id, as('merch')); assert.equal(start.fromSample, true); assert.equal(start.status, ''); assert.deepEqual(start.data, data); // the job's sheet starts from the style's
+  assert.equal((await c.dev.detail(d.id, as('merch'))).stage, 'PP_SAMPLE'); // this style asked for no fit sample
+
+  // Team view: the leader of the sub-brand's team sees this merchandiser's jobs, another merchandiser sees no team
+  assert.equal((await c.jobs.list(as('other'))).team, false); assert.deepEqual((await c.jobs.team(as('other'))).teams, []);
+  const bulkRole = await db.role.findFirst({ where: { code: 'MERCH_BULK' } }), names = { [U.other.id]: `Lead ${tag}`, [U.merch.id]: `Mita ${tag}` };
+  for (const [id, name] of Object.entries(names)) await db.user.update({ where: { id }, data: { name, roles: { deleteMany: {}, create: { roleId: bulkRole.id } } } });
+  const line = await db.quotaLine.create({ data: { name: `Line ${tag}`, team: `Team ${tag}`, leader: `lead ${tag}`, buyers: [buyer.name] } });
+  try {
+    assert.equal((await c.jobs.list(as('other'))).team, true); assert.equal((await c.jobs.list(as('merch'))).team, false);
+    const t = await c.jobs.team(as('other')); assert.deepEqual(t.teams.map((x: any) => [x.team, x.lines, x.people.map((p: any) => p.name)]), [[`Team ${tag}`, [`Line ${tag}`], [`Lead ${tag}`, `Mita ${tag}`]]]);
+    assert.ok(t.rows.some((r: any) => r.styleId === order.styles[0].id && r.merchandiserId === U.merch.id && !r.mine)); assert.ok(t.rows.every((r: any) => [U.merch.id, U.other.id].includes(r.merchandiserId)));
+    assert.equal((await c.jobs.list(as('other'))).rows.some((r: any) => r.styleId === order.styles[0].id), false); // the leader's own list stays the own jobs
+    assert.ok((await c.jobs.team(as('head'))).teams.some((x: any) => x.team === `Team ${tag}`));
+  } finally { await db.quotaLine.delete({ where: { id: line.id } }); await db.user.update({ where: { id: U.other.id }, data: { name: 'other' } }); await db.user.update({ where: { id: U.merch.id }, data: { name: 'merch' } }); }
 });

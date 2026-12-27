@@ -29,7 +29,7 @@ export const TASK_MODULE: Record<string, [string, string]> = {
 };
 /** A step of the order workflow is worked on in the department that has it. */
 const STEP_PAGE: [start: string, href: string][] = [
-  ['Trims list to store:', '/merchandising-bulk'], ['Lab dip approval:', '/merchandising-bulk'], ['Fabric consumption:', '/modules/cad'], ['IE bulletin:', '/modules/ie-bulletin'], ['Thread consumption:', '/modules/ie-bulletin'], ['Generate and approve TNA:', '/modules/ta'], ['Size set:', '/modules/technical'], ['Call PP meeting:', '/modules/technical'],
+  ['Trims list to store:', '/modules/order-tracking?view=list'], ['Lab dip approval:', '/modules/order-tracking?view=list'], ['Fabric consumption:', '/modules/cad'], ['IE bulletin:', '/modules/ie-bulletin'], ['Thread consumption:', '/modules/ie-bulletin'], ['Generate and approve TNA:', '/modules/ta'], ['Size set:', '/modules/technical'], ['Call PP meeting:', '/modules/technical'],
 ];
 /** Where the work of a task is done; empty for a task that has no page of its own. */
 export function taskPage(t: { module: string; title: string; jobNo?: string }) {
