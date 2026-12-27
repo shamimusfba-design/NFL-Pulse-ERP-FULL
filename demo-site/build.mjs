@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { bundle, here } from './bundle.mjs';
-import { doors, lock, peopleDoors, unlock } from './lock.mjs';
+import { doors, lock, peopleDoors, sealed, unlock } from './lock.mjs';
 
 const root = path.join(here, '..');
 const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(root, '.firebase/nfl-erp/hosting');
@@ -45,7 +45,11 @@ if (FACTORY_LOGINS) {
 }
 // FACTORY_PEOPLE: a file { "address": "password" } for single people, such as each merchandiser of the reports. Neither goes into the repository.
 if (FACTORY_PEOPLE) {
-  const now = lockOf(); now.lock.people = await peopleDoors(FACTORY_PASSWORD, JSON.parse(fs.readFileSync(FACTORY_PEOPLE, 'utf8')), now.lock);
+  // A value is the password, or { password, name, roles } for somebody who is not in the data yet or gets a role more: that list is locked with the key of the data.
+  const now = lockOf(), people = Object.entries(JSON.parse(fs.readFileSync(FACTORY_PEOPLE, 'utf8'))).map(([email, v]) => [email.trim().toLowerCase(), v]);
+  const staff = people.filter(([, v]) => typeof v === 'object').map(([email, v]) => ({ email, name: v.name, roles: v.roles }));
+  now.lock.people = await peopleDoors(FACTORY_PASSWORD, Object.fromEntries(people.map(([email, v]) => [email, typeof v === 'object' ? v.password : v])), now.lock);
+  if (staff.length) now.lock.staff = await sealed(FACTORY_PASSWORD, JSON.stringify(staff), now.lock); else delete now.lock.staff;
   fs.writeFileSync(about, JSON.stringify(now, null, 1));
 }
 // The TV of the finished fabric store gets its own small file from the same data, with the same lock. FACTORY_PASSWORD alone makes it again.

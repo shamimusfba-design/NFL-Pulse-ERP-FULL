@@ -6,7 +6,7 @@ import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what the TV of the finished fabric store shows, without the database */ tv?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string> }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what the TV of the finished fabric store shows, without the database */ tv?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -107,8 +107,7 @@ async function start() {
   if (!ready) {
     if (DEMO.migrations) await migrate(server.db, await (await asset(DEMO.migrations)).json());
     await bringUpToDate(server.db);
-    // The merchandisers of the reports came in without a sign-in. With a door of their own each signs in as name@nflbd.com and keeps the jobs.
-    if (DEMO.lock?.people) await server.db.exec(`update "User" u set active = true, email = replace(u.email, '@merchandiser.invalid', '@nflbd.com') where u.email like '%@merchandiser.invalid' and not exists (select 1 from "User" o where o.email = replace(u.email, '@merchandiser.invalid', '@nflbd.com'))`);
+    if (DEMO.lock?.people) await people(server.db);
     const kept = await store<KeptSettings | undefined>('readonly', (s) => s.get('settings')); if (kept) await writeSettings(server.db, kept);
     await server.save();
     await store('readwrite', (s) => s.put(name, 'ready'));
@@ -117,6 +116,20 @@ async function start() {
   for (const key of await store('readonly', (s) => s.getAllKeys())) if (String(key).startsWith('/')) files.set(String(key), await store('readonly', (s) => s.get(key)));
   onFile.changed = (path: string, data: any) => void store('readwrite', (s) => (data ? s.put(data, path) : s.delete(path)) as IDBRequest);
   return server;
+}
+
+/**
+ * The merchandisers of the reports came in without a sign-in: each is switched on as name@nflbd.com and keeps the jobs. People the
+ * reports do not name (sample merchandisers) come from the locked list, with an id that is the same in every browser.
+ */
+async function people(db: any) {
+  await db.exec(`update "User" u set active = true, email = replace(u.email, '@merchandiser.invalid', '@nflbd.com') where u.email like '%@merchandiser.invalid' and not exists (select 1 from "User" o where o.email = replace(u.email, '@merchandiser.invalid', '@nflbd.com'))`);
+  const key = DEMO.lock?.staff && (await keptKey()); if (!key) return;
+  const staff = JSON.parse(new TextDecoder().decode(await unseal(key, bytes(DEMO.lock!.staff!)))) as Array<{ email: string; name?: string; roles?: string[] }>;
+  for (const p of staff) {
+    if (p.name) await db.query(`insert into "User" (id, email, name, "passwordHash", active, "updatedAt") values ($1, $2, $3, '!', true, now()) on conflict (email) do nothing`, [`staff${(await sha(p.email)).slice(0, 20)}`, p.email, p.name]);
+    await db.query(`insert into "UserRole" ("userId", "roleId") select u.id, r.id from "User" u, "Role" r where u.email = $1 and r.code = any($2::text[]) on conflict do nothing`, [p.email, p.roles ?? []]);
+  }
 }
 
 /** The sample was made on the day of the build. Moving every date by whole days keeps "late", "today" and "next week" true. */
