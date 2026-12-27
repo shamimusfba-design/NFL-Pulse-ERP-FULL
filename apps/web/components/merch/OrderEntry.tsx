@@ -16,6 +16,9 @@ import { Alert, Button, Card, SkeletonTable } from '../ui';
 import { PoTable, SizeTable } from './OrderParts';
 import OrderReview, { JobNote, PrintTicks } from './OrderReview';
 import Pictures from './Pictures';
+import { buyerName } from '../../lib/buyer';
+import { orderMonths } from '../../lib/quota';
+import { OrderRoom, useSubBrands } from '../quota/QuotaCheck';
 import '../packing/packing.css';
 
 type Source = { fileName: string; fileSha256?: string; parserFamily?: string; parserVersion?: string; warnings?: string[]; metadata?: any };
@@ -71,7 +74,10 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
   const mayAdd = useMayChange('BUYER'), /** the styles that a new buyer is for; empty: those typed by hand */ [buyerFor, setBuyerFor] = useState<string[] | null>(null);
   const names = useMemo(() => [...buyers.map((b) => [b.id, buyers.some((o) => o.id !== b.id && same(o.name, b.name)) ? `${b.name} (${b.code})` : b.name] as [string, string]), ...(mayAdd ? [[NEW_BUYER, '+ New buyer'] as [string, string]] : [])], [buyers, mayAdd]);
   const giveBuyer = (buyerId: string, keys: string[]) => set({ ...(keys.length ? {} : { buyerId }), styles: d.styles.map((s) => ((keys.length ? keys.includes(s.key) : !s.files?.length) ? { ...s, buyerId } : s)) });
-  const wrong = problems(d.styles), missing = [...new Set(used.map((s) => plan.get(s.key)!.problem && `${s.styleNo || 'Style'}: ${plan.get(s.key)!.problem}`).filter(Boolean)), ...wrong];
+  // Every job takes the quota of one sub-brand. A style that was made before keeps the one of its earlier jobs unless another is chosen.
+  const brands = useSubBrands(), brandOf = (l: StyleForm[]) => { const name = buyerName(buyers.find((b) => b.id === l[0].buyerId)?.name), own = brands.filter((x) => name && x.buyers.includes(name)); return { own, line: own.find((x) => l.some((s) => s.quotaLineId === x.id)) || (own.length === 1 ? own[0] : undefined) }; };
+  const noBrand = jobs.filter((j) => { const { own, line } = brandOf(j.styles); return own.length && !line && !j.styles.some((s) => known[s.key]); }).map((j) => `${j.styles[0].styleNo || 'Style'}: sub-brand`);
+  const wrong = problems(d.styles), missing = [...new Set(used.map((s) => plan.get(s.key)!.problem && `${s.styleNo || 'Style'}: ${plan.get(s.key)!.problem}`).filter(Boolean)), ...noBrand, ...wrong];
   const past = used.flatMap((s) => s.pos.filter((p) => p.ccd && p.ccd < today).map((p) => p.poNumber || s.styleNo));
   const clear = () => { setD(EMPTY()); setNotes([]); setError(''); setEdit(false); setHand(false); setWaiting(false); setAsk(null); };
 
@@ -101,7 +107,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
     try {
       // The pictures go first. When the order is refused they are not sent a second time.
       const styles = await withStored(d.styles, jobs); setD((o) => ({ ...o, styles }));
-      const { orders } = await post('/orders/jobs', { jobs: byJob(styles, plan).map((j) => { const from = source(j.styles); return { buyerId: j.styles[0].buyerId, jobNo: j.jobNo, ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), styles: toOrder(j.styles), ...(from ? { source: from } : {}) }; }) });
+      const { orders } = await post('/orders/jobs', { jobs: byJob(styles, plan).map((j) => { const from = source(j.styles); return { buyerId: j.styles[0].buyerId, jobNo: j.jobNo, ...(brandOf(j.styles).line ? { quotaLineId: brandOf(j.styles).line!.id } : {}), ...(d.merchandiserId ? { merchandiserId: d.merchandiserId } : {}), styles: toOrder(j.styles), ...(from ? { source: from } : {}) }; }) });
       if (!orders?.length) throw new Error('The ERP server is not connected');
       setDone({ jobs: orders.map((o: { jobNo: string }) => o.jobNo), qty: formTotal(used), due: picsDue(jobs) }); clear(); setD({ ...EMPTY(), merchandiserId: d.merchandiserId }); reload(); window.scrollTo({ top: 0 });
     } catch (err: any) { setError(err.message || 'Could not save'); reload(); } finally { setBusy(''); }
@@ -110,6 +116,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
   const value = formValue(used), fromPo = d.files.length > 0 && used.length > 0, start = waiting || (!hand && !used.length && !d.files.length), review = fromPo && !edit && !start, due = picsDue(jobs), typed = d.styles.some((s) => !s.files?.length);
   const pick = <input ref={file} type="file" hidden multiple accept=".pdf,.xlsx,.xls,.csv" aria-label="PO file" onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ''; choose(l); }} />;
   const box = (s: StyleForm) => <JobBox value={plan.get(s.key)?.jobNo || ''} auto={plan.get(s.key)?.auto ?? true} bad={Boolean(plan.get(s.key)?.problem)} label={`Job no. of ${s.styleNo || 'the style'}`} onSet={(v) => set({ styles: setJob(d.styles, plan, s.key, v ? cleanJob(v, bases) : '') })} />;
+  const brandBox = (l: StyleForm[]) => { const { own, line } = brandOf(l); return own.length > 0 && <div className="oe-brand"><Field label="Sub-brand"><Pick aria-label={`Sub-brand of ${l[0].styleNo || 'the style'}`} value={line?.id || ''} onText={(id) => set({ styles: d.styles.map((s) => (l.some((x) => x.key === s.key) ? { ...s, quotaLineId: id } : s)) })} empty="Select" options={own.map((x) => [x.id, x.name])} /></Field>{line && <OrderRoom line={line} months={orderMonths(l.flatMap((s) => s.pos))} />}</div>; };
   const question = ask && <Alert tone="warn" action={<span className="oe-ask"><Button type="button" size="sm" variant="primary" onClick={() => read(ask, false)}>Start new</Button><Button type="button" size="sm" onClick={() => read(ask, true)}>Add to this order</Button><Button type="button" size="sm" variant="quiet" onClick={() => setAsk(null)}>Cancel</Button></span>}>{used.length} {used.length === 1 ? 'style is' : 'styles are'} not saved yet: {used.slice(0, 3).map((s) => s.styleNo || 'Style').join(', ')}{used.length > 3 ? '…' : ''}. &quot;Start new&quot; leaves {used.length === 1 ? 'it' : 'them'} out.</Alert>;
   return (<>
     <form className="fl-page" onSubmit={save}>
@@ -132,7 +139,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
         </div>
       </Card>
       {notes.length > 0 && <Alert tone="warn" action={<Button type="button" size="sm" onClick={() => setNotes([])}>OK</Button>}>{notes.slice(0, 5).map((n) => <div key={n}>{n}</div>)}{notes.length > 5 && <div>{notes.length - 5} more</div>}</Alert>}
-      {review ? <OrderReview jobs={jobs} plan={plan} known={known} jobBox={box} buyers={names} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} onStyle={(key, x) => (x.buyerId === NEW_BUYER ? setBuyerFor((l) => [...(l || []), key]) : style(key, x))} /> : <>
+      {review ? <OrderReview jobs={jobs} plan={plan} known={known} jobBox={box} brandBox={brandBox} buyers={names} files={d.files.map((f) => f.fileName)} wrong={wrong} onEdit={() => setEdit(true)} onStyle={(key, x) => (x.buyerId === NEW_BUYER ? setBuyerFor((l) => [...(l || []), key]) : style(key, x))} /> : <>
       {fromPo && <div className="oe-tabs"><span className="spacer" /><Button type="button" size="sm" onClick={() => setEdit(false)}>Back to review</Button></div>}
       {d.styles.map((s, i) => { const total = poTotal(s.pos), many = s.pos.length > 1, cur = s.more?.metadata?.currency, k = Math.max(0, s.pos.findIndex((p) => p.key === at[s.key])), po = s.pos[k], p = plan.get(s.key), mates = jobs.find((j) => j.styles.includes(s))?.styles; return <Card key={s.key}>
         <div className="oe-style">
@@ -140,6 +147,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
           <Field label={cur && cur !== 'USD' ? `FOB, $ per pc (file: ${s.more?.metadata?.pricePerItem ?? s.more?.metadata?.price ?? ''} ${cur})` : 'FOB, $ per pc'}><Num value={s.fob} onText={(fob) => style(s.key, { fob })} /></Field>
           {d.styles.length > 1 && <Button type="button" size="sm" variant="quiet" aria-label={`Remove style ${s.styleNo || i + 1}`} onClick={() => set({ styles: d.styles.filter((x) => x.key !== s.key) })}>✕ Style</Button>}
         </div>
+        {(!mates || mates[0].key === s.key) && brandBox(mates || [s])}
         <PrintTicks style={s} onStyle={style} />
         {p && <JobNote plan={p} known={known[s.key]} />}
         {(!mates || mates[0].key === s.key) && <Pictures value={jobPictures(mates || [s])} styles={mates} onChange={(pictures) => style(s.key, { pictures })} />}
