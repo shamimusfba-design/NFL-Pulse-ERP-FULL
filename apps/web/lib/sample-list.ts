@@ -1,5 +1,4 @@
 /** The Sample page of Merchandising: rows as the server gives them (apps/api/src/merch/sample-tracking.controller.ts), its filter and the figures of its charts. */
-import type { BarItem } from '../components/ui/BarList';
 import type { Cell, TrackTask } from './tracking';
 
 export type Span = { s: string; e: string };
@@ -42,25 +41,32 @@ export function cutSamples(rows: SampleLine[], f: SampleFilter, today: string, w
   const on = (Object.keys(f) as (keyof SampleFilter)[]).filter((k) => f[k] && !without.includes(k)), q = f.q.trim().toLowerCase();
   return rows.filter((r) => on.every((k) => (k === 'q' ? [r.styleNo, r.styleName, r.buyer, r.brand, r.merchandiser, r.sheetNo, r.jobNo, ...r.colours.map((c) => c.color)].some((v) => v?.toLowerCase().includes(q)) : k === 'now' ? NOW[f.now]?.(r, today) ?? true : has(r, k, f[k]))));
 }
-const n = (v: number) => v.toLocaleString('en-US'), samples = (v: number) => `${n(v)} ${v === 1 ? 'sample' : 'samples'}`;
-/** One bar for every value of a field: in time and delayed. */
-export function barsBy(rows: SampleLine[], of: (r: SampleLine) => string | null, order?: string[]): BarItem[] {
-  const by = new Map<string, [all: number, late: number, qty: number]>(); for (const r of rows) { const k = of(r); if (!k) continue; const x = by.get(k) || [0, 0, 0]; by.set(k, [x[0] + 1, x[1] + (r.delayed ? 1 : 0), x[2] + r.qty]); }
-  return [...by].sort((a, b) => (order ? order.indexOf(a[0]) - order.indexOf(b[0]) : b[1][0] - a[1][0])).map(([name, [all, late, qty]]) => ({ id: name, name, parts: [[all - late, 'blue'], [late, 'red']], value: samples(all), sub: `${n(qty)} pcs`, note: late ? `${n(late)} delayed` : undefined }));
-}
-/** Lab dip, trims and yarn: done, under way, and still to do. */
-export const materialBars = (rows: SampleLine[]): BarItem[] => MATERIALS.map(([k, name]) => { const fine = rows.filter((r) => isFine(r, k)).length, none = rows.filter((r) => !r[k]).length, run = rows.filter((r) => !isFine(r, k) && r[k] && r[k] !== 'NOT_STARTED').length, left = rows.length - fine - run - none; return { id: k, name, parts: [[fine, 'green'], [run, 'blue'], [left, 'amber'], [none, 'grey']] as BarItem['parts'], value: `${n(fine)} of ${n(rows.length)}`, sub: none ? `${n(none)} no update` : '', note: left ? `${n(left)} pending` : undefined }; });
+const n = (v: number) => v.toLocaleString('en-US');
 /** SMS hit rate by style: styles sampled as SMS, and how many of them became an order. */
 export function hitRate(rows: SampleLine[]) {
   const by = new Map(rows.filter((r) => r.hit).map((r) => [r.styleKey, r.hit!])), all = [...by.values()], of = (h: string) => all.filter((x) => x === h).length;
   return { made: all.length, ordered: of('ORDERED'), dropped: of('DROPPED'), open: of('OPEN'), pct: all.length ? Math.round((of('ORDERED') / all.length) * 100) : null };
 }
 export type QuotaKind = keyof Used;
-/** Samples of a month against the quota, by sub-brand or by merchandiser. A merchandiser's own number stands beside the room of the sub-brand, because the quota belongs to the sub-brand. */
-export function quotaBars(lines: QuotaRow[], month: string, kind: QuotaKind, by: 'brand' | 'merchandiser', keep: { brand: string; merchandiser: string }): BarItem[] {
-  const state = (l: QuotaRow) => { const used = l.used[month]?.[kind] || 0, q = l[kind], over = q === null ? 0 : Math.max(0, used - q); return { used, q, over, note: q === null ? undefined : over ? `${n(over)} over` : used === q ? 'Full' : undefined }; };
-  if (by === 'brand') return lines.filter((l) => !keep.merchandiser || (l.people[month] || []).some((p) => p.name === keep.merchandiser)).map((l) => ({ l, ...state(l) })).filter((x) => x.used).sort((a, b) => b.over - a.over || b.used - a.used).map(({ l, used, q, over, note }) => ({ id: l.name, name: l.name, parts: [[used - over, 'green'], [over, 'red']] as BarItem['parts'], value: q === null ? n(used) : `${n(used)} of ${n(q)}`, sub: q === null ? 'no quota' : over ? '' : `${n(q - used)} left`, note }));
-  return lines.filter((l) => !keep.brand || l.name === keep.brand).flatMap((l) => (l.people[month] || []).filter((p) => p[kind]).map((p) => ({ p, l, ...state(l) }))).sort((a, b) => b.over - a.over || b.p[kind] - a.p[kind]).map(({ p, l, used, q, over, note }, _i, all) => ({ id: p.name, name: all.some((x) => x.l !== l && x.p.name === p.name) ? `${p.name}, ${l.name}` : p.name, parts: [[p[kind], over ? 'red' : 'green']] as BarItem['parts'], value: `${n(p[kind])} ${p[kind] === 1 ? 'style' : 'styles'}`, sub: q === null ? 'no quota' : `${n(used)} of ${n(q)}`, note }));
+export const QUOTA_KINDS: [QuotaKind, string][] = [['dev', 'Dev quota'], ['sms', 'SMS quota'], ['other', 'Other quota']];
+/** Sub-brands that ordered more samples in the month than their quota, the furthest first. */
+export const overQuota = (lines: QuotaRow[], month: string) => lines.flatMap((l) => QUOTA_KINDS.map(([k]) => ({ name: l.name, kind: k, over: l[k] === null ? 0 : (l.used[month]?.[k] || 0) - l[k]! }))).filter((x) => x.over > 0).sort((a, b) => b.over - a.over);
+export type By = 'buyer' | 'brand' | 'merchandiser' | 'kind';
+export type QuotaCell = { used: number; /** null: no quota to hold it against */ quota: number | null; over: number; about: string } | null;
+export type SumRow = { key: string; open: number; soon: number; late: number; done: number; pcs: number; hit: ReturnType<typeof hitRate>; quota: Record<QuotaKind, QuotaCell>; /** of the open samples: finished, and how many say anything at all */ materials: Record<Material, { fine: number; told: number }> };
+/**
+ * The summary table of the dashboard: a line per buyer, sub-brand, merchandiser or sample type.
+ * A quota belongs to a sub-brand. A buyer adds up its sub-brands; a merchandiser shows the own samples, red when the sub-brand they were made for is over.
+ */
+export function summaryOf(rows: SampleLine[], by: By, today: string, lines: QuotaRow[], month: string, brandBuyer: Map<string, string>): SumRow[] {
+  const groups = new Map<string, SampleLine[]>(); for (const r of rows) { const k = r[by]; if (k) groups.set(k, [...(groups.get(k) || []), r]); }
+  const cell = (key: string, k: QuotaKind): QuotaCell => {
+    const own = by === 'kind' ? [] : lines.map((l) => ({ l, used: by === 'merchandiser' ? (l.people[month] || []).find((p) => p.name === key)?.[k] || 0 : by === 'brand' ? (l.name === key ? l.used[month]?.[k] || 0 : 0) : brandBuyer.get(l.name) === key ? l.used[month]?.[k] || 0 : 0, all: l.used[month]?.[k] || 0 })).filter((x) => (by === 'brand' ? x.l.name === key : by === 'buyer' ? brandBuyer.get(x.l.name) === key : x.used));
+    if (!own.length) return null;
+    const held = own.filter((x) => x.l[k] !== null);
+    return { used: own.reduce((t, x) => t + x.used, 0), quota: by === 'merchandiser' || !held.length ? null : held.reduce((t, x) => t + x.l[k]!, 0), over: held.reduce((t, x) => t + Math.max(0, x.all - x.l[k]!), 0), about: own.map((x) => `${x.l.name}: ${n(x.all)}${x.l[k] === null ? ', no quota' : ` of ${n(x.l[k]!)}`}`).join('\n') };
+  };
+  return [...groups].map(([key, l]) => { const open = l.filter((r) => !r.ended), at = (m: Material) => ({ fine: open.filter((r) => isFine(r, m)).length, told: open.filter((r) => r[m]).length }); return { key, open: open.length, soon: l.filter((r) => NOW.soon(r, today)).length, late: l.filter((r) => r.delayed).length, done: l.length - open.length, pcs: open.reduce((t, r) => t + r.qty, 0), hit: hitRate(l), quota: { dev: cell(key, 'dev'), sms: cell(key, 'sms'), other: cell(key, 'other') }, materials: { labDip: at('labDip'), trims: at('trims'), yarn: at('yarn') } }; }).sort((a, b) => b.open - a.open || a.key.localeCompare(b.key));
 }
 export const SHOW_START: Record<string, string> = { OFFER: 'Offer', DEVELOPMENT: 'Development' }, SHOW_HIT: Record<string, string> = { ORDERED: 'Order confirmed', OPEN: 'No order yet', DROPPED: 'Dropped' };
 /** Tone of a present status. */
