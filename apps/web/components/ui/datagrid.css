@@ -7,7 +7,7 @@
 /* ---- toolbar: the count at the left, tools as icons at the right ---- */
 .nos-dg-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)} .nos-dg-line>.nos-dg-bar{flex:1 1 auto;min-width:0;max-width:100%}
 @media(min-width:761px){.nos-dg-line :is(.qc-filter,.fb-filter){display:contents}} @media(max-width:760px){.nos-dg-line{flex-flow:column nowrap;align-items:stretch}}
-.nos-dg-bar{display:flex;align-items:center;gap:var(--sp-1);min-height:30px}
+.nos-dg-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-1);min-height:30px}
 .nos-dg-bar .spacer{flex:1}
 .nos-dg-count{font-size:var(--fs-sm);color:var(--nos-ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .nos-dg-tool{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);white-space:nowrap;cursor:pointer}
@@ -143,7 +143,7 @@ html:has(.nos-dg-box,.nos-sheet){scroll-padding-block:104px 96px}
   .nos-dg .nos-dg-table th,.nos-dg .nos-dg-table td{position:static!important}
 }
 .nos-dg-list.is-tall{max-height:320px}
-@media(max-width:760px){.nos-dg-bar{flex-wrap:wrap}.nos-dg-tool{height:38px}.nos-dg-tool span{display:none}}
+@media(max-width:760px){.nos-dg-tool{height:38px}.nos-dg-tool span{display:none}}
 /* ---- the user's own columns: width by dragging, order in the Columns menu ---- */
 .nos-dg-grip{position:absolute;top:0;right:0;z-index:2;width:8px;height:100%;cursor:col-resize;touch-action:none}
 .nos-dg-grip::after{content:"";position:absolute;top:6px;bottom:6px;right:0;width:2px;border-radius:1px;background:transparent}

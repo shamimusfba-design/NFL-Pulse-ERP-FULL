@@ -1,7 +1,7 @@
 /* The low charts above a list (Shapes.tsx). One row of them, at most about 120 px high. */
 .sh-band{display:flex;flex-wrap:wrap;align-items:stretch;gap:var(--sp-2) var(--sp-3)}
 .sh-band>*{flex:1 1 300px;min-width:0} .sh-band>.is-wide{flex:2 1 430px} .sh-band>.sh-names{flex:8 1 460px}
-.sh-band .nos-card{padding:8px 14px 9px} .sh-band .nos-card-hd{margin-bottom:4px} .sh-band .nos-card-hd>b{font-size:var(--fs-sm)}
+.sh-band .nos-card{padding:8px 14px 9px} .sh-band .nos-card-hd{flex-wrap:wrap;gap:0 var(--sp-2);margin-bottom:4px} .sh-band .nos-card-hd>b{font-size:var(--fs-sm)}
 :is(.sh-cols,.sh-steps,.sh-legend,.sh-share,.sh-lines)>*{all:unset;box-sizing:border-box;min-width:0} :is(.sh-cols,.sh-steps,.sh-legend,.sh-share,.sh-lines)>button{cursor:pointer}
 :is(.sh-cols,.sh-steps,.sh-legend,.sh-share,.sh-lines)>button:focus-visible{outline:2px solid var(--nos-accent);outline-offset:1px;border-radius:4px}
 .sh-band .is-pale{opacity:.4} .sh-band :is(strong,small,td){font-variant-numeric:tabular-nums}

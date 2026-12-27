@@ -26,11 +26,13 @@ function Part({ x, picked = '', onPick, className = '', style, children }: { x: 
 const None = ({ text }: { text: string }) => <p className="bl-none">{text}</p>;
 const keyOf = (x: BarItem) => `${x.id}|${x.name}`;
 
+/** A slot such as Jan-2nd'27 breaks before the year, never inside the day. */
+const lines = (name: string) => { const m = /^(\w{3})-(\w+)('\d\d)$/.exec(name); return m ? <>{m[1]}&#8209;{m[2]}<wbr />{m[3]}</> : name; };
 export function Columns({ items, picked, onPick, empty = 'Nothing here' }: Shape) {
   const most = Math.max(1, ...items.map(total)), short = items.length > 7 && most >= 100_000, two = items.some((x) => x.name.length > 8);
-  if (!items.length) return <None text={empty} />;
+  if (!items.length) return empty ? <None text={empty} /> : <div className="sh-cols is-two" aria-busy="true" />;
   return <div className={`sh-cols${two ? ' is-two' : ''}`}>{items.map((x, i) => <Part key={keyOf(x)} x={x} picked={picked} onPick={onPick}>
-    <strong>{short ? `${fmtNum(Math.round(total(x) / 1000))}k` : fmtNum(Math.round(total(x)))}</strong><span className="sh-col"><i className="fx-bar" style={{ height: `${(total(x) / most) * 100}%`, '--fx-i': i } as React.CSSProperties}>{x.parts.map(([v, t]) => v > 0 && <u key={t} className={`bl-${t}`} style={{ flexGrow: v }} />)}</i></span><small>{x.name}</small>
+    <strong>{short ? `${fmtNum(Math.round(total(x) / 1000))}k` : fmtNum(Math.round(total(x)))}</strong><span className="sh-col"><i className="fx-bar" style={{ height: `${(total(x) / most) * 100}%`, '--fx-i': i } as React.CSSProperties}>{x.parts.map(([v, t]) => v > 0 && <u key={t} className={`bl-${t}`} style={{ flexGrow: v }} />)}</i></span><small>{lines(x.name)}</small>
   </Part>)}</div>;
 }
 export function Steps({ items, picked, onPick, empty = 'Nothing here' }: Shape) {
