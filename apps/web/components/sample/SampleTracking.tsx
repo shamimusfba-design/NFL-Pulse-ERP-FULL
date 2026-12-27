@@ -73,15 +73,15 @@ function Page() {
 export type ViewProps = { d: SampleData; filter: SampleFilter; setFilter: (f: SampleFilter) => void; onOpen: (id: string) => void; onSaved: (text: string) => void };
 
 /** Search and one list per question. A list offers only what stands in the rows. */
-export function SampleFilters({ d, filter: f, setFilter }: Pick2) {
+export function SampleFilters({ d, filter: f, setFilter, short }: Pick2 & { /** the lists the page already offers in another form stand here only while they are chosen */ short?: boolean }) {
   const set = (k: keyof SampleFilter) => (e: { target: { value: string } }) => setFilter({ ...f, [k]: e.target.value }), of = (g: (r: SampleLine) => string | null, order?: string[]) => [...new Set(d.rows.map(g).filter((v): v is string => !!v))].sort((a, b) => (order ? order.indexOf(a) - order.indexOf(b) : a.localeCompare(b)));
   const list = (k: keyof SampleFilter, name: string, all: string, options: (string | [string, string])[]) => options.length > 1 || f[k] ? <FilterSelect aria-label={name} value={f[k]} onChange={set(k)}><option value="">{all}</option>{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect> : null;
   return <FilterRow>
     <Text aria-label="Search style, colour, buyer or merchandiser" placeholder="Style, colour or merchandiser" className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => setFilter({ ...f, q })} />
     {list('buyer', 'Buyer', 'All buyers', of((r) => r.buyer))}{list('brand', 'Sub-brand', 'All sub-brands', of((r) => r.brand))}{list('merchandiser', 'Merchandiser', 'All merchandisers', of((r) => r.merchandiser))}
-    {list('kind', 'Sample type', 'All samples', of((r) => r.kind).map((k) => [k, KIND[k] || k]))}{list('status', 'Present status', 'Present status', of((r) => r.status, d.status))}
+    {list('kind', 'Sample type', 'All samples', of((r) => r.kind).map((k) => [k, KIND[k] || k]))}{(!short || f.status) && list('status', 'Present status', 'Present status', of((r) => r.status, d.status))}
     {MATERIALS.map(([k, name]) => <React.Fragment key={k}>{list(k, name, name, [[TODO, 'Not done'], ...Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l]), [NONE, 'No update']])}</React.Fragment>)}
-    {list('start', 'Started as', 'Offer or development', [...Object.entries(SHOW_START), [NONE, 'Not set']])}{list('hit', 'Order', 'Order', of((r) => r.hit).map((v) => [v, SHOW_HIT[v]]))}
+    {(!short || f.start) && list('start', 'Started as', 'Offer or development', [...Object.entries(SHOW_START), [NONE, 'Not set']])}{(!short || f.hit) && list('hit', 'Order', 'Order', of((r) => r.hit).map((v) => [v, SHOW_HIT[v]]))}
     {sampleFiltered(f) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_SAMPLE_FILTER)}>Clear</Button>}
   </FilterRow>;
 }
