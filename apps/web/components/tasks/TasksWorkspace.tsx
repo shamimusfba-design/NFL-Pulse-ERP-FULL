@@ -2,19 +2,22 @@
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
+import { barsBy } from '../../lib/bars';
+import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { statusQuick } from '../../lib/quick';
-import { LIMIT } from '../../lib/limits';
-import { isFiltered, QualityFilter, startFilter } from '../../lib/quality';
+import { QualityFilter, startFilter } from '../../lib/quality';
 import { taskPage } from '../../lib/task-modules';
-import { byUrgency, comingOf, cutTasks, deptTiles, isOpen, nowOf, over, qtyText, STATE_TONE, Task, TaskData, taskState, TaskState, tileTone, waited } from '../../lib/tasks';
-import { Facts, Field, LoadError, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { byUrgency, comingOf, cutTasks, daysTaken, isOpen, nowOf, over, qtyText, Task, TaskData, taskState, TaskState, waited } from '../../lib/tasks';
+import { Facts, Field, Kpis, LoadError, Pick, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { useFxScope } from '../fx';
+import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
-import { Board, CardT, FilterBar, Found, Selects, SideLine, SideList, tone } from '../yarnknit/shared';
+import { Alert, BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { FilterBar, Selects } from '../yarnknit/shared';
 
-type Tab = 'mine' | 'coming' | 'all' | 'board' | 'done';
+type Tab = 'mine' | 'coming' | 'all' | 'done';
 const STATE: StatusMap = { BLOCKED: ['Stopped', 'red'], LATE: ['Late', 'red'], SOON: ['Do now', 'amber'], OPEN: ['Open', 'green'], COMING: ['Coming', null], DONE: ['Done', 'blue'] };
 const PRIORITY: Record<string, string> = { CRITICAL: 'Very urgent', HIGH: 'Urgent', NORMAL: 'Normal', LOW: 'Normal' };
 const HINT = 'Job, style, task or person', OWN = 'No department';
@@ -25,7 +28,7 @@ function Workspace() {
   const load = useCallback(async () => { try { const d = await api('/tasks/board'); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const nameOf = useMemo(() => { const m = new Map((data?.roles || []).map((r) => [r.code, r.name])); return (role: string | null) => (role ? m.get(role) || role : OWN); }, [data]);
-  const pool = useMemo(() => { const r = data?.rows || []; return tab === 'mine' ? nowOf(r).filter((t) => t.own) : tab === 'coming' ? comingOf(r) : tab === 'done' ? r.filter((t) => !isOpen(t)) : tab === 'all' ? nowOf(r) : [...nowOf(r), ...r.filter((t) => !isOpen(t))]; }, [data, tab]);
+  const pool = useMemo(() => { const r = data?.rows || []; return tab === 'mine' ? nowOf(r).filter((t) => t.own) : tab === 'coming' ? comingOf(r) : tab === 'done' ? r.filter((t) => !isOpen(t)) : nowOf(r); }, [data, tab]);
   const shown = useMemo(() => cutTasks(pool, filter, today, nameOf).sort(byUrgency(today)), [pool, filter, today, nameOf]);
   if (!data) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const now = nowOf(data.rows), mine = now.filter((t) => t.own).length, current = data.rows.find((t) => t.id === open), done = (text: string) => { show(text); setOpen(null); load(); };
@@ -36,9 +39,11 @@ function Workspace() {
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <Tools><Button variant="primary" onClick={() => setOpen('new')}>+ Task</Button><span className="spacer" /><Tabs value={tab} onChange={(t) => { setTab(t); if (t === 'done' || t === 'coming') setFilter({ ...filter, line: '' }); }} items={[['mine', 'My work', mine], ['coming', 'Coming', comingOf(data.rows).length], ['all', 'All departments', now.length], ['board', 'Board'], ['done', 'Done in 30 days']]} /></Tools>
+      <Tools><Button variant="primary" onClick={() => setOpen('new')}>+ Task</Button><span className="spacer" /><Tabs value={tab} onChange={(t) => { setTab(t); if (t === 'done' || t === 'coming') setFilter({ ...filter, line: '' }); }} items={[['mine', 'My work', mine], ['coming', 'Coming', comingOf(data.rows).length], ['all', 'All departments', now.length], ['done', 'Done in 30 days']]} /></Tools>
       <FilterBar filter={filter} setFilter={setFilter} hint={HINT}>{selects}</FilterBar>
-      {tab === 'board' ? <TaskBoard rows={shown} today={today} nameOf={nameOf} filter={filter} setFilter={setFilter} filters={selects} onTask={(t) => setOpen(t.id)} /> : <TaskGrid key={tab} tab={tab} rows={shown} today={today} nameOf={nameOf} onOpen={(t) => setOpen(t.id)} />}
+      {(tab === 'mine' || tab === 'all') && <TaskFigures rows={shown} today={today} />}
+      {tab === 'all' && <TaskCharts rows={data.rows} today={today} nameOf={nameOf} filter={filter} setFilter={setFilter} />}
+      <TaskGrid key={tab} tab={tab} rows={shown} today={today} nameOf={nameOf} onOpen={(t) => setOpen(t.id)} />
       {open === 'new' && <NewTask data={data} onClose={() => setOpen(null)} onDone={done} />}
       {current && <TaskPanel key={current.id} task={current} me={data.me} today={today} dept={nameOf(current.role)} onClose={() => setOpen(null)} onDone={done} />}
     </div>
@@ -59,17 +64,19 @@ function TaskGrid({ tab, rows, today, nameOf, onOpen }: { tab: Tab; rows: Task[]
   return <DataGrid storageKey={`tasks-${tab}`} exportName="tasks" rows={rows} columns={columns} rowKey={(t) => t.id} onRowClick={onOpen} emptyText={tab === 'coming' ? 'Nothing is coming' : tab === 'mine' ? 'Nothing to do' : 'No tasks'} quick={quick} />;
 }
 
-function TaskBoard({ rows, today, nameOf, filter, setFilter, filters, onTask }: { rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onTask: (t: Task) => void }) {
-  const open = rows.filter(isOpen), of = (s: TaskState) => open.filter((t) => taskState(t, today) === s), late = of('LATE'), stopped = of('BLOCKED'), soon = of('SOON'), done = rows.length - open.length, tiles = deptTiles(rows, today, nameOf);
-  const cards: CardT[] = [['Open', fmtNum(open.length), 'tasks', ''], ['Late', fmtNum(late.length), 'tasks', late.length ? 'due' : 'done'], ['Stopped', fmtNum(stopped.length), 'with a reason', stopped.length ? 'due' : 'done'], ['Do now', fmtNum(soon.length), 'tasks', soon.length ? 'mid' : 'done'], ['Not started', fmtNum(open.filter((t) => t.status === 'PENDING').length), 'tasks', ''], ['Done', fmtNum(done), 'in 30 days', done ? 'done' : '']];
-  const line = (t: Task) => <SideLine key={t.id} name={t.jobNo || t.styleNo || nameOf(t.role)} sub={`${t.title} · ${nameOf(t.role)}`} mid={qtyText(t)} right={dueText(t, today)} color={STATE_TONE[taskState(t, today)]} onClick={() => onTask(t)} />;
-  return (
-    <Board name="Work of all departments" section="Tasks" period={fmtDate(today)} hint={HINT} filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['due', 'Late or stopped'], ['mid', `Due in ${LIMIT.taskAmber} days, or waiting longer`], ['done', 'In time'], ['', 'Nothing open']]}
-      side={isFiltered(filter) ? <Found list={open} one="task" many="tasks">{(t) => { const s = taskState(t, today); return <article key={t.id} className="tv-result"><button type="button" onClick={() => onTask(t)}><strong>{t.jobNo || t.styleNo || nameOf(t.role)}</strong><span>{t.buyer}</span><b className={tone(STATE_TONE[s])}>{dueText(t, today)}</b></button><p>{[t.title, qtyText(t), nameOf(t.role), t.owner, t.blockedReason].filter(Boolean).join(' · ')}</p></article>; }}</Found>
-        : <>{stopped.length > 0 && <SideList title="Stopped" items={stopped.map(line)} />}<SideList title="Late" items={late.map(line)} /><SideList title="Do now" items={soon.map(line)} /></>}>
-      <div><h3>Departments, open tasks</h3>{!tiles.length && <p className="tv-none">No tasks</p>}<div className="qc-lines">{tiles.slice(0, 36).map((x) => { const bad = x.late + x.blocked; return <button type="button" key={x.name} className={`qc-line ${tone(tileTone(x))}`} aria-pressed={filter.floor === x.name} onClick={() => setFilter({ ...filter, floor: filter.floor === x.name ? '' : x.name })}><span><strong className="ct-name">{x.name}</strong><em>{fmtNum(x.open)}</em></span><i className="ct-meter" title={`${fmtNum(x.done)} done, ${fmtNum(x.open)} open`}><i style={{ width: `${(x.done / (x.done + x.open)) * 100}%` }} /></i><dl><span>Done <b>{fmtNum(x.done)}</b>{!!x.took && ` · ${x.took} d`}</span><span className={bad ? 'is-bad' : ''}><b>{bad ? `${fmtNum(bad)} late` : ''}</b></span></dl></button>; })}</div></div>
-    </Board>
-  );
+function TaskFigures({ rows, today }: { rows: Task[]; today: string }) {
+  const of = (s: TaskState) => rows.filter((t) => taskState(t, today) === s).length;
+  return <Kpis items={[{ label: 'Open', value: rows.length, unit: 'tasks', tone: 'blue' }, { label: 'Late', value: of('LATE'), unit: 'tasks', tone: 'red' }, { label: 'Stopped', value: of('BLOCKED'), unit: 'tasks', tone: 'red' }, { label: 'Do now', value: of('SOON'), unit: 'tasks', tone: 'amber' }]} />;
+}
+/** The work of the departments: what is open and late, and what was done. */
+function TaskCharts({ rows, today, nameOf, filter, setFilter }: { rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
+  const fx = useFxScope(), dept = (t: Task) => nameOf(t.role), one = (on: boolean) => (on ? 1 : 0), bad = (t: Task) => ['LATE', 'BLOCKED'].includes(taskState(t, today)), pick = (id: string) => setFilter(toggle(filter, 'floor', id));
+  const open = useMemo(() => barsBy(cutTasks(nowOf(rows), { ...filter, floor: '' }, today, nameOf), dept, [['red', (t) => one(bad(t))], ['blue', (t) => one(!bad(t))]], { unit: '', keep: filter.floor, sub: (l) => { const n = l.filter(bad).length; return n ? `${fmtNum(n)} late` : ''; } }), [rows, filter, today, nameOf]);
+  const done = useMemo(() => barsBy(cutTasks(rows.filter((t) => !isOpen(t)), { ...filter, floor: '', line: '' }, today, nameOf), dept, [['green', () => 1]], { unit: '', keep: filter.floor, sub: (l) => `${daysTaken(l)} days each` }), [rows, filter, today, nameOf]);
+  return <div className="mh-two" {...fx}>
+    <Card title="Open tasks by department" action={<BarKey items={[['red', 'Late or stopped'], ['blue', 'In time']]} />}><BarList items={open} picked={filter.floor} empty="No open task" onPick={pick} /></Card>
+    <Card title="Done in 30 days, by department"><BarList items={done} picked={filter.floor} empty="Nothing done yet" onPick={pick} /></Card>
+  </div>;
 }
 
 function TaskPanel({ task: t, me, today, dept, onClose, onDone }: { task: Task; me: string; today: string; dept: string; onClose: () => void; onDone: (text: string) => void }) {

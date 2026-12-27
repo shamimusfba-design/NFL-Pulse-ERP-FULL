@@ -1,29 +1,32 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
-import { statusQuick } from '../../lib/quick';
-import { By, cutHr, Dept, HrData, HrDay, Paper, paperState, PointRow, Report, report, sums } from '../../lib/hr';
+import { LIMIT } from '../../lib/limits';
+import { Quick, statusQuick } from '../../lib/quick';
+import { absentTone, By, cutHr, Dept, HrData, HrDay, isHoliday, Paper, paperState, paperTone, PointRow, Report, report, sewingCheck, Sums, sums } from '../../lib/hr';
 import { monthName } from '../../lib/merch';
-import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
+import { QualityFilter, showPct, startFilter } from '../../lib/quality';
 import { Kpis, LoadError, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import '../management/management.css';
 import '../merch/merch.css';
 import { AMBER, Chart, RED } from '../reports/charts';
+import { useFxScope } from '../fx';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, BarItem, BarList, Button, Card, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar, useDeskPeriod } from '../yarnknit/shared';
 import DaySheet from './DaySheet';
-import HrBoard, { HINT, hours } from './HrBoard';
-import { DeptPanel, ImportPanel, KIND, PAPER, PaperPanel } from './HrPanels';
+import { DeptPanel, hours, ImportPanel, KIND, PAPER, PaperPanel } from './HrPanels';
 import './hr.css';
 
-type Tab = 'board' | 'day' | 'papers' | 'points' | 'report';
+const HINT = 'Department, licence or point';
+type Tab = 'people' | 'day' | 'papers' | 'points' | 'report';
 type Open = { kind: 'dept'; id: string } | { kind: 'paper'; id: string | null } | { kind: 'import' };
 const POINT: StatusMap = { OPEN: ['Open', 'amber'], LATE: ['Late', 'red'], DONE: ['Done', 'green'] }, stateOf = (x: PointRow) => (x.doneOn ? 'DONE' : x.late ? 'LATE' : 'OPEN');
 
 export default function HrWorkspace() { return <Shell title="HR, Admin & Compliance"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), { data, error, load, label, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null);
+  const { show } = useToast(), { data, error, load, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useState<Tab>('people'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null);
   const shown = useMemo(() => (data ? cutHr(data, filter) : null), [data, filter]);
   if (!data || !shown) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const inPeriod = shown.days.filter((x) => x.date >= data.from && x.date <= data.to), all = sums(inPeriod), close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, changed = (t: string) => { show(t); load(); };
@@ -35,10 +38,10 @@ function Workspace() {
       <LoadError error={error} retry={load} />
       <Tools>
         {data.can && <><Button variant="primary" onClick={() => setTab('day')}>+ Attendance</Button><Button onClick={() => setOpen({ kind: 'import' })}>Import Excel</Button><Button onClick={() => setOpen({ kind: 'paper', id: null })}>+ Licence or audit</Button></>}
-        <span className="spacer" /><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['day', 'Day entry'], ['papers', 'Licences and audits', shown.papers.length], ['points', 'Audit points', openPoints], ['report', 'Report']]} />
+        <span className="spacer" /><Tabs value={tab} onChange={setTab} items={[['people', 'Attendance'], ['day', 'Day entry'], ['papers', 'Licences and audits', shown.papers.filter((p) => paperTone(p) !== 'done').length], ['points', 'Audit points', openPoints], ['report', 'Report']]} />
       </Tools>
-      <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={(tab === 'board' || tab === 'report') && dates}>{(tab === 'board' || tab === 'report') && pick}{selects}</FilterBar>
-      {tab === 'board' && <HrBoard data={data} {...shown} all={all} period={label} filter={filter} setFilter={setFilter} filters={selects} found={isFiltered(filter)} onDept={(d: Dept) => setOpen({ kind: 'dept', id: d.id })} onPaper={onPaper} />}
+      <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={(tab === 'people' || tab === 'report') && dates}>{(tab === 'people' || tab === 'report') && pick}{selects}</FilterBar>
+      {tab === 'people' && <Attendance data={data} depts={shown.depts} papers={shown.papers} all={all} filter={filter} setFilter={setFilter} onDept={(d) => setOpen({ kind: 'dept', id: d.id })} />}
       {tab === 'day' && <DaySheet factories={data.factories} factory={filter.buyer} department={filter.floor} q={filter.q} onSaved={changed} />}
       {tab === 'papers' && <Papers rows={shown.papers} onOpen={onPaper} />}
       {tab === 'points' && <Points rows={shown.points} onOpen={(x) => onPaper(x.paper)} />}
@@ -50,6 +53,28 @@ function Workspace() {
   );
 }
 
+const TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const, INK = { done: 'green', mid: 'amber', due: 'red', '': 'blue' } as const, stateName = (x: Dept) => (x.pct === null ? 'Not entered' : absentTone(x.absentPct) === 'done' ? 'In order' : `Absent ${absentTone(x.absentPct) === 'due' ? LIMIT.absentRed : LIMIT.absentAmber}% or more`);
+/** Who is there, who is absent and how long they stay, department by department. */
+function Attendance({ data, depts, papers, all, filter, setFilter, onDept }: { data: HrData; depts: Dept[]; papers: Paper[]; all: Sums; filter: QualityFilter; setFilter: (f: QualityFilter) => void; onDept: (d: Dept) => void }) {
+  const fx = useFxScope(), rows = useMemo(() => cutHr(data, { ...filter, floor: '' }).depts.filter((x) => x.days), [data, filter]), due = papers.filter((p) => paperTone(p) !== 'done'), over = due.filter((p) => p.state === 'EXPIRED').length, many = new Set(rows.map((x) => x.factory)).size > 1, name = (x: Dept) => (many ? `${x.name}, ${x.factory}` : x.name), late = (x: Dept) => !x.entered && !isHoliday(data.to), pick = (id: string) => setFilter(toggle(filter, 'floor', id));
+  const absent = [...rows].filter((x) => x.absent > 0).sort((a, b) => b.absentPct! - a.absentPct!).slice(0, 7).map((x): BarItem => ({ id: x.name, name: name(x), parts: [[x.absentPct!, INK[absentTone(x.absentPct)]]], value: showPct(x.absentPct), sub: `${fmtNum(x.absent)} of ${fmtNum(x.onRoll)}` }));
+  const time = [...rows].filter((x) => x.ot > 0).sort((a, b) => b.ot - a.ot).slice(0, 7).map((x): BarItem => ({ id: x.name, name: name(x), parts: [[x.ot, (x.otEach ?? 0) > LIMIT.otHours ? 'red' : 'amber']], value: `${fmtNum(x.ot)} h`, sub: `${hours(x.otEach)} each` }));
+  /** People on the lines as IE counted them, beside the people of HR in sewing. */
+  const ie = (x: Dept) => (/sew/i.test(x.name) ? sewingCheck(data, x.factory)?.ie ?? null : null);
+  const quick: Quick<Dept>[] = [{ key: 'none', label: 'Not entered', tone: 'red', test: late }, { key: 'red', label: `Absent ${LIMIT.absentRed}% or more`, tone: 'red', test: (x) => absentTone(x.absentPct) === 'due' }, { key: 'amber', label: `Absent ${LIMIT.absentAmber}% to ${LIMIT.absentRed}%`, tone: 'amber', test: (x) => absentTone(x.absentPct) === 'mid' }, { key: 'ot', label: `Overtime over ${LIMIT.otHours} h`, tone: 'amber', test: (x) => (x.otEach ?? 0) > LIMIT.otHours }];
+  const n = (key: 'onRoll' | 'present' | 'leave' | 'absent' | 'late' | 'ot', header: string, width = 95) => ({ key, header, width, numeric: true, total: true, value: (x: Dept) => (x.days ? x[key] : null) }), p = (key: 'pct' | 'absentPct', header: string) => ({ key, header, width: 100, numeric: true, value: (x: Dept) => (x[key] === null ? null : Number(x[key]!.toFixed(1))), render: (x: Dept) => (x[key] === null ? '' : showPct(x[key])) });
+  return <>
+    <Kpis items={[{ label: 'Present', value: all.days ? all.present : '—', unit: all.days ? `of ${fmtNum(all.onRoll)} · ${showPct(all.pct)}` : undefined, tone: 'green' }, { label: 'Absent', value: all.days ? all.absent : '—', unit: all.days ? `${showPct(all.absentPct)} · ${fmtNum(all.leave)} on leave` : undefined, tone: 'red' }, { label: 'Overtime', value: all.ot, unit: `hours · ${hours(all.otEach)} each`, tone: 'amber' }, { label: 'Licences to renew', value: due.length, unit: over ? `${fmtNum(over)} expired` : undefined, tone: over ? 'red' : 'amber' }]} />
+    <div className="mh-two" {...fx}>
+      <Card title="Absent by department"><BarList items={absent} picked={filter.floor} empty="Nobody absent in this period" onPick={pick} /></Card>
+      <Card title="Overtime by department"><BarList items={time} picked={filter.floor} empty="No overtime in this period" onPick={pick} /></Card>
+    </div>
+    <DataGrid storageKey="hr-departments" exportName="attendance" rows={depts} rowKey={(x) => x.id} frozenColumns={1} emptyText="No attendance yet" quick={quick} onRowClick={onDept} columns={[
+      { key: 'name', header: 'Department', width: 170, value: (x) => x.name }, { key: 'factory', header: 'Factory', width: 85, value: (x) => x.factory }, { key: 'state', header: 'Status', width: 170, value: stateName, render: (x) => <Badge tone={TONE[absentTone(x.absentPct)]}>{stateName(x)}</Badge> }, { key: 'roll', header: 'On roll', width: 90, numeric: true, total: true, value: (x) => x.roll }, n('present', 'Present'), p('pct', 'Present %'), n('absent', 'Absent'), p('absentPct', 'Absent %'), n('leave', 'Leave'), n('late', 'Came late', 105), n('ot', 'Overtime, h', 115), { key: 'each', header: 'Hours each', width: 105, numeric: true, value: (x) => (x.otEach === null ? null : Number(x.otEach.toFixed(1))) },
+      { key: 'ie', header: 'On the lines by IE', width: 150, numeric: true, value: ie, render: (x) => { const v = ie(x); return v === null ? '' : <span style={v > x.present ? { color: 'var(--nos-balance)' } : undefined}>{fmtNum(v)}</span>; } }, { key: 'last', header: 'Last entry', width: 105, value: (x) => fmtDate(x.last), order: (x) => x.last, render: (x) => (late(x) ? <span style={{ color: 'var(--nos-mid)' }}>{fmtDate(x.last)}</span> : fmtDate(x.last)) }, { key: 'remarks', header: 'Remarks', width: 220, value: (x) => x.remarks },
+    ]} />
+  </>;
+}
 function Papers({ rows, onOpen }: { rows: Paper[]; onOpen: (p: Paper) => void }) {
   const kind = new Map(KIND);
   return <DataGrid storageKey="hr-papers" exportName="licences" rows={rows} rowKey={(r) => r.id} frozenColumns={1} emptyText="No licences or audits" quick={statusQuick<Paper>(PAPER, paperState, ['EXPIRED', 'SOON', 'APPLIED', 'VALID'])} onRowClick={onOpen} columns={[

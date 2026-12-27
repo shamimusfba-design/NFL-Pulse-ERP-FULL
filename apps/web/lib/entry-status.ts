@@ -16,5 +16,3 @@ export const NO_PICK: Choice = { section: '', state: '', q: '' };
 const has = (t: string, q: string) => q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.toLowerCase().includes(w));
 export const cutDesks = (l: Desk[], p: Choice) => l.filter((d) => (!p.section || d.section === p.section) && (!p.state || stateOf(d) === p.state) && has(`${d.name} ${d.by || ''}`, p.q));
 export const cutPeople = (l: Person[], desks: Desk[], p: Choice) => { const names = new Set(desks.filter((d) => (!p.section || d.section === p.section) && (!p.state || stateOf(d) === p.state)).map((d) => d.name)); return l.filter((x) => names.has(x.desk) && has(`${x.name} ${x.desk}`, p.q)); };
-/** Behind first: never, then the longest idle. */
-export const behind = (l: Desk[]) => l.filter((d) => deskTone(d) === 'due').sort((a, b) => (b.idleDays ?? 9999) - (a.idleDays ?? 9999) || a.name.localeCompare(b.name));

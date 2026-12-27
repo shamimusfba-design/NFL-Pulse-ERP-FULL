@@ -2,32 +2,33 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
+import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
 import { Quick, statusQuick } from '../../lib/quick';
 import { addDays, Breakdown, breakReport, By, Change, changes, cutMachines, isOpen, MachineData, minutes, moveText, placeOf, Report, since, spent, stateOf, totals, TypeRow, typeRows, typeTone, waited } from '../../lib/machines';
 import { monthName } from '../../lib/merch';
-import { choices, isFiltered, QualityFilter, startFilter } from '../../lib/quality';
+import { choices, QualityFilter, startFilter } from '../../lib/quality';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
-import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
+import { FX_BAR, FxResponsiveContainer as ResponsiveContainer, useFxScope } from '../fx';
 import '../management/management.css';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, Button, Card, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Badge, BarItem, BarKey, BarList, Button, Card, DataGrid, FactorySelect, FilterSelect, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { FilterBar } from '../yarnknit/shared';
-import MachineBoard, { HINT } from './MachineBoard';
 import { ImportPanel, RepairPanel, ReportPanel, stamp, TypePanel } from './MachinePanels';
 import './machines.css';
 
-type Tab = 'board' | 'repairs' | 'types' | 'moves' | 'report';
+const HINT = 'Machine, line, job or mechanic';
+type Tab = 'repairs' | 'types' | 'moves' | 'report';
 type Open = { kind: 'break'; row: Breakdown } | { kind: 'type'; row: TypeRow | null } | { kind: 'new' | 'import' };
 const STATE: StatusMap = { WAITING: ['Waiting', 'red'], REPAIR: ['In repair', 'amber'], FIXED: ['Repaired', 'green'], CANCELLED: ['Cancelled', null] }, TONE = { done: 'done', mid: 'mid', due: 'balance', '': 'quiet' } as const;
 
 export default function MachinesWorkspace() { return <Shell title="Machine Engineering"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('repairs'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
   const load = useCallback(async () => { try { const x = await api('/maintenance/board'); if (!Array.isArray(x?.types)) throw new Error('The ERP server is not connected'); setData(x); setNow(Date.now()); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
   const all = useMemo(() => (data ? typeRows(data, today) : []), [data, today]), shown = useMemo(() => (data ? cutMachines(data, all, filter) : { types: [], plans: [], breakdowns: [] }), [data, all, filter]), moves = useMemo(() => changes(data?.plans || [], today).filter((m) => shown.plans.some((p) => p.styleId === m.id)), [data, shown, today]);
@@ -41,10 +42,10 @@ function Workspace() {
       <Tools>
         {data.can.report && <Button variant="primary" disabled={!data.types.length} onClick={() => setOpen({ kind: 'new' })}>+ Machine broken</Button>}
         {data.can.edit && <><Button onClick={() => setOpen({ kind: 'type', row: null })}>+ Machine type</Button><Button onClick={() => setOpen({ kind: 'import' })}>Import Excel</Button></>}
-        <span className="spacer" /><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['repairs', 'Breakdowns', data.breakdowns.filter(isOpen).length], ['types', 'Machines'], ['moves', 'To move', changes(data.plans, today).length], ['report', 'Report']]} />
+        <span className="spacer" /><Tabs value={tab} onChange={setTab} items={[['repairs', 'Breakdowns', data.breakdowns.filter(isOpen).length], ['types', 'Machines'], ['moves', 'To move', changes(data.plans, today).length], ['report', 'Report']]} />
       </Tools>
       <FilterBar filter={filter} setFilter={setFilter} hint={HINT}>{selects}</FilterBar>
-      {tab === 'board' && <MachineBoard types={shown.types} breakdowns={shown.breakdowns} moves={moves} untyped={sum(shown.plans.filter((x) => x.start <= today && x.finish >= today), (x) => x.untyped)} today={today} now={now} filter={filter} setFilter={setFilter} filters={selects} found={isFiltered(filter)} onType={(row) => setOpen({ kind: 'type', row })} onBreak={(row) => setOpen({ kind: 'break', row })} />}
+      {(tab === 'repairs' || tab === 'types') && <Figures data={data} all={all} types={shown.types} breakdowns={shown.breakdowns} untyped={sum(shown.plans.filter((x) => x.start <= today && x.finish >= today), (x) => x.untyped)} today={today} now={now} filter={filter} setFilter={setFilter} />}
       {tab === 'repairs' && <Repairs rows={shown.breakdowns} now={now} onOpen={(row) => setOpen({ kind: 'break', row })} />}
       {tab === 'types' && <Types rows={shown.types} onOpen={(row) => setOpen({ kind: 'type', row })} />}
       {tab === 'moves' && <Moves rows={moves} />}
@@ -55,6 +56,20 @@ function Workspace() {
       {open?.kind === 'break' && <RepairPanel key={open.row.id} {...p} row={open.row} now={now} />}
     </div>
   );
+}
+
+/** Are there enough machines, and how long do the broken ones stop the lines. */
+function Figures({ data, all, types, breakdowns, untyped, today, now, filter, setFilter }: { data: MachineData; all: TypeRow[]; types: TypeRow[]; breakdowns: Breakdown[]; /** machines of running jobs whose type is not written */ untyped: number; today: string; now: number; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
+  const fx = useFxScope(), n = (key: 'ready' | 'need' | 'short' | 'down' | 'total' | 'rent') => sum(types, (x) => x[key]), waiting = breakdowns.filter((b) => stateOf(b) === 'WAITING'), month = since(breakdowns, addDays(today, -29)), t = totals(month);
+  const wants = cutMachines(data, all, { ...filter, line: '' }).types.filter((x) => x.peak > 0 || x.down > 0).sort((a, b) => b.most - a.most || b.peak - a.peak).slice(0, 7).map((x): BarItem => ({ id: x.name, name: types.length && new Set(all.map((y) => y.factory)).size > 1 ? `${x.name}, ${x.factory}` : x.name, parts: [[Math.max(0, x.peak - x.most), 'blue'], [x.most, 'red']], value: `${fmtNum(x.peak)} needed`, sub: x.most ? `${fmtNum(x.most)} short` : `${fmtNum(x.ready)} ready` }));
+  const causes = breakReport(month, 'problem').sort((a, b) => b.stop - a.stop || b.count - a.count).slice(0, 7).map((r): BarItem => ({ id: '', name: r.id, parts: [[r.stop, 'red']], value: spent(r.stop), sub: `${fmtNum(r.count)} ${r.count === 1 ? 'time' : 'times'}` }));
+  return <>
+    <Kpis items={[{ label: 'Machines ready', value: n('ready'), unit: `of ${fmtNum(n('total') + n('rent'))}`, tone: 'green' }, { label: 'Short today', value: n('short'), unit: `of ${fmtNum(n('need'))} needed${untyped ? ` · ${fmtNum(untyped)} without type` : ''}`, tone: 'red' }, { label: 'Broken', value: n('down'), unit: waiting.length ? `${fmtNum(waiting.length)} waiting, longest ${spent(Math.max(...waiting.map((b) => waited(b, now))))}` : undefined, tone: 'red' }, { label: 'Repair time, 30 days', value: spent(t.repair), unit: t.wait === null ? undefined : `after ${spent(t.wait)} waiting`, tone: 'amber' }]} />
+    <div className="mh-two" {...fx}>
+      <Card title={`Machines needed in ${LIMIT.machineLook} days`} action={<BarKey items={[['blue', 'Ready'], ['red', 'Short']]} />}><BarList items={wants} picked={filter.line} empty="No machine in the line plan" onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
+      <Card title="Line stopped by machine problem, 30 days"><BarList items={causes} empty="No breakdown in 30 days" /></Card>
+    </div>
+  </>;
 }
 
 function Repairs({ rows, now, onOpen }: { rows: Breakdown[]; now: number; onOpen: (b: Breakdown) => void }) {

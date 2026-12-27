@@ -1,6 +1,6 @@
 /** Tasks of all departments: which are late, waiting or stopped. */
 import { LIMIT } from './limits';
-import { filterQuality, QualityFilter, Tone } from './quality';
+import { filterQuality, QualityFilter } from './quality';
 
 export type Task = {
   id: string; title: string; module: string; role: string | null; /** the department may do it, not only one person */ shared: boolean; ownerId: string | null; owner: string | null; status: 'PENDING' | 'IN_PROGRESS' | 'BLOCKED' | 'COMPLETED'; priority: string; blockedReason: string | null;
@@ -27,7 +27,6 @@ export function taskState(t: Task, today: string): TaskState {
   if (o !== null) return o > 0 ? 'LATE' : o >= -LIMIT.taskAmber ? 'SOON' : 'OPEN';
   const w = waited(t, today); return w > LIMIT.taskRed ? 'LATE' : w > LIMIT.taskAmber ? 'SOON' : 'OPEN';
 }
-export const STATE_TONE: Record<TaskState, Tone> = { LATE: 'due', BLOCKED: 'due', SOON: 'mid', OPEN: 'done', COMING: '', DONE: '' };
 const RANK: Record<TaskState, number> = { BLOCKED: 0, LATE: 1, SOON: 2, OPEN: 3, COMING: 4, DONE: 5 };
 const hurry = (t: Task) => ({ CRITICAL: 0, HIGH: 1 })[t.priority] ?? 2;
 /** What to do first: stopped, late, then the nearest date, the more urgent and the longest waiting. */
@@ -43,15 +42,5 @@ export function cutTasks(rows: Task[], f: QualityFilter, today: string, nameOf: 
 export const nowOf = (rows: Task[]) => rows.filter((t) => isOpen(t) && !isComing(t));
 export const comingOf = (rows: Task[]) => { const all = rows.filter(isComing), own = all.filter((t) => t.own); return own.length ? own : all; };
 export const qtyText = (t: Task) => (t.qty ? `${Math.round(t.qty).toLocaleString('en-US')} ${t.unit || ''}`.trim() : '');
-export type DeptTile = { name: string; open: number; late: number; blocked: number; soon: number; done: number; /** average days from given to done */ took: number | null };
-export function deptTiles(rows: Task[], today: string, nameOf: (role: string | null) => string): DeptTile[] {
-  const m = new Map<string, DeptTile & { sum: number }>();
-  for (const t of rows) {
-    if (isComing(t)) continue;
-    const name = nameOf(t.role), x = m.get(name) || { name, open: 0, late: 0, blocked: 0, soon: 0, done: 0, took: null, sum: 0 }, s = taskState(t, today);
-    if (s === 'DONE') { x.done++; x.sum += Math.max(0, Date.parse(t.completedAt!) - Date.parse(t.createdAt)) / DAY; } else { x.open++; if (s === 'LATE') x.late++; if (s === 'BLOCKED') x.blocked++; if (s === 'SOON') x.soon++; }
-    m.set(name, x);
-  }
-  return [...m.values()].map(({ sum, ...x }) => ({ ...x, took: x.done ? Math.round((sum / x.done) * 10) / 10 : null })).sort((a, b) => b.late + b.blocked - (a.late + a.blocked) || b.open - a.open || a.name.localeCompare(b.name));
-}
-export const tileTone = (x: DeptTile): Tone => (x.late || x.blocked ? 'due' : x.soon ? 'mid' : x.open ? 'done' : '');
+/** Average days from given to done. */
+export const daysTaken = (done: Task[]) => (done.length ? Math.round((done.reduce((n, t) => n + Math.max(0, Date.parse(t.completedAt!) - Date.parse(t.createdAt)) / DAY, 0) / done.length) * 10) / 10 : 0);
