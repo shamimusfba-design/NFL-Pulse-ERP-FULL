@@ -220,7 +220,7 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
   assert.deepEqual((await c.dev.create({ buyerId: buyer.id, styleNo: `${no}-F` }, as('merch'))).rounds, ['Fit']); // a buyer who orders first
   assert.equal((await row()).rows.length, 0); // nothing is due before the design
   await c.dev.design(d.id, { date: today }, as('splan'));
-  let x = await row(); assert.equal(x.rows.length, 1); assert.equal(x.rows[0].sheetId, null); assert.equal(x.rows[0].cells[x.at('order')][0], 'run'); assert.match(x.rows[0].next, /Order the Salesman sample/);
+  let x = await row(); assert.equal(x.rows.length, 1); assert.equal(x.rows[0].sheetId, null); assert.equal(x.rows[0].cells[x.at('order')][0], 'run'); assert.match(x.rows[0].next, /Order the SMS sample/);
   assert.equal((await row('other')).rows.length, 0); assert.equal((await row('head')).rows.length, 1); // another merchandiser does not see it, the head does
   d = await c.dev.order(d.id, { kind: 'SMS', colors, fabric, requiredDate: later(10) }, as('merch')); const sheet = d.sheets.at(-1);
   await c.sheet.approveTna(sheet.id, { activities: { Knitting: { s: later(-6), e: later(-5) }, Sewing: { s: later(1), e: later(2) } }, plannedDelivery: later(5) }, as('splan'));
@@ -277,4 +277,28 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
     assert.equal(own.byMerchandiser.length, 1); assert.ok(own.totals.inHand.pcs >= 500); assert.ok(led.totals.inHand.pcs >= own.totals.inHand.pcs); assert.ok(top.totals.inHand.pcs >= led.totals.inHand.pcs);
     assert.deepEqual(led.quota.map((l: any) => l.name), [`Line ${tag}`]); assert.equal(Object.keys(led.quota[0].months).length, 8); assert.ok(led.months.some((m: any) => m.due.left >= 500)); assert.equal(led.samples.length, 1); assert.deepEqual(own.byTeam, []);
   } finally { await db.quotaLine.delete({ where: { id: line.id } }); await db.user.update({ where: { id: U.other.id }, data: { name: 'other' } }); await db.user.update({ where: { id: U.merch.id }, data: { name: 'merch' } }); }
+});
+
+test('a sample of the monthly report: picture, artwork, materials, T&A, and the answer of the sections', { skip: !RUN, timeout: 60000 }, async () => {
+  const no = `R-${tag}`, day = (s: string) => new Date(`${s}T00:00:00Z`), base = { month: today.slice(0, 7), category: 'SMS', buyer: 'ONLY', merchandiser: 'Nobody', styleNo: no, types: ['SMS'], stage: 'Fabric due', receivedOn: day(today), dueOn: day(later(60)) };
+  await db.sampleScheduleLine.createMany({ data: [{ ...base, rowKey: `${tag}1`, color: 'Black', qty: 4 }, { ...base, rowKey: `${tag}2`, color: 'White', qty: 6 }] });
+  const list = async (who = 'head') => { const t = await c.track.list(as(who)); return { t, row: t.rows.find((r: any) => r.styleNo === no), style: t.styles.find((s: any) => s.styleNo === no) }; };
+  let x = await list(); const { id, styleKey } = x.row;
+  assert.equal(x.row.qty, 10); assert.equal(x.row.colours.length, 2); assert.equal(x.row.jobNo, null); assert.equal(x.row.status, 'Fabric due'); assert.equal(x.row.tnaState, 'TO_APPROVE'); assert.equal(x.row.hit, 'OPEN'); assert.equal(x.row.tna.Sewing.e, later(60));
+  assert.equal((await list('merch')).row, undefined); // a merchandiser sees the own samples only
+
+  await c.track.style({ styleKey, start: 'OFFER' }, as('head')); await rejects(c.track.style({ styleKey, decision: 'DROP' }, as('head')), /why|reason/i); await rejects(c.track.style({ styleKey, start: 'OFFER' }, as('cut')), /./); await rejects(c.track.style({ styleKey: 'ONLY|NOT THERE', start: 'OFFER' }, as('head')), /./);
+  await c.track.style({ styleKey, decision: 'DROP', decisionNote: 'Price' }, as('head')); x = await list(); assert.equal(x.row.start, 'OFFER'); assert.equal(x.style.hit, 'DROPPED');
+  await c.track.materials({ ids: [id], labDip: 'APPROVED', yarn: 'SENT_TO_PURCHASE' }, as('head')); x = await list(); assert.deepEqual([x.row.labDip, x.row.trims, x.row.yarn], ['APPROVED', null, 'SENT_TO_PURCHASE']);
+  await db.jobFile.create({ data: { styleKey, kind: 'ARTWORK', name: 'a.pdf', storedAs: `${tag}.pdf`, mime: 'application/pdf', size: 1, uploadedById: U.head.id } }); assert.equal((await list()).style.artwork, 1); await assert.rejects(db.jobFile.create({ data: { kind: 'ARTWORK', name: 'a.pdf', storedAs: `${tag}x.pdf`, mime: 'application/pdf', size: 1, uploadedById: U.head.id } })); // a file has an owner
+
+  await rejects(c.track.answer({ ids: [id], section: 'Cutting', ok: true }, as('cut')), /./); // Planning first
+  await rejects(c.track.approve({ ids: [id] }, as('head')), /./);
+  assert.equal((await c.track.approve({ ids: [id] }, as('plan'))).done, 1); x = await list(); assert.equal(x.row.tnaState, 'WITH_SECTIONS'); const follow = await db.sampleFollow.findFirst({ where: { styleKey, kind: 'SMS' } }), asked = await open(follow.id); assert.equal(asked.length, 5); assert.ok(asked.some((t: any) => t.title.startsWith('Accept sample work order, Cutting') && t.ownerRoleCode === 'CUTTING'));
+  await rejects(c.track.answer({ ids: [id], section: 'Sewing', ok: true }, as('cut')), /./); await rejects(c.track.answer({ ids: [id], section: 'Cutting', ok: false }, as('cut')), /why/i);
+  await c.track.answer({ ids: [id], section: 'Cutting', ok: false, note: 'Too early' }, as('cut')); x = await list(); assert.equal(x.row.tnaState, 'RETURNED'); assert.equal(x.row.answers.Cutting.note, 'Too early'); assert.ok((await open(follow.id)).some((t: any) => t.title.startsWith('Sample T&A returned')));
+  await c.track.approve({ ids: [id], activities: { ...x.row.tna, Sewing: { s: later(56), e: later(58) } }, plannedDelivery: later(60) }, as('plan')); x = await list(); assert.equal(x.row.tnaState, 'WITH_SECTIONS'); assert.equal(x.row.tna.Sewing.e, later(58)); assert.ok(!(await open(follow.id)).some((t: any) => t.title.startsWith('Sample T&A returned')));
+  await c.track.answer({ ids: [id], ok: true }, as('splan')); x = await list(); assert.equal(x.row.tnaState, 'ACCEPTED'); assert.equal((await open(follow.id)).length, 0);
+  // Lead times: Planning changes them, a wrong number is refused
+  await rejects(c.track.saveLead({ table: x.t.lead.table }, as('head')), /./); await c.track.saveLead({ table: { ...x.t.lead.table, SMS: { ...x.t.lead.table.SMS, Sewing: 9 } } }, as('plan')); assert.equal((await list()).t.lead.table.SMS.Sewing, 9); await db.factorySetting.deleteMany({ where: { key: 'SAMPLE_LEAD' } });
 });

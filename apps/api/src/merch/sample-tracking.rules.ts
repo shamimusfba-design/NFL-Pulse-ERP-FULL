@@ -42,6 +42,7 @@ export type SampleFacts = {
     /** day of every step in the sample room */ track: Record<string, string> | null;
     yarnReq: string; trims: string; sewnQty: number; sewnOn: string | null; makeStage: string | null; sentAt: string | null; resultAt: string | null; result: string | null;
     /** the buyer answered a salesman sample with the order itself */ ordered?: boolean;
+    /** a sample of the monthly report: what its present status says is done, where nobody wrote the day */ reached?: { done: string[]; begun?: string[] };
   };
 };
 type Fact = { done?: boolean; begun?: boolean; na?: boolean; date?: string | null; pct?: number | null };
@@ -55,8 +56,9 @@ function facts({ sheet: s }: SampleFacts): Record<string, Fact> {
     order: s.status === 'RETURNED' ? { begun: true } : { done: true, date: s.created },
     tna: planned ? { done: true } : s.status === 'RETURNED' ? {} : { begun: true },
     // Yarn and trims are bought for the samples that use the real materials; any other sample takes what is there.
-    yarn: s.yarnReq === 'NOT_NEEDED' || (!actual && s.yarnReq === 'NOT_STARTED') ? { na: true } : { done: s.yarnReq !== 'NOT_STARTED' },
-    trimsOrder: s.trims === 'NOT_NEEDED' || (!actual && s.trims === 'NOT_STARTED') ? { na: true } : { done: ORDERED.includes(s.trims) },
+    // UNKNOWN: a sample of the monthly report, which says nothing about them.
+    yarn: ['NOT_NEEDED', 'UNKNOWN'].includes(s.yarnReq) || (!actual && s.yarnReq === 'NOT_STARTED') ? { na: true } : { done: s.yarnReq !== 'NOT_STARTED' },
+    trimsOrder: ['NOT_NEEDED', 'UNKNOWN'].includes(s.trims) || (!actual && s.trims === 'NOT_STARTED') ? { na: true } : { done: ORDERED.includes(s.trims) },
     // Planning gives no knitting or dyeing days when the fabric is already there.
     knit: planned && !plan.Knitting && !t.knit ? { na: true } : step(t.knit, end('Knitting')),
     dye: planned && !plan.Dyeing && !t.dye ? { na: true } : step(t.dye, end('Dyeing')),
@@ -71,6 +73,8 @@ function facts({ sheet: s }: SampleFacts): Record<string, Fact> {
     sent: sent ? { done: true, date: s.sentAt } : { date: s.plannedDelivery || s.requiredDate },
     comments: s.result || s.ordered ? { done: true, date: s.resultAt } : { begun: sent },
   };
+  for (const k of s.reached?.done || []) { const x = (out[k] ||= {}); if (!x.done) out[k] = { done: true, date: k === 'sent' ? x.date : null }; }
+  for (const k of s.reached?.begun || []) if (!out[k]?.done) out[k] = { ...out[k], na: false, begun: true };
   return out;
 }
 

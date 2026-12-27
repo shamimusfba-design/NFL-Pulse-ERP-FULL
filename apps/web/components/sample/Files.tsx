@@ -7,7 +7,7 @@ import { FILE_KIND, JobFile } from './sample';
 import './sample.css';
 
 /** Papers of a style: open, add. owner: the sample style or the job's style. */
-export function Files({ files, owner, kinds = FILE_KIND, readOnly, onChange }: { files: JobFile[]; owner: { sampleStyleId?: string; styleId?: string }; kinds?: [string, string][]; readOnly?: boolean; onChange: () => unknown }) {
+export function Files({ files, owner, kinds = FILE_KIND, readOnly, onChange }: { files: JobFile[]; owner: { sampleStyleId?: string; styleId?: string; styleKey?: string }; kinds?: [string, string][]; readOnly?: boolean; onChange: () => unknown }) {
   const [kind, setKind] = useState(kinds[0][0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
