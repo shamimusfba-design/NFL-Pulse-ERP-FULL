@@ -8,7 +8,7 @@ import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { extname, join } from 'path';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
-import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson } from './merch.common';
+import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson, ownJobs, seesAllJobs } from './merch.common';
 import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
 import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/schedule.rules';
 import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SheetDto } from './sample-merch.controller';
@@ -92,7 +92,7 @@ export class SampleStyleController {
   private async one(id: string, a: Actor) { const [d, names] = await Promise.all([loadDev(this.prisma, id), this.names()]); return this.view(d, a, names); }
 
   @Get()
-  async list(@Req() req: any) { const a = actorOf(req), [rows, names] = await Promise.all([this.prisma.sampleStyle.findMany({ include: DEV_INCLUDE, orderBy: { createdAt: 'desc' }, take: 5000 }), this.names()]); return rows.map((d) => this.view(d, a, names)); }
+  async list(@Req() req: any) { const a = actorOf(req), [rows, names] = await Promise.all([this.prisma.sampleStyle.findMany({ where: seesAllJobs(a) ? {} : { OR: [...ownJobs(a).OR, { style: { order: ownJobs(a) } }] }, include: DEV_INCLUDE, orderBy: { createdAt: 'desc' }, take: 5000 }), this.names()]); return rows.map((d) => this.view(d, a, names)); }
 
   @Get(':id')
   async detail(@Param('id') id: string, @Req() req: any) { return this.one(id, actorOf(req)); }

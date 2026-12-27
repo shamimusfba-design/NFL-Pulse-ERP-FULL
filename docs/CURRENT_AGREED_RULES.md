@@ -503,3 +503,20 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 - Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.
 - It is kept in `Style.sourceMetadata.garment`. CAD offers the fabric parts of the same item.
 - Not built: fabric and dyeing colour by part, and sewing input held back by the part that is not back yet.
+
+## Merchandising: menu, own jobs, prices, dashboard
+Asked by the owner on 26 and 27 December 2026.
+- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
+- FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
+- Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
+
+## Order tracking (Merchandising)
+Asked by the owner on 27 December 2026, design approved the same day. Page: Merchandising > Order Tracking. Rules: `apps/api/src/merch/tracking.rules.ts`.
+- One row per open job, and per sampled style that has no PO yet. Six stages: Sample, Order, Approval, Material, Pre-production, Production. A stage opens into one column per task; a job opens into all its tasks with the section that owns each.
+- Nothing is entered on the page. Every task reads the record of the section that does the work: order workflow steps, lab dips, trims list, yarn requisition, cost sheet, packing list, the T&A against the production entries. Only strike-off, strike-off approval and shipping sample are ticked by the job's merchandiser, because no section keeps a record of them.
+- Done (green tick), late (red, days after the T&A day), open (blue), planned (grey, the T&A day), not needed (–). A task without a T&A day is never called late.
+- "Stuck on" is the section of the first late task whose own needs are finished.
+- A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
+- A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
+- ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.

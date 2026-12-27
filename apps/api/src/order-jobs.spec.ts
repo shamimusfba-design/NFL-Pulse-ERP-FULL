@@ -34,3 +34,9 @@ test('a typed job number', () => {
   assert.throws(() => typedJob('abc'), /job number/i); assert.throws(() => typedJob('47204 xx'), /job number/i); assert.throws(() => typedJob('123'), /job number/i);
 });
 test('a buyer code may hold a digit', () => { assert.deepEqual(typedJob('OMY4 50029 2nd'), typedJob('50029 2nd')); });
+
+test('the first jobs of an empty database have short numbers: their PO is still found', () => {
+  const first = { jobNo: 'ONL 1', styleNo: 'T100', qty: 300, reported: false, ccd: '2027-03-01', pos: ['PO77'] };
+  assert.equal(matchJobs({ styleNo: 'T100', qty: 300, ccd: '', pos: ['PO77'] }, [first])?.already, 'ONL 1');
+  assert.equal(matchJobs({ styleNo: 'T100', qty: 300, ccd: '', pos: ['PO78'] }, [first]), null);
+});
