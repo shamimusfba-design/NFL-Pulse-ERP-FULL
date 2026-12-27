@@ -17,11 +17,13 @@ NestJS + Prisma, same auth as the rest of the API (`/api`, Bearer token). Every 
 ## Yarn — `/api/yarn`
 | Method | Path | Who | Rule |
 |---|---|---|---|
-| GET | `/counts` | any | MOQ vs stock: stock, MOQ, pipeline, overdue pipeline, open knitting need, urgent need, status (PIPELINE_LOW / BELOW_MOQ_COVERED / OK) |
+| GET | `/counts` | any | stock, minimum in the store and on order, pipeline, overdue, open knitting need, requisitions to order (`ask`), `jobShort`, `baseShort`, status (PIPELINE_LOW / BELOW_MOQ_COVERED / OK) |
+| PATCH | `/minimum/:code` | purchase, yarn management, store | `{moqKg, pipeKg}`: minimum in the store and on order |
+| GET | `/suggest?styleId \| sampleId&qty&fabric&composition&gsm` | any | fabrics, suggested counts and kg for a requisition |
 | GET | `/lots?withStock=1` | any | Lot balance from the ledger, days without issue, dead-stock class |
 | PUT | `/lots/:id/dead-action` · PATCH `/lots/:id/qc` | store | |
-| GET / POST | `/requisitions` | merchandiser (style required → PENDING_STORE) or store (MOQ → WITH_PURCHASE) | |
-| PUT · POST `…/approve` · POST `…/return` | `/requisitions/:id` | store | only while PENDING_STORE |
+| GET / POST | `/requisitions` | merchandiser (style and `confirmed` required, `job` when there is one → WITH_PURCHASE) or store (minimum → WITH_PURCHASE) | sample requisitions → PENDING_STORE |
+| PUT · POST `…/approve` · POST `…/return` | `/requisitions/:id` | store; purchase returns | store while PENDING_STORE; purchase until something is ordered |
 | POST | `/purchase-orders` | purchase | from an approved requisition, or MOQ order without requisition |
 | GET · PATCH | `/pipeline` · `/pipeline/:id` | any · purchase | status, ETA; a partly received line cannot be cancelled |
 | POST | `/receipts` (GRN) | store | against a purchase line, max 5% over balance; lot + ledger + pipeline in one transaction; `clientRef` stops double posting |

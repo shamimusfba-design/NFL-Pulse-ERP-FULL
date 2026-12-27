@@ -1,12 +1,13 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { factoryToday } from '../trims/trims.rules';
 import { lineIssueCheck, idleClass, issueCheck, n, parseCount, r2, receiveCheck, requisitionState, R, ymd } from './yk.rules';
+import { suggestFor } from './yarn-suggest.data';
 import { issuedNet, lockLot, lotBalance, nextNo, orderOf, yarnFigures } from './yk.data';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,6 +17,8 @@ type Tx = Prisma.TransactionClient;
 
 class ReqLineDto { @IsString() countCode!: string; @IsOptional() @IsString() yarnType?: string; @IsOptional() @IsString() composition?: string; @IsOptional() @IsString() shade?: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; }
 class RequisitionDto {
+  @IsOptional() @IsString() @MaxLength(40) job?: string;
+  /** the merchandiser has settled the count with knitting */ @IsOptional() @IsBoolean() confirmed?: boolean;
   @IsOptional() @IsString() @MaxLength(40) buyer?: string;
   @IsOptional() @IsString() @MaxLength(60) style?: string;
   @IsIn(['PROJECTED', 'CONFIRMED']) basis!: string;
@@ -23,6 +26,7 @@ class RequisitionDto {
   @IsOptional() @IsString() @MaxLength(300) note?: string;
   @IsArray() lines!: ReqLineDto[];
 }
+class MinimumDto { @Type(() => Number) @IsNumber() @Min(0) moqKg!: number; @Type(() => Number) @IsNumber() @Min(0) pipeKg!: number; }
 class ReturnNoteDto { @IsString() @MaxLength(300) note!: string; }
 class PoLineDto { @IsString() countCode!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; }
 class PurchaseOrderDto {
@@ -61,6 +65,21 @@ export class YarnController {
   @Get('counts')
   async counts() { return (await yarnFigures(this.prisma)).counts; }
 
+  /** The kg of a count that are always in the store, and always on order besides. */
+  @Patch('minimum/:code')
+  async minimum(@Param('code') code: string, @Body() dto: MinimumDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, R.MINIMUM, 'Minimum stock');
+    return this.prisma.$transaction(async (tx) => {
+      const pc = parseCount(code), before = await tx.yarnCount.findUnique({ where: { code } }), data = { moqKg: n(dto.moqKg), pipeKg: n(dto.pipeKg) };
+      const r = await tx.yarnCount.upsert({ where: { code }, update: data, create: { code, cnt: pc.cnt || code, composition: pc.composition, shade: pc.shade, ...data } });
+      await audit(tx, a, 'YARN_MINIMUM_SET', 'YARN_COUNT', code, before && { moqKg: before.moqKg, pipeKg: before.pipeKg }, data); return r;
+    });
+  }
+
+  /** Which yarn an order takes: from its knitting program, else suggested from GSM, fabric and composition. */
+  @Get('suggest')
+  suggest(@Query('styleId') styleId?: string, @Query('sampleId') sampleId?: string, @Query('qty') qty?: string, @Query('fabric') fabric?: string, @Query('composition') composition?: string, @Query('gsm') gsm?: string) { return suggestFor(this.prisma, { styleId, sampleId, qty: n(qty), fabric, composition, gsm }); }
+
   @Get('lots')
   async lots(@Query('withStock') withStock = '1') {
     const today = factoryToday();
@@ -92,16 +111,20 @@ export class YarnController {
     return reqs.map((r) => ({ ...r, state: requisitionState(r.status, pl.filter((p) => p.requisitionId === r.id).map((p) => ({ orderedKg: n(p.orderedKg), receivedKg: n(p.receivedKg), status: p.status }))) })).filter((r) => !status || r.state === status);
   }
 
+  /** Every order has its own requisition, whatever the store has. It goes straight to the supply chain, which buys the yarn. */
   @Post('requisitions')
   async createReq(@Body() dto: RequisitionDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, R.REQ, 'Yarn requisition');
     const isMerch = a.roles.some((r) => R.MERCH.includes(r)) && !a.roles.includes('YARN_STORE');
+    const order = isMerch || !!dto.style; // for an order; without a style it is for the minimum stock
     if (isMerch && !dto.style) throw new BadRequestException('Enter the style no.');
+    if (isMerch && !dto.confirmed) throw new BadRequestException('Confirm the yarn count with knitting first');
+    if (dto.job && !(await this.prisma.order.findFirst({ where: { jobNo: dto.job }, select: { id: true } }))) throw new BadRequestException(`Job ${dto.job} not found`);
     const lines = this.validLines(dto.lines);
     return this.prisma.$transaction(async (tx) => {
       const reqNo = await nextNo(tx, 'yarnRequisition', 'reqNo', 'YR');
-      const r = await tx.yarnRequisition.create({ data: { reqNo, type: isMerch ? 'BULK' : 'MOQ', source: isMerch ? 'MERCHANDISER' : 'YARN_STORE', styleNo: dto.style || null, buyerName: dto.buyer || null, basis: dto.basis, requiredDate: day(dto.requiredDate), note: dto.note || null, lines: toJson(lines), totalKg: lines.reduce((s, l) => s + l.kg, 0), status: isMerch ? 'PENDING_STORE' : 'WITH_PURCHASE', approvedById: isMerch ? null : a.id, approvedAt: isMerch ? null : new Date(), createdById: a.id } });
-      await tx.task.create({ data: { title: `${isMerch ? 'Review' : 'Order'} yarn requisition ${reqNo}`, module: isMerch ? 'YARN' : 'PROCUREMENT', entityType: 'YARN_REQUISITION', entityId: r.id, ownerRoleCode: isMerch ? 'YARN_STORE' : 'PROCUREMENT' } });
+      const r = await tx.yarnRequisition.create({ data: { reqNo, type: order ? 'BULK' : 'MOQ', source: isMerch ? 'MERCHANDISER' : 'YARN_STORE', jobNo: dto.job || null, styleNo: dto.style || null, buyerName: dto.buyer || null, basis: dto.basis, requiredDate: day(dto.requiredDate), note: dto.note || null, lines: toJson(lines), totalKg: lines.reduce((s, l) => s + l.kg, 0), status: 'WITH_PURCHASE', createdById: a.id } });
+      await tx.task.create({ data: { title: `Order yarn requisition ${reqNo}`, module: 'PROCUREMENT', entityType: 'YARN_REQUISITION', entityId: r.id, ownerRoleCode: 'PROCUREMENT' } });
       await audit(tx, a, 'YARN_REQUISITION_CREATED', 'YARN_REQUISITION', r.id, null, { ...dto, lines });
       return r;
     });
@@ -128,12 +151,14 @@ export class YarnController {
 
   @Post('requisitions/:id/return')
   async returnReq(@Param('id') id: string, @Body() dto: ReturnNoteDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, R.STORE, 'Requisition return');
+    const a = actorOf(req); requireRole(a, [...R.STORE, ...R.PURCHASE], 'Requisition return');
     if (!dto.note.trim()) throw new BadRequestException('Write why it is returned');
-    return this.prisma.$transaction(async (tx) => { const r = await tx.yarnRequisition.findUnique({ where: { id } }); if (!r) throw new NotFoundException('Requisition not found'); if (r.status !== 'PENDING_STORE') throw new BadRequestException('This requisition is not waiting for the yarn store');
+    return this.prisma.$transaction(async (tx) => { const r = await tx.yarnRequisition.findUnique({ where: { id } }); if (!r) throw new NotFoundException('Requisition not found');
+      if (!['PENDING_STORE', 'WITH_PURCHASE'].includes(r.status)) throw new BadRequestException('This requisition is not open'); requireRole(a, r.status === 'PENDING_STORE' ? R.STORE : R.PURCHASE, 'Requisition return');
+      if (await tx.yarnPurchaseLine.count({ where: { requisitionId: id, status: { not: 'CANCELLED' } } })) throw new BadRequestException('Yarn is already ordered for this requisition');
       const after = await tx.yarnRequisition.update({ where: { id }, data: { status: 'RETURNED', returnNote: dto.note.trim() } });
       await tx.task.updateMany({ where: { entityType: 'YARN_REQUISITION', entityId: id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
-      await tx.task.create({ data: { title: `Returned by yarn store: ${r.reqNo}`, module: 'YARN', entityType: 'YARN_REQUISITION', entityId: id, ownerUserId: r.createdById } });
+      await tx.task.create({ data: { title: `Yarn requisition returned: ${r.reqNo}`, module: 'YARN', entityType: 'YARN_REQUISITION', entityId: id, ownerUserId: r.createdById } });
       await audit(tx, a, 'YARN_REQUISITION_RETURNED', 'YARN_REQUISITION', id, r.status, { status: 'RETURNED', note: dto.note }); return after; });
   }
 

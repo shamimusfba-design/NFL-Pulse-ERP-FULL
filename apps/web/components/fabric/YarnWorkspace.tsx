@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../lib/api';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
 import { isPast, isSoon, Quick, statusQuick } from '../../lib/quick';
@@ -57,7 +58,7 @@ function Workspace({ view }: { view: View }) {
           ? <>{can?.store && <><Button variant="primary" onClick={() => setOpen({ kind: 'receive' })}>+ Receive</Button><Button onClick={() => setOpen({ kind: 'issue' })}>+ Issue</Button></>}{can?.import && <Button onClick={() => setOpen({ kind: 'import' })}>Import</Button>}</>
           : <>{can?.request && <Button variant="primary" onClick={() => setOpen({ kind: 'req' })}>+ Requisition</Button>}{can?.purchase && <Button onClick={() => setOpen({ kind: 'po' })}>+ Purchase order</Button>}</>}
         <span className="spacer" />
-        <Tabs<Tab> value={tab} onChange={setTab} items={store ? [['lots', 'Stock'], ['issue', 'To issue', issue.length], ['entries', 'Entries'], ['report', 'Report']] : [['buy', 'To buy'], ['jobs', 'By job'], ['reqs', 'Requisitions', waiting], ['pipe', 'Purchase orders', cut?.pipe.filter(isOpen).length]]} />
+        <Tabs<Tab> value={tab} onChange={setTab} items={store ? [['lots', 'Stock'], ['issue', 'To issue', issue.length], ['entries', 'Entries'], ['report', 'Report']] : [['buy', 'Yarn'], ['jobs', 'Orders'], ['reqs', 'Requisitions', waiting], ['pipe', 'Purchase orders', cut?.pipe.filter(isOpen).length]]} />
       </Tools>
       <FilterBar filter={filter} setFilter={(f) => { setFilter(f); if (f === NO_FILTER) setNeed(''); }} hint="Job, count, lot or PO" after={dated && desk.dates}>{dated && desk.pick}{bar}{needList}</FilterBar>
       <LoadError error={desk.error} retry={load} />
@@ -68,12 +69,12 @@ function Workspace({ view }: { view: View }) {
         {tab === 'report' && <Report moves={cut.moves} />}
         {tab === 'buy' && <YarnBuy rows={buy} today={today} when={when} need={need} onNeed={(id) => setNeed(need === id ? '' : id)} counts={counts} count={filter.floor} onCount={(code) => setFilter(toggle(filter, 'floor', code))} onOpen={(r) => setOpen({ kind: 'buy', id: r.id })} />}
         {tab === 'jobs' && <BuyByJob rows={buy} today={data.today} />}
-        {bought && <BuyPanel row={bought} today={data.today} onClose={close} onOrder={can?.request ? (count) => setOpen({ kind: 'req', count }) : undefined} />}
+        {bought && <BuyPanel row={bought} today={data.today} onClose={close} onOrder={can?.minimum && can.request ? (count) => setOpen({ kind: 'req', count }) : undefined} onMinimum={can?.minimum ? async (code, moqKg, pipeKg) => { await post(`/yarn/minimum/${encodeURIComponent(code)}`, { moqKg, pipeKg }, 'PATCH'); return done(`Minimum of ${code} saved`); } : undefined} />}
         {tab === 'reqs' && <DataGrid storageKey="yarn-reqs" exportName="yarn-requisitions" rows={cut.reqs} quick={REQ_QUICK} columns={REQ_COLS} rowKey={(r) => r.id} emptyText="No requisition here" onRowClick={(r) => setOpen({ kind: 'reqView', id: r.id })} />}
         {tab === 'pipe' && <Orders rows={cut.pipe} onOpen={(id) => setOpen({ kind: 'pipe', id })} />}
 
-        {open?.kind === 'req' && <ReqPanel counts={data.counts} preset={open.count} onClose={close} onDone={done} />}
-        {req && <ReqPanel counts={data.counts} row={req} canApprove={data.can.approve} onClose={close} onDone={done} />}
+        {open?.kind === 'req' && <ReqPanel counts={data.counts} preset={open.count} settle={!data.can.minimum} onClose={close} onDone={done} />}
+        {req && <ReqPanel counts={data.counts} row={req} canApprove={data.can.approve} canReturn={data.can.purchase} onClose={close} onDone={done} />}
         {open?.kind === 'po' && <PoPanel counts={data.counts} reqs={data.reqs.filter((r) => r.state === 'WITH_PURCHASE')} onClose={close} onDone={done} />}
         {pipe && <PipePanel row={pipe} can={data.can.purchase && isOpen(pipe)} onClose={close} onDone={done} />}
         {open?.kind === 'receive' && <ReceivePanel pipe={data.pipe.filter(isOpen)} onClose={close} onDone={done} />}
@@ -90,7 +91,7 @@ const col = (key: string, header: string, width = 120, value?: (r: any) => strin
 const kgCol = (key: string, header: string, width = 105, f?: (r: any) => number): GridColumn<any> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f ? f(r) : N(r[key])) });
 const dateCol = (key: string, header: string): GridColumn<any> => ({ key, header, width: 90, value: (r) => (r[key] ? fmtDate(day(r[key])) : '') });
 const statCol = (key: string, header: string, map: StatusMap, width = 125, f?: (r: any) => string): GridColumn<any> => ({ key, header, width, value: (r) => statusText(map, f ? f(r) : r[key]), render: (r) => <Status map={map} value={f ? f(r) : r[key]} /> });
-const REQ_COLS = [statCol('state', 'Status', REQ, 130), col('reqNo', 'Requisition', 125), dateCol('createdAt', 'Date'), col('type', 'For', 100, (r) => (r.type === 'BULK' ? 'Job' : 'Safety stock')), col('buyerName', 'Buyer', 120), col('styleNo', 'Style', 130), col('counts', 'Yarn', 230, (r) => (r.lines || []).map((l: Row) => l.countCode).join(', ')), kgCol('totalKg', 'Quantity'), col('basis', 'Basis', 100, (r) => (r.basis === 'PROJECTED' ? 'Projected' : 'Confirmed')), dateCol('requiredDate', 'Need by'), col('note', 'Remarks', 180, (r) => r.returnNote || r.note || '')];
+const REQ_COLS = [statCol('state', 'Status', REQ, 130), col('reqNo', 'Requisition', 125), dateCol('createdAt', 'Date'), col('type', 'For', 100, (r) => (r.type === 'BULK' ? 'Order' : r.type === 'SAMPLE' ? 'Sample' : 'Minimum stock')), col('buyerName', 'Buyer', 120), col('jobNo', 'Job', 125), col('styleNo', 'Style', 130), col('counts', 'Yarn', 230, (r) => (r.lines || []).map((l: Row) => l.countCode).join(', ')), kgCol('totalKg', 'Quantity'), col('basis', 'Basis', 100, (r) => (r.basis === 'PROJECTED' ? 'Projected' : 'Confirmed')), dateCol('requiredDate', 'Need by'), col('note', 'Remarks', 180, (r) => r.returnNote || r.note || '')];
 const PO_COLS = [statCol('state', 'Status', PIPE, 130), col('poNo', 'PO', 120), col('supplier', 'Supplier', 150), col('countCode', 'Count', 160), kgCol('orderedKg', 'Ordered'), kgCol('receivedKg', 'Received'), kgCol('balanceKg', 'Balance'), { key: 'eta', header: 'ETA', width: 95, value: (r: any) => (r.eta ? fmtDate(day(r.eta)) : ''), render: (r: any) => (r.eta ? <span style={r.overdue ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(day(r.eta))}</span> : '') } as GridColumn<any>, col('slot', 'Slot', 110, (r) => (r.eta && isOpen(r) ? `${slotOf(day(r.eta)).from.slice(8)}–${fmtDay(slotOf(day(r.eta)).to)}` : '')), col('piNo', 'PI', 100), col('lcNo', 'LC', 110)];
 const LOT_COLS = [col('yarnDesc', 'Yarn', 230), col('countCode', 'Count', 135), col('lotNo', 'Lot', 95), col('lpNo', 'LP no.', 90), col('supplier', 'Supplier', 125), col('location', 'Location', 105), kgCol('balanceKg', 'Stock'), statCol('qcStatus', 'QC', QC, 95), dateCol('receivedAt', 'Received'), { key: 'idleDays', header: 'Idle days', width: 90, numeric: true, value: (r: any) => r.idleDays } as GridColumn<any>, statCol('idleClass', 'Movement', IDLE, 100), col('deadAction', 'Action', 140, (r) => DEAD.find(([k]) => k === r.deadAction)?.[1] || '')];
 const ISSUE_COLS = [col('buyer', 'Buyer', 90), col('jobNo', 'Job', 150), dateCol('start', 'Start'), col('colour', 'Colour', 130), col('fabric', 'Fabric', 150), col('factory', 'Knitted at', 125, (r) => r.machineId || r.factory), col('countCode', 'Count', 135, (r) => r.countCode || r.yarnCount || ''), col('yarnLot', 'Program lot', 100), kgCol('reqKg', 'To knit'), kgCol('yarnIssuedKg', 'Given'), kgCol('yarnNeedKg', 'To give'), kgCol('cover', 'In stock for it', 120), kgCol('short', 'Short', 90, (r) => (r.countCode ? r.yarnNeedKg - r.cover : 0)), dateCol('ccd', 'Shipment'), col('merchandiser', 'Merchandiser', 130)];
@@ -127,10 +128,10 @@ function Report({ moves }: { moves: YarnMove[] }) {
 
 type P = { onClose: () => void; onDone: (text: string) => Promise<void> };
 type LineDraft = { countCode: string; kg: string };
-function LineEditor({ counts, lines, onChange, locked }: { counts: Row[]; lines: LineDraft[]; onChange: (l: LineDraft[]) => void; locked?: boolean }) {
+function LineEditor({ counts, lines, onChange, locked, est }: { counts: Row[]; lines: LineDraft[]; onChange: (l: LineDraft[]) => void; locked?: boolean; est?: boolean }) {
   const edit = (i: number, p: Partial<LineDraft>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   return (
-    <div className="fl-f fl-wide">Yarn and kg
+    <div className="fl-f fl-wide">{est ? 'Yarn and kg (est.)' : 'Yarn and kg'}
       <datalist id="yarn-counts">{counts.map((c) => <option key={c.code} value={c.code} />)}</datalist>
       <div className="fb-lines">{lines.map((l, i) => <div key={i}>
         <Text list="yarn-counts" aria-label="Yarn count" placeholder="Count" value={l.countCode} readOnly={locked} onText={(countCode) => edit(i, { countCode })} />
@@ -143,14 +144,26 @@ function LineEditor({ counts, lines, onChange, locked }: { counts: Row[]; lines:
 }
 const cleanLines = (lines: LineDraft[]) => { const out = lines.filter((l) => l.countCode.trim() || N(l.kg)).map((l) => ({ countCode: l.countCode.trim(), kg: N(l.kg) })); if (!out.length || out.some((l) => !l.countCode || !(l.kg > 0))) throw new Error('Every line needs a count and kg'); return out; };
 
-/** `job`: a requisition for one job, from the merchandiser's list. Buyer and style come from the job, the kg from its fabric order sheet. */
-export function ReqPanel({ counts, row, preset, job, canApprove, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; job?: { buyer: string; style: string; kg?: number | null; /** PROJECTED: estimated, before the order is confirmed */ basis?: string }; canApprove?: boolean }) {
+type Suggested = { from: 'PROGRAM' | 'CAD' | 'PO' | 'SAMPLE' | 'NONE'; estimate: boolean; rows: { part: string; fabric: string; composition?: string | null; gsm?: string | number | null; kg: number | null; suggestion: { yarns: { code: string }[]; from: string; jobs: number; same: number; other: string | null } | null }[]; lines: { countCode: string; kg: number | null }[] };
+const basisOf = (s: NonNullable<Suggested['rows'][number]['suggestion']>, from: Suggested['from']) => (from === 'PROGRAM' ? 'Knitting program' : s.from === 'STANDARD' ? 'General standard' : `${s.same} of ${s.jobs} jobs`);
+/** `job`: a requisition for one order, from the merchandiser's list. The fabrics and kg come from its records, the count is suggested, and the merchandiser confirms it. `settle`: the count must be confirmed. */
+export function ReqPanel({ counts, row, preset, job, settle = true, canApprove, canReturn, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; job?: { jobNo?: string; styleId?: string; sampleId?: string; buyer: string; style: string; qty?: number; /** PROJECTED: estimated, before the order is confirmed */ basis?: string }; settle?: boolean; canApprove?: boolean; /** the supply chain sends a requisition back */ canReturn?: boolean }) {
   const [f, setF] = useState({ buyer: row?.buyerName || job?.buyer || '', style: row?.styleNo || job?.style || '', basis: row?.basis || job?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
-  const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: preset?.code || '', kg: preset?.urgent ? String(Math.ceil(preset.urgent)) : job?.kg ? String(Math.ceil(job.kg)) : '' }]);
+  const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: preset?.code || '', kg: preset?.baseShort ? String(Math.ceil(preset.baseShort)) : '' }]);
+  const [sure, setSure] = useState(false), [tip, setTip] = useState<Suggested | null>(null), [ask, setAsk] = useState({ fabric: '', composition: '', gsm: '' }), [qty, setQty] = useState(job?.qty ? String(job.qty) : ''), [wait, setWait] = useState(!!job), [tipError, setTipError] = useState(''), turn = useRef(0);
+  const suggest = async (typed?: boolean) => {
+    const mine = ++turn.current; setWait(true); setTipError('');
+    try {
+      const p = Object.entries({ styleId: job?.styleId, sampleId: job?.sampleId, qty, ...(typed ? ask : {}) }).filter(([, v]) => v) as [string, string][], t: Suggested = await api(`/yarn/suggest?${new URLSearchParams(p)}`); if (mine !== turn.current) return;
+      setTip(t); setSure(false); if (t.lines.length) setLines(t.lines.map((l) => ({ countCode: l.countCode, kg: l.kg ? String(l.kg) : '' })));
+      const bare = t.rows.find((r) => !r.suggestion); if (bare && !typed) setAsk((x) => ({ fabric: x.fabric || bare.fabric, composition: x.composition || bare.composition || '', gsm: x.gsm || String(bare.gsm || '') })); // what was typed meanwhile stays
+    } catch (e: any) { if (mine === turn.current) setTipError(e.message); } finally { if (mine === turn.current) setWait(false); }
+  };
+  useEffect(() => { if (job) suggest(); }, []);
   const [back, setBack] = useState(''); const [returning, setReturning] = useState(false); const edited = useRef(false);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const review = canApprove && row?.state === 'PENDING_STORE'; const locked = Boolean(row) && !review;
-  const body = () => ({ buyer: f.buyer || undefined, style: f.style || undefined, basis: f.basis, requiredDate: f.requiredDate || undefined, note: f.note || undefined, lines: cleanLines(lines) });
+  const review = canApprove && row?.state === 'PENDING_STORE'; const locked = Boolean(row) && !review, sendBack = canReturn && row?.state === 'WITH_PURCHASE';
+  const body = () => ({ job: row ? undefined : job?.jobNo, confirmed: row ? undefined : sure, buyer: f.buyer || undefined, style: f.style || undefined, basis: f.basis, requiredDate: f.requiredDate || undefined, note: f.note || undefined, lines: cleanLines(lines) });
   const save = async () => {
     if (!row) { const r = await post('/yarn/requisitions', body()); return onDone(`Requisition ${r.reqNo} saved`); }
     if (returning) { await post(`/yarn/requisitions/${row.id}/return`, { note: back }); return onDone(`${row.reqNo} returned`); }
@@ -159,13 +172,19 @@ export function ReqPanel({ counts, row, preset, job, canApprove, onClose, onDone
     return onDone(`${row.reqNo} approved`);
   };
   return (
-    <SidePanel title={row ? row.reqNo : 'Yarn requisition'} onClose={() => (edited.current && row ? onDone(`${row.reqNo} changed, not approved`) : onClose())} onSave={locked ? undefined : save} saveLabel={!row ? 'Save' : returning ? 'Return' : 'Approve'} tone={returning ? 'danger' : 'primary'} extra={review && <Button type="button" onClick={() => setReturning(!returning)}>{returning ? 'Back' : 'Return'}</Button>}>
-      {row && <Facts rows={[['Status', statusText(REQ, row.state)], ['Quantity', `${kg(row.totalKg)} kg`], ['Returned because', row.returnNote]]} />}
+    <SidePanel title={row ? row.reqNo : 'Yarn requisition'} onClose={() => (edited.current && row ? onDone(`${row.reqNo} changed, not approved`) : onClose())} onSave={locked && !(sendBack && returning) ? undefined : save} saveLabel={!row ? 'Send to supply chain' : returning ? 'Return' : 'Approve'} tone={returning ? 'danger' : 'primary'} extra={(review || sendBack) && <Button type="button" onClick={() => setReturning(!returning)}>{returning ? 'Back' : 'Return'}</Button>}>
+      {row && <Facts rows={[['Status', statusText(REQ, row.state)], ['Job', row.jobNo], ['Quantity', `${kg(row.totalKg)} kg`], ['Returned because', row.returnNote]]} />}
+      {job?.jobNo && <Facts rows={[['Job', job.jobNo]]} />}
       <Field label="Buyer"><Text value={f.buyer} readOnly={Boolean(row || job)} maxLength={40} onText={set('buyer')} /></Field>
       <Field label="Style"><Text value={f.style} readOnly={Boolean(row || job)} maxLength={60} onText={set('style')} /></Field>
       <Field label="Basis"><Pick value={f.basis} disabled={locked} onText={set('basis')} options={[['CONFIRMED', 'Confirmed order'], ['PROJECTED', 'Projected']]} /></Field>
       <Field label="Need by"><Text type="date" value={f.requiredDate} readOnly={locked} onText={set('requiredDate')} /></Field>
-      <LineEditor counts={counts} lines={lines} onChange={setLines} locked={locked} />
+      {job && !job.styleId && <Field label="Expected quantity (pcs)"><Num step={1} value={qty} onText={setQty} onBlur={() => suggest(!!ask.fabric && !!ask.gsm)} /></Field>}
+      {tip && tip.rows.length > 0 && <table className="yb-jobs"><thead><tr><th>Fabric</th><th>GSM</th><th>{tip.from === 'PROGRAM' ? 'Count' : 'Suggested count'}</th><th>From</th></tr></thead><tbody>{tip.rows.map((r, i) => <tr key={i}><td>{[r.part, r.fabric].filter(Boolean).join(', ')}</td><td>{r.gsm || ''}</td><td>{r.suggestion ? r.suggestion.yarns.map((y) => y.code).join(' + ') : ''}</td><td>{r.suggestion ? <>{basisOf(r.suggestion, tip.from)}{r.suggestion.other && <small> · else {r.suggestion.other}</small>}</> : ''}</td></tr>)}</tbody></table>}
+      {job && (!wait || tip) && (!tip || !tip.rows.length || tip.rows.some((r) => !r.suggestion) || !!ask.fabric) && <div className="fl-f fl-wide yb-ask"><Text aria-label="Fabric" placeholder="Fabric" list="yarn-fabrics" value={ask.fabric} onText={(v) => setAsk({ ...ask, fabric: v })} /><Text aria-label="Composition" placeholder="Composition" value={ask.composition} onText={(v) => setAsk({ ...ask, composition: v })} /><Num aria-label="GSM" placeholder="GSM" value={ask.gsm} onText={(v) => setAsk({ ...ask, gsm: v })} /><Button type="button" disabled={!ask.fabric || !ask.gsm} onClick={() => suggest(true)}>Suggest count</Button><datalist id="yarn-fabrics">{['Single jersey', '1x1 rib', '2x1 rib', 'Interlock', 'Pique', 'Terry', 'Fleece'].map((x) => <option key={x} value={x} />)}</datalist></div>}
+      {tipError && <p role="alert" className="fl-wide yb-late">{tipError}</p>}
+      {wait ? <p className="fl-wide" role="status">Loading the yarn of this order</p> : <LineEditor counts={counts} lines={lines} onChange={(l) => { setLines(l); if (l.some((x, i) => x.countCode !== lines[i]?.countCode)) setSure(false); }} locked={locked} est={!!tip?.estimate} />}
+      {!row && settle && <label className="fl-wide yb-sure"><input type="checkbox" required checked={sure} onChange={(e) => setSure(e.target.checked)} /> Count confirmed with knitting</label>}
       {returning ? <Field label="Reason for return" wide><Text required autoFocus value={back} maxLength={300} onText={setBack} /></Field> : <Field label="Remarks" wide><Text value={f.note} readOnly={locked} maxLength={300} onText={set('note')} /></Field>}
     </SidePanel>
   );
@@ -178,7 +197,7 @@ function PoPanel({ counts, reqs, onClose, onDone }: P & { counts: Row[]; reqs: R
   const pick = (id: string) => { set('requisitionId')(id); const r = reqs.find((x) => x.id === id); setLines(r ? r.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: '', kg: '' }]); };
   return (
     <SidePanel title="Yarn purchase order" onClose={onClose} onSave={async () => { await post('/yarn/purchase-orders', { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), supplier: f.supplier, poNo: f.poNo, lines: cleanLines(lines) }); return onDone(`PO ${f.poNo} saved`); }}>
-      <Field label="Requisition" wide><Pick value={f.requisitionId} onText={pick} empty="Without requisition" options={reqs.map((r) => [r.id, `${r.reqNo} · ${r.styleNo || r.buyerName || 'Stock'} · ${kg(r.totalKg)} kg`])} /></Field>
+      <Field label="Requisition" wide><Pick value={f.requisitionId} onText={pick} empty="Without requisition" options={reqs.map((r) => [r.id, `${r.reqNo} · ${r.jobNo || r.styleNo || r.buyerName || 'Stock'} · ${kg(r.totalKg)} kg`])} /></Field>
       <Field label="PO no."><Text required value={f.poNo} maxLength={40} onText={set('poNo')} /></Field>
       <Field label="Supplier"><Choice list="SUPPLIER_YARN" required value={f.supplier} maxLength={60} onText={set('supplier')} /></Field>
       <Field label="PI no."><Text value={f.piNo} onText={set('piNo')} /></Field>

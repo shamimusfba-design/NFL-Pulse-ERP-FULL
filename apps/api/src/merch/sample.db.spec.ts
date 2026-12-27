@@ -243,7 +243,7 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
 
   // The estimated yarn requisition is known by buyer and style, so the job that comes later has it already
   const early = async () => (await c.jobs.list(as('merch'))).rows.find((r: any) => r.styleNo === no);
-  assert.equal((await early()).smsSent, true); assert.equal((await early()).yarnAsked, false);
+  assert.equal((await early()).yarnDue, true); assert.equal((await early()).yarnAsked, false);
   await db.yarnRequisition.create({ data: { reqNo: `YR-${tag}`, type: 'BULK', styleNo: no, buyerName: buyer.name, basis: 'PROJECTED', lines: [], totalKg: 100, createdById: U.merch.id } });
   assert.equal((await early()).yarnAsked, true);
   await c.dev.decide(d.id, { decision: 'ORDER', date: today, qty: 500 }, as('merch'));
