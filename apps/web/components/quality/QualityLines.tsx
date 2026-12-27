@@ -7,7 +7,7 @@ import { byLine, Check, dhuTone, filterQuality, FollowUp, isLine, kpis, Limits, 
 import { statusQuick } from '../../lib/quick';
 import { Kpis, Status, StatusMap, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
-import { BarItem, BarList, Card, DataGrid, GridColumn, useCross } from '../ui';
+import { BarItem, BarKey, Card, Columns, DataGrid, GridColumn, LineMap, useCross } from '../ui';
 import '../merch/merch.css';
 
 type Line = ReturnType<typeof byLine>[number];
@@ -19,7 +19,7 @@ export default function QualityLines({ all, follow, limits, filter, setFilter, o
   const had = useMemo(() => { const m = new Map<string, Set<string>>(); for (const r of all) if (isLine(r) && r.lineId) { const s = m.get(r.lineId) || new Set(); r.defects.forEach((d) => s.add(d.name)); m.set(r.lineId, s); } return m; }, [all]);
   const x = useCross<Line>(statusQuick<Line>(STATE, of, ['due', 'mid', 'done']), { defect: { of: (l) => [...(had.get(l.lineId) || [])] } }), left = (skip = '') => { const l = x.rows(lines, skip), keys = l === lines ? null : new Set(l.map((r) => r.lineId)); return keys ? rows.filter((r) => !isLine(r) || keys.has(r.lineId || '')) : rows; };
   const seen = x.rows(lines, 'cards'), k = kpis(left('cards'), limits), ofLine = useMemo(() => byLine(filterQuality(all, filter, 'line')).sort(worst), [all, filter]);
-  const bars = x.rows(ofLine).slice(0, 7).map((l): BarItem => ({ id: l.lineId, name: l.line, parts: [[l.dhu || 0, TONE[dhuTone(l.dhu, limits.dhu)]]], value: showPct(l.dhu), sub: l.top }));
+  const bars = [...x.rows(ofLine)].sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true })).map((l): BarItem => ({ id: l.lineId, name: l.line, parts: [[l.dhu || 0, TONE[dhuTone(l.dhu, limits.dhu)]]], value: showPct(l.dhu), sub: l.top }));
   const defects = (() => { const top = topDefects(left('defect').filter(isLine)), total = top.reduce((n, d) => n + d.qty, 0); return top.slice(0, 7).map((d): BarItem => ({ id: d.name, name: d.name, parts: [[d.qty, 'red']], value: fmtNum(d.qty), sub: showPct((d.qty / total) * 100) })); })();
   const open = follow.filter((f) => f.state !== 'DONE'), late = open.filter((f) => f.state === 'LATE').length;
   const columns: GridColumn<Line>[] = [
@@ -33,9 +33,9 @@ export default function QualityLines({ all, follow, limits, filter, setFilter, o
       { label: `DHU, limit ${limits.dhu}%`, value: showPct(k.dhu), unit: `${fmtNum(k.checked)} pcs checked`, tone: TONE[dhuTone(k.dhu, limits.dhu)] }, { label: 'Lines over the limit', value: k.linesOver, unit: `of ${seen.length}`, tone: 'red', pick: 'due' },
       { label: 'Final audits failed', value: k.audits - k.passed, unit: `of ${k.audits} · OQL ${showPct(k.oql)}`, tone: k.audits > k.passed ? 'red' : TONE[oqlTone(k.oql, limits.oql)] }, { label: 'Follow-up open', value: open.length, unit: late ? `${late} late` : undefined, tone: 'amber' },
     ]} />
-    <div className="mh-two" {...fx}>
-      <Card title="DHU by line, worst first"><BarList items={bars} picked={filter.line} empty="No line check in this period" onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
-      <Card title="Top defects"><BarList items={defects} {...x.chart('defect')} empty="No defect in this period" /></Card>
+    <div className="sh-band" {...fx}>
+      <Card title="DHU by line" className="is-wide" action={<BarKey items={[['red', 'Over the limit'], ['amber', 'Near'], ['green', 'In control']]} />}><LineMap items={bars} picked={filter.line} empty="No line check in this period" onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
+      <Card title="Top defects, pcs"><Columns items={defects} {...x.chart('defect')} empty="No defect in this period" /></Card>
     </div>
     <DataGrid storageKey="quality-lines" exportName="quality-by-line" {...x.table(lines)} columns={columns} rowKey={(l) => l.lineId} frozenColumns={2} emptyText="No line check in this period" onRowClick={(l) => onLine(l.lineId)} />
   </>;

@@ -2,19 +2,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { barsBy } from '../../lib/bars';
-import { toggle } from '../../lib/cross-filter';
 import { describe, partState, positionText } from '../../lib/garment-parts';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { canMake, isLateStep, jobChecks, Meeting, nextStep, passed, planSteps, PlanRow, stateOf, STEP_NAME, STEPS, toShip } from '../../lib/planning';
-import { filterQuality } from '../../lib/quality';
 import { isSoon, Quick, statusQuick } from '../../lib/quick';
-import { weekName, weekOf } from '../../lib/week';
 import { Kpis, LoadError, post, Status, StatusMap, statusText, Tabs, Tools } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import '../merch/merch.css';
 import Shell from '../Shell';
-import { BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast } from '../ui';
+import { BarKey, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, Steps, ToastProvider, useCross, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, percentText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { nowColumn } from './NowStatus';
@@ -55,7 +52,7 @@ function Workspace() {
         <FilterSelect aria-label="Next step" value={step} onChange={(e) => setStep(e.target.value)}><option value="">Any next step</option>{STEPS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</FilterSelect>
       </>, !!step || !!plan, () => { setStep(''); setPlan(''); })}
       <LoadError error={error} retry={load} />
-      {tab === 'lead' ? <LeadTimes /> : !data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans all={data.jobs} rows={rows} f={f} step={step} setStep={setStep} plan={plan} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'parts' ? <Parts rows={f.shown.filter((j) => !j.shipped)} stamp={stamp} onOpen={(id) => setPanel({ kind: 'parts', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
+      {tab === 'lead' ? <LeadTimes /> : !data ? !error && <SkeletonTable rows={8} /> : tab === 'ta' ? <Plans rows={rows} f={f} step={step} setStep={setStep} plan={plan} today={today} onOpen={(id) => setPanel({ kind: data.can ? 'ta' : 'job', id })} /> : tab === 'parts' ? <Parts rows={f.shown.filter((j) => !j.shipped)} stamp={stamp} onOpen={(id) => setPanel({ kind: 'parts', id })} /> : tab === 'store' ? <Material rows={f.shown.filter((j) => !j.shipped)} today={today} onOpen={(id) => setPanel({ kind: 'job', id })} />
         : <Meetings rows={data.meetings.filter((m) => f.shown.some((j) => j.id === m.styleId))} today={today} onOpen={(meeting) => setPanel({ kind: 'meet', meeting })} />}
       {data && panel?.kind === 'meet' && <MeetingPanel jobs={data.jobs} job={job} meeting={panel.meeting} today={today} can={data.canMeet} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'ta' && <TnaPanel key={job.id} job={job} can={data.can} today={today} onClose={close} onSaved={checked} />}
@@ -70,14 +67,12 @@ const shipDate = (today: string): GridColumn<PlanRow> => ({ key: 'ccd', header: 
 
 const dangerOf = (j: PlanRow, today: string) => { const n = nextStep(j); return !!n && isLateStep(n, today); };
 /** Which jobs still need their T&A, where the running jobs stand, and every job with its plan. */
-function Plans({ all, rows, f, step, setStep, plan, today, onOpen }: { all: PlanRow[]; rows: PlanRow[]; f: ReturnType<typeof useJobFilter<PlanRow>>; step: string; setStep: (s: string) => void; plan: Plan | ''; today: string; onOpen: (id: string) => void }) {
-  const { filter, setFilter } = f, fx = useFxScope(), /* a T&A helps only a job whose ship date is still to come */ coming = (j: PlanRow) => !j.shipped && !passed(j, today), live = (q: Quick<PlanRow>[]) => q.map((s) => ({ ...s, test: (j: PlanRow) => coming(j) && s.test(j) }));
+function Plans({ rows, f, step, setStep, plan, today, onOpen }: { rows: PlanRow[]; f: ReturnType<typeof useJobFilter<PlanRow>>; step: string; setStep: (s: string) => void; plan: Plan | ''; today: string; onOpen: (id: string) => void }) {
+  const fx = useFxScope(), /* a T&A helps only a job whose ship date is still to come */ coming = (j: PlanRow) => !j.shipped && !passed(j, today), live = (q: Quick<PlanRow>[]) => q.map((s) => ({ ...s, test: (j: PlanRow) => coming(j) && s.test(j) }));
   const x = useCross<PlanRow>([{ key: 'none', label: 'No T&A', tone: 'red', test: (j) => coming(j) && planOf(j) === 'NONE' }, ...live(statusQuick<PlanRow>(VERSION, planOf, ['AUTO', 'DRAFT'])), { key: 'step', label: 'Next step late', tone: 'red', test: (j) => dangerOf(j, today) }, ...statusQuick<PlanRow>(STATE, (j) => stateOf(j, today), ['MISS', 'PASSED']), { key: 'check', label: 'To check', tone: 'amber', test: (j) => jobChecks(j).length > 0 }, { key: 'soon', label: 'Ships in 14 days', tone: 'amber', test: (j) => coming(j) && isSoon(j.ccd, today, 14) }, ...live(statusQuick<PlanRow>(VERSION, planOf, ['APPROVED'])), { key: 'review', label: 'T&A to review', tone: 'amber', card: true, test: (j) => coming(j) && ['AUTO', 'DRAFT'].includes(planOf(j)) }]);
   const open = x.rows(rows, 'cards').filter((j) => !j.shipped), of = (p: Plan) => open.filter((j) => coming(j) && planOf(j) === p), miss = open.filter((j) => stateOf(j, today) === 'MISS'), kpi = (label: string, l: PlanRow[], tone: 'red' | 'amber' | 'blue', pick: string) => ({ label, pick, value: l.length, unit: `jobs · ${fmtNum(sum(l, toShip))} pcs`, tone });
-  // Each chart is added up without its own choice.
-  const ofWeek = useMemo(() => filterQuality(all, filter, 'week').filter((j) => !j.shipped && !passed(j, today) && (!step || nextStep(j)?.key === step) && (!plan || planOf(j) === plan)), [all, filter, step, plan, today]), is = (...p: Plan[]) => (j: PlanRow) => (p.includes(planOf(j)) ? 1 : 0);
-  const weeks = barsBy(x.rows(ofWeek), (j) => (j.ccd ? weekOf(j.ccd) : ''), [['green', is('APPROVED')], ['amber', is('AUTO', 'DRAFT')], ['red', is('NONE')]], { unit: 'jobs', sort: 'id', keep: filter.week, name: weekName, none: 'No ship date', rest: (n) => (n === 1 ? '1 later week' : `${n} later weeks`), sub: (l) => `${fmtNum(sum(l, toShip))} pcs` });
-  const steps = barsBy(x.rows(f.shown).filter((j) => nextStep(j) && (!plan || planOf(j) === plan)), (j) => nextStep(j)!.key, [['red', (j) => (dangerOf(j, today) ? 1 : 0)], ['blue', (j) => (dangerOf(j, today) ? 0 : 1)]], { unit: 'jobs', keep: step, name: (k) => STEP_NAME[k] || k, sub: (l) => { const n = l.filter((j) => dangerOf(j, today)).length; return n ? `${fmtNum(n)} late` : ''; } });
+  // added up without its own choice, in the order of the work
+  const steps = barsBy(x.rows(f.shown).filter((j) => nextStep(j) && (!plan || planOf(j) === plan)), (j) => nextStep(j)!.key, [['red', (j) => (dangerOf(j, today) ? 1 : 0)], ['blue', (j) => (dangerOf(j, today) ? 0 : 1)]], { unit: 'jobs', sort: STEPS.map(([k]) => k), top: STEPS.length, name: (k) => STEP_NAME[k] || k, sub: (l) => { const n = l.filter((j) => dangerOf(j, today)).length; return n ? `${fmtNum(n)} late` : ''; } });
   const columns = useMemo<GridColumn<PlanRow>[]>(() => [
     ...HEAD, { key: 'state', header: 'Shipment Status', width: 150, hiddenByDefault: true, value: (r) => STATE[stateOf(r, today)][0], render: (r) => <Status map={STATE} value={stateOf(r, today)} /> }, { key: 'orderQty', header: 'Order', width: 90, numeric: true, total: true, value: (r) => r.orderQty }, shipDate(today), weekColumn<PlanRow>((r) => r.ccd), { key: 'ta', header: 'T&A', width: 95, value: (r) => statusText(VERSION, planOf(r)), render: (r) => <Status map={VERSION} value={planOf(r)} /> }, { key: 'check', header: 'Check', width: 230, value: (r) => jobChecks(r).join(' · '), render: (r) => <Red on>{jobChecks(r).join(' · ')}</Red> }, nowColumn<PlanRow>((r) => r.made || {}),
     { key: 'slip', header: 'Days over', width: 90, numeric: true, value: (r) => r.slip || '', render: (r) => <Red on={r.slip > 0}>{r.slip || ''}</Red> }, { key: 'steps', header: 'Steps', width: 170, filterable: false, value: (r) => planSteps(r).filter((s) => s.done).length, render: (r) => <StepBar job={r} today={today} /> },
@@ -86,9 +81,8 @@ function Plans({ all, rows, f, step, setStep, plan, today, onOpen }: { all: Plan
   ], [today]);
   return <>
     <Kpis {...x.cards} items={[kpi('No T&A', of('NONE'), 'red', 'none'), kpi('T&A to review', [...of('AUTO'), ...of('DRAFT')], 'amber', 'review'), kpi('Next step late', open.filter((j) => dangerOf(j, today)), 'red', 'step'), kpi('Will miss ship date', miss, 'red', 'MISS')]} />
-    <div className="mh-two" {...fx}>
-      <Card title="T&A of the coming shipments, by week" action={<BarKey items={[['green', 'Approved'], ['amber', 'To review'], ['red', 'No T&A']]} />}><BarList items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
-      <Card title="Next step of the open jobs" action={<BarKey items={[['red', 'Late'], ['blue', 'In time']]} />}><BarList items={steps} picked={step} empty="No open step" onPick={(id) => setStep(step === id ? '' : id)} /></Card>
+    <div className="sh-band" {...fx}>
+      <Card title="Next step of the open jobs" action={<BarKey items={[['red', 'Late'], ['blue', 'In time']]} />}><Steps items={steps} picked={step} empty="No open step" onPick={(id) => setStep(step === id ? '' : id)} /></Card>
     </div>
     <DataGrid storageKey="planning-ta" exportName="t-and-a" {...x.table(rows)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quickBase={(j) => !j.shipped} onRowClick={(r) => onOpen(r.id)} emptyText="No job found" />
   </>;

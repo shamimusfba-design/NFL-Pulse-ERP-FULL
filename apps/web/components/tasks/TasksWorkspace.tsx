@@ -14,7 +14,7 @@ import { useFxScope } from '../fx';
 import '../merch/merch.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Alert, BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { Alert, BarItem, Button, DataGrid, FilterSelect, GridColumn, NameRow, NameTable, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Tab = 'mine' | 'coming' | 'all' | 'done';
@@ -74,9 +74,10 @@ function TaskCharts({ x, rows, today, nameOf, filter, setFilter }: { x: Cross; r
   const fx = useFxScope(), dept = (t: Task) => nameOf(t.role), one = (on: boolean) => (on ? 1 : 0), bad = (t: Task) => ['LATE', 'BLOCKED'].includes(taskState(t, today)), pick = (id: string) => setFilter(toggle(filter, 'floor', id));
   const open = barsBy(x.rows(cutTasks(nowOf(rows), { ...filter, floor: '' }, today, nameOf)), dept, [['red', (t) => one(bad(t))], ['blue', (t) => one(!bad(t))]], { unit: '', keep: filter.floor, sub: (l) => { const n = l.filter(bad).length; return n ? `${fmtNum(n)} late` : ''; } });
   const done = useMemo(() => barsBy(cutTasks(rows.filter((t) => !isOpen(t)), { ...filter, floor: '', line: '' }, today, nameOf), dept, [['green', () => 1]], { unit: '', keep: filter.floor, sub: (l) => `${daysTaken(l)} days each` }), [rows, filter, today, nameOf]);
-  return <div className="mh-two" {...fx}>
-    <Card title="Open tasks by department" action={<BarKey items={[['red', 'Late or stopped'], ['blue', 'In time']]} />}><BarList items={open} picked={filter.floor} empty="No open task" onPick={pick} /></Card>
-    <Card title="Done in 30 days, by department"><BarList items={done} picked={filter.floor} empty="Nothing done yet" onPick={pick} /></Card>
+  // the departments with work first, and what they have done behind it
+  const byName = new Map(done.map((d) => [d.name, d])), items = [...open, ...done.filter((d) => !open.some((o) => o.name === d.name)).map((d) => ({ ...d, parts: [[0, 'red'], [0, 'blue']] as BarItem['parts'] }))];
+  return <div className="sh-band" {...fx}>
+    <NameTable title="Tasks by department" items={items} picked={filter.floor} empty="No task" onPick={pick} rows={[['Open', (r) => fmtNum(r.parts[0][0] + r.parts[1][0])], ['Late or stopped', (r) => fmtNum(r.parts[0][0]), 'red'], ...(done.length ? [['Done in 30 days', (r) => byName.get(r.name)?.value || '0', 'green'], ['Days for a task', (r) => (byName.get(r.name)?.sub || '').replace(' days each', '')]] as NameRow[] : [])]} />
   </div>;
 }
 

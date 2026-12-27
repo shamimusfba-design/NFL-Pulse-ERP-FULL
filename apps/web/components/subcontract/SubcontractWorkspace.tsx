@@ -15,7 +15,7 @@ import '../merch/merch.css';
 import { type EntryRow, type Process, type StyleHit, todayDhaka } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Button, Card, Choice, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { Badge, Button, Choice, DataGrid, FilterSelect, GridColumn, NameTable, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Row = OrderRow;
@@ -24,7 +24,7 @@ const PROCESS: [string, string][] = [['PRINTING', 'Printing'], ['EMBROIDERY', 'E
 /** Send and receive of these are floor entries. */
 const MOVES: Record<string, [Process, Process]> = { PRINTING: ['PRINT_SEND', 'PRINT_RECEIVE'], EMBROIDERY: ['EMB_SEND', 'EMB_RECEIVE'] };
 const label = (p: string) => PROCESS.find(([k]) => k === p)?.[1] || p;
-const plain = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), same = (a: string | null, b: string) => plain(a) === plain(b), KEY = <BarKey items={[['blue', 'In time'], ['red', 'Late']]} />;
+const plain = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), same = (a: string | null, b: string) => plain(a) === plain(b);
 
 const COLUMNS: GridColumn<Row>[] = [
   { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
@@ -55,10 +55,11 @@ function Workspace() {
   const change = (f: QualityFilter) => { setFilter(f); if (!isFiltered(f)) setParty(''); };
   // Each chart is added up without its own choice.
   const late = (r: Row) => (r.status === 'DELAYED' ? r.balanceQty : 0), inTime = (r: Row) => r.balanceQty - late(r), bySupplier = kind(tab, filterQuality(all, filter)), supplier = new Map(bySupplier.map((r) => [plain(r.vendorName), r.vendorName]));
-  const charts = (x: Cross) => <div className="mh-two" {...fx}>
-    <Card title="With suppliers" action={KEY}><BarList items={barsBy(x.rows(bySupplier), (r) => plain(r.vendorName), [['blue', inTime], ['red', late]], { keep: plain(party), name: (id) => supplier.get(id) || id, none: 'No supplier' })} picked={plain(party)} empty="Nothing sent out" onPick={(id) => setParty(plain(party) === id ? '' : supplier.get(id) || '')} /></Card>
-    <Card title="With suppliers, by process" action={KEY}><BarList items={barsBy(x.rows(found), (r) => (MOVES[r.processType] ? r.processType : 'OTHER'), [['blue', inTime], ['red', late]], { name: (id) => label(id) })} picked={tab === 'ALL' ? '' : tab} empty="Nothing sent out" onPick={(id) => setTab(tab === id ? 'ALL' : id)} /></Card>
-  </div>;
+  const charts = (x: Cross) => {
+    const items = barsBy(x.rows(bySupplier), (r) => plain(r.vendorName), [['blue', inTime], ['red', late]], { keep: plain(party), name: (id) => supplier.get(id) || id, none: 'No supplier' });
+    // one supplier alone says nothing that the cards do not say
+    return items.length > 1 && <div className="sh-band" {...fx}><NameTable title="With suppliers, pcs" items={items} picked={plain(party)} onPick={(id) => setParty(plain(party) === id ? '' : supplier.get(id) || '')} rows={[['In time', (r) => fmtNum(r.parts[0][0])], ['Late', (r) => fmtNum(r.parts[1][0]), 'red']]} /></div>;
+  };
   const tabs = <Tabs value={tab} onChange={setTab} items={[['ALL', 'All', found.length], ['PRINTING', 'Printing', kind('PRINTING', found).length], ['EMBROIDERY', 'Embroidery', kind('EMBROIDERY', found).length], ['OTHER', 'Other', kind('OTHER', found).length]]} />;
   return (
     <div className="fl-page">

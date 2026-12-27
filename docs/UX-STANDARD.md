@@ -52,6 +52,12 @@ Requirements" document.
 - After them comes **T&A** (`components/planning/TaSelect.tsx`): T&A over, No T&A date, and the ten-day slots, each with its number of jobs. A new section page gives its own T&A step.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
+- **What stands above a list** (owner, 27 December 2026: not the same graph everywhere, and the page must not be full before the table begins).
+  - On a 1366 x 768 screen at least four rows of the list are seen without scrolling. Above it: the cards, ONE row of low charts (`.sh-band`, at most about 120 px high), the buttons, the filters.
+  - The form follows the figures (`components/ui/Shapes.tsx`, all fed with the bars of `lib/bars.ts`): `Columns` for something over time, `Steps` for the stages of the work, `NameTable` for a few figures of floors, buyers or departments, `Share` or `Ring` for the parts of one total, `LineMap` for all sewing lines at a glance. Never two of the same form beside each other, except two rings.
+  - A chart that only repeats the list below it is left out, and so is one without data.
+  - `BarList` is for one long ranking in a report, not for the top of a work page.
+  - A one-click button that finds nothing is not shown; the tools of the table stand on the line of the filters where they fit.
 - **Everything filters everything** (`useCross`, `components/ui/useCross.ts`). A click on a card, a bar, a one-click button or a filter in a heading narrows the cards, the charts and the table of the page; a second click takes it off.
   - A card is clickable when it counts lines of the table (`pick`: the key of a button; `card: true` for a question that needs no button of its own). A total or a rate is not clickable.
   - What was clicked keeps its other parts in sight, paler: a chart is added up without its own choice, the cards without the picked card.

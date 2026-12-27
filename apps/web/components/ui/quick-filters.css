@@ -6,10 +6,8 @@
 .nos-quick button[data-tone="blue"]{--q:var(--nos-required)}
 .nos-quick button[data-tone="green"]{--q:var(--nos-done)}
 .nos-quick b{color:var(--q);font-weight:700;font-variant-numeric:tabular-nums}
-.nos-quick button:hover:not(:disabled){border-color:var(--q)}
+.nos-quick button:hover{border-color:var(--q)}
 .nos-quick button:focus-visible{outline:2px solid var(--nos-accent);outline-offset:1px}
 .nos-quick button[aria-pressed="true"]{border-color:var(--q);box-shadow:inset 0 0 0 1px var(--q);background:color-mix(in srgb,var(--q) 12%,var(--nos-card));font-weight:600}
-.nos-quick button:disabled{cursor:default;color:var(--nos-ink-3);border-color:var(--nos-line)}
-.nos-quick button:disabled b{color:inherit;font-weight:500}
 @media(max-width:760px){.nos-quick{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--sp-1)*-1);padding-inline:var(--sp-1)}.nos-quick::-webkit-scrollbar{display:none}.nos-quick button{min-height:40px;flex:none}}
 @media print{.nos-quick{display:none}}

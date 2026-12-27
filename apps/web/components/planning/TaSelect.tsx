@@ -8,7 +8,7 @@ import { endsOf, HasTa, isTa, NO_DATE, OVER, slotBars, slotName, taChoices, TaEn
 import { todayDhaka } from '../production/floor';
 import { jobsText } from '../../lib/bars';
 import { fmtNum } from '../../lib/format';
-import { BarList, Card, FilterSelect } from '../ui';
+import { Card, Columns, FilterSelect } from '../ui';
 
 const KEEP = 300_000, NONE: TaEnds = {};
 let kept: { at: number; ask: Promise<TaJobs> } | null = null;
@@ -61,5 +61,5 @@ export default function TaSelect({ step, own, pool, filter, setFilter }: { step:
 /** The chart "what is left, by the end of its T&A": a click picks the same slot as the T&A filter. Give the rows without the T&A choice (`filterQuality(rows, filter, 'ta')`). */
 export function TaBars<T extends HasTa>({ title, step, own = false, rows, left, unit = 'pcs', filter, setFilter }: { title: string; step: string; own?: boolean; rows: T[]; left: (r: T) => number; unit?: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
   const ends = useEnds(step, own), today = todayDhaka(), slots = useMemo(() => (ends ? slotBars(rows, left, today, 7, ends) : null), [rows, left, today, ends]);
-  return <Card title={title}><BarList items={(slots || []).map((s) => ({ id: s.id, name: s.name, parts: [[s.kg, s.late ? 'red' : 'blue']], value: `${fmtNum(s.kg)} ${unit}`, sub: jobsText(s.jobs) }))} picked={filter.ta?.pick} empty={slots ? undefined : ''} onPick={(pick) => setFilter({ ...filter, ta: filter.ta?.pick === pick || !ends ? null : { pick, today, ends } })} /></Card>;
+  return <Card title={`${title}, ${unit}`} className="is-wide"><Columns items={(slots || []).map((s) => ({ id: s.id, name: s.name, parts: [[s.kg, s.late ? 'red' : 'blue']], value: `${fmtNum(s.kg)} ${unit}`, sub: jobsText(s.jobs) }))} picked={filter.ta?.pick} empty={slots ? undefined : ''} onPick={(pick) => setFilter({ ...filter, ta: filter.ta?.pick === pick || !ends ? null : { pick, today, ends } })} /></Card>;
 }

@@ -1,17 +1,15 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { jobsText, weekBars } from '../../lib/bars';
-import { toggle } from '../../lib/cross-filter';
+import { jobsText } from '../../lib/bars';
 import { sum } from '../../lib/cutting';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
 import { byStep, isLateStep, JobState, nextStep, passed, PlanData, PlanRow, planSteps, stateOf, STEP_NAME, toShip, withStep } from '../../lib/planning';
-import { filterQuality } from '../../lib/quality';
 import { isSoon, statusQuick } from '../../lib/quick';
 import { Kpis, LoadError, Status, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
-import { BarKey, BarList, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useCross, useToast } from '../ui';
+import { DataGrid, GridColumn, NameTable, SkeletonTable, ToastProvider, useCross, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { TnaPanel } from './TnaPanel';
@@ -35,7 +33,7 @@ function Desk() {
 }
 
 type State = JobState | '';
-const redOf = (j: PlanRow, today: string) => ['MISS', 'PASSED'].includes(stateOf(j, today)), columnsOf = (today: string): GridColumn<PlanRow>[] => {
+const columnsOf = (today: string): GridColumn<PlanRow>[] => {
   const pcs = (key: string, header: string, f: (j: PlanRow) => number): GridColumn<PlanRow> => ({ key, header, width: 95, numeric: true, total: true, value: (j) => f(j) || '' }), late = (j: PlanRow) => (j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today)));
   return [
     { key: 'buyer', header: 'Buyer', width: 120, value: (j) => j.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: jobText }, { key: 'state', header: 'Status', width: 160, value: (j) => statusText(STATE, stateOf(j, today)), render: (j) => <Status map={STATE} value={stateOf(j, today)} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (j) => j.styleNo }, { key: 'orderQty', header: 'Order', width: 95, numeric: true, total: true, value: (j) => j.orderQty },
@@ -47,19 +45,15 @@ const redOf = (j: PlanRow, today: string) => ['MISS', 'PASSED'].includes(stateOf
 };
 /** What must ship and when, which step of the T&A is late, and every job with its plan. */
 function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnType<typeof useJobFilter<PlanRow>>; step: string; setStep: (s: string) => void; onJob: (id: string) => void }) {
-  const { today } = data, { filter, setFilter, shown } = f, fx = useFxScope(), columns = useMemo(() => columnsOf(today), [today]);
-  // The chart of the weeks is added up without the picked week; what is past its date stands in one bar.
+  const { today } = data, { shown } = f, fx = useFxScope(), columns = useMemo(() => columnsOf(today), [today]);
   const x = useCross<PlanRow>([...statusQuick<PlanRow>(STATE, (j) => stateOf(j, today), ['PASSED', 'MISS', 'LATE', 'NONE', 'APPROVE']), { key: 'soon', label: 'Ships in 14 days', tone: 'amber', test: (j) => !j.shipped && isSoon(j.ccd, today, 14) }, { key: 'line', label: 'No sewing line', tone: 'amber', test: (j) => !j.shipped && !passed(j, today) && !j.lineName }, ...statusQuick<PlanRow>(STATE, (j) => stateOf(j, today), ['OK', 'SHIPPED']), { key: 'open', label: 'To ship', tone: 'blue', card: true, test: (j) => !j.shipped }]);
-  const inStep = (l: PlanRow[]) => (step ? withStep(l, step, today).map((r) => r.j) : l), ofWeek = useMemo(() => filterQuality(data.jobs, filter, 'week').filter((j) => !j.shipped), [data.jobs, filter]);
-  const weeks = weekBars(inStep(x.rows(ofWeek)), (j) => j.ccd, toShip, today, { keep: filter.week, red: (j) => redOf(j, today) });
   const steps = byStep(x.rows(shown), today).filter((s) => s.late || s.due || s.key === step).sort((a, b) => b.late - a.late).filter((s, i) => i < 8 || s.key === step);
   const rows = useMemo(() => (step ? withStep(shown, step, today).map((x) => x.j) : [...shown].sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9'))), [shown, step, today]);
   const open = x.rows(rows, 'cards').filter((j) => !j.shipped), of = (s: State) => open.filter((j) => stateOf(j, today) === s), old = of('PASSED'), miss = of('MISS'), live = open.filter((j) => !passed(j, today)), noLine = live.filter((j) => !j.lineName), pcs = (l: PlanRow[]) => sum(l, toShip), jobs = (l: PlanRow[]) => `pcs · ${jobsText(l.length)}`;
   return <>
     <Kpis {...x.cards} items={[{ label: 'To ship', value: pcs(open), unit: jobs(open), tone: 'blue', pick: 'open' }, { label: 'Ship date passed', value: pcs(old), unit: jobs(old), tone: 'red', pick: 'PASSED' }, { label: 'Will miss ship date', value: pcs(miss), unit: jobs(miss), tone: 'red', pick: 'MISS' }, { label: 'No sewing line', value: pcs(noLine), unit: jobs(noLine), tone: 'amber', pick: 'line' }]} />
-    <div className="mh-two" {...fx}>
-      <Card title="To ship by week" action={<BarKey items={[['blue', 'In time'], ['red', 'Passed or will miss']]} />}><BarList items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
-      <Card title="Open steps of the T&A" action={<BarKey items={[['red', 'Late'], ['amber', `Due in ${LIMIT.stepDue} days`]]} />}><BarList items={steps.map((s) => ({ id: s.key, name: s.name, parts: [[s.late, 'red'], [s.due, 'amber']], value: jobsText(s.late + s.due), sub: s.worst ? `${s.worst} days late` : '' }))} picked={step} empty="No late or due step" onPick={(id) => setStep(step === id ? '' : id)} /></Card>
+    <div className="sh-band" {...fx}>
+      <NameTable title="Open steps of the T&A" items={steps.map((s) => ({ id: s.key, name: s.name, parts: [[s.late, 'red'], [s.due, 'amber']], value: String(s.worst || '') }))} picked={step} empty="No late or due step" onPick={(id) => setStep(step === id ? '' : id)} rows={[['Late jobs', (r) => fmtNum(r.parts[0][0]), 'red'], [`Due in ${LIMIT.stepDue} days`, (r) => fmtNum(r.parts[1][0]), 'amber'], ['Longest late, days', (r) => r.value]]} />
     </div>
     <DataGrid storageKey="planning-jobs" exportName="planning" {...x.table(rows)} columns={columns} rowKey={(j) => j.id} frozenColumns={2} quickBase={(j) => !j.shipped} emptyText="No job here" onRowClick={(j) => onJob(j.id)} />
   </>;

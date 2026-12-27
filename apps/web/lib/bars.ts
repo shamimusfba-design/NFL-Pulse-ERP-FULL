@@ -18,7 +18,7 @@ export function barsBy<T extends HasJob>(rows: T[], key: (r: T) => string | null
   return [...shown, ...(rest.length ? [bar('', others(rest.length), rest.flatMap((b) => by.get(b.id)!))] : []), ...(by.has('') ? [bar('', none, by.get('')!)] : [])].map(({ total: _, ...b }) => b);
 }
 /** Work by shipment week. What is past its ship date stands in one red bar in front. `red`: a coming job that is in danger. */
-export function weekBars<T extends HasJob>(rows: T[], ship: (r: T) => string | null | undefined, left: (r: T) => number, today: string, o: { keep?: string; unit?: string; sub?: (rows: T[]) => string; red?: (r: T) => boolean } = {}): Bar[] {
+export function weekBars<T extends HasJob>(rows: T[], ship: (r: T) => string | null | undefined, left: (r: T) => number, today: string, o: { keep?: string; unit?: string; /** weeks that stand on their own */ top?: number; sub?: (rows: T[]) => string; red?: (r: T) => boolean } = {}): Bar[] {
   const { red = () => false, keep = '', ...rest } = o, past = (r: T) => !!ship(r) && ship(r)! < today;
-  return [...barsBy(rows.filter(past), () => '', [['red', left]], { ...rest, none: 'Date passed' }), ...barsBy(rows.filter((r) => !past(r)), (r) => (ship(r) ? weekOf(ship(r)!) : ''), [['blue', (r) => (red(r) ? 0 : left(r))], ['red', (r) => (red(r) ? left(r) : 0)]], { ...rest, sort: 'id', top: 6, keep, name: weekName, none: 'No ship date', rest: (n) => (n === 1 ? '1 later week' : `${n} later weeks`) })];
+  return [...barsBy(rows.filter(past), () => '', [['red', left]], { ...rest, none: 'Date passed' }), ...barsBy(rows.filter((r) => !past(r)), (r) => (ship(r) ? weekOf(ship(r)!) : ''), [['blue', (r) => (red(r) ? 0 : left(r))], ['red', (r) => (red(r) ? left(r) : 0)]], { ...rest, sort: 'id', top: rest.top ?? 6, keep, name: weekName, none: 'No ship date', rest: (n) => (n === 1 ? '1 later week' : `${n} later weeks`) })];
 }

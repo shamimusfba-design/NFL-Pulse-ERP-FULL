@@ -10,7 +10,7 @@ import { fabricDue, fabricIn, isSoon, Quick } from '../../lib/quick';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, startFilter, factoryOf, inFactory } from '../../lib/quality';
 import { Kpis, LoadError, PickList, post, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
-import { barsBy, jobsText } from '../../lib/bars';
+import { jobsText } from '../../lib/bars';
 import { toggle } from '../../lib/cross-filter';
 import { useFxScope } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
@@ -18,7 +18,7 @@ import { DESKS, EntryRow, PROCESS, Process, StyleHit, todayDhaka } from '../prod
 import { ReversePanel } from '../production/FloorWorkspace';
 import { ImportPanel } from '../production/ImportPanel';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Button, Card, ColumnChart, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, FilterRow, useFresh } from '../ui';
+import { Badge, BarItem, Button, Card, ColumnChart, DataGrid, FactorySelect, FilterRow, FilterSelect, GridColumn, Share, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import InputLines from './InputLines';
 import JobPanel from './JobPanel';
 import { AutoPanel, colour, Kind, pe, PlanBoard, PlanPanel, PlanTarget, PP, shift } from './PlanBoard';
@@ -130,13 +130,15 @@ function Jobs({ rows, all, today, filter, setFilter, onOpen }: { rows: Joined<Jo
   ], [today]);
   const fx = useFxScope(), over = useTaOver<Joined<Job>>('cutting'), [first, ...rest] = toCut(today);
   const x = useCross<Joined<Job>>([first, ...over, ...rest, { key: 'out', label: 'At print and emb', tone: 'amber', test: (r) => r.atPrint + r.atEmb > 0 }, { key: 'ready', label: 'Ready for input', tone: 'green', test: (r) => r.ready > 0 }, { key: 'left', label: 'Left to cut', tone: 'blue', card: true, test: (r) => r.balance > 0 }]), seen = x.rows(rows, 'cards');
-  const ofTa = useMemo(() => filterQuality(all, filter, 'ta'), [all, filter]), ofFloor = useMemo(() => filterQuality(all, filter, 'floor'), [all, filter]), byTa = x.rows(ofTa), byFloor = barsBy(x.rows(ofFloor), (r) => r.floor, [['green', (r) => (fabricIn(r.fabricPct) ? r.balance : 0)], ['amber', (r) => (fabricDue(r.fabricPct) ? r.balance : 0)], ['blue', (r) => (r.fabricPct === null ? r.balance : 0)]], { none: 'No line planned', keep: filter.floor });
+  const ofTa = useMemo(() => filterQuality(all, filter, 'ta'), [all, filter]), byTa = x.rows(ofTa);
+  // a part is one of the buttons above the list
+  const fabric = ([['cut', 'Fabric in', 'green', (r) => fabricIn(r.fabricPct)], ['fabric', 'Fabric due', 'amber', (r) => fabricDue(r.fabricPct)], ['', 'No fabric record', 'grey', (r) => r.fabricPct === null]] as [string, string, BarItem['parts'][number][1], (r: Joined<Job>) => boolean][]).map(([id, name, tone, test]): BarItem => { const l = seen.filter((r) => r.balance > 0 && test(r)), pcs = sum(l, (r) => r.balance); return { id, name, parts: [[pcs, tone]], value: `${fmtNum(pcs)} pcs`, sub: jobsText(new Set(l.map((r) => r.styleId)).size) }; });
   const add = (k: 'balance' | 'ready' | 'atPrint' | 'atEmb') => sum(seen, (r) => r[k]), jobsOf = (l: Joined<Job>[]) => jobsText(new Set(l.map((r) => r.styleId)).size), left = seen.filter((r) => r.balance > 0), late = seen.filter((r) => stateOf(r, today) === 'LATE');
   return <>
     <Kpis {...x.cards} items={[{ label: 'Left to cut', value: add('balance'), unit: `pcs · ${jobsOf(left)}`, tone: 'blue', pick: 'left' }, { label: 'Late, sewing started', value: sum(late, (r) => r.balance), unit: `pcs · ${jobsOf(late)}`, tone: 'red', pick: 'late' }, { label: 'At print and emb', value: add('atPrint') + add('atEmb'), unit: `pcs · ${jobsOf(seen.filter((r) => r.atPrint + r.atEmb > 0))}`, tone: 'amber', pick: 'out' }, { label: 'Ready for input', value: add('ready'), unit: `pcs · ${jobsOf(seen.filter((r) => r.ready > 0))}`, tone: 'green', pick: 'ready' }]} />
-    <div className="mh-two" {...fx}>
+    <div className="sh-band" {...fx}>
       <TaBars title="Left to cut by T&A end" step="cutting" rows={byTa} left={balanceOf} filter={filter} setFilter={setFilter} />
-      <Card title="Left to cut by sewing floor" action={<BarKey items={[['green', 'Fabric in'], ['amber', 'Fabric due'], ['blue', 'No fabric record']]} />}><BarList items={byFloor} picked={filter.floor} onPick={(id) => setFilter(toggle(filter, 'floor', id))} /></Card>
+      <Card title="Fabric for what is left to cut"><Share items={fabric} picked={fabric.some((r) => r.id && r.id === x.cards.picked) ? x.cards.picked : ''} onPick={x.cards.onPick} /></Card>
     </div>
     <DataGrid storageKey="cutting-open-jobs" exportName="cutting-and-input" {...x.table(rows)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No open job" />
   </>;

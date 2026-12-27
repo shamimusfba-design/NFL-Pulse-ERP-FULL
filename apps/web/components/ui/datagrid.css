@@ -5,6 +5,8 @@
 .nos-dg{display:flex;flex-direction:column;gap:var(--sp-2)}
 
 /* ---- toolbar: the count at the left, tools as icons at the right ---- */
+.nos-dg-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)} .nos-dg-line>.nos-dg-bar{flex:1 1 auto;min-width:0;max-width:100%}
+@media(min-width:761px){.nos-dg-line :is(.qc-filter,.fb-filter){display:contents}} @media(max-width:760px){.nos-dg-line{flex-flow:column nowrap;align-items:stretch}}
 .nos-dg-bar{display:flex;align-items:center;gap:var(--sp-1);min-height:30px}
 .nos-dg-bar .spacer{flex:1}
 .nos-dg-count{font-size:var(--fs-sm);color:var(--nos-ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}

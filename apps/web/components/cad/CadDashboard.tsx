@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { barsBy, weekBars } from '../../lib/bars';
+import { weekBars } from '../../lib/bars';
 import { avgKgDz, By, byUrgent, cadGroup, cadPool, cadReport, CadRow, cadTone, cutCad, isComing, isDue, near, Need, NEED, needs, overPct, Report, STATE_TEXT, useAgainst, usedKgDz, waitDays } from '../../lib/cad';
 import { toggle } from '../../lib/cross-filter';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -17,7 +17,7 @@ import '../merch/merch.css';
 import { jobText } from '../merch/parts';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Badge, BarKey, BarList, Card, ColumnChart, DataGrid, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { Badge, BarKey, Card, ColumnChart, Columns, DataGrid, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
 import { CadPanel } from './CadPanel';
 
@@ -54,15 +54,12 @@ function Styles({ all, rows, filter, setFilter, today, onJob }: { all: CadRow[];
   const x = useCross<CadRow>([...QUICK.map(([key, tone]) => ({ key, label: NEED[key], tone, test: (r: CadRow) => needs(r, key, today) })), { key: 'wait', label: 'Waiting for CAD', tone: 'blue', card: true, test: (r) => waits(r, today) }, { key: 'waitLate', label: 'Waiting long', tone: 'red', card: true, test: (r) => waits(r, today) && needs(r, 'late', today) }, { key: 'near', label: 'Ships soon', tone: 'red', card: true, test: (r) => waits(r, today) && near(r, today) }]), seen = x.rows(rows, 'cards');
   const todo = seen.filter((r) => waits(r, today)), late = todo.filter((r) => needs(r, 'late', today)), soon = todo.filter((r) => near(r, today)), over = seen.filter((r) => needs(r, 'over', today)), pcs = (l: CadRow[]) => `${fmtNum(sum(l, (r) => r.qty))} pcs`, unit = (l: CadRow[]) => `styles · ${pcs(l)}`;
   const o = { unit: 'styles', sub: pcs }, one = () => 1, urgent = (r: CadRow) => cadTone(r, today) === 'due';
-  const ofWeek = useMemo(() => cutCad(all, filter, 'week').filter((r) => waits(r, today)), [all, filter, today]), ofMr = useMemo(() => cutCad(all, filter, 'mr').filter((r) => waits(r, today)), [all, filter, today]);
-  const weeks = weekBars(x.rows(ofWeek), (r) => r.shipDate, one, today, { ...o, keep: filter.week, red: urgent });
-  const people = barsBy(x.rows(ofMr), (r) => r.merchandiser, [['blue', (r) => (urgent(r) ? 0 : 1)], ['red', (r) => (urgent(r) ? 1 : 0)]], { ...o, keep: filter.mr, none: 'No merchandiser' });
-  const key = <BarKey items={[['blue', 'Waiting'], ['red', 'Late or ships soon']]} />;
+  const ofWeek = useMemo(() => cutCad(all, filter, 'week').filter((r) => waits(r, today)), [all, filter, today]);
+  const weeks = weekBars(x.rows(ofWeek), (r) => r.shipDate, one, today, { ...o, top: 14, keep: filter.week, red: urgent });
   return <>
     <Kpis {...x.cards} items={[{ label: 'Waiting for CAD', value: todo.length, unit: unit(todo), tone: 'blue', pick: 'wait' }, { label: `Waiting over ${LIMIT.cadDays} days`, value: late.length, unit: unit(late), tone: 'red', pick: 'waitLate' }, { label: `Waiting, ships in ${LIMIT.cadNear} days`, value: soon.length, unit: unit(soon), tone: 'red', pick: 'near' }, { label: `Cutting uses ${LIMIT.cadOver}% more`, value: over.length, unit: unit(over), tone: 'amber', pick: 'over' }]} />
-    <div className="mh-two" {...fx}>
-      <Card title="Waiting for CAD, by shipment week" action={key}><BarList items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
-      <Card title="Waiting for CAD, by merchandiser" action={key}><BarList items={people} picked={filter.mr} onPick={(id) => setFilter(toggle(filter, 'mr', id))} /></Card>
+    <div className="sh-band" {...fx}>
+      <Card title="Styles waiting for CAD, by shipment week" action={<BarKey items={[['blue', 'Waiting'], ['red', 'Late or ships soon']]} />}><Columns items={weeks} picked={filter.week} onPick={(id) => setFilter(toggle(filter, 'week', id))} /></Card>
     </div>
     <DataGrid storageKey="cad-styles" exportName="cad-consumption" {...x.table(list)} rowKey={(r) => r.styleId} emptyText="No style here" onRowClick={onJob} columns={[
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'job', header: 'Job', width: 120, value: jobText }, { key: 'style', header: 'Style', width: 130, value: (r) => r.styleNo },
