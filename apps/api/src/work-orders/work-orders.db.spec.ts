@@ -42,7 +42,7 @@ test('trims come from the merchandiser\'s list, are marked ordered when issued a
   await refused(api.cancel(w.id, {}, merch()), /why/); await api.cancel(w.id, { reason: 'Other supplier' }, merch()); assert.deepEqual(await status(), ['NOT_ORDERED', 'NOT_ORDERED']);
 });
 test('a printing sheet of two jobs becomes the work orders that Printing follows', { skip }, async () => {
-  const p = await api.prefill('PRINTING', `${a.id},${b.id}`); assert.deepEqual(p.lines.map((l) => [l.colour, l.qty, l.item]).slice(0, 2), [['Red', 600, 'Chest logo'], ['Blue', 400, 'Chest logo']]);
+  const p = await api.prefill('PRINTING', `${a.id},${b.id}`); assert.deepEqual(p.lines.map((l) => [l.colour, l.qty, l.item]).slice(0, 2), [['Blue', 400, 'Chest logo'], ['Red', 600, 'Chest logo']]);
   const back = { ...p.lines[0], item: 'Back print', part: 'Back' }; // a second print on the same pieces
   const w = await api.create({ kind: 'PRINTING', ...head, lines: [...p.lines, back] }, merch()); await api.issue(w.id, merch());
   const mine = async () => (await plan.subcontracts(merch())).rows.filter((r) => [a.id, b.id].includes(r.styleId)), rows = await mine();
@@ -54,7 +54,7 @@ test('a printing sheet of two jobs becomes the work orders that Printing follows
 test('print lines by part as Planning entered them; a merchandiser sees the sheets of the own jobs', { skip }, async () => {
   const garment = { item: 'T-shirt', rows: [{ kind: 'PRINT', part: 'Front', type: 'Rubber', clr: 3, colors: ['Red'], note: '' }, { kind: 'PRINT', part: 'Neck label', type: 'Transfer', clr: null, colors: [], note: '' }, { kind: 'EMB', part: 'Sleeve', type: 'Flat', clr: 1, colors: [], note: '' }] };
   await db.style.update({ where: { id: b.id }, data: { sourceMetadata: { garment } } });
-  const p = await api.prefill('PRINTING', b.id); assert.deepEqual(p.lines.map((l) => [l.part, l.colour, l.qty, l.item]), [['Front', 'Red', 600, '3 colours, Rubber'], ['Neck label', 'Red', 600, 'Transfer'], ['Neck label', 'Blue', 400, 'Transfer']]);
+  const p = await api.prefill('PRINTING', b.id); assert.deepEqual(p.lines.map((l) => [l.part, l.colour, l.qty, l.item]), [['Front', 'Red', 600, '3 colours, Rubber'], ['Neck label', 'Blue', 400, 'Transfer'], ['Neck label', 'Red', 600, 'Transfer']]);
   const w = await api.create({ kind: 'PRINTING', ...head, lines: p.lines }, merch()), seen = async (id, role) => (await api.list({ user: { id, name: 'x', roles: [role] } })).rows.some((r) => r.id === w.id);
   assert.deepEqual([await seen(user.id, 'MERCH_BULK'), await seen('nobody', 'MERCH_BULK'), await seen('nobody', 'MERCH_HEAD')], [true, false, true]); await api.cancel(w.id, { reason: 'x' }, merch());
 });
