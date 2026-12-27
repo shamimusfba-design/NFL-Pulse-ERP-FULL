@@ -207,7 +207,7 @@ export class DocumentsController {
         ['PP Meeting','ppMeetingDate','ppMeetingDate'],
         ['Cutting','cuttingStart','cuttingEnd'],
         ['Printing','printingStart','printingEnd'],
-        ['Stone Attach','stoneAttachStart','stoneAttachEnd'],
+        ['Stone Attach','stoneStart','stoneEnd'],
         ['Embroidery/ Sequence','embroideryStart','embroideryEnd'],
         ['Sewing,Ironing, Folding, Packing & Finishing','sewingStartDate','finishingEnd'],
         ['Garment Washing / Dyeing','garmentWashStart','garmentWashEnd'],

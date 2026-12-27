@@ -5,10 +5,11 @@ import { buyerName } from '../../lib/buyer';
 import { isTv } from '../../lib/tv';
 import { Bar as RBar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtDate } from '../../lib/format';
+import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast, FilterRow } from '../ui';
 import { FINISHED_LOCATIONS, finishedRows, GREIGE_LOCATIONS, greigeRows, requestLeft, tri } from './desk';
 import { startFilter } from '../../lib/quality';
 import { FabricFilter, filterRows, isFiltered, LeftOver, leftOvers, NO_FABRIC_FILTER, onShelves, Rack, racksOf, shelfName, StoreKind, withShelves } from './shelves';
@@ -35,7 +36,7 @@ const buyer = text('b', 'Buyer', 110, (r) => buyerName(r.b));
 const SHARED: GridColumn<Row>[] = [text('shelf', 'Shelf', 130), date('ship', 'Shipment'), text('mr', 'Merchandiser', 125)];
 /** Filters above the tabs: they change the figures, the charts and every list. */
 function Filters({ rows, filter, setFilter }: { rows: Row[]; filter: FabricFilter; setFilter: (f: FabricFilter) => void }) {
-  return <div className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</div>;
+  return <FilterRow className="fb-filter"><Text type="search" aria-label="Search job, colour or shelf" placeholder="Job, colour or shelf" value={filter.q} onText={(q) => setFilter({ ...filter, q })} /><FabricFilterBar rows={rows} filter={filter} setFilter={setFilter} />{isFiltered(filter) && <Button size="sm" onClick={() => setFilter(NO_FABRIC_FILTER)}>Clear</Button>}</FilterRow>;
 }
 type SharedOpen = { kind: 'count' } | { kind: 'shelf'; key: string } | { kind: 'layout' } | { kind: 'empty'; rows: Row[] };
 function SharedPanels({ open, kind, places, rows, shown, left, ...p }: P & { open: SharedOpen; kind: StoreKind; places: string[]; rows: Row[]; shown: Row[]; left?: LeftOver[] }) {
@@ -61,6 +62,13 @@ function useUndo(row: Row, desk: Desk, store: string, from: string, slice: 'kdel
 function Columns({ title, data, color }: { title: string; data: { name: string; kg: number }[]; color: string }) {
   return <Card title={title}><ResponsiveContainer width="100%" height={210}><BarChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={kg} width={54} /><Tooltip formatter={(v) => `${kg(v)} kg`} /><RBar {...FX_BAR} dataKey="kg" name="Stock" fill={color} maxBarSize={44} /></BarChart></ResponsiveContainer></Card>;
 }
+
+/** The one-click filters of the two stores. A balance under 2% of what is required counts as done. */
+const toCome = (r: Row) => r.balance > r.required * 0.02, inStore = (r: Row) => r.stock > 0.5;
+const SHARED_QUICK: Quick<Row>[] = [{ key: 'shelf', label: 'No shelf', tone: 'amber', test: (r) => r.noShelf > 0 }, { key: 'in', label: 'In stock', tone: 'green', test: inStore }, { key: 'minus', label: 'Negative stock', tone: 'red', test: (r) => r.stock < -0.5 }];
+const GREIGE_QUICK: Quick<Row>[] = [{ key: 'old', label: 'Over 60 days old', tone: 'red', test: (r) => inStore(r) && r.age !== null && r.age > 60 }, { key: 'qc', label: 'QC hold', tone: 'amber', test: (r) => r.qc > 0 }, { key: 'come', label: 'Knitting balance', tone: 'amber', test: toCome }, ...SHARED_QUICK];
+const finishedQuick = (today: string): Quick<Row>[] => [{ key: 'soon', label: 'Ships in 30 days, fabric to come', tone: 'red', test: (r) => toCome(r) && isSoon(r.ship, today, 30) }, { key: 'ok', label: 'In stock, cutting OK', tone: 'green', test: (r) => inStore(r) && r.cuttingOk }, { key: 'come', label: 'Fabric to come', tone: 'amber', test: toCome }, ...SHARED_QUICK];
+const CHALLAN_QUICK = statusQuick<Row>(CHALLAN, (r) => r.st, ['Pending', 'QC pending', 'Accepted', 'Rejected']);
 
 // ==================== greige store ====================
 export function GreigeWorkspace() { return <Shell title="Greige Fabric Store"><ToastProvider><Greige /></ToastProvider></Shell>; }
@@ -100,9 +108,9 @@ function Greige() {
       {tab !== 'layout' && <Filters rows={all} filter={filter} setFilter={setFilter} />}
       {tab !== 'layout' && <Kpis items={[{ label: 'Stock', value: sum(rows, (r) => Math.max(0, r.stock)), unit: 'kg', tone: 'green' }, { label: 'Challans to receive', value: sum(challans.filter((d) => d.st === 'Pending'), (d) => N(d.kg)), unit: 'kg', tone: 'amber' }, { label: 'QC hold', value: sum(rows, (r) => r.qc), unit: 'kg', tone: 'amber' }, { label: 'To deliver', value: sum(openReq, (q) => q.open), unit: 'kg', tone: 'blue' }, { label: 'Knitting balance', value: sum(rows, (r) => r.balance), unit: 'kg', tone: 'red' }]} />}
       {tab === 'stock' && rows.length > 0 && <div className="fl-charts"><Columns title="Stock by buyer (kg)" data={top(rows, (r) => r.stock)} color="#16a34a" /><Columns title={`Stock age on ${fmtDate(desk.boot!.asOf)} (kg)`} data={age} color="#d97706" /></div>}
-      {tab === 'stock' && <DataGrid storageKey="greige-stock" exportName="greige-stock" rows={rows} columns={stock} rowKey={(r) => r.id} loading={loading} emptyText="No greige lines" selectable={desk.can('Greige Store')} bulkActions={bulk(desk, 'greige', (list) => setOpen({ kind: 'empty', rows: list }))} onRowClick={(row) => setOpen({ kind: 'line', row })} />}
-      {tab === 'in' && <DataGrid storageKey="greige-in" exportName="greige-challans" rows={challans} columns={inCols} rowKey={(r) => r.id} loading={loading} emptyText="No challans yet" onRowClick={(row) => setOpen({ kind: 'receive', row })} />}
-      {tab === 'out' && <DataGrid storageKey="greige-out" exportName="greige-requests" rows={requests} columns={outCols} rowKey={(r) => r.id} loading={loading} emptyText="No requests yet" onRowClick={(row) => setOpen({ kind: 'deliver', row })} />}
+      {tab === 'stock' && <DataGrid storageKey="greige-stock" exportName="greige-stock" rows={rows} columns={stock} rowKey={(r) => r.id} loading={loading} emptyText="No greige lines" quick={GREIGE_QUICK} selectable={desk.can('Greige Store')} bulkActions={bulk(desk, 'greige', (list) => setOpen({ kind: 'empty', rows: list }))} onRowClick={(row) => setOpen({ kind: 'line', row })} />}
+      {tab === 'in' && <DataGrid storageKey="greige-in" exportName="greige-challans" rows={challans} columns={inCols} rowKey={(r) => r.id} loading={loading} emptyText="No challans yet" quick={CHALLAN_QUICK} onRowClick={(row) => setOpen({ kind: 'receive', row })} />}
+      {tab === 'out' && <DataGrid storageKey="greige-out" exportName="greige-requests" rows={requests} columns={outCols} rowKey={(r) => r.id} loading={loading} emptyText="No requests yet" quick={statusQuick<Row>(REQUEST, (r) => r.st, ['Open', 'Done', 'Closed'])} onRowClick={(row) => setOpen({ kind: 'deliver', row })} />}
       {open?.kind === 'challan' && <GreigeChallan desk={desk} racks={racks} rows={all} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'request' && <GreigeRequest desk={desk} racks={racks} rows={all} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'receive' && <GreigeReceive desk={desk} racks={racks} row={open.row} onClose={() => setOpen(null)} onDone={done} />}
@@ -264,8 +272,8 @@ function Finished() {
       {tab !== 'layout' && <Filters rows={all} filter={filter} setFilter={setFilter} />}
       {tab !== 'layout' && <Kpis items={[{ label: 'Stock', value: sum(rows, (r) => Math.max(0, r.stock)), unit: 'kg', tone: 'green' }, { label: 'Challans to receive', value: sum(pending, tri), unit: 'kg', tone: 'amber' }, { label: 'Issued today', value: sum(issues.filter((x) => x.kind !== 'Return' && x.d === today), (x) => x.qty), unit: 'kg', tone: 'blue' }, { label: 'To come from dyeing', value: sum(rows, (r) => r.balance), unit: 'kg', tone: 'red' }]} />}
       {tab === 'stock' && rows.length > 0 && <div className="fl-charts"><Columns title="Stock by buyer (kg)" data={top(rows, (r) => r.stock)} color="#16a34a" /><Columns title="Balance from dyeing by buyer (kg)" data={top(rows, (r) => r.balance)} color="#dc2626" /></div>}
-      {tab === 'stock' && <DataGrid storageKey="finished-stock" exportName="finished-fabric-stock" rows={rows} columns={stock} rowKey={(r) => r.id} loading={loading} emptyText="No fabric lines" selectable={desk.can('Finished Fabric Store')} bulkActions={bulk(desk, 'finished', (list) => setOpen({ kind: 'empty', rows: list }))} onRowClick={(row) => setOpen({ kind: 'line', row })} />}
-      {tab === 'in' && <DataGrid storageKey="finished-in" exportName="finished-fabric-challans" rows={challans} columns={inCols} rowKey={(r) => r.id} loading={loading} emptyText="No challans yet" onRowClick={(row) => setOpen({ kind: 'receive', row })} />}
+      {tab === 'stock' && <DataGrid storageKey="finished-stock" exportName="finished-fabric-stock" rows={rows} columns={stock} rowKey={(r) => r.id} loading={loading} emptyText="No fabric lines" quick={finishedQuick(today)} selectable={desk.can('Finished Fabric Store')} bulkActions={bulk(desk, 'finished', (list) => setOpen({ kind: 'empty', rows: list }))} onRowClick={(row) => setOpen({ kind: 'line', row })} />}
+      {tab === 'in' && <DataGrid storageKey="finished-in" exportName="finished-fabric-challans" rows={challans} columns={inCols} rowKey={(r) => r.id} loading={loading} emptyText="No challans yet" quick={CHALLAN_QUICK} onRowClick={(row) => setOpen({ kind: 'receive', row })} />}
       {tab === 'cut' && <DataGrid storageKey="finished-cut" exportName="cutting-issues" rows={issues} columns={cutCols} rowKey={(r) => r.id} loading={loading} emptyText="No issues yet" />}
       {open?.kind === 'issue' && <FinishedForm desk={desk} racks={racks} rows={all.filter((r) => r.stock > 0.5)} onClose={() => setOpen(null)} onDone={done} />}
       {open?.kind === 'receive' && <FinishedReceive desk={desk} racks={racks} row={open.row} onClose={() => setOpen(null)} onDone={done} />}

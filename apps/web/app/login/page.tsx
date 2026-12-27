@@ -2,6 +2,7 @@
 
 import { AlertCircle, ArrowRight, CalendarDays, ChartColumnIncreasing, CheckCircle2, CircleCheckBig, Eye, EyeOff, LoaderCircle, Lock, Settings, ShieldCheck, UserRound, WifiOff, X, ZoomIn } from 'lucide-react';
 import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
+import { forgetOpening, openNext, OpeningScene } from '../../components/shell/Opening';
 import { Alert, Button } from '../../components/ui';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
@@ -56,6 +57,7 @@ export default function LoginPage() {
 
   const seeCapsLock = (e: KeyboardEvent) => setCapsLock(e.getModifierState('CapsLock'));
 
+  useEffect(forgetOpening, []);
   // Remember me persistence
   useEffect(() => {
     try {
@@ -167,6 +169,7 @@ export default function LoginPage() {
 
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
     const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
+    if (!userRoles.includes('BUYER') && !isTv()) openNext();
     window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || '/';
   }
 
@@ -225,6 +228,7 @@ export default function LoginPage() {
       </div>
       <ul className="np-features">{FEATURES.map(([name, Icon]) => <li key={name}><i><Icon size={24} aria-hidden /></i>{name}</li>)}</ul>
       <footer className="np-foot">© 2026 Northern Group. All rights reserved.</footer>
+      {opened && !isTv() && <div className="open-full"><OpeningScene /></div>}
       {showForgotModal && <ForgotPassword email={email} onClose={() => setShowForgotModal(false)} />}
     </main>
   );

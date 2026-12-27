@@ -5,11 +5,13 @@ import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { byQueue, cutKnit, Inspection, KnitBy, knitChoices, KnitCut, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
 import { isFiltered, QualityFilter, showPct, startFilter } from '../../lib/quality';
+import { Quick, statusQuick } from '../../lib/quick';
 import { sum } from '../../lib/yarn';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { useList } from '../../lib/list-store';
+import { Button, Card, Choice, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import KnitBoard from '../yarnknit/KnitBoard';
 import KnitSheet, { EMPTY_SHEET, Sheet } from '../yarnknit/KnitSheet';
 import { CorrectPanel, FilterBar, KgChart, Selects, useDeskPeriod } from '../yarnknit/shared';
@@ -23,8 +25,6 @@ const STEP: StatusMap = { PLAN: ['Choose machine', 'red'], REPORT: ['Yarn detail
 const YARN: StatusMap = { NONE: ['Not given', 'red'], PART: ['Part given', 'amber'], OK: ['Given', 'green'] };
 const DECISION: StatusMap = { PASS: ['Pass', 'green'], HOLD: ['Hold', 'amber'], REJECT: ['Reject', 'red'] };
 const ENTRY: StatusMap = { SAVED: ['Saved', 'green'], CORRECTION: ['Correction', 'amber'], REVERSED: ['Reversed', null] };
-const DEFECTS = ['No defect', 'Hole', 'Needle line', 'Lycra out / drop', 'Oil spot', 'Thick & thin / slub', 'Barre / patta', 'Dia variation', 'GSM variation', 'Contamination / fly', 'Drop stitch', 'Yarn mixing'];
-const DELAYS = ['Yarn not in store', 'Yarn quality', 'Machine breakdown', 'Machine not free', 'Approval pending', 'Power failure', 'Manpower', 'Other'];
 type Open = { kind: 'production' | 'inspection' | 'import' | 'machines' } | { kind: 'job' | 'line' | 'inspectionRow' | 'entry'; id: string };
 type Tab = 'board' | 'lines' | 'plan' | 'sheet' | 'jobs' | 'entries' | 'quality' | 'report';
 const entryState = (r: KnitFlow) => (r.reversalOfId ? 'CORRECTION' : r.reversed ? 'REVERSED' : 'SAVED');
@@ -62,7 +62,7 @@ function Workspace() {
         {tab === 'board' && <KnitBoard data={data} cut={cut} period={desk.label} filter={filter} setFilter={setFilter} filters={<>{desk.pick}{bar}</>} onLine={(l) => openLine(l.id)} onJobs={() => setTab('jobs')} />}
         {tab === 'sheet' && can?.report && <KnitSheet rows={cut.lines} data={data} sheet={sheet} setSheet={setSheet} onSaved={(t) => { show(t); load(); }} />}
         {tab === 'lines' && <Lines rows={cut.lines} onOpen={openLine} />}
-        {tab === 'jobs' && <DataGrid storageKey="knit-jobs" exportName="knitting-jobs" rows={cut.jobs} columns={JOB_COLS} rowKey={(r) => r.id} emptyText="No jobs released to knitting" onRowClick={(row) => setOpen({ kind: 'job', id: row.id })} />}
+        {tab === 'jobs' && <DataGrid storageKey="knit-jobs" exportName="knitting-jobs" rows={cut.jobs} columns={JOB_COLS} rowKey={(r) => r.id} quick={JOB_QUICK} emptyText="No jobs released to knitting" onRowClick={(row) => setOpen({ kind: 'job', id: row.id })} />}
         {tab === 'plan' && plan && <>
           <LoadError error={moveError} retry={() => setMoveError('')} />
           {plan.machines.length > 0 ? <MachineBoard plan={hit ? { ...plan, machines: plan.machines.filter((m) => cut.machines.some((x) => x.id === m.id)) } : plan} hit={hit} locked={!can?.plan} onMove={move} onOpen={(l) => openLine(l.lineId)} /> : <Card title="Machines">No machines yet</Card>}
@@ -95,12 +95,19 @@ const JOB_COLS = [col('buyer', 'Buyer', 110), col('jobNo', 'Job', 140), statCol(
 const ENTRY_COLS = [col('buyer', 'Buyer', 110, (r) => r.line.buyer), col('jobNo', 'Job', 150, (r) => r.line.jobNo), dateCol('date', 'Date'), col('place', 'Machine', 120, (r) => r.machineId || r.line.factory), col('colour', 'Colour', 130, (r) => r.line.colour), col('fabric', 'Fabric', 160, (r) => r.line.fabric), kgCol('knittedKg', 'Knitted'), kgCol('rejectedKg', 'Rejected'), kgCol('deliveredKg', 'Delivered'), col('by', 'Entered by', 130), statCol('state', 'Status', ENTRY, 110, entryState), col('reason', 'Reason', 180)];
 const INSP_COLS = [col('buyer', 'Buyer', 110), col('jobCode', 'Job', 150), col('inspNo', 'No.', 110), dateCol('date', 'Date'), col('colour', 'Colour', 130), col('fabric', 'Fabric', 160), col('factory', 'Factory', 130), col('machine', 'Machine', 90), { key: 'rolls', header: 'Rolls', width: 75, numeric: true, value: (r: any) => r.rolls } as GridColumn<any>, kgCol('inspectedKg', 'Inspected'), col('defect', 'Defect', 150), kgCol('defectKg', 'Defect kg'), kgCol('rejectedKg', 'Rejected'), statCol('decision', 'Result', DECISION, 95), col('remarks', 'Remarks', 160)];
 
+const isOpenLine = (l: KnitRow) => l.status !== 'DONE';
+/** Without a button the list holds the open programs; Done is one click away. */
+const LINE_QUICK: Quick<KnitRow>[] = [
+  ...statusQuick<KnitRow>(LINE, (r) => r.status, ['LATE', 'ON_HOLD', 'NOT_STARTED', 'RUNNING']),
+  { key: 'yarn', label: 'Yarn not given', tone: 'red', test: (r) => isOpenLine(r) && r.balanceKg > 0 && yarnState(r) === 'NONE' }, { key: 'store', label: 'To deliver to store', tone: 'amber', test: (r) => r.toDeliverKg > 0 },
+  ...statusQuick<KnitRow>(LINE, (r) => r.status, ['DONE']),
+];
+const JOB_QUICK = statusQuick<JobRow>(STEP, (r) => r.step, ['PLAN', 'REPORT', 'QTY', 'ACTIVE', 'DONE']);
 function Lines({ rows, onOpen }: { rows: KnitRow[]; onOpen: (id: string) => void }) {
-  const [state, setState] = useState(''), of = (s: string) => (s ? rows.filter((l) => l.status === s) : rows.filter((l) => l.status !== 'DONE')), open = of(''), list = useMemo(() => [...of(state)].sort(byQueue), [rows, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = rows.filter(isOpenLine), late = rows.filter((l) => l.status === 'LATE'), list = useMemo(() => [...rows].sort(byQueue), [rows]);
   return <>
-    <Kpis items={[{ label: 'To knit', value: sum(open, (l) => l.balanceKg), unit: 'kg', tone: 'red' }, { label: 'Knitted', value: sum(rows, (l) => l.knittedKg), unit: 'kg', tone: 'green' }, { label: 'To deliver to store', value: sum(rows, (l) => l.toDeliverKg), unit: 'kg', tone: 'amber' }, { label: 'Late programs', value: of('LATE').length, tone: 'red' }, { label: 'Rejected', value: sum(rows, (l) => l.rejectedKg), unit: 'kg', tone: 'amber' }]} />
-    <Tools><Tabs value={state} onChange={setState} items={[['', 'Open'], ...Object.keys(LINE).map((k) => [k, LINE[k][0], of(k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={LINE_COLS} rowKey={(r) => r.id} frozenColumns={2} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
+    <Kpis items={[{ label: 'To knit', value: sum(open, (l) => l.balanceKg), unit: 'kg', tone: 'red' }, { label: 'Knitted', value: sum(rows, (l) => l.knittedKg), unit: 'kg', tone: 'green' }, { label: 'To deliver to store', value: sum(rows, (l) => l.toDeliverKg), unit: 'kg', tone: 'amber' }, { label: 'Late programs', value: late.length, tone: 'red' }, { label: 'Rejected', value: sum(rows, (l) => l.rejectedKg), unit: 'kg', tone: 'amber' }]} />
+    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={LINE_COLS} rowKey={(r) => r.id} frozenColumns={2} quick={LINE_QUICK} quickBase={isOpenLine} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 function Quality({ rows, onOpen }: { rows: Inspection[]; onOpen: (id: string) => void }) {
@@ -150,6 +157,7 @@ function ProductionPanel({ lines, machines, onClose, onDone }: P & { lines: Knit
 
 function InspectionPanel({ lines, onClose, onDone }: P & { lines: Row[] }) {
   const [l, setL] = useState<Row | null>(null);
+  const defects = useList('KNIT_DEFECT');
   const [f, setF] = useState({ date: todayDhaka(), machine: '', rolls: '', inspectedKg: '', defect: 'No defect', defectKg: '', rejectedKg: '', decision: 'PASS', remarks: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
@@ -160,7 +168,7 @@ function InspectionPanel({ lines, onClose, onDone }: P & { lines: Row[] }) {
         <Field label="Machine"><Text value={f.machine} onText={set('machine')} /></Field>
         <Field label="Rolls"><Num step={1} value={f.rolls} onText={set('rolls')} /></Field>
         <Field label="Inspected (kg)"><Num required value={f.inspectedKg} onText={set('inspectedKg')} /></Field>
-        <Field label="Main defect" wide><Pick value={f.defect} onText={set('defect')} options={DEFECTS} /></Field>
+        <Field label="Main defect" wide><Pick value={f.defect} onText={set('defect')} options={defects} /></Field>
         {f.defect !== 'No defect' && <Field label="Defect (kg)"><Num required value={f.defectKg} onText={set('defectKg')} /></Field>}
         <Field label="Rejected (kg)"><Num value={f.rejectedKg} onText={set('rejectedKg')} /></Field>
         <Field label="Result"><Pick value={f.decision} onText={set('decision')} options={[['PASS', 'Pass'], ['HOLD', 'Hold'], ['REJECT', 'Reject']]} /></Field>
@@ -199,7 +207,7 @@ function JobPanel({ job, loss, can, machines, onClose, onDone }: P & { job: JobR
 function LinePanel({ line, can, machines, planned, onClose, onDone }: P & { line: KnitRow; can: Can; machines: Machine[]; planned?: PlanLine }) {
   const outside = line.mode === 'OUTSOURCE';
   const [mc, setMc] = useState(line.machineId || ''); const [from, setFrom] = useState('');
-  const [hold, setHold] = useState(''); const [reason, setReason] = useState(line.delayReason || ''); const [note, setNote] = useState('');
+  const [hold, setHold] = useState(''); const [reason, setReason] = useState(line.delayReason || ''), delays = useList('KNIT_DELAY', [line.delayReason]); const [note, setNote] = useState('');
   const [o, setO] = useState({ factory: line.outside?.factory || '', programNo: line.outside?.programNo || '', startDate: line.outside?.startDate || '', endDate: line.outside?.endDate || '' });
   const save = async () => {
     const said: string[] = [];
@@ -216,13 +224,13 @@ function LinePanel({ line, can, machines, planned, onClose, onDone }: P & { line
     <SidePanel title={lineText(line)} onClose={onClose} onSave={save} saveLabel={planned?.hold ? 'Release' : 'Save'}>
       <Facts rows={[['Buyer', line.buyer], ['Style', line.styleNo], ['Merchandiser', line.merchandiser], ['Shipment', line.ccd && fmtDate(line.ccd)], ['Fabric', line.fabric], ['GSM', line.gsm], ['Finish width', line.finishWidth], ['Stitch length', line.stitchLength], ['Required', `${kg(line.reqKg)} kg`], ['Knitted', `${kg(line.knittedKg)} kg`], ['Balance', `${kg(line.balanceKg)} kg`], ['Delivered', `${kg(line.deliveredKg)} kg`], ['Rejected', line.rejectedKg ? `${kg(line.rejectedKg)} kg` : ''], ['Yarn', line.countCode || line.yarnCount], ['Yarn lot', line.yarnLot], ['Yarn given', line.yarnIssuedKg ? `${kg(line.yarnIssuedKg)} kg` : ''], ['Program', line.programNo], ['Start', line.start && fmtDate(line.start)], ['Finish', line.finish && fmtDate(line.finish)], ['T&A close', line.taClose && fmtDate(line.taClose)], ['Note', line.remarks]]} />
       {outside && can.incharge && <><h3 className="fb-h fl-wide">Outside factory</h3>
-        <Field label="Factory"><Text required maxLength={60} value={o.factory} onText={(factory) => setO({ ...o, factory })} /></Field><Field label="Program no."><Text value={o.programNo} onText={(programNo) => setO({ ...o, programNo })} /></Field>
+        <Field label="Factory"><Choice list="SUPPLIER_KNITTING" required maxLength={60} value={o.factory} onText={(factory) => setO({ ...o, factory })} /></Field><Field label="Program no."><Text value={o.programNo} onText={(programNo) => setO({ ...o, programNo })} /></Field>
         <Field label="Start"><Text type="date" required value={o.startDate} onText={(startDate) => setO({ ...o, startDate })} /></Field><Field label="End"><Text type="date" required min={o.startDate} value={o.endDate} onText={(endDate) => setO({ ...o, endDate })} /></Field></>}
       {planned && can.plan && <>
         <Field label="Machine"><Pick value={mc} onText={setMc} options={machineOptions(machines)} /></Field>
         {!planned.hold && <><Field label="Start on"><Text type="date" min={todayDhaka()} value={from} onText={setFrom} /></Field><Field label="Hold, reason" wide><Text maxLength={60} value={hold} onText={setHold} /></Field></>}
       </>}
-      <Field label="Delay reason"><Pick value={reason} onText={setReason} empty="None" options={DELAYS} /></Field>
+      <Field label="Delay reason"><Pick value={reason} onText={setReason} empty="None" options={delays} /></Field>
       <Field label="Remarks"><Text maxLength={500} value={note} onText={setNote} /></Field>
     </SidePanel>
   );
@@ -245,7 +253,7 @@ function CapacityPanel({ machines, capacity, loss, can, onClose, onDone }: P & {
       <h3 className="fb-h fl-wide">Machines</h3>
       <div className="fb-lines fl-wide">{ms.map((m, i) => <div key={i} style={{ gridTemplateColumns: '80px 1fr 90px 28px' }}><Text aria-label="Machine" placeholder="No." value={m.id} readOnly={i < machines.length || !can.import} onText={(id) => editM(i, { id })} /><Text aria-label="Dia x gauge" placeholder="Dia x gauge" readOnly={!can.import} value={m.dia} onText={(dia) => editM(i, { dia })} /><Num aria-label="Kg per day" placeholder="Kg/day" readOnly={!can.import} value={m.capKgDay} onText={(capKgDay) => editM(i, { capKgDay })} /><input type="checkbox" aria-label="Active" disabled={!can.import} checked={m.active} onChange={(e) => editM(i, { active: e.target.checked })} /></div>)}</div>
       <h3 className="fb-h fl-wide">Outside factories (tons per day)</h3>
-      <div className="fb-lines fl-wide">{fs.map((f, i) => <div key={i} style={{ gridTemplateColumns: '1fr 110px' }}><Text aria-label="Factory" placeholder="Factory" value={f.factory} onText={(factory) => editF(i, { factory })} /><Num aria-label="Tons per day" value={f.tons} onText={(tons) => editF(i, { tons })} /></div>)}</div>
+      <div className="fb-lines fl-wide">{fs.map((f, i) => <div key={i} style={{ gridTemplateColumns: '1fr 110px' }}><Choice list="SUPPLIER_KNITTING" cell aria-label="Factory" placeholder="Factory" value={f.factory} onText={(factory) => editF(i, { factory })} /><Num aria-label="Tons per day" value={f.tons} onText={(tons) => editF(i, { tons })} /></div>)}</div>
       <h3 className="fb-h fl-wide">Process loss (%)</h3>
       <div className="fb-lines fl-wide">{ls.map((x, i) => <div key={x.fabricType} style={{ gridTemplateColumns: '1fr 110px' }}><span>{x.fabricType}</span><Num aria-label={`${x.fabricType} loss`} readOnly={!can.incharge} value={x.lossPct} onText={(lossPct) => setLs((o) => o.map((r, j) => (j === i ? { ...r, lossPct } : r)))} /></div>)}</div>
     </SidePanel>

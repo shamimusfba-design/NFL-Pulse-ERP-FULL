@@ -1,0 +1,15 @@
+/* Quota of the sub-brands */
+.qt-bar{display:inline-flex;align-items:center;gap:8px;min-width:120px;justify-content:center;font-variant-numeric:tabular-nums}
+.qt-bar i{flex:0 0 64px;height:6px;border-radius:3px;background:var(--nos-line);overflow:hidden}
+.qt-bar i b{display:block;height:100%;background:var(--nos-done-fill)}
+.qt-bar.is-near i b,.qt-bar.is-full i b{background:var(--nos-mid-fill)} .qt-bar.is-over i b{background:var(--nos-balance-fill)}
+.qt-cell{display:grid;line-height:1.25;font-variant-numeric:tabular-nums} .qt-cell small{color:var(--nos-ink-3);font-size:var(--fs-xs)}
+.qt-cell.is-over b,.qt-left.is-over{color:var(--nos-balance)} .qt-cell.is-near b,.qt-cell.is-full b,.qt-left.is-near,.qt-left.is-full{color:var(--nos-mid)} .qt-cell.is-free b,.qt-left.is-free{color:var(--nos-done)}
+.qt-none{color:var(--nos-ink-3);font-style:italic}
+.qt-tab{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.qt-tab th,.qt-tab td{padding:6px;border-bottom:1px solid var(--nos-line);text-align:center} .qt-tab th{font-size:var(--fs-xs);color:var(--nos-ink-3);font-weight:var(--fw-semibold)}
+.qt-tab tr[aria-current=true] td{background:var(--nos-inset)}
+.qt-box{display:grid;gap:8px;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-inset);padding:10px 12px;margin:8px 0;max-width:560px}
+.qt-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:var(--fs-sm)}
+.qt-months{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;margin:10px 0 0}
+@media (max-width:760px){.qt-tab th,.qt-tab td{padding:5px 3px;font-size:var(--fs-xs)}}

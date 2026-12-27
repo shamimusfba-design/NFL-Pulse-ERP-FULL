@@ -125,7 +125,7 @@ Confirmed: job list, samples and files are visible to all staff; changing stays 
 Built this way, not confirmed by the factory yet:
 - **Merchandiser of a job**: only the merchandising head or admin gives jobs. Imported jobs start without one.
 - **Sub-contract**: print and embroidery quantities come only from the send / receive challans of the floor. A work order holds supplier, quantity and return date. Suppliers match on name without spaces, dots and capitals. Other processes are typed.
-- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; replace them in Masters (`CUTTING_TABLE`). Sundays and closed days are skipped.
+- **Cutting plan**: tables T1–T2 Sewing-03, T3–T4 Sewing-02, T5–T6 Sewing-01, 2,500 pcs a day each; change them in Settings > Lists > Cutting tables. Sundays and closed days are skipped.
 - **Lay plan**: 2% extra fabric, 10–80 plies, up to 6 garments a marker, 3% over-cut; approved by CUTTING.
 - **Sewing forecast**: pieces left ÷ average daily output of the last 14 days (plan target when there is none). "Will miss CCD" when that date is after the CCD.
 - **Line board**: green from 100% of target, amber from 80%, red below.
@@ -202,6 +202,11 @@ Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/com
 - **Approval** needs the signed paper T&A. Changing a date of an approved T&A needs a reason and makes a new version; the first plan stays beside it.
 - **Capacity**: a job is spread over the working days of its step in ten-day slots. Sewing follows the line plan, before that the T&A. Steps without a date are counted apart, work given outside loads nothing. A T&A over the red limit is approved only with a reason.
 - Dates calculated from the ship date do not fall on Sundays or closed days (knitting runs on Sundays).
+- **T&A pop-up** (asked for by the owner, 2026-12-26): the T&A button of a job in Bulk Merchandising opens only its T&A, to look at: the graph on top, under it start and end with the actual start and end beside them. Its lines are those of the factory's "T&A Plan" paper in their order (`lib/tna-view.ts`); the steps the job does not need stand together in one line below; a step only the ERP plans, such as the size set, is added when it has a date.
+  - A bar fills with the finished share: pieces of the order, kg for knitting, dyed fabric that reached cutting, trims items in house. Nobody types it; where no section counts a step the share stays empty until it is done.
+  - Every production step shows ordered, produced up to today and balance: pieces, or kg for knitting and dyeing (owner, 2026-12-26). The status uses the factory's own words (File Due, Cut Run, PPM Done). Trims say what the store has in house, or without a store list what the trims report says is due; "ok" there means in house.
+  - Colours are those of the whole ERP: green done, blue running, amber behind, red past its end date, pale planned. Behind (*assumed*): the start day is over and nothing is entered, or it ends within the days of the setting "T&A step shows as due before" and less is finished than the days that are gone.
+  - *Assumed*: Slack Time is the days between the last fabric step and the start of cutting; Total Production Time runs from the first planned day to ex-factory; Cartoning is the finishing step of the ERP.
 - Everybody reads the board, T&A and capacity; only Planning changes them.
 
 ## Sewing: board, hourly entry, jobs (2026-12-24)
@@ -340,6 +345,15 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Day or night, text size and the first page after sign-in belong to the user (`UserPreference`) and follow the user to every computer.
 - Change history shows who changed limits, Quality and IE settings, lists, lines, buyers and users, with the values before and after.
 
+## Settings: lists and theme (2026-12-26)
+Asked for by the owner: buyers, suppliers of each section, items and more are added in Settings so that every drop-down has them; colours and theme can be chosen.
+- **Settings → Lists** holds buyers, the suppliers of each section, forwarders, trims items, colours, reasons and places. Lists with a page of their own (lines, quality defects, trims items per buyer, SMV) are linked there, never copied.
+- `apps/web/lib/lists.ts` names every list, who may change it (the department itself, Management, administrator) and its start values; `apps/api/src/settings/lists.ts` is the same file and a test compares them. Saved values are `ReferenceValue` rows. A new list: one line there, then `<Choice list="…">` for a text box (`cell` inside an entry sheet) or `useList('…')` for a `<select>`.
+- `Choice` offers the list and names typed in saved records; any other name can still be typed. Who may change the list adds the typed name from the same box.
+- Two spellings with the same letters are one value. A value is switched off, not deleted; a new name in the list does not change saved records. A few values the ERP itself reads (No defect, the sample places) cannot be changed.
+- "Not in list" shows names that were typed in records, with how often, so they need not be written again. Lines of a pasted Excel column are added together.
+- **Theme**: buttons and links, and the side menu, in a ready or any other colour; each user for themselves, Management for everyone. `lib/theme.ts` makes a chosen colour dark or light enough to read by day and by night. Status colours, TV boards and white prints never change.
+
 ## Tasks (2026-12-24)
 - My Pending Work has the open tasks of the user and the department; everyone can look at all departments and the board. Only the owner, the department, who gave it or the administrator changes a task.
 - A task that belongs to a step closes when the work is saved. The dated tasks of an approved T&A close from the entries of the floor and the stores at the share on Settings. Closing one of these by hand needs a reason, which is kept.
@@ -453,6 +467,8 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 ## Dates, weeks, labels and the present status (person, 2026-12-26)
 - Dates stand as **26-Dec-26** on every screen, print and Excel file. Tables sort them by the calendar.
 - **T&A filter** (their wish of 26 December 2026) on every section page beside shipment month and week. The date is the last day of that section's own step: Cutting has the cutting end, Printing the printing end, and so on; Finishing the finishing end, Shipment the ex-factory date (without one the buyer's date), Quality the final inspection, Technical the PP meeting, CAD the file handover, IE the sewing end. Knitting, yarn, dyeing and the fabric stores take the date of each line. Planning, follow-up, merchandising and Job 360 take the first step that is still open.
+- **The order of a page** (their wish of 26 December 2026): dashboard on top, under it the one-click buttons, then the filters, then the list.
+- **One-click filter buttons** (their wish of 26 December 2026) above the lists of the sections, each with its count. Fabric counts as in from 97% of the need; "ships in 14 days" and "sewing in 7 days" count from today and leave out what is finished. Details: "One-click buttons" in docs/UX-STANDARD.md.
   - **T&A over**: the last day has passed and the step is not finished, the same "late" as in the Execution Summary (dyeing: as "Late" on the dyeing page). **No T&A date**: open work without a date.
   - **Slots**: day 1 to 10, 11 to 20 and the rest, written Jan-1st'27, Jan-2nd'27, Jan-3rd'27. Past slots stand below the coming ones.
   - The Trims Store does not have it: its jobs only know their shipment date.
@@ -478,11 +494,51 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
     - The status text of the T&A report comes only from imports of Planning, the merchandising head or management; the cutting and IE imports do not set it.
   - Notes of the size set report (Fabric Due, Rib Due, Report ok ...) are never shown; they only say how far the job is.
 
+## Print and embroidery by part of the garment (person, 2026-12-26)
+- **Planning** enters item type, item description, and every print and embroidery: part, type, number of colours, garment colours, description. Part, type and item are chosen from a list. Place: T&A Plan, view **Print and emb**; the same panel opens from the release to knitting in the order workflow. Everybody reads it; only Planning saves it.
+- **Merchandising only marks** that a job has print and / or embroidery; which part and type is Planning's to enter, because the time depends on the type (person, 2026-12-26). A marked job whose part or type is missing stands as **Due** in the view, with an empty row waiting for each mark. A job that nobody marked is Not marked.
+- **The item decides the parts** that stand first in the list; all other parts follow under Other parts. Lists: `ITEM_PARTS` in `apps/api/src/planning-records/parts.rules.ts` (= `apps/web/lib/garment-parts.ts`, a test compares them), made from the words of the factory's T&A reports. Parts and types start with `PARTS` and `TYPES` there; Planning changes them in Settings > Lists (`GARMENT_PART`, `PRINT_TYPE`, `EMB_TYPE`). A type that is switched off is no longer offered, but a proposal from the T&A report can still be saved with it.
+- **A job has as many prints and embroideries as it needs** (person, 2026-12-26): one row each, also two on the same part (a back print and the neck label, or two prints on the front). Rows that read the same all stay. The lists hold all usual types, not only those of the reports.
+- **To check**: a job from the reports has a proposal, read from the positions and the text of the T&A report (`readParts`). The text stands beside it. Nothing counts as entered until Planning saves. A neck position without a type is proposed as Label: *assumed, not confirmed*.
+- Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.
+- It is kept in `Style.sourceMetadata.garment`. CAD offers the fabric parts of the same item.
+- Not built: fabric and dyeing colour by part, and sewing input held back by the part that is not back yet.
+
+## Quota of the sub-brands (person, 2026-12-26)
+- Every team has sub-brands, and every sub-brand its own quotas: bulk pieces a month, and samples in three groups: Offer / Development (with Proto) a month, SMS a collection, Others (PP, Fit, Photo, BPS, Test ...) a month. An empty quota means no limit, 0 means none allowed.
+- **Before the yes the quota is looked at.** Planning approves the fabric order sheet of a bulk job, and Sample Planning the T&A of a sample, only with a sub-brand and with its quota in view. Over the quota the approval needs a written reason, which stays with the approval (assumed: a reason, not a hard stop).
+- Page **Quota** (Central Planning; samples also in the Sample Room): quota, ordered, projected and left per sub-brand and month, all months side by side, the orders and samples behind each figure, and the sub-brands themselves. Planning, Sample Planning and the administrator can change it.
+- A merchandiser sees the figures of every sub-brand, but only their own orders and samples behind them.
+- An order counts in the month of the buyer's closing date, a sample in the month of its order. An order counts as soon as it is entered; an approval compares with what is accepted already.
+- The bulk quota of a month follows the sales target of that month, as in Planning's Order Summary (quota x target / sum of quotas). Without a target the quota stands as it is.
+- Projection is the promised quantity without a PO. It comes from the Order Summary, and Planning can type over it.
+- The sub-brand of an order: a choice made for the job, then the heading or name in the reports, then the sub-brand the merchandiser's other jobs of that buyer have. What stays open is listed under Sub-brands; one choice for a merchandiser places all their work. A new order asks for the sub-brand.
+- **Factory Reports** takes two more files: the buyer wise quota and the Order Summary. The same file is taken once, so later changes on the page stay. Figures and names are data and never stand in the code.
+- Table for teams and sub-brands: `QuotaLine`; choices: `QuotaAlias`; projection: `QuotaMonth`; sales target: `QuotaTarget`. Code: `apps/api/src/quota`.
+
+## Merchandising: menu, own jobs, prices, dashboard
+Asked by the owner on 26 and 27 December 2026.
+- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), Work Orders, T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
+- FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
+- Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
+
+## Order tracking (Merchandising)
+Asked by the owner on 27 December 2026, design approved the same day. Page: Merchandising > Order Tracking. Rules: `apps/api/src/merch/tracking.rules.ts`.
+- One row per open job, and per sampled style that has no PO yet. Six stages: Sample, Order, Approval, Material, Pre-production, Production. A stage opens into one column per task; a job opens into all its tasks with the section that owns each.
+- Nothing is entered on the page. Every task reads the record of the section that does the work: order workflow steps, lab dips, trims list, yarn requisition, cost sheet, packing list, the T&A against the production entries. Only strike-off, strike-off approval and shipping sample are ticked by the job's merchandiser, because no section keeps a record of them.
+- Done (green tick), late (red, days after the T&A day), open (blue), planned (grey, the T&A day), not needed (–). A task without a T&A day is never called late.
+- "Stuck on" is the section of the first late task whose own needs are finished.
+- A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
+- A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
+- ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.
+
 ## Work order sheets (person, 2026-12-26)
-- **Work Orders** (menu Orders) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
+- **Work Orders** (Merchandising; Knitting and Dyeing have it in their own menu) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
 - Trims, dyeing and yarn dyeing follow the factory's own sheets. No own sheet was found for printing, embroidery and knitting: they are built like the trims sheet, and their terms are a proposal.
 - One sheet is for one supplier and one or more jobs. The lines come from the job (checklist, colours, CAD, dyeing and knitting plan) and can be changed. Trims already ordered on another sheet are not offered again.
 - Grey kg of a dyeing or knitting sheet: the greige in the store; before that, finished kg ÷ (1 − loss) by the factory's loss matrix (`apps/api/src/fabric-loss.ts`). When the text does not tell what fabric it is, it stays empty and is typed.
+- Printing and embroidery lines come from what Planning entered by part of the garment; before that, one line per garment colour. A merchandiser sees the sheets of their own jobs, like in the other lists.
 - Order quantity = required + extra %, rounded up to a whole piece; kg keeps its decimals. Prices are optional and typed by hand; **Hide prices** prints the sheet without them.
 - Draft, issued, cancelled. Only an issued sheet counts: trims become Ordered in the checklist, print and embroidery go on the Sub-contract board. Revise opens it again with the next revision number; until it is issued again those lists keep the figures of the last issue. Cancel asks for the reason.
 - A subcontract work order approved in Dyeing gets its paper with **Make sheet**. The papers of a job stand in Forms & Print too.

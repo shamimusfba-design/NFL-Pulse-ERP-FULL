@@ -27,9 +27,11 @@ function lotsWith(qty: number, ccd: string, lots: KnownJob[]): string[] {
   return [];
 }
 export function matchJobs(s: FileStyle, jobs: KnownJob[]): JobMatch | null {
-  const fam = familyOf(s.styleNo), own = jobs.filter((j) => baseOf(j.jobNo) && styleParts(j.styleNo).some((p) => familyOf(p) === fam)); if (!own.length) return null;
+  const fam = familyOf(s.styleNo), same = jobs.filter((j) => styleParts(j.styleNo).some((p) => familyOf(p) === fam)), own = same.filter((j) => baseOf(j.jobNo));
   const pos = new Set(s.pos.map((p) => p.trim().toUpperCase())), exact = (j: KnownJob) => styleParts(j.styleNo).includes(s.styleNo.trim().toUpperCase());
-  const already = own.find((j) => (exact(j) && j.pos.some((p) => pos.has(p.trim().toUpperCase()))) || (j.reported && styleParts(j.styleNo).some((p) => pos.has(p))));
+  // Also a job whose number is not a factory job number yet (the first jobs of an empty database, "ONL 1") holds its PO.
+  const already = same.find((j) => (exact(j) && j.pos.some((p) => pos.has(p.trim().toUpperCase()))) || (j.reported && styleParts(j.styleNo).some((p) => pos.has(p))));
+  if (!own.length) return already ? { base: '', last: { jobNo: already.jobNo, qty: already.qty, ccd: already.ccd }, lots: [], already: already.jobNo, alike: [] } : null;
   // The newest job number counts when the style had several.
   const base = own.map((j) => baseOf(j.jobNo)).sort((a, b) => Number(b) - Number(a))[0], lots = own.filter((j) => baseOf(j.jobNo) === base).sort((a, b) => lotOf(a.jobNo) - lotOf(b.jobNo)), last = lots[lots.length - 1];
   const short = ({ jobNo, qty, ccd }: KnownJob) => ({ jobNo, qty, ccd });

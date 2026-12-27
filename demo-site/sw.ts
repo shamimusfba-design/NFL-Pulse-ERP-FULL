@@ -1,6 +1,8 @@
 // Service worker of the demo: answers /api/* with the ERP's own API on a sample database in this browser.
 // sw.js loads it, so pages, tabs and the older iframe screens all use the same database.
+import { ahead, keeper, remember, type Seen } from './kept';
 import { migrate } from './migrate';
+import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
@@ -19,7 +21,13 @@ async function asset(url: string): Promise<Response> {
   await cache.put(url, res.clone());
   return res;
 }
-const compile = async (url: string) => WebAssembly.compile(await (await asset(url)).arrayBuffer());
+const compiling = new Map<string, Promise<WebAssembly.Module>>();
+const compile = (url: string) => {
+  if (!compiling.has(url)) { const job = asset(url).then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)); compiling.set(url, job); job.catch(() => compiling.delete(url)); }
+  return compiling.get(url)!;
+};
+
+const kept = keeper(DEMO.build, caches);
 
 // ---------- small store beside the database: uploaded files, and the name of the present database ----------
 const idb = new Promise<IDBDatabase>((done, fail) => {
@@ -41,8 +49,11 @@ type Kept = { salt: string; key: CryptoKey } | undefined;
 /** The key of this device. The password itself is not kept. */
 const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.get('key')); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
 const locked = async () => !!DEMO.lock && !(await keptKey());
-/** Empties the store but for the key: a new release does not ask for the password again. */
-const clearStore = async () => { const key = await store<Kept>('readonly', (s) => s.get('key')); await store('readwrite', (s) => s.clear()); if (key) await store('readwrite', (s) => s.put(key, 'key')); };
+/** Empties the store but for the key, what each person opens most and what was set on the Settings pages: a new release does not ask for them again. */
+const clearStore = async (settingsToo = false) => {
+  const keep = await Promise.all((settingsToo ? ['key', 'seen'] : ['key', 'seen', 'settings']).map(async (name) => [name, await store<unknown>('readonly', (s) => s.get(name))] as const));
+  await store('readwrite', (s) => s.clear()); await kept.forget(); for (const [name, value] of keep) if (value) await store('readwrite', (s) => s.put(value, name));
+};
 /** Opens the lock with the password of this login. False: unknown address or wrong password. */
 async function unlock(email: string, password: unknown): Promise<boolean> {
   const lock = DEMO.lock!, door = Object.hasOwn(lock.doors, email) ? bytes(lock.doors[email]) : null; if (!door) return false;
@@ -86,6 +97,7 @@ async function start() {
   const [{ startServer, files, onFile }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
   (globalThis as any).__queryCompiler = compiler;
   const ready = await tidy();
+  await kept.tidy().catch(() => undefined);
   const name = ready ?? `${DEMO.build}/${Date.now()}`;
   const server = await startServer({
     dataDir: `idb://${DB_PREFIX}${name.replace('/', '-')}`, wasmModule, fsBundle, relaxedDurability: true,
@@ -94,6 +106,7 @@ async function start() {
   if (!ready) {
     if (DEMO.migrations) await migrate(server.db, await (await asset(DEMO.migrations)).json());
     await bringUpToDate(server.db);
+    const kept = await store<KeptSettings | undefined>('readonly', (s) => s.get('settings')); if (kept) await writeSettings(server.db, kept);
     await server.save();
     await store('readwrite', (s) => s.put(name, 'ready'));
     for (const old of await caches.keys()) if (old.startsWith('nfl-demo-') && old !== ASSETS) await caches.delete(old);
@@ -126,6 +139,9 @@ async function bringUpToDate(db: any) {
     }
   });
 }
+
+/** While the person types the password: the big files are fetched and made ready, so that only the data is left to open afterwards. */
+const prepare = () => Promise.all([loadServer(), compile(DEMO.pglite), compile(DEMO.compiler), asset(DEMO.pgdata), asset(DEMO.sample)]);
 
 let server: ReturnType<typeof start> | null = null;
 /** The browser stops an idle service worker; the next request starts the server again on the stored database. */
@@ -191,6 +207,48 @@ const onTv = () => (shown ??= (async () => {
   return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
 })().catch((e) => { shown = null; throw e; }));
 
+// ---------- answers that are there already ----------
+/** The last question of the open page; the work ahead waits until it is quiet. */
+const underWay = new Map<string, Promise<Response>>();
+let asked = 0, seen: Seen | null = null, aheadOn = false;
+const quiet = (ms: number) => new Promise<void>((done) => { const look = () => { const left = asked + ms - Date.now(); if (left <= 0) done(); else setTimeout(look, left); }; look(); });
+async function ask(request: Request, path: string, who: { sub: string; roles?: string[] }) {
+  const mark = kept.mark(), response = await answer(request);
+  if (response.status === 200) await kept.keep(who, path, response.clone(), mark);
+  return response;
+}
+/** Asks for the pages this person will open next, one by one, and only while nothing else is asked. */
+async function askAhead(who: { sub: string; roles?: string[] }, authorization: string) {
+  if (aheadOn) return; aheadOn = true;
+  try {
+    for (const path of ahead(seen ?? {}, who.sub)) {
+      await quiet(1500);
+      if (!verify(authorization.slice(7), ACCESS_SECRET)) return;
+      const have = await kept.find(who, path);
+      if (!have || have.old) await ask(new Request(new URL(path, self.location.origin), { headers: { authorization } }), path, who).catch(() => undefined);
+    }
+  } finally { aheadOn = false; }
+}
+/** A question that was answered before is answered at once, also while the database is still starting. */
+async function known(event: any, request: Request): Promise<Response> {
+  const url = new URL(request.url), path = url.pathname + url.search, authorization = request.headers.get('authorization') ?? '';
+  const who = request.method === 'GET' && !request.headers.get('x-demo-tv') && kept.canKeep(url.pathname) ? verify(authorization.slice(7), ACCESS_SECRET) : null;
+  if (request.method === 'GET' && path !== '/api/tasks/count') asked = Date.now();
+  if (!who || (await locked())) return answer(request);
+  await tidy();
+  seen ??= (await store<Seen | undefined>('readonly', (s) => s.get('seen')).catch(() => undefined)) ?? {};
+  if (!/^\/api\/auth\//.test(path)) { const next = remember(seen, who.sub, path); if (next[who.sub][0] !== seen[who.sub]?.[0]) { seen = next; event.waitUntil(store('readwrite', (s) => s.put(next, 'seen')).catch(() => undefined)); } }
+  const have = await kept.find(who, path).catch(() => undefined);
+  if (have) { event.waitUntil(quiet(1500).then(() => running()).then(() => askAhead(who, authorization)).catch(() => undefined)); return have.response; }
+  // The same question twice at once, as from the frames of two pages, is one question
+  const key = `${kept.mark()} ${authorization} ${path}`, under = underWay.get(key); if (under) return (await under).clone();
+  const mark = kept.mark(), job = (path === '/api/tasks/count' ? quiet(500) : Promise.resolve()).then(() => answer(request)); // the number on the bell comes after the page itself
+  underWay.set(key, job);
+  const response = (await job.finally(() => underWay.delete(key))).clone();
+  if (server && response.status === 200) { const copy = response.clone(); event.waitUntil(kept.keep(who, path, copy, mark).then(() => askAhead(who, authorization)).catch(() => undefined)); }
+  return response;
+}
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
@@ -208,9 +266,14 @@ async function answer(request: Request): Promise<Response> {
     console.error('[demo] could not start', e);
     return json(503, { message: 'The demo could not start in this browser. Reload the page, or try Chrome.' });
   }
+  const save = request.method !== 'GET';
+  if (save) await kept.forget();
   const response = await s.handle(request);
-  if (request.method !== 'GET') await s.save();
+  // Asking for tasks makes them up to date, and the dashboard lists the waiting ones
+  if (path.startsWith('/api/tasks/')) await kept.drop('/api/management/overview');
+  if (save) { await kept.forget(); await s.save(); }
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
+  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters)\b/.test(path)) { const set = await readSettings(s.db); await store('readwrite', (x) => x.put(set, 'settings')); }
   return response;
 }
 
@@ -233,18 +296,19 @@ async function step(pathname: string, request: Request): Promise<Response> {
 self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url);
   if (url.origin === self.location.origin && event.request.headers.get('rsc') === '1' && steps.size) { event.respondWith(step(url.pathname, event.request)); return; }
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(answer(event.request));
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(known(event, event.request));
 });
 // Space first: the database of the earlier release goes as soon as this one takes over
-self.addEventListener('activate', (event: any) => event.waitUntil(tidy().catch(() => { tidied = null; })));
+self.addEventListener('activate', (event: any) => event.waitUntil(tidy().then(() => kept.tidy()).catch(() => { tidied = null; })));
 self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
   if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
-  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : running())).catch(() => undefined));
+  if (event.data === 'DEMO_PREPARE') event.waitUntil(prepare().catch(() => undefined));
+  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : quiet(300).then(() => running()))).catch(() => undefined));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
-    await clearStore();
+    await clearStore(true);
     server = tidied = null;
     await running();
     event.source.postMessage('DEMO_RESET_DONE');

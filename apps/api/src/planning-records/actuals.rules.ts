@@ -6,6 +6,7 @@ import { dateOnly, HolidayEntry } from '../planning.rules';
 export const doneShare = () => LIMIT.doneShare / 100;
 export type Actual = { start?: string; finish?: string; done: boolean };
 export type Actuals = Record<string, Actual>;
+export type StepQty = { need: number; made: number; unit: 'pcs' | 'kg' };
 export type Facts = {
   orderQty: number; moves: { process: string; date: string; qty: number }[]; fabricPct: number | null; trims: { items: number; inHouse: number } | null;
   steps: { file?: string | null; testCutting?: string | null; pp?: string | null }; auditPassed: string | null;
@@ -15,7 +16,7 @@ const FLOOR: Record<string, string> = { cutting: 'CUT', printing: 'PRINT_RECEIVE
 const START: Record<string, string> = { printing: 'PRINT_SEND', embroidery: 'EMB_SEND' };
 /** Steps that must be over when a later floor step is finished. */
 const BEFORE: [string, string[]][] = [
-  ['cutting', ['yarnDyeing', 'knitting', 'dyeing', 'aop', 'file', 'testCutting', 'pp']], ['sewing', ['trims', 'cutting', 'printing', 'embroidery']],
+  ['cutting', ['yarnDyeing', 'knitting', 'dyeing', 'aop', 'file', 'testCutting', 'pp']], ['sewing', ['trims', 'cutting', 'printing', 'stone', 'embroidery']],
   ['finishing', ['sewing', 'garmentWash']], ['exFactory', ['finishing', 'preFinal', 'final']],
 ];
 
@@ -33,6 +34,17 @@ export function actualsOf(f: Facts): Actuals {
   if (f.auditPassed) out.final = { start: f.auditPassed, finish: f.auditPassed, done: true };
   for (const [key, earlier] of [...BEFORE].reverse()) if (out[key]?.done) for (const e of earlier) if (!out[e]?.done) out[e] = { ...out[e], done: true };
   if (out.dyeing?.done) for (const e of ['yarnDyeing', 'knitting']) if (!out[e]?.done) out[e] = { done: true };
+  return out;
+}
+
+/** Ordered and finished pieces of every floor step, up to now. */
+export const piecesOf = (f: Facts): Record<string, StepQty> => (f.orderQty > 0 ? Object.fromEntries(Object.entries(FLOOR).map(([key, process]) => [key, { need: f.orderQty, made: Math.max(0, f.moves.filter((m) => m.process === process).reduce((a, m) => a + m.qty, 0)), unit: 'pcs' as const }])) : {});
+/** How much of a step is finished, in %, where a section counts it: pieces of the order, dyed fabric at cutting, trims items in house. */
+export function sharesOf(f: Facts): Record<string, number> {
+  const out: Record<string, number> = {}, put = (key: string, made: number, all: number) => { if (all > 0) out[key] = Math.min(100, Math.max(0, Math.floor((made / all) * 100))); };
+  for (const [key, q] of Object.entries(piecesOf(f))) put(key, q.made, q.need);
+  if (f.fabricPct !== null) put('dyeing', f.fabricPct, 100);
+  if (f.trims) put('trims', f.trims.inHouse, f.trims.items);
   return out;
 }
 

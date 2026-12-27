@@ -206,10 +206,6 @@ export function nextLotNo(existingJobNos: string[], base: string) {
 }
 
 // ---------- sample quota ----------
-export function quotaCheck(used: number, quota: number, adding: number) {
-  const after = used + adding;
-  return { used, quota, after, over: quota > 0 && after > quota, full: quota > 0 && used >= quota };
-}
 export function sampleSheetNo(seq: number, date = new Date()) {
   const yymm = date.toISOString().slice(2, 7).replace('-', '');
   return `SMP-${yymm}-${String(seq).padStart(4, '0')}`;

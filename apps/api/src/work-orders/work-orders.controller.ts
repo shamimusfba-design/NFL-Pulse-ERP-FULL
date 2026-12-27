@@ -3,8 +3,9 @@ import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from '../auth';
 import { fabricLoss, greigeKg, LossInput } from '../fabric-loss';
 import { jobKey } from '../management/management.rules';
-import { Actor, actorOf, audit, ownsJob, requireRole, toJson, Tx } from '../merch/merch.common';
+import { Actor, actorOf, audit, ownJobs, ownsJob, requireRole, seesAllJobs, toJson, Tx } from '../merch/merch.common';
 import { canAct, MERCH_EDIT_ROLES } from '../merch/merch.rules';
+import { garmentOf } from '../planning-records/parts.rules';
 import { PrismaService } from '../prisma.service';
 import { Kind, KIND, KINDS, Line, missing, orderQty, Sheet, SheetJob, TERMS, totals } from './sheet';
 
@@ -78,7 +79,8 @@ export class WorkOrdersController {
 
   @Get()
   async list(@Req() req: any) {
-    const rows = await this.prisma.workOrderSheet.findMany({ orderBy: { createdAt: 'desc' } }), roles = actorOf(req).roles;
+    const a = actorOf(req), roles = a.roles, rows = await this.prisma.workOrderSheet.findMany({ orderBy: { createdAt: 'desc' } });
+    const own = seesAllJobs(a) ? null : new Set((await this.prisma.style.findMany({ where: { order: ownJobs(a) }, select: { id: true } })).map((s) => s.id));
     const suppliers: Partial<Record<Kind, Pick<Sheet, 'supplier' | 'address' | 'contact' | 'payment' | 'delivery' | 'currency' | 'per'>[]>> = {};
     for (const r of rows) {
       const { supplier, address, contact, payment, delivery, currency, per } = sheetOf(r), l = (suppliers[r.kind as Kind] ??= []);
@@ -86,7 +88,7 @@ export class WorkOrdersController {
     }
     return {
       makes: KINDS.filter((k) => canAct(roles, MAKERS[k])), suppliers,
-      rows: rows.map((r) => {
+      rows: rows.filter((r) => !own || r.createdById === a.id || r.styleIds.some((id) => own.has(id))).map((r) => {
         const s = sheetOf(r), kind = r.kind as Kind, t = totals(kind, s), uniq = (f: (j: SheetJob) => string) => [...new Set(s.jobs.map(f).filter(Boolean))].join(', ');
         return { id: r.id, no: r.no, kind, status: r.status, revision: r.revision, supplier: s.supplier, buyer: uniq((j) => j.buyer), jobNo: uniq((j) => j.job), styleNo: uniq((j) => j.style), merchandiser: uniq((j) => j.merchandiser) || null, ccd: s.jobs.flatMap((j) => j.pos.map((p) => p.ship)).filter(Boolean).sort()[0] || null, items: [...new Set(s.lines.map((l) => l.item).filter(Boolean))].join(', '), lines: s.lines.length, qty: t.order, unit: t.unit, amount: t.amount, currency: s.currency, issueDate: s.issueDate, closeDate: s.closeDate, by: r.createdByName || '', styleIds: r.styleIds };
       }),
@@ -273,6 +275,12 @@ export class WorkOrdersController {
     return { supplier: '', lines: all(jobs.flatMap((j) => {
       const s = styles.find((x) => x.id === j.styleId)!, by = new Map<string, { code: string; qty: number }>(); for (const b of s.breakdowns) { const x = by.get(b.color) || by.set(b.color, { code: b.colorCode || '', qty: 0 }).get(b.color)!; x.qty += b.qty; }
       const colours = by.size ? [...by].map(([c, x]) => ({ colour: [c, x.code && !c.includes(x.code) && x.code].filter(Boolean).join(' '), qty: x.qty })) : [{ colour: '', qty: j.qty }];
+      // Planning enters every print and embroidery with its part, type and garment colours.
+      const parts = (garmentOf(s.sourceMetadata)?.rows || []).filter((r) => r.kind === (kind === 'PRINTING' ? 'PRINT' : 'EMB'));
+      if (kind !== 'YARN_DYEING' && parts.length) return parts.flatMap((r) => {
+        const mine = [...by].filter(([c]) => !r.colors.length || r.colors.includes(c)), base = { part: text(r.part, 60), item: text([r.clr && `${r.clr} colour${r.clr > 1 ? 's' : ''}`, r.type, r.note].filter(Boolean).join(', '), 300), unit: 'pcs' };
+        return mine.length ? mine.map(([c, x]) => line(j, { ...base, colour: [c, x.code && !c.includes(x.code) && x.code].filter(Boolean).join(' '), qty: x.qty })) : [line(j, { ...base, colour: r.colors.join(', '), qty: r.colors.length ? 0 : j.qty })];
+      });
       return colours.map((c) => (kind === 'YARN_DYEING' ? line(j, { colour: c.colour, unit: 'kg', item: 'As per swatch' }) : line(j, { colour: c.colour, qty: c.qty, unit: 'pcs', item: text(s.printEmbDesc || (s.sourceMetadata as any)?.printEmbDescription, 300) })));
     })) };
   }

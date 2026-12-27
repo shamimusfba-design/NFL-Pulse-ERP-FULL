@@ -6,6 +6,7 @@ import { recompute, StepMap, STEPS } from '../merch/merch.rules';
 import type { PrismaService } from '../prisma.service';
 import { sewingPlaces, Places } from '../production/places';
 import { sheetEfficiency } from '../report-profiles';
+import { loadQuotaFiles } from '../quota/quota.load';
 import { SampleScheduleController } from '../samples/schedule.controller';
 import { colourKey, firstJob } from './cells';
 import { Job, Merged, lastDate, mergeFiles, Segment, workDays } from './merge';
@@ -26,7 +27,7 @@ async function many<T>(rows: T[], write: (part: T[]) => Promise<unknown>, size =
  */
 export const JOB_TABLES = [
   'Order', 'Style', 'StyleBreakdown', 'PurchaseOrder', 'PurchaseOrderDelivery', 'PurchaseOrderBreakdown', 'ProductionLot', 'ProductionLotAllocation', 'Task', 'MerchStep', 'TrimsChecklist', 'TrimsChecklistLine', 'LabDip', 'CostSheet',
-  'SampleOrderSheet', 'SampleStyle', 'SampleOrderColor', 'SampleQuota', 'JobFile', 'CadVersion', 'LayPlan', 'PlanningRecord', 'CuttingPlanLine', 'ProductionEntry', 'QualityCheck', 'SectionCheck', 'QualityAction', 'NeedleLog',
+  'SampleOrderSheet', 'SampleStyle', 'SampleOrderColor', 'JobFile', 'CadVersion', 'LayPlan', 'PlanningRecord', 'CuttingPlanLine', 'ProductionEntry', 'QualityCheck', 'SectionCheck', 'QualityAction', 'NeedleLog',
   'KnitJob', 'KnitLine', 'KnitQueueItem', 'KnitOutsideAllocation', 'KnitProduction', 'KnitRemark', 'KnitInspection', 'DyeingLine', 'DyeingStateSlice', 'DyeingChange', 'StoreLine', 'StoreSlice', 'StoreChange', 'ReuseStock', 'ReuseReservation',
   'IeTargetEntry', 'IeNptRecord', 'IeQcoRecord', 'IeActualAssignment', 'MisPerformanceRecord', 'MisSummarySnapshot', 'SampleScheduleLine', 'ImportBatch', 'ImportRow', 'ImportProjection', 'ImportMutation', 'LiveEntry',
   'FabricOrder', 'FabricOrderComponent', 'GreigeRoll', 'DyeingBatch', 'DyeingQualityLog', 'MultiProcessMovement', 'FinishingRun', 'FinishedFabricDelivery',
@@ -42,7 +43,7 @@ export async function backup(prisma: PrismaService) {
 async function clear(tx: Tx) { await tx.$executeRaw`TRUNCATE ${Prisma.join(JOB_TABLES.map(quoted))}`; }
 /** Puts a backup back in the place of what is there now. */
 export async function restore(prisma: PrismaService, a: Actor, file: { made?: string; tables?: Record<string, unknown[]> }) {
-  const known = new Set<string>(JOB_TABLES), given = Object.keys(file?.tables || {}); if (!given.length || given.some((t) => !known.has(t) || !Array.isArray(file.tables![t]))) throw new Error('This is not a backup of the job data');
+  const known = new Set<string>([...JOB_TABLES, 'SampleQuota' /* in older backups; the limits are masters now */]), given = Object.keys(file?.tables || {}); if (!given.length || given.some((t) => !known.has(t) || !Array.isArray(file.tables![t]))) throw new Error('This is not a backup of the job data');
   await prisma.$transaction(async (tx) => {
     await clear(tx);
     for (const t of JOB_TABLES) await many(file.tables![t] || [], (part) => tx.$executeRaw`INSERT INTO ${quoted(t)} SELECT * FROM jsonb_populate_recordset(NULL::${quoted(t)}, ${JSON.stringify(part)}::jsonb)`, 2000);
@@ -88,7 +89,7 @@ function metaOf(old: any, j: Job, find: Finder, today: string) {
     sewingStartDate: iso(d.sewStart), sewingEnd: iso(d.sewEnd), garmentWashStart: iso(d.washStart), garmentWashEnd: iso(d.washEnd), finishingEnd: iso(d.finish), preFinalInspection: iso(d.preFinal), finalInspection: iso(d.final), exFactoryDate: iso(d.exFactory), cargoClosingDate: iso(d.ccd || j.ship), line: place?.lineCode || j.lineText, floor: place?.floorCode || j.floor,
   };
   return clean({
-    ...old, factoryFiles: { from: j.from, colourGuess: j.colourGuess || undefined, brand: j.brand }, item: j.item || old.item, merchandisingFollowUp: { ...old.merchandisingFollowUp, presentStatus: j.status, merchandiser: j.merch, ppStatus: j.pp, ppSentDate: j.ppSent, remarks: j.remarks }, planning: { ...old.planning, ...clean(planning) },
+    ...old, factoryFiles: { from: j.from, colourGuess: j.colourGuess || undefined, brand: j.brand, group: j.group || undefined, printPos: j.printPos, embPos: j.embPos }, item: j.item || old.item, merchandisingFollowUp: { ...old.merchandisingFollowUp, presentStatus: j.status, merchandiser: j.merch, ppStatus: j.pp, ppSentDate: j.ppSent, remarks: j.remarks }, planning: { ...old.planning, ...clean(planning) },
     production: { ...old.production, fabricRequired: j.fabricReq || undefined, fabricReceived: cutKg || undefined, fabricBalance: j.fabricReq ? r2(Math.max(0, j.fabricReq - cutKg)) : undefined },
     sectionData: { ...old.sectionData, trims: j.trims ? { ...old.sectionData?.trims, status: j.trims.status, remarks: j.trims.remarks, planEnd: j.trims.due } : old.sectionData?.trims, sizeSet: j.size ? { ...j.size, key: undefined } : old.sectionData?.sizeSet },
     // A bulletin with its operations, made in the ERP, says more than a line of the summary.
@@ -127,8 +128,9 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
   await tx.styleBreakdown.deleteMany({ where: { id: { startsWith: MARK } } }); await tx.purchaseOrder.deleteMany({ where: { id: { startsWith: MARK } } });
   await many(orders, (data) => tx.order.createMany({ data })); await many(styles, (data) => tx.style.createMany({ data }), 500);
   await many(orderFix, (p) => tx.$executeRaw`UPDATE "Order" o SET "totalQty" = x."totalQty", "buyerId" = x."buyerId", "factoryId" = x."factoryId", "merchandiserId" = coalesce(o."merchandiserId", x."merchandiserId"), "updatedAt" = now() FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "totalQty" int, "buyerId" text, "factoryId" text, "merchandiserId" text) WHERE o.id = x.id`);
-  await many(styleFix, (p) => tx.$executeRaw`UPDATE "Style" s SET "styleNo" = x."styleNo", "itemDescription" = coalesce(x."itemDescription", s."itemDescription"), quantity = x.quantity, "printEmbType" = x."printEmbType", "printEmbDesc" = coalesce(x."printEmbDesc", s."printEmbDesc"), "planningItemDesc" = coalesce(s."planningItemDesc", x."planningItemDesc"), "sourceMetadata" = x."sourceMetadata" FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleNo" text, "itemDescription" text, quantity int, "printEmbType" text, "printEmbDesc" text, "planningItemDesc" text, "sourceMetadata" jsonb) WHERE s.id = x.id`, 500);
+  await many(styleFix, (p) => tx.$executeRaw`UPDATE "Style" s SET "styleNo" = x."styleNo", "itemDescription" = coalesce(x."itemDescription", s."itemDescription"), quantity = x.quantity, "printEmbType" = CASE WHEN s."sourceMetadata" ? 'garment' THEN s."printEmbType" ELSE x."printEmbType" END, "printEmbDesc" = CASE WHEN s."sourceMetadata" ? 'garment' THEN s."printEmbDesc" ELSE coalesce(x."printEmbDesc", s."printEmbDesc") END, "planningItemDesc" = coalesce(s."planningItemDesc", x."planningItemDesc"), "sourceMetadata" = x."sourceMetadata" FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleNo" text, "itemDescription" text, quantity int, "printEmbType" text, "printEmbDesc" text, "planningItemDesc" text, "sourceMetadata" jsonb) WHERE s.id = x.id`, 500);
   await many(colours, (data) => tx.styleBreakdown.createMany({ data })); await many(pos, (data) => tx.purchaseOrder.createMany({ data }));
+  // Print and embroidery that Planning entered by part in the ERP (sourceMetadata.garment) are kept above.
   // A step that is over stays over; the sheets only add what they know.
   await many(steps, (p) => tx.$executeRaw`INSERT INTO "MerchStep" (id, "styleId", step, status, data, "doneAt", "updatedAt") SELECT x.id, x."styleId", x.step, x.status, x.data, x."doneAt", now() FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(id text, "styleId" text, step text, status text, data jsonb, "doneAt" timestamp) ON CONFLICT ("styleId", step) DO UPDATE SET status = excluded.status, "doneAt" = excluded."doneAt", "updatedAt" = now() WHERE "MerchStep".status <> 'DONE' AND (excluded.status = 'DONE' OR ("MerchStep".status = 'WAIT' AND excluded.status = 'READY'))`, 2000);
 
@@ -231,6 +233,7 @@ export async function applyFiles(prisma: PrismaService, a: Actor, today: string,
   const own = async (name: string, run: () => Promise<unknown>) => { try { await run(); } catch (e: any) { failed.push(`${name}: ${e?.message || e}`); } };
   if (rowsOf('FABRIC').length) await own('Dyeing', () => new DyeingDeskController(prisma).importReport(req, { date: fabricDate && fabricDate <= today ? fabricDate : today, file: files.get('FABRIC')!, lines: rowsOf('FABRIC') } as any));
   const samples = stored.find((f) => f.kind === 'SAMPLES'); if (samples) await own('Samples', () => new SampleScheduleController(prisma).load(req, { month: samples.part || today.slice(0, 7), rows: samples.data as any[] } as any));
+  await own('Quota', () => loadQuotaFiles(prisma, stored, a.name || null));
   const sum = (f: (j: Job) => number) => m.jobs.reduce((x, j) => x + f(j), 0), result = {
     at: new Date().toISOString(), by: a.name || '', asOf: m.asOf, shippedTo, wiped: wipe, jobs: m.jobs.length, ...done, fabricLines: rowsOf('FABRIC').length, planned: m.jobs.filter((j) => j.plan.length).length,
     pieces: { order: sum((j) => j.qty), cut: sum((j) => j.totals.cut), input: sum((j) => j.totals.input), sewn: sum((j) => j.totals.sewn), shipped: sum((j) => j.totals.shipped) }, notes: m.notes, failed,

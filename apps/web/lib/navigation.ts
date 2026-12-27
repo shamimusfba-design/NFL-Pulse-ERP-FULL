@@ -23,30 +23,37 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/orders/new'], pages: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Tracking', href: '/modules/order-tracking' },
       { name: 'Order Entry', href: '/modules/order-entry' },
-      { name: 'Checklist (BOM)', href: '/modules/checklist' },
+      { name: 'Fabric Order', href: '/modules/merch-work?view=fabric' },
+      { name: 'Yarn Requisition', href: '/modules/merch-work?view=yarn' },
+      { name: 'Trims Order (BOM)', href: '/modules/checklist' },
+      { name: 'Work Orders', href: '/modules/work-orders' },
+      { name: 'T&A', href: '/modules/merch-work?view=ta' },
+      { name: 'Bulk Follow-up', href: '/merchandising-bulk' },
+      { name: 'Sample Follow-up', href: '/merchandising-sample' },
       { name: 'Order Workflow', href: '/order-workflow' },
-      { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
+      { name: 'Order Report', href: '/modules/merchandising-overview?view=report' },
       { name: 'Production Lots', href: '/modules/production-lots' },
-      { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ] },
-    { id: 'work-orders', name: 'Work Orders', href: '/modules/work-orders' },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
       { name: 'Samples', href: '/modules/sample-room' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
+      { name: 'Quota', href: '/modules/sample-room/quota' },
     ] },
     { id: 'cad', name: 'CAD', href: '/modules/cad' },
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
   ] },
   { id: 'planning', name: 'Planning', sections: [
-    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
+    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract', '/modules/quota'], pages: [
       { name: 'Planning Board', href: '/modules/central-planning' },
       { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
+      { name: 'Quota', href: '/modules/quota' },
       { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
       { name: 'Sewing Gantt', href: '/modules/sewing-planning' },
@@ -58,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Yarn Store', href: '/modules/yarn-store' },
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
       { name: 'Knitting', href: '/modules/knitting' },
+      { name: 'Work Order Sheets', href: '/modules/work-orders?kind=KNITTING' },
     ] },
     { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
     { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', match: ['/modules/dyeing-lab'] },
@@ -66,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
       { name: 'Machine Loading', href: '/modules/dyeing/entry?view=machines' },
       { name: 'Work Orders', href: '/modules/dyeing/entry?view=orders' },
+      { name: 'Work Order Sheets', href: '/modules/work-orders?kind=DYEING' },
       { name: 'Entries', href: '/modules/dyeing/entry?view=entries' },
       { name: 'Report', href: '/modules/dyeing/entry?view=report' },
       { name: 'Dashboard', href: '/modules/dyeing' },
@@ -130,11 +139,17 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Factory Reports', href: '/modules/factory-reports' },
     ] },
     { id: 'nfl-live-data', name: 'NFL Live Data', href: '/modules/nfl-live-data' },
-    { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Masters', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
+    { id: 'admin-access', name: 'Admin Access Control', short: 'Users & Lines', href: '/modules/admin-access', match: ['/modules/masters'], pages: [
       { name: 'Users', href: '/modules/admin-access' },
-      { name: 'Masters', href: '/modules/masters' },
+      { name: 'Lines and floors', href: '/modules/masters' },
     ] },
-    { id: 'settings', name: 'Settings', href: '/settings' },
+    { id: 'settings', name: 'Settings', href: '/settings', pages: [
+      { name: 'My settings', href: '/settings' },
+      { name: 'Lists', href: '/settings?view=lists' },
+      { name: 'Formats and labels', href: '/settings?view=words' },
+      { name: 'Rules and limits', href: '/settings?view=limits' },
+      { name: 'Change history', href: '/settings?view=history' },
+    ] },
   ] },
 ];
 
@@ -154,12 +169,12 @@ export const groupOf = (section: NavSection | null) => NAV_GROUPS.find((g) => se
 
 /** The sections a role works in every day. A role that is not here (administrator, management) gets the full menu open. */
 const ROLE_SECTIONS: Record<string, string[]> = {
-  MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'work-orders', 'trims'], MERCH_BOTH: ['merchandising', 'work-orders', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'work-orders', 'sample-room', 'trims'],
+  MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'trims'], MERCH_BOTH: ['merchandising', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'sample-room', 'trims'],
   SAMPLE: ['sample-room'], TECHNICAL: ['technical'], CAD: ['cad'], PLANNING: ['central-planning'],
-  YARN_MANAGEMENT: ['yarn-knitting', 'work-orders'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing', 'work-orders'],
-  KNITTING: ['yarn-knitting', 'work-orders'], KNIT_PLANNER: ['yarn-knitting', 'work-orders'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting', 'work-orders'], KNIT_QUALITY: ['floor-entry', 'yarn-knitting', 'fabric-quality'],
-  GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab', 'work-orders'], DYEING_PLANNER: ['dyeing', 'work-orders'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],
-  FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims', 'work-orders'], CUTTING: ['cutting'], PRINTING: ['printing', 'work-orders'], EMBROIDERY: ['embroidery', 'work-orders'],
+  YARN_MANAGEMENT: ['yarn-knitting'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing'],
+  KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['floor-entry', 'yarn-knitting', 'fabric-quality'],
+  GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],
+  FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
   SEWING: ['sewing', 'floor-entry'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality', 'floor-entry'], CUTTING_QC: ['floor-entry', 'quality'], PRINT_QC: ['floor-entry', 'quality'], SEWING_QC: ['floor-entry', 'quality'], FINISHING_QC: ['floor-entry', 'quality'], IE: ['ie', 'floor-entry'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it', 'floor-entry'],
 };
 const SEES_USERS = ['ADMIN', 'MANAGEMENT', 'PLANNING', 'IE', 'MERCH_HEAD'];

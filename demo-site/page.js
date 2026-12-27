@@ -64,6 +64,8 @@
     });
   };
   if (window.top !== window) return;
+  // The big files come while the person types the password. Not for a TV, nor for who goes on to the Trims Store.
+  if (here === '/login' && !tv && !/^\/modules\/trims/.test(sessionStorage.getItem('demo-back') || '')) ready.then(function () { if (worker.controller) worker.controller.postMessage('DEMO_PREPARE'); });
   if (here !== '/' && here !== '/login' && !ownData.test(here) && !storeTv) ready.then(start);
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it

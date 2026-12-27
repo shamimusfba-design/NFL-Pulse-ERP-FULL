@@ -1,5 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -35,7 +36,7 @@ const COLUMNS: GridColumn<Row>[] = [
 ];
 
 /** Work order sheets for suppliers. ?new=TRIMS&styles=… opens a new one for a job, ?new=DYEING&from=… one of the dyeing desk, ?kind=… one type. */
-export default function WorkOrdersWorkspace() { return <Shell title="Work Orders"><ToastProvider><Workspace /></ToastProvider></Shell>; }
+export default function WorkOrdersWorkspace() { const kind = useSearchParams().get('kind'); return <Shell title="Work Orders"><ToastProvider><Workspace key={kind} /></ToastProvider></Shell>; }
 
 function Workspace() {
   const { show: toast } = useToast(), { data, ready, error, load } = useLists({ d: '/work-orders' }), d: Data | undefined = data.d;

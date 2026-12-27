@@ -29,12 +29,12 @@ export function JobNote({ plan, known: k }: { plan: Plan; known?: Known | null }
 }
 
 /** The order as the buyer's file gives it, to be looked over before it is saved. First every job with its POs and colours, then from left to right the details. */
-export default function OrderReview({ jobs, plan, known, jobBox, buyers, files, wrong, onEdit, onStyle }: { jobs: Job[]; plan: Map<string, Plan>; known: Record<string, Known | null>; jobBox: (s: StyleForm) => React.ReactNode; buyers: [string, string][]; files: string[]; /** what is still missing or does not add up */ wrong: string[]; onEdit: () => void; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
+export default function OrderReview({ jobs, plan, known, jobBox, brandBox, buyers, files, wrong, onEdit, onStyle }: { jobs: Job[]; plan: Map<string, Plan>; known: Record<string, Known | null>; jobBox: (s: StyleForm) => React.ReactNode; /** the sub-brand whose quota the job takes */ brandBox: (l: StyleForm[]) => React.ReactNode; buyers: [string, string][]; files: string[]; /** what is still missing or does not add up */ wrong: string[]; onEdit: () => void; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
   const [view, setView] = useState<View>('order'), used = jobs.flatMap((j) => j.styles), sheets = sheetStyles(used), none = notInFile(used);
   return (
     <section className="oe-review" aria-label="Order from the file">
       <div className="oe-tabs"><Tabs value={view} onChange={setView} items={TABS.filter(([v]) => v !== 'measures' || sheetViews(sheets).some(([x]) => x === 'measures'))} /><Badge tone={wrong.length ? 'balance' : 'done'}>{wrong.length ? `${wrong.length} to correct` : 'Quantities agree'}</Badge><Button type="button" size="sm" onClick={onEdit}>Edit</Button></div>
-      {view === 'order' ? jobs.map((j) => <JobCard key={j.styles[0].key} job={j} plan={plan} known={known} jobBox={jobBox} buyers={buyers} onStyle={onStyle} />)
+      {view === 'order' ? jobs.map((j) => <JobCard key={j.styles[0].key} job={j} plan={plan} known={known} jobBox={jobBox} brandBox={brandBox} buyers={buyers} onStyle={onStyle} />)
         : view === 'sizes' ? <Sizes styles={used} />
         : view === 'ship' ? <><ShipCut styles={cutStyles(jobs, buyers)} /><Part title="POs"><Ship styles={used} /></Part>{placeRows(sheets).length > 0 && <Part title="Destinations and boxes"><SheetTable view="places" styles={sheets} /></Part>}</>
         : view === 'measures' ? <SheetTable view="measures" styles={sheets} />
@@ -51,7 +51,7 @@ export function PrintTicks({ style: s, onStyle }: { style: StyleForm; onStyle: (
   return <span className="oe-has">{(['Print', 'Embroidery'] as const).map((k) => <label key={k}><input type="checkbox" aria-label={`${k} on ${s.styleNo || 'the style'}`} checked={hasPrint(s.print, k)} onChange={(e) => onStyle(s.key, { print: withPrint(s.print, k, e.target.checked) })} /> {k}</label>)}</span>;
 }
 /** One job: the item with its picture, fabric and trims on the left; the pcs of each colour, then of each PO, on the right. */
-function JobCard({ job, plan, known, jobBox, buyers, onStyle }: { job: Job; plan: Map<string, Plan>; known: Record<string, Known | null>; jobBox: (s: StyleForm) => React.ReactNode; buyers: [string, string][]; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
+function JobCard({ job, plan, known, jobBox, brandBox, buyers, onStyle }: { job: Job; plan: Map<string, Plan>; known: Record<string, Known | null>; jobBox: (s: StyleForm) => React.ReactNode; /** the sub-brand whose quota the job takes */ brandBox: (l: StyleForm[]) => React.ReactNode; buyers: [string, string][]; onStyle: (key: string, x: Partial<StyleForm>) => void }) {
   const { styles } = job, h = jobHead(styles), pics = jobPictures(styles), /** a PO of a set counts sets, as a pyjama set of OVS does */ unit = unitOf(styles) === 'sets' ? 'Sets' : 'Pcs', many = styles.length > 1, buyer = buyers.find(([id]) => id === styles[0].buyerId)?.[1], colours = colourTotals(styles), code = colours.some((c) => c.code), sheets = sheetStyles(styles), has = sheetViews(sheets).filter(([v]) => v === 'fabric' || v === 'trims'), pos = styles.flatMap((s) => s.pos.map((p, k) => ({ s, p, first: !k })));
   return (
     <section className="oe-card" aria-label={`Job ${job.jobNo}`}>
@@ -60,6 +60,7 @@ function JobCard({ job, plan, known, jobBox, buyers, onStyle }: { job: Job; plan
         <span><small>Buyer</small>{buyer ? <b>{buyer}</b> : <Pick aria-label="Buyer" value="" empty="Select" options={buyers} onText={(buyerId) => styles.forEach((s) => onStyle(s.key, { buyerId }))} />}</span>
         <span><small>Total</small><b>{fmtNum(h.qty)} {unit.toLowerCase()}</b></span>{h.first && <span><small>Shipment</small><b>{range(h.first, h.last)}</b></span>}{h.value > 0 && <span><small>Value</small><b>${fmtNum(Math.round(h.value))}</b></span>}
       </header>
+      {brandBox(styles)}
       <div className="oe-cols">
         <div className="oe-part">
           <div className="oe-item1"><Pictures value={pics} styles={styles} onChange={(pictures) => onStyle(styles[0].key, { pictures })} /><div className="oe-ones">

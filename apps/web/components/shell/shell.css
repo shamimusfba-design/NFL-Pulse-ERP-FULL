@@ -124,3 +124,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
   .cmd-back{padding:8px} .cmd{max-height:88vh}
 }
 @media(prefers-reduced-motion:reduce){.page,.cmd-back{animation:none} .sidebar{transition:none}}
+/* the clicked entry of the menu, while its page is on the way; not shown when the page is there within a blink */
+.side-going{position:absolute;left:10px;right:10px;bottom:2px;height:2px;border-radius:2px;background:currentColor;transform-origin:left;opacity:0;animation:side-going 1.1s ease-in-out .12s infinite}
+@keyframes side-going{0%{opacity:.9;transform:scaleX(0)}70%{opacity:.9;transform:none}100%{opacity:0;transform:none}}
+@media(prefers-reduced-motion:reduce){.side-going{animation:none;opacity:.7}}

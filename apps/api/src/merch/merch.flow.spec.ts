@@ -45,6 +45,7 @@ function fakeDb() {
       findFirst: async ({ where }: any) => tasks.find((t) => (where.title.startsWith ? t.title.startsWith(where.title.startsWith) : t.title === where.title)) || null,
       updateMany: async ({ where, data }: any) => { let c = 0; for (const t of tasks) if ((where.title ? t.title.startsWith(where.title.startsWith) : true) && (where.module?.in ? where.module.in.includes(t.module) : !where.module || t.module === where.module) && where.status.in.includes(t.status)) { Object.assign(t, data); c++; } return { count: c }; },
     },
+    $queryRaw: async () => [], quotaLine: { findMany: async () => [] }, quotaAlias: { findMany: async () => [] }, quotaMonth: { findMany: async () => [] }, quotaTarget: { findMany: async () => [] }, sampleOrderSheet: { findMany: async () => [] }, sampleScheduleLine: { findMany: async () => [] }, // no quota in this flow
     auditLog: { create: async ({ data }: any) => { audits.push(data); }, findMany: async () => [] },
     costSheet: { findUnique: async () => null },
     knitJob: { create: async ({ data }: any) => { knitJobs.push({ ...data, id: 'KJ' + (knitJobs.length + 1) }); return knitJobs[knitJobs.length - 1]; } },

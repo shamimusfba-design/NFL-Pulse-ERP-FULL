@@ -51,6 +51,13 @@ test('a printing sheet of two jobs becomes the work orders that Printing follows
   await api.revise(w.id, merch()); await api.save(w.id, { ...head, lines: p.lines.filter((l) => l.styleId === a.id) }, merch()); await api.issue(w.id, merch());
   assert.deepEqual((await mine()).map((r) => r.workOrderNo), [w.no]); await api.cancel(w.id, { reason: 'x' }, merch()); assert.equal((await mine()).length, 0);
 });
+test('print lines by part as Planning entered them; a merchandiser sees the sheets of the own jobs', { skip }, async () => {
+  const garment = { item: 'T-shirt', rows: [{ kind: 'PRINT', part: 'Front', type: 'Rubber', clr: 3, colors: ['Red'], note: '' }, { kind: 'PRINT', part: 'Neck label', type: 'Transfer', clr: null, colors: [], note: '' }, { kind: 'EMB', part: 'Sleeve', type: 'Flat', clr: 1, colors: [], note: '' }] };
+  await db.style.update({ where: { id: b.id }, data: { sourceMetadata: { garment } } });
+  const p = await api.prefill('PRINTING', b.id); assert.deepEqual(p.lines.map((l) => [l.part, l.colour, l.qty, l.item]), [['Front', 'Red', 600, '3 colours, Rubber'], ['Neck label', 'Red', 600, 'Transfer'], ['Neck label', 'Blue', 400, 'Transfer']]);
+  const w = await api.create({ kind: 'PRINTING', ...head, lines: p.lines }, merch()), seen = async (id, role) => (await api.list({ user: { id, name: 'x', roles: [role] } })).rows.some((r) => r.id === w.id);
+  assert.deepEqual([await seen(user.id, 'MERCH_BULK'), await seen('nobody', 'MERCH_BULK'), await seen('nobody', 'MERCH_HEAD')], [true, false, true]); await api.cancel(w.id, { reason: 'x' }, merch());
+});
 test('dyeing and knitting fill from the program of the section', { skip }, async () => {
   await db.dyeingLine.create({ data: { source: `T${tag}`, sourceRow: 1, month: '2027-01', buyer: 'B', jobNo: tag, colour: 'Red', data: { j: tag, c: 'Red', f: 'S/J', gsm: '180', dia: '72', rb: 100, rl: 10, gb: 115 } } });
   assert.deepEqual((await api.prefill('DYEING', `${a.id},${b.id}`)).lines.map((l) => [l.styleId === a.id, l.part, l.finish, l.qty, l.item]), [[true, 'Body', 100, 115, 'S/J - 180 GSM'], [true, 'Rib', 10, 12, 'S/J - 180 GSM']]);

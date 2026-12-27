@@ -90,15 +90,11 @@ export async function planningFollowUp(prisma: PrismaService) {
     };
   }).sort((a, b) => (a.fabricDueDate || '9').localeCompare(b.fabricDueDate || '9'));
 
-  const month = today().slice(0, 7);
-  const quotas = await prisma.sampleQuota.findMany({ where: { month }, orderBy: { line: 'asc' } });
-  const sheets = await prisma.sampleOrderSheet.groupBy({ by: ['subBrand', 'buyerName'], where: { createdAt: { gte: new Date(`${month}-01T00:00:00Z`) } }, _count: true });
   return {
     subcontractOrders: await withJob(prisma, await subcontractRows(prisma, today())),
     fabricTrimsTracker,
     samplePlanning: of('SAMPLE_PLAN').map((r) => ({ id: r.id, ...head(r.style), ...(r.data as any) })),
     shipmentMeetings: of('SHIPMENT_MEETING').map((r) => ({ ...head(r.style), ...(r.data as any), id: r.recordKey, recordedBy: r.updatedByName })),
-    buyerQuota: quotas.map((q) => ({ buyer: q.line, sampleQuotaStyles: q.odQuota + q.smsQuota, sampleUsedStyles: sheets.filter((s) => (s.subBrand || s.buyerName) === q.line).reduce((n, s) => n + s._count, 0) })),
   };
 }
 
