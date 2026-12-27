@@ -7,14 +7,14 @@ import { planFactory } from '../production/places';
 import { PrismaService } from '../prisma.service';
 import { addMonths, bulkCell, collections, loadQuota, peopleOf, sampleStyles, thisMonth } from '../quota/quota.data';
 import { LIMIT } from '../settings/limits';
-import { bandOf, cmBy, DashJob, monthLines, price, SMV_BANDS, sumBy, totals } from './dashboard.rules';
+import { bandOf, brandOf, cmBy, DashJob, monthLines, price, SMV_BANDS, sumBy, totals } from './dashboard.rules';
 import { actorOf, seesAllJobs } from './merch.common';
 import { ASSUMED, BROUGHT } from '../management/present-status';
 import { knownDay, shipmentBy } from './shipment.rules';
 import { teamsSeen } from './tracking.controller';
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
-type Raw = { id: string; qty: number; buyer: string; item: string | null; smv: string | null; garment: string | null; ship: string | null; ordered: string | null; shipped: number; shippedYear: number; air: number; fob: string | null; price: string | null; merchandiserId: string | null; createdById: string; merchandiser: string | null; plan: any; due: string | null; last: string | null; dated: number };
+type Raw = { id: string; qty: number; buyer: string; item: string | null; smv: string | null; garment: string | null; ship: string | null; ordered: string | null; shipped: number; shippedYear: number; air: number; fob: string | null; price: string | null; merchandiserId: string | null; createdById: string; merchandiser: string | null; plan: any; jobNo: string; styleNo: string | null; due: string | null; last: string | null; dated: number };
 
 /** The figures of the merchandising dashboard. A merchandiser gets the own jobs, a team leader the team's with ?scope=team, the head, the management and the admin all. Rules: dashboard.rules.ts. The filter line (dash-filter.ts) narrows the jobs inside what the login sees. */
 @Controller('merch/dashboard')
@@ -23,12 +23,12 @@ export class MerchDashboardController {
   constructor(private prisma: PrismaService) {}
 
   @Get()
-  async show(@Req() req: any, @Query('scope') scope?: string, @Query('period') period?: string, @Query('factory') factory?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string) {
+  async show(@Req() req: any, @Query('scope') scope?: string, @Query('period') period?: string, @Query('factory') factory?: string, @Query('buyer') buyer?: string, @Query('team') team?: string, @Query('merchandiser') merchandiser?: string, @Query('list') list?: string, @Query('key') key?: string) {
     const f = readFilter({ period, factory, buyer, team, merchandiser }); if (!f) throw new BadRequestException('The month of the filter is not valid');
     const a = actorOf(req), all = seesAllJobs(a), month = thisMonth(), year = month.slice(0, 4);
     const [raw, chartRow, chosen, q, teams] = await Promise.all([
       this.prisma.$queryRaw<Raw[]>`
-        SELECT s."id", s."quantity" AS qty, b."name" AS buyer, coalesce(nullif(s."planningItemDesc", ''), s."itemDescription") AS item, s."sourceMetadata"->'ieBulletin'->>'smv' AS smv, s."sourceMetadata"->'ieBulletin'->>'garment' AS garment,
+        SELECT s."id", o."jobNo", s."styleNo", s."quantity" AS qty, b."name" AS buyer, coalesce(nullif(s."planningItemDesc", ''), s."itemDescription") AS item, s."sourceMetadata"->'ieBulletin'->>'smv' AS smv, s."sourceMetadata"->'ieBulletin'->>'garment' AS garment,
           coalesce((SELECT to_char(min(coalesce(p."ccd", p."shipmentDate")), 'YYYY-MM') FROM "PurchaseOrder" p WHERE p."styleId" = s."id"), left(s."sourceMetadata"->'planning'->>'exFactoryDate', 7)) AS ship,
           coalesce((SELECT to_char(max(coalesce(p."ccd", p."shipmentDate")), 'YYYY-MM-DD') FROM "PurchaseOrder" p WHERE p."styleId" = s."id"), left(s."sourceMetadata"->'planning'->>'exFactoryDate', 10)) AS due, e.last, coalesce(e.dated, 0)::int AS dated,
           CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM') END AS ordered, coalesce(e.shipped, 0)::int AS shipped, coalesce(e.year, 0)::int AS "shippedYear", coalesce(e.air, 0)::int AS air,
@@ -53,6 +53,12 @@ export class MerchDashboardController {
     const months: string[] = []; for (let m = addMonths(month, -2); m <= addMonths(month, 5); m = addMonths(m, 1)) months.push(m);
     const projected = new Map<string, number>(); for (const s of q.summary) if (s.projected && ((view === 'all' && !fewer) || (s.line && ids.has(s.line.id)))) projected.set(s.month, (projected.get(s.month) || 0) + s.projected);
     const sent = new Set((await this.prisma.sampleOrderSheet.findMany({ where: { sentAt: { not: null }, createdAt: { gte: new Date(`${month}-01T00:00:00Z`) } }, select: { id: true } })).map((s) => s.id));
+    // The jobs behind one line of a comparison: ?list=byBrand&key=…, inside the same view and filter.
+    if (list) {
+      const keyOf: Record<string, (j: (typeof mine)[number]) => string> = { byBrand: (j) => brandOf(j.buyer, lineOf.get(j.id)?.name), byBuyer: (j) => j.buyer, byMerchandiser: (j) => j.merchandiser, byTeam: (j) => j.team }, of = keyOf[list]; if (!of) throw new BadRequestException('This list is not known');
+      const names = new Map(raw.map((r) => [r.id, r]));
+      return { jobs: mine.filter((j) => of(j) === key).map((j) => ({ id: j.id, jobNo: names.get(j.id)!.jobNo, styleNo: names.get(j.id)!.styleNo, buyer: j.buyer, brand: keyOf.byBrand(j), merchandiser: j.merchandiser, qty: j.qty, shipped: j.shipped, left: j.left, ship: j.ship, price: j.price, est: j.est, value: Math.round((j.price || 0) * j.qty) })).sort((x, y) => (x.ship || '9').localeCompare(y.ship || '9') || y.qty - x.qty) };
+    }
     // Shipment in time and order against shipped, of the jobs that count as shipped (shipment.rules.ts).
     const dayOf = new Map(raw.map((r) => [r.id, r])), closed = mine.map((j) => ({ ...j, done: shippedAll(j.shipped, j.qty), due: /^\d{4}-\d{2}-\d{2}$/.test(dayOf.get(j.id)?.due || '') ? dayOf.get(j.id)!.due : null, last: knownDay(dayOf.get(j.id)?.last || null, dayOf.get(j.id)?.dated || 0, j.qty, shippedAll) }));
     const ship = (keyOf: (j: (typeof closed)[number]) => string | null) => shipmentBy(closed, keyOf);
@@ -61,6 +67,8 @@ export class MerchDashboardController {
       month, view, canTeam: lead, choices: choicesOf(visible.map(keys)), cmShare: LIMIT.estCmShare, hasChart: !!chart, totals: totals(mine),
       months: monthLines(mine, `${year}-01`, addMonths(month, 6), projected, view === 'all' && !fewer && !f.factory ? q.target : new Map()),
       byMerchandiser: by((j) => j.merchandiser), byBuyer: by((j) => j.buyer), byTeam: view === 'own' ? [] : by((j) => j.team),
+      // The brand is the sub-brand of the quota lines (dashboard.rules.ts, brandOf).
+      byBrand: by((j) => brandOf(j.buyer, lineOf.get(j.id)?.name)),
       cmBySmv: cmBy(mine, (j) => bandOf(j.smv!)).sort((x, y) => SMV_BANDS.findIndex((b) => b[0] === x.key) - SMV_BANDS.findIndex((b) => b[0] === y.key)), cmByItem: cmBy(mine, (j) => j.item || 'Not named').sort((x, y) => y.pcs - x.pcs).slice(0, 25),
       shipment: { byMonth: ship((j) => (j.ship && j.ship.startsWith(year) ? j.ship : null)).sort((x, y) => x.key.localeCompare(y.key)), byBuyer: ship((j) => j.buyer).sort((x, y) => y.order - x.order), byMerchandiser: ship((j) => j.merchandiser).sort((x, y) => y.order - x.order) },
       quotaMonths: months, quota: lines.map((l) => ({ id: l.id, name: l.name, team: l.team, months: Object.fromEntries(months.map((m) => { const c = bulkCell(q, l, m); return [m, { quota: c.quota, ordered: c.ordered, projected: c.projected }]; })) })),

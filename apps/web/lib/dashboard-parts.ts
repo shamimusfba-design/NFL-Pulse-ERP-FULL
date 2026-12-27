@@ -25,6 +25,8 @@ export const DASH_PARTS: [id: string, page: string, name: string, groups: DashGr
   ['fig.kpis', 'Orders, value, quota and CM', 'Figures on top', ['ALL', 'OWN']],
   ['fig.value', 'Orders, value, quota and CM', 'Orders and value', ['ALL', 'OWN']],
   ['fig.compare', 'Orders, value, quota and CM', 'Comparison', ['ALL', 'OWN']],
+  ['fig.share', 'Orders, value, quota and CM', 'Comparison: chart of the share of all orders', ['ALL', 'OWN']],
+  ['fig.avgqty', 'Orders, value, quota and CM', 'Comparison: chart of the average order quantity', ['ALL', 'OWN']],
   ['fig.shipment', 'Orders, value, quota and CM', 'Shipment: in time, and order against shipped', ['ALL', 'OWN']],
   ['fig.quota', 'Orders, value, quota and CM', 'Quota', ['ALL', 'OWN']],
   ['fig.cm', 'Orders, value, quota and CM', 'CM', ['ALL', 'OWN']],

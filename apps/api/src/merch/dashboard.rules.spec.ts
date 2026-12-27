@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bandOf, cmBy, DashJob, monthLines, price, sumBy, totals } from './dashboard.rules';
+import { bandOf, brandOf, cmBy, DashJob, monthLines, price, sumBy, totals } from './dashboard.rules';
 
 const done = (s: number, q: number) => q > 0 && s >= q * 0.97;
 const job = (o: Partial<DashJob>): DashJob => ({ id: 'x', buyer: 'B1', item: 'Tee', merchandiserId: 'u1', merchandiser: 'Asha', team: 'Team 1', qty: 1000, shipped: 0, shippedYear: 0, air: 0, ordered: '2026-10', ship: '2026-12', fob: null, cm: null, smv: null, ...o });
@@ -26,4 +26,9 @@ test('CM against SMV counts only jobs with their own SMV', () => {
   const c = cmBy(price(jobs, 20, done), (j) => bandOf(j.smv!));
   assert.deepEqual(c, [{ key: '5 to 8', jobs: 1, pcs: 1000, smv: 8, cm: 6, perMinute: 6.25 }, { key: '12 to 18', jobs: 1, pcs: 1000, smv: 15, cm: 12, perMinute: 6.67 }]);
   assert.equal(bandOf(5), 'Up to 5'); assert.equal(bandOf(30), 'Over 18');
+});
+test('a brand always says its buyer', () => {
+  assert.equal(brandOf('OVS', 'Woman Dept-6111'), 'OVS: Woman Dept-6111');
+  assert.equal(brandOf('NAME IT', 'Name It Kids'), 'Name It Kids');
+  assert.equal(brandOf('NAME IT', null), 'NAME IT, no sub-brand');
 });
