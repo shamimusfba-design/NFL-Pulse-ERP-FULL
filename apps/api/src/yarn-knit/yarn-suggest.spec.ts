@@ -16,6 +16,7 @@ test('fabric, fibre and elastane are read from the words of a PO and of a progra
 test('the count most jobs had at that GSM; a job counts once', () => {
   const s = suggestYarn({ fabric: 'Single jersey', composition: '95% Organic cotton, 5% Elastane', gsm: 180 }, past, codes)!;
   assert.deepEqual(s, { yarns: [{ code: '34/1 ORG C', pct: 95 }, { code: '20D', pct: 5 }], from: 'FACTORY', jobs: 5, same: 4, other: '30/1' });
+  assert.equal(suggestYarn({ fabric: 'Single jersey', composition: '95% BCI cotton, 5% Elastane', gsm: 180 }, past.filter((x) => x.job !== 'E'), codes)!.yarns[0].code, '34/1 BCI'); // no such yarn in the list: the count is still told
 });
 test('too few jobs: the general standard; nothing known: no guess', () => {
   assert.deepEqual(suggestYarn({ fabric: 'Jersey', composition: '100% organic cotton', gsm: 140 }, past, codes), { yarns: [{ code: '30/1 ORG C', pct: 100 }], from: 'STANDARD', jobs: 0, same: 0, other: null });

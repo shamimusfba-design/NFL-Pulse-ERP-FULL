@@ -58,7 +58,7 @@ export function suggestYarn(x: Fabric, programs: Program[], codes: string[]): Su
     const [top, next] = most(list, (p) => String(p.n), (p) => p.w), same = list.filter((p) => String(p.n) === top), own = x.composition ? same.filter((p) => tagOf(p.yarn) === tag) : same, from = own.length ? own : same;
     // The main yarn by its count, the second yarn as most of these jobs had it.
     const best = most(from, (p) => yarnsOf(p.yarn, p.code, codes)[0], (p) => p.w)[0], rest = most(from, (p) => yarnsOf(p.yarn, p.code, codes).slice(1).join('+') || '-', (p) => p.w)[0];
-    const main = own.length || !tag ? best : codes.find((c) => ne(c) === Number(top) && tagOf(c) === tag) || best;
+    const main = own.length || !tag ? best : codes.find((c) => ne(c) === Number(top) && tagOf(c) === tag) || `${top}/1 ${tag}`; // organic is never answered with another cotton
     return { yarns: shares([main, ...(rest && rest !== '-' ? rest.split('+') : [])], x.composition), from: 'FACTORY', jobs, same: new Set(same.map((p) => p.job)).size, other: next ? `${next}/1` : null };
   }
   const key = f.kind === 'JERSEY' && f.lycra ? 'JERSEY+' : f.kind, n = fibre === 'COTTON' && gsm >= (FROM[key] || 1e9) ? STANDARD[key]?.find(([to]) => gsm <= to)?.[1] : null; if (!n) return null;
