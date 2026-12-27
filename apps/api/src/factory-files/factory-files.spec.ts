@@ -56,6 +56,8 @@ test('an export finds its job by any name of the style, and what finds none is l
   assert.deepEqual(['50030', '50031', '50032'].map((k) => jobs.find((j) => j.key === k)!.totals.shipped), [900, 1000, 1050]);
   assert.deepEqual(differ.map((x) => [x.what, x.job, x.style, x.says]), [['EXPORT_OVER', '50032', '300XYZ416SP', 150], ['EXPORT_NO_JOB', '', 'NOJOB77', 40]]);
 
+});
+
 const book = (sheets: Record<string, any[][]>) => { const b = XLSX.utils.book_new(); for (const [n, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet(rows), n); return XLSX.write(b, { type: 'buffer', bookType: 'xlsx' }) as Buffer; };
 test('the quota file: team and leader go on, an empty cell is no limit, the old sheet is left out', () => {
   const sheet = (qty: number) => [['', 'Shop Ltd.'], ['', 'Buyer wise Quota for Salesman Sample'], ['', '', '', 'Date:15.04.2026'], ['Team', '', 'Monthly Sales Quota- (Pcs)', 'No of Style'], ['', '', '', 'Offer /Dev Quota', 'SMS Quota (Per Coll)', 'Others(PP,Fit)'],
