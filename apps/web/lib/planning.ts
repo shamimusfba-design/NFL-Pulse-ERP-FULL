@@ -1,5 +1,5 @@
 import { group, sum } from './cutting';
-import { Tone, weekOf } from './quality';
+import { Tone } from './quality';
 import { LIMIT } from './limits';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
@@ -55,17 +55,8 @@ export function stateOf(j: PlanRow, today: string): JobState {
   if (planSteps(j).some((s) => isLateStep(s, today))) return 'LATE';
   return j.ta === 'DRAFT' ? 'APPROVE' : 'OK';
 }
-export const STATE_TONE: Record<JobState, Tone> = { PASSED: 'due', MISS: 'due', LATE: 'mid', APPROVE: 'mid', NONE: 'mid', OK: 'done', SHIPPED: 'done' };
 export const toShip = (j: PlanRow) => (j.shipped ? 0 : Math.max(0, j.orderQty - j.ship));
 
-/** The coming shipment weeks: pieces to ship, how far they are, and the worst job of the week. */
-export function byWeek(jobs: PlanRow[], today: string) {
-  const first = weekOf(today);
-  return [...group(jobs.filter((j) => j.ccd && weekOf(j.ccd) >= first), (j) => weekOf(j.ccd))].map(([week, list]) => {
-    const open = list.filter((j) => !j.shipped), states = open.map((j) => stateOf(j, today)), order = sum(list, (j) => j.orderQty), tone: Tone = states.some((s) => s === 'MISS' || s === 'PASSED') ? 'due' : states.some((s) => s !== 'OK') ? 'mid' : 'done';
-    return { week, jobs: list.length, order, left: sum(list, toShip), sewn: order ? Math.min(100, Math.round((sum(list, (j) => Math.min(j.sewn, j.orderQty)) / order) * 100)) : 0, miss: states.filter((s) => s === 'MISS' || s === 'PASSED').length, late: states.filter((s) => s === 'LATE').length, tone };
-  }).sort((a, b) => a.week.localeCompare(b.week));
-}
 /** Late and due work of every department, for jobs that can still ship in time. */
 export function byStep(jobs: PlanRow[], today: string) {
   const live = jobs.filter((j) => !j.shipped && !passed(j, today));
