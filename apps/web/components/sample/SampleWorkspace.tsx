@@ -6,6 +6,7 @@ import Shell from '../Shell';
 import { Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
 import { LoadError, Status, statusText, Tabs, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
+import { SAMPLE_VIEWS, ViewSwitch } from '../merch/parts';
 import { useStyleFilter } from './parts';
 import { KIND, newestSheet, OPEN_STAGES, SampleRow, STAGE, STATE } from './sample';
 import { StyleForm } from './SamplePanel';
@@ -17,13 +18,13 @@ type Tab = 'open' | 'done' | 'dropped';
 const TONE: Record<string, string> = { blue: 'fl-blue', amber: 'fl-amber', green: 'fl-green', red: 'fl-red' };
 
 /** view "styles": merchandising, every style from tech pack to PP sample. view "room": samples that Sample Planning or the sample room has to work on. */
-export default function SampleWorkspace({ title, view }: { title: string; view: View }) {
-  return <Shell title={title}><ToastProvider><Workspace view={view} /></ToastProvider></Shell>;
+export default function SampleWorkspace({ title, view, switcher }: { title: string; view: View; /** opened from the Sample page of Merchandising, beside its tracking view */ switcher?: boolean }) {
+  return <Shell title={title}><ToastProvider><Workspace view={view} switcher={switcher} /></ToastProvider></Shell>;
 }
 
 const NONE: SampleRow[] = [];
 const group = (r: SampleRow, view: View) => (view === 'room' ? (r.stage === 'DESIGN' ? 'DESIGN' : r.state || '') : r.stage);
-function Workspace({ view }: { view: View }) {
+function Workspace({ view, switcher }: { view: View; switcher?: boolean }) {
   const { show } = useToast();
   const { data, ready, error, load } = useLists({ rows: '/merch/samples', me: '/auth/me' });
   const [tab, setTab] = useState<Tab>('open');
@@ -62,6 +63,7 @@ function Workspace({ view }: { view: View }) {
   return (
     <div className="fl-page">
       <Tools>
+        {switcher && <ViewSwitch value="styles" items={SAMPLE_VIEWS} />}
         {view === 'styles' && canAdd && <Button variant="primary" onClick={() => setAdding(true)}>+ Tech pack</Button>}
         <span className="spacer" />
         {view === 'styles' && mine.length > 0 && <Tabs value={who} onChange={setWho} items={[['all', 'All styles'], ['mine', 'My styles', mine.length]]} />}

@@ -156,8 +156,8 @@ function LineEditor({ counts, lines, onChange, locked }: { counts: Row[]; lines:
 const cleanLines = (lines: LineDraft[]) => { const out = lines.filter((l) => l.countCode.trim() || N(l.kg)).map((l) => ({ countCode: l.countCode.trim(), kg: N(l.kg) })); if (!out.length || out.some((l) => !l.countCode || !(l.kg > 0))) throw new Error('Every line needs a count and kg'); return out; };
 
 /** `job`: a requisition for one job, from the merchandiser's list. Buyer and style come from the job, the kg from its fabric order sheet. */
-export function ReqPanel({ counts, row, preset, job, canApprove, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; job?: { buyer: string; style: string; kg?: number | null }; canApprove?: boolean }) {
-  const [f, setF] = useState({ buyer: row?.buyerName || job?.buyer || '', style: row?.styleNo || job?.style || '', basis: row?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
+export function ReqPanel({ counts, row, preset, job, canApprove, onClose, onDone }: P & { counts: Row[]; row?: Row; preset?: YarnCount; job?: { buyer: string; style: string; kg?: number | null; /** PROJECTED: estimated, before the order is confirmed */ basis?: string }; canApprove?: boolean }) {
+  const [f, setF] = useState({ buyer: row?.buyerName || job?.buyer || '', style: row?.styleNo || job?.style || '', basis: row?.basis || job?.basis || 'CONFIRMED', requiredDate: day(row?.requiredDate), note: row?.note || '' });
   const [lines, setLines] = useState<LineDraft[]>(row ? row.lines.map((l: Row) => ({ countCode: l.countCode, kg: String(l.kg) })) : [{ countCode: preset?.code || '', kg: preset?.urgent ? String(Math.ceil(preset.urgent)) : job?.kg ? String(Math.ceil(job.kg)) : '' }]);
   const [back, setBack] = useState(''); const [returning, setReturning] = useState(false); const edited = useRef(false);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));

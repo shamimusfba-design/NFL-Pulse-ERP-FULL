@@ -99,3 +99,9 @@ export function passQuota(check: { pick: boolean; over: boolean; line: string | 
   if (!why) throw new BadRequestException(`${check.line} is over its quota. Write the reason to approve it`);
   return { ...check, reason: why.slice(0, 300), by: by.name || null, at: new Date().toISOString() };
 }
+
+/** The merchandisers of each sub-brand, by the jobs and samples they have there from this month on. A name on one odd job is not the merchandiser of the line. */
+export function peopleOf(q: { bulk: JobRow[]; samples: SampleRow[] }, from: string) {
+  const people = new Map<string, Map<string, number>>(); for (const x of [...q.bulk, ...q.samples]) if (x.line && x.merchandiser && x.month >= from) { const p = people.get(x.line.id) || new Map(); p.set(x.merchandiser, (p.get(x.merchandiser) || 0) + 1); people.set(x.line.id, p); }
+  return (id: string) => { const p = [...(people.get(id) || [])].sort((x, y) => y[1] - x[1]), top = p[0]?.[1] || 0; return p.filter((x) => x[1] >= top * 0.15).map((x) => x[0]); };
+}

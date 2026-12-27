@@ -528,7 +528,10 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 
 ## Merchandising: menu, own jobs, prices, dashboard
 Asked by the owner on 26 and 27 December 2026.
-- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), Work Orders, T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- Menu, in the order of the work (owner, 27 December 2026): Dashboard, Sample, Cost Sheet, Yarn Requisition, Order Entry, Fabric Order, Trims Order (BOM), Work Orders, T&A, Order Tracking, Report. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- One page per kind of work. Order Tracking has two views, Tracking and Job list: the job list is the former Bulk Follow-up with every column, filter and button; the former Order Workflow opens from a job. Sample has two views, Tracking and Styles (the former Sample Follow-up). Production lots open from the job (`Lots` in the job panel) and are no menu entry. Old addresses lead to the new place.
+- Cost Sheet (`/modules/cost-sheet`) lists every style: those with a job and those still at the sample stage. A style without a job has its own sheet (`CostSheet.entityType` `SAMPLE_STYLE`); when the order is entered the job's sheet starts from it, so nothing is typed twice. The figures go only to the style's own merchandiser, the admin and the management.
+- Estimated yarn requisition: once the salesman sample is sent and the buyer's answer is good, the merchandiser sends an estimate to the supply chain before the order. Yarn Requisition shows these styles under "Estimate, no job yet"; the requisition is saved with basis `PROJECTED`, buyer and style, and the job that comes later shows it as done.
 - A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
 - FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
 - Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
@@ -542,6 +545,22 @@ Asked by the owner on 27 December 2026, design approved the same day. Page: Merc
 - A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
 - A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
 - ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.
+
+## Sample tracking
+Asked by the owner on 27 December 2026. Page: Merchandising > Sample. Rules: `apps/api/src/merch/sample-tracking.rules.ts`, list `GET /merch/sample-tracking`.
+- At the sample stage there is a style number and no job. The job number comes when the order is confirmed; the samples stay with the style and show the job from then on.
+- One row per sample (a sample order sheet), plus a row for the sample that is due to be ordered. 16 steps in 4 stages. Order: sample order sheet, T&A from Sample Planning, yarn requisition, trims order. Material: knitting, dyeing, fabric in store, trims in house. Making: pattern, cutting, print, embroidery, sewing, finishing. Buyer: sent (courier number and date), buyer comments.
+- Own yarn and trims are bought for the Salesman and the PP sample only; for other samples those two steps are not asked unless a status is entered. Knitting and dyeing are not asked when the approved T&A has none (fabric from stock).
+- Late is counted only against the days of the approved sample T&A and the delivery day. A later step that is done speaks for the earlier ones, except the order sheet and the T&A.
+- Which samples a style needs: ONLY, ONLY & SONS and NAME IT start with Proto and Salesman before the order and PP after it; every other buyer starts with a Fit sample after the order, then PP. The merchandiser changes it per style (only PP, only Fit). The PP sample is always there.
+- ASSUMED, not confirmed: the owner section of each step; Proto in the default of the three Bestseller brands; print and embroidery of samples as one step each.
+
+## Team view of a team leader
+Asked by the owner on 26 December 2026, approved on 27 December. Page: Merchandising > Order Tracking > Team. Rules: `apps/api/src/merch/team.rules.ts`, list `GET /merch/tracking/team`.
+- Teams, leaders and sub-brands are the quota lines (`QuotaLine`); the merchandisers of a sub-brand are those who have its jobs and samples. Nothing is kept a second time.
+- A team leader sees one line per merchandiser of the led teams: open jobs, order quantity, work due at Merchandising, jobs stuck on other sections, the most days late, ship dates passed and to come in 45 days, styles without a PO. A click shows that person's jobs and every task of a job. The merchandising head, the management and the admin see every team. A merchandiser who leads no team has no Team view.
+- The leader's own lists stay the own jobs. The leader reads the team's jobs and changes nothing in them; prices stay with the job's own merchandiser.
+- A leader is a name on the quota line. It opens the team for the one login whose name has the same words (a one-word name: one of the words). A name that fits two logins opens nothing, and the head sees which leader has no login.
 
 ## Work order sheets (person, 2026-12-26)
 - **Work Orders** (Merchandising; Knitting and Dyeing have it in their own menu) makes the paper that goes to a supplier: Trims & accessories, Printing, Embroidery, Dyeing & finishing, Knitting, Yarn dyeing. Trims, printing and embroidery are made by merchandising, the others by their own sections (`MAKERS` in `apps/api/src/work-orders/work-orders.controller.ts`).
