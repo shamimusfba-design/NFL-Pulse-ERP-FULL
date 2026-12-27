@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstJob, jobKeys, jobName } from './cells';
 import { mergeFiles, share } from './merge';
-import type { Piece } from './readers';
+import * as XLSX from 'xlsx';
+import { readFactoryFile, type Piece } from './readers';
 
 const TODAY = '2026-12-25', piece = (kind: string, rows: any[], date = '2026-12-24', part = '') => ({ kind, part, date, rows }) as unknown as Piece;
 const TNA = { key: '50001', buyer: 'Shop', style: 'A-1', item: 'T Shirt', qty: 1000, factory: 'NFL', merch: 'Demo', printEmb: 'None', po: '2026-09-01', cutEnd: '2026-12-05', sewStart: '2026-12-08', sewEnd: '2026-12-15', exFactory: '2026-12-20' };
@@ -38,4 +39,18 @@ test('a job whose ship date is over counts as shipped, but not one that is on a 
   const { jobs, notes } = mergeFiles(files, TODAY, '2026-12-20'); assert.equal(notes.dueButOnLine, 1); assert.ok(jobs[0].moves.filter((x) => x.process === 'SHIP').every((x) => x.assumed));
   // sewn on the last day is still on the finishing floor, what was sewn before is packed
   const [a, b] = ['50011', '50014'].map((k) => jobs.find((j) => j.key === k)!); assert.equal(of(a.moves, 'PACK'), 900); assert.equal(of(b.moves, 'SEW'), 200); assert.equal(of(b.moves, 'FINISH'), 0);
+});
+
+const book = (sheets: Record<string, any[][]>) => { const b = XLSX.utils.book_new(); for (const [n, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet(rows), n); return XLSX.write(b, { type: 'buffer', bookType: 'xlsx' }) as Buffer; };
+test('the quota file: team and leader go on, an empty cell is no limit, the old sheet is left out', () => {
+  const sheet = (qty: number) => [['', 'Shop Ltd.'], ['', 'Buyer wise Quota for Salesman Sample'], ['', '', '', 'Date:15.04.2026'], ['Team', '', 'Monthly Sales Quota- (Pcs)', 'No of Style'], ['', '', '', 'Offer /Dev Quota', 'SMS Quota (Per Coll)', 'Others(PP,Fit)'],
+    ['Team 1      Anna, Bela', 'Anna- OVS (Dept-6198)', qty, 0, '', 15], ['', 'Girl Dep-222', 200, 1, 2, 3], [], ['Team 2 Cora', 'UTG-Hummel', 300, 1, 2, 3], ['Total', '', qty + 500]];
+  const [p] = readFactoryFile(book({ 'Main old ': sheet(9), 'Quota Main': sheet(100) }), TODAY); assert.equal(p.kind, 'QUOTA'); assert.equal(p.date, '2026-04-15');
+  assert.deepEqual(p.rows.map((r) => [r.team, r.leader, r.name, r.buyers[0], r.monthQty, r.dev, r.sms]), [['Team 1', 'Anna', 'OVS (Dept-6198)', 'OVS', 100, 0, undefined], ['Team 1', 'Anna, Bela', 'Girl Dep-222', 'OVS', 200, 1, 2], ['Team 2', 'Cora', 'UTG-Hummel', 'UTG', 300, 1, 2]]);
+});
+test('the order summary: the newest sheet, confirmed and projected pieces, and the sales target', () => {
+  const sheet = (n: number) => [['Shop Ltd.'], ['', 'Month & Buyer Wise Order Summary'], ['Buyer', 'Garment Quantity'], ['', "Dec'26", "Jan'27", 'Buyer Total (pcs)'], ['BS-ONLY- Kids', n, 5, n + 5], ['Month Total', n, 5, n + 5], ['Sales Target', 1000, 900, 1900], ['Projected Quantity (P.O. Not Yet Received)', '', 7],
+    ['Projected Quantity (Order Confirmed but P.O. Not Yet Received)'], ['Buyer', "Jan'27", "Feb'27", 'Total', '', 'Buyer', "Jan'27", "Feb'27"], ['BS-ONLY- Kids', 7, 8, 15, '', 'BS-ONLY- Kids', 99, 99], ['Month Total', 7, 8, 15], ['BS-ONLY- Kids', 1, 1]];
+  const [p] = readFactoryFile(book({ 'Summary-30.12.26': sheet(3), 'Summary-15.12.26': sheet(4) }), TODAY); assert.equal(p.kind, 'ORDER_SUMMARY'); assert.equal(p.date, '2026-12-30');
+  assert.deepEqual(p.rows, [{ month: '2026-12', target: 1000 }, { month: '2027-01', target: 900 }, { name: 'BS-ONLY- Kids', month: '2026-12', confirmed: 3 }, { name: 'BS-ONLY- Kids', month: '2027-01', confirmed: 5, projected: 7 }, { name: 'BS-ONLY- Kids', month: '2027-02', projected: 8 }]);
 });

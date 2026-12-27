@@ -509,3 +509,32 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 - Saving makes the job's Print / Embroidery mark and its description line. Printing sees its own rows, Embroidery its own. After that merchandising cannot change the mark, and a new import of the reports keeps what Planning entered.
 - It is kept in `Style.sourceMetadata.garment`. CAD offers the fabric parts of the same item.
 - Not built: fabric and dyeing colour by part, and sewing input held back by the part that is not back yet.
+
+## Quota of the sub-brands (person, 2026-12-26)
+- Every team has sub-brands, and every sub-brand its own quotas: bulk pieces a month, and samples in three groups: Offer / Development (with Proto) a month, SMS a collection, Others (PP, Fit, Photo, BPS, Test ...) a month. An empty quota means no limit, 0 means none allowed.
+- **Before the yes the quota is looked at.** Planning approves the fabric order sheet of a bulk job, and Sample Planning the T&A of a sample, only with a sub-brand and with its quota in view. Over the quota the approval needs a written reason, which stays with the approval (assumed: a reason, not a hard stop).
+- Page **Quota** (Central Planning; samples also in the Sample Room): quota, ordered, projected and left per sub-brand and month, all months side by side, the orders and samples behind each figure, and the sub-brands themselves. Planning, Sample Planning and the administrator can change it.
+- A merchandiser sees the figures of every sub-brand, but only their own orders and samples behind them.
+- An order counts in the month of the buyer's closing date, a sample in the month of its order. An order counts as soon as it is entered; an approval compares with what is accepted already.
+- The bulk quota of a month follows the sales target of that month, as in Planning's Order Summary (quota x target / sum of quotas). Without a target the quota stands as it is.
+- Projection is the promised quantity without a PO. It comes from the Order Summary, and Planning can type over it.
+- The sub-brand of an order: a choice made for the job, then the heading or name in the reports, then the sub-brand the merchandiser's other jobs of that buyer have. What stays open is listed under Sub-brands; one choice for a merchandiser places all their work. A new order asks for the sub-brand.
+- **Factory Reports** takes two more files: the buyer wise quota and the Order Summary. The same file is taken once, so later changes on the page stay. Figures and names are data and never stand in the code.
+- Table for teams and sub-brands: `QuotaLine`; choices: `QuotaAlias`; projection: `QuotaMonth`; sales target: `QuotaTarget`. Code: `apps/api/src/quota`.
+
+## Merchandising: menu, own jobs, prices, dashboard
+Asked by the owner on 26 and 27 December 2026.
+- Menu: Dashboard, Order Tracking, Order Entry, Fabric Order, Yarn Requisition, Trims Order (BOM), T&A, Bulk Follow-up, Sample Follow-up, Order Workflow, Order Report, Production Lots. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the buyer, style and grey kg of the job's fabric order sheet.
+- A merchandiser sees only the jobs that are theirs (given to them, or entered by them and given to no one): Order Tracking, the follow-up lists, the dashboard. The merchandising head, management, admin and the other sections see all (`seesAllJobs` in `merch.common.ts`).
+- FOB and order value go only to the job's own merchandiser, the admin and the management (`seesMoney`). Everyone else gets `hasFob` (a price is entered or not) and no figure. ASSUMED: the merchandising head does not see the prices of other people's jobs.
+- Dashboard: orders in hand, own work due, stuck on others, waiting for the buyer, shipments in 45 days; jobs by stage; the sections jobs are stuck on; orders received and shipments due by month, from January of this year. A job counts in the stage where it is stuck, else where work is open.
+
+## Order tracking (Merchandising)
+Asked by the owner on 27 December 2026, design approved the same day. Page: Merchandising > Order Tracking. Rules: `apps/api/src/merch/tracking.rules.ts`.
+- One row per open job, and per sampled style that has no PO yet. Six stages: Sample, Order, Approval, Material, Pre-production, Production. A stage opens into one column per task; a job opens into all its tasks with the section that owns each.
+- Nothing is entered on the page. Every task reads the record of the section that does the work: order workflow steps, lab dips, trims list, yarn requisition, cost sheet, packing list, the T&A against the production entries. Only strike-off, strike-off approval and shipping sample are ticked by the job's merchandiser, because no section keeps a record of them.
+- Done (green tick), late (red, days after the T&A day), open (blue), planned (grey, the T&A day), not needed (–). A task without a T&A day is never called late.
+- "Stuck on" is the section of the first late task whose own needs are finished.
+- A merchandiser sees the jobs that are theirs; the merchandising head, management, admin and the other sections see all.
+- A job that came from the factory's reports: the reports say what is finished and are silent about the rest. Work that has begun speaks for the papers before it; a paper with no record at all stays grey, it is not called open.
+- ASSUMED, not confirmed by the owner: the owner section of each task, the order of the tasks (`needs`), and that a PO closes the sample stage.

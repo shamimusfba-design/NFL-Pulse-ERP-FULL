@@ -19,6 +19,13 @@ export function requireJobOwner(a: Actor, order: { merchandiserId: string | null
   if (!ownsJob(a, order)) throw new ForbiddenException('Only the job merchandiser, merchandising head or admin can change this job');
 }
 
+/** A merchandiser follows the jobs that are theirs. The merchandising head, management, admin and the other sections see every job. Told by the factory on 2026-12-26. */
+export const seesAllJobs = (a: Actor) => !a.roles.some((r) => ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH'].includes(r)) || a.roles.some((r) => ['MERCH_HEAD', 'ADMIN', 'MANAGEMENT'].includes(r));
+/** The jobs of one merchandiser: given to them, or entered by them and given to no one yet. */
+export const ownJobs = (a: Actor) => ({ OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] });
+/** FOB and order value: the job's own merchandiser, the admin and the management, no one else. Told by the factory on 2026-12-26. */
+export const seesMoney = (a: Actor, order: { merchandiserId: string | null; createdById: string }) => a.roles.includes('ADMIN') || a.roles.includes('MANAGEMENT') || (a.roles.some((r) => ['MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'].includes(r)) && (order.merchandiserId ? order.merchandiserId === a.id : order.createdById === a.id));
+
 export async function audit(tx: Tx, a: Actor, action: string, entityType: string, entityId: string, before: unknown, after: unknown) {
   await tx.auditLog.create({ data: { userId: a.id, action, entityType, entityId, before: toJson(before), after: toJson(after) } });
 }

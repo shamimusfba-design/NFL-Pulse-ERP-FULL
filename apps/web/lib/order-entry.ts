@@ -3,7 +3,7 @@ import { isSet, Pictures } from './pictures';
 import { deliveriesFor } from './po-sheet';
 export type Cells = { sizes: string[]; rows: { color: string; code: string; qty: string[] }[] };
 export type PoForm = { key: string; id?: string; poNumber: string; qty: string; ccd: string; destination: string; cells: Cells; /** what the buyer's file says and the form does not show */ more?: Record<string, any> };
-export type StyleForm = { key: string; /** as typed; empty takes the suggestion (job-plan.ts) */ jobNo?: string; buyerId?: string; /** the buyer's files that it came from */ files?: string[]; styleNo: string; item: string; fob: string; perPo: boolean; cells: Cells; pos: PoForm[]; pictures?: Pictures; /** None, Print, Embroidery, Print + Embroidery */ print?: string; more?: Record<string, any> };
+export type StyleForm = { key: string; /** as typed; empty takes the suggestion (job-plan.ts) */ jobNo?: string; buyerId?: string; /** sub-brand whose quota the job takes */ quotaLineId?: string; /** the buyer's files that it came from */ files?: string[]; styleNo: string; item: string; fob: string; perPo: boolean; cells: Cells; pos: PoForm[]; pictures?: Pictures; /** None, Print, Embroidery, Print + Embroidery */ print?: string; more?: Record<string, any> };
 export type SizeRow = { color: string; colorCode?: string | null; size: string; qty: number; ean?: string | null };
 
 let made = 0; const key = () => `k${++made}${Date.now().toString(36)}`;

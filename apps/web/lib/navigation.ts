@@ -23,29 +23,36 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/merchandising-bulk', match: ['/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/orders/new'], pages: [
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
+      { name: 'Order Tracking', href: '/modules/order-tracking' },
       { name: 'Order Entry', href: '/modules/order-entry' },
-      { name: 'Checklist (BOM)', href: '/modules/checklist' },
+      { name: 'Fabric Order', href: '/modules/merch-work?view=fabric' },
+      { name: 'Yarn Requisition', href: '/modules/merch-work?view=yarn' },
+      { name: 'Trims Order (BOM)', href: '/modules/checklist' },
+      { name: 'T&A', href: '/modules/merch-work?view=ta' },
+      { name: 'Bulk Follow-up', href: '/merchandising-bulk' },
+      { name: 'Sample Follow-up', href: '/merchandising-sample' },
       { name: 'Order Workflow', href: '/order-workflow' },
-      { name: 'Bulk Merchandising', href: '/merchandising-bulk' },
+      { name: 'Order Report', href: '/modules/merchandising-overview?view=report' },
       { name: 'Production Lots', href: '/modules/production-lots' },
-      { name: 'Sample Merchandising', href: '/merchandising-sample' },
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
       { name: 'Samples', href: '/modules/sample-room' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
+      { name: 'Quota', href: '/modules/sample-room/quota' },
     ] },
     { id: 'cad', name: 'CAD', href: '/modules/cad' },
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
   ] },
   { id: 'planning', name: 'Planning', sections: [
-    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract'], pages: [
+    { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract', '/modules/quota'], pages: [
       { name: 'Planning Board', href: '/modules/central-planning' },
       { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
+      { name: 'Quota', href: '/modules/quota' },
       { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
       { name: 'Sewing Gantt', href: '/modules/sewing-planning' },

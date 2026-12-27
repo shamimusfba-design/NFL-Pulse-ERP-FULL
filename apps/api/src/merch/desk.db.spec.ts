@@ -35,13 +35,13 @@ before(async () => {
 });
 after(async () => { if (db) await db.$disconnect(); });
 
-test('every merchandiser sees every job; only the head gives a job to another', opt, async () => {
+test('a merchandiser sees only own jobs, the head sees all; only the head gives a job to another', opt, async () => {
   const find = async (k: string) => (await c.bulk.list(as(k), undefined, undefined, undefined, undefined, '1', '1')).rows.find((r: any) => r.styleId === job.id);
-  assert.equal((await find('merch')).mine, true); assert.equal((await find('other')).mine, false);
+  assert.equal((await find('merch')).mine, true); assert.equal(await find('other'), undefined); assert.equal((await find('head')).mine, false);
   await rejects(c.bulk.assign({ styleIds: [job.id], merchandiserId: U.other.id }, as('merch')), /not allowed/i);
   await rejects(c.bulk.assign({ styleIds: [job.id], merchandiserId: U.cad.id }, as('head')), /merchandiser/);
   assert.equal((await c.bulk.assign({ styleIds: [job.id], merchandiserId: U.other.id }, as('head'))).orders, 1);
-  assert.equal((await find('other')).mine, true); assert.equal((await find('merch')).mine, false);
+  assert.equal((await find('other')).mine, true); assert.equal(await find('merch'), undefined);
   await rejects(c.bulk.fields(job.id, { fob: 3 }, as('merch')), /Only the job merchandiser/);
   await c.bulk.assign({ styleIds: [job.id], merchandiserId: U.merch.id }, as('head'));
 });

@@ -41,11 +41,11 @@ Rule: each field is entered once by its owner. Merchandiser owns job/style/colou
 - Sewing place = Sample room / Line / Line B / NCL (from "(Line)", "(LineB)", "(NCL)" in the status text).
 
 ## Open items
-- Quota sheet lines ↔ sub-brand codes are an assumption (e.g. NAME IT Basic Needs = NMT-Main, LMTD/Boy = NMT-Kids). Confirm with planning.
+- Quotas: page Quota, see CURRENT_AGREED_RULES.md, "Quota".
 - Knitting and dyeing kg are demo numbers until the Knitting and Dyeing sample sub-modules provide them by style.
 - Season master (Bestseller seasons) not added yet.
 
 ## Next build steps
-1. Prisma models: `SampleOrderSheet` (header + T&A), `SampleLine` (one per colour), `SampleEvent` (history), `SampleQuota` (sub-brand × month × group).
+1. Prisma models: `SampleOrderSheet` (header + T&A), `SampleLine` (one per colour), `SampleEvent` (history), `QuotaLine` (sub-brand with its quotas).
 2. NestJS endpoints: list with filters, create order sheet, update line, add event, quota usage.
 3. Replace the browser storage in the prototype with these endpoints, then move the screen into React.

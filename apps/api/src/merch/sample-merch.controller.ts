@@ -8,32 +8,20 @@ import { Actor, actorOf, audit, requireRole, toJson } from './merch.common';
 import { refreshSampleTask } from './sample.common';
 import { nextNo } from '../yarn-knit/yk.data';
 import { parseCount } from '../yarn-knit/yk.rules';
-import { canAct, MERCH_ROLES, quotaCheck, sampleSheetNo } from './merch.rules';
+import { checkSample, lineOfSample, loadQuota, passQuota, thisMonth } from '../quota/quota.data';
+import { MERCH_ROLES, sampleSheetNo } from './merch.rules';
 
 export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 export const SAMPLE_PLANNING = ['SAMPLE'];
 const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
-export const OD_TYPES = ['Offer', 'Development', 'Proto'];
 const TNA_ACTIVITIES = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
 const STATUS = ['NOT_STARTED', 'DRAFT', 'DONE', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'PARTLY_IN_HOUSE', 'IN_HOUSE', 'SENT_TO_PURCHASE', 'NOT_NEEDED'];
 const MERCH_STATUS = ['ORDER_SHEET_SENT', 'WAITING_BUYER_COMMENTS', 'COMMENTS_RECEIVED', 'APPROVED_BY_BUYER', 'DROPPED', 'ON_HOLD'];
 
-/** Monthly Offer/Development and SMS quota use for one buyer line (styles counted once). Shared with Planning approvals. */
-export async function sampleQuotaUse(prisma: PrismaService, line: string, m: string, types: string[]) {
-  const isOD = types.some((t) => OD_TYPES.includes(t)), isSMS = types.includes('SMS');
-  const q = await prisma.sampleQuota.findUnique({ where: { month_line: { month: m, line } } });
-  const sheets = await prisma.sampleOrderSheet.findMany({ where: { OR: [{ subBrand: line }, { subBrand: null, buyerName: line }], status: { not: 'RETURNED' }, createdAt: { gte: new Date(m + '-01T00:00:00Z'), lt: new Date(new Date(m + '-01T00:00:00Z').setUTCMonth(new Date(m + '-01T00:00:00Z').getUTCMonth() + 1)) } }, select: { sampleType: true, styleNo: true } });
-  const styles = (pred: (t: string) => boolean) => new Set(sheets.filter((s) => s.sampleType.split('+').some((t) => pred(t.trim()))).map((s) => s.styleNo)).size;
-  return {
-    od: isOD ? quotaCheck(styles((t) => OD_TYPES.includes(t)), q?.odQuota || 0, 1) : null,
-    sms: isSMS ? quotaCheck(styles((t) => t === 'SMS'), q?.smsQuota || 0, 1) : null,
-  };
-}
-
 export class ColorDto { @IsString() @MaxLength(80) color!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
 export class SheetDto {
   @IsString() @MaxLength(60) buyerName!: string;
-  @IsOptional() @IsString() @MaxLength(60) subBrand?: string;
+  @IsOptional() @IsString() @MaxLength(120) subBrand?: string;
   @IsString() @MaxLength(60) styleNo!: string;
   @IsOptional() @IsString() @MaxLength(120) styleName?: string;
   @IsArray() @IsIn(SAMPLE_TYPES, { each: true }) sampleTypes!: string[];
@@ -44,7 +32,7 @@ export class SheetDto {
   @IsArray() colors!: ColorDto[];
   @IsOptional() @IsBoolean() overQuota?: boolean;
 }
-class TnaDto { @IsObject() activities!: Record<string, { s?: string; e?: string }>; @Matches(/^\d{4}-\d{2}-\d{2}$/) plannedDelivery!: string; }
+class TnaDto { @IsObject() activities!: Record<string, { s?: string; e?: string }>; @Matches(/^\d{4}-\d{2}-\d{2}$/) plannedDelivery!: string; /** needed over the quota */ @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; }
 class ReturnDto { @IsString() @MaxLength(500) reason!: string; }
 class YarnLineDto { @IsString() @MaxLength(80) countCode!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; }
 class FollowDto {
@@ -55,19 +43,17 @@ class FollowDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0.01) fob?: number;
 }
 class YarnDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => YarnLineDto) lines!: YarnLineDto[]; @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) requiredDate?: string; }
-class QuotaDto { @Matches(/^\d{4}-\d{2}$/) month!: string; @IsString() @MaxLength(60) line!: string; @Type(() => Number) @IsInt() @Min(0) odQuota!: number; @Type(() => Number) @IsInt() @Min(0) smsQuota!: number; }
-const month = (d: Date) => d.toISOString().slice(0, 7);
 
 const closeTask = (tx: Prisma.TransactionClient, sheetId: string, title: string) => tx.task.updateMany({ where: { module: 'SAMPLE', entityId: sheetId, title: { startsWith: `${title}:` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
-/** Checks a sample order sheet and the month's quota before saving. */
-export async function checkSheet(prisma: PrismaService, dto: SheetDto) {
+/** Checks a sample order sheet and the quota of its sub-brand before saving. */
+export async function checkSheet(prisma: PrismaService, dto: SheetDto, merchandiser?: string) {
   if (!dto.sampleTypes.length) throw new BadRequestException('Choose the sample type');
   if (!dto.colors.length) throw new BadRequestException('Add at least one colour with quantity');
   const needsFabric = dto.sampleTypes.some((t) => ['SMS', 'PP', 'APP'].includes(t));
   if (needsFabric && !(dto.fabric || []).length) throw new BadRequestException('SMS, PP and APP samples need the fabric details (knitting and dyeing)');
-  const line = dto.subBrand || dto.buyerName, q = await sampleQuotaUse(prisma, line, month(new Date()), dto.sampleTypes);
-  if ((q.od?.over || q.sms?.over) && !dto.overQuota) throw new BadRequestException(`Monthly quota for ${line} is full. Send again with overQuota = true to let Sample Planning decide.`);
-  return q;
+  const q = await loadQuota(prisma), check = checkSample(q, lineOfSample(q, { ...dto, merchandiser }), dto.buyerName, { styleNo: dto.styleNo, types: dto.sampleTypes, coll: dto.coll, month: thisMonth() }, true);
+  if (check.over && !dto.overQuota) throw new BadRequestException(`The quota of ${check.line} is full (${check.limits.filter((l) => l.over).map((l) => `${l.name} ${l.used} of ${l.quota}`).join(', ')}). Send again with overQuota = true to let Sample Planning decide.`);
+  return check;
 }
 
 /** Saves a sample order sheet and sends it to Sample Planning. link: the style and round it belongs to. */
@@ -118,30 +104,10 @@ export class SampleMerchController {
     });
   }
 
-  /** Styles ordered this month against the limit of each buyer line; lines without a limit are listed too. */
-  @Get('quota')
-  async quota(@Req() req: any, @Query('month') m?: string) {
-    const mm = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : month(new Date(Date.now() + 6 * 3600e3)), from = new Date(`${mm}-01T00:00:00Z`), to = new Date(from); to.setUTCMonth(to.getUTCMonth() + 1);
-    const [quotas, sheets, buyers] = await Promise.all([this.prisma.sampleQuota.findMany({ where: { month: mm } }), this.prisma.sampleOrderSheet.findMany({ where: { status: { not: 'RETURNED' }, createdAt: { gte: from, lt: to } }, select: { subBrand: true, buyerName: true, sampleType: true, styleNo: true } }), this.prisma.buyer.findMany({ select: { name: true }, orderBy: { name: 'asc' } })]);
-    const lineOf = (s: { subBrand: string | null; buyerName: string }) => s.subBrand || s.buyerName, used = (line: string, on: (t: string) => boolean) => new Set(sheets.filter((s) => lineOf(s) === line && s.sampleType.split('+').some((t) => on(t.trim()))).map((s) => s.styleNo)).size;
-    const rows = [...new Set([...quotas.map((q) => q.line), ...sheets.map(lineOf)])].sort((x, y) => x.localeCompare(y)).map((line) => { const q = quotas.find((x) => x.line === line); return { line, odQuota: q?.odQuota || 0, smsQuota: q?.smsQuota || 0, odUsed: used(line, (t) => OD_TYPES.includes(t)), smsUsed: used(line, (t) => t === 'SMS') }; });
-    return { month: mm, can: canAct(actorOf(req).roles, ['MERCH_HEAD']), rows, lines: [...new Set([...buyers.map((b) => b.name), ...rows.map((r) => r.line)])] };
-  }
-
-  @Put('quota')
-  async setQuota(@Body() dto: QuotaDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ['MERCH_HEAD'], 'Quota setting');
-    return this.prisma.$transaction(async (tx) => {
-      const r = await tx.sampleQuota.upsert({ where: { month_line: { month: dto.month, line: dto.line } }, update: { odQuota: dto.odQuota, smsQuota: dto.smsQuota }, create: { ...dto } });
-      await audit(tx, a, 'SAMPLE_QUOTA_SET', 'SAMPLE_QUOTA', r.id, null, dto);
-      return r;
-    });
-  }
-
   @Post('sheets')
   async create(@Body() dto: SheetDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, SAMPLE_MERCH, 'Sample order entry');
-    const q = await checkSheet(this.prisma, dto);
+    const q = await checkSheet(this.prisma, dto, a.name);
     return this.prisma.$transaction((tx) => createSheet(tx, a, dto, q));
   }
 
@@ -173,10 +139,11 @@ export class SampleMerchController {
     for (const k of Object.keys(dto.activities)) if (!TNA_ACTIVITIES.includes(k)) throw new BadRequestException(`Unknown activity ${k}`);
     const sew = dto.activities.Sewing;
     if (!sew?.s || !sew?.e || sew.e < sew.s) throw new BadRequestException('Sewing start and end are required, end on or after start');
+    const q = await loadQuota(this.prisma), row = q.samples.find((x) => x.id === id && x.sheet), note = passQuota(row && q.active.length ? checkSample(q, row.line, s.buyerName, { ...row, styleNo: s.styleNo }, false) : null, dto.quotaReason, a);
     return this.prisma.$transaction(async (tx) => {
-      const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), plannedDelivery: new Date(dto.plannedDelivery) } });
+      const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), plannedDelivery: new Date(dto.plannedDelivery), ...(note && { quotaNote: toJson(note) }) } });
       await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
-      await audit(tx, a, 'SAMPLE_TNA_APPROVED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery });
+      await audit(tx, a, 'SAMPLE_TNA_APPROVED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery, ...(note && { quota: note }) });
       if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
       return after;
     });

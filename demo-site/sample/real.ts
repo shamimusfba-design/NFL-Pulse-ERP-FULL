@@ -38,6 +38,9 @@ export async function makeReal(root: string, folder: string, shippedTo = ''): Pr
   for (const f of files) try { console.log(await read(f)); } catch { late.push(f); }
   for (const f of late) console.log(await read(f));
   const result = await api('POST', '/factory-files/apply', { shippedTo: shippedTo }); console.log(JSON.stringify(result));
+  // Whose work belongs to which sub-brand, where the reports do not say it: quota-picks.json in the same folder, [{ buyer, merchandiser or text, line }].
+  const picks = path.join(folder, 'quota-picks.json');
+  if (fs.existsSync(picks)) { const { rows } = await api('GET', '/quota/lines'); for (const { line, ...who } of JSON.parse(fs.readFileSync(picks, 'utf8'))) { const l = rows.find((x: any) => x.name === line); if (!l) throw new Error(`No sub-brand ${line}`); await api('PUT', '/quota/pick', { ...who, lineId: l.id }); } }
   await api('GET', '/tasks/board');
   await db.query(`update "User" set "passwordHash" = '!'`); // the site does not use them
   return pack(db, prisma);
