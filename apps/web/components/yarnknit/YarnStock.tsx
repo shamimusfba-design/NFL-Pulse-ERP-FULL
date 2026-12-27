@@ -12,7 +12,7 @@ import { BarItem, BarKey, BarList, Card, DataGrid, GridColumn } from '../ui';
 import '../merch/merch.css';
 
 const AGE: [Lot['idleClass'], string, BarItem['parts'][number][1]][] = [['ACTIVE', 'Up to 90 days', 'green'], ['SLOW', '91 to 180 days', 'amber'], ['DEAD', 'Over 180 days', 'red'], ['NO_DATE', 'No receive date', 'blue']];
-const LEVEL: StatusMap = { PIPELINE_LOW: ['Below minimum', 'red'], BELOW_MOQ_COVERED: ['On the way', 'amber'], OK: ['Enough', 'green'], NO_MOQ: ['No minimum set', null], NO_COUNT: ['Count missing', 'amber'] };
+const LEVEL: StatusMap = { PIPELINE_LOW: ['Below minimum', 'red'], BELOW_MOQ_COVERED: ['On the way', 'amber'], OK: ['Sufficient', 'green'], NO_MOQ: ['No minimum set', null], NO_COUNT: ['Count missing', 'amber'] };
 const n = (v: number) => fmtNum(Math.round(v)), lotsText = (v: number) => `${n(v)} ${v === 1 ? 'lot' : 'lots'}`;
 const kgCol = (key: keyof CountRow, header: string, width = 105): GridColumn<CountRow> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(Number(r[key])) || null, render: (r) => (Number(r[key]) ? n(Number(r[key])) : '') });
 const COLS: GridColumn<CountRow>[] = [
@@ -30,7 +30,7 @@ export default function YarnStock({ cut, wide, issue, filter, setFilter, lots: l
   const ages = group(cut.lots, (l) => l.idleClass), held = lots.filter((l) => l.qcStatus !== 'PASSED'), dead = lots.filter((l) => l.idleClass === 'DEAD'), kg = (l: Lot[]) => sum(l, (x) => x.balanceKg);
   return <>
     <Kpis items={[
-      { label: 'Stock', value: kg(lots), unit: `kg · ${lotsText(lots.length)}`, tone: 'green' }, { label: 'To give to knitting', value: sum(issue, (l) => l.yarnNeedKg), unit: `kg · ${n(issue.length)} programs`, tone: 'blue' },
+      { label: 'Stock', value: kg(lots), unit: `kg · ${lotsText(lots.length)}`, tone: 'green' }, { label: 'To issue to knitting', value: sum(issue, (l) => l.yarnNeedKg), unit: `kg · ${n(issue.length)} programs`, tone: 'blue' },
       { label: 'QC not passed', value: kg(held), unit: `kg · ${lotsText(held.length)}`, tone: 'amber' }, { label: 'Over 180 days', value: kg(dead), unit: `kg · ${lotsText(dead.length)}`, tone: 'red' },
     ]} />
     {cut.lots.length > 0 && <div className="mh-two" {...fx}>

@@ -131,7 +131,7 @@ function Form({ buyers, people, bases, next, reload }: { buyers: Buyer[]; people
       <Card>
         <div className="oe-head">
           {typed && <Field label="Buyer"><Pick value={d.buyerId} onText={(buyerId) => (buyerId === NEW_BUYER ? setBuyerFor([]) : giveBuyer(buyerId, []))} empty="Select" options={names} /></Field>}
-          {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Give later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
+          {people.canAssign && <Field label="Merchandiser"><Pick value={d.merchandiserId} onText={(merchandiserId) => set({ merchandiserId })} empty="Assign later" options={people.users.map((u) => [u.id, u.name])} /></Field>}
           <div className="oe-job"><small>Next new job</small><b>{next.nextJobNo || '—'}</b>{people.canAssign && <Button type="button" size="sm" variant="quiet" onClick={() => setSeq(true)}>Change</Button>}</div>
           <span className="spacer" />
           {pick}

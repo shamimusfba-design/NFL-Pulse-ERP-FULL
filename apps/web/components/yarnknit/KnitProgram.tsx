@@ -23,18 +23,18 @@ export default function KnitProgram({ rows, wide, today, filter, setFilter, colu
   const dated = useMemo(() => left(wide({ ta: null })).map((l) => ({ ...l, taEnd: { end: l.taClose, done: false } })), [wide]), places = [...group(left(wide({ line: '' })), placeOf)].map(([id, l]) => ({ id, l, kg: kgOf(l), late: kgOf(l.filter((x) => isPast(x.taClose, today))) })).sort((a, b) => b.kg - a.kg).slice(0, 7);
   return <>
     <Kpis items={[
-      { label: 'To knit', value: kgOf(open), unit: `kg · ${programs(open.length)}`, tone: 'blue' }, { label: 'T&A over', value: kgOf(over), unit: `kg · ${programs(over.length)}`, tone: 'red' },
+      { label: 'To knit', value: kgOf(open), unit: `kg · ${programs(open.length)}`, tone: 'blue' }, { label: 'T&A overdue', value: kgOf(over), unit: `kg · ${programs(over.length)}`, tone: 'red' },
       { label: 'No factory yet', value: kgOf(free), unit: `kg · ${programs(free.length)}`, tone: 'amber' }, { label: 'To deliver to store', value: kgOf(store, (l) => l.toDeliverKg), unit: `kg · ${programs(store.length)}`, tone: 'green' },
     ]} />
     {(dated.length > 0 || places.length > 0) && <div className="mh-two" {...fx}>
       <TaBars title="To knit by T&A end" step="knitting" own rows={dated} left={kgLeft} unit="kg" filter={filter} setFilter={setFilter} />
-      <Card title="To knit by machine or factory" action={<BarKey items={[['blue', 'In time'], ['red', 'T&A over']]} />}><BarList items={places.map((p) => ({ id: p.id, name: p.id, parts: [[p.kg - p.late, 'blue'], [p.late, 'red']] as BarItem['parts'], value: `${n(p.kg)} kg`, sub: programs(p.l.length) }))} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
+      <Card title="To knit by machine or factory" action={<BarKey items={[['blue', 'In time'], ['red', 'T&A overdue']]} />}><BarList items={places.map((p) => ({ id: p.id, name: p.id, parts: [[p.kg - p.late, 'blue'], [p.late, 'red']] as BarItem['parts'], value: `${n(p.kg)} kg`, sub: programs(p.l.length) }))} picked={filter.line} onPick={(id) => setFilter(toggle(filter, 'line', id))} /></Card>
     </div>}
-    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={[{ key: 'over', label: 'T&A over', tone: 'red', test: (l: KnitRow) => l.balanceKg > 0 && l.status !== 'DONE' && isPast(l.taClose, today) }, ...quick]} quickBase={(l) => l.status !== 'DONE'} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
+    <DataGrid storageKey="knit-lines" exportName="knitting-program" rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={[{ key: 'over', label: 'T&A overdue', tone: 'red', test: (l: KnitRow) => l.balanceKg > 0 && l.status !== 'DONE' && isPast(l.taClose, today) }, ...quick]} quickBase={(l) => l.status !== 'DONE'} emptyText="No knitting program here" onRowClick={(r) => onOpen(r.id)} />
   </>;
 }
 
-const STATE: StatusMap = { RUN: ['Running', 'green'], SOON: ['Free soon', 'amber'], LATE: ['Late', 'red'], HELD: ['All on hold', 'red'], NONE: ['No program', null] };
+const STATE: StatusMap = { RUN: ['Running', 'green'], SOON: ['Available soon', 'amber'], LATE: ['Late', 'red'], HELD: ['All on hold', 'red'], NONE: ['No program', null] };
 const stateOf = (t: MachineTile) => (!t.run ? (t.held ? 'HELD' : 'NONE') : t.run.late ? 'LATE' : t.loadDays < LIMIT.knitFree ? 'SOON' : 'RUN');
 const text = (key: string, header: string, width: number, f: (t: MachineTile) => string): GridColumn<MachineTile> => ({ key, header, width, value: f }), num = (key: string, header: string, width: number, f: (t: MachineTile) => number, total = true): GridColumn<MachineTile> => ({ key, header, width, numeric: true, total, unit: total ? 'kg' : undefined, value: (t) => Math.round(f(t) * 10) / 10 || null });
 const MACHINE_COLS: GridColumn<MachineTile>[] = [

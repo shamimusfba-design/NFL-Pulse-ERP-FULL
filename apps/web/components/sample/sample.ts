@@ -19,7 +19,7 @@ export const STAGE: StatusMap = {
 };
 export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_PO', 'FIT_SAMPLE', 'PP_SAMPLE'];
 export const STATE: StatusMap = {
-  TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Make again', 'red'], APPROVED: ['Approved', 'green'],
+  TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Remake', 'red'], APPROVED: ['Approved', 'green'],
 };
 /** What is taken back, in the words of the button's question. */
 export const BACK: Record<string, string> = { DECISION: "Buyer's decision", RESULT: "Buyer's answer", SENT: 'Sent to buyer', DATES: 'Approved dates', ORDER: 'Sample order', DESIGN: 'Design done' };

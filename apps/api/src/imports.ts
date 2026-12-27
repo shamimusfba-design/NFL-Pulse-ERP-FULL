@@ -423,7 +423,7 @@ export class ImportsController{
       const next:any={...((row.normalizedData||{}) as any)},patch=body?.patch||{};for(const k of EDITABLE)if(Object.prototype.hasOwnProperty.call(patch,k))next[k]=patch[k];
       if('orderQty' in patch&&!(Number.isInteger(Number(patch.orderQty))&&Number(patch.orderQty)>=0))throw new BadRequestException('Order quantity must be whole pieces');
       if('jobNo' in patch&&text(patch.jobNo))next.problem='';
-      const errors=body?.skip===true?['Left out']:rowErrors(next);
+      const errors=body?.skip===true?['Excluded']:rowErrors(next);
       const updated=await tx.importRow.update({where:{id:rowId},data:{normalizedData:json(next),errors:json(errors),status:errors.length?'ERROR':'VALID',jobNo:text(next.jobNo)||null,styleNo:text(next.styleNo)||null,buyer:text(next.buyer)||null},select:{id:true,rowNumber:true,normalizedData:true,errors:true,status:true}});
       const [validRows,errorRows]=await Promise.all((['VALID','ERROR'] as const).map(status=>tx.importRow.count({where:{batchId,status}})));await tx.importBatch.update({where:{id:batchId},data:{validRows,errorRows}});return updated;
     });

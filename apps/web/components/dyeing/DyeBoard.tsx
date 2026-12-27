@@ -59,7 +59,7 @@ function FoundLines({ lines, onLine }: { lines: Line[]; onLine: (l: Line) => voi
   const list = useMemo(() => [...lines].filter((l) => l.status !== 'No quantity').sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || byDue(a, b)), [lines]);
   return <Found list={list} one="colour" many="colours">{(l) => { const c: Tone = l.late ? 'due' : l.status === 'Delivered' ? 'done' : l.status === 'Item' ? '' : 'mid'; return <article key={l.id} className="tv-result">
     <button type="button" onClick={() => onLine(l)}><strong>{displayJobNo(l.job, l.buyer)}</strong><span>{l.colour}</span><b className={tone(c)}>{stageOf(l.status)}</b></button>
-    <p>{[l.f, l.factory, l.tpe && `T&A ${short(l.tpe)}${l.late ? `, ${fmtNum(l.late)} days late` : ''}`, l.ship && `Ship ${fmtDate(l.ship)}`, l.merch, byPart(l, l.short) && `Still to deliver: ${byPart(l, l.short)} kg`, ...l.out.map((o) => `${kg(o.kg)} kg at ${o.at}`)].filter(Boolean).join(' · ')}</p>
+    <p>{[l.f, l.factory, l.tpe && `T&A ${short(l.tpe)}${l.late ? `, ${fmtNum(l.late)} days late` : ''}`, l.ship && `Ship ${fmtDate(l.ship)}`, l.merch, byPart(l, l.short) && `To deliver: ${byPart(l, l.short)} kg`, ...l.out.map((o) => `${kg(o.kg)} kg at ${o.at}`)].filter(Boolean).join(' · ')}</p>
     <div className="tv-item"><dl><div><dt>Order</dt><dd>{kg(l.required)}</dd></div><div><dt>Greige</dt><dd>{kg(l.greige)}</dd></div><div><dt>Dyed</dt><dd>{kg(l.dyed)}</dd></div><div><dt>Delivered</dt><dd>{kg(l.delivered)}</dd></div></dl></div>
   </article>; }}</Found>;
 }

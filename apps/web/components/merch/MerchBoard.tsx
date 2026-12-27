@@ -18,7 +18,7 @@ export default function MerchBoard({ rows, today, period, filter, setFilter, fil
   const stage = useMemo(() => stageTiles(base, today), [base, today]), buyers = useMemo(() => buyerTiles(base, today), [base, today]), jobs = (l: MerchRow[]) => `${pcs(l)} pcs`;
   const cards: CardT[] = [
     ['Orders', big(sum(rows, (r) => r.qty)), `pcs · ${fmtNum(rows.length)} jobs`, ''], ['Order value', valueOf(rows) ? money(valueOf(rows)) : '—', `${fmtNum(rows.filter((r) => r.orderValue !== null).length)} jobs with FOB`, ''],
-    ['Still to ship', fmtNum(coming.length), jobs(coming), 'mid'], ['In production', fmtNum(made.length), jobs(made), made.length ? 'done' : ''],
+    ['Balance to ship', fmtNum(coming.length), jobs(coming), 'mid'], ['In production', fmtNum(made.length), jobs(made), made.length ? 'done' : ''],
     ['Ship soon', fmtNum(near.length), `${jobs(near)}, not in production`, near.length ? 'due' : 'done'], ['Ship date passed', fmtNum(passed.length), jobs(passed), passed.length ? 'due' : 'done'],
     ['Lab dip to approve', fmtNum(dip.length), 'jobs', dip.length ? 'mid' : 'done'], ['Trims to order', fmtNum(trims.length), 'jobs', trims.length ? 'mid' : 'done'],
   ];

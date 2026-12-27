@@ -45,7 +45,7 @@ function Workspace() {
     { key: 'jobNo', header: 'Job', width: 108, hiddenByDefault: true, value: (r) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '') }, { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.merchandiser || '' },
     { key: 'kind', header: 'Sample', width: 92, value: sample }, { key: 'qty', header: 'Qty', width: 66, numeric: true, unit: 'pcs', hiddenByDefault: true, value: (r) => r.qty || null },
     { key: 'due', header: 'Due', width: 92, value: (r) => fmtDate(r.due), order: (r) => r.due || '9', render: (r) => <span className={r.due && r.due < today && !r.sentAt ? 'mj-bad' : undefined}>{fmtDate(r.due)}</span> },
-    { key: 'hold', header: 'Stuck on', width: 124, value: (r) => (r.hold >= 0 ? tasks[r.hold].name : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].name}</Badge> : '') },
+    { key: 'hold', header: 'Delayed step', width: 124, value: (r) => (r.hold >= 0 ? tasks[r.hold].name : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].name}</Badge> : '') },
     ...(d?.stages || []).flatMap((stage, s): GridColumn<Row>[] => (wide.has(s)
       ? tasks.flatMap((t, i) => (t.stage === s ? [{ key: t.key, header: t.name, band: stage, width: 112, value: (r: Row) => WORD[r.cells[i][0]], order: (r: Row) => r.cells[i][1] || '', render: (r: Row) => <TaskCell c={r.cells[i]} /> }] : []))
       : [{ key: `stage${s}`, header: stage, width: 118, filterable: false, value: (r) => { const c = stageCell(as(r), tasks, s); return c.task >= 0 ? `${tasks[c.task].name}${c.late ? `, ${days(c.late)}` : ''}` : WORD[c.state]; }, order: (r) => { const c = stageCell(as(r), tasks, s); return ['late', 'run', 'plan', 'done', 'na'].indexOf(c.state) * 1000 - c.late; },
@@ -58,7 +58,7 @@ function Workspace() {
   const at = (k: string) => tasks.findIndex((t) => t.key === k), mine = (r: Row) => tasks.some((t, i) => sections.includes(t.owner) && ['run', 'late'].includes(r.cells[i][0])), stuck = (r: Row) => r.hold >= 0 && !sections.includes(tasks[r.hold].owner);
   const buyer = (r: Row) => r.cells[at('comments')][0] === 'run', toOrder = (r: Row) => !r.sheetId;
   const quick: Quick<Row>[] = [
-    ...(sections.length ? [{ key: 'mine', label: 'My work due', tone: 'amber' as const, test: mine }] : []), { key: 'stuck', label: sections.length ? 'Stuck on others' : 'Stuck', tone: 'red', test: stuck },
+    ...(sections.length ? [{ key: 'mine', label: 'My work due', tone: 'amber' as const, test: mine }] : []), { key: 'stuck', label: sections.length ? 'Delayed at other sections' : 'Delayed', tone: 'red', test: stuck },
     { key: 'order', label: 'To order', tone: 'amber', test: toOrder }, { key: 'buyer', label: 'Comments due', tone: 'blue', test: buyer }, { key: 'sms', label: 'SMS', tone: null, test: (r) => r.kind === 'SMS' }, { key: 'pp', label: 'PP', tone: null, test: (r) => r.kind === 'PP' }, { key: 'fit', label: 'Fit', tone: null, test: (r) => r.kind === 'Fit' },
   ];
   const flip = (s: number) => setWide((w) => { const n = new Set(w); if (n.has(s)) n.delete(s); else n.add(s); return n; }), every = wide.size === d.stages.length, row = open ? rows.find((r) => r.id === open) : null, live = rows.filter((r) => !closed(r));
@@ -66,7 +66,7 @@ function Workspace() {
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <DataGrid storageKey="sample-tracking" exportName="sample-tracking" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} quickBase={(r) => !closed(r)} selectedRowKey={open} onRowClick={(r) => setOpen(r.id)} emptyText="No sample here"
-        top={<Figures items={[['Open samples', live.length, 'samples'], ...(sections.length ? [['My work due', live.filter(mine).length, 'samples', 'mid'] as [string, number, string, 'mid']] : []), [sections.length ? 'Stuck on others' : 'Stuck', live.filter(stuck).length, 'samples', 'balance'], ['Comments due', live.filter(buyer).length, 'samples']]} />}
+        top={<Figures items={[['Open samples', live.length, 'samples'], ...(sections.length ? [['My work due', live.filter(mine).length, 'samples', 'mid'] as [string, number, string, 'mid']] : []), [sections.length ? 'Delayed at other sections' : 'Delayed', live.filter(stuck).length, 'samples', 'balance'], ['Comments due', live.filter(buyer).length, 'samples']]} />}
         toolbarLeft={<><ViewSwitch value="tracking" items={SAMPLE_VIEWS} /><div className="fl-seg ot-stages" role="group" aria-label="Show the steps of a stage">{d.stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : d.stages.map((_, s) => s)))}>All steps</button></div></>} />
       {row && !style && <SampleTrack row={row} d={d} onClose={() => setOpen(null)} onStyle={() => setStyle(row.sampleStyleId)} />}
       {style && <StylePanel key={style} id={style} onClose={() => { setStyle(null); load(); }} onChanged={(t) => { toast(t); load(); }} />}
@@ -80,7 +80,7 @@ function SampleTrack({ row, d, onClose, onStyle }: { row: Row; d: Data; onClose:
   return (
     <SidePanel title={`${row.styleNo} · ${sample(row)} sample`} onClose={onClose} extra={row.sampleStyleId ? <Button type="button" variant="primary" onClick={onStyle}>{row.sheetId ? 'Open sample' : 'Order sample'}</Button> : null}>
       <div className="fl-wide ot-job">
-        <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Stuck on {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All steps done</Badge>}</p>
+        <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Delayed at {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All steps done</Badge>}</p>
         <p className="ot-facts">{[row.buyer, row.jobNo ? displayJobNo(row.jobNo, row.buyer) : 'No job yet', row.styleName, row.qty ? `${fmtNum(row.qty)} pcs` : '', row.due ? `Due ${fmtDate(row.due)}` : '', row.merchandiser, row.sheetNo].filter(Boolean).join(' · ')}</p>
         {row.returnReason && <p className="ot-facts"><Badge tone="balance">Returned by Sample Planning</Badge> {row.returnReason}</p>}
         {d.stages.map((stage, s) => { const c = stageCell(as(row), d.tasks, s); if (c.state === 'na') return null; return (

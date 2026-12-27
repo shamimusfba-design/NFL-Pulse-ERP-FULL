@@ -111,3 +111,7 @@ Data entry works without the mouse on every page (their rule of 26 Dec 2026). On
 - Nothing is called fixed until the real hosting bundle is tested under Firebase rules (hosting emulator), on desktop
   and phone, in Day and Night mode.
 - Find the root cause first; change only what was asked; show screenshots and get approval before pushing.
+
+## Words on the screens
+
+Factory and business words only, no everyday talk. **Pending:** waits for its turn or for the section before. **Delayed:** its date has passed. **On hold:** stopped by a decision. Not used: stuck, dead (say dead stock), give (say issue or assign), do now, make again, left out.

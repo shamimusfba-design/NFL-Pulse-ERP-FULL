@@ -164,7 +164,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       {act === 'send' && <><h3 className="sm-sec">Send {name} sample</h3>{DateField}<Field label="Pcs"><Num required step="1" min={1} value={f.qty} onText={set('qty')} /></Field><Field label="Courier / AWB no." wide><Text value={f.reference} maxLength={80} onText={set('reference')} /></Field></>}
       {act === 'answer' && <>
         <h3 className="sm-sec">Buyer&apos;s answer</h3>
-        <div className="fl-chips fl-wide">{([['APPROVED', 'Approved'], ['REVISE', 'Make again']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={answer === k} onClick={() => setAnswer(k)}>{l}</button>)}</div>
+        <div className="fl-chips fl-wide">{([['APPROVED', 'Approved'], ['REVISE', 'Remake']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={answer === k} onClick={() => setAnswer(k)}>{l}</button>)}</div>
         {DateField}<Field label="Comments" wide><Area required={answer === 'REVISE'} value={f.note} maxLength={2000} onText={set('note')} /></Field>
       </>}
       {act === 'decide' && <><h3 className="sm-sec">Buyer&apos;s decision</h3>{DateField}<Field label="Order (pcs)"><Num step="1" value={f.qty} onText={set('qty')} /></Field><Field label="Note" wide><Text value={f.note} maxLength={500} onText={set('note')} /></Field></>}

@@ -13,7 +13,7 @@ import { CorrectPanel, KgChart } from '../yarnknit/shared';
 import { BatchSizes, SlotSummary } from './program';
 
 type Row = Record<string, any>;
-export const ENTRY_NAME: Record<string, string> = { dye: 'Dyed in-house', drcv: 'Received from subcontract', psend: 'Sent to process', prcv: 'Received from process', offer: 'Given to QC', dlv: 'Delivered to finished store', grcv: 'Greige received', giss: 'Greige to NFL dyeing', gsub: 'Greige to subcontract' };
+export const ENTRY_NAME: Record<string, string> = { dye: 'Dyed in-house', drcv: 'Received from subcontract', psend: 'Sent to process', prcv: 'Received from process', offer: 'Sent to QC', dlv: 'Delivered to finished store', grcv: 'Greige received', giss: 'Greige to NFL dyeing', gsub: 'Greige to subcontract' };
 const STATE: StatusMap = { SAVED: ['Saved', 'green'], REVERSED: ['Reversed', 'red'], REPORT: ['In the report', 'blue'] };
 const col = (key: string, header: string, width: number, value?: (r: any) => any): GridColumn<any> => ({ key, header, width, value: value || ((r) => r[key] || '') });
 const num = (key: string, header: string, width = 100): GridColumn<any> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => r[key], render: (r) => fmtNum(r[key] || 0) });
@@ -24,7 +24,7 @@ export function Entries({ lines, ent, rev, from, to, onOpen }: { lines: Line[]; 
   const columns = useMemo(() => (kind ? ENTRY_COLS : ENTRY_COLS.map((c) => (['q', 'body', 'lrib', 'sj'].includes(c.key) ? { ...c, total: false } : c))), [kind]); // kg of different steps are not added up
   return <>
     <Tools><Tabs value={kind} onChange={setKind} items={[['', 'All'], ...Object.keys(ENTRY_NAME).filter((k) => rows.some((r) => r.t === k)).map((k) => [k, ENTRY_NAME[k], rows.filter((r) => r.t === k).length] as [string, string, number])]} /></Tools>
-    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} top={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Given to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
+    <DataGrid storageKey="dyeing-entries" exportName="dyeing-entries" rows={list} columns={columns} rowKey={(r) => r.key} emptyText="No entry in this period" onRowClick={onOpen} top={<Figures items={[['Dyed', of('dye', 'drcv'), 'kg'], ['Sent to QC', of('offer'), 'kg', 'mid'], ['Delivered', of('dlv'), 'kg', 'done']]} />} />
   </>;
 }
 export function EntryDetail({ entry: e, can, onClose, onDone }: { entry: EntryRow; can: boolean; onClose: () => void; onDone: (t: string) => Promise<void> }) {
@@ -37,7 +37,7 @@ type Of = By | 'slot' | 'size';
 export function DyeReport({ flow, lines, from, to }: { flow: Flow[]; lines: Line[]; from: string; to: string }) {
   const [of, setOf] = useState<Of>('date'), by: By = of === 'slot' || of === 'size' ? 'date' : of, list = useMemo(() => reportOf(flow, by), [flow, by]), onTime = onTimePct(flow);
   const chart = useMemo(() => (by === 'date' ? [...list].reverse() : [...list].sort((a, b) => b.dyed - a.dyed).slice(0, 10)), [list, by]);
-  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Given to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
+  const columns = [by === 'date' ? day('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 180), num('dyed', 'Dyed'), num('offered', 'Sent to QC', 120), num('delivered', 'Delivered'), { key: 'onTime', header: 'In time %', width: 100, value: (r: Report) => (r.onTime === null ? '' : showPct(r.onTime)) } as GridColumn<any>];
   return <>
     <Tools><Tabs<Of> value={of} onChange={setOf} items={[...BY, ['slot', 'Slot'], ['size', 'Batch size']]} /></Tools>
     {of === 'slot' ? <SlotSummary lines={lines} /> : of === 'size' ? <BatchSizes lines={lines} from={from} to={to} /> : <>

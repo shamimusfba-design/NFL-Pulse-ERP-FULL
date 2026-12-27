@@ -92,7 +92,7 @@ export function ChangePanel({ data, start, onClose, onDone }: Done & { data: IeD
   return (
     <SidePanel title="Changeover" onClose={onClose} disabled={!style || !f.line} onSave={async () => { await post('/ie-floor/changes', { ...f, styleId: style!.styleId, previousJob: f.previousJob || undefined, reason: f.reason || undefined, responsible: f.responsible || undefined }); onDone('Changeover saved'); }}>
       <Field label="Date"><Text type="date" required max={todayDhaka()} value={f.date} onText={set('date')} /></Field><Field label="Line"><Pick required value={f.line} empty="Select" onText={set('line')} options={lineChoices(data)} /></Field>
-      <Field label="Job before" wide><Text maxLength={60} value={f.previousJob} onText={set('previousJob')} /></Field>
+      <Field label="Previous job" wide><Text maxLength={60} value={f.previousJob} onText={set('previousJob')} /></Field>
       <StylePicker value={style} onChange={setStyle} />
       <Field label="Last piece of the job before"><Text type="time" required value={f.start} onText={set('start')} /></Field><Field label="First good piece"><Text type="time" required value={f.firstGood} onText={set('firstGood')} /></Field>
       <div className={`fl-job fl-wide qc-live is-${took === null || standard === null ? 'none' : over ? 'due' : 'done'}`}><span>{standard === null ? (info?.smv ? 'No standard for this SMV' : 'The job has no SMV') : `Standard ${standard} min · SMV ${info?.smv}`}</span><b>{took === null ? '—' : `${took} min`}</b></div>
@@ -109,7 +109,7 @@ export function RowPanel({ row, kind, canVoid, onClose, onDone }: Done & { row: 
     <SidePanel title={s ? 'Stoppage' : 'Changeover'} onClose={onClose} tone="danger" saveLabel="Cancel entry" disabled={!reason.trim()} onSave={on ? async () => { await post(`/ie-floor/${kind}/${row.id}/void`, { reason }); onDone('Entry cancelled'); } : undefined} extra={canVoid && !row.voidedAt && <Button type="button" onClick={() => setOn(!on)}>{on ? 'Back' : 'Cancel entry'}</Button>}>
       <Facts rows={[['Date', fmtDate(row.date)], ['Line', `${row.floor} · ${row.line}`], ['Job', row.jobNo && displayJobNo(row.jobNo, row.buyer)], ['Buyer', row.buyer],
         ...(s ? [['Reason', s.type], ['Hour', s.hour], ['Stopped', s.minutes && `${s.minutes} min`], ['People', s.people], ['Lost', `${fmtNum(s.lost)} min`], ['Machine', s.machine], ['Waited for repair', s.waiting && `${s.waiting} min`], ['Repair', s.repair && `${s.repair} min`], ['Remarks', s.remarks]] : []) as [string, React.ReactNode][],
-        ...(c ? [['Job before', c.previousJob], ['SMV', c.smv || ''], ['Start', c.start], ['First good piece', c.firstGood], ['Time', `${c.actual} min`], ['Standard', c.standard && `${c.standard} min`], ['Reason', c.reason]] : []) as [string, React.ReactNode][],
+        ...(c ? [['Previous job', c.previousJob], ['SMV', c.smv || ''], ['Start', c.start], ['First good piece', c.firstGood], ['Time', `${c.actual} min`], ['Standard', c.standard && `${c.standard} min`], ['Reason', c.reason]] : []) as [string, React.ReactNode][],
         ['Responsible', row.responsible], ['Cancelled', row.voidReason], ['Entered by', row.by]]} />
       {on && <Field label="Reason for cancelling" wide><Text autoFocus required maxLength={300} value={reason} onText={setReason} /></Field>}
     </SidePanel>
@@ -125,7 +125,7 @@ export function ExcelPanel({ onClose, onDone }: Done) {
     <SidePanel title="Import from Excel" onClose={onClose} disabled={busy || !check} saveLabel={check ? `Save ${fmtNum(check.rows)} rows` : 'Save'} onSave={async () => { const r = await send(file!, false); onDone(`${r.kind}: ${fmtNum(r.saved)} rows saved`); }}>
       <label className="fl-f fl-wide">Daily MIS, NPT, changeover or line people<input className="fl-input" type="file" accept=".xlsx,.xls,.xlsm" onChange={(e) => pick(e.target.files?.[0])} /></label>
       {busy && <div className="fl-wide">Checking…</div>}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
-      {check && <><Facts rows={[['Found', check.kind], ['Rows', fmtNum(check.rows)], ['Days', check.from === check.to ? fmtDate(check.from) : `${fmtDate(check.from)} to ${fmtDate(check.to)}`], ['Left out', check.skipped ? `${fmtNum(check.skipped)} empty or total rows` : '']]} />{check.unknownLines.length > 0 && <div className="fl-wide"><Alert tone="warn">Not in the line list: {check.unknownLines.join(', ')}</Alert></div>}</>}
+      {check && <><Facts rows={[['Found', check.kind], ['Rows', fmtNum(check.rows)], ['Days', check.from === check.to ? fmtDate(check.from) : `${fmtDate(check.from)} to ${fmtDate(check.to)}`], ['Excluded', check.skipped ? `${fmtNum(check.skipped)} empty or total rows` : '']]} />{check.unknownLines.length > 0 && <div className="fl-wide"><Alert tone="warn">Not in the line list: {check.unknownLines.join(', ')}</Alert></div>}</>}
     </SidePanel>
   );
 }

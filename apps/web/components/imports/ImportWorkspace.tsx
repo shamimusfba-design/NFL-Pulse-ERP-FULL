@@ -10,8 +10,8 @@ import Shell from '../Shell';
 import { Alert, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import './imports.css';
 
-const BATCH: StatusMap = { STAGED: ['Not saved', 'amber'], COMMITTED: ['Saved', 'green'], ROLLED_BACK: ['Taken back', null], FAILED: ['Failed', 'red'] };
-const ROW: StatusMap = { NEW: ['New job', 'green'], CHANGE: ['Update', 'blue'], PROBLEM: ['Left out', 'red'] };
+const BATCH: StatusMap = { STAGED: ['Not saved', 'amber'], COMMITTED: ['Saved', 'green'], ROLLED_BACK: ['Reversed', null], FAILED: ['Failed', 'red'] };
+const ROW: StatusMap = { NEW: ['New job', 'green'], CHANGE: ['Update', 'blue'], PROBLEM: ['Excluded', 'red'] };
 const plural = (n: number, one: string) => `${fmtNum(n)} ${one}${n === 1 ? '' : 's'}`;
 
 export default function ImportWorkspace() { return <Shell title="Excel Import"><ToastProvider><Workspace /></ToastProvider></Shell>; }
@@ -25,7 +25,7 @@ function Start({ onOpen }: { onOpen: (id: string) => void }) {
   const d: BatchList | undefined = data.d;
   const columns = useMemo<GridColumn<Batch>[]>(() => [
     { key: 'date', header: 'Date', width: 95, value: (r) => fmtDate(r.createdAt) }, { key: 'label', header: 'Report', width: 190, value: (r) => r.label }, { key: 'file', header: 'File', width: 320, value: (r) => r.file }, { key: 'status', header: 'Status', width: 110, value: (r) => statusText(BATCH, r.status), render: (r) => <Status map={BATCH} value={r.status} /> },
-    { key: 'valid', header: 'Rows', width: 90, numeric: true, value: (r) => r.valid }, { key: 'errors', header: 'Left out', width: 90, numeric: true, value: (r) => r.errors, render: (r) => <span style={{ color: r.errors ? 'var(--nos-balance)' : undefined }}>{fmtNum(r.errors)}</span> }, { key: 'by', header: 'By', width: 150, value: (r) => r.by || '' },
+    { key: 'valid', header: 'Rows', width: 90, numeric: true, value: (r) => r.valid }, { key: 'errors', header: 'Excluded', width: 90, numeric: true, value: (r) => r.errors, render: (r) => <span style={{ color: r.errors ? 'var(--nos-balance)' : undefined }}>{fmtNum(r.errors)}</span> }, { key: 'by', header: 'By', width: 150, value: (r) => r.by || '' },
   ], []);
   const read = async (file?: File) => { if (!file || busy) return; setBusy(true); setProblem(''); try { const body = new FormData(); body.append('file', file); onOpen((await api('/imports/preview', { method: 'POST', body })).batchId); } catch (e: any) { setProblem(e.message); setBusy(false); } finally { if (input.current) input.current.value = ''; } };
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={6} />;
@@ -49,7 +49,7 @@ function BatchPanel({ batch: b, onClose, onRows, onDone }: { batch: Batch; onClo
   return (
     <SidePanel title={b.label} onClose={onClose} tone="danger" saveLabel="Take back" disabled={!sure} onSave={can ? async () => { const r = await post(`/imports/${b.id}/rollback`); onDone(`${plural(r.back, 'job')} put back${r.kept.length ? `, ${r.kept.length} kept` : ''}`); } : undefined} extra={<Button type="button" onClick={onRows}>Rows</Button>}>
       <div className="fl-job fl-wide"><span><b>{b.file}</b><br />{plural(b.valid, 'row')}{b.errors ? `, ${fmtNum(b.errors)} left out` : ''}</span><Status map={BATCH} value={b.status} /></div>
-      <Facts rows={[['Saved', [fmtDate(b.savedAt), b.by].filter(Boolean).join(', ')], ['Taken back', [fmtDate(b.backAt), b.backBy].filter(Boolean).join(', ')]]} />
+      <Facts rows={[['Saved', [fmtDate(b.savedAt), b.by].filter(Boolean).join(', ')], ['Reversed', [fmtDate(b.backAt), b.backBy].filter(Boolean).join(', ')]]} />
       {b.kept.length > 0 && <div className="fl-wide"><Alert tone="info">{`Kept, because work was done on them: ${b.kept.slice(0, 30).join(', ')}${b.kept.length > 30 ? ` and ${b.kept.length - 30} more` : ''}`}</Alert></div>}
       {can && <><div className="fl-wide"><Alert tone="info">Jobs that were changed or worked on after this import stay as they are</Alert></div><label className="fl-wide im-check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />Take this import back</label></>}
     </SidePanel>
@@ -67,7 +67,7 @@ function Review({ id, onClose }: { id: string; onClose: () => void }) {
   const shown = useMemo(() => (rows || []).filter((r) => tab === 'ALL' || rowState(r, there) === tab), [rows, tab, there]);
   const columns = useMemo<GridColumn<ImportRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 120, value: (r: ImportRow) => r.buyer || '' }, { key: 'job', header: 'Job', width: 110, value: (r: ImportRow) => r.jobNo || '' }, { key: 'style', header: 'Style', width: 140, value: (r: ImportRow) => r.styleNo || '' }, { key: 'item', header: 'Item', width: 200, value: (r: ImportRow) => r.itemDescription || r.item || '' }, { key: 'qty', header: 'Order', width: 100, numeric: true, value: (r: ImportRow) => r.orderQty },
-    { key: 'state', header: 'Will be', width: 110, value: (r: ImportRow) => statusText(ROW, rowState(r, there)), render: (r: ImportRow) => <span title={problemOf(r)}><Status map={ROW} value={rowState(r, there)} /></span> }, { key: 'ship', header: 'Ship date', width: 95, value: (r: ImportRow) => fmtDate(shipOf(r)) }, { key: 'sew', header: 'Sewing start', width: 110, value: (r: ImportRow) => fmtDate(r.sewingStartDate) }, { key: 'line', header: 'Line', width: 90, value: (r: ImportRow) => r.line || '' },
+    { key: 'state', header: 'Action', width: 110, value: (r: ImportRow) => statusText(ROW, rowState(r, there)), render: (r: ImportRow) => <span title={problemOf(r)}><Status map={ROW} value={rowState(r, there)} /></span> }, { key: 'ship', header: 'Ship date', width: 95, value: (r: ImportRow) => fmtDate(shipOf(r)) }, { key: 'sew', header: 'Sewing start', width: 110, value: (r: ImportRow) => fmtDate(r.sewingStartDate) }, { key: 'line', header: 'Line', width: 90, value: (r: ImportRow) => r.line || '' },
     { key: 'smv', header: 'SMV', width: 75, numeric: true, value: (r: ImportRow) => r.smv }, { key: 'mc', header: 'Machines', width: 95, numeric: true, value: (r: ImportRow) => r.machineQty }, { key: 'mr', header: 'Merchandiser', width: 140, value: (r: ImportRow) => r.merchandiser || '' }, { key: 'row', header: 'Excel row', width: 95, numeric: true, value: (r: ImportRow) => r.rowNumber },
   ].filter((c) => staged || c.key !== 'state'), [there, staged]);
   const run = async (work: () => Promise<string>) => { setBusy(true); setError(''); try { show(await work()); onClose(); } catch (e: any) { setError(e.message); setBusy(false); } };
@@ -81,7 +81,7 @@ function Review({ id, onClose }: { id: string; onClose: () => void }) {
       </Tools>
       {error && <Alert tone="danger">{error}</Alert>}
       {staged && <Kpis items={[{ label: 'Jobs in the file', value: s.jobs, tone: 'blue' }, { label: 'New jobs', value: s.newJobs || 0, tone: 'green' }, { label: 'Jobs to update', value: s.changedJobs || 0, tone: 'amber' }, { label: 'Rows left out', value: s.errors, tone: s.errors ? 'red' : 'green' }]} />}
-      {staged && <Tools><Tabs value={tab} onChange={setTab} items={[['ALL', 'All rows', rows.length], ['NEW', 'New', count('NEW')], ['CHANGE', 'Updates', count('CHANGE')], ['PROBLEM', 'Left out', count('PROBLEM')]]} /></Tools>}
+      {staged && <Tools><Tabs value={tab} onChange={setTab} items={[['ALL', 'All rows', rows.length], ['NEW', 'New', count('NEW')], ['CHANGE', 'Updates', count('CHANGE')], ['PROBLEM', 'Excluded', count('PROBLEM')]]} /></Tools>}
       <DataGrid storageKey="import-rows" exportName="import-rows" rows={shown} columns={columns} rowKey={(r) => r.id} onRowClick={setOpen} emptyText="No rows" />
       {open && <RowPanel batch={id} row={open} edit={staged && s.mine} onClose={() => setOpen(null)} onDone={(t) => { show(t); setOpen(null); load(); }} />}
     </div>

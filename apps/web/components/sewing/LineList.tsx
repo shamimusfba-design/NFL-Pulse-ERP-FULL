@@ -32,11 +32,11 @@ export default function LineList({ data, all, missing, filter, setFilter, onLine
   ], [data.dhuLimit]);
   // lines without work stand at the end
   const listed = [...lines].sort((a, b) => Number(stateOf(a) === 'EMPTY') - Number(stateOf(b) === 'EMPTY'));
-  const quick: Quick<Tile>[] = [...statusQuick<Tile>(STATE, stateOf, ['BEHIND']), { key: 'dry', label: 'Input runs out', tone: 'red', test: isDry }, { key: 'hours', label: 'Hours not entered', tone: 'amber', test: (l) => l.missing.length > 0 }, ...statusQuick<Tile>(STATE, stateOf, ['NEAR', 'REACHED', 'EMPTY'])];
+  const quick: Quick<Tile>[] = [...statusQuick<Tile>(STATE, stateOf, ['BEHIND']), { key: 'dry', label: 'Input critical', tone: 'red', test: isDry }, { key: 'hours', label: 'Hours not entered', tone: 'amber', test: (l) => l.missing.length > 0 }, ...statusQuick<Tile>(STATE, stateOf, ['NEAR', 'REACHED', 'EMPTY'])];
   return <>
     <Kpis items={[
       { label: 'Output', value: t.output, unit: `pcs · target ${fmtNum(t.due)}`, tone: 'blue' }, { label: 'Target reached', value: showPct(t.achievement), unit: dhu === null ? undefined : `DHU ${showPct(dhu)}`, tone: toneOf(t.achievement) === 'due' ? 'red' : toneOf(t.achievement) === 'mid' ? 'amber' : 'green' },
-      { label: 'Lines behind', value: behind.length, unit: `of ${fmtNum(t.lines)} sewing · under ${LIMIT.lineAmber}%`, tone: 'red' }, { label: 'Input runs out', value: dry.length, unit: `lines · ${fmtNum(sum(lines, (l) => l.wip))} pcs on the lines`, tone: 'amber' },
+      { label: 'Lines behind', value: behind.length, unit: `of ${fmtNum(t.lines)} sewing · under ${LIMIT.lineAmber}%`, tone: 'red' }, { label: 'Input critical', value: dry.length, unit: `lines · ${fmtNum(sum(lines, (l) => l.wip))} pcs on the lines`, tone: 'amber' },
     ]} />
     {(floors.length > 0 || hand.length > 0) && <div className="mh-two" {...fx}>
       <Card title="Output against target by floor"><BarList items={floors} picked={filter.floor} empty="No output in this period" onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} /></Card>

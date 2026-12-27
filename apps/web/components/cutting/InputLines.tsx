@@ -10,7 +10,7 @@ import { Kpis, Status, StatusMap, statusText } from '../fabric/kit';
 import { DataGrid, GridColumn } from '../ui';
 
 type Row = ReturnType<typeof bySewingLine>[number];
-const STATE: StatusMap = { DRY: ['Input runs out', 'red'], LOW: ['Input low', 'amber'], OK: ['Enough input', 'green'], EMPTY: ['No input', null], NONE: ['No target', null] }, FROM = { IE: 'IE target', PLAN: 'Line plan', AVERAGE: 'Own average' };
+const STATE: StatusMap = { DRY: ['Input critical', 'red'], LOW: ['Input low', 'amber'], OK: ['Sufficient input', 'green'], EMPTY: ['No input', null], NONE: ['No target', null] }, FROM = { IE: 'IE target', PLAN: 'Line plan', AVERAGE: 'Own average' };
 const stateOf = (l: Row) => (!l.pieces ? 'EMPTY' : l.tone === 'due' ? 'DRY' : l.tone === 'mid' ? 'LOW' : l.tone === 'done' ? 'OK' : 'NONE');
 /** Every sewing line with the pieces waiting on it, the days they last and what can go in next. */
 export default function InputLines({ data, info, filter }: { data: CuttingData; info: Map<string, Info>; filter: QualityFilter }) {
@@ -27,7 +27,7 @@ export default function InputLines({ data, info, filter }: { data: CuttingData; 
   const quick: Quick<Row>[] = [...statusQuick<Row>(STATE, stateOf, ['DRY', 'LOW', 'OK', 'EMPTY']), { key: 'empty', label: 'Nothing ready next', tone: 'amber', test: (l) => !l.ready }];
   return <>
     <Kpis items={[
-      { label: 'Input runs out', value: count('DRY'), unit: `lines · under ${LIMIT.inputRed} day`, tone: 'red' }, { label: 'No input', value: count('EMPTY'), unit: 'lines', tone: 'amber' },
+      { label: 'Input critical', value: count('DRY'), unit: `lines · under ${LIMIT.inputRed} day`, tone: 'red' }, { label: 'No input', value: count('EMPTY'), unit: 'lines', tone: 'amber' },
       { label: 'On the lines', value: sum(rows, (l) => l.pieces), unit: `pcs · ${fmtNum(rows.filter((l) => l.pieces).length)} lines`, tone: 'blue' }, { label: 'Ready for these lines', value: sum(rows, (l) => l.ready), unit: 'pcs', tone: 'green' },
     ]} />
     <DataGrid storageKey="cutting-lines" exportName="input-in-hand" rows={rows} columns={columns} rowKey={(l) => l.key} frozenColumns={2} emptyText="No line here" quick={quick} />

@@ -10,7 +10,7 @@ import { BarKey, BarList, Button, Card, DataGrid, GridColumn, Info } from '../ui
 import '../merch/merch.css';
 import './yarn-buy.css';
 
-const STATUS: StatusMap = { LATE: ['Buy now', 'red'], BUY: ['To buy', 'amber'], MINIMUM: ['Below minimum', 'blue'], COMING: ['On the way', 'blue'], ENOUGH: ['Enough', 'green'], NO_COUNT: ['Count missing', 'amber'] };
+const STATUS: StatusMap = { LATE: ['Buy now', 'red'], BUY: ['To buy', 'amber'], MINIMUM: ['Below minimum', 'blue'], COMING: ['On the way', 'blue'], ENOUGH: ['Sufficient', 'green'], NO_COUNT: ['Count missing', 'amber'] };
 const n = (v: number) => fmtNum(Math.round(v)), jobsText = (v: number) => `${n(v)} ${v === 1 ? 'job' : 'jobs'}`, firstJobs = (l: string[]) => (l.length > 1 ? `${l[0]} +${l.length - 1}` : l[0] || '');
 const Due = ({ d, today }: { d: string | null; today: string }) => (d ? <span className={isPast(d, today) ? 'yb-late' : undefined}>{fmtDate(d)}</span> : null);
 const kgCol = <T,>(key: string, header: string, f: (r: T) => number, width = 100, more: Partial<GridColumn<T>> = {}): GridColumn<T> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f(r)) || null, render: (r) => (f(r) ? n(f(r)) : ''), ...more });
@@ -27,7 +27,7 @@ const cols = (today: string): GridColumn<BuyRow>[] => [
 ];
 const quick = (today: string): Quick<BuyRow>[] => [
   { key: 'late', label: 'Buy now, date passed', tone: 'red', test: (r) => r.status === 'LATE' }, { key: 'soon', label: 'Needed in 14 days', tone: 'amber', test: (r) => buySoon(r, today) }, { key: 'jobs', label: 'All to buy for jobs', tone: 'blue', test: (r) => r.forJobs > 0 },
-  { key: 'minimum', label: 'Below minimum stock', tone: 'blue', test: (r) => r.forMinimum > 0 }, { key: 'overdue', label: 'Order overdue', tone: 'red', test: (r) => r.overdue > 0 }, { key: 'enough', label: 'Enough', tone: 'green', test: (r) => r.status === 'ENOUGH' },
+  { key: 'minimum', label: 'Below minimum stock', tone: 'blue', test: (r) => r.forMinimum > 0 }, { key: 'overdue', label: 'Order overdue', tone: 'red', test: (r) => r.overdue > 0 }, { key: 'enough', label: 'Sufficient', tone: 'green', test: (r) => r.status === 'ENOUGH' },
 ];
 
 /** The yarn buyer's page: what to buy for the jobs, how much of it is late, what is on order and in stock; when it is needed and which counts are the largest; then every count. */

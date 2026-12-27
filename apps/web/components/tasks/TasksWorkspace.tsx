@@ -18,7 +18,7 @@ import { Alert, BarKey, BarList, Button, Card, DataGrid, FilterSelect, GridColum
 import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Tab = 'mine' | 'coming' | 'all' | 'done';
-const STATE: StatusMap = { BLOCKED: ['Stopped', 'red'], LATE: ['Late', 'red'], SOON: ['Do now', 'amber'], OPEN: ['Open', 'green'], COMING: ['Coming', null], DONE: ['Done', 'blue'] };
+const STATE: StatusMap = { BLOCKED: ['Stopped', 'red'], LATE: ['Late', 'red'], SOON: ['Due soon', 'amber'], OPEN: ['Open', 'green'], COMING: ['Coming', null], DONE: ['Done', 'blue'] };
 const PRIORITY: Record<string, string> = { CRITICAL: 'Very urgent', HIGH: 'Urgent', NORMAL: 'Normal', LOW: 'Normal' };
 const HINT = 'Job, style, task or person', OWN = 'No department';
 
@@ -66,7 +66,7 @@ function TaskGrid({ tab, rows, today, nameOf, onOpen }: { tab: Tab; rows: Task[]
 
 function TaskFigures({ rows, today }: { rows: Task[]; today: string }) {
   const of = (s: TaskState) => rows.filter((t) => taskState(t, today) === s).length;
-  return <Kpis items={[{ label: 'Open', value: rows.length, unit: 'tasks', tone: 'blue' }, { label: 'Late', value: of('LATE'), unit: 'tasks', tone: 'red' }, { label: 'Stopped', value: of('BLOCKED'), unit: 'tasks', tone: 'red' }, { label: 'Do now', value: of('SOON'), unit: 'tasks', tone: 'amber' }]} />;
+  return <Kpis items={[{ label: 'Open', value: rows.length, unit: 'tasks', tone: 'blue' }, { label: 'Late', value: of('LATE'), unit: 'tasks', tone: 'red' }, { label: 'Stopped', value: of('BLOCKED'), unit: 'tasks', tone: 'red' }, { label: 'Due soon', value: of('SOON'), unit: 'tasks', tone: 'amber' }]} />;
 }
 /** The work of the departments: what is open and late, and what was done. */
 function TaskCharts({ rows, today, nameOf, filter, setFilter }: { rows: Task[]; today: string; nameOf: (r: string | null) => string; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
@@ -87,7 +87,7 @@ function TaskPanel({ task: t, me, today, dept, onClose, onDone }: { task: Task; 
     <SidePanel title={t.jobNo ? `Job ${t.jobNo}` : dept} onClose={onClose} saveLabel={mode === 'stop' ? 'Stop' : 'Done'} tone={mode === 'stop' ? 'danger' : 'primary'} disabled={(mode === 'stop' || (t.auto && mode === 'close')) && !reason.trim()}
       onSave={!can || (!mode && t.auto) ? undefined : () => (mode === 'stop' ? change({ status: 'BLOCKED', blockedReason: reason }, 'Task stopped') : change({ status: 'COMPLETED', note: reason || undefined }, 'Task done'))}>
       <div className="fl-job fl-wide"><span><b>{t.title}</b><br />{[dept, t.owner].filter(Boolean).join(' · ')}</span><Status map={STATE} value={taskState(t, today)} /></div>
-      <Facts rows={[['Buyer', t.buyer], ['Style', t.styleNo], ['Merchandiser', t.merchandiser], [t.readyAt ? 'Waiting here' : 'Waits for', t.flow && (t.readyAt ? qtyText(t) : t.from)], ['From', t.readyAt && t.from && `${t.from}, ${fmtDate(t.readyAt)}`], ['Ship date', t.ccd && fmtDate(t.ccd)], ['Due', t.dueOn && fmtDate(t.dueOn)], ['Given', `${fmtDate(t.createdAt)}${t.by ? `, ${t.by}` : ''}`], ['Priority', PRIORITY[t.priority]], ['Stopped because', t.blockedReason], ['Done', t.completedAt && fmtDate(t.completedAt)], ['Closed by', open ? null : t.closedBy || 'Saved work'], ['Note', t.closeNote]]} />
+      <Facts rows={[['Buyer', t.buyer], ['Style', t.styleNo], ['Merchandiser', t.merchandiser], [t.readyAt ? 'Waiting here' : 'Waits for', t.flow && (t.readyAt ? qtyText(t) : t.from)], ['From', t.readyAt && t.from && `${t.from}, ${fmtDate(t.readyAt)}`], ['Ship date', t.ccd && fmtDate(t.ccd)], ['Due', t.dueOn && fmtDate(t.dueOn)], ['Assigned', `${fmtDate(t.createdAt)}${t.by ? `, ${t.by}` : ''}`], ['Priority', PRIORITY[t.priority]], ['Stopped because', t.blockedReason], ['Done', t.completedAt && fmtDate(t.completedAt)], ['Closed by', open ? null : t.closedBy || 'Saved work'], ['Note', t.closeNote]]} />
       <div className="fl-bar fl-wide" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {page && <a className="nos-btn nos-btn-primary" href={page}>Open the work</a>}{t.jobNo && <Link className="nos-btn nos-btn-secondary" href={`/jobs/${encodeURIComponent(t.jobNo)}`}>Job 360</Link>}
         {can && !mode && <>

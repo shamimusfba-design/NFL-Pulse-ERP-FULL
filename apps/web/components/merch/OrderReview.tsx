@@ -38,7 +38,7 @@ export default function OrderReview({ jobs, plan, known, jobBox, brandBox, buyer
         : view === 'sizes' ? <Sizes styles={used} />
         : view === 'ship' ? <><ShipCut styles={cutStyles(jobs, buyers)} /><Part title="POs"><Ship styles={used} /></Part>{placeRows(sheets).length > 0 && <Part title="Destinations and boxes"><SheetTable view="places" styles={sheets} /></Part>}</>
         : view === 'measures' ? <SheetTable view="measures" styles={sheets} />
-        : <><Lots styles={used} known={known} />{sheetViews(sheets).some(([v]) => v === 'facts') && <Part title="Buyer says"><SheetTable view="facts" styles={sheets} /></Part>}<p className="oe-none"><b>PO file</b> {files.join(' · ')}</p>{none.length > 0 && <p className="oe-none"><b>Not in the file</b> {none.join(' · ')}</p>}</>}
+        : <><Lots styles={used} known={known} />{sheetViews(sheets).some(([v]) => v === 'facts') && <Part title="Buyer sheet"><SheetTable view="facts" styles={sheets} /></Part>}<p className="oe-none"><b>PO file</b> {files.join(' · ')}</p>{none.length > 0 && <p className="oe-none"><b>Not in the file</b> {none.join(' · ')}</p>}</>}
     </section>
   );
 }

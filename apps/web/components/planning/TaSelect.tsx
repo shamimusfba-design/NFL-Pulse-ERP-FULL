@@ -31,10 +31,10 @@ function useEnds(step: string, own: boolean): TaEnds | null {
   return useMemo(() => (own ? NONE : d && endsOf(d, step)), [d, step, own]);
 }
 
-/** "T&A over" as a one-click button above a list, with the same dates; empty until the dates are there. */
+/** "T&A overdue" as a one-click button above a list, with the same dates; empty until the dates are there. */
 export function useTaOver<T extends HasTa>(step: string): Quick<T>[] {
   const ends = useEnds(step, false), today = todayDhaka();
-  return useMemo(() => (ends ? [{ key: 'ta', label: 'T&A over', tone: 'red', test: (r) => isTa(r, { pick: OVER, ends, today }) }] : []), [ends, today]);
+  return useMemo(() => (ends ? [{ key: 'ta', label: 'T&A overdue', tone: 'red', test: (r) => isTa(r, { pick: OVER, ends, today }) }] : []), [ends, today]);
 }
 
 export function TaList({ step, own = false, rows, value, onPick, className }: { /** step of the T&A; empty for the first open step of a job */ step: string; own?: boolean; /** what the other filters leave */ rows: HasTa[]; value: TaPick | null; onPick: (v: TaPick | null) => void; className?: string }) {

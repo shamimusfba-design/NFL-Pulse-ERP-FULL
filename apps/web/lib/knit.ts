@@ -43,7 +43,7 @@ export function machineTiles(machines: Machine[], all: KnitRow[], dayPlan: KnitD
   const lines = group(all.filter((l) => l.machineId), (l) => l.machineId!), plan = group(dayPlan, (p) => p.machineId), made = group(flow.filter((x) => x.date === today && x.machineId), (x) => x.machineId!);
   return machines.map((m) => {
     const own = lines.get(m.id) || [], queue = own.filter((l) => !l.hold && l.balanceKg > 0).sort(byQueue), held = own.filter((l) => l.hold && l.balanceKg > 0).length, run = queue[0] || null;
-    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < LIMIT.knitFree ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < LIMIT.knitFree ? 'Free soon' : '';
+    const tone: Tone = !run ? (held ? 'due' : '') : run.late ? 'due' : m.loadDays < LIMIT.knitFree ? 'mid' : 'done', note = !run ? (held ? 'All on hold' : 'No program') : run.late ? 'Late' : m.loadDays < LIMIT.knitFree ? 'Available soon' : '';
     return { ...m, run, next: queue[1] || null, queue: queue.length, held, planned: sum(plan.get(m.id) || [], (p) => p.plannedKg), knitted: sum(made.get(m.id) || [], (x) => x.knittedKg), tone, note };
   }).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }

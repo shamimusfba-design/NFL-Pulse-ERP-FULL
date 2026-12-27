@@ -29,15 +29,15 @@ export default function MerchHome({ t, jobs }: { t: TrackData; jobs: MerchRow[] 
         { label: 'Orders in hand', value: sum(rows, (r) => r.qty), unit: `pcs · ${fmtNum(rows.length)} jobs`, tone: 'blue' },
         ...(priced.length ? [{ label: 'Order value', value: money(value), unit: `${fmtNum(open.length - priced.length)} jobs without FOB`, tone: 'green' as const }] : []),
         ...(t.section ? [{ label: 'My work due', value: t.rows.filter((r) => dueFor(r, t.tasks, t.section).length).length, unit: 'jobs', tone: 'amber' as const }] : []),
-        { label: t.section ? 'Stuck on others' : 'Stuck', value: t.rows.filter((r) => stuckElsewhere(r, t.tasks, t.section)).length, unit: 'jobs', tone: 'red' },
+        { label: t.section ? 'Delayed at other sections' : 'Delayed', value: t.rows.filter((r) => stuckElsewhere(r, t.tasks, t.section)).length, unit: 'jobs', tone: 'red' },
         { label: 'Waiting for the buyer', value: t.rows.filter((r) => withBuyer(r, t.tasks)).length, unit: 'jobs', tone: 'amber' },
         { label: `Ship in ${LIMIT.nearDays} days`, value: sum(soon, (r) => r.qty), unit: `pcs · ${fmtNum(soon.length)} jobs`, tone: 'blue' },
       ]} />}
       <div className="mh-two" {...fx}>
         {see('work.stages') && <Card title="Jobs by stage" action={<Link className="nos-btn nos-btn-sm" href="/modules/order-tracking">Order Tracking</Link>}>
-          <ul className="mh-bars">{stages.map((s) => <li key={s.stage}><span>{s.stage}</span><i><b className="fx-hbar" style={{ width: `${(s.jobs / most) * 100}%` }} /></i><strong>{fmtNum(s.jobs)}</strong><small>{fmtNum(s.qty)} pcs</small><em className={s.late ? 'mj-bad' : undefined}>{s.late ? `${fmtNum(s.late)} stuck` : ''}</em></li>)}</ul>
+          <ul className="mh-bars">{stages.map((s) => <li key={s.stage}><span>{s.stage}</span><i><b className="fx-hbar" style={{ width: `${(s.jobs / most) * 100}%` }} /></i><strong>{fmtNum(s.jobs)}</strong><small>{fmtNum(s.qty)} pcs</small><em className={s.late ? 'mj-bad' : undefined}>{s.late ? `${fmtNum(s.late)} delayed` : ''}</em></li>)}</ul>
         </Card>}
-        {see('work.stuck') && <Card title="Who the jobs are stuck on">
+        {see('work.stuck') && <Card title="Delayed jobs by section">
           {stuck.length ? <ul className="mh-bars mh-stuck">{stuck.map((s) => <li key={s.owner}><span>{s.owner}</span><i><b className="fx-hbar" style={{ width: `${(s.jobs / stuck[0].jobs) * 100}%` }} /></i><strong>{fmtNum(s.jobs)}</strong><small>{fmtNum(s.qty)} pcs</small><em>up to {fmtNum(s.worst)} days late</em></li>)}</ul> : <p className="mh-none">No job is late</p>}
         </Card>}
       </div>
