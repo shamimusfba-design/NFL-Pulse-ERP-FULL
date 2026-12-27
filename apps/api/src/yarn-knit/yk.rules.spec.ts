@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buyerCode, jobCode, parseCount, countStatus, countOf, yarnNeed, lineIssueCheck, sheetRowCheck, idleClass, requisitionState, receiveCheck, issueCheck, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
+import { buyerCode, jobCode, parseCount, countStatus, countOf, yarnNeed, notOrdered, lineIssueCheck, sheetRowCheck, idleClass, requisitionState, receiveCheck, issueCheck, finalKgCheck, productionCheck, schedule, moveInQueue, dayLoad, sameDia, inspectionCheck, qualitySummary } from './yk.rules';
 
 test('codes', () => {
   assert.equal(buyerCode('BS ONS'), 'BS-ONS'); assert.equal(buyerCode('BS- NMT'), 'BS-NMT'); assert.equal(buyerCode('BS ONLY'), 'BS-ONL'); assert.equal(buyerCode('OVS SPA'), 'OVS'); assert.equal(buyerCode('TM LEWIN'), 'TML');
@@ -11,15 +11,22 @@ test('codes', () => {
 
 test('MOQ, pipeline low and urgent need', () => {
   const z = { stock: 0, moq: 0, pipeJob: 0, pipeBase: 0, overdueJob: 0, overdueBase: 0, need: 0 };
+  // the minimum is kept twice: 10 t in the store and 10 t on order
   const a = countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 3000 });
-  assert.equal(a.status, 'PIPELINE_LOW'); assert.equal(a.baseShort, 3000); assert.equal(a.jobShort, 0);
+  assert.equal(a.status, 'PIPELINE_LOW'); assert.deepEqual([a.storeGap, a.pipeGap, a.baseShort, a.jobShort], [6000, 7000, 13000, 0]);
   const b = countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 8000, overdueBase: 5000, need: 2000 });
-  assert.deepEqual([b.reserved, b.free, b.jobShort, b.baseShort], [2000, 2000, 0, 5000]); // an overdue delivery does not count as cover
+  assert.deepEqual([b.reserved, b.free, b.jobShort, b.baseShort], [2000, 2000, 0, 10000]); // a late delivery is not bought a second time
   assert.equal(countStatus({ ...z, stock: 4000, moq: 10000, pipeBase: 8000, need: 2000 }).status, 'BELOW_MOQ_COVERED');
   assert.equal(countStatus({ ...z, stock: 12000, moq: 10000 }).status, 'OK'); assert.equal(countStatus({ ...z, stock: 5 }).status, 'NO_MOQ');
+  // more than the minimum in the store does not take the place of the pipeline
+  assert.deepEqual([12000, 30000].map((stock) => countStatus({ ...z, stock, moq: 10000 }).baseShort), [10000, 10000]); assert.equal(countStatus({ ...z, stock: 12000, moq: 10000, pipeMin: 4000 }).baseShort, 4000);
   // yarn on order for the safety stock does not cover a job, and yarn on order for a job does not fill the safety stock
-  const c = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeBase: 5000 }); assert.deepEqual([c.jobShort, c.baseShort], [2000, 0]);
-  const d = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeJob: 5000 }); assert.deepEqual([d.jobShort, d.baseShort], [0, 500]);
+  const c = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeBase: 5000 }); assert.deepEqual([c.jobShort, c.storeGap], [2000, 500]);
+  const d = countStatus({ ...z, stock: 1000, moq: 500, need: 3000, pipeJob: 5000 }); assert.deepEqual([d.jobShort, d.storeGap], [0, 500]);
+  // an order with its own requisition does not touch the minimum: its yarn is still to come, or it lies in the store besides
+  const order = { ...z, moq: 1000, pipeBase: 1000, need: 400 };
+  assert.equal(countStatus({ ...order, stock: 1000, coming: 400 }).baseShort, 0); assert.equal(countStatus({ ...order, stock: 1400, pipeJob: 0 }).baseShort, 0); assert.equal(countStatus({ ...order, stock: 1000 }).baseShort, 400);
+  assert.equal(countStatus({ ...order, need: 0, stock: 1400, early: 400 }).baseStock, 1000); // received before the knitting program is made
   assert.equal(idleClass(200), 'DEAD'); assert.equal(idleClass(120), 'SLOW'); assert.equal(idleClass(null), 'NO_DATE');
 });
 
@@ -30,6 +37,12 @@ test('yarn count and yarn need of a knitting line', () => {
   assert.equal(countOf(codes, null, '30/1 combed'), null); assert.equal(countOf(codes, null, '30/1 BCI'), null); assert.equal(countOf(codes, null, ''), null); // more than one choice: nothing is guessed
   assert.equal(yarnNeed(1000, 200, 300, 0), 500); assert.equal(yarnNeed(1000, 200, 300, 800), 0); assert.equal(yarnNeed(1000, 0, 0, 1050), 0);
   assert.equal(lineIssueCheck(1000, 0, 900, 200), null); assert.match(lineIssueCheck(1000, 0, 900, 250)!, /100 kg more/);
+});
+
+test('what is still to order of a requisition', () => {
+  const lines = [{ countCode: 'A', kg: 100 }, { countCode: 'B', kg: 50 }];
+  assert.deepEqual([...notOrdered(lines, [])], [['A', 100], ['B', 50]]); assert.deepEqual([...notOrdered(lines, [{ countCode: 'A', orderedKg: 60 }, { countCode: 'B', orderedKg: 50, status: 'CANCELLED' }])], [['A', 40], ['B', 50]]);
+  assert.deepEqual([...notOrdered(lines, [{ countCode: 'C', orderedKg: 150 }])], []);
 });
 
 test('requisition state follows purchase lines', () => {

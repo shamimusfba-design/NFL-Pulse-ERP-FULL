@@ -1414,6 +1414,8 @@ model YarnRequisition {
   reqNo         String   @unique
   type          String
   sampleSheetId String?
+  /// the job it is given for; empty before the order
+  jobNo         String?
   styleNo       String?
   buyerName     String?
   lines         Json
@@ -1446,7 +1448,10 @@ model YarnCount {
   composition String?
   shade       String?
   yarnType    String?
+  /// always in the store, orders or not
   moqKg       Decimal  @default(0) @db.Decimal(14, 2)
+  /// always on order besides; empty: the same as in the store
+  pipeKg      Decimal? @db.Decimal(14, 2)
   updatedAt   DateTime @updatedAt
 }
 

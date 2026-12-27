@@ -11,6 +11,7 @@ import { YarnController } from './yarn.controller';
 import { KnittingController } from './knitting.controller';
 import { KnitQualityController } from './knit-quality.controller';
 import { YarnKnitDeskController } from './desk.controller';
+import { yarnAsked } from './yk.data';
 
 const RUN = !!process.env.YK_DB_TEST;
 let db: any, yarn: YarnController, knit: KnittingController, qc: KnitQualityController, desk: YarnKnitDeskController;
@@ -38,12 +39,16 @@ test('yarn: requisition → purchase → partial receipts → issue → return',
 
   const r = await yarn.createReq({ buyer: 'BS-ONL', basis: 'CONFIRMED', lines: [{ countCode: c1, kg: 1000 }] } as any, as('merch')).catch((e) => e);
   assert.match(String(r?.response?.message), /style/);
-  const req = await yarn.createReq({ buyer: 'BS-ONL', style: '15402333', basis: 'PROJECTED', lines: [{ countCode: c1, kg: 1000 }] } as any, as('merch'));
-  assert.equal(req.status, 'PENDING_STORE');
-  await rejects(yarn.purchaseOrder({ requisitionId: req.id, supplier: 'NRG', poNo: `PO-${tag}`, lines: [{ countCode: c1, kg: 1000 }] } as any, as('proc')), /not approved/);
-  await yarn.approveReq(req.id, as('store'));
+  const ask = { buyer: 'BS-ONL', style: `15402333${tag}`, basis: 'PROJECTED', lines: [{ countCode: c1, kg: 1000 }] } as any;
+  await rejects(yarn.createReq(ask, as('merch')), /Confirm the yarn count/); await rejects(yarn.createReq({ ...ask, confirmed: true, job: 'no such job' }, as('merch')), /not found/);
+  const wrong = await yarn.createReq({ ...ask, confirmed: true }, as('merch')); assert.equal(wrong.status, 'WITH_PURCHASE'); // straight to the supply chain
+  await rejects(yarn.returnReq(wrong.id, { note: 'Wrong kg' }, as('store')), /not allowed/); assert.equal((await yarn.returnReq(wrong.id, { note: 'Wrong kg' }, as('proc'))).status, 'RETURNED');
+  await rejects(yarn.purchaseOrder({ requisitionId: wrong.id, supplier: 'NRG', poNo: `PO-${tag}`, lines: [{ countCode: c1, kg: 1000 }] } as any, as('proc')), /not approved/);
+  const req = await yarn.createReq({ ...ask, confirmed: true }, as('merch')), now = async () => (await yarn.counts()).find((c: any) => c.code === c1);
+  assert.deepEqual([(await now()).ask, (await now()).storeGap, (await now()).pipeMin, (await now()).baseShort], [1000, 9700, 10000, 19700]); // the requisition stands beside the minimum
+  await rejects(yarn.minimum(c1, { moqKg: 1, pipeKg: 1 }, as('merch')), /not allowed/); await yarn.minimum(c1, { moqKg: 10000, pipeKg: 4000 }, as('proc')); assert.equal((await now()).baseShort, 13700);
   const [pl] = await yarn.purchaseOrder({ requisitionId: req.id, supplier: 'NRG', poNo: `PO-${tag}`, lcNo: 'LC1', eta: today, lines: [{ countCode: c1, kg: 1000 }] } as any, as('proc'));
-  let st = (await yarn.requisitions()).find((x: any) => x.id === req.id); assert.equal(st.state, 'ORDERED');
+  let st = (await yarn.requisitions()).find((x: any) => x.id === req.id); assert.equal(st.state, 'ORDERED'); assert.deepEqual([(await now()).ask, (await now()).pipeJob, (await now()).baseShort], [0, 1000, 13700]); await rejects(yarn.returnReq(req.id, { note: 'x' }, as('proc')), /already ordered/);
 
   const g = { purchaseLineId: pl.id, date: today, yarnDesc: `30s comb compact BCI ${tag}`, lotNo: 'NR-1', qcStatus: 'PASSED' };
   await yarn.receive({ ...g, kg: 400, clientRef: `grn-${tag}-1` } as any, as('store'));
@@ -79,6 +84,16 @@ test('yarn: requisition → purchase → partial receipts → issue → return',
   const cnt = (await yarn.counts()).find((c: any) => c.code === c1);
   assert.equal(cnt.phys, 550); assert.equal(cnt.holdKg, 300); assert.equal(cnt.pipe, 0); assert.equal(cnt.status, 'PIPELINE_LOW');
   const audits = await db.auditLog.count({ where: { userId: { in: [U.store.id, U.proc.id, U.merch.id] } } }); assert.ok(audits >= 8);
+});
+
+test('every order has its own requisition: an estimate counts for the first job of the style, a later lot needs its own', { skip: !RUN }, async () => {
+  const factory = await db.factory.upsert({ where: { code: 'NFL' }, update: {}, create: { code: 'NFL', name: 'NFL' } }), buyer = await db.buyer.create({ data: { code: tag, name: `Buyer ${tag}` } }), no = `ST-${tag}`, num = 700000 + (Date.now() % 99999), code = `26/1 ORG C ${tag}`, jobs: any[] = [];
+  for (const lot of ['', ' 2nd']) jobs.push(await db.order.create({ data: { jobNo: `${num}${lot}`, totalQty: 1200, factoryId: factory.id, buyerId: buyer.id, createdById: U.merch.id, createdAt: new Date(Date.now() + jobs.length * 1000), styles: { create: [{ styleNo: no, quantity: 1200, sourceMetadata: { sheet: { fabrics: [{ part: 'Shell', fabric: 'JERSEY', composition: '100% ORGANIC COTTON', gsm: 140 }] } } }] } }, include: { styles: true } }));
+  const has = async () => { const a = await yarnAsked(db); return jobs.map((j) => a.job(j.jobNo, no)); };
+  await yarn.createReq({ buyer: buyer.name, style: no, basis: 'PROJECTED', confirmed: true, lines: [{ countCode: code, kg: 300 }] } as any, as('merch')); assert.deepEqual(await has(), [true, false]);
+  const second = await yarn.createReq({ job: jobs[1].jobNo, buyer: buyer.name, style: no, basis: 'CONFIRMED', confirmed: true, lines: [{ countCode: code, kg: 300 }] } as any, as('merch')); assert.deepEqual(await has(), [true, true]);
+  const s: any = await yarn.suggest(jobs[1].styles[0].id); assert.equal(s.from, 'PO'); assert.equal(s.estimate, true); assert.match(s.lines[0].countCode, /^30\/1/); assert.ok(s.lines[0].kg >= 250 && s.lines[0].kg < 350); // 1,200 pcs at 2.5 kg a dozen, plus the process loss
+  await yarn.returnReq(second.id, { note: 'Wrong count' }, as('proc')); assert.deepEqual(await has(), [true, false]);
 });
 
 test('knitting: program import → plan → move → report → quantity → production → day plan → quality', { skip: !RUN }, async () => {
@@ -134,10 +149,10 @@ test('corrections: every wrong entry is reversed once, never below zero', { skip
   const job = await knit.createJob({ jobCode: `BS-ONL ${tag}`, buyer: 'BS-ONL', lines: [{ colour: 'Red', fabric: 'S/J', countType: c, finishKg: 470 }] } as any, as('central'));
   const [l] = await knit.planJob(job.id, { lines: [{ index: 0, mode: 'OUTSOURCE' }] } as any, as('plan')); assert.equal(Number(l.orderKg), 500);
   const count = async () => (await yarn.counts()).find((x: any) => x.code === c);
-  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [500, 500, 0]);
+  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).jobShort, (await count()).storeGap, (await count()).urgent], [500, 500, 0, 0, 500]); // only the 500 kg on order are missing
   await rejects(yarn.issue({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', programNo: 'P1', date: today, kg: 600 } as any, as('store')), /500 kg more/);
   const i: any = await yarn.issue({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', programNo: 'P1', date: today, kg: 500 } as any, as('store'));
-  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [0, 500, 0]); // the issued yarn is not asked for again
+  assert.deepEqual([(await count()).reserved, (await count()).free, (await count()).urgent], [0, 500, 500]); // the issued yarn is not asked for again
   const ret: any = await yarn.yarnReturn({ lotId: lot.id, knitLineId: l.id, jobCode: l.jobCode, party: 'Parents', date: today, kg: 100 } as any, as('store')); assert.equal((await count()).need, 100);
   await rejects(yarn.reverse('issues', i.id, { reason: 'Wrong job' }, as('store')), /return first/); await rejects(yarn.reverse('issues', i.id, { reason: 'x' }, as('rep')), /not allowed/);
   await yarn.reverse('returns', ret.id, { reason: 'Not returned' }, as('store')); const two = await Promise.allSettled([1, 2].map(() => yarn.reverse('issues', i.id, { reason: 'Wrong job' }, as('store')))); assert.equal(two.filter((x) => x.status === 'fulfilled').length, 1);

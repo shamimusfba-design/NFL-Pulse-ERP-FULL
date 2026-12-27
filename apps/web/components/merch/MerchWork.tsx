@@ -1,7 +1,6 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
-import { api } from '../../lib/api';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { Cell, TrackRow, TrackTask } from '../../lib/tracking';
@@ -19,9 +18,9 @@ type View = { title: string; /** the tasks shown, the main one first in `main` *
 /** One list for each main paper of a merchandiser: the jobs, how the paper stands, and the work before and after it. */
 const VIEWS: Record<string, View> = {
   fabric: { title: 'Fabric Order', tasks: ['cad', 'fabric', 'planOk', 'yarnReq'], main: 'fabric', todo: 'Sheet to make', empty: 'No job needs a fabric order sheet' },
-  // Also the styles without a job whose salesman sample is sent: their requisition is an estimate for the supply chain.
+  // Also the styles without a job where an order is expected: their requisition is an estimate for the supply chain.
   yarn: { title: 'Yarn Requisition', tasks: ['fabric', 'planOk', 'yarnReq', 'yarn'], main: 'yarnReq', todo: 'Requisition to send', empty: 'No job needs a yarn requisition' },
-  // The time and action plan itself: for every step the planned day and the real one (TaColumns below).
+  // The time and action plan itself: for every step the planned day and the real one.
   ta: { title: 'T&A', tasks: [], main: 'ta', todo: 'T&A to make', empty: 'No job here' },
 };
 export const viewOf = (v: string | null) => (v && VIEWS[v] ? v : 'fabric');
@@ -31,9 +30,9 @@ export default function MerchWork() { const view = viewOf(useSearchParams().get(
 
 function Work({ view }: { view: string }) {
   const { show: toast } = useToast(), v = VIEWS[view], { data, ready, error, load } = useLists({ t: '/merch/tracking', ...(view === 'yarn' ? { counts: '/yarn/counts' } : {}) });
-  const d: Data | undefined = data.t?.tasks ? data.t : undefined, [open, setOpen] = useState<TrackRow | null>(null), [ta, setTa] = useState<string | null>(null), [req, setReq] = useState<{ row: TrackRow; kg: number | null } | null>(null);
+  const d: Data | undefined = data.t?.tasks ? data.t : undefined, [open, setOpen] = useState<TrackRow | null>(null), [ta, setTa] = useState<string | null>(null), [req, setReq] = useState<TrackRow | null>(null);
   const at = useMemo(() => new Map((d?.tasks || []).map((t, i) => [t.key, i])), [d]), cell = (r: TrackRow, key: string): Cell => (!r.styleId ? (key === v.main ? [r.yarnAsked ? 'done' : 'run', null, 0, null] : ['na', null, 0, null]) : r.cells[at.get(key)!]), main = (r: TrackRow) => cell(r, v.main)[0];
-  const rows = useMemo(() => (d?.rows || []).filter((r) => r.styleId || (view === 'yarn' && r.smsSent)), [d, view]);
+  const rows = useMemo(() => (d?.rows || []).filter((r) => r.styleId || (view === 'yarn' && (r.yarnDue || r.yarnAsked))), [d, view]);
   // The steps of the T&A: everything from the materials to the shipment.
   const steps = useMemo(() => (d?.tasks || []).map((t, i) => (t.stage >= 3 ? i : -1)).filter((i) => i >= 0), [d]), planned = (r: TrackRow) => !!r.styleId && steps.some((i) => r.cells[i][4]);
   const taWord = (r: TrackRow) => (planned(r) ? 'Made' : main(r) === 'run' ? 'To make' : cell(r, 'planOk')[0] === 'run' ? 'With Planning' : main(r) === 'done' ? 'No dates' : 'Not due yet');
@@ -53,19 +52,14 @@ function Work({ view }: { view: string }) {
     ] : []),
   ];
   const taQuick: Quick<TrackRow>[] = [{ key: 'todo', label: 'T&A to make', tone: 'amber', test: (r) => taWord(r) === 'To make' }, { key: 'planning', label: 'With Planning', tone: 'blue', test: (r) => taWord(r) === 'With Planning' }, { key: 'delayed', label: 'Delayed', tone: 'red', test: (r) => r.hold >= 0 && steps.includes(r.hold) }, { key: 'made', label: 'T&A made', tone: 'green', test: planned }];
-  const quick: Quick<TrackRow>[] = [{ key: 'todo', label: v.todo, tone: 'amber', test: (r) => main(r) === 'run' }, { key: 'planning', label: 'With Planning', tone: 'blue', test: (r) => cell(r, 'planOk')[0] === 'run' }, { key: 'waiting', label: 'Waiting for earlier work', tone: null, test: (r) => main(r) === 'plan' }, { key: 'done', label: 'Done', tone: 'green', test: (r) => main(r) === 'done' }, ...(view === 'yarn' ? [{ key: 'early', label: 'Estimate, no job yet', tone: 'blue' as const, test: (r: TrackRow) => !r.styleId }] : [])];
-  // A requisition takes its kg from the fabric order sheet of the job.
-  const pick = async (r: TrackRow) => {
-    if (!r.styleId) return main(r) === 'done' || !d.canTick ? undefined : setReq({ row: r, kg: null });
-    if (view !== 'yarn' || main(r) === 'done' || !d.canTick) return setOpen(r);
-    try { const job = await api(`/merch/bulk/jobs/${r.styleId}`); setReq({ row: r, kg: Number(job?.stepData?.FABRIC_SHEET?.greyKg) || null }); } catch (e: any) { toast(e.message, 'err'); }
-  };
+  const quick: Quick<TrackRow>[] = [{ key: 'todo', label: v.todo, tone: 'amber', test: (r) => main(r) === 'run' }, { key: 'planning', label: 'With Planning', tone: 'blue', test: (r) => cell(r, 'planOk')[0] === 'run' }, { key: 'waiting', label: view === 'yarn' ? 'No requisition yet' : 'Waiting for earlier work', tone: null, test: (r) => main(r) === 'plan' }, { key: 'done', label: 'Done', tone: 'green', test: (r) => main(r) === 'done' }, ...(view === 'yarn' ? [{ key: 'early', label: 'Estimate, no job yet', tone: 'blue' as const, test: (r: TrackRow) => !r.styleId }] : [])];
+  const pick = (r: TrackRow) => { if (r.styleId && (view !== 'yarn' || main(r) === 'done' || !d.canTick)) return setOpen(r); if (main(r) !== 'done' && d.canTick) setReq(r); };
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
       <DataGrid storageKey={`merch-work-${view}`} exportName={v.title.toLowerCase().replace(/\W+/g, '-')} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={view === 'ta' ? taQuick : quick} quickBase={view === 'ta' ? undefined : (r) => main(r) !== 'done'} emptyText={v.empty} onRowClick={view === 'ta' ? (r) => (planned(r) ? setTa(r.styleId) : setOpen(r)) : pick} />
       {open && !ta && <JobWorkflowPanel key={open.id} styleId={open.styleId!} onClose={() => setOpen(null)} onChanged={(t) => { toast(t); load(); }} />}
-      {req && <ReqPanel counts={data.counts || []} job={{ buyer: req.row.buyer, style: req.row.styleNo, kg: req.kg, basis: req.row.styleId ? undefined : 'PROJECTED' }} onClose={() => setReq(null)} onDone={async (t) => { toast(t); setReq(null); await load(); }} />}
+      {req && <ReqPanel key={req.id} counts={data.counts || []} job={{ jobNo: req.jobNo || undefined, ...(req.styleId ? { styleId: req.styleId } : { sampleId: req.id, basis: 'PROJECTED' }), buyer: req.buyer, style: req.styleNo, qty: req.qty }} onClose={() => setReq(null)} onDone={async (t) => { toast(t); setReq(null); await load(); }} />}
       {ta && <TnaPopup key={ta} styleId={ta} onClose={() => setTa(null)} />}
     </div>
   );
