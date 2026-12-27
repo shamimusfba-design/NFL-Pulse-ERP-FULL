@@ -1,7 +1,8 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtNum } from '../../lib/format';
 import { avgFob, By, isComing, merchReport, MerchRow, needs, Report, STAGE_SHORT, valueOf } from '../../lib/merch';
 import { sum } from '../../lib/yarn';
 import { Kpis, LoadError, Tabs, Tools, useLists } from '../fabric/kit';
@@ -9,10 +10,8 @@ import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import '../management/management.css';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Card, DataGrid, SkeletonTable, ToastProvider, useToast } from '../ui';
-import { JobWorkflowPanel } from '../workflow/JobWorkflowPanel';
-import { JobPanel } from './JobPanel';
-import MerchBoard from './MerchBoard';
+import { Card, DataGrid, SkeletonTable, ToastProvider } from '../ui';
+import MerchHome from './MerchHome';
 import { useMerchFilter } from './parts';
 
 const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, NAME: Record<By, string> = { month: 'Month', buyer: 'Buyer', merch: 'Merchandiser', stage: 'Stage' };
@@ -20,21 +19,16 @@ const short = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1000 
 type Measure = 'qty' | 'value' | 'jobs';
 
 export default function MerchDashboard() { return <Shell title="Merchandising"><ToastProvider><Page /></ToastProvider></Shell>; }
+/** The dashboard, and under ?view=report the orders by month, buyer, merchandiser and stage. */
 function Page() {
-  const { show: toast } = useToast(), { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1' }), today = todayDhaka();
-  const [tab, setTab] = useState<'board' | 'report'>('board'), [who, setWho] = useState<'all' | 'mine'>('all'), [open, setOpen] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null);
+  const report = useSearchParams().get('view') === 'report', { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', ...(report ? {} : { t: '/merch/tracking' }) }), today = todayDhaka();
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
-  const all: MerchRow[] = data.jobs?.rows || [], mine = useMemo(() => all.filter((r) => r.mine), [all]), f = useMerchFilter(who === 'mine' ? mine : all, today);
-  if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
-  const done = (t: string) => { toast(t); load(); };
+  const all: MerchRow[] = data.jobs?.rows || [], f = useMerchFilter(all, today);
+  if (!ready || (!report && !data.t?.tasks)) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <Tools><Tabs value={tab} onChange={setTab} items={[['board', 'Board'], ['report', 'Report']]} /><span className="spacer" />{mine.length > 0 && <Tabs value={who} onChange={setWho} items={[['all', 'All jobs', all.length], ['mine', 'My jobs', mine.length]]} />}</Tools>
-      {f.bar}
-      {tab === 'board' ? <MerchBoard rows={f.shown} today={today} period={fmtDate(today)} filter={f.filter} setFilter={f.setFilter} filters={f.selects} found={f.on} need={f.need} onJob={(r) => setOpen(r.styleId)} /> : <ReportTab rows={f.shown} today={today} />}
-      {open && !flow && <JobPanel key={open} styleId={open} onClose={() => setOpen(null)} onChanged={done} onWorkflow={() => setFlow(open)} />}
-      {flow && <JobWorkflowPanel key={flow} styleId={flow} onClose={() => setFlow(null)} onChanged={done} />}
+      {report ? <>{f.bar}<ReportTab rows={f.shown} today={today} /></> : <MerchHome t={data.t} jobs={all} />}
     </div>
   );
 }

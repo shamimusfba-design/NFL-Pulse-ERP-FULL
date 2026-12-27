@@ -34,6 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Bulk Follow-up', href: '/merchandising-bulk' },
       { name: 'Sample Follow-up', href: '/merchandising-sample' },
       { name: 'Order Workflow', href: '/order-workflow' },
+      { name: 'Order Report', href: '/modules/merchandising-overview?view=report' },
       { name: 'Production Lots', href: '/modules/production-lots' },
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [

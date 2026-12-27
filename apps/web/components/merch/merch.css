@@ -84,3 +84,10 @@
 .ot-stage li.is-mine span{font-weight:var(--fw-semibold)} .ot-stage li.is-mine small{color:var(--nos-required)}
 @media(max-width:560px){.ot-stage li{grid-template-columns:minmax(0,1fr) auto}.ot-stage li small{grid-row:2}.ot-stage li em{grid-row:2;text-align:right}}
 .ot-run{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nos-required);font-weight:var(--fw-medium)}
+/* Merchandising dashboard */
+.mh-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}
+.mh-bars{list-style:none;margin:0;padding:0;display:grid;gap:8px} .mh-bars li{display:grid;grid-template-columns:120px minmax(40px,1fr) 52px 96px 132px;align-items:center;gap:10px;font-size:var(--fs-sm);color:var(--nos-ink)}
+.mh-bars i{display:block;height:10px;border-radius:5px;background:var(--nos-inset);overflow:hidden} .mh-bars b{display:block;height:100%;border-radius:5px;background:var(--nos-required-fill)} .mh-stuck b{background:var(--nos-balance-fill)}
+.mh-bars strong{text-align:right;font-variant-numeric:tabular-nums} .mh-bars small{color:var(--nos-ink-2);text-align:right;font-variant-numeric:tabular-nums} .mh-bars em{font-style:normal;color:var(--nos-ink-2);font-size:var(--fs-xs)}
+.mh-none{margin:0;color:var(--nos-ink-2);font-size:var(--fs-sm)}
+@media(max-width:560px){.mh-bars li{grid-template-columns:96px minmax(30px,1fr) 44px}.mh-bars small{display:none}.mh-bars em{grid-column:1/-1}}

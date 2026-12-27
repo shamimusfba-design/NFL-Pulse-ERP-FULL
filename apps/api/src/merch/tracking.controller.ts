@@ -6,8 +6,8 @@ import { taRows } from '../management/job-history.rules';
 import { shippedAll } from '../management/management.rules';
 import { loadActuals } from '../planning-records/actuals';
 import { PrismaService } from '../prisma.service';
-import { actorOf, audit, loadStyle, requireJobOwner, requireRole, stepMapOf, toJson } from './merch.common';
-import { checklistInHouse, labDipSummary, MERCH_EDIT_ROLES, MERCH_ROLES } from './merch.rules';
+import { actorOf, audit, loadStyle, ownJobs, requireJobOwner, requireRole, seesAllJobs, stepMapOf, toJson } from './merch.common';
+import { checklistInHouse, labDipSummary, MERCH_EDIT_ROLES } from './merch.rules';
 import { buyerKey, latest, sheetState } from './sample.rules';
 import { holdOf, ownerOf, TICKED, TRACK_STAGES, TRACK_TASKS, trackOf } from './tracking.rules';
 
@@ -16,8 +16,6 @@ const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 /** Switches of the T&A and the step each one turns off. */
 const SWITCH: Record<string, string> = { yarnDyeing: 'yarnDyeing', knitting: 'knitting', dyeing: 'dyeing', aop: 'aop', printing: 'printing', embroidery: 'embroidery', wash: 'garmentWash' };
-/** Logins that follow the jobs of everyone. A merchandiser sees the jobs that are theirs. */
-const seesAll = (roles: string[]) => !roles.some((r) => MERCH_ROLES.includes(r)) || roles.includes('MERCH_HEAD') || roles.includes('ADMIN') || roles.includes('MANAGEMENT');
 
 /** Order tracking: every open job with all its tasks from the sample to the shipment. Rules: tracking.rules.ts. */
 @Controller('merch/tracking')
@@ -27,12 +25,12 @@ export class TrackingController {
 
   @Get()
   async list(@Req() req: any) {
-    const a = actorOf(req), all = seesAll(a.roles), day = today();
+    const a = actorOf(req), all = seesAllJobs(a), day = today();
     const [styles, devs, status, facts, reqs, costs, users] = await Promise.all([
-      this.prisma.style.findMany({ where: all ? {} : { order: { OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] } }, orderBy: { order: { createdAt: 'desc' } },
+      this.prisma.style.findMany({ where: all ? {} : { order: ownJobs(a) }, orderBy: { order: { createdAt: 'desc' } },
         select: { id: true, styleNo: true, quantity: true, itemDescription: true, planningItemDesc: true, printEmbType: true, packingListStatus: true, sourceMetadata: true, order: { select: { jobNo: true, source: true, merchandiserId: true, createdById: true, buyer: { select: { name: true } } } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } },
           purchaseOrders: { select: { ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { orderStatus: true } } } }, sampleStyle: { select: { techPackDate: true, designDoneAt: true, rounds: true, decision: true, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true } } } } } }),
-      this.prisma.sampleStyle.findMany({ where: { styleId: null, NOT: { decision: 'DROP' }, ...(all ? {} : { OR: [{ merchandiserId: a.id }, { merchandiserId: null, createdById: a.id }] }) }, orderBy: { createdAt: 'desc' }, take: 2000,
+      this.prisma.sampleStyle.findMany({ where: { styleId: null, NOT: { decision: 'DROP' }, ...(all ? {} : ownJobs(a)) }, orderBy: { createdAt: 'desc' }, take: 2000,
         select: { id: true, styleNo: true, styleName: true, merchandiserId: true, createdById: true, techPackDate: true, designDoneAt: true, requiredDate: true, rounds: true, decision: true, decisionQty: true, buyer: { select: { name: true } }, sheets: { select: { sampleType: true, round: true, status: true, sentAt: true, result: true, costingStatus: true, requiredDate: true, plannedDelivery: true } } } }),
       new ManagementController(this.prisma).statusByStyle(), loadActuals(this.prisma),
       this.prisma.yarnRequisition.findMany({ where: { styleNo: { not: null } }, select: { styleNo: true, buyerName: true } }), this.prisma.costSheet.findMany({ where: { entityType: 'STYLE' }, select: { entityId: true } }), this.prisma.user.findMany({ select: { id: true, name: true } }),
