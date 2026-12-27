@@ -89,7 +89,9 @@ export function startOf(told: string | null | undefined, kinds: string[]): Start
   const all = kinds.join(' ').toLowerCase(); return /\boffer\b/.test(all) ? 'OFFER' : /\b(development|proto)\b/.test(all) ? 'DEVELOPMENT' : null;
 }
 export type Hit = 'ORDERED' | 'DROPPED' | 'OPEN';
-/** SMS hit rate, by style: an order is confirmed when the style has a job or the buyer's yes is written. */
+/** The samples an order is hoped for from: SMS of the Bestseller brands, PP of the others too. */
+export const HIT_GROUPS = ['SMS', 'PP'];
+/** Hit rate, by style: an order is confirmed when the style has a job or the buyer's yes is written. */
 export const hitOf = (x: { jobs: number; decision: string | null }): Hit => (x.jobs || x.decision === 'ORDER' ? 'ORDERED' : x.decision === 'DROP' ? 'DROPPED' : 'OPEN');
 
 /** Materials of a PP sample follow the papers of its job. */

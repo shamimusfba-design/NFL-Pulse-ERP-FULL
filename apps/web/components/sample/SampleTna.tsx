@@ -8,7 +8,7 @@ import { cutSamples, Lead, SampleData, SampleLine, statusTone, TnaState } from '
 import { LoadError, post, SidePanel, Text } from '../fabric/kit';
 import { QuotaCheck } from '../quota/QuotaCheck';
 import { Badge, Button, DataGrid, GridColumn, Info } from '../ui';
-import { byDue, Colours, sampleColumns, sampleName, SampleFilters, TYPE_QUICK, ViewProps } from './SampleTracking';
+import { byDue, Colours, forView, sampleColumns, sampleName, SampleFilters, TYPE_QUICK, ViewProps } from './SampleTracking';
 
 const STATE: Record<Exclude<TnaState, ''>, [string, 'mid' | 'balance' | 'info' | 'done', string]> = { TO_APPROVE: ['To approve', 'mid', 'fl-amber'], RETURNED: ['Returned by a section', 'balance', 'fl-red'], WITH_SECTIONS: ['With sections', 'info', 'fl-blue'], ACCEPTED: ['Accepted', 'done', 'fl-green'] };
 const GROUP: Record<string, string> = { SMS: 'SMS', PP: 'PP', DEV: 'Offer / Development', OTHER: 'Others' };
@@ -29,7 +29,7 @@ export function SampleTna({ d, filter, setFilter, onOpen, onSaved }: ViewProps) 
   return <>
     <div className="fl-kpis sl-now" role="group" aria-label="T&A">{(Object.keys(STATE) as (keyof typeof STATE)[]).map((k) => { const l = open.filter((r) => r.tnaState === k); return <button key={k} type="button" className={`fl-kpi ${STATE[k][2]}`} aria-pressed={state === k} onClick={() => setState(state === k ? '' : k)}><span>{STATE[k][0]}</span><strong data-fx-count>{fmtNum(l.length)}</strong><small>samples</small></button>; })}</div>
     <SampleFilters d={d} filter={filter} setFilter={setFilter} />
-    <DataGrid storageKey="sample-tna" exportName="sample-tna" rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} quick={quick} onRowClick={(r) => onOpen(r.id)} emptyText="No sample here" selectable={d.can.plan || mine.length > 0}
+    <DataGrid storageKey="sample-tna" exportName="sample-tna" rows={rows} columns={forView(d, columns)} rowKey={(r) => r.id} frozenColumns={2} quick={quick} onRowClick={(r) => onOpen(r.id)} emptyText="No sample here" selectable={d.can.plan || mine.length > 0}
       bulkActions={(list) => { const plan = list.filter((r) => r.tnaState === 'TO_APPROVE'), ours = list.filter((r) => toAnswer(r, mine).length); return <>{d.can.plan && <Button size="sm" variant="primary" disabled={busy || !plan.length} onClick={() => approve(plan)}>Approve T&A ({fmtNum(plan.length)})</Button>}{mine.length > 0 && <Button size="sm" variant={d.can.plan ? 'secondary' : 'primary'} disabled={busy || !ours.length} onClick={() => accept(ours)}>Accept ({fmtNum(ours.length)})</Button>}</>; }}
       toolbarLeft={<Button onClick={() => setLeads(true)}>Lead times</Button>} />
     {leads && <LeadPanel d={d} onClose={() => setLeads(false)} onSaved={onSaved} />}
