@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRow, balances, checkEntry, checkReceive, holders, checkReversal, correctRoles, dhu, emptyTotals, needsOf, oql, Process, isDay } from './production.rules';
+import { addRow, balances, checkEntry, checkReceive, holders, checkReversal, correctRoles, dhu, emptyTotals, needsOf, oql, defectivePct, Process, isDay } from './production.rules';
 
 const none = { print: false, emb: false };
 const ledger = (...rows: Array<[Process, number, number?]>) => rows.reduce((t, [process, qty, rejectQty]) => addRow(t, { process, qty, rejectQty }), emptyTotals());
@@ -38,9 +38,10 @@ test('reversal is refused when later steps used the pieces', () => {
   assert.match(checkReversal(ledger(['CUT', 100], ['PRINT_SEND', 50], ['PRINT_RECEIVE', 10]), none, { process: 'PRINT_SEND', qty: 50, rejectQty: 0 })!, /Later steps/);
 });
 
-test('DHU counts defects, OQL counts defective pieces, and no data is null', () => {
+test('DHU and OQL count all defects, the defective % counts pieces, and no data is null', () => {
   assert.equal(dhu([{ checkedQty: 100, totalDefects: 9 }, { checkedQty: 300, totalDefects: 3 }]), 3); // 12/400, not the average of 9% and 1%
-  assert.equal(oql([{ checkedQty: 200, defectiveQty: 5 }]), 2.5);
+  assert.equal(oql([{ checkedQty: 200, totalDefects: 9 }]), 4.5);
+  assert.equal(defectivePct([{ checkedQty: 200, defectiveQty: 5 }]), 2.5);
   assert.equal(dhu([]), null);
   assert.equal(oql([]), null);
 });

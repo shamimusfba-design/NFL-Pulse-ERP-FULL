@@ -1,3 +1,4 @@
+import { mostDefective } from '../../api/src/production/section.rules';
 /** What the QC people enter on the floor, and how the entry screen names it. The rules live in the API (apps/api/src/production/section.rules.ts). */
 export type SectionStage = 'FABRIC' | 'CUT_PANEL' | 'CUT_FEEDBACK' | 'PRINT' | 'EMB' | 'BUYER_IN_LINE' | 'LINE_AUDIT' | 'FINISHING' | 'PRE_FINAL';
 export type FormId = SectionStage | 'KNIT' | 'IN_LINE' | 'END_LINE' | 'FINAL';
@@ -41,11 +42,8 @@ export function formOf(f: Forms, id: FormId): FormRule {
 }
 /** DHU for running checks, OQL for an inspection that passes or fails. */
 export function rateOf(rule: FormRule, checked: number, defective: number, total: number): { name: 'DHU' | 'OQL' | 'Defect'; value: number | null } {
-  const name = rule.unit === 'kg' ? 'Defect' : rule.limit ? 'OQL' : 'DHU', top = name === 'DHU' ? total : defective;
+  const name = rule.unit === 'kg' ? 'Defect' : rule.limit ? 'OQL' : 'DHU', top = name === 'Defect' ? defective : total;
   return { name, value: checked > 0 ? Math.round((top / checked) * 1000) / 10 : null };
 }
-/** Over the limit is decided on the exact figure, as on the server: 4.52% is not 4.5%. */
-export const overLimit = (checked: number, defective: number, limit: number) => checked > 0 && (defective / checked) * 100 > limit + 1e-9;
-/** A lot of the line audit passes by AQL 1.5, as on the server (apps/api/src/production/section.rules.ts) and in NFL Live. */
-const AQL: [sample: number, most: number][] = [[8, 0], [32, 1], [50, 2], [80, 3], [125, 5], [200, 7], [315, 10], [500, 14], [800, 21]];
-export const mostDefective = (checked: number) => AQL.reduce((a, [size, most]) => (checked >= size ? most : a), 0);
+/** The most defective pieces an inspection may have and still pass, by the server's own tables: AQL 1.5 for a lot on the line, 2.5 for the pre-final and the final. */
+export const mostFor = (id: FormId, checked: number) => mostDefective(checked, id === 'LINE_AUDIT' ? '1.5' : '2.5');

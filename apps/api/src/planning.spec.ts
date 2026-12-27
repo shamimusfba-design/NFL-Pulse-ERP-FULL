@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   firstCcd,
   daysInSlot,
+  estimateKgPerPiece,
   buildTaRows,
   scheduleFromCcd,
   computeCriticalPathAndRisk,
@@ -267,4 +268,9 @@ test('steps before sewing follow the line plan by working days, finished steps s
   assert.equal(followDates(ta, '2027-01-11').steps.find((s) => s.key === 'printing')!.start, '2027-01-06');
   assert.deepEqual(followDates(ta, '2027-01-14'), { days: 0, steps: [] });
   assert.equal(shiftWorkingDays(new Date('2027-01-11'), -1, [{ date: '2027-01-09', name: 'x', factor: 0 }]).toISOString().slice(0, 10), '2027-01-08');
+});
+
+test("the fabric of a job without a fabric sheet is estimated by its buyer, as Planning's Order Summary does", () => {
+  const dozen = (name: string, itemDescription = 'T-Shirt') => Math.round(estimateKgPerPiece({ order: { buyer: { name } }, itemDescription }) * 120) / 10;
+  assert.deepEqual([dozen('Name It'), dozen('UTG'), dozen('OVS'), dozen('Only & Sons'), dozen('ONLY'), dozen('ONLY', 'Sweat Shirt'), dozen('New Look'), dozen('New Look', 'Mens T-Shirt')], [2.5, 3, 3, 4.5, 2.5, 5, 4, 3]);
 });

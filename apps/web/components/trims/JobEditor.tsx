@@ -21,6 +21,8 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     const f = formFromJob(job), items = job && job.items.length === 0 ? listOf(job.buyer) : null;
     return items ? { ...f, lines: withCommonItems(f.lines, items) } : f;
   });
+  /** Garment colours of the job: only the usual extra % needs it, by the pieces of one colour. It is not saved. */
+  const [colours, setColours] = useState('');
   const [editList, setEditList] = useState(false);
   /** A buyer that is not in the list is typed. */
   const [otherBuyer, setOtherBuyer] = useState(false);
@@ -41,7 +43,8 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     };
   }, [data.jobs, settingItems, settingSuppliers]);
 
-  const set = (patch: Partial<JobForm>) => { setForm((f) => { const next = { ...f, ...patch }; return { ...next, lines: next.lines.map((l) => withUsualExtra(l, next.orderQty)) }; }); setDirty(true); };
+  const set = (patch: Partial<JobForm>) => { setForm((f) => { const next = { ...f, ...patch }; return { ...next, lines: next.lines.map((l) => withUsualExtra(l, next.orderQty, colours)) }; }); setDirty(true); };
+  const setColourCount = (n: string) => { setColours(n); setForm((f) => ({ ...f, lines: f.lines.map((l) => withUsualExtra(l, f.orderQty, n)) })); };
   const setLine = (i: number, patch: Partial<JobFormLine>) => set({ lines: form.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) });
   const hasStock = (l: JobFormLine) => (job?.items.find((it) => it.id === l.id)?.receivedQty ?? 0) > 0;
 
@@ -123,6 +126,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
         {text('Job No *', 'jobNo')}
         {text('Style', 'styleNo')}
         {text('Order pcs', 'orderQty', { inputMode: 'numeric' })}
+        <label className="ts-field" title="The usual extra % goes by the pieces of one colour"><span>Garment colours</span><input type="text" inputMode="numeric" placeholder="1" value={colours} onChange={(e) => setColourCount(e.target.value)} /></label>
         {text('Merchandiser', 'merchandiser', { list: 'ts-merch' })}
         {text('Ship date', 'shipmentDate', { type: 'date' })}
         {text('CCD', 'ccd', { type: 'date' })}

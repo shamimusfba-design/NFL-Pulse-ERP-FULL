@@ -669,10 +669,11 @@ export function lineNeed(l: JobFormLine, orderQty: string): { calculated: boolea
   return { calculated: false, quantity, required: roundQty(quantity * (1 + extraPct / 100)) };
 }
 
-/** A line with a number per piece and an empty extra % gets the factory's usual one, which follows the quantity until a person types over it. */
-export function withUsualExtra(l: JobFormLine, orderQty: string): JobFormLine {
+/** A line with a number per piece and an empty extra % gets the factory's usual one, which follows the quantity until a person types over it.
+ * The factory's sheet counts the pieces of ONE colour, so an item of the whole order is worked out by the order divided by its colours. */
+export function withUsualExtra(l: JobFormLine, orderQty: string, colours = ''): JobFormLine {
   if (l.extra === 'TYPED' || (!l.extra && l.wastagePct.trim())) return l;
-  const pieces = formNumber(l.pieces) || formNumber(orderQty);
+  const pieces = formNumber(l.pieces) || formNumber(orderQty) / Math.max(1, formNumber(colours) || 1);
   const pct = lineNeed(l, orderQty).calculated && pieces > 0 ? usualExtraPct(l.baseName, pieces) : undefined;
   const wastagePct = pct === undefined ? '' : String(pct), extra = pct === undefined ? undefined : 'USUAL' as const;
   return wastagePct === l.wastagePct && extra === l.extra ? l : { ...l, wastagePct, extra };

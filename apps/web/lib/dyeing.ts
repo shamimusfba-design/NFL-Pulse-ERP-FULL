@@ -61,7 +61,7 @@ export const kgOf = (flow: Flow[], kind: Flow['kind']) => sum(flow.filter((x) =>
 export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 export const onTimePct = (flow: Flow[]) => { const l = flow.filter((x) => x.onTime !== null); return pct(sum(l.filter((x) => x.onTime), (x) => x.kg), sum(l, (x) => x.kg)); };
 
-export type Rules = { maxl?: number; cyc?: number; minf?: number; allow?: number; days?: number; win?: number };
+export type Rules = { maxl?: number; cyc?: number; minf?: number; days?: number; win?: number };
 export type Card = Batch & { dn?: string };
 export const isDyed = (b: Card, ent: Record<string, Entry[]>) => Boolean(b.dn) || (Boolean(b.card) && b.parts.some((p) => (ent[p.i] || []).some((e) => e.t === 'dye' && e.b === b.card)));
 export type MachineTile = Machine & { off?: boolean; today: Card[]; late: Card[]; next: Card | null; kg: number; fill: number | null; dyed: number; tone: Tone; note: string };

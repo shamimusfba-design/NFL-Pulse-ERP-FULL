@@ -39,3 +39,19 @@ test('a job whose ship date is over counts as shipped, but not one that is on a 
   // sewn on the last day is still on the finishing floor, what was sewn before is packed
   const [a, b] = ['50011', '50014'].map((k) => jobs.find((j) => j.key === k)!); assert.equal(of(a.moves, 'PACK'), 900); assert.equal(of(b.moves, 'SEW'), 200); assert.equal(of(b.moves, 'FINISH'), 0);
 });
+test("Cutting's own count is never raised, and what two reports say differently is listed", () => {
+  const { jobs, differ, notes } = mergeFiles([
+    piece('CUTTING', [{ key: '50020', colour: 'Red', qty: 500, cut: 520, input: 200 }, { key: '50020', colour: 'Blue', qty: 500, cut: 500, input: 490 }, { key: '50021', colour: 'Red', qty: 100, cut: 90, input: 90 }], '2026-12-24', '2026-12-24'),
+    piece('EXECUTION', [{ key: '50020', buyer: 'Shop', qty: 1000, sewn: 1000 }, { key: '50021', buyer: 'Shop', qty: 100, sewn: 100 }]),
+  ], TODAY), [a, b] = ['50020', '50021'].map((k) => jobs.find((j) => j.key === k)!);
+  assert.deepEqual([a.totals, b.totals].map((t) => [t.cut, t.input, t.sewn]), [[1020, 1000, 1000], [90, 90, 90]]); assert.equal(notes.sewnAboveCut, 1);
+  assert.deepEqual(differ.map((x) => [x.what, x.job, x.says, x.other]), [['SEWN_OVER_INPUT', '50020', 690, 1000], ['SEWN_OVER_CUT', '50021', 90, 100]]);
+  for (const c of a.colours) assert.ok(of(a.moves.filter((m) => m.colour === c.colour), 'CUT') >= of(a.moves.filter((m) => m.colour === c.colour), 'SEW'));
+});
+test('an export finds its job by any name of the style, and what finds none is listed', () => {
+  const out = (style: string, qty: number) => ({ date: '2026-12-20', buyer: 'Shop', style, qty });
+  const { jobs, differ } = mergeFiles([piece('TNA', [{ ...TNA, key: '50030', style: 'ABC1234mamaAJ' }, { ...TNA, key: '50031', style: '12345' }, { ...TNA, key: '50032', style: '300XYZ416-903' }]), piece('EXECUTION', [{ key: '50031', buyer: 'Shop', style: '98765', qty: 1000 }]),
+    piece('EXPORT', [out('ABC1234AJ', 900), out('98765', 1000), out('300XYZ416SP', 1200), out('NOJOB77', 40)], '2026-12-20', '2026-12')], TODAY);
+  assert.deepEqual(['50030', '50031', '50032'].map((k) => jobs.find((j) => j.key === k)!.totals.shipped), [900, 1000, 1050]);
+  assert.deepEqual(differ.map((x) => [x.what, x.job, x.style, x.says]), [['EXPORT_OVER', '50032', '300XYZ416SP', 150], ['EXPORT_NO_JOB', '', 'NOJOB77', 40]]);
+});

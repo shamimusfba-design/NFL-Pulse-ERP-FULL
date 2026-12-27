@@ -61,7 +61,7 @@ export function ImportPanel({ last, today, onClose, onDone }: P & { last?: Row; 
 }
 
 type M = { id: string; cap: string; brand: string; off?: boolean; old: boolean };
-const RULES: [keyof Rules, string, number][] = [['maxl', 'Safe load %', 85], ['cyc', 'Batches a day', 2], ['minf', 'Lowest load %', 60], ['allow', 'Process allowance %', 12], ['days', 'Days to plan', 7], ['win', 'T&A days together', 7]];
+const RULES: [keyof Rules, string, number][] = [['maxl', 'Safe load %', 85], ['cyc', 'Batches a day', 2], ['minf', 'Lowest load %', 60], ['days', 'Days to plan', 7], ['win', 'T&A days together', 7]];
 /** Machines, their capacity, and the rules of Auto plan. */
 export function CapacityPanel({ machines, rules, canRules, save, onClose, onDone }: P & { machines: Row[]; rules: Rules; canRules: boolean; save: (f: (s: Row) => Row) => Promise<void> }) {
   const [ms, setMs] = useState<M[]>(() => machines.map((m) => ({ id: m.id, cap: String(m.cap), brand: m.brand || '', off: m.off, old: true }))), [r, setR] = useState<Record<string, string>>(() => Object.fromEntries(RULES.map(([k, , v]) => [k, String(rules[k] ?? v)])));
