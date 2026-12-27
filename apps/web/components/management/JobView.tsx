@@ -69,7 +69,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
               {s.steps.length > 0 && <div className="mg-flow" style={{ marginBottom: 10 }}>{s.steps.map((x: Row) => <div className="mg-step" key={x.step}><span>{STEP[x.step] || x.step}</span><div><Status map={STEP_STATUS} value={x.status} />{x.doneAt && <small> {fmtDate(x.doneAt)}</small>}</div></div>)}</div>}
               <OrderPapers style={s} past={past360(s)} />
             </Card>)}
-            {(docs.data.d?.rows || []).filter((r: DocRow) => r.files.length > 0).map((r: DocRow) => <Card key={r.styleId} title={of('Approved documents', r)} action={<Link href="/modules/approved-docs" style={{ fontSize: 13 }}>Approved Docs</Link>}><DocList files={r.files} styleId={r.styleId} readOnly onChange={docs.load} /></Card>)}
+            {(docs.data.d?.rows || []).filter((r: DocRow) => r.files.length > 0).map((r: DocRow) => <Card key={r.styleId} title={of('Approved documents', r)} action={<Link href="/modules/approved-docs" style={{ fontSize: 13 }}>Submit Docs</Link>}><DocList files={r.files} styleId={r.styleId} readOnly onChange={docs.load} /></Card>)}
             {j.tasks.length > 0 && <Card title="Pending work"><div className="mg-list">{j.tasks.map((t: Row) => <div key={t.id}><span>{t.title}</span><b>{t.createdAt && fmtDate(t.createdAt)}</b></div>)}</div></Card>}
           </>}
 

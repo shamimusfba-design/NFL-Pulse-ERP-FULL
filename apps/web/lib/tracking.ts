@@ -2,13 +2,13 @@
 export type TrackState = 'done' | 'late' | 'run' | 'plan' | 'na';
 /** plan = last day of the T&A where the job has one; real = the day a section really finished it */
 export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null, plan?: string | null, real?: string | null];
-export type TrackTask = { key: string; stage: number; name: string; owner: string };
+export type TrackTask = { key: string; stage: number; name: string; owner: string; /** counted, but no column of Order Tracking: its page shows it */ hidden?: boolean };
 export type TrackRow = { id: string; styleId: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; /** team of the job's sub-brand (quota lines) */ team?: string | null; /** kinds of work order sheet still to make: TRIMS, PRINTING, EMBROIDERY */ woDue?: string[]; merchandiserId?: string | null; mine: boolean; shipDate: string | null; cells: Cell[]; /** place of the task the job is stuck on, -1 for none */ hold: number; /** a style without a job: an order is expected, so its yarn is due; and the estimated requisition is sent */ yarnDue?: boolean; yarnAsked?: boolean };
 
 export type StageCell = { state: TrackState; /** the task the cell speaks of */ task: number; late: number; date: string | null; done: number; of: number };
 /** One stage of a job in one cell: the task that is late, else the one that is open, else the day the stage ends. */
 export function stageCell(row: TrackRow, tasks: TrackTask[], stage: number): StageCell {
-  const at = tasks.map((t, i) => (t.stage === stage ? i : -1)).filter((i) => i >= 0 && row.cells[i][0] !== 'na'), is = (s: TrackState) => at.filter((i) => row.cells[i][0] === s);
+  const at = tasks.map((t, i) => (t.stage === stage && !t.hidden ? i : -1)).filter((i) => i >= 0 && row.cells[i][0] !== 'na'), is = (s: TrackState) => at.filter((i) => row.cells[i][0] === s);
   const done = is('done').length, late = is('late'), run = is('run'), last = at.map((i) => row.cells[i][1]).filter(Boolean).sort().at(-1) || null, base = { done, of: at.length, late: 0, date: last };
   if (!at.length) return { ...base, state: 'na', task: -1 };
   if (done === at.length) return { ...base, state: 'done', task: -1 };

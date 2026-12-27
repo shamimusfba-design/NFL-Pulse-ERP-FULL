@@ -61,7 +61,11 @@ const NEST_PREFIXES = [
   'domain',
   'merch',
   'hr',
-  'buyer'
+  'buyer',
+  'quota',
+  'factory-files',
+  'nfl-live',
+  'quality-center'
 ];
 function isNestPath(pathStr: string) { return NEST_PREFIXES.some((p) => pathStr === p || pathStr.startsWith(p + '/')); }
 const NOT_SAVED = 'This action is not connected to the database yet. Nothing was saved.';

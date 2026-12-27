@@ -1,18 +1,21 @@
 'use client';
 import React from 'react';
 import { fmtNum } from '../../lib/format';
-import { Cells, cellTotal, PoField, PoForm, pastePos, pasteCells, rowTotal } from '../../lib/order-entry';
-import { N, Num, Text } from '../fabric/kit';
+import { useList } from '../../lib/list-store';
+import { sizeSet } from '../../lib/lists';
+import { Cells, cellTotal, PoField, PoForm, pastePos, pasteCells, rowTotal, withSizes } from '../../lib/order-entry';
+import { N, Num, Pick, Text } from '../fabric/kit';
 import { Button, Choice } from '../ui';
 import './merch.css';
 
 /** Colour rows × size columns. A block copied from Excel can be pasted in any cell; pasted on the colour it may bring its sizes. */
 export function SizeTable({ cells: c, onChange, can = true, of }: { cells: Cells; onChange: (c: Cells) => void; can?: boolean; /** the pcs that the table must add up to */ of: number }) {
-  const total = cellTotal(c), left = of - total;
+  const total = cellTotal(c), left = of - total, sets = useList('SIZE_SET').map(sizeSet).filter((s) => !!s), now = c.sizes.map((z) => z.trim().toUpperCase()).join();
   const row = (i: number, x: Partial<Cells['rows'][number]>) => onChange({ ...c, rows: c.rows.map((r, j) => (j === i ? { ...r, ...x } : r)) });
   const paste = (e: React.ClipboardEvent, i: number, k: number) => { const next = pasteCells(c, i, k, e.clipboardData.getData('text')); if (next) { e.preventDefault(); onChange(next); } };
   return (
     <div className="fl-scroll" data-no-export="true">
+      {can && sets.length > 0 && <label className="mj-set">Size set<Pick aria-label="Size set" value={sets.find((s) => s.sizes.join() === now)?.name || ''} empty="Own sizes" options={sets.map((s) => [s.name, s.name])} onText={(name) => { const s = sets.find((x) => x.name === name); if (s) onChange(withSizes(c, s.sizes)); }} /></label>}
       <table className="mj-table mj-sizes">
         <thead><tr><th>Colour</th><th>Code</th>{c.sizes.map((z, i) => <th key={i}><Text aria-label={`Size ${i + 1}`} maxLength={20} value={z} disabled={!can} onText={(v) => onChange({ ...c, sizes: c.sizes.map((x, j) => (j === i ? v.toUpperCase() : x)) })} /></th>)}<th className="n">Total</th>{can && <th />}</tr></thead>
         <tbody>{c.rows.map((r, i) => <tr key={i}>

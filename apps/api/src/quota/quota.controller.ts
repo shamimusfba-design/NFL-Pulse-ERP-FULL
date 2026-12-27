@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { holdersByLine, jobHolders } from '../merch/job-holders';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
@@ -95,8 +96,8 @@ export class QuotaController {
   /** Sub-brands to choose from when an order or a sample is entered, with the room left in the coming months. */
   @Get('lines')
   async lines() {
-    const q = await loadQuota(this.prisma), now = thisMonth(), months = Array.from({ length: 10 }, (_, i) => addMonths(now, i));
-    return { month: now, rows: q.active.map((l) => ({ id: l.id, name: l.name, team: l.team, buyers: l.buyers, devQuota: l.devQuota, smsQuota: l.smsQuota, otherQuota: l.otherQuota, dev: sampleStyles(q, l, 'dev', now).size, other: sampleStyles(q, l, 'other', now).size, colls: collections(q, l, now), months: Object.fromEntries(months.map((m) => { const c = bulkCell(q, l, m); return [m, { quota: c.quota, ordered: c.ordered, projected: c.projected }]; })) })) };
+    const [q, holders] = await Promise.all([loadQuota(this.prisma), jobHolders(this.prisma)]), people = holdersByLine(q, holders), now = thisMonth(), months = Array.from({ length: 10 }, (_, i) => addMonths(now, i));
+    return { month: now, rows: q.active.map((l) => ({ id: l.id, name: l.name, team: l.team, people: people(l.id), buyers: l.buyers, devQuota: l.devQuota, smsQuota: l.smsQuota, otherQuota: l.otherQuota, dev: sampleStyles(q, l, 'dev', now).size, other: sampleStyles(q, l, 'other', now).size, colls: collections(q, l, now), months: Object.fromEntries(months.map((m) => { const c = bulkCell(q, l, m); return [m, { quota: c.quota, ordered: c.ordered, projected: c.projected }]; })) })) };
   }
 
   /** What an approval stands on: the job or the sample against the quota of its sub-brand. */

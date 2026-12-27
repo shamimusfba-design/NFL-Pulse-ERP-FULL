@@ -2,7 +2,7 @@
  * Planning approvals — pure rules (no database), so they can be unit-tested.
  * Agreed rule (docs/CURRENT_AGREED_RULES.md): the physical T&A plan and fabric order sheet are printed and signed
  * outside the ERP. Planning records that the signed copy was received BEFORE the final approval click.
- * Final approval releases the fabric requirement by colour / part to Knitting.
+ * The approved fabric order sheet releases the fabric requirement by colour / part to Knitting; the T&A may follow later (owner, 27 December 2026).
  */
 import { usesPart } from '../merch/merch.rules';
 
@@ -61,7 +61,7 @@ export function nextAction(x: { fabric: string; tna: string; fabricSigned: boole
   if (x.tna === 'SENT' && !x.tnaGenerated) return 'Generate TNA';
   if (x.tna === 'SENT' && !x.tnaSigned) return 'Receive signed TNA';
   if (x.tna === 'SENT') return 'Approve TNA';
-  if (x.fabric === 'DONE' && x.tna === 'DONE' && !x.released) return 'Release to knitting';
+  if (x.fabric === 'DONE' && !x.released) return 'Release to knitting';
   if (x.descMissing) return 'Write item and print/emb description';
   return '';
 }

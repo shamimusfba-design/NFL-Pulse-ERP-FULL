@@ -2,7 +2,7 @@
 import { buyerName } from './buyer';
 import { StyleForm, styleUsed } from './order-entry';
 
-export type Known = { base: string; nextLot: string; last: { jobNo: string; qty: number; ccd: string }; already: string | null; alike: string[]; lots?: { jobNo: string; qty: number; ccd: string }[] };
+export type Known = { /** sub-brand of its last job */ lineId?: string | null; base: string; nextLot: string; last: { jobNo: string; qty: number; ccd: string }; already: string | null; alike: string[]; lots?: { jobNo: string; qty: number; ccd: string }[] };
 export type JobBase = { base: string; buyer: string; nextLot: string };
 export type Plan = { jobNo: string; /** suggested, not typed */ auto: boolean; problem: string };
 /** The server refuses a new number that is this far above the last job (job-number.ts). */

@@ -37,7 +37,7 @@ export function QuotaCheck({ of, id, reason, onReason, onState }: { of: 'job' | 
   );
 }
 
-type Choice = { id: string; name: string; team: string; buyers: string[]; devQuota: number | null; smsQuota: number | null; otherQuota: number | null; dev: number; other: number; colls: { coll: string; used: number }[]; months: Record<string, { quota: number | null; ordered: number; projected: number }> };
+type Choice = { id: string; name: string; team: string; /** its merchandisers, most jobs first */ people?: { id: string; name: string }[]; buyers: string[]; devQuota: number | null; smsQuota: number | null; otherQuota: number | null; dev: number; other: number; colls: { coll: string; used: number }[]; months: Record<string, { quota: number | null; ordered: number; projected: number }> };
 /** Sub-brands to choose from where an order or a sample is entered. */
 export function useSubBrands() {
   const [rows, setRows] = useState<Choice[]>([]);

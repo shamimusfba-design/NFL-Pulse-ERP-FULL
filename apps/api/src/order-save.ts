@@ -25,8 +25,6 @@ export async function knownJobs(tx: Tx, buyerId: string, styles: FileStyle[]) {
 }
 
 /** Saves an order, typed or read from the buyer's file: job number, styles, POs, colour × size, and the first tasks of CAD and IE. */
-export const saveOrder = async (prisma: PrismaService, a: Actor, dto: NewOrder) => (await saveOrders(prisma, a, [dto]))[0];
-
 /** One file can hold several jobs. They are saved together: all of them, or none. */
 export async function saveOrders(prisma: PrismaService, a: Actor, list: NewOrder[]) {
   if (!list.length) throw new BadRequestException('Add at least one style');

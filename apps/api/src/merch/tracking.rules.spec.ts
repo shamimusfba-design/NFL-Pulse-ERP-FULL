@@ -4,7 +4,7 @@ import { defaultSteps } from './merch.rules';
 import { Cell, holdOf, ownerOf, TrackFacts, TRACK_TASKS, trackOf, woDue } from './tracking.rules';
 
 const TODAY = '2026-12-27';
-const base = (over: Partial<TrackFacts> = {}): TrackFacts => ({ sample: null, order: true, steps: null, labDip: null, checklist: null, yarnReq: false, cost: false, packing: null, printEmb: null, ticks: {}, ta: [], off: [], ...over });
+const base = (over: Partial<TrackFacts> = {}): TrackFacts => ({ steps: null, labDip: null, checklist: null, yarnReq: false, printEmb: null, lace: null, ticks: {}, ta: [], off: [], ...over });
 const row = (key: string, end: string, over: object = {}) => ({ key, label: key, start: null, end, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null, qty: null, note: null, ...over });
 const by = (cells: Cell[]) => Object.fromEntries(TRACK_TASKS.map((t, i) => [t.key, cells[i]]));
 
@@ -13,17 +13,30 @@ test('every need of a task is a task that stands before it', () => {
   for (const t of TRACK_TASKS) { for (const n of t.needs) assert.ok(seen.has(n), `${t.key} needs ${n}`); seen.add(t.key); }
 });
 
-test('a new job: the PO is in, CAD, IE, trims list, lab dip and PP sample are open, the rest waits', () => {
+test('a new job: yarn requisition, CAD, IE, trims list, lab dip and PP sample are open, the rest waits', () => {
   const c = by(trackOf(base({ steps: defaultSteps(), labDip: 'NOT_STARTED' }), TODAY));
-  assert.equal(c.po[0], 'done'); assert.equal(c.decision[0], 'done');
-  for (const k of ['cad', 'ie', 'bom', 'lab', 'pps', 'packing']) assert.equal(c[k][0], 'run', k);
-  for (const k of ['fabric', 'ta', 'planOk', 'yarn', 'file', 'cutting', 'exFactory']) assert.equal(c[k][0], 'plan', k);
-  for (const k of ['strike', 'strikeOk', 'printing', 'embroidery', 'yarnDyeing', 'aop', 'garmentWash']) assert.equal(c[k][0], 'na', k);
+  for (const k of ['yarnReq', 'cad', 'ie', 'bom', 'lab', 'pps']) assert.equal(c[k][0], 'run', k);
+  for (const k of ['thread', 'fabric', 'sheetOk', 'ta', 'planOk', 'file', 'cutting', 'exFactory']) assert.equal(c[k][0], 'plan', k);
+  for (const k of ['lace', 'strike', 'strikeOk', 'printing', 'embroidery', 'yarnDyeing', 'aop', 'garmentWash']) assert.equal(c[k][0], 'na', k);
 });
 
 test('a sheet sent to Planning is done for merchandising and open for Planning', () => {
   const c = by(trackOf(base({ steps: { ...defaultSteps(), CAD: 'DONE', IE: 'DONE', FABRIC_SHEET: 'SENT', TNA: 'SENT' } }), TODAY));
-  assert.equal(c.fabric[0], 'done'); assert.equal(c.ta[0], 'done'); assert.equal(c.planOk[0], 'run'); assert.equal(c.yarnReq[0], 'run');
+  assert.equal(c.fabric[0], 'done'); assert.equal(c.ta[0], 'done'); assert.equal(c.sheetOk[0], 'run'); assert.equal(c.planOk[0], 'plan'); assert.equal(c.yarnReq[0], 'run');
+  const ok = by(trackOf(base({ steps: { ...defaultSteps(), CAD: 'DONE', FABRIC_SHEET: 'DONE' } }), TODAY));
+  assert.equal(ok.sheetOk[0], 'done'); assert.equal(ok.planOk[0], 'plan'); // the sheet alone lets knitting begin, the T&A is still to come
+});
+
+test('the T&A opens when CAD, IE, thread and the lace of the job are there', () => {
+  const steps = { ...defaultSteps(), CAD: 'DONE' as const, IE: 'DONE' as const, THREAD: 'READY' as const, TNA: 'READY' as const }, at = (o: Partial<TrackFacts>) => by(trackOf(base(o), TODAY)).ta[0];
+  assert.equal(at({ steps }), 'plan'); assert.equal(at({ steps: { ...steps, THREAD: 'DONE' } }), 'run');
+  assert.equal(at({ steps: { ...steps, THREAD: 'DONE' }, lace: 'DUE' }), 'plan'); assert.equal(at({ steps: { ...steps, THREAD: 'DONE' }, lace: 'DONE' }), 'run');
+});
+
+test('PP sample sent and PP comments are two ticks, the lab dip is one', () => {
+  const c = by(trackOf(base({ steps: { ...defaultSteps(), PP_SAMPLE: 'SENT' }, labDip: '1/3_APPROVED' }), TODAY));
+  assert.equal(c.pps[0], 'done'); assert.equal(c.ppsOk[0], 'run'); assert.equal(c.lab[0], 'run');
+  assert.equal(by(trackOf(base({ steps: defaultSteps(), labDip: 'ALL_APPROVED' }), TODAY)).lab[0], 'done');
 });
 
 test('a T&A day that is over makes the task late, with its days', () => {
@@ -35,8 +48,8 @@ test('a T&A day that is over makes the task late, with its days', () => {
 
 test('a job from the reports: work that has begun speaks for the papers before it', () => {
   const c = by(trackOf(base({ ta: [row('knitting', '2026-12-30', { actualStart: '2026-12-15', pct: 30 }), row('cutting', '2027-01-10')] }), TODAY));
-  for (const k of ['yarn', 'yarnReq', 'planOk', 'fabric', 'cad', 'ta']) assert.equal(c[k][0], 'done', k);
-  assert.equal(c.knitting[0], 'run'); assert.equal(c.ie[0], 'done'); assert.equal(c.lab[0], 'plan'); assert.equal(c.bom[0], 'plan');
+  for (const k of ['yarnReq', 'sheetOk', 'fabric', 'cad']) assert.equal(c[k][0], 'done', k);
+  assert.equal(c.knitting[0], 'run'); assert.equal(c.lab[0], 'plan'); assert.equal(c.bom[0], 'plan');
 });
 
 test('a job from the reports with steps: what the reports do not say is left open to later work', () => {
@@ -56,13 +69,6 @@ test('print and embroidery jobs get the strike-off, ticked by hand', () => {
   assert.deepEqual(c.strike, ['done', '2026-12-20', 0, null]); assert.equal(c.strikeOk[0], 'run'); assert.equal(c.printing[0], 'plan'); assert.equal(c.embroidery[0], 'na');
 });
 
-test('a style without an order yet: the sample steps', () => {
-  const c = by(trackOf(base({ order: false, sample: { tech: true, rounds: ['Proto', 'SMS'], proto: 'WITH_BUYER', sms: null, cost: false, decision: null, protoDue: '2026-12-20' } }), TODAY));
-  assert.equal(c.tech[0], 'done'); assert.equal(c.proto[0], 'done'); assert.equal(c.protoOk[0], 'run'); assert.equal(c.sms[0], 'plan'); assert.equal(c.cost[0], 'run'); assert.equal(c.decision[0], 'plan'); assert.equal(c.po[0], 'plan');
-  const late = by(trackOf(base({ order: false, sample: { tech: true, rounds: ['Proto'], proto: 'MAKING', sms: null, cost: true, decision: null, protoDue: '2026-12-20' } }), TODAY));
-  assert.deepEqual(late.proto, ['late', '2026-12-20', 7, null]); assert.equal(late.sms[0], 'na');
-});
-
 test('nothing late: the job is stuck on no one', () => assert.equal(holdOf(trackOf(base({ steps: defaultSteps() }), TODAY)), -1));
 test('the section of a login', () => { assert.equal(ownerOf(['MERCH_BULK']), 'Merchandising'); assert.equal(ownerOf(['MANAGEMENT']), null); });
 
@@ -72,4 +78,6 @@ test('a work order is due when its step has not begun and its day is near or ove
   assert.deepEqual(woDue(cells, new Set(['PRINTING']), '2026-12-27'), []);
   assert.deepEqual(woDue(cells, new Set(), '2026-12-01'), []);
   assert.deepEqual(woDue(cells, new Set(), '2026-12-27', new Set(['printing'])), []);
+  const trims = cells.map((c, i): Cell => (TRACK_TASKS[i].key === 'trims' ? ['late', '2026-12-20', 7, 0] : c));
+  assert.ok(woDue(trims, new Set(), '2026-12-27').includes('TRIMS')); assert.ok(!woDue(trims, new Set(), '2026-12-27', new Set(), true).includes('TRIMS'));
 });

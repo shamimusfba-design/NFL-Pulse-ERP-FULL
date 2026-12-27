@@ -5,6 +5,9 @@
  */
 import 'reflect-metadata';
 import { test, before, after } from 'node:test';
+import { ProductionStatusController } from '../management/production-status.controller';
+import { jobKeyOf } from '../quota/quota.data';
+import { jobAlias } from '../quota/quota.rules';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { OrdersController } from '../orders';
@@ -84,6 +87,7 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   assert.equal(await db.task.count({ where: { orderId: order.id, module: 'CAD', status: 'PENDING' } }), 0);
   await c.bulk.fabricSheet(s.id, { colorCodes: { Black: 'C1' }, lossPct: 8, finishing: ['Peach Finish'] }, as('merch'));
   await c.bulk.ie(s.id, { smv: 5.2, operations: 12, machines: 20, sampleCollected: true }, as('ie'));
+  assert.equal((await steps()).TNA, 'WAIT'); await c.bulk.thread(s.id, { lines: [{ name: '40/2', metersPerPc: 100 }] }, as('ie')); // every consumption first
   assert.equal((await steps()).TNA, 'READY'); assert.equal(await db.task.count({ where: { orderId: order.id, module: 'IE', status: 'PENDING' } }), 0);
   const g = await c.bulk.tnaGenerate(s.id, as('merch')); assert.ok(g.rows.aop, 'peach finish has its own dates'); assert.ok(g.rows.size.s <= g.rows.pp.s && g.rows.pp.s < g.rows.cut.s);
   const waiting = async (role: string) => (await db.task.findMany({ where: { orderId: order.id, status: 'PENDING', ownerRoleCode: role, flowKey: null } })).map((t) => t.title.split(':')[0]).sort();
@@ -107,7 +111,6 @@ test('a style from tech pack to bulk cutting', { skip: !RUN, timeout: 60000 }, a
   await rejects(c.prod.create({ entries: [cut] }, as('cut')), /PP meeting before bulk cutting/);
   await c.bulk.preProduction(s.id, { done: { Cutting: true } }, as('plan'));
   await c.tech.sizeSet(s.id, { checks: Object.fromEntries(['Test cutting', 'Test sewing', 'Finishing', 'Measurement check'].map((k) => [k, { result: 'OK' }])), note: 'OK', finish: true }, as('tech'));
-  await c.bulk.thread(s.id, { lines: [{ name: '40/2', metersPerPc: 100 }] }, as('ie'));
   await c.tech.meeting(s.id, { date: today }, as('merch'));
   assert.equal((await c.prod.create({ entries: [cut] }, as('cut'))).saved, 1);
 });
@@ -145,7 +148,7 @@ test('an imported PO opens the same work; the T&A saved in its own screen is the
 
   await c.cad.save(s.id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad'));
   await c.bulk.fabricSheet(s.id, { colorCodes: { Blue: 'C1' }, lossPct: 8 }, as('merch'));
-  await c.bulk.ie(s.id, { smv: 5, operations: 12, machines: 20, sampleCollected: true }, as('ie'));
+  await c.bulk.ie(s.id, { smv: 5, operations: 12, machines: 20, sampleCollected: true }, as('ie')); await c.bulk.thread(s.id, { lines: [{ name: '40/2', metersPerPc: 100 }] }, as('ie'));
   await c.bulk.tnaGenerate(s.id, as('merch')); await c.bulk.tnaSend(s.id, as('merch'));
   for (const doc of ['FABRIC_SHEET', 'TNA']) await c.pa.signed(s.id, { doc }, as('plan'));
   await c.bulk.approveFabric(s.id, as('plan'));
@@ -233,16 +236,13 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
   const data = { rate: '115', fabs: [{ d: 'Body', cons: '2.2', cw: '12', wp: '12', yarns: [{ c: '34/S Cotton', p: '3.6', pc: '100' }], knit: '60', dye: '90' }], cm: '8.5' };
   await rejects(c.cost.save('SAMPLE_STYLE', d.id, { data }, as('other')), /Only the merchandiser/);
   assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT');
-  // The cost sheet is the merchandiser's work due until it is submitted, that is sent to the buyer
-  const costCell = async () => { const t = await c.jobs.list(as('merch')); return t.rows.find((r: any) => r.styleNo === no).cells[t.tasks.findIndex((x: any) => x.key === 'cost')][0]; };
-  assert.equal(await costCell(), 'run'); assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data, submit: true }, as('merch'))).status, 'DONE'); assert.equal(await costCell(), 'done');
-  assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT'); assert.equal(await costCell(), 'run');
+  assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data, submit: true }, as('merch'))).status, 'DONE'); assert.equal((await c.cost.save('SAMPLE_STYLE', d.id, { data }, as('merch'))).status, 'DRAFT');
   await rejects(c.cost.get('SAMPLE_STYLE', d.id, as('splan')), /Only the merchandiser/);
   const mine = (await c.cost.list(as('merch'))).rows.find((r: any) => r.id === d.id), seen = (await c.cost.list(as('head'))).rows.find((r: any) => r.id === d.id);
   assert.equal(mine.status, 'DRAFT'); assert.ok(mine.fob > 0); assert.equal(mine.smsSent, true); assert.equal(seen.fob, null); assert.equal(seen.canSee, false); // the head sees the style, not the price
 
   // The estimated yarn requisition is known by buyer and style, so the job that comes later has it already
-  const early = async () => (await c.jobs.list(as('merch'))).rows.find((r: any) => r.styleNo === no);
+  const early = async () => (await c.jobs.list(as('merch'))).early.find((r: any) => r.styleNo === no);
   assert.equal((await early()).yarnDue, true); assert.equal((await early()).yarnAsked, false);
   await db.yarnRequisition.create({ data: { reqNo: `YR-${tag}`, type: 'BULK', styleNo: no, buyerName: buyer.name, basis: 'PROJECTED', lines: [], totalKg: 100, createdById: U.merch.id } });
   assert.equal((await early()).yarnAsked, true);
@@ -264,6 +264,14 @@ test('sample tracking, the cost sheet and the yarn estimate of a style that has 
     assert.ok(t.rows.some((r: any) => r.styleId === order.styles[0].id && r.merchandiserId === U.merch.id && !r.mine)); assert.ok(t.rows.every((r: any) => [U.merch.id, U.other.id].includes(r.merchandiserId)));
     assert.equal((await c.jobs.list(as('other'))).rows.some((r: any) => r.styleId === order.styles[0].id), false); // the leader's own list stays the own jobs
     assert.ok((await c.jobs.team(as('head'))).teams.some((x: any) => x.team === `Team ${tag}`));
+    // An order that names only its sub-brand goes to the merchandiser of that sub-brand, whoever enters it; a leader is not offered as merchandiser
+    await db.quotaAlias.create({ data: { key: jobAlias(jobKeyOf(order.jobNo)), lineId: line.id } });
+    const next = (await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', quotaLineId: line.id, styles: [{ styleNo: `${no}-2`, quantity: 40, metadata: { lace: true }, breakdowns: [{ color: 'Black', size: 'M', qty: 40 }], pos: [{ poNumber: `L${tag}`, totalQty: 40, ccd: later(60) }] }] }, as('other'))).order;
+    assert.equal((await db.order.findUnique({ where: { id: next.id } })).merchandiserId, U.merch.id);
+    const holders = (await c.bulk.merchandisers(as('head'))).users.map((u: any) => u.id); assert.ok(holders.includes(U.merch.id)); assert.ok(!holders.includes(U.other.id)); assert.ok(!holders.includes(U.head.id));
+    await rejects(c.cad.save(next.styles[0].id, { parts: [{ part: 'Body', fabric: 'S/J 160', gsm: 160, consKgDz: 2.4 }] }, as('cad')), /has lace/);
+    // Production status: the leader sees the job of the team, another buyer's merchandiser does not; PO and colour stand apart
+    const ps = new ProductionStatusController(db), job1 = (await ps.list(as('other'))).jobs.find((j: any) => j.id === next.id)!; assert.deepEqual([job1.qty, job1.count, job1.pos.map((p: any) => [p.qty, p.shipBal]), job1.total.cutBal], [40, 1, [[40, 40]], 40]);
     // Dashboard figures: own jobs for a merchandiser, the team's for its leader on asking, all for the head
     const own = await c.dash.show(as('merch')), led = await c.dash.show(as('other'), 'team'), top = await c.dash.show(as('head'));
     assert.deepEqual([own.view, own.canTeam, led.view, led.canTeam, top.view], ['own', false, 'team', true, 'all']); assert.equal((await c.dash.show(as('merch'), 'team')).view, 'own'); // asking for a team one does not lead changes nothing

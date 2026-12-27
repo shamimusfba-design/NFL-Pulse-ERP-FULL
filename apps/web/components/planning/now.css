@@ -6,4 +6,4 @@
 .now .now-blue{--c:#2563eb}
 .now .now-green{--c:#16a34a}
 .now .now-red{--c:#dc2626}
-.fb-facts .now{flex-wrap:wrap}
+.fb-facts .now,.js-facts .now{flex-wrap:wrap}

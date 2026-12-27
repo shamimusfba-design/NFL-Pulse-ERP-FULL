@@ -53,16 +53,25 @@ export function defaultSteps(): StepMap {
 /**
  * What must be finished before a step opens (told by the factory on 2026-12-24 and 25: when CAD and IE have delivered,
  * merchandising makes the fabric order sheet and the T&A and takes both to Planning). To change the order of work, change only this table.
- * ASSUMPTIONS: thread consumption follows the IE bulletin and holds only the PP meeting; every job needs an approved PP sample
- * before the file is handed over (the merchandising head can waive it).
+ * On 2026-12-27: the fabric order sheet needs the CAD consumption only, the T&A needs every consumption: CAD, IE bulletin, thread, and lace
+ * where the job has lace (lace is part of the CAD step, see laceDue).
+ * ASSUMPTIONS: thread consumption follows the IE bulletin; every job needs an approved PP sample before the file is handed over
+ * (the merchandising head can waive it).
  */
 export const NEEDS: Record<Step, Step[]> = {
   ORDER: [], CAD: ['ORDER'], IE: ['ORDER'], PP_SAMPLE: ['ORDER'], THREAD: ['IE'],
   FABRIC_SHEET: ['CAD'],
-  TNA: ['CAD', 'IE'],
+  TNA: ['CAD', 'IE', 'THREAD'],
   FILE_HANDOVER: ['FABRIC_SHEET', 'TNA', 'PP_SAMPLE'],
   PRE_PRODUCTION: ['FILE_HANDOVER'], SIZE_SET: ['PRE_PRODUCTION'], PP_MEETING: ['SIZE_SET', 'THREAD'],
 };
+export type LaceLine = { name: string; metersPerPc: number };
+/** The merchandiser says at the order that the garment has lace: CAD then cannot finish without the lace consumption, which it gets from Technical. */
+export const hasLace = (meta: unknown) => (meta as any)?.lace === true;
+export const laceDue = (meta: unknown, cad: { lace?: unknown[] } | null | undefined) => hasLace(meta) && !cad?.lace?.length;
+export const PENDING_NAME: Partial<Record<Step, string>> = { CAD: 'CAD consumption', IE: 'IE bulletin', THREAD: 'Thread consumption' };
+/** What still holds the T&A of a job, by name. A job whose T&A opened before 27 December 2026 is asked for the same. */
+export const tnaPending = (w: StepMap, meta: unknown, cad: { lace?: unknown[] } | null | undefined) => [...NEEDS.TNA.filter((x) => w[x] !== 'DONE').map((x) => PENDING_NAME[x]!), ...(laceDue(meta, cad) ? ['Lace consumption'] : [])];
 /** Opens the next steps after a change. Returns the steps that were waiting before. */
 export function recompute(w: StepMap): Step[] {
   const opened = STEPS.filter((s) => w[s] === 'WAIT' && NEEDS[s].every((x) => w[x] === 'DONE'));

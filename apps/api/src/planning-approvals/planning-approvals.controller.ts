@@ -131,14 +131,14 @@ export class PlanningApprovalsController {
     return { lines, approvedFinishKg: num(fd.finishKg), check: checkRelease(lines, num(fd.finishKg)), release: fd.release || null };
   }
 
-  /** Final step: both documents approved → fabric requirement goes to the knitting planner as a pending job. */
+  /** The fabric order sheet is approved → fabric requirement goes to the knitting planner as a pending job. */
   @Post('jobs/:styleId/release')
   async release(@Param('styleId') id: string, @Body() dto: ReleaseDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Knitting release');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id);
       const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
-      if (st.FABRIC_SHEET !== 'DONE' || st.TNA !== 'DONE') throw new BadRequestException('Approve both the fabric order sheet and the TNA before releasing');
+      if (st.FABRIC_SHEET !== 'DONE') throw new BadRequestException('Approve the fabric order sheet before releasing');
       if (fd.release) throw new BadRequestException(`Already released to knitting on ${String(fd.release.at).slice(0, 10)}`);
       const lines = dto.lines.map((l) => ({ ...l, colour: l.colour.trim(), fabric: l.fabric.trim(), finishKg: Math.round(num(l.finishKg) * 10) / 10 })) as ReleaseLine[];
       const chk = checkRelease(lines, num(fd.finishKg));

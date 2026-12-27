@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PARTS, TYPES } from './garment-parts';
 import { LISTS, listRows, listValues, mayChange } from './lists';
@@ -7,6 +7,11 @@ import { ACCENTS, contrast, coloursCss, MENUS, NO_COLOURS } from './theme';
 
 const same = (file: string) => assert.equal(readFileSync(new URL(`./${file}.ts`, import.meta.url), 'utf8'), readFileSync(new URL(`../../api/src/settings/${file}.ts`, import.meta.url), 'utf8'));
 test('the server has the same lists and theme', () => { same('lists'); same('theme'); });
+test('the web server passes every path of the API on', () => {
+  const api = new URL('../../api/src/', import.meta.url).pathname, list = readFileSync(new URL('../app/api/[...path]/route.ts', import.meta.url), 'utf8').split('NEST_PREFIXES = [')[1].split('];')[0];
+  const paths = globSync('**/*.ts', { cwd: api }).flatMap((f) => [...readFileSync(api + f, 'utf8').matchAll(/@Controller\((\[[^\]]*\]|'[^']*')/g)].flatMap((m) => [...m[1].matchAll(/'([^'/]+)/g)].map((x) => x[1])));
+  assert.ok(paths.length > 30); assert.deepEqual([...new Set(paths)].filter((p) => !list.includes(`'${p}'`)), []);
+});
 test('saved rows and start values are one list', () => {
   const start = LISTS.KNIT_DELAY.start!; assert.deepEqual(listValues('KNIT_DELAY', []), start);
   const rows = [{ value: 'Rain', active: true }, { value: 'MANPOWER', active: true }, { value: 'Other', active: false }], v = listValues('KNIT_DELAY', rows);

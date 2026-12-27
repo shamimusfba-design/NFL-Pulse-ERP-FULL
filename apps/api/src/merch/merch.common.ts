@@ -92,7 +92,8 @@ export async function changeStep(tx: Tx, a: Actor, style: TaskStyle, step: Step,
   // Sent to Planning: merchandising is done with it and Planning has it to approve. Sent back: the other way round.
   if (approval && status === 'SENT' && before[step] !== 'SENT') { await closeTasks(tx, style.id, [STEP_TASK_TITLE[step]]); await openTask(tx, style, approval, 'PLANNING'); }
   if (approval && status === 'READY' && before[step] === 'SENT') await closeTasks(tx, style.id, [approval, step === 'TNA' ? OLD_TNA_TITLE : undefined], 'CANCELLED');
-  if (approval && status === 'DONE' && before[step] !== 'DONE' && map.FABRIC_SHEET === 'DONE' && map.TNA === 'DONE') await openTask(tx, style, RELEASE_TITLE, 'PLANNING');
+  // Knitting may begin with the fabric order sheet alone; the T&A can follow (owner, 27 December 2026).
+  if (step === 'FABRIC_SHEET' && status === 'DONE' && before[step] !== 'DONE') await openTask(tx, style, RELEASE_TITLE, 'PLANNING');
   await audit(tx, a, `MERCH_STEP_${step}_${status}`, 'STYLE', style.id, { status: before[step] }, { status, data: nextData, opened });
   return { steps: map, opened };
 }

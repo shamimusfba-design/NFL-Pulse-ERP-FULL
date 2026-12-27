@@ -26,11 +26,12 @@ const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Technical', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
-type Detail = { /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+type Consumption = { key: string; name: string; done: boolean };
+type Detail = { /** what the T&A waits for: CAD, IE bulletin, thread, and lace where the job has it */ consumptions: Consumption[]; /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */
-export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: string; onClose: () => void; onChanged: (text: string) => void }) {
+export function JobWorkflowPanel({ styleId, onClose, onChanged, merch }: { styleId: string; onClose: () => void; onChanged: (text: string) => void; /** opened on a page of merchandising: the consumptions of CAD and IE show their status only, they are entered by those sections */ merch?: boolean }) {
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,16 +68,17 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged }: { styleId: str
             {d.line && <div className="wf-meta">Sewing: {d.line.name} · {fmtDate(d.line.start)} to {fmtDate(d.line.finish)}</div>}
             {!d.line && w.TNA === 'DONE' && <div className="wf-meta">Sewing line not set</div>}
             <div className="wf-steps">{STEP_KEYS.map((k) => <Badge key={k} tone={STEP_TONE[w[k]] || 'quiet'}>{STEP_LABEL[k]}</Badge>)}</div>
-            {w.CAD === 'READY' && can.CAD && <Section title="CAD consumption"><Button variant="primary" onClick={() => setCad(true)}>Enter consumption</Button></Section>}
-            {w.IE === 'READY' && can.IE && <IeForm {...common} />}
+            {w.TNA !== 'DONE' && (d.consumptions || []).some((c) => !c.done) && <Section title="Consumption"><ul className="wf-need">{d.consumptions.map((c) => <li key={c.key}><span>{c.name}</span><Badge tone={c.done ? 'done' : 'balance'}>{c.done ? 'Done' : 'Pending'}</Badge></li>)}</ul></Section>}
+            {!merch && w.CAD === 'READY' && can.CAD && <Section title="CAD consumption"><Button variant="primary" onClick={() => setCad(true)}>Enter consumption</Button></Section>}
+            {!merch && w.IE === 'READY' && can.IE && <IeForm {...common} />}
             {w.PP_SAMPLE && w.PP_SAMPLE !== 'DONE' && (can.PP_SAMPLE || w.PP_SAMPLE === 'SENT') && <PpSample {...common} onOpen={openSample} />}
-            {w.THREAD === 'READY' && can.THREAD && <ThreadForm {...common} />}
+            {!merch && w.THREAD === 'READY' && can.THREAD && <ThreadForm {...common} />}
             {['FABRIC_SHEET', 'TNA'].map((k) => data(k).returned && w[k] === 'READY' && <Alert key={k} tone="warn">{STEP_LABEL[k]} returned: {data(k).returned.reason}</Alert>)}
             {w.FABRIC_SHEET === 'READY' && can.FABRIC_SHEET && <FabricForm {...common} />}
             {w.FABRIC_SHEET === 'SENT' && can.PLANNING && <Approval {...common} doc="FABRIC_SHEET" />}
-            {w.TNA === 'READY' && can.TNA && <Approval {...common} doc="TNA" making />}
+            {w.TNA === 'READY' && can.TNA && (d.consumptions || []).every((c) => c.done) && <Approval {...common} doc="TNA" making />}
             {w.TNA === 'SENT' && can.PLANNING && <Approval {...common} doc="TNA" />}
-            {w.FABRIC_SHEET === 'DONE' && w.TNA === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} onParts={() => setParts(true)} />}
+            {w.FABRIC_SHEET === 'DONE' && can.PLANNING && !data('FABRIC_SHEET').release && <ReleaseForm {...common} onParts={() => setParts(true)} />}
             {(data('FABRIC_SHEET').finishKg || data('TNA').rows) && <Section title="Print"><div className="wf-actions">
               {data('FABRIC_SHEET').finishKg && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-BULK_FABRIC_ORDER`}>Fabric order sheet</a>}
               {data('TNA').rows && <a className="nos-btn nos-btn-secondary" href={`/print/company-form/${styleId}/live-TNA_PLAN`}>T&A plan</a>}
