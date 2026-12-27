@@ -569,7 +569,7 @@ Asked by the owner on 26 and 27 December 2026. Page: Merchandising > Dashboard >
 Asked by the owner on 27 December 2026. Pages: the main dashboard and Merchandising > Dashboard > "Orders, value, quota and CM". Rule: `apps/api/src/management/dash-filter.ts`, line `components/management/DashFilters.tsx`.
 - One line on top: shipment month (buttons This month, Next month, This year, and a list of the months), factory, buyer, team, merchandiser, and Reset. Several choices work together.
 - The filter narrows the jobs, so every figure, chart and list made from jobs follows it. It never shows more than the login sees: the lists offer only what stands in the jobs of that login, and a list with one choice is left out.
-- The month is the closing month of the job (first CCD or shipment date of its POs). The team is the team of the job's sub-brand (quota lines). The factory is the factory of the line plan; a job without a line is in no factory.
+- The month is the closing month of the job (first CCD or shipment date of its POs). The team is the team of the job's sub-brand (quota lines). The factory is the factory of the line plan; a job without a line is in no factory and stands under "No factory yet".
 - Not narrowed: fabric in kg and the waiting work of the main dashboard (they are not kept by job; the page says so), and the quota by shipment month or factory (a quota is of the sub-brand). With a buyer, team, merchandiser or factory chosen the sales target is not shown: it is the company's.
 - The main dashboard has two parts: "Factory overview" and "Orders, value, quota and CM", the same figures as on the merchandising dashboard, for all jobs. The management sees them there (owner, 27 December 2026).
 

@@ -1,7 +1,7 @@
 'use client';
 import React from 'react';
 import { monthName } from '../../lib/merch';
-import { Button, FactorySelect, FilterSelect } from '../ui';
+import { Button, FilterSelect } from '../ui';
 import '../ui/quick-filters.css';
 
 /** The filter line of the dashboards. The server narrows the jobs (apps/api/src/management/dash-filter.ts) and sends the choices this login has. */
@@ -22,7 +22,7 @@ export default function DashFilters({ value, onChange, choices, month }: { value
     <div className="qc-filter dash-filter">
       <div className="nos-quick" role="group" aria-label="Shipment month, quick">{quick.map(([k, label]) => <button key={k} type="button" aria-pressed={value.period === k} title={value.period === k ? 'Click again for every month' : undefined} onClick={() => set('period')(value.period === k ? '' : k)}><span>{label}</span></button>)}</div>
       <FilterSelect aria-label="Shipment month" value={value.period} onChange={(e) => set('period')(e.target.value)}><option value="">All months</option><option value="year">This year</option>{[...new Set([...(c?.months || []), ...(/^\d{4}-\d{2}$/.test(value.period) ? [value.period] : [])])].sort().map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</FilterSelect>
-      {((c?.factories.length || 0) > 0 || value.factory) && <FactorySelect keep={false} value={value.factory} onPick={set('factory')} />}
+      {((c?.factories.length || 0) > 1 || value.factory) && <FilterSelect aria-label="Factory" value={value.factory} onChange={(e) => set('factory')(e.target.value)}><option value="">All factories</option>{[...new Set([...(c?.factories || []), ...(value.factory ? [value.factory] : [])])].map((f) => <option key={f} value={f}>{f === 'NONE' ? 'No factory yet' : f}</option>)}</FilterSelect>}
       {list('buyer', 'Buyer', 'All buyers', c?.buyers)}{list('team', 'Team', 'All teams', c?.teams)}{list('merchandiser', 'Merchandiser', 'All merchandisers', c?.merchandisers)}
       {filterOn(value) && <Button size="sm" variant="quiet" onClick={() => onChange(NO_FILTER)}>Reset</Button>}
     </div>

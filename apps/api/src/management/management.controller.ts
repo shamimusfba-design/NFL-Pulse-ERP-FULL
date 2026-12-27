@@ -15,7 +15,7 @@ import { planFactory, sewingPlaces } from '../production/places';
 import { statusFacts } from './present-status';
 import { cutNeed } from '../cutting/extra-cut.rules';
 import { loadQuota } from '../quota/quota.data';
-import { choicesOf, fits, narrows, NO_MERCHANDISER, NO_TEAM, readFilter } from './dash-filter';
+import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFilter } from './dash-filter';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -165,7 +165,7 @@ export class ManagementController {
     const teamOf = new Map(q.bulk.map((j) => [j.styleId, j.line?.team])), every = rows.map((j) => ({ ...j, team: teamOf.get(j.id) || NO_TEAM })), keys = (j: (typeof every)[number]) => ({ buyer: j.buyer, team: j.team, merchandiser: j.merchandiser || NO_MERCHANDISER, factory: j.factory, month: j.ccd && j.ccd.slice(0, 7) });
     // One factory: its jobs by the line plan, and what was made or checked by the line it was on. Fabric and tasks are for both factories and all jobs together.
     const code = f.factory, fit = fits(f, today.slice(0, 4)), jobs = every.filter((j) => fit(keys(j))), own = new Set(jobs.map((j) => j.id)), narrow = narrows(f);
-    const here = (r: { styleId: string; lineId: string | null }) => { if (narrow && !own.has(r.styleId)) return false; if (!code) return true; const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
+    const here = (r: { styleId: string; lineId: string | null }) => { if (narrow && !own.has(r.styleId)) return false; if (!code) return true; if (code === NO_FACTORY) return own.has(r.styleId); const l = r.lineId && place.byId.get(r.lineId); return l ? l.factory === code : own.has(r.styleId); };
     const trendRows = allMoves.filter(here), checks = allChecks.filter(here);
     const open = jobs.filter((j) => j.stage !== 'SHIPPED'), left = (j: (typeof jobs)[number]) => Math.max(0, j.orderQty - j.SHIP);
     const sum = (rows: typeof jobs, f: (j: (typeof jobs)[number]) => number) => rows.reduce((a, j) => a + f(j), 0);
