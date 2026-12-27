@@ -182,7 +182,7 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
       day('INPUT', inC[i], 'inToday', D.input, { line: lineOf });
     });
     // Days and lines of the MIS, colour after colour; what was sewn before stands as one opening entry.
-    const free = [...sewnC], early = sewn - sewnNow; let open = early;
+    const free = [...sewnC], early = Math.max(0, sewn - sewnNow); let open = early;
     for (const i of idx) { const q = Math.min(open, free[i]); add({ date: D.sew, process: 'SEW', colour: colours[i].colour, qty: q, opening: true, line: lineOf, factory }); free[i] -= q; open -= q; }
     for (const x of own) { let q = x.qty; for (const i of idx) { const g = Math.min(q, free[i]); add({ date: x.date, process: 'SEW', colour: colours[i].colour, qty: g, line: x.line, factory: 'NFL' }); free[i] -= g; q -= g; } }
     // No report has finishing or packing. A garment is finished the day after it is sewn, so what the lines made on the last day is on the finishing floor.

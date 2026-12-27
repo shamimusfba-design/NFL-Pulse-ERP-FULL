@@ -71,3 +71,7 @@ test('the order summary: the newest sheet, confirmed and projected pieces, and t
   const [p] = readFactoryFile(book({ 'Summary-30.12.26': sheet(3), 'Summary-15.12.26': sheet(4) }), TODAY); assert.equal(p.kind, 'ORDER_SUMMARY'); assert.equal(p.date, '2026-12-30');
   assert.deepEqual(p.rows, [{ month: '2026-12', target: 1000 }, { month: '2027-01', target: 900 }, { name: 'BS-ONLY- Kids', month: '2026-12', confirmed: 3 }, { name: 'BS-ONLY- Kids', month: '2027-01', confirmed: 5, projected: 7 }, { name: 'BS-ONLY- Kids', month: '2027-02', projected: 8 }]);
 });
+test('the entries of a job add up to its totals, also when the lines made more than was cut', () => {
+  const { jobs: [j] } = mergeFiles([piece('TNA', [TNA]), piece('CUTTING', [{ key: '50001', colour: 'Red', qty: 1000, cut: 500, input: 500 }], '2026-12-24', '2026-12-24'), piece('MIS', [{ job: '50001', line: 'A1', made: 560, tgt: 300 }], '2026-12-24', '2026-12-24')], TODAY);
+  assert.deepEqual([j.totals.cut, j.totals.sewn, of(j.moves, 'CUT'), of(j.moves, 'SEW')], [500, 500, 500, 500]);
+});
