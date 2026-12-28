@@ -753,3 +753,12 @@ Page: Sample Room > TV Board (`components/sample/SampleTv.tsx`, figures in `lib/
 - A figure without data stays out, it is never 0: on time, RFT and remake need the buyer's results; the last working day needs pieces and people. The month's achievement names its month.
 - **The buyer stands before the style number** in every table of the Sample Room and in the moving strip.
 - Day and Night mode: one button in full screen, remembered on that TV.
+
+## KPI of the Sample section (28 December 2026)
+Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `lib/room.ts`). Asked by the owner: the months before the ERP are typed or imported, the coming months fill themselves.
+- One row a month: target, achieved pcs, working days, delivered styles, styles on time, RFT, remake pcs, overtime. The percentages and the average a day are worked out, never typed: achieved / target, on time / delivered styles, remake pcs / achieved pcs.
+- Which figure counts: typed by hand, else the daily production report (achieved pcs and working days), else the monthly KPI report, else what was entered in the ERP. What comes by itself stands grey in the box; an amber box has no figure.
+- The running month takes only a target; the rest comes from the daily work. Samples belong to the month of their expected delivery date.
+- Import reads the production report and the KPI report, the same as on the dashboard. A file replaces its own months and leaves typed figures alone. Its delay reasons are not read: the same table stands in several months.
+- Planning changes a target that stands; the Sample Room may fill an empty one.
+- The dashboard and the TV use these figures. With a filter on, the dashboard counts the samples of the ERP only.

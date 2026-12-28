@@ -1,6 +1,6 @@
 /** What stands on the TV of the sample room. Every figure comes from lib/room.ts, so the TV and the dashboard never differ. */
 import { fmtDay, fmtNum } from './format';
-import { addDays, byExpected, cutLoads, isLive, isPlanned, monthBefore, planDays, planPcs, RoomData, RoomRow, runningBy, samplesIn, sewDays, sewMonths, sumOf, targetRows, Work } from './room';
+import { addDays, byExpected, cutLoads, isLive, isPlanned, kpiOf, monthBefore, planDays, planPcs, RoomData, RoomRow, runningBy, samplesIn, sewDays, sewMonths, targetRows, Work } from './room';
 import { monthText } from './week';
 
 const sum = <T>(l: T[], g: (x: T) => number) => l.reduce((n, x) => n + g(x), 0), pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
@@ -45,9 +45,9 @@ export function tvOf(d: RoomData) {
   const coming = [...new Set(live.map((r) => r.expected).filter((x): x is string => !!x && x > today))].sort(), dates = [today, ...coming.slice(0, DATES)], after = live.filter((r) => r.expected && r.expected > dates.at(-1)!);
   const kinds = runningBy(live, (r) => r.kind), buyers = runningBy(live, (r) => r.buyer);
   const before = dayBefore(d), now = targetRows(d, today), extra = before && sum([...before.made].filter(([id]) => !d.lines.some((l) => l.id === id)), ([, n]) => n);
-  const months = sewMonths(d, today.slice(0, 7)), month = [...new Set(d.produced.map((p) => p.day.slice(0, 7)))].sort().at(-1) || today.slice(0, 7), days = sewDays(d, month), made = sum(days, (x) => x.made), target = d.months[month]?.pcs || 0;
-  // Delivered samples are counted in the month they were due; the last month that has any is shown.
-  const quality = [0, 1, 2].map((n) => monthBefore(today.slice(0, 7), n)).map((m) => sumOf(d.rows.filter((r) => r.expected?.startsWith(m)), today, m)).find((s) => s.outStyles) || null;
+  const months = sewMonths(d, today.slice(0, 7)), month = months.filter((m) => m.target && m.made).at(-1)?.month || months.filter((m) => m.made).at(-1)?.month || today.slice(0, 7), days = sewDays(d, month), k = kpiOf(d, month);
+  // Results of samples count in the month they were due; the last month that has any is shown.
+  const quality = [0, 1, 2].map((n) => monthBefore(today.slice(0, 7), n)).map((m) => kpiOf(d, m)).find((x) => x.onTimePct !== null || x.rft !== null) || null;
   return {
     running: count(live), due: count(due), late: count(late),
     dates: dates.map((id) => ({ id, ...count(live.filter((r) => r.expected === id)) })), after: count(after),
@@ -59,7 +59,7 @@ export function tvOf(d: RoomData) {
     lines: [...now.map((l, i) => ({ name: shortLine(l.name), today: l.target, target: before?.rows[i].target || 0, made: before?.made.get(l.line) || 0 })), ...(extra ? [{ name: 'PP and others', today: 0, target: 0, made: extra }] : [])],
     today: sum(now, (r) => r.target), load: planDays([], 'SEW', today, DAYS + 2).map(({ day }) => ({ day, sew: loadOn(d, day, 'SEW'), cut: loadOn(d, day, 'CUT') })).filter((x) => x.sew !== null || x.cut !== null).slice(0, DAYS),
     tables: { due: lines(d, due), late: lines(d, late), sew: planRows(d, 'SEW'), cut: planRows(d, 'CUT') },
-    month: { id: month, made, target, pct: pct(made, target), days }, months: months.filter((m) => m.target && m.made && m.month !== today.slice(0, 7)).slice(-6).map((m) => ({ ...m, pct: pct(m.made, m.target)! })), quality,
+    month: { id: month, made: k.made || 0, target: k.target || 0, pct: pct(k.made || 0, k.target || 0), avg: k.avg, days }, months: months.filter((m) => m.target && m.made && m.month !== today.slice(0, 7)).slice(-6).map((m) => ({ ...m, pct: pct(m.made, m.target)! })), quality,
   };
 }
 export type Tv = ReturnType<typeof tvOf>;
