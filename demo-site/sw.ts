@@ -298,7 +298,7 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/tasks/')) await kept.drop('/api/management/overview');
   if (save) { await kept.forget(); await s.save(); }
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
-  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters)\b/.test(path)) { const set = await readSettings(s.db); await store('readwrite', (x) => x.put(set, 'settings')); }
+  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters|merch\/sample-room\/(targets|hours|production|kpi|lines|cutting|months))\b/.test(path)) { const set = await readSettings(s.db); await store('readwrite', (x) => x.put(set, 'settings')); }
   return response;
 }
 

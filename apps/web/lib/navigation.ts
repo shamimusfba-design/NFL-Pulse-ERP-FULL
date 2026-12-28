@@ -42,11 +42,11 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=sample-room' },
       { name: 'Sample Follow-up', href: '/modules/sample-room/follow-up' },
       { name: 'Daily Work', href: '/modules/sample-room' },
       { name: 'Sample Quota', href: '/modules/sample-room/quota' },
       { name: 'KPI', href: '/modules/sample-room/kpi' },
-      { name: 'Work Order Requests', href: '/modules/sample-orders?view=sample-room' },
       { name: 'TV Board', href: '/modules/sample-room/tv' },
     ] },
     { id: 'cad', name: 'CAD', href: '/modules/cad' },
