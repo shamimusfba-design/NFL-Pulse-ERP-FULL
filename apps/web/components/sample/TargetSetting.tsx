@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { fmtNum } from '../../lib/format';
-import { byExpected, prevDay, RoomRow, SAMPLE_LINES, targetOf, targetRows } from '../../lib/room';
+import { byExpected, prevDay, SAMPLE_LINES, targetOf, targetRows } from '../../lib/room';
 import { Field, N, Num, post, SidePanel, Tabs, Text } from '../fabric/kit';
 import { monthText } from '../../lib/week';
 import { Button, DataGrid } from '../ui';
@@ -9,32 +9,31 @@ import { DateInput } from '../ui/DateInput';
 import { pickColumns, RoomProps } from './room';
 
 type Work = 'CUT' | 'SEW';
-type In = Record<string, { people: string; hours: string; rate: string; overtime: string }>;
+type In = Record<string, { people: string; hours: string; overtime: string }>;
 const COLUMNS = pickColumns(['buyer', 'styleNo', 'picture', 'kind', 'color', 'qty', 'now', 'trims', 'expected', 'sewLeft', 'note']);
 
-/** People and hours of each line; the target comes from them. Sewing above, cutting below, then the samples in the plan. */
-export function TargetSetting({ d, saved, tabs, onOpen, onEnter }: Omit<RoomProps, 'load'> & { tabs: React.ReactNode; onOpen: (id: string) => void; onEnter: (what: 'SEW', rows: RoomRow[]) => void }) {
+/** People and hours of each sewing line; the target comes from them. Below it the samples in the plans. Cut ok and the sewn pcs are entered in the follow-up. */
+export function TargetSetting({ d, saved, tabs, onOpen }: Omit<RoomProps, 'load'> & { tabs: React.ReactNode; onOpen: (id: string) => void }) {
   const [day, setDay] = useState(d.today), [work, setWork] = useState<Work>('SEW'), [rates, setRates] = useState(false), rows = useMemo(() => d.rows.filter((r) => r.plan[work] && r.plan[work]!.day <= day).sort(byExpected), [d.rows, work, day]);
   return <>
     <div className="nos-cmdbar fl-bar" style={{ margin: 0, padding: 0 }}>{tabs}<DateInput className="fl-input" style={{ width: 150 }} aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><span className="spacer" />{d.can.plan && <Button onClick={() => setRates(true)}>Month target and rates</Button>}</div>
-    <Part key={`SEW${day}`} d={d} work="SEW" day={day} saved={saved} /><Part key={`CUT${day}`} d={d} work="CUT" day={day} saved={saved} />
-    <DataGrid storageKey="sample-plan" exportName={`sample-${work === 'SEW' ? 'sewing' : 'cutting'}-plan-${day}`} rows={rows} columns={[...COLUMNS.slice(0, 5), { key: 'line', header: 'Line', width: 150, value: (r) => d.lines.find((l) => l.id === r.plan[work]?.line)?.name || '' }, ...COLUMNS.slice(5)]} rowKey={(r) => r.id} frozenColumns={3} emptyText="No sample in the plan of this day" onRowClick={(r) => onOpen(r.id)} selectable={d.can.room && work === 'SEW'} bulkActions={(l) => <Button size="sm" variant="primary" disabled={!l.length} onClick={() => onEnter('SEW', l)}>Sewing qty ({fmtNum(l.length)})</Button>}
+    <Target key={day} d={d} day={day} saved={saved} />
+    <DataGrid storageKey="sample-plan" exportName={`sample-${work === 'SEW' ? 'sewing' : 'cutting'}-plan-${day}`} rows={rows} columns={[...COLUMNS.slice(0, 5), { key: 'line', header: 'Line', width: 150, value: (r) => d.lines.find((l) => l.id === r.plan[work]?.line)?.name || '' }, ...COLUMNS.slice(5)]} rowKey={(r) => r.id} frozenColumns={3} emptyText="No sample in the plan of this day" onRowClick={(r) => onOpen(r.id)}
       toolbarLeft={<Tabs value={work} onChange={(w: Work) => setWork(w)} items={(['SEW', 'CUT'] as const).map((w) => [w, w === 'SEW' ? 'Sewing plan' : 'Cutting plan', d.rows.filter((r) => r.plan[w] && r.plan[w]!.day <= day).length])} />} />
     {rates && <PlanPanel d={d} saved={saved} onClose={() => setRates(false)} />}
   </>;
 }
 
-function Part({ d, work, day, saved }: { d: RoomProps['d']; work: Work; day: string; saved: (t: string) => void }) {
-  const sew = work === 'SEW', rows = targetRows(d, work, day), start = (): In => Object.fromEntries(rows.map((r) => [r.line, { people: String(r.people || ''), hours: String(r.hours || ''), rate: String(r.rate || ''), overtime: String(r.overtime || '') }])), [v, setV] = useState<In>(start), [busy, setBusy] = useState(false), prev = prevDay(d, work, day), changed = JSON.stringify(v) !== JSON.stringify(start()), can = d.can.room;
-  const num = (x: string) => N(x), of = (l: string) => ({ people: num(v[l].people), hours: num(v[l].hours), rate: num(v[l].rate) }), target = (l: string) => targetOf(work, of(l)), sum = (g: (r: (typeof rows)[number]) => number) => rows.reduce((n, r) => n + g(r), 0);
-  const cell = (l: string, k: keyof In[string], name: string, max: number) => <td><Num disabled={!can} max={max} aria-label={`${sew ? 'Sewing' : 'Cutting'}, ${rows.find((r) => r.line === l)!.name}, ${name}`} value={v[l][k]} onText={(x) => setV({ ...v, [l]: { ...v[l], [k]: x } })} /></td>;
-  const same = () => { const p = d.power.filter((x) => x.work === work && x.day === prev); setV(Object.fromEntries(rows.map((r) => { const x = p.find((y) => y.line === r.line); return [r.line, x ? { people: String(x.people || ''), hours: String(x.hours || ''), rate: sew ? v[r.line].rate : String(x.rate || ''), overtime: '' } : v[r.line]]; }))); };
-  const save = async () => { setBusy(true); try { await post('/merch/sample-room/targets', { day, work, rows: rows.map((r) => ({ line: r.line, ...of(r.line), ...(sew ? { rate: undefined } : {}), overtime: num(v[r.line].overtime) })) }, 'PUT'); saved(`${sew ? 'Sewing' : 'Cutting'} target saved`); } catch (e: any) { saved(e.message); } finally { setBusy(false); } };
-  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : ''), all = sum((r) => target(r.line));
-  return <section className="sr-target" data-enter-area aria-label={sew ? 'Sewing target' : 'Cutting target'}><table>
-    <thead><tr><th scope="col">{sew ? 'Sewing' : 'Cutting'}</th><th>Prev. day target</th><th>Prev. day production</th><th className="is-edge">{sew ? 'Rate, pcs per person per hour' : 'Pcs per hour'}</th><th>Manpower</th><th>Hours</th>{sew && <th>Overtime, man-hours</th>}<th>Target</th><th className="is-edge">In the plan</th><th>Production</th><th>Achieved</th></tr></thead>
-    <tbody>{rows.map((r) => <tr key={r.line}><th scope="row">{r.name}</th><td>{fmtNum(r.prevTarget)}</td><td>{fmtNum(r.prevMade)}</td>{sew ? <td className="is-edge">{fmtNum(r.rate, 1)}</td> : <td className="is-edge"><Num disabled={!can} max={100000} aria-label={`Cutting, ${r.name}, pcs per hour`} value={v[r.line].rate} onText={(x) => setV({ ...v, [r.line]: { ...v[r.line], rate: x } })} /></td>}{cell(r.line, 'people', 'manpower', 5000)}{cell(r.line, 'hours', 'hours', 24)}{sew && cell(r.line, 'overtime', 'overtime', 100000)}<td><strong>{fmtNum(target(r.line))}</strong></td><td className={`is-edge${target(r.line) && r.plan > target(r.line) ? ' mj-bad' : ''}`}>{fmtNum(r.plan)}</td><td>{fmtNum(r.made)}</td><td>{pct(r.made, target(r.line))}</td></tr>)}</tbody>
-    <tfoot><tr><td>Total</td><td>{fmtNum(sum((r) => r.prevTarget))}</td><td>{fmtNum(sum((r) => r.prevMade))}</td><td className="is-edge">{can && prev && !changed && !all && <Button size="sm" onClick={same}>Same as previous day</Button>}</td><td>{fmtNum(sum((r) => num(v[r.line].people)))}</td><td>{can && changed && <Button size="sm" variant="primary" data-enter="save" disabled={busy} onClick={save}>Save</Button>}</td>{sew && <td>{fmtNum(sum((r) => num(v[r.line].overtime)))}</td>}<td><strong>{fmtNum(all)}</strong></td><td className="is-edge">{fmtNum(sum((r) => r.plan))}</td><td>{fmtNum(sum((r) => r.made))}</td><td>{pct(sum((r) => r.made), all)}</td></tr></tfoot>
+function Target({ d, day, saved }: { d: RoomProps['d']; day: string; saved: (t: string) => void }) {
+  const rows = targetRows(d, day), start = (): In => Object.fromEntries(rows.map((r) => [r.line, { people: String(r.people || ''), hours: String(r.hours || ''), overtime: String(r.overtime || '') }])), [v, setV] = useState<In>(start), [busy, setBusy] = useState(false), prev = prevDay(d, day), changed = JSON.stringify(v) !== JSON.stringify(start()), can = d.can.room;
+  const target = (r: (typeof rows)[number]) => targetOf({ people: N(v[r.line].people), hours: N(v[r.line].hours), rate: r.rate }), sum = (g: (r: (typeof rows)[number]) => number) => rows.reduce((n, r) => n + g(r), 0), all = sum(target);
+  const cell = (r: (typeof rows)[number], k: keyof In[string], name: string, max: number) => <td><Num disabled={!can} max={max} aria-label={`${r.name}, ${name}`} value={v[r.line][k]} onText={(x) => setV({ ...v, [r.line]: { ...v[r.line], [k]: x } })} /></td>;
+  const same = () => setV(Object.fromEntries(rows.map((r) => { const x = d.power.find((p) => p.day === prev && p.line === r.line); return [r.line, x ? { people: String(x.people || ''), hours: String(x.hours || ''), overtime: '' } : v[r.line]]; })));
+  const save = async () => { setBusy(true); try { await post('/merch/sample-room/targets', { day, rows: rows.map((r) => ({ line: r.line, people: N(v[r.line].people), hours: N(v[r.line].hours), overtime: N(v[r.line].overtime) })) }, 'PUT'); saved('Target saved'); } catch (e: any) { saved(e.message); } finally { setBusy(false); } };
+  return <section className="sr-target" data-enter-area aria-label="Sewing target"><table>
+    <thead><tr><th scope="col">Sewing line</th><th>Prev. day target</th><th>Rate, pcs per person per hour</th><th>Manpower</th><th>Hours</th><th>Overtime, man-hours</th><th>Target</th><th>In the plan</th></tr></thead>
+    <tbody>{rows.map((r) => <tr key={r.line}><th scope="row">{r.name}</th><td>{fmtNum(r.prevTarget)}</td><td>{fmtNum(r.rate, 1)}</td>{cell(r, 'people', 'manpower', 5000)}{cell(r, 'hours', 'hours', 24)}{cell(r, 'overtime', 'overtime', 100000)}<td><strong>{fmtNum(target(r))}</strong></td><td className={target(r) && r.plan > target(r) ? 'mj-bad' : undefined}>{fmtNum(r.plan)}</td></tr>)}</tbody>
+    <tfoot><tr><td>Total</td><td>{fmtNum(sum((r) => r.prevTarget))}</td><td>{can && prev && !changed && !all && <Button size="sm" onClick={same}>Same as previous day</Button>}</td><td>{fmtNum(sum((r) => N(v[r.line].people)))}</td><td>{can && changed && <Button size="sm" variant="primary" data-enter="save" disabled={busy} onClick={save}>Save</Button>}</td><td>{fmtNum(sum((r) => N(v[r.line].overtime)))}</td><td><strong>{fmtNum(all)}</strong></td><td>{fmtNum(sum((r) => r.plan))}</td></tr></tfoot>
   </table></section>;
 }
 

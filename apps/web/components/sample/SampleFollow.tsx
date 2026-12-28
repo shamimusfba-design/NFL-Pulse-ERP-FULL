@@ -9,6 +9,7 @@ import { Button, DataGrid, GridFold } from '../ui';
 import { ItemPicture } from './ItemPicture';
 import { kindOf, pickColumns, RoomFilters, RoomPage, RoomProps, TrimsBadge, Words } from './room';
 import { RoomPanel } from './RoomPanel';
+import { SampleBulk } from './SampleBulk';
 import { AddPanel, ImportPanel } from './SchedulePanels';
 
 /** One line per colour with everything the sections write; folded by style or by style and sample type. */
@@ -31,7 +32,7 @@ function Page({ d, load, saved }: RoomProps) {
   const fold: GridFold<RoomRow> | undefined = view === 'colour' ? undefined : { keyOf: (r) => (view === 'style' ? r.styleKey : r.rowId), name: view === 'style' ? 'styles' : 'samples', arrow: 'styleNo', once: ['buyer', 'styleNo'], cells: CELLS };
   return <>
     <RoomFilters d={d} f={f} set={setF} more />
-    <DataGrid key={view} storageKey={`sample-follow-${view}`} exportName="sample-follow-up" rows={rows} columns={COLUMNS} rowKey={(r) => r.id} fold={fold} frozenColumns={3} emptyText="No sample here" onRowClick={(r) => setOpen(r.id)}
+    <DataGrid key={view} storageKey={`sample-follow-${view}`} exportName="sample-follow-up" rows={rows} columns={COLUMNS} rowKey={(r) => r.id} fold={fold} frozenColumns={3} emptyText="No sample here" onRowClick={(r) => setOpen(r.id)} selectable={d.can.room} bulkActions={(picked) => <SampleBulk d={d} picked={picked} onSaved={saved} />}
       quick={[{ key: 'late', label: 'Delayed', tone: 'red', test: (r) => r.late }, { key: 'today', label: 'Delivery today', tone: 'amber', test: (r) => r.expected === d.today && !r.ended }, { key: 'sew', label: 'Ready for sewing', tone: 'green', test: (r) => r.now.includes('Ready for Sewing') }, { key: 'answer', label: 'Buyer comments due', tone: 'amber', test: (r) => r.approval === 'Comments Due' }, { key: 'sms', label: 'SMS', tone: null, test: (r) => r.group === 'SMS' }, { key: 'pp', label: 'PP', tone: null, test: (r) => r.group === 'PP' }]}
       toolbarLeft={<><Tabs value={view} onChange={(v: View) => setView(v)} items={[['style', 'Style wise'], ['kind', 'Sample type wise'], ['colour', 'Colour wise']]} />{d.can.room && <><Button size="sm" onClick={() => setForm('import')}><FileSpreadsheet size={15} />Import</Button><Button size="sm" onClick={() => setForm('add')}><Plus size={15} />Sample</Button></>}</>} />
     {row && <RoomPanel key={row.id} row={row} d={d} onPick={setOpen} onClose={() => setOpen('')} onSaved={saved} />}

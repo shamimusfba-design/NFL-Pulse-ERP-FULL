@@ -2,7 +2,7 @@
 import { LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, Power, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
-export type PowerRow = Power & { work: 'CUT' | 'SEW'; day: string; line: string; /** man-hours */ overtime: number };
+export type PowerRow = Power & { day: string; line: string; /** man-hours */ overtime: number };
 export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; lines: SewLine[]; months: Record<string, MonthPlan>; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
 export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** open, done or all */ show: string };
 export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', show: 'open' };
@@ -38,12 +38,12 @@ export function actsOf(r: RoomRow): Act[] {
 }
 
 // ---- targets
-export type TargetRow = { line: string; name: string; rate: number; people: number; hours: number; overtime: number; target: number; /** pcs in the plan of the day */ plan: number; made: number; prevTarget: number; prevMade: number };
-/** The last day before this one that has manpower or production. */
-export const prevDay = (d: Pick<RoomData, 'power' | 'made'>, work: 'CUT' | 'SEW', day: string) => [...d.power.filter((p) => p.work === work).map((p) => p.day), ...d.made.filter((m) => m.what === work).map((m) => m.day)].filter((x) => x < day).sort().at(-1) || null;
-export function targetRows(d: RoomData, work: 'CUT' | 'SEW', day: string): TargetRow[] {
-  const prev = prevDay(d, work, day), power = (on: string | null, line: string) => d.power.find((p) => p.work === work && p.day === on && p.line === line), made = (on: string | null, line: string) => sum(d.made.filter((m) => m.what === work && m.day === on && m.line === line), (m) => m.qty);
-  return d.lines.map((l) => { const p = power(day, l.id), rate = work === 'SEW' ? p?.rate || l.rate : p?.rate || power(prev, l.id)?.rate || 0; return { line: l.id, name: l.name, rate, people: p?.people || 0, hours: p?.hours || 0, overtime: p?.overtime || 0, target: targetOf(work, p), plan: sum(d.rows.filter((r) => r.plan[work]?.line === l.id && r.plan[work]!.day <= day), (r) => r.qty - (work === 'SEW' ? r.sewn : 0)), made: made(day, l.id), prevTarget: targetOf(work, power(prev, l.id)), prevMade: made(prev, l.id) }; });
+export type TargetRow = { line: string; name: string; rate: number; people: number; hours: number; overtime: number; target: number; /** pcs in the sewing plan of the day */ plan: number; prevTarget: number };
+/** The last day before this one that has manpower. */
+export const prevDay = (d: Pick<RoomData, 'power'>, day: string) => d.power.map((p) => p.day).filter((x) => x < day).sort().at(-1) || null;
+export function targetRows(d: RoomData, day: string): TargetRow[] {
+  const prev = prevDay(d, day), power = (on: string | null, line: string) => d.power.find((p) => p.day === on && p.line === line);
+  return d.lines.map((l) => { const p = power(day, l.id); return { line: l.id, name: l.name, rate: p?.rate || l.rate, people: p?.people || 0, hours: p?.hours || 0, overtime: p?.overtime || 0, target: targetOf(p), plan: sum(d.rows.filter((r) => r.plan.SEW?.line === l.id && r.plan.SEW.day <= day), (r) => r.qty - r.sewn), prevTarget: targetOf(power(prev, l.id)) }; });
 }
 
 // ---- dashboard. A sample is one style, type and round; it belongs to the month of its expected delivery date.
@@ -61,12 +61,12 @@ export type Day = { day: string; target: number; made: number };
 /** Sewing of a month, day by day. `keys`: only these samples; a target belongs to the lines and not to a buyer, so it is left out then. */
 export function sewDays(d: RoomData, month: string, keys?: Set<string>): Day[] {
   const by = new Map<string, Day>(), at = (day: string) => { const x = by.get(day) || { day, target: 0, made: 0 }; by.set(day, x); return x; };
-  if (!keys) for (const p of d.power) if (p.work === 'SEW' && p.day.startsWith(month)) at(p.day).target += targetOf('SEW', p);
+  if (!keys) for (const p of d.power) if (p.day.startsWith(month)) at(p.day).target += targetOf(p);
   for (const m of d.made) if (m.what === 'SEW' && m.day.startsWith(month) && (!keys || keys.has(m.key))) at(m.day).made += m.qty;
   return [...by.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 export type LineRate = { id: string; name: string; rate: number; /** pcs per person per hour; null without manpower */ real: number | null };
 /** Total pcs over total man-hours, never an average of averages. Only the days that have manpower count. */
 export function lineRates(d: RoomData, month: string): LineRate[] {
-  return d.lines.map((l) => { const p = d.power.filter((x) => x.work === 'SEW' && x.line === l.id && x.day.startsWith(month) && x.people * x.hours > 0), days = new Set(p.map((x) => x.day)), hours = sum(p, (x) => x.people * x.hours), pcs = sum(d.made.filter((m) => m.what === 'SEW' && m.line === l.id && days.has(m.day)), (m) => m.qty); return { id: l.id, name: l.name, rate: l.rate, real: hours ? Math.round((pcs / hours) * 100) / 100 : null }; });
+  return d.lines.map((l) => { const p = d.power.filter((x) => x.line === l.id && x.day.startsWith(month) && x.people * x.hours > 0), days = new Set(p.map((x) => x.day)), hours = sum(p, (x) => x.people * x.hours), pcs = sum(d.made.filter((m) => m.what === 'SEW' && m.line === l.id && days.has(m.day)), (m) => m.qty); return { id: l.id, name: l.name, rate: l.rate, real: hours ? Math.round((pcs / hours) * 100) / 100 : null }; });
 }
