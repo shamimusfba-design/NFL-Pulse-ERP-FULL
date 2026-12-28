@@ -27,6 +27,8 @@ export const LISTS: Record<string, ListDef> = {
   FORWARDER: { group: 'Suppliers', name: 'Forwarders', roles: ['SHIPMENT', ...MERCH] },
   TRIMS_ITEM: { group: 'Items and colours', name: 'Trims items', roles: ['TRIMS_STORE', ...MERCH] },
   COLOUR: { group: 'Items and colours', name: 'Colours', roles: SAMPLES.concat('MERCH_BULK') },
+  // The names of samples/schedule.sheet.ts; its test compares them
+  SAMPLE_TYPE: { group: 'Items and colours', name: 'Sample types', roles: [...SAMPLES, ...KNIT, ...DYE], start: ['Development', 'Offer', 'Proto', 'SMS', 'Fit', 'Size set', 'PP', 'APP', 'Seal', 'AR', 'Photo', 'Test', 'Strike off', 'Colour reference'] },
   // "name: size, size, size"; Order Entry makes the size columns from it (sizeSet)
   SIZE_SET: { group: 'Items and colours', name: 'Size sets', roles: MERCH, start: ['Letters, XS to XL: XS, S, M, L, XL', 'Letters, XXS to XXL: XXS, XS, S, M, L, XL, XXL', 'Letters, XXXS to XXXL: XXXS, XXS, XS, S, M, L, XL, XXL, XXXL', 'NAME IT, height: 72, 78, 84, 90', 'OVS, age: 5-6, 6-7, 7-8'] },
   // The same words as in planning-records/parts.rules.ts (web: garment-parts.ts); a test compares them

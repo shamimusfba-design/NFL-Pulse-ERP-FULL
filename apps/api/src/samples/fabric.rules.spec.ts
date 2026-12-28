@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { LISTS } from '../settings/lists';
+import { SAMPLE_TYPE_NAMES, typeText } from './schedule.sheet';
 import { test } from 'node:test';
 import { clothOf, clothSteps, ClothLine, FabricFigures, fabricLines, fabricProblem, fabricState, matchKey, sampleGroup, sheetLines } from './fabric.rules';
 
@@ -32,4 +34,8 @@ test('all fabrics of a colour together: the step is finished with the last of th
 test('a sample order sheet gives a line per fabric and colour, the kg by the pieces', () => {
   const s = sheetLines({ id: 's', styleNo: '7', buyer: 'B', type: 'SMS', group: 'SMS', round: 2, coll: null, created: '2026-09-02', merchandiser: null, fabric: [['Body', 'S/J', '12', '10 kg'], ['Neck', 'Rib', '1.2', '']], tna: { Knitting: { s: '2026-09-05', e: '2026-09-08' } }, colors: [{ id: 'a', color: 'Navy', qty: 3 }, { id: 'b', color: 'Red', qty: 1 }] });
   assert.deepEqual(s.map((x) => [x.colour, x.fabric, x.orderKg]), [['Navy', 'Body, S/J', 7.5], ['Navy', 'Neck, Rib', 0.9], ['Red', 'Body, S/J', 2.5], ['Red', 'Neck, Rib', 0.3]]); assert.equal(s[0].matchKey, '7|SMS|NAVY|R2'); assert.equal(s[0].knitEnd, '2026-09-08');
+});
+test('every spelling of a sample type becomes one name, in the order they are made', () => {
+  assert.deepEqual(['PPS', 'Fit+PPS', 'PPS + Fitting', 'Dev', 'fit+Fitting', 'Strike Off', 'Own name', ''].map(typeText), ['PP', 'Fit + PP', 'Fit + PP', 'Development', 'Fit', 'Strike off', 'Own name', '']);
+  assert.equal(sampleGroup('Fit + PP'), 'PP'); assert.deepEqual(LISTS.SAMPLE_TYPE.start, SAMPLE_TYPE_NAMES);
 });

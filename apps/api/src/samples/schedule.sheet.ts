@@ -45,7 +45,12 @@ export function trackOfNotes(notes: string[], month: string): Track {
   }
   return t;
 }
+/** The sample types by one name each, in the order they are made; the first list of Settings > Lists > Sample types. */
+export const SAMPLE_TYPE_NAMES = ['Development', 'Offer', 'Proto', 'SMS', 'Fit', 'Size set', 'PP', 'APP', 'Seal', 'AR', 'Photo', 'Test', 'Strike off', 'Colour reference'];
 const TYPES: Record<string, string> = { 'size set': 'Size set', 's/set': 'Size set', 'dev.': 'Development', 'dev.0': 'Development', dev: 'Development', offre: 'Offer', offer: 'Offer', fitting: 'Fit', fit: 'Fit', pp: 'PP', app: 'APP', photo: 'Photo', sms: 'SMS', proto: 'Proto' };
+const MORE: Record<string, string> = { ...TYPES, ...Object.fromEntries(SAMPLE_TYPE_NAMES.map((n) => [n.toLowerCase(), n])), pps: 'PP', salesman: 'SMS', 'col ref.': 'Colour reference' };
+/** "PPS+Fitting" → "Fit + PP": every spelling of the sheets in one name, always in the same order. */
+export const typeText = (v: unknown) => { const at = (t: string) => { const i = SAMPLE_TYPE_NAMES.indexOf(t); return i < 0 ? 99 : i; }; return [...new Set(txt(v).split('+').map((x) => x.trim()).filter(Boolean).map((x) => MORE[x.toLowerCase()] || x))].sort((a, b) => at(a) - at(b)).join(' + '); };
 const typesOf = (v: unknown, category: string) => { const t = txt(v).replace(/s\/set/gi, 'Size set'); const l = !t || /^[\d.]+$/.test(t) || t.includes('#') ? [] : [...new Set(t.split(/[+/]/).map((x) => x.trim()).filter(Boolean).map((x) => TYPES[x.toLowerCase()] || x))]; return l.length ? l : [category === 'OTHERS' ? 'Development' : category]; };
 const place = (s: string) => (/\(ncl\)/i.test(s) ? 'NCL' : /\(lineb\)/i.test(s) ? 'Line B' : /\(line\)/i.test(s) ? 'Line' : 'Sample room');
 

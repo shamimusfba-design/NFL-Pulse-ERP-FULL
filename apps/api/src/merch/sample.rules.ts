@@ -16,7 +16,9 @@ export type SampleState = 'TO_ORDER' | 'PLANNING' | 'RETURNED' | 'MAKING' | 'WIT
 export type Sheet = { sampleType: string; round: number; status: string; sentAt?: Date | string | null; result?: string | null };
 export type Dev = { rounds: string[]; designDoneAt?: Date | string | null; decision?: string | null; styleId?: string | null; ppDone?: boolean; sheets: Sheet[] };
 
-export const latest = <S extends Sheet>(sheets: S[], kind: SampleKind): S | null => sheets.filter((s) => s.sampleType === kind).sort((a, b) => b.round - a.round)[0] || null;
+/** One sample can be two at once: "Fit + PP" is made, sent and answered together. */
+export const isKind = (s: Pick<Sheet, 'sampleType'>, kind: SampleKind) => s.sampleType.split(' + ').includes(kind);
+export const latest = <S extends Sheet>(sheets: S[], kind: SampleKind): S | null => sheets.filter((s) => isKind(s, kind)).sort((a, b) => b.round - a.round)[0] || null;
 
 export function sheetState(s: Sheet | null): SampleState {
   if (!s) return 'TO_ORDER';
@@ -66,7 +68,7 @@ export type Back = 'DECISION' | 'RESULT' | 'SENT' | 'DATES' | 'ORDER' | 'DESIGN'
 /** The last thing saved for this style, which can be taken back when it was a mistake. Older steps come after it is taken back. */
 export function lastStep<S extends Sheet>(d: Omit<Dev, 'sheets'> & { /** oldest first */ sheets: S[] }): { what: Back; sheet: S | null } | null {
   if (!d.styleId && d.decision) return { what: 'DECISION', sheet: null };
-  const sheet = d.sheets.filter((s) => !d.styleId || s.sampleType === 'PP' || s.sampleType === 'Fit').at(-1) || null;
+  const sheet = d.sheets.filter((s) => !d.styleId || isKind(s, 'PP') || isKind(s, 'Fit')).at(-1) || null;
   if (sheet) return { what: sheet.result ? 'RESULT' : sheet.sentAt ? 'SENT' : sheet.status === 'APPROVED' ? 'DATES' : 'ORDER', sheet };
   return !d.styleId && d.designDoneAt ? { what: 'DESIGN', sheet: null } : null;
 }

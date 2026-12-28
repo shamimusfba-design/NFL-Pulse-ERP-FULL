@@ -69,7 +69,7 @@ export function StyleCard({ row, d, onClose, onOwn, onSaved }: { row: StyleLine;
       {d.can.merch && chips('Started as', 'start', Object.entries(SHOW_START))}
       {d.can.merch && decides && chips("Buyer's decision", 'decision', [['ORDER', 'Order confirmed'], ['DROP', 'Dropped']])}
       {f.decision === 'DROP' && row.decision !== 'DROP' && <label className="fl-f fl-wide">Why<Text required maxLength={300} value={f.why} onText={(why) => setF({ ...f, why })} /></label>}
-      {rows.length > 0 && <table className="sl-colours fl-wide"><thead><tr><th>Sample</th><th>Colours</th><th>Qty</th><th>Due</th><th>Status</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td>{sampleName(r)}</td><td>{r.colours.map((c) => c.color).join(', ')}</td><td>{fmtNum(r.qty)}</td><td>{fmtDate(r.due)}</td><td><Badge tone={statusTone(r)}>{r.status}</Badge></td></tr>)}</tbody></table>}
+      {rows.length > 0 && <table className="sl-colours fl-wide"><thead><tr><th>Sample type</th><th>Colours</th><th>Qty</th><th>Due</th><th>Status</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td>{sampleName(r)}</td><td>{r.colours.map((c) => c.color).join(', ')}</td><td>{fmtNum(r.qty)}</td><td>{fmtDate(r.due)}</td><td><Badge tone={statusTone(r)}>{r.status}</Badge></td></tr>)}</tbody></table>}
     </SidePanel>
   );
 }

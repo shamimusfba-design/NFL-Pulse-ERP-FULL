@@ -78,7 +78,7 @@ export const firstStage = (sampleType: string) => (sampleType === 'Proto' ? 'Pat
 export function orderedLine(s: OrderedSheet, merchandiser: string | null) {
   const plan = (s.tna || {}) as Record<string, { s?: string; e?: string }>, at = (v?: string) => date(v), qty = s.colors.reduce((t, c) => t + c.qty, 0), due = s.plannedDelivery || s.requiredDate;
   return {
-    id: `order-${s.id}`, sampleStyleId: s.sampleStyleId, sheetNo: s.sheetNo, month: (due || s.createdAt).toISOString().slice(0, 7), category: s.sampleType === 'SMS' ? 'SMS' : s.sampleType === 'PP' ? 'PP' : 'OTHERS', buyer: s.buyerName, brand: s.subBrand, merchandiser, styleNo: s.styleNo, types: s.sampleType.split('+').map((t) => t.trim()),
+    id: `order-${s.id}`, sampleStyleId: s.sampleStyleId, sheetNo: s.sheetNo, month: (due || s.createdAt).toISOString().slice(0, 7), category: s.sampleType === 'SMS' ? 'SMS' : s.sampleType.split(' + ').includes('PP') ? 'PP' : 'OTHERS', buyer: s.buyerName, brand: s.subBrand, merchandiser, styleNo: s.styleNo, types: s.sampleType.split('+').map((t) => t.trim()),
     color: s.colors.map((c) => c.color).join(', '), coll: s.coll, finish: null, qty, receivedOn: s.createdAt, dyeClose: at(plan.Dyeing?.e), sewStart: at(plan.Sewing?.s), sewClose: at(plan.Sewing?.e), dueOn: due,
     sewnQty: s.sentAt ? qty : Math.min(qty, s.sewnQty), sewnOn: s.sewnOn, deliveredQty: s.sentAt ? qty : 0, deliveredOn: s.sentAt, stage: s.result === 'APPROVED' ? 'Approved' : s.result === 'REVISE' ? 'Revised' : s.makeStage || (s.sentAt ? 'Sewing ok' : firstStage(s.sampleType)), place: s.place, delayReason: s.delayReason, note: s.makeNote, track: (s.track || null) as Track | null, updatedByName: null, editedAt: null,
   };

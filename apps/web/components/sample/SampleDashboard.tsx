@@ -48,7 +48,7 @@ function Page() {
 
 type Ask = SampleRow & { why: string | null };
 const ASK_COLS: GridColumn<Ask>[] = [
-  { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'styleName', header: 'Name', width: 180, value: (r) => r.styleName || '' }, { key: 'kind', header: 'Sample', width: 100, value: (r) => (r.kind ? KIND[r.kind] || r.kind : '') },
+  { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'styleName', header: 'Name', width: 180, value: (r) => r.styleName || '' }, { key: 'kind', header: 'Sample type', width: 100, value: (r) => (r.kind ? KIND[r.kind] || r.kind : '') },
   { key: 'why', header: 'Waiting for', width: 140, value: (r) => r.why }, { key: 'dueDate', header: 'Due', width: 95, value: (r) => fmtDate(r.dueDate), order: (r) => r.dueDate || '9' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'season', header: 'Season', width: 100, value: (r) => r.season || '' },
 ];
 const ASK_QUICK = (today: string): Quick<Ask>[] => [{ key: 'late', label: 'Date passed', tone: 'red', test: (r) => isPast(r.dueDate, today) && r.why !== 'With buyer' }, ...['Design to make', 'Dates to confirm', 'With buyer'].map((w) => ({ key: w, label: w, tone: 'amber' as const, test: (r: Ask) => r.why === w }))];

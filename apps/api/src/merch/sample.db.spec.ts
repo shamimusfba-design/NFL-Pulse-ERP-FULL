@@ -223,6 +223,17 @@ test('the approval of a PP sample is taken back until the file is handed over', 
   await rejects(c.dev.takeBack(dev.id, { reason: 'Wrong style' }, as('merch')), /already handed over/); d = await c.dev.detail(dev.id, as('merch')); assert.equal(d.stage, 'APPROVED');
 });
 
+test('a sample ordered as "Fit + PP" does both steps of the job at once', { skip: !RUN, timeout: 60000 }, async () => {
+  const buyer = await db.buyer.create({ data: { code: `B${tag}`, name: `Both ${tag}` } }), no = `B${tag}`;
+  const { order } = await c.orders.create({ buyerId: buyer.id, jobType: 'NEW', styles: [{ styleNo: no, quantity: 10, breakdowns: [{ color: 'Red', size: 'M', qty: 10 }], pos: [{ poNumber: no, totalQty: 10, ccd: later(60) }] }] }, as('merch')), styleId = order.styles[0].id;
+  const id = (await db.sampleStyle.findUnique({ where: { styleId } })).id, pp = async () => (await db.merchStep.findUnique({ where: { styleId_step: { styleId, step: 'PP_SAMPLE' } } })).status;
+  let d = await c.dev.order(id, { kind: 'Fit', withPp: true, colors, fabric, requiredDate: later(10) }, as('merch')); assert.equal(d.stage, 'FIT_SAMPLE'); assert.equal(d.sheets.at(-1).kind, 'Fit + PP');
+  await c.sheet.approveTna(d.sheets.at(-1).id, { activities: { Sewing: { s: today, e: today } }, plannedDelivery: later(3) }, as('splan'));
+  await c.dev.send(id, { date: today, qty: 2 }, as('splan')); assert.equal(await pp(), 'SENT');
+  d = await c.dev.result(id, { result: 'APPROVED', date: today }, as('merch')); assert.equal(d.stage, 'APPROVED'); assert.equal(await pp(), 'DONE');
+  d = await c.dev.takeBack(id, { reason: 'Wrong style' }, as('merch')); assert.equal(d.state, 'WITH_BUYER'); assert.equal(await pp(), 'SENT');
+});
+
 test('sample tracking, the cost sheet and the yarn estimate of a style that has no job yet', { skip: !RUN, timeout: 60000 }, async () => {
   const buyer = await db.buyer.create({ data: { code: `K${tag}`, name: `Track ${tag}` } }), no = `K-${tag}`;
   const row = async (who = 'merch') => { const t = await c.track.list(as(who)); return { t, rows: t.rows.filter((r: any) => r.styleNo === no), at: (k: string) => t.tasks.findIndex((x: any) => x.key === k) }; };

@@ -35,4 +35,4 @@ export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTW
 /** Reports that the sections add to a job in Job 360 and on their own forms. */
 export const REPORT_KIND: [string, string][] = [['TEST_REPORT', 'Test report'], ['LAB_DIP_REPORT', 'Lab dip report'], ['FABRIC_REPORT', 'Fabric report'], ['INSPECTION_REPORT', 'Inspection report'], ['PP_MEETING_REPORT', 'PP meeting report'], ['TRIMS_REPORT', 'Trims check report']];
 export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
-export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind === d.kind).sort((a, b) => b.round - a.round)[0] || null : null);
+export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind.split(' + ').includes(d.kind!)).sort((a, b) => b.round - a.round)[0] || null : null);
