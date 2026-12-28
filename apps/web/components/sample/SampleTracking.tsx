@@ -121,7 +121,7 @@ function Tracking({ d, filter, setFilter, onOpen, onSaved }: ViewProps) {
   return <>
     <SampleFilters d={d} filter={filter} setFilter={setFilter} />
     <DataGrid storageKey="sample-tracking-3" exportName="sample-tracking" rows={rows} columns={forView(d, columns)} rowKey={(r) => r.id} frozenColumns={3} quick={quick} onRowClick={(r) => onOpen(r.id)} emptyText="No sample here" top={<NowTiles d={d} filter={filter} setFilter={setFilter} />}
-      selectable={d.can.merch} bulkActions={(list) => <span className="sl-bulk">{MATERIALS.map(([k, name]) => <Pick key={k} aria-label={name} value={mat[k]} onText={(v) => setMat({ ...mat, [k]: v })} empty={name} options={Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l])} />)}<Button size="sm" variant="primary" disabled={!Object.values(mat).some(Boolean)} onClick={() => save(list)}>Save</Button></span>}
+      selectable={d.can.merch} bulkActions={(list) => <span className="sl-bulk">{MATERIALS.map(([k, name]) => <Pick key={k} aria-label={name} value={mat[k]} onText={(v) => setMat({ ...mat, [k]: v })} empty={name} options={Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l])} />)}<Button size="sm" variant="primary" data-enter="save" disabled={!Object.values(mat).some(Boolean)} onClick={() => save(list)}>Save</Button></span>}
       toolbarLeft={<div className="fl-seg ot-stages" role="group" aria-label="Show the steps of a stage">{stages.map((n, s) => <button key={n} type="button" aria-pressed={wide.has(s)} onClick={() => flip(s)}>{n}</button>)}<button type="button" aria-pressed={every} onClick={() => setWide(new Set(every ? [] : stages.map((_, s) => s)))}>All steps</button></div>} />
   </>;
 }

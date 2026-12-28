@@ -2,6 +2,7 @@
  * The sample room (pure rules): present status, trims, buyer's approval, day plan and target. The web app reads this file too.
  * Told by the factory on 2026-12-28. Covered by room.rules.spec.ts.
  */
+import { buyerName } from '../buyer-name';
 import { notYet, RoomLine, STAGES, Track } from './schedule.rules';
 
 /** Present status, in the order of the work. Several can stand at once: "Fabric Due" with "Pattern Due", "Print Send" with "Emb Send". */
@@ -45,10 +46,10 @@ export function presentOf(x: Unit): Word[] {
   return out([!trimsIn(x) ? (print || emb ? 'Print / Emb. ok' : 'Cut ok') : x.planned.sew ? 'Sewing Plan' : 'Ready for Sewing']);
 }
 export const orderOf = (word: string) => (WORDS as readonly string[]).indexOf(word);
-/** Only these can be worked on today. */
+/** Only these can be planned and worked on. */
 export const CAN_CUT: readonly string[] = ['Need Cut', 'Cutting Plan'], CAN_SEW: readonly string[] = ['Ready for Sewing', 'Sewing Plan', 'Sewing Running'];
-/** The plan of today takes what is ready; a later day takes every accepted sample that still has this work to do. */
-export const canPlan = (work: 'CUT' | 'SEW', word: string, later: boolean) => (later ? WORDS.slice(orderOf('Fabric Due'), orderOf(work === 'CUT' ? 'Cut ok' : 'Sewing Complete')) as readonly string[] : work === 'CUT' ? CAN_CUT : CAN_SEW).includes(word);
+/** A plan of any day takes only what is ready: Need Cut for cutting, Ready for Sewing (or the rest of one that is running) for sewing. */
+export const canPlan = (work: 'CUT' | 'SEW', word: string) => (work === 'CUT' ? CAN_CUT : CAN_SEW).includes(word);
 
 /** Buyer approval: starts when everything is delivered. An order is the answer to a salesman sample, so nothing is due for it. */
 export function approvalOf(x: { stage: string; kind: string; qty: number; deliveredQty: number; result?: string | null }): string {
@@ -71,6 +72,50 @@ export const lineFor = (group: string) => (group === 'SMS' ? 'SMS' : group === '
 export type Power = { people: number; hours: number; rate: number };
 /** Of sewing only; cutting is one tick. */
 export const targetOf = (p: Power | undefined) => (p ? Math.round(p.rate * p.people * p.hours) : 0);
+/** People of each line and the working hours, each from the day it was typed until it is changed, so that past targets stay; `days`: hours of one day only, 0 = closed. */
+export type Crew = { people: Record<string, Record<string, number>>; hours: Record<string, number>; days: Record<string, number> };
+export const SAMPLE_CREW_KEY = 'SAMPLE_CREW', DAY_HOURS = 10;
+export const crewOf = (raw: unknown): Crew => ({ people: {}, hours: {}, days: {}, ...((raw || {}) as Partial<Crew>) });
+const lastOf = <T>(by: Record<string, T>, day: string): T | undefined => by[Object.keys(by).filter((d) => d <= day).sort().at(-1) || ''];
+export const peopleOn = (c: Crew, day: string) => lastOf(c.people, day) || {};
+/** Sunday is closed unless its own hours are typed. */
+export const usualHours = (c: Crew, day: string) => (new Date(day).getUTCDay() === 0 ? 0 : lastOf(c.hours, day) ?? DAY_HOURS);
+export const hoursOn = (c: Crew, day: string) => c.days[day] ?? usualHours(c, day);
+/** Cutting capacity as the factory told it on 2026-12-28. A rate is of the whole team with the people typed beside it: small samples in styles of a day of DAY_HOURS, salesman samples in pcs an hour by fabric. */
+export type CutTeam = { id: string; name: string; people: number };
+export type CutRate = { id: string; team: string; name: string; unit: 'styles' | 'pcs'; rate: number };
+export type Cutting = { teams: CutTeam[]; rates: CutRate[] };
+export const CUT_TEAMS: CutTeam[] = [{ id: 'BS', name: 'PP, Fit, Bestseller', people: 4 }, { id: 'BUYERS', name: 'PP, Fit, other buyers', people: 2 }, { id: 'SMS', name: 'Salesman', people: 4 }];
+export const CUT_RATES: CutRate[] = [
+  { id: 'BS', team: 'BS', name: 'PP, Fit and other small samples', unit: 'styles', rate: 30 }, { id: 'BUYERS', team: 'BUYERS', name: 'PP, Fit and other small samples', unit: 'styles', rate: 10 },
+  { id: 'JERSEY', team: 'SMS', name: 'Single jersey, basic T-shirt', unit: 'pcs', rate: 50 }, { id: 'VISCOSE', team: 'SMS', name: 'Viscose', unit: 'pcs', rate: 40 }, { id: 'SWEAT', team: 'SMS', name: 'Sweat, terry, fleece', unit: 'pcs', rate: 30 }, { id: 'YARN_DYED', team: 'SMS', name: 'Yarn dyed', unit: 'pcs', rate: 25 }, { id: 'CUT_SEW', team: 'SMS', name: 'Cut and sew', unit: 'pcs', rate: 25 },
+];
+export const SAMPLE_CUTTING_KEY = 'SAMPLE_CUTTING';
+export function cuttingOf(raw: unknown): Cutting {
+  const r = (raw || {}) as { people?: Record<string, unknown>; rates?: Record<string, unknown> };
+  return { teams: CUT_TEAMS.map((t) => { const v = Number(r.people?.[t.id] ?? t.people); return { ...t, people: v >= 0 && v <= 500 ? v : t.people }; }), rates: CUT_RATES.map((l) => { const v = Number(r.rates?.[l.id]); return { ...l, rate: v > 0 && v <= 10_000 ? v : l.rate }; }) };
+}
+const BESTSELLER = ['ONLY', 'Only & Sons', 'Name It'];
+/** Which rate a sample is cut at: the one chosen in its plan, or by itself. The kind of fabric is read from its name, a "Y/D" colour, its GSM, the item and the sub-brand; without any of them it is plain jersey. */
+export function cutRateOf(r: Pick<RoomRow, 'group' | 'buyer' | 'brand' | 'item' | 'styleName' | 'finish' | 'color' | 'fabric' | 'gsm' | 'plan'>): string {
+  const own = r.plan.CUT?.line; if (own && CUT_RATES.some((l) => l.id === own)) return own;
+  if (r.group !== 'SMS') return BESTSELLER.includes(buyerName(r.buyer)) ? 'BS' : 'BUYERS';
+  const what = `${r.item} ${r.styleName || ''} ${r.finish || ''}`, cloth = r.fabric || '';
+  if (/\bcut\s*(&|and|n|\+)\s*sew|\bc\s*&\s*s\b/i.test(`${what} ${cloth}`)) return 'CUT_SEW';
+  if (/\by\s*\/\s*d\b|yarn[\s-]*dye/i.test(`${r.color} ${what} ${cloth}`)) return 'YARN_DYED';
+  if (/terry|fleece|sweat/i.test(cloth)) return 'SWEAT';
+  if (/visc/i.test(`${cloth} ${what}`)) return 'VISCOSE';
+  if (r.gsm) return r.gsm > HEAVY_GSM ? 'SWEAT' : 'JERSEY';
+  return /sweat|hood/i.test(what) || /\bswt\b|sweat/i.test(r.brand) ? 'SWEAT' : 'JERSEY';
+}
+/** Above it a fabric is of the terry and fleece kind (owner, 2026-12-28). 220 itself is jersey: in their fabric report 72 of the 98 fabrics of 220 are S/J. */
+export const HEAVY_GSM = 220;
+export type FabricOf = { fabric: string | null; gsm: string | null; kg: number };
+/** The fabric of the body: the heaviest one that is no rib, collar or cuff. A yard or piece quantity in the GSM cell is no GSM. */
+export function mainFabric(lines: FabricOf[]): { fabric: string | null; gsm: number | null } {
+  const [m] = lines.filter((l) => l.fabric && l.kg > 0 && !/rib|collar|cuff/i.test(l.fabric)).sort((a, b) => b.kg - a.kg), n = Number(/^\s*(\d{2,3})(\s*-\s*\d{2,3})?\s*(gsm)?\s*$/i.exec(m?.gsm || '')?.[1]);
+  return { fabric: m?.fabric || null, gsm: n >= 60 ? n : null };
+}
 /** What Planning wants of a month. */
 export type MonthPlan = { pcs?: number; styles?: number; overtime?: number };
 export function monthsOf(raw: unknown): Record<string, MonthPlan> {
@@ -100,7 +145,7 @@ export function spread(lines: { qty: number; have: number }[], change: number): 
 /** One colour of one sample, as the pages of the sample room show it. */
 export type RoomRow = {
   id: string; /** plan and production are saved under it */ key: string; rowId: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; workOrderNo: string | null; sampleStyleId: string | null; styleKey: string; buyer: string; brand: string; styleNo: string; styleName: string | null; image: string | null; item: string; coll: string | null; kind: string; group: string; round: number; month: string;
-  color: string; finish: string | null; merchandiser: string | null; qty: number; now: string[]; dues: Due[]; approval: string; trims: string | null; needKg: number | null; dyedKg: number | null; /** tapes and collars, which have no kg */ pieces: string; sewn: number; sent: number; sewnOn: string | null;
+  color: string; finish: string | null; merchandiser: string | null; qty: number; now: string[]; dues: Due[]; approval: string; trims: string | null; needKg: number | null; dyedKg: number | null; /** tapes and collars, which have no kg */ pieces: string; /** of the body */ fabric: string | null; gsm: number | null; sewn: number; sent: number; sewnOn: string | null;
   received: string | null; dyeEnd: string | null; cutStart: string | null; sewStart: string | null; sewEnd: string | null; expected: string | null; deliveries: [string | null, number][]; delayReason: string | null; note: string | null; remarks: [string, string][]; track: Track; late: boolean; ended: boolean; result: string | null; resultOn: string | null; remakeReason: string | null; comments: string | null; trimsList: string | null; place: string | null; plan: Partial<Record<'CUT' | 'SEW', { day: string; line: string }>>;
 };
 export type Made = { what: string; key: string; day: string; line: string | null; qty: number };

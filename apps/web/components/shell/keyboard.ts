@@ -6,11 +6,13 @@
 import { nextBox, Way } from '../../lib/keys';
 
 const WAY: Record<string, Way> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
-const BOX = 'input:not([type=hidden]):not([type=file]):not([type=radio]),select,textarea,.fl-chips button,.fl-panel .fl-seg button,.fl-hits button';
+const BOX = 'summary.fl-input,input:not([type=hidden]):not([type=file]):not([type=radio]),select,textarea,.fl-chips button,.fl-panel .fl-seg button,.fl-hits button,.sr-days button,.sr-steps button';
 /** Where the arrows stay inside: a panel, a form, an entry sheet, a card. */
-const AREA = '[role=dialog],form,.nos-sheet,.nos-card';
+const FORM = '[role=dialog],form', CARD = '.nos-sheet,.nos-card';
+/** Outside of these: a small entry, the days of a plan, the boxes in the rows of a list. */
+const PART = '[data-enter-area],.sr-days,.nos-dg-scroller tbody';
 const FILTERS = '.qc-filter,.fb-filter,.ts-bar,.nos-dg-menu,.flt-pop,[role=listbox]';
-const seen = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[aria-hidden=true]');
+const seen = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[aria-hidden=true],details:not([open])>:not(summary)');
 const usable = (el: HTMLElement) => !(el as HTMLInputElement).disabled && !(el as HTMLInputElement).readOnly && seen(el);
 const typed = (el: Element | null): el is HTMLInputElement => el instanceof HTMLInputElement && !['checkbox', 'radio', 'file', 'button', 'submit'].includes(el.type);
 /** On a phone a focused box opens the keyboard over the page. */
@@ -71,7 +73,7 @@ function onKey(e: KeyboardEvent) {
     if (first) { e.preventDefault(); first.focus({ preventScroll: true }); }
     return;
   }
-  const area = el.closest(AREA); if (!area) return;
+  const area = el.closest(FORM) || el.closest(CARD) || el.closest(PART); if (!area) return;
   const across = way === 'left' || way === 'right';
   if (el instanceof HTMLTextAreaElement || (typed(el) && !['number', 'date', 'time', 'month'].includes(el.type))) {
     const box = el as HTMLInputElement, a = box.selectionStart ?? 0, b = box.selectionEnd ?? 0, all = a === 0 && b === box.value.length;

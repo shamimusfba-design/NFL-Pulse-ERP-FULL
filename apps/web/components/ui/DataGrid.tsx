@@ -508,7 +508,7 @@ export function DataGrid<T>({
           <th className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }}>
             <input
               type="checkbox" aria-label="Select all rows"
-              checked={sorted.length > 0 && selected.size === sorted.length}
+              checked={sorted.length > 0 && selectedRows.length === sorted.length}
               onChange={e => setSelected(e.target.checked ? new Set(sorted.map(rowKey)) : new Set())}
             />
           </th>
@@ -692,9 +692,9 @@ export function DataGrid<T>({
       )}
 
       {/* bulk action bar */}
-      {selectable && selected.size > 0 && (
+      {selectable && selectedRows.length > 0 && (
         <div className="nos-dg-bulk">
-          <span>{selected.size} selected</span>
+          <span>{selectedRows.length} selected</span>
           <span className="spacer" />
           {bulkActions?.(selectedRows)}
           <button type="button" className="nos-btn nos-btn-quiet nos-btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
