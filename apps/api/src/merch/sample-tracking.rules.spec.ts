@@ -38,6 +38,12 @@ test('print out and back, sewing by pieces, sending and the answer', () => {
   assert.deepEqual(['sew', 'finish', 'sent', 'comments'].map((k) => state({ sheet: sent }, k)), ['done', 'done', 'done', 'run']);
   assert.equal(state({ sheet: sheet({ ...sent, result: 'REVISE', resultAt: '2026-12-27' }) }, 'comments'), 'done');
 });
+test('print and embroidery as the monthly report writes them', () => {
+  const s = (finish: string | null, x: Partial<S> = {}) => ({ sheet: sheet({ status: 'APPROVED', tna: TNA, finish, ...x }) }), two = (f: SampleFacts) => ['print', 'emb'].map((k) => state(f, k)), out = { reached: { done: ['cut'], begun: ['print', 'emb'] } };
+  assert.deepEqual([two(s('Solid')), two(s('Print')), two(s('Emb.')), two(s('Print+Emb.'))], [['na', 'na'], ['plan', 'na'], ['na', 'plan'], ['plan', 'plan']]);
+  assert.deepEqual([two(s('Emb.', out)), two(s('Print', out)), two(s(null, out))], [['na', 'run'], ['run', 'na'], ['run', 'run']]);
+  const f = s('Print', { ...out, track: { embOut: '2026-12-23' } }); assert.equal(state(f, 'emb'), 'run'); assert.deepEqual(two(s('Print', { track: { printIn: '2026-12-24' } })), ['done', 'na']);
+});
 test('a sample not sent by its delivery day is late', () => {
   const c = sampleCells({ sheet: sheet({ status: 'APPROVED', plannedDelivery: '2026-12-24' }) }, TODAY);
   assert.deepEqual(c[at('sent')].slice(0, 3), ['late', '2026-12-24', 3]);

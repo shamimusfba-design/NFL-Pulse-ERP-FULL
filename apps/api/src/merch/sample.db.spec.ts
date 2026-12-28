@@ -172,13 +172,19 @@ test('the sample room writes progress, a wrong step is taken back, and the sched
   assert.equal(d.sheets[0].sheetNo, no, 'the number of an order taken back is used again');
   await rejects(c.dev.progress(id, { stage: 'Need cut' }, as('merch')), /./); await rejects(c.dev.progress(id, { stage: 'Sewing running', sewnQty: 6 }, as('splan')), /more than 5/);
   await rejects(c.dev.progress(id, { stage: 'Need cut', track: { cut: later(1) } }, as('splan')), /future/); d = await c.dev.progress(id, { stage: 'Print / Emb out', track: { cut: today, printOut: today, printTo: 'NCL' } }, as('splan')); assert.deepEqual(d.sheets[0].track, { cut: today, printOut: today, printTo: 'NCL' });
+  { // the same through Daily Work; an order sheet that is not approved is refused, and what is sent is taken back in its panel
+    const sid = d.sheets[0].id, step = (step: string, day: string | undefined = today) => c.track.step({ ids: [sid], step, day }, as('splan')), now = async () => { const s = await db.sampleOrderSheet.findUnique({ where: { id: sid } }); return [s.makeStage, s.sewnQty]; };
+    await step('printIn'); await step('sewn'); assert.deepEqual(await now(), ['Sewing ok', 5]); await step('sewn', ''); assert.deepEqual(await now(), ['Sewing running', 0]);
+    await step('send'); let s = await db.sampleStyle.findUnique({ where: { id }, include: { sheets: true } }); assert.ok(s.sheets[0].sentAt); await rejects(step('send', ''), /open the sample/); await rejects(step('finish'), /open the sample/); await back('splan');
+    await db.sampleOrderSheet.update({ where: { id: sid }, data: { status: 'TNA_PENDING' } }); await rejects(step('finish'), /not approved/); await db.sampleOrderSheet.update({ where: { id: sid }, data: { status: 'APPROVED' } });
+  }
   d = await c.dev.progress(id, { stage: 'Sewing ok', place: 'Sample room' }, as('splan')); assert.equal(d.sheets[0].sewnQty, 5); assert.equal(d.sheets[0].makeStage, 'Sewing ok');
 
   // the Excel of the same month has this style too: the ERP's own line is shown
   const month = later(3).slice(0, 7), line = { category: 'OTHERS', buyer: 'NMT', styleNo, types: ['Proto'], color: 'Red', qty: 2, stage: 'Need cut', dueOn: later(3) };
   await c.sched.load(as('splan'), { month, rows: [line, { ...line, styleNo: `X${tag}` }, { ...line, styleNo: `X${tag}`, color: 'Blue', qty: 7 }] });
   let rows = (await c.sched.list(as('splan'), month)).rows; assert.deepEqual(rows.filter((r) => r.styleNo === styleNo).map((r) => [r.qty, r.stage, r.sewnQty, r.merchandiser]), [[5, 'Sewing ok', 5, 'merch']]);
-  await rejects(c.sched.save(as('splan'), rows.find((r) => r.styleNo === styleNo).id, { stage: 'Need cut' }), /Samples page/);
+  await rejects(c.sched.save(as('splan'), rows.find((r) => r.styleNo === styleNo).id, { stage: 'Need cut' }), /Daily Work/);
   const [red, blue] = rows.filter((r) => r.styleNo === `X${tag}`).sort((a, b) => a.qty - b.qty);
   await c.sched.save(as('splan'), red.id, { stage: 'Sewing ok', sewnQty: 2, deliveredQty: 2, alsoIds: [blue.id] });
   rows = (await c.sched.list(as('splan'), 'open')).rows.filter((r) => r.styleNo === `X${tag}`); assert.deepEqual(rows.map((r) => [r.qty, r.sewnQty, r.deliveredQty, r.delivery, r.deliveredOn]).sort(), [[2, 2, 2, 'DELIVERED', today], [7, 7, 7, 'DELIVERED', today]]);
@@ -197,7 +203,7 @@ test('the sample room writes progress, a wrong step is taken back, and the sched
   assert.ok((await open(id)).every((t) => t.ownerUserId === U.other.id));
   await c.dev.result(id, { result: 'APPROVED', date: today }, as('other')); d = await back('other'); assert.equal(d.state, 'WITH_BUYER'); await c.dev.result(id, { result: 'APPROVED', date: today }, as('other'));
   await makeAndSend2(id); d = await c.dev.decide(id, { decision: 'ORDER', date: today, qty: 900 }, as('other')); assert.equal(d.sheets.at(-1).result, 'APPROVED'); d = await back('other'); assert.equal(d.stage, 'DECISION'); assert.equal(d.sheets.at(-1).result, null);
-  assert.equal(await db.auditLog.count({ where: { entityId: id, action: 'SAMPLE_TAKEN_BACK' } }), 5);
+  assert.equal(await db.auditLog.count({ where: { entityId: id, action: 'SAMPLE_TAKEN_BACK' } }), 6);
 
   // quota: a buyer without a sub-brand counts under its own name
   await db.quotaLine.create({ data: { name: buyer.name, buyers: [buyer.name], devQuota: 1, smsQuota: 5 } });
@@ -316,6 +322,15 @@ test('a sample of the monthly report: picture, artwork, materials, T&A, and the 
   await c.track.answer({ ids: [id], section: 'Cutting', ok: false, note: 'Too early' }, as('cut')); x = await list(); assert.equal(x.row.tnaState, 'RETURNED'); assert.equal(x.row.answers.Cutting.note, 'Too early'); assert.ok((await open(follow.id)).some((t: any) => t.title.startsWith('Sample T&A returned')));
   await c.track.approve({ ids: [id], activities: { ...x.row.tna, Sewing: { s: later(56), e: later(58) } }, plannedDelivery: later(60) }, as('plan')); x = await list(); assert.equal(x.row.tnaState, 'WITH_SECTIONS'); assert.equal(x.row.tna.Sewing.e, later(58)); assert.ok(!(await open(follow.id)).some((t: any) => t.title.startsWith('Sample T&A returned')));
   await c.track.answer({ ids: [id], ok: true }, as('splan')); x = await list(); assert.equal(x.row.tnaState, 'ACCEPTED'); assert.equal((await open(follow.id)).length, 0);
+  // The sample room ticks the steps, for every colour that lacks them; the status follows, a tick is taken back, the rest is refused by name
+  const step = (step: string, day: string | undefined = today, note?: string, ids = [id]) => c.track.step({ ids, step, day, note }, as('splan')), saved = () => db.sampleScheduleLine.findMany({ where: { styleNo: no }, orderBy: { color: 'asc' } });
+  await rejects(c.track.step({ ids: [id], step: 'fabric', day: today }, as('merch')), /./); await rejects(step('fabric', later(2)), /future/); await rejects(step('fabric', '2026-02-30'), /not valid/); await rejects(step('cut', ''), /not saved/);
+  await db.sampleScheduleLine.updateMany({ where: { styleNo: no, color: 'Black' }, data: { finish: 'Print' } }); await db.sampleScheduleLine.updateMany({ where: { styleNo: no, color: 'White' }, data: { finish: 'Solid' } });
+  assert.equal((await step('fabric')).done, 1); await rejects(step('fabric'), /saved already/); await step('cut'); assert.deepEqual((await saved()).map((l: any) => l.stage), ['Print / Emb due', 'Ready for sewing']); await rejects(step('fabric', ''), /later step/);
+  await step('printOut', today, 'NCL'); x = await list(); assert.deepEqual([x.row.track.printOut, x.row.track.printTo, x.row.status, (await saved())[1].track.printOut], [today, 'NCL', 'Print / Emb out', undefined]); await step('printIn'); await step('sewStart'); await step('sewn');
+  const both = await step('send', today, 'DHL 77', [id, 'r:nothing']); assert.equal(both.done, 1); assert.equal(both.refused.length, 1); x = await list(); assert.deepEqual([x.row.status, x.row.sent, x.row.sentRef], ['Delivered', 10, 'DHL 77']); assert.ok((await saved())[0].editedAt);
+  await step('send', ''); x = await list(); assert.deepEqual([x.row.status, x.row.sent, x.row.sentRef], ['Sewing ok', 0, null]); assert.ok(await db.auditLog.count({ where: { action: 'SAMPLE_STEP' } }));
+
   // Lead times: Planning changes them, a wrong number is refused
   await rejects(c.track.saveLead({ table: x.t.lead.table }, as('head')), /./); await c.track.saveLead({ table: { ...x.t.lead.table, SMS: { ...x.t.lead.table.SMS, Sewing: 9 } } }, as('plan')); assert.equal((await list()).t.lead.table.SMS.Sewing, 9); await db.factorySetting.deleteMany({ where: { key: 'SAMPLE_LEAD' } });
 });

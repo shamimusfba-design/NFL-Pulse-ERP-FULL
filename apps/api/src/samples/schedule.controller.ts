@@ -82,7 +82,7 @@ export class SampleScheduleController {
   @Patch(':id')
   async save(@Req() req: any, @Param('id') id: string, @Body() b: LineDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Sample schedule update');
-    if (id.startsWith('order-')) throw new BadRequestException('This sample is ordered in the ERP. Change it on the Samples page');
+    if (id.startsWith('order-')) throw new BadRequestException('This sample is ordered in the ERP. Open it in Daily Work to change it');
     if (b.stage !== undefined && !(STAGES as readonly string[]).includes(b.stage)) throw new BadRequestException('Select a status from the list');
     for (const k of ['sewnOn', 'deliveredOn', 'dueOn'] as const) if (b[k] && !isDate(b[k])) throw new BadRequestException('A date is not valid');
     const today = factoryToday(); for (const k of ['sewnOn', 'deliveredOn'] as const) if (b[k] && b[k]! > today) throw new BadRequestException('A sewn or delivered date cannot be in the future');

@@ -306,11 +306,22 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 ## Sample room: board, progress, schedule (2026-12-24)
 - One schedule holds the lines of the monthly Excel, the lines written by hand and the samples ordered in the ERP. A style and sample type that is in both the Excel and an ERP order of the same month is shown once, as the ERP order.
 - "All open" is every undelivered sample plus what was delivered in the last 60 days. A line with status Approved or In stock is finished and never late (assumed).
-- The sample room writes status, sewn quantity, place and delay reason of an ERP order on the Samples page; sending it to the buyer is a separate step. "Same for the other colours" changes all colours of a style; quantities follow only when the first colour is complete.
+- The sample room writes status, sewn quantity, place and delay reason of an ERP order in Daily Work or in the panel of the style; sending it to the buyer is a separate step. "Same for the other colours" changes all colours of a style; quantities follow only when the first colour is complete.
 - The last step of a style (design, order, dates, sent, answer, decision) can be taken back with a reason by the department that saved it. The PP approval can be taken back until the file is handed over.
 - Buyer limits are styles per month for development and SMS. An order above the limit is not refused: Sample Planning decides. Capacity on the board: 800 styles a month.
 - Yarn for a sample goes to the yarn store as a normal requisition.
 - Tables: `SampleOrderSheet` (makeStage, sewnQty and others), `SampleScheduleLine`. Code: `src/samples`, `src/merch/sample*`, `lib/sample-room.ts`.
+
+### Sample Room: Dashboard, Daily Work, T&A (28 December 2026)
+Asked by the owner as "sample and planning"; the design is Claude's. Rules: `apps/web/lib/sample-work.ts`, `apps/api/src/samples/schedule.rules.ts` (`roomStep`, `notYet`), `apps/api/src/merch/sample-step.ts`. Pages read the same samples as Merchandising > Sample.
+- **Daily Work** (`/modules/sample-room`) has one list per step: pattern, knitting, dyeing, fabric in, trims in, cutting, print, embroidery, sewing, finishing, send to buyer. To do: the steps before it are done. Coming: they are not. Done: the last seven days. Many samples are ticked at once with one day; print and embroidery also take the place, sending the DHL number.
+- A tick saves the day of the step and moves the present status forward, never back. It is refused for a day in the future, and for goods that come back before they went out. A step is taken back only while no later step is saved. A sample that is ordered in the ERP and already sent is taken back in its own panel, with a reason.
+- A colour is a line of its own in the monthly report, so colours that stand at different steps are separate lines in Daily Work. The cards of the Dashboard count samples, its table of sections counts the lines of Daily Work.
+- **The status of the report wins over its days**: a sample "Fabric due" with a cutting day had its first pieces made before the rest. The steps after the status count as still to come.
+- **Needed by** is the day of the T&A. While the T&A is not approved it is worked out from the lead times and marked "est.". Delayed: that day has passed, whether the step can be done now or still waits for the one before.
+- The report says nothing about knitting, dyeing, pattern and trims. Knitting and dyeing are asked for SMS, PP and APP only, the other samples use fabric that is there (`SAMPLE_ROOM_MODULE.md`), unless Planning approved knitting days; they stand open until they are ticked or the fabric is in. A pattern is asked for only when the status is Pattern due, trims only for SMS and PP before the cutting or when somebody set them (assumed).
+- Print or embroidery is asked for by what the report writes (Solid, Print, Emb., Print+Emb.), else by the T&A.
+- Who ticks: the sample section and the admin. The bulk sections do not see these lists.
 
 ## CAD: consumption, versions, board (2026-12-24)
 - Consumption is given per style and part, in kg of finished fabric per dozen, either typed or worked out from the marker: length (m) × fabric width (inch × 0.0254) × GSM ÷ 1000 ÷ garments in the marker × 12. Wastage % is added on top. The server works out every figure again.

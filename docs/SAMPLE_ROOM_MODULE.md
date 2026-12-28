@@ -1,6 +1,6 @@
 # Sample Room module
 
-Status (24 Dec 2026): the live screens are `/modules/sample-room` (sample stage) and `/modules/sample-room/schedule` (monthly schedule), saved in PostgreSQL. The October 2026 schedule loads with `npm run prisma:sample-schedule-seed` in `apps/api`; later months come in with Import Excel. The browser prototype described below is shown only when no server is connected.
+Status (28 Dec 2026): Dashboard `/modules/sample-room/board`, Daily Work `/modules/sample-room`, T&A, Monthly Schedule and Quota; the rules in use stand in `CURRENT_AGREED_RULES.md`, "Sample Room: Dashboard, Daily Work, T&A". The October 2026 schedule loads with `npm run prisma:sample-schedule-seed` in `apps/api`; later months come in with Import Excel. What follows is the design of the first version.
 
 - Screen: `apps/web/public/sample-room/index.html`, opened from `/modules/sample-room`
 - Replaces the earlier Sample Follow-up module (`/modules/sample-merchandising`), which has been removed

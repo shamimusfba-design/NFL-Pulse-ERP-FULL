@@ -2,7 +2,7 @@
 export type TrackState = 'done' | 'late' | 'run' | 'plan' | 'na';
 /** plan = last day of the T&A where the job has one; real = the day a section really finished it */
 export type Cell = [state: TrackState, date: string | null, late: number, pct: number | null, plan?: string | null, real?: string | null];
-export type TrackTask = { key: string; stage: number; name: string; owner: string; /** counted, but no column of Order Tracking: its page shows it */ hidden?: boolean };
+export type TrackTask = { key: string; stage: number; name: string; owner: string; /** keys of the tasks before it */ needs?: string[]; /** counted, but no column of Order Tracking: its page shows it */ hidden?: boolean };
 export type TrackRow = { id: string; styleId: string | null; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; /** team of the job's sub-brand (quota lines) */ team?: string | null; /** kinds of work order sheet still to make: TRIMS, PRINTING, EMBROIDERY */ woDue?: string[]; merchandiserId?: string | null; mine: boolean; shipDate: string | null; cells: Cell[]; /** place of the task the job is stuck on, -1 for none */ hold: number; /** a style without a job: an order is expected, so its yarn is due; and the estimated requisition is sent */ yarnDue?: boolean; yarnAsked?: boolean };
 
 export type StageCell = { state: TrackState; /** the task the cell speaks of */ task: number; late: number; date: string | null; done: number; of: number };
