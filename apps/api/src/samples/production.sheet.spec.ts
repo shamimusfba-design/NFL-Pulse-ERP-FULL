@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monthTarget, productionRows } from './production.sheet';
+import { monthKpi, monthTarget, productionRows } from './production.sheet';
 import { addDaysOf, lineDays } from './room.rules';
 
 const head = ['Date', 'Sample Room (PP & Others)', '', '', '', '', 'Sample Room (SMS)', '', '', '', '', 'Salesman (Sample Line A)'];
@@ -15,4 +15,8 @@ test('the KPI report gives the target of its month', () => {
 test('a newer report replaces its own days only', () => {
   const day = (d: string, pcs: number) => ({ day: d, line: 'SMS', pcs, manHours: 10 }), old = addDaysOf(null, [day('2026-10-01', 1), day('2026-11-01', 2), day('2026-11-02', 3)], '2026-01-01');
   assert.deepEqual(lineDays(addDaysOf(old, [{ ...day('2026-11-01', 9), line: 'NCL' }], '2026-11-01')).map((r) => [r.day, r.line, r.pcs]), [['2026-11-01', 'NCL', 9], ['2026-11-02', 'SMS', 3]]);
+});
+test('the KPI report gives the results of its month: delivered is on time and delayed together, a word is no figure', () => {
+  const sheet = [['Delivery Performance'], ['Monthly Production Target (Pcs)', '', 1000], ['Monthly Achieve Production  (Pcs)', '', '1,800', 'SMS-9'], ['Working Days', '', 20], ['Total Over Time (Hours)', '', '', 'Extra- 5 hrs'], ['Sample Remake (Pcs)', '', 0, 'x'], ['Sample Remake Percentage', '', 7], ['RFT Percentage', '', 95], ['On Time Delivery Style', '', 30], ['On Time Delivery (Pcs)', '', 999], ['Delay  Delivery Style', '', 70]];
+  assert.deepEqual(monthKpi("Nov'26", sheet), { month: '2026-11', kpi: { made: 1800, days: 20, remake: 0, rft: 95, onTime: 30, delivered: 100 } }); assert.equal(monthKpi("Nov'26", [['Working Days', 5]]), null);
 });

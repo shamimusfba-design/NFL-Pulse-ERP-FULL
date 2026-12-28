@@ -1,9 +1,9 @@
 /** The sample room in the web app: the rows of /merch/sample-room, their filter, and the figures of Daily Work, Target Setting and the dashboard. The words come from apps/api/src/samples/room.rules.ts. */
-import { canPlan, Crew, CutRate, Cutting, cutRateOf, DAY_HOURS, hoursOn, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
+import { canPlan, Crew, CutRate, Cutting, cutRateOf, DAY_HOURS, hoursOn, KpiField, KpiMonth, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
 export type PowerRow = { day: string; line: string; /** man-hours */ overtime: number };
-export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; crew: Crew; cutting: Cutting; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
+export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; crew: Crew; cutting: Cutting; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; /** results of a month: typed by hand, and from the KPI report */ kpi: { typed: Record<string, KpiMonth>; file: Record<string, KpiMonth> }; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
 export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** open, done or all */ show: string };
 export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', show: 'open' };
 export const isLive = (r: RoomRow) => !r.ended && LIVE_WORDS.includes(r.now[0]);
@@ -98,8 +98,22 @@ export function sewDays(d: RoomData, month: string): Day[] {
   return [...by.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 export const monthBefore = (m: string, n = 1) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 - n, 1)).toISOString().slice(0, 7);
+export type Kpi = Record<KpiField, number | null> & { month: string; target: number | null; madePct: number | null; avg: number | null; onTimePct: number | null; remakePct: number | null };
+/** What a month gives without a typed figure. The daily production report wins over the KPI report, the KPI report over the entries of the ERP, because a month may have begun before the ERP was used. */
+export function foundKpi(d: RoomData, month: string): Record<KpiField, number | null> {
+  const days = sewDays(d, month), s = sumOf(d.rows.filter((r) => monthOf(r) === month), d.today), file = d.kpi.file[month] || {}, some = (n: number) => n || null, daily = d.produced.some((p) => p.day.startsWith(month)), out = s.outStyles > 0;
+  const own: Record<KpiField, number | null> = { made: some(sum(days, (x) => x.made)), days: some(days.filter((x) => x.made).length), delivered: some(s.outStyles), onTime: out ? s.onTime : null, rft: s.rft, remake: out ? s.remakePcs : null, overtime: some(sum(d.power.filter((p) => p.day.startsWith(month)), (p) => p.overtime)) };
+  return daily ? { ...own, ...file, made: own.made, days: own.days } : { ...own, ...file };
+}
+/** The figures with their percentages. */
+export function kpiWith(month: string, target: number | null, k: Record<KpiField, number | null>): Kpi {
+  const rate = (a: number | null, b: number | null) => (a !== null && b ? Math.round((a / b) * 1000) / 10 : null);
+  return { month, target, ...k, madePct: rate(k.made, target), avg: k.made && k.days ? Math.round(k.made / k.days) : null, onTimePct: k.onTime !== null && k.onTime <= (k.delivered || 0) ? rate(k.onTime, k.delivered) : null, remakePct: rate(k.remake, k.made) };
+}
+/** A figure typed by hand wins over everything. */
+export const kpiOf = (d: RoomData, month: string): Kpi => kpiWith(month, d.months[month]?.pcs || null, { ...foundKpi(d, month), ...d.kpi.typed[month] });
 /** Production against the target of the last twelve months that have any. */
-export const sewMonths = (d: RoomData, until: string) => Array.from({ length: 12 }, (_, i) => monthBefore(until, 11 - i)).map((month) => ({ month, target: d.months[month]?.pcs || 0, made: sum(sewDays(d, month), (x) => x.made) })).filter((x) => x.made || x.target);
+export const sewMonths = (d: RoomData, until: string) => Array.from({ length: 12 }, (_, i) => monthBefore(until, 11 - i)).map((month) => ({ month, target: d.months[month]?.pcs || 0, made: kpiOf(d, month).made || 0 })).filter((x) => x.made || x.target);
 /** Pieces left of the month's target, and the days left for them: today and later, Sundays closed. */
 export function toGo(days: Day[], target: number, month: string, today: string): { pcs: number; days: number } | null {
   if (!target) return null; let n = 0; for (let x = today; x.startsWith(month); x = addDays(x, 1)) n += Number(new Date(x).getUTCDay() !== 0 && !(x === today && days.some((d) => d.day === x && d.made)));

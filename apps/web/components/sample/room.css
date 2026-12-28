@@ -23,3 +23,6 @@
 .sr-charts.is-tall .bl{max-height:236px;overflow-y:auto;scrollbar-width:thin} .sr-charts.is-tall .bl li>*{grid-template-columns:112px minmax(24px,1fr) 28px 64px} .sr-charts .is-wide{flex:2 1 430px} .sr-charts .is-wide>.nos-card{height:100%}
 .sr-aim{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:0 0 10px} .sr-aim dt{font-size:var(--fs-xs);color:var(--nos-ink-2)} .sr-aim dd{margin:0;font-size:20px;line-height:1.15;font-weight:700;color:var(--nos-ink);font-variant-numeric:tabular-nums}
 .sr-meter{display:block;height:8px;margin-bottom:10px;border-radius:4px;background:var(--nos-inset);overflow:hidden} .sr-meter b{display:block;height:100%;background:var(--nos-accent)} .sr-title{font-size:var(--fs-md);color:var(--nos-ink)}
+
+/* the KPI table: a box that nobody filled is amber */
+.sr-kpi table{min-width:1080px} .sr-kpi tbody th{white-space:nowrap!important} .sr-kpi .fl-input{width:84px} .sr-kpi .fl-input::placeholder{color:var(--nos-ink-2);opacity:1} .sr-kpi td.is-open .fl-input{border-color:#d97706;background:color-mix(in srgb,#f59e0b 12%,var(--nos-card))}

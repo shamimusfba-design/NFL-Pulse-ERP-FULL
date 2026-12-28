@@ -123,6 +123,17 @@ export function monthsOf(raw: unknown): Record<string, MonthPlan> {
   for (const [m, v] of Object.entries((raw || {}) as Record<string, Record<string, unknown>>)) if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(m)) out[m] = Object.fromEntries((['pcs', 'styles', 'overtime'] as const).flatMap((k) => { const n = Number(v?.[k]); return n > 0 && n <= 1e7 ? [[k, Math.round(n)]] : []; }));
   return out;
 }
+/** Results of a month that are known without the daily entries: typed by hand, or from the factory's KPI report. rft is a percentage. */
+export const KPI_MAX = { made: 1e7, days: 31, delivered: 1e5, onTime: 1e5, rft: 100, remake: 1e6, overtime: 1e6 };
+export type KpiField = keyof typeof KPI_MAX;
+export type KpiMonth = Partial<Record<KpiField, number>>;
+export const SAMPLE_KPI_KEY = 'SAMPLE_KPI', SAMPLE_KPI_FILE_KEY = 'SAMPLE_KPI_FILE';
+/** An empty cell is no figure; 0 is one. */
+export function kpisOf(raw: unknown): Record<string, KpiMonth> {
+  const out: Record<string, KpiMonth> = {};
+  for (const [m, v] of Object.entries((raw || {}) as Record<string, Record<string, unknown>>)) if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(m)) out[m] = Object.fromEntries((Object.keys(KPI_MAX) as KpiField[]).flatMap((k) => { const n = v?.[k]; return typeof n === 'number' && n >= 0 && n <= KPI_MAX[k] ? [[k, k === 'rft' ? Math.round(n * 10) / 10 : Math.round(n)]] : []; }));
+  return out;
+}
 /** Production of a line on a day from the factory's own report, which does not name the samples. ROOM: PP and others of the sample room together. */
 export type LineDay = { day: string; line: string; pcs: number; manHours: number };
 export const SAMPLE_PRODUCTION_KEY = 'SAMPLE_PRODUCTION', REPORT_LINES = ['ROOM', 'SMS', 'SMS_A', 'SMS_B', 'NCL'];

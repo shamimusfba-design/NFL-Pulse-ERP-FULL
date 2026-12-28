@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber,
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { addMonths, loadQuota } from '../quota/quota.data';
-import { addDaysOf, CAN_CUT, CAN_SEW, canAnswer, canPlan, Crew, crewOf, cuttingOf, CUT_RATES, DUES, Due, isCut, lineDays, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, REPORT_LINES, SAMPLE_CREW_KEY, SAMPLE_CUTTING_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY, spread, usualHours } from '../samples/room.rules';
+import { addDaysOf, CAN_CUT, CAN_SEW, canAnswer, canPlan, Crew, crewOf, cuttingOf, CUT_RATES, DUES, Due, isCut, kpisOf, lineDays, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, REPORT_LINES, SAMPLE_CREW_KEY, SAMPLE_CUTTING_KEY, SAMPLE_KPI_FILE_KEY, SAMPLE_KPI_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY, spread, usualHours } from '../samples/room.rules';
 import { MAKE_STAGES, ROOM_STEPS, RoomStep, Track } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from './merch.common';
 import { canAct, MERCH_ROLES } from './merch.rules';
@@ -35,7 +35,8 @@ class PowerRow { @IsIn(LINE_IDS) line!: string; @Type(() => Number) @IsNumber() 
 class TargetDto { @Matches(DAY) day!: string; @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PowerRow) rows!: PowerRow[]; }
 class HoursDto { @Type(() => Number) @IsNumber() @Min(0) @Max(24) hours!: number; /** only this day; without it from today on */ @IsOptional() @Matches(DAY) day?: string; }
 class LineDayRow { @Matches(DAY) day!: string; @IsIn(REPORT_LINES) line!: string; @IsInt() @Min(0) @Max(100000) pcs!: number; @IsNumber() @Min(0) @Max(100000) manHours!: number; }
-class ProductionDto { @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; }
+class ProductionDto { @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; /** results of the month from the KPI report */ @IsOptional() @IsObject() kpi?: Record<string, unknown>; }
+class KpiDto { /** the typed figures of the changed months; a month without any is taken off */ @IsObject() typed!: Record<string, unknown>; @IsObject() targets!: Record<string, number>; }
 class SettingDto { @IsObject() value!: Record<string, unknown>; }
 
 /** The sample room: one line per colour of a sample, the day plans, the day's production and the targets. Rules: samples/room.rules.ts. */
@@ -56,9 +57,9 @@ export class SampleRoomController {
   @Get()
   async list(@Req() req: any, @Query('scope') scope?: string) {
     const a = actorOf(req), today = factoryToday(), since = at(`${addMonths(today.slice(0, 7), 1 - KEEP_MONTHS)}-01`);
-    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_CREW_KEY, SAMPLE_CUTTING_KEY, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
+    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_CREW_KEY, SAMPLE_CUTTING_KEY, SAMPLE_KPI_FILE_KEY, SAMPLE_KPI_KEY, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
     return {
-      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, overtime: Number(p.overtime) })), crew: crewOf(setting(SAMPLE_CREW_KEY)), cutting: cuttingOf(setting(SAMPLE_CUTTING_KEY)), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)), produced: lineDays(setting(SAMPLE_PRODUCTION_KEY)),
+      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, overtime: Number(p.overtime) })), crew: crewOf(setting(SAMPLE_CREW_KEY)), cutting: cuttingOf(setting(SAMPLE_CUTTING_KEY)), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)), produced: lineDays(setting(SAMPLE_PRODUCTION_KEY)), kpi: { typed: kpisOf(setting(SAMPLE_KPI_KEY)), file: kpisOf(setting(SAMPLE_KPI_FILE_KEY)) },
       can: { room: canAct(a.roles, SAMPLE_ROOM), plan: canAct(a.roles, SAMPLE_PLANNING), trims: canAct(a.roles, ['TRIMS_STORE', ...MERCH_ROLES]), print: canAct(a.roles, STEP_ROLES('print')), emb: canAct(a.roles, STEP_ROLES('emb')), merch: canAct(a.roles, MERCH_ROLES), remark: Object.keys(REMARK_ROLES).filter((k) => canAct(a.roles, REMARK_ROLES[k])) },
     };
   }
@@ -223,10 +224,28 @@ export class SampleRoomController {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sample-production'))`;
       const get = async (key: string) => (await tx.factorySetting.findUnique({ where: { key } }))?.value, put = (key: string, value: Prisma.InputJsonValue) => tx.factorySetting.upsert({ where: { key }, update: { value, ...who }, create: { key, value, ...who } });
       if (rows.length) await put(SAMPLE_PRODUCTION_KEY, toJson(addDaysOf(await get(SAMPLE_PRODUCTION_KEY), rows, from)));
+      const kpi = Object.entries(kpisOf(b.kpi)).filter(([m, v]) => m <= today.slice(0, 7) && Object.keys(v).length); if (kpi.length) await put(SAMPLE_KPI_FILE_KEY, toJson({ ...kpisOf(await get(SAMPLE_KPI_FILE_KEY)), ...Object.fromEntries(kpi) }));
       const had = monthsOf(await get(SAMPLE_MONTHS_KEY)), given = monthsOf(Object.fromEntries(Object.entries(b.targets).map(([m, pcs]) => [m, { pcs }]))), fresh = Object.keys(given).filter((m) => m >= from.slice(0, 7) && !had[m]?.pcs);
       if (fresh.length) await put(SAMPLE_MONTHS_KEY, toJson({ ...had, ...Object.fromEntries(fresh.map((m) => [m, { ...had[m], ...given[m] }])) }));
-      await audit(tx, a, 'SAMPLE_PRODUCTION', 'SETTING', SAMPLE_PRODUCTION_KEY, null, { rows: rows.length, targets: fresh });
-      return { days: new Set(rows.map((r) => r.day)).size, targets: fresh.length };
+      await audit(tx, a, 'SAMPLE_PRODUCTION', 'SETTING', SAMPLE_PRODUCTION_KEY, null, { rows: rows.length, targets: fresh, kpi: kpi.map(([m]) => m) });
+      return { days: new Set(rows.map((r) => r.day)).size, targets: fresh.length, kpi: kpi.length };
+    });
+  }
+  /** The KPI table: results typed by hand for months that are over. A target that stands is changed by Planning only. */
+  @Put('kpi')
+  async kpi(@Body() b: KpiDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, [...SAMPLE_ROOM, ...SAMPLE_PLANNING], 'The KPI table'); const now = factoryToday().slice(0, 7), typed = kpisOf(b.typed), who = { updatedByName: a.name || null };
+    for (const [m, v] of Object.entries(typed)) { if (m >= now) throw new BadRequestException(`${m} is not over`); if ((v.onTime ?? 0) > (v.delivered ?? Infinity)) throw new BadRequestException(`${m}: more styles on time than delivered`); }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sample-production'))`;
+      const get = async (key: string) => (await tx.factorySetting.findUnique({ where: { key } }))?.value, put = (key: string, value: Prisma.InputJsonValue) => tx.factorySetting.upsert({ where: { key }, update: { value, ...who }, create: { key, value, ...who } });
+      const had = kpisOf(await get(SAMPLE_KPI_KEY)), months = monthsOf(await get(SAMPLE_MONTHS_KEY)), plan = canAct(a.roles, SAMPLE_PLANNING);
+      const aims = Object.entries(monthsOf(Object.fromEntries(Object.entries(b.targets).map(([m, pcs]) => [m, { pcs }])))).filter(([m, v]) => v.pcs !== months[m]?.pcs);
+      if (!plan && aims.some(([m]) => months[m]?.pcs)) throw new ForbiddenException('Planning changes a target that stands');
+      await put(SAMPLE_KPI_KEY, toJson(Object.fromEntries(Object.entries({ ...had, ...typed }).filter(([, v]) => Object.keys(v).length))));
+      if (aims.length) await put(SAMPLE_MONTHS_KEY, toJson({ ...months, ...Object.fromEntries(aims.map(([m, v]) => [m, { ...months[m], ...v }])) }));
+      await audit(tx, a, 'SAMPLE_KPI', 'SETTING', SAMPLE_KPI_KEY, toJson(Object.fromEntries(Object.keys(typed).map((m) => [m, had[m] || {}]))), toJson({ typed, targets: Object.fromEntries(aims) }));
+      return { ok: true };
     });
   }
   /** Pcs per person per hour of each line. */

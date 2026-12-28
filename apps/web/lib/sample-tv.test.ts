@@ -5,7 +5,7 @@ import { newsOf, nextTurn, partOf, topOf, Turn, tvOf } from './sample-tv';
 
 const today = '2027-01-15'; // a Friday
 const row = (x: Partial<RoomRow>): RoomRow => ({ id: 'a', key: 'k', rowId: 'r1', from: 'ERP', styleKey: 's', buyer: 'ONLY', brand: '', styleNo: 'S1', item: '', kind: 'SMS', group: 'SMS', round: 1, month: '2027-01', color: 'Black', qty: 10, now: ['Need Cut'], dues: [], approval: '', trims: null, pieces: '', sewn: 0, sent: 0, expected: '2027-01-20', deliveries: [], remarks: [], track: {}, late: false, ended: false, plan: {}, ...x } as unknown as RoomRow);
-const data = (rows: RoomRow[], x: Partial<RoomData> = {}): RoomData => ({ today, rows, made: [], power: [], crew: { people: {}, hours: {}, days: {} }, cutting: cuttingOf(null), lines: [{ id: 'SMS', name: 'Salesman', rate: 1.8 }, { id: 'SMS_A', name: 'Salesman, Sample Line A', rate: 1.8 }], months: {}, produced: [], can: {}, ...x } as unknown as RoomData);
+const data = (rows: RoomRow[], x: Partial<RoomData> = {}): RoomData => ({ today, rows, made: [], power: [], crew: { people: {}, hours: {}, days: {} }, cutting: cuttingOf(null), lines: [{ id: 'SMS', name: 'Salesman', rate: 1.8 }, { id: 'SMS_A', name: 'Salesman, Sample Line A', rate: 1.8 }], months: {}, kpi: { typed: {}, file: {} }, produced: [], can: {}, ...x } as unknown as RoomData);
 
 test('a style counts once with all its colours; deadline today and passed stand apart', () => {
   const v = tvOf(data([row({}), row({ id: 'b', color: 'White', sent: 4 }), row({ id: 'c', rowId: 'r2', expected: today, now: ['Fabric Due', 'Comments Due'] }), row({ id: 'd', rowId: 'r3', expected: '2027-01-05', late: true, buyer: 'OVS', kind: 'PP', delayReason: 'Fabric Delay' }), row({ id: 'e', rowId: 'r4', ended: true, now: ['Delivery Complete'] })]));

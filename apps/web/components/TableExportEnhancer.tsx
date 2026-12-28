@@ -9,7 +9,7 @@ function cellValue(cell: HTMLTableCellElement) {
     const control = node as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
     const value = control instanceof HTMLInputElement && control.type === 'checkbox'
       ? (control.checked ? 'Yes' : 'No')
-      : control.value;
+      : control.value || control.dataset.export;
     node.replaceWith(document.createTextNode(value || ''));
   });
   return (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();

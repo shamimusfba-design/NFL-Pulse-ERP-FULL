@@ -52,10 +52,10 @@ function Today({ v, show }: Page) {
   </>;
 }
 function Status({ v, show }: Page) {
-  const { month: m, quality: q, tables: t } = v, worked = m.days.filter((x) => x.made).length, mine = q && monthText(q.id), half = Math.ceil(v.stages.length / 2);
+  const { month: m, quality: q, tables: t } = v, worked = m.days.filter((x) => x.made).length, mine = q && monthText(q.month), half = Math.ceil(v.stages.length / 2);
   const rates: Tile[] = [
-    ...(m.pct !== null ? [[`Achieved, ${monthText(m.id)}`, `${m.pct}%`, pcs(m.made), m.pct >= 100 ? 'done' : 'mid'] as Tile] : []), ...(worked ? [[`Average a day, ${monthText(m.id)}`, fmtNum(m.made / worked), 'pcs', 'info'] as Tile] : []),
-    ...(q ? ([['On time', q.onTimePct, `${fmtNum(q.onTime)} of ${fmtNum(q.outStyles)} styles`], ['RFT', q.rft, ''], ['Remake', q.remakePct, pcs(q.remakePcs)]] as const).filter(([, n]) => n !== null).map(([name, n, unit]): Tile => [`${name}, ${mine}`, `${n}%`, unit, 'info']) : []),
+    ...(m.pct !== null ? [[`Achieved, ${monthText(m.id)}`, `${m.pct}%`, pcs(m.made), m.pct >= 100 ? 'done' : 'mid'] as Tile] : []), ...(m.avg ? [[`Average a day, ${monthText(m.id)}`, fmtNum(m.avg), 'pcs', 'info'] as Tile] : []),
+    ...(q ? ([['On time', q.onTimePct, `${fmtNum(q.onTime || 0)} of ${fmtNum(q.delivered || 0)}`], ['RFT', q.rft, ''], ['Remake', q.remakePct, pcs(q.remake || 0)]] as const).filter(([, n]) => n !== null).map(([name, n, unit]): Tile => [`${name}, ${mine}`, `${n}%`, unit, 'info']) : []),
   ], months = v.months.length > 0 && <div className="st-months"><span>Previous months, achieved</span>{v.months.map((x) => <span key={x.month}>{monthText(x.month)} <b className={x.pct >= 100 ? 'is-done' : undefined}>{x.pct}%</b></span>)}</div>;
   return <>
     {(rates.length > 0 || (!q && months)) && <div className="st-kpis">{rates.length > 0 && <Tiles list={rates} />}{!q && months}</div>}
@@ -67,7 +67,7 @@ function Status({ v, show }: Page) {
     </div>
     <div className="st-row is-b">
       <Box title="Buyer wise, styles" note={<><i className="st-dot is-due" />Delayed</>}>{bars(topOf(v.buyers, 6).map((x) => ({ id: x.id, n: x.n, parts: [[x.n - x.late, ''], [x.late, 'is-due']] })))}</Box>
-      <Box title="Deadline passed" note={`${fmtNum(v.late.styles)} styles`}><List rows={show(t.late, SMALL)} late last={t.late.some((r) => r.reason) ? ['Reason', (r) => r.reason || r.status] : ['Status', (r) => r.status]} /></Box>
+      <Box title="Deadline passed" note={`${fmtNum(v.late.styles)} styles`}><List rows={show(t.late, q && months ? SMALL - 1 : SMALL)} late last={t.late.some((r) => r.reason) ? ['Reason', (r) => r.reason || r.status] : ['Status', (r) => r.status]} /></Box>
       <Daily v={v} />
     </div>
     {q && months}

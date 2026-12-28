@@ -1,5 +1,5 @@
-/** The factory's own workbooks "Production & Productivity Sample Room & Line" (a sheet per month, a row per day) and "Monthly KPI Report" (target of the month). The web app reads the file. */
-import type { LineDay } from './room.rules';
+/** The factory's own workbooks "Production & Productivity Sample Room & Line" (a sheet per month, a row per day) and "Monthly KPI Report" (target and results of the month). The web app reads the file. */
+import type { KpiMonth, LineDay } from './room.rules';
 const txt = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim(), num = (v: unknown) => { const n = Number(txt(v).replace(/,/g, '')); return Number.isFinite(n) && n > 0 ? n : 0; }, MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const lineOf = (head: string) => (/line\s*a\)/i.test(head) ? 'SMS_A' : /line\s*b\)/i.test(head) ? 'SMS_B' : /ncl\)/i.test(head) ? 'NCL' : /\(sms\)/i.test(head) ? 'SMS' : /\(pp/i.test(head) ? 'ROOM' : '');
 /** "March'26 " is 2026-03. */
@@ -19,4 +19,11 @@ export function productionRows(name: string, cells: unknown[][]): LineDay[] {
 export function monthTarget(name: string, cells: unknown[][]): { month: string; pcs: number } | null {
   const is = (c: unknown) => /^monthly production target/i.test(txt(c)), month = monthOf(name), row = cells.find((r) => r?.some(is)), pcs = row?.slice(row.findIndex(is) + 1).map(num).find(Boolean) || 0;
   return month && pcs ? { month, pcs: Math.round(pcs) } : null;
+}
+const KPI_ROW = { made: /^monthly achieve production/i, days: /^working days/i, overtime: /^total over ?time/i, remake: /^sample remake \(pcs/i, rft: /^rft percentage/i, onTime: /^on time delivery style/i, late: /^delay delivery style/i };
+/** The results of the month from the same sheet. Delivered = on time + delayed; the percentages of the sheet are not read, they are worked out again. */
+export function monthKpi(name: string, cells: unknown[][]): { month: string; kpi: KpiMonth } | null {
+  const month = monthOf(name), told: Record<string, number> = {}; if (!month || !monthTarget(name, cells)) return null;
+  for (const [k, is] of Object.entries(KPI_ROW)) for (const r of cells) { const at = r?.findIndex((c) => is.test(txt(c))) ?? -1; if (at < 0) continue; const v = txt(r.slice(at + 1).find((c) => txt(c))).replace(/,/g, ''); if (v && Number(v) >= 0) told[k] = Number(v); break; }
+  const { late, onTime, ...kpi } = told; return { month, kpi: { ...kpi, ...(late !== undefined && onTime !== undefined ? { onTime, delivered: onTime + late } : {}) } };
 }
