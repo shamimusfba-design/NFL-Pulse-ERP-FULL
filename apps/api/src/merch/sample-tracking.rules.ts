@@ -86,8 +86,8 @@ function facts({ sheet: s }: SampleFacts): Record<string, Fact> {
 /** The state of every task of one sample, in the order of SAMPLE_TASKS. */
 export function sampleCells(f: SampleFacts, today: string): Cell[] {
   const of = facts(f), get = (k: string) => (of[k] ||= {});
-  // A later step that is done or begun says the steps before it were done, where nobody wrote their day. The order sheet and the T&A have a record of their own.
-  for (let i = SAMPLE_TASKS.length - 1; i >= 0; i--) { const x = SAMPLE_TASKS[i], me = get(x.key); if (me.done || me.begun) for (const n of x.needs) { const b = get(n); if (!b.na && !b.done && n !== 'tna' && n !== 'order') b.done = true; } }
+  // A later step that is done or begun says the steps before it were done, where nobody wrote their day; the planned day is not the day it was done. The order sheet and the T&A have a record of their own.
+  for (let i = SAMPLE_TASKS.length - 1; i >= 0; i--) { const x = SAMPLE_TASKS[i], me = get(x.key); if (me.done || me.begun) for (const n of x.needs) { const b = get(n); if (!b.na && !b.done && n !== 'tna' && n !== 'order') { b.done = true; b.date = null; } } }
   return SAMPLE_TASKS.map((x) => {
     const me = get(x.key), date = me.date || null;
     if (me.na) return ['na', null, 0, null];

@@ -28,6 +28,7 @@ test('the days of the T&A make a step late, and the sample is stuck on the first
 test('a later step speaks for the steps before it; a T&A without knitting needs none', () => {
   const f = { sheet: sheet({ status: 'APPROVED', tna: { Cutting: TNA.Cutting, Sewing: TNA.Sewing }, trims: 'IN_HOUSE', track: { cut: '2026-12-26' } }) };
   assert.deepEqual(['knit', 'dye', 'fabric', 'pattern', 'cut', 'print', 'emb', 'sew'].map((k) => state(f, k)), ['na', 'na', 'done', 'done', 'done', 'na', 'na', 'run']);
+  const cut = sampleCells({ sheet: sheet({ status: 'APPROVED', tna: TNA, track: { cut: '2026-12-26' } }) }, TODAY); assert.deepEqual([cut[at('knit')].slice(0, 2), cut[at('cut')].slice(0, 2)], [['done', null], ['done', '2026-12-26']]); // the planned day is not the day it was done
 });
 test('print out and back, sewing by pieces, sending and the answer', () => {
   const made = sheet({ status: 'APPROVED', tna: { ...TNA, Print: { s: '2026-12-28', e: '2026-12-29' } }, yarnReq: 'SENT_TO_PURCHASE', trims: 'IN_HOUSE', track: { knit: '2026-12-22', dye: '2026-12-24', fabric: '2026-12-24', pattern: '2026-12-22', cut: '2026-12-25', printOut: '2026-12-26' } });
