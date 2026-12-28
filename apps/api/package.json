@@ -53,7 +53,7 @@
     "test:accounts:db": "ACCOUNTS_DB_TEST=1 tsx --test src/accounts/accounts.db.spec.ts",
     "test:planning:board": "tsx --test src/planning-records/actuals.rules.spec.ts src/planning-records/lead.rules.spec.ts",
     "test:planning:db": "PLANNING_DB_TEST=1 tsx --test src/planning-records/planning.db.spec.ts",
-    "test:samples": "tsx --test src/samples/schedule.rules.spec.ts src/samples/fabric.rules.spec.ts",
+    "test:samples": "tsx --test src/samples/room.rules.spec.ts src/samples/schedule.rules.spec.ts src/samples/fabric.rules.spec.ts",
     "test:desk:db": "DESK_DB_TEST=1 tsx --test src/merch/desk.db.spec.ts",
     "test:work-orders": "tsx --test src/work-orders/sheet.spec.ts",
     "test:work-orders:db": "WORK_ORDERS_DB_TEST=1 tsx --test src/work-orders/work-orders.db.spec.ts",

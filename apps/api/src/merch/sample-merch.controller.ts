@@ -5,7 +5,11 @@ import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { Prisma } from '@prisma/client';
 import { Actor, actorOf, audit, requireRole, toJson } from './merch.common';
-import { refreshSampleTask } from './sample.common';
+import { PICTURE } from '../order.rules';
+import { cleanDetails, cleanFabric } from '../samples/work-order.rules';
+import { DEV_INCLUDE, ppStep, refreshSampleTask } from './sample.common';
+import { styleKeyOf } from './sample-list.rules';
+import { orderBlocked, SampleKind } from './sample.rules';
 import { nextNo } from '../yarn-knit/yk.data';
 import { parseCount } from '../yarn-knit/yk.rules';
 import { checkSample, lineOfSample, loadQuota, thisMonth } from '../quota/quota.data';
@@ -14,13 +18,13 @@ import type { Tna } from './sample-lead.rules';
 import { approveSheet } from './sample-tna';
 
 export const SAMPLE_MERCH = ['MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
-/** Sample Planning, and Central Planning, which issues the T&A of the factory. */
-export const SAMPLE_PLANNING = ['SAMPLE', 'PLANNING'], SAMPLE_ROOM = ['SAMPLE'];
-const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'Fit', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
+/** Only Planning approves a sample work order (told on 2026-12-28). */
+export const SAMPLE_PLANNING = ['PLANNING'], SAMPLE_ROOM = ['SAMPLE'];
+export const SAMPLE_TYPES = ['Offer', 'Development', 'Proto', 'SMS', 'Fit', 'PP', 'APP', 'Photo', 'BPS', 'Test', 'Salesman', 'Size set', 'Other'];
 const STATUS = ['NOT_STARTED', 'DRAFT', 'DONE', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'PARTLY_IN_HOUSE', 'IN_HOUSE', 'SENT_TO_PURCHASE', 'NOT_NEEDED'];
 const MERCH_STATUS = ['ORDER_SHEET_SENT', 'WAITING_BUYER_COMMENTS', 'COMMENTS_RECEIVED', 'APPROVED_BY_BUYER', 'DROPPED', 'ON_HOLD'];
 
-export class ColorDto { @IsString() @MaxLength(80) color!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
+export class ColorDto { @IsString() @MaxLength(80) color!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; /** TCX */ @IsOptional() @IsString() @MaxLength(40) code?: string; @IsOptional() @IsString() @MaxLength(80) printName?: string; @IsOptional() @IsString() @MaxLength(40) size?: string; }
 export class SheetDto {
   @IsString() @MaxLength(60) buyerName!: string;
   @IsOptional() @IsString() @MaxLength(120) subBrand?: string;
@@ -29,10 +33,20 @@ export class SheetDto {
   @IsArray() @IsIn(SAMPLE_TYPES, { each: true }) sampleTypes!: string[];
   @IsOptional() @IsString() @MaxLength(40) coll?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) requiredDate?: string;
-  @IsOptional() @IsArray() fabric?: Array<[string, string, string, string]>;
+  @IsOptional() @IsArray() fabric?: string[][];
   @IsOptional() @IsString() @MaxLength(1000) instructions?: string;
   @IsArray() colors!: ColorDto[];
+  /** the other fields of the paper: work-order.rules.ts */ @IsOptional() @IsObject() details?: Record<string, string>;
   @IsOptional() @IsBoolean() overQuota?: boolean;
+}
+class WorkStyleDto {
+  @IsString() @MaxLength(60) styleNo!: string; @IsOptional() @IsString() @MaxLength(120) styleName?: string; /** address of an uploaded picture */ @IsOptional() @IsString() @MaxLength(200) image?: string;
+  @IsArray() @ArrayMaxSize(40) fabric!: string[][]; @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => ColorDto) colors!: ColorDto[]; @IsOptional() @IsString() @MaxLength(1000) instructions?: string; @IsOptional() @IsObject() details?: Record<string, string>;
+}
+class WorkOrderDto {
+  @IsString() @MaxLength(60) buyerName!: string; @IsOptional() @IsString() @MaxLength(120) subBrand?: string; @IsArray() @ArrayNotEmpty() @IsIn(SAMPLE_TYPES, { each: true }) sampleTypes!: string[]; @IsOptional() @IsString() @MaxLength(40) coll?: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) requiredDate!: string; @IsOptional() @IsObject() details?: Record<string, string>; @IsOptional() @IsBoolean() overQuota?: boolean;
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => WorkStyleDto) styles!: WorkStyleDto[];
 }
 class TnaDto { @IsObject() activities!: Record<string, { s?: string; e?: string }>; @Matches(/^\d{4}-\d{2}-\d{2}$/) plannedDelivery!: string; /** needed over the quota */ @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; }
 class ReturnDto { @IsString() @MaxLength(500) reason!: string; }
@@ -46,6 +60,7 @@ class FollowDto {
 }
 class YarnDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => YarnLineDto) lines!: YarnLineDto[]; @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) requiredDate?: string; }
 
+const colourOf = (c: ColorDto) => ({ color: c.color.trim(), qty: c.qty, code: c.code?.trim() || null, printName: c.printName?.trim() || null, size: c.size?.trim() || null });
 const closeTask = (tx: Prisma.TransactionClient, sheetId: string, title: string) => tx.task.updateMany({ where: { module: 'SAMPLE', entityId: sheetId, title: { startsWith: `${title}:` }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
 /** Checks a sample order sheet and the quota of its sub-brand before saving. */
 export async function checkSheet(prisma: PrismaService, dto: SheetDto, merchandiser?: string) {
@@ -59,26 +74,33 @@ export async function checkSheet(prisma: PrismaService, dto: SheetDto, merchandi
 }
 
 /** Saves a sample order sheet and sends it to Sample Planning. link: the style and round it belongs to. */
-export async function createSheet(tx: Prisma.TransactionClient, a: Actor, dto: SheetDto, q: unknown, link: { sampleStyleId?: string; round?: number } = {}) {
+export async function createSheet(tx: Prisma.TransactionClient, a: Actor, dto: SheetDto, q: unknown, link: { sampleStyleId?: string; round?: number; merchandiserId?: string; workOrderNo?: string; remakeReason?: string } = {}) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('SampleOrderSheet.sheetNo'))`;
   const prefix = sampleSheetNo(0).slice(0, -4), last = await tx.sampleOrderSheet.findFirst({ where: { sheetNo: { startsWith: prefix } }, orderBy: { sheetNo: 'desc' }, select: { sheetNo: true } }); // an order can be taken back, so counting would repeat a number
   const sheet = await tx.sampleOrderSheet.create({
     data: {
       sheetNo: sampleSheetNo((Number(last?.sheetNo.slice(prefix.length)) || 0) + 1), buyerName: dto.buyerName, subBrand: dto.subBrand || null, styleNo: dto.styleNo.trim(), styleName: dto.styleName || null,
-      sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, merchandiserId: a.id, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null,
-      ...link, fabric: dto.fabric ? toJson(dto.fabric) : undefined, instructions: dto.instructions || null, createdById: a.id,
-      colors: { create: dto.colors.map((c) => ({ color: c.color.trim(), qty: c.qty })) },
+      sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null,
+      ...link, merchandiserId: link.merchandiserId || a.id, details: toJson(cleanDetails(dto.details)) ?? undefined, fabric: dto.fabric ? toJson(cleanFabric(dto.fabric)) : undefined, instructions: dto.instructions || null, createdById: a.id,
+      colors: { create: dto.colors.map(colourOf) },
     },
     include: { colors: true },
   });
-  await tx.task.create({ data: { title: `Sample TNA: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerRoleCode: 'SAMPLE' } });
+  await tx.task.create({ data: { title: `Sample TNA: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerRoleCode: 'PLANNING' } });
   // Lab dip, trims, costing and yarn follow the first salesman or PP sample, not a proto or a second round.
-  const extra = !link.sampleStyleId || (link.round === 1 && !dto.sampleTypes.includes('Proto'));
+  const extra = !link.remakeReason && (!link.sampleStyleId || (link.round === 1 && !dto.sampleTypes.includes('Proto')));
   for (const t of !extra ? [] : ['Lab dip', 'Trims ordering'].concat(dto.sampleTypes.includes('SMS') ? ['Costing', 'Yarn requisition'] : [])) {
     await tx.task.create({ data: { title: `${t}: ${sheet.sheetNo} / ${sheet.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: sheet.id, ownerUserId: a.id } });
   }
   await audit(tx, a, 'SAMPLE_SHEET_CREATED', 'SAMPLE_SHEET', sheet.id, null, { ...dto, overQuota: !!dto.overQuota, quota: q });
   return sheet;
+}
+
+/** The buyer wants it again: the next round of the same sample, sent to Planning with its own delivery date. */
+export async function remakeSheet(tx: Prisma.TransactionClient, a: Actor, id: string, due: string, reason: string) {
+  const s = await tx.sampleOrderSheet.findUniqueOrThrow({ where: { id }, include: { colors: true } });
+  const dto: SheetDto = { buyerName: s.buyerName, subBrand: s.subBrand || undefined, styleNo: s.styleNo, styleName: s.styleName || undefined, sampleTypes: s.sampleType.split(' + '), coll: s.coll || undefined, requiredDate: due, fabric: (s.fabric as string[][]) || undefined, details: (s.details as Record<string, string>) || undefined, instructions: s.instructions || undefined, colors: s.colors.map((c) => ({ color: c.color, qty: c.qty, code: c.code || undefined, printName: c.printName || undefined, size: c.size || undefined })) };
+  return createSheet(tx, a, dto, null, { sampleStyleId: s.sampleStyleId || undefined, round: s.round + 1, merchandiserId: s.merchandiserId || s.createdById, workOrderNo: s.workOrderNo || undefined, remakeReason: reason.trim().slice(0, 80) });
 }
 
 @Controller('merch/sample')
@@ -113,6 +135,33 @@ export class SampleMerchController {
     return this.prisma.$transaction((tx) => createSheet(tx, a, dto, q));
   }
 
+  /** One work order for many styles: a sheet for each, all with the same number, to Planning at once. */
+  @Post('work-orders')
+  async workOrder(@Body() b: WorkOrderDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, MERCH_ROLES, 'Sample work order');
+    const sheets = b.styles.map((s): SheetDto => ({ buyerName: b.buyerName.trim(), subBrand: b.subBrand, styleNo: s.styleNo.trim(), styleName: s.styleName, sampleTypes: b.sampleTypes, coll: b.coll, requiredDate: b.requiredDate, fabric: cleanFabric(s.fabric), instructions: s.instructions, colors: s.colors, details: { ...b.details, ...s.details }, overQuota: b.overQuota }));
+    if (b.requiredDate < new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)) throw new BadRequestException('The expected delivery date has passed');
+    const keys = sheets.map((s) => styleKeyOf(s.buyerName, s.styleNo)); if (sheets.some((s) => !s.styleNo)) throw new BadRequestException('Every style needs its number');
+    const twice = keys.find((k, i) => keys.indexOf(k) !== i); if (twice) throw new BadRequestException(`Style ${twice.split('|')[1]} stands in this work order twice`);
+    const image = b.styles.find((s) => s.image && !PICTURE.test(s.image)); if (image) throw new BadRequestException(`The picture of ${image.styleNo} is not valid`);
+    const quotas: unknown[] = []; for (const s of sheets) { try { quotas.push(await checkSheet(this.prisma, s, a.name)); } catch (e: any) { throw new BadRequestException(`${s.styleNo}: ${e?.response?.message || e.message}`); } }
+    return this.prisma.$transaction(async (tx) => {
+      const [devs, before] = await Promise.all([tx.sampleStyle.findMany({ where: { styleNo: { in: sheets.map((s) => s.styleNo), mode: 'insensitive' } }, include: DEV_INCLUDE }), tx.sampleOrderSheet.findMany({ where: { styleNo: { in: sheets.map((s) => s.styleNo), mode: 'insensitive' } }, select: { buyerName: true, styleNo: true, sampleType: true, round: true } })]);
+      const saved: string[] = []; let workOrderNo = '';
+      for (const [i, s] of sheets.entries()) {
+        // A style of the sample list goes on with its next sample; every other sheet stands by itself. The same sample ordered again is the next round.
+        const d = devs.find((x) => styleKeyOf(x.buyer.name, x.styleNo) === keys[i]), kind = (['Proto', 'SMS', 'Fit', 'PP'] as SampleKind[]).find((k) => s.sampleTypes.includes(k)), next = d && kind && !orderBlocked({ ...d, ppDone: ppStep(d) === 'DONE' }, kind) ? d.id : undefined;
+        const round = 1 + Math.max(0, ...before.filter((x) => styleKeyOf(x.buyerName, x.styleNo) === keys[i] && x.sampleType === s.sampleTypes.join(' + ')).map((x) => x.round));
+        const sheet = await createSheet(tx, a, s, quotas[i], { sampleStyleId: next, round, ...(workOrderNo && { workOrderNo }) }); saved.push(sheet.id);
+        // The number of the first sheet names the whole work order.
+        if (!workOrderNo) { workOrderNo = sheet.sheetNo.replace(/^[A-Z]+/, 'SWO'); await tx.sampleOrderSheet.update({ where: { id: sheet.id }, data: { workOrderNo } }); }
+        if (b.styles[i].image) { const at = { styleKey: keys[i], kind: '', month: '' }, data = { image: b.styles[i].image, updatedByName: a.name || null }; await tx.sampleFollow.upsert({ where: { styleKey_kind_month: at }, update: data, create: { ...at, ...data } }); }
+        if (next) await refreshSampleTask(tx, next);
+      }
+      return { workOrderNo, ids: saved };
+    }, { timeout: 60_000 });
+  }
+
   @Put('sheets/:id')
   async resubmit(@Param('id') id: string, @Body() dto: SheetDto, @Req() req: any) {
     const a = actorOf(req), s = await this.loadSheet(id);
@@ -123,10 +172,10 @@ export class SampleMerchController {
       await tx.sampleOrderColor.deleteMany({ where: { sheetId: id } });
       const after = await tx.sampleOrderSheet.update({
         where: { id },
-        data: { styleName: dto.styleName || null, sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null, fabric: dto.fabric ? toJson(dto.fabric) : undefined, instructions: dto.instructions || null, status: 'TNA_PENDING', returnReason: null, colors: { create: dto.colors.map((c) => ({ color: c.color.trim(), qty: c.qty })) } },
+        data: { styleName: dto.styleName || null, sampleType: dto.sampleTypes.join(' + '), coll: dto.coll || null, requiredDate: dto.requiredDate ? new Date(dto.requiredDate) : null, fabric: dto.fabric ? toJson(cleanFabric(dto.fabric)) : undefined, ...(dto.details && { details: toJson(cleanDetails(dto.details)) ?? Prisma.DbNull }), instructions: dto.instructions || null, status: 'TNA_PENDING', returnReason: null, colors: { create: dto.colors.map(colourOf) } },
         include: { colors: true },
       });
-      await tx.task.create({ data: { title: `Sample TNA: ${after.sheetNo} / ${after.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerRoleCode: 'SAMPLE' } });
+      await tx.task.create({ data: { title: `Sample TNA: ${after.sheetNo} / ${after.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerRoleCode: 'PLANNING' } });
       await audit(tx, a, 'SAMPLE_SHEET_RESUBMITTED', 'SAMPLE_SHEET', id, { status: s.status, reason: s.returnReason }, { status: 'TNA_PENDING' });
       await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Returned by Sample Planning:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
       return after;

@@ -11,6 +11,8 @@ import { buyerKey } from './sample.rules';
 
 /** One style of one buyer, however the buyer is written. */
 export const styleKeyOf = (buyer: string, styleNo: string) => `${buyerKey(buyerName(buyer))}|${styleNo.trim().toUpperCase().replace(/\s+/g, ' ')}`;
+/** Style, kind of sample, round and colour: stays the same in the next month's report. */
+export const colourKey = (styleKey: string, kind: string, round: number, color: string) => [styleKey, kind, round > 1 ? `R${round}` : '', color.trim().toUpperCase().replace(/\s+/g, ' ')].join('#');
 /** From the order sheet to the buyer's answer. The words of the sample section's report, and before them those of an order that is not in it yet. */
 export const PRESENT = ['To order', 'T&A pending', 'Returned by Planning', ...STAGES.slice(0, 10), 'Delivered', ...STAGES.slice(10), 'Dropped'] as const;
 const AT = new Map<string, number>(PRESENT.map((s, i) => [s, i]));

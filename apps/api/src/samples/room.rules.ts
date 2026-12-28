@@ -1,0 +1,92 @@
+/**
+ * The sample room (pure rules): present status, trims, buyer's approval, day plan and target. The web app reads this file too.
+ * Told by the factory on 2026-12-28. Covered by room.rules.spec.ts.
+ */
+import { notYet, RoomLine, STAGES, Track } from './schedule.rules';
+
+/** Present status, in the order of the work. Several can stand at once: "Fabric Due" with "Pattern Due", "Print Send" with "Emb Send". */
+export const WORDS = ['To order', 'With Planning', 'Returned by Planning', 'To Accept', 'Fabric Due', 'Comments Due', 'Pattern Due', 'Need Cut', 'Cutting Plan', 'Cut ok', 'Print Send', 'Emb Send', 'Print / Emb. ok', 'Ready for Sewing', 'Sewing Plan', 'Sewing Running', 'Sewing Complete', 'Partial Delivery', 'Delivery Complete', 'In Stock', 'Cancelled', 'Dropped'] as const;
+export type Word = (typeof WORDS)[number];
+/** The words of a sample the sample room still has to work on. */
+export const LIVE_WORDS: readonly string[] = WORDS.slice(4, 18);
+export const DUES = ['fabric', 'comments', 'pattern'] as const;
+export type Due = (typeof DUES)[number];
+const DUE_WORD: Record<Due, Word> = { fabric: 'Fabric Due', comments: 'Comments Due', pattern: 'Pattern Due' };
+const BEFORE: Record<string, Word> = { 'To order': 'To order', 'T&A pending': 'With Planning', 'Returned by Planning': 'Returned by Planning', Dropped: 'Dropped', Cancelled: 'Cancelled', 'In stock': 'In Stock' };
+export type Unit = Omit<RoomLine, 'track'> & {
+  track: Track; kind: string; round: number; /** ordered in the ERP; the monthly report tells only what holds a sample up */ erp: boolean; /** the sample room has accepted the work order */ accepted: boolean; /** dyeing has delivered all of its fabric */ cloth: boolean; trims: string | null; planned: { cut: boolean; sew: boolean };
+};
+const at = (stage: string) => (STAGES as readonly string[]).indexOf(stage), CUT = at('Print / Emb due'), SEWN = at('Sewing ok'), FABRIC = at('Fabric ok');
+/** The first sample of a new style has no comments to wait for. */
+const asksComments = (kind: string, round: number) => round > 1 || !/offer|development|proto|sms|salesman/i.test(kind);
+/** What still has to come before the cutting. */
+export function duesOf(x: Unit): Due[] {
+  const t = x.track, known = at(x.stage) >= FABRIC && at(x.stage) <= SEWN, said: string[] = t.due !== undefined ? t.due.split('+') : x.erp ? [...(known ? [] : ['fabric']), ...(asksComments(x.kind, x.round) ? ['comments'] : []), 'pattern'] : x.stage === 'Pattern due' ? ['pattern'] : x.stage === 'Fabric due' ? ['fabric'] : x.stage === 'Comments due' ? ['comments'] : [];
+  return DUES.filter((k) => said.includes(k) && !t[k] && !(k === 'fabric' && x.cloth));
+}
+/** Marks one of them as due again, or as due although nobody had said so. */
+export const markDue = (x: Unit, k: Due): Track => { const { [k]: _, ...t } = x.track; return { ...t, due: DUES.filter((d) => d === k || duesOf(x).includes(d)).join('+') }; };
+/** Entered by the Trims Store. null: nobody has said anything, as for the samples of the monthly report. */
+export const trimsOf = (x: Pick<Unit, 'trims' | 'track' | 'stage'>): string | null => x.trims || (x.track.trims ? 'IN_HOUSE' : x.stage === 'Trims due' ? 'NOT_STARTED' : null);
+export const TRIMS_IN = ['IN_HOUSE', 'NOT_NEEDED'];
+const trimsIn = (x: Unit) => { const t = trimsOf(x); return t === null ? !x.erp : TRIMS_IN.includes(t); };
+export const needsPrint = (x: { finish: string | null; track: Track }) => /print|aop/i.test(x.finish || '') || !!x.track.printOut || !!x.track.printIn, needsEmb = (x: { finish: string | null; track: Track }) => /emb/i.test(x.finish || '') || !!x.track.embOut || !!x.track.embIn;
+export const isCut = (x: Pick<Unit, 'stage' | 'track'>) => (at(x.stage) >= CUT && at(x.stage) <= SEWN) || (!!x.track.cut && !notYet(x.stage).includes('cut'));
+
+export function presentOf(x: Unit): Word[] {
+  const t = x.track, before = BEFORE[x.stage]; if (before) return [before];
+  if ((x.qty > 0 && x.deliveredQty >= x.qty) || ['Approved', 'Revised', 'Delivered'].includes(x.stage)) return ['Delivery Complete'];
+  const part: Word[] = x.deliveredQty > 0 ? ['Partial Delivery'] : [], out = (l: Word[]) => [...l, ...part];
+  if ((x.qty > 0 && x.sewnQty >= x.qty) || x.stage === 'Sewing ok') return part.length ? part : ['Sewing Complete'];
+  if (!x.accepted) return ['To Accept'];
+  if (!isCut(x)) { const due = duesOf(x); return out(due.length ? due.map((k) => DUE_WORD[k]) : [x.planned.cut ? 'Cutting Plan' : 'Need Cut']); }
+  if (x.stage === 'Sewing running' || (t.sewStart && !notYet(x.stage).includes('sewStart'))) return out(['Sewing Running']);
+  const print = needsPrint(x), emb = needsEmb(x), told = x.stage === 'Print / Emb out' && !t.printOut && !t.embOut; // the report says "sent" without the day
+  const away: Word[] = [...((t.printOut && !t.printIn) || (told && (print || !emb)) ? ['Print Send' as const] : []), ...((t.embOut && !t.embIn) || (told && emb) ? ['Emb Send' as const] : [])]; if (away.length) return out(away);
+  if (x.stage !== 'Ready for sewing' && ((print && !t.printIn) || (emb && !t.embIn))) return out(['Cut ok']);
+  return out([!trimsIn(x) ? (print || emb ? 'Print / Emb. ok' : 'Cut ok') : x.planned.sew ? 'Sewing Plan' : 'Ready for Sewing']);
+}
+export const orderOf = (word: string) => (WORDS as readonly string[]).indexOf(word);
+/** Only these may enter a day plan. */
+export const CAN_CUT: readonly string[] = ['Need Cut', 'Cutting Plan'], CAN_SEW: readonly string[] = ['Ready for Sewing', 'Sewing Plan', 'Sewing Running'];
+
+/** Buyer approval: starts when everything is delivered. An order is the answer to a salesman sample, so nothing is asked for it. */
+export function approvalOf(x: { stage: string; kind: string; qty: number; deliveredQty: number; result?: string | null }): string {
+  if (x.result === 'APPROVED' || x.stage === 'Approved') return `${x.kind} ok`;
+  if (x.result === 'REVISE' || x.stage === 'Revised') return 'Revised';
+  return x.qty > 0 && x.deliveredQty >= x.qty && !/^(sms|salesman)$/i.test(x.kind) && !BEFORE[x.stage] ? 'Comments Due' : '';
+}
+
+/** The lines of the sample room with their productivity, pcs per person per hour. Planning can change the rates. */
+export type SewLine = { id: string; name: string; rate: number };
+export const SAMPLE_LINES: SewLine[] = [
+  { id: 'SMS', name: 'Salesman', rate: 1.8 }, { id: 'SMS_A', name: 'Salesman, Sample Line A', rate: 1.8 }, { id: 'SMS_B', name: 'Salesman, Sample Line B', rate: 3.5 }, { id: 'PP', name: 'PP', rate: 0.6 }, { id: 'OTHERS', name: 'Others', rate: 0.6 }, { id: 'NCL', name: 'Others from NCL', rate: 0.6 },
+];
+export const SAMPLE_LINES_KEY = 'SAMPLE_LINES', SAMPLE_MONTHS_KEY = 'SAMPLE_MONTHS';
+export function linesOf(raw: unknown): SewLine[] { const r = (raw || {}) as Record<string, unknown>; return SAMPLE_LINES.map((l) => { const v = Number(r[l.id]); return { ...l, rate: v > 0 && v <= 100 ? v : l.rate }; }); }
+export const lineFor = (group: string) => (group === 'SMS' ? 'SMS' : group === 'PP' ? 'PP' : 'OTHERS');
+export type Power = { people: number; hours: number; rate: number };
+/** Sewing: rate x people x hours. Cutting has no rate per person: pcs per hour x hours. */
+export const targetOf = (work: 'CUT' | 'SEW', p: Power | undefined) => (p ? Math.round(work === 'SEW' ? p.rate * p.people * p.hours : p.rate * p.hours) : 0);
+/** What Planning wants of a month. */
+export type MonthPlan = { pcs?: number; styles?: number; overtime?: number };
+export function monthsOf(raw: unknown): Record<string, MonthPlan> {
+  const out: Record<string, MonthPlan> = {};
+  for (const [m, v] of Object.entries((raw || {}) as Record<string, Record<string, unknown>>)) if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(m)) out[m] = Object.fromEntries((['pcs', 'styles', 'overtime'] as const).flatMap((k) => { const n = Number(v?.[k]); return n > 0 && n <= 1e7 ? [[k, Math.round(n)]] : []; }));
+  return out;
+}
+/** New pieces of a colour fill its lines one after the other; taken away from the last one first. */
+export function spread(lines: { qty: number; have: number }[], change: number): number[] {
+  let left = change; const out = lines.map((l) => l.have);
+  if (left > 0) for (let i = 0; i < out.length && left; i++) { const n = Math.min(left, lines[i].qty - out[i]); if (n > 0) { out[i] += n; left -= n; } }
+  else for (let i = out.length - 1; i >= 0 && left; i--) { const n = Math.min(-left, out[i]); out[i] -= n; left += n; }
+  return out;
+}
+
+/** One colour of one sample, as the pages of the sample room show it. */
+export type RoomRow = {
+  id: string; /** plan and production are saved under it */ key: string; rowId: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; workOrderNo: string | null; sampleStyleId: string | null; styleKey: string; buyer: string; brand: string; styleNo: string; styleName: string | null; image: string | null; item: string; coll: string | null; kind: string; group: string; round: number; month: string;
+  color: string; finish: string | null; merchandiser: string | null; qty: number; now: string[]; dues: Due[]; approval: string; trims: string | null; needKg: number | null; dyedKg: number | null; /** tapes and collars, which have no kg */ pieces: string; sewn: number; sent: number; sewnOn: string | null;
+  received: string | null; dyeEnd: string | null; cutStart: string | null; sewStart: string | null; sewEnd: string | null; expected: string | null; deliveries: [string | null, number][]; delayReason: string | null; note: string | null; remarks: [string, string][]; track: Track; late: boolean; ended: boolean; result: string | null; resultOn: string | null; remakeReason: string | null; comments: string | null; trimsList: string | null; place: string | null; plan: Partial<Record<'CUT' | 'SEW', { day: string; line: string }>>;
+};
+export type Made = { what: string; key: string; day: string; line: string | null; qty: number };

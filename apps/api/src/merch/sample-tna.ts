@@ -23,7 +23,7 @@ export async function approveSheet(prisma: PrismaService, a: Actor, id: string, 
   const first = s.status === 'TNA_PENDING', q = first ? quota || await loadQuota(prisma) : null, row = q?.samples.find((x) => x.id === id && x.sheet), note = passQuota(q && row && q.active.length ? checkSample(q, row.line, s.buyerName, { ...row, styleNo: s.styleNo }, false) : null, dto.quotaReason, a);
   return prisma.$transaction(async (tx) => {
     const answers = keepAnswers((s.tna as Tna) || null, dto.activities, (s.sections as Answers) || null);
-    const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), sections: toJson(answers), plannedDelivery: new Date(dto.plannedDelivery), ...(note && { quotaNote: toJson(note) }) } });
+    const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), sections: toJson(answers), plannedDelivery: new Date(dto.plannedDelivery), approvedAt: new Date(), ...(note && { quotaNote: toJson(note) }) } });
     await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: OPEN }, data: { status: 'COMPLETED', completedAt: new Date() } });
     await askSections(tx, id, `${s.sheetNo} / ${s.styleNo}`, dto.activities, answers);
     await audit(tx, a, first ? 'SAMPLE_TNA_APPROVED' : 'SAMPLE_TNA_CHANGED', 'SAMPLE_SHEET', id, { status: s.status, tna: s.tna }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery, ...(note && { quota: note }) });
@@ -44,7 +44,7 @@ export async function approveReport(tx: Tx, a: Actor, r: Report, dto: { activiti
   await audit(tx, a, 'SAMPLE_TNA_APPROVED', 'SAMPLE_FOLLOW', row.id, { tna: had?.tna ?? null }, dto);
 }
 
-/** The yes or no of a section. A no goes back to Sample Planning with the reason. */
+/** The yes or no of a section. A no goes back to Planning with the reason. */
 export async function answerSection(tx: Tx, a: Actor, of: { sheetId: string } | { follow: Report }, section: Section, ok: boolean, note?: string) {
   const sheet = 'sheetId' in of ? await tx.sampleOrderSheet.findUnique({ where: { id: of.sheetId } }) : null, row = 'follow' in of ? await tx.sampleFollow.findUnique({ where: at(of.follow) }) : null, x = sheet || row;
   if (!x || (sheet && sheet.status !== 'APPROVED') || (row && !row.approvedAt)) throw new BadRequestException('Planning has not approved the T&A of this sample yet');
@@ -53,6 +53,6 @@ export async function answerSection(tx: Tx, a: Actor, of: { sheetId: string } | 
   const was = (x.sections as Answers) || {}, sections = { ...was, [section]: { status: ok ? 'ACCEPTED' : 'RETURNED', at: new Date().toISOString(), by: a.name || null, ...(why ? { note: why } : {}) } }, name = sheet ? `${sheet.sheetNo} / ${sheet.styleNo}` : `${(of as any).follow.styleNo} ${(of as any).follow.kind}`;
   if (sheet) await tx.sampleOrderSheet.update({ where: { id: sheet.id }, data: { sections: toJson(sections) } }); else await tx.sampleFollow.update({ where: { id: row!.id }, data: { sections: toJson(sections) } });
   await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: x.id, title: { startsWith: `${SECTION_TASK}, ${section}:` }, status: OPEN }, data: { status: 'COMPLETED', completedAt: new Date() } });
-  if (!ok) await tx.task.create({ data: { title: `${RETURNED_TASK}, ${section}: ${name}`, module: 'SAMPLE', entityType: 'SAMPLE_WORK_ORDER', entityId: x.id, ownerRoleCode: 'SAMPLE' } });
+  if (!ok) await tx.task.create({ data: { title: `${RETURNED_TASK}, ${section}: ${name}`, module: 'SAMPLE', entityType: 'SAMPLE_WORK_ORDER', entityId: x.id, ownerRoleCode: 'PLANNING' } });
   await audit(tx, a, ok ? 'SAMPLE_WORK_ORDER_ACCEPTED' : 'SAMPLE_WORK_ORDER_RETURNED', sheet ? 'SAMPLE_SHEET' : 'SAMPLE_FOLLOW', x.id, { [section]: was[section] ?? null } as Prisma.JsonObject, { section, note: why });
 }
