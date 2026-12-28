@@ -78,6 +78,17 @@ export function monthsOf(raw: unknown): Record<string, MonthPlan> {
   for (const [m, v] of Object.entries((raw || {}) as Record<string, Record<string, unknown>>)) if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(m)) out[m] = Object.fromEntries((['pcs', 'styles', 'overtime'] as const).flatMap((k) => { const n = Number(v?.[k]); return n > 0 && n <= 1e7 ? [[k, Math.round(n)]] : []; }));
   return out;
 }
+/** Production of a line on a day from the factory's own report, which does not name the samples. ROOM: PP and others of the sample room together. */
+export type LineDay = { day: string; line: string; pcs: number; manHours: number };
+export const SAMPLE_PRODUCTION_KEY = 'SAMPLE_PRODUCTION', REPORT_LINES = ['ROOM', 'SMS', 'SMS_A', 'SMS_B', 'NCL'];
+/** Kept as { day: { line: [pcs, man-hours] } }. */
+export type Produced = Record<string, Record<string, [number, number]>>;
+export const lineDays = (raw: unknown): LineDay[] => Object.entries((raw || {}) as Produced).flatMap(([day, l]) => Object.entries(l).map(([line, [pcs, manHours]]) => ({ day, line, pcs, manHours })));
+/** A day of the new report takes the place of the same day of the old one; what is older than `from` goes. */
+export function addDaysOf(raw: unknown, rows: LineDay[], from: string): Produced {
+  const out: Produced = { ...((raw || {}) as Produced) }, fresh: Produced = {}; for (const r of rows) (fresh[r.day] ||= {})[r.line] = [r.pcs, r.manHours];
+  return Object.fromEntries(Object.entries({ ...out, ...fresh }).filter(([day]) => day >= from).sort(([a], [b]) => a.localeCompare(b)));
+}
 /** New pieces of a colour fill its lines one after the other; taken away from the last one first. */
 export function spread(lines: { qty: number; have: number }[], change: number): number[] {
   let left = change; const out = lines.map((l) => l.have);

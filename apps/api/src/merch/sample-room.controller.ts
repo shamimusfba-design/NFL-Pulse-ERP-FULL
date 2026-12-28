@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber,
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { addMonths, loadQuota } from '../quota/quota.data';
-import { CAN_CUT, CAN_SEW, canAnswer, canPlan, DUES, Due, isCut, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, spread } from '../samples/room.rules';
+import { addDaysOf, CAN_CUT, CAN_SEW, canAnswer, canPlan, DUES, Due, isCut, lineDays, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, REPORT_LINES, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY, spread } from '../samples/room.rules';
 import { MAKE_STAGES, ROOM_STEPS, RoomStep, Track } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from './merch.common';
 import { canAct, MERCH_ROLES } from './merch.rules';
@@ -33,6 +33,8 @@ class RemarkDto extends KeysDto { @IsIn(Object.keys(REMARK_ROLES)) section!: str
 class ApprovalDto { @IsString() key!: string; @IsIn(['APPROVED', 'REVISE']) result!: 'APPROVED' | 'REVISE'; @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(2000) comments?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; @IsOptional() @Matches(DAY) remakeDue?: string; }
 class PowerRow { @IsIn(LINE_IDS) line!: string; @Type(() => Number) @IsNumber() @Min(0) @Max(5000) people!: number; @Type(() => Number) @IsNumber() @Min(0) @Max(24) hours!: number; /** man-hours */ @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100000) overtime?: number; }
 class TargetDto { @Matches(DAY) day!: string; @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PowerRow) rows!: PowerRow[]; }
+class LineDayRow { @Matches(DAY) day!: string; @IsIn(REPORT_LINES) line!: string; @IsInt() @Min(0) @Max(100000) pcs!: number; @IsNumber() @Min(0) @Max(100000) manHours!: number; }
+class ProductionDto { @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; }
 class SettingDto { @IsObject() value!: Record<string, unknown>; }
 
 /** The sample room: one line per colour of a sample, the day plans, the day's production and the targets. Rules: samples/room.rules.ts. */
@@ -53,9 +55,9 @@ export class SampleRoomController {
   @Get()
   async list(@Req() req: any, @Query('scope') scope?: string) {
     const a = actorOf(req), today = factoryToday(), since = at(`${addMonths(today.slice(0, 7), 1 - KEEP_MONTHS)}-01`);
-    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
+    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
     return {
-      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, people: Number(p.people), hours: Number(p.hours), rate: Number(p.rate), overtime: Number(p.overtime) })), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)),
+      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, people: Number(p.people), hours: Number(p.hours), rate: Number(p.rate), overtime: Number(p.overtime) })), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)), produced: lineDays(setting(SAMPLE_PRODUCTION_KEY)),
       can: { room: canAct(a.roles, SAMPLE_ROOM), plan: canAct(a.roles, SAMPLE_PLANNING), trims: canAct(a.roles, ['TRIMS_STORE', ...MERCH_ROLES]), print: canAct(a.roles, STEP_ROLES('print')), emb: canAct(a.roles, STEP_ROLES('emb')), merch: canAct(a.roles, MERCH_ROLES), remark: Object.keys(REMARK_ROLES).filter((k) => canAct(a.roles, REMARK_ROLES[k])) },
     };
   }
@@ -197,6 +199,20 @@ export class SampleRoomController {
     const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, what);
     await this.prisma.$transaction(async (tx) => { const had = await tx.factorySetting.findUnique({ where: { key } }); await tx.factorySetting.upsert({ where: { key }, update: { value, updatedByName: a.name || null }, create: { key, value, updatedByName: a.name || null } }); await audit(tx, a, 'SAMPLE_SETTING', 'SETTING', key, had?.value ?? null, value); });
     return { ok: true };
+  }
+  /** The factory's production report and its month targets. A target that Planning typed stays. */
+  @Post('production')
+  async production(@Body() b: ProductionDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, [...SAMPLE_ROOM, ...SAMPLE_PLANNING], 'The production report'); const today = factoryToday(), from = `${addMonths(today.slice(0, 7), -13)}-01`, rows = b.rows.filter((r) => r.day >= from && r.day <= today), who = { updatedByName: a.name || null };
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sample-production'))`;
+      const get = async (key: string) => (await tx.factorySetting.findUnique({ where: { key } }))?.value, put = (key: string, value: Prisma.InputJsonValue) => tx.factorySetting.upsert({ where: { key }, update: { value, ...who }, create: { key, value, ...who } });
+      if (rows.length) await put(SAMPLE_PRODUCTION_KEY, toJson(addDaysOf(await get(SAMPLE_PRODUCTION_KEY), rows, from)));
+      const had = monthsOf(await get(SAMPLE_MONTHS_KEY)), given = monthsOf(Object.fromEntries(Object.entries(b.targets).map(([m, pcs]) => [m, { pcs }]))), fresh = Object.keys(given).filter((m) => m >= from.slice(0, 7) && !had[m]?.pcs);
+      if (fresh.length) await put(SAMPLE_MONTHS_KEY, toJson({ ...had, ...Object.fromEntries(fresh.map((m) => [m, { ...had[m], ...given[m] }])) }));
+      await audit(tx, a, 'SAMPLE_PRODUCTION', 'SETTING', SAMPLE_PRODUCTION_KEY, null, { rows: rows.length, targets: fresh });
+      return { days: new Set(rows.map((r) => r.day)).size, targets: fresh.length };
+    });
   }
   /** Pcs per person per hour of each line. */
   @Put('lines')

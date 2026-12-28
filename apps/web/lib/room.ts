@@ -1,9 +1,9 @@
 /** The sample room in the web app: the rows of /merch/sample-room, their filter, and the figures of Daily Work, Target Setting and the dashboard. The words come from apps/api/src/samples/room.rules.ts. */
-import { canPlan, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, Power, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
+import { canPlan, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, Power, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
 export type PowerRow = Power & { day: string; line: string; /** man-hours */ overtime: number };
-export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; lines: SewLine[]; months: Record<string, MonthPlan>; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
+export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
 export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** open, done or all */ show: string };
 export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', show: 'open' };
 export const isLive = (r: RoomRow) => !r.ended && LIVE_WORDS.includes(r.now[0]);
@@ -81,15 +81,32 @@ export function sumOf(rows: RoomRow[], today: string, id = '', name = ''): Sum {
 export const monthOf = (r: RoomRow) => (r.expected || '').slice(0, 7);
 export function sumsBy(rows: RoomRow[], key: (r: RoomRow) => string, today: string): Sum[] { const by = new Map<string, RoomRow[]>(); for (const r of rows) by.set(key(r), [...(by.get(key(r)) || []), r]); return [...by].map(([k, l]) => sumOf(l, today, k)).sort((a, b) => b.styles - a.styles || a.id.localeCompare(b.id)); }
 export type Day = { day: string; target: number; made: number };
-/** Sewing of a month, day by day. `keys`: only these samples; a target belongs to the lines and not to a buyer, so it is left out then. */
-export function sewDays(d: RoomData, month: string, keys?: Set<string>): Day[] {
-  const by = new Map<string, Day>(), at = (day: string) => { const x = by.get(day) || { day, target: 0, made: 0 }; by.set(day, x); return x; };
-  if (!keys) for (const p of d.power) if (p.day.startsWith(month)) at(p.day).target += targetOf(p);
-  for (const m of d.made) if (m.what === 'SEW' && m.day.startsWith(month) && (!keys || keys.has(m.key))) at(m.day).made += m.qty;
+const rateOf = (d: RoomData, line: string) => d.lines.find((l) => l.id === (line === 'ROOM' ? 'OTHERS' : line))?.rate || 0;
+/** Sewing of a month, day by day. The factory's report wins over the entries of a day, and its people and hours give the target where none was set. The report names no buyer, so this is always the whole room. */
+export function sewDays(d: RoomData, month: string): Day[] {
+  const by = new Map<string, Day>(), at = (day: string) => { const x = by.get(day) || { day, target: 0, made: 0 }; by.set(day, x); return x; }, told = new Map<string, LineDay[]>();
+  for (const p of d.power) if (p.day.startsWith(month)) at(p.day).target += targetOf(p); for (const p of d.produced) if (p.day.startsWith(month)) told.set(p.day, [...(told.get(p.day) || []), p]);
+  for (const m of d.made) if (m.what === 'SEW' && m.day.startsWith(month) && !told.has(m.day)) at(m.day).made += m.qty;
+  for (const [day, l] of told) { const x = at(day); x.made = sum(l, (p) => p.pcs); x.target ||= Math.round(sum(l, (p) => p.manHours * rateOf(d, p.line))); }
   return [...by.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+export const monthBefore = (m: string, n = 1) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 - n, 1)).toISOString().slice(0, 7);
+/** Production against the target of the last twelve months that have any. */
+export const sewMonths = (d: RoomData, until: string) => Array.from({ length: 12 }, (_, i) => monthBefore(until, 11 - i)).map((month) => ({ month, target: d.months[month]?.pcs || 0, made: sum(sewDays(d, month), (x) => x.made) })).filter((x) => x.made || x.target);
+/** Pieces left of the month's target, and the days left for them: today and later, Sundays closed. */
+export function toGo(days: Day[], target: number, month: string, today: string): { pcs: number; days: number } | null {
+  if (!target) return null; let n = 0; for (let x = today; x.startsWith(month); x = addDays(x, 1)) n += Number(new Date(x).getUTCDay() !== 0 && !(x === today && days.some((d) => d.day === x && d.made)));
+  return { pcs: Math.max(0, target - sum(days, (d) => d.made)), days: n };
+}
+/** Running samples of each buyer or merchandiser: a sample is late when one of its colours is. */
+export function runningBy(rows: RoomRow[], key: (r: RoomRow) => string): { id: string; n: number; late: number; pcs: number }[] {
+  const by = new Map<string, RoomRow[]>(); for (const r of rows) by.set(key(r), [...(by.get(key(r)) || []), r]);
+  return [...by].map(([id, l]) => ({ id, n: samplesIn(l), late: samplesIn(l.filter((r) => r.late)), pcs: sum(l, (r) => r.qty - r.sent) })).sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
 }
 export type LineRate = { id: string; name: string; rate: number; /** pcs per person per hour; null without manpower */ real: number | null };
 /** Total pcs over total man-hours, never an average of averages. Only the days that have manpower count. */
 export function lineRates(d: RoomData, month: string): LineRate[] {
+  const told = d.produced.filter((p) => p.day.startsWith(month) && p.manHours > 0), names: Record<string, string> = { ROOM: 'PP and others' };
+  if (told.length) return [...new Set(told.map((p) => p.line))].map((id) => { const l = told.filter((p) => p.line === id); return { id, name: names[id] || d.lines.find((x) => x.id === id)?.name || id, rate: rateOf(d, id), real: Math.round((sum(l, (p) => p.pcs) / sum(l, (p) => p.manHours)) * 100) / 100 }; });
   return d.lines.map((l) => { const p = d.power.filter((x) => x.line === l.id && x.day.startsWith(month) && x.people * x.hours > 0), days = new Set(p.map((x) => x.day)), hours = sum(p, (x) => x.people * x.hours), pcs = sum(d.made.filter((m) => m.what === 'SEW' && m.line === l.id && days.has(m.day)), (m) => m.qty); return { id: l.id, name: l.name, rate: l.rate, real: hours ? Math.round((pcs / hours) * 100) / 100 : null }; });
 }
