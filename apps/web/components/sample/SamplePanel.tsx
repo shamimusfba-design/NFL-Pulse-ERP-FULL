@@ -1,4 +1,5 @@
 'use client';
+import { TypePick } from './TypePick';
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { buyerName } from '../../lib/buyer';
@@ -61,6 +62,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
   const room = row.state === 'MAKING' && row.can.room && !!sheet, sewn = room && sheet!.sewnQty >= sheet!.qty;
   const act = mode || (room && !sewn ? 'progress' : row.can[ACTOR[due]] ? due : '');
   const orderKind = mode === 'again' ? 'SMS' : kind;
+  const [types, setTypes] = useState(''), orderTypes = types || (row.state === 'RETURNED' && sheet?.kind) || orderKind;
   const last = sheet || [...row.sheets].reverse()[0] || null, resend = row.state === 'RETURNED' ? sheet : null;
   const [track, setTrack] = useState<Track>(sheet?.track || {});
   const places = useList('SAMPLE_PLACE', [sheet?.place]);
@@ -79,12 +81,12 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
   const viaSheet = async (text: string, path: string, body: unknown, method = 'POST') => { await post(`/merch/sample/sheets/${sheet!.id}${path}`, body, method); onDone(`${row.styleNo}: ${text}`, await onReload() as SampleRow); };
   const forms: Record<string, [label: string, save: () => Promise<unknown>]> = {
     design: ['Design done', () => send('design done', 'design', { date: f.date, designer: f.designer || undefined })],
-    order: [`Order ${KIND[orderKind]} sample`, () => {
+    order: [`Order ${orderTypes} sample`, () => {
       const c = colors.filter((x) => x.color.trim()).map((x) => ({ color: x.color.trim(), qty: N(x.qty) })), fb = fabric.filter((x) => x[0].trim() || x[1].trim());
       if (!c.length || c.some((x) => !(x.qty > 0))) throw new Error('Every colour needs a quantity');
       if (needsFabric && fabric.some((x) => (x[2] || x[3]) && !x[0].trim() && !x[1].trim())) throw new Error('Every fabric with kg needs a name');
       const body = { requiredDate: f.requiredDate, instructions: f.instructions || undefined, colors: c, ...(needsFabric ? { fabric: fb } : {}) };
-      return resend ? viaSheet('sent again to Sample Planning', '', { ...body, buyerName: row.buyer, subBrand: row.subBrand || undefined, styleNo: row.styleNo, styleName: row.styleName || undefined, sampleTypes: [orderKind] }, 'PUT') : send('sample ordered', 'orders', { ...body, kind: orderKind });
+      return resend ? viaSheet('sent again to Sample Planning', '', { ...body, buyerName: row.buyer, subBrand: row.subBrand || undefined, styleNo: row.styleNo, styleName: row.styleName || undefined, sampleTypes: orderTypes.split(' + ') }, 'PUT') : send('sample ordered', 'orders', { ...body, kind: orderKind, withPp: orderTypes.includes('PP') && orderKind === 'Fit' || undefined });
     }],
     plan: ['Approve dates', () => viaSheet('dates approved', '/tna', { activities: Object.fromEntries(Object.entries(dates).filter(([, d]) => d.s && d.e)), plannedDelivery: f.planned, quotaReason: why || undefined })],
     return: ['Return', () => viaSheet('returned', '/return', { reason: f.note })],
@@ -125,7 +127,8 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
 
       {act === 'design' && <><h3 className="sm-sec">Design</h3>{DateField}<Field label="Designer"><Text value={f.designer} maxLength={80} onText={set('designer')} /></Field></>}
       {(act === 'order' || act === 'again') && <>
-        <h3 className="sm-sec">{KIND[orderKind]} sample order</h3>
+        <h3 className="sm-sec">{orderTypes} sample order</h3>
+        {orderKind === 'Fit' && <TypePick only={['Fit', 'PP']} value={orderTypes} onText={setTypes} />}
         {brand && !resend && <SampleRoom line={brand} kind={orderKind} />}
         {resend?.returnReason && <div className="fl-wide"><Alert tone="warn">{resend.returnReason}</Alert></div>}
         <Field label="Needed by"><Text type="date" required min={today} value={f.requiredDate} onText={set('requiredDate')} /></Field>

@@ -72,7 +72,7 @@ function sumColumns(by: By, quotas: boolean, go: (key: string, more?: Partial<Sa
 const STATE: Record<QuotaUse['state'], 'balance' | 'mid' | 'done' | 'quiet'> = { over: 'balance', full: 'mid', near: 'mid', open: 'done', none: 'quiet' };
 /** Quota, used and left of every sub-brand. A merchandiser sees the own part beside the whole, a leader who used it. */
 const quotaColumns = (own: boolean): GridColumn<QuotaUse>[] => [
-  { key: 'line', header: 'Sub-brand', width: 190, value: (r) => r.line }, { key: 'kind', header: 'Sample', width: 170, value: (r) => `${QUOTA_NAME[r.kind]}${r.coll ? `, collection ${r.coll}` : ''}` },
+  { key: 'line', header: 'Sub-brand', width: 190, value: (r) => r.line }, { key: 'kind', header: 'Sample type', width: 170, value: (r) => `${QUOTA_NAME[r.kind]}${r.coll ? `, collection ${r.coll}` : ''}` },
   { key: 'quota', header: 'Quota', width: 84, numeric: true, unit: 'styles', value: (r) => r.quota }, { key: 'used', header: 'Used', width: 150, numeric: true, unit: 'styles', value: (r) => r.used, render: (r) => <span className={`sd-use is-${r.state}`}>{r.quota ? <i aria-hidden="true"><i style={{ width: `${Math.min(100, (r.used / r.quota) * 100)}%` }} /></i> : null}{fmtNum(r.used)}</span> },
   { key: 'left', header: 'Left', width: 112, value: roomText, order: (r) => r.left ?? 1e6, render: (r) => <Badge tone={STATE[r.state]}>{roomText(r)}</Badge> },
   own ? { key: 'mine', header: 'Mine', width: 84, numeric: true, unit: 'styles', value: (r) => r.people.reduce((n, p) => n + p.n, 0) } : { key: 'people', header: 'Used by', width: 300, value: (r) => r.people.map((p) => `${p.name} ${fmtNum(p.n)}`).join(', ') },

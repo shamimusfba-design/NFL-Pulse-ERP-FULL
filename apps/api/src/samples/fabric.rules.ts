@@ -1,5 +1,6 @@
 /** Sample knitting and dyeing by line of the factory's own sheet (pure rules). Covered by fabric.rules.spec.ts. */
 import { isDate } from './schedule.rules';
+import { typeText } from './schedule.sheet';
 
 export const FABRIC_DATES = ['receivedOn', 'knitStart', 'knitEnd', 'knitClosedOn', 'dyedOn', 'dyeStart', 'dyeEnd', 'deliveredOn'] as const;
 export type FabricDate = (typeof FABRIC_DATES)[number];
@@ -28,7 +29,7 @@ export function fabricState(l: FabricFigures, /** part of the order that counts 
 export function fabricLines(rows: FabricInput[]) {
   const errors: string[] = [], seen = new Map<string, number>(), kg = (v: unknown) => { const n = Number(v ?? 0); return Number.isFinite(n) && n > 0 ? two(n) : 0; };
   const lines = rows.map((r, i) => {
-    const buyer = text(r.buyer, 80), styleNo = text(r.styleNo, 120), colour = text(r.colour, 120), sampleType = text(r.sampleType, 40), process = text(r.process, 60), fabric = text(r.fabric, 120), gsm = text(r.gsm, 40), coll = text(r.coll, 40), orderKg = kg(r.orderKg) || null, knitKg = kg(r.knitKg), deliveredKg = kg(r.deliveredKg);
+    const buyer = text(r.buyer, 80), styleNo = text(r.styleNo, 120), colour = text(r.colour, 120), sampleType = typeText(r.sampleType).slice(0, 60) || null, process = text(r.process, 60), fabric = text(r.fabric, 120), gsm = text(r.gsm, 40), coll = text(r.coll, 40), orderKg = kg(r.orderKg) || null, knitKg = kg(r.knitKg), deliveredKg = kg(r.deliveredKg);
     const problem = !buyer ? 'buyer is missing' : !styleNo ? 'style is missing' : !colour ? 'colour is missing' : ''; if (problem) errors.push(`Line ${i + 1}: ${problem}`);
     const base = [sampleType, styleNo, coll, process, colour, fabric, gsm].map(word).join('|'), n = (seen.get(base) || 0) + 1; seen.set(base, n);
     const days = Object.fromEntries(FABRIC_DATES.map((k) => [k, isDate(r[k]) ? new Date(`${r[k]}T00:00:00.000Z`) : null])) as Record<FabricDate, Date | null>, texts = Object.fromEntries(FABRIC_DATES.flatMap((k) => { const v = text(r.texts?.[k], 60); return v ? [[k, v]] : []; }));

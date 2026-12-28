@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { firstStage, hasStep, MAKE_STAGES, notYet, RoomChange, RoomLine, RoomStep, roomStep } from '../samples/schedule.rules';
 import { Actor, audit, changeStep, loadStyle, stepMapOf, toJson, Tx } from './merch.common';
 import { decorated } from './sample-list.rules';
+import { isKind } from './sample.rules';
 import { DevRow, loadDev, refreshSampleTask, where } from './sample.common';
 
 const at = (v?: string | null) => (v ? new Date(`${v}T00:00:00.000Z`) : null);
@@ -17,7 +18,7 @@ export async function sendSample(tx: Tx, a: Actor, id: string, dto: { date: stri
   if (c.state !== 'MAKING' || !c.sheet || (sheetId && c.sheet.id !== sheetId)) throw new BadRequestException('No sample is ready to send. Sample Planning must approve the order first');
   const qty = dto.qty ?? c.sheet.colors.reduce((t, x) => t + x.qty, 0), done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, sentAt: null }, data: { sentAt: at(dto.date), makeStage: 'Sewing ok', sentQty: qty, sentRef: dto.reference?.trim() || null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
   if (!done.count) throw new BadRequestException('This sample is already sent');
-  if (c.kind === 'PP') await markPp(tx, a, d, 'SENT', { sheetNo: c.sheet.sheetNo, round: c.sheet.round, sentAt: dto.date });
+  if (isKind(c.sheet, 'PP')) await markPp(tx, a, d, 'SENT', { sheetNo: c.sheet.sheetNo, round: c.sheet.round, sentAt: dto.date });
   await audit(tx, a, 'SAMPLE_SENT', 'SAMPLE_STYLE', id, null, { ...dto, qty, sheetNo: c.sheet.sheetNo }); await refreshSampleTask(tx, id);
 }
 

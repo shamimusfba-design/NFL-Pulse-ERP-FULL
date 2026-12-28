@@ -32,7 +32,7 @@ const materialText = (r: SampleLine, k: 'labDip' | 'trims' | 'yarn') => statusTe
 /** The columns every list of samples starts with. */
 export function sampleColumns(today: string): Record<string, GridColumn<SampleLine>> {
   const list: GridColumn<SampleLine>[] = [
-    { key: 'buyer', header: 'Buyer', width: 108, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 176, value: (r) => r.styleNo }, { key: 'kind', header: 'Sample', width: 112, value: sampleName },
+    { key: 'buyer', header: 'Buyer', width: 108, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 176, value: (r) => r.styleNo }, { key: 'kind', header: 'Sample type', width: 112, value: sampleName },
     { key: 'brand', header: 'Sub-brand', width: 140, value: (r) => r.brand }, { key: 'jobNo', header: 'Job', width: 108, value: (r) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '') }, { key: 'merchandiser', header: 'Merchandiser', width: 118, value: (r) => r.merchandiser || '' },
     { key: 'colours', header: 'Colours', width: 82, numeric: true, value: (r) => r.colours.length || null, render: (r) => <span title={r.colours.map((c) => `${c.color} ${fmtNum(c.qty)} pcs`).join('\n')}>{r.colours.length ? fmtNum(r.colours.length) : ''}</span> }, { key: 'qty', header: 'Qty', width: 76, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty || null }, { key: 'sent', header: 'Delivered', width: 88, numeric: true, total: true, unit: 'pcs', value: (r) => r.sent || null },
     { key: 'due', header: 'Due', width: 92, value: (r) => fmtDate(r.due), order: (r) => r.due || '9', render: (r) => <span className={r.delayed ? 'mj-bad' : undefined}>{fmtDate(r.due)}</span> },

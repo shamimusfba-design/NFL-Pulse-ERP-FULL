@@ -8,6 +8,7 @@ import { Alert, Button, Choice } from '../ui';
 import { stageFrom, Track } from '../../lib/sample-track';
 import { monthName } from './parts';
 import { CATEGORY, MAKE_STAGES, SAMPLE_TYPES, ScheduleRow, sheetName, sheetRows, STAGES } from './schedule';
+import { TypePick } from './TypePick';
 import { TrackFields } from './TrackFields';
 import './sample.css';
 
@@ -24,7 +25,7 @@ export function LinePanel({ row, rows, can, colours = [], onColour, onClose, onS
   const dateField = ({ k, label }: { k: 'dueOn' | 'sewnOn' | 'deliveredOn'; label: string }) => <Field label={label}><Text type="date" max={k === 'dueOn' ? undefined : today} value={f[k]} {...props} onText={set(k)} /></Field>;
   return (
     <SidePanel title={`${row.styleNo} · ${row.types.join(' + ')}`} onClose={onClose} onSave={can ? save : undefined} extra={can && N(f.deliveredQty) < qty ? <Button type="button" onClick={() => setF((x) => ({ ...x, stage: x.stage === 'Approved' ? x.stage : 'Sewing ok', sewnQty: x.qty, deliveredQty: x.qty, deliveredOn: x.deliveredOn || today }))}>All delivered</Button> : undefined}>
-      <Facts rows={[['Buyer', row.buyer], ['Colour', colours.length > 1 ? '' : row.color], ['Print / emb', row.finish], ['Coll', row.coll], ['Order sheet', fmtDate(row.receivedOn)], ['Dyeing end', fmtDate(row.dyeClose)], ['Sewing', [fmtDate(row.sewStart), fmtDate(row.sewClose)].filter(Boolean).join(' to ')], ['Changed by', row.editedAt ? row.updatedByName : '']]} />
+      <Facts rows={[['Buyer', row.buyer], ['Colour', colours.length > 1 ? '' : row.color], ['Print / emb', row.finish], ['Collection', row.coll], ['Order sheet', fmtDate(row.receivedOn)], ['Dyeing end', fmtDate(row.dyeClose)], ['Sewing', [fmtDate(row.sewStart), fmtDate(row.sewClose)].filter(Boolean).join(' to ')], ['Changed by', row.editedAt ? row.updatedByName : '']]} />
       {colours.length > 1 && onColour && <Field label="Colour" wide><Pick value={row.id} onText={onColour} options={colours.map((c): [string, string] => [c.id, `${c.color}, ${fmtNum(c.qty)} pcs, ${c.stage}`])} /></Field>}
       <Field label="Status"><Pick value={f.stage} {...props} onText={stage} options={STAGES} /></Field>{dateField({ k: 'dueOn', label: 'Due' })}
       <TrackFields track={track} finish={row.finish} today={today} disabled={!can} onChange={(t) => { setTrack(t); if (MAKE_STAGES.includes(f.stage)) setF((x) => ({ ...x, stage: stageFrom(t, x.stage, row.finish) })); }} />
@@ -48,12 +49,13 @@ export function AddPanel({ rows, onClose, onSaved }: { rows: ScheduleRow[]; onCl
   const places = useList('SAMPLE_PLACE');
   const save = async () => {
     const list = colors.filter((c) => c.color.trim() || c.qty); if (!list.length || list.some((c) => !c.color.trim() || !(N(c.qty) > 0))) throw new Error('Every colour needs a name and a quantity');
-    const r = await post('/merch/sample-schedule', { lines: list.map((c) => ({ category: f.category, types: [f.type], buyer: f.buyer, merchandiser: f.merchandiser, styleNo: f.styleNo, coll: f.coll, finish: f.finish, stage: f.stage, place: f.place, receivedOn: f.receivedOn, dueOn: f.dueOn, note: f.note, color: c.color, qty: N(c.qty) })) });
+    if (!f.type) throw new Error('Choose the sample type');
+    const r = await post('/merch/sample-schedule', { lines: list.map((c) => ({ category: f.category, types: f.type.split(' + '), buyer: f.buyer, merchandiser: f.merchandiser, styleNo: f.styleNo, coll: f.coll, finish: f.finish, stage: f.stage, place: f.place, receivedOn: f.receivedOn, dueOn: f.dueOn, note: f.note, color: c.color, qty: N(c.qty) })) });
     onSaved(`${f.styleNo}: ${r.added} ${r.added === 1 ? 'line' : 'lines'} added to ${monthName(r.month)}`);
   };
   return (
     <SidePanel title="New sample" onClose={onClose} onSave={save}>
-      <Field label="Sheet"><Pick value={f.category} onText={set('category')} options={Object.entries(CATEGORY)} /></Field><Field label="Sample type"><Pick value={f.type} onText={set('type')} options={SAMPLE_TYPES[f.category]} /></Field>
+      <Field label="Sheet"><Pick value={f.category} onText={set('category')} options={Object.entries(CATEGORY)} /></Field><TypePick value={f.type} onText={set('type')} />
       <Field label="Buyer"><Text required list="sm-buyers" maxLength={80} value={f.buyer} onText={set('buyer')} /></Field><Field label="Style no."><Text required maxLength={120} value={f.styleNo} onText={set('styleNo')} /></Field>
       <Field label="Merchandiser"><Text list="sm-mrs" maxLength={80} value={f.merchandiser} onText={set('merchandiser')} /></Field><Field label="Collection"><Text maxLength={40} value={f.coll} onText={set('coll')} /></Field>
       <Field label="Order sheet received"><Text type="date" max={todayDhaka()} value={f.receivedOn} onText={set('receivedOn')} /></Field><Field label="Due"><Text type="date" required value={f.dueOn} onText={set('dueOn')} /></Field>

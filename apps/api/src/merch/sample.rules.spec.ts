@@ -27,6 +27,13 @@ test('dropped styles stop; a style may skip a sample; an early PO wins', () => {
   assert.equal(sampleStage({ rounds: ['Proto'], styleId: 'S1', sheets: [] }), 'PP_SAMPLE');
   assert.equal(sampleStage({ rounds: [], styleId: 'S1', ppDone: true, sheets: [] }), 'APPROVED');
 });
+test('"Fit + PP" is one sample for both steps; the PP sample stays when only the fit is made again', () => {
+  const both: any = { sampleType: 'Fit + PP', round: 1, status: 'APPROVED' }, d: Dev = { rounds: ['Fit'], styleId: 'S1', sheets: [both] };
+  assert.equal(current(d).stage, 'FIT_SAMPLE'); assert.equal(current(d).state, 'MAKING'); assert.equal(lastStep(d)!.sheet, both);
+  both.sentAt = 'x'; both.result = 'APPROVED'; assert.equal(sampleStage(d), 'APPROVED');
+  both.result = 'REVISE'; assert.equal(orderBlocked(d, 'Fit'), null);
+  d.sheets.push({ sampleType: 'Fit', round: 2, status: 'APPROVED', sentAt: 'x', result: 'APPROVED' }); assert.equal(sampleStage(d), 'PP_SAMPLE'); assert.equal(orderBlocked(d, 'PP'), null);
+});
 test('one buyer under all its names', () => {
   for (const x of ['ONS', 'BS-ONS', 'ONLY & SONS', 'Only & Sons']) assert.equal(buyerKey(x), 'ONLYSONS');
   assert.equal(buyerKey('BS-ONL'), 'ONLY'); assert.equal(buyerKey('NMT'), buyerKey('Name It')); assert.notEqual(buyerKey('ONLY'), buyerKey('ONS'));

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsBoolean, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
@@ -15,7 +15,7 @@ import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SAMPLE_ROOM, SheetD
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
 import { styleKeyOf } from './sample-list.rules';
 import { markPp, sendSample } from './sample-step';
-import { Back, buyerKey, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
+import { Back, buyerKey, isKind, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
 import { defaultRounds } from './sample-tracking.rules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,7 +41,7 @@ class StyleDto {
 }
 class DesignDto { @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(80) designer?: string; }
 class OrderDto {
-  @IsIn(['Proto', 'SMS', 'Fit', 'PP']) kind!: SampleKind;
+  @IsIn(['Proto', 'SMS', 'Fit', 'PP']) kind!: SampleKind; /** the PP sample is made together with this fit sample */ @IsOptional() @IsBoolean() withPp?: boolean;
   @IsArray() @ValidateNested({ each: true }) @Type(() => ColorDto) colors!: ColorDto[];
   @Matches(DAY) requiredDate!: string;
   @IsOptional() @IsArray() fabric?: Array<[string, string, string, string]>;
@@ -148,7 +148,7 @@ export class SampleStyleController {
   @Post(':id/orders')
   async order(@Param('id') id: string, @Body() dto: OrderDto, @Req() req: any) {
     const a = actorOf(req), d = await loadDev(this.prisma, id); this.mine(a, d);
-    const sheet: SheetDto = { buyerName: d.buyer.name, subBrand: d.subBrand || undefined, styleNo: d.styleNo, styleName: d.styleName || undefined, sampleTypes: [dto.kind], requiredDate: dto.requiredDate, fabric: dto.fabric, instructions: dto.instructions, colors: dto.colors, overQuota: true };
+    const sheet: SheetDto = { buyerName: d.buyer.name, subBrand: d.subBrand || undefined, styleNo: d.styleNo, styleName: d.styleName || undefined, sampleTypes: [dto.kind, ...(dto.withPp && dto.kind === 'Fit' ? ['PP'] : [])], requiredDate: dto.requiredDate, fabric: dto.fabric, instructions: dto.instructions, colors: dto.colors, overQuota: true };
     // Over the month's quota is not refused here: Sample Planning sees it on the order and decides.
     const quota = await checkSheet(this.prisma, sheet, a.name);
     await this.prisma.$transaction(async (tx) => {
@@ -186,7 +186,7 @@ export class SampleStyleController {
       await tx.$queryRaw`SELECT id FROM "SampleStyle" WHERE id = ${id} FOR UPDATE`;
       const d = await loadDev(tx, id), last = lastStep(d); if (!last) throw new BadRequestException('There is nothing to take back');
       const allowed = this.back(d, a); if (!allowed) throw new ForbiddenException('Only the department that saved this step can take it back');
-      const s = d.sheets.find((x) => x.id === last.sheet?.id), pp = s?.sampleType === 'PP' && !!d.styleId, edit = (data: object) => tx.sampleOrderSheet.update({ where: { id: s!.id }, data });
+      const s = d.sheets.find((x) => x.id === last.sheet?.id), pp = !!s && isKind(s, 'PP') && !!d.styleId, edit = (data: object) => tx.sampleOrderSheet.update({ where: { id: s!.id }, data });
       if (last.what === 'DECISION') {
         await tx.sampleStyle.update({ where: { id }, data: { decision: null, decisionQty: null, decisionNote: null, decidedAt: null } });
         // The order had answered the salesman sample; that answer goes with it.
@@ -243,7 +243,7 @@ export class SampleStyleController {
       if (c.state !== 'WITH_BUYER' || !c.sheet) throw new BadRequestException('No sample is with the buyer');
       const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, result: null }, data: { result: dto.result, resultAt: day(dto.date), comments, merchStatus: dto.result === 'APPROVED' ? 'APPROVED_BY_BUYER' : 'COMMENTS_RECEIVED' } });
       if (!done.count) throw new BadRequestException("The buyer's answer is already saved");
-      if (c.kind === 'PP') {
+      if (isKind(c.sheet, 'PP')) {
         await markPp(tx, a, d, dto.result === 'APPROVED' ? 'DONE' : 'READY', { comments, resultAt: dto.date });
         if (dto.result === 'APPROVED') await this.actualDate(tx, d.styleId!, dto.date);
       }
