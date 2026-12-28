@@ -415,6 +415,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Plan start",
   "Plan today",
   "Planned",
+  "Planned date",
   "Planned eff %",
   "Planned to date",
   "Planning",

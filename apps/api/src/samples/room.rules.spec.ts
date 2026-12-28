@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalOf, canAnswer, duesOf, linesOf, markDue, monthsOf, presentOf, spread, targetOf, Unit } from './room.rules';
+import { canPlan, approvalOf, canAnswer, duesOf, linesOf, markDue, monthsOf, presentOf, spread, targetOf, Unit } from './room.rules';
 
 const D = '2027-01-05', unit = (x: Partial<Unit> = {}): Unit => ({ stage: 'Fabric due', finish: 'Print', track: {}, qty: 10, sewnQty: 0, deliveredQty: 0, kind: 'PP', round: 1, erp: true, accepted: true, cloth: false, trims: 'IN_HOUSE', planned: { cut: false, sew: false }, ...x });
 test('present status: each due has its own tick, and the last one opens the cutting', () => {
@@ -27,6 +27,10 @@ test("the buyer's approval", () => {
   const a = (x: object) => approvalOf({ stage: 'Sewing ok', kind: 'PP', qty: 10, deliveredQty: 10, ...x });
   assert.deepEqual([a({ deliveredQty: 4 }), a({}), a({ result: 'APPROVED' }), a({ result: 'REVISE' }), a({ stage: 'Approved', kind: 'Fit' }), a({ kind: 'SMS' })], ['', 'Comments Due', 'PP ok', 'Revised', 'Fit ok', '']);
   const c = (approval: string, now: string) => canAnswer({ approval, now: [now] }); assert.deepEqual([c('', 'Delivery Complete'), c('Comments Due', 'Delivery Complete'), c('PP ok', 'Delivery Complete'), c('', 'Partial Delivery')], [true, true, false, false]);
+});
+test('today takes what is ready, a later day every open sample', () => {
+  const plan = (later: boolean) => ['To Accept', 'Fabric Due', 'Need Cut', 'Cut ok', 'Ready for Sewing', 'Sewing Complete'].map((w) => [canPlan('CUT', w, later), canPlan('SEW', w, later)].map(Number).join(''));
+  assert.deepEqual([plan(false), plan(true)], [['00', '00', '10', '00', '01', '00'], ['00', '11', '11', '01', '01', '00']]);
 });
 test('targets, rates and month plans', () => {
   assert.equal(targetOf({ people: 10, hours: 10, rate: 1.8 }), 180); assert.equal(targetOf({ people: 7, hours: 8.5, rate: 0.6 }), 36); assert.equal(targetOf(undefined), 0);

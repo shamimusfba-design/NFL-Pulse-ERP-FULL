@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actsOf, byExpected, cutRoom, dateBand, lineRates, NO_ROOM, prevDay, RoomData, RoomRow, sewDays, stageBand, sumOf, targetRows } from './room';
+import { actsOf, addDays, byExpected, cutRoom, dateBand, lineRates, NO_ROOM, planDays, plannable, prevDay, RoomData, RoomRow, sewDays, stageBand, sumOf, targetRows } from './room';
 
 const row = (x: Partial<RoomRow>): RoomRow => ({ id: 'a', key: 'k', rowId: 'r1', from: 'ERP', sheetId: null, sheetNo: null, workOrderNo: null, sampleStyleId: null, styleKey: 's', buyer: 'ONLY', brand: '', styleNo: 'S1', styleName: null, image: null, item: '', coll: null, kind: 'SMS', group: 'SMS', round: 1, month: '2027-01', color: 'Black', finish: null, merchandiser: null, qty: 10, now: ['Need Cut'], dues: [], approval: '', trims: null, needKg: null, dyedKg: null, pieces: '', sewn: 0, sent: 0, sewnOn: null, received: null, dyeEnd: null, cutStart: null, sewStart: null, sewEnd: null, expected: '2027-01-10', deliveries: [], delayReason: null, note: null, remarks: [], track: {}, late: false, ended: false, result: null, resultOn: null, remakeReason: null, comments: null, trimsList: null, place: null, plan: {}, ...x });
 const today = '2027-01-15';
@@ -22,7 +22,12 @@ test('targets of a day, the day before it, the days of a month and the productiv
   assert.deepEqual(sewDays(d, '2027-01'), [{ day: '2027-01-12', target: 180, made: 150 }, { day: '2027-01-13', target: 0, made: 5 }, { day: today, target: 90, made: 0 }]); assert.deepEqual(sewDays(d, '2027-01', new Set(['x'])), [{ day: '2027-01-13', target: 0, made: 5 }]);
   assert.deepEqual(lineRates(d, '2027-01').map((l) => l.real), [1, null]);
 });
+test('the day plan counts jobs and open pcs by day; what was not done stands under today', () => {
+  const sew = (day: string, x: Partial<RoomRow> = {}) => row({ plan: { SEW: { day, line: 'SMS' } }, ...x }), rows = [sew('2027-01-10', { sewn: 4 }), sew(today), sew(addDays(today, 3)), row({})];
+  assert.deepEqual(planDays(rows, 'SEW', today, 2), [{ day: today, jobs: 2, pcs: 16 }, { day: addDays(today, 1), jobs: 0, pcs: 0 }, { day: addDays(today, 2), jobs: 0, pcs: 0 }, { day: addDays(today, 3), jobs: 1, pcs: 10 }]);
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01'); assert.deepEqual([row({ now: ['Fabric Due'] }), row({ now: ['To Accept'] }), row({ now: ['Sewing Complete'] })].map((r) => plannable(r, 'SEW')), [true, false, false]); assert.equal(plannable(row({ now: ['Cut ok'] }), 'CUT'), false);
+});
 test('only the next steps of a colour are offered', () => {
   const acts = (now: string[], x: Partial<RoomRow> = {}) => actsOf(row({ now, ...x })).join();
-  assert.deepEqual([acts(['Fabric Due', 'Pattern Due'], { dues: ['fabric', 'pattern'] }), acts(['Need Cut'], { finish: 'Print' }), acts(['Cut ok'], { finish: 'Print + Emb.' }), acts(['Print Send'], { finish: 'Print + Emb.', track: { printOut: '2027-01-02' } }), acts(['Cut ok']), acts(['Sewing Plan']), acts(['Sewing Running'], { sewn: 4, sent: 2 }), acts(['Sewing Complete'], { sewn: 10 }), acts(['To Accept']), acts(['Delivery Complete'], { ended: true })], ['fabric,pattern', 'cut,planCut', 'printOut,embOut', 'embOut,printIn', '', 'planSew,sew', 'planSew,sew,deliver', 'deliver', '', '']);
+  assert.deepEqual([acts(['Fabric Due', 'Pattern Due'], { dues: ['fabric', 'pattern'] }), acts(['Need Cut'], { finish: 'Print' }), acts(['Cut ok'], { finish: 'Print + Emb.' }), acts(['Print Send'], { finish: 'Print + Emb.', track: { printOut: '2027-01-02' } }), acts(['Cut ok']), acts(['Sewing Plan']), acts(['Sewing Running'], { sewn: 4, sent: 2 }), acts(['Sewing Complete'], { sewn: 10 }), acts(['To Accept']), acts(['Delivery Complete'], { ended: true })], ['fabric,pattern', 'cut', 'printOut,embOut', 'embOut,printIn', '', 'sew', 'sew,deliver', 'deliver', '', '']);
 });
