@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byStep, CapacityData, cells, nextStep, PlanRow, slotDays, stateOf, Step, stepTone, withStep } from './planning';
+import { byStep, CapacityData, cells, nextStep, PlanRow, slotDays, stateOf, Step, stepTone, withStep, workDays } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -30,3 +30,5 @@ test('capacity: all jobs give the load, the filter gives its own part', () => {
   assert.deepEqual([c.demand, c.pct, c.tone, c.mine, c.jobs], [770, 110, 'due', 270, 1]);
   assert.deepEqual(slotDays('2027-02-3'), { from: '2027-02-21', to: '2027-02-28' });
 });
+
+test('work behind is told in days of full work, at least one', () => { assert.equal(workDays(1000, 100), 10); assert.equal(workDays(3, 100), 1); assert.equal(workDays(0, 100), 0); assert.equal(workDays(5, 0), 0); });

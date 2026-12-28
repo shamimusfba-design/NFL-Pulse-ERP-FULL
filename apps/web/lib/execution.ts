@@ -38,7 +38,9 @@ export type Summary = { id: string; jobs: number; complete: number; open: number
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 export function summary(id: string, l: ExecRow[], today: string): Summary {
   const s = l.map((r) => taState(r, today)), complete = l.filter((r) => r.done).length, order = sum(l, (r) => r.order), left = sum(l, leftOf), pass = s.filter((x) => x === 'PASS').length, late = s.filter((x) => x === 'LATE' || x === 'LATE_DONE').length;
-  return { id, jobs: l.length, complete, open: l.length - complete, order, made: sum(l, (r) => r.made), left, achieved: pct(order - left, order), pass, late, passPct: pct(pass, pass + late), day: sum(l, (r) => r.day) };
+  // Reports that count a total give no day: when most finished work has none, a share "in time" would only count the late rest.
+  const blind = l.filter((r) => r.done && r.due && !r.doneOn).length > pass + s.filter((x) => x === 'LATE_DONE').length;
+  return { id, jobs: l.length, complete, open: l.length - complete, order, made: sum(l, (r) => r.made), left, achieved: pct(order - left, order), pass, late, passPct: blind ? null : pct(pass, pass + late), day: sum(l, (r) => r.day) };
 }
 export function summaries(rows: ExecRow[], by: ExecBy, today: string): Summary[] {
   const key = by === 'month' ? (r: ExecRow) => r.due?.slice(0, 7) || NO_SLOT : KEY[by], l = [...group(rows, key)].map(([id, x]) => summary(id, x, today));

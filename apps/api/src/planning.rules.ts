@@ -309,11 +309,21 @@ export function scheduleFromCcd(style: any, referenceToday = new Date(), holiday
   return result;
 }
 
+/** Days by which the open steps come too late for the ship date, when what is left of each takes its shortest time and finished steps take none. */
+function missingDays(rows: TaProcessRow[], steps: { key: string; plannedEnd: string | null; done: boolean }[], ship: Date, today: string, shares: Record<string, number>) {
+  const by = new Map(steps.map((s) => [s.key, s])), meetings = ['trims', 'file', 'testCutting', 'pp'];
+  // Packing runs beside sewing: once sewing is finished only its last days are left.
+  const beside = (i: number) => (rows[i].key === 'finishing' && by.get(rows[i - 1].key)!.done ? Math.min(0, rows[i].minSlack) : 0);
+  const open = rows.flatMap((r, i) => { const s = by.get(r.key)!; return s.done || (!s.plannedEnd && meetings.includes(r.key)) ? [] : [{ ...r, slackBefore: r.minSlack, duration: r.dateField ? 1 : Math.max(1, Math.ceil(r.minDuration * (1 - Math.min(100, shares[r.key] || 0) / 100)) + beside(i)) }]; });
+  const latest = countBack(open, ship, new Set());
+  return Math.max(0, ...open.filter((r) => by.get(r.key)!.plannedEnd && r.key !== 'ccd').map((r) => diffDays(iso(latest.get(r.key)!.end), iso(addDays(new Date(`${today}T00:00:00Z`), r.duration - 1))) || 0));
+}
+
 /**
  * Gap 1 & Gap 2: Computes Plan vs Actual variance, Failed/Delayed activities,
  * Critical Path (0-slack or negative-slack activities), Projected Shipment Date, and Shipment Risk Level.
  */
-export function computeCriticalPathAndRisk(style: any, referenceToday = new Date(), actuals: Record<string, { start?: string; finish?: string; done: boolean }> = {}) {
+export function computeCriticalPathAndRisk(style: any, referenceToday = new Date(), actuals: Record<string, { start?: string; finish?: string; done: boolean }> = {}, /** finished part of a step in % */ shares: Record<string, number> = {}) {
   const sm = (style?.sourceMetadata || {}) as any;
   const p = sm.planning || {};
   const actualDates: Record<string, string> = p.actualDates || {};
@@ -321,16 +331,9 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
   const { rows } = buildTaRows(style);
   const todayStr = dateOnly(referenceToday) || new Date().toISOString().slice(0, 10);
 
-  // Delay carried on = that of the last finished step; a step that is overdue now adds its own.
+  // The worst delay in the plan: of the last finished step, or of a step that is overdue now.
   let carried = 0, overdue = 0;
-  const ship = firstCcd(style), dated = (r: (typeof rows)[number]) => !!p[(r.dateField || r.endField) as string];
-  /** Days that a step may slip without moving the shipment. Only known when no step after it has a date: the time to the ship date beyond the normal lead time of those steps. */
-  const buffer = (i: number, end: string | null) => {
-    const after = rows.slice(i + 1);
-    if (!end || !ship || after.some((r) => !['exFactory', 'ccd'].includes(r.key) && dated(r))) return 0;
-    return Math.max(0, (diffDays(end, dateOnly(ship)) || 0) - after.reduce((t, r) => t + r.slackBefore + (r.dateField ? 1 : Math.max(1, r.duration)), 0));
-  };
-  const activities = rows.map((row, index) => {
+  const activities = rows.map((row) => {
     const endField = (row.dateField || row.endField) as string;
     const startField = (row.startField || row.dateField) as string;
     const plannedStart = dateOnly(p[startField]);
@@ -357,8 +360,8 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
     }
 
     const isCritical = row.slackBefore <= 0 || ['printing', 'embroidery', 'finishing'].includes(row.key) || row.key === 'sewing' || row.key === 'cutting' || row.key === 'ccd';
-    if (actualEnd && plannedEnd) carried = Math.max(0, (varianceDays ?? 0) - buffer(index, plannedEnd));
-    else if (!done) overdue = Math.max(overdue, (varianceDays ?? 0) - buffer(index, plannedEnd));
+    if (actualEnd && plannedEnd) carried = Math.max(0, varianceDays ?? 0);
+    else if (!done) overdue = Math.max(overdue, varianceDays ?? 0);
 
     return {
       key: row.key,
@@ -377,7 +380,9 @@ export function computeCriticalPathAndRisk(style: any, referenceToday = new Date
   });
 
   const shipped = activities.some((a) => a.key === 'exFactory' && a.done);
-  const maxDelayDays = shipped ? 0 : Math.max(carried, overdue);
+  // The shipment moves by the days that are missing when every open step takes its shortest time, and never by more than the plan is late.
+  const ship = firstCcd(style), missing = shipped || !ship ? 0 : missingDays(rows, activities, ship, todayStr, shares);
+  const past = ship ? Math.max(0, diffDays(dateOnly(ship), todayStr) || 0) : 0, maxDelayDays = shipped ? 0 : ship ? Math.max(past, Math.min(Math.max(carried, overdue), missing)) : Math.max(carried, overdue);
   const criticalPath = activities.filter((a) => a.isCritical);
   const delayedActivities = activities.filter((a) => a.varianceDays > 0);
   const failedActivities = activities.filter((a) => a.status === 'FAILED');

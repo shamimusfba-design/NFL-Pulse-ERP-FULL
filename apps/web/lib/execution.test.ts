@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cutExec, execChoices, ExecRow, leftOf, NO_EXEC, pace, slotOf, slotText, summaries, taState } from './execution';
+import { cutExec, execChoices, ExecRow, leftOf, NO_EXEC, pace, slotOf, slotText, summaries, summary, taState } from './execution';
 
 const T = '2026-12-25';
 const row = (x: Partial<ExecRow> = {}): ExecRow => ({ id: 'a', jobNo: '48001', buyer: 'ONLY', merchandiser: 'Rahim', styleNo: 'S1', color: 'Black', item: 'S/J', factory: 'In-house', due: '2026-12-20', order: 100, made: 0, doneOn: null, done: false, day: 0, week: 0, ...x });
@@ -25,4 +25,10 @@ test('the first view has this month and older open work; the choices follow each
   const rows = [row({ due: '2026-10-05', done: true }), row({ due: '2026-10-05', buyer: 'OVS' }), row({ due: '2027-01-02', done: true })];
   assert.equal(cutExec(rows, NO_EXEC, T).length, 2); assert.equal(cutExec(rows, { ...NO_EXEC, period: '2026-10' }, T).length, 2); assert.equal(cutExec(rows, { ...NO_EXEC, period: 'all' }, T).length, 3);
   assert.deepEqual(execChoices(rows, { ...NO_EXEC, period: 'all', slot: '2027-01-1' }, T, 'buyer'), ['ONLY']);
+});
+
+test('finished work without a day gives no share in time', () => {
+  const line = (id: string, done: boolean, doneOn: string | null) => ({ id, jobNo: id, buyer: 'B', merchandiser: null, styleNo: null, color: null, item: null, factory: null, due: '2026-12-10', order: 100, made: done ? 100 : 0, doneOn, done, day: 0, week: 0 });
+  assert.equal(summary('all', [line('a', true, null), line('b', true, null), line('c', false, null)], '2026-12-28').passPct, null);
+  assert.equal(summary('all', [line('a', true, '2026-12-09'), line('c', false, null)], '2026-12-28').passPct, 50);
 });

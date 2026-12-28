@@ -10,9 +10,9 @@ import { LIMIT } from '../../lib/limits';
 import { isSoon, Quick, statusQuick } from '../../lib/quick';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
-import { Chart, BLUE, GREEN, RED } from '../reports/charts';
+import { useFxScope } from '../fx';
 import Shell from '../Shell';
-import { Button, DataGrid, FactorySelect, FilterSelect, GridColumn, SkeletonTable, FilterRow, useFresh } from '../ui';
+import { BarItem, BarKey, Button, Card, Columns, DataGrid, Ring, FactorySelect, FilterSelect, GridColumn, SkeletonTable, FilterRow, useFresh } from '../ui';
 import '../management/management.css';
 import '../quality/quality.css';
 
@@ -37,7 +37,9 @@ function Workspace() {
   // a click on a column or a line chooses it for the figures and the jobs; the summary keeps the others in sight
   const wide = (g: ExecFilter) => summaries(cutExec(all || NONE, g, today), by, today), now = wide(by === 'month' ? { ...f, period: 'now' } : { ...f, [by]: '' }), chosen = by === 'month' ? (['now', 'all'].includes(f.period) ? '' : f.period) : f[by], list = by !== 'month' || now.some((s) => s.id === chosen) ? now : wide({ ...f, period: f.period === 'now' ? 'now' : 'all' });
   const choose = (id: string) => id && setF(by === 'month' ? { ...f, period: chosen === id ? 'now' : id } : toggle(f, by, id));
-  const shownBars = (() => { const l = by === 'slot' || by === 'month' ? list.slice(-12) : list.slice(0, 12), one = list.find((s) => s.id === chosen); return one && chosen && !l.includes(one) ? [...l.slice(0, 11), one] : l; })().map((s) => ({ id: s.id, name: name(s.id).replace(' slot', ''), made: Math.round(s.order - s.left), left: Math.round(s.left), pass: s.pass, late: s.late }));
+  const fx = useFxScope(), shownBars = (() => { const l = by === 'slot' || by === 'month' ? list.slice(-12) : list.slice(0, 12), one = list.find((s) => s.id === chosen); return one && chosen && !l.includes(one) ? [...l.slice(0, 11), one] : l; })().map((s): BarItem => ({ id: s.id, name: name(s.id).replace(' slot', ''), value: `${round(s.left)} ${unit} left`, parts: [[Math.round(s.order - s.left), 'green'], [Math.round(s.left), 'blue']] }));
+  // the ring keeps its other parts in sight when one is chosen
+  const states = useMemo(() => cutExec(all || NONE, f, today, 'state').map((r) => taState(r, today)), [all, f, today]), ring = (Object.keys(STATE) as TaState[]).map((k): BarItem => { const n = states.filter((s) => s === k).length; return { id: k, name: STATE[k][0], parts: [[n, STATE[k][1] as any]], value: fmtNum(n) }; });
   const num = (key: keyof Summary, header: string, width = 105): GridColumn<Summary> => ({ key, header, width, numeric: true, total: true, value: (r) => Math.round(r[key] as number) || '' });
   const columns: GridColumn<Summary>[] = [
     { key: 'id', header: BY.find(([k]) => k === by)![0] === 'factory' ? factory : BY.find(([k]) => k === by)![1], width: 170, value: (r) => name(r.id) }, num('jobs', floor ? 'Jobs' : 'Lines', 80), num('complete', 'Completed', 100), num('open', 'Open', 80), num('order', `Order ${unit}`, 115), num('made', `Made ${unit}`, 115), num('left', `Balance ${unit}`, 125),
@@ -46,22 +48,25 @@ function Workspace() {
   return (
     <div className="fl-page">
       <Tools><Tabs<SectionId> value={section} onChange={(s) => { setSection(s); setF({ ...NO_EXEC, period: f.period === 'all' ? 'all' : 'now' }); }} items={SECTIONS} /></Tools>
-      <FilterRow>
-        <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={f.q ? 'is-on' : ''} value={f.q} onText={set('q')} />
-        <PickList aria-label="T&A month" value={f.period} onText={(period) => setF({ ...f, period, slot: '' })} options={[['now', 'This month and open'], ...months.map((m) => [m, monthText(m)] as [string, string]), ['all', 'All months']]} />
-        {floor && <FactorySelect value={f.plant} onPick={(plant) => setF({ ...f, plant, factory: '' })} />}{pick('slot', 'Slot', 'All slots')}{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{pick('factory', factory, floor ? 'All floors' : 'All factories')}
-        <FilterSelect aria-label="Status" value={f.state} onChange={(e) => set('state')(e.target.value)}><option value="">All status</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect>
-        <Text type="date" aria-label="Day" max={today} value={on} onText={(v) => v && setOn(v)} />
-        {changed && <Button size="sm" variant="quiet" onClick={() => setF(NO_EXEC)}>Clear</Button>}
-      </FilterRow>
       <LoadError error={error} retry={load} />
       {!all ? !error && <SkeletonTable rows={8} /> : <>
-        <Kpis items={[{ label: 'Achieved', value: pctText(total.achieved), unit: `${round(total.made)} of ${round(total.order)} ${unit}`, tone: 'green' }, { label: 'Balance', value: total.left, unit: `${unit} · ${fmtNum(total.open)} open`, tone: 'amber' }, { label: 'T&A passed', value: pctText(total.passPct), unit: `${fmtNum(total.late)} failed`, tone: total.passPct === null || total.passPct >= 90 ? 'green' : total.passPct >= 70 ? 'amber' : 'red' }, { label: `Needed a day to ${fmtDay(p.end)}`, value: round(p.need), unit: `${unit} · ${round(p.now)} a day made now`, tone: p.now >= p.need ? 'green' : 'red' }]} />
+        <Kpis items={[{ label: 'Achieved', value: pctText(total.achieved), unit: `${round(total.made)} of ${round(total.order)} ${unit}`, tone: 'green' }, { label: 'Balance', value: total.left, unit: `${unit} · ${fmtNum(total.open)} open`, tone: 'amber' }, total.passPct === null ? { label: 'Late', value: total.late, unit: floor ? 'jobs past their T&A end' : 'lines past their T&A end', tone: total.late ? 'red' : 'green' } : { label: 'T&A passed', value: pctText(total.passPct), unit: `${fmtNum(total.late)} failed`, tone: total.passPct >= 90 ? 'green' : total.passPct >= 70 ? 'amber' : 'red' }, { label: `Needed a day to ${fmtDay(p.end)}`, value: round(p.need), unit: p.now ? `${unit} · ${round(p.now)} a day made now` : unit, tone: p.now >= p.need ? 'green' : 'red' }]} />
+        <div className="sh-band" {...fx}>
+          {shownBars.length > 0 && <div className="is-wide"><Card title={`${BY.find(([k]) => k === by)![1] === 'Factory' ? factory : BY.find(([k]) => k === by)![1]}, ${unit}`} action={<BarKey items={[['green', 'Made'], ['blue', 'Balance']]} />}><Columns items={shownBars} picked={chosen} onPick={choose} /></Card></div>}
+          <Card title={`Against the T&A, ${floor ? 'jobs' : 'lines'}`}><Ring items={ring} picked={f.state} onPick={(id) => setF({ ...f, state: f.state === id ? '' : id })} /></Card>
+        </div>
+        <FilterRow>
+          <Text aria-label="Search job, style or colour" placeholder="Job, style or colour" className={f.q ? 'is-on' : ''} value={f.q} onText={set('q')} />
+          <PickList aria-label="T&A month" value={f.period} onText={(period) => setF({ ...f, period, slot: '' })} options={[['now', 'This month and open'], ...months.map((m) => [m, monthText(m)] as [string, string]), ['all', 'All months']]} />
+          {floor && <FactorySelect value={f.plant} onPick={(plant) => setF({ ...f, plant, factory: '' })} />}{pick('slot', 'Slot', 'All slots')}{pick('mr', 'Merchandiser', 'All merchandisers')}{pick('buyer', 'Buyer', 'All buyers')}{pick('factory', factory, floor ? 'All floors' : 'All factories')}
+          <FilterSelect aria-label="Status" value={f.state} onChange={(e) => set('state')(e.target.value)}><option value="">All status</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect>
+          <Text type="date" aria-label="Day" max={today} value={on} onText={(v) => v && setOn(v)} />
+          {changed && <Button size="sm" variant="quiet" onClick={() => setF(NO_EXEC)}>Clear</Button>}
+        </FilterRow>
         <Tools><Tabs value={view} onChange={setView} items={[['summary', 'Summary'], ['jobs', floor ? 'Jobs' : 'Lines', rows.length]]} /><span className="spacer" />{view === 'summary' && <Tabs<ExecBy> value={by} onChange={setBy} items={BY.map(([k, l]) => [k, k === 'factory' ? factory : l])} />}</Tools>
-        {view === 'summary' ? <>
-          {list.length > 0 && <div className="mg-two"><Chart title={`Made and balance (${unit})`} stack picked={chosen} onPick={choose} data={shownBars} series={[['made', 'Made', GREEN], ['left', 'Balance', BLUE]]} /><Chart title="T&A passed and failed" stack picked={chosen} onPick={choose} data={shownBars} series={[['pass', 'Passed', GREEN], ['late', 'Failed', RED]]} /></div>}
+        {view === 'summary' ?
           <DataGrid key={by} storageKey={`execution-${by}`} exportName={`${section}-execution-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id || 'none'} frozenColumns={1} selectedRowKey={chosen || undefined} onRowClick={(r) => choose(r.id)} emptyText="Nothing in this period" />
-        </> : <Lines section={section} rows={rows} floor={floor} unit={unit} on={on} today={today} onOpen={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} />}
+        : <Lines section={section} rows={rows} floor={floor} unit={unit} on={on} today={today} onOpen={(r) => router.push(`/jobs/${encodeURIComponent(r.jobNo)}`)} />}
       </>}
     </div>
   );
