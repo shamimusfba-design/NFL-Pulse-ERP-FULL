@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber,
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { addMonths, loadQuota } from '../quota/quota.data';
-import { CAN_CUT, CAN_SEW, canAnswer, DUES, Due, isCut, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, spread } from '../samples/room.rules';
+import { CAN_CUT, CAN_SEW, canAnswer, canPlan, DUES, Due, isCut, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, spread } from '../samples/room.rules';
 import { MAKE_STAGES, ROOM_STEPS, RoomStep, Track } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from './merch.common';
 import { canAct, MERCH_ROLES } from './merch.rules';
@@ -90,7 +90,7 @@ export class SampleRoomController {
     const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'The day plan'); const day = b.day || factoryToday(); if (b.on && day < factoryToday()) throw new BadRequestException('A plan is for today or later');
     return this.each(await this.pick(b.keys), async (tx, u) => {
       if (!b.on) { await tx.samplePlan.deleteMany({ where: { work: b.work, key: u.key } }); return; }
-      if (!(b.work === 'CUT' ? CAN_CUT : CAN_SEW).includes(u.now[0])) throw new BadRequestException(`It is not ready for ${b.work === 'CUT' ? 'cutting' : 'sewing'}: ${u.now.join(' + ')}`);
+      if (!canPlan(b.work, u.now[0], day > factoryToday())) throw new BadRequestException(`It is not ready for ${b.work === 'CUT' ? 'cutting' : 'sewing'}: ${u.now.join(' + ')}`);
       const data = { day: at(day), line: b.line || u.plan[b.work]?.line || lineFor(u.group), byName: a.name || null }; await tx.samplePlan.upsert({ where: { work_key: { work: b.work, key: u.key } }, update: data, create: { work: b.work, key: u.key, ...data } });
       await audit(tx, a, 'SAMPLE_DAY_PLAN', 'SAMPLE_ROOM', u.key, u.plan[b.work] || null, { work: b.work, day, line: data.line });
     });

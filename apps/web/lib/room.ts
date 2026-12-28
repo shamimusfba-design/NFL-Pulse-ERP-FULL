@@ -1,5 +1,5 @@
 /** The sample room in the web app: the rows of /merch/sample-room, their filter, and the figures of Daily Work, Target Setting and the dashboard. The words come from apps/api/src/samples/room.rules.ts. */
-import { LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, Power, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
+import { canPlan, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, Power, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
 export type PowerRow = Power & { day: string; line: string; /** man-hours */ overtime: number };
@@ -31,10 +31,26 @@ export const lastOut = (r: RoomRow) => r.deliveries.map(([d]) => d).filter((d): 
 const sum = <T>(l: T[], g: (x: T) => number) => l.reduce((n, x) => n + g(x), 0), pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
 
 /** What can be saved for a colour now: only its next steps, so that the buttons of a page never offer what the server refuses. */
-export type Act = 'fabric' | 'comments' | 'pattern' | 'cut' | 'printOut' | 'embOut' | 'printIn' | 'embIn' | 'planCut' | 'planSew' | 'sew' | 'deliver';
+export type Act = 'fabric' | 'comments' | 'pattern' | 'cut' | 'printOut' | 'embOut' | 'printIn' | 'embIn' | 'sew' | 'deliver';
 export function actsOf(r: RoomRow): Act[] {
   if (r.ended || !isLive(r)) return []; const t = r.track, is = (w: string) => r.now.includes(w), cut = orderOf(r.now[0]) >= orderOf('Cut ok');
-  return [...r.dues, ...(is('Need Cut') || is('Cutting Plan') ? ['cut' as const, 'planCut' as const] : []), ...(cut && !r.sewn && needsPrint(r) && !t.printOut && !t.printIn && !is('Print Send') ? ['printOut' as const] : []), ...(cut && !r.sewn && needsEmb(r) && !t.embOut && !t.embIn && !is('Emb Send') ? ['embOut' as const] : []), ...(is('Print Send') ? ['printIn' as const] : []), ...(is('Emb Send') ? ['embIn' as const] : []), ...(is('Ready for Sewing') || is('Sewing Plan') || is('Sewing Running') ? ['planSew' as const, ...(r.sewn < r.qty ? ['sew' as const] : [])] : []), ...(r.sewn > r.sent ? ['deliver' as const] : [])];
+  return [...r.dues, ...(is('Need Cut') || is('Cutting Plan') ? ['cut' as const] : []), ...(cut && !r.sewn && needsPrint(r) && !t.printOut && !t.printIn && !is('Print Send') ? ['printOut' as const] : []), ...(cut && !r.sewn && needsEmb(r) && !t.embOut && !t.embIn && !is('Emb Send') ? ['embOut' as const] : []), ...(is('Print Send') ? ['printIn' as const] : []), ...(is('Emb Send') ? ['embIn' as const] : []), ...(is('Ready for Sewing') || is('Sewing Plan') || is('Sewing Running') ? (r.sewn < r.qty ? ['sew' as const] : []) : []), ...(r.sewn > r.sent ? ['deliver' as const] : [])];
+}
+
+// ---- day plan
+export type Work = 'CUT' | 'SEW';
+/** The day a sample is planned for. What was not done on its day stands under today. */
+export const planDay = (r: RoomRow, w: Work, today: string) => { const day = r.plan[w]?.day; return day && (day < today ? today : day); };
+/** Pieces still to cut or to sew. */
+export const planPcs = (r: RoomRow, w: Work) => (w === 'SEW' ? r.qty - r.sewn : r.qty);
+export const plannable = (r: RoomRow, w: Work) => !r.ended && (!!r.plan[w] || canPlan(w, r.now[0], true));
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
+/** Every day from today to the last planned one, at least `least` days, with its jobs and pcs. */
+export function planDays(rows: RoomRow[], w: Work, today: string, least: number): { day: string; jobs: number; pcs: number }[] {
+  const by = new Map<string, { day: string; jobs: number; pcs: number }>(), last = rows.map((r) => planDay(r, w, today) || '').sort().at(-1) || '';
+  for (let i = 0; i < least || addDays(today, i) <= last; i++) { const day = addDays(today, i); by.set(day, { day, jobs: 0, pcs: 0 }); }
+  for (const r of rows) { const x = by.get(planDay(r, w, today) || ''); if (x) { x.jobs += 1; x.pcs += planPcs(r, w); } }
+  return [...by.values()];
 }
 
 // ---- targets
@@ -43,7 +59,7 @@ export type TargetRow = { line: string; name: string; rate: number; people: numb
 export const prevDay = (d: Pick<RoomData, 'power'>, day: string) => d.power.map((p) => p.day).filter((x) => x < day).sort().at(-1) || null;
 export function targetRows(d: RoomData, day: string): TargetRow[] {
   const prev = prevDay(d, day), power = (on: string | null, line: string) => d.power.find((p) => p.day === on && p.line === line);
-  return d.lines.map((l) => { const p = power(day, l.id); return { line: l.id, name: l.name, rate: p?.rate || l.rate, people: p?.people || 0, hours: p?.hours || 0, overtime: p?.overtime || 0, target: targetOf(p), plan: sum(d.rows.filter((r) => r.plan.SEW?.line === l.id && r.plan.SEW.day <= day), (r) => r.qty - r.sewn), prevTarget: targetOf(power(prev, l.id)) }; });
+  return d.lines.map((l) => { const p = power(day, l.id); return { line: l.id, name: l.name, rate: p?.rate || l.rate, people: p?.people || 0, hours: p?.hours || 0, overtime: p?.overtime || 0, target: targetOf(p), plan: sum(d.rows.filter((r) => r.plan.SEW?.line === l.id && planDay(r, 'SEW', d.today) === day), (r) => r.qty - r.sewn), prevTarget: targetOf(power(prev, l.id)) }; });
 }
 
 // ---- dashboard. A sample is one style, type and round; it belongs to the month of its expected delivery date.

@@ -1,25 +1,21 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { fmtNum } from '../../lib/format';
-import { byExpected, prevDay, SAMPLE_LINES, targetOf, targetRows } from '../../lib/room';
-import { Field, N, Num, post, SidePanel, Tabs, Text } from '../fabric/kit';
+import { prevDay, SAMPLE_LINES, targetOf, targetRows } from '../../lib/room';
+import { Field, N, Num, post, SidePanel } from '../fabric/kit';
 import { monthText } from '../../lib/week';
-import { Button, DataGrid } from '../ui';
+import { Button } from '../ui';
 import { DateInput } from '../ui/DateInput';
-import { pickColumns, RoomProps } from './room';
+import { RoomProps } from './room';
 
-type Work = 'CUT' | 'SEW';
 type In = Record<string, { people: string; hours: string; overtime: string }>;
-const COLUMNS = pickColumns(['buyer', 'styleNo', 'picture', 'kind', 'color', 'qty', 'now', 'trims', 'expected', 'sewLeft', 'note']);
 
-/** People and hours of each sewing line; the target comes from them. Below it the samples in the plans. Cut ok and the sewn pcs are entered in the follow-up. */
-export function TargetSetting({ d, saved, tabs, onOpen }: Omit<RoomProps, 'load'> & { tabs: React.ReactNode; onOpen: (id: string) => void }) {
-  const [day, setDay] = useState(d.today), [work, setWork] = useState<Work>('SEW'), [rates, setRates] = useState(false), rows = useMemo(() => d.rows.filter((r) => r.plan[work] && r.plan[work]!.day <= day).sort(byExpected), [d.rows, work, day]);
+/** People and hours of each sewing line; the target comes from them. The samples of the day stand in the day plan. */
+export function TargetSetting({ d, saved, tabs, day, setDay }: Omit<RoomProps, 'load'> & { tabs: React.ReactNode; day: string; setDay: (day: string) => void }) {
+  const [rates, setRates] = useState(false);
   return <>
     <div className="nos-cmdbar fl-bar" style={{ margin: 0, padding: 0 }}>{tabs}<DateInput className="fl-input" style={{ width: 150 }} aria-label="Day" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><span className="spacer" />{d.can.plan && <Button onClick={() => setRates(true)}>Month target and rates</Button>}</div>
     <Target key={day} d={d} day={day} saved={saved} />
-    <DataGrid storageKey="sample-plan" exportName={`sample-${work === 'SEW' ? 'sewing' : 'cutting'}-plan-${day}`} rows={rows} columns={[...COLUMNS.slice(0, 5), { key: 'line', header: 'Line', width: 150, value: (r) => d.lines.find((l) => l.id === r.plan[work]?.line)?.name || '' }, ...COLUMNS.slice(5)]} rowKey={(r) => r.id} frozenColumns={3} emptyText="No sample in the plan of this day" onRowClick={(r) => onOpen(r.id)}
-      toolbarLeft={<Tabs value={work} onChange={(w: Work) => setWork(w)} items={(['SEW', 'CUT'] as const).map((w) => [w, w === 'SEW' ? 'Sewing plan' : 'Cutting plan', d.rows.filter((r) => r.plan[w] && r.plan[w]!.day <= day).length])} />} />
     {rates && <PlanPanel d={d} saved={saved} onClose={() => setRates(false)} />}
   </>;
 }
