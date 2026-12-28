@@ -71,6 +71,15 @@ export const lineFor = (group: string) => (group === 'SMS' ? 'SMS' : group === '
 export type Power = { people: number; hours: number; rate: number };
 /** Of sewing only; cutting is one tick. */
 export const targetOf = (p: Power | undefined) => (p ? Math.round(p.rate * p.people * p.hours) : 0);
+/** People of each line and the working hours, each from the day it was typed until it is changed, so that past targets stay; `days`: hours of one day only, 0 = closed. */
+export type Crew = { people: Record<string, Record<string, number>>; hours: Record<string, number>; days: Record<string, number> };
+export const SAMPLE_CREW_KEY = 'SAMPLE_CREW', DAY_HOURS = 10;
+export const crewOf = (raw: unknown): Crew => ({ people: {}, hours: {}, days: {}, ...((raw || {}) as Partial<Crew>) });
+const lastOf = <T>(by: Record<string, T>, day: string): T | undefined => by[Object.keys(by).filter((d) => d <= day).sort().at(-1) || ''];
+export const peopleOn = (c: Crew, day: string) => lastOf(c.people, day) || {};
+/** Sunday is closed unless its own hours are typed. */
+export const usualHours = (c: Crew, day: string) => (new Date(day).getUTCDay() === 0 ? 0 : lastOf(c.hours, day) ?? DAY_HOURS);
+export const hoursOn = (c: Crew, day: string) => c.days[day] ?? usualHours(c, day);
 /** What Planning wants of a month. */
 export type MonthPlan = { pcs?: number; styles?: number; overtime?: number };
 export function monthsOf(raw: unknown): Record<string, MonthPlan> {

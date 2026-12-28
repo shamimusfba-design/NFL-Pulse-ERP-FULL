@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber,
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { addMonths, loadQuota } from '../quota/quota.data';
-import { addDaysOf, CAN_CUT, CAN_SEW, canAnswer, canPlan, DUES, Due, isCut, lineDays, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, REPORT_LINES, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY, spread } from '../samples/room.rules';
+import { addDaysOf, CAN_CUT, CAN_SEW, canAnswer, canPlan, Crew, crewOf, DUES, Due, isCut, lineDays, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, REPORT_LINES, SAMPLE_CREW_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY, spread, usualHours } from '../samples/room.rules';
 import { MAKE_STAGES, ROOM_STEPS, RoomStep, Track } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from './merch.common';
 import { canAct, MERCH_ROLES } from './merch.rules';
@@ -31,8 +31,9 @@ class MadeDto { @IsIn(['SEW', 'DELIVER']) what!: 'SEW' | 'DELIVER'; @Matches(DAY
 class NoteDto extends KeysDto { @IsOptional() @IsString() @MaxLength(80) delayReason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class RemarkDto extends KeysDto { @IsIn(Object.keys(REMARK_ROLES)) section!: string; @IsString() @MaxLength(300) text!: string; }
 class ApprovalDto { @IsString() key!: string; @IsIn(['APPROVED', 'REVISE']) result!: 'APPROVED' | 'REVISE'; @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(2000) comments?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; @IsOptional() @Matches(DAY) remakeDue?: string; }
-class PowerRow { @IsIn(LINE_IDS) line!: string; @Type(() => Number) @IsNumber() @Min(0) @Max(5000) people!: number; @Type(() => Number) @IsNumber() @Min(0) @Max(24) hours!: number; /** man-hours */ @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100000) overtime?: number; }
+class PowerRow { @IsIn(LINE_IDS) line!: string; @Type(() => Number) @IsNumber() @Min(0) @Max(5000) people!: number; /** man-hours */ @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100000) overtime?: number; }
 class TargetDto { @Matches(DAY) day!: string; @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PowerRow) rows!: PowerRow[]; }
+class HoursDto { @Type(() => Number) @IsNumber() @Min(0) @Max(24) hours!: number; /** only this day; without it from today on */ @IsOptional() @Matches(DAY) day?: string; }
 class LineDayRow { @Matches(DAY) day!: string; @IsIn(REPORT_LINES) line!: string; @IsInt() @Min(0) @Max(100000) pcs!: number; @IsNumber() @Min(0) @Max(100000) manHours!: number; }
 class ProductionDto { @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; }
 class SettingDto { @IsObject() value!: Record<string, unknown>; }
@@ -55,9 +56,9 @@ export class SampleRoomController {
   @Get()
   async list(@Req() req: any, @Query('scope') scope?: string) {
     const a = actorOf(req), today = factoryToday(), since = at(`${addMonths(today.slice(0, 7), 1 - KEEP_MONTHS)}-01`);
-    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
+    const [rows, made, power, set] = await Promise.all([this.units(a, scope), this.prisma.sampleMade.findMany({ where: { what: 'SEW', day: { gte: since } } }), this.prisma.sampleManpower.findMany({ where: { work: 'SEW', day: { gte: since } } }), this.prisma.factorySetting.findMany({ where: { key: { in: [SAMPLE_CREW_KEY, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, SAMPLE_PRODUCTION_KEY] } } })]), setting = (k: string) => set.find((s) => s.key === k)?.value;
     return {
-      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, people: Number(p.people), hours: Number(p.hours), rate: Number(p.rate), overtime: Number(p.overtime) })), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)), produced: lineDays(setting(SAMPLE_PRODUCTION_KEY)),
+      today, rows: rows.map(({ ids, stage, ...r }) => r), made: production(rows, made), power: power.map((p) => ({ day: ymd(p.day), line: p.line, overtime: Number(p.overtime) })), crew: crewOf(setting(SAMPLE_CREW_KEY)), lines: linesOf(setting(SAMPLE_LINES_KEY)), months: monthsOf(setting(SAMPLE_MONTHS_KEY)), produced: lineDays(setting(SAMPLE_PRODUCTION_KEY)),
       can: { room: canAct(a.roles, SAMPLE_ROOM), plan: canAct(a.roles, SAMPLE_PLANNING), trims: canAct(a.roles, ['TRIMS_STORE', ...MERCH_ROLES]), print: canAct(a.roles, STEP_ROLES('print')), emb: canAct(a.roles, STEP_ROLES('emb')), merch: canAct(a.roles, MERCH_ROLES), remark: Object.keys(REMARK_ROLES).filter((k) => canAct(a.roles, REMARK_ROLES[k])) },
     };
   }
@@ -188,12 +189,26 @@ export class SampleRoomController {
   /** People and hours of a day. The target comes from them. */
   @Put('targets')
   async targets(@Body() b: TargetDto, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'Target setting'); const rates = new Map(linesOf((await this.prisma.factorySetting.findUnique({ where: { key: SAMPLE_LINES_KEY } }))?.value).map((l) => [l.id, l.rate]));
-    await this.prisma.$transaction(async (tx) => {
-      for (const r of b.rows) { const id = { work: 'SEW', day: at(b.day), line: r.line }, data = { people: r.people, hours: r.hours, rate: rates.get(r.line)!, overtime: r.overtime || 0 }; if (r.people || r.hours || data.overtime) await tx.sampleManpower.upsert({ where: { work_day_line: id }, update: data, create: { ...id, ...data } }); else await tx.sampleManpower.deleteMany({ where: id }); }
-      await audit(tx, a, 'SAMPLE_TARGET', 'SAMPLE_ROOM', b.day, null, b);
+    const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'Target setting');
+    await this.crew(a, 'SAMPLE_TARGET', b, (c, today) => ({ ...c, people: { ...c.people, [today]: Object.fromEntries(b.rows.map((r) => [r.line, r.people])) } }), async (tx) => {
+      for (const r of b.rows) { const id = { work: 'SEW', day: at(b.day), line: r.line }; if (r.overtime) await tx.sampleManpower.upsert({ where: { work_day_line: id }, update: { overtime: r.overtime }, create: { ...id, overtime: r.overtime } }); else await tx.sampleManpower.deleteMany({ where: id }); }
     });
     return { ok: true };
+  }
+  /** Working hours of every line: from today on, or of one day. */
+  @Put('hours')
+  async hours(@Body() b: HoursDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'Working hours'); if (b.day && b.day < factoryToday()) throw new BadRequestException('The hours are for today or later'); if (!b.day && !b.hours) throw new BadRequestException('Enter the working hours');
+    await this.crew(a, 'SAMPLE_HOURS', b, (c, today) => { if (!b.day) return { ...c, hours: { ...c.hours, [today]: b.hours } }; const { [b.day]: _, ...days } = c.days; return { ...c, days: b.hours === usualHours(c, b.day) ? days : { ...days, [b.day]: b.hours } }; });
+    return { ok: true };
+  }
+  private async crew(a: Actor, what: string, told: object, change: (c: Crew, today: string) => Crew, more?: (tx: Tx) => Promise<void>) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sample-crew'))`;
+      const key = SAMPLE_CREW_KEY, value = toJson(change(crewOf((await tx.factorySetting.findUnique({ where: { key } }))?.value), factoryToday())), who = { updatedByName: a.name || null };
+      await tx.factorySetting.upsert({ where: { key }, update: { value, ...who }, create: { key, value, ...who } }); await more?.(tx);
+      await audit(tx, a, what, 'SAMPLE_ROOM', factoryToday(), null, told);
+    });
   }
   private async setting(req: any, key: string, what: string, value: Prisma.InputJsonValue) {
     const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, what);
