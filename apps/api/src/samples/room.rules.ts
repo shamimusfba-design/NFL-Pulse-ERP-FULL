@@ -17,11 +17,9 @@ export type Unit = Omit<RoomLine, 'track'> & {
   track: Track; kind: string; round: number; /** ordered in the ERP; the monthly report tells only what holds a sample up */ erp: boolean; /** the sample room has accepted the work order */ accepted: boolean; /** dyeing has delivered all of its fabric */ cloth: boolean; trims: string | null; planned: { cut: boolean; sew: boolean };
 };
 const at = (stage: string) => (STAGES as readonly string[]).indexOf(stage), CUT = at('Print / Emb due'), SEWN = at('Sewing ok'), FABRIC = at('Fabric ok');
-/** The first sample of a new style has no comments to wait for. */
-const asksComments = (kind: string, round: number) => round > 1 || !/offer|development|proto|sms|salesman/i.test(kind);
 /** What still has to come before the cutting. */
 export function duesOf(x: Unit): Due[] {
-  const t = x.track, known = at(x.stage) >= FABRIC && at(x.stage) <= SEWN, said: string[] = t.due !== undefined ? t.due.split('+') : x.erp ? [...(known ? [] : ['fabric']), ...(asksComments(x.kind, x.round) ? ['comments'] : []), 'pattern'] : x.stage === 'Pattern due' ? ['pattern'] : x.stage === 'Fabric due' ? ['fabric'] : x.stage === 'Comments due' ? ['comments'] : [];
+  const t = x.track, known = at(x.stage) >= FABRIC && at(x.stage) <= SEWN, said: string[] = t.due !== undefined ? t.due.split('+') : x.erp ? [...(known ? [] : ['fabric']), 'comments', 'pattern'] : x.stage === 'Pattern due' ? ['pattern'] : x.stage === 'Fabric due' ? ['fabric'] : x.stage === 'Comments due' ? ['comments'] : [];
   return DUES.filter((k) => said.includes(k) && !t[k] && !(k === 'fabric' && x.cloth));
 }
 /** Marks one of them as due again, or as due although nobody had said so. */
@@ -50,12 +48,15 @@ export const orderOf = (word: string) => (WORDS as readonly string[]).indexOf(wo
 /** Only these may enter a day plan. */
 export const CAN_CUT: readonly string[] = ['Need Cut', 'Cutting Plan'], CAN_SEW: readonly string[] = ['Ready for Sewing', 'Sewing Plan', 'Sewing Running'];
 
-/** Buyer approval: starts when everything is delivered. An order is the answer to a salesman sample, so nothing is asked for it. */
+/** Buyer approval: starts when everything is delivered. An order is the answer to a salesman sample, so nothing is due for it. */
 export function approvalOf(x: { stage: string; kind: string; qty: number; deliveredQty: number; result?: string | null }): string {
   if (x.result === 'APPROVED' || x.stage === 'Approved') return `${x.kind} ok`;
   if (x.result === 'REVISE' || x.stage === 'Revised') return 'Revised';
   return x.qty > 0 && x.deliveredQty >= x.qty && !/^(sms|salesman)$/i.test(x.kind) && !BEFORE[x.stage] ? 'Comments Due' : '';
 }
+
+/** Any delivered sample can get comments, a salesman sample too. */
+export const canAnswer = (x: { approval: string; now: readonly string[] }) => x.approval === 'Comments Due' || (!x.approval && x.now[0] === 'Delivery Complete');
 
 /** The lines of the sample room with their productivity, pcs per person per hour. Planning can change the rates. */
 export type SewLine = { id: string; name: string; rate: number };

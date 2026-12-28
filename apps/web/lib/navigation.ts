@@ -94,10 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Stock & Challans', href: '/modules/finished-fabric/entry' },
       { name: 'Report Dashboard', href: '/modules/finished-fabric' },
     ] },
-    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims', match: ['/modules/sample-trims'], pages: [
-      { name: 'Trims Store', href: '/modules/trims' },
-      { name: 'Sample Trims', href: '/modules/sample-trims' },
-    ] },
+    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims', match: ['/modules/sample-trims'] },
   ] },
   { id: 'production', name: 'Production', sections: [
     { id: 'cutting', name: 'Cutting & Input Management', short: 'Cutting & Input', href: '/modules/cutting', pages: [

@@ -4,11 +4,11 @@ import { fmtNum } from '../../lib/format';
 import { byExpected, cutRoom, NO_ROOM, RoomFilter, RoomRow, TRIMS_IN } from '../../lib/room';
 import { Pick, post, Tabs } from '../fabric/kit';
 import { Button, DataGrid, GridColumn } from '../ui';
-import { pickColumns, RoomFilters, RoomPage, RoomProps, TRIMS_MAP, Words } from './room';
+import { pickColumns, RoomFilters, Loaded, RoomProps, TRIMS_MAP, Words } from './room';
 import { RoomPanel } from './RoomPanel';
 
-/** The sample trims report of the Trims Store: a line per sample. In-house opens the way to sewing by itself. */
-export default function SampleTrims() { return <RoomPage title="Sample Trims">{(p) => <Page {...p} />}</RoomPage>; }
+/** The Samples tab of the Trims Store: a line per sample. In-house opens the way to sewing by itself. */
+export default function SampleTrims() { return <Loaded>{(p) => <Page {...p} />}</Loaded>; }
 type Line = RoomRow & { all: RoomRow[] };
 function Page({ d, saved }: RoomProps) {
   const [f, setF] = useState<RoomFilter>(NO_ROOM), [tab, setTab] = useState<'open' | 'in'>('open'), [status, setStatus] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState(''), row = d.rows.find((r) => r.id === open);

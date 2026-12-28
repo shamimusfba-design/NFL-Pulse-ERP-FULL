@@ -5,7 +5,7 @@ import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber,
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { addMonths, loadQuota } from '../quota/quota.data';
-import { CAN_CUT, CAN_SEW, DUES, Due, isCut, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, spread } from '../samples/room.rules';
+import { CAN_CUT, CAN_SEW, canAnswer, DUES, Due, isCut, lineFor, linesOf, Made, markDue, monthsOf, SAMPLE_LINES, SAMPLE_LINES_KEY, SAMPLE_MONTHS_KEY, spread } from '../samples/room.rules';
 import { MAKE_STAGES, ROOM_STEPS, RoomStep, Track } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, toJson, Tx } from './merch.common';
 import { canAct, MERCH_ROLES } from './merch.rules';
@@ -164,7 +164,7 @@ export class SampleRoomController {
     if (b.result === 'REVISE') { if (!comments) throw new BadRequestException("Write the buyer's comments"); if (!b.remakeDue) throw new BadRequestException('Give the expected delivery date of the remake'); if (b.remakeDue < factoryToday()) throw new BadRequestException('The delivery date of the remake has passed'); }
     if (u.sampleStyleId) { await new SampleStyleController(this.prisma).result(u.sampleStyleId, { result: b.result, date: b.date, comments, remakeDue: b.remakeDue, reason: b.reason }, req); return { done: 1 }; }
     if (!room && !canAct(a.roles, ['MERCH_HEAD']) && !(u.merchandiser && sameName(u.merchandiser, a.name || ''))) throw new ForbiddenException('Only the merchandiser of this sample can write the answer of the buyer');
-    if (u.result || !['Comments Due'].includes(u.approval)) throw new BadRequestException(u.approval ? "The buyer's answer is already saved" : 'All pieces must be delivered first');
+    if (u.result || !canAnswer(u)) throw new BadRequestException(u.approval ? "The buyer's answer is already saved" : 'All pieces must be delivered first');
     const owner = u.merchandiser ? (await this.prisma.user.findMany({ where: { active: true }, select: { id: true, name: true } })).find((x) => sameName(x.name, u.merchandiser!)) : undefined;
     await this.prisma.$transaction(async (tx) => {
       if (u.sheetId) {

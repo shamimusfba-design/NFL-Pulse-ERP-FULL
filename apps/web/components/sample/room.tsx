@@ -15,7 +15,7 @@ import './room.css';
 export type RoomProps = { d: RoomData; load: () => void; saved: (text: string) => void };
 /** A page of the sample room: asks the samples every two minutes and shows what went wrong. */
 export function RoomPage({ title, children }: { title: string; children: (p: RoomProps) => React.ReactNode }) { return <Shell title={title}><ToastProvider><Loaded>{children}</Loaded></ToastProvider></Shell>; }
-function Loaded({ children }: { children: (p: RoomProps) => React.ReactNode }) {
+export function Loaded({ children }: { children: (p: RoomProps) => React.ReactNode }) {
   const { data, ready, error, load } = useLists({ r: '/merch/sample-room' }), d: RoomData | undefined = data.r?.rows ? data.r : undefined, { show } = useToast(), saved = useCallback((t: string) => { show(t); load(); }, [show, load]);
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
