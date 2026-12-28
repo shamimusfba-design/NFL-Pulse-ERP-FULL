@@ -3,11 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { buyerName } from '../../lib/buyer';
 import { api } from '../../lib/api';
 import { isFiltered, NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
-import { cutLines, cutStyles, linePool, Need, NEED, needs, NEEDS, stylePool } from '../../lib/sample-room';
+import { cutLines, linePool, Need, NEED, needs, NEEDS } from '../../lib/sample-room';
 import { PickList } from '../fabric/kit';
 import { Button, FilterSelect } from '../ui';
 import { FilterBar, Selects } from '../yarnknit/shared';
-import type { SampleRow } from './sample';
 import type { ScheduleRow } from './schedule';
 
 const NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -36,10 +35,5 @@ export function useLineFilter(rows: ScheduleRow[], today: string) {
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutLines(part, filter), [part, filter]), pool = useMemo(() => linePool(part), [part]);
   const has = useMemo(() => { const l = cutLines(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);
   const selects = <><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[['line', 'Status', 'All statuses']]} /><FilterSelect aria-label="What it needs" value={need} onChange={(e) => setNeed(e.target.value as Need | '')}><option value="">Everything</option>{has.map((n) => <option key={n} value={n}>{NEED[n]}</option>)}</FilterSelect></>;
-  return { filter, setFilter, shown, /** the lines before the search and the lists, for a chart that shows its own parts */ part, bar: <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
-}
-
-export function useStyleFilter(rows: SampleRow[]) {
-  const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => cutStyles(rows, filter), [rows, filter]), pool = useMemo(() => stylePool(rows), [rows]);
-  return { filter, shown, bar: <FilterBar filter={filter} setFilter={setFilter} hint="Style, job or buyer"><Selects pool={pool} filter={filter} setFilter={setFilter} week={WEEK} extra={[]} /></FilterBar> };
+  return { filter, setFilter, shown, bar: <FilterBar filter={filter} setFilter={setFilter} hint={HINT} after={need && !isFiltered(filter) ? <Button size="sm" variant="quiet" onClick={() => setNeed('')}>Clear</Button> : null}>{selects}</FilterBar> };
 }

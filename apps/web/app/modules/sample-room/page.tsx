@@ -1,5 +1,6 @@
 'use client';
+import { Suspense } from 'react';
 import ServerGate from '../../../components/ServerGate';
-import SampleWorkspace from '../../../components/sample/SampleWorkspace';
+import SampleWork from '../../../components/sample/SampleWork';
 
-export default function Page() { return <ServerGate title="Sample Room"><SampleWorkspace title="Sample Room" /></ServerGate>; }
+export default function Page() { return <ServerGate title="Daily Work"><Suspense><SampleWork /></Suspense></ServerGate>; }

@@ -1,7 +1,7 @@
 /** The days of a sample's steps in the sample room, and the status they give. */
 export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
 export type TrackDate = (typeof TRACK_DATES)[number];
-export type Track = Partial<Record<TrackDate | 'printTo' | 'embTo', string>>;
+export type Track = Partial<Record<TrackDate | 'printTo' | 'embTo' | 'dhl', string>>;
 export const TRACK_NAME: Record<TrackDate, string> = { knit: 'Knitting done', dye: 'Dyeing done', finish: 'Finishing done', pattern: 'Pattern ready', fabric: 'Fabric received', trims: 'Trims received', cut: 'Cut', printOut: 'Sent to print', printIn: 'Back from print', embOut: 'Sent to embroidery', embIn: 'Back from embroidery', sewStart: 'Sewing started' };
 const day = (s: string) => Date.parse(s);
 export const hasPrint = (finish: string | null | undefined, t: Track) => /print/i.test(finish || '') || !!t.printOut, hasEmb = (finish: string | null | undefined, t: Track) => /emb/i.test(finish || '') || !!t.embOut;

@@ -1,11 +1,12 @@
 /** The Sample page of Merchandising: rows as the server gives them (apps/api/src/merch/sample-tracking.controller.ts), its filter and the figures of its charts. */
+import type { Track } from './sample-track';
 import type { Cell, TrackTask } from './tracking';
 
 export type Span = { s: string; e: string };
 export type Answer = { status: 'ACCEPTED' | 'RETURNED'; at: string; by: string | null; note?: string };
 export type TnaState = '' | 'TO_APPROVE' | 'RETURNED' | 'WITH_SECTIONS' | 'ACCEPTED';
 export type SampleLine = {
-  id: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; sampleStyleId: string | null; styleId: string | null; styleKey: string; jobNo: string | null; buyer: string; brand: string; styleNo: string; styleName: string | null; kind: string; group: string; round: number; coll: string | null; finish: string | null; month: string;
+  id: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; sampleStyleId: string | null; styleId: string | null; styleKey: string; jobNo: string | null; buyer: string; brand: string; styleNo: string; styleName: string | null; kind: string; group: string; round: number; coll: string | null; finish: string | null; month: string; /** lines of the monthly report behind it */ lines: string[]; track: Track;
   colours: { color: string; qty: number; sewn?: number; sent?: number; status?: string }[]; qty: number; sewn: number; sent: number; merchandiser: string | null; mine: boolean; received: string | null; due: string | null; sentAt: string | null; sentRef: string | null; result: string | null; comments: string | null; returnReason: string | null; next: string; fabric: string[][] | null; instructions: string | null;
   status: string; ended: boolean; delayed: boolean; delayReason: string | null; note: string | null; place: string | null; labDip: string | null; trims: string | null; yarn: string | null; start: 'OFFER' | 'DEVELOPMENT' | null; hit: 'ORDERED' | 'DROPPED' | 'OPEN' | null;
   tna: Record<string, Span | undefined> | null; missing: number; tnaState: TnaState; answers: Record<string, Answer | undefined>; cells: Cell[]; hold: number;
@@ -15,7 +16,7 @@ type Used = { dev: number; sms: number; other: number };
 export type QuotaRow = { id: string; name: string; team: string; dev: number | null; sms: number | null; other: number | null; used: Record<string, Used>; people: Record<string, ({ name: string } & Used)[]>; /** collection the SMS of the month count on */ colls: Record<string, string> };
 export type Lead = Record<string, Record<string, number>>;
 export type SampleData = {
-  today: string; /** whose samples these are */ view: 'all' | 'team' | 'own'; /** leads a team: may switch between the team and the own samples */ canTeam: boolean; sections: string[]; can: { plan: boolean; merch: boolean; picture: boolean; answer: string[] }; status: string[]; stages: string[]; tasks: TrackTask[]; rows: SampleLine[]; styles: StyleLine[]; quota: { months: string[]; lines: QuotaRow[] };
+  today: string; /** whose samples these are */ view: 'all' | 'team' | 'own'; /** leads a team: may switch between the team and the own samples */ canTeam: boolean; sections: string[]; can: { plan: boolean; merch: boolean; picture: boolean; /** saves the steps of the sample room */ room: boolean; answer: string[] }; status: string[]; stages: string[]; tasks: TrackTask[]; rows: SampleLine[]; /** for the sample room: the colours of a sample that stand at different steps are lines of their own */ room?: SampleLine[]; styles: StyleLine[]; quota: { months: string[]; lines: QuotaRow[] };
   lead: { groups: string[]; sections: string[]; first: Lead; table: Lead; changed: { by: string | null; at: string } | null };
 };
 

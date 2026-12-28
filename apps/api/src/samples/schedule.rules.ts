@@ -22,12 +22,12 @@ export function planYear<T extends PlanDays>(r: T): T {
 }
 /** The days of the steps in the sample room. The web app works the status out from them (web/lib/sample-track.ts). */
 export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
-export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo', string>>;
+export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo' | /** courier number */ 'dhl', string>>;
 /** Checks what a person has typed. Returns what is wrong, or ''. */
 export function trackProblem(raw: unknown, today: string): string {
   const t = (raw || {}) as Record<string, unknown>;
   for (const k of TRACK_DATES) if (t[k]) { if (!isDate(t[k])) return 'A date is not valid'; if ((t[k] as string) > today) return 'A step cannot be in the future'; }
-  for (const [out, back, name] of [['printOut', 'printIn', 'print'], ['embOut', 'embIn', 'embroidery']]) if (t[back]) { if (!t[out]) return `Give the day it was sent to ${name}`; if ((t[back] as string) < (t[out] as string)) return `It cannot be back from ${name} before it was sent`; }
+  for (const [out, back, name] of [['printOut', 'printIn', 'print'], ['embOut', 'embIn', 'embroidery']]) if (t[back]) { if (t[out] && (t[back] as string) < (t[out] as string)) return `It cannot be back from ${name} before it was sent`; }
   return '';
 }
 /** Keeps only what can be right: a wrong day in the Excel is left out and does not stop the import. */
@@ -35,9 +35,10 @@ export function cleanTrack(raw: unknown, today: string): Track | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const t = raw as Record<string, unknown>, out: Track = {};
   for (const k of TRACK_DATES) if (isDate(t[k]) && (t[k] as string) <= today) out[k] = t[k] as string;
-  if (out.printIn && (!out.printOut || out.printIn < out.printOut)) delete out.printIn;
-  if (out.embIn && (!out.embOut || out.embIn < out.embOut)) delete out.embIn;
+  if (out.printIn && out.printOut && out.printIn < out.printOut) delete out.printIn;
+  if (out.embIn && out.embOut && out.embIn < out.embOut) delete out.embIn;
   for (const [k, o] of [['printTo', 'printOut'], ['embTo', 'embOut']] as const) { const v = text(t[k], 60); if (v && out[o]) out[k] = v; }
+  const dhl = text(t.dhl, 60); if (dhl) out.dhl = dhl;
   return Object.keys(out).length ? out : undefined;
 }
 const int = (v: unknown) => { const x = Number(v ?? 0); return Number.isFinite(x) && x > 0 ? Math.round(x) : 0; };
@@ -84,3 +85,42 @@ export function orderedLine(s: OrderedSheet, merchandiser: string | null) {
 }
 /** A sample that is ordered in the ERP and also stands in that month's Excel counts once: the ERP's own is kept. */
 export const sampleKeys = (r: { month: string; styleNo: string; types: string[] }) => r.types.map((t) => `${r.month}|${r.styleNo.trim().toLowerCase()}|${t.toLowerCase()}`);
+
+/** What the sample room ticks for one or many samples (page Sample Room > Daily Work). `sewn` and `send` count pieces, the others are days in the track. */
+export const ROOM_STEPS = ['pattern', 'knit', 'dye', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'sewn', 'finish', 'send'] as const;
+export type RoomStep = (typeof ROOM_STEPS)[number];
+export type RoomLine = { stage: string; finish: string | null; track: Track | null; qty: number; sewnQty: number; deliveredQty: number };
+const isTrack = (k: RoomStep): k is Exclude<RoomStep, 'sewn' | 'send'> => k !== 'sewn' && k !== 'send';
+/** The step is saved for this line already. */
+export const hasStep = (l: RoomLine, step: RoomStep) => (step === 'send' ? l.deliveredQty >= l.qty : step === 'sewn' ? l.sewnQty >= l.qty : !!l.track?.[step]);
+/** The steps a status says are still to come. In the report a day can stand there all the same: the first pieces of a sample were made before the rest. The status counts. */
+export function notYet(stage: string): RoomStep[] {
+  const from: RoomStep | null = stage === 'Pattern due' || stage === 'Fabric due' ? 'fabric' : ['Trims due', 'Fabric ok', 'Need cut'].includes(stage) ? 'cut' : ['Print / Emb due', 'Print / Emb out', 'Ready for sewing'].includes(stage) ? 'sewStart' : null;
+  return from ? ROOM_STEPS.slice(ROOM_STEPS.indexOf(from)).filter((s) => s !== 'trims') : [];
+}
+/** The status after a step. A status never goes back because an earlier step is written later. */
+function stageAfter(l: RoomLine, step: RoomStep, t: Track): string {
+  const print = /print/i.test(l.finish || '') || !!t.printOut, emb = /emb/i.test(l.finish || '') || !!t.embOut, out = (t.printOut && !t.printIn) || (t.embOut && !t.embIn), due = (print && !t.printOut && !t.printIn) || (emb && !t.embOut && !t.embIn);
+  const cloth = l.stage === 'Trims due' && !t.trims ? l.stage : l.stage === 'Pattern due' && !t.pattern ? l.stage : t.fabric || ['Trims due', 'Fabric ok'].includes(l.stage) ? 'Need cut' : 'Fabric due';
+  const next = step === 'knit' || step === 'dye' ? l.stage : step === 'pattern' || step === 'fabric' || step === 'trims' ? cloth : step === 'cut' || step === 'printIn' || step === 'embIn' ? (out ? 'Print / Emb out' : due ? 'Print / Emb due' : 'Ready for sewing') : step === 'printOut' || step === 'embOut' ? 'Print / Emb out' : step === 'sewStart' ? 'Sewing running' : 'Sewing ok';
+  const at = (s: string) => MAKE_STAGES.indexOf(s); return at(next) > at(l.stage) ? next : l.stage;
+}
+/** The status when a step that was saved by mistake is taken back. Steps without an entry leave it as it is. */
+const STAGE_BEFORE: Partial<Record<RoomStep, string>> = { fabric: 'Fabric due', cut: 'Need cut', printOut: 'Print / Emb due', embOut: 'Print / Emb due', printIn: 'Print / Emb out', embIn: 'Print / Emb out', sewStart: 'Ready for sewing', sewn: 'Sewing running', send: 'Sewing ok' };
+/** What has to be done before this can be taken back: later steps first. */
+const AFTER: Partial<Record<RoomStep, RoomStep[]>> = { fabric: ['cut'], cut: ['printOut', 'embOut', 'printIn', 'embIn', 'sewStart', 'sewn'], printOut: ['printIn'], embOut: ['embIn'], printIn: ['sewStart', 'sewn'], embIn: ['sewStart', 'sewn'], sewStart: ['sewn'], sewn: ['finish', 'send'], finish: ['send'] };
+export type RoomChange = { stage: string; track: Track | null; sewnQty?: number; sewnOn?: string | null; deliveredQty?: number; deliveredOn?: string | null };
+/** Saves a step on its day, or takes it back (`day` null). A text says why it cannot be. */
+export function roomStep(l: RoomLine, step: RoomStep, day: string | null, note?: string | null): RoomChange | string {
+  const t: Track = { ...(l.track || {}) }, to = step === 'printOut' ? 'printTo' : step === 'embOut' ? 'embTo' : step === 'send' ? 'dhl' : null, word = note?.trim().slice(0, 60);
+  if (day === null) {
+    const later = (AFTER[step] || []).find((s) => (s === 'sewn' ? l.sewnQty > 0 : s === 'send' ? l.deliveredQty > 0 : hasStep(l, s))); if (later) return 'a later step is saved';
+    if (isTrack(step)) delete t[step]; if (to) delete t[to];
+    const out = (t.printOut && !t.printIn) || (t.embOut && !t.embIn);
+    return { stage: out && (to || step === 'printIn' || step === 'embIn') ? 'Print / Emb out' : STAGE_BEFORE[step] ?? l.stage, track: Object.keys(t).length ? t : null, ...(step === 'sewn' && { sewnQty: 0, sewnOn: null }), ...(step === 'send' && { deliveredQty: 0, deliveredOn: null }) };
+  }
+  if (isTrack(step)) t[step] = day; if (to && word) t[to] = word;
+  if ((step === 'printIn' && t.printOut && day < t.printOut) || (step === 'embIn' && t.embOut && day < t.embOut)) return 'it cannot be back before it was sent';
+  const sewn = step === 'sewn' || step === 'finish' || step === 'send';
+  return { stage: stageAfter(l, step, t), track: Object.keys(t).length ? t : null, ...(sewn && l.sewnQty < l.qty && { sewnQty: l.qty, sewnOn: day }), ...(step === 'send' && { deliveredQty: l.qty, deliveredOn: day }) };
+}

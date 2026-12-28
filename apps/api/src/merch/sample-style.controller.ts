@@ -14,6 +14,7 @@ import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/sc
 import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SAMPLE_ROOM, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
 import { styleKeyOf } from './sample-list.rules';
+import { markPp, sendSample } from './sample-step';
 import { Back, buyerKey, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
 import { defaultRounds } from './sample-tracking.rules';
 
@@ -229,14 +230,7 @@ export class SampleStyleController {
   @Post(':id/send')
   async send(@Param('id') id: string, @Body() dto: SendDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, MAKERS, 'Sending a sample'); notFuture(dto.date);
-    await this.prisma.$transaction(async (tx) => {
-      const d = await loadDev(tx, id), c = where(d);
-      if (c.state !== 'MAKING' || !c.sheet) throw new BadRequestException('No sample is ready to send. Sample Planning must approve the order first');
-      const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, sentAt: null }, data: { sentAt: day(dto.date), makeStage: 'Sewing ok', sentQty: dto.qty, sentRef: dto.reference?.trim() || null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
-      if (!done.count) throw new BadRequestException('This sample is already sent');
-      if (c.kind === 'PP') await this.pp(tx, a, d, 'SENT', { sheetNo: c.sheet.sheetNo, round: c.sheet.round, sentAt: dto.date });
-      await audit(tx, a, 'SAMPLE_SENT', 'SAMPLE_STYLE', id, null, { ...dto, sheetNo: c.sheet.sheetNo }); await refreshSampleTask(tx, id);
-    });
+    await this.prisma.$transaction((tx) => sendSample(tx, a, id, dto));
     return this.one(id, a);
   }
 
@@ -250,7 +244,7 @@ export class SampleStyleController {
       const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, result: null }, data: { result: dto.result, resultAt: day(dto.date), comments, merchStatus: dto.result === 'APPROVED' ? 'APPROVED_BY_BUYER' : 'COMMENTS_RECEIVED' } });
       if (!done.count) throw new BadRequestException("The buyer's answer is already saved");
       if (c.kind === 'PP') {
-        await this.pp(tx, a, d, dto.result === 'APPROVED' ? 'DONE' : 'READY', { comments, resultAt: dto.date });
+        await markPp(tx, a, d, dto.result === 'APPROVED' ? 'DONE' : 'READY', { comments, resultAt: dto.date });
         if (dto.result === 'APPROVED') await this.actualDate(tx, d.styleId!, dto.date);
       }
       await audit(tx, a, 'SAMPLE_RESULT', 'SAMPLE_STYLE', id, null, { ...dto, sheetNo: c.sheet.sheetNo }); await refreshSampleTask(tx, id);
@@ -299,10 +293,6 @@ export class SampleStyleController {
     return this.one(d.id, a);
   }
 
-  private async pp(tx: any, a: Actor, d: DevRow, status: 'SENT' | 'DONE' | 'READY', data: object) {
-    const s = await loadStyle(tx, d.styleId!); if (!s.merchSteps.length || stepMapOf(s.merchSteps).PP_SAMPLE === 'DONE') return;
-    await changeStep(tx, a, s, 'PP_SAMPLE', status, data);
-  }
   /** Opens the job's PP sample step again. The file handover waits again; after it, the approval stays. */
   private async ppBack(tx: Prisma.TransactionClient, a: Actor, d: DevRow, status: 'SENT' | 'READY', reason: string) {
     const s = await loadStyle(tx, d.styleId!); if (!s.merchSteps.length) return;

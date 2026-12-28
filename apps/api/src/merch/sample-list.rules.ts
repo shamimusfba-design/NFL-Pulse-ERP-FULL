@@ -34,21 +34,29 @@ const min = (l: (string | null)[]) => l.filter(Boolean).sort()[0] || null, max =
 /** Offer, Development and Proto are the samples before the SMS. */
 export const groupOf = (types: string[]): LeadGroup => (types.some((t) => /^(sms|salesman)$/i.test(t)) ? 'SMS' : types.some((t) => /^pp$/i.test(t)) ? 'PP' : types.some((t) => sampleGroup(t) === 'dev') ? 'DEV' : 'OTHER');
 
+/** The colours a step is for: print and embroidery only those that have it, where the report says which. */
+export function decorated<T extends { finish: string | null }>(lines: T[], step: string): T[] {
+  const kind = step.startsWith('print') ? /print/i : step.startsWith('emb') ? /emb/i : null, have = kind ? lines.filter((l) => kind.test(l.finish || '')) : lines; return have.length ? have : lines;
+}
 /** The report writes a colour again for every size or part: one line each here. */
 function coloursOf(lines: Line[]): Colour[] {
   const by = new Map<string, Colour>();
   for (const l of lines) { const status = statusOfLine(l), k = `${l.color.toLowerCase()}#${status}`, c = by.get(k); if (c) { c.qty += l.qty; c.sewn += l.sewnQty; c.sent += l.deliveredQty; } else by.set(k, { color: l.color, qty: l.qty, sewn: l.sewnQty, sent: l.deliveredQty, status }); }
   return [...by.values()];
 }
-/** The lines of the report, one sample per style, type and month. A sample stands where its slowest colour stands. */
-export function samplesOf(lines: Line[]): Sample[] {
+/** The lines of the report, one sample per style, type and month. A sample stands where its slowest colour stands. `byStatus`: for the sample room, the colours that stand at different steps apart. */
+export function samplesOf(lines: Line[], byStatus = false): Sample[] {
   const by = new Map<string, Line[]>();
-  for (const l of lines) { const k = `${styleKeyOf(l.buyer, l.styleNo)}#${l.types.join(' + ')}#${l.month}`; by.set(k, [...(by.get(k) || []), l]); }
+  for (const l of lines) { const k = `${styleKeyOf(l.buyer, l.styleNo)}#${l.types.join(' + ')}#${l.month}${byStatus ? `#${statusOfLine(l)}` : ''}`; by.set(k, [...(by.get(k) || []), l]); }
   return [...by].map(([key, all]) => {
     // A cancelled colour does not hold the others; a sample is cancelled when every colour is.
     const live = all.filter((l) => l.stage !== 'Cancelled'), of = live.length ? live : all, f = of[0], sum = (g: (l: Line) => number) => of.reduce((n, l) => n + g(l), 0), track: Record<string, string> = {};
     // A step is done when it is done for every colour: the day of the last one.
-    for (const k of new Set(of.flatMap((l) => Object.keys(l.track || {})))) if (!k.endsWith('To') && of.every((l) => l.track?.[k])) track[k] = max(of.map((l) => l.track![k]))!;
+    // Print and embroidery only for the colours that have it. Where it went and the courier number are words, not days.
+    for (const k of new Set(of.flatMap((l) => Object.keys(l.track || {})))) {
+      if (k.endsWith('To') || k === 'dhl') { track[k] = uniq(of.map((l) => l.track?.[k] || null))!; continue; }
+      const ask = decorated(of, k); if (ask.every((l) => l.track?.[k])) track[k] = max(ask.map((l) => l.track![k]))!;
+    }
     const status = of.map(statusOfLine).reduce((a, b) => ((AT.get(b) ?? 0) < (AT.get(a) ?? 0) ? b : a));
     return {
       key, styleKey: key.split('#')[0], month: f.month, kind: f.types.join(' + ') || f.category, group: f.category === 'SMS' ? 'SMS' : f.category === 'PP' ? 'PP' : groupOf(f.types), buyer: buyerName(f.buyer), text: f.brand || f.buyer, merchandiser: f.merchandiser, styleNo: f.styleNo.trim(), coll: uniq(of.map((l) => l.coll)), finish: uniq(of.map((l) => l.finish)),
@@ -77,7 +85,7 @@ export const isDelayed = (r: { status: string; due: string | null }, today: stri
 
 /** The steps the status says are done, for a sample whose days nobody wrote. */
 const REACHED: Record<string, { done: string[]; begun?: string[] }> = {
-  'Trims due': { done: ['fabric'] }, 'Fabric ok': { done: ['fabric'] }, 'Need cut': { done: ['fabric'] }, 'Print / Emb due': { done: ['cut'] }, 'Print / Emb out': { done: ['cut'], begun: ['print'] }, 'Ready for sewing': { done: ['cut'] }, 'Sewing running': { done: ['cut'], begun: ['sew'] }, 'Sewing ok': { done: ['sew'] },
+  'Trims due': { done: ['fabric'] }, 'Fabric ok': { done: ['fabric'] }, 'Need cut': { done: ['fabric'] }, 'Print / Emb due': { done: ['cut'] }, 'Print / Emb out': { done: ['cut'], begun: ['print', 'emb'] }, 'Ready for sewing': { done: ['cut', 'print', 'emb'] }, 'Sewing running': { done: ['cut'], begun: ['sew'] }, 'Sewing ok': { done: ['sew'] },
   Delivered: { done: ['finish', 'sent'] }, 'Comments due': { done: ['finish', 'sent'] }, Approved: { done: ['finish', 'sent', 'comments'] }, Revised: { done: ['finish', 'sent', 'comments'] }, 'In stock': { done: ['finish', 'sent', 'comments'] },
 };
 export const reached = (status: string) => REACHED[status] || { done: [] };

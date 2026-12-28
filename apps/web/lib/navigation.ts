@@ -41,7 +41,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
-      { name: 'Samples', href: '/modules/sample-room' },
+      { name: 'Daily Work', href: '/modules/sample-room' },
+      { name: 'T&A', href: '/modules/sample-room/tna' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
       { name: 'Quota', href: '/modules/sample-room/quota' },
     ] },

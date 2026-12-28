@@ -16,6 +16,11 @@ test('all pieces delivered is delivered, a step is done when every colour did it
   assert.equal(samplesOf([line({ stage: 'Sewing ok', deliveredQty: 10 })])[0].status, 'Delivered'); assert.equal(samplesOf([line({ stage: 'Approved', deliveredQty: 10 })])[0].status, 'Approved');
   assert.deepEqual(samplesOf([line({ track: { cut: '2027-01-02' } }), line({ color: 'White', track: { cut: '2027-01-04', fabric: '2027-01-01' } })])[0].track, { cut: '2027-01-04' });
 });
+test('for the sample room the colours at different steps stand apart; print days ask only the colours that have a print', () => {
+  const l = [line({ finish: 'Print', stage: 'Need cut' }), line({ color: 'White', finish: 'Solid', stage: 'Fabric due' }), line({ color: 'Red', finish: 'Print', stage: 'Need cut' })];
+  assert.deepEqual(samplesOf(l, true).map((s) => [s.status, s.qty, s.lines.length, s.key.split('#').length]), [['Need cut', 20, 2, 4], ['Fabric due', 10, 1, 4]]);
+  const out = samplesOf([line({ finish: 'Print', track: { cut: '2027-01-02', printOut: '2027-01-03', printTo: 'NCL' } }), line({ color: 'White', finish: 'Solid', track: { cut: '2027-01-02' } })])[0]; assert.deepEqual(out.track, { cut: '2027-01-02', printOut: '2027-01-03', printTo: 'NCL' });
+});
 test('an open sample carried to the next month counts once', () => {
   const l = samplesOf([line({ month: '2026-12' }), line(), line({ styleNo: 'S2', month: '2026-12', stage: 'Approved' }), line({ styleNo: 'S2' })]);
   assert.deepEqual(newestOnly(l).map((s) => `${s.styleNo} ${s.month}`).sort(), ['S1 2027-01', 'S2 2026-12', 'S2 2027-01']);

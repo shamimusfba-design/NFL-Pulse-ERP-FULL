@@ -42,6 +42,7 @@ export type SampleFacts = {
     /** day of every step in the sample room */ track: Record<string, string> | null;
     yarnReq: string; trims: string; sewnQty: number; sewnOn: string | null; makeStage: string | null; sentAt: string | null; resultAt: string | null; result: string | null;
     /** the buyer answered a salesman sample with the order itself */ ordered?: boolean;
+    /** print or embroidery as the monthly report writes it: Solid, Print, Emb., Print+Emb. Empty: only the T&A tells */ finish?: string | null;
     /** a sample of the monthly report: what its present status says is done, where nobody wrote the day */ reached?: { done: string[]; begun?: string[] };
   };
 };
@@ -51,6 +52,8 @@ function facts({ sheet: s }: SampleFacts): Record<string, Fact> {
   if (!s) return { order: {} };
   const t = s.track || {}, plan = s.tna || {}, planned = s.status === 'APPROVED', end = (k: string) => plan[k]?.e || null, actual = ACTUAL.includes(s.kind), sent = !!s.sentAt;
   const step = (day: string | undefined, due: string | null): Fact => (day ? { done: true, date: day } : { date: due });
+  // What the report writes decides; without it the T&A does, and embroidery shows once it is sent out.
+  const print = (s.finish ? /print/i.test(s.finish) : !!plan.Print) || !!t.printOut || !!t.printIn, emb = /emb/i.test(s.finish || '') || !!t.embOut || !!t.embIn;
   const sewn = sent || s.makeStage === 'Sewing ok' || (s.qty > 0 && s.sewnQty >= s.qty);
   const out: Record<string, Fact> = {
     order: s.status === 'RETURNED' ? { begun: true } : { done: true, date: s.created },
@@ -66,23 +69,25 @@ function facts({ sheet: s }: SampleFacts): Record<string, Fact> {
     trims: s.trims === 'NOT_NEEDED' ? { na: true } : s.trims === 'IN_HOUSE' ? { done: true, date: t.trims || null } : step(t.trims, null),
     pattern: step(t.pattern, null),
     cut: step(t.cut, end('Cutting')),
-    print: !plan.Print && !t.printOut ? { na: true } : t.printIn ? { done: true, date: t.printIn } : { begun: !!t.printOut, date: end('Print') },
-    emb: !t.embOut ? { na: true } : t.embIn ? { done: true, date: t.embIn } : { begun: true },
-    sew: sewn ? { done: true, date: s.sewnOn || plan.Sewing?.e || null } : { begun: !!t.sewStart || s.sewnQty > 0, date: end('Sewing'), pct: s.qty > 0 && s.sewnQty > 0 ? Math.round((s.sewnQty / s.qty) * 100) : null },
+    print: !print ? { na: true } : t.printIn ? { done: true, date: t.printIn } : { begun: !!t.printOut, date: end('Print') },
+    emb: !emb ? { na: true } : t.embIn ? { done: true, date: t.embIn } : { begun: !!t.embOut, date: end('Print') },
+    sew: sewn ? { done: true, date: s.sewnOn } : { begun: !!t.sewStart || s.sewnQty > 0, date: end('Sewing'), pct: s.qty > 0 && s.sewnQty > 0 ? Math.round((s.sewnQty / s.qty) * 100) : null },
     finish: step(t.finish, null),
     sent: sent ? { done: true, date: s.sentAt } : { date: s.plannedDelivery || s.requiredDate },
     comments: s.result || s.ordered ? { done: true, date: s.resultAt } : { begun: sent },
   };
-  for (const k of s.reached?.done || []) { const x = (out[k] ||= {}); if (!x.done) out[k] = { done: true, date: k === 'sent' ? x.date : null }; }
-  for (const k of s.reached?.begun || []) if (!out[k]?.done) out[k] = { ...out[k], na: false, begun: true };
+  const none = (k: string) => (k === 'print' && !print) || (k === 'emb' && !emb);
+  for (const k of s.reached?.done || []) { const x = (out[k] ||= {}); if (!x.done && !none(k)) out[k] = { done: true, date: k === 'sent' ? x.date : null }; }
+  // "Print / Emb out" does not say which of the two: the one with a day, else the one the sample has. Neither is written: print.
+  for (const k of s.reached?.begun || []) if (!out[k]?.done && !(k === 'print' && t.embOut && !t.printOut) && !(k === 'emb' && t.printOut && !t.embOut) && !(none(k) && (print || emb))) out[k] = { ...out[k], na: false, begun: true };
   return out;
 }
 
 /** The state of every task of one sample, in the order of SAMPLE_TASKS. */
 export function sampleCells(f: SampleFacts, today: string): Cell[] {
   const of = facts(f), get = (k: string) => (of[k] ||= {});
-  // A later step that is done or begun says the steps before it were done, where nobody wrote their day. The order sheet and the T&A have a record of their own.
-  for (let i = SAMPLE_TASKS.length - 1; i >= 0; i--) { const x = SAMPLE_TASKS[i], me = get(x.key); if (me.done || me.begun) for (const n of x.needs) { const b = get(n); if (!b.na && !b.done && n !== 'tna' && n !== 'order') b.done = true; } }
+  // A later step that is done or begun says the steps before it were done, where nobody wrote their day; the planned day is not the day it was done. The order sheet and the T&A have a record of their own.
+  for (let i = SAMPLE_TASKS.length - 1; i >= 0; i--) { const x = SAMPLE_TASKS[i], me = get(x.key); if (me.done || me.begun) for (const n of x.needs) { const b = get(n); if (!b.na && !b.done && n !== 'tna' && n !== 'order') { b.done = true; b.date = null; } } }
   return SAMPLE_TASKS.map((x) => {
     const me = get(x.key), date = me.date || null;
     if (me.na) return ['na', null, 0, null];
