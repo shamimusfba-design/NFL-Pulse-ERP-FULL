@@ -13,5 +13,6 @@ test('a TV is known by its name, or as a weak device without touch', () => {
 test('each store login has its own board, other logins none', () => {
   assert.equal(tvBoardOf(['FINISHED_FABRIC_STORE']), '/modules/finished-fabric/entry?tab=TV&full=1');
   assert.equal(tvBoardOf(['TRIMS_STORE']), '/modules/trims?tab=TV&full=1');
+  assert.equal(tvBoardOf(['SAMPLE']), '/modules/sample-room/tv?full=1');
   assert.equal(tvBoardOf(['ADMIN']), '');
 });

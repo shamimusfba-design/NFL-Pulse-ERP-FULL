@@ -98,6 +98,7 @@ Data entry works without the mouse on every page (their rule of 26 Dec 2026). On
 ## TV boards
 - Full screen uses `components/tv`: `useTvFull` (one design size, scaled to any screen; Back and Escape leave it; `?full=1` opens it), `TvStage` and `TvHeadline`.
 - A TV is about ten times slower than a PC. In full screen the board stands outside `.main`, because the `.main [class*=…]` styles make drawing slow. No endless animation except movement (`transform`).
+- `TvBoard` with `dayKey` has a Day / Night button in full screen, remembered on that TV; `onFull` tells the board when full screen starts and ends.
 
 ## Charts
 - Not cards-only: pick the chart for the data (time → trend line; compare items → column/bar; 2–5 parts → donut/pie;

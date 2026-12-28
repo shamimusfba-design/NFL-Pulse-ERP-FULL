@@ -8,3 +8,5 @@ html.tv-is-full,html.tv-is-full body{overflow:hidden}
 .tv-stage .tv-headline h1{margin:0;color:#fff;font-size:44px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
 .tv-stage .tv-headline p{margin:0;padding-left:22px;border-left:3px solid #6cc04a;color:#dbeafe;font-size:34px;font-weight:600;line-height:1.2}
 .tv-headline time{margin-left:auto;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+/* Day mode of a board that offers it. */
+.tv-stage.is-full.is-day{background:#e9eef6} .is-day .tv-headline{border-bottom-color:#b9c6da;color:#1a1e25} .tv-stage.is-day .tv-headline h1{color:#0f2140} .tv-stage.is-day .tv-headline p{color:#48505d}
