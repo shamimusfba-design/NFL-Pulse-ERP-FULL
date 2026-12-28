@@ -72,13 +72,22 @@ async function firstData(): Promise<Blob> {
   return new Blob([await unseal(key, new Uint8Array(await file.arrayBuffer()))]);
 }
 
-/** "ready" is written last. Without it the first start was cut off. A database of an earlier release or a cut-off start is thrown away. */
+/** The release that last opened the database. */
+const releaseOf = async (ready: string) => (await store<string | undefined>('readonly', (s) => s.get('release'))) ?? ready.split('/')[0];
+/** Away with every database and what belongs to it. */
+const startAfresh = async () => {
+  for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
+  await clearStore();
+};
+/**
+ * "ready" is written last. Without it the first start was cut off, and that database is thrown away. One of an earlier release stays, with
+ * all entries, as long as the published data file is the same (`start` brings it up to date). The made-up data starts afresh: its days move.
+ */
 let tidied: Promise<string | undefined> | null = null;
 const tidy = () => (tidied ??= (async () => {
   const ready = await store<string | undefined>('readonly', (s) => s.get('ready'));
-  if (ready?.split('/')[0] === DEMO.build) return ready;
-  for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
-  await clearStore();
+  if (ready && ((await releaseOf(ready)) === DEMO.build || (DEMO.migrations && (await store<string | undefined>('readonly', (s) => s.get('data'))) === DEMO.sample))) return ready;
+  await startAfresh();
   return undefined;
 })());
 
@@ -97,21 +106,34 @@ self.__demoPdf = async () => {
 async function start() {
   const [{ startServer, files, onFile }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
   (globalThis as any).__queryCompiler = compiler;
-  const ready = await tidy();
+  let ready = await tidy();
   await kept.tidy().catch(() => undefined);
+  const migrations = DEMO.migrations ? await (await asset(DEMO.migrations)).json() : []; // before the old database is touched: a lost connection must not cost the entries
+  const open = (name: string, loadDataDir?: Blob) => startServer({ dataDir: `idb://${DB_PREFIX}${name.replace('/', '-')}`, wasmModule, fsBundle, relaxedDurability: true, ...(loadDataDir && { loadDataDir }) } as any);
+  const oldCaches = async () => { for (const old of await caches.keys()) if (old.startsWith('nfl-demo-') && old !== ASSETS) await caches.delete(old); };
+  let server: Awaited<ReturnType<typeof open>> | undefined, lost = false;
+  // The entries of an earlier release go on in this one. If they cannot, the site starts afresh and page.js says so.
+  if (ready && (await releaseOf(ready)) !== DEMO.build) for (let go = 1; go <= 2 && !server; go++) {
+    let old: typeof server;
+    try {
+      old = await open(ready!); await migrate(old.db, migrations); if (DEMO.lock?.people) await people(old.db);
+      if (await store('readonly', (s) => s.get('users'))) await saveAccounts(old.db);
+      await old.save(); await store('readwrite', (s) => s.put(DEMO.build, 'release')); server = old; await oldCaches();
+    } catch (e) {
+      console.warn('[demo] the database of the earlier release does not open', e); await old?.db.close().catch(() => undefined);
+      if (go === 2) { await startAfresh(); ready = undefined; lost = true; }
+    }
+  }
   const name = ready ?? `${DEMO.build}/${Date.now()}`;
-  const server = await startServer({
-    dataDir: `idb://${DB_PREFIX}${name.replace('/', '-')}`, wasmModule, fsBundle, relaxedDurability: true,
-    ...(ready ? {} : { loadDataDir: await firstData() }),
-  } as any);
+  server ??= await open(name, ready ? undefined : await firstData());
   if (!ready) {
-    if (DEMO.migrations) await migrate(server.db, await (await asset(DEMO.migrations)).json());
+    await migrate(server.db, migrations);
     await bringUpToDate(server.db);
     if (DEMO.lock?.people) await people(server.db);
     const kept = await store<KeptSettings | undefined>('readonly', (s) => s.get('settings')); if (kept) await writeSettings(server.db, kept);
     await server.save();
-    await store('readwrite', (s) => s.put(name, 'ready'));
-    for (const old of await caches.keys()) if (old.startsWith('nfl-demo-') && old !== ASSETS) await caches.delete(old);
+    for (const [key, value] of [['release', DEMO.build], ['data', DEMO.sample], ...(lost ? [['lost', 'yes']] : []), ['ready', name]]) await store('readwrite', (s) => s.put(value, key));
+    await oldCaches();
   }
   for (const key of await store('readonly', (s) => s.getAllKeys())) if (String(key).startsWith('/')) files.set(String(key), await store('readonly', (s) => s.get(key)));
   onFile.changed = (path: string, data: any) => void store('readwrite', (s) => (data ? s.put(data, path) : s.delete(path)) as IDBRequest);
@@ -323,13 +345,14 @@ self.addEventListener('fetch', (event: any) => {
   if (url.origin === self.location.origin && event.request.headers.get('rsc') === '1' && steps.size) { event.respondWith(step(url.pathname, event.request)); return; }
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(known(event, event.request));
 });
-// Space first: the database of the earlier release goes as soon as this one takes over
+// Space first: a database that this release cannot go on with goes as soon as it takes over
 self.addEventListener('activate', (event: any) => event.waitUntil(tidy().then(() => kept.tidy()).catch(() => { tidied = null; })));
 self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
   if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
   if (event.data === 'DEMO_PREPARE') event.waitUntil(prepare().catch(() => undefined));
-  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : quiet(300).then(() => running()))).catch(() => undefined));
+  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : quiet(300).then(() => running()).then(async () => { if (await store('readonly', (s) => s.get('lost'))) event.source.postMessage('DEMO_LOST'); }))).catch(() => undefined));
+  if (event.data === 'DEMO_LOST_SEEN') event.waitUntil(store('readwrite', (s) => s.delete('lost') as IDBRequest));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
