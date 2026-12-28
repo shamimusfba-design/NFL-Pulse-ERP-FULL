@@ -394,7 +394,14 @@ export function DataGrid<T>({
 
   const foldRow = (k: string, inside: T[]) => (
     <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
-      {selectable && <td className="nos-dg-frozen" style={{ left: 0 }} />}
+      {selectable && (
+        <td className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }} onClick={e => e.stopPropagation()}>
+          <input
+            type="checkbox" aria-label={`Select all of ${k}`} checked={inside.every(r => selected.has(rowKey(r)))}
+            onChange={e => { const n = new Set(selected); for (const r of inside) if (e.target.checked) n.add(rowKey(r)); else n.delete(rowKey(r)); setSelected(n); }}
+          />
+        </td>
+      )}
       {visibleCols.map((c, i) => (
         <td
           key={c.key}

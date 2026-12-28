@@ -67,8 +67,8 @@ export const SAMPLE_LINES_KEY = 'SAMPLE_LINES', SAMPLE_MONTHS_KEY = 'SAMPLE_MONT
 export function linesOf(raw: unknown): SewLine[] { const r = (raw || {}) as Record<string, unknown>; return SAMPLE_LINES.map((l) => { const v = Number(r[l.id]); return { ...l, rate: v > 0 && v <= 100 ? v : l.rate }; }); }
 export const lineFor = (group: string) => (group === 'SMS' ? 'SMS' : group === 'PP' ? 'PP' : 'OTHERS');
 export type Power = { people: number; hours: number; rate: number };
-/** Sewing: rate x people x hours. Cutting has no rate per person: pcs per hour x hours. */
-export const targetOf = (work: 'CUT' | 'SEW', p: Power | undefined) => (p ? Math.round(work === 'SEW' ? p.rate * p.people * p.hours : p.rate * p.hours) : 0);
+/** Of sewing only; cutting is one tick. */
+export const targetOf = (p: Power | undefined) => (p ? Math.round(p.rate * p.people * p.hours) : 0);
 /** What Planning wants of a month. */
 export type MonthPlan = { pcs?: number; styles?: number; overtime?: number };
 export function monthsOf(raw: unknown): Record<string, MonthPlan> {

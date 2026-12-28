@@ -29,7 +29,7 @@ test("the buyer's approval", () => {
   const c = (approval: string, now: string) => canAnswer({ approval, now: [now] }); assert.deepEqual([c('', 'Delivery Complete'), c('Comments Due', 'Delivery Complete'), c('PP ok', 'Delivery Complete'), c('', 'Partial Delivery')], [true, true, false, false]);
 });
 test('targets, rates and month plans', () => {
-  assert.equal(targetOf('SEW', { people: 10, hours: 10, rate: 1.8 }), 180); assert.equal(targetOf('SEW', { people: 7, hours: 8.5, rate: 0.6 }), 36); assert.equal(targetOf('CUT', { people: 3, hours: 8, rate: 40 }), 320); assert.equal(targetOf('SEW', undefined), 0);
+  assert.equal(targetOf({ people: 10, hours: 10, rate: 1.8 }), 180); assert.equal(targetOf({ people: 7, hours: 8.5, rate: 0.6 }), 36); assert.equal(targetOf(undefined), 0);
   assert.equal(linesOf({ SMS: 2, PP: -1 })[0].rate, 2); assert.equal(linesOf({ PP: -1 })[3].rate, 0.6); assert.deepEqual(monthsOf({ '2027-01': { pcs: 500, styles: 'x', overtime: 0 }, '2027-13': { pcs: 1 } }), { '2027-01': { pcs: 500 } });
 });
 test('pieces fill the lines of a colour in order and leave the last one first', () => {
