@@ -1,6 +1,6 @@
 /** Production Status: one row per colour or per PO of a job, and the sections whose columns can be shown. */
 type Fig = Partial<Record<string, number>>;
-export type StatusJob = { id: string; jobNo: string; buyer: string; styleNo: string; merchandiser: string | null; qty: number; ccd: string | null; /** print and embroidery of the job, in words */ work: string; shipped: boolean; total: Fig; colours: ({ color: string; qty: number } & Record<string, any>)[]; /** colours that the order names */ count: number; pos: { po: string; qty: number; ccd: string | null; ship: number; shipBal: number }[] };
+export type StatusJob = { id: string; jobNo: string; buyer: string; styleNo: string; item?: string | null; image?: string | null; merchandiser: string | null; qty: number; ccd: string | null; /** print and embroidery of the job, in words */ work: string; shipped: boolean; total: Fig; colours: ({ color: string; qty: number } & Record<string, any>)[]; /** colours that the order names */ count: number; pos: { po: string; qty: number; ccd: string | null; ship: number; shipBal: number }[] };
 export type StatusRow = { key: string; job: StatusJob; jobNo: string; po: string; color: string; qty: number; ccd: string | null; fig: Fig };
 export type StatusView = 'po' | 'colour';
 

@@ -48,7 +48,7 @@ after(async () => { if (db) await db.$disconnect(); });
 const colors = [{ color: 'Black', qty: 2 }], fabric = [['Body', 'S/J', '2', '2']];
 async function makeAndSend(id: string, kind: string) {
   const d = await c.dev.order(id, { kind, colors, fabric, requiredDate: later(10) }, as('merch'));
-  await rejects(c.dev.send(id, { date: today, qty: 2 }, as('splan')), /Sample Planning/);
+  await rejects(c.dev.send(id, { date: today, qty: 2 }, as('splan')), /Planning/);
   await rejects(c.dev.order(id, { kind, colors, fabric, requiredDate: later(10) }, as('merch')), /already ordered/);
   await rejects(c.sheet.approveTna(d.sheets.at(-1).id, { activities: { Sewing: { s: today, e: later(2) } }, plannedDelivery: later(3) }, as('room')), /not allowed/); // only Planning approves
   await c.sheet.approveTna(d.sheets.at(-1).id, { activities: { Sewing: { s: today, e: later(2) } }, plannedDelivery: later(3) }, as('splan'));

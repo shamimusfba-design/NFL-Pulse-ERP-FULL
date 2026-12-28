@@ -7,7 +7,7 @@ import { garmentOf } from '../planning-records/parts.rules';
 import { checkJob, loadQuota, passQuota } from '../quota/quota.data';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
-import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownJobs, ownsJob, requireJobOwner, requireRole, seesAllJobs, seesMoney, stepDataOf, stepMapOf, toJson } from './merch.common';
+import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownJobs, ownsJob, requireJobOwner, requireRole, seesAllJobs, seesMoney, stepDataOf, stepMapOf, stylePictures, toJson } from './merch.common';
 import { pictureOf, sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, RECHECK, saveCad } from './cad.link';
@@ -73,7 +73,7 @@ export class BulkMerchController {
       include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true, imported: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-    const [store, status] = await Promise.all([readStore(this.prisma, rows), new ManagementController(this.prisma).statusByStyle()]);
+    const [store, status, image] = await Promise.all([readStore(this.prisma, rows), new ManagementController(this.prisma).statusByStyle(), stylePictures(this.prisma)]);
     const out = rows.map((s) => {
       const { now = [], made = {} } = status.get(s.id) || {}, steps = stepsBy(stepMapOf(s.merchSteps), s.merchSteps.length > 0, made);
       const ship = s.purchaseOrders.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null;
@@ -84,7 +84,7 @@ export class BulkMerchController {
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
         mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: made.SHIP || 0, orderQty: s.quantity, now, made, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), /** the day the order was confirmed: the PO date of a job from the reports */ orderDate: ymd(new Date((s.order.confirmedAt || s.order.createdAt).getTime() + 6 * 3600_000)), steps, stage: stageBy(steps, made, s.quantity), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
         /** has T&A dates */ ta: !!(s.sourceMetadata as any)?.planning?.sewingEnd,
-        fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus, picture: pictureOf(s, !!(s.order.sourceMetadata as any)?.jobType),
+        fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus, image: image(s.imageUrl, s.order.buyer.name, s.styleNo), picture: pictureOf(s, !!(s.order.sourceMetadata as any)?.jobType),
       };
     }).filter((r) => (!stageF || r.stage === stageF) && (!month || (r.shipDate || '').slice(0, 7) === month));
     if (all === '1') return { total: out.length, page: 1, pageSize: out.length, rows: out }; // the grid filters and sorts all rows itself

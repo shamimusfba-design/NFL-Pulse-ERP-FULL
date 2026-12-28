@@ -7,8 +7,8 @@ export type Answer = { status: 'ACCEPTED' | 'RETURNED'; at: string; by: string |
 export type TnaState = '' | 'TO_APPROVE' | 'RETURNED' | 'WITH_SECTIONS' | 'ACCEPTED';
 export type SampleLine = {
   id: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; sampleStyleId: string | null; styleId: string | null; styleKey: string; jobNo: string | null; buyer: string; brand: string; styleNo: string; styleName: string | null; kind: string; group: string; round: number; coll: string | null; finish: string | null; month: string; /** lines of the monthly report behind it */ lines: string[]; track: Track;
-  colours: { color: string; qty: number; sewn?: number; sent?: number; status?: string; key?: string; cut?: number; priority?: boolean; /** what sample knitting and dyeing wrote */ cloth?: import('../../api/src/samples/fabric.rules').Cloth }[]; qty: number; sewn: number; sent: number; merchandiser: string | null; mine: boolean; received: string | null; due: string | null; sentAt: string | null; sentRef: string | null; result: string | null; comments: string | null; returnReason: string | null; next: string; fabric: string[][] | null; instructions: string | null;
-  status: string; ended: boolean; delayed: boolean; delayReason: string | null; note: string | null; place: string | null; labDip: string | null; trims: string | null; yarn: string | null; start: 'OFFER' | 'DEVELOPMENT' | null; hit: 'ORDERED' | 'DROPPED' | 'OPEN' | null;
+  colours: { color: string; qty: number; sewn?: number; sent?: number; status?: string; /** what sample knitting and dyeing wrote */ cloth?: import('../../api/src/samples/fabric.rules').Cloth }[]; qty: number; sewn: number; sent: number; merchandiser: string | null; mine: boolean; received: string | null; due: string | null; sentAt: string | null; sentRef: string | null; result: string | null; comments: string | null; returnReason: string | null; next: string; fabric: string[][] | null; instructions: string | null;
+  status: string; /** present status, as the sample room sees it */ now: string[]; workOrderNo: string | null; details: import('../../api/src/samples/work-order.rules').Details | null; /** when it came to those who have to answer now */ askedAt: string | null; notes: Record<string, string> | null; /** picture of the style, put on by withPictures */ image?: string | null; ended: boolean; delayed: boolean; delayReason: string | null; note: string | null; place: string | null; labDip: string | null; trims: string | null; yarn: string | null; start: 'OFFER' | 'DEVELOPMENT' | null; hit: 'ORDERED' | 'DROPPED' | 'OPEN' | null;
   tna: Record<string, Span | undefined> | null; missing: number; tnaState: TnaState; answers: Record<string, Answer | undefined>; cells: Cell[]; hold: number;
 };
 export type StyleLine = { key: string; buyer: string; brand: string; styleNo: string; styleName: string | null; sampleStyleId: string | null; image: string | null; ownImage: boolean; artwork: number; files: number; start: SampleLine['start']; decision: string | null; hit: SampleLine['hit']; jobs: string[]; merchandiser: string | null; stage: string | null };
@@ -16,7 +16,7 @@ type Used = { dev: number; sms: number; other: number };
 export type QuotaRow = { id: string; name: string; team: string; dev: number | null; sms: number | null; other: number | null; used: Record<string, Used>; people: Record<string, ({ name: string } & Used)[]>; /** collection the SMS of the month count on */ colls: Record<string, string> };
 export type Lead = Record<string, Record<string, number>>;
 export type SampleData = {
-  today: string; /** whose samples these are */ view: 'all' | 'team' | 'own'; /** leads a team: may switch between the team and the own samples */ canTeam: boolean; sections: string[]; can: { plan: boolean; merch: boolean; picture: boolean; /** saves the steps of the sample room */ room: boolean; answer: string[] }; status: string[]; stages: string[]; tasks: TrackTask[]; rows: SampleLine[]; /** for the sample room: the colours of a sample that stand at different steps are lines of their own */ room?: SampleLine[]; styles: StyleLine[]; quota: { months: string[]; lines: QuotaRow[] };
+  today: string; /** whose samples these are */ view: 'all' | 'team' | 'own'; /** leads a team: may switch between the team and the own samples */ canTeam: boolean; sections: string[]; can: { plan: boolean; merch: boolean; picture: boolean; /** saves the steps of the sample room */ room: boolean; answer: string[] }; status: string[]; stages: string[]; tasks: TrackTask[]; rows: SampleLine[]; styles: StyleLine[]; quota: { months: string[]; lines: QuotaRow[] };
   lead: { groups: string[]; sections: string[]; first: Lead; table: Lead; changed: { by: string | null; at: string } | null };
 };
 
@@ -35,6 +35,7 @@ export const NOW: Record<string, (r: SampleLine, today: string) => boolean> = { 
 const has = (r: SampleLine, k: keyof SampleFilter, v: string) => {
   if (k === 'labDip' || k === 'trims' || k === 'yarn') return v === TODO ? !isFine(r, k) : v === NONE ? !r[k] : r[k] === v;
   if (k === 'start' && v === NONE) return !r.start;
+  if (k === 'status') return r.now.includes(v);
   return (r[k as keyof SampleLine] ?? '') === v;
 };
 /** The rows a filter leaves. `without`: a chart is added up without its own choice, so that its other parts stay. */
@@ -74,5 +75,5 @@ export function summaryOf(rows: SampleLine[], by: By, today: string, lines: Quot
   return [...groups].map(([key, l]) => { const open = l.filter((r) => !r.ended), at = (m: Material) => ({ fine: open.filter((r) => isFine(r, m)).length, told: open.filter((r) => r[m]).length }); return { key, open: open.length, soon: l.filter((r) => NOW.soon(r, today)).length, late: l.filter((r) => r.delayed).length, done: l.length - open.length, pcs: open.reduce((t, r) => t + r.qty, 0), hit: { SMS: hitRate(l, 'SMS'), PP: hitRate(l, 'PP') }, quota: { dev: cell(key, 'dev'), sms: cell(key, 'sms'), other: cell(key, 'other') }, materials: { labDip: at('labDip'), trims: at('trims'), yarn: at('yarn') } }; }).sort((a, b) => b.open - a.open || a.key.localeCompare(b.key));
 }
 export const SHOW_START: Record<string, string> = { OFFER: 'Offer', DEVELOPMENT: 'Development' }, SHOW_HIT: Record<string, string> = { ORDERED: 'Order confirmed', OPEN: 'No order yet', DROPPED: 'Dropped' };
-/** Tone of a present status. */
-export const statusTone = (r: { status: string; delayed: boolean }): 'balance' | 'done' | 'info' | 'mid' | 'quiet' => (r.delayed || ['Returned by Planning', 'Dropped'].includes(r.status) ? 'balance' : ['Delivered', 'Approved', 'In stock', 'Sewing ok'].includes(r.status) ? 'done' : ['To order', 'T&A pending', 'Pattern due', 'Fabric due', 'Trims due', 'Comments due'].includes(r.status) ? 'mid' : ['Cancelled', 'Revised'].includes(r.status) ? 'quiet' : 'info');
+/** Every list of samples shows the picture of the style. */
+export const withPictures = (d: SampleData): SampleData => { const at = new Map(d.styles.map((s) => [s.key, s.image])); return { ...d, rows: d.rows.map((r) => ({ ...r, image: at.get(r.styleKey) || null })) }; };

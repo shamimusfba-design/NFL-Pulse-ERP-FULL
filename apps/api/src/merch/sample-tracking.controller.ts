@@ -61,7 +61,7 @@ export class SampleTrackingController {
   @Get()
   async list(@Req() req: any, @Query('scope') asked?: string) {
     const a = actorOf(req), q = await loadQuota(this.prisma), scope = await this.scopeOf(a, asked), { rows, styles, lead } = await this.load(a, q, scope), team = scope.view === 'team';
-    const sections = [...(a.roles.some((r) => MERCH_ROLES.includes(r)) ? ['Merchandising'] : []), ...(a.roles.includes('SAMPLE') ? ['Sample', 'Sample Planning'] : []), ...(a.roles.includes('PLANNING') ? ['Sample Planning'] : [])];
+    const sections = [...(a.roles.some((r) => MERCH_ROLES.includes(r)) ? ['Merchandising'] : []), ...(a.roles.includes('SAMPLE') ? ['Sample'] : []), ...(a.roles.includes('PLANNING') ? ['Planning'] : [])];
     return {
       // A leader reads the team's samples; the own ones are changed under "My samples".
       today: factoryToday(), view: scope.view, canTeam: scope.canTeam, sections, can: { plan: canAct(a.roles, SAMPLE_PLANNING), merch: !team && canAct(a.roles, MERCH_ROLES), picture: !team && canAct(a.roles, [...MERCH_ROLES, 'SAMPLE']), room: canAct(a.roles, SAMPLE_ROOM), answer: sectionsFor(a.roles) },
@@ -187,6 +187,14 @@ export class SampleTrackingController {
   }
 
   /** The papers of a style: its own and those of the job it became. */
+  /** A whole work order, for its print and to correct a sheet that came back: every style of it that this user sees. */
+  @Get('work-order')
+  async workOrder(@Query('no') no: string, @Req() req: any, @Query('scope') scope?: string) {
+    const a = actorOf(req), { rows, styles } = await this.load(a, await loadQuota(this.prisma), await this.scopeOf(a, scope)), mine = rows.filter((r) => r.sheetId && no && [r.workOrderNo, r.sheetNo, r.sheetId].includes(no)); if (!mine.length) throw new NotFoundException('Work order not found');
+    const colours = await this.prisma.sampleOrderColor.findMany({ where: { sheetId: { in: mine.map((r) => r.sheetId!) } }, orderBy: { id: 'asc' } }), image = new Map(styles.map((s) => [s.key, s.image]));
+    return { no: mine[0].workOrderNo || mine[0].sheetNo, sheets: mine.sort((x, y) => (x.sheetNo || '').localeCompare(y.sheetNo || '')).map((r) => ({ id: r.sheetId, sheetNo: r.sheetNo, buyer: r.buyer, brand: r.brand, merchandiser: r.merchandiser, styleNo: r.styleNo, styleName: r.styleName, kind: r.kind, round: r.round, coll: r.coll, received: r.received, due: r.due, status: r.now[0], returnReason: r.returnReason, details: r.details, fabric: r.fabric, instructions: r.instructions, tna: r.tnaState === 'TO_APPROVE' ? null : r.tna, image: image.get(r.styleKey) || null, colours: colours.filter((c) => c.sheetId === r.sheetId).map((c) => ({ color: c.color, code: c.code, printName: c.printName, size: c.size, qty: c.qty })) })) };
+  }
+
   @Get('files')
   async files(@Query('style') key: string, @Req() req: any, @Query('scope') scope?: string) {
     const a = actorOf(req), { rows, styles } = await this.load(a, await loadQuota(this.prisma), await this.scopeOf(a, scope)), s = styles.find((x) => x.key === key); if (!s) throw new NotFoundException('Style not found');

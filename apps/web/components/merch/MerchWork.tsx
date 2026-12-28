@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
+import { pictureColumn } from '../sample/ItemPicture';
 import { Cell, TrackRow, TrackTask } from '../../lib/tracking';
 import { LoadError, useLists } from '../fabric/kit';
 import { ReqPanel } from '../fabric/YarnWorkspace';
@@ -40,7 +41,7 @@ function Work({ view }: { view: string }) {
   const paperWord = (r: TrackRow, key: string) => (key === v.ok && cell(r, key)[0] === 'run' ? 'With Planning' : key === v.ok && cell(r, key)[0] !== 'done' ? '' : WORD[cell(r, key)[0]]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const columns: GridColumn<TrackRow>[] = [
-    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => (r.styleId ? jobText(r) : 'No job yet') }, { key: 'styleNo', header: 'Style', width: view === 'ta' ? 120 : 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 190, hiddenByDefault: true, value: (r) => r.item || '' },
+    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => (r.styleId ? jobText(r) : 'No job yet') }, { key: 'styleNo', header: 'Style', width: view === 'ta' ? 120 : 140, value: (r) => r.styleNo }, pictureColumn((r) => r), { key: 'item', header: 'Item', width: 190, hiddenByDefault: true, value: (r) => r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: view === 'ta', value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 105, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) },
     { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9', render: (r) => <span className={r.shipDate && r.shipDate < d.today ? 'mj-bad' : undefined}>{fmtDate(r.shipDate)}</span> },
     ...v.tasks.map((key): GridColumn<TrackRow> => ({ key, header: d.tasks[at.get(key)!].name, width: 130, value: (r) => paperWord(r, key), render: (r) => <Paper word={paperWord(r, key)} /> })),

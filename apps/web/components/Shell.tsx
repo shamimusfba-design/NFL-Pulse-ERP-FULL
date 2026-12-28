@@ -111,7 +111,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     return () => clearInterval(timer);
   }, []);
 
-  const section = useMemo(() => sectionOf(pathname), [pathname]), [lastPart] = useAddress(1);
+  const section = useMemo(() => sectionOf(address), [address]), [lastPart] = useAddress(1);
   // Header: company › section, then the page name. The section is left out where it would only repeat the page name.
   const header = useMemo((): { section: { name: string; full?: string; href?: string } | null; page: string } => {
     if (pathname.startsWith('/jobs/')) return { section: { name: 'Job 360', href: '/jobs' }, page: `Job ${lastPart || ''}` };

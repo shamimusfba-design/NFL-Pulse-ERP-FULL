@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { styleKeyOf } from './sample-list.rules';
 import { buyerKey } from './sample.rules';
 import { defaultRounds } from './sample-tracking.rules';
 import { APPROVAL_TITLE, canAct, defaultSteps, OLD_TNA_TITLE, recompute, RELEASE_TITLE, Step, StepMap, STEPS, STEP_TASK_ROLE, STEP_TASK_TITLE } from './merch.rules';
@@ -131,4 +132,10 @@ export async function ensureWorkflow(tx: Tx, a: Actor, style: WorkflowStyle, fro
   }
   await audit(tx, a, 'MERCH_WORKFLOW_OPENED', 'STYLE', style.id, null, map);
   return true;
+}
+
+/** The picture for a job's row in a list: its own, or the one the merchandiser gave with the sample. */
+export async function stylePictures(db: Pick<Tx, 'sampleFollow'>) {
+  const of = new Map((await db.sampleFollow.findMany({ where: { kind: '', image: { not: null } }, select: { styleKey: true, image: true } })).map((p) => [p.styleKey, p.image]));
+  return (own: string | null | undefined, buyer: string, styleNo: string) => own || of.get(styleKeyOf(buyer, styleNo)) || null;
 }

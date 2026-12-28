@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
+import { pictureColumn } from '../sample/ItemPicture';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { SECTIONS, StatusJob, StatusRow, statusRows, StatusView, totalOf } from '../../lib/production-status';
@@ -26,7 +27,7 @@ function Page() {
 
   const columns = useMemo((): GridColumn<StatusRow>[] => [
     { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.job.buyer }, { key: 'jobNo', header: 'Job', width: 160, value: (r) => displayJobNo(r.job.jobNo, r.job.buyer) },
-    { key: 'styleNo', header: 'Style', width: 130, hiddenByDefault: true, value: (r) => r.job.styleNo }, { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.job.merchandiser || '' },
+    { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.job.styleNo }, pictureColumn((r) => r.job), { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.job.merchandiser || '' },
     { key: 'po', header: 'PO', width: 110, value: (r) => (view === 'po' ? r.po : r.job.pos.length || '') }, { key: 'color', header: 'Colour', width: 120, value: (r) => (view === 'colour' ? r.color : r.job.count || '') },
     { key: 'qty', header: 'Order qty', width: 96, numeric: true, value: (r) => r.qty || null, totalOf: (l) => fmtNum(totalOf(l, 'qty') || 0) }, { key: 'ccd', header: 'CCD', width: 92, value: (r) => fmtDate(r.ccd), order: (r) => r.ccd || '9' }, { key: 'work', header: 'Print / emb', width: 118, value: (r) => r.job.work },
     ...bands.filter((b) => !off.includes(b.section)).flatMap((b) => b.cols.map(([key, header]): GridColumn<StatusRow> => ({ key, header, band: b.name, width: 88, numeric: true, value: (r) => r.fig[key] ?? null, render: (r) => <Figure name={key} v={r.job.pos.length < 2 || view === 'colour' || key.startsWith('ship') ? r.fig[key] : undefined} />, totalOf: (l) => { const v = totalOf(l, key); return v === null ? '' : fmtNum(v); } }))),

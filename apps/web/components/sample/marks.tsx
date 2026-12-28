@@ -1,7 +1,10 @@
 import React from 'react';
 import { fmtNum } from '../../lib/format';
-import { RANK } from '../../lib/sample-work';
 import { Badge } from '../ui';
+
+export const RANK = ['Special', 'PP', 'Delayed', ''];
+const NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const monthName = (m: string) => `${NAMES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 
 /** Special, PP or Delayed, as a badge. */
 export const Rank = ({ rank }: { rank: number }) => (rank < 3 ? <Badge tone={rank === 1 ? 'info' : 'balance'}>{RANK[rank]}</Badge> : null);

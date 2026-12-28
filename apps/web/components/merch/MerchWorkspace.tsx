@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
+import { pictureColumn } from '../sample/ItemPicture';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isShipped, MerchRow, Need, needs, trimsOf as trims } from '../../lib/merch';
 import { Quick, QuickTone } from '../../lib/quick';
@@ -28,7 +29,7 @@ export function BulkJobs({ switcher }: { switcher?: boolean }) {
   const columns: GridColumn<MerchRow>[] = [
     { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => jobText(r) },
     { key: 'ta', header: 'T&A', width: 80, value: (r) => (r.ta ? 'T&A' : 'No T&A'), render: (r) => (r.ta ? <Button size="sm" aria-label={`T&A of ${jobText(r)}`} onClick={(e) => { e.stopPropagation(); setTa(r.styleId); }}>T&A</Button> : null) },
-    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
+    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, pictureColumn((r) => ({ image: r.image, item: r.itemDescription || r.item, styleNo: r.styleNo })), { key: 'item', header: 'Item', width: 170, value: (r) => r.itemDescription || r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 135, value: (r) => r.merchandiser || '' }, { key: 'po', header: 'PO', width: 130, value: (r) => r.pos.join(', ') }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => fmtNum(r.qty) },
     { key: 'shipDate', header: 'CCD', width: 90, value: (r) => fmtDate(r.shipDate), render: (r) => <span style={r.shipDate && r.shipDate < today && !isShipped(r) ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{fmtDate(r.shipDate)}</span> },
     nowColumn<MerchRow>((r) => r.made),

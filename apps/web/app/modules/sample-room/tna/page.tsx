@@ -1,5 +1,3 @@
-'use client';
-import ServerGate from '../../../../components/ServerGate';
-import { SampleRoomTna } from '../../../../components/sample/SampleRoomTna';
+import { redirect } from 'next/navigation';
 
-export default function Page() { return <ServerGate title="Sample T&A"><SampleRoomTna /></ServerGate>; }
+export default function Page() { redirect('/modules/sample-orders?view=sample-room'); }

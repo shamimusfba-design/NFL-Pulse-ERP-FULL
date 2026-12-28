@@ -328,7 +328,7 @@ Asked by the owner as "sample and planning"; the design is Claude's. Rules: `app
 - Who ticks: the sample section and the admin. The bulk sections do not see these lists.
 
 ### Sample Knitting, Sample Dyeing, Cutting and Follow-up (28 December 2026)
-Knitting and dyeing of samples are teams of their own; the sample section follows all of it in one place until the sample is ready (owner, 28 December 2026). The two teams share one sheet a month, the "Sample Fabric Production & Delivery Schedule", which the owner gave the same day. The ERP follows that sheet. Rules: `apps/api/src/samples/fabric.rules.ts`, `apps/web/lib/sample-fabric.ts`, `apps/web/lib/sample-qty.ts`.
+Knitting and dyeing of samples are teams of their own; the sample section follows all of it in one place until the sample is ready (owner, 28 December 2026). The two teams share one sheet a month, the "Sample Fabric Production & Delivery Schedule", which the owner gave the same day. The ERP follows that sheet. Rules: `apps/api/src/samples/fabric.rules.ts`, `apps/web/lib/sample-fabric.ts`. The room pages were changed the same day, see the next heading: where the two differ, that one counts.
 - **One line per style, sample type, colour and fabric**: body and rib are two lines. The kg are totals, as in the sheet. There is no "given to dyeing" (owner).
 - **Sample types** have one name each, a list in Settings > Lists. Types made together are ticked in one drop-down and written with "+" ("Fit + PP"), always in the order they are made; the spellings of the sheets ("PPS", "Dev", "Fitting") become that name at import. The merchandiser can order Fit and PP as one sample: it is made, sent and answered once and counts for both steps.
 - **Headings** are the same on every sample page: Fabric type, Sample type, Fabric required, Knitted, Dyed, Delivered, Balance (kg), T&A start, T&A end, Completed on, Subcontractor.
@@ -339,12 +339,22 @@ Knitting and dyeing of samples are teams of their own; the sample section follow
 - Refused: more delivered than knitted, finished work in the future, a T&A end before its start.
 - **Excel import** ("Import Excel" on both pages): one month at a time, by the names of the sheets ("September-2026"). Importing again updates; a line changed in the ERP is kept. Text in a date cell ("ASAP", two days, a factory) stays as it is.
 - An approved sample order sheet of the ERP gives its own lines, the kg by the pieces of the colours and the days from its T&A. A colour that is also in the imported sheet counts once.
-- **Follow-up** joins the sheet to the samples by style, kind (SMS, PP, others) and colour, from the month before the sample was ordered on. All fabrics finished (by the finished % of Settings) finish the steps Knitting, Dyeing and Fabric of Daily Work; nothing is written into the monthly report for it.
-- **Cutting** (Sample Room): pieces by day and colour; the figure replaces the one of that day. All pieces cut tick the step.
-- **Order of the lists**: special priority, then PP, then what is delayed against its T&A, then by day. The sample section or Planning gives the special priority in Follow-up.
+- The kg reach the sample room by style, kind (SMS, PP, others) and colour, from the month before the sample was ordered on.
 - Slot: what the sheet says, else by the T&A end (1 to 10, 11 to 20, the rest).
-- **Handing over**: after finishing, the sample is given to the merchandiser, who sends it with the DHL number (Merchandising > Sample). The sample section can still send it itself.
-- Open: who enters the trims of samples, how the target of the day is set, the machine schedule of sample dyeing.
+- Open: the machine schedule of sample dyeing.
+
+### Sample Room and sample work orders, second round (owner, 28 December 2026)
+Rules: `apps/api/src/samples/room.rules.ts`, `work-order.rules.ts`; the web reads the same files through `apps/web/lib/room.ts`. "Assumed" marks what the owner did not say.
+- **Pages**: Dashboard, Sample Follow-up, Daily Work (with Target setting), Sample Quota. No list stands on two pages. **Work Order Requests** is one page in the menu of Merchandising, Planning, Knitting, Dyeing, Printing, Embroidery and the Sample Room.
+- **Work order**: the merchandiser makes one for many styles (their paper "Sample Fabric & Sample Garment Order Sheet"), Planning gives or accepts the automatic T&A and is the only one that approves in the ERP. Then Knitting, Dyeing, Print, Embroidery and the Sample Room accept it, one or all, or send it back with a reason. After one day without an answer it is red. Team leader and DGM sign the print by hand.
+- **Expected delivery** is the first delivery date of the work order and never moves. The sample section writes the actual deliveries; there may be several, each with day and pcs. No DHL number.
+- **Present status** stands per colour in one column and may be several words: Fabric Due, Comments Due, Pattern Due; then Need Cut; Print Send, Emb Send (solid skips them); Ready for Sewing; Sewing Running; Sewing Complete; Partial Delivery, Delivery Complete. "Cutting Plan" and "Sewing Plan" show what is in the plan of a day. Print and Embroidery mark their own ok on their page and the sample moves on.
+- **Trims** have a column of their own, written by the Trims Store (Sample Trims). Until all are in, a cut sample stays "Cut ok" or "Print / Emb. ok". A sample of the monthly report without any trims entry is not held up (assumed).
+- **Daily Work**: stages and dates filter each other; earliest date first, on the same date PP first. Cutting is one tick, no pcs. Only Ready for Sewing goes into a sewing plan; what is not sewn stays in it.
+- **Target** = rate x manpower x hours. Pcs per person per hour: Salesman 1.8, Salesman Line A 1.8, Line B 3.5, PP 0.6, Others 0.6, Others from NCL 0.6. For cutting the pcs per hour are typed. The month target comes from Planning.
+- **Buyer approval**: "Revised" orders the remake and counts against RFT; "PP ok" tells the merchandiser that the file can be handed over.
+- **Picture**: given with the work order, right after the style number in the follow-up lists; until then a drawing of the kind of garment. A job shows its own picture first.
+- The Sample Room changes only the T&A days of Cutting and Sewing.
 
 ## CAD: consumption, versions, board (2026-12-24)
 - Consumption is given per style and part, in kg of finished fabric per dozen, either typed or worked out from the marker: length (m) × fabric width (inch × 0.0254) × GSM ÷ 1000 ÷ garments in the marker × 12. Wastage % is added on top. The server works out every figure again.

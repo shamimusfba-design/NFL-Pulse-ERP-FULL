@@ -177,7 +177,7 @@ export class SampleMerchController {
       });
       await tx.task.create({ data: { title: `Sample TNA: ${after.sheetNo} / ${after.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerRoleCode: 'PLANNING' } });
       await audit(tx, a, 'SAMPLE_SHEET_RESUBMITTED', 'SAMPLE_SHEET', id, { status: s.status, reason: s.returnReason }, { status: 'TNA_PENDING' });
-      await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Returned by Sample Planning:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
+      await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Returned by ' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'COMPLETED', completedAt: new Date() } });
       return after;
     });
   }
@@ -197,7 +197,7 @@ export class SampleMerchController {
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'RETURNED', returnReason: dto.reason.trim() } });
       await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
-      await tx.task.create({ data: { title: `Returned by Sample Planning: ${s.sheetNo} / ${s.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerUserId: s.merchandiserId || s.createdById } });
+      await tx.task.create({ data: { title: `Returned by Planning: ${s.sheetNo} / ${s.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: id, ownerUserId: s.merchandiserId || s.createdById } });
       await audit(tx, a, 'SAMPLE_SHEET_RETURNED', 'SAMPLE_SHEET', id, { status: s.status }, { status: 'RETURNED', reason: dto.reason });
       if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
       return after;

@@ -105,9 +105,9 @@ export class SampleRoomController {
       const sheet = u.sheetId ? await tx.sampleOrderSheet.findUniqueOrThrow({ where: { id: u.sheetId } }) : null; if (sheet?.sentAt && (sew || sheet.result || sheet.sampleStyleId)) throw new BadRequestException('This sample is delivered. Take the delivery back on the sample itself');
       if (!sheet && sew && u.approval && u.approval !== 'Comments Due') throw new BadRequestException('The buyer has answered this sample');
       const lines = sheet ? await tx.sampleOrderColor.findMany({ where: { id: { in: u.ids } }, orderBy: { id: 'asc' } }) : await tx.sampleScheduleLine.findMany({ where: { id: { in: u.ids } }, orderBy: { id: 'asc' } }), sum = (f: (l: (typeof lines)[number]) => number) => lines.reduce((n, l) => n + f(l), 0);
-      const total = sum((l) => l.qty), sewn = sum((l) => l.sewnQty), sent = sum((l) => l.deliveredQty), id = { what: b.what, key: u.key, day: at(b.day) }, before = lines.flatMap((l) => ('deliveredOn' in l && l.deliveredOn ? [l.deliveredOn] : [])).sort((x, y) => +y - +x)[0];
-      // What the monthly report had delivered gets its own day, so that both deliveries can be read later.
-      if (!sew && sent && before && !(await tx.sampleMade.count({ where: { what: 'DELIVER', key: u.key } }))) await tx.sampleMade.create({ data: { what: 'DELIVER', key: u.key, day: before, qty: sent, byName: a.name || null } });
+      const total = sum((l) => l.qty), sewn = sum((l) => l.sewnQty), sent = sum((l) => l.deliveredQty), id = { what: b.what, key: u.key, day: at(b.day) }, latest = (k: 'sewnOn' | 'deliveredOn') => lines.map((l) => (l as { sewnOn: Date | null; deliveredOn?: Date | null })[k]).filter((x): x is Date => !!x).sort((x, y) => +y - +x)[0];
+      // What was sewn or delivered before the days were written gets its own day, so that every part can be read later.
+      for (const [what, qty, day] of [['SEW', sewn, latest('sewnOn')], ['DELIVER', sent, latest('deliveredOn')]] as const) if (qty && day && !(await tx.sampleMade.count({ where: { what, key: u.key } }))) await tx.sampleMade.create({ data: { what, key: u.key, day, qty, line: lineFor(u.group), byName: a.name || null } });
       const had = (await tx.sampleMade.findUnique({ where: { what_key_day: id } }))?.qty || 0, n = qty.get(u.key)!, change = n - had, have = sew ? sewn : sent; if (!change) throw new BadRequestException('It is saved already');
       if (have + change > total) throw new BadRequestException(`Only ${total - have + had} pcs are left`); if (have + change < 0) throw new BadRequestException('Nothing is left to take back');
       if (change > 0 && !isCut(u) && !sewn) throw new BadRequestException(`It is not ready for sewing: ${u.now.join(' + ')}`); if (sew && change > 0 && !sewn && !CAN_SEW.includes(u.now[0])) throw new BadRequestException(`It is not ready for sewing: ${u.now.join(' + ')}`);
@@ -120,6 +120,8 @@ export class SampleRoomController {
         else await tx.sampleScheduleLine.update({ where: { id: l.id }, data: { ...data, deliveredOn: !d ? null : d !== l.deliveredQty ? at(b.day) : (l as { deliveredOn?: Date | null }).deliveredOn, editedAt: new Date(), updatedById: a.id, updatedByName: a.name || null } });
       }
       const row = { qty: n, line: u.plan.SEW?.line || lineFor(u.group), byName: a.name || null }; if (n) await tx.sampleMade.upsert({ where: { what_key_day: id }, update: { qty: n, byName: row.byName }, create: { ...id, ...row } }); else await tx.sampleMade.deleteMany({ where: id });
+      const more = sew ? 0 : Math.max(0, next.reduce((n, d, i) => n + Math.max(0, d - lines[i].sewnQty), 0)); // delivered without a sewing entry: sewn on that day
+      if (more) await tx.sampleMade.upsert({ where: { what_key_day: { ...id, what: 'SEW' } }, update: { qty: { increment: more } }, create: { ...id, what: 'SEW', qty: more, line: row.line, byName: row.byName } });
       if (sheet) { await syncSheet(tx, sheet.id); await this.sent(tx, a, sheet.id, b.day); }
       await audit(tx, a, sew ? 'SAMPLE_SEWN' : 'SAMPLE_DELIVERED', 'SAMPLE_ROOM', u.key, { qty: had }, { day: b.day, qty: n });
     });

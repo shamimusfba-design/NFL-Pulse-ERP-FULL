@@ -17,7 +17,7 @@ export async function markPp(tx: Tx, a: Actor, d: DevRow, status: 'SENT' | 'DONE
 /** The sample of a style that is in the sample room leaves for the buyer. */
 export async function sendSample(tx: Tx, a: Actor, id: string, dto: { date: string; qty?: number; reference?: string }, sheetId?: string) {
   const d = await loadDev(tx, id), c = where(d);
-  if (c.state !== 'MAKING' || !c.sheet || (sheetId && c.sheet.id !== sheetId)) throw new BadRequestException('No sample is ready to send. Sample Planning must approve the order first');
+  if (c.state !== 'MAKING' || !c.sheet || (sheetId && c.sheet.id !== sheetId)) throw new BadRequestException('No sample is ready to send. Planning must approve the order first');
   const qty = dto.qty ?? c.sheet.colors.reduce((t, x) => t + x.qty, 0), done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, sentAt: null }, data: { sentAt: at(dto.date), makeStage: 'Sewing ok', sentQty: qty, sentRef: dto.reference?.trim() || null, merchStatus: 'WAITING_BUYER_COMMENTS' } });
   if (!done.count) throw new BadRequestException('This sample is already sent');
   await spreadSheet(tx, c.sheet.id);

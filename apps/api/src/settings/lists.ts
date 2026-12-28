@@ -39,6 +39,7 @@ export const LISTS: Record<string, ListDef> = {
   KNIT_DELAY: { group: 'Reasons and places', name: 'Knitting delays', roles: KNIT, start: ['Yarn not in store', 'Yarn quality', 'Machine breakdown', 'Machine not free', 'Approval pending', 'Power failure', 'Manpower', 'Other'] },
   DYE_PROBLEM: { group: 'Reasons and places', name: 'Dyeing problems', roles: [...DYE, 'DYEING_LAB'], start: ['Shade not ok', 'Crease mark', 'Shrinkage', 'GSM low', 'GSM high', 'Rib / S.J not ok', 'Uneven dyeing', 'Spot / stain', 'Handfeel', 'Brush / peach not ok', 'Wrong fabric', 'Hold', 'Other'] },
   SAMPLE_DELAY: { group: 'Reasons and places', name: 'Sample delays', roles: SAMPLES, start: ['Fabric Delay', 'Trims Delay', 'Pattern Delay', 'Cutting Delay', 'Print Delay', 'Sewing Delay', 'Cmmts Delay', 'Lace Delay', 'Import Fabric Delay'] },
+  SAMPLE_REMAKE: { group: 'Reasons and places', name: 'Sample remake reasons', roles: SAMPLES, start: ['Buyer comments', 'Measurement', 'Fabric', 'Print', 'Embroidery', 'Sewing', 'Trims'] },
   SAMPLE_PLACE: { group: 'Reasons and places', name: 'Sample places', roles: SAMPLES, keep: ['Sample room', 'Line', 'Line B', 'NCL'], start: ['Sample room', 'Line', 'Line B', 'NCL'] },
   MACHINE_PROBLEM: { group: 'Reasons and places', name: 'Machine problems', roles: ['MAINTENANCE'], start: ['Thread breaks', 'Needle breaks', 'Skipped stitch', 'Oil leak', 'Motor or power', 'Noise or jam', 'Tension or feed'] },
   // "table · floor", as Cutting reads it

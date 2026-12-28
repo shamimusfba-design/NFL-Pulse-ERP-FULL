@@ -19,7 +19,7 @@ export const STAGE: StatusMap = {
 };
 export const OPEN_STAGES = ['DESIGN', 'PROTO', 'SALESMAN', 'DECISION', 'WAITING_PO', 'FIT_SAMPLE', 'PP_SAMPLE'];
 export const STATE: StatusMap = {
-  TO_ORDER: ['To order', 'amber'], PLANNING: ['With Sample Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Remake', 'red'], APPROVED: ['Approved', 'green'],
+  TO_ORDER: ['To order', 'amber'], PLANNING: ['With Planning', 'amber'], RETURNED: ['Returned', 'red'], MAKING: ['In sample room', 'blue'], WITH_BUYER: ['With buyer', 'amber'], REVISE: ['Remake', 'red'], APPROVED: ['Approved', 'green'],
 };
 /** What is taken back, in the words of the button's question. */
 export const BACK: Record<string, string> = { DECISION: "Buyer's decision", RESULT: "Buyer's answer", SENT: 'Sent to buyer', DATES: 'Approved dates', ORDER: 'Sample order', DESIGN: 'Design done' };
@@ -34,5 +34,5 @@ export const APPROVED_KIND: [string, string][] = [['MMC', 'MMC'], ['ARTWORK', 'A
 export const FILE_KIND: [string, string][] = [['TECH_PACK', 'Tech pack'], ['ARTWORK', 'Artwork'], ['MEASUREMENT', 'Measurement sheet'], ['BUYER_COMMENTS', 'Buyer comments'], ['SIZE_SET', 'Size set report'], ['PATTERN', 'Pattern'], ['MARKER', 'Marker'], ['OTHER', 'Other']];
 /** Reports that the sections add to a job in Job 360 and on their own forms. */
 export const REPORT_KIND: [string, string][] = [['TEST_REPORT', 'Test report'], ['LAB_DIP_REPORT', 'Lab dip report'], ['FABRIC_REPORT', 'Fabric report'], ['INSPECTION_REPORT', 'Inspection report'], ['PP_MEETING_REPORT', 'PP meeting report'], ['TRIMS_REPORT', 'Trims check report']];
-export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Sewing'];
+export const TNA = ['Knitting', 'Dyeing', 'AOP', 'Cutting', 'Print', 'Embroidery', 'Sewing'];
 export const newestSheet = (d: SampleRow) => (d.kind ? d.sheets.filter((s) => s.kind.split(' + ').includes(d.kind!)).sort((a, b) => b.round - a.round)[0] || null : null);

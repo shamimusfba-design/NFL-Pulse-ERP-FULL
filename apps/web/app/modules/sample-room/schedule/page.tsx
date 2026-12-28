@@ -1,3 +1,3 @@
-import ScheduleWorkspace from '../../../../components/sample/ScheduleWorkspace';
+import { redirect } from 'next/navigation';
 
-export default function Page() { return <ScheduleWorkspace />; }
+export default function Page() { redirect('/modules/sample-room/follow-up'); }
