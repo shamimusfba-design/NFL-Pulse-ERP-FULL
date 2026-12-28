@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalOf, duesOf, linesOf, markDue, monthsOf, presentOf, spread, targetOf, Unit } from './room.rules';
+import { approvalOf, canAnswer, duesOf, linesOf, markDue, monthsOf, presentOf, spread, targetOf, Unit } from './room.rules';
 
 const D = '2027-01-05', unit = (x: Partial<Unit> = {}): Unit => ({ stage: 'Fabric due', finish: 'Print', track: {}, qty: 10, sewnQty: 0, deliveredQty: 0, kind: 'PP', round: 1, erp: true, accepted: true, cloth: false, trims: 'IN_HOUSE', planned: { cut: false, sew: false }, ...x });
 test('present status: each due has its own tick, and the last one opens the cutting', () => {
   assert.deepEqual(presentOf(unit({ accepted: false })), ['To Accept']);
-  assert.deepEqual(presentOf(unit()), ['Fabric Due', 'Comments Due', 'Pattern Due']); assert.deepEqual(presentOf(unit({ kind: 'SMS' })), ['Fabric Due', 'Pattern Due']); assert.deepEqual(presentOf(unit({ kind: 'SMS', round: 2 })).length, 3);
+  assert.deepEqual(presentOf(unit()), ['Fabric Due', 'Comments Due', 'Pattern Due']); for (const kind of ['SMS', 'Proto', 'Development']) assert.equal(presentOf(unit({ kind })).length, 3);
   assert.deepEqual(presentOf(unit({ cloth: true, track: { comments: D } })), ['Pattern Due']); const ok = { fabric: D, comments: D, pattern: D };
   assert.deepEqual(presentOf(unit({ track: ok })), ['Need Cut']); assert.deepEqual(presentOf(unit({ track: ok, planned: { cut: true, sew: false } })), ['Cutting Plan']);
 });
@@ -26,6 +26,7 @@ test('a line of the monthly report keeps what the report says, also where nobody
 test("the buyer's approval", () => {
   const a = (x: object) => approvalOf({ stage: 'Sewing ok', kind: 'PP', qty: 10, deliveredQty: 10, ...x });
   assert.deepEqual([a({ deliveredQty: 4 }), a({}), a({ result: 'APPROVED' }), a({ result: 'REVISE' }), a({ stage: 'Approved', kind: 'Fit' }), a({ kind: 'SMS' })], ['', 'Comments Due', 'PP ok', 'Revised', 'Fit ok', '']);
+  const c = (approval: string, now: string) => canAnswer({ approval, now: [now] }); assert.deepEqual([c('', 'Delivery Complete'), c('Comments Due', 'Delivery Complete'), c('PP ok', 'Delivery Complete'), c('', 'Partial Delivery')], [true, true, false, false]);
 });
 test('targets, rates and month plans', () => {
   assert.equal(targetOf('SEW', { people: 10, hours: 10, rate: 1.8 }), 180); assert.equal(targetOf('SEW', { people: 7, hours: 8.5, rate: 0.6 }), 36); assert.equal(targetOf('CUT', { people: 3, hours: 8, rate: 40 }), 320); assert.equal(targetOf('SEW', undefined), 0);

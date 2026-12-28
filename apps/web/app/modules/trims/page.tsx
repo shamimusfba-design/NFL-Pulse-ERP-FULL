@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownUp, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Tv, X } from 'lucide-react';
+import { ArrowDownUp, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Shirt, Tv, X } from 'lucide-react';
 import { usePageName } from '../../../components/PagePath';
 import Shell from '../../../components/Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../../../components/ui';
@@ -24,11 +24,13 @@ import StartStore from '../../../components/trims/StartStore';
 import { useTrimsStore } from '../../../components/trims/useTrimsStore';
 import { fmtNum } from '../../../lib/format';
 import { buildShelfContents, filterJobs, findJob, localDay, matchesSearch, shownLines, withPresentJobs } from '../../../lib/trims-store';
+import SampleTrims from '../../../components/sample/SampleTrims';
 import '../../../components/trims/trims.css';
 
 const TABS = [
   { key: 'DASHBOARD', label: 'Dashboard', Icon: LayoutDashboard },
   { key: 'JOBS', label: 'Jobs', Icon: ClipboardList },
+  { key: 'SAMPLE', label: 'Samples', Icon: Shirt },
   { key: 'RECEIVE', label: 'Receive & Issue', Icon: ArrowDownUp },
   { key: 'STOCK', label: 'Stock', Icon: Boxes },
   { key: 'LOCATION', label: 'Locations', Icon: MapPin },
@@ -88,6 +90,14 @@ function TrimsStoreScreen() {
   const shows = useMemo(() => shownLines(jobs, Boolean(filter.item)), [jobs, filter.item]);
   const contents = useMemo(() => buildShelfContents(all ?? []), [all]);
 
+  const nav = (
+    <nav className="ts-tabs" aria-label="Trims Store">
+      {TABS.filter((t) => canWrite || t.key !== 'RECEIVE').map(({ key, label, Icon }) => (
+        <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}</button>
+      ))}
+    </nav>
+  );
+  if (tab === 'SAMPLE') return <div className="ts" data-nos>{nav}<SampleTrims /></div>;
   if (state === 'EMPTY') return <StartStore canWrite={canWrite} update={update} />;
   if (!data && state === 'OFFLINE') return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The ERP server is not connected.</Alert>;
   if (!data && state === 'BROWSER_FULL') return <Alert tone="danger" action={<Button size="sm" onClick={() => window.location.reload()}>Reload</Button>}>The store data could not be loaded.</Alert>;
@@ -120,11 +130,7 @@ function TrimsStoreScreen() {
 
   return (
     <div className="ts" data-nos>
-      <nav className="ts-tabs" aria-label="Trims Store">
-        {TABS.filter((t) => canWrite || t.key !== 'RECEIVE').map(({ key, label, Icon }) => (
-          <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}</button>
-        ))}
-      </nav>
+      {nav}
       {state === 'OFFLINE' && tab !== 'TV' && <Alert tone="danger">Server not connected. Data of {staleSince?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Nothing can be saved now.</Alert>}
       {state === 'BROWSER_FULL' && <Alert tone="danger" action={<Button size="sm" onClick={backup}>Download data</Button>}>Not saved. This browser cannot store the data.</Alert>}
       {tab !== 'TV' && !(tab === 'RECEIVE' && goodsJob) && (

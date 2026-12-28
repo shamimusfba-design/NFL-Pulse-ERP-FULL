@@ -1,7 +1,7 @@
 'use client';
 import React, { useState } from 'react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
-import { Act, actsOf, RoomData, RoomRow } from '../../lib/room';
+import { Act, actsOf, canAnswer, RoomData, RoomRow } from '../../lib/room';
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { Badge, Button, Choice } from '../ui';
 import { ItemPicture } from './ItemPicture';
@@ -28,7 +28,7 @@ export function RoomPanel({ row, d, onPick, onClose, onSaved }: { row: RoomRow; 
   if (style && row.sampleStyleId) return <StylePanel id={row.sampleStyleId} onClose={() => setStyle(false)} onChanged={onSaved} />;
   const made = (what: 'SEW' | 'DELIVER', name: string, left: number) => { const have = was(what, day), n = qty[what] === '' ? NaN : N(qty[what]); return <><Field label={`${name} on this day, pcs`}><Num step={1} max={left + have} placeholder={have ? fmtNum(have) : `${fmtNum(left)} left`} value={qty[what]} onText={(v) => setQty({ ...qty, [what]: v })} /></Field><Button type="button" disabled={busy || !day || !(n >= 0) || n === have} onClick={() => go(async () => { const t = await send('made', { what, day, rows: [{ key: row.key, qty: n }] }, 'saved'); setQty({ ...qty, [what]: '' }); return t; })}>Save {name.toLowerCase()}</Button></>; };
   return (
-    <SidePanel title={`${row.styleNo} · ${kindOf(row)}`} onClose={onClose} onSave={can.room || can.trims || can.remark.length || (row.approval === 'Comments Due' && can.merch) ? save : undefined} disabled={!told && !sections.length && !trims && !answer.result} extra={row.sampleStyleId ? <Button type="button" onClick={() => setStyle(true)}>Open style</Button> : undefined}>
+    <SidePanel title={`${row.styleNo} · ${kindOf(row)}`} onClose={onClose} onSave={can.room || can.trims || can.remark.length || (canAnswer(row) && can.merch) ? save : undefined} disabled={!told && !sections.length && !trims && !answer.result} extra={row.sampleStyleId ? <Button type="button" onClick={() => setStyle(true)}>Open style</Button> : undefined}>
       <div className="sr-panel fl-wide">
         {error && <LoadError error={error} retry={() => setError('')} />}
         <div className="sr-head"><ItemPicture image={row.image} item={`${row.item} ${row.styleName || ''}`} styleNo={row.styleNo} /><div><Words words={row.now} late={row.late} /><span>Trims: <TrimsBadge value={row.trims} /></span><Approval value={row.approval} /></div></div>
@@ -41,7 +41,7 @@ export function RoomPanel({ row, d, onPick, onClose, onSaved }: { row: RoomRow; 
           {can.room && (acts.includes('deliver') || (row.sent > 0 && !row.result)) && <div className="sr-make">{made('DELIVER', 'Delivery', row.qty - row.sent)}</div>}
         </>}
       </div>
-      {row.approval === 'Comments Due' && (can.room || can.merch) && <><h3 className="sm-sec">Buyer approval</h3><Field label="Buyer's answer"><Pick value={answer.result} empty="Pending" options={[['APPROVED', 'Approved'], ['REVISE', 'Revised, make again']]} onText={(result) => setAnswer({ ...answer, result })} /></Field>
+      {canAnswer(row) && (can.room || can.merch) && <><h3 className="sm-sec">Buyer approval</h3><Field label="Buyer's answer"><Pick value={answer.result} empty="Pending" options={[['APPROVED', 'Approved'], ['REVISE', 'Revised, make again']]} onText={(result) => setAnswer({ ...answer, result })} /></Field>
         {answer.result === 'REVISE' && <><Field label="Remake reason"><Choice list="SAMPLE_REMAKE" maxLength={80} value={answer.reason} onText={(reason) => setAnswer({ ...answer, reason })} /></Field><Field label="Expected delivery of the remake"><Text type="date" min={today} required value={answer.remakeDue} onText={(remakeDue) => setAnswer({ ...answer, remakeDue })} /></Field></>}
         {answer.result && <Field label="Comments" wide><Text maxLength={300} required={answer.result === 'REVISE' && !answer.reason} value={answer.comments} onText={(comments) => setAnswer({ ...answer, comments })} /></Field>}</>}
       {(can.room || can.trims || can.remark.length > 0) && <h3 className="sm-sec">Remarks</h3>}
