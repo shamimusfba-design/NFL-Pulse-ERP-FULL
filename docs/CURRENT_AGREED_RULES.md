@@ -590,6 +590,9 @@ Asked for by the owner: buyers, suppliers of each section, items and more are ad
 - **Factory Reports** takes two more files: the buyer wise quota and the Order Summary. The same file is taken once, so later changes on the page stay. Figures and names are data and never stand in the code.
 - Table for teams and sub-brands: `QuotaLine`; choices: `QuotaAlias`; projection: `QuotaMonth`; sales target: `QuotaTarget`. Code: `apps/api/src/quota`.
 
+## Menu groups
+- Yarn Store (with Yarn Purchasing) stands in **Stores**, Knitting in **Production** (owner, 28 December 2026). With them: greige, finished fabric and trims store in Stores; dyeing and dyeing lab in Production; testing lab and fabric quality in Quality & Engineering.
+
 ## Merchandising: menu, own jobs, prices, dashboard
 Asked by the owner on 26 and 27 December 2026.
 - Menu, in the order of the work (owner, 27 December 2026): Dashboard, Sample, Cost Sheet, Yarn Requisition, Order Entry, Fabric Order, Trims Order (BOM), Work Orders, T&A, Order Tracking, Production Status, with Submit Docs after Order Entry. The Report is the third view of the Dashboard. Fabric Order, Yarn Requisition and T&A are lists of the jobs with how that paper stands (`components/merch/MerchWork.tsx`); a yarn requisition opens with the fabrics, the suggested counts and the kg of the job.
