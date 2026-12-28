@@ -45,10 +45,10 @@ export function presentOf(x: Unit): Word[] {
   return out([!trimsIn(x) ? (print || emb ? 'Print / Emb. ok' : 'Cut ok') : x.planned.sew ? 'Sewing Plan' : 'Ready for Sewing']);
 }
 export const orderOf = (word: string) => (WORDS as readonly string[]).indexOf(word);
-/** Only these can be worked on today. */
+/** Only these can be planned and worked on. */
 export const CAN_CUT: readonly string[] = ['Need Cut', 'Cutting Plan'], CAN_SEW: readonly string[] = ['Ready for Sewing', 'Sewing Plan', 'Sewing Running'];
-/** The plan of today takes what is ready; a later day takes every accepted sample that still has this work to do. */
-export const canPlan = (work: 'CUT' | 'SEW', word: string, later: boolean) => (later ? WORDS.slice(orderOf('Fabric Due'), orderOf(work === 'CUT' ? 'Cut ok' : 'Sewing Complete')) as readonly string[] : work === 'CUT' ? CAN_CUT : CAN_SEW).includes(word);
+/** A plan of any day takes only what is ready: Need Cut for cutting, Ready for Sewing (or the rest of one that is running) for sewing. */
+export const canPlan = (work: 'CUT' | 'SEW', word: string) => (work === 'CUT' ? CAN_CUT : CAN_SEW).includes(word);
 
 /** Buyer approval: starts when everything is delivered. An order is the answer to a salesman sample, so nothing is due for it. */
 export function approvalOf(x: { stage: string; kind: string; qty: number; deliveredQty: number; result?: string | null }): string {

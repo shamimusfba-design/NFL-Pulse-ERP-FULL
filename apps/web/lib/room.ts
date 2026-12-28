@@ -39,11 +39,11 @@ export function actsOf(r: RoomRow): Act[] {
 
 // ---- day plan
 export type Work = 'CUT' | 'SEW';
-/** The day a sample is planned for. What was not done on its day stands under today. */
-export const planDay = (r: RoomRow, w: Work, today: string) => { const day = r.plan[w]?.day; return day && (day < today ? today : day); };
+export const plannable = (r: RoomRow, w: Work) => !r.ended && canPlan(w, r.now[0]);
+/** The day a sample is planned for. What was not done on its day stands under today. One that went back, to Fabric Due for example, leaves the plan and its capacity until it is ready again. */
+export const planDay = (r: RoomRow, w: Work, today: string) => { const day = plannable(r, w) ? r.plan[w]?.day : undefined; return day && (day < today ? today : day); };
 /** Pieces still to cut or to sew. */
 export const planPcs = (r: RoomRow, w: Work) => (w === 'SEW' ? r.qty - r.sewn : r.qty);
-export const plannable = (r: RoomRow, w: Work) => !r.ended && (!!r.plan[w] || canPlan(w, r.now[0], true));
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
 /** Every day from today to the last planned one, at least `least` days, with its jobs and pcs. */
 export function planDays(rows: RoomRow[], w: Work, today: string, least: number): { day: string; jobs: number; pcs: number }[] {

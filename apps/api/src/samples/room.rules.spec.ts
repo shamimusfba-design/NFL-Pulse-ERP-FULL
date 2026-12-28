@@ -28,9 +28,8 @@ test("the buyer's approval", () => {
   assert.deepEqual([a({ deliveredQty: 4 }), a({}), a({ result: 'APPROVED' }), a({ result: 'REVISE' }), a({ stage: 'Approved', kind: 'Fit' }), a({ kind: 'SMS' })], ['', 'Comments Due', 'PP ok', 'Revised', 'Fit ok', '']);
   const c = (approval: string, now: string) => canAnswer({ approval, now: [now] }); assert.deepEqual([c('', 'Delivery Complete'), c('Comments Due', 'Delivery Complete'), c('PP ok', 'Delivery Complete'), c('', 'Partial Delivery')], [true, true, false, false]);
 });
-test('today takes what is ready, a later day every open sample', () => {
-  const plan = (later: boolean) => ['To Accept', 'Fabric Due', 'Need Cut', 'Cut ok', 'Ready for Sewing', 'Sewing Complete'].map((w) => [canPlan('CUT', w, later), canPlan('SEW', w, later)].map(Number).join(''));
-  assert.deepEqual([plan(false), plan(true)], [['00', '00', '10', '00', '01', '00'], ['00', '11', '11', '01', '01', '00']]);
+test('a plan takes only what is ready for the work', () => {
+  assert.deepEqual(['To Accept', 'Fabric Due', 'Need Cut', 'Cut ok', 'Ready for Sewing', 'Sewing Running', 'Sewing Complete'].map((w) => [canPlan('CUT', w), canPlan('SEW', w)].map(Number).join('')), ['00', '00', '10', '00', '01', '01', '00']);
 });
 test('targets, rates and month plans', () => {
   assert.equal(targetOf({ people: 10, hours: 10, rate: 1.8 }), 180); assert.equal(targetOf({ people: 7, hours: 8.5, rate: 0.6 }), 36); assert.equal(targetOf(undefined), 0);

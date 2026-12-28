@@ -1,4 +1,5 @@
 'use client';
+import { X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { addDays, byExpected, capacityOf, cutRoom, filteredRoom, NO_ROOM, planDay, planDays, planPcs, plannable, Room, RoomFilter, RoomRow, Work } from '../../lib/room';
@@ -8,31 +9,31 @@ import { DateInput } from '../ui/DateInput';
 import { pickColumns, RoomFilters, RoomProps, send, Words } from './room';
 import { SampleBulk } from './SampleBulk';
 
-const WEEK = 7, NONE = 'none', [HEAD, BODY, NOW, AFTER] = [['buyer', 'merchandiser', 'styleNo'], ['picture', 'kind', 'color', 'qty'], ['now'], ['sewStart', 'sewEnd', 'trims', 'expected', 'sewLeft', 'note']].map((k) => pickColumns(k));
+const WEEK = 7, [HEAD, BODY, NOW, AFTER] = [['buyer', 'merchandiser', 'styleNo'], ['picture', 'kind', 'color', 'qty'], ['now'], ['sewStart', 'sewEnd', 'trims', 'expected', 'sewLeft', 'note']].map((k) => pickColumns(k));
 /** As their sheet says it: that a sample is in the plan is seen from its date, and a cut one shows the day. */
 const words = (r: RoomRow) => r.now.map((w) => (w === 'Sewing Plan' ? 'Ready for Sewing' : w === 'Cutting Plan' ? 'Need Cut' : w === 'Cut ok' && r.track.cut ? `Cut ok ${fmtDay(r.track.cut)}` : w));
 
-/** The days with their jobs and pcs; a click shows the jobs of that day, and any open sample can be given a day. */
+/** The days with their jobs and pcs. The jobs that are ready for the work can be given a day. "Not planned" and the day are two choices: with "Not planned" the day is where the ticked jobs go, otherwise it shows the jobs of that day. */
 export function DayPlan({ d, saved, tabs, day, setDay, onOpen, onTarget }: Omit<RoomProps, 'load'> & { tabs: React.ReactNode; day: string; setDay: (day: string) => void; onOpen: (id: string) => void; onTarget: () => void }) {
-  const [work, setWork] = useState<Work>('SEW'), [f, setF] = useState<RoomFilter>(NO_ROOM), [view, setView] = useState(day), [least, setLeast] = useState(WEEK);
-  const all = useMemo(() => cutRoom(d.rows, f).filter((r) => plannable(r, work)).sort(byExpected), [d.rows, f, work]), days = planDays(all, work, d.today, least), none = all.filter((r) => !r.plan[work]), rows = useMemo(() => all.filter((r) => !view || (view === NONE ? !r.plan[work] : planDay(r, work, d.today) === view)), [all, view, work, d.today]);
+  const [work, setWork] = useState<Work>('SEW'), [f, setF] = useState<RoomFilter>(NO_ROOM), [view, setView] = useState(day), [open, setOpen] = useState(false), [least, setLeast] = useState(WEEK);
+  const all = useMemo(() => cutRoom(d.rows, f).filter((r) => plannable(r, work)).sort(byExpected), [d.rows, f, work]), days = planDays(all, work, d.today, least), none = all.filter((r) => !r.plan[work]), rows = useMemo(() => all.filter((r) => open ? !r.plan[work] : !view || planDay(r, work, d.today) === view), [all, view, open, work, d.today]);
   const goals = new Map(days.map((x) => [x.day, work === 'SEW' && !filteredRoom(f) ? capacityOf(d, x.day).reduce((n, l) => n + l.capacity, 0) : 0])), top = Math.max(1, ...days.map((x) => Math.max(x.pcs, goals.get(x.day)!))) * 1.08, pcs = (l: RoomRow[]) => l.reduce((n, r) => n + planPcs(r, work), 0);
-  const pick = (v: string) => { setView(v); if (v && v !== NONE) setDay(v); };
+  const pick = (v: string) => { setView(v === view ? '' : v); setDay(v); };
   const planned: GridColumn<RoomRow> = { key: 'planned', header: 'Planned date', width: 160, value: (r) => fmtDate(r.plan[work]?.day), order: (r) => r.plan[work]?.day || '9', render: (r) => (d.can.room ? <PlanDate key={`${work}${r.plan[work]?.day}`} row={r} work={work} today={d.today} saved={saved} /> : fmtDate(r.plan[work]?.day)) };
   // on a phone the style and its date stand first
   const columns: GridColumn<RoomRow>[] = [...(window.innerWidth < 760 ? [HEAD[2], planned, HEAD[0], HEAD[1]] : [...HEAD, planned]), ...BODY, { ...NOW[0], value: (r) => words(r).join(' + '), render: (r) => <Words words={words(r)} late={r.late} /> }, ...(work === 'SEW' ? [{ key: 'line', header: 'Line', width: 130, value: (r: RoomRow) => d.lines.find((l) => l.id === r.plan.SEW?.line)?.name || '' }] : []), ...AFTER];
-  const side = (id: string, name: string, l: RoomRow[]) => <button type="button" className="is-side" aria-pressed={view === id} onClick={() => pick(id)}><span>{name}</span><b>{fmtNum(l.length)}</b><small>{fmtNum(pcs(l))} pcs</small></button>;
+  const side = (id: boolean, name: string, l: RoomRow[]) => <button type="button" className="is-side" aria-pressed={open === id} onClick={() => setOpen(id)}><span>{name}</span><b>{fmtNum(l.length)}</b><small>{fmtNum(pcs(l))} pcs</small></button>;
   return <>
     <div className="nos-cmdbar fl-bar" style={{ margin: 0, padding: 0 }}>{tabs}<span className="spacer" /><Tabs value={work} onChange={(w: Work) => setWork(w)} items={[['SEW', 'Sewing plan'], ['CUT', 'Cutting plan']]} /></div>
     <div className="sr-days" role="group" aria-label={work === 'SEW' ? 'Sewing plan by day' : 'Cutting plan by day'}>
-      {side('', 'All jobs', all)}{side(NONE, 'Not planned', none)}
+      {side(false, 'All jobs', all)}{side(true, 'Not planned', none)}
       {days.map((x) => { const goal = goals.get(x.day)!; return <button key={x.day} type="button" aria-pressed={view === x.day} aria-label={`${fmtDate(x.day)}: ${fmtNum(x.jobs)} jobs, ${fmtNum(x.pcs)} pcs${goal ? `, capacity ${fmtNum(goal)} pcs, ${share(x.pcs, goal)} planned, ${free(x.pcs, goal)}` : ''}`} onClick={() => pick(x.day)}><small className={goal && x.pcs > goal ? 'mj-bad' : undefined}>{x.pcs > 0 || goal ? `${fmtNum(x.pcs)}${goal ? ` / ${fmtNum(goal)}` : ''} pcs` : ''}</small><i>{goal > 0 && <u style={{ bottom: `${(goal / top) * 100}%` }} />}<i className={goal && x.pcs > goal ? 'is-over' : undefined} style={{ height: `${(x.pcs / top) * 100}%` }} /></i><b>{fmtNum(x.jobs)} {x.jobs === 1 ? 'job' : 'jobs'}{goal > 0 && ` · ${share(x.pcs, goal)}`}</b>{work === 'SEW' && <small className={goal && x.pcs > goal ? 'mj-bad' : undefined}>{goal > 0 && free(x.pcs, goal)}</small>}<span>{x.day === d.today ? 'Today' : new Date(x.day).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} {fmtDay(x.day)}</span></button>; })}
       <button type="button" className="is-side" onClick={() => setLeast(days.length + WEEK)}><b>+ 7 days</b></button>
     </div>
-    {work === 'SEW' && view && view !== NONE && <Lines rows={capacityOf(d, view)} onTarget={onTarget} />}
+    {work === 'SEW' && view && <Lines rows={capacityOf(d, view)} onTarget={onTarget} />}
     <RoomFilters d={d} f={f} set={setF} />
-    <DataGrid key={`${work}${view}`} storageKey="sample-day-plan" exportName={`sample-${work === 'SEW' ? 'sewing' : 'cutting'}-plan${view ? `-${view}` : ''}`} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={3} emptyText="No sample here" onRowClick={(r) => onOpen(r.id)} selectable={d.can.room}
-      bulkActions={(picked) => <SampleBulk d={d} picked={picked} onSaved={saved} plan={work} start={view && view !== NONE ? view : addDays(d.today, 1)} />} />
+    <DataGrid key={`${work}${open || view}`} storageKey="sample-day-plan" exportName={`sample-${work === 'SEW' ? 'sewing' : 'cutting'}-plan${open ? '-not-planned' : view ? `-${view}` : ''}`} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={3} emptyText={all.length ? 'No sample here' : `No sample is ready for ${work === 'SEW' ? 'sewing' : 'cutting'}`} onRowClick={(r) => onOpen(r.id)} selectable={d.can.room} toolbarLeft={view && !open && <Button size="sm" onClick={() => setView('')}>Planned for {fmtDay(view)}<X size={14} /></Button>}
+      bulkActions={(picked) => <SampleBulk key={view} d={d} picked={picked} onSaved={saved} plan={work} start={view || addDays(d.today, 1)} />} />
   </>;
 }
 
