@@ -1,5 +1,5 @@
 'use client';
 import ServerGate from '../../../../components/ServerGate';
-import SampleQty from '../../../../components/sample/SampleQty';
+import SampleFabric from '../../../../components/sample/SampleFabric';
 
-export default function Page() { return <ServerGate title="Sample Dyeing"><SampleQty mode="dye" /></ServerGate>; }
+export default function Page() { return <ServerGate title="Sample Dyeing"><SampleFabric section="dye" /></ServerGate>; }

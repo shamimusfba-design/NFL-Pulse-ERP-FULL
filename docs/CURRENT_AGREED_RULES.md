@@ -327,18 +327,22 @@ Asked by the owner as "sample and planning"; the design is Claude's. Rules: `app
 - Print or embroidery is asked for by what the report writes (Solid, Print, Emb., Print+Emb.), else by the T&A.
 - Who ticks: the sample section and the admin. The bulk sections do not see these lists.
 
-### Samples by colour: Follow-up, Sample Knitting, Sample Dyeing, Cutting (28 December 2026)
-The owner described the sample section on 28 December 2026: knitting and dyeing of samples are teams of their own with their own sheets, and the sample section follows all of it in one place until the sample is ready. Their sheets are to be taken as the same as those for bulk until they are given. Rules: `apps/api/src/merch/sample-qty.rules.ts`, `apps/web/lib/sample-qty.ts`.
-- **One line per colour**. Its key is style, kind of sample, round and colour, so the figures stay when the next month's report is imported.
-- **Sample Knitting** (menu Yarn Store & Knitting): required kg, knitted, given to dyeing, hold reason, fabric, GSM, yarn, machine. **Sample Dyeing** (menu Dyeing): required finished kg, knitted, knitting balance, received, dyed, delivered and its balance, hold reason of dyeing and of knitting, factory, batch, challan (columns named by the owner). Each section filters by what it has to know: yarn for knitting, lab dip for dyeing, neither for cutting; trims stand in Follow-up only (owner, 28 December 2026). **Cutting** (Sample Room): pieces cut. The slot goes by the last day of the T&A (1 to 10, 11 to 20, the rest); delivery pending is the days since the dyeing while less than 90% is delivered; both as in the sheets of bulk.
-- **T&A of knitting and dyeing** (owner, 28 December 2026): both pages show the start and the end, and the two sections enter them per colour. Until a section writes them, the days of the sample's T&A stand there. The section's own last day decides what is delayed, on its page and in Daily Work; it does not change the T&A Planning approved.
-- A figure belongs to one day and replaces the figure saved for that day; 0 takes it away. Refused: more given to dyeing than knitted, more delivered than dyed, parts of a piece, a day in the future.
-- Required kg comes from the sample order sheet, shared by the pieces of the colours. The monthly report has no kg: the section writes them, and until then the balance shows "–".
-- When a section has made enough (kg by the finished % of Settings, pieces in full) the step of Daily Work is ticked by itself. A step that is ticked without figures has no balance.
+### Sample Knitting, Sample Dyeing, Cutting and Follow-up (28 December 2026)
+Knitting and dyeing of samples are teams of their own; the sample section follows all of it in one place until the sample is ready (owner, 28 December 2026). The two teams share one sheet a month, the "Sample Fabric Production & Delivery Schedule", which the owner gave the same day. The ERP follows that sheet. Rules: `apps/api/src/samples/fabric.rules.ts`, `apps/web/lib/sample-fabric.ts`, `apps/web/lib/sample-qty.ts`.
+- **One line per style, sample type, colour and fabric**: body and rib are two lines. The kg are totals, as in the sheet. There is no "given to dyeing" (owner).
+- **Balance**: knitting is order less production, dyeing is order less delivered; both against the one order quantity. A line whose batch or remarks begin with "Cancel" has no balance.
+- **Dyed kg** is not in the sheet: what was knitted counts as dyed once a dyeing date, an outside factory or "Stock" stands there (assumed). A batch number alone is a plan.
+- Tapes, collars and lace have yards or pieces and no kg. They have a list of their own, are never delayed and hold no step up, because the sheet mostly gives them no closing day.
+- **T&A**: each section writes the start and the end of its own work, and its own end decides what is delayed. Knitting writes production, challan, closing day; dyeing writes batch, dyeing date, outside factory, delivered, AOP end, closing day. Order kg and remarks belong to both. Without a day, the day the last kg is written becomes the closing day.
+- Refused: more delivered than knitted, finished work in the future, a T&A end before its start.
+- **Excel import** ("Import Excel" on both pages): one month at a time, by the names of the sheets ("September-2026"). Importing again updates; a line changed in the ERP is kept. Text in a date cell ("ASAP", two days, a factory) stays as it is.
+- An approved sample order sheet of the ERP gives its own lines, the kg by the pieces of the colours and the days from its T&A. A colour that is also in the imported sheet counts once.
+- **Follow-up** joins the sheet to the samples by style, kind (SMS, PP, others) and colour, from the month before the sample was ordered on. All fabrics finished (by the finished % of Settings) finish the steps Knitting, Dyeing and Fabric of Daily Work; nothing is written into the monthly report for it.
+- **Cutting** (Sample Room): pieces by day and colour; the figure replaces the one of that day. All pieces cut tick the step.
 - **Order of the lists**: special priority, then PP, then what is delayed against its T&A, then by day. The sample section or Planning gives the special priority in Follow-up.
-- **Follow-up** shows every colour in the works from the fabric to the hand-over, read only; a click opens the sample.
-- **Handing over**: after finishing the sample is given to the merchandiser, who sends it with the DHL number (Merchandising > Sample). The sample section can still send it itself.
-- Open: who enters the trims of samples, how the target of the day is set, body and rib of one colour apart (bulk has them apart).
+- Slot: what the sheet says, else by the T&A end (1 to 10, 11 to 20, the rest).
+- **Handing over**: after finishing, the sample is given to the merchandiser, who sends it with the DHL number (Merchandising > Sample). The sample section can still send it itself.
+- Open: who enters the trims of samples, how the target of the day is set, the machine schedule of sample dyeing.
 
 ## CAD: consumption, versions, board (2026-12-24)
 - Consumption is given per style and part, in kg of finished fabric per dozen, either typed or worked out from the marker: length (m) × fabric width (inch × 0.0254) × GSM ÷ 1000 ÷ garments in the marker × 12. Wastage % is added on top. The server works out every figure again.

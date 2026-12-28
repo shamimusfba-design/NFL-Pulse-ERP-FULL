@@ -1,5 +1,5 @@
 'use client';
 import ServerGate from '../../../../components/ServerGate';
-import SampleQty from '../../../../components/sample/SampleQty';
+import SampleCut from '../../../../components/sample/SampleCut';
 
-export default function Page() { return <ServerGate title="Sample Cutting"><SampleQty mode="cut" /></ServerGate>; }
+export default function Page() { return <ServerGate title="Sample Cutting"><SampleCut /></ServerGate>; }

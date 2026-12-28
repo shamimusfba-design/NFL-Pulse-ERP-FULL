@@ -12,7 +12,7 @@ import Shell from '../Shell';
 import { Badge, Button, Card, Columns, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { byDue, SampleFilters, sampleColumns, sampleName } from './SampleTracking';
 import { SampleOpen } from './SampleOpen';
-import { Rank } from './SampleQty';
+import { Rank } from './marks';
 import { DateInput } from '../ui/DateInput';
 import '../merch/merch.css';
 import './sample.css';

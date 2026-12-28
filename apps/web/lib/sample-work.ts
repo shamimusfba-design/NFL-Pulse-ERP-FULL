@@ -7,7 +7,7 @@ export type RoomStep = 'pattern' | 'knit' | 'dye' | 'fabric' | 'trims' | 'cut' |
 type Queue = { /** task of the sample tracking */ key: string; name: string; /** the ticks, in the order of the work */ steps: [RoomStep, string][]; /** day of the T&A it has to be ready on */ due: (r: SampleLine) => string | null | undefined };
 const T = (r: SampleLine) => r.tna || {};
 /** The last day knitting or dyeing wrote for its own work; without it the T&A of the sample counts. */
-const own = (r: SampleLine, k: 'knitEnd' | 'dyeEnd') => r.colours.map((c) => c.info?.[k] || '').sort().at(-1) || null;
+const own = (r: SampleLine, k: 'knitEnd' | 'dyeEnd') => r.colours.map((c) => c.cloth?.[k] || '').sort().at(-1) || null;
 export const QUEUES: Queue[] = [
   { key: 'pattern', name: 'Pattern', steps: [['pattern', 'Pattern ready']], due: (r) => T(r).Cutting?.s },
   { key: 'knit', name: 'Knitting', steps: [['knit', 'Knitted']], due: (r) => own(r, 'knitEnd') || T(r).Knitting?.e },

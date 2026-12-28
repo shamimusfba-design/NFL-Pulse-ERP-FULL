@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../auth';
 import { buyerName } from '../buyer-name';
@@ -13,7 +13,8 @@ import { Answers, autoTna, cleanSampleLead, DEFAULT_SAMPLE_LEAD, LEAD_GROUPS, SA
 import { groupOf, Hit, HIT_GROUPS, hitOf, isDelayed, isEnded, labDipOf, Line, newestOnly, PLANNABLE, PRESENT, reached, Sample, samplesOf, Start, startOf, statusOfSheet, styleKeyOf, trimsOf } from './sample-list.rules';
 import { SAMPLE_PLANNING, SAMPLE_ROOM } from './sample-merch.controller';
 import { doneShare } from '../planning-records/actuals.rules';
-import { cleanInfo, colourKey, daysProblem, enough, Ledger, needOfSheet, QTY_KINDS, QTY_ROLES, QTY_STEP, QtyKind, qtyProblem } from './sample-qty.rules';
+import { clothLines } from '../samples/fabric.data';
+import { Cloth, clothOf, clothSteps } from '../samples/fabric.rules';
 import { stepLines, stepSheet } from './sample-step';
 import { inReport } from './sample-style.controller';
 import { answerSection, approveReport, approveSheet, readSampleLead } from './sample-tna';
@@ -37,16 +38,18 @@ class MaterialDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ e
 class ApproveDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; /** only for one sample; without it every sample gets its automatic days */ @IsOptional() @IsObject() activities?: Record<string, { s: string; e: string }>; @IsOptional() @Matches(DAY) plannedDelivery?: string; @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; }
 class AnswerDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; @IsOptional() @IsIn(SECTIONS) section?: Section; @IsBoolean() ok!: boolean; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class StepDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; @IsIn(ROOM_STEPS) step!: RoomStep; /** empty takes the step back */ @IsOptional() @Matches(DAY) day?: string; /** where it was sent, or the courier number */ @IsOptional() @IsString() @MaxLength(60) note?: string; }
-class QtyDto { @IsString() @MaxLength(300) key!: string; @IsIn(QTY_KINDS) kind!: QtyKind; @IsNumber() @Min(0) qty!: number; }
-class QuantitiesDto { @Matches(DAY) day!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => QtyDto) rows!: QtyDto[]; }
-class NeedRow { @IsString() @MaxLength(300) key!: string; /** null takes the figure away */ @IsOptional() @IsNumber() @Min(0) finishKg?: number | null; @IsOptional() @IsNumber() @Min(0) knitKg?: number | null; @IsOptional() @IsBoolean() priority?: boolean; @IsOptional() @IsObject() info?: Record<string, unknown>; }
-class NeedDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => NeedRow) rows!: NeedRow[]; }
+class CutRow { @IsString() @MaxLength(300) key!: string; @IsInt() @Min(0) @Max(100_000) qty!: number; }
+class CutDto { @Matches(DAY) day!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => CutRow) rows!: CutRow[]; }
+class PriorityDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) keys!: string[]; @IsBoolean() on!: boolean; }
 class LeadDto { @IsObject() table!: SampleLead; }
+
+/** Style, kind of sample, round and colour: stays the same in the next month's report. */
+const colourKey = (styleKey: string, kind: string, round: number, color: string) => [styleKey, kind, round > 1 ? `R${round}` : '', color.trim().toUpperCase().replace(/\s+/g, ' ')].join('#');
 
 export type Row = {
   id: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; sampleStyleId: string | null; styleId: string | null; styleKey: string; jobNo: string | null; buyer: string; brand: string; styleNo: string; styleName: string | null; kind: string; group: string; round: number; coll: string | null; finish: string | null; month: string;
   /** lines of the monthly report behind it */ lines: string[]; track: Record<string, string>;
-  colours: ({ color: string; qty: number; sewn?: number; sent?: number; status?: string } & Partial<Ledger> & { dyedOn?: string; info?: Record<string, string> })[]; qty: number; sewn: number; sent: number; merchandiser: string | null; mine: boolean; received: string | null; due: string | null; sentAt: string | null; sentRef: string | null; result: string | null; comments: string | null; returnReason: string | null; next: string; fabric: string[][] | null; instructions: string | null;
+  colours: ({ color: string; qty: number; sewn?: number; sent?: number; status?: string } & { /** what the cutting and the special priority are saved under */ key?: string; cut?: number; priority?: boolean; /** what sample knitting and dyeing wrote */ cloth?: Cloth })[]; qty: number; sewn: number; sent: number; merchandiser: string | null; mine: boolean; received: string | null; due: string | null; sentAt: string | null; sentRef: string | null; result: string | null; comments: string | null; returnReason: string | null; next: string; fabric: string[][] | null; instructions: string | null;
   status: string; ended: boolean; delayed: boolean; delayReason: string | null; note: string | null; place: string | null; labDip: string | null; trims: string | null; yarn: string | null; start: Start; hit: Hit | null;
   tna: Tna | null; /** days short of what the sections need */ missing: number; tnaState: TnaState; answers: Answers; cells: ReturnType<typeof sampleCells>; hold: number;
 };
@@ -66,7 +69,7 @@ export class SampleTrackingController {
     const sections = [...(a.roles.some((r) => MERCH_ROLES.includes(r)) ? ['Merchandising'] : []), ...(a.roles.includes('SAMPLE') ? ['Sample', 'Sample Planning'] : []), ...(a.roles.includes('PLANNING') ? ['Sample Planning'] : [])];
     return {
       // A leader reads the team's samples; the own ones are changed under "My samples".
-      today: factoryToday(), view: scope.view, canTeam: scope.canTeam, sections, can: { plan: canAct(a.roles, SAMPLE_PLANNING), merch: !team && canAct(a.roles, MERCH_ROLES), picture: !team && canAct(a.roles, [...MERCH_ROLES, 'SAMPLE']), room: canAct(a.roles, SAMPLE_ROOM), kinds: QTY_KINDS.filter((k) => canAct(a.roles, QTY_ROLES[k])), answer: sectionsFor(a.roles) },
+      today: factoryToday(), view: scope.view, canTeam: scope.canTeam, sections, can: { plan: canAct(a.roles, SAMPLE_PLANNING), merch: !team && canAct(a.roles, MERCH_ROLES), picture: !team && canAct(a.roles, [...MERCH_ROLES, 'SAMPLE']), room: canAct(a.roles, SAMPLE_ROOM), answer: sectionsFor(a.roles) },
       status: PRESENT, stages: SAMPLE_STAGES, tasks: SAMPLE_TASKS.map(({ key, stage, name: n, owner, needs }) => ({ key, stage, name: n, owner, needs })), rows, ...(split && { room }), styles, quota: this.quota(q, a, scope), lead: { groups: LEAD_GROUPS, sections: SECTIONS, first: DEFAULT_SAMPLE_LEAD, ...lead },
     };
   }
@@ -110,9 +113,13 @@ export class SampleTrackingController {
     ]);
     const job = new Map(jobs.map((j) => [j.id, j])), yarnOf = new Set(asked.map((r) => r.jobNo)), paper = new Set(jobIds);
 
+    // ---- the kg of sample knitting and dyeing: a step both have finished is finished here too
+    const share = doneShare(), wrote = await clothLines(this.prisma, since, [...[...samples, ...apart].flatMap((s) => s.colours.map((c) => ({ ...s, round: 1, color: c.color }))), ...sheets.flatMap((s) => s.colors.map((c) => ({ styleNo: s.styleNo, group: groupOf(s.sampleType.split('+').map((t) => t.trim())), round: s.round, color: c.color })))]);
+    const withCloth = <C extends { color: string; qty: number }>(s: { styleNo: string; group: string; round: number }, colours: C[], received: string | null) => colours.map((c) => ({ ...c, cloth: clothOf(wrote({ ...s, color: c.color }, received), share) }));
     const facts = (f: SampleFacts) => { const cells = sampleCells(f, day); return { cells, hold: sampleHold(cells) }; };
-    const reportRow = (s: Sample): Row => {
-      const later: string[] = notYet(s.status), track = Object.fromEntries(Object.entries(s.track).filter(([k]) => !later.includes(k)));
+    const reportRow = (raw: Sample): Row => {
+      const colours = withCloth({ styleNo: raw.styleNo, group: raw.group, round: 1 }, raw.colours, raw.received), made = clothSteps(colours.map((c) => c.cloth)), s = made.fabric && raw.status === 'Fabric due' ? { ...raw, status: 'Need cut' } : raw; // the report did not know yet that dyeing has delivered
+      const later: string[] = notYet(s.status), track: Record<string, string> = { ...Object.fromEntries(Object.entries(made).filter(([k]) => !later.includes(k))), ...Object.fromEntries(Object.entries(s.track).filter(([k]) => !later.includes(k))) };
       const t = told.get(`${s.styleKey}#${s.kind}#${s.month}`), found = s.group === 'PP' ? jobsOf.get(s.styleKey) || [] : [], j = found.length ? job.get(found[0].styleId) : undefined, has = j && paper.has(j.id);
       const labDip = t?.labDipStatus || (has ? labDipOf(j.labDips) : null), trims = t?.trimsStatus || (has && j.trimsChecklist ? trimsOf(checklistInHouse(j.trimsChecklist.lines.map((l) => ({ orderStatus: l.orderStatus, requiredQty: Number(l.requiredQty), receivedQty: Number(l.receivedQty) })))) : null), yarn = t?.yarnReqStatus || (found.some((x) => yarnOf.has(x.jobNo)) ? 'SENT_TO_PURCHASE' : null);
       const plans = PLANNABLE.includes(s.status), due = ymd(t?.plannedDelivery) || s.due, approved = !!t?.approvedAt, print = !s.finish || /print|emb/i.test(s.finish);
@@ -121,7 +128,7 @@ export class SampleTrackingController {
       const f = facts({ sheet: { kind: s.group === 'SMS' || s.group === 'PP' ? s.group : s.kind, status: state === 'TO_APPROVE' ? 'TNA_PENDING' : 'APPROVED', qty: s.qty, created: s.received, requiredDate: s.due, plannedDelivery: due, tna: approved ? (t!.tna as any) : said, track, yarnReq: yarn || 'UNKNOWN', trims: trims || 'UNKNOWN', sewnQty: later.includes('sewn') ? 0 : s.sewn, sewnOn: s.sewnOn, makeStage: s.status === 'Sewing ok' ? s.status : null, sentAt: s.sent >= s.qty ? s.sentOn : null, resultAt: null, result: null, finish: s.finish, reached: reached(s.status) } });
       return {
         id: `r:${s.key}`, from: 'REPORT', sheetId: null, sheetNo: null, sampleStyleId: null, styleId: found[0]?.styleId || null, styleKey: s.styleKey, jobNo: found.map((x) => x.jobNo).join(', ') || null, buyer: s.buyer, brand: brand.get(s.lines[0]) || s.text, styleNo: s.styleNo, styleName: null, kind: s.kind, group: s.group, round: 1, coll: s.coll, finish: s.finish, month: s.month, lines: s.lines, track,
-        colours: s.colours, qty: s.qty, sewn: s.sewn, sent: s.sent, merchandiser: s.merchandiser, mine: !!s.merchandiser && sameName(s.merchandiser, a.name || ''), received: s.received, due, sentAt: s.sentOn, sentRef: s.track.dhl || null, result: null, comments: null, returnReason: null, next: '', fabric: null, instructions: null,
+        colours, qty: s.qty, sewn: s.sewn, sent: s.sent, merchandiser: s.merchandiser, mine: !!s.merchandiser && sameName(s.merchandiser, a.name || ''), received: s.received, due, sentAt: s.sentOn, sentRef: s.track.dhl || null, result: null, comments: null, returnReason: null, next: '', fabric: null, instructions: null,
         status: s.status, ended: isEnded(s.status), delayed: isDelayed({ status: s.status, due }, day), delayReason: s.delayReason, note: s.note, place: s.place, labDip, trims, yarn, start: null, hit: null, tna, missing: auto?.missing || 0, tnaState: isEnded(s.status) ? '' : state, answers: (t?.sections as Answers) || {}, ...f,
       };
     };
@@ -129,13 +136,13 @@ export class SampleTrackingController {
     // ---- the samples ordered in the ERP
     type Sheet = (typeof loose)[number];
     const sheetRow = (s: Sheet, base: { sampleStyleId: string | null; styleId: string | null; jobNo: string | null; buyer: string; styleName: string | null; merchandiserId: string | null; next: string; dropped?: boolean }): Row => {
-      const qty = s.colors.reduce((t, c) => t + c.qty, 0), mr = base.merchandiserId || s.merchandiserId || s.createdById, group = groupOf(s.sampleType.split('+').map((t) => t.trim())), approved = s.status === 'APPROVED', due = ymd(s.plannedDelivery || s.requiredDate), status = base.dropped && !s.result ? 'Dropped' : statusOfSheet(s), ended = isEnded(status);
+      const qty = s.colors.reduce((t, c) => t + c.qty, 0), mr = base.merchandiserId || s.merchandiserId || s.createdById, group = groupOf(s.sampleType.split('+').map((t) => t.trim())), approved = s.status === 'APPROVED', due = ymd(s.plannedDelivery || s.requiredDate), said = base.dropped && !s.result ? 'Dropped' : statusOfSheet(s), colours = withCloth({ styleNo: s.styleNo, group, round: s.round }, s.colors.map((c) => ({ color: c.color, qty: c.qty })), ymd(s.createdAt)), made = clothSteps(colours.map((c) => c.cloth)), status = made.fabric && said === 'Fabric due' ? 'Need cut' : said, track = { ...made, ...((s.track as any) || {}) }, ended = isEnded(status);
       const auto = s.status === 'TNA_PENDING' && due ? autoTna({ group, from: day, due, print: true, aop: /\baop\b/i.test(JSON.stringify(s.fabric || '')) }, lead.table) : null;
       return {
-        id: s.id, from: 'ERP', sheetId: s.id, sheetNo: s.sheetNo, sampleStyleId: base.sampleStyleId, styleId: base.styleId, styleKey: styleKeyOf(base.buyer, s.styleNo), jobNo: group === 'PP' ? base.jobNo : null, buyer: base.buyer, brand: brand.get(s.id) || s.subBrand || '', styleNo: s.styleNo, styleName: base.styleName || s.styleName, kind: s.sampleType, group, round: s.round, coll: s.coll, finish: null, month: (ymd(s.createdAt) || '').slice(0, 7), lines: [], track: (s.track as any) || {},
-        colours: s.colors.map((c) => ({ color: c.color, qty: c.qty })), qty, sewn: s.sentAt ? qty : s.sewnQty, sent: s.sentAt ? s.sentQty ?? qty : 0, merchandiser: name.get(mr) || null, mine: mr === a.id, received: ymd(s.createdAt), due, sentAt: ymd(s.sentAt), sentRef: s.sentRef, result: s.result, comments: s.comments, returnReason: s.status === 'RETURNED' ? s.returnReason : null, next: base.next, fabric: (s.fabric as string[][]) || null, instructions: s.instructions,
+        id: s.id, from: 'ERP', sheetId: s.id, sheetNo: s.sheetNo, sampleStyleId: base.sampleStyleId, styleId: base.styleId, styleKey: styleKeyOf(base.buyer, s.styleNo), jobNo: group === 'PP' ? base.jobNo : null, buyer: base.buyer, brand: brand.get(s.id) || s.subBrand || '', styleNo: s.styleNo, styleName: base.styleName || s.styleName, kind: s.sampleType, group, round: s.round, coll: s.coll, finish: null, month: (ymd(s.createdAt) || '').slice(0, 7), lines: [], track,
+        colours, qty, sewn: s.sentAt ? qty : s.sewnQty, sent: s.sentAt ? s.sentQty ?? qty : 0, merchandiser: name.get(mr) || null, mine: mr === a.id, received: ymd(s.createdAt), due, sentAt: ymd(s.sentAt), sentRef: s.sentRef, result: s.result, comments: s.comments, returnReason: s.status === 'RETURNED' ? s.returnReason : null, next: base.next, fabric: (s.fabric as string[][]) || null, instructions: s.instructions,
         status, ended, delayed: isDelayed({ status, due }, day), delayReason: s.delayReason, note: s.makeNote, place: s.place, labDip: s.labDipStatus, trims: s.trimsStatus, yarn: s.yarnReqStatus, start: null, hit: null, tna: (s.tna as Tna) || auto?.tna || null, missing: auto?.missing || 0, tnaState: ended || s.status === 'RETURNED' || s.sentAt ? '' : tnaState({ approved, tna: s.tna as Tna, answers: (s.sections as Answers) || null }), answers: (s.sections as Answers) || {},
-        ...facts({ sheet: { kind: s.sampleType, status: s.status, qty, created: ymd(s.createdAt), requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: (s.tna as any) || null, track: (s.track as any) || null, yarnReq: s.yarnReqStatus, trims: s.trimsStatus, sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), makeStage: s.makeStage, sentAt: ymd(s.sentAt), resultAt: ymd(s.resultAt), result: s.result } }),
+        ...facts({ sheet: { kind: s.sampleType, status: s.status, qty, created: ymd(s.createdAt), requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: (s.tna as any) || null, track, yarnReq: s.yarnReqStatus, trims: s.trimsStatus, sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), makeStage: s.makeStage, sentAt: ymd(s.sentAt), resultAt: ymd(s.resultAt), result: s.result } }),
       };
     };
     const fresh = (s: Sheet) => !s.result || !s.resultAt || s.resultAt >= old;
@@ -152,12 +159,9 @@ export class SampleTrackingController {
     const alone = loose.filter(fresh).map((s) => sheetRow(s, { sampleStyleId: null, styleId: null, jobNo: null, buyer: s.buyerName, styleName: s.styleName, merchandiserId: s.merchandiserId, next: '' }));
     const rows = [...erp, ...alone, ...samples.map(reportRow)], room = [...erp, ...alone, ...apart.map(reportRow)];
 
-    // ---- the kg and pieces of every colour
-    const [needs, sums] = await Promise.all([this.prisma.sampleNeed.findMany(), this.prisma.sampleQty.groupBy({ by: ['key', 'kind'], _sum: { qty: true }, _max: { day: true } })]), need = new Map(needs.map((x) => [x.key, x])), sum = new Map(sums.map((x) => [`${x.key}|${x.kind}`, Number(x._sum.qty || 0)])), dyed = new Map(sums.filter((x) => x.kind === 'DYE').map((x) => [x.key, x._max.day!.toISOString().slice(0, 10)])), num = (v: unknown) => (v == null ? null : Number(v));
-    for (const r of new Set([...rows, ...room])) r.colours = r.colours.map((c) => {
-      const key = colourKey(r.styleKey, r.kind, r.round, c.color), n = need.get(key), own = needOfSheet(r.fabric, c.qty, r.qty), of = (k: QtyKind) => sum.get(`${key}|${k}`) || 0;
-      return { ...c, key, finishKg: num(n?.finishKg) ?? own.finishKg, knitKg: num(n?.knitKg) ?? own.knitKg, priority: !!n?.priority, knit: of('KNIT'), grey: of('GREY'), dyedOn: dyed.get(key), info: (n?.info || {}) as Record<string, string>, dye: of('DYE'), deliver: of('DELIVER'), cut: of('CUT') };
-    });
+    // ---- the pieces cut of every colour, and what goes first
+    const [cuts, first] = await Promise.all([this.prisma.sampleCut.groupBy({ by: ['key'], _sum: { qty: true } }), this.prisma.samplePriority.findMany({ select: { key: true } })]), cut = new Map(cuts.map((x) => [x.key, x._sum.qty || 0])), special = new Set(first.map((x) => x.key));
+    for (const r of new Set([...rows, ...room])) r.colours = r.colours.map((c) => { const key = colourKey(r.styleKey, r.kind, r.round, c.color); return { ...c, key, cut: cut.get(key) || 0, priority: special.has(key) }; });
 
     // ---- the styles: picture, artwork, how it began, whether it became an order
     const by = new Map<string, Row[]>(); for (const r of rows) by.set(r.styleKey, [...(by.get(r.styleKey) || []), r]);
@@ -272,61 +276,47 @@ export class SampleTrackingController {
     return { done, refused };
   }
 
-  /** What was entered for one day, for the entry pages of sample knitting, sample dyeing and the cutting. */
-  @Get('quantities')
-  async quantities(@Query('day') day?: string) {
+  /** The pieces cut on one day, by colour. */
+  @Get('cut')
+  async cuts(@Query('day') day?: string) {
     if (!day || !isDate(day)) throw new BadRequestException('The date is not valid');
-    return { day, rows: (await this.prisma.sampleQty.findMany({ where: { day: new Date(`${day}T00:00:00Z`) } })).map((r) => ({ key: r.key, kind: r.kind, qty: Number(r.qty), by: r.byName })) };
+    return { day, rows: await this.prisma.sampleCut.findMany({ where: { day: new Date(`${day}T00:00:00Z`) }, select: { key: true, qty: true } }) };
   }
 
-  /** The kg or pieces of one day, by colour. A figure takes the place of the one saved for that day; 0 takes it away. Enough of it finishes the step. */
-  @Post('quantities')
-  async saveQuantities(@Body() b: QuantitiesDto, @Req() req: any) {
-    const a = actorOf(req); for (const k of new Set(b.rows.map((r) => r.kind))) requireRole(a, QTY_ROLES[k], 'Sample quantities');
+  /** The figure takes the place of the one saved for that day; 0 takes it away. All pieces cut finish the step: for a sample ordered in the ERP once every colour has them, for the report colour by colour. */
+  @Post('cut')
+  async saveCut(@Body() b: CutDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, SAMPLE_ROOM, 'Sample cutting');
     if (!isDate(b.day)) throw new BadRequestException('The date is not valid'); if (b.day > factoryToday()) throw new BadRequestException('The date cannot be in the future');
-    const colours = await this.colours(a), day = new Date(`${b.day}T00:00:00Z`), refused: { styleNo: string; why: string; key: string; kind: string }[] = []; let done = 0;
-    for (const x of b.rows) {
-      const at = colours.get(x.key); if (!at) { refused.push({ styleNo: x.key.split('#')[0].split('|')[1] || '', why: 'it is not in the list any more', key: x.key, kind: x.kind }); continue; }
-      const why = await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${x.key}))`;
-        const had = await tx.sampleQty.findMany({ where: { key: x.key } }), of = (k: QtyKind, all = true) => had.filter((h) => h.kind === k && (all || +h.day !== +day)).reduce((t, h) => t + Number(h.qty), 0), l: Ledger = { ...at.ledger, knit: of('KNIT'), grey: of('GREY'), dye: of('DYE'), deliver: of('DELIVER'), cut: of('CUT') };
-        const no = qtyProblem(x.kind, x.qty, of(x.kind, false), l); if (no) return no;
-        const id = { key_kind_day: { key: x.key, kind: x.kind, day } }, was = had.find((h) => h.kind === x.kind && +h.day === +day);
-        if (x.qty > 0) await tx.sampleQty.upsert({ where: id, update: { qty: x.qty, byName: a.name || null }, create: { key: x.key, kind: x.kind, day, qty: x.qty, byName: a.name || null } }); else if (was) await tx.sampleQty.delete({ where: id });
-        await audit(tx, a, 'SAMPLE_QTY', 'SAMPLE_COLOUR', x.key, was ? { kind: x.kind, day: b.day, qty: Number(was.qty) } : null, { kind: x.kind, day: b.day, qty: x.qty });
-        const total = of(x.kind, false) + x.qty; at.ledger = { ...l, ...({ KNIT: { knit: total }, GREY: { grey: total }, DYE: { dye: total }, DELIVER: { deliver: total }, CUT: { cut: total } })[x.kind] }; return '';
-      });
-      if (why) refused.push({ styleNo: at.row.styleNo, why, key: x.key, kind: x.kind }); else done++;
-    }
-    if (!done) throw new BadRequestException(`${refused[0].styleNo}: ${refused[0].why}`);
-    // The step follows the quantity: for a sample ordered in the ERP once every colour has enough, for the report colour by colour.
-    const asked = new Map(b.rows.filter((x) => colours.has(x.key)).map((x) => [`${colours.get(x.key)!.row.id}|${x.kind}|${colours.get(x.key)!.row.sheetId ? '' : x.key}`, x]));
-    for (const x of asked.values()) {
-      const step = QTY_STEP[x.kind]; if (!step) continue; const at = colours.get(x.key)!, s = { step, day: b.day }, ok = (key: string) => { const c = colours.get(key)!; return enough(c.ledger, x.kind, c.qty, doneShare()); };
-      if (at.row.sheetId ? !at.row.colours.every((c) => ok(c.key!)) : !ok(x.key)) continue;
+    const colours = await this.colours(a), day = new Date(`${b.day}T00:00:00Z`), rows = b.rows.filter((x) => colours.has(x.key)), refused = b.rows.filter((x) => !colours.has(x.key)).map((x) => ({ key: x.key, styleNo: x.key.split('#')[0].split('|')[1] || '', why: 'it is not in the list any more' }));
+    if (!rows.length) throw new BadRequestException(`${refused[0].styleNo}: ${refused[0].why}`);
+    await this.prisma.$transaction(async (tx) => { for (const x of rows) {
+      const id = { key_day: { key: x.key, day } }, was = await tx.sampleCut.findUnique({ where: id }), at = colours.get(x.key)!; at.cut += x.qty - (was?.qty || 0);
+      if (x.qty) await tx.sampleCut.upsert({ where: id, update: { qty: x.qty, byName: a.name || null }, create: { key: x.key, day, qty: x.qty, byName: a.name || null } }); else if (was) await tx.sampleCut.delete({ where: id });
+      await audit(tx, a, 'SAMPLE_CUT', 'SAMPLE_COLOUR', x.key, was ? { day: b.day, qty: was.qty } : null, { day: b.day, qty: x.qty });
+    } }, { timeout: 60_000 });
+    const s = { step: 'cut' as const, day: b.day }, full = (key: string) => { const c = colours.get(key)!; return c.cut >= c.qty; };
+    for (const x of new Map(rows.map((x) => { const { row } = colours.get(x.key)!; return [row.sheetId || x.key, x]; })).values()) {
+      const at = colours.get(x.key)!; if (at.row.sheetId ? !at.row.colours.every((c) => full(c.key!)) : !full(x.key)) continue;
       try { await this.prisma.$transaction((tx) => (at.row.sheetId ? stepSheet(tx, a, at.row.sheetId, s) : stepLines(tx, a, at.lines, s))); } catch (e) { if (!(e instanceof BadRequestException)) throw e; } // the step was ticked before, or the T&A is not approved yet
     }
-    return { done, refused };
+    return { done: rows.length, refused };
   }
   /** Every colour that can be worked on, with all its lines in the report. */
   private async colours(a: Actor) {
-    const every = { ...a, roles: ['ADMIN'] }, { rows } = await this.load(every, await loadQuota(this.prisma), await this.scopeOf(every)), out = new Map<string, { row: Row; qty: number; ledger: Ledger; lines: string[] }>(), live = rows.filter((r) => !r.ended && (r.sheetId || r.lines.length));
+    const every = { ...a, roles: ['ADMIN'] }, { rows } = await this.load(every, await loadQuota(this.prisma), await this.scopeOf(every)), out = new Map<string, { row: Row; qty: number; cut: number; lines: string[] }>(), live = rows.filter((r) => !r.ended && (r.sheetId || r.lines.length));
     const lines = new Map((await this.prisma.sampleScheduleLine.findMany({ where: { id: { in: live.flatMap((r) => r.lines) } }, select: { id: true, color: true } })).map((l) => [l.id, l.color]));
-    for (const row of live) for (const c of row.colours) { const had = out.get(c.key!); out.set(c.key!, { row, qty: (had?.qty || 0) + c.qty, ledger: c as Ledger, lines: row.lines.filter((id) => colourKey(row.styleKey, row.kind, row.round, lines.get(id) || '') === c.key) }); }
+    for (const row of live) for (const c of row.colours) { const had = out.get(c.key!); out.set(c.key!, { row, qty: (had?.qty || 0) + c.qty, cut: c.cut || 0, lines: row.lines.filter((id) => colourKey(row.styleKey, row.kind, row.round, lines.get(id) || '') === c.key) }); }
     return out;
   }
 
-  /** What a colour needs, and whether it goes before the others. */
-  @Post('need')
-  async need(@Body() b: NeedDto, @Req() req: any) {
-    const a = actorOf(req), has = (k: 'finishKg' | 'knitKg' | 'priority' | 'info') => b.rows.some((r) => r[k] !== undefined); if (has('finishKg') || has('knitKg') || has('info')) requireRole(a, [...QTY_ROLES.KNIT, ...QTY_ROLES.DYE, 'PLANNING'], 'Sample fabric'); if (has('priority')) requireRole(a, SAMPLE_PLANNING, 'Sample priority');
-    const colours = await this.colours(a), rows = b.rows.filter((r) => colours.has(r.key)); if (!rows.length) throw new BadRequestException('This sample is not in the list any more');
-    await this.prisma.$transaction(async (tx) => { for (const { key, ...x } of rows) {
-      const had = await tx.sampleNeed.findUnique({ where: { key } }), data = { ...(x.finishKg !== undefined && { finishKg: x.finishKg }), ...(x.knitKg !== undefined && { knitKg: x.knitKg }), ...(x.priority !== undefined && { priority: x.priority }), ...(x.info && { info: toJson(cleanInfo(had?.info, x.info)) }) }; if (!Object.keys(data).length) continue;
-      const row = colours.get(key)!.row, plan = (row.tna || {}) as Record<string, { s?: string; e?: string } | undefined>, no = x.info && daysProblem({ knitStart: plan.Knitting?.s || '', knitEnd: plan.Knitting?.e || '', dyeStart: plan.Dyeing?.s || '', dyeEnd: plan.Dyeing?.e || '', ...(data.info as Record<string, string>) }); if (no) throw new BadRequestException(`${row.styleNo}: ${no}`);
-      await tx.sampleNeed.upsert({ where: { key }, update: { ...data, updatedByName: a.name || null }, create: { key, ...data, updatedByName: a.name || null } }); await audit(tx, a, 'SAMPLE_NEED', 'SAMPLE_COLOUR', key, had && toJson(Object.fromEntries(Object.keys(data).map((k) => [k, (had as any)[k]]))), data);
-    } }, { timeout: 60_000 });
-    return { done: rows.length };
+  /** A colour that goes before all others, or not any more. */
+  @Post('priority')
+  async priority(@Body() b: PriorityDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, SAMPLE_PLANNING, 'Sample priority');
+    const colours = await this.colours(a), keys = b.keys.filter((k) => colours.has(k)); if (!keys.length) throw new BadRequestException('This sample is not in the list any more');
+    await this.prisma.$transaction(async (tx) => { if (b.on) await tx.samplePriority.createMany({ data: keys.map((key) => ({ key, byName: a.name || null })), skipDuplicates: true }); else await tx.samplePriority.deleteMany({ where: { key: { in: keys } } }); await audit(tx, a, 'SAMPLE_PRIORITY', 'SAMPLE_COLOUR', keys[0], null, { on: b.on, keys }); });
+    return { done: keys.length };
   }
 
   /** A section accepts its sample work orders, or sends one back to Planning. */
