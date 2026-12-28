@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actsOf, addDays, byExpected, cutRoom, dateBand, lineRates, NO_ROOM, planDays, plannable, prevDay, RoomData, RoomRow, sewDays, stageBand, sumOf, targetRows } from './room';
+import { actsOf, addDays, byExpected, capacityOf, cutRoom, dateBand, lineRates, NO_ROOM, planDays, plannable, prevDay, RoomData, RoomRow, sewDays, stageBand, sumOf, targetRows } from './room';
 
 const row = (x: Partial<RoomRow>): RoomRow => ({ id: 'a', key: 'k', rowId: 'r1', from: 'ERP', sheetId: null, sheetNo: null, workOrderNo: null, sampleStyleId: null, styleKey: 's', buyer: 'ONLY', brand: '', styleNo: 'S1', styleName: null, image: null, item: '', coll: null, kind: 'SMS', group: 'SMS', round: 1, month: '2027-01', color: 'Black', finish: null, merchandiser: null, qty: 10, now: ['Need Cut'], dues: [], approval: '', trims: null, needKg: null, dyedKg: null, pieces: '', sewn: 0, sent: 0, sewnOn: null, received: null, dyeEnd: null, cutStart: null, sewStart: null, sewEnd: null, expected: '2027-01-10', deliveries: [], delayReason: null, note: null, remarks: [], track: {}, late: false, ended: false, result: null, resultOn: null, remakeReason: null, comments: null, trimsList: null, place: null, plan: {}, ...x });
 const today = '2027-01-15';
@@ -19,6 +19,7 @@ test('a sample counts once, by its last colour: on time, 1 to 7 days, more, not 
 test('targets of a day, the day before it, the days of a month and the productivity of a line', () => {
   const power = (day: string, people: number, x = {}) => ({ day, line: 'SMS', people, hours: 10, rate: 1.8, overtime: 0, ...x }), d = { today, rows: [row({ qty: 50, sewn: 20, plan: { SEW: { day: '2027-01-14', line: 'SMS' } } })], lines: [{ id: 'SMS', name: 'Salesman', rate: 1.8 }, { id: 'PP', name: 'PP', rate: 0.6 }], power: [power('2027-01-12', 10), power(today, 5)], made: [{ what: 'SEW', key: 'k', day: '2027-01-12', line: 'SMS', qty: 150 }, { what: 'SEW', key: 'x', day: '2027-01-13', line: 'PP', qty: 5 }, { what: 'CUT', key: 'k', day: today, line: 'SMS', qty: 50 }], months: {} } as unknown as RoomData;
   assert.equal(prevDay(d, today), '2027-01-12'); const [sms, pp] = targetRows(d, '2027-01-13'); assert.deepEqual([sms.target, sms.prevTarget, pp.target, pp.rate], [0, 180, 0, 0.6]); assert.deepEqual([targetRows(d, today)[0].target, targetRows(d, today)[0].plan], [90, 30]);
+  assert.deepEqual([capacityOf(d, today)[0], capacityOf(d, '2027-01-14')[0].capacity, capacityOf(d, '2027-01-16')[0], capacityOf(d, '2027-01-17')[0].capacity, capacityOf(d, '2027-01-11')[0].capacity], [{ line: 'SMS', name: 'Salesman', plan: 30, capacity: 90 }, 180, { line: 'SMS', name: 'Salesman', plan: 0, capacity: 90 }, 0, 0]); // the 17th is a Sunday
   assert.deepEqual(sewDays(d, '2027-01'), [{ day: '2027-01-12', target: 180, made: 150 }, { day: '2027-01-13', target: 0, made: 5 }, { day: today, target: 90, made: 0 }]); assert.deepEqual(sewDays(d, '2027-01', new Set(['x'])), [{ day: '2027-01-13', target: 0, made: 5 }]);
   assert.deepEqual(lineRates(d, '2027-01').map((l) => l.real), [1, null]);
 });

@@ -23,7 +23,7 @@ function Page({ d, saved }: RoomProps) {
       <RoomFilters d={d} f={f} set={setF} />
       <DataGrid storageKey="sample-daily-work" exportName="sample-daily-work" rows={rows} columns={COLUMNS} rowKey={(r) => r.id} frozenColumns={3} emptyText="No sample here" onRowClick={(r) => setOpen(r.id)} selectable={d.can.room} toolbarLeft={tabs}
         bulkActions={(picked) => <SampleBulk d={d} picked={picked} onSaved={saved} />} />
-    </> : tab === 'plan' ? <DayPlan d={d} saved={saved} tabs={tabs} day={day} setDay={setDay} onOpen={setOpen} /> : <TargetSetting d={d} saved={saved} tabs={tabs} day={day} setDay={setDay} />}
+    </> : tab === 'plan' ? <DayPlan d={d} saved={saved} tabs={tabs} day={day} setDay={setDay} onOpen={setOpen} onTarget={() => setTab('target')} /> : <TargetSetting d={d} saved={saved} tabs={tabs} day={day} setDay={setDay} />}
     {row && <RoomPanel key={row.id} row={row} d={d} onPick={setOpen} onClose={() => setOpen('')} onSaved={saved} />}
   </>;
 }
