@@ -1,7 +1,6 @@
 /** Sample knitting and dyeing: the lines of the factory's "Sample Fabric Production & Delivery Schedule". Rules: apps/api/src/samples/fabric.rules.ts. */
 import { cellDay } from '../components/fabric/yarn-import';
-import type { FabricDate, FabricInput } from '../../api/src/samples/fabric.rules';
-import type { FabricView } from '../../api/src/samples/fabric.data';
+import type { FabricDate, FabricInput, FabricView } from '../../api/src/samples/fabric.rules';
 
 export type FabricLine = FabricView & { cancelled: boolean; dyed: number; knitLeft: number; dyeLeft: number; deliverLeft: number; knitDone: boolean; dyeDone: boolean; delivered: boolean; special: boolean };
 export type FabricData = { today: string; month: string; months: string[]; can: { knit: boolean; dye: boolean }; rows: FabricLine[] };

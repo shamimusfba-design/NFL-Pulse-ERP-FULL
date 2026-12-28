@@ -1,10 +1,9 @@
 import { Prisma, SampleFabricLine } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { groupOf } from '../merch/sample-list.rules';
-import { ClothLine, FABRIC_DATES, FabricDate, FabricSheet, matchKey, sheetLines } from './fabric.rules';
+import { ClothLine, FABRIC_DATES, FabricDate, FabricSheet, FabricView, matchKey, sheetLines } from './fabric.rules';
 
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
-export type FabricView = Omit<SampleFabricLine, FabricDate | 'orderKg' | 'knitKg' | 'deliveredKg' | 'texts' | 'rowKey' | 'createdAt' | 'updatedAt'> & Record<FabricDate, string | null> & { orderKg: number | null; knitKg: number; deliveredKg: number; texts: Partial<Record<FabricDate, string>> | null; changed: string };
 export function fabricView(l: SampleFabricLine): FabricView {
   const { rowKey, createdAt, updatedAt, ...x } = l;
   return { ...x, ...(Object.fromEntries(FABRIC_DATES.map((k) => [k, ymd(l[k])])) as Record<FabricDate, string | null>), orderKg: l.orderKg === null ? null : Number(l.orderKg), knitKg: Number(l.knitKg), deliveredKg: Number(l.deliveredKg), texts: (l.texts as FabricView['texts']) || null, changed: ymd(updatedAt)! };

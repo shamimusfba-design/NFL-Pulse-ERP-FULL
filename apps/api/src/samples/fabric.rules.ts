@@ -63,6 +63,11 @@ export function clothSteps(cloths: (Cloth | undefined)[]): { knit?: string; dye?
   return Object.fromEntries((['knit', 'dye', 'fabric'] as const).flatMap((k) => { const d = cloths.map((c) => c?.[k]); return d.length && d.every(Boolean) ? [[k, (d as string[]).sort().at(-1)!]] : []; }));
 }
 
+/** A line as the pages read it. Written out here and not taken from the database client: the web app is built without it. */
+export type FabricView = Record<FabricDate, string | null> & {
+  id: string; month: string; seq: number; buyer: string; sampleType: string | null; coll: string | null; styleNo: string; process: string | null; colour: string; fabric: string | null; gsm: string | null; orderKg: number | null; knitKg: number; challan: string | null; batch: string | null; deliveredKg: number; aopEnd: string | null;
+  remarks: string | null; merchandiser: string | null; slot: string | null; texts: Partial<Record<FabricDate, string>> | null; matchKey: string; editedAt: Date | null; updatedByName: string | null; changed: string;
+};
 export type FabricSheet = { id: string; styleNo: string; buyer: string; type: string; group: string; round: number; coll: string | null; created: string; merchandiser: string | null; fabric: string[][] | null; tna: Record<string, { s?: string; e?: string } | undefined> | null; colors: { id: string; color: string; qty: number }[] };
 /** The lines of a sample order sheet of the ERP: every fabric of it for every colour, the kg by the pieces of the colour. */
 export function sheetLines(s: FabricSheet) {
