@@ -64,17 +64,25 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Subcontract', href: '/modules/subcontract' },
     ] },
   ] },
-  { id: 'materials', name: 'Materials', sections: [
-    { id: 'yarn-knitting', name: 'Yarn Store & Knitting', href: '/modules/yarn-store', match: ['/modules/yarn-knitting', '/modules/yarn', '/modules/knitting'], pages: [
+  { id: 'stores', name: 'Stores', sections: [
+    { id: 'yarn-store', name: 'Yarn Store', href: '/modules/yarn-store', match: ['/modules/yarn-knitting', '/modules/yarn'], pages: [
       { name: 'Yarn Store', href: '/modules/yarn-store' },
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
+    ] },
+    { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
+    { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric/entry', match: ['/modules/finished-fabric'], pages: [
+      { name: 'Stock & Challans', href: '/modules/finished-fabric/entry' },
+      { name: 'Report Dashboard', href: '/modules/finished-fabric' },
+    ] },
+    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims', match: ['/modules/sample-trims'] },
+  ] },
+  { id: 'production', name: 'Production', sections: [
+    { id: 'knitting', name: 'Knitting', href: '/modules/knitting', pages: [
       { name: 'Knitting', href: '/modules/knitting' },
       { name: 'Sample Knitting', href: '/modules/knitting/sample' },
       { name: 'Work Order Requests', href: '/modules/sample-orders?view=knitting' },
       { name: 'Work Order Sheets', href: '/modules/work-orders?kind=KNITTING' },
     ] },
-    { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
-    { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', match: ['/modules/dyeing-lab'] },
     { id: 'dyeing', name: 'Dyeing', href: '/modules/dyeing/entry', match: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'], pages: [
       { name: 'Program', href: '/modules/dyeing/entry' },
       { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
@@ -88,15 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Dashboard', href: '/modules/dyeing' },
       { name: 'TV Board', href: '/modules/dyeing/entry?view=board' },
     ] },
-    { id: 'testing-lab', name: 'Testing Lab', href: '/modules/testing-lab/entry', match: ['/modules/testing-lab'] },
-    { id: 'fabric-quality', name: 'Fabric Quality', href: '/modules/fabric-quality' },
-    { id: 'finished-fabric', name: 'Finished Fabric Store', href: '/modules/finished-fabric/entry', match: ['/modules/finished-fabric'], pages: [
-      { name: 'Stock & Challans', href: '/modules/finished-fabric/entry' },
-      { name: 'Report Dashboard', href: '/modules/finished-fabric' },
-    ] },
-    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims', match: ['/modules/sample-trims'] },
-  ] },
-  { id: 'production', name: 'Production', sections: [
+    { id: 'dyeing-lab', name: 'Dyeing Lab', href: '/modules/dyeing-lab/entry', match: ['/modules/dyeing-lab'] },
     { id: 'cutting', name: 'Cutting & Input Management', short: 'Cutting & Input', href: '/modules/cutting', pages: [
       { name: 'Cutting & Input', href: '/modules/cutting' },
       { name: 'Lay Plan', href: '/modules/cutting/lay' },
@@ -120,6 +120,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
   ] },
   { id: 'quality', name: 'Quality & Engineering', sections: [
+    { id: 'testing-lab', name: 'Testing Lab', href: '/modules/testing-lab/entry', match: ['/modules/testing-lab'] },
+    { id: 'fabric-quality', name: 'Fabric Quality', href: '/modules/fabric-quality' },
     { id: 'floor-entry', name: 'Floor Entry', href: '/modules/floor-entry' },
     { id: 'quality', name: 'Garments Quality', href: '/quality', match: ['/modules/garment-quality', '/modules/quality-history', '/modules/quality-reports', '/modules/quality-360'], pages: [
       { name: 'Quality Checks', href: '/quality' },
@@ -190,8 +192,8 @@ export const groupOf = (section: NavSection | null) => NAV_GROUPS.find((g) => se
 const ROLE_SECTIONS: Record<string, string[]> = {
   MERCH_SAMPLE: ['merchandising', 'sample-room'], MERCH_BULK: ['merchandising', 'trims'], MERCH_BOTH: ['merchandising', 'sample-room', 'trims'], MERCH_HEAD: ['merchandising', 'sample-room', 'trims'],
   SAMPLE: ['sample-room'], TECHNICAL: ['technical'], CAD: ['cad'], PLANNING: ['central-planning'],
-  YARN_MANAGEMENT: ['yarn-knitting'], PROCUREMENT: ['yarn-knitting'], YARN_STORE: ['yarn-knitting'], YARN_DYEING: ['yarn-knitting', 'dyeing'],
-  KNITTING: ['yarn-knitting'], KNIT_PLANNER: ['yarn-knitting'], KNIT_REPORTER: ['yarn-knitting'], KNIT_INCHARGE: ['yarn-knitting'], KNIT_QUALITY: ['floor-entry', 'yarn-knitting', 'fabric-quality'],
+  YARN_MANAGEMENT: ['yarn-store'], PROCUREMENT: ['yarn-store'], YARN_STORE: ['yarn-store'], YARN_DYEING: ['yarn-store', 'dyeing'],
+  KNITTING: ['knitting'], KNIT_PLANNER: ['knitting'], KNIT_REPORTER: ['knitting'], KNIT_INCHARGE: ['knitting'], KNIT_QUALITY: ['floor-entry', 'knitting', 'fabric-quality'],
   GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],
   FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
   SEWING: ['sewing', 'floor-entry'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality', 'floor-entry'], CUTTING_QC: ['floor-entry', 'quality'], PRINT_QC: ['floor-entry', 'quality'], SEWING_QC: ['floor-entry', 'quality'], FINISHING_QC: ['floor-entry', 'quality'], IE: ['ie', 'floor-entry'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it', 'floor-entry'],
