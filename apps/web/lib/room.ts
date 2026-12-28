@@ -62,6 +62,13 @@ export function targetRows(d: RoomData, day: string): TargetRow[] {
   return d.lines.map((l) => { const p = power(day, l.id); return { line: l.id, name: l.name, rate: p?.rate || l.rate, people: p?.people || 0, hours: p?.hours || 0, overtime: p?.overtime || 0, target: targetOf(p), plan: sum(d.rows.filter((r) => r.plan.SEW?.line === l.id && planDay(r, 'SEW', d.today) === day), (r) => r.qty - r.sewn), prevTarget: targetOf(power(prev, l.id)) }; });
 }
 
+export type Room = { line: string; name: string; capacity: number; plan: number };
+/** What each sewing line can make on a day beside what is planned. A day without manpower takes that of the last day that has it; Sunday is closed unless somebody typed it. */
+export function capacityOf(d: RoomData, day: string): Room[] {
+  const works = (x: string) => d.power.some((p) => p.day === x && targetOf(p) > 0), from = works(day) ? day : new Date(day).getUTCDay() === 0 ? null : d.power.map((p) => p.day).filter((x) => x < day && works(x)).sort().at(-1);
+  return targetRows(d, day).map((t) => ({ line: t.line, name: t.name, plan: t.plan, capacity: targetOf(d.power.find((p) => p.day === from && p.line === t.line)) }));
+}
+
 // ---- dashboard. A sample is one style, type and round; it belongs to the month of its expected delivery date.
 export const samplesIn = (rows: RoomRow[]) => new Set(rows.map((r) => r.rowId)).size;
 export type Sum = { id: string; name: string; styles: number; pcs: number; outStyles: number; outPcs: number; onTime: number; week: number; more: number; /** past its date and not delivered */ open: number; onTimePct: number | null; remakePcs: number; remakePct: number | null; rft: number | null };
