@@ -12,12 +12,13 @@ const DESIGN = { width: 1920, height: 1060 };
 const SIZES = [[1240, 'is-s'], [1400, 'is-m'], [1700, 'is-l']] as const;
 
 /** Frame of a department board: name, search and filters, clock, and a full screen that fits every TV. */
-export default function TvBoard({ className, title, period, tools, children }: {
-  className: string; /** The page header above the board already names the section. */ section?: string; title: string; /** The days the figures are for; without it today's date. */ period?: React.ReactNode; tools: React.ReactNode; children: React.ReactNode;
+export default function TvBoard({ className, title, period, tools, onFull, children }: {
+  className: string; /** The page header above the board already names the section. */ section?: string; title: string; /** The days the figures are for; without it today's date. */ period?: React.ReactNode; tools: React.ReactNode; /** Told when the full screen opens or closes. */ onFull?: (full: boolean) => void; children: React.ReactNode;
 }) {
   const board = useRef<HTMLDivElement>(null), tv = useTvFull(DESIGN), size = useWidthStep(board, SIZES, 'is-xl');
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
+  useEffect(() => { onFull?.(tv.full); }, [tv.full, onFull]);
   const label = tv.full ? 'Leave full screen' : 'Full screen';
   const clock = <>
     <time>{period || fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</time>

@@ -46,6 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Daily Work', href: '/modules/sample-room' },
       { name: 'Sample Quota', href: '/modules/sample-room/quota' },
       { name: 'Work Order Requests', href: '/modules/sample-orders?view=sample-room' },
+      { name: 'TV Board', href: '/modules/sample-room/tv' },
     ] },
     { id: 'cad', name: 'CAD', href: '/modules/cad' },
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
