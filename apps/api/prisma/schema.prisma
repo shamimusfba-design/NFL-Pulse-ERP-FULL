@@ -1378,6 +1378,31 @@ model SampleFollow {
   @@unique([styleKey, kind, month])
 }
 
+/// What one colour of a sample needs. The key is style, kind of sample, round and colour, so it stays the same in the next month's report.
+model SampleNeed {
+  key           String   @id
+  finishKg      Decimal? @db.Decimal(12, 2)
+  knitKg        Decimal? @db.Decimal(12, 2)
+  /// fabric, GSM, yarn, machine, batch and remarks of the two sections: INFO_KEYS in sample-qty.rules.ts
+  info          Json?
+  priority      Boolean  @default(false)
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+}
+
+/// What was made of it on one day: KNIT, GREY (knitted fabric given to dyeing), DYE and DELIVER in kg, CUT in pieces.
+model SampleQty {
+  id        String   @id @default(cuid())
+  key       String
+  kind      String
+  day       DateTime @db.Date
+  qty       Decimal  @db.Decimal(12, 2)
+  byName    String?
+  updatedAt DateTime @updatedAt
+  @@unique([key, kind, day])
+  @@index([day])
+}
+
 model SampleOrderColor {
   id      String           @id @default(cuid())
   sheetId String

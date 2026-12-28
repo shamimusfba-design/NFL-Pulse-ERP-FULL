@@ -334,3 +334,25 @@ test('a sample of the monthly report: picture, artwork, materials, T&A, and the 
   // Lead times: Planning changes them, a wrong number is refused
   await rejects(c.track.saveLead({ table: x.t.lead.table }, as('head')), /./); await c.track.saveLead({ table: { ...x.t.lead.table, SMS: { ...x.t.lead.table.SMS, Sewing: 9 } } }, as('plan')); assert.equal((await list()).t.lead.table.SMS.Sewing, 9); await db.factorySetting.deleteMany({ where: { key: 'SAMPLE_LEAD' } });
 });
+
+test('kg and pieces by colour: entered by the sections, the step follows, the merchandiser sends what was handed over', { skip: !RUN, timeout: 60000 }, async () => {
+  const no = `Q-${tag}`, day = (s: string) => new Date(`${s}T00:00:00Z`), roles = { knit: 'KNITTING', dye: 'DYEING' } as Record<string, string>, line = { month: today.slice(0, 7), category: 'SMS', buyer: 'ONLY', merchandiser: 'Nobody', styleNo: no, types: ['SMS'], stage: 'Fabric due', receivedOn: day(today), dueOn: day(later(60)) };
+  await db.sampleScheduleLine.createMany({ data: [{ ...line, rowKey: `${tag}q1`, color: 'Black', qty: 4 }, { ...line, rowKey: `${tag}q2`, color: 'White', qty: 6 }] });
+  const by = (k: string) => ({ user: { ...as('cut').user, roles: [roles[k]] } }), find = async () => (await c.track.list(as('head'))).rows.find((r: any) => r.styleNo === no), col = async (name: string) => (await find()).colours.find((x: any) => x.color === name), put = (kind: string, key: string, qty: number, who: any, on = today) => c.track.saveQuantities({ day: on, rows: [{ key, kind, qty }] } as any, who), lineOf = (color: string) => db.sampleScheduleLine.findFirst({ where: { styleNo: no, color } });
+  const black = (await col('Black')).key, white = (await col('White')).key; assert.notEqual(black, white);
+  await rejects(put('KNIT', black, 5, by('dye')), /./); await rejects(put('DYE', black, 5, by('knit')), /./); await rejects(put('KNIT', black, 5, by('knit'), later(1)), /future/); await rejects(put('KNIT', 'ONLY|X#SMS##RED', 5, by('knit')), /not in the list/);
+  // No need written: the kg are kept, nothing is called finished. With the need the step follows, for its own colour only.
+  await put('KNIT', black, 5, by('knit')); assert.deepEqual([(await col('Black')).knit, (await lineOf('Black')).track], [5, null]);
+  await c.track.need({ rows: [{ key: black, knitKg: 12, finishKg: 10 }] } as any, by('knit')); await rejects(c.track.need({ rows: [{ key: black, priority: true }] } as any, by('knit')), /./); await c.track.need({ rows: [{ key: black, priority: true }] } as any, as('splan'));
+  await put('KNIT', black, 11.8, by('knit')); const b = await col('Black'); assert.deepEqual([b.knit, b.knitKg, b.finishKg, b.priority], [11.8, 12, 10, true]); assert.equal((await lineOf('Black')).track.knit, today); assert.equal((await lineOf('White')).track, null); // the day's figure was replaced, not added
+  await rejects(put('DELIVER', black, 4, by('dye')), /delivered than dyed/); await put('DYE', black, 10, by('dye')); await put('DELIVER', black, 4, by('dye')); assert.equal((await lineOf('Black')).stage, 'Fabric due'); await rejects(put('DYE', black, 3, by('dye')), /delivered already/);
+  await put('DELIVER', black, 10, by('dye')); assert.equal((await lineOf('Black')).stage, 'Need cut'); await rejects(put('CUT', black, 1.5, as('splan')), /whole/); await rejects(put('CUT', black, 1, by('dye')), /./);
+  await put('CUT', black, 3, as('splan')); assert.equal((await lineOf('Black')).stage, 'Need cut'); await put('CUT', black, 4, as('splan')); assert.equal((await lineOf('Black')).stage, 'Ready for sewing');
+  assert.equal((await c.track.quantities(today)).rows.filter((r: any) => r.key === black).length, 4); await put('CUT', black, 0, as('splan')); assert.equal((await col('Black')).cut, 0);
+  await rejects(put('GREY', black, 12, by('knit')), /than knitted/); await put('GREY', black, 11, by('knit')); await c.track.need({ rows: [{ key: black, info: { machine: 'S-1' } }] } as any, by('knit')); await c.track.need({ rows: [{ key: black, info: { batch: 'B 7', hack: 'x' } }] } as any, by('dye'));
+  const g = await col('Black'); assert.deepEqual([g.grey, g.dyedOn, g.info, g.knitKg], [11, today, { machine: 'S-1', batch: 'B 7' }, 12]);
+  await rejects(c.track.need({ rows: [{ key: white, info: { knitStart: later(55), knitEnd: later(50) } }] } as any, by('knit')), /before its start/); await c.track.need({ rows: [{ key: white, info: { knitStart: later(3), knitEnd: later(5) } }] } as any, by('knit')); assert.equal((await col('White')).info.knitEnd, later(5));
+  // Handed over: the merchandiser may send it, not before, and not a sample of somebody else
+  const { id } = await find(), step = (s: string, who: any, note?: string) => c.track.step({ ids: [id], step: s, day: today, note } as any, who); await rejects(step('send', as('head')), /not handed it over/); await rejects(step('handover', as('head')), /./);
+  await step('handover', as('splan')); assert.equal((await find()).status, 'Sewing ok'); await rejects(step('send', as('other')), /./); await step('send', as('head'), 'DHL 9'); const x = await find(); assert.deepEqual([x.status, x.sentRef], ['Delivered', 'DHL 9']);
+});

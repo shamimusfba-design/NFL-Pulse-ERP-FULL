@@ -41,7 +41,9 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
+      { name: 'Follow-up', href: '/modules/sample-room/follow-up' },
       { name: 'Daily Work', href: '/modules/sample-room' },
+      { name: 'Cutting', href: '/modules/sample-room/cutting' },
       { name: 'T&A', href: '/modules/sample-room/tna' },
       { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
       { name: 'Quota', href: '/modules/sample-room/quota' },
@@ -67,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Yarn Store', href: '/modules/yarn-store' },
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
       { name: 'Knitting', href: '/modules/knitting' },
+      { name: 'Sample Knitting', href: '/modules/knitting/sample' },
       { name: 'Work Order Sheets', href: '/modules/work-orders?kind=KNITTING' },
     ] },
     { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
@@ -74,6 +77,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'dyeing', name: 'Dyeing', href: '/modules/dyeing/entry', match: ['/modules/dyeing', '/modules/dyeing-machine-loading', '/modules/fabric-finishing'], pages: [
       { name: 'Program', href: '/modules/dyeing/entry' },
       { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
+      { name: 'Sample Dyeing', href: '/modules/dyeing/sample' },
       { name: 'Machine Loading', href: '/modules/dyeing/entry?view=machines' },
       { name: 'Work Orders', href: '/modules/dyeing/entry?view=orders' },
       { name: 'Work Order Sheets', href: '/modules/work-orders?kind=DYEING' },

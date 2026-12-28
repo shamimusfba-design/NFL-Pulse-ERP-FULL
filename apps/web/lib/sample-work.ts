@@ -3,13 +3,15 @@ import { SampleLine, soonDay } from './sample-list';
 import type { TrackTask } from './tracking';
 
 /** What is saved with a tick: the ROOM_STEPS of apps/api/src/samples/schedule.rules.ts. */
-export type RoomStep = 'pattern' | 'knit' | 'dye' | 'fabric' | 'trims' | 'cut' | 'printOut' | 'printIn' | 'embOut' | 'embIn' | 'sewStart' | 'sewn' | 'finish' | 'send';
+export type RoomStep = 'pattern' | 'knit' | 'dye' | 'fabric' | 'trims' | 'cut' | 'printOut' | 'printIn' | 'embOut' | 'embIn' | 'sewStart' | 'sewn' | 'finish' | 'handover' | 'send';
 type Queue = { /** task of the sample tracking */ key: string; name: string; /** the ticks, in the order of the work */ steps: [RoomStep, string][]; /** day of the T&A it has to be ready on */ due: (r: SampleLine) => string | null | undefined };
 const T = (r: SampleLine) => r.tna || {};
+/** The last day knitting or dyeing wrote for its own work; without it the T&A of the sample counts. */
+const own = (r: SampleLine, k: 'knitEnd' | 'dyeEnd') => r.colours.map((c) => c.info?.[k] || '').sort().at(-1) || null;
 export const QUEUES: Queue[] = [
   { key: 'pattern', name: 'Pattern', steps: [['pattern', 'Pattern ready']], due: (r) => T(r).Cutting?.s },
-  { key: 'knit', name: 'Knitting', steps: [['knit', 'Knitted']], due: (r) => T(r).Knitting?.e },
-  { key: 'dye', name: 'Dyeing', steps: [['dye', 'Dyed']], due: (r) => T(r).Dyeing?.e },
+  { key: 'knit', name: 'Knitting', steps: [['knit', 'Knitted']], due: (r) => own(r, 'knitEnd') || T(r).Knitting?.e },
+  { key: 'dye', name: 'Dyeing', steps: [['dye', 'Dyed']], due: (r) => own(r, 'dyeEnd') || T(r).Dyeing?.e },
   { key: 'fabric', name: 'Fabric in', steps: [['fabric', 'Fabric received']], due: (r) => (T(r).AOP || T(r).Dyeing)?.e },
   { key: 'trims', name: 'Trims in', steps: [['trims', 'Trims received']], due: (r) => T(r).Sewing?.s },
   { key: 'cut', name: 'Cutting', steps: [['cut', 'Cut']], due: (r) => T(r).Cutting?.e },
@@ -17,9 +19,14 @@ export const QUEUES: Queue[] = [
   { key: 'emb', name: 'Embroidery', steps: [['embOut', 'Sent'], ['embIn', 'Back']], due: (r) => T(r).Print?.e },
   { key: 'sew', name: 'Sewing', steps: [['sewStart', 'Started'], ['sewn', 'Sewn']], due: (r) => T(r).Sewing?.e },
   { key: 'finish', name: 'Finishing', steps: [['finish', 'Finished']], due: (r) => r.due },
-  { key: 'sent', name: 'Send to buyer', steps: [['send', 'Sent to buyer']], due: (r) => r.due },
+  { key: 'sent', name: 'Send to buyer', steps: [['handover', 'Given to merchandiser'], ['send', 'Sent to buyer']], due: (r) => r.due },
 ];
 export type Work = { row: SampleLine; queue: string; state: 'todo' | 'coming' | 'done'; /** the next tick, or the one to take back */ step: RoomStep; due: string | null; /** the T&A is not approved: its days are worked out */ est: boolean; late: boolean; /** day of the last tick */ on: string | null };
+export const isPriority = (r: SampleLine) => r.colours.some((c) => c.priority);
+/** Which sample goes first: special priority, then PP (the file handover waits for it), then what is late against its T&A, then by day. */
+export const rankOf = (r: SampleLine, late: boolean) => (isPriority(r) ? 0 : r.group === 'PP' ? 1 : late ? 2 : 3);
+export const RANK = ['Special', 'PP', 'Delayed', ''];
+export const byUrgency = (a: Pick<Work, 'row' | 'late' | 'due'>, b: Pick<Work, 'row' | 'late' | 'due'>) => rankOf(a.row, a.late) - rankOf(b.row, b.late) || (a.due || '9').localeCompare(b.due || '9') || a.row.styleNo.localeCompare(b.row.styleNo);
 /** Days a finished step stays in the list. */
 export const DONE_DAYS = 7;
 const NOT_YET = ['To order', 'T&A pending', 'Returned by Planning', 'Cancelled', 'Dropped'], OUTSIDE = ['order', 'tna', 'yarn', 'trimsOrder'], ENOUGH = ['IN_HOUSE', 'NOT_NEEDED'];

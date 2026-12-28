@@ -1,14 +1,14 @@
 /** The days of a sample's steps in the sample room, and the status they give. */
-export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
+export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish', 'handover'] as const;
 export type TrackDate = (typeof TRACK_DATES)[number];
 export type Track = Partial<Record<TrackDate | 'printTo' | 'embTo' | 'dhl', string>>;
-export const TRACK_NAME: Record<TrackDate, string> = { knit: 'Knitting done', dye: 'Dyeing done', finish: 'Finishing done', pattern: 'Pattern ready', fabric: 'Fabric received', trims: 'Trims received', cut: 'Cut', printOut: 'Sent to print', printIn: 'Back from print', embOut: 'Sent to embroidery', embIn: 'Back from embroidery', sewStart: 'Sewing started' };
+export const TRACK_NAME: Record<TrackDate, string> = { knit: 'Knitting done', dye: 'Dyeing done', finish: 'Finishing done', handover: 'With the merchandiser', pattern: 'Pattern ready', fabric: 'Fabric received', trims: 'Trims received', cut: 'Cut', printOut: 'Sent to print', printIn: 'Back from print', embOut: 'Sent to embroidery', embIn: 'Back from embroidery', sewStart: 'Sewing started' };
 const day = (s: string) => Date.parse(s);
 export const hasPrint = (finish: string | null | undefined, t: Track) => /print/i.test(finish || '') || !!t.printOut, hasEmb = (finish: string | null | undefined, t: Track) => /emb/i.test(finish || '') || !!t.embOut;
 /** Before the cutting only the fabric day decides; a pattern or trims that somebody marked as due stays due until its day is written. */
 export function stageFrom(t: Track, stage: string, finish?: string | null): string {
   if (!TRACK_DATES.some((k) => t[k])) return stage;
-  if (t.finish) return 'Sewing ok';
+  if (t.finish || t.handover) return 'Sewing ok';
   if (t.sewStart) return stage === 'Sewing ok' ? stage : 'Sewing running';
   if ((t.printOut && !t.printIn) || (t.embOut && !t.embIn)) return 'Print / Emb out';
   if (t.cut) return (hasPrint(finish, t) && !t.printOut) || (hasEmb(finish, t) && !t.embOut) ? 'Print / Emb due' : 'Ready for sewing';
