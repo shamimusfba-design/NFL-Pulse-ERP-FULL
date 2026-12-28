@@ -3,8 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { CapacityData, cells, Head, loadPct, loadTone, slotDays } from '../../lib/planning';
-import { Field, Kpis, LoadError, Pick, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
+import { BEHIND, CapacityData, cells, Head, loadPct, loadTone, slotDays, workDays } from '../../lib/planning';
+import { todayDhaka } from '../production/floor';
+import { slotOf } from '../../lib/ta';
+import { Field, Kpis, LoadError, Pick, PickList, post, SidePanel, Text } from '../fabric/kit';
 import Shell from '../Shell';
 import { Button, SkeletonTable, ToastProvider, useToast, useFresh } from '../ui';
 import { jobText, percentText, useJobFilter } from './parts';
@@ -21,28 +23,26 @@ function Workspace() {
   useEffect(() => { load(); }, [load]); useFresh(load);
   const jobs = useMemo<Job[]>(() => (data ? Object.entries(data.jobs).map(([id, h]) => ({ ...h, id, floor: null, lineId: null, lineName: null })) : NONE), [data]), f = useJobFilter(jobs, false);
   const map = useMemo(() => data && cells(data, f.on ? new Set(f.shown.map((j) => j.id)) : null), [data, f.on, f.shown]);
-  const over = map ? [...map.values()].filter((c) => c.tone === 'due').length : 0, near = map ? [...map.values()].filter((c) => c.tone === 'mid').length : 0, undated = data ? sum(data.sections, (s) => s.undated) : 0;
-  const peak = map && [...map].filter(([, c]) => c.pct).sort((a, b) => b[1].pct! - a[1].pct!)[0], peakAt = peak && data!.sections.find((s) => s.section === peak[0].split('|')[0]);
+  // what is over cannot be planned any more: the figures and the first choice look at the running period and later
+  const now = slotOf(todayDhaka()), ahead = map ? [...map].filter(([k, c]) => c.pct && k.split('|')[1] >= now && !k.endsWith(BEHIND)) : [], over = ahead.filter(([, c]) => c.tone === 'due').length, near = ahead.filter(([, c]) => c.tone === 'mid').length, undated = data ? sum(data.sections, (s) => s.undated) : 0;
+  const peak = [...ahead].sort((a, b) => b[1].pct! - a[1].pct!)[0], peakAt = peak && data!.sections.find((s) => s.section === peak[0].split('|')[0]), at = map?.has(pick) ? pick : peak?.[0] || '';
+  const sewing = data?.sections.find((s) => s.section === 'sewing'), late = map?.get(`sewing|${BEHIND}`);
   const list = data ? Array.from({ length: data.months }, (_, i) => addMonth(data.from, i)) : [];
   return (
     <div className="fl-page">
-      <Tools>
-        <Button aria-label="Earlier" onClick={() => setFrom(addMonth(from, -Number(months)))}>←</Button><Text type="month" aria-label="From month" value={from} onText={(v) => /^\d{4}-\d{2}$/.test(v) && setFrom(v)} style={{ width: 160 }} /><PickList aria-label="Months" value={months} onText={setMonths} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months']]} /><Button aria-label="Later" onClick={() => setFrom(addMonth(from, Number(months)))}>→</Button>
-        <span className="spacer" />{data?.can && <Button onClick={() => setSettings(true)}>Settings</Button>}
-      </Tools>
-      {f.bar()}
       <LoadError error={error} retry={load} />
       {!data || !map ? !error && <SkeletonTable rows={8} /> : <>
-        <Kpis items={[{ label: 'Over capacity', value: over, unit: 'periods', tone: over ? 'red' : 'green' }, { label: 'Nearly full', value: near, unit: 'periods', tone: near ? 'amber' : 'green' }, { label: 'Highest load', value: peak ? percentText(Math.round(peak[1].pct!)) : '—', unit: peakAt ? `${peakAt.label}, ${fmtDate(slotDays(peak![0].split('|')[1]).from)}` : undefined, tone: peak?.[1].tone === 'due' ? 'red' : 'blue' }, { label: f.on ? 'Jobs found' : 'Jobs in the plan', value: f.shown.length, unit: 'jobs', tone: 'blue' }, { label: 'Steps without a date', value: undated, unit: 'not in the load', tone: undated ? 'amber' : 'green' }]} />
+        <Kpis items={[{ label: 'Over capacity', value: over, unit: 'periods', tone: over ? 'red' : 'green' }, { label: 'Nearly full', value: near, unit: 'periods', tone: near ? 'amber' : 'green' }, { label: 'Highest load', value: peak ? percentText(Math.round(peak[1].pct!)) : '—', unit: peakAt ? `${peakAt.label}, ${fmtDate(slotDays(peak[0].split('|')[1]).from)}` : undefined, tone: peak?.[1].tone === 'due' ? 'red' : 'blue' }, { label: 'Sewing behind', value: Math.round((f.on ? late?.mine : late?.demand) || 0), unit: `pcs · ${fmtNum(late?.jobs || 0)} jobs`, tone: late?.jobs ? 'red' : 'green' }, { label: 'Steps without a date', value: undated, unit: 'not in the load', tone: undated ? 'amber' : 'green' }]} />
+        {f.bar(<><span className="pl-when"><Button aria-label="Earlier" onClick={() => setFrom(addMonth(from, -Number(months)))}>←</Button><Text type="month" aria-label="From month" value={from} onText={(v) => /^\d{4}-\d{2}$/.test(v) && setFrom(v)} /><PickList aria-label="Months" value={months} onText={setMonths} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months']]} /><Button aria-label="Later" onClick={() => setFrom(addMonth(from, Number(months)))}>→</Button></span>{data.can && <Button onClick={() => setSettings(true)}>Settings</Button>}</>)}
         <div className="pl-cap">
           <div className="pl-grid" data-no-export><table>
-            <thead><tr><th rowSpan={2}>Section</th>{list.map((m) => <th key={m} colSpan={3}>{monthName(m)}</th>)}</tr><tr>{data.slots.map((s) => <th key={s} style={{ position: 'static' }}>{days(s)}</th>)}</tr></thead>
+            <thead><tr><th rowSpan={2}>Section</th><th rowSpan={2} className="is-behind">Behind</th>{list.map((m) => <th key={m} colSpan={3}>{monthName(m)}</th>)}</tr><tr>{data.slots.map((s) => <th key={s} style={{ position: 'static' }}>{days(s)}</th>)}</tr></thead>
             <tbody>
-              {data.sections.map((s) => <tr key={s.section}><th>{s.label}<small>{fmtNum(s.daily)} {unitText(s.unit)} a day{s.undated ? ` · ${fmtNum(s.undated)} no date` : ''}</small></th>{data.slots.map((slot) => { const k = `${s.section}|${slot}`, c = map.get(k)!; return <td key={slot}><button type="button" className={`pl-cell ${c.tone ? `is-${c.tone}` : ''} ${f.on && !c.jobs ? 'is-dim' : ''}`} aria-pressed={pick === k} aria-label={`${s.label} ${fmtDate(slotDays(slot).from)}`} title={`${fmtNum(Math.round(c.demand))} of ${fmtNum(c.capacity)} ${unitText(s.unit)}`} onClick={() => setPick(pick === k ? '' : k)}><strong>{c.pct === null ? '—' : `${Math.round(c.pct)}%`}</strong><i><i style={{ width: `${Math.min(100, c.pct || 0)}%` }} /></i><small>{c.demand > 0 && <><span>{fmtNum(Math.round(f.on ? c.mine : c.demand))}</span><span>{c.jobs} jobs</span></>}</small></button></td>; })}</tr>)}
-              {data.samples.map((s) => <tr key={s.section}><th>{s.label}<small>{fmtNum(s.limit)} {s.unit} in 10 days</small></th>{s.slots.map((c) => { const pct = loadPct(c.qty, s.limit), t = loadTone(pct, data.thresholds); return <td key={c.slot}><div className={`pl-cell ${t ? `is-${t}` : ''}`} style={{ cursor: 'default' }}><strong>{pct === null ? '—' : `${Math.round(pct)}%`}</strong><i><i style={{ width: `${Math.min(100, pct || 0)}%` }} /></i><small>{c.qty > 0 && fmtNum(c.qty)}</small></div></td>; })}</tr>)}
+              {data.sections.map((s) => <tr key={s.section}><th>{s.label}<small title={[s.auto && 'Best month of the last three', s.undated && `${fmtNum(s.undated)} jobs without a date`].filter(Boolean).join(' · ') || undefined}>{fmtNum(s.daily)} {unitText(s.unit)} a day</small></th><td><Behind c={map.get(`${s.section}|${BEHIND}`)!} s={s} on={f.on} pressed={at === `${s.section}|${BEHIND}`} onPick={() => setPick(`${s.section}|${BEHIND}`)} /></td>{data.slots.map((slot) => { const k = `${s.section}|${slot}`, c = map.get(k)!; return <td key={slot}><button type="button" className={`pl-cell ${c.tone ? `is-${c.tone}` : ''} ${f.on && !c.jobs ? 'is-dim' : ''}`} aria-pressed={at === k} aria-label={`${s.label} ${fmtDate(slotDays(slot).from)}`} title={`${fmtNum(Math.round(c.demand))} of ${fmtNum(c.capacity)} ${unitText(s.unit)} · ${c.jobs} jobs`} onClick={() => setPick(k)}><strong>{c.pct === null ? '—' : `${Math.round(c.pct)}%`}</strong><i><i style={{ width: `${Math.min(100, c.pct || 0)}%` }} /></i><small>{c.demand > 0 && fmtNum(Math.round(f.on ? c.mine : c.demand))}</small></button></td>; })}</tr>)}
+              {data.samples.map((s) => <tr key={s.section}><th>{s.label}<small>{fmtNum(s.limit)} {s.unit} in 10 days</small></th><td />{s.slots.map((c) => { const pct = loadPct(c.qty, s.limit), t = loadTone(pct, data.thresholds); return <td key={c.slot}><div className={`pl-cell ${t ? `is-${t}` : ''}`} style={{ cursor: 'default' }}><strong>{pct === null ? '—' : `${Math.round(pct)}%`}</strong><i><i style={{ width: `${Math.min(100, pct || 0)}%` }} /></i><small>{c.qty > 0 && fmtNum(c.qty)}</small></div></td>; })}</tr>)}
             </tbody>
           </table></div>
-          <Cell data={data} pick={pick} map={map} found={f.on ? new Set(f.shown.map((j) => j.id)) : null} />
+          <Cell data={data} pick={at} map={map} found={f.on ? new Set(f.shown.map((j) => j.id)) : null} />
         </div>
       </>}
       {settings && <Settings onClose={() => setSettings(false)} onSaved={() => { toast('Settings saved'); setSettings(false); load(); }} />}
@@ -50,17 +50,17 @@ function Workspace() {
   );
 }
 
-/** The jobs behind the pressed period, or the fullest periods. */
+/** Open work whose last day has passed, in days of full work. */
+const Behind = ({ c, s, on, pressed, onPick }: { c: { demand: number; mine: number; jobs: number }; s: CapacityData['sections'][number]; on: boolean; pressed: boolean; onPick: () => void }) => { const q = Math.round(on ? c.mine : c.demand); return <button type="button" className={`pl-cell ${q ? 'is-due' : ''}`} aria-pressed={pressed} aria-label={`${s.label} behind`} title={`${fmtNum(q)} ${unitText(s.unit)} · ${c.jobs} jobs`} onClick={onPick}><strong>{q ? `${workDays(q, s.daily)} days` : '—'}</strong><small>{q > 0 && fmtNum(q)}</small></button>; };
+
+/** The jobs of the pressed period, the largest first. At first the fullest one that is still to come. */
 function Cell({ data, pick, map, found }: { data: CapacityData; pick: string; map: ReturnType<typeof cells>; found: Set<string> | null }) {
   const [section, slot] = pick.split('|'), s = data.sections.find((x) => x.section === section), c = map.get(pick);
-  if (!s || !c) {
-    const full = [...map].filter(([, x]) => x.pct && x.pct > data.thresholds.greenMax).sort((a, b) => b[1].pct! - a[1].pct!).slice(0, 12);
-    return <aside className="pl-side"><h3>Fullest periods</h3>{full.length ? <ul>{full.map(([k, x]) => { const [a, b] = k.split('|'); return <li key={k}><button type="button" disabled style={{ cursor: 'default' }}><span>{data.sections.find((y) => y.section === a)!.label}</span><b style={{ color: `var(--nos-${x.tone === 'due' ? 'balance' : 'mid'})` }}>{Math.round(x.pct!)}%</b><small>{fmtDate(slotDays(b).from)} to {fmtDate(slotDays(b).to)}</small></button></li>; })}</ul> : <p>No period is full</p>}</aside>;
-  }
+  if (!s || !c) return <aside className="pl-side"><p>No job here</p></aside>;
   const by = [...group(data.rows.filter((r) => r.section === section && r.slot === slot && (!found || found.has(r.styleId))), (r) => r.styleId)].map(([id, l]) => ({ id, part: sum(l, (r) => r.part), start: l.map((r) => r.start).sort()[0], end: l.map((r) => r.end).sort().at(-1)!, h: data.jobs[id] })).sort((a, b) => b.part - a.part), free = c.capacity - c.demand;
   return <aside className="pl-side">
-    <h3>{s.label} · {fmtDate(slotDays(slot).from)} to {fmtDate(slotDays(slot).to)}</h3>
-    <p>{fmtNum(Math.round(c.demand))} of {fmtNum(c.capacity)} {unitText(s.unit)} · {fmtNum(Math.abs(Math.round(free)))} {free < 0 ? 'too much' : 'free'}</p>
+    <h3>{s.label} · {slot === BEHIND ? 'Behind' : `${fmtDate(slotDays(slot).from)} to ${fmtDate(slotDays(slot).to)}`}</h3>
+    <p>{slot === BEHIND ? `${fmtNum(Math.round(c.demand))} ${unitText(s.unit)} · ${workDays(c.demand, s.daily)} days of work` : <>{fmtNum(Math.round(c.demand))} of {fmtNum(c.capacity)} {unitText(s.unit)} · {fmtNum(Math.abs(Math.round(free)))} {free < 0 ? 'too much' : 'free'}</>}</p>
     <ul>{by.map((j) => <li key={j.id}><button type="button" onClick={() => { window.location.href = `/jobs/${encodeURIComponent(j.h.jobNo)}`; }}><span><b>{jobText(j.h)}</b> {j.h.styleNo}</span><b>{fmtNum(Math.round(j.part))}</b><small>{fmtDate(j.start)} to {fmtDate(j.end)} · Ship {fmtDate(j.h.ccd) || '—'}{j.h.merchandiser ? ` · ${j.h.merchandiser}` : ''}</small></button></li>)}</ul>
     {!by.length && <p>No job</p>}
   </aside>;
@@ -76,7 +76,7 @@ function Settings({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
       {p && <>
         <Field label="Green up to (%)"><Text type="number" min={1} max={200} value={p.thresholds.greenMax} onText={(v) => setP({ ...p, thresholds: { ...p.thresholds, greenMax: Number(v) } })} /></Field>
         <Field label="Red above (%)"><Text type="number" min={1} max={200} value={p.thresholds.amberMax} onText={(v) => setP({ ...p, thresholds: { ...p.thresholds, amberMax: Number(v) } })} /></Field>
-        <div className="fl-f fl-wide">Capacity a day<div className="pl-rows is-caps">{Object.entries<any>(p.bulk).map(([k, b]) => <div key={k}><span>{b.label || k}</span><Text type="number" min={0} aria-label={`${b.label || k} capacity`} value={b.dailyCapacity} onText={(v) => bulk(k, { dailyCapacity: Number(v) })} /><span>{unitText(b.unit || 'pcs')}</span><label title="Works on Sunday"><input type="checkbox" aria-label={`${b.label || k} on Sunday`} checked={Number(b.sundayFactor ?? (k === 'knitting' ? 0.5 : 0)) > 0} onChange={(e) => bulk(k, { sundayFactor: e.target.checked ? 0.5 : 0 })} /> Sunday</label></div>)}</div></div>
+        <div className="fl-f fl-wide">Capacity a day<div className="pl-rows is-caps">{Object.entries<any>(p.bulk).map(([k, b]) => <div key={k}><span>{b.label || k}</span><Text type="number" min={0} aria-label={`${b.label || k} capacity`} value={b.auto ? '' : b.dailyCapacity} placeholder={b.auto ? fmtNum(b.dailyCapacity) : undefined} onText={(v) => bulk(k, v ? { dailyCapacity: Number(v), auto: false } : { dailyCapacity: b.auto ? b.dailyCapacity : null, auto: ['cutting', 'sewing', 'finishing'].includes(k) })} /><span>{unitText(b.unit || 'pcs')}</span><label title="Works on Sunday"><input type="checkbox" aria-label={`${b.label || k} on Sunday`} checked={Number(b.sundayFactor ?? (k === 'knitting' ? 0.5 : 0)) > 0} onChange={(e) => bulk(k, { sundayFactor: e.target.checked ? 0.5 : 0 })} /> Sunday</label></div>)}</div></div>
         <Field label="Sample dyeing, colours in 10 days"><Text type="number" min={0} value={p.sample?.dyeing?.slotCapacity ?? 185} onText={(v) => setP({ ...p, sample: { ...p.sample, dyeing: { ...p.sample?.dyeing, slotCapacity: Number(v) } } })} /></Field>
         <Field label="Sample making, styles a month"><Text type="number" min={0} value={p.sample?.making?.monthlyStyles ?? 800} onText={(v) => setP({ ...p, sample: { ...p.sample, making: { ...p.sample?.making, monthlyStyles: Number(v) } } })} /></Field>
         <div className="fl-f fl-wide">Closed days<div className="pl-rows">{off.map((h, i) => <div key={i}><Text type="date" aria-label="Date" value={h.date} onText={(v) => day(i, { date: v })} /><Text aria-label="Holiday" placeholder="Holiday" value={h.name || ''} onText={(v) => day(i, { name: v })} /><Pick aria-label="Work" value={String(h.factor ?? 0)} onText={(v) => day(i, { factor: Number(v) })} options={[['0', 'Closed'], ['0.5', 'Half day'], ['1', 'Working']]} /><Button type="button" size="sm" variant="quiet" aria-label="Remove" onClick={() => setP({ ...p, holidays: off.filter((_, k) => k !== i) })}>✕</Button></div>)}</div><Button type="button" size="sm" onClick={() => setP({ ...p, holidays: [...off, { date: '', name: '', factor: 0 }] })}>+ Day</Button></div>

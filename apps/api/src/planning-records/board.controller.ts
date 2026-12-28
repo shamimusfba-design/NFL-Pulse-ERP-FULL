@@ -76,7 +76,7 @@ export class PlanningBoardController {
     const by = new Map(styles.map((s) => [s.id, s]));
     const jobs = plans.map((j) => {
       const s = by.get(j.id)!, meta = withProcesses((s.sourceMetadata || {}) as any, s.printEmbType), p = meta.planning || {}, g = meta.ganttPlan || {}, f = facts.get(j.id)!, at = place.find(j.factory || undefined, j.line || undefined);
-      const cp = computeCriticalPathAndRisk({ ...s, buyerName: j.buyer, sourceMetadata: meta }, new Date(`${today}T00:00:00Z`), f.actuals);
+      const cp = computeCriticalPathAndRisk({ ...s, buyerName: j.buyer, sourceMetadata: meta }, new Date(`${today}T00:00:00Z`), f.actuals, f.shares);
       // The day sewing will finish at the present speed also moves the shipment.
       const slip = Math.max(cp.ccdSlipDays, !cp.shipped && j.ccd && j.forecast && j.forecast > j.ccd ? Math.round((Date.parse(j.forecast) - Date.parse(j.ccd)) / 864e5) : 0);
       return {

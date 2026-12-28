@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import type { Quick } from '../../lib/quick';
-import { cutSamples, MATERIALS, NO_SAMPLE_FILTER, NONE, NOW, SampleData, SampleFilter, sampleFiltered, SampleLine, SHOW_HIT, SHOW_START, statusTone, TODO } from '../../lib/sample-list';
+import { cutSamples, Material, MATERIALS, NO_SAMPLE_FILTER, NONE, NOW, SampleData, SampleFilter, sampleFiltered, SampleLine, SHOW_HIT, SHOW_START, statusTone, TODO } from '../../lib/sample-list';
 import { Cell, stageCell, standing, TrackRow } from '../../lib/tracking';
 import { LoadError, Pick, post, SidePanel, Status, statusText, StatusMap, Tabs, Text, useLists } from '../fabric/kit';
 import { TaskCell } from '../merch/OrderTracking';
@@ -75,14 +75,14 @@ function Page() {
 export type ViewProps = { d: SampleData; filter: SampleFilter; setFilter: (f: SampleFilter) => void; onOpen: (id: string) => void; onSaved: (text: string) => void };
 
 /** Search and one list per question. A list offers only what stands in the rows. */
-export function SampleFilters({ d, filter: f, setFilter, short }: Pick2 & { /** the lists the page already offers in another form stand here only while they are chosen */ short?: boolean }) {
+export function SampleFilters({ d, filter: f, setFilter, short, materials }: Pick2 & { /** what this section has to know; without it all three */ materials?: Material[]; /** the lists the page already offers in another form stand here only while they are chosen */ short?: boolean }) {
   const set = (k: keyof SampleFilter) => (e: { target: { value: string } }) => setFilter({ ...f, [k]: e.target.value }), of = (g: (r: SampleLine) => string | null, order?: string[]) => [...new Set(d.rows.map(g).filter((v): v is string => !!v))].sort((a, b) => (order ? order.indexOf(a) - order.indexOf(b) : a.localeCompare(b)));
   const list = (k: keyof SampleFilter, name: string, all: string, options: (string | [string, string])[]) => options.length > 1 || f[k] ? <FilterSelect aria-label={name} value={f[k]} onChange={set(k)}><option value="">{all}</option>{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect> : null;
   return <FilterRow>
     <Text aria-label={d.view === 'own' ? 'Search style, colour or buyer' : 'Search style, colour, buyer or merchandiser'} placeholder={d.view === 'own' ? 'Style, colour or buyer' : 'Style, colour or merchandiser'} className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => setFilter({ ...f, q })} />
     {list('buyer', 'Buyer', 'All buyers', of((r) => r.buyer))}{list('brand', 'Sub-brand', 'All sub-brands', of((r) => r.brand))}{d.view !== 'own' && list('merchandiser', 'Merchandiser', 'All merchandisers', of((r) => r.merchandiser))}
     {list('kind', 'Sample type', 'All samples', of((r) => r.kind).map((k) => [k, KIND[k] || k]))}{(!short || f.status) && list('status', 'Present status', 'Present status', of((r) => r.status, d.status))}
-    {MATERIALS.map(([k, name]) => <React.Fragment key={k}>{list(k, name, name, [[TODO, 'Not done'], ...Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l]), [NONE, 'No update']])}</React.Fragment>)}
+    {MATERIALS.filter(([k]) => !materials || materials.includes(k)).map(([k, name]) => <React.Fragment key={k}>{list(k, name, name, [[TODO, 'Not done'], ...Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l]), [NONE, 'No update']])}</React.Fragment>)}
     {(!short || f.start) && list('start', 'Started as', 'Offer or development', [...Object.entries(SHOW_START), [NONE, 'Not set']])}{f.group && list('group', 'SMS or PP', 'SMS and PP', ['SMS', 'PP'])}{(!short || f.hit) && list('hit', 'Order', 'Order', of((r) => r.hit).map((v) => [v, SHOW_HIT[v]]))}
     {sampleFiltered(f) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_SAMPLE_FILTER)}>Clear</Button>}
   </FilterRow>;
@@ -130,11 +130,13 @@ function Tracking({ d, filter, setFilter, onOpen, onSaved }: ViewProps) {
 function SampleTrack({ row, d, onClose, onStyle, onOwn, onSaved }: { row: SampleLine; d: SampleData; onClose: () => void; onStyle: () => void; onOwn: () => void; onSaved: (t: string) => void }) {
   const now = standing(as(row), d.tasks), edit = d.can.merch && row.from === 'REPORT', [m, setM] = useState({ labDip: row.labDip || '', trims: row.trims || '', yarn: row.yarn || '' }), changed = MATERIALS.filter(([k]) => m[k] !== (row[k] || '')), some = row.colours.some((c) => c.sent !== undefined);
   const save = async () => { await post('/merch/sample-tracking/materials', { ids: [row.id], ...Object.fromEntries(changed.map(([k]) => [k, m[k]])) }, 'PATCH'); onSaved(`${row.styleNo} saved`); onClose(); };
+  const [dhl, setDhl] = useState(''), [busy, setBusy] = useState(false), courier = d.can.merch && !!row.track.handover && !row.sentAt && !row.ended, sent = async () => { setBusy(true); try { await post('/merch/sample-tracking/step', { ids: [row.id], step: 'send', day: d.today, note: dhl || undefined }); onSaved(`${row.styleNo} sent`); onClose(); } catch (e: any) { onSaved(e.message); } finally { setBusy(false); } };
   return (
     <SidePanel title={`${row.styleNo} · ${sampleName(row)} sample`} onClose={onClose} onSave={edit ? save : undefined} disabled={!changed.length} extra={<><Button type="button" onClick={onStyle}>Style</Button>{row.sampleStyleId && d.view !== 'team' && <Button type="button" variant="primary" onClick={onOwn}>{row.sheetId ? 'Open sample' : 'Order sample'}</Button>}</>}>
       <div className="fl-wide ot-job">
         <p className="ot-now"><Badge tone={statusTone(row)}>{row.status}</Badge> {row.ended ? '' : now.tone === 'late' ? `${now.what}, ${days(now.late)} at ${now.who}` : now.tone === 'run' ? `${now.what} open at ${now.who}` : ''}</p>
         <p className="ot-facts">{[row.buyer, row.brand, row.jobNo ? displayJobNo(row.jobNo, row.buyer) : '', row.styleName, row.due ? `Due ${fmtDate(row.due)}` : '', row.merchandiser, row.sheetNo, row.coll ? `Collection ${row.coll}` : '', row.finish, row.delayReason, row.note].filter(Boolean).join(' · ')}</p>
+        {courier && <p className="sl-bulk" data-enter-area><Text aria-label="DHL no." placeholder="DHL no." maxLength={60} value={dhl} onText={setDhl} /><Button type="button" size="sm" variant="primary" data-enter="save" disabled={busy} onClick={sent}>Sent to buyer</Button></p>}
         {row.returnReason && <p className="ot-facts"><Badge tone="balance">Returned by Sample Planning</Badge> {row.returnReason}</p>}
         <Colours row={row} sent={some} />
         <div className="sl-mat">{MATERIALS.map(([k, name]) => <label key={k} className="fl-f">{name}{edit ? <Pick value={m[k]} onText={(v) => setM({ ...m, [k]: v })} empty="No update" options={Object.entries(MATERIAL_MAP[k]).map(([v, [l]]): [string, string] => [v, l])} /> : <span>{row[k] ? <Status map={MATERIAL_MAP[k]} value={row[k]} /> : 'No update'}</span>}</label>)}</div>

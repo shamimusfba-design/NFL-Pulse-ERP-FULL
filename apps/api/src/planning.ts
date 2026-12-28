@@ -10,7 +10,8 @@ import { stepDataOf, toJson } from './merch/merch.common';
 import { draftPlan, LEAD_KEY, readLead, rowsFromPlan, syncTnaStep, withProcesses } from './merch/tna.link';
 import { cleanLead, DEFAULT_LEAD, KG_BANDS, LEAD_ROWS, leadProblem, leadTable, QTY_BANDS } from './planning-records/lead.rules';
 import { loadActuals } from './planning-records/actuals';
-import { type Actuals, Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
+import { type Actuals, BEHIND, bestMonth, Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
+import { openWork } from './planning-records/open-work';
 import { planningFollowUp } from './planning-records/planning-records.controller';
 import { statusFacts } from './management/present-status';
 import { ahead, AHEAD_STEPS, presentStatus } from './management/management.rules';
@@ -215,6 +216,8 @@ class GanttApproveDto {
   @IsOptional() @IsBoolean() capacityOverride?: boolean;
 }
 
+/** Pieces a day of the floor sections until Planning writes its own figure and there is no full month of entries yet. */
+const NO_OUTPUT_YET: Record<string, [process: string, daily: number]> = { cutting: ['CUT', 60000], sewing: ['SEW', 42000], finishing: ['PACK', 45000] };
 const DEFAULT_CAPACITY_POLICIES = {
   weeklyHoliday: 'SUNDAY',
   holidays: [
@@ -240,11 +243,11 @@ const DEFAULT_CAPACITY_POLICIES = {
       ],
     },
     dyeing: { label: 'Dyeing', unit: 'KG', dailyCapacity: 9500, sundayFactor: 0 },
-    cutting: { label: 'Cutting', unit: 'PCS', dailyCapacity: 60000, sundayFactor: 0 },
+    cutting: { label: 'Cutting', unit: 'PCS', dailyCapacity: null, sundayFactor: 0 },
     printing: { label: 'Printing', unit: 'PCS', dailyCapacity: 58500, sundayFactor: 0 }, // Print & Emb Capacity of the factory: machines and tables 20,500, manual 35,000, heat press 3,000
     embroidery: { label: 'Embroidery', unit: 'PCS', dailyCapacity: 7300, sundayFactor: 0 },
-    sewing: { label: 'Sewing', unit: 'PCS', dailyCapacity: 42000, sundayFactor: 0 },
-    finishing: { label: 'Finishing & Packing', unit: 'PCS', dailyCapacity: 45000, sundayFactor: 0 },
+    sewing: { label: 'Sewing', unit: 'PCS', dailyCapacity: null, sundayFactor: 0 },
+    finishing: { label: 'Finishing & Packing', unit: 'PCS', dailyCapacity: null, sundayFactor: 0 },
   },
   sample: {
     knitting: { label: 'Sample Knitting', primaryUnit: 'KG', dailyKg: 350, secondaryUnit: 'COLOR', dailyColors: 40 },
@@ -360,22 +363,34 @@ export class PlanningController {
     };
   }
 
+  /** The settings with a capacity for every section: where Planning wrote none, what the floor made a day in its best month of the last three. */
+  async capacityInUse() {
+    const p: any = await this.capacityPolicies(), open = Object.keys(NO_OUTPUT_YET).filter((k) => p.bulk[k]?.dailyCapacity == null); if (!open.length) return p;
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), from = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 4, 1));
+    const made = await this.prisma.productionEntry.groupBy({ by: ['process', 'entryDate'], where: { process: { in: open.map((k) => NO_OUTPUT_YET[k][0]) }, entryDate: { gte: from } }, _sum: { qty: true } });
+    const workdays = (m: string) => [1, 2, 3].reduce((a, slot) => a + daysInSlot(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, slot, 0, p.holidays || []), 0);
+    const own = open.map((k) => [k, { ...p.bulk[k], auto: true, dailyCapacity: bestMonth(made.filter((x) => x.process === NO_OUTPUT_YET[k][0]).map((x) => ({ date: x.entryDate.toISOString().slice(0, 10), qty: x._sum.qty || 0 })), today, workdays) ?? NO_OUTPUT_YET[k][1] }]);
+    return { ...p, bulk: { ...p.bulk, ...Object.fromEntries(own) } };
+  }
+
   /** Load of every section by job and ten-day slot. `plans` replaces the saved dates of a style, to test dates before they are saved. */
   async capacityLoad(months: string[], plans: Map<string, Record<string, any>> = new Map()) {
-    const policies: any = await this.capacityPolicies(), holidays: HolidayEntry[] = Array.isArray(policies.holidays) ? policies.holidays : [], sections = Object.keys(policies.bulk || {});
+    const policies: any = await this.capacityInUse(), holidays: HolidayEntry[] = Array.isArray(policies.holidays) ? policies.holidays : [], sections = Object.keys(policies.bulk || {});
     const factor = (s: string) => Number(policies.bulk[s].sundayFactor ?? (s === 'knitting' ? 0.5 : 0));
-    const slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
-    const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
-    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, itemDescription: true, planningItemDesc: true, sourceMetadata: true, order: { select: { buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
-    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), wanted = new Set(slots.map((s) => s.key)), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), now = slotOf(today), slots = months.flatMap((m) => [1, 2, 3].map((slot) => ({ key: `${m}-${slot}`, month: m, slot })));
+    // Of the running slot only the days from today on are still free.
+    const gone = holidays.concat(Array.from({ length: 11 }, (_, i) => addDays(new Date(`${today}T00:00:00Z`), -i - 1).toISOString().slice(0, 10)).filter((d) => slotOf(d) === now).map((date) => ({ date, name: '', factor: 0 }) as HolidayEntry));
+    const capacity = Object.fromEntries(sections.map((s) => [s, slots.map((x) => { const days = daysInSlot(Number(x.month.slice(0, 4)), Number(x.month.slice(5)) - 1, x.slot, factor(s), x.key === now ? gone : holidays); return { slot: x.key, days, capacity: Math.round(Number(policies.bulk[s].dailyCapacity || 0) * days) }; })]));
+    const [every, off] = await Promise.all([this.prisma.style.findMany({ select: { id: true, quantity: true, printEmbType: true, itemDescription: true, planningItemDesc: true, sourceMetadata: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } }, purchaseOrders: { select: { ccd: true, shipmentDate: true } } } }), cancelledStyles(this.prisma)]), styles = every.filter((s) => !off.has(s.id));
+    const work = await openWork(this.prisma, styles.map((s) => ({ id: s.id, quantity: s.quantity, jobNo: s.order.jobNo }))), wanted = new Set([BEHIND, ...slots.map((s) => s.key)]), rows: Array<Load & { slot: string; part: number }> = [], undated: Record<string, number> = {};
     for (const style of styles) {
       const sm = (style.sourceMetadata || {}) as any, planning = plans.get(style.id) || sm.planning || {};
-      const res = loadsOf({ id: style.id, quantity: style.quantity, fabricKg: styleFacts(style).fabricKg, needs: needsOf(style), planning, gantt: plans.has(style.id) && sm.ganttPlan?.status !== 'APPROVED' ? null : sm.ganttPlan }, sections);
+      const res = loadsOf({ id: style.id, quantity: style.quantity, fabricKg: styleFacts(style).fabricKg, needs: needsOf(style), planning, gantt: plans.has(style.id) && sm.ganttPlan?.status !== 'APPROVED' ? null : sm.ganttPlan, work: work.get(style.id) }, sections);
       if ((dateOnly(firstCcd(style)) || today) >= today) for (const s of res.undated) // of a job whose ship date has passed the missing dates no longer matter
         undated[s] = (undated[s] || 0) + 1;
-      for (const l of res.loads) for (const [slot, part] of spread(l, factor(l.section), holidays)) if (wanted.has(slot)) rows.push({ ...l, slot, part: Math.round(part * 100) / 100 });
+      for (const l of res.loads) for (const [slot, part] of spread(l, factor(l.section), holidays, today)) if (wanted.has(slot)) rows.push({ ...l, slot, part: Math.round(part * 100) / 100 });
     }
-    return { policies, holidays, sections: sections.map((s) => ({ section: s, label: policies.bulk[s].label || s, unit: policies.bulk[s].unit || 'PCS', daily: Number(policies.bulk[s].dailyCapacity || 0), sundayFactor: factor(s), undated: undated[s] || 0, slots: capacity[s] })), slots, rows };
+    return { policies, holidays, sections: sections.map((s) => ({ section: s, label: policies.bulk[s].label || s, unit: policies.bulk[s].unit || 'PCS', daily: Number(policies.bulk[s].dailyCapacity || 0), auto: !!policies.bulk[s].auto, sundayFactor: factor(s), undated: undated[s] || 0, slots: capacity[s] })), slots, rows };
   }
 
   /** One month of the capacity plan, for the dashboards. */
@@ -398,7 +413,7 @@ export class PlanningController {
     const months = [...new Set(saved.flatMap((s) => { const m = (s.sourceMetadata || {}) as any, p = plans?.get(s.id) || m.planning || {}, days = [...TA_DATE_FIELDS.map((f) => p[f]), m.ganttPlan?.startDate, m.ganttPlan?.finishDate].flatMap((v) => dateOnly(v) || []).sort(), out: string[] = []; for (let d = days[0]?.slice(0, 7); d && d <= days.at(-1)!.slice(0, 7) && out.length < 24; d = monthKey(new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5)), 1)))) out.push(d); return out; }))];
     if (!months.length) return { maxLoadPct: 0, slots: [] };
     const { policies, sections, rows } = await this.capacityLoad(months, plans), limit = Number(policies.thresholds?.amberMax ?? 100);
-    const used = new Set(rows.filter((l) => ids.has(l.styleId)).map((l) => `${l.section}|${l.slot}`)), sum = new Map<string, number>();
+    const now = slotOf(new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), used = new Set(rows.filter((l) => ids.has(l.styleId) && (l.slot >= now)).map((l) => `${l.section}|${l.slot}`)), sum = new Map<string, number>();
     for (const l of rows) { const k = `${l.section}|${l.slot}`; if (used.has(k)) sum.set(k, (sum.get(k) || 0) + l.part); }
     const all = sections.flatMap((s) => s.slots.flatMap((c) => { const demand = sum.get(`${s.section}|${c.slot}`); return demand === undefined ? [] : [{ section: s.label, slot: c.slot, demand: Math.round(demand), capacity: c.capacity, loadPct: c.capacity > 0 ? Number(((demand / c.capacity) * 100).toFixed(1)) : 999 }]; }));
     return { maxLoadPct: Math.max(0, ...all.map((s) => s.loadPct)), slots: all.filter((s) => s.loadPct > limit) };
@@ -500,7 +515,7 @@ export class PlanningController {
       ...order,
       styles: order.styles.map((style) => {
         const sm = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType);
-        const { actuals } = facts.get(style.id)!, cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, actuals);
+        const { actuals, shares } = facts.get(style.id)!, cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, actuals, shares);
         return { ...style, needs: needsOf(style), actuals, signedCopy: signed.get(style.id) || Boolean(sm.planning?.signedCopyAt), planning: sm.planning || {}, ganttPlan: sm.ganttPlan || null, criticalPathSummary: cp };
       }),
     };
@@ -567,7 +582,7 @@ export class PlanningController {
   }
 
   @Get('capacity/policies')
-  async getCapacityPolicies(@Req() req: any) { this.ensurePlanningView(req); return this.capacityPolicies(); }
+  async getCapacityPolicies(@Req() req: any) { this.ensurePlanningView(req); return this.capacityInUse(); }
 
   @Put('capacity/policies')
   async updateCapacityPolicies(@Body() body: any, @Req() req: any) {
@@ -580,7 +595,7 @@ export class PlanningController {
       weeklyHoliday: 'SUNDAY',
       holidays: Array.isArray(body.holidays) ? body.holidays : (current as any).holidays,
       thresholds: { ...(current as any).thresholds, ...(body.thresholds || {}) },
-      bulk: { ...(current as any).bulk, ...(body.bulk || {}) },
+      bulk: { ...(current as any).bulk, ...Object.fromEntries(Object.entries<any>(body.bulk || {}).map(([k, { auto, ...b }]) => [k, auto ? { ...b, dailyCapacity: null } : b])) }, // a figure taken from the floor stays open, so it follows the floor
       sample: { ...(current as any).sample, ...(body.sample || {}) },
     };
     await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'CAPACITY_POLICIES_UPDATED', entityType: 'SYSTEM_SETTING', entityId: 'CAPACITY_POLICIES', before: toPrismaJson({ policies: current }), after: toPrismaJson({ policies: next }) } });
@@ -744,7 +759,7 @@ export class PlanningController {
     const riskList = orders.flatMap((order) =>
       order.styles.map((style) => {
         const sm = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType);
-        const cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, facts.get(style.id)?.actuals);
+        const cp = computeCriticalPathAndRisk({ ...style, sourceMetadata: sm }, undefined, facts.get(style.id)?.actuals, facts.get(style.id)?.shares);
         const p = sm.planning || {};
         return {
           orderId: order.id,

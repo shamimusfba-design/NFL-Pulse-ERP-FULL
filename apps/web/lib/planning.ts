@@ -73,9 +73,11 @@ export const withStep = (jobs: PlanRow[], key: string, today: string) => jobs.fl
 // ---------- capacity ----------
 export type LoadRow = { styleId: string; section: string; start: string; end: string; qty: number; slot: string; part: number };
 export type Head = { jobNo: string; buyer: string; styleNo: string; orderQty: number; merchandiser: string | null; ccd: string | null; factory?: string | null };
-export type Section = { section: string; label: string; unit: string; daily: number; sundayFactor: number; undated: number; slots: { slot: string; days: number; capacity: number }[] };
+export type Section = { section: string; label: string; unit: string; daily: number; /** taken from what the floor made, not written by Planning */ auto?: boolean; sundayFactor: number; undated: number; slots: { slot: string; days: number; capacity: number }[] };
 export type CapacityData = { from: string; months: number; thresholds: { greenMax: number; amberMax: number }; holidays: { date: string; name: string; factor?: number }[]; sections: Section[]; slots: string[]; rows: LoadRow[]; jobs: Record<string, Head>; samples: { section: string; label: string; unit: string; limit: number; slots: { slot: string; qty: number }[] }[]; can: boolean };
 
+/** Open work whose last day has passed: no slot of its own. */
+export const BEHIND = 'behind';
 /** "2027-01-3" → 21.01 to 31.01 */
 export function slotDays(slot: string) {
   const [y, m, n] = slot.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), mm = String(m).padStart(2, '0');
@@ -83,8 +85,10 @@ export function slotDays(slot: string) {
 }
 export const loadPct = (demand: number, capacity: number) => (capacity > 0 ? Math.round((demand / capacity) * 1000) / 10 : null);
 export const loadTone = (pct: number | null, t: CapacityData['thresholds']): Tone => (pct === null || pct === 0 ? '' : pct > t.amberMax ? 'due' : pct > t.greenMax ? 'mid' : 'done');
+/** Days of full work that a quantity takes. */
+export const workDays = (qty: number, daily: number) => (daily > 0 && qty > 0 ? Math.max(1, Math.round(qty / daily)) : 0);
 /** Every cell of the plan: all jobs, and the part of the jobs that the filter has found. */
 export function cells(d: CapacityData, found: Set<string> | null) {
   const by = group(d.rows, (r) => `${r.section}|${r.slot}`);
-  return new Map(d.sections.flatMap((s) => s.slots.map((c) => { const rows = by.get(`${s.section}|${c.slot}`) || [], demand = sum(rows, (r) => r.part), mine = found ? rows.filter((r) => found.has(r.styleId)) : rows, pct = loadPct(demand, c.capacity); return [`${s.section}|${c.slot}` as string, { demand, capacity: c.capacity, days: c.days, pct, mine: sum(mine, (r) => r.part), jobs: new Set(mine.map((r) => r.styleId)).size, tone: loadTone(pct, d.thresholds) }] as const; })));
+  return new Map(d.sections.flatMap((s) => [{ slot: BEHIND, days: 0, capacity: 0 }, ...s.slots].map((c) => { const rows = by.get(`${s.section}|${c.slot}`) || [], demand = sum(rows, (r) => r.part), mine = found ? rows.filter((r) => found.has(r.styleId)) : rows, pct = loadPct(demand, c.capacity); return [`${s.section}|${c.slot}` as string, { demand, capacity: c.capacity, days: c.days, pct, mine: sum(mine, (r) => r.part), jobs: new Set(mine.map((r) => r.styleId)).size, tone: loadTone(pct, d.thresholds) }] as const; })));
 }

@@ -5,13 +5,14 @@ import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import type { Quick } from '../../lib/quick';
 import { cutSamples, NO_SAMPLE_FILTER, SampleData, SampleFilter, statusTone } from '../../lib/sample-list';
 import { outside } from '../../lib/sample-track';
-import { dueDays, inDay, QUEUES, sumWork, Work, workOf } from '../../lib/sample-work';
+import { byUrgency, dueDays, inDay, QUEUES, RANK, rankOf, sumWork, Work, workOf } from '../../lib/sample-work';
 import { LoadError, post, Tabs, Text, useLists } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
 import { Badge, Button, Card, Columns, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
 import { byDue, SampleFilters, sampleColumns, sampleName } from './SampleTracking';
 import { SampleOpen } from './SampleOpen';
+import { Rank } from './marks';
 import { DateInput } from '../ui/DateInput';
 import '../merch/merch.css';
 import './sample.css';
@@ -35,15 +36,15 @@ function Room({ d, load }: { d: SampleData; load: () => void }) {
   const { today } = d, { show } = useToast(), fx = useFxScope(), asked = useSearchParams().get('step') || '', [filter, setFilter] = useState<SampleFilter>(NO_SAMPLE_FILTER), rows = useMemo(() => cutSamples(d.room!, filter, today, ['now']), [d.room, filter, today]), all = useMemo(() => workOf(rows, d.tasks, today), [rows, d.tasks, today]), sum = useMemo(() => sumWork(all, today), [all, today]);
   const [key, setKey] = useState(() => (QUEUES.some((q) => q.key === asked) ? asked : sum.reduce((a, b) => (b.todo && b.todoLate > a.todoLate ? b : a)).key)), queue = QUEUES.find((q) => q.key === key)!, [tab, setTab] = useState<Tab>('todo'), [day, setDay] = useState(''), [open, setOpen] = useState<string | null>(null);
   const pick = (k: string) => { setKey(k); setTab('todo'); setDay(''); window.history.replaceState(null, '', `?step=${k}`); };
-  const mine = useMemo(() => all.filter((w) => w.queue === key), [all, key]), days = useMemo(() => dueDays(mine.filter((w) => w.state === (tab === 'done' ? 'todo' : tab)), today), [mine, tab, today]), list = useMemo(() => mine.filter((w) => w.state === tab && (!day || inDay(w, day, today))).sort((a, b) => (tab === 'done' ? (b.on || '').localeCompare(a.on || '') : (a.due || '9').localeCompare(b.due || '9')) || byDue(a.row, b.row)), [mine, tab, day, today]);
-  const out = queue.steps[1]?.[0] === 'printIn' || queue.steps[1]?.[0] === 'embIn', two = queue.steps.length > 1;
+  const mine = useMemo(() => all.filter((w) => w.queue === key), [all, key]), days = useMemo(() => dueDays(mine.filter((w) => w.state === (tab === 'done' ? 'todo' : tab)), today), [mine, tab, today]), list = useMemo(() => mine.filter((w) => w.state === tab && (!day || inDay(w, day, today))).sort((a, b) => (tab === 'done' ? (b.on || '').localeCompare(a.on || '') : byUrgency(a, b)) || byDue(a.row, b.row)), [mine, tab, day, today]);
+  const out = queue.steps[1]?.[0] === 'printIn' || queue.steps[1]?.[0] === 'embIn', two = queue.steps.length > 1, words = out ? ['To send', 'Out'] : key === 'sent' ? ['To give', 'With merchandiser'] : ['To start', 'Running'];
   const columns = useMemo((): GridColumn<Work>[] => {
     const base = sampleColumns(today), of = (k: string, x: Partial<GridColumn<Work>> = {}): GridColumn<Work> => { const c = base[k]; return { key: c.key, header: c.header, width: c.width, numeric: c.numeric, total: c.total, unit: c.unit, value: (w) => c.value!(w.row), order: c.order && ((w) => c.order!(w.row)), ...x }; };
     return [
-      of('buyer'), of('styleNo'), of('kind'), { key: 'colours', header: 'Colours', width: 170, value: (w) => w.row.colours.map((c) => c.color).join(', '), render: (w) => <span title={w.row.colours.map((c) => `${c.color} ${fmtNum(c.qty)} pcs`).join('\n')}>{w.row.colours.map((c) => c.color).join(', ')}</span> }, of('qty', { width: 70 }),
+      of('buyer'), of('styleNo'), of('kind'), { key: 'colours', header: 'Colours', width: 170, value: (w) => w.row.colours.map((c) => c.color).join(', '), render: (w) => <span title={w.row.colours.map((c) => `${c.color} ${fmtNum(c.qty)} pcs`).join('\n')}>{w.row.colours.map((c) => c.color).join(', ')}</span> }, of('qty', { width: 70 }), { key: 'rank', header: 'Priority', width: 88, value: (w) => RANK[rankOf(w.row, w.late)], order: (w) => rankOf(w.row, w.late), render: (w) => <Rank rank={rankOf(w.row, w.late)} /> },
       ...(tab === 'done' ? [{ key: 'on', header: 'Done on', width: 96, value: (w: Work) => fmtDate(w.on), order: (w: Work) => w.on || '' }] : [
         { key: 'need', header: 'Needed by', width: 116, value: (w: Work) => fmtDate(w.due), order: (w: Work) => w.due || '9', render: (w: Work) => <span className={w.late ? 'mj-bad' : undefined}>{fmtDate(w.due)}{w.est && w.due ? <small className="sw-est" title="The T&A is not approved yet"> est.</small> : null}</span> },
-        ...(two ? [{ key: 'next', header: 'Next', width: 92, value: (w: Work) => (w.step === queue.steps[0][0] ? (out ? 'To send' : 'To start') : out ? 'Out' : 'Running'), render: (w: Work) => <Badge tone={w.step === queue.steps[0][0] ? 'mid' : 'info'}>{w.step === queue.steps[0][0] ? (out ? 'To send' : 'To start') : out ? 'Out' : 'Running'}</Badge> }] : []),
+        ...(two ? [{ key: 'next', header: 'Next', width: key === 'sent' ? 140 : 92, value: (w: Work) => words[Number(w.step !== queue.steps[0][0])], render: (w: Work) => <Badge tone={w.step === queue.steps[0][0] ? 'mid' : 'info'}>{words[Number(w.step !== queue.steps[0][0])]}</Badge> }] : []),
         ...(out ? [{ key: 'days', header: 'Days out', width: 86, numeric: true, value: (w: Work) => (w.on ? Math.round((Date.parse(today) - Date.parse(w.on)) / 864e5) : null) }] : []),
       ]),
       ...(out ? [{ key: 'to', header: 'Place', width: 120, value: (w: Work) => (key === 'print' ? w.row.track.printTo : w.row.track.embTo) || (tab === 'done' ? '' : outside(w.row.track, today)?.to || '') }] : []), ...(key === 'sent' && tab === 'done' ? [{ key: 'ref', header: 'DHL no.', width: 120, value: (w: Work) => w.row.sentRef || '' }] : []),
@@ -52,7 +53,7 @@ function Room({ d, load }: { d: SampleData; load: () => void }) {
       of('brand', { hiddenByDefault: true }), of('coll', { hiddenByDefault: true }), of('received', { hiddenByDefault: true }), of('jobNo', { hiddenByDefault: true }),
     ];
   }, [today, tab, key, two, out, queue]);
-  const quick: Quick<Work>[] = tab === 'done' ? [] : [{ key: 'late', label: 'Delayed', tone: 'red', test: (w) => w.late }, { key: 'today', label: 'Today', tone: 'amber', test: (w) => w.due === today }, ...(two ? [{ key: 'one', label: out ? 'To send' : 'To start', tone: 'amber' as const, test: (w: Work) => w.step === queue.steps[0][0] }, { key: 'two', label: out ? 'Out' : 'Running', tone: 'blue' as const, test: (w: Work) => w.step === queue.steps[1][0] }] : []), { key: 'sms', label: 'SMS', tone: null, test: (w) => w.row.group === 'SMS' }, { key: 'pp', label: 'PP', tone: null, test: (w) => w.row.group === 'PP' }];
+  const quick: Quick<Work>[] = tab === 'done' ? [] : [{ key: 'late', label: 'Delayed', tone: 'red', test: (w) => w.late }, { key: 'today', label: 'Today', tone: 'amber', test: (w) => w.due === today }, ...(two ? [{ key: 'one', label: words[0], tone: 'amber' as const, test: (w: Work) => w.step === queue.steps[0][0] }, { key: 'two', label: words[1], tone: 'blue' as const, test: (w: Work) => w.step === queue.steps[1][0] }] : []), { key: 'sms', label: 'SMS', tone: null, test: (w) => w.row.group === 'SMS' }, { key: 'pp', label: 'PP', tone: null, test: (w) => w.row.group === 'PP' }];
   const saved = useCallback((t: string) => { show(t); load(); }, [show, load]), row = open ? d.room!.find((r) => r.id === open) : null;
   return (
     <div className="fl-page">
@@ -78,7 +79,7 @@ function Save({ queue, picked, back, today, onSaved }: { queue: (typeof QUEUES)[
   const of = queue.steps.map(([step, text]) => ({ step, text, list: picked.filter((w) => w.step === step) })), first = of.find((x) => x.list.length);
   return <span className="sl-bulk" data-enter-area>
     <DateInput className="fl-input" aria-label="Day" value={day} max={today} onChange={(e) => setDay(e.target.value)} />
-    {word && (queue.key === 'sent' || of[0].list.length > 0) && <Text aria-label={word} placeholder={word} maxLength={60} value={note} onText={setNote} />}
+    {word && (queue.key === 'sent' ? of[1].list.length > 0 : of[0].list.length > 0) && <Text aria-label={word} placeholder={word} maxLength={60} value={note} onText={setNote} />}
     {of.filter((x) => queue.steps.length === 1 || x.list.length).map((x) => <Button key={x.step} size="sm" variant="primary" data-enter={x === first ? 'save' : undefined} disabled={busy || !day || !x.list.length} onClick={() => send(x.step, x.list, x.text)}>{x.text} ({fmtNum(x.list.length)})</Button>)}
   </span>;
 }

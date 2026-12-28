@@ -21,7 +21,7 @@ export function planYear<T extends PlanDays>(r: T): T {
   return out;
 }
 /** The days of the steps in the sample room. The web app works the status out from them (web/lib/sample-track.ts). */
-export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish'] as const;
+export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish', /** given to the merchandiser, who sends it */ 'handover'] as const;
 export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo' | /** courier number */ 'dhl', string>>;
 /** Checks what a person has typed. Returns what is wrong, or ''. */
 export function trackProblem(raw: unknown, today: string): string {
@@ -87,7 +87,7 @@ export function orderedLine(s: OrderedSheet, merchandiser: string | null) {
 export const sampleKeys = (r: { month: string; styleNo: string; types: string[] }) => r.types.map((t) => `${r.month}|${r.styleNo.trim().toLowerCase()}|${t.toLowerCase()}`);
 
 /** What the sample room ticks for one or many samples (page Sample Room > Daily Work). `sewn` and `send` count pieces, the others are days in the track. */
-export const ROOM_STEPS = ['pattern', 'knit', 'dye', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'sewn', 'finish', 'send'] as const;
+export const ROOM_STEPS = ['pattern', 'knit', 'dye', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'sewn', 'finish', 'handover', 'send'] as const;
 export type RoomStep = (typeof ROOM_STEPS)[number];
 export type RoomLine = { stage: string; finish: string | null; track: Track | null; qty: number; sewnQty: number; deliveredQty: number };
 const isTrack = (k: RoomStep): k is Exclude<RoomStep, 'sewn' | 'send'> => k !== 'sewn' && k !== 'send';
@@ -108,7 +108,7 @@ function stageAfter(l: RoomLine, step: RoomStep, t: Track): string {
 /** The status when a step that was saved by mistake is taken back. Steps without an entry leave it as it is. */
 const STAGE_BEFORE: Partial<Record<RoomStep, string>> = { fabric: 'Fabric due', cut: 'Need cut', printOut: 'Print / Emb due', embOut: 'Print / Emb due', printIn: 'Print / Emb out', embIn: 'Print / Emb out', sewStart: 'Ready for sewing', sewn: 'Sewing running', send: 'Sewing ok' };
 /** What has to be done before this can be taken back: later steps first. */
-const AFTER: Partial<Record<RoomStep, RoomStep[]>> = { fabric: ['cut'], cut: ['printOut', 'embOut', 'printIn', 'embIn', 'sewStart', 'sewn'], printOut: ['printIn'], embOut: ['embIn'], printIn: ['sewStart', 'sewn'], embIn: ['sewStart', 'sewn'], sewStart: ['sewn'], sewn: ['finish', 'send'], finish: ['send'] };
+const AFTER: Partial<Record<RoomStep, RoomStep[]>> = { fabric: ['cut'], cut: ['printOut', 'embOut', 'printIn', 'embIn', 'sewStart', 'sewn'], printOut: ['printIn'], embOut: ['embIn'], printIn: ['sewStart', 'sewn'], embIn: ['sewStart', 'sewn'], sewStart: ['sewn'], sewn: ['finish', 'handover', 'send'], finish: ['handover', 'send'], handover: ['send'] };
 export type RoomChange = { stage: string; track: Track | null; sewnQty?: number; sewnOn?: string | null; deliveredQty?: number; deliveredOn?: string | null };
 /** Saves a step on its day, or takes it back (`day` null). A text says why it cannot be. */
 export function roomStep(l: RoomLine, step: RoomStep, day: string | null, note?: string | null): RoomChange | string {
@@ -121,6 +121,6 @@ export function roomStep(l: RoomLine, step: RoomStep, day: string | null, note?:
   }
   if (isTrack(step)) t[step] = day; if (to && word) t[to] = word;
   if ((step === 'printIn' && t.printOut && day < t.printOut) || (step === 'embIn' && t.embOut && day < t.embOut)) return 'it cannot be back before it was sent';
-  const sewn = step === 'sewn' || step === 'finish' || step === 'send';
+  const sewn = step === 'sewn' || step === 'finish' || step === 'handover' || step === 'send';
   return { stage: stageAfter(l, step, t), track: Object.keys(t).length ? t : null, ...(sewn && l.sewnQty < l.qty && { sewnQty: l.qty, sewnOn: day }), ...(step === 'send' && { deliveredQty: l.qty, deliveredOn: day }) };
 }

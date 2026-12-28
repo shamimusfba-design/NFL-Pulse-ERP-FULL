@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { computeCriticalPathAndRisk } from '../planning.rules';
-import { sharesOf, actualsOf, loadsOf, slotOf, spread } from './actuals.rules';
+import { BEHIND, bestMonth, floorLeft, sharesOf, actualsOf, loadsOf, slotOf, spread } from './actuals.rules';
 
 const facts = { orderQty: 1000, moves: [], fabricPct: null, trims: null, steps: {}, auditPassed: null };
 const move = (process: string, date: string, qty: number) => ({ process, date, qty });
@@ -44,4 +44,27 @@ test('the finished share counts good pieces, fabric at cutting and trims in hous
   const f = { orderQty: 1000, fabricPct: 55, trims: { items: 4, inHouse: 1 }, steps: {}, auditPassed: null, moves: [{ process: 'CUT', date: '2026-12-01', qty: 700 }, { process: 'CUT', date: '2026-12-02', qty: -100 }, { process: 'SEW', date: '2026-12-03', qty: 1200 }] };
   const s = sharesOf(f); assert.deepEqual([s.cutting, s.sewing, s.printing, s.dyeing, s.trims], [60, 100, 0, 55, 25]);
   assert.deepEqual(sharesOf({ ...f, orderQty: 0, fabricPct: null, trims: null }), {});
+});
+test('will miss the ship date only when the open steps no longer fit: late trims of a cut job have until the sewing', () => {
+  const planning = { trimsInhouseDate: '2027-01-02', cuttingStart: '2027-01-10', cuttingEnd: '2027-01-14', sewingStartDate: '2027-02-10', sewingEnd: '2027-02-15', finishingStart: '2027-02-15', finishingEnd: '2027-02-17', exFactoryDate: '2027-03-01' };
+  const style = { quantity: 4000, purchaseOrders: [{ ccd: new Date('2027-03-03') }], sourceMetadata: { planning } }, cut = { cutting: { done: true }, pp: { done: true }, dyeing: { done: true }, knitting: { done: true }, file: { done: true }, testCutting: { done: true } };
+  const slip = (d: string, shares = {}) => computeCriticalPathAndRisk(style, new Date(`${d}T00:00:00Z`), cut, shares).ccdSlipDays;
+  assert.equal(slip('2027-02-05'), 0); // 34 days late, yet 26 days are left for sewing and packing
+  assert.ok(slip('2027-03-13') >= 10); // past the ship date it is late by at least the days since
+  assert.ok(slip('2027-03-02') > 0); assert.ok(slip('2027-03-02', { sewing: 90 }) <= slip('2027-03-02'));
+});
+test('capacity: what is made leaves the load, open work past its last day stands behind, packing without a start runs with sewing', () => {
+  assert.deepEqual(floorLeft(1000, { CUT: 1000, SEW: 400 }), { finishing: 1, sewing: 0.6, embroidery: 0.6, printing: 0.6, cutting: 0 });
+  assert.equal(floorLeft(1000, { SHIP: 980 }).cutting, 0);
+  const l = { styleId: 'a', section: 'sewing', start: '2027-01-04', end: '2027-01-15', qty: 1000, left: 400 };
+  assert.deepEqual([...spread(l, 0, [], '2027-01-12')].map(([k, v]) => [k, Math.round(v)]), [['2027-01-1', 545], ['2027-01-2', 400]]); // six of eleven working days lie in the slot that is over; what is still to be made comes after
+  assert.deepEqual([...spread(l, 0, [], '2027-01-25')].filter(([k]) => k === BEHIND), [[BEHIND, 400]]);
+  assert.equal([...spread({ ...l, left: 0 }, 0, [], '2027-01-25')].some(([k]) => k === BEHIND), false);
+  const r = loadsOf({ id: 'a', quantity: 100, fabricKg: 50, needs: { print: false, emb: false }, planning: { sewingStartDate: '2027-01-04', sewingEnd: '2027-01-08', finishingEnd: '2027-01-10', knittingEnd: '2026-12-10' }, work: { knitting: { own: 0.5, left: 0.2 } } }, ['knitting', 'finishing']);
+  assert.deepEqual(r.loads.map((x) => [x.section, x.start, x.qty, x.left]), [['knitting', '2026-12-10', 25, 5], ['finishing', '2027-01-04', 100, undefined]]);
+});
+test('capacity of a floor section: the best of the last three full months, a month with few entries does not count', () => {
+  const month = (m: string, days: number, qty: number) => Array.from({ length: days }, (_, i) => ({ date: `${m}-${String(i + 1).padStart(2, '0')}`, qty }));
+  assert.equal(bestMonth([...month('2026-12', 20, 900), ...month('2026-11', 25, 500), ...month('2026-10', 5, 9000), ...month('2026-08', 25, 9999)], '2026-12-28', () => 25), 500);
+  assert.equal(bestMonth(month('2026-12', 20, 900), '2026-12-28', () => 25), null);
 });

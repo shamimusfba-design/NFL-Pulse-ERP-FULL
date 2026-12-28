@@ -68,21 +68,23 @@ export function AddPanel({ rows, onClose, onSaved }: { rows: ScheduleRow[]; onCl
   );
 }
 
-/** Reads the month sheets of the schedule workbook; one month is saved at a time. */
-export function ImportPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (t: string, month: string) => void }) {
+type Workbook = { title: string; label: string; path: string; /** the month and the lines of one sheet of the workbook */ read: (name: string, rows: unknown[][]) => { month: string; rows: any[] } | null; none: string };
+const SCHEDULE: Workbook = { title: 'Import sample schedule', label: 'Schedule workbook', path: '/merch/sample-schedule/import', none: 'No month sheet found. The sheets are named like "SMS October-26", "PPS October-26" and "Others October-26"', read: (name, rows) => { const s = sheetName(name); return s && { month: s.month, rows: sheetRows(rows, s.category, s.month) }; } };
+/** Reads the month sheets of a workbook; one month is saved at a time. */
+export function ImportPanel({ book: b = SCHEDULE, onClose, onSaved }: { book?: Workbook; onClose: () => void; onSaved: (t: string, month: string) => void }) {
   const [months, setMonths] = useState<Record<string, any[]>>({}), [month, setMonth] = useState(''), [check, setCheck] = useState<any>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const test = async (m: string, all: Record<string, any[]>) => { setMonth(m); setCheck(null); setCheck(await post('/merch/sample-schedule/import', { month: m, rows: all[m], dryRun: true })); };
+  const test = async (m: string, all: Record<string, any[]>) => { setMonth(m); setCheck(null); setCheck(await post(b.path, { month: m, rows: all[m], dryRun: true })); };
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(''); try { await work(); } catch (e: any) { setError(e.message || 'Could not read the file'); } finally { setBusy(false); } };
   const read = (file?: File) => file && run(async () => {
     setCheck(null); setMonths({});
     const XLSX = await import('xlsx'), book = XLSX.read(await file.arrayBuffer(), { cellDates: true }), found: Record<string, any[]> = {};
-    for (const name of book.SheetNames) { const s = sheetName(name); if (!s) continue; const rows = sheetRows(XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true }) as unknown[][], s.category, s.month); if (rows.length) found[s.month] = [...(found[s.month] || []), ...rows]; }
-    const list = Object.keys(found).sort(); if (!list.length) throw new Error('No month sheet found. The sheets are named like "SMS October-26", "PPS October-26" and "Others October-26"');
+    for (const name of book.SheetNames) { const s = b.read(name, XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true }) as unknown[][]); if (s?.rows.length) found[s.month] = [...(found[s.month] || []), ...s.rows]; }
+    const list = Object.keys(found).sort(); if (!list.length) throw new Error(b.none);
     setMonths(found); await test(list[list.length - 1], found);
   });
   return (
-    <SidePanel title="Import sample schedule" onClose={onClose} saveLabel="Import" disabled={busy || !check || check.errors.length > 0} onSave={async () => { const r = await post('/merch/sample-schedule/import', { month, rows: months[month] }); onSaved(`${fmtNum(r.added)} added, ${fmtNum(r.updated)} updated`, month); }}>
-      <Field label="Schedule workbook" wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => read(e.target.files?.[0])} /></Field>
+    <SidePanel title={b.title} onClose={onClose} saveLabel="Import" disabled={busy || !check || check.errors.length > 0} onSave={async () => { const r = await post(b.path, { month, rows: months[month] }); onSaved(`${fmtNum(r.added)} added, ${fmtNum(r.updated)} updated`, month); }}>
+      <Field label={b.label} wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => read(e.target.files?.[0])} /></Field>
       {Object.keys(months).length > 0 && <Field label="Month" wide><Pick value={month} onText={(m) => run(() => test(m, months))} options={Object.keys(months).sort().map((m) => [m, `${monthName(m)}, ${fmtNum(months[m].length)} lines`])} /></Field>}
       {busy && <div className="fl-wide">Checking…</div>}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
       {check && <Facts rows={[['New lines', fmtNum(check.added)], ['Updated', fmtNum(check.updated)], ['Changed in the ERP, kept', fmtNum(check.kept)], ['Errors', check.errors.length]]} />}

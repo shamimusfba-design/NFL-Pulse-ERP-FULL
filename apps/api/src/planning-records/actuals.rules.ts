@@ -49,12 +49,31 @@ export function sharesOf(f: Facts): Record<string, number> {
 }
 
 // ---------- capacity ----------
-export type Load = { styleId: string; section: string; start: string; end: string; qty: number };
+export type Load = { styleId: string; section: string; start: string; end: string; qty: number; /** still to be done; not known: all of it */ left?: number };
+/** By section: the part of the job that our own factory does, and the part of that which is still open. */
+export type Work = Record<string, { own: number; left: number }>;
+/** The open part of every floor step. Pieces that are further on have passed the earlier steps too. */
+export function floorLeft(qty: number, made: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {}; let after = made.SHIP || 0;
+  for (const [key, process] of [['finishing', 'PACK'], ['sewing', 'SEW'], ['embroidery', 'EMB_RECEIVE'], ['printing', 'PRINT_RECEIVE'], ['cutting', 'CUT']]) {
+    const own = Math.max(after, made[process] || 0); if (key === 'finishing' || key === 'sewing') after = own;
+    out[key] = !(qty > 0) || own >= qty * doneShare() ? 0 : 1 - Math.max(0, own) / qty;
+  }
+  return out;
+}
+/** Pieces a day the section has shown it can make: the best of the last three full months with entries on at least 15 days. */
+export function bestMonth(days: { date: string; qty: number }[], today: string, workdays: (month: string) => number): number | null {
+  const by = new Map<string, { qty: number; days: number }>();
+  for (const d of days) { const m = d.date.slice(0, 7), x = by.get(m) || { qty: 0, days: 0 }; if (d.qty > 0) x.days++; x.qty += d.qty; by.set(m, x); }
+  const last = [1, 2, 3].map((i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - i, 1)).toISOString().slice(0, 7));
+  const rates = last.flatMap((m) => { const x = by.get(m), n = workdays(m); return x && x.days >= 15 && n > 0 ? [x.qty / n] : []; });
+  return rates.length ? Math.round(Math.max(...rates) / 100) * 100 : null;
+}
 const FIELDS: Record<string, [string, string]> = {
   knitting: ['knittingStart', 'knittingEnd'], dyeing: ['dyeingFinishingStart', 'dyeingFinishingEnd'], cutting: ['cuttingStart', 'cuttingEnd'], printing: ['printingStart', 'printingEnd'],
   embroidery: ['embroideryStart', 'embroideryEnd'], sewing: ['sewingStartDate', 'sewingEnd'], finishing: ['finishingStart', 'finishingEnd'],
 };
-export type LoadStyle = { id: string; quantity: number; fabricKg: number; needs: { print: boolean; emb: boolean }; planning: Record<string, any>; gantt?: Record<string, any> | null };
+export type LoadStyle = { id: string; quantity: number; fabricKg: number; needs: { print: boolean; emb: boolean }; planning: Record<string, any>; gantt?: Record<string, any> | null; work?: Work };
 /** What a job asks of every section and when. A section without a date is named in `undated`, never guessed from another date. Work given outside loads no section of ours. */
 export function loadsOf(s: LoadStyle, sections: string[]) {
   const p = s.planning || {}, loads: Load[] = [], undated: string[] = [], outside = (k: string) => !!p.outsideProcesses?.[k]?.outside;
@@ -62,19 +81,29 @@ export function loadsOf(s: LoadStyle, sections: string[]) {
     if (section === 'printing' && !(s.needs.print || p.applicableProcesses?.printing)) continue;
     if (section === 'embroidery' && !(s.needs.emb || p.applicableProcesses?.embroidery)) continue;
     if (outside(section)) continue;
-    const qty = ['knitting', 'dyeing'].includes(section) ? s.fabricKg : s.quantity;
+    const work = s.work?.[section], qty = (['knitting', 'dyeing'].includes(section) ? s.fabricKg : s.quantity) * (work?.own ?? 1);
     if (!(qty > 0)) continue;
     // The line plan is the plan for sewing; before a line is planned the T&A dates count.
     const g = section === 'sewing' && s.gantt?.lineCode ? s.gantt : null, [a, b] = FIELDS[section] || ['', ''];
-    const x = dateOnly(g?.startDate || p[a]), y = dateOnly(g?.finishDate || p[b]) || x;
-    if (!x || !y) { undated.push(section); continue; }
-    loads.push({ styleId: s.id, section, start: x < y ? x : y, end: x < y ? y : x, qty });
+    // Packing runs beside sewing: a T&A that has only its last day starts with sewing.
+    const y = dateOnly(g?.finishDate || p[b]) || dateOnly(g?.startDate || p[a]), x = dateOnly(g?.startDate || p[a]) || (section === 'finishing' && dateOnly(p.sewingStartDate)) || y;
+    if (!x || !y) { if (work?.left !== 0) undated.push(section); continue; }
+    loads.push({ styleId: s.id, section, start: x < y ? x : y, end: x < y ? y : x, qty, ...(work ? { left: qty * work.left } : {}) });
   }
   return { loads, undated };
 }
 export const slotOf = (day: string) => `${day.slice(0, 7)}-${day.slice(8, 10) <= '10' ? 1 : day.slice(8, 10) <= '20' ? 2 : 3}`;
-/** Pieces or kg of one load in every ten-day slot, spread over the days the section works. */
-export function spread(l: Load, sundayFactor: number, holidays: HolidayEntry[]) {
+export const BEHIND = 'behind';
+/**
+ * Pieces or kg of one load in every ten-day slot, spread over the days the section works. With `today`: slots that are over keep the plan,
+ * from today on only what is still open counts, and open work whose last day has passed stands under `behind`.
+ */
+export function spread(l: Load, sundayFactor: number, holidays: HolidayEntry[], today = ''): Map<string, number> {
+  if (today) {
+    const left = l.left ?? l.qty, now = slotOf(today), out = new Map([...spread(l, sundayFactor, holidays)].filter(([slot]) => slot < now));
+    if (left > 0) for (const [slot, q] of l.end < today ? [[BEHIND, left] as const] : spread({ ...l, start: l.start > today ? l.start : today, qty: left }, sundayFactor, holidays)) out.set(slot, q);
+    return out;
+  }
   const off = new Map(holidays.map((h) => [String(h.date).slice(0, 10), Number(h.factor ?? 0)])), days: [string, number][] = [];
   for (let t = Date.parse(l.start), i = 0; t <= Date.parse(l.end) && i < 800; t += 86400_000, i++) { const d = new Date(t).toISOString().slice(0, 10); days.push([slotOf(d), off.get(d) ?? (new Date(t).getUTCDay() === 0 ? sundayFactor : 1)]); }
   const total = days.reduce((a, [, w]) => a + w, 0), out = new Map<string, number>();

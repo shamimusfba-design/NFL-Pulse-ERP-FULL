@@ -5,13 +5,13 @@ import type { SampleLine } from './sample-list';
 import { dueDays, inDay, QUEUES, sumWork, workOf } from './sample-work';
 
 const D = '2027-01-10', KEYS = SAMPLE_TASKS.map((t) => t.key);
-const row = (cells: Record<string, string>, x: Partial<SampleLine> = {}) => ({ id: 'r', from: 'REPORT', status: 'Fabric due', group: 'SMS', kind: 'SMS', qty: 5, sewn: 0, ended: false, due: '2027-01-20', tna: { Knitting: { s: '2027-01-02', e: '2027-01-08' }, Dyeing: { s: '2027-01-08', e: '2027-01-12' }, Cutting: { s: '2027-01-12', e: '2027-01-13' }, Sewing: { s: '2027-01-14', e: '2027-01-18' } }, tnaState: 'TO_APPROVE', track: {}, trims: null, sentAt: null, cells: KEYS.map((k) => [cells[k] || 'plan', null, 0, null]), ...x }) as unknown as SampleLine;
+const row = (cells: Record<string, string>, x: Partial<SampleLine> = {}) => ({ id: 'r', from: 'REPORT', status: 'Fabric due', group: 'SMS', kind: 'SMS', qty: 5, sewn: 0, colours: [], ended: false, due: '2027-01-20', tna: { Knitting: { s: '2027-01-02', e: '2027-01-08' }, Dyeing: { s: '2027-01-08', e: '2027-01-12' }, Cutting: { s: '2027-01-12', e: '2027-01-13' }, Sewing: { s: '2027-01-14', e: '2027-01-18' } }, tnaState: 'TO_APPROVE', track: {}, trims: null, sentAt: null, cells: KEYS.map((k) => [cells[k] || 'plan', null, 0, null]), ...x }) as unknown as SampleLine;
 const at = (r: SampleLine) => Object.fromEntries(workOf([r], SAMPLE_TASKS, D).map((w) => [w.queue, `${w.state} ${w.step}${w.late ? ' late' : ''}`])), NONE = { print: 'na', emb: 'na' };
 
 test('a step is to do when the steps before it are done; the others come', () => {
-  assert.deepEqual(at(row(NONE)), { knit: 'todo knit late', dye: 'coming dye', fabric: 'coming fabric', trims: 'todo trims', cut: 'coming cut', sew: 'coming sewStart', finish: 'coming finish', sent: 'coming send' });
+  assert.deepEqual(at(row(NONE)), { knit: 'todo knit late', dye: 'coming dye', fabric: 'coming fabric', trims: 'todo trims', cut: 'coming cut', sew: 'coming sewStart', finish: 'coming finish', sent: 'coming handover' });
   assert.equal(at(row({ ...NONE, knit: 'done', dye: 'done', fabric: 'done' }, { status: 'Need cut' })).cut, 'todo cut'); // the report says nothing of a pattern: it does not hold the cutting
-  const cut = row({ ...NONE, knit: 'done', dye: 'done', fabric: 'done', pattern: 'done', cut: 'done' }, { status: 'Ready for sewing', track: { cut: '2027-01-09' } }); assert.deepEqual(at(cut), { cut: 'done cut', sew: 'todo sewStart', finish: 'coming finish', sent: 'coming send' });
+  const cut = row({ ...NONE, knit: 'done', dye: 'done', fabric: 'done', pattern: 'done', cut: 'done' }, { status: 'Ready for sewing', track: { cut: '2027-01-09' } }); assert.deepEqual(at(cut), { cut: 'done cut', sew: 'todo sewStart', finish: 'coming finish', sent: 'coming handover' });
   assert.equal(at({ ...cut, trims: 'ORDERED' }).sew, 'coming sewStart'); assert.equal(at({ ...cut, from: 'ERP' }).sew, 'coming sewStart');
 });
 test('only SMS, PP and APP are knitted and dyed for; the others take fabric that is there', () => {

@@ -12,6 +12,6 @@ export function TrackFields({ track: t, finish, today, disabled, onChange }: { t
     <h3 className="sm-sec">Steps</h3>
     {day('knit')}{day('dye', t.knit)}{day('pattern')}{day('fabric')}{day('trims')}{day('cut')}
     {print && <>{day('printOut')}{day('printIn', t.printOut)}{t.printOut && to('printTo', 'Printed at')}</>}{emb && <>{day('embOut')}{day('embIn', t.embOut)}{t.embOut && to('embTo', 'Embroidered at')}</>}
-    {day('sewStart')}{day('finish', t.sewStart)}
+    {day('sewStart')}{day('finish', t.sewStart)}{day('handover', t.finish)}
   </>;
 }

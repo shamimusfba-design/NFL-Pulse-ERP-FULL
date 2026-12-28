@@ -19,6 +19,7 @@ import { PlanningApprovalsController } from '../planning-approvals/planning-appr
 import { BulkMerchController } from './bulk-merch.controller';
 import { SampleMerchController } from './sample-merch.controller';
 import { SampleStyleController } from './sample-style.controller';
+import { SampleFabricController } from '../samples/fabric.controller';
 import { SampleScheduleController } from '../samples/schedule.controller';
 import { SampleTrackingController } from './sample-tracking.controller';
 import { MerchDashboardController } from './dashboard.controller';
@@ -333,4 +334,31 @@ test('a sample of the monthly report: picture, artwork, materials, T&A, and the 
 
   // Lead times: Planning changes them, a wrong number is refused
   await rejects(c.track.saveLead({ table: x.t.lead.table }, as('head')), /./); await c.track.saveLead({ table: { ...x.t.lead.table, SMS: { ...x.t.lead.table.SMS, Sewing: 9 } } }, as('plan')); assert.equal((await list()).t.lead.table.SMS.Sewing, 9); await db.factorySetting.deleteMany({ where: { key: 'SAMPLE_LEAD' } });
+});
+
+test('the sheet of sample knitting and dyeing: imported, written on, and followed by the sample room', { skip: !RUN, timeout: 60000 }, async () => {
+  const no = `Q-${tag}`, month = today.slice(0, 7), day = (s: string) => new Date(`${s}T00:00:00Z`), line = { month, category: 'SMS', buyer: 'ONLY', merchandiser: 'Nobody', styleNo: no, types: ['SMS'], stage: 'Fabric due', receivedOn: day(today), dueOn: day(later(60)) }, fab = new SampleFabricController(db);
+  await db.sampleScheduleLine.createMany({ data: [{ ...line, rowKey: `${tag}q1`, color: 'Black', qty: 4 }, { ...line, rowKey: `${tag}q2`, color: 'White', qty: 6 }] });
+  const by = (role: string) => ({ user: { ...as('cut').user, roles: [role] } }), find = async () => (await c.track.list(as('head'))).rows.find((r: any) => r.styleNo === no), col = async (name: string) => (await find()).colours.find((x: any) => x.color === name), saved = async () => (await fab.list(by('KNITTING'), 'open')).rows.filter((r: any) => r.styleNo === no) as any[], put = (role: string, id: string, x: object) => fab.save(by(role), { rows: [{ id, ...x }] } as any);
+  // The month's sheet: body and rib are two lines; the same file again changes them and adds nothing
+  const r = { buyer: 'ONLY', sampleType: 'SMS', styleNo: no, colour: 'BLACK', fabric: 'S/J', gsm: '160', orderKg: 25, knitKg: 0 }, sheet = [r, { ...r, fabric: 'Rib', orderKg: 5 }, { ...r, colour: 'White', orderKg: 30, knitKg: 30 }];
+  await rejects(fab.load(by('CUTTING'), { month, rows: sheet }), /./); assert.deepEqual(await fab.load(by('KNITTING'), { month, rows: sheet, dryRun: true }), { lines: 3, added: 3, updated: 0, kept: 0, errors: [] }); assert.equal((await saved()).length, 0);
+  await fab.load(by('KNITTING'), { month, rows: sheet }); assert.equal((await fab.load(by('KNITTING'), { month, rows: sheet })).updated, 3);
+  const [body, rib] = await saved(); assert.deepEqual([body.fabric, body.knitLeft, body.deliverLeft, rib.fabric], ['S/J', 25, 25, 'Rib']); let x = await col('Black'); assert.deepEqual([x.cloth.orderKg, x.cloth.knitLeft, x.cloth.knit], [30, 30, null]);
+  // Each section writes its own; what cannot be right is refused; the last kg gives the day
+  await rejects(put('KNITTING', body.id, { deliveredKg: 5 }), /another section/); await rejects(put('DYEING', body.id, { knitKg: 5 }), /another section/); await rejects(put('DYEING', body.id, { deliveredKg: 5 }), /than knitted/); await rejects(put('DYEING', body.id, { dyedOn: later(1) }), /future/); await rejects(put('KNITTING', body.id, { knitStart: later(5), knitEnd: later(3) }), /before its start/);
+  await put('KNITTING', body.id, { knitKg: 25, knitStart: later(-3), knitEnd: later(-1) }); await put('KNITTING', rib.id, { knitKg: 5, remarks: 'Yarn late' }); assert.equal((await saved()).find((l) => l.id === body.id).knitClosedOn, today);
+  x = await col('Black'); assert.deepEqual([x.cloth.knit, x.cloth.knitLeft, x.cloth.dyed, x.cloth.knitEnd, x.cloth.remarks], [today, 0, 0, later(-1), 'Yarn late']); assert.equal((await find()).track.knit, today); assert.equal((await find()).status, 'Fabric due');
+  await put('DYEING', body.id, { dyeAt: 'Outside', batch: 'B 7' }); assert.equal((await col('Black')).cloth.dyed, 25); assert.equal((await fab.load(by('KNITTING'), { month, rows: sheet })).kept, 2); assert.equal((await saved()).find((l) => l.id === body.id).knitKg, 25);
+  const two = await fab.save(by('DYEING'), { rows: [{ id: body.id, deliveredKg: 25 }, { id: rib.id, deliveredKg: 6 }] } as any); assert.deepEqual([two.done, two.refused.map((f: any) => f.id)], [1, [rib.id]]);
+  await put('DYEING', rib.id, { deliveredKg: 5 }); await put('DYEING', (await saved())[0].id, { deliveredKg: 30 }); assert.deepEqual([(await saved()).length, (await find()).status, (await find()).track.fabric], [0, 'Need cut', today]);
+  await rejects(fab.add(by('CUTTING'), { lines: [r] }), /./); await rejects(fab.add(by('KNITTING'), { lines: [r] }), /already in the list/); await fab.add(by('KNITTING'), { lines: [{ ...r, colour: 'Red' }] }); assert.deepEqual((await saved()).map((l) => l.colour), ['Red']);
+  // Cutting: pieces by day and colour, the step follows; what goes first is said by the sample section
+  const black = (await col('Black')).key, white = (await col('White')).key, cut = (key: string, qty: number, who: any = as('splan'), on = today) => c.track.saveCut({ day: on, rows: [{ key, qty }] } as any, who), lineOf = (color: string) => db.sampleScheduleLine.findFirst({ where: { styleNo: no, color } });
+  await rejects(cut(black, 1, by('DYEING')), /./); await rejects(cut(black, 1, as('splan'), later(1)), /future/); await rejects(cut('ONLY|X#SMS##RED', 1), /not in the list/);
+  await cut(black, 3); assert.equal((await lineOf('Black')).stage, 'Fabric due'); await cut(black, 4); assert.equal((await lineOf('Black')).stage, 'Ready for sewing'); assert.equal((await lineOf('White')).track, null); assert.deepEqual((await c.track.cuts(today)).rows.filter((q: any) => [black, white].includes(q.key)), [{ key: black, qty: 4 }]); await cut(black, 0); assert.equal((await col('Black')).cut, 0);
+  await rejects(c.track.priority({ keys: [black], on: true } as any, by('KNITTING')), /./); await c.track.priority({ keys: [black], on: true } as any, as('splan')); assert.equal((await col('Black')).priority, true); await c.track.priority({ keys: [black], on: false } as any, as('splan')); assert.equal((await col('Black')).priority, false);
+  // Handed over: the merchandiser may send it, not before, and not a sample of somebody else
+  const { id } = await find(), step = (s: string, who: any, note?: string) => c.track.step({ ids: [id], step: s, day: today, note } as any, who); await rejects(step('send', as('head')), /not handed it over/); await rejects(step('handover', as('head')), /./);
+  await step('handover', as('splan')); assert.equal((await find()).status, 'Sewing ok'); await rejects(step('send', as('other')), /./); await step('send', as('head'), 'DHL 9'); const z = await find(); assert.deepEqual([z.status, z.sentRef], ['Delivered', 'DHL 9']);
 });
