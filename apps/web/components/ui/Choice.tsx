@@ -1,7 +1,7 @@
 'use client';
 /**
  * A text box with the values of a list from Settings > Lists. A name that is not in the list can be typed all the same, and who may
- * change the list adds it from here. Keys: down opens the list and goes through it, Enter takes the marked value; typed text stays as it is.
+ * change the list adds it from here. Keys, as in every drop-down: Enter in the empty box (or F4) opens the list, the arrows go through it, Enter takes the marked value; closed, the arrows go on to the next box; typed text stays as it is.
  */
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ const MOST = 100;
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'list'> & {
   list: ListKey; onText: (v: string) => void;
   /** other names to offer; those in saved records come by themselves */ used?: (string | null | undefined)[];
-  /** inside an entry sheet the down arrow goes to the next row; the list opens while typing or with F4 */ cell?: boolean;
+  /** inside an entry sheet Enter does not open the list; it opens while typing or with F4 */ cell?: boolean;
 };
 export default function Choice({ list, used, value, onText, cell, className = '', disabled, readOnly, onPaste, ...rest }: Props) {
   const [open, setOpen] = useState(false), [asked, setAsked] = useState(false), inList = useList(list, used), typedBefore = useLoose(list, asked), values = useMemo(() => (typedBefore.length ? oneOfEach([...inList, ...typedBefore]) : inList), [inList, typedBefore]);
@@ -42,7 +42,7 @@ export default function Choice({ list, used, value, onText, cell, className = ''
   const onKey = (e: React.KeyboardEvent) => {
     if (off) return;
     const way = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (!here) { if (e.key === 'F4' || (way === 1 && !cell) || (e.key === 'Enter' && !typed && !cell && !e.ctrlKey && values.length)) { e.preventDefault(); show(); } return; }
+    if (!here) { if (e.key === 'F4' || (e.key === 'Enter' && !typed && !cell && !e.ctrlKey && values.length)) { e.preventDefault(); show(); } return; }
     if (way) { e.preventDefault(); setAt((n) => (n < 0 ? (way > 0 ? 0 : count - 1) : (n + way + count) % count)); }
     else if (e.key === 'Escape') { e.preventDefault(); close(); }
     else if (e.key === 'Enter' && at >= 0 && at < count) { e.preventDefault(); take(at); }

@@ -84,7 +84,7 @@ Data entry works without the mouse on every page (their rule of 26 Dec 2026). On
 - **Drop-down list**: Enter (or Space) opens it and never saves from there; the arrows go through the choices, Enter takes one, Esc closes it. Closed, the arrows go on to the next box and the value stays.
 - In a list, the down arrow goes from the search into the rows, Enter opens the row, and closing the panel goes back to it.
 - An entry opens with the cursor in its first box (not on a phone).
-- A form with a submit button and a panel with its main button in the foot need nothing. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
+- A form with a submit button and a panel with its main button in the foot need nothing. The boxes in the rows of a list go up and down with the arrows; Space ticks a row. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
 
 ## Look
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).

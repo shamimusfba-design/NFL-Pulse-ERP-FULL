@@ -107,6 +107,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Cut",
   "Cut pcs",
   "Cut, kg / dz",
+  "Cutting rate",
   "Cutting SMV",
   "Data of",
   "Date",

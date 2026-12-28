@@ -1,9 +1,9 @@
 /** The sample room in the web app: the rows of /merch/sample-room, their filter, and the figures of Daily Work, Target Setting and the dashboard. The words come from apps/api/src/samples/room.rules.ts. */
-import { canPlan, Crew, hoursOn, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
+import { canPlan, Crew, CutRate, Cutting, cutRateOf, DAY_HOURS, hoursOn, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
 export type PowerRow = { day: string; line: string; /** man-hours */ overtime: number };
-export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; crew: Crew; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
+export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; crew: Crew; cutting: Cutting; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
 export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** open, done or all */ show: string };
 export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', show: 'open' };
 export const isLive = (r: RoomRow) => !r.ended && LIVE_WORDS.includes(r.now[0]);
@@ -45,12 +45,12 @@ export const planDay = (r: RoomRow, w: Work, today: string) => { const day = pla
 /** Pieces still to cut or to sew. */
 export const planPcs = (r: RoomRow, w: Work) => (w === 'SEW' ? r.qty - r.sewn : r.qty);
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
-/** Every day from today to the last planned one, at least `least` days, with its jobs and pcs. */
-export function planDays(rows: RoomRow[], w: Work, today: string, least: number): { day: string; jobs: number; pcs: number }[] {
-  const by = new Map<string, { day: string; jobs: number; pcs: number }>(), last = rows.map((r) => planDay(r, w, today) || '').sort().at(-1) || '';
-  for (let i = 0; i < least || addDays(today, i) <= last; i++) { const day = addDays(today, i); by.set(day, { day, jobs: 0, pcs: 0 }); }
-  for (const r of rows) { const x = by.get(planDay(r, w, today) || ''); if (x) { x.jobs += 1; x.pcs += planPcs(r, w); } }
-  return [...by.values()];
+/** Every day from today to the last planned one, at least `least` days, with its styles and pcs. */
+export function planDays(rows: RoomRow[], w: Work, today: string, least: number): { day: string; styles: number; pcs: number }[] {
+  const by = new Map<string, { day: string; ids: Set<string>; pcs: number }>(), last = rows.map((r) => planDay(r, w, today) || '').sort().at(-1) || '';
+  for (let i = 0; i < least || addDays(today, i) <= last; i++) { const day = addDays(today, i); by.set(day, { day, ids: new Set(), pcs: 0 }); }
+  for (const r of rows) { const x = by.get(planDay(r, w, today) || ''); if (x) { x.ids.add(r.rowId); x.pcs += planPcs(r, w); } }
+  return [...by.values()].map(({ ids, ...x }) => ({ ...x, styles: ids.size }));
 }
 
 // ---- targets
@@ -61,6 +61,17 @@ const targetOn = (d: Pick<RoomData, 'crew' | 'lines'>, day: string) => sum(d.lin
 export function targetRows(d: RoomData, day: string): TargetRow[] {
   let prev = addDays(day, -1); for (let i = 0; i < 7 && !targetOn(d, prev); i++) prev = addDays(prev, -1);
   return d.lines.map((l) => { const p = powerOn(d, day, l); return { line: l.id, name: l.name, ...p, overtime: d.power.find((x) => x.day === day && x.line === l.id)?.overtime || 0, target: targetOf(p), plan: sum(d.rows.filter((r) => r.plan.SEW?.line === l.id && planDay(r, 'SEW', d.today) === day), (r) => r.qty - r.sewn), prevTarget: targetOf(powerOn(d, prev, l)) }; });
+}
+
+/** `used`: hours the team needs for them; `can`: its working hours of the day. */
+export type CutLoad = { team: string; name: string; unit: CutRate['unit']; styles: number; pcs: number; used: number; can: number };
+export const isPlanned = (d: Pick<RoomData, 'today'>, r: RoomRow, w: Work, day: string) => planDay(r, w, d.today) === day;
+/** Load of each cutting team. Styles and pcs cannot be added up, so each sample counts with the time it takes. */
+export function cutLoads(d: Pick<RoomData, 'today' | 'crew' | 'cutting'>, day: string, rows: RoomRow[], rateOf: (r: RoomRow) => string = cutRateOf): CutLoad[] {
+  return d.cutting.teams.map((t) => {
+    const parts = d.cutting.rates.filter((l) => l.team === t.id).map((l) => { const of = rows.filter((r) => rateOf(r) === l.id), styles = samplesIn(of), pcs = sum(of, (r) => planPcs(r, 'CUT')); return { styles, pcs, used: l.unit === 'styles' ? (styles / l.rate) * DAY_HOURS : pcs / l.rate, unit: l.unit }; });
+    return { team: t.id, name: t.name, unit: parts[0].unit, styles: sum(parts, (x) => x.styles), pcs: sum(parts, (x) => x.pcs), used: sum(parts, (x) => x.used), can: hoursOn(d.crew, day) };
+  });
 }
 
 // ---- dashboard. A sample is one style, type and round; it belongs to the month of its expected delivery date.

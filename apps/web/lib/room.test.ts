@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actsOf, addDays, byExpected, cutRoom, dateBand, lineRates, NO_ROOM, planDays, plannable, RoomData, RoomRow, runningBy, sewDays, sewMonths, stageBand, sumOf, targetRows, toGo } from './room';
+import { actsOf, addDays, byExpected, cutLoads, cutRateOf, cuttingOf, cutRoom, dateBand, lineRates, NO_ROOM, planDays, plannable, RoomData, RoomRow, runningBy, sewDays, sewMonths, stageBand, sumOf, targetRows, toGo } from './room';
 
-const row = (x: Partial<RoomRow>): RoomRow => ({ id: 'a', key: 'k', rowId: 'r1', from: 'ERP', sheetId: null, sheetNo: null, workOrderNo: null, sampleStyleId: null, styleKey: 's', buyer: 'ONLY', brand: '', styleNo: 'S1', styleName: null, image: null, item: '', coll: null, kind: 'SMS', group: 'SMS', round: 1, month: '2027-01', color: 'Black', finish: null, merchandiser: null, qty: 10, now: ['Need Cut'], dues: [], approval: '', trims: null, needKg: null, dyedKg: null, pieces: '', sewn: 0, sent: 0, sewnOn: null, received: null, dyeEnd: null, cutStart: null, sewStart: null, sewEnd: null, expected: '2027-01-10', deliveries: [], delayReason: null, note: null, remarks: [], track: {}, late: false, ended: false, result: null, resultOn: null, remakeReason: null, comments: null, trimsList: null, place: null, plan: {}, ...x });
+const row = (x: Partial<RoomRow>): RoomRow => ({ id: 'a', key: 'k', rowId: 'r1', from: 'ERP', sheetId: null, sheetNo: null, workOrderNo: null, sampleStyleId: null, styleKey: 's', buyer: 'ONLY', brand: '', styleNo: 'S1', styleName: null, image: null, item: '', coll: null, kind: 'SMS', group: 'SMS', round: 1, month: '2027-01', color: 'Black', finish: null, merchandiser: null, qty: 10, now: ['Need Cut'], dues: [], approval: '', trims: null, needKg: null, dyedKg: null, pieces: '', fabric: null, sewn: 0, sent: 0, sewnOn: null, received: null, dyeEnd: null, cutStart: null, sewStart: null, sewEnd: null, expected: '2027-01-10', deliveries: [], delayReason: null, note: null, remarks: [], track: {}, late: false, ended: false, result: null, resultOn: null, remakeReason: null, comments: null, trimsList: null, place: null, plan: {}, ...x });
 const today = '2027-01-15';
 test('the stage band and the date band cut each other, and each keeps its own other parts', () => {
   const rows = [row({ id: '1', now: ['Fabric Due', 'Pattern Due'], late: true }), row({ id: '2', expected: '2027-01-20' }), row({ id: '3', ended: true, now: ['Delivery Complete'] }), row({ id: '4', now: ['Fabric Due'], expected: null })];
@@ -24,9 +24,9 @@ test('people stay until they are changed, hours are of all days or of one, and t
   assert.deepEqual(sewDays(d, '2027-01').map((x) => [x.day, x.target, x.made]), [['2027-01-12', 320, 90], ['2027-01-13', 320, 0], ['2027-01-14', 320, 0], [today, 400, 0]]); assert.deepEqual(lineRates(d, '2027-01').map((l) => l.real), [0.2, 0]); // 90 pcs in 460 man-hours
   assert.equal(targetRows({ ...d, crew: { people: { [today]: { SMS: 1 } }, hours: {}, days: {} } }, today)[0].hours, 10);
 });
-test('the day plan counts jobs and open pcs by day; what was not done stands under today', () => {
-  const sew = (day: string, x: Partial<RoomRow> = {}) => row({ now: ['Sewing Plan'], plan: { SEW: { day, line: 'SMS' } }, ...x }), rows = [sew('2027-01-10', { sewn: 4 }), sew(today), sew(addDays(today, 3)), row({}), sew(today, { now: ['Fabric Due'] })]; // the last one went back
-  assert.deepEqual(planDays(rows, 'SEW', today, 2), [{ day: today, jobs: 2, pcs: 16 }, { day: addDays(today, 1), jobs: 0, pcs: 0 }, { day: addDays(today, 2), jobs: 0, pcs: 0 }, { day: addDays(today, 3), jobs: 1, pcs: 10 }]);
+test('the day plan counts styles and open pcs by day; what was not done stands under today', () => {
+  const sew = (day: string, x: Partial<RoomRow> = {}) => row({ now: ['Sewing Plan'], plan: { SEW: { day, line: 'SMS' } }, ...x }), rows = [sew('2027-01-10', { sewn: 4 }), sew(today, { rowId: 'r1', color: 'White' }), sew(addDays(today, 3)), row({}), sew(today, { now: ['Fabric Due'] })]; // the last one went back
+  assert.deepEqual(planDays(rows, 'SEW', today, 2), [{ day: today, styles: 1, pcs: 16 }, { day: addDays(today, 1), styles: 0, pcs: 0 }, { day: addDays(today, 2), styles: 0, pcs: 0 }, { day: addDays(today, 3), styles: 1, pcs: 10 }]);
   assert.equal(addDays('2026-12-31', 1), '2027-01-01'); assert.deepEqual([row({ now: ['Fabric Due'] }), row({ now: ['To Accept'] }), row({ now: ['Sewing Complete'] }), row({ now: ['Ready for Sewing'] })].map((r) => plannable(r, 'SEW')), [false, false, false, true]); assert.equal(plannable(row({ now: ['Cut ok'] }), 'CUT'), false);
 });
 test('only the next steps of a colour are offered', () => {
@@ -41,4 +41,11 @@ test('the report of the factory gives the production of a day, the target of a m
 });
 test('running samples of a buyer count once, late when one colour is', () => {
   assert.deepEqual(runningBy([row({ late: true }), row({ sent: 4 }), row({ rowId: 'r2' }), row({ rowId: 'r3', buyer: 'OVS' })], (r) => r.buyer), [{ id: 'ONLY', n: 2, late: 1, pcs: 26 }, { id: 'OVS', n: 1, late: 0, pcs: 10 }]);
+});
+test('cutting counts the time of each sample: small ones by style, salesman samples by the pcs an hour of their fabric', () => {
+  const kinds = [row({}), row({ fabric: 'Viscose L/S/J, 1X1L/Rib' }), row({ color: 'Y/D Navy' }), row({ brand: 'ONL-SWT Kids' }), row({ fabric: 'CVC Fleece' }), row({ item: 'LS hoodie w cut & sew' }), row({ group: 'PP' }), row({ group: 'OTHER', buyer: 'OVS' }), row({ fabric: 'S/J', plan: { CUT: { day: today, line: 'SWEAT' } } }), row({ plan: { CUT: { day: today, line: 'SMS' } } })];
+  assert.deepEqual(kinds.map(cutRateOf), ['JERSEY', 'VISCOSE', 'YARN_DYED', 'SWEAT', 'SWEAT', 'CUT_SEW', 'BS', 'BUYERS', 'SWEAT', 'JERSEY']);
+  const d = { today, crew: { people: {}, hours: {}, days: {} }, cutting: cuttingOf(null) }, rows = [row({ rowId: '1', group: 'PP', qty: 2 }), row({ rowId: '1', group: 'PP', qty: 2, color: 'White' }), row({ rowId: '2', group: 'DEV', qty: 2, buyer: 'Name It' }), row({ rowId: '3', group: 'PP', qty: 3, buyer: 'OVS' }), row({ rowId: '4', qty: 100 }), row({ rowId: '5', qty: 60, brand: 'SWT' })];
+  assert.deepEqual(cutLoads(d, today, rows).map((t) => [t.styles, t.pcs, Math.round(t.used * 100) / 100, t.can]), [[2, 6, 0.67, 10], [1, 3, 1, 10], [2, 160, 4, 10]]); // 100 / 50 + 60 / 30 hours
+  assert.deepEqual(cuttingOf({ people: { BS: 6, SMS: -1 }, rates: { BS: 45, JERSEY: 0 } }).teams.map((t) => t.people), [6, 2, 0]); assert.deepEqual(cuttingOf({ rates: { BS: 45, JERSEY: 0 } }).rates.slice(0, 3).map((l) => l.rate), [45, 10, 50]);
 });
