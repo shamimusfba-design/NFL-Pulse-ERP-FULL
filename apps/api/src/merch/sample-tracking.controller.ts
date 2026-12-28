@@ -164,8 +164,8 @@ export class SampleTrackingController {
     });
     const style = new Map(styles.map((s) => [s.key, s])); for (const r of rows) { const s = style.get(r.styleKey)!; r.buyer = s.buyer; r.start = s.start; r.hit = HIT_GROUPS.includes(r.group) ? s.hit : null; r.styleName ||= s.styleName; }
     // ---- the colours one by one, with the day plans and what was delivered on which day
-    const live = new Set(rows.flatMap((r) => (r.sheetId ? [r.sheetId] : []))), [plans, made] = await Promise.all([this.prisma.samplePlan.findMany(), this.prisma.sampleMade.findMany({ where: { what: 'DELIVER' }, select: { key: true, day: true, qty: true } })]);
-    const units = roomRows(rows, { today: day, lines, sheets: sheets.filter((s) => live.has(s.id)), plans, made, notes: new Map(follows.filter((f) => f.kind).map((f) => [`r:${f.styleKey}#${f.kind}#${f.month}`, f.notes])), styles }), now = new Map<string, Set<string>>();
+    const live = new Set(rows.flatMap((r) => (r.sheetId ? [r.sheetId] : []))), [plans, made, cloths] = await Promise.all([this.prisma.samplePlan.findMany(), this.prisma.sampleMade.findMany({ where: { what: 'DELIVER' }, select: { key: true, day: true, qty: true } }), this.prisma.sampleFabricLine.findMany({ where: { month: { gte: since }, orderKg: { gt: 0 } }, select: { matchKey: true, fabric: true, gsm: true, orderKg: true } })]);
+    const units = roomRows(rows, { today: day, lines, sheets: sheets.filter((s) => live.has(s.id)), plans, made, notes: new Map(follows.filter((f) => f.kind).map((f) => [`r:${f.styleKey}#${f.kind}#${f.month}`, f.notes])), styles, cloths }), now = new Map<string, Set<string>>();
     for (const u of units) now.set(u.rowId, new Set([...(now.get(u.rowId) || []), ...u.now]));
     for (const r of rows) r.now = [...(now.get(r.id) || ['To order'])].sort((x, y) => orderOf(x) - orderOf(y));
     return { rows, styles, lead, units };

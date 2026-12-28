@@ -85,7 +85,7 @@ export const hoursOn = (c: Crew, day: string) => c.days[day] ?? usualHours(c, da
 export type CutTeam = { id: string; name: string; people: number };
 export type CutRate = { id: string; team: string; name: string; unit: 'styles' | 'pcs'; rate: number };
 export type Cutting = { teams: CutTeam[]; rates: CutRate[] };
-export const CUT_TEAMS: CutTeam[] = [{ id: 'BS', name: 'PP, Fit, Bestseller', people: 4 }, { id: 'BUYERS', name: 'PP, Fit, other buyers', people: 2 }, { id: 'SMS', name: 'Salesman', people: 0 }];
+export const CUT_TEAMS: CutTeam[] = [{ id: 'BS', name: 'PP, Fit, Bestseller', people: 4 }, { id: 'BUYERS', name: 'PP, Fit, other buyers', people: 2 }, { id: 'SMS', name: 'Salesman', people: 4 }];
 export const CUT_RATES: CutRate[] = [
   { id: 'BS', team: 'BS', name: 'PP, Fit and other small samples', unit: 'styles', rate: 30 }, { id: 'BUYERS', team: 'BUYERS', name: 'PP, Fit and other small samples', unit: 'styles', rate: 10 },
   { id: 'JERSEY', team: 'SMS', name: 'Single jersey, basic T-shirt', unit: 'pcs', rate: 50 }, { id: 'VISCOSE', team: 'SMS', name: 'Viscose', unit: 'pcs', rate: 40 }, { id: 'SWEAT', team: 'SMS', name: 'Sweat, terry, fleece', unit: 'pcs', rate: 30 }, { id: 'YARN_DYED', team: 'SMS', name: 'Yarn dyed', unit: 'pcs', rate: 25 }, { id: 'CUT_SEW', team: 'SMS', name: 'Cut and sew', unit: 'pcs', rate: 25 },
@@ -96,15 +96,25 @@ export function cuttingOf(raw: unknown): Cutting {
   return { teams: CUT_TEAMS.map((t) => { const v = Number(r.people?.[t.id] ?? t.people); return { ...t, people: v >= 0 && v <= 500 ? v : t.people }; }), rates: CUT_RATES.map((l) => { const v = Number(r.rates?.[l.id]); return { ...l, rate: v > 0 && v <= 10_000 ? v : l.rate }; }) };
 }
 const BESTSELLER = ['ONLY', 'Only & Sons', 'Name It'];
-/** Which rate a sample is cut at: the one chosen in its plan, or by itself. The fabric is read from the fabric lines, a "Y/D" colour, the item and the sub-brand; without any of them it is plain jersey. */
-export function cutRateOf(r: Pick<RoomRow, 'group' | 'buyer' | 'brand' | 'item' | 'styleName' | 'finish' | 'color' | 'fabric' | 'plan'>): string {
+/** Which rate a sample is cut at: the one chosen in its plan, or by itself. The kind of fabric is read from its name, a "Y/D" colour, its GSM, the item and the sub-brand; without any of them it is plain jersey. */
+export function cutRateOf(r: Pick<RoomRow, 'group' | 'buyer' | 'brand' | 'item' | 'styleName' | 'finish' | 'color' | 'fabric' | 'gsm' | 'plan'>): string {
   const own = r.plan.CUT?.line; if (own && CUT_RATES.some((l) => l.id === own)) return own;
   if (r.group !== 'SMS') return BESTSELLER.includes(buyerName(r.buyer)) ? 'BS' : 'BUYERS';
   const what = `${r.item} ${r.styleName || ''} ${r.finish || ''}`, cloth = r.fabric || '';
   if (/\bcut\s*(&|and|n|\+)\s*sew|\bc\s*&\s*s\b/i.test(`${what} ${cloth}`)) return 'CUT_SEW';
   if (/\by\s*\/\s*d\b|yarn[\s-]*dye/i.test(`${r.color} ${what} ${cloth}`)) return 'YARN_DYED';
-  if (/terry|fleece|sweat/i.test(cloth) || /sweat|hood/i.test(what) || /\bswt\b|sweat/i.test(r.brand)) return 'SWEAT';
-  return /visc/i.test(`${cloth} ${what}`) ? 'VISCOSE' : 'JERSEY';
+  if (/terry|fleece|sweat/i.test(cloth)) return 'SWEAT';
+  if (/visc/i.test(`${cloth} ${what}`)) return 'VISCOSE';
+  if (r.gsm) return r.gsm > HEAVY_GSM ? 'SWEAT' : 'JERSEY';
+  return /sweat|hood/i.test(what) || /\bswt\b|sweat/i.test(r.brand) ? 'SWEAT' : 'JERSEY';
+}
+/** Above it a fabric is of the terry and fleece kind (owner, 2026-12-28). 220 itself is jersey: in their fabric report 72 of the 98 fabrics of 220 are S/J. */
+export const HEAVY_GSM = 220;
+export type FabricOf = { fabric: string | null; gsm: string | null; kg: number };
+/** The fabric of the body: the heaviest one that is no rib, collar or cuff. A yard or piece quantity in the GSM cell is no GSM. */
+export function mainFabric(lines: FabricOf[]): { fabric: string | null; gsm: number | null } {
+  const [m] = lines.filter((l) => l.fabric && l.kg > 0 && !/rib|collar|cuff/i.test(l.fabric)).sort((a, b) => b.kg - a.kg), n = Number(/^\s*(\d{2,3})(\s*-\s*\d{2,3})?\s*(gsm)?\s*$/i.exec(m?.gsm || '')?.[1]);
+  return { fabric: m?.fabric || null, gsm: n >= 60 ? n : null };
 }
 /** What Planning wants of a month. */
 export type MonthPlan = { pcs?: number; styles?: number; overtime?: number };
@@ -135,7 +145,7 @@ export function spread(lines: { qty: number; have: number }[], change: number): 
 /** One colour of one sample, as the pages of the sample room show it. */
 export type RoomRow = {
   id: string; /** plan and production are saved under it */ key: string; rowId: string; from: 'ERP' | 'REPORT'; sheetId: string | null; sheetNo: string | null; workOrderNo: string | null; sampleStyleId: string | null; styleKey: string; buyer: string; brand: string; styleNo: string; styleName: string | null; image: string | null; item: string; coll: string | null; kind: string; group: string; round: number; month: string;
-  color: string; finish: string | null; merchandiser: string | null; qty: number; now: string[]; dues: Due[]; approval: string; trims: string | null; needKg: number | null; dyedKg: number | null; /** tapes and collars, which have no kg */ pieces: string; /** names of its fabrics */ fabric: string | null; sewn: number; sent: number; sewnOn: string | null;
+  color: string; finish: string | null; merchandiser: string | null; qty: number; now: string[]; dues: Due[]; approval: string; trims: string | null; needKg: number | null; dyedKg: number | null; /** tapes and collars, which have no kg */ pieces: string; /** of the body */ fabric: string | null; gsm: number | null; sewn: number; sent: number; sewnOn: string | null;
   received: string | null; dyeEnd: string | null; cutStart: string | null; sewStart: string | null; sewEnd: string | null; expected: string | null; deliveries: [string | null, number][]; delayReason: string | null; note: string | null; remarks: [string, string][]; track: Track; late: boolean; ended: boolean; result: string | null; resultOn: string | null; remakeReason: string | null; comments: string | null; trimsList: string | null; place: string | null; plan: Partial<Record<'CUT' | 'SEW', { day: string; line: string }>>;
 };
 export type Made = { what: string; key: string; day: string; line: string | null; qty: number };
