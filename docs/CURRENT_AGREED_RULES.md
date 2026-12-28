@@ -735,3 +735,12 @@ The person's rule for dashboards: not several charts of one kind, a table where 
 - Stages stand as one line of buttons across the page.
 - Delayed by section, team and merchandiser share one small table beside the job table, with a switch on top. A click on a line filters as before.
 - "Pending with Merchandising" is a row of small cards without a frame; on a phone it scrolls sideways.
+
+## Sample work order from the buyer's sample order (28 December 2026)
+
+- Create Work Order has "Import SO (PDF)" beside typing by hand. One or more SAMPLE ORDER sheets of ONLY, Name It and Only & Sons (one layout) fill one work order, a style for each; what the sheet does not hold is typed. Nothing is saved until it is submitted.
+- Pieces come from ORDER TOTAL, by colour and size. They are compared with the quantity in the head. The comments and the packing text of the buyer are standard texts: a different quantity or collection there is told, never used.
+- The collection is the one in the head of the sheet. The buyer's arrival date stands in the special note; the expected delivery date stays empty and is ours to type.
+- Season and collection are chosen from Settings > Lists > Seasons and collections. The place in the row is the collection number. A buyer without a row types them.
+- Buyer sample order no. and Order received belong to the style, because one work order can hold several sample orders. The paper then shows them in a table, as the factory's own paper does.
+- The printed work order opens from its number in Work Order Requests and from the message after submitting. It has the six places to sign by hand.

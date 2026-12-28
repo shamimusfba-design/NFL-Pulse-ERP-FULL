@@ -5,6 +5,7 @@ import { OvsParser } from './ovs.parser';
 import { UtgParser } from './utg.parser';
 import { ExcelCsvParser } from './excel-csv.parser';
 import { BuyerPoParser, OrderImportPreview } from './order-import.types';
+import { isSampleOrder, readSampleOrders, SampleOrder } from './sample-order.parser';
 import { stylePictures } from './pdf-pictures';
 import { PdfTextService } from './pdf-text.service';
 
@@ -26,6 +27,13 @@ export class OrderImportService {
     const text = await this.pdfText.extractLayout(file.buffer), parser = this.selectParser(text, buyerCode);
     const preview = parser.parse(text, fileName, buyerCode), pictures = await stylePictures(file.buffer, preview.styles.map((s) => s.styleNo));
     return this.withSourceFingerprint({ ...preview, styles: preview.styles.map((s) => ({ ...s, ...(pictures.has(s.styleNo) ? { picture: pictures.get(s.styleNo) } : {}) })) }, file.buffer);
+  }
+
+  async sampleOrders(file: { buffer: Buffer; originalname: string }): Promise<(SampleOrder & { picture?: string })[]> {
+    if (!file?.buffer?.length) throw new BadRequestException('Choose the PDF of the sample order');
+    const text = await this.pdfText.extractLayout(file.buffer), orders = isSampleOrder(text) ? readSampleOrders(text) : [];
+    if (!orders.length) throw new BadRequestException(/^[\t ]*PURCHASE ORDER/m.test(text) ? 'This is a purchase order. Import it in Order Entry' : 'The ERP does not know this sample order sheet yet. Enter it by hand');
+    const pictures = await stylePictures(file.buffer, orders.map((o) => o.styleNo)); return orders.map((o) => ({ ...o, picture: pictures.get(o.styleNo) }));
   }
 
   private withSourceFingerprint(preview: OrderImportPreview, buffer: Buffer): OrderImportPreview {

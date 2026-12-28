@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PARTS, TYPES } from './garment-parts';
-import { LISTS, listRows, listValues, mayChange } from './lists';
+import { LISTS, listRows, listValues, mayChange, seasonsOf, sizeSet } from './lists';
 import { ACCENTS, contrast, coloursCss, MENUS, NO_COLOURS } from './theme';
 
 const same = (file: string) => assert.equal(readFileSync(new URL(`./${file}.ts`, import.meta.url), 'utf8'), readFileSync(new URL(`../../api/src/settings/${file}.ts`, import.meta.url), 'utf8'));
@@ -25,3 +25,9 @@ test('every colour can be read by day and by night', () => {
   for (const menu of [...MENUS.map(([h]) => h), '#ffffff', '#ff8800']) { const m = coloursCss({ accent: '', menu }).match(/--side-bg:(#\w+)/)![1]; assert.ok(contrast(m, '#d5dceb') >= 7, menu); }
 });
 test('the parts and types of Planning are the start of their lists', () => { assert.deepEqual([LISTS.GARMENT_PART.start, LISTS.PRINT_TYPE.start, LISTS.EMB_TYPE.start], [PARTS, TYPES.PRINT, TYPES.EMB]); });
+
+test('the seasons of a buyer stand in the order of their collection numbers', () => {
+  const l = LISTS.SEASON.start!; assert.ok(l.every((v) => sizeSet(v)));
+  assert.deepEqual([seasonsOf(l, 'ONLY').length, seasonsOf(l, 'Name It').length, seasonsOf(l, 'Only & Sons').length, seasonsOf(l, 'OVS').length], [8, 6, 6, 0]);
+  assert.deepEqual([seasonsOf(l, 'ONLY')[5], seasonsOf(l, 'Only & Sons')[4], seasonsOf(l, 'Name It')[0]], ['Fall-02', 'Autumn', 'Pre-Spring']);
+});
