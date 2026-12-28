@@ -5,7 +5,6 @@ import { api } from '../../lib/api';
 import { buyerName } from '../../lib/buyer';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { useList } from '../../lib/list-store';
 import { Alert, Button, Choice } from '../ui';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Status, statusText, Text } from '../fabric/kit';
 import { todayDhaka, StyleHit } from '../production/floor';
@@ -13,9 +12,6 @@ import { StylePicker } from '../production/StylePicker';
 import { QuotaCheck, SampleRoom, useSubBrands } from '../quota/QuotaCheck';
 import { Files } from './Files';
 import { BACK, defaultRounds, KIND, LAB_DIP, newestSheet, SampleRow, STAGE, STATE, TNA, TRIMS } from './sample';
-import { MAKE_STAGES } from './schedule';
-import { stageFrom, Track } from '../../lib/sample-track';
-import { TrackFields } from './TrackFields';
 import './sample.css';
 
 type P = { onClose: () => void; onDone: (text: string, row: SampleRow, close?: boolean) => unknown };
@@ -56,17 +52,15 @@ export function StyleForm({ row, onClose, onDone }: P & { row?: SampleRow }) {
 export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { row: SampleRow; onEdit?: () => void; onReload: () => unknown }) {
   const sheet = newestSheet(row), today = todayDhaka(), kind = row.kind || '', name = KIND[kind] || '';
   // The buyer may still ask for the salesman sample again while the order is being decided.
-  const [mode, setMode] = useState<'' | 'drop' | 'return' | 'again' | 'back' | 'follow' | 'progress' | 'send'>('');
+  const [mode, setMode] = useState<'' | 'drop' | 'return' | 'again' | 'back' | 'follow' | 'send'>('');
   const due = { DESIGN: 'design', DECISION: 'decide', WAITING_PO: 'link' }[row.stage] ?? ({ TO_ORDER: 'order', REVISE: 'order', RETURNED: 'order', PLANNING: 'plan', MAKING: 'send', WITH_BUYER: 'answer' }[row.state || ''] || '');
   // Only the form this user may save is shown.
   const room = row.state === 'MAKING' && row.can.room && !!sheet, sewn = room && sheet!.sewnQty >= sheet!.qty;
-  const act = mode || (room && !sewn ? 'progress' : row.can[ACTOR[due]] ? due : '');
+  const act = mode || (room && !sewn ? '' : row.can[ACTOR[due]] ? due : '');
   const orderKind = mode === 'again' ? 'SMS' : kind;
   const [types, setTypes] = useState(''), orderTypes = types || (row.state === 'RETURNED' && sheet?.kind) || orderKind;
   const last = sheet || [...row.sheets].reverse()[0] || null, resend = row.state === 'RETURNED' ? sheet : null;
-  const [track, setTrack] = useState<Track>(sheet?.track || {});
-  const places = useList('SAMPLE_PLACE', [sheet?.place]);
-  const [f, setF] = useState<Record<string, string>>({ date: today, qty: row.state === 'MAKING' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: act === 'progress' || room ? sheet?.makeNote || '' : '', stage: sheet?.makeStage || '', sewnQty: String(sheet?.sewnQty || ''), sewnOn: sheet?.sewnOn || '', place: sheet?.place || 'Sample room', delayReason: sheet?.delayReason || '', reason: '', labDip: last?.labDipStatus || 'NOT_STARTED', trims: last?.trimsStatus || 'NOT_STARTED', fob: last?.fob ? String(last.fob) : '', designer: row.designer || '', reference: '' });
+  const [f, setF] = useState<Record<string, string>>({ date: today, qty: row.state === 'MAKING' ? String(sheet?.qty || '') : '', requiredDate: resend?.requiredDate || '', planned: sheet?.requiredDate || '', instructions: resend?.instructions || '', note: '', reason: '', labDip: last?.labDipStatus || 'NOT_STARTED', trims: last?.trimsStatus || 'NOT_STARTED', fob: last?.fob ? String(last.fob) : '', designer: row.designer || '' });
   const set = (k: string) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const [colors, setColors] = useState(last?.colors.length ? last.colors.map((c) => ({ color: c.color, qty: String(c.qty) })) : [{ color: '', qty: '' }]);
   const [fabric, setFabric] = useState<string[][]>(last?.fabric?.length ? last.fabric : [['', '', '', '']]);
@@ -86,17 +80,16 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       if (!c.length || c.some((x) => !(x.qty > 0))) throw new Error('Every colour needs a quantity');
       if (needsFabric && fabric.some((x) => (x[2] || x[3]) && !x[0].trim() && !x[1].trim())) throw new Error('Every fabric with kg needs a name');
       const body = { requiredDate: f.requiredDate, instructions: f.instructions || undefined, colors: c, ...(needsFabric ? { fabric: fb } : {}) };
-      return resend ? viaSheet('sent again to Sample Planning', '', { ...body, buyerName: row.buyer, subBrand: row.subBrand || undefined, styleNo: row.styleNo, styleName: row.styleName || undefined, sampleTypes: orderTypes.split(' + ') }, 'PUT') : send('sample ordered', 'orders', { ...body, kind: orderKind, withPp: orderTypes.includes('PP') && orderKind === 'Fit' || undefined });
+      return resend ? viaSheet('sent again to Planning', '', { ...body, buyerName: row.buyer, subBrand: row.subBrand || undefined, styleNo: row.styleNo, styleName: row.styleName || undefined, sampleTypes: orderTypes.split(' + ') }, 'PUT') : send('sample ordered', 'orders', { ...body, kind: orderKind, withPp: orderTypes.includes('PP') && orderKind === 'Fit' || undefined });
     }],
     plan: ['Approve dates', () => viaSheet('dates approved', '/tna', { activities: Object.fromEntries(Object.entries(dates).filter(([, d]) => d.s && d.e)), plannedDelivery: f.planned, quotaReason: why || undefined })],
     return: ['Return', () => viaSheet('returned', '/return', { reason: f.note })],
-    send: ['Sent to buyer', () => send('sent to buyer', 'send', { date: f.date, qty: N(f.qty), reference: f.reference || undefined })],
+    send: ['Sent to buyer', () => send('sent to buyer', 'send', { date: f.date, qty: N(f.qty) })],
     answer: ['Save answer', () => send(answer === 'APPROVED' ? 'approved by buyer' : 'to make again', 'result', { result: answer, date: f.date, comments: f.note || undefined })],
     decide: ['Buyer orders it', () => send('ordered by buyer', 'decision', { decision: 'ORDER', date: f.date, qty: N(f.qty) || undefined, note: f.note || undefined })],
     drop: ['Drop style', () => send('dropped', 'decision', { decision: 'DROP', date: f.date, note: f.note })],
     link: ['Join job', () => { if (!job) throw new Error('Select the job'); return send(`joined to job ${job.jobNo}`, 'link', { styleId: job.styleId }); }],
   };
-  forms.progress = ['Save', () => send(f.stage === 'Sewing ok' ? 'sewing done' : 'progress saved', 'progress', { stage: f.stage, sewnQty: f.sewnQty === '' ? undefined : N(f.sewnQty), sewnOn: f.sewnOn || undefined, place: f.place || undefined, delayReason: f.delayReason || undefined, note: f.note || undefined, track })];
   forms.back = ['Take back', () => send(`${BACK[row.back || '']} taken back`, 'back', { reason: f.reason })];
   forms.follow = ['Save', async () => {
     const y = yarn.filter((x) => x.countCode.trim() || x.kg); if (y.some((x) => !x.countCode.trim() || !(N(x.kg) > 0))) throw new Error('Every yarn needs a count and kg');
@@ -113,8 +106,6 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
     {!mode && onEdit && row.can.merch && row.stage !== 'APPROVED' && <Button type="button" onClick={onEdit}>Edit</Button>}
     {!mode && act === 'plan' && <Button type="button" onClick={() => setMode('return')}>Return</Button>}
     {!mode && act === 'decide' && row.rounds.includes('SMS') && <Button type="button" onClick={() => setMode('again')}>Sample again</Button>}
-    {!mode && act === 'progress' && <Button type="button" onClick={() => setMode('send')}>Send to buyer</Button>}
-    {!mode && act === 'send' && room && <Button type="button" onClick={() => setMode('progress')}>Progress</Button>}
     {!mode && last && row.can.merch && row.stage !== 'DROPPED' && <Button type="button" onClick={() => setMode('follow')}>Follow-up</Button>}
     {!mode && row.back && <Button type="button" onClick={() => setMode('back')}>Take back</Button>}
     {!mode && canDrop && <Button type="button" onClick={() => setMode('drop')}>Drop</Button>}
@@ -131,7 +122,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
         {orderKind === 'Fit' && <TypePick only={['Fit', 'PP']} value={orderTypes} onText={setTypes} />}
         {brand && !resend && <SampleRoom line={brand} kind={orderKind} />}
         {resend?.returnReason && <div className="fl-wide"><Alert tone="warn">{resend.returnReason}</Alert></div>}
-        <Field label="Needed by"><Text type="date" required min={today} value={f.requiredDate} onText={set('requiredDate')} /></Field>
+        <Field label="Expected delivery"><Text type="date" required min={today} value={f.requiredDate} onText={set('requiredDate')} /></Field>
         <div className="sm-lines">
           {colors.map((c, i) => <div className="r c" key={i}><Choice list="COLOUR" cell aria-label="Colour" placeholder="Colour" value={c.color} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, color: v } : x)))} /><Num aria-label="Pcs" placeholder="Pcs" step="1" value={c.qty} onText={(v) => setColors(colors.map((x, j) => (j === i ? { ...x, qty: v } : x)))} /></div>)}
           <span><Button type="button" size="sm" onClick={() => setColors([...colors, { color: '', qty: '' }])}>+ Colour</Button></span>
@@ -149,13 +140,6 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
         <Field label="Delivery"><Text type="date" required value={f.planned} onText={set('planned')} /></Field>
       </>}
       {act === 'return' && <Field label="Reason" wide><Area autoFocus required value={f.note} maxLength={500} onText={set('note')} /></Field>}
-      {act === 'progress' && sheet && <>
-        <h3 className="sm-sec">{name} sample in the sample room</h3>
-        <Field label="Status"><Pick value={f.stage} onText={(v) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? String(sheet.qty) : x.sewnQty }))} options={MAKE_STAGES} /></Field><Field label="Place"><Pick value={f.place} onText={set('place')} options={places} /></Field>
-        <Field label={`Sewn, of ${fmtNum(sheet.qty)} pcs`}><Num step="1" max={sheet.qty} value={f.sewnQty} onText={set('sewnQty')} /></Field><Field label="Sewn on"><Text type="date" max={today} value={f.sewnOn} onText={set('sewnOn')} /></Field>
-        <Field label="Delay reason"><Choice list="SAMPLE_DELAY" maxLength={80} value={f.delayReason} onText={set('delayReason')} /></Field><Field label="Note"><Text maxLength={300} value={f.note} onText={set('note')} /></Field>
-        <TrackFields track={track} finish={null} today={today} onChange={(t) => { setTrack(t); setF((x) => ({ ...x, stage: stageFrom(t, x.stage) })); }} />
-      </>}
       {act === 'back' && <><h3 className="sm-sec">Take back: {BACK[row.back || '']}</h3><Field label="Reason" wide><Text autoFocus required value={f.reason} maxLength={300} onText={set('reason')} /></Field></>}
       {act === 'follow' && last && <>
         <h3 className="sm-sec">Follow-up of the {KIND[last.kind] || last.kind} sample</h3>
@@ -165,7 +149,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
           {yarn.map((c, i) => <div className="r c" key={i}><Text aria-label="Yarn count" placeholder="Count, such as 30/1 Combed" value={c.countCode} onText={(v) => setYarn(yarn.map((x, j) => (j === i ? { ...x, countCode: v } : x)))} /><Num aria-label="Yarn kg" placeholder="Kg" value={c.kg} onText={(v) => setYarn(yarn.map((x, j) => (j === i ? { ...x, kg: v } : x)))} /></div>)}
           <span><Button type="button" size="sm" onClick={() => setYarn([...yarn, { countCode: '', kg: '' }])}>+ Yarn</Button></span></div>}
       </>}
-      {act === 'send' && <><h3 className="sm-sec">Send {name} sample</h3>{DateField}<Field label="Pcs"><Num required step="1" min={1} value={f.qty} onText={set('qty')} /></Field><Field label="Courier / AWB no." wide><Text value={f.reference} maxLength={80} onText={set('reference')} /></Field></>}
+      {act === 'send' && <><h3 className="sm-sec">Send {name} sample</h3>{DateField}<Field label="Pcs"><Num required step="1" min={1} value={f.qty} onText={set('qty')} /></Field></>}
       {act === 'answer' && <>
         <h3 className="sm-sec">Buyer&apos;s answer</h3>
         <div className="fl-chips fl-wide">{([['APPROVED', 'Approved'], ['REVISE', 'Remake']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={answer === k} onClick={() => setAnswer(k)}>{l}</button>)}</div>
@@ -180,7 +164,7 @@ export function SamplePanel({ row, onClose, onDone, onEdit, onReload }: P & { ro
       {row.sheets.length > 0 && <><h3 className="sm-sec">Samples</h3><div className="sm-rounds">{[...row.sheets].reverse().map((s) => (
         <div className="sm-round" key={s.id}>
           <div><b>{KIND[s.kind] || s.kind}{s.round > 1 ? ` ${s.round}` : ''} · {fmtNum(s.qty)} pcs</b><Status map={STATE} value={s.result || (s.sentAt ? 'WITH_BUYER' : s.status === 'APPROVED' ? 'MAKING' : s.status === 'RETURNED' ? 'RETURNED' : 'PLANNING')} /></div>
-          <p>{[s.sheetNo, s.colors.map((c) => `${c.color} ${c.qty}`).join(', '), s.requiredDate && `needed ${fmtDate(s.requiredDate)}`, s.plannedDelivery && `planned ${fmtDate(s.plannedDelivery)}`, s.status === 'APPROVED' && !s.sentAt && `${s.makeStage}${s.sewnQty ? `, ${fmtNum(s.sewnQty)} sewn` : ''}`, s.sentAt && `sent ${fmtDate(s.sentAt)}${s.sentRef ? ` (${s.sentRef})` : ''}`].filter(Boolean).join(' · ')}</p>
+          <p>{[s.sheetNo, s.colors.map((c) => `${c.color} ${c.qty}`).join(', '), s.requiredDate && `expected ${fmtDate(s.requiredDate)}`, s.plannedDelivery && `planned ${fmtDate(s.plannedDelivery)}`, s.status === 'APPROVED' && !s.sentAt && `${s.makeStage}${s.sewnQty ? `, ${fmtNum(s.sewnQty)} sewn` : ''}`, s.sentAt && `sent ${fmtDate(s.sentAt)}`].filter(Boolean).join(' · ')}</p>
           {s.comments && <p>{s.comments}</p>}
         </div>))}</div></>}
     </SidePanel></div>

@@ -11,10 +11,10 @@ import { PrismaService } from '../prisma.service';
 import { Actor, actorOf, attachSampleStyle, audit, changeStep, loadStyle, requireRole, salesmanAccepted, stepMapOf, toJson, ownJobs, seesAllJobs } from './merch.common';
 import { canAct, MERCH_ROLES, STEP_TASK_TITLE } from './merch.rules';
 import { cleanTrack, firstStage, MAKE_STAGES, trackProblem } from '../samples/schedule.rules';
-import { ColorDto, createSheet, checkSheet, SAMPLE_PLANNING, SAMPLE_ROOM, SheetDto } from './sample-merch.controller';
+import { ColorDto, createSheet, checkSheet, remakeSheet, SAMPLE_PLANNING, SAMPLE_ROOM, SheetDto } from './sample-merch.controller';
 import { DEV_INCLUDE, DevRow, loadDev, nextStep, ppStep, refreshSampleTask, where } from './sample.common';
-import { styleKeyOf } from './sample-list.rules';
-import { markPp, sendSample } from './sample-step';
+import { styleKeyOf, colourKey } from './sample-list.rules';
+import { markPp, sendSample, spreadSheet } from './sample-step';
 import { Back, buyerKey, isKind, lastStep, latest, orderBlocked, ROUND_KINDS, SampleKind } from './sample.rules';
 import { defaultRounds } from './sample-tracking.rules';
 
@@ -44,11 +44,11 @@ class OrderDto {
   @IsIn(['Proto', 'SMS', 'Fit', 'PP']) kind!: SampleKind; /** the PP sample is made together with this fit sample */ @IsOptional() @IsBoolean() withPp?: boolean;
   @IsArray() @ValidateNested({ each: true }) @Type(() => ColorDto) colors!: ColorDto[];
   @Matches(DAY) requiredDate!: string;
-  @IsOptional() @IsArray() fabric?: Array<[string, string, string, string]>;
+  @IsOptional() @IsArray() fabric?: string[][]; @IsOptional() @IsObject() details?: Record<string, string>;
   @IsOptional() @IsString() @MaxLength(1000) instructions?: string;
 }
 class SendDto { @Matches(DAY) date!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; @IsOptional() @IsString() @MaxLength(80) reference?: string; }
-class ResultDto { @IsIn(['APPROVED', 'REVISE']) result!: string; @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(2000) comments?: string; }
+class ResultDto { @IsIn(['APPROVED', 'REVISE']) result!: string; @Matches(DAY) date!: string; @IsOptional() @IsString() @MaxLength(2000) comments?: string; /** delivery date of the remake: it is ordered at once */ @IsOptional() @Matches(DAY) remakeDue?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; }
 class DecisionDto { @IsIn(['ORDER', 'DROP']) decision!: string; @Matches(DAY) date!: string; @IsOptional() @Type(() => Number) @IsInt() @Min(1) qty?: number; @IsOptional() @IsString() @MaxLength(500) note?: string; }
 class ProgressDto {
   @IsIn(MAKE_STAGES as string[]) stage!: string;
@@ -92,7 +92,7 @@ export class SampleStyleController {
       styleId: d.styleId, jobNo: d.style?.order.jobNo || null, orderQty: d.style?.quantity ?? null, ppStep: ppStep(d), ppWaived: (d.style?.merchSteps[0]?.data as any)?.waived || null,
       merchandiserId: mr, merchandiser: (mr && names.get(mr)) || null, back: this.back(d, a)?.what || null, stage: c.stage, kind: c.kind, state: c.state, next: next?.title || (c.state === 'PLANNING' ? 'Sample Planning sets the dates' : c.state === 'RETURNED' ? 'Correct the returned order' : c.state === 'TO_ORDER' ? 'Order the PP sample' : ''),
       dueDate: ymd(c.sheet && c.state === 'MAKING' ? c.sheet.plannedDelivery || c.sheet.requiredDate : c.sheet?.requiredDate || d.requiredDate),
-      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, track: s.track, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
+      sheets: d.sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, kind: s.sampleType, round: s.round, status: s.status, returnReason: s.returnReason, requiredDate: ymd(s.requiredDate), workOrderNo: s.workOrderNo, details: s.details, plannedDelivery: ymd(s.plannedDelivery), tna: s.tna, fabric: s.fabric, instructions: s.instructions, qty: s.colors.reduce((t, x) => t + x.qty, 0), colors: s.colors.map((x) => ({ color: x.color, qty: x.qty })), sentAt: ymd(s.sentAt), sentQty: s.sentQty, sentRef: s.sentRef, result: s.result, resultAt: ymd(s.resultAt), comments: s.comments, makeStage: s.makeStage || firstStage(s.sampleType), sewnQty: s.sewnQty, sewnOn: ymd(s.sewnOn), place: s.place, delayReason: s.delayReason, makeNote: s.makeNote, track: s.track, labDipStatus: s.labDipStatus, trimsStatus: s.trimsStatus, yarnReqStatus: s.yarnReqStatus, costingStatus: s.costingStatus, fob: s.fob === null ? null : Number(s.fob) })),
       files: d.files, can: { merch: this.owns(a, d), make: canAct(a.roles, MAKERS), plan: canAct(a.roles, SAMPLE_PLANNING), room: canAct(a.roles, SAMPLE_ROOM), file: canAct(a.roles, FILERS) }, // which forms the screen shows this user
     };
   }
@@ -148,7 +148,7 @@ export class SampleStyleController {
   @Post(':id/orders')
   async order(@Param('id') id: string, @Body() dto: OrderDto, @Req() req: any) {
     const a = actorOf(req), d = await loadDev(this.prisma, id); this.mine(a, d);
-    const sheet: SheetDto = { buyerName: d.buyer.name, subBrand: d.subBrand || undefined, styleNo: d.styleNo, styleName: d.styleName || undefined, sampleTypes: [dto.kind, ...(dto.withPp && dto.kind === 'Fit' ? ['PP'] : [])], requiredDate: dto.requiredDate, fabric: dto.fabric, instructions: dto.instructions, colors: dto.colors, overQuota: true };
+    const sheet: SheetDto = { buyerName: d.buyer.name, subBrand: d.subBrand || undefined, styleNo: d.styleNo, styleName: d.styleName || undefined, sampleTypes: [dto.kind, ...(dto.withPp && dto.kind === 'Fit' ? ['PP'] : [])], requiredDate: dto.requiredDate, fabric: dto.fabric, instructions: dto.instructions, colors: dto.colors, details: dto.details, overQuota: true };
     // Over the month's quota is not refused here: Sample Planning sees it on the order and decides.
     const quota = await checkSheet(this.prisma, sheet, a.name);
     await this.prisma.$transaction(async (tx) => {
@@ -172,7 +172,7 @@ export class SampleStyleController {
       const s = c.sheet, qty = s.colors.reduce((t, x) => t + x.qty, 0), sewnQty = dto.sewnQty ?? (dto.stage === 'Sewing ok' ? qty : s.sewnQty);
       if (sewnQty > qty) throw new BadRequestException(`Quantity cannot be more than ${qty} pcs`);
       const data = { makeStage: dto.stage, sewnQty, sewnOn: sewnQty ? day(dto.sewnOn) || s.sewnOn || day(factoryDay()) : null, place: dto.place?.trim() || null, delayReason: dto.delayReason?.trim() || null, makeNote: dto.note?.trim() || null, ...(dto.track ? { track: cleanTrack(dto.track, factoryDay()) ?? Prisma.DbNull } : {}) };
-      const done = await tx.sampleOrderSheet.updateMany({ where: { id: s.id, sentAt: null }, data }); if (!done.count) throw new BadRequestException('This sample is already sent');
+      const done = await tx.sampleOrderSheet.updateMany({ where: { id: s.id, sentAt: null }, data }); if (!done.count) throw new BadRequestException('This sample is already sent'); await spreadSheet(tx, s.id);
       await audit(tx, a, 'SAMPLE_PROGRESS', 'SAMPLE_STYLE', id, { stage: s.makeStage, sewnQty: s.sewnQty }, { ...data, sheetNo: s.sheetNo });
     });
     return this.one(id, a);
@@ -196,11 +196,13 @@ export class SampleStyleController {
         await edit({ result: null, resultAt: null, comments: null, merchStatus: 'WAITING_BUYER_COMMENTS' });
       } else if (last.what === 'SENT') {
         if (pp) await this.ppBack(tx, a, d, 'READY', reason);
-        await edit({ sentAt: null, sentQty: null, sentRef: null, merchStatus: 'ORDER_SHEET_SENT' });
+        await edit({ sentAt: null, sentQty: null, sentRef: null, merchStatus: 'ORDER_SHEET_SENT' }); await tx.sampleOrderColor.updateMany({ where: { sheetId: s!.id }, data: { deliveredQty: 0 } });
+        await tx.sampleMade.deleteMany({ where: { what: 'DELIVER', key: { in: s!.colors.map((x) => colourKey(styleKeyOf(d.buyer.name, d.styleNo), s!.sampleType, s!.round, x.color)) } } });
       } else if (last.what === 'DATES') {
         await tx.task.updateMany({ where: { module: 'SAMPLE', entityType: 'SAMPLE_WORK_ORDER', entityId: s!.id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
-        await edit({ status: 'TNA_PENDING', plannedDelivery: null, tna: Prisma.DbNull, sections: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null, track: Prisma.DbNull });
-        await tx.task.create({ data: { title: `Sample TNA: ${s!.sheetNo} / ${s!.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: s!.id, ownerRoleCode: 'SAMPLE' } });
+        await tx.sampleOrderColor.updateMany({ where: { sheetId: s!.id }, data: { stage: null, track: Prisma.DbNull, sewnQty: 0, sewnOn: null, deliveredQty: 0 } });
+        await edit({ status: 'TNA_PENDING', approvedAt: null, plannedDelivery: null, tna: Prisma.DbNull, sections: Prisma.DbNull, makeStage: null, sewnQty: 0, sewnOn: null, track: Prisma.DbNull });
+        await tx.task.create({ data: { title: `Sample TNA: ${s!.sheetNo} / ${s!.styleNo}`, module: 'SAMPLE', entityType: 'SAMPLE_SHEET', entityId: s!.id, ownerRoleCode: 'PLANNING' } });
       } else if (last.what === 'ORDER') {
         if (await tx.yarnRequisition.count({ where: { sampleSheetId: s!.id, status: { notIn: ['RETURNED', 'CANCELLED'] } } })) throw new BadRequestException('Yarn is already requested for this sample. Ask the yarn store to return the requisition first');
         await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: s!.id, status: { in: ['PENDING', 'IN_PROGRESS'] } }, data: { status: 'CANCELLED' } });
@@ -236,10 +238,10 @@ export class SampleStyleController {
 
   @Post(':id/result')
   async result(@Param('id') id: string, @Body() dto: ResultDto, @Req() req: any) {
-    const a = actorOf(req); notFuture(dto.date); const comments = dto.comments?.trim() || null;
+    const a = actorOf(req); notFuture(dto.date); if (dto.result === 'REVISE' && dto.remakeDue && dto.remakeDue < factoryDay()) throw new BadRequestException('The delivery date of the remake has passed'); const comments = dto.comments?.trim() || null;
     if (dto.result === 'REVISE' && !comments) throw new BadRequestException("Write the buyer's comments");
     await this.prisma.$transaction(async (tx) => {
-      const d = await loadDev(tx, id), c = where(d); this.mine(a, d);
+      const d = await loadDev(tx, id), c = where(d); if (!canAct(a.roles, SAMPLE_ROOM)) this.mine(a, d); // the sample section writes the buyer's comments in its report too
       if (c.state !== 'WITH_BUYER' || !c.sheet) throw new BadRequestException('No sample is with the buyer');
       const done = await tx.sampleOrderSheet.updateMany({ where: { id: c.sheet.id, result: null }, data: { result: dto.result, resultAt: day(dto.date), comments, merchStatus: dto.result === 'APPROVED' ? 'APPROVED_BY_BUYER' : 'COMMENTS_RECEIVED' } });
       if (!done.count) throw new BadRequestException("The buyer's answer is already saved");
@@ -247,6 +249,7 @@ export class SampleStyleController {
         await markPp(tx, a, d, dto.result === 'APPROVED' ? 'DONE' : 'READY', { comments, resultAt: dto.date });
         if (dto.result === 'APPROVED') await this.actualDate(tx, d.styleId!, dto.date);
       }
+      if (dto.result === 'REVISE' && dto.remakeDue) await remakeSheet(tx, a, c.sheet.id, dto.remakeDue, dto.reason || comments!);
       await audit(tx, a, 'SAMPLE_RESULT', 'SAMPLE_STYLE', id, null, { ...dto, sheetNo: c.sheet.sheetNo }); await refreshSampleTask(tx, id);
     });
     return this.one(id, a);

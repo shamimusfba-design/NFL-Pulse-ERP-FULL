@@ -12,7 +12,7 @@ export const SAMPLE_STAGES = ['Order', 'Material', 'Making', 'Buyer'] as const;
 export type SampleTask = { key: string; /** place in SAMPLE_STAGES */ stage: number; name: string; /** who does the work */ owner: string; needs: string[] };
 export const SAMPLE_TASKS: SampleTask[] = [
   { key: 'order', stage: 0, name: 'Sample order sheet', owner: 'Merchandising', needs: [] },
-  { key: 'tna', stage: 0, name: 'T&A', owner: 'Sample Planning', needs: ['order'] },
+  { key: 'tna', stage: 0, name: 'T&A', owner: 'Planning', needs: ['order'] },
   { key: 'yarn', stage: 0, name: 'Yarn requisition', owner: 'Merchandising', needs: ['order'] },
   { key: 'trimsOrder', stage: 0, name: 'Trims order', owner: 'Merchandising', needs: ['order'] },
   { key: 'knit', stage: 1, name: 'Knitting', owner: 'Sample', needs: ['tna', 'yarn'] },

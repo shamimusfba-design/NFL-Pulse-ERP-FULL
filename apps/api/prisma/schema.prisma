@@ -1296,8 +1296,14 @@ model SampleOrderSheet {
   track           Json? // day of every step, as on SampleScheduleLine
   quotaNote       Json? // approved over the sub-brand's quota: the figures, who and why
   sections        Json? // answer of every section to its sample work order: { Knitting: { status, at, by, note } }
+  workOrderNo     String? // one work order holds many styles, a sheet each
+  details         Json? // the other fields of the paper work order: order received, season, item, body type, print or embroidery and where, trims
+  approvedAt      DateTime? // the sections are asked from this moment on
+  remakeReason    String? // why the buyer wanted it again: set on the new round
+  notes           Json? // remarks of the sections: { Trims: "...", Print: "..." }
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
+  @@index([workOrderNo])
   @@index([status])
   @@index([styleNo])
   @@index([sampleStyleId])
@@ -1370,6 +1376,7 @@ model SampleFollow {
   tna             Json? // days of every section, approved by Planning
   plannedDelivery DateTime? @db.Date
   sections        Json? // answer of every section to its sample work order
+  notes           Json? // remarks of the sections
   approvedAt      DateTime?
   approvedByName  String?
   updatedByName   String?
@@ -1441,12 +1448,64 @@ model SamplePriority {
 }
 
 model SampleOrderColor {
-  id      String           @id @default(cuid())
-  sheetId String
-  sheet   SampleOrderSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
-  color   String
-  qty     Int
+  id           String           @id @default(cuid())
+  sheetId      String
+  sheet        SampleOrderSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  color        String
+  qty          Int
+  code         String? // TCX
+  printName    String?
+  size         String?
+  stage        String? // where this colour is in the sample room; the sheet stands where its slowest colour stands
+  track        Json?
+  sewnQty      Int              @default(0)
+  sewnOn       DateTime?        @db.Date
+  deliveredQty Int              @default(0)
+
   @@index([sheetId])
+}
+
+/// A colour of a sample in the day plan of cutting or sewing. It stays there until it is done.
+model SamplePlan {
+  id        String   @id @default(cuid())
+  work      String // CUT, SEW
+  key       String // the key of SampleCut
+  day       DateTime @db.Date
+  line      String
+  byName    String?
+  createdAt DateTime @default(now())
+
+  @@unique([work, key])
+}
+
+/// Pieces of one colour sewn or delivered on one day.
+model SampleMade {
+  id        String   @id @default(cuid())
+  what      String // SEW, DELIVER
+  key       String
+  day       DateTime @db.Date
+  line      String?
+  qty       Int
+  byName    String?
+  updatedAt DateTime @updatedAt
+
+  @@unique([what, key, day])
+  @@index([day])
+}
+
+/// People and hours of one line of the sample room on one day: the day's target comes from them.
+model SampleManpower {
+  id        String   @id @default(cuid())
+  work      String // CUT, SEW
+  day       DateTime @db.Date
+  line      String
+  people    Decimal  @default(0) @db.Decimal(6, 1)
+  hours     Decimal  @default(0) @db.Decimal(4, 1)
+  rate      Decimal  @default(0) @db.Decimal(8, 2) // sewing: pcs per person per hour; cutting: pcs per hour
+  overtime  Decimal  @default(0) @db.Decimal(8, 1) // man-hours
+  updatedAt DateTime @updatedAt
+
+  @@unique([work, day, line])
 }
 
 /// One sub-brand with its team: the only record of "who may take how much". Pieces, Offer/Development and Others are per month, SMS per collection. Null = no limit set, 0 = none allowed.

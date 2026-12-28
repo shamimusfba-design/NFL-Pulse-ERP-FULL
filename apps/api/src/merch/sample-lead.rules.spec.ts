@@ -14,6 +14,10 @@ test('too few days: every section is pressed, nothing starts before the first da
   const { tna, missing } = autoTna(ask({ due: '2027-01-19' }), DEFAULT_SAMPLE_LEAD);
   assert.equal(missing, 18); assert.equal(tna.Knitting!.s, '2027-01-01'); assert.equal(tna.Sewing!.e, '2027-01-19'); assert.equal(tnaProblem(tna, '2027-01-19'), '');
 });
+test('embroidery has its own days and may end before the print; sewing waits for both', () => {
+  const { tna } = autoTna(ask({ emb: true }), DEFAULT_SAMPLE_LEAD); assert.equal(tna.Embroidery!.e, tna.Sewing!.s); assert.equal(tna.Print!.e, tna.Embroidery!.s);
+  const x = { Print: { s: '2027-01-02', e: '2027-01-08' }, Embroidery: { s: '2027-01-02', e: '2027-01-05' } }; assert.equal(tnaProblem({ ...x, Sewing: { s: '2027-01-08', e: '2027-01-09' } }, '2027-01-10'), ''); assert.match(tnaProblem({ ...x, Sewing: { s: '2027-01-06', e: '2027-01-07' } }, '2027-01-10'), /ends before Print/);
+});
 test('days that stand in the report are kept, and knitting never starts before the order', () => {
   const plan = { dyeClose: '2027-01-20', sewStart: '2027-01-25', sewClose: '2027-01-28' }, a = autoTna(ask({ plan }), DEFAULT_SAMPLE_LEAD);
   assert.deepEqual(a.tna.Sewing, { s: '2027-01-25', e: '2027-01-28' }); assert.equal(a.tna.Dyeing!.e, '2027-01-20'); assert.equal(a.missing, 0);
@@ -25,8 +29,8 @@ test('a T&A with a mistake is not approved', () => {
   assert.match(tnaProblem({}, '2027-01-10'), /Sewing/); assert.match(tnaProblem({ Sewing: { s: '2027-01-06', e: '2027-01-05' } }, '2027-01-10'), /before the start/); assert.match(tnaProblem({ Sewing: sew }, '2027-01-05'), /after the delivery/);
   assert.match(tnaProblem({ Cutting: { s: '2027-01-07', e: '2027-01-08' }, Sewing: sew }, '2027-01-10'), /ends before Cutting/); assert.match(tnaProblem({ Packing: sew, Sewing: sew }, '2027-01-10'), /Unknown/); assert.match(tnaProblem({ Cutting: { s: '2027-01-02' }, Sewing: sew }, '2027-01-10'), /start and the end/);
 });
-test('every section answers for itself, the sample section for all', () => {
-  assert.deepEqual(sectionsFor(['CUTTING']), ['Cutting']); assert.deepEqual(sectionsFor(['DYEING_PLANNER']), ['Dyeing', 'AOP']); assert.equal(sectionsFor(['SAMPLE']).length, 6); assert.deepEqual(sectionsFor(['MERCH_HEAD']), []);
+test('every section answers for itself, the sample section for cutting and sewing', () => {
+  assert.deepEqual(sectionsFor(['EMBROIDERY']), ['Embroidery']); assert.deepEqual(sectionsFor(['DYEING_PLANNER']), ['Dyeing', 'AOP']); assert.deepEqual(sectionsFor(['SAMPLE']), ['Cutting', 'Sewing']); assert.equal(sectionsFor(['ADMIN']).length, 7); assert.deepEqual(sectionsFor(['MERCH_HEAD']), []);
 });
 test('the state follows the answers, and a changed day asks that section again', () => {
   const tna = { Cutting: { s: '2027-01-01', e: '2027-01-02' }, Sewing: { s: '2027-01-03', e: '2027-01-04' } }, yes = { status: 'ACCEPTED' as const, at: '', by: null }, no = { ...yes, status: 'RETURNED' as const };

@@ -6,11 +6,12 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { shrink, storePictures } from '../../lib/pictures';
 import type { Quick } from '../../lib/quick';
-import { cutSamples, SampleData, SampleFilter, SampleLine, SHOW_HIT, SHOW_START, statusTone, StyleLine } from '../../lib/sample-list';
+import { cutSamples, SampleData, SampleFilter, SampleLine, SHOW_HIT, SHOW_START, StyleLine } from '../../lib/sample-list';
 import { LoadError, post, SidePanel, Text } from '../fabric/kit';
 import { Badge, Button, DataGrid, GridColumn } from '../ui';
 import { Files } from './Files';
 import { FILE_KIND, JobFile } from './sample';
+import { Words } from './room';
 import { StyleForm } from './SamplePanel';
 import { byDue, forView, sampleName, SampleFilters, ViewProps } from './SampleTracking';
 
@@ -38,9 +39,9 @@ export function SampleStyles({ d, filter, setFilter, onOpen, onOwn, onSaved }: V
     return d.styles.filter((s) => by.has(s.key) || alone(s)).map((s) => { const l = [...(by.get(s.key) || [])].sort(byDue), colours = [...new Set(l.flatMap((r) => r.colours.map((c) => c.color)))]; return { ...s, rows: l, now: l[0] || null, colours, qty: l.reduce((n, r) => n + r.qty, 0) }; }).sort((a, b) => Number(!a.now || a.now.ended) - Number(!b.now || b.now.ended) || (a.now?.due || '9').localeCompare(b.now?.due || '9') || a.styleNo.localeCompare(b.styleNo));
   }, [d, filter]);
   const columns: GridColumn<Line>[] = [
-    { key: 'buyer', header: 'Buyer', width: 108, value: (r) => r.buyer }, { key: 'picture', header: 'Picture', width: 76, filterable: false, value: (r) => (r.image ? 'Yes' : 'No'), render: (r) => <Picture row={r} can={d.can.picture} onSaved={onSaved} /> }, { key: 'styleNo', header: 'Style', width: 176, value: (r) => r.styleNo }, { key: 'styleName', header: 'Style name', width: 170, value: (r) => r.styleName || '' }, { key: 'brand', header: 'Sub-brand', width: 140, value: (r) => r.brand }, { key: 'merchandiser', header: 'Merchandiser', width: 118, value: (r) => r.merchandiser || '' },
+    { key: 'buyer', header: 'Buyer', width: 108, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 176, value: (r) => r.styleNo }, { key: 'picture', header: 'Picture', width: 76, filterable: false, value: (r) => (r.image ? 'Yes' : 'No'), render: (r) => <Picture row={r} can={d.can.picture} onSaved={onSaved} /> }, { key: 'styleName', header: 'Style name', width: 170, value: (r) => r.styleName || '' }, { key: 'brand', header: 'Sub-brand', width: 140, value: (r) => r.brand }, { key: 'merchandiser', header: 'Merchandiser', width: 118, value: (r) => r.merchandiser || '' },
     { key: 'samples', header: 'Samples', width: 140, value: (r) => [...new Set(r.rows.map(sampleName))].join(', ') }, { key: 'colours', header: 'Colours', width: 82, numeric: true, value: (r) => r.colours.length || null, render: (r) => <span title={r.colours.join('\n')}>{r.colours.length ? fmtNum(r.colours.length) : ''}</span> }, { key: 'qty', header: 'Sample qty', width: 92, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty || null },
-    { key: 'due', header: 'Due', width: 92, value: (r) => fmtDate(r.now?.due), order: (r) => r.now?.due || '9', render: (r) => <span className={r.now?.delayed ? 'mj-bad' : undefined}>{fmtDate(r.now?.due)}</span> }, { key: 'status', header: 'Present status', width: 146, value: (r) => r.now?.status || (r.stage === 'DESIGN' ? 'Design' : ''), render: (r) => (r.now ? <Badge tone={statusTone(r.now)}>{r.now.status}</Badge> : r.stage === 'DESIGN' ? <Badge tone="mid">Design</Badge> : '') },
+    { key: 'due', header: 'Due', width: 92, value: (r) => fmtDate(r.now?.due), order: (r) => r.now?.due || '9', render: (r) => <span className={r.now?.delayed ? 'mj-bad' : undefined}>{fmtDate(r.now?.due)}</span> }, { key: 'status', header: 'Present status', width: 146, value: (r) => r.now?.now.join(' + ') || (r.stage === 'DESIGN' ? 'Design' : ''), render: (r) => (r.now ? <Words words={r.now.now} late={r.now.delayed} /> : r.stage === 'DESIGN' ? <Badge tone="mid">Design</Badge> : '') },
     { key: 'artwork', header: 'Artwork', width: 86, numeric: true, value: (r) => r.artwork || null }, { key: 'files', header: 'All files', width: 82, numeric: true, value: (r) => r.files || null }, { key: 'start', header: 'Started as', width: 112, value: (r) => (r.start ? SHOW_START[r.start] : '') }, { key: 'hit', header: 'Order', width: 124, value: (r) => (r.hit ? SHOW_HIT[r.hit] : ''), render: (r) => (r.hit ? <Badge tone={r.hit === 'ORDERED' ? 'done' : r.hit === 'DROPPED' ? 'balance' : 'quiet'}>{SHOW_HIT[r.hit]}</Badge> : '') },
   ];
   const quick: Quick<Line>[] = [{ key: 'nopic', label: 'No picture', tone: 'amber', test: (r) => !r.image }, { key: 'noart', label: 'No artwork', tone: 'amber', test: (r) => !r.artwork }, { key: 'nostart', label: 'Offer or development not set', tone: null, test: (r) => !r.start && r.rows.some((x) => x.group === 'SMS') }, { key: 'yes', label: 'Order confirmed', tone: 'green', test: (r) => r.hit === 'ORDERED' }, { key: 'open', label: 'No order yet', tone: null, test: (r) => r.hit === 'OPEN' }, { key: 'drop', label: 'Dropped', tone: 'red', test: (r) => r.hit === 'DROPPED' }];
@@ -69,7 +70,7 @@ export function StyleCard({ row, d, onClose, onOwn, onSaved }: { row: StyleLine;
       {d.can.merch && chips('Started as', 'start', Object.entries(SHOW_START))}
       {d.can.merch && decides && chips("Buyer's decision", 'decision', [['ORDER', 'Order confirmed'], ['DROP', 'Dropped']])}
       {f.decision === 'DROP' && row.decision !== 'DROP' && <label className="fl-f fl-wide">Why<Text required maxLength={300} value={f.why} onText={(why) => setF({ ...f, why })} /></label>}
-      {rows.length > 0 && <table className="sl-colours fl-wide"><thead><tr><th>Sample type</th><th>Colours</th><th>Qty</th><th>Due</th><th>Status</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td>{sampleName(r)}</td><td>{r.colours.map((c) => c.color).join(', ')}</td><td>{fmtNum(r.qty)}</td><td>{fmtDate(r.due)}</td><td><Badge tone={statusTone(r)}>{r.status}</Badge></td></tr>)}</tbody></table>}
+      {rows.length > 0 && <table className="sl-colours fl-wide"><thead><tr><th>Sample type</th><th>Colours</th><th>Qty</th><th>Due</th><th>Status</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td>{sampleName(r)}</td><td>{r.colours.map((c) => c.color).join(', ')}</td><td>{fmtNum(r.qty)}</td><td>{fmtDate(r.due)}</td><td><Words words={r.now} late={r.delayed} /></td></tr>)}</tbody></table>}
     </SidePanel>
   );
 }

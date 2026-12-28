@@ -74,7 +74,7 @@ export type FabricSheet = { id: string; styleNo: string; buyer: string; type: st
 export function sheetLines(s: FabricSheet) {
   const all = s.colors.reduce((t, c) => t + c.qty, 0), num = (v: unknown) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; }, rows = (Array.isArray(s.fabric) ? s.fabric : []).filter((r) => flat(r?.[1]) || num(r?.[2]) || num(r?.[3]));
   return s.colors.flatMap((c) => (rows.length ? rows : [[]]).map((r, i) => ({
-    rowKey: `sheet|${s.id}|${c.id}|${i}`, month: s.created.slice(0, 7), buyer: s.buyer, sampleType: s.type, coll: s.coll, styleNo: s.styleNo, colour: c.color, fabric: [flat(r[0]), flat(r[1])].filter(Boolean).join(', ') || null, orderKg: all ? two(((num(r[3]) || num(r[2])) * c.qty) / all) || null : null, receivedOn: s.created,
+    rowKey: `sheet|${s.id}|${c.id}|${i}`, month: s.created.slice(0, 7), buyer: s.buyer, sampleType: s.type, coll: s.coll, styleNo: s.styleNo, colour: c.color, fabric: [flat(r[0]), flat(r[1])].filter(Boolean).join(', ') || null, gsm: [flat(r[4]), r[7] && r[7] !== 'kg' && all ? `${two((num(r[3] || r[2]) * c.qty) / all)} ${r[7]}` : ''].filter(Boolean).join(', ') || null, orderKg: all && (r[7] || 'kg') === 'kg' ? two(((num(r[3]) || num(r[2])) * c.qty) / all) || null : null, receivedOn: s.created,
     knitStart: s.tna?.Knitting?.s || null, knitEnd: s.tna?.Knitting?.e || null, dyeStart: s.tna?.Dyeing?.s || null, dyeEnd: s.tna?.Dyeing?.e || null, aopEnd: s.tna?.AOP?.e || null, merchandiser: s.merchandiser, matchKey: matchKey(s.styleNo, s.group, c.color, s.round),
   })));
 }

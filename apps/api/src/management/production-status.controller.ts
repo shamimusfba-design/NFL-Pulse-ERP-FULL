@@ -1,7 +1,7 @@
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { buyerName } from '../buyer-name';
-import { actorOf, ownJobs, seesAllJobs } from '../merch/merch.common';
+import { actorOf, ownJobs, seesAllJobs, stylePictures } from '../merch/merch.common';
 import { teamsSeen } from '../merch/tracking.controller';
 import { cancelledStyles } from '../planning-records/ship-plan';
 import { PrismaService } from '../prisma.service';
@@ -24,13 +24,13 @@ export class ProductionStatusController {
   async list(@Req() req: any) {
     const a = actorOf(req), all = seesAllJobs(a), led = all ? [] : (await teamsSeen(this.prisma, a)).flatMap((t) => t.people.map((p) => p.id));
     const mine = all ? {} : { OR: [ownJobs(a), { merchandiserId: { in: led } }] };
-    const [orders, moves, ships, knit, dye, ent, users, off] = await Promise.all([
-      this.prisma.order.findMany({ where: mine, orderBy: { createdAt: 'desc' }, select: { id: true, jobNo: true, merchandiserId: true, buyer: { select: { name: true } }, styles: { select: { id: true, styleNo: true, quantity: true, printEmbType: true, sourceMetadata: true, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { poNumber: true, totalQty: true, ccd: true, shipmentDate: true } } } } } }),
+    const [orders, moves, ships, knit, dye, ent, users, off, picture] = await Promise.all([
+      this.prisma.order.findMany({ where: mine, orderBy: { createdAt: 'desc' }, select: { id: true, jobNo: true, merchandiserId: true, buyer: { select: { name: true } }, styles: { select: { id: true, styleNo: true, imageUrl: true, itemDescription: true, quantity: true, printEmbType: true, sourceMetadata: true, breakdowns: { select: { color: true, qty: true } }, purchaseOrders: { select: { poNumber: true, totalQty: true, ccd: true, shipmentDate: true } } } } } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: { process: { in: ['CUT', 'PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'PACK', 'SHIP'] } }, _sum: { qty: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'poNo'], where: { process: 'SHIP' }, _sum: { qty: true } }),
       this.prisma.knitLine.findMany({ select: { jobCode: true, colour: true, stage: true, finalKg: true, orderKg: true, openingKnitKg: true, production: { select: { knittedKg: true } } } }),
       this.prisma.dyeingLine.findMany({ select: { id: true, jobNo: true, data: true } }), this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'ent' } }),
-      this.prisma.user.findMany({ select: { id: true, name: true } }), cancelledStyles(this.prisma),
+      this.prisma.user.findMany({ select: { id: true, name: true } }), cancelledStyles(this.prisma), stylePictures(this.prisma),
     ]);
     const made = groupBy(moves, (m) => m.styleId), out = groupBy(ships, (s) => s.styleId), knits = groupBy(knit, (l) => jobKey(l.jobCode)), dyes = groupBy(dye.filter((l) => !('it' in (l.data as any))), (l) => jobKey(l.jobNo)), entries = (ent?.data || {}) as Record<string, any[]>, name = new Map(users.map((u) => [u.id, u.name]));
     return { jobs: orders.flatMap((o) => {
@@ -46,7 +46,7 @@ export class ProductionStatusController {
       const pos = [...groupBy(one((x) => x.purchaseOrders).filter((p) => p.poNumber.trim() && !/^IMPORT/.test(p.poNumber)), (p) => poKey(p.poNumber))].map(([id, l]) => ({ id, no: l[0].poNumber, qty: l.reduce((t, p) => t + p.totalQty, 0), ccd: l.map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null }));
       const sent = allocate(pos, one((x) => (out.get(x.id) || []).map((e) => ({ date: ymd(e.entryDate)!, qty: e._sum.qty || 0, po: e.poNo })))).pos;
       return [{
-        id: o.id, jobNo: o.jobNo, buyer: buyerName(o.buyer.name), styleNo: styles.map((x) => x.styleNo).join(', '), merchandiser: (o.merchandiserId && name.get(o.merchandiserId)) || null, qty, ccd: one((x) => x.purchaseOrders).map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null,
+        id: o.id, jobNo: o.jobNo, buyer: buyerName(o.buyer.name), styleNo: styles.map((x) => x.styleNo).join(', '), item: styles[0].itemDescription, image: styles.map((x) => picture(x.imageUrl, o.buyer.name, x.styleNo)).find(Boolean) || null, merchandiser: (o.merchandiserId && name.get(o.merchandiserId)) || null, qty, ccd: one((x) => x.purchaseOrders).map((p) => ymd(p.ccd || p.shipmentDate)).filter(Boolean).sort()[0] || null,
         work: [needs.some((x) => x.print) && 'Print', needs.some((x) => x.emb) && 'Embroidery'].filter(Boolean).join(' + '), shipped: shippedAll(s.total.ship || 0, qty), ...s,
         pos: pos.map((p) => { const done = sent.get(p.id)?.shipped || 0; return { po: p.no, qty: p.qty, ccd: p.ccd, ship: done, shipBal: Math.max(0, p.qty - done) }; }),
       }];

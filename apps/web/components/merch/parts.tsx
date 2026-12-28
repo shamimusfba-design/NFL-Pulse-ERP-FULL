@@ -22,7 +22,7 @@ export function JobViews({ value, team }: { value: string; team?: boolean }) {
   useEffect(() => { if (team !== undefined) sessionStorage.setItem(TEAM_KEY, team ? '1' : ''); setHas(team ?? sessionStorage.getItem(TEAM_KEY) === '1'); }, [team]);
   return <ViewSwitch value={value} items={has ? [...JOB_VIEWS, ['team', 'Team', '/modules/order-tracking?view=team']] : JOB_VIEWS} />;
 }
-export const SAMPLE_VIEWS: [string, string, string][] = [['dashboard', 'Dashboard', '/merchandising-sample'], ['styles', 'Styles', '/merchandising-sample?view=styles'], ['tracking', 'Tracking', '/merchandising-sample?view=tracking'], ['tna', 'T&A', '/merchandising-sample?view=tna']];
+export const SAMPLE_VIEWS: [string, string, string][] = [['dashboard', 'Dashboard', '/merchandising-sample'], ['styles', 'Styles', '/merchandising-sample?view=styles'], ['tracking', 'Tracking', '/merchandising-sample?view=tracking']];
 
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
 export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Sent back', 'red'], NOT_RECEIVED: ['Not in-house', 'red'], DRAFT: ['Draft', null], TO_ORDER: ['To order', 'amber'], ORDERING: ['Part ordered', 'amber'], ORDERED: ['Ordered', 'blue'], PARTLY_RECEIVED: ['Partial in-house', 'amber'], ALL_RECEIVED: ['In-house', 'green'] };

@@ -23,10 +23,11 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'tasks', name: 'My Tasks', href: '/my-pending-work', match: ['/tasks'] },
   ] },
   { id: 'orders', name: 'Orders', sections: [
-    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/modules/merchandising-overview', match: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/production-status', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/approved-docs', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/modules/cost-sheet', '/orders/new'], pages: [
+    { id: 'merchandising', name: 'Sales & Merchandising', short: 'Merchandising', href: '/modules/merchandising-overview', match: ['/merchandising-bulk', '/merchandising-sample', '/order-workflow', '/modules/merchandising-overview', '/modules/production-status', '/modules/merchandising', '/merchandising', '/modules/production-lots', '/modules/order-entry', '/modules/approved-docs', '/modules/checklist', '/modules/order-tracking', '/modules/merch-work', '/modules/cost-sheet', '/orders/new', '/modules/sample-orders'], pages: [
       // The order of the work itself (owner, 27 December 2026): a style is sampled, costed and its yarn estimated before the order comes.
       { name: 'Dashboard', href: '/modules/merchandising-overview' },
       { name: 'Sample', href: '/merchandising-sample' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders' },
       { name: 'Cost Sheet', href: '/modules/cost-sheet' },
       { name: 'Yarn Requisition', href: '/modules/merch-work?view=yarn' },
       { name: 'Order Entry', href: '/modules/order-entry' },
@@ -41,12 +42,10 @@ export const NAV_GROUPS: NavGroup[] = [
     ] },
     { id: 'sample-room', name: 'Sample Room', href: '/modules/sample-room/board', match: ['/modules/sample-room'], pages: [
       { name: 'Dashboard', href: '/modules/sample-room/board' },
-      { name: 'Follow-up', href: '/modules/sample-room/follow-up' },
+      { name: 'Sample Follow-up', href: '/modules/sample-room/follow-up' },
       { name: 'Daily Work', href: '/modules/sample-room' },
-      { name: 'Cutting', href: '/modules/sample-room/cutting' },
-      { name: 'T&A', href: '/modules/sample-room/tna' },
-      { name: 'Monthly Schedule', href: '/modules/sample-room/schedule' },
-      { name: 'Quota', href: '/modules/sample-room/quota' },
+      { name: 'Sample Quota', href: '/modules/sample-room/quota' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=sample-room' },
     ] },
     { id: 'cad', name: 'CAD', href: '/modules/cad' },
     { id: 'technical', name: 'Technical', href: '/modules/technical' },
@@ -57,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },
       { name: 'Approval', href: '/modules/planning-approvals' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=planning' },
       { name: 'Quota', href: '/modules/quota' },
       { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
@@ -70,6 +70,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Yarn Purchasing', href: '/modules/yarn' },
       { name: 'Knitting', href: '/modules/knitting' },
       { name: 'Sample Knitting', href: '/modules/knitting/sample' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=knitting' },
       { name: 'Work Order Sheets', href: '/modules/work-orders?kind=KNITTING' },
     ] },
     { id: 'greige-store', name: 'Greige Fabric Store', href: '/modules/greige-store' },
@@ -78,6 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Program', href: '/modules/dyeing/entry' },
       { name: 'Day Entry', href: '/modules/dyeing/entry?view=entry' },
       { name: 'Sample Dyeing', href: '/modules/dyeing/sample' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=dyeing' },
       { name: 'Machine Loading', href: '/modules/dyeing/entry?view=machines' },
       { name: 'Work Orders', href: '/modules/dyeing/entry?view=orders' },
       { name: 'Work Order Sheets', href: '/modules/work-orders?kind=DYEING' },
@@ -92,15 +94,26 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Stock & Challans', href: '/modules/finished-fabric/entry' },
       { name: 'Report Dashboard', href: '/modules/finished-fabric' },
     ] },
-    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims' },
+    { id: 'trims', name: 'Trims & Accessories Store', short: 'Trims Store', href: '/modules/trims', match: ['/modules/sample-trims'], pages: [
+      { name: 'Trims Store', href: '/modules/trims' },
+      { name: 'Sample Trims', href: '/modules/sample-trims' },
+    ] },
   ] },
   { id: 'production', name: 'Production', sections: [
     { id: 'cutting', name: 'Cutting & Input Management', short: 'Cutting & Input', href: '/modules/cutting', pages: [
       { name: 'Cutting & Input', href: '/modules/cutting' },
       { name: 'Lay Plan', href: '/modules/cutting/lay' },
     ] },
-    { id: 'printing', name: 'Printing', href: '/modules/printing' },
-    { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery' },
+    { id: 'printing', name: 'Printing', href: '/modules/printing', pages: [
+      { name: 'Printing', href: '/modules/printing' },
+      { name: 'Sample Print', href: '/modules/printing/sample' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=printing' },
+    ] },
+    { id: 'embroidery', name: 'Embroidery', href: '/modules/embroidery', pages: [
+      { name: 'Embroidery', href: '/modules/embroidery' },
+      { name: 'Sample Embroidery', href: '/modules/embroidery/sample' },
+      { name: 'Work Order Requests', href: '/modules/sample-orders?view=embroidery' },
+    ] },
     { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', match: ['/modules/sewing', '/modules/finishing', '/modules/shipment'], pages: [
       { name: 'Hourly Entry', href: '/modules/sewing/entry' },
       { name: 'Sewing Lines', href: '/modules/sewing' },
@@ -165,6 +178,8 @@ const under = (path: string, base: string) => path === base || (base !== '/' && 
 
 /** The section of an address. The longest match wins, so /modules/sewing-planning is planning and /modules/sewing/entry is sewing. */
 export function sectionOf(address: string): NavSection | null {
+  // A page that several sections have (Work Order Requests) carries its section in the address.
+  const own = address.includes('?') && SECTIONS.find((s) => s.pages?.some((p) => p.href === address)); if (own) return own;
   const path = address.split('?')[0];
   let best: NavSection | null = null, size = 0;
   for (const s of SECTIONS) for (const base of [s.href, ...(s.match || []), ...(s.pages || []).map((p) => p.href)]) if (under(path, base) && base.length > size) { best = s; size = base.length; }

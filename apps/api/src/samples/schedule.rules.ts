@@ -21,8 +21,8 @@ export function planYear<T extends PlanDays>(r: T): T {
   return out;
 }
 /** The days of the steps in the sample room. The web app works the status out from them (web/lib/sample-track.ts). */
-export const TRACK_DATES = ['knit', 'dye', 'pattern', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish', /** given to the merchandiser, who sends it */ 'handover'] as const;
-export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo' | /** courier number */ 'dhl', string>>;
+export const TRACK_DATES = ['knit', 'dye', 'pattern', /** the buyer's comments on the sample before it */ 'comments', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'finish', /** given to the merchandiser, who sends it */ 'handover'] as const;
+export type Track = Partial<Record<(typeof TRACK_DATES)[number] | 'printTo' | 'embTo' | /** courier number */ 'dhl' | /** what somebody marked as due by hand: "pattern+comments" */ 'due', string>>;
 /** Checks what a person has typed. Returns what is wrong, or ''. */
 export function trackProblem(raw: unknown, today: string): string {
   const t = (raw || {}) as Record<string, unknown>;
@@ -38,7 +38,7 @@ export function cleanTrack(raw: unknown, today: string): Track | undefined {
   if (out.printIn && out.printOut && out.printIn < out.printOut) delete out.printIn;
   if (out.embIn && out.embOut && out.embIn < out.embOut) delete out.embIn;
   for (const [k, o] of [['printTo', 'printOut'], ['embTo', 'embOut']] as const) { const v = text(t[k], 60); if (v && out[o]) out[k] = v; }
-  const dhl = text(t.dhl, 60); if (dhl) out.dhl = dhl;
+  const dhl = text(t.dhl, 60), due = text(t.due, 60); if (dhl) out.dhl = dhl; if (due) out.due = due;
   return Object.keys(out).length ? out : undefined;
 }
 const int = (v: unknown) => { const x = Number(v ?? 0); return Number.isFinite(x) && x > 0 ? Math.round(x) : 0; };
@@ -71,23 +71,23 @@ export function deliveryState(r: { stage: string; qty: number; deliveredQty: num
 
 /** One line per sample ordered in the ERP, in the same shape as a line of the schedule. */
 export type OrderedSheet = {
-  id: string; sampleStyleId: string | null; sheetNo: string; buyerName: string; subBrand: string | null; styleNo: string; sampleType: string; coll: string | null; status: string; createdAt: Date; requiredDate: Date | null; plannedDelivery: Date | null; tna: unknown; fabric: unknown; makeStage: string | null; sewnQty: number; sewnOn: Date | null; place: string | null; delayReason: string | null; makeNote: string | null; track?: unknown;
+  id: string; round?: number; sampleStyleId: string | null; sheetNo: string; buyerName: string; subBrand: string | null; styleNo: string; sampleType: string; coll: string | null; status: string; createdAt: Date; requiredDate: Date | null; plannedDelivery: Date | null; tna: unknown; fabric: unknown; makeStage: string | null; sewnQty: number; sewnOn: Date | null; place: string | null; delayReason: string | null; makeNote: string | null; track?: unknown;
   sentAt: Date | null; sentQty: number | null; result: string | null; updatedAt: Date; colors: { color: string; qty: number }[];
 };
 export const firstStage = (sampleType: string) => (sampleType === 'Proto' ? 'Pattern due' : 'Fabric due');
 export function orderedLine(s: OrderedSheet, merchandiser: string | null) {
   const plan = (s.tna || {}) as Record<string, { s?: string; e?: string }>, at = (v?: string) => date(v), qty = s.colors.reduce((t, c) => t + c.qty, 0), due = s.plannedDelivery || s.requiredDate;
   return {
-    id: `order-${s.id}`, sampleStyleId: s.sampleStyleId, sheetNo: s.sheetNo, month: (due || s.createdAt).toISOString().slice(0, 7), category: s.sampleType === 'SMS' ? 'SMS' : s.sampleType.split(' + ').includes('PP') ? 'PP' : 'OTHERS', buyer: s.buyerName, brand: s.subBrand, merchandiser, styleNo: s.styleNo, types: s.sampleType.split('+').map((t) => t.trim()),
+    id: `order-${s.id}`, round: s.round, sampleStyleId: s.sampleStyleId, sheetNo: s.sheetNo, month: (due || s.createdAt).toISOString().slice(0, 7), category: s.sampleType === 'SMS' ? 'SMS' : s.sampleType.split(' + ').includes('PP') ? 'PP' : 'OTHERS', buyer: s.buyerName, brand: s.subBrand, merchandiser, styleNo: s.styleNo, types: s.sampleType.split('+').map((t) => t.trim()),
     color: s.colors.map((c) => c.color).join(', '), coll: s.coll, finish: null, qty, receivedOn: s.createdAt, dyeClose: at(plan.Dyeing?.e), sewStart: at(plan.Sewing?.s), sewClose: at(plan.Sewing?.e), dueOn: due,
     sewnQty: s.sentAt ? qty : Math.min(qty, s.sewnQty), sewnOn: s.sewnOn, deliveredQty: s.sentAt ? qty : 0, deliveredOn: s.sentAt, stage: s.result === 'APPROVED' ? 'Approved' : s.result === 'REVISE' ? 'Revised' : s.makeStage || (s.sentAt ? 'Sewing ok' : firstStage(s.sampleType)), place: s.place, delayReason: s.delayReason, note: s.makeNote, track: (s.track || null) as Track | null, updatedByName: null, editedAt: null,
   };
 }
-/** A sample that is ordered in the ERP and also stands in that month's Excel counts once: the ERP's own is kept. */
-export const sampleKeys = (r: { month: string; styleNo: string; types: string[] }) => r.types.map((t) => `${r.month}|${r.styleNo.trim().toLowerCase()}|${t.toLowerCase()}`);
+/** A sample that is ordered in the ERP and also stands in that month's Excel counts once: the ERP's own is kept. A remake is another sample than the one in the Excel. */
+export const sampleKeys = (r: { month: string; styleNo: string; types: string[]; round?: number }) => ((r.round || 1) > 1 ? [] : r.types).map((t) => `${r.month}|${r.styleNo.trim().toLowerCase()}|${t.toLowerCase()}`);
 
 /** What the sample room ticks for one or many samples (page Sample Room > Daily Work). `sewn` and `send` count pieces, the others are days in the track. */
-export const ROOM_STEPS = ['pattern', 'knit', 'dye', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'sewn', 'finish', 'handover', 'send'] as const;
+export const ROOM_STEPS = ['pattern', 'comments', 'knit', 'dye', 'fabric', 'trims', 'cut', 'printOut', 'printIn', 'embOut', 'embIn', 'sewStart', 'sewn', 'finish', 'handover', 'send'] as const;
 export type RoomStep = (typeof ROOM_STEPS)[number];
 export type RoomLine = { stage: string; finish: string | null; track: Track | null; qty: number; sewnQty: number; deliveredQty: number };
 const isTrack = (k: RoomStep): k is Exclude<RoomStep, 'sewn' | 'send'> => k !== 'sewn' && k !== 'send';
@@ -102,7 +102,7 @@ export function notYet(stage: string): RoomStep[] {
 function stageAfter(l: RoomLine, step: RoomStep, t: Track): string {
   const print = /print/i.test(l.finish || '') || !!t.printOut, emb = /emb/i.test(l.finish || '') || !!t.embOut, out = (t.printOut && !t.printIn) || (t.embOut && !t.embIn), due = (print && !t.printOut && !t.printIn) || (emb && !t.embOut && !t.embIn);
   const cloth = l.stage === 'Trims due' && !t.trims ? l.stage : l.stage === 'Pattern due' && !t.pattern ? l.stage : t.fabric || ['Trims due', 'Fabric ok'].includes(l.stage) ? 'Need cut' : 'Fabric due';
-  const next = step === 'knit' || step === 'dye' ? l.stage : step === 'pattern' || step === 'fabric' || step === 'trims' ? cloth : step === 'cut' || step === 'printIn' || step === 'embIn' ? (out ? 'Print / Emb out' : due ? 'Print / Emb due' : 'Ready for sewing') : step === 'printOut' || step === 'embOut' ? 'Print / Emb out' : step === 'sewStart' ? 'Sewing running' : 'Sewing ok';
+  const next = step === 'knit' || step === 'dye' ? l.stage : step === 'pattern' || step === 'comments' || step === 'fabric' || step === 'trims' ? cloth : step === 'cut' || step === 'printIn' || step === 'embIn' ? (out ? 'Print / Emb out' : due ? 'Print / Emb due' : 'Ready for sewing') : step === 'printOut' || step === 'embOut' ? 'Print / Emb out' : step === 'sewStart' ? 'Sewing running' : 'Sewing ok';
   const at = (s: string) => MAKE_STAGES.indexOf(s); return at(next) > at(l.stage) ? next : l.stage;
 }
 /** The status when a step that was saved by mistake is taken back. Steps without an entry leave it as it is. */

@@ -6,6 +6,7 @@ import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { Cell, dueFor, stageCell, standing, stuckElsewhere, TrackRow, TrackTask } from '../../lib/tracking';
 import { LoadError, post, SidePanel, useLists } from '../fabric/kit';
+import { pictureColumn } from '../sample/ItemPicture';
 import { TnaPopup } from '../planning/TnaPopup';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
@@ -38,7 +39,7 @@ function Workspace() {
   const tasks = d?.tasks || [], section = d?.section || null, today = d?.today || todayDhaka();
   const columns = useMemo((): GridColumn<TrackRow>[] => [
     { key: 'buyer', header: 'Buyer', width: 92, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 108, value: (r) => jobText(r) },
-    { key: 'styleNo', header: 'Style', width: 140, hiddenByDefault: true, value: (r) => r.styleNo }, { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.merchandiser || '' },
+    { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, pictureColumn((r) => r), { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.merchandiser || '' },
     { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9', render: (r) => <span className={r.shipDate && r.shipDate < today ? 'mj-bad' : undefined}>{fmtDate(r.shipDate)}</span> },
     { key: 'hold', header: 'Delayed at', width: 100, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },
     ...(d?.stages || []).flatMap((stage, s): GridColumn<TrackRow>[] => (wide.has(s)
@@ -109,7 +110,7 @@ function TeamView() {
   if (who) {
     const rows = d.rows.filter((r) => r.merchandiserId === who.id).sort((a, b) => (b.hold >= 0 ? b.cells[b.hold][2] : -1) - (a.hold >= 0 ? a.cells[a.hold][2] : -1)), row = open ? rows.find((r) => r.id === open) : null;
     const columns: GridColumn<TrackRow>[] = [
-      { key: 'buyer', header: 'Buyer', width: 100, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 112, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 170, hiddenByDefault: true, value: (r) => r.item || '' },
+      { key: 'buyer', header: 'Buyer', width: 100, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 112, value: (r) => jobText(r) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, pictureColumn((r) => r), { key: 'item', header: 'Item', width: 170, hiddenByDefault: true, value: (r) => r.item || '' },
       { key: 'qty', header: 'Order qty', width: 100, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty, render: (r) => (r.qty ? fmtNum(r.qty) : '') },
       { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9', render: (r) => <span className={r.shipDate && r.shipDate < today ? 'mj-bad' : undefined}>{fmtDate(r.shipDate)}</span> },
       { key: 'who', header: 'Delayed at', width: 120, value: (r) => (r.hold >= 0 ? tasks[r.hold].owner : ''), render: (r) => (r.hold >= 0 ? <Badge tone="balance">{tasks[r.hold].owner}</Badge> : '') },

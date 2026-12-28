@@ -33,6 +33,6 @@ const STEP_PAGE: [start: string, href: string][] = [
 ];
 /** Where the work of a task is done; empty for a task that has no page of its own. */
 export function taskPage(t: { module: string; title: string; jobNo?: string }) {
-  const page = (t.module === 'SAMPLE' && /^(Accept sample work order|Sample TNA|Sample T&A returned)/.test(t.title) && '/merchandising-sample?view=tna') || (t.module.startsWith('MERCH') && STEP_PAGE.find(([start]) => t.title.startsWith(start))?.[1]) || TASK_MODULE[t.module]?.[1] || '';
+  const page = (t.module === 'SAMPLE' && /^(Accept sample work order|Sample TNA|Sample T&A returned)/.test(t.title) && '/modules/sample-orders') || (t.module.startsWith('MERCH') && STEP_PAGE.find(([start]) => t.title.startsWith(start))?.[1]) || TASK_MODULE[t.module]?.[1] || '';
   return page && t.jobNo ? `${page}${page.includes('?') ? '&' : '?'}q=${encodeURIComponent(t.jobNo)}` : page;
 }

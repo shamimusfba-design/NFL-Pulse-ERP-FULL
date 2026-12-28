@@ -66,14 +66,14 @@ export class SampleScheduleController {
   async load(@Req() req: any, @Body() b: ImportDto) {
     const a = actorOf(req); requireRole(a, ROLES, 'Sample schedule import');
     const { lines, errors } = scheduleLines(b.rows, factoryToday());
-    const had = new Map((await this.prisma.sampleScheduleLine.findMany({ where: { month: b.month }, select: { rowKey: true, editedAt: true } })).map((r) => [r.rowKey, r.editedAt]));
-    const fresh = lines.filter((l) => !had.has(l.rowKey)), change = lines.filter((l) => had.has(l.rowKey) && !had.get(l.rowKey)), kept = lines.filter((l) => had.get(l.rowKey)).length;
+    const had = new Map((await this.prisma.sampleScheduleLine.findMany({ where: { month: b.month }, select: { rowKey: true, editedAt: true, dueOn: true } })).map((r) => [r.rowKey, r])), first = new Map([...had].map(([k, r]) => [k, r.dueOn])); // the first delivery date stays
+    const fresh = lines.filter((l) => !had.has(l.rowKey)), change = lines.filter((l) => had.has(l.rowKey) && !had.get(l.rowKey)!.editedAt), kept = lines.filter((l) => had.get(l.rowKey)?.editedAt).length;
     const result = { lines: lines.length, added: fresh.length, updated: change.length, kept, errors: errors.slice(0, 100) };
     if (b.dryRun || errors.length) { if (errors.length && !b.dryRun) throw new BadRequestException(errors.slice(0, 5).join('. ')); return result; }
     const who = { updatedById: a.id, updatedByName: a.name || null };
     await this.prisma.$transaction(async (tx) => {
       await tx.sampleScheduleLine.createMany({ data: fresh.map((l) => ({ ...l, ...who, month: b.month })) });
-      for (const l of change) await tx.sampleScheduleLine.update({ where: { month_rowKey: { month: b.month, rowKey: l.rowKey } }, data: { ...l, ...who } });
+      for (const l of change) await tx.sampleScheduleLine.update({ where: { month_rowKey: { month: b.month, rowKey: l.rowKey } }, data: { ...l, ...(first.get(l.rowKey) && { dueOn: first.get(l.rowKey) }), ...who } });
       await audit(tx, a, 'SAMPLE_SCHEDULE_IMPORT', 'SAMPLE_SCHEDULE', b.month, null, result);
     }, { timeout: 120_000 });
     return result;
@@ -102,7 +102,7 @@ export class SampleScheduleController {
         const sewn = data.sewnQty ?? cur.sewnQty, sent = data.deliveredQty ?? cur.deliveredQty; if (sent > qty || sewn > qty) throw new BadRequestException(`${Math.max(sent, sewn)} pcs are already sewn or delivered`);
         if (sent > sewn) data.sewnQty = sent; // a delivered piece has been sewn
         for (const k of ['delayReason', 'place', 'note', 'merchandiser'] as const) if (b[k] !== undefined && (own || k !== 'note')) data[k] = b[k]!.trim() || null;
-        if (b.dueOn !== undefined) data.dueOn = at(b.dueOn);
+        if (b.dueOn && !cur.dueOn) data.dueOn = at(b.dueOn); // the first delivery date stays
         if (b.stage !== undefined) data.stage = b.stage;
         if (b.track) data.track = cleanTrack(b.track, today) ?? Prisma.DbNull;
         for (const [q, d] of [['sewnQty', 'sewnOn'], ['deliveredQty', 'deliveredOn']] as const) {

@@ -1,75 +1,58 @@
 'use client';
-import { weekName } from '../../lib/week';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
-import { fmtDate, fmtNum } from '../../lib/format';
-import { LIMIT } from '../../lib/limits';
-import { By, cutStyles, daysToMake, isLive, onTime, Report, sampleReport, stylesOf, waiting } from '../../lib/sample-room';
-import { isPast, Quick } from '../../lib/quick';
-import { sum } from '../../lib/yarn';
-import { Kpis, LoadError, PickList, Tabs, Tools, useLists } from '../fabric/kit';
-import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
-import '../management/management.css';
-import '../merch/merch.css';
-import { todayDhaka } from '../production/floor';
-import Shell from '../Shell';
-import { Card, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
-import { useLineFilter, useSchedule } from './parts';
-import { KIND, SampleRow } from './sample';
-import { CATEGORY, ScheduleRow } from './schedule';
-import { slotText } from '../../lib/execution';
-import { SampleSections } from './SampleSections';
-import { useSamples } from './SampleWork';
-import { StylePanel } from './StylePanel';
+import { useRouter } from 'next/navigation';
+import React, { useMemo, useState } from 'react';
+import { fmtDay, fmtNum } from '../../lib/format';
+import { cutRoom, isLive, lineRates, monthOf, NO_ROOM, RoomFilter, RoomRow, samplesIn, sewDays, stageBand, Sum, sumOf, sumsBy, targetRows } from '../../lib/room';
+import { monthText } from '../../lib/week';
+import { Tabs } from '../fabric/kit';
+import { useFxScope } from '../fx';
+import { BarList, Button, Card, DataGrid, FilterSelect, GridColumn, Ring } from '../ui';
+import { ColumnChart } from '../ui/ColumnChart';
+import { RoomFilters, RoomPage, RoomProps } from './room';
+import { PlanPanel } from './TargetSetting';
 
-const NAME: Record<By, string> = { slot: 'Due slot', category: 'Sheet', coll: 'Collection', finish: 'Print / emb', week: 'Due week', buyer: 'Buyer', merch: 'Merchandiser', type: 'Sample type', stage: 'Status', reason: 'Delay reason' }, BYS = Object.keys(NAME) as By[], NONE: ScheduleRow[] = [], NO_STYLES: SampleRow[] = [];
-const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' };
-type Tab = 'samples' | 'styles' | 'report';
-
-export default function SampleDashboard() { return <Shell title="Sample Room"><ToastProvider><Page /></ToastProvider></Shell>; }
-function Page() {
-  const { show } = useToast(), today = todayDhaka(), s = useSchedule(), st = useLists({ rows: '/merch/samples' }), [tab, setTab] = useState<Tab>('samples'), { d, load: loadSamples, error: sampleError } = useSamples(), [style, setStyle] = useState('');
-  const f = useLineFilter(s.data?.rows || NONE, today), all: SampleRow[] = st.data.rows || NO_STYLES, styles = useMemo(() => cutStyles(all, f.filter), [all, f.filter]), asks = useMemo(() => styles.map((r) => ({ ...r, why: waiting(r) })).filter((r) => r.why), [styles]);
-  const { load: loadStyles } = st; useEffect(() => { const t = setInterval(loadStyles, 120_000); return () => clearInterval(t); }, [loadStyles]);
-  const done = (t: string) => { show(t); s.load(); loadStyles(); loadSamples(); };
-  if (!s.data) return s.error ? <LoadError error={s.error} retry={s.load} /> : <SkeletonTable rows={8} />;
-  return (
-    <div className="fl-page">
-      <LoadError error={s.error || st.error || sampleError} retry={() => { s.load(); loadStyles(); loadSamples(); }} />
-      <Tools><Tabs value={tab} onChange={setTab} items={[['samples', 'Sections'], ['styles', 'Styles waiting', asks.length], ['report', 'Report']]} /><span className="spacer" />{tab !== 'samples' && s.pick}</Tools>
-      {tab !== 'samples' && f.bar}
-      {tab === 'samples' && (d ? <SampleSections d={d} /> : <SkeletonTable rows={8} />)}
-      {tab === 'styles' && <DataGrid storageKey="sample-styles-waiting" exportName="styles-waiting" rows={asks} rowKey={(r) => r.id} frozenColumns={2} emptyText="No pending styles" onRowClick={(r) => setStyle(r.id)} quick={ASK_QUICK(today)} columns={ASK_COLS} />}
-      {tab === 'report' && <ReportTab rows={f.shown} />}
-      {style && <StylePanel key={style} id={style} onClose={() => setStyle('')} onChanged={done} />}
+/** What the factory's monthly KPI shows, from the entries of every day. No list here: a click opens the follow-up with exactly those samples. */
+export default function SampleDashboard() { return <RoomPage title="Sample Room">{(p) => <Page {...p} />}</RoomPage>; }
+const sum = <T,>(l: T[], g: (x: T) => number) => l.reduce((n, x) => n + g(x), 0), pct = (v: number | null) => (v === null ? '–' : `${fmtNum(v)}%`), of = (a: number, b: number | undefined) => (b ? Math.round((a / b) * 100) : null);
+const before = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, '0')}`; };
+type By = 'buyer' | 'kind' | 'month';
+type Line = Sum & { prev: number | null; target: { pcs?: number; styles?: number } | null };
+function Page({ d, saved }: RoomProps) {
+  const router = useRouter(), fx = useFxScope(), { today } = d, now = today.slice(0, 7), [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [month, setMonth] = useState(now), [by, setBy] = useState<By>('buyer'), [remakes, setRemakes] = useState(false), [plan, setPlan] = useState(false);
+  const rows = useMemo(() => cutRoom(d.rows, f), [d.rows, f]), months = useMemo(() => [...new Set([now, ...d.rows.map(monthOf)])].filter((m) => m && m <= now).sort().reverse().slice(0, 12), [d.rows, now]), live = rows.filter(isLive), late = live.filter((r) => r.late), due = live.filter((r) => r.expected === today), mine = rows.filter((r) => monthOf(r) === month), s = sumOf(mine, today), wide = !['q', 'buyer', 'brand', 'kind', 'merchandiser'].some((k) => f[k as keyof RoomFilter]);
+  const keys = useMemo(() => new Set(rows.map((r) => r.key)), [rows]), target = targetRows(d, 'SEW', today), days = sewDays(d, month, wide ? undefined : keys), made = sum(days, (x) => x.made), aim = d.months[month] || {}, over = sum(d.power.filter((p) => p.day.startsWith(month)), (p) => p.overtime), rates = lineRates(d, month), sewn = sum(days.filter((x) => x.day === today), (x) => x.made), goal = sum(target, (t) => t.target);
+  const open = (more: Partial<RoomFilter>) => router.push(`/modules/sample-room/follow-up?${new URLSearchParams(Object.entries({ ...f, show: 'open', ...more }).filter(([, v]) => v) as [string, string][])}`);
+  const why = (l: RoomRow[], g: (r: RoomRow) => string | null) => { const m = new Map<string, number>(); for (const r of l) if (g(r)) m.set(g(r)!, (m.get(g(r)!) || 0) + 1); const all = [...m].sort((a, b) => b[1] - a[1]), n = sum(all, (x) => x[1]); return [...all.slice(0, 4), ...(all.length > 4 ? [['Others', sum(all.slice(4), (x) => x[1])] as [string, number]] : [])].map(([name, v], i) => ({ id: i < 4 ? name : '', name, parts: [[v, 'amber' as const]] as [number, 'amber'][], value: fmtNum(v), sub: pct(of(v, n)) })); };
+  const told = remakes ? why(mine.filter((r) => r.round > 1), (r) => r.remakeReason) : why(rows.filter((r) => r.late || monthOf(r) === month), (r) => r.delayReason);
+  const cell = (name: string, value: string, note: string, tone = '', go?: () => void) => <button type="button" className={`sd-cell${tone}`} disabled={!go} onClick={go}><span><span>{name}</span><strong>{value}</strong><small>{note}</small></span></button>;
+  const list = useMemo((): Line[] => { if (by === 'month') return months.map((m) => ({ ...sumOf(rows.filter((r) => monthOf(r) === m), today, m, monthText(m)), prev: null, target: wide ? d.months[m] || {} : null })); const g = (r: RoomRow) => (by === 'buyer' ? r.buyer : r.kind), was = new Map(sumsBy(rows.filter((r) => monthOf(r) === before(month)), g, today).map((x) => [x.id, x.onTimePct])); return sumsBy(mine, g, today).map((x) => ({ ...x, prev: was.get(x.id) ?? null, target: null })); }, [by, rows, months, month, today, d.months, wide]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <>
+    <RoomFilters d={d} f={f} set={setF} />
+    <div className="sd-band is-eight" role="group" aria-label="Sample room" {...fx}>
+      {cell('Running', fmtNum(samplesIn(live)), `${fmtNum(sum(live, (r) => r.qty - r.sent))} pcs to deliver`, '', () => open({}))}{cell('Delayed', fmtNum(samplesIn(late)), `${fmtNum(sum(late, (r) => r.qty - r.sent))} pcs`, late.length ? ' is-red' : '', () => open({ word: 'Delayed' }))}{cell('Delivery today', fmtNum(samplesIn(due)), `${fmtNum(sum(due, (r) => r.qty - r.sent))} pcs`, due.length ? ' is-amber' : '', () => open({ day: today }))}
+      {cell('Sewing today', fmtNum(sewn), goal && wide ? `of ${fmtNum(goal)} pcs, ${pct(of(sewn, goal))}` : 'pcs', '', () => router.push('/modules/sample-room?tab=target'))}
+      {cell('On time', pct(s.onTimePct), `${fmtNum(s.onTime)} of ${fmtNum(s.outStyles)} delivered`, '', () => open({ month, show: 'all' }))}{cell('RFT', pct(s.rft), 'right first time')}{cell('Remake', pct(s.remakePct), `${fmtNum(s.remakePcs)} pcs`)}{cell('Overtime', fmtNum(over), aim.overtime ? `of ${fmtNum(aim.overtime)} man-hours` : 'man-hours', aim.overtime && over > aim.overtime ? ' is-red' : '')}
     </div>
-  );
+    <div className="sh-band sr-charts" {...fx}>
+      <Card title="Present status, colours"><BarList items={stageBand(live).map((b) => ({ id: b.id, name: b.id, parts: [[b.late, 'red'], [b.n - b.late, 'blue']], value: fmtNum(b.n), sub: b.late ? `${fmtNum(b.late)} late` : '' }))} onPick={(word) => open({ word })} empty="No running sample" /></Card>
+      <ColumnChart height={118} line title={`Sewing ${monthText(month)}: ${fmtNum(made)}${aim.pcs && wide ? ` of ${fmtNum(aim.pcs)} pcs, ${pct(of(made, aim.pcs))}` : ' pcs'}${days.length ? `, ${fmtNum(made / Math.max(1, days.filter((x) => x.made).length))} a day` : ''}`} rows={days} x="day" name={(v) => (v ? fmtDay(v) : '')} bars={[...(wide ? [['target', 'Target', '#94a3b8'] as [string, string, string]] : []), ['made', 'Sewn', '#2563eb']]} />
+      <Card title={`Pcs per person per hour, ${monthText(month)}`}><table className="sr-rates" data-no-export><thead><tr><th>Line</th><th>Target</th><th>Achieved</th></tr></thead><tbody>{rates.map((r) => <tr key={r.name}><th scope="row">{r.name.replace('Salesman, Sample ', '')}</th><td>{fmtNum(r.rate, 1)}</td><td className={r.real !== null && r.real < r.rate ? 'mj-bad' : undefined}>{r.real === null ? '–' : fmtNum(r.real, 2)}</td></tr>)}</tbody></table></Card>
+      <Card title={remakes ? 'Remake reasons, colours' : 'Delay reasons, colours'} action={<Button size="sm" variant="quiet" onClick={() => setRemakes(!remakes)}>{remakes ? 'Delay reasons' : 'Remake reasons'}</Button>}><Ring items={told} onPick={remakes ? undefined : (reason) => reason && open({ reason, show: 'all' })} empty={remakes ? 'No remake this month' : 'No delay reason is written'} /></Card>
+    </div>
+    <DataGrid key={by} storageKey={`sample-kpi-${by}`} exportName={`sample-room-by-${by}`} rows={list} columns={columnsOf(by, month)} rowKey={(r) => r.id} frozenColumns={1} emptyText="No sample in this month" onRowClick={(r) => open({ show: 'all', month: by === 'month' ? r.id : month, ...(by === 'month' ? {} : { [by]: r.id }) })}
+      toolbarLeft={<><Tabs value={by} onChange={(v: By) => setBy(v)} items={[['buyer', 'Buyer'], ['kind', 'Sample type'], ['month', 'Month']]} />{by !== 'month' && <FilterSelect aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthText(m)}</option>)}</FilterSelect>}{d.can.plan && <Button size="sm" onClick={() => setPlan(true)}>Month target</Button>}</>} />
+    {plan && <PlanPanel d={d} saved={saved} onClose={() => setPlan(false)} />}
+  </>;
 }
 
-type Ask = SampleRow & { why: string | null };
-const ASK_COLS: GridColumn<Ask>[] = [
-  { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'styleName', header: 'Name', width: 180, value: (r) => r.styleName || '' }, { key: 'kind', header: 'Sample type', width: 100, value: (r) => (r.kind ? KIND[r.kind] || r.kind : '') },
-  { key: 'why', header: 'Waiting for', width: 140, value: (r) => r.why }, { key: 'dueDate', header: 'Due', width: 95, value: (r) => fmtDate(r.dueDate), order: (r) => r.dueDate || '9' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'season', header: 'Season', width: 100, value: (r) => r.season || '' },
-];
-const ASK_QUICK = (today: string): Quick<Ask>[] => [{ key: 'late', label: 'Date passed', tone: 'red', test: (r) => isPast(r.dueDate, today) && r.why !== 'With buyer' }, ...['Design to make', 'Dates to confirm', 'With buyer'].map((w) => ({ key: w, label: w, tone: 'amber' as const, test: (r: Ask) => r.why === w }))];
-
-type Measure = 'qty' | 'styles' | 'late';
-const UNIT: Record<Measure, string> = { qty: 'pcs', styles: 'styles', late: 'late lines' };
-const pct = (v: number | null) => (v === null ? '—' : `${v}%`), nameOf = (r: Report, by: By) => (by === 'slot' ? slotText(r.id).replace('No T&A date', 'No date') : by === 'category' ? CATEGORY[r.name] || r.name : by !== 'week' ? r.name : weekName(r.id) || 'No date');
-function ReportTab({ rows }: { rows: ScheduleRow[] }) {
-  const [by, setBy] = useState<By>('slot'), [measure, setMeasure] = useState<Measure>('qty'), list = useMemo(() => sampleReport(rows, by), [rows, by]), second: By = by === 'reason' ? 'buyer' : 'reason', other = useMemo(() => sampleReport(rows, second), [rows, second]), live = rows.filter(isLive), days = daysToMake(live);
-  const bars = (l: Report[], b: By) => (b === 'week' || b === 'slot' ? l.filter((x) => x.id !== 'none').slice(-14) : [...l].sort((x, y) => y[measure] - x[measure]).slice(0, 10)).map((x) => ({ ...x, name: nameOf(x, b).replace(' slot', '') }));
-  const chart = (b: By, l: ReturnType<typeof bars>) => <Card key={b} title={`${NAME[b]}, ${UNIT[measure]}`}><ResponsiveContainer width="100%" height={230}><BarChart data={l} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} angle={l.length > 6 ? -30 : 0} textAnchor={l.length > 6 ? 'end' : 'middle'} height={l.length > 6 ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v) => fmtNum(Number(v))} width={48} /><Tooltip formatter={(v) => `${fmtNum(Number(v))} ${UNIT[measure]}`} /><Bar {...FX_BAR} dataKey={measure} name={NAME[b]} fill={measure === 'late' ? '#dc2626' : '#2563eb'} maxBarSize={44} /></BarChart></ResponsiveContainer></Card>;
-  const n = (key: keyof Report, header: string, unit: string, width = 100, total = true) => ({ key: String(key), header, width, numeric: true, total, unit, value: (r: Report) => Number(r[key]) || null, render: (r: Report) => (Number(r[key]) ? fmtNum(Number(r[key])) : '') });
-  return (
-    <>
-      <Kpis items={[{ label: 'Samples', value: sum(live, (r) => r.qty), unit: `pcs · ${fmtNum(stylesOf(live))} styles`, tone: 'blue' }, { label: 'Delivered', value: sum(live, (r) => r.deliveredQty), unit: 'pcs', tone: 'green' }, { label: 'Due this month', value: stylesOf(live.filter((r) => r.dueOn?.startsWith(todayDhaka().slice(0, 7)))), unit: `styles of ${fmtNum(LIMIT.sampleMonth)} possible`, tone: 'amber' }, { label: 'Delivered on time', value: pct(onTime(live)), tone: 'green' }, { label: 'Order sheet to delivery', value: days === null ? '—' : days, unit: days === null ? undefined : 'days on average', tone: 'amber' }]} />
-      <Tools><PickList aria-label="Report by" value={by} onText={(v) => setBy(v as By)} options={BYS.map((b) => [b, `By ${NAME[b].toLowerCase()}`])} /><span className="spacer" /><Tabs value={measure} onChange={setMeasure} items={[['qty', 'Pieces'], ['styles', 'Styles'], ['late', 'Late']]} /></Tools>
-      <div className="mg-two">{chart(by, bars(list, by))}{chart(second, bars(other, second))}</div>
-      <DataGrid storageKey={`sample-report-${by}`} exportName={`samples-by-${by}`} rows={list} rowKey={(r) => r.id} emptyText={by === 'reason' ? 'No delay reason is written' : 'No samples here'} columns={[
-        { key: 'name', header: NAME[by], width: 180, value: (r) => nameOf(r, by) }, n('styles', 'Styles', 'styles', 80, false), n('colors', 'Colours', 'colours', 90, false), n('lines', 'Lines', 'lines', 80), n('complete', 'Complete', 'lines', 95), n('qty', 'Order qty', 'pcs'), n('sewn', 'Sewn', 'pcs'), n('delivered', 'Delivered', 'pcs'), n('left', 'Left', 'pcs'), n('late', 'Late lines', 'lines'),
-        { key: 'onTime', header: 'On time', width: 95, numeric: true, value: (r) => r.onTime, render: (r) => (r.onTime === null ? '' : pct(r.onTime)) }, { key: 'days', header: 'Days to deliver', width: 130, numeric: true, value: (r) => r.days, render: (r) => (r.days === null ? '' : r.days.toFixed(1)) },
-      ]} />
-    </>
-  );
+function columnsOf(by: By, month: string): GridColumn<Line>[] {
+  const n = (key: keyof Sum, header: string, band: string, unit?: string, bad = false): GridColumn<Line> => ({ key, header, band, width: 88, numeric: true, total: true, unit, value: (r) => Number(r[key]) || null, render: (r) => (r[key] ? <span className={bad ? 'mj-bad' : undefined}>{fmtNum(Number(r[key]))}</span> : '') }), p = (key: string, header: string, band: string, g: (r: Line) => number | null, all?: (l: Line[]) => number | null): GridColumn<Line> => ({ key, header, band, width: 88, numeric: true, value: g, render: (r) => (g(r) === null ? '' : `${fmtNum(g(r)!)}%`), totalOf: all && ((l) => pct(all(l))) });
+  const aim = by === 'month', goal = (k: 'styles' | 'pcs'): GridColumn<Line> => ({ key: `aim${k}`, header: 'Target', band: k === 'styles' ? 'Styles' : 'Pcs', width: 88, numeric: true, value: (r) => r.target?.[k] || null });
+  return [
+    { key: 'name', header: aim ? 'Month' : by === 'buyer' ? 'Buyer' : 'Sample type', width: 130, value: (r) => r.name, order: (r) => (aim ? r.id : r.name) },
+    ...(aim ? [goal('styles')] : []), n('styles', 'Ordered', 'Styles'), n('outStyles', 'Delivered', 'Styles'), p('styleP', 'Achieved', 'Styles', (r) => of(r.outStyles, r.target?.styles || r.styles), aim ? undefined : (l) => of(sum(l, (r) => r.outStyles), sum(l, (r) => r.styles))),
+    ...(aim ? [goal('pcs')] : []), n('pcs', 'Ordered', 'Pcs', 'pcs'), n('outPcs', 'Delivered', 'Pcs', 'pcs'), p('pcsP', 'Achieved', 'Pcs', (r) => of(r.outPcs, r.target?.pcs || r.pcs), aim ? undefined : (l) => of(sum(l, (r) => r.outPcs), sum(l, (r) => r.pcs))),
+    n('onTime', 'On time', 'Delivery, styles'), n('week', '1 to 7 days late', 'Delivery, styles', undefined, true), n('more', 'Over 7 days late', 'Delivery, styles', undefined, true), n('open', 'Delayed, open', 'Delivery, styles', undefined, true), p('onTimeP', 'On time', 'Quality of delivery', (r) => r.onTimePct, (l) => of(sum(l, (r) => r.onTime), sum(l, (r) => r.outStyles))),
+    ...(aim ? [] : [p('prev', monthText(before(month)), 'Quality of delivery', (r: Line) => r.prev)]), p('rft', 'RFT', 'Quality of delivery', (r) => r.rft), n('remakePcs', 'Pcs', 'Remake', 'pcs'), p('remakeP', 'Share', 'Remake', (r) => r.remakePct, (l) => of(sum(l, (r) => r.remakePcs), sum(l, (r) => r.pcs))),
+  ];
 }

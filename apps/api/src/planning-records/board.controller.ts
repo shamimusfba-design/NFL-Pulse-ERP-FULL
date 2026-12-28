@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Re
 import { JwtAuthGuard } from '../auth';
 import { ManagementController } from '../management/management.controller';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
-import { actorOf, requireRole } from '../merch/merch.common';
+import { actorOf, requireRole, stylePictures } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { readLead, withProcesses } from '../merch/tna.link';
 import { PlanningController } from '../planning';
@@ -39,14 +39,16 @@ export class PlanningBoardController {
   @Get('follow-up')
   async followUp(@Req() req: any, @Query('date') date?: string) {
     const on = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : factoryToday();
-    const [d, plans, day, sent] = await Promise.all([
+    const [d, plans, day, sent, own, picture] = await Promise.all([
       this.jobs(req, true), shipPlans(this.prisma),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'process'], where: { entryDate: new Date(`${on}T00:00:00Z`) }, _sum: { qty: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SHIP', qty: { gt: 0 } }, _max: { entryDate: true } }),
+      this.prisma.style.findMany({ where: { imageUrl: { not: null } }, select: { id: true, imageUrl: true } }), stylePictures(this.prisma),
     ]);
+    const image = new Map(own.map((s) => [s.id, s.imageUrl]));
     const made = new Map<string, Record<string, number>>(), last = new Map(sent.map((s) => [s.styleId, s._max.entryDate!.toISOString().slice(0, 10)]));
     for (const m of day) made.set(m.styleId, { ...made.get(m.styleId), [m.process]: m._sum.qty || 0 });
-    return { today: d.today, date: on, reasons: SHIP_REASONS, can: canAct(actorOf(req).roles, SHIP_ROLES), jobs: d.jobs.map((j) => ({ ...j, day: made.get(j.id) || {}, shipPlan: plans.get(j.id) || null, lastShip: last.get(j.id) || null })) };
+    return { today: d.today, date: on, reasons: SHIP_REASONS, can: canAct(actorOf(req).roles, SHIP_ROLES), jobs: d.jobs.map((j) => ({ ...j, day: made.get(j.id) || {}, shipPlan: plans.get(j.id) || null, lastShip: last.get(j.id) || null, image: picture(image.get(j.id), j.buyer, j.styleNo) })) };
   }
 
   /** The factory's own ship date, a cancelled order, or back to the buyer's date. Every change stays in the history of the job. */

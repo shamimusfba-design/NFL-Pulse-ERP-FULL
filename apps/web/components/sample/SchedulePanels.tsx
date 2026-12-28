@@ -1,49 +1,20 @@
 'use client';
 import React, { useState } from 'react';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { fmtNum } from '../../lib/format';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { useList } from '../../lib/list-store';
 import { Alert, Button, Choice } from '../ui';
-import { stageFrom, Track } from '../../lib/sample-track';
-import { monthName } from './parts';
-import { CATEGORY, MAKE_STAGES, SAMPLE_TYPES, ScheduleRow, sheetName, sheetRows, STAGES } from './schedule';
+import { monthText as monthName } from '../../lib/week';
+import { CATEGORY, SAMPLE_TYPES, sheetName, sheetRows, STAGES } from './schedule';
 import { TypePick } from './TypePick';
-import { TrackFields } from './TrackFields';
 import './sample.css';
 
 const words = (list: (string | null)[]) => [...new Set(list.filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b));
 const Choices = ({ id, list }: { id: string; list: string[] }) => <datalist id={id}>{list.map((x) => <option key={x} value={x} />)}</datalist>;
 
-export function LinePanel({ row, rows, can, colours = [], onColour, onClose, onSaved }: { row: ScheduleRow; /** opened for the whole sample: its colours, one line each */ colours?: ScheduleRow[]; onColour?: (id: string) => void; /** the lines of the page, for the other colours of this style */ rows: ScheduleRow[]; can: boolean; onClose: () => void; onSaved: (text: string) => void }) {
-  const [f, setF] = useState({ stage: row.stage, qty: String(row.qty), dueOn: row.dueOn || '', sewnQty: String(row.sewnQty), sewnOn: row.sewnOn || '', deliveredQty: String(row.deliveredQty), deliveredOn: row.deliveredOn || '', delayReason: row.delayReason || '', place: row.place || 'Sample room', merchandiser: row.merchandiser || '', note: row.note || '' }), [all, setAll] = useState(false), [track, setTrack] = useState<Track>(row.track || {});
-  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v })), props = { disabled: !can }, today = todayDhaka(), places = useList('SAMPLE_PLACE', [row.place]);
-  const others = rows.filter((r) => r.id !== row.id && !r.sampleStyleId && r.month === row.month && r.buyer === row.buyer && r.styleNo === row.styleNo && r.types.join() === row.types.join()), qty = N(f.qty);
-  // A sample that is ready is usually sewn in full; the quantity can still be changed.
-  const stage = (v: string) => setF((x) => ({ ...x, stage: v, sewnQty: v === 'Sewing ok' && !N(x.sewnQty) ? x.qty : x.sewnQty }));
-  const save = async () => { const r = await post(`/merch/sample-schedule/${row.id}`, { ...f, qty, sewnQty: N(f.sewnQty), deliveredQty: N(f.deliveredQty), track, ...(all ? { alsoIds: others.map((r) => r.id) } : {}) }, 'PATCH'); onSaved(r.changed > 1 ? `${row.styleNo}: ${r.changed} colours saved` : `${row.styleNo} saved`); };
-  const dateField = ({ k, label }: { k: 'dueOn' | 'sewnOn' | 'deliveredOn'; label: string }) => <Field label={label}><Text type="date" max={k === 'dueOn' ? undefined : today} value={f[k]} {...props} onText={set(k)} /></Field>;
-  return (
-    <SidePanel title={`${row.styleNo} · ${row.types.join(' + ')}`} onClose={onClose} onSave={can ? save : undefined} extra={can && N(f.deliveredQty) < qty ? <Button type="button" onClick={() => setF((x) => ({ ...x, stage: x.stage === 'Approved' ? x.stage : 'Sewing ok', sewnQty: x.qty, deliveredQty: x.qty, deliveredOn: x.deliveredOn || today }))}>All delivered</Button> : undefined}>
-      <Facts rows={[['Buyer', row.buyer], ['Colour', colours.length > 1 ? '' : row.color], ['Print / emb', row.finish], ['Collection', row.coll], ['Order sheet', fmtDate(row.receivedOn)], ['Dyeing end', fmtDate(row.dyeClose)], ['Sewing', [fmtDate(row.sewStart), fmtDate(row.sewClose)].filter(Boolean).join(' to ')], ['Changed by', row.editedAt ? row.updatedByName : '']]} />
-      {colours.length > 1 && onColour && <Field label="Colour" wide><Pick value={row.id} onText={onColour} options={colours.map((c): [string, string] => [c.id, `${c.color}, ${fmtNum(c.qty)} pcs, ${c.stage}`])} /></Field>}
-      <Field label="Status"><Pick value={f.stage} {...props} onText={stage} options={STAGES} /></Field>{dateField({ k: 'dueOn', label: 'Due' })}
-      <TrackFields track={track} finish={row.finish} today={today} disabled={!can} onChange={(t) => { setTrack(t); if (MAKE_STAGES.includes(f.stage)) setF((x) => ({ ...x, stage: stageFrom(t, x.stage, row.finish) })); }} />
-      <h3 className="sm-sec">Order and delivery</h3>
-      <Field label="Order, pcs"><Num required min={1} step={1} value={f.qty} {...props} onText={set('qty')} /></Field><Field label="Merchandiser"><Text list="sm-mr" maxLength={80} value={f.merchandiser} {...props} onText={set('merchandiser')} /></Field>
-      <Field label="Sewn, pcs"><Num step={1} max={qty} value={f.sewnQty} {...props} onText={set('sewnQty')} /></Field>{dateField({ k: 'sewnOn', label: 'Sewn on' })}
-      <Field label="Delivered, pcs"><Num step={1} max={qty} value={f.deliveredQty} {...props} onText={set('deliveredQty')} /></Field>{dateField({ k: 'deliveredOn', label: 'Delivered on' })}
-      {N(f.deliveredQty) > 0 && <Field label="DHL no."><Text maxLength={60} value={track.dhl || ''} {...props} onText={(v) => setTrack(({ dhl: _, ...t }) => (v ? { ...t, dhl: v } : t))} /></Field>}
-      <Field label="Place"><Pick value={f.place} {...props} onText={set('place')} options={places} /></Field><Field label="Delay reason"><Choice list="SAMPLE_DELAY" used={rows.map((r) => r.delayReason)} maxLength={80} value={f.delayReason} {...props} onText={set('delayReason')} /></Field>
-      <Field label="Note" wide><Text maxLength={300} value={f.note} {...props} onText={set('note')} /></Field>
-      {can && others.length > 0 && <label className="sm-all fl-wide"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Same status, dates and place for the other {others.length === 1 ? 'colour' : `${fmtNum(others.length)} colours`} of this style</label>}
-      <Choices id="sm-mr" list={words(rows.map((r) => r.merchandiser))} />
-    </SidePanel>
-  );
-}
-
 /** A sample that is not in the Excel: one style, one line per colour. */
-export function AddPanel({ rows, onClose, onSaved }: { rows: ScheduleRow[]; onClose: () => void; onSaved: (text: string) => void }) {
+export function AddPanel({ rows, onClose, onSaved }: { rows: { buyer: string; merchandiser: string | null }[]; onClose: () => void; onSaved: (text: string) => void }) {
   const [f, setF] = useState({ category: 'SMS', type: 'SMS', buyer: '', merchandiser: '', styleNo: '', coll: '', finish: '', stage: 'Fabric due', place: 'Sample room', receivedOn: todayDhaka(), dueOn: '', note: '' }), [colors, setColors] = useState([{ color: '', qty: '' }]);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v, ...(k === 'category' ? { type: SAMPLE_TYPES[v][0] } : {}) }));
   const places = useList('SAMPLE_PLACE');

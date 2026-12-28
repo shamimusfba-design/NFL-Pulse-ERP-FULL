@@ -9,7 +9,7 @@ export type MerchRow = Now & {
   /** good pieces of every process */ made: Partial<Record<string, number>>;
   /** has T&A dates */ ta?: boolean;
   /** a price is entered; `fob` itself is empty for who may not see prices */ hasFob?: boolean;
-  styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; itemDescription: string | null; qty: number; merchandiserId?: string | null; merchandiser: string | null; mine: boolean; colors: number; sized: number; pos: string[]; shipped: number; enteredOn: string | null; orderDate?: string | null; stage: string; labDip: string; checklist: string;
+  styleId: string; jobNo: string; buyer: string; styleNo: string; image?: string | null; item: string | null; itemDescription: string | null; qty: number; merchandiserId?: string | null; merchandiser: string | null; mine: boolean; colors: number; sized: number; pos: string[]; shipped: number; enteredOn: string | null; orderDate?: string | null; stage: string; labDip: string; checklist: string;
   trims: { ordered: string; inHouse: string; orderedLines: number; lines: number; imported?: number } | null; trimsStore: { status: string; items: number; inHouse: number; received: boolean } | null; shipDate: string | null; fob: number | null; orderValue: number | null; printEmbType: string | null; packingList: string | null; /** front or back picture that is still missing */ picture?: string | null;
 };
 export const STAGES = ['Order review', 'CAD / IE work', 'Fabric sheet + TNA', 'With Planning', 'PP sample', 'File handover due', 'Pre-production', 'Size set', 'Thread consumption', 'PP meeting', 'In production', 'Shipped'];

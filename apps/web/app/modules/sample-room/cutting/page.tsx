@@ -1,5 +1,3 @@
-'use client';
-import ServerGate from '../../../../components/ServerGate';
-import SampleCut from '../../../../components/sample/SampleCut';
+import { redirect } from 'next/navigation';
 
-export default function Page() { return <ServerGate title="Sample Cutting"><SampleCut /></ServerGate>; }
+export default function Page() { redirect('/modules/sample-room'); }
