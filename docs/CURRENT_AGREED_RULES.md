@@ -744,3 +744,12 @@ The person's rule for dashboards: not several charts of one kind, a table where 
 - Season and collection are chosen from Settings > Lists > Seasons and collections. The place in the row is the collection number. A buyer without a row types them.
 - Buyer sample order no. and Order received belong to the style, because one work order can hold several sample orders. The paper then shows them in a table, as the factory's own paper does.
 - The printed work order opens from its number in Work Order Requests and from the message after submitting. It has the six places to sign by hand.
+
+## TV of the Sample section (28 December 2026)
+Page: Sample Room > TV Board (`components/sample/SampleTv.tsx`, figures in `lib/sample-tv.ts`). A SAMPLE login on a TV opens it by itself.
+- Two pages that change by themselves; the first stays longer. Page 1: key figures, Today Cut Plan and Today Sewing Plan side by side, sewing lines, deadline today, load of the next 7 days. Page 2: key figures, styles at every stage, trims, delivery by date, sample type, buyers, deadline passed, daily production and the months before.
+- Nobody enters hourly production in the Sample Room, so nothing is shown as achieved today. The lines show the last working day against its target.
+- Today's plans hold the Day plan of today: the open samples first, and those cut or sewn today as done.
+- A figure without data stays out, it is never 0: on time, RFT and remake need the buyer's results; the last working day needs pieces and people. The month's achievement names its month.
+- **The buyer stands before the style number** in every table of the Sample Room and in the moving strip.
+- Day and Night mode: one button in full screen, remembered on that TV.
