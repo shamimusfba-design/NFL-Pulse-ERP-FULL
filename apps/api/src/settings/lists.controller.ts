@@ -9,7 +9,7 @@ const LONGEST = 120, MOST = 1000;
 export class AddDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MOST) @IsString({ each: true }) @MaxLength(LONGEST, { each: true }) values!: string[]; }
 export class ChangeDto { /** the value as it is in the list now */ @IsString() @MaxLength(200) was!: string; @IsString() @MaxLength(LONGEST) value!: string; @IsBoolean() active!: boolean; }
 const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
-const sizesOk = (key: string, value: string) => { if (key === 'SIZE_SET' && !sizeSet(value)) throw new BadRequestException('Write a name, a colon and the sizes: OVS, age: 5-6, 6-7, 7-8'); };
+const sizesOk = (key: string, value: string) => { if (key === 'SIZE_SET' && !sizeSet(value)) throw new BadRequestException('Write a name, a colon and the sizes: OVS, age: 5-6, 6-7, 7-8'); if (key === 'SEASON' && !sizeSet(value)) throw new BadRequestException('Write the buyer, a colon and the seasons in the order of their numbers: OVS: Spring, Summer'); };
 const nameOf = (key: string) => (Object.hasOwn(LISTS, key) ? `${LISTS[key].group}: ${LISTS[key].name}` : key);
 
 /** What every page needs: the values of all lists that fill a drop-down. */

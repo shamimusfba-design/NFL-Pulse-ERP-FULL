@@ -1127,7 +1127,6 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Before",
   "Broken today",
   "Bulk quota",
-  "Buyer sample order no.",
   "Buyer ship date",
   "Buyer's answer",
   "CAD consumption",
@@ -1375,6 +1374,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Work order no.",
   "Yarn brand",
   "Yarn description",
-  "Yarn issued"
+  "Yarn issued",
+  "Year"
  ]
 };

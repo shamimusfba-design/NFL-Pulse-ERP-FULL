@@ -60,7 +60,7 @@ function Values({ list, title }: { list: string; title: string }) {
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
-      <AddBar title={title} can={can} hint={list === 'CUTTING_TABLE' ? 'T7 · Sewing-02' : list === 'SIZE_SET' ? 'OVS, age: 5-6, 6-7, 7-8' : 'New name'} onAdd={add} />
+      <AddBar title={title} can={can} hint={list === 'CUTTING_TABLE' ? 'T7 · Sewing-02' : list === 'SIZE_SET' ? 'OVS, age: 5-6, 6-7, 7-8' : list === 'SEASON' ? 'OVS: Spring, Summer, Autumn, Winter' : 'New name'} onAdd={add} />
       <DataGrid storageKey="settings-list" exportName={title} rows={rows} columns={columns} rowKey={(r) => r.value} onRowClick={can ? (r) => !r.fixed && setOpen(r) : undefined} emptyText="No names yet"
         toolbarLeft={can && loose.length > 0 ? <Button size="sm" onClick={() => add(loose.slice(0, 1000).map((r) => r.value)).then((t) => toast(t)).catch((e) => toast(e.message, 'err'))}>Add all {Math.min(1000, loose.length)} not in the list</Button> : undefined} />
       {open && <ValuePanel row={open} onClose={() => setOpen(null)} onSave={async (value, active) => { saved(open.active === null ? await post(`/masters/lists/${list}`, { values: [value] }) : await post(`/masters/lists/${list}`, { was: open.value, value, active }, 'PUT')); toast(`${value.trim()} saved`); setOpen(null); }} />}
