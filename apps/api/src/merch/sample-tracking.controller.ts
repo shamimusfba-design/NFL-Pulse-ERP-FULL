@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth';
 import { buyerName } from '../buyer-name';
 import { PICTURE } from '../order.rules';
 import { PrismaService } from '../prisma.service';
-import { addMonths, collections, loadQuota, peopleOf, Quota, sampleStyles, thisMonth } from '../quota/quota.data';
+import { addMonths, checkSample, collections, loadQuota, peopleOf, Quota, sampleStyles, thisMonth } from '../quota/quota.data';
 import { orderedLine, OrderedSheet, planYear, sampleKeys, notYet } from '../samples/schedule.rules';
 import { Actor, actorOf, audit, requireRole, seesAllJobs, toJson } from './merch.common';
 import { canAct, checklistInHouse, MERCH_ROLES } from './merch.rules';
@@ -37,7 +37,7 @@ class StyleDto {
   @IsOptional() @IsIn(['OFFER', 'DEVELOPMENT', '']) start?: string; @IsOptional() @IsIn(['ORDER', 'DROP', '']) decision?: string; @IsOptional() @IsString() @MaxLength(300) decisionNote?: string;
 }
 class MaterialDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; @IsOptional() @IsIn(MATERIAL) labDip?: string; @IsOptional() @IsIn(MATERIAL) trims?: string; @IsOptional() @IsIn(MATERIAL) yarn?: string; }
-class ApproveDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; /** only for one sample; without it every sample gets its automatic days */ @IsOptional() @IsObject() activities?: Record<string, { s: string; e: string }>; @IsOptional() @Matches(DAY) plannedDelivery?: string; @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; }
+class ApproveDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; /** only for one sample; without it every sample gets its automatic days */ @IsOptional() @IsObject() activities?: Record<string, { s: string; e: string }>; @IsOptional() @Matches(DAY) plannedDelivery?: string; @IsOptional() @IsString() @MaxLength(300) quotaReason?: string; /** the signed work order lies with Planning */ @IsOptional() @IsBoolean() paper?: boolean; }
 class AnswerDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsString({ each: true }) ids!: string[]; @IsOptional() @IsIn(SECTIONS) section?: Section; @IsBoolean() ok!: boolean; @IsOptional() @IsString() @MaxLength(300) note?: string; }
 class LeadDto { @IsObject() table!: SampleLead; }
 
@@ -65,7 +65,7 @@ export class SampleTrackingController {
     return {
       // A leader reads the team's samples; the own ones are changed under "My samples".
       today: factoryToday(), view: scope.view, canTeam: scope.canTeam, sections, can: { plan: canAct(a.roles, SAMPLE_PLANNING), merch: !team && canAct(a.roles, MERCH_ROLES), picture: !team && canAct(a.roles, [...MERCH_ROLES, 'SAMPLE']), room: canAct(a.roles, SAMPLE_ROOM), answer: sectionsFor(a.roles) },
-      status: WORDS, stages: SAMPLE_STAGES, tasks: SAMPLE_TASKS.map(({ key, stage, name: n, owner, needs }) => ({ key, stage, name: n, owner, needs })), rows, styles, quota: this.quota(q, a, scope), lead: { groups: LEAD_GROUPS, sections: SECTIONS, first: DEFAULT_SAMPLE_LEAD, ...lead },
+      status: WORDS, stages: SAMPLE_STAGES, tasks: SAMPLE_TASKS.map(({ key, stage, name: n, owner, needs }) => ({ key, stage, name: n, owner, needs })), rows: canAct(a.roles, SAMPLE_PLANNING) && q.active.length ? rows.map((r) => { const s = r.sheetId && r.tnaState === 'TO_APPROVE' ? q.samples.find((x) => x.sheet && x.id === r.sheetId) : undefined; return s ? { ...r, quota: checkSample(q, s.line, r.buyer, s, false) } : r; }) : rows, styles, quota: this.quota(q, a, scope), lead: { groups: LEAD_GROUPS, sections: SECTIONS, first: DEFAULT_SAMPLE_LEAD, ...lead },
     };
   }
 
@@ -261,7 +261,12 @@ export class SampleTrackingController {
         if (!planning && (r.tnaState === 'TO_APPROVE' || !b.activities || SECTIONS.some((k) => !['Cutting', 'Sewing'].includes(k) && JSON.stringify(r.tna?.[k]) !== JSON.stringify(activities[k])))) throw new ForbiddenException('Planning approves the T&A. The sample room changes only its own cutting and sewing days');
         // Many at once are only first approvals: a T&A a section sent back is looked at by itself.
         if (!b.activities && r.tnaState !== 'TO_APPROVE') throw new BadRequestException('This T&A is already approved');
-        if (r.sheetId) await approveSheet(this.prisma, a, r.sheetId, { activities, plannedDelivery, quotaReason: b.quotaReason }, q);
+        if (r.sheetId && r.tnaState === 'TO_APPROVE' && !b.paper) throw new BadRequestException('Tick that the signed work order is received');
+        if (r.sheetId) {
+          await approveSheet(this.prisma, a, r.sheetId, { activities, plannedDelivery, quotaReason: b.quotaReason, paper: b.paper }, q);
+          // the next one of the list counts on it
+          for (const s of q.samples) if (s.sheet && s.id === r.sheetId) s.accepted = true;
+        }
         else await this.prisma.$transaction((tx) => approveReport(tx, a, { key: r.id, ...this.reportKey(r.id), styleNo: r.styleNo }, { activities, plannedDelivery }));
         done++;
       } catch (e: any) { if (b.ids.length === 1) throw e; refused.push({ id, styleNo: r?.styleNo || '', why: e?.response?.message || e?.message || 'Not saved' }); }

@@ -1,5 +1,5 @@
 'use client';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { jobsText } from '../../lib/bars';
@@ -9,17 +9,23 @@ import { LIMIT } from '../../lib/limits';
 import { BEHIND, byStep, CapacityData, cells, isLateStep, JobState, nextStep, passed, PlanData, PlanRow, planSteps, slotDays, stateOf, STEP_NAME, toShip, withStep, workDays } from '../../lib/planning';
 import { isSoon, statusQuick } from '../../lib/quick';
 import { slotOf } from '../../lib/ta';
-import { Kpis, LoadError, Status, statusText } from '../fabric/kit';
+import { Kpis, LoadError, Status, statusText, Tabs, Tools } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
 import { DataGrid, GridColumn, type NameRow, NameTable, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
+import { SampleLoad } from './SampleLoad';
 import { jobText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { TnaPanel } from './TnaPanel';
 import '../merch/merch.css';
 
 const NONE: PlanRow[] = [];
-export default function PlanningDeskPage() { return <Shell title="Dashboard"><ToastProvider><Desk /></ToastProvider></Shell>; }
+export default function PlanningDeskPage() { return <Shell title="Dashboard"><ToastProvider><Views /></ToastProvider></Shell>; }
+/** Production and samples each have their own load, dates and people, so each has its own view. */
+function Views() {
+  const [view, setView] = useState<'bulk' | 'sample'>(useSearchParams().get('view') === 'sample' ? 'sample' : 'bulk'), pick = (v: 'bulk' | 'sample') => { setView(v); window.history.replaceState(null, '', v === 'bulk' ? window.location.pathname : `${window.location.pathname}?view=sample`); };
+  return <div className="fl-page"><Tools><Tabs value={view} onChange={pick} items={[['bulk', 'Production'], ['sample', 'Sample']]} /></Tools>{view === 'bulk' ? <Desk /> : <SampleLoad />}</div>;
+}
 
 function Desk() {
   const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [step, setStep] = useState(''), [open, setOpen] = useState<{ kind: 'job' | 'ta' | 'meet'; id: string } | null>(null);

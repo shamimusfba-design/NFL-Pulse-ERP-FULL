@@ -16,7 +16,7 @@ async function askSections(tx: Tx, id: string, name: string, tna: Tna, answers: 
 }
 
 /** Planning approves the T&A of a sample order sheet. The sections get it to accept. After a section has sent it back, or when days must move, it is approved again. */
-export async function approveSheet(prisma: PrismaService, a: Actor, id: string, dto: { activities: Tna; plannedDelivery: string; quotaReason?: string }, quota?: Quota) {
+export async function approveSheet(prisma: PrismaService, a: Actor, id: string, dto: { activities: Tna; plannedDelivery: string; quotaReason?: string; paper?: boolean }, quota?: Quota) {
   const s = await prisma.sampleOrderSheet.findUnique({ where: { id } }); if (!s) throw new NotFoundException('Sample order sheet not found');
   if (s.status !== 'TNA_PENDING' && !(s.status === 'APPROVED' && !s.sentAt && !s.result)) throw new BadRequestException('This sheet is not waiting for a TNA');
   const wrong = tnaProblem(dto.activities, dto.plannedDelivery); if (wrong) throw new BadRequestException(wrong);
@@ -26,7 +26,7 @@ export async function approveSheet(prisma: PrismaService, a: Actor, id: string, 
     const after = await tx.sampleOrderSheet.update({ where: { id }, data: { status: 'APPROVED', tna: toJson(dto.activities), sections: toJson(answers), plannedDelivery: new Date(dto.plannedDelivery), approvedAt: new Date(), ...(note && { quotaNote: toJson(note) }) } });
     await tx.task.updateMany({ where: { module: 'SAMPLE', entityId: id, title: { startsWith: 'Sample TNA:' }, status: OPEN }, data: { status: 'COMPLETED', completedAt: new Date() } });
     await askSections(tx, id, `${s.sheetNo} / ${s.styleNo}`, dto.activities, answers);
-    await audit(tx, a, first ? 'SAMPLE_TNA_APPROVED' : 'SAMPLE_TNA_CHANGED', 'SAMPLE_SHEET', id, { status: s.status, tna: s.tna }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery, ...(note && { quota: note }) });
+    await audit(tx, a, first ? 'SAMPLE_TNA_APPROVED' : 'SAMPLE_TNA_CHANGED', 'SAMPLE_SHEET', id, { status: s.status, tna: s.tna }, { status: 'APPROVED', tna: dto.activities, plannedDelivery: dto.plannedDelivery, ...(first && dto.paper && { signedPaper: true }), ...(note && { quota: note }) });
     if (s.sampleStyleId) await refreshSampleTask(tx, s.sampleStyleId);
     return after;
   });

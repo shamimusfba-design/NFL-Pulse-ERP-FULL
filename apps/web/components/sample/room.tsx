@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect } from 'react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
-import { Band, dateBand, filteredRoom, lastOut, NO_ROOM, RoomData, RoomFilter, RoomRow, stageBand, toneOf, cutRoom } from '../../lib/room';
+import { Band, dateBand, filteredRoom, lastOut, NO_ROOM, RoomData, RoomFilter, RoomRow, samplesIn, stageBand, toneOf, cutRoom } from '../../lib/room';
 import { LoadError, post, StatusMap, Text, useLists } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
@@ -54,24 +54,26 @@ export const pickColumns = (list: (string | [band: string, keys: string[]])[], h
 
 const names = (rows: RoomRow[], g: (r: RoomRow) => string | null) => [...new Set(rows.map(g).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 /** Search and one list per question. A list offers only what stands in the rows. */
-export function RoomFilters({ d, f, set, more = false }: { d: RoomData; f: RoomFilter; set: (f: RoomFilter) => void; /** also collection, delay reason, trims, approval and finished samples */ more?: boolean }) {
+export function RoomFilters({ d, f, set, more = false, team = false }: { d: RoomData; f: RoomFilter; set: (f: RoomFilter) => void; /** also collection, delay reason, trims, approval and finished samples */ more?: boolean; /** also the team, for planning */ team?: boolean }) {
   const list = (k: keyof RoomFilter, all: string, options: (string | [string, string])[]) => (options.length > 1 || f[k]) && <FilterSelect aria-label={all} value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })}><option value="">{all}</option>{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect>;
   return <FilterRow>
     <Text aria-label="Search style, colour, buyer or merchandiser" placeholder="Style, colour or merchandiser" className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => set({ ...f, q })} />
-    {list('buyer', 'All buyers', names(d.rows, (r) => r.buyer))}{list('brand', 'All sub-brands', names(d.rows, (r) => r.brand))}{list('kind', 'All sample types', names(d.rows, (r) => r.kind))}{list('merchandiser', 'All merchandisers', names(d.rows, (r) => r.merchandiser))}
+    {list('buyer', 'All buyers', names(d.rows, (r) => r.buyer))}{list('brand', 'All sub-brands', names(d.rows, (r) => r.brand))}{list('kind', 'All sample types', names(d.rows, (r) => r.kind))}{list('merchandiser', 'All merchandisers', names(d.rows, (r) => r.merchandiser))}{team && list('team', 'All teams', names(d.rows, (r) => r.team || null))}
     {more && <>{list('coll', 'All collections', names(d.rows, (r) => r.coll))}{list('trims', 'Trims status', [...Object.keys(TRIMS_MAP).filter((k) => d.rows.some((r) => r.trims === k)).map((k): [string, string] => [k, TRIMS_MAP[k][0]]), ['NONE', 'No update']])}{list('approval', 'Buyer approval', names(d.rows, (r) => r.approval))}{list('reason', 'Delay reason', names(d.rows, (r) => r.delayReason))}
       <FilterSelect aria-label="Open or delivered" value={f.show === 'open' ? '' : f.show} onChange={(e) => set({ ...f, show: e.target.value || 'open' })}><option value="">Open samples</option><option value="done">Delivered and closed</option><option value="all">All samples</option></FilterSelect></>}
     {filteredRoom(more ? f : { ...f, show: NO_ROOM.show }) && <Button size="sm" variant="quiet" onClick={() => set({ ...NO_ROOM, show: more ? NO_ROOM.show : f.show })}>Clear</Button>}
   </FilterRow>;
 }
 
-const Chip = ({ on, name, b, onClick }: { on: boolean; name: string; b: Omit<Band, 'id'>; onClick: () => void }) => <button type="button" aria-pressed={on} title={`${name}: ${fmtNum(b.n)} colours, ${fmtNum(b.pcs)} pcs${b.late ? `, ${fmtNum(b.late)} delayed` : ''}`} onClick={onClick}><b>{fmtNum(b.n)}{b.late > 0 && b.late < b.n && <em>{fmtNum(b.late)}</em>}</b><span className={b.late === b.n && b.n > 0 ? 'mj-bad' : undefined}>{name}</span></button>;
-const total = (rows: RoomRow[]): Omit<Band, 'id'> => ({ n: rows.length, late: rows.filter((r) => r.late).length, pcs: rows.reduce((n, r) => n + r.qty, 0) });
+type Count = Pick<Band, 'n' | 'late' | 'pcs'> & { colours: number };
+const Chip = ({ on, name, b, onClick }: { on: boolean; name: string; b: Count; onClick: () => void }) => <button type="button" aria-pressed={on} title={`${name}: ${b.n === b.colours ? '' : `${fmtNum(b.n)} samples, `}${fmtNum(b.colours)} colours, ${fmtNum(b.pcs)} pcs${b.late ? `, ${fmtNum(b.late)} delayed` : ''}`} onClick={onClick}><b>{fmtNum(b.n)}{b.late > 0 && b.late < b.n && <em>{fmtNum(b.late)}</em>}</b><span className={b.late === b.n && b.n > 0 ? 'mj-bad' : undefined}>{name}</span></button>;
+const total = (rows: RoomRow[], samples = false): Count => { const n = (l: RoomRow[]) => (samples ? samplesIn(l) : l.length); return { n: n(rows), late: n(rows.filter((r) => r.late)), pcs: rows.reduce((n, r) => n + r.qty, 0), colours: rows.length }; };
+const counted = (b: Band, samples: boolean): Count => ({ n: samples ? b.ids.size : b.n, late: samples ? b.lateIds.size : b.late, pcs: b.pcs, colours: b.n });
 /** Where the samples stand, and when they are due. Each band counts what the other one leaves. */
-export function Bands({ rows, f, set }: { rows: RoomRow[]; f: RoomFilter; set: (f: RoomFilter) => void }) {
+export function Bands({ rows, f, set, samples = false }: { rows: RoomRow[]; f: RoomFilter; set: (f: RoomFilter) => void; /** count whole samples and not their colours */ samples?: boolean }) {
   const fx = useFxScope(), stages = cutRoom(rows, f, ['word']), days = cutRoom(rows, f, ['day']), late = stages.filter((r) => r.late), word = (w: string) => set({ ...f, word: f.word === w ? '' : w }), day = (x: string) => set({ ...f, day: f.day === x ? '' : x });
   return <div className="sr-bands" {...fx}>
-    <div className="sd-way" role="group" aria-label="Present status"><Chip on={!f.word} name="All stages" b={total(stages)} onClick={() => set({ ...f, word: '' })} />{(late.length > 0 || f.word === 'Delayed') && <Chip on={f.word === 'Delayed'} name="Delayed" b={total(late)} onClick={() => word('Delayed')} />}{stageBand(stages).map((b) => <Chip key={b.id} on={f.word === b.id} name={b.id} b={b} onClick={() => word(b.id)} />)}</div>
-    <div className="sd-way" role="group" aria-label="Expected delivery date"><Chip on={!f.day} name="All dates" b={total(days)} onClick={() => set({ ...f, day: '' })} />{dateBand(days).map((b) => <Chip key={b.id} on={f.day === b.id} name={b.id === 'none' ? 'No date' : fmtDay(b.id)} b={b} onClick={() => day(b.id)} />)}</div>
+    <div className="sd-way" role="group" aria-label="Present status"><Chip on={!f.word} name="All stages" b={total(stages, samples)} onClick={() => set({ ...f, word: '' })} />{(late.length > 0 || f.word === 'Delayed') && <Chip on={f.word === 'Delayed'} name="Delayed" b={total(late, samples)} onClick={() => word('Delayed')} />}{stageBand(stages).map((b) => <Chip key={b.id} on={f.word === b.id} name={b.id} b={counted(b, samples)} onClick={() => word(b.id)} />)}</div>
+    <div className="sd-way" role="group" aria-label="Expected delivery date"><Chip on={!f.day} name="All dates" b={total(days, samples)} onClick={() => set({ ...f, day: '' })} />{dateBand(days).map((b) => <Chip key={b.id} on={f.day === b.id} name={b.id === 'none' ? 'No date' : fmtDay(b.id)} b={counted(b, samples)} onClick={() => day(b.id)} />)}</div>
   </div>;
 }
