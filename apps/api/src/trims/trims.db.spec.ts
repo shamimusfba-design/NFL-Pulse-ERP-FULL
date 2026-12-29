@@ -26,7 +26,7 @@ const send = async (over, who = store()) => {
   rev = r.revision;
   return r;
 };
-const wipe = async () => { for (const t of ['trimsBuyerItems', 'trimsMovement', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
+const wipe = async () => { for (const t of ['trimsBuyerItems', 'trimsMovement', 'trimsLoan', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
 
 before(async () => {
   if (skip) return;
@@ -249,4 +249,37 @@ test('the lots of the workbook stock are saved with the item, and a wrong one is
   assert.deepEqual(r.jobs.find((j) => j.id === 'J21').items[0].openingLots, lots);
   const errors = await validate(plainToInstance(ChangeDto, { base: 0, clientRef: 'x'.repeat(10), kind: 'CHANGE', jobs: [job('J21', {}, [item({ openingLots: [{ day: 'soon', qty: -1 }] })])], deletedJobIds: [], racks: [], gatePasses: [], movements: [] }));
   assert.match(JSON.stringify(errors), /openingLots/);
+});
+
+test('one job lends to another: both change in one save, a part comes back, the rest is settled', { skip }, async () => {
+  const stock = (receivedQty, loanQty = 0) => [item({ receivedQty, loanQty })], a = job('LA', {}, stock(100)), b = job('LB', { jobNo: `LB-${tag}` }, stock(10));
+  await send({ jobs: [a, b], movements: [move(a, 'RECEIVE', 100), move(b, 'RECEIVE', 10)] });
+  const loan = { id: `L-${tag}`, day: '2026-12-02', fromJobId: 'LA', fromItemId: 'A', toJobId: 'LB', toItemId: 'A', qty: 20, returnedQty: 0 };
+  const both = (x, y) => [{ ...a, items: x }, { ...b, items: y }];
+  await refused(send({ jobs: both(stock(100, -20), stock(10, 20)), movements: [move(a, 'LOAN', -20), move(b, 'LOAN', 20)] }), /does not match its loans/);
+  await refused(send({ jobs: [both(stock(100, -20))[0]], loans: [loan], movements: [move(a, 'LOAN', -20)] }), /both of its jobs/);
+  await send({ jobs: both(stock(100, -20), stock(10, 20)), loans: [loan], movements: [move(a, 'LOAN', -20), move(b, 'LOAN', 20)] });
+  const open = await api.loans();
+  assert.deepEqual([open.loans.length, open.loans[0].by, open.jobs.length, open.jobs[0].items.length], [1, 'Tester', 2, 1]);
+  await send({ jobs: both(stock(100, -15), stock(10, 15)), loans: [{ ...loan, returnedQty: 5, returnedDay: '2026-12-03' }], movements: [move(a, 'LOAN_RETURN', 5), move(b, 'LOAN_RETURN', -5)] });
+  await send({ jobs: both(stock(85), stock(25)), loans: [{ ...loan, returnedQty: 5, returnedDay: '2026-12-03', settledDay: '2026-12-04' }] });
+  const all = await api.changes('0', store());
+  assert.deepEqual([all.loans[0].returnedQty, all.loans[0].settledDay, all.jobs.find((j) => j.id === 'LA').items[0].receivedQty, (await api.loans()).loans.length], [5, '2026-12-04', 85, 0]);
+  await refused(send({ deletedJobIds: ['LB'] }), /cannot be deleted/);
+});
+
+test('a job is closed with its account; only the head of the store opens it again', { skip }, async () => {
+  const j = job('CL', { checklistStatus: 'ACCEPTED' }, [item({ receivedQty: 10 })]);
+  await send({ jobs: [j], movements: [move(j, 'RECEIVE', 10)] });
+  const lines = [{ itemId: 'A', name: 'Zipper', colour: 'Black', measure: '', unit: 'PCS', required: 100, received: 10, loan: 0, issued: 0, returned: 0, left: 10, counted: 8, rest: 'LEFTOVER', note: 'Lost' }];
+  const shut = { ...j, closedAt: '2026-12-05', closing: { lines }, items: [item({ receivedQty: 8, leftoverQty: 8 })] };
+  await refused(send({ jobs: [{ ...shut, closing: undefined }], movements: [move(j, 'COUNT', -2, { note: 'Lost' })] }), /not complete/);
+  await send({ jobs: [shut], movements: [move(j, 'COUNT', -2, { note: 'Lost' })] });
+  const saved = await db.trimsJob.findUnique({ where: { id: 'CL' } });
+  assert.deepEqual([saved.closedBy, saved.closing.lines[0].counted], ['Tester', 8]);
+  await refused(send({ jobs: [{ ...shut, items: [item({ receivedQty: 9 })] }], movements: [move(j, 'RECEIVE', 1)] }), /is closed/);
+  const open = { ...j, items: [item({ receivedQty: 8 })] };
+  await refused(send({ jobs: [open] }), /not allowed/);
+  await send({ jobs: [open] }, as('TRIMS_HEAD'));
+  assert.deepEqual([(await db.trimsJob.findUnique({ where: { id: 'CL' } })).closedAt, await db.auditLog.count({ where: { userId: user.id, action: { startsWith: 'TRIMS_JOB_' }, entityId: 'CL' } })], [null, 2]);
 });

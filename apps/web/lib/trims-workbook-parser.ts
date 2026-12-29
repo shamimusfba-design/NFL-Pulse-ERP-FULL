@@ -81,11 +81,19 @@ export interface ParsedTrimsItem {
   stockEntry?: 'RECEIVED' | 'CORRECTED';
   /** Came back from the line and is free for another job. */
   leftoverQty?: number;
+  /** Open loans with other jobs: with a plus what this item holds of another job, with a minus what it lent. Part of the stock, not of the received quantity. */
+  loanQty?: number;
   /** The line of the merchandiser's trims list this item came from. Set by the server. */
   checklistLineId?: string;
   /** How the stock of the workbook arrived, oldest first. Left out, it is one lot without a date. */
   openingLots?: OpeningLot[];
 }
+
+/** Where the rest of an item goes when its job is closed. */
+export type RestTo = 'LEFTOVER' | 'SUPPLIER' | 'DAMAGE';
+/** One item of the final account. `left` is the stock by the ledger, `counted` what was on the shelf. */
+export interface CloseLine { itemId: string; name: string; colour: string; measure: string; unit: string; required: number; received: number; loan: number; issued: number; returned: number; left: number; counted: number; rest: RestTo; note?: string; /** was free for other jobs before the closing */ free?: number }
+export interface JobClosing { /** why it was closed before the shipment was finished */ reason?: string; lines: CloseLine[] }
 
 export interface ParsedTrimsChecklistRecord {
   id: string;
@@ -96,6 +104,11 @@ export interface ParsedTrimsChecklistRecord {
   orderQty: number;
   merchandiser: string;
   shipmentDate: string;
+  /** The day the store closed the job: no more goods in or out, what is left is free for other jobs. */
+  closedAt?: string;
+  closedBy?: string;
+  /** The final account as it was confirmed. */
+  closing?: JobClosing;
   /** Cargo closing date, the buyer's shipping deadline. */
   ccd?: string;
   tnaSlot: string;

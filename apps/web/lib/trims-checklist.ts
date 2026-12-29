@@ -289,6 +289,7 @@ const withNeed = (it: TrimsItem, l: ChecklistItem, orderQty: number): TrimsItem 
  * inspection and its own quantities. Missing items are added, and an item without quantity gets the one of the checklist.
  */
 export function mergeChecklist(old: TrimsJob | null, list: Checklist, today: string): ChecklistChange {
+  if (old?.closedAt) return { list, job: old, isNew: false, added: [], filled: [], marked: [], changed: [], removed: [] }; // its account is final
   const buyer = old?.buyer || list.buyer, before = old?.items ?? [], orderQty = list.orderQty || old?.orderQty || 0;
   // The store's own word for the same goods, so that the item filter shows one name and not two.
   const words = new Map((commonItems(buyer) ?? []).map((c) => [kindOf(c.name), c.name]));
@@ -329,7 +330,7 @@ export function mergeChecklist(old: TrimsJob | null, list: Checklist, today: str
       }, l, orderQty));
     }
   }
-  if (newer) removed.push(...before.filter((it) => it.id.startsWith(MARK) && !taken.has(it) && it.receivedQty <= 0 && it.deliveredQty <= 0 && !it.stockEntry && !it.locationConfirmed));
+  if (newer) removed.push(...before.filter((it) => it.id.startsWith(MARK) && !taken.has(it) && it.receivedQty <= 0 && it.deliveredQty <= 0 && !it.loanQty && !it.stockEntry && !it.locationConfirmed));
   const items = [...before.filter((it) => !removed.includes(it)).map((it) => next.get(it) ?? it), ...added];
 
   // A job that the store entered keeps its own words; only what is empty is filled in.
@@ -373,7 +374,7 @@ export function orderFacts(rows: { jobNo: string; shipDate?: string | null; stag
   }
   return facts;
 }
-export const factOf = (facts: Map<string, OrderFact>, list: Checklist) => facts.get(numberKey(list.jobNo));
+export const factOf = (facts: Map<string, OrderFact>, list: { jobNo: string }) => facts.get(numberKey(list.jobNo));
 
 const SHIPPED_DAYS = 30, OLD_DAYS = 120;
 /** A checklist of a job that has most likely left: shipped in the ERP or a month past its ship date; for a job the ERP does not know, a sheet of four months ago. */

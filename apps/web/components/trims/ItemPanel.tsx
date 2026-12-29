@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { Printer } from 'lucide-react';
+import { ArrowLeftRight, Printer } from 'lucide-react';
 import { Badge, Button } from '../ui';
 import { DateInput } from '../ui/DateInput';
 import { fmtNum } from '../../lib/format';
@@ -8,12 +8,18 @@ import { applyIssue, applyReceive, countStock, inStockQty, isSuggested, issuable
 import { OPENING, leftBefore, lotsOf, movesOf, type Typed } from '../../lib/trims-lots';
 import { partsOf } from '../../lib/trims-name';
 import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
+import { loanRows } from '../../lib/trims-loans';
+import { LoanForm, LoanPanel } from './LoanForm';
+import LoanLines from './LoanLines';
 import { moveLabel } from './HistoryView';
 import { GatePassPrint } from './GoodsView';
 import LotTable, { OpeningLotsForm } from './LotTable';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
-export default function ItemPanel({ job, item, data, today, update, canWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
+export default function ItemPanel({ job, item, data, today, update, canWrite: mayWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
+  const canWrite = mayWrite && !job.closedAt;
+  const [lending, setLending] = useState(false), [loanId, setLoanId] = useState<string | null>(null);
+  const loans = loanRows(data, today).filter((r) => r.state === 'OPEN' && (r.from.item.id === item.id && r.from.job.id === job.id || r.to.item.id === item.id && r.to.job.id === job.id));
   const stock = inStockQty(item), part = partsOf(item);
   const [rackNo, setRack] = useState(item.locationConfirmed ? item.rackNo : '');
   const [shelfNo, setShelf] = useState(item.locationConfirmed ? item.shelfNo : '');
@@ -62,13 +68,14 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       title={part.name}
       subtitle={<button type="button" className="ts-link" onClick={onJob}>Job {job.jobNo} · {job.buyer}</button>}
       onClose={onClose}
-      footer={<><Button onClick={onPrint}><Printer size={15} />Bin card</Button><span className="spacer" />{canWrite && <Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button>}</>}
+      footer={<><Button onClick={onPrint}><Printer size={15} />Bin card</Button>{canWrite && job.checklistStatus === 'ACCEPTED' && <Button onClick={() => setLending(true)}><ArrowLeftRight size={15} />Loan</Button>}<span className="spacer" />{canWrite && <Button variant="primary" disabled={!(placeChanged || qcChanged) || (placeChanged && Boolean(rackNo) !== Boolean(shelfNo)) || (qc === 'FAIL' && !reason.trim())} onClick={saveDetails}>Save</Button>}</>}
     >
       <Facts items={[
         ['Colour', part.colour], ['Measurement', part.measure], ['Supplier', item.supplierName],
         ['Required', `${fmtNum(item.totalOrderQty)} ${item.unit}`], ['Received', `${fmtNum(item.receivedQty)} ${item.unit}`], ['Balance', `${fmtNum(item.balanceQty)} ${item.unit}`],
         ['Delivered', `${fmtNum(item.deliveredQty)} ${item.unit}`], ['Stock', `${fmtNum(stock)} ${item.unit}`],
       ]} />
+      {loans.length > 0 && <div className="ts-badges"><LoanLines rows={loans} jobId={job.id} itemId={item.id} onOpen={setLoanId} /></div>}
       {lots.length > 0 && <div data-enter-area className="ts-area">
         <div className="ts-panel-head"><h3>Lots</h3>{canWrite && fromExcel.length > 0 && !dating && <Button size="sm" onClick={() => setDating(true)}>Dates</Button>}</div>
         {dating
@@ -102,6 +109,8 @@ export default function ItemPanel({ job, item, data, today, update, canWrite, no
       <ul className="ts-moves">
         {moves.map((m) => <li key={m.id}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
       </ul>
+      {lending && <LoanForm job={job} item={item} data={data} today={today} update={update} notify={notify} onClose={() => setLending(false)} />}
+      {loanId && <LoanPanel key={loanId} loanId={loanId} data={data} today={today} update={update} notify={notify} canWrite={mayWrite} onClose={() => setLoanId(null)} />}
       {pass && <GatePassPrint jobs={data.jobs} pass={pass} onClose={() => setPass(null)} />}
     </SidePanel>
   );
