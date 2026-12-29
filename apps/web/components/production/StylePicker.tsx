@@ -23,7 +23,7 @@ export function StylePicker({ value, onChange, process }: { value: StyleHit | nu
   if (value) {
     return (
       <div className="fl-job fl-wide">
-        <span><b>{displayJobNo(value.jobNo, value.buyer)}</b> · {value.styleNo}<br />{value.buyer} · {fmtNum(value.orderQty)} pcs</span>
+        <span><b>{displayJobNo(value.jobNo)}</b> · {value.styleNo}<br />{value.buyer} · {fmtNum(value.orderQty)} pcs</span>
         <button type="button" className="nos-btn nos-btn-quiet nos-btn-sm" onClick={() => { setHits(null); onChange(null); }}>Change</button>
       </div>
     );
@@ -34,7 +34,7 @@ export function StylePicker({ value, onChange, process }: { value: StyleHit | nu
       {hits && (
         <span className="fl-hits">
           {hits.map((h) => (
-            <button type="button" key={h.styleId} onClick={() => onChange(h)}><span><b>{displayJobNo(h.jobNo, h.buyer)}</b> · {h.styleNo}</span><span>{h.buyer} · {fmtNum(h.orderQty)}</span></button>
+            <button type="button" key={h.styleId} onClick={() => onChange(h)}><span><b>{displayJobNo(h.jobNo)}</b> · {h.styleNo}</span><span>{h.buyer} · {fmtNum(h.orderQty)}</span></button>
           ))}
           {!hits.length && <span style={{ display: 'block', padding: 10 }}>No job found</span>}
         </span>

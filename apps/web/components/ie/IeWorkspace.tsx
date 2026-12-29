@@ -3,7 +3,7 @@ import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobSearch } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
 import { statusQuick } from '../../lib/quick';
@@ -27,7 +27,7 @@ const PLAN: StatusMap = { PLANNED: ['Planned', 'green'], PEOPLE: ['No target', '
 const CHANGE: StatusMap = { OPEN: ['To enter', 'amber'], OK: ['In time', 'green'], OVER: ['Over', 'red'], PLAIN: ['Entered', 'blue'], VOID: ['Cancelled', null] };
 type Panel = { kind: 'day'; line: string } | { kind: 'copy' } | { kind: 'stop'; line?: string } | { kind: 'change'; start?: { date: string; line: string; styleId: string; before: string } } | { kind: 'row'; of: 'stops' | 'changes'; row: Joined<Stop> | Joined<Change> } | { kind: 'excel' } | { kind: 'settings' };
 const Reached = ({ v }: { v: number | null }) => <b style={{ color: `var(--nos-${INK[toneOf(v)]})` }}>{showPct(v)}</b>;
-const jobText = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '');
+const jobText = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo) : '');
 
 export default function IeWorkspace({ tab = 'lines' }: { tab?: FloorTab }) { return <Shell title="Lines &amp; Targets"><ToastProvider><Workspace start={tab} /></ToastProvider></Shell>; }
 
@@ -110,9 +110,9 @@ function DayPlan({ data, rows, date, filter, onOpen, copy }: { data: IeData; row
     const jobFilter = filter.month || filter.week || filter.ta || filter.mr || filter.buyer, slices = group(rows.filter((r) => r.date === date), (r) => r.key), plans = group(data.plans.filter((p) => p.date === date), (p) => p.key), people = new Map(data.people.filter((p) => p.date === date).map((p) => [p.key, p.counted]));
     return data.lines.flatMap((l): PlanLine[] => {
       const planned = plans.get(l.key) || [], own = slices.get(l.key) || [], ids = [...new Set([...planned.map((p) => p.styleId || ''), ...own.map((s) => s.styleId || '')])].filter((id) => data.jobs[id]), jobs = ids.map((id) => data.jobs[id]);
-      const row = { ...l, lineId: l.key, lineName: l.line, state: planned.length ? 'PLANNED' : people.has(l.key) ? 'PEOPLE' : 'NONE', jobs: jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', '), buyer: [...new Set(jobs.map((j) => j.buyer))].join(', '), people: people.get(l.key) ?? null, planned, slices: own } as PlanLine;
+      const row = { ...l, lineId: l.key, lineName: l.line, state: planned.length ? 'PLANNED' : people.has(l.key) ? 'PEOPLE' : 'NONE', jobs: jobs.map((j) => displayJobNo(j.jobNo)).join(', '), buyer: [...new Set(jobs.map((j) => j.buyer))].join(', '), people: people.get(l.key) ?? null, planned, slices: own } as PlanLine;
       const place = filterQuality([row], { ...NO_FILTER, factory: filter.factory, floor: filter.floor, line: filter.line }).length, q = filter.q.toLowerCase();
-      return place && (!q || `${row.line} ${row.jobs}`.toLowerCase().includes(q)) && (!jobFilter || filterQuality(own, { ...filter, q: '' }).length) ? [row] : [];
+      return place && (!q || `${row.line} ${jobs.map((j) => jobSearch(j.jobNo, j.buyer)).join(' ')}`.toLowerCase().includes(q)) && (!jobFilter || filterQuality(own, { ...filter, q: '' }).length) ? [row] : [];
     });
   }, [data, rows, date, filter]);
   const reached = (r: PlanLine) => totals(r.slices).achievement, x = useCross<PlanLine>([...statusQuick<PlanLine>(PLAN, (r) => r.state, ['NONE', 'PEOPLE']), { key: 'PLANNED', label: 'Planned', tone: 'green', card: true, test: (r) => r.state === 'PLANNED' }, { key: 'low', label: `Under ${LIMIT.lineAmber}% of the target`, tone: 'red', test: (r) => reached(r) !== null && reached(r)! < LIMIT.lineAmber }, { key: 'made', label: 'Target reached', tone: 'green', test: (r) => (reached(r) ?? 0) >= LIMIT.lineGreen }]);

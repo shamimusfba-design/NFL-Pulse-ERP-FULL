@@ -3,7 +3,7 @@ import { HasTa, isTa, TaPick } from '../../lib/ta';
 import { TaList } from '../planning/TaSelect';
 import { monthOf, monthText, weekText } from '../../lib/week';
 import { DateInput } from '../ui/DateInput';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer, jobSearch } from '../../lib/display';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Card as BatchCard, cutLines, dyeChoices, EntryRow, flowOf, isDyed, isOpen, Line, linesOf, within } from '../../lib/dyeing';
@@ -38,7 +38,7 @@ const RESULT: StatusMap = { 'Not recorded': ['Not done', null], Pass: ['Pass', '
 const WO: StatusMap = { 'Awaiting approval': ['Waiting for approval', 'amber'], Approved: ['Approved', 'green'] };
 const ENTRY: { t: string; label: string; role: string }[] = ['dye', 'drcv', 'psend', 'prcv', 'offer', 'dlv', 'grcv', 'giss', 'gsub'].map((t) => ({ t, label: ENTRY_NAME[t], role: t.startsWith('g') ? 'Greige Store' : 'Dyeing Production' }));
 const lotName = (l: { b: string }) => l.b || 'No batch no.';
-const lineText = (r: DyeRow) => `${displayJobNo(r.job, r.buyer)} · ${r.colour}`;
+const lineText = (r: DyeRow) => `${jobWithBuyer(r.job, r.buyer)} · ${r.colour}`;
 const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((s, r) => s + f(r), 0);
 const num = <T,>(key: string, header: string, f: (r: T) => number, width = 100): GridColumn<T> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f(r)), render: (r) => kg(f(r)) });
 const text = <T extends Row>(key: string, header: string, width = 110, f?: (r: T) => string): GridColumn<T> => ({ key, header, width, value: f || ((r) => r[key] || '') });
@@ -209,7 +209,7 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
         out.plan = { ...x.plan, ...Object.fromEntries(list.map((r) => [r.id, { route, fac: factory, proc, by: 'Dyeing Planner', at }])) };
         if (route === 'Subcontract') {
           const seq = N(x.woSeq) + 1, no = `DWO-${at.slice(2, 4)}-${String(seq).padStart(4, '0')}`;
-          out.woSeq = seq; out.wos = [...x.wos, { no, name: displayJobNo(row.job, row.buyer), job: displayJobNo(row.job, row.buyer), route, fac: factory, proc, rows: list.map((r) => r.id), kg: Math.round(sum(list, (r) => r.required)), st: 'Awaiting approval', by: 'Dyeing Planner', at, rm: '' }];
+          out.woSeq = seq; out.wos = [...x.wos, { no, name: jobWithBuyer(row.job, row.buyer), job: displayJobNo(row.job), route, fac: factory, proc, rows: list.map((r) => r.id), kg: Math.round(sum(list, (r) => r.required)), st: 'Awaiting approval', by: 'Dyeing Planner', at, rm: '' }];
           out.rowWo = { ...x.rowWo, ...Object.fromEntries(list.map((r) => [r.id, no])) }; said.push(`work order ${no}`);
         } else said.push(`${list.length} colour${list.length > 1 ? 's' : ''} planned in-house`);
       }
@@ -295,9 +295,9 @@ function BatchPanel({ desk, s, rows, byId, machines, batch, at, today, onClose, 
         <Field label="CC date"><Text type="date" readOnly={!planner} value={more.cc} onText={(cc) => setMore({ ...more, cc })} /></Field>
         <Field label="Remarks" wide><Text readOnly={!planner} maxLength={200} value={more.rm} onText={(rm) => setMore({ ...more, rm })} /></Field>
         {unload && !remove && <Field label="Dyed on"><Text type="date" required max={today} value={on} onText={setOn} /></Field>}{cancel && remove && <Field label="Reason for cancelling" wide><Text required minLength={2} maxLength={200} value={reason} onText={setReason} /></Field>}
-        <div className="fl-f fl-wide">Jobs (kg)<div className="fb-lines">{parts.map((p, i) => <div key={p.i}><span style={{ alignSelf: 'center', fontSize: 14, color: 'var(--nos-ink)' }}>{displayJobNo(byId.get(p.i)?.job, byId.get(p.i)?.buyer)}</span><Num aria-label="Kg" readOnly={!planner} value={p.kg} onText={(v) => setParts((x) => x.map((q, j) => (j === i ? { ...q, kg: v } : q)))} />{planner && <Button type="button" size="sm" variant="quiet" aria-label="Remove job" onClick={() => setParts((x) => x.filter((_, j) => j !== i))}>✕</Button>}</div>)}</div></div>
-        {unload && !remove && mixed.map((p) => { const r = byId.get(p.i)!, x = splitOf(p.i, p.kg), body = p.kg - N(x.lrib) - N(x.sj); return <div className="fl-f fl-wide" key={p.i}>{displayJobNo(r.job, r.buyer)}: body {kg(body)} kg<div className="fb-lines dy-split"><div>{partsNeeded(r.need).filter((q) => q.id !== 'body').map((q) => <Field key={q.id} label={`${q.name} (kg)`}><Num max={p.kg} value={x[q.id as 'lrib' | 'sj']} onText={(v) => setRib({ ...rib, [p.i]: { ...x, [q.id]: v } })} /></Field>)}</div></div></div>; })}
-        {planner && group.length > 0 && <div className="fl-f fl-wide">Same colour, other jobs<div className="fl-chips">{group.slice(0, 12).map((r) => <button type="button" key={r.id} onClick={() => put(r)}>{displayJobNo(r.job, r.buyer)}<small>{kg(free(r))} kg</small></button>)}</div></div>}
+        <div className="fl-f fl-wide">Jobs (kg)<div className="fb-lines">{parts.map((p, i) => <div key={p.i}><span style={{ alignSelf: 'center', fontSize: 14, color: 'var(--nos-ink)' }}>{jobWithBuyer(byId.get(p.i)?.job, byId.get(p.i)?.buyer)}</span><Num aria-label="Kg" readOnly={!planner} value={p.kg} onText={(v) => setParts((x) => x.map((q, j) => (j === i ? { ...q, kg: v } : q)))} />{planner && <Button type="button" size="sm" variant="quiet" aria-label="Remove job" onClick={() => setParts((x) => x.filter((_, j) => j !== i))}>✕</Button>}</div>)}</div></div>
+        {unload && !remove && mixed.map((p) => { const r = byId.get(p.i)!, x = splitOf(p.i, p.kg), body = p.kg - N(x.lrib) - N(x.sj); return <div className="fl-f fl-wide" key={p.i}>{jobWithBuyer(r.job, r.buyer)}: body {kg(body)} kg<div className="fb-lines dy-split"><div>{partsNeeded(r.need).filter((q) => q.id !== 'body').map((q) => <Field key={q.id} label={`${q.name} (kg)`}><Num max={p.kg} value={x[q.id as 'lrib' | 'sj']} onText={(v) => setRib({ ...rib, [p.i]: { ...x, [q.id]: v } })} /></Field>)}</div></div></div>; })}
+        {planner && group.length > 0 && <div className="fl-f fl-wide">Same colour, other jobs<div className="fl-chips">{group.slice(0, 12).map((r) => <button type="button" key={r.id} onClick={() => put(r)}>{jobWithBuyer(r.job, r.buyer)}<small>{kg(free(r))} kg</small></button>)}</div></div>}
         {planner && <label className="fl-wide" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}><input type="checkbox" checked={issue} onChange={(e) => setIssue(e.target.checked)} />Issue the batch card, no more changes after this</label>}
       </>}
     </SidePanel>
@@ -318,7 +318,7 @@ const LAB_KEY: Record<Exclude<keyof LabFilter, 'q' | 'ta'>, (r: KeyRow) => strin
 const labRows = (rows: KeyRow[], f: LabFilter, skip?: keyof LabFilter) => {
   const on = (Object.keys(LAB_KEY) as (keyof typeof LAB_KEY)[]).filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const ta = skip === 'ta' ? null : f.ta;
-  return on.length || words.length || ta ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && (!ta || isTa(labTa(r), ta)) && words.every((w) => `${displayJobNo(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
+  return on.length || words.length || ta ? rows.filter((r) => on.every((k) => LAB_KEY[k](r) === f[k]) && (!ta || isTa(labTa(r), ta)) && words.every((w) => `${jobSearch(r.job, r.buyer)} ${r.colour} ${r.f} ${r.shade} ${r.b}`.toLowerCase().includes(w))) : rows;
 };
 function LabFilters({ rows, filter, setFilter }: { rows: KeyRow[]; filter: LabFilter; setFilter: (f: LabFilter) => void }) {
   const due = useMemo(() => labRows(rows, filter, 'ta').map(labTa), [rows, filter]);
@@ -424,7 +424,7 @@ function ResultPanel({ kind, k, rec, styleId, needs, desk, onClose, onDone }: P 
 /** What a batch number stands for: a batch card of the machine plan, or a number in the factory's report. */
 function shadeOf(no: string, card: Row | undefined, rows: DyeRow[], byId: Map<string, DyeRow>): Row {
   const own = card ? (card.parts.map((p: Row) => byId.get(p.i)).filter(Boolean) as DyeRow[]) : rows.filter((r) => r.bn && String(r.bn).split(/[\s,+/&]+/).includes(no)), all = (f: (r: DyeRow) => string) => [...new Set(own.map(f).filter(Boolean))].join(', ');
-  return { buyer: all((r) => r.buyer), job: all((r) => displayJobNo(r.job, r.buyer)), c: card?.c || all((r) => r.colour), f: all((r) => r.f || ''), kg: card?.kg || Math.round(sum(own.filter((r) => String(r.bn) === no), (r) => r.dyed)), m: card?.m || '' };
+  return { buyer: all((r) => r.buyer), job: all((r) => displayJobNo(r.job)), c: card?.c || all((r) => r.colour), f: all((r) => r.f || ''), kg: card?.kg || Math.round(sum(own.filter((r) => String(r.bn) === no), (r) => r.dyed)), m: card?.m || '' };
 }
 function RftPanel({ s, rows, desk, onClose, onDone }: P & { s: Row; rows: DyeRow[] }) {
   const cards: Row[] = (s.batches || []).filter((b: Row) => b.conf); const byId = new Map(rows.map((r) => [r.id, r]));

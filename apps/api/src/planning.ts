@@ -52,6 +52,7 @@ import {
   T_AND_A_SECTION,
   type LinePlan,
 } from './planning.rules';
+import { jobInSearch } from './job-number';
 import { oldStep } from './tasks/flow.rules';
 import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from './planning.curve';
 
@@ -900,7 +901,7 @@ export class PlanningController {
       if (p.taStatus !== 'APPROVED' && !g?.fromLinePlan && !(g?.lineCode && g.startDate)) continue;
       const rowFactory = String(g?.factoryCode || 'NFL').toUpperCase();
       if (factory && factory !== 'ALL' && rowFactory !== String(factory).toUpperCase()) continue;
-      if (search && !`${order.jobNo} ${style.styleNo} ${style.itemDescription || ''} ${order.buyer?.name || ''}`.toLowerCase().includes(search)) continue;
+      if (search && !`${order.jobNo} ${style.styleNo} ${style.itemDescription || ''} ${order.buyer?.name || ''}`.toLowerCase().includes(search) && !order.jobNo.toLowerCase().includes(jobInSearch(search))) continue;
       if (fromDate || toDate) {
         const startValue = g?.startDate || p.sewingStartDate || p.cuttingStart || p.taPlanDate;
         const finishValue = g?.finishDate || p.sewingEnd || startValue;

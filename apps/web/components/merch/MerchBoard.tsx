@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { buyerTiles, byShip, daysTo, isComing, isPassed, isShipped, jobTone, MerchRow, Need, needs, STAGES, stageTiles, trimsOf, valueOf } from '../../lib/merch';
 import { QualityFilter, Tone } from '../../lib/quality';
@@ -22,7 +23,7 @@ export default function MerchBoard({ rows, today, period, filter, setFilter, fil
     ['Ship soon', fmtNum(near.length), `${jobs(near)}, not in production`, near.length ? 'due' : 'done'], ['Ship date passed', fmtNum(passed.length), jobs(passed), passed.length ? 'due' : 'done'],
     ['Lab dip to approve', fmtNum(dip.length), 'jobs', dip.length ? 'mid' : 'done'], ['Trims to order', fmtNum(trims.length), 'jobs', trims.length ? 'mid' : 'done'],
   ];
-  const line = (r: MerchRow, mid: string, right: string, c: Tone) => <SideLine key={r.styleId} name={jobText(r)} sub={r.styleNo} mid={mid} right={right} color={c} onClick={() => onJob(r)} />, ship = (r: MerchRow) => (r.shipDate ? short(r.shipDate) : 'No date'), t = (r: MerchRow): Tone => (needs(r, 'near', today) ? 'due' : 'mid');
+  const line = (r: MerchRow, mid: string, right: string, c: Tone) => <SideLine key={r.styleId} name={jobWithBuyer(r.jobNo, r.buyer)} sub={r.styleNo} mid={mid} right={right} color={c} onClick={() => onJob(r)} />, ship = (r: MerchRow) => (r.shipDate ? short(r.shipDate) : 'No date'), t = (r: MerchRow): Tone => (needs(r, 'near', today) ? 'due' : 'mid');
   return (
     <Board name="Order board" section="Sales & Merchandising" period={period} hint="Job, style, PO or buyer" filter={filter} setFilter={setFilter} filters={filters} cards={cards} legend={[['done', 'In production'], ['mid', 'Work before production'], ['due', `Ship date in ${LIMIT.nearDays} days or passed`]]}
       side={found ? <FoundJobs rows={rows} today={today} need={need} onJob={onJob} /> : <>
@@ -42,7 +43,7 @@ export default function MerchBoard({ rows, today, period, filter, setFilter, fil
 function FoundJobs({ rows, today, need, onJob }: { rows: MerchRow[]; today: string; need: Need | ''; onJob: (r: MerchRow) => void }) {
   const list = useMemo(() => [...rows].sort((a, b) => Number(!isComing(a, today)) - Number(!isComing(b, today)) || Number(isShipped(a)) - Number(isShipped(b)) || (need === 'passed' || !isPassed(a, today) ? byShip(a, b) : byShip(b, a))), [rows, today, need]);
   return <Found list={list} one="job" many="jobs">{(r) => { const c = jobTone(r, today), days = daysTo(r.shipDate, today); return <article key={r.styleId} className="tv-result">
-    <button type="button" onClick={() => onJob(r)}><strong>{jobText(r)}</strong><span>{r.styleNo}</span><b className={tone(c)}>{isShipped(r) ? 'Shipped' : r.stage}</b></button>
+    <button type="button" onClick={() => onJob(r)}><strong>{jobWithBuyer(r.jobNo, r.buyer)}</strong><span>{r.styleNo}</span><b className={tone(c)}>{isShipped(r) ? 'Shipped' : r.stage}</b></button>
     <p>{[r.itemDescription || r.item, r.buyer, r.merchandiser || 'No merchandiser', r.pos.length ? `PO ${r.pos.slice(0, 3).join(', ')}${r.pos.length > 3 ? ` +${r.pos.length - 3}` : ''}` : 'No PO', r.shipDate && `Ship ${fmtDate(r.shipDate)}${isShipped(r) || days === null ? '' : days < 0 ? `, ${fmtNum(-days)} days ago` : `, ${fmtNum(days)} days`}`].filter(Boolean).join(' · ')}</p>
     <div className="tv-item"><dl><div><dt>Order</dt><dd>{fmtNum(r.qty)}</dd></div><div><dt>Colours</dt><dd>{r.colors || '—'}</dd></div><div><dt>Trims</dt><dd>{statusText(TRIMS, trimsOf(r))}</dd></div><div><dt>Shipped</dt><dd>{r.shipped ? fmtNum(r.shipped) : '—'}</dd></div></dl></div>
   </article>; }}</Found>;

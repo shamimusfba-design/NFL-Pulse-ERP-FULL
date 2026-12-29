@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { isPast, Quick } from '../../lib/quick';
 import { sum, YarnCount } from '../../lib/yarn';
@@ -11,7 +12,7 @@ import '../merch/merch.css';
 import './yarn-buy.css';
 
 const STATUS: StatusMap = { LATE: ['Short, date passed', 'red'], BUY: ['Short', 'red'], ORDER: ['To order', 'amber'], MINIMUM: ['Below minimum', 'blue'], COMING: ['On the way', 'blue'], ENOUGH: ['Sufficient', 'green'], NO_COUNT: ['Count missing', 'amber'] };
-const n = (v: number) => fmtNum(Math.round(v)), jobsText = (v: number) => `${n(v)} ${v === 1 ? 'job' : 'jobs'}`, firstJobs = (l: string[]) => (l.length > 1 ? `${l[0]} +${l.length - 1}` : l[0] || '');
+const n = (v: number) => fmtNum(Math.round(v)), jobsText = (v: number) => `${n(v)} ${v === 1 ? 'job' : 'jobs'}`, jobNames = (r: BuyRow) => r.jobs.map((no) => jobWithBuyer(no, r.lines.find((l) => l.jobNo === no)?.buyer)), firstJobs = (l: string[]) => (l.length > 1 ? `${l[0]} +${l.length - 1}` : l[0] || '');
 const Due = ({ d, today }: { d: string | null; today: string }) => (d ? <span className={isPast(d, today) ? 'yb-late' : undefined}>{fmtDate(d)}</span> : null);
 const kgCol = <T,>(key: string, header: string, f: (r: T) => number, width = 100, more: Partial<GridColumn<T>> = {}): GridColumn<T> => ({ key, header, width, numeric: true, total: true, unit: 'kg', value: (r) => Math.round(f(r)) || null, render: (r) => (f(r) ? n(f(r)) : ''), ...more });
 
@@ -19,7 +20,7 @@ const cols = (today: string): GridColumn<BuyRow>[] => [
   { key: 'code', header: 'Yarn count', width: 130, value: (r) => r.code, render: (r) => <strong>{r.code}</strong> },
   { key: 'status', header: 'Status', width: 140, value: (r) => statusText(STATUS, r.status), render: (r) => <Status map={STATUS} value={r.status} /> },
   { key: 'due', header: 'Needed by', width: 100, value: (r) => (r.due ? fmtDate(r.due) : ''), order: (r) => r.due || '9', render: (r) => <Due d={r.due} today={today} /> },
-  { key: 'jobs', header: 'Which jobs', width: 165, value: (r) => r.jobs.join(', '), render: (r) => firstJobs(r.jobs) },
+  { key: 'jobs', header: 'Which jobs', width: 165, value: (r) => jobNames(r).join(', '), render: (r) => firstJobs(jobNames(r)) },
   kgCol('need', 'Need', (r) => r.need, 90, { band: 'Orders' }), kgCol('forJobs', 'Short', (r) => r.forJobs, 90, { band: 'Orders', render: (r) => (r.forJobs ? <strong className="yb-late">{n(r.forJobs)}</strong> : '') }), kgCol('ask', 'Requisition to order', (r) => r.ask, 130, { band: 'Orders' }),
   kgCol('stock', 'Stock', (r) => r.stock, 90, { band: 'In store' }), kgCol('minimum', 'Minimum', (r) => r.minimum, 95, { band: 'In store' }), kgCol('onOrder', 'On order', (r) => r.onOrder, 90, { band: 'Pipeline' }), kgCol('pipeMin', 'Minimum', (r) => r.count?.pipeMin || 0, 95, { band: 'Pipeline' }),
   kgCol('forMinimum', 'To buy for minimum', (r) => r.forMinimum, 125),
@@ -61,7 +62,7 @@ export function BuyPanel({ row, today, onClose, onOrder, onMinimum }: { row: Buy
     <Facts rows={[['Status', statusText(STATUS, row.status)], ['Orders need', kg(row.need)], ['Orders short', kg(row.forJobs)], ['Requisition to order', kg(row.ask)], ['In store', kg(row.stock)], ['In store without orders', c && c.baseStock !== c.phys ? `${n(c.baseStock)} kg` : ''], ['Pipeline', kg(row.onOrder)], ['To buy for minimum', kg(row.forMinimum)], ...(edit ? [] : [['Minimum in store', kg(row.minimum)], ['Minimum in pipeline', kg(c?.pipeMin || 0)]] as [string, string][])]} />
     {edit && <><Field label="Minimum in store (kg)"><Num value={min[0]} onText={(v) => setMin([v, min[1]])} /></Field><Field label="Minimum in pipeline (kg)"><Num value={min[1]} onText={(v) => setMin([min[0], v])} /></Field></>}
     {(jobs.length > 0 || !row.count) && <table className="yb-jobs"><thead><tr><th>Buyer</th><th>Job</th><th>Needed by</th><th>{row.count ? 'Needs' : 'Yarn in the program'}</th>{row.count && <th>Short</th>}</tr></thead><tbody>
-      {row.count ? jobs.map((j) => <tr key={j.id}><td>{j.buyer}</td><td>{j.jobNo}</td><td><Due d={j.due} today={today} /></td><td>{n(j.need)} kg</td><td>{j.buy ? <span className="yb-late">{n(j.buy)} kg</span> : ''}</td></tr>) : row.lines.map((l) => <tr key={l.id}><td>{l.buyer}</td><td>{l.jobNo}</td><td><Due d={l.due} today={today} /></td><td>{l.yarnCount || 'Not written'} · {n(l.yarnNeedKg)} kg</td></tr>)}
+      {row.count ? jobs.map((j) => <tr key={j.id}><td>{j.buyer}</td><td>{displayJobNo(j.jobNo)}</td><td><Due d={j.due} today={today} /></td><td>{n(j.need)} kg</td><td>{j.buy ? <span className="yb-late">{n(j.buy)} kg</span> : ''}</td></tr>) : row.lines.map((l) => <tr key={l.id}><td>{l.buyer}</td><td>{displayJobNo(l.jobNo)}</td><td><Due d={l.due} today={today} /></td><td>{l.yarnCount || 'Not written'} · {n(l.yarnNeedKg)} kg</td></tr>)}
     </tbody></table>}
   </SidePanel>;
 }

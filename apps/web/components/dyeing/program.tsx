@@ -22,7 +22,7 @@ const minus = (key: string, header: string, f: (r: Line) => number, band?: strin
 export function programColumns(status: Col, state: Col[]): Col[] {
   const parts = (band: string, key: string, f: (r: Line) => Record<string, number>) => PARTS.map((p) => qty(`${key}_${p.id}`, PART[p.id], (r) => f(r)[p.id], band));
   return [
-    word('buyer', 'Buyer', 118, (r) => r.buyer), word('job', 'Job', 112, (r) => displayJobNo(r.job, r.buyer)), { ...status, band: 'Order' },
+    word('buyer', 'Buyer', 118, (r) => r.buyer), word('job', 'Job', 112, (r) => displayJobNo(r.job)), { ...status, band: 'Order' },
     word('st', 'Style no.', 180, (r) => r.st, 'Order'), word('ap', 'Additional process', 120, (r) => r.ap, 'Order'), word('gsm', 'GSM', 80, (r) => r.gsm, 'Order'), word('dia', 'Width / dia', 90, (r) => r.dia, 'Order'), word('colour', 'Colour', 170, (r) => r.colour, 'Order'), word('f', 'Fabric', 150, (r) => (r.it ? `${fmtNum(r.iq || 0)} ${String(r.iu || '').toLowerCase()}` : r.f), 'Order'),
     ...parts('Order qty (kg)', 'need', (r) => r.p.need), qty('required', 'Total', (r) => r.required, 'Order qty (kg)'),
     day('ks', 'Start', (r) => r.ks, 'Knitting plan'), day('ke', 'End', (r) => r.ke, 'Knitting plan'),
@@ -48,7 +48,7 @@ export function Schedule({ batches, byId, ent, show, onOpen }: { batches: Card[]
   const rows = useMemo(() => batches.flatMap((card) => card.parts.filter((p) => !show || show.has(p.i)).map((p): Load => ({ id: `${card.id}-${p.i}`, card, line: byId.get(p.i), i: p.i, kg: p.kg }))).sort((a, b) => a.card.m.localeCompare(b.card.m, undefined, { numeric: true }) || a.card.d.localeCompare(b.card.d)), [batches, byId, show]);
   const w = (key: string, header: string, width: number, f: (r: Load) => any): GridColumn<Load> => ({ key, header, width, value: (r) => f(r) || '' }), d = (key: string, header: string, f: (r: Load) => string | undefined): GridColumn<Load> => w(key, header, 95, (r) => { const x = f(r); return x ? fmtDate(x) : ''; });
   const columns = [
-    w('buyer', 'Buyer', 118, (r) => r.line?.buyer), w('job', 'Job', 112, (r) => r.line && displayJobNo(r.line.job, r.line.buyer)), w('m', 'M/C no.', 100, (r) => r.card.m), d('d', 'Date', (r) => r.card.d), w('ok', 'S.L', 80, (r) => (isDyed(r.card, ent) ? 'OK' : r.card.conf ? 'Run' : 'Plan')),
+    w('buyer', 'Buyer', 118, (r) => r.line?.buyer), w('job', 'Job', 112, (r) => r.line && displayJobNo(r.line.job)), w('m', 'M/C no.', 100, (r) => r.card.m), d('d', 'Date', (r) => r.card.d), w('ok', 'S.L', 80, (r) => (isDyed(r.card, ent) ? 'OK' : r.card.conf ? 'Run' : 'Plan')),
     w('c', 'Colour', 170, (r) => r.line?.colour || r.card.c), w('f', 'Fabric type', 150, (r) => r.line?.f || r.card.f), { key: 'kg', header: 'Qty (kg)', width: 95, numeric: true, total: true, value: (r) => Math.round(r.kg) } as GridColumn<Load>,
     d('tps', 'T&A start', (r) => r.line?.tps), d('tpe', 'T&A end', (r) => r.line?.tpe), w('knit', 'Knitting status', 125, (r) => { const need = r.line?.required || 0, have = r.line?.greige || 0; return have >= need * 0.98 && have > 0 ? 'OK' : have > 0 ? `${kg(have)} kg` : ''; }),
     w('mw', 'Matching with', 125, (r) => (r.card as any).mw), w('mr', 'Merchandiser', 125, (r) => r.line?.merch), w('rm', 'Remarks', 160, (r) => (r.card as any).rm || r.line?.reason), w('card', 'Batch card', 140, (r) => r.card.card), d('cc', 'CC date', (r) => (r.card as any).cc),

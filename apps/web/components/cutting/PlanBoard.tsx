@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { CuttingData, Job, PlanLine } from '../../lib/cutting';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer, jobSearch } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { Alert, Button } from '../ui';
@@ -32,7 +32,7 @@ export function PlanBoard({ plan, kind, onMove, onOpen }: { plan: CuttingData; k
               <div key={d} className={`fb-day${over === t.code + d ? ' over' : ''}`} onDragOver={(e) => { if (edit) { e.preventDefault(); setOver(t.code + d); } }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); if (drag && edit) onMove(drag, t.code, d); setDrag(''); }}>
                 {lines.filter((l) => l.table === t.code && l.date === d).map((l) => (
                   <button type="button" key={l.id} className={`fb-batch${kind === 'CUT' ? (l.cut >= l.qty ? ' ok' : d < plan.today ? ' ct-late' : '') : l.fabricIn ? ' ok' : ' ct-wait'}`} draggable={edit} onDragStart={(e) => { setDrag(l.id); e.dataTransfer.setData('text/plain', l.id); }} onClick={() => onOpen({ line: l })}>
-                    <b>{displayJobNo(l.jobNo, l.buyer)}</b>{colour(l.color)}<br />{kind === 'CUT' ? <>{fmtNum(l.cut)} / {fmtNum(l.qty)}<i className="ct-bar"><i style={{ width: `${Math.min(100, (l.cut / l.qty) * 100)}%` }} /></i></> : <>{fmtNum(l.qty)} · {l.fabricIn ? 'Relaxing' : 'Asked'}</>}
+                    <b>{jobWithBuyer(l.jobNo, l.buyer)}</b>{colour(l.color)}<br />{kind === 'CUT' ? <>{fmtNum(l.cut)} / {fmtNum(l.qty)}<i className="ct-bar"><i style={{ width: `${Math.min(100, (l.cut / l.qty) * 100)}%` }} /></i></> : <>{fmtNum(l.qty)} · {l.fabricIn ? 'Relaxing' : 'Asked'}</>}
                   </button>
                 ))}
                 {edit && <button type="button" className="ct-add" aria-label={`Plan on ${t.code}, ${fmtDate(d)}`} onClick={() => onOpen({ table: t.code, date: d })}>+</button>}
@@ -54,7 +54,7 @@ export function PlanPanel({ at, kind, plan, onClose, onSaved }: { at: PlanTarget
   const [f, setF] = useState({ table: line?.table || at.table || own(job), date: line?.date || at.date || plan.today, qty: line ? String(line.qty) : free(job), color: line?.color || job?.color || '' });
   const [q, setQ] = useState('');
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = plan.jobs.filter((j) => { const t = `${displayJobNo(j.jobNo, j.buyer)} ${j.styleNo} ${j.color} ${j.buyer}`.toLowerCase(); return words.every((w) => t.includes(w)); }).slice(0, 30);
+  const hits = plan.jobs.filter((j) => { const t = `${jobSearch(j.jobNo, j.buyer)} ${j.styleNo} ${j.color} ${j.buyer}`.toLowerCase(); return words.every((w) => t.includes(w)); }).slice(0, 30);
   const pick = (j: Job) => { setJob(j); setF({ ...f, qty: free(j), color: j.color, table: f.table || own(j) }); };
   const past = !!line && line.date < plan.today, edit = plan.can && !past;
   const save = async () => {
@@ -70,8 +70,8 @@ export function PlanPanel({ at, kind, plan, onClose, onSaved }: { at: PlanTarget
   return (
     <SidePanel title={kind === 'CUT' ? 'Cutting target' : 'Fabric relaxation'} onClose={onClose} onSave={edit ? save : undefined} saveLabel={kind === 'RELAX' && !line ? 'Ask for fabric' : 'Save'} disabled={!shown}
       extra={line && edit && <><Button type="button" variant="danger" onClick={act(() => api(`/production/cutting/plan/${line.id}`, { method: 'DELETE' }), 'Removed')}>Remove</Button>{kind === 'RELAX' && <Button type="button" onClick={act(() => post(`/production/cutting/plan/${line.id}`, { fabricIn: !line.fabricIn }, 'PUT'), line.fabricIn ? 'Marked as not received' : 'Fabric received')}>{line.fabricIn ? 'Not received' : 'Fabric received'}</Button>}</>}>
-      {!shown && <div className="fl-f fl-wide">Job / colour<input className="fl-input" autoFocus aria-label="Job / colour" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /><div className="fl-hits">{hits.map((j) => <button type="button" key={j.id} onClick={() => pick(j)}><span><b>{displayJobNo(j.jobNo, j.buyer)}</b> {colour(j.color)}</span><span>{fmtNum(j.balance)}</span></button>)}{!hits.length && <button type="button" disabled>Nothing found</button>}</div></div>}
-      {shown && <div className="fl-job fl-wide"><span><b>{displayJobNo(shown.jobNo, shown.buyer)}</b> · {shown.styleNo}<br />{shown.buyer} · {colour(shown.color)}</span>{!line && !at.job && <Button type="button" size="sm" onClick={() => setJob(null)}>Change</Button>}</div>}
+      {!shown && <div className="fl-f fl-wide">Job / colour<input className="fl-input" autoFocus aria-label="Job / colour" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /><div className="fl-hits">{hits.map((j) => <button type="button" key={j.id} onClick={() => pick(j)}><span><b>{jobWithBuyer(j.jobNo, j.buyer)}</b> {colour(j.color)}</span><span>{fmtNum(j.balance)}</span></button>)}{!hits.length && <button type="button" disabled>Nothing found</button>}</div></div>}
+      {shown && <div className="fl-job fl-wide"><span><b>{displayJobNo(shown.jobNo)}</b> · {shown.styleNo}<br />{shown.buyer} · {colour(shown.color)}</span>{!line && !at.job && <Button type="button" size="sm" onClick={() => setJob(null)}>Change</Button>}</div>}
       {job && <Facts rows={[['To cut', `${fmtNum(job.toCut)} pcs (+${job.cutPct}%)`], ['Balance', `${fmtNum(job.balance)} pcs`], ['Already planned', `${fmtNum(job.planned)} pcs`], ['Fabric received', job.fabricPct === null ? '—' : `${job.fabricPct}%`], ['PP meeting', PP[job.ppMeeting]], ['Sewing start', fmtDate(job.sewingStart) || '—'], ['Print / emb', pe(job)]]} />}
       {line && kind === 'CUT' && <Facts rows={[['Cut', `${fmtNum(line.cut)} pcs`], ['Sewing start', fmtDate(line.sewingStart) || '—']]} />}
       {job?.color === 'ALL' && <Field label="Colour" wide><Text maxLength={80} value={f.color === 'ALL' ? '' : f.color} placeholder="All colours" onText={(c) => setF({ ...f, color: c || 'ALL' })} /></Field>}
@@ -101,7 +101,7 @@ export function AutoPanel({ from, onClose, onSaved }: { from: string } & PanelPr
       {error && <div className="fl-wide" role="alert" style={{ color: 'var(--nos-balance)' }}>{error}</div>}
       {late > 0 && <div className="fl-wide" style={{ color: 'var(--nos-balance)', fontWeight: 600 }}>{fmtNum(late)} of {fmtNum(r!.slots.length)} are cut on or after the sewing start</div>}
       {r && <div className="fl-wide" style={{ overflowX: 'auto' }}>
-        <table className="fl-hours"><thead><tr><th>Date</th><th>Table</th><th>Job</th><th>Pcs</th><th>Sewing</th></tr></thead><tbody>{r.slots.map((s) => <tr key={`${s.date}${s.table}${s.styleId}${s.color}`}><td>{fmtDate(s.date)}</td><td>{s.table}</td><td>{displayJobNo(s.jobNo, s.buyer)}{s.color === 'ALL' ? '' : ` ${s.color}`}</td><td>{fmtNum(s.qty)}</td><td className={s.sewingStart && s.date >= s.sewingStart ? 'r' : ''}>{fmtDate(s.sewingStart)}</td></tr>)}</tbody></table>
+        <table className="fl-hours"><thead><tr><th>Date</th><th>Table</th><th>Job</th><th>Pcs</th><th>Sewing</th></tr></thead><tbody>{r.slots.map((s) => <tr key={`${s.date}${s.table}${s.styleId}${s.color}`}><td>{fmtDate(s.date)}</td><td>{s.table}</td><td>{jobWithBuyer(s.jobNo, s.buyer)}{s.color === 'ALL' ? '' : ` ${s.color}`}</td><td>{fmtNum(s.qty)}</td><td className={s.sewingStart && s.date >= s.sewingStart ? 'r' : ''}>{fmtDate(s.sewingStart)}</td></tr>)}</tbody></table>
         {!r.slots.length && <div className="nos-empty">Nothing can be planned</div>}
         {why.size > 0 && <><h3 className="fb-h">Not planned</h3><table className="fl-hours"><tbody>{[...why].map(([k, v]) => <tr key={k}><td>{k}</td><td>{fmtNum(v.n)} jobs</td><td>{fmtNum(v.qty)} pcs</td></tr>)}</tbody></table></>}
       </div>}

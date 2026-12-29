@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { api } from '../../lib/api';
 import { CUT, changeoverOf, difference, figures, findBulletins, Head, ITEMS, LibraryRow, missing, newLine, Sheet, toOperations, toSheet } from '../../lib/bulletin';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { BankOperation, Bulletin, findOperations, isMachine, Operation, Rule } from '../../lib/ie';
 import { Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
@@ -21,7 +21,7 @@ export const headOfDoc = (d: LibraryDoc): Head => ({ jobNo: d.jobNo, styleNo: d.
 export const EMPTY_HEAD: Head = { jobNo: '', styleNo: '', buyer: '', garment: '', itemGroup: '', subItem: '', fabric: '', orderQty: null, line: '', efficiency: '80', changeover: '', preparedBy: '', date: todayDhaka(), hours: '8', remarks: '' };
 
 /** "48231", or "Standard 7 men" for a model bulletin of the CM chart. */
-export const nameOf = (r: { jobNo: string; buyer: string; variant: string }) => [r.jobNo && displayJobNo(r.jobNo, r.buyer), r.variant].filter(Boolean).join(' · ');
+export const nameOf = (r: { jobNo: string; buyer: string; variant: string }) => [r.jobNo && displayJobNo(r.jobNo), r.variant].filter(Boolean).join(' · ');
 /** A bulletin chosen on the page around the form, for this item and sub item. */
 export type Picked = { row: LibraryRow; want: { itemGroup: string; subItem: string } };
 /** The bulletin form of one job, or of a bulletin that is only in the library. */
@@ -57,7 +57,7 @@ export default function BulletinEditor({ job, doc, library, me, canWrite, onClos
   const form = (edit: boolean) => <BulletinSheet head={head} sheet={sheet} f={f} changeover={changeover} edit={edit ? { head: set, rows: (part, rows) => setSheet((x) => ({ ...x, [part]: rows })), bundle: (bundle) => setSheet((x) => ({ ...x, bundle })), byCode, free: !job } : undefined} />;
   return <div className="fl-page ie-edit" {...watch}>
     <div className="ie-edit-bar">
-      <Button type="button" variant="quiet" onClick={leave}><ArrowLeft size={16} />{back}</Button><h2>{job ? displayJobNo(job.jobNo, job.buyer) : doc ? nameOf(doc) : 'New bulletin'}</h2>
+      <Button type="button" variant="quiet" onClick={leave}><ArrowLeft size={16} />{back}</Button><h2>{job ? jobWithBuyer(job.jobNo, job.buyer) : doc ? nameOf(doc) : 'New bulletin'}</h2>
       <span className="spacer" />{ask || <>{canWrite && <Button type="button" onClick={() => setSearch(true)}>Start from</Button>}<Button type="button" disabled={!sheet.table.length} onClick={() => setPrint(true)}><Printer size={15} />Print</Button><Button type="button" disabled={!sheet.table.length} onClick={excel}>Excel</Button>
         {canWrite && job && job.status !== 'RELEASED' && <Button data-enter="save" type="button" disabled={busy || !f.smv || !f.split.operator} onClick={() => save(false)}>Save draft</Button>}{canWrite && <Button type="button" variant="primary" disabled={busy || !!open.length} onClick={() => save(true)}>{busy ? 'Saving…' : !job ? 'Save' : job.status === 'RELEASED' ? `Release revision ${(job.revision || 1) + 1}` : 'Release'}</Button>}</>}
     </div>

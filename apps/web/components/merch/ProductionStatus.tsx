@@ -26,7 +26,7 @@ function Page() {
   const show = (key: string, all?: boolean) => setOff((o) => { const n = all ? (o.length ? [] : SECTIONS.map((s) => s.key)) : o.includes(key) ? o.filter((k) => k !== key) : [...o, key]; try { localStorage.setItem(OFF, JSON.stringify(n)); } catch { /* storage is off */ } return n; });
 
   const columns = useMemo((): GridColumn<StatusRow>[] => [
-    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.job.buyer }, { key: 'jobNo', header: 'Job', width: 160, value: (r) => displayJobNo(r.job.jobNo, r.job.buyer) },
+    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.job.buyer }, { key: 'jobNo', header: 'Job', width: 160, value: (r) => displayJobNo(r.job.jobNo) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.job.styleNo }, pictureColumn((r) => r.job), { key: 'merchandiser', header: 'Merchandiser', width: 130, hiddenByDefault: true, value: (r) => r.job.merchandiser || '' },
     { key: 'po', header: 'PO', width: 110, value: (r) => (view === 'po' ? r.po : r.job.pos.length || '') }, { key: 'color', header: 'Colour', width: 120, value: (r) => (view === 'colour' ? r.color : r.job.count || '') },
     { key: 'qty', header: 'Order qty', width: 96, numeric: true, value: (r) => r.qty || null, totalOf: (l) => fmtNum(totalOf(l, 'qty') || 0) }, { key: 'ccd', header: 'CCD', width: 92, value: (r) => fmtDate(r.ccd), order: (r) => r.ccd || '9' }, { key: 'work', header: 'Print / emb', width: 118, value: (r) => r.job.work },

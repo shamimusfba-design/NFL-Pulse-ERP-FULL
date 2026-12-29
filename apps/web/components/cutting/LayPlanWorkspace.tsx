@@ -58,7 +58,7 @@ function Editor({ styleId, onChange }: { styleId: string; onChange: () => void }
   const total = sum(colours.map((c) => sum(p.qty[c])));
   return (
     <div className="fl-page">
-      <div className="fl-job"><span><b>{displayJobNo(lay.jobNo, lay.buyer)}</b> · {lay.styleNo} · {lay.buyer}<br />{lay.item} · {fmtNum(lay.orderQty)} pcs</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{lay.status && <Badge tone={lay.status === 'APPROVED' && !dirty ? 'done' : 'mid'}>{lay.status === 'APPROVED' && !dirty ? `Approved · revision ${lay.revision}` : `Draft · revision ${lay.revision}`}</Badge>}<Button size="sm" onClick={onChange}>Change</Button></span></div>
+      <div className="fl-job"><span><b>{displayJobNo(lay.jobNo)}</b> · {lay.styleNo} · {lay.buyer}<br />{lay.item} · {fmtNum(lay.orderQty)} pcs</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{lay.status && <Badge tone={lay.status === 'APPROVED' && !dirty ? 'done' : 'mid'}>{lay.status === 'APPROVED' && !dirty ? `Approved · revision ${lay.revision}` : `Draft · revision ${lay.revision}`}</Badge>}<Button size="sm" onClick={onChange}>Change</Button></span></div>
       {lay.approvedByName && !dirty && <div className="wf-meta">{lay.approvedByName} · {fmtDate(lay.approvedAt)}</div>}
       {error && <Alert tone="danger">{error}</Alert>}
       {lay.outdated && lay.order && <Alert tone="warn" action={can && <Button size="sm" onClick={() => edit({ ...lay.order!, rows: [] })}>Take order quantities</Button>}>The order quantity changed after this plan.</Alert>}

@@ -1,5 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { api } from '../../lib/api';
 import { barsBy } from '../../lib/bars';
 import { describe, partState, positionText } from '../../lib/garment-parts';
@@ -56,7 +57,7 @@ function Workspace() {
         : <Meetings rows={data.meetings.filter((m) => f.shown.some((j) => j.id === m.styleId))} today={today} onOpen={(meeting) => setPanel({ kind: 'meet', meeting })} />}
       {data && panel?.kind === 'meet' && <MeetingPanel jobs={data.jobs} job={job} meeting={panel.meeting} today={today} can={data.canMeet} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'ta' && <TnaPanel key={job.id} job={job} can={data.can} today={today} onClose={close} onSaved={checked} />}
-      {data && job && panel?.kind === 'parts' && <PartsPanel key={job.id} styleId={job.id} title={`${jobText(job)} · ${job.styleNo}`} onClose={close} onSaved={saved} />}
+      {data && job && panel?.kind === 'parts' && <PartsPanel key={job.id} styleId={job.id} title={`${jobWithBuyer(job.jobNo, job.buyer)} · ${job.styleNo}`} onClose={close} onSaved={saved} />}
       {data && job && panel?.kind === 'job' && <PlanJobPanel job={job} today={today} can={data.can} canMeet={data.canMeet} onEdit={() => setPanel({ kind: 'ta', id: job.id })} onMeet={() => setPanel({ kind: 'meet', id: job.id })} onClose={close} />}
     </div>
   );

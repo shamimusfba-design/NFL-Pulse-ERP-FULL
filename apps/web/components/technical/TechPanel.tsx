@@ -2,7 +2,7 @@
 import { X } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { measureLines, SheetMeasures } from '../../lib/po-sheet';
 import { countOut, Found, isOut, Measure, pasteMeasures, Point } from '../../lib/technical';
@@ -40,7 +40,7 @@ export function TechPanel({ styleId, onClose, onSaved }: { styleId: string; onCl
   useEffect(() => { load(); }, [load]);
   if (!j) return <SidePanel title="Technical" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={() => load()} /></div></SidePanel>;
 
-  const path = `/technical/jobs/${styleId}`, name = displayJobNo(j.jobNo, j.buyer), sizeOpen = j.steps.SIZE_SET === 'READY', edit = sizeOpen && j.can.size, holds = j.steps.PP_MEETING === 'READY' && j.can.meet, held = j.meeting, sizes = [...new Set([...(j.sizes.length ? j.sizes : ['S', 'M', 'L', 'XL']), ...measure.flatMap((m) => Object.keys(m.spec))])];
+  const path = `/technical/jobs/${styleId}`, name = jobWithBuyer(j.jobNo, j.buyer), sizeOpen = j.steps.SIZE_SET === 'READY', edit = sizeOpen && j.can.size, holds = j.steps.PP_MEETING === 'READY' && j.can.meet, held = j.meeting, sizes = [...new Set([...(j.sizes.length ? j.sizes : ['S', 'M', 'L', 'XL']), ...measure.flatMap((m) => Object.keys(m.spec))])];
   const list = Object.entries(checks), out = countOut(measure, sizes), direct = route === 'BULK', switched = route !== j.size.route, complete = (direct || !switched) && list.every(([, c]) => c.result === 'OK') && (direct || !!note.trim()) && (!out || !!accepted.trim());
   const run = async (text: string, f: () => Promise<unknown>) => { setBusy(true); setError(''); try { await f(); onSaved(`${name}: ${text}`); await load(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   const saveSize = async () => { await post(`${path}/size-set`, { route, ...(switched && !direct ? {} : { checks }), measure, accepted, note, finish: complete }, 'PUT'); onSaved(`${name}: ${direct ? 'report correction' : 'size set'} ${complete ? 'finished' : 'saved'}`); await load(); };

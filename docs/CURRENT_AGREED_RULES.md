@@ -783,3 +783,9 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
 - Import reads the production report and the KPI report, the same as on the dashboard. A file replaces its own months and leaves typed figures alone. Its delay reasons are not read: the same table stands in several months.
 - Planning changes a target that stands; the Sample Room may fill an empty one.
 - The dashboard and the TV use these figures. With a filter on, the dashboard counts the samples of the ERP only.
+
+## The buyer stands once (owner, 29 December 2026: the buyer in its own column and again in the job number is one thing written twice)
+- The Job column, and every place that shows the buyer beside the job, has the number alone: `48460`, `48460 2nd` (`displayJobNo`). A table with a job has a Buyer column in front of it.
+- Where no buyer stands beside it (the title of a panel, a chart, a TV strip), the name goes in front: `ONLY 48460` (`jobWithBuyer`). A bar of the sewing Gantt starts with the number, `48460 · ONLY`, so a narrow bar still shows it. The short names ONL, ONS, NMT are not shown any more.
+- A search finds a job by `48460`, `ONL 48460` and `ONLY 48460` (`jobSearch`, on the server `jobInSearch`).
+- Only the screen and the Excel files change. Saved job numbers, matching and imports stay as they are; `BS-NMT 45590 4th` of the knitting report shows as `45590 4th`, `New ADV-375` stays.

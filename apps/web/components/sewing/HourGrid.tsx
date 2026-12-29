@@ -1,7 +1,7 @@
 'use client';
 import { PageSheet } from '../ui/PageSheet';
 import React, { useMemo, useState } from 'react';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { toneOf } from '../../lib/ie';
 import { HourRow, sum, typedEntries } from '../../lib/sewing';
@@ -35,7 +35,7 @@ export default function HourGrid({ rows, date, normalHours, can, typed, setTyped
       <table>
         <thead><tr><th>Line</th><th>Job</th><th>Colour</th><th>On line</th><th>Target / h</th>{hours.map((h) => <th key={h}>{h}{h > normalHours ? '*' : ''}</th>)}{loose && <th>Day</th>}<th>Reject</th><th>Total</th></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={r.id} className={i && rows[i - 1].floor !== r.floor ? 'is-floor' : ''}>
-          <td title={r.floor || ''}>{i && rows[i - 1].key === r.key ? '' : r.lineName}</td><td title={`${r.styleNo} · ${r.buyer}`}>{displayJobNo(r.jobNo, r.buyer)}</td><td title={r.color}>{r.color}</td><td>{fmtNum(r.wip)}</td><td>{r.perHour ? fmtNum(r.perHour) : '—'}</td>
+          <td title={r.floor || ''}>{i && rows[i - 1].key === r.key ? '' : r.lineName}</td><td title={`${r.styleNo} · ${r.buyer}`}>{jobWithBuyer(r.jobNo, r.buyer)}</td><td title={r.color}>{r.color}</td><td>{fmtNum(r.wip)}</td><td>{r.perHour ? fmtNum(r.perHour) : '—'}</td>
           {hours.map((h) => { const c = r.hours[h], k = `${r.id}#${h}`, live = !!c && !c.ids.length && c.qty > 0; return <td key={h}>{c && !(live && can) ? <button type="button" className={CLASS[toneOf(r.perHour ? (c.qty / r.perHour) * 100 : null)]} disabled={!can || !c.ids.length} onClick={() => onCell(c.ids)}>{fmtNum(c.qty)}</button>
             : can ? <input type="text" inputMode="numeric" placeholder={live ? fmtNum(c!.qty) : undefined} title={live ? 'NFL Live' : undefined} aria-label={`Line ${r.lineName}, ${r.jobNo} ${r.color}, hour ${h}`} value={typed[k] || ''} onChange={(e) => set(k, e.target.value.replace(/\D/g, '').slice(0, 6))} /> : '—'}</td>; })}
           {loose && <td>{r.day ? <button type="button" disabled={!can || !r.day.ids.length} onClick={() => onCell(r.day!.ids)}>{fmtNum(r.day.qty)}</button> : ''}</td>}

@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { toggle } from '../../lib/cross-filter';
 import { fmtNum } from '../../lib/format';
 import { group } from '../../lib/ie';
@@ -42,7 +43,7 @@ const stateOf = (t: MachineTile) => (!t.run ? (t.held ? 'HELD' : 'NONE') : t.run
 const text = (key: string, header: string, width: number, f: (t: MachineTile) => string): GridColumn<MachineTile> => ({ key, header, width, value: f }), num = (key: string, header: string, width: number, f: (t: MachineTile) => number, total = true): GridColumn<MachineTile> => ({ key, header, width, numeric: true, total, unit: total ? 'kg' : undefined, value: (t) => Math.round(f(t) * 10) / 10 || null });
 const MACHINE_COLS: GridColumn<MachineTile>[] = [
   text('id', 'Machine', 95, (t) => t.id), { key: 'state', header: 'Status', width: 115, value: (t) => statusText(STATE, stateOf(t)), render: (t) => <Status map={STATE} value={stateOf(t)} /> }, text('buyer', 'Buyer', 110, (t) => t.run?.buyer || ''), text('job', 'Job now', 150, (t) => t.run?.jobNo || ''), text('colour', 'Colour', 130, (t) => t.run?.colour || ''), text('fabric', 'Fabric', 150, (t) => t.run?.fabric || ''),
-  num('left', 'Left', 90, (t) => t.run?.balanceKg || 0), num('planned', 'Plan today', 105, (t) => t.planned), num('knitted', 'Knitted today', 120, (t) => t.knitted), num('days', 'Days of work', 110, (t) => t.loadDays, false), text('next', 'Next', 210, (t) => (t.next ? `${t.next.jobNo} · ${t.next.colour}` : '')), num('held', 'On hold', 85, (t) => t.held, false), text('dia', 'Diameter', 90, (t) => t.dia), num('cap', 'Capacity a day', 125, (t) => t.capKgDay),
+  num('left', 'Left', 90, (t) => t.run?.balanceKg || 0), num('planned', 'Plan today', 105, (t) => t.planned), num('knitted', 'Knitted today', 120, (t) => t.knitted), num('days', 'Days of work', 110, (t) => t.loadDays, false), text('next', 'Next', 210, (t) => (t.next ? `${jobWithBuyer(t.next.jobNo, t.next.buyer)} · ${t.next.colour}` : '')), num('held', 'On hold', 85, (t) => t.held, false), text('dia', 'Diameter', 90, (t) => t.dia), num('cap', 'Capacity a day', 125, (t) => t.capKgDay),
 ];
 const MACHINE_QUICK: Quick<MachineTile>[] = [['LATE', 'red'], ['HELD', 'red'], ['SOON', 'amber'], ['NONE', 'amber'], ['RUN', 'green']].map(([key, tone]) => ({ key, label: STATE[key][0], tone: tone as Quick<MachineTile>['tone'], test: (t) => stateOf(t) === key }));
 const MACHINE_ALL: Quick<MachineTile>[] = [...MACHINE_QUICK, { key: 'busy', label: 'Machines with work', tone: 'green', card: true, test: (t) => !!t.run }];

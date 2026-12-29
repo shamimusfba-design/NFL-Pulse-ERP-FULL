@@ -34,7 +34,7 @@ const ENTRY = DESKS.cutting.entry, SHOWN = [...DESKS.cutting.columns];
 type Panel = { kind: 'job'; id: string } | { kind: 'plan'; at: PlanTarget } | { kind: 'auto' } | { kind: 'entry'; process: Process; style?: StyleHit | null; start?: { color?: string; lineId?: string; table?: string } } | { kind: 'excel' } | { kind: 'reverse'; row: EntryRow };
 type EntryLine = Joined<EntryRow>;
 const NO_INFO = { merchandiser: null, ccd: null, floor: null, lineId: null, lineName: null, kgDz: null };
-const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
+const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo);
 
 export default function CuttingWorkspace({ tab = 'jobs' }: { tab?: CuttingTab }) { return <Shell title="Cutting &amp; Input"><ToastProvider><Workspace start={tab} /></ToastProvider></Shell>; }
 

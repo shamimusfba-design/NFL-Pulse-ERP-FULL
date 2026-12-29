@@ -39,7 +39,7 @@ const DESK = {
 const STATE: StatusMap = { FAILED: ['Audit failed', 'red'], FINISH: ['To finish', 'amber'], PACK: ['To pack', 'amber'], AUDIT: ['Audit open', 'blue'], READY: ['Ready to ship', 'green'], SHIPPED: ['Shipped', 'green'], SEWING: ['In sewing', null] };
 const PO_STATE: StatusMap = { PASSED: ['Date passed', 'red'], SHORT: ['Ships soon, short', 'red'], READY: ['Ready', 'green'], OPEN: ['Open', 'blue'], SHIPPED: ['Shipped', null] };
 type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: Process; style?: StyleHit | null } | { kind: 'excel' } | { kind: 'entryRow'; row: EntryRow };
-const MAX = 2000, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer), INK = { due: 'balance', mid: 'mid', done: 'done', '': 'ink' } as const;
+const MAX = 2000, axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo), INK = { due: 'balance', mid: 'mid', done: 'done', '': 'ink' } as const;
 const Bold = ({ v, tone }: { v: number; tone: string }) => <b style={v ? { color: `var(--nos-${tone})` } : { opacity: 0.5 }}>{fmtNum(v)}</b>;
 const Due = ({ d, today, open }: { d: string | null; today: string; open: boolean }) => <span style={open ? { color: `var(--nos-${INK[dueTone(d, today)]})`, fontWeight: 600 } : undefined}>{fmtDate(d)}</span>;
 

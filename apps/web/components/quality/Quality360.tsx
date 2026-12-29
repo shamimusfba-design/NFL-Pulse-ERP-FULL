@@ -44,7 +44,7 @@ export default function Quality360() {
         {(error || failed) && <Alert tone="danger">{error || failed}</Alert>}
         {(looking || (style && !data && !failed)) && <SkeletonTable rows={8} />}
         {data && <>
-          <div className="mg-head"><h2>{displayJobNo(data.jobNo, data.buyer)}</h2><span>{data.buyer}</span><span>{data.styleNo}</span><span>{fmtNum(data.orderQty)} pcs</span>{data.ccd && <span>CCD {fmtDate(data.ccd)}</span>}{data.merchandiser && <span>{data.merchandiser}</span>}<Link href={`/jobs/${encodeURIComponent(data.jobNo)}`}>Job 360</Link><Button size="sm" onClick={() => choose(null)}>Change job</Button></div>
+          <div className="mg-head"><h2>{displayJobNo(data.jobNo)}</h2><span>{data.buyer}</span><span>{data.styleNo}</span><span>{fmtNum(data.orderQty)} pcs</span>{data.ccd && <span>CCD {fmtDate(data.ccd)}</span>}{data.merchandiser && <span>{data.merchandiser}</span>}<Link href={`/jobs/${encodeURIComponent(data.jobNo)}`}>Job 360</Link><Button size="sm" onClick={() => choose(null)}>Change job</Button></div>
           {!data.rows.length && !data.fabric.length && <EmptyState title="No quality check is entered for this job yet" />}
           {kinds.length > 0 && <>
             <div className="rc-kpis">{kinds.map((k) => { const l = data.rows.filter((r) => r.kind === k), bad = l.reduce((a, r) => a + r.failed, 0), v = rateOf(k, l); return <KpiCard key={k} label={KIND_NAME[k]} value={v === null ? '—' : fmtNum(v, 1)} unit={rateName(k)} tone={bad ? 'balance' : 'ink'} sub={bad ? `${bad} failed` : `${fmtNum(l.reduce((a, r) => a + r.checked, 0))} ${k === 'KNIT' || k === 'FABRIC' ? 'kg' : 'pcs'} checked`} onClick={() => setKind(kind === k ? '' : k)} />; })}</div>

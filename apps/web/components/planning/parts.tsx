@@ -14,7 +14,7 @@ import '../quality/quality.css';
 import './planning.css';
 
 export const STATE: Record<JobState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], MISS: ['Will miss ship date', 'red'], LATE: ['Step late', 'amber'], APPROVE: ['T&A to approve', 'amber'], NONE: ['No T&A', 'amber'], OK: ['On time', 'green'], SHIPPED: ['Shipped', 'green'] };
-export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
+export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo);
 /** W52 beside a ship date. */
 export const weekColumn = <T,>(on: (r: T) => string | null | undefined): GridColumn<T> => ({ key: 'week', header: 'Week', width: 75, value: (r) => weekName(on(r)), order: (r) => (on(r) ? weekOf(on(r)) : '') });
 export const percentText = (v: number | null) => (v === null ? '—' : `${v}%`);

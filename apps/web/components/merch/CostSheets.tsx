@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { LoadError, SidePanel, Status, StatusMap, statusText, useLists } from '../fabric/kit';
@@ -12,7 +12,7 @@ import './merch.css';
 /** A style of the sample list that has no job yet (SAMPLE_STYLE), or a job (STYLE). The price comes only where this person may see it. */
 type Row = { id: string; entityType: 'STYLE' | 'SAMPLE_STYLE'; jobNo: string | null; buyer: string; styleNo: string; item: string | null; qty: number | null; date: string | null; smsSent: boolean; merchandiser: string | null; mine: boolean; canSee: boolean; status: string; fob: number | null; updatedAt: string | null };
 const STATE: StatusMap = { NOT_STARTED: ['To make', 'amber'], DRAFT: ['Draft', 'blue'], DONE: ['Submitted', 'green'] };
-const job = (r: Row) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : 'No job yet');
+const job = (r: Row) => (r.jobNo ? displayJobNo(r.jobNo) : 'No job yet');
 
 /** Cost sheets of every style, before the order (from the salesman sample on) and after it. The sheet of a style becomes the start of its job's sheet. */
 export default function CostSheets() { return <Shell title="Cost Sheet"><ToastProvider><Workspace /></ToastProvider></Shell>; }
@@ -46,7 +46,7 @@ function Workspace() {
 function Sheet({ row, can, onClose, onSaved }: { row: Row; can: boolean; onClose: () => void; onSaved: (text: string) => void }) {
   const sheet = useCostSheet(row.id, [], row.entityType);
   return (
-    <SidePanel title={`${job(row)} · ${row.styleNo}`} onClose={onClose} onSave={can && sheet.v ? async () => { await sheet.save(true); onSaved('Cost sheet submitted'); } : undefined} saveLabel="Submit"
+    <SidePanel title={`${row.jobNo ? jobWithBuyer(row.jobNo, row.buyer) : job(row)} · ${row.styleNo}`} onClose={onClose} onSave={can && sheet.v ? async () => { await sheet.save(true); onSaved('Cost sheet submitted'); } : undefined} saveLabel="Submit"
       extra={can && <Button type="button" onClick={() => sheet.save(false).then(() => onSaved('Draft saved'))}>Save draft</Button>}>
       <CostSheetForm sheet={sheet} can={can} />
     </SidePanel>

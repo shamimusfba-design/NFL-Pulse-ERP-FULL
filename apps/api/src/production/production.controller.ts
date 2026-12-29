@@ -14,6 +14,7 @@ import { LIVE_USER, notLive } from '../nfl-live/live.cover';
 import { inErp } from '../nfl-live/live.rules';
 import { comesBack, recount } from '../nfl-live/live.sync';
 import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
+import { jobInSearch } from '../job-number';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, correctRoles, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
@@ -84,9 +85,9 @@ export class ProductionController {
   /** Job / style picker for entry forms, with colours and what is available for the chosen process. */
   @Get('styles')
   async styles(@Query('q') q?: string, @Query('process') process?: Process) {
-    const s = String(q || '').trim();
+    const s = String(q || '').trim(), job = jobInSearch(s);
     const rows = await this.prisma.style.findMany({
-      where: s ? { OR: [{ styleNo: { contains: s, mode: 'insensitive' } }, { order: { jobNo: { contains: s, mode: 'insensitive' } } }, { order: { buyer: { name: { contains: s, mode: 'insensitive' } } } }] } : {},
+      where: s ? { OR: [{ styleNo: { contains: s, mode: 'insensitive' } }, { order: { jobNo: { contains: job, mode: 'insensitive' } } }, { order: { buyer: { name: { contains: s, mode: 'insensitive' } } } }] } : {},
       select: STYLE_SELECT, orderBy: { order: { jobNo: 'desc' } }, take: 30,
     });
     const totals = await this.totals(this.prisma, rows.map((r) => r.id));

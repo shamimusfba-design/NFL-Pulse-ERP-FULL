@@ -1,6 +1,6 @@
 'use client';
 import React, { useState } from 'react';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { LoadError, SidePanel, useLists } from '../fabric/kit';
@@ -27,7 +27,7 @@ function Docs() {
   const d: { canAdd: boolean; rows: DocRow[] } | undefined = data.d?.rows ? data.d : undefined, row = d?.rows.find((r) => r.styleId === open);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const columns: GridColumn<DocRow>[] = [
-    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 120, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
+    { key: 'buyer', header: 'Buyer', width: 110, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 120, value: (r) => displayJobNo(r.jobNo) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo },
     { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 100, numeric: true, hiddenByDefault: true, value: (r) => r.qty, render: (r) => fmtNum(r.qty) }, { key: 'shipDate', header: 'CCD', width: 96, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate || '9' },
     { key: 'status', header: 'Submission status', width: 400, value: statusOf, render: (r) => <Status row={r} /> }, { key: 'last', header: 'Last submitted', width: 110, value: (r) => fmtDate(r.files[0]?.createdAt), order: (r) => r.files[0]?.createdAt || '' },
     { key: 'files', header: 'Files', width: 80, numeric: true, value: (r) => r.files.length || null },
@@ -48,7 +48,7 @@ function SubmitPanel({ row, canAdd, onClose, onChange }: { row: DocRow; canAdd: 
   // A paper that arrived leaves the form at once: after a mistake only the others are sent again.
   const submit = async () => { try { for (const [kind] of chosen) { await sendFile(kind, { styleId: row.styleId }, files[kind]!); setFiles((f) => ({ ...f, [kind]: undefined })); } } finally { await onChange(); } };
   return (
-    <SidePanel title={`${displayJobNo(row.jobNo, row.buyer)} · ${row.styleNo}`} onClose={onClose} {...(canAdd ? { onSave: submit, saveLabel: chosen.length > 1 ? `Submit ${chosen.length} documents` : 'Submit', disabled: !chosen.length } : {})}>
+    <SidePanel title={`${jobWithBuyer(row.jobNo, row.buyer)} · ${row.styleNo}`} onClose={onClose} {...(canAdd ? { onSave: submit, saveLabel: chosen.length > 1 ? `Submit ${chosen.length} documents` : 'Submit', disabled: !chosen.length } : {})}>
       <div className="fl-wide ad-list">{APPROVED_KIND.map(([kind, name], i) => { const has = latest(row, kind), file = files[kind]; return (
         <div key={kind}><b>{name}</b><Badge tone={has ? 'done' : i < NEEDED.length ? 'balance' : 'quiet'}>{has ? `Submitted ${fmtDate(has.createdAt)}` : 'Pending'}</Badge>
           {canAdd && <span>{file ? <><em title={file.name}>{file.name}</em><Button type="button" size="sm" variant="quiet" aria-label={`Remove ${name}`} onClick={() => setFiles({ ...files, [kind]: undefined })}>✕</Button></> : <label className="nos-btn nos-btn-secondary nos-btn-sm">Choose file<input type="file" className="ad-file" aria-label={`${name} file`} accept={FILE_TYPES} onChange={(e) => { const f = e.target.files?.[0]; if (f) setFiles({ ...files, [kind]: f }); }} /></label>}</span>}

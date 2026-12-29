@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { api } from '../../lib/api';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { NO_FILTER, QualityFilter, startFilter } from '../../lib/quality';
@@ -261,7 +262,7 @@ function IssuePanel({ lots, lines, initial, onClose, onDone }: P & { lots: Lot[]
       const r = await post('/yarn/issues', { lotId: l!.id, knitLineId: k?.id, jobCode: f.jobCode, colour: f.colour || undefined, party: f.party, programNo: f.programNo, date: f.date, kg: N(f.kg), bags: f.bags ? N(f.bags) : undefined, challanNo: f.challanNo || undefined, clientRef: ref });
       return onDone(`${r.issueNo || r.issue?.issueNo}: ${kg(f.kg)} kg issued`);
     }}>
-      <LinePicker label="Knitting program" rows={lines} value={k} id={(r) => r.id} text={(r) => `${r.jobNo} · ${r.colour}`} sub={(r) => `${r.fabric} · ${r.countCode || r.yarnCount || 'no count'} · ${kg(r.yarnNeedKg)} kg to give`} onPick={pick} />
+      <LinePicker label="Knitting program" rows={lines} value={k} id={(r) => r.id} text={(r) => `${jobWithBuyer(r.jobNo, r.buyer)} · ${r.colour}`} sub={(r) => `${r.fabric} · ${r.countCode || r.yarnCount || 'no count'} · ${kg(r.yarnNeedKg)} kg to give`} onPick={pick} />
       {k && <Facts rows={[['To knit', `${kg(k.reqKg)} kg`], ['Yarn issued', `${kg(k.yarnIssuedKg)} kg`], ['To issue', `${kg(k.yarnNeedKg)} kg`], ['Program lot', k.yarnLot], ['Start', k.start && fmtDate(k.start)]]} />}
       <LinePicker key={k?.id || 'any'} label="Lot" rows={passed} value={l} onPick={choose} id={(r) => r.id} text={(r) => `${r.yarnDesc} · ${r.lotNo}`} sub={(r) => `${r.countCode || 'no count'} · ${kg(r.balanceKg)} kg${r.location ? ` · ${r.location}` : ''}`} />
       {l && <>

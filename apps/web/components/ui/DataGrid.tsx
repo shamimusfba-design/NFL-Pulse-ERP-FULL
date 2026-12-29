@@ -15,6 +15,7 @@ import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, 
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { displayJobNo } from '../../lib/display';
 import { dateOrder, fmtDate } from '../../lib/format';
 import { label } from '../../lib/labels';
 import { Quick, quickCount, quickRows } from '../../lib/quick';
@@ -220,7 +221,7 @@ export function DataGrid<T>({
     [keys[i], keys[j]] = [keys[j], keys[i]];
     setOrder(keys); persist({ order: keys });
   };
-  const valueOf = useCallback((c: GridColumn<T>, r: T) => (c.value ? c.value(r) : (r as Record<string, unknown>)[c.key]), []);
+  const valueOf = useCallback((c: GridColumn<T>, r: T) => { const v = c.value ? c.value(r) : (r as Record<string, unknown>)[c.key]; return v && typeof v === 'string' && (c.key === 'jobNo' || c.key === 'job') ? displayJobNo(v) : v; }, []);
 
   /* ---- filtering: a column's own options are counted on the rows the OTHER filters leave ---- */
   const cut = useCallback((list: T[], skipKey: string | null) => {
@@ -823,8 +824,8 @@ function ColumnFilterMenu({ anchor, header, options, picked, onApply, onSort }: 
   const [search, setSearch] = useState('');
   const [local, setLocal] = useState<Set<string>>(() => new Set(picked.size ? picked : options.map(o => o[0])));
   const shown = useMemo(
-    () => options.filter(([v]) => v.toLowerCase().includes(search.toLowerCase())),
-    [options, search],
+    () => { const q = (/^Job\b/.test(header) && search.trim() ? displayJobNo(search) : search).toLowerCase(); return options.filter(([v]) => v.toLowerCase().includes(q)); },
+    [options, search, header],
   );
   // A column of dates is also chosen by the month.
   const months = useMemo(() => {

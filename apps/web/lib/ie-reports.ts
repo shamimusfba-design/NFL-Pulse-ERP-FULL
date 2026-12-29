@@ -12,7 +12,7 @@ export const IE_REPORTS: { group: string; items: [IeId, string][] }[] = [
 export type IeSet = { days: Joined<Slice>[]; stops: Joined<Stop>[]; changes: Joined<Change>[]; people: (PeopleRow & { line: string; floor: string })[] };
 export type IeInput = { data: IeData; now: IeSet; was: IeSet; span: Span };
 type S = Joined<Slice>;
-const add = <T,>(l: T[], f: (r: T) => number) => l.reduce((a, r) => a + f(r), 0), job = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '');
+const add = <T,>(l: T[], f: (r: T) => number) => l.reduce((a, r) => a + f(r), 0), job = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo) : '');
 const r2 = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100), lineDay = (r: { date: string; key: string }) => `${r.date}#${r.key}`;
 const lost = (l: Stop[]) => add(counted(l), (s) => s.lost);
 

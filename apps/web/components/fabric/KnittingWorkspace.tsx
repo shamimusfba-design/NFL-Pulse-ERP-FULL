@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtDay } from '../../lib/format';
 import { group } from '../../lib/ie';
 import { cutKnit, Inspection, KnitBy, knitChoices, KnitCut, knitKey, KnitData, KnitFlow, KnitReport, knitReport, JobRow, KnitRow, Machine, placeOf, yarnState } from '../../lib/knit';
@@ -133,7 +134,7 @@ function Report({ cut }: { cut: KnitCut }) {
 
 type P = { onClose: () => void; onDone: (text: string) => Promise<void> };
 type Can = KnitData['can'];
-const lineText = (r: Row) => `${r.jobNo} · ${r.colour}`;
+const lineText = (r: Row) => `${jobWithBuyer(r.jobNo, r.buyer)} · ${r.colour}`;
 const machineOptions = (ms: Row[]) => ms.filter((m) => m.active !== false).map((m) => [m.id, `${m.id} · ${m.dia} · ${kg(m.capKgDay)} kg/day`] as [string, string]);
 
 function ProductionPanel({ lines, machines, onClose, onDone }: P & { lines: KnitRow[]; machines: Machine[] }) {
@@ -191,7 +192,7 @@ function JobPanel({ job, loss, can, machines, onClose, onDone }: P & { job: JobR
   };
   const act = stage === 'PLAN' ? can.plan : stage === 'REPORT' ? can.report : stage === 'QTY' && can.incharge, losses = jobLoss(job.lines, Object.fromEntries(loss.map((x) => [x.fabricType, x.lossPct]))), lossOf = (r: Row) => losses[job.lines.findIndex((l) => l.colour === r.colour && l.fabric === r.fabric && (l.part || '') === (r.part || ''))];
   return (
-    <SidePanel title={`${job.jobNo} · ${STEP[stage][0]}`} onClose={onClose} onSave={act ? save : undefined} saveLabel={stage === 'QTY' ? 'Approve' : 'Save'}>
+    <SidePanel title={`${jobWithBuyer(job.jobNo, job.buyer)} · ${STEP[stage][0]}`} onClose={onClose} onSave={act ? save : undefined} saveLabel={stage === 'QTY' ? 'Approve' : 'Save'}>
       <Facts rows={[['Buyer', job.buyer], ['Style', job.styleNo], ['Merchandiser', job.merchandiser], ['Shipment', job.ccd && fmtDate(job.ccd)], ['Finish fabric', `${kg(job.finishKg)} kg`], ['T&A close', job.taClose && fmtDate(job.taClose)]]} />
       {rows.map((r) => <React.Fragment key={r.id}>
         <h3 className="fb-h fl-wide">{r.colour}{r.part ? ` · ${r.part}` : ''} · {r.fabric} · {kg(r.finishKg)} kg</h3>

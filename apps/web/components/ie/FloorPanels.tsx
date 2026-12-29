@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Change, IeData, JobInfo, Joined, peopleOf, planTarget, PeopleRow, Rule, Setting, standardFor, Stop } from '../../lib/ie';
 import { Facts, Field, N, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
@@ -45,12 +45,12 @@ export function DayPanel({ data, line: startLine, date, canPlan, onClose, onDone
       <div className="fl-f">Counted<b style={{ padding: '8px 0', fontSize: 18 }}>{counted} people</b></div>
       {canPlan && <div className="fl-wide ie-jobs">
         {jobs.map((j, i) => { const p = plan(j); return <div key={j.styleId} className="ie-job">
-          <div className="fl-job"><span><b>{displayJobNo(j.info.jobNo, j.info.buyer)}</b> · {j.info.styleNo}{!j.info.smvOk && <><br /><span style={{ color: 'var(--nos-mid)' }}>SMV not confirmed</span></>}</span><b>{fmtNum(int(j.target) || p.target)} pcs · {fmtNum(j.target && N(j.hours) ? Math.floor(int(j.target) / N(j.hours)) : p.perHour)}/hour</b><Button type="button" size="sm" variant="quiet" aria-label={`Remove job ${j.info.jobNo}`} onClick={() => setJobs((l) => l.filter((_, n) => n !== i))}>✕</Button></div>
+          <div className="fl-job"><span><b>{jobWithBuyer(j.info.jobNo, j.info.buyer)}</b> · {j.info.styleNo}{!j.info.smvOk && <><br /><span style={{ color: 'var(--nos-mid)' }}>SMV not confirmed</span></>}</span><b>{fmtNum(int(j.target) || p.target)} pcs · {fmtNum(j.target && N(j.hours) ? Math.floor(int(j.target) / N(j.hours)) : p.perHour)}/hour</b><Button type="button" size="sm" variant="quiet" aria-label={`Remove job ${j.info.jobNo}`} onClick={() => setJobs((l) => l.filter((_, n) => n !== i))}>✕</Button></div>
           <Field label="SMV"><Num required min={0.01} value={j.smv} onText={change(i, 'smv')} /></Field><Field label="Efficiency %"><Num required min={1} max={150} value={j.efficiency} onText={change(i, 'efficiency')} /></Field>
           <Field label="Hours"><Num required min={0.5} max={16} step={0.5} value={j.hours} onText={change(i, 'hours')} /></Field><Field label="Balance"><Num step={1} value={j.balance} onText={change(i, 'balance')} /></Field>
           <Field label="Other target"><Num step={1} placeholder={String(p.target)} value={j.target} onText={change(i, 'target')} /></Field>{p.factor > 1 && <div className="fl-f" style={{ gridColumn: 'span 3', alignSelf: 'end' }}>Short lot: SMV × {p.factor}</div>}
         </div>; })}
-        {line && (suggest.length > 0) && <div className="ie-pick">{suggest.map((s) => <Button key={s.styleId} type="button" size="sm" onClick={() => add(s.styleId, data.jobs[s.styleId], s.wip)}>+ {displayJobNo(data.jobs[s.styleId].jobNo, data.jobs[s.styleId].buyer)}{s.wip > 0 ? ` · ${fmtNum(s.wip)} on line` : ' · planned'}</Button>)}</div>}
+        {line && (suggest.length > 0) && <div className="ie-pick">{suggest.map((s) => <Button key={s.styleId} type="button" size="sm" onClick={() => add(s.styleId, data.jobs[s.styleId], s.wip)}>+ {jobWithBuyer(data.jobs[s.styleId].jobNo, data.jobs[s.styleId].buyer)}{s.wip > 0 ? ` · ${fmtNum(s.wip)} on line` : ' · planned'}</Button>)}</div>}
         {adding ? <StylePicker value={null} onChange={(s) => s && add(s.styleId, { ...s, smvOk: false })} /> : <Button type="button" onClick={() => setAdding(true)}>+ Job</Button>}
       </div>}
     </SidePanel>
@@ -107,7 +107,7 @@ export function RowPanel({ row, kind, canVoid, onClose, onDone }: Done & { row: 
   const [on, setOn] = useState(false), [reason, setReason] = useState(''), s = kind === 'stops' ? (row as Joined<Stop>) : null, c = kind === 'changes' ? (row as Joined<Change>) : null;
   return (
     <SidePanel title={s ? 'Stoppage' : 'Changeover'} onClose={onClose} tone="danger" saveLabel="Cancel entry" disabled={!reason.trim()} onSave={on ? async () => { await post(`/ie-floor/${kind}/${row.id}/void`, { reason }); onDone('Entry cancelled'); } : undefined} extra={canVoid && !row.voidedAt && <Button type="button" onClick={() => setOn(!on)}>{on ? 'Back' : 'Cancel entry'}</Button>}>
-      <Facts rows={[['Date', fmtDate(row.date)], ['Line', `${row.floor} · ${row.line}`], ['Job', row.jobNo && displayJobNo(row.jobNo, row.buyer)], ['Buyer', row.buyer],
+      <Facts rows={[['Date', fmtDate(row.date)], ['Line', `${row.floor} · ${row.line}`], ['Job', row.jobNo && displayJobNo(row.jobNo)], ['Buyer', row.buyer],
         ...(s ? [['Reason', s.type], ['Hour', s.hour], ['Stopped', s.minutes && `${s.minutes} min`], ['People', s.people], ['Lost', `${fmtNum(s.lost)} min`], ['Machine', s.machine], ['Waited for repair', s.waiting && `${s.waiting} min`], ['Repair', s.repair && `${s.repair} min`], ['Remarks', s.remarks]] : []) as [string, React.ReactNode][],
         ...(c ? [['Previous job', c.previousJob], ['SMV', c.smv || ''], ['Start', c.start], ['First good piece', c.firstGood], ['Time', `${c.actual} min`], ['Standard', c.standard && `${c.standard} min`], ['Reason', c.reason]] : []) as [string, React.ReactNode][],
         ['Responsible', row.responsible], ['Cancelled', row.voidReason], ['Entered by', row.by]]} />

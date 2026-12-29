@@ -3,7 +3,7 @@ import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { FX_BAR, FxResponsiveContainer as ResponsiveContainer } from '../fx';
 import Shell from '../Shell';
@@ -59,7 +59,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
 
   const balanceColumns = useMemo<GridColumn<SummaryRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 130, value: (r) => r.buyer },
-    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo) },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
     { key: 'color', header: 'Colour', width: 130, value: (r) => r.color },
     { key: 'ccd', header: 'CCD', width: 95, value: (r) => fmtDate(r.ccd) },
@@ -75,7 +75,7 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
 
   const entryColumns = useMemo<GridColumn<EntryRow>[]>(() => [
     { key: 'buyer', header: 'Buyer', width: 125, value: (r) => r.buyer },
-    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo) },
     { key: 'date', header: 'Date', width: 90, value: (r) => fmtDate(r.date) },
     { key: 'process', header: 'Process', width: 140, value: (r) => PROCESS[r.process]?.label },
     { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
@@ -181,7 +181,7 @@ export function ReversePanel({ row, onClose, onSaved }: { row: EntryRow; onClose
       <form className="fl-panel" onSubmit={submit} role="dialog" aria-modal="true" aria-label="Correct entry">
         <header><h2>{PROCESS[row.process].label}</h2><Button type="button" variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
         <div className="body">
-          <div className="fl-job fl-wide"><span><b>{displayJobNo(row.jobNo, row.buyer)}</b> · {row.styleNo} · {row.color}<br />{fmtDate(row.date)}{row.lineName ? ` · Line ${row.lineName}` : ''}{row.challanNo ? ` · ${row.challanNo}` : ''}</span><b>{fmtNum(row.qty)} pcs</b></div>
+          <div className="fl-job fl-wide"><span><b>{jobWithBuyer(row.jobNo, row.buyer)}</b> · {row.styleNo} · {row.color}<br />{fmtDate(row.date)}{row.lineName ? ` · Line ${row.lineName}` : ''}{row.challanNo ? ` · ${row.challanNo}` : ''}</span><b>{fmtNum(row.qty)} pcs</b></div>
           <label className="fl-f fl-wide">Reason for reversing<input className="fl-input" autoFocus required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
           {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
         </div>

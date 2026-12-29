@@ -1,4 +1,5 @@
 /** Garment quality: figures of the quality screens. DHU = defects / checked from line checks only; OQL = defects / audited from audits only. */
+import { jobSearch } from './display';
 import { monthOf, weekOf } from './week';
 export type CheckType = 'END_LINE' | 'IN_LINE' | 'AUDIT';
 export const CHECK_NAME: Record<CheckType, string> = { END_LINE: 'End line', IN_LINE: 'In line', AUDIT: 'Final audit' };
@@ -37,7 +38,7 @@ export function filterQuality<T extends Filterable>(rows: T[], f: QualityFilter,
   const on = KEYS.filter((k) => k !== skip && f[k]), words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const ta = skip === 'ta' ? null : f.ta;
   if (!on.length && !words.length && !ta) return rows;
-  return rows.filter((r) => on.every((k) => KEY[k](r) === f[k]) && (!ta || isTa(r, ta)) && (!words.length || (() => { const t = `${r.jobNo || ''} ${r.styleNo || ''} ${r.buyer || ''} ${r.color || ''} ${r.lineName || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); })()));
+  return rows.filter((r) => on.every((k) => KEY[k](r) === f[k]) && (!ta || isTa(r, ta)) && (!words.length || (() => { const t = `${jobSearch(r.jobNo, r.buyer)} ${r.styleNo || ''} ${r.buyer || ''} ${r.color || ''} ${r.lineName || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); })()));
 }
 /** Choices of one filter, given the other filters, so a choice never leads to an empty screen. */
 export const choices = (rows: Filterable[], f: QualityFilter, key: keyof typeof KEY) => [...new Set([...filterQuality(rows, f, key).map(KEY[key]), f[key]])].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));

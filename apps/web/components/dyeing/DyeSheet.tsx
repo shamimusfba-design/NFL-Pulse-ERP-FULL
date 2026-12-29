@@ -1,6 +1,6 @@
 'use client';
 import { PageSheet } from '../ui/PageSheet';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import React, { useState } from 'react';
 import { PARTS, partsNeeded } from '../../lib/dye-lots';
 import { isOpen, Line, limitsOf, newKey, num, rowTotal, sheetLines, SheetLine, sheetRows, Typed, TypedKey } from '../../lib/dyeing';
@@ -25,7 +25,7 @@ export default function DyeSheet({ rows, all, today, batched, sheet, setSheet, o
   const list = [...all.filter((l) => has(l.id) && !seen.has(l.id)), ...rows.filter((l) => work(l) || has(l.id)).sort((a, b) => Number(batched.has(b.id)) - Number(batched.has(a.id)) || (a.tpe || '9').localeCompare(b.tpe || '9'))], { rows: entries, wrong } = sheetRows(all, typed), total = (k: TypedKey) => sum(Object.values(typed), (t) => num(t[k]));
   const shown = sheetLines(list.slice(0, count), typed, extra), sj = list.some((l) => l.need.sj > 0) || total('sj') + total('dsj') > 0, parts = PARTS.filter((p) => p.id !== 'sj' || sj), cols = 11 + parts.length * 2;
   const set = (key: string, v: Typed[string]) => setSheet({ ...sheet, typed: { ...typed, [key]: { ...typed[key], ...v } } });
-  const label = ({ line: l, lot }: SheetLine, k: string) => `${displayJobNo(l.job, l.buyer)} ${l.colour} ${lot?.b || ''} ${k}`.replace(/\s+/g, ' ');
+  const label = ({ line: l, lot }: SheetLine, k: string) => `${jobWithBuyer(l.job, l.buyer)} ${l.colour} ${lot?.b || ''} ${k}`.replace(/\s+/g, ' ');
   const cell = (r: SheetLine, k: TypedKey, name: string, bad: boolean, off = false) => <input type="number" min={0} step="any" inputMode="decimal" disabled={off} aria-label={label(r, name)} value={typed[r.key]?.[k] || ''} aria-invalid={bad} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => set(r.key, { [k]: e.target.value })} />;
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
@@ -38,7 +38,7 @@ export default function DyeSheet({ rows, all, today, batched, sheet, setSheet, o
       <PageSheet className="pk-sheet yk-sheet dy-sheet"><table>
         <thead><tr><th>Buyer</th><th>Job</th><th>Colour</th><th>Fabric</th><th>Dyeing at</th><th>T&A end</th><th>To dye</th><th>Batch</th>{parts.map((p) => <th key={p.id}>Dyed {SHORT[p.id]}</th>)}<th>To QC</th><th>To deliver</th>{parts.map((p) => <th key={p.id}>{cap(SHORT[p.id])} out</th>)}<th>Challan</th></tr></thead>
         <tbody>{!list.length && <tr><td colSpan={cols}>No fabric here</td></tr>}{shown.map((r) => { const { line: l, lot, first } = r, t = typed[r.key] || {}, max = limitsOf(r, t), out = rowTotal.out(t), ok = Boolean(lot?.ok), many = partsNeeded(l.need).length > 1; return <tr key={r.key} className={first ? '' : 'dy-more'}>
-          <td>{l.buyer}</td><td>{displayJobNo(l.job, l.buyer)}<small>{[l.colour, l.f, l.factory].filter(Boolean).join(' · ')}</small></td><td>{l.colour}</td><td>{l.f}</td><td>{l.factory || '—'}</td><td className={l.late ? 'r' : ''}>{l.tpe ? fmtDate(l.tpe) : '—'}</td>
+          <td>{l.buyer}</td><td>{displayJobNo(l.job)}<small>{[l.colour, l.f, l.factory].filter(Boolean).join(' · ')}</small></td><td>{l.colour}</td><td>{l.f}</td><td>{l.factory || '—'}</td><td className={l.late ? 'r' : ''}>{l.tpe ? fmtDate(l.tpe) : '—'}</td>
           <td>{first ? <>{kg(l.toDye)}<i className="dy-part">{byPart(l, l.undyed)}</i></> : ''}</td>
           <td className="dy-batch">{lot ? <span>{lot.b || 'No batch no.'}{first && !extra.has(l.id) && !typed[newKey(l.id)] && l.toDye > 0.5 && <button type="button" aria-label={label(r, 'new batch')} onClick={() => setExtra(new Set([...extra, l.id]))}>+</button>}</span> : <input type="text" maxLength={60} aria-label={label(r, 'batch')} value={t.b || ''} onChange={(e) => set(r.key, { b: e.target.value })} />}</td>
           {parts.map((p) => <td key={p.id}>{cell(r, `d${p.id}` as TypedKey, `dyed ${p.name.toLowerCase()}`, rowTotal.dyed(t) > max.dyed, many && !l.need[p.id])}</td>)}

@@ -1,5 +1,4 @@
 /** All jobs, from the order to the shipment: the figures of the Job 360 list and board. */
-import { displayJobNo } from './display';
 import { Filterable, filterQuality, QualityFilter, Tone } from './quality';
 import { sum } from './yarn';
 
@@ -21,7 +20,7 @@ export function isWhen(r: JobRow, w: When): boolean {
 export const jobTone = (r: JobRow): Tone => (!isOpen(r) ? 'done' : r.daysLeft === null ? '' : r.daysLeft < 0 ? 'due' : r.daysLeft <= 14 ? 'mid' : '');
 
 /** In this list the "line" of the shared filter is the stage. */
-const rowOf = (r: JobRow): Filterable & { row: JobRow } => ({ jobNo: r.jobNo, buyer: r.buyer, styleNo: r.styleNo, ccd: r.ccd, factory: r.factory, merchandiser: r.merchandiser || null, lineId: stageName(r), lineName: stageName(r), color: [displayJobNo(r.jobNo, r.buyer), r.item, r.line].filter(Boolean).join(' '), row: r });
+const rowOf = (r: JobRow): Filterable & { row: JobRow } => ({ jobNo: r.jobNo, buyer: r.buyer, styleNo: r.styleNo, ccd: r.ccd, factory: r.factory, merchandiser: r.merchandiser || null, lineId: stageName(r), lineName: stageName(r), color: [r.item, r.line].filter(Boolean).join(' '), row: r });
 export const jobPool = (rows: JobRow[]): Filterable[] => rows.map(rowOf);
 export const cutJobs = (rows: JobRow[], f: QualityFilter, skip?: keyof QualityFilter) => filterQuality(rows.map(rowOf), f, skip).map((x) => x.row);
 export const byShip = (a: JobRow, b: JobRow) => Number(!isOpen(a)) - Number(!isOpen(b)) || (a.ccd || '9').localeCompare(b.ccd || '9') || a.jobNo.localeCompare(b.jobNo);
