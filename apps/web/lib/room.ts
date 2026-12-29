@@ -1,17 +1,19 @@
 /** The sample room in the web app: the rows of /merch/sample-room, their filter, and the figures of Daily Work, Target Setting and the dashboard. The words come from apps/api/src/samples/room.rules.ts. */
-import { canPlan, Crew, CutRate, Cutting, cutRateOf, DAY_HOURS, hoursOn, KpiField, KpiMonth, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf } from '../../api/src/samples/room.rules';
+import { slotOf } from './ta';
+import { weekOf } from './week';
+import { canPlan, Crew, CutRate, Cutting, cutRateOf, DAY_HOURS, hoursOn, KpiField, KpiMonth, LineDay, LIVE_WORDS, Made, needsEmb, needsPrint, MonthPlan, orderOf, peopleOn, RoomRow, SewLine, targetOf, TRIMS_IN } from '../../api/src/samples/room.rules';
 
 export * from '../../api/src/samples/room.rules';
 export type PowerRow = { day: string; line: string; /** man-hours */ overtime: number };
 export type RoomData = { today: string; rows: RoomRow[]; made: Made[]; power: PowerRow[]; crew: Crew; cutting: Cutting; lines: SewLine[]; months: Record<string, MonthPlan>; /** the factory's production report, by line and day */ produced: LineDay[]; /** results of a month: typed by hand, and from the KPI report */ kpi: { typed: Record<string, KpiMonth>; file: Record<string, KpiMonth> }; can: { room: boolean; plan: boolean; trims: boolean; print: boolean; emb: boolean; merch: boolean; remark: string[] } };
-export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** open, done or all */ show: string };
-export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', show: 'open' };
+export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser: string; kind: string; coll: string; word: string; /** a delivery date, or "late" */ day: string; trims: string; approval: string; reason: string; /** month of the expected delivery */ month: string; /** first day of the delivery week */ week: string; /** ten days, as on the Capacity page: 2027-01-3 */ slot: string; team: string; /** due, in, or none: nobody wrote its fabric yet */ fabric: string; /** open, done or all */ show: string };
+export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', week: '', slot: '', team: '', fabric: '', show: 'open' };
 export const isLive = (r: RoomRow) => !r.ended && LIVE_WORDS.includes(r.now[0]);
 export const filteredRoom = (f: RoomFilter) => (Object.keys(f) as (keyof RoomFilter)[]).some((k) => f[k] !== NO_ROOM[k]);
 const TEST: Record<keyof RoomFilter, (r: RoomRow, v: string) => boolean> = {
   q: (r, v) => { const q = v.trim().toLowerCase(); return [r.styleNo, r.styleName, r.color, r.buyer, r.brand, r.merchandiser, r.workOrderNo, r.sheetNo, r.item].some((x) => x?.toLowerCase().includes(q)); },
   buyer: (r, v) => r.buyer === v, brand: (r, v) => r.brand === v, merchandiser: (r, v) => r.merchandiser === v, kind: (r, v) => r.kind === v, coll: (r, v) => r.coll === v, word: (r, v) => (v === 'Delayed' ? r.late : r.now.includes(v)), day: (r, v) => (v === 'late' ? r.late : (r.expected || 'none') === v),
-  trims: (r, v) => (v === 'NONE' ? !r.trims : r.trims === v), approval: (r, v) => r.approval === v, reason: (r, v) => r.delayReason === v, month: (r, v) => monthOf(r) === v, show: (r, v) => v === 'all' || (v === 'done') === r.ended,
+  trims: (r, v) => (v === 'NONE' ? !r.trims : v === 'OUT' ? !!r.trims && !TRIMS_IN.includes(r.trims) : r.trims === v), approval: (r, v) => r.approval === v, reason: (r, v) => r.delayReason === v, month: (r, v) => monthOf(r) === v, week: (r, v) => weekOf(r.expected) === v, slot: (r, v) => LOAD_KEY.slot(r) === v, team: (r, v) => r.team === v, fabric: (r, v) => fabricOf(r) === v, show: (r, v) => v === 'all' || (v === 'done') === r.ended,
 };
 /** `without`: a band counts without its own choice, so that its other parts stay. */
 export function cutRoom(rows: RoomRow[], f: RoomFilter, without: (keyof RoomFilter)[] = []): RoomRow[] {
@@ -19,8 +21,9 @@ export function cutRoom(rows: RoomRow[], f: RoomFilter, without: (keyof RoomFilt
 }
 /** Earliest delivery first; on the same day PP first, because the file and the bulk wait for it. */
 export const byExpected = (a: RoomRow, b: RoomRow) => Number(a.ended) - Number(b.ended) || (a.expected || '9').localeCompare(b.expected || '9') || Number(b.group === 'PP') - Number(a.group === 'PP') || a.styleNo.localeCompare(b.styleNo) || a.color.localeCompare(b.color);
-export type Band = { id: string; n: number; late: number; pcs: number };
-const add = (by: Map<string, Band>, id: string, r: RoomRow) => { const b = by.get(id) || { id, n: 0, late: 0, pcs: 0 }; b.n += 1; b.late += Number(r.late); b.pcs += r.qty; by.set(id, b); };
+/** `n` counts colours, `ids` the samples. */
+export type Band = { id: string; n: number; late: number; pcs: number; ids: Set<string>; lateIds: Set<string> };
+const add = (by: Map<string, Band>, id: string, r: RoomRow) => { const b = by.get(id) || { id, n: 0, late: 0, pcs: 0, ids: new Set<string>(), lateIds: new Set<string>() }; b.n += 1; b.ids.add(r.rowId); if (r.late) b.lateIds.add(r.rowId); b.late += Number(r.late); b.pcs += r.qty; by.set(id, b); };
 /** Rows on each status, in the order of the work. A row with two ticks counts on both. */
 export function stageBand(rows: RoomRow[]): Band[] { const by = new Map<string, Band>(); for (const r of rows) for (const w of r.now) add(by, w, r); return [...by.values()].sort((a, b) => orderOf(a.id) - orderOf(b.id)); }
 export function dateBand(rows: RoomRow[]): Band[] { const by = new Map<string, Band>(); for (const r of rows) add(by, r.expected || 'none', r); return [...by.values()].sort((a, b) => (a.id === 'none' ? '9' : a.id).localeCompare(b.id === 'none' ? '9' : b.id)); }
@@ -130,4 +133,34 @@ export function lineRates(d: RoomData, month: string): LineRate[] {
   const told = d.produced.filter((p) => p.day.startsWith(month) && p.manHours > 0), names: Record<string, string> = { ROOM: 'PP and others' };
   if (told.length) return [...new Set(told.map((p) => p.line))].map((id) => { const l = told.filter((p) => p.line === id); return { id, name: names[id] || d.lines.find((x) => x.id === id)?.name || id, rate: rateOf(d, id), real: Math.round((sum(l, (p) => p.pcs) / sum(l, (p) => p.manHours)) * 100) / 100 }; });
   return d.lines.map((l) => { const days = new Set(daysOf(month, d.today).filter((day) => targetOf(powerOn(d, day, l)) > 0)), hours = sum([...days], (day) => { const p = powerOn(d, day, l); return p.people * p.hours; }), pcs = sum(d.made.filter((m) => m.what === 'SEW' && m.line === l.id && days.has(m.day)), (m) => m.qty); return { id: l.id, name: l.name, rate: l.rate, real: hours ? Math.round((pcs / hours) * 100) / 100 : null }; });
+}
+
+// ---- load of the sample room, for Central Planning
+export type LoadBy = 'kind' | 'day' | 'week' | 'slot' | 'month' | 'buyer' | 'merchandiser' | 'team';
+export const LOAD_KEY: Record<LoadBy, (r: RoomRow) => string> = { kind: (r) => r.kind, day: (r) => r.expected || 'none', week: (r) => weekOf(r.expected), slot: (r) => (r.expected ? slotOf(r.expected) : 'none'), month: (r) => monthOf(r) || 'none', buyer: (r) => r.buyer, merchandiser: (r) => r.merchandiser || '', team: (r) => r.team || '' };
+/** Where the fabric of a colour is: still to come, delivered, or not written by anybody. */
+export const fabricOf = (r: RoomRow): 'due' | 'in' | 'none' => (r.needKg === null && !r.pieces ? 'none' : r.fabricLeft ? 'due' : 'in');
+export type Load = { samples: number; styles: number; pcs: number; left: number; late: number; needKg: number; knitKg: number; inKg: number; leftKg: number; /** samples without any fabric entry */ noFabric: number; trimsIn: number; trimsOut: number; noTrims: number };
+/** Running samples with their pcs, fabric and trims. The same cloth of two sample types of a style is one line of the fabric report and counts once. */
+export function loadOf(rows: RoomRow[]): Load {
+  const live = rows.filter(isLive), told = live.filter((r) => fabricOf(r) !== 'none'), cloth = [...new Map(told.map((r) => [[r.styleKey, ['SMS', 'PP'].includes(r.group) ? r.group : '', r.round, r.color.trim().toUpperCase()].join('|'), r])).values()], n = samplesIn(live), count = (f: (r: RoomRow) => boolean) => samplesIn(live.filter(f));
+  return { samples: n, styles: new Set(live.map((r) => r.styleKey)).size, pcs: sum(live, (r) => r.qty), left: sum(live, (r) => Math.max(0, r.qty - r.sent)), late: count((r) => r.late), needKg: sum(cloth, (r) => r.needKg || 0), knitKg: sum(cloth, (r) => r.knitKg || 0), inKg: sum(cloth, (r) => r.dyedKg || 0), leftKg: sum(cloth, (r) => r.fabricLeft || 0), noFabric: n - samplesIn(told), trimsIn: count((r) => TRIMS_IN.includes(r.trims || '')), trimsOut: count((r) => !!r.trims && !TRIMS_IN.includes(r.trims)), noTrims: count((r) => !r.trims) };
+}
+export type LoadLine = Load & { id: string; rows: RoomRow[]; /** delivered samples behind the on time % */ out: number; onTimePct: number | null; rft: number | null };
+const TIMES: LoadBy[] = ['day', 'week', 'slot', 'month'];
+/** One line per type, date, person and so on. Dates stand in their order and only while something runs; names stay for their on time % and RFT %. */
+export function loadsBy(rows: RoomRow[], by: LoadBy, today: string): LoadLine[] {
+  const m = new Map<string, RoomRow[]>(), key = LOAD_KEY[by], time = TIMES.includes(by); for (const r of rows) m.set(key(r), [...(m.get(key(r)) || []), r]);
+  return [...m].map(([id, l]) => { const s = sumOf(l, today); return { id, rows: l, ...loadOf(l), out: s.outStyles, onTimePct: s.onTimePct, rft: s.rft }; }).filter((x) => x.samples || (!time && (x.onTimePct !== null || x.rft !== null))).sort((a, b) => (time ? (a.id === 'none' ? '9' : a.id).localeCompare(b.id === 'none' ? '9' : b.id) : b.samples - a.samples || a.id.localeCompare(b.id)));
+}
+/** Months that have production or results, the newest first. The report of a month comes late: until the current month stands in it, the last month of the report is shown first. */
+export function resultMonths(d: RoomData): { months: string[]; first: string } {
+  const now = d.today.slice(0, 7), told = [...new Set(d.produced.map((p) => p.day.slice(0, 7)))].sort();
+  return { months: [...new Set([now, ...told, ...Object.keys(d.kpi.typed), ...Object.keys(d.kpi.file), ...d.made.filter((m) => m.what === 'SEW').map((m) => m.day.slice(0, 7))])].filter((m) => m <= now).sort().reverse(), first: told.at(-1) || now };
+}
+/** Only a choice of buyer, person, type and so on cuts the results of a month; the report names none of them. */
+export const isWhole = (f: RoomFilter) => !(['q', 'buyer', 'brand', 'kind', 'merchandiser', 'team'] as const).some((k) => f[k]);
+/** On time, RFT and remake of a month: of the whole room from the KPI, of a choice from its own samples. */
+export function resultsOf(d: RoomData, rows: RoomRow[], whole: boolean, month: string): { onTimePct: number | null; onTime: number | null; delivered: number | null; rft: number | null; remakePct: number | null; remake: number | null } {
+  if (whole) return kpiOf(d, month); const s = sumOf(rows.filter((r) => monthOf(r) === month), d.today); return { onTimePct: s.onTimePct, onTime: s.onTime, delivered: s.outStyles, rft: s.rft, remakePct: s.remakePct, remake: s.remakePcs };
 }
