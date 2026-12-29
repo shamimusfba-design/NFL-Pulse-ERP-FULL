@@ -31,7 +31,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts .ts-chips button,.ts-chip-x{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-2);font:inherit;font-size:var(--fs-sm);cursor:pointer}
 .ts .ts-chips button b{color:var(--nos-ink);font-variant-numeric:tabular-nums}
 .ts .ts-chips button.is-on,.ts-chip-x{border-color:var(--nos-required);background:var(--nos-tint);color:var(--nos-required)}
-.ts .ts-chips button.is-on b{color:inherit}
+.ts .ts-chips button.is-on b,.ts .ts-chips button.is-mid b{color:inherit}
+.ts .ts-chips button.is-mid{border-color:currentColor;background:color-mix(in srgb,var(--nos-mid) 12%,var(--nos-card));color:var(--nos-mid)}
 
 /* dashboard */
 .ts-charts{display:grid;grid-template-columns:1.1fr 1.5fr 1.2fr;gap:var(--sp-3)}
@@ -86,6 +87,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts .ts-search input:focus,.ts .ts-picker input:focus,.ts-panel .ts-picker input:focus,.ts .tv-search input:focus{border:0!important;outline:0!important;box-shadow:none!important}
 .ts-check{display:inline-flex;align-items:center;gap:7px;min-height:34px;cursor:pointer}
 .ts-entry td{padding:4px 6px}
+.ts .ts-entry input[aria-invalid=true]{border-color:var(--nos-balance)}
+.ts-entry .nos-dg-scroller input{text-align:center}
 .ts-entry .is-qty{width:110px!important;font-weight:var(--fw-semibold)}
 .ts-entry select[data-qc]{width:100px!important}
 .ts select[data-qc=PASS],.ts-panel select[data-qc=PASS]{color:var(--nos-done)!important}
@@ -139,6 +142,8 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .is-popup>.ts-panel{width:min(760px,100%);height:auto;max-height:100%;border:1px solid var(--nos-line-strong);border-radius:var(--r-lg,12px);overflow:hidden}
 .is-popup .ts-pick tr{cursor:pointer}
 .ts-pick input[type=checkbox],.ts .ts-entry .ts-tick input,.ts-panel .ts-entry .ts-tick input{width:18px;height:18px;cursor:pointer}
+.ts-choose tbody tr[tabindex]{cursor:pointer}
+.ts-choose tbody tr[tabindex]:is(:hover,:focus-visible){background:var(--nos-inset);outline:none}
 .ts-plain{border:0;margin:0;padding:0;min-width:0}
 .ts-panel .ts-fixed td:nth-child(2){min-width:180px}
 .ts-panel .ts-fixed td:nth-child(3){min-width:210px}

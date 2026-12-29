@@ -1,21 +1,31 @@
 'use client';
 import React, { useMemo, useRef, useState } from 'react';
-import { ClipboardPaste, CopyPlus, ListChecks, Plus, Trash2 } from 'lucide-react';
+import { ClipboardPaste, CopyPlus, ListChecks, Plus, Trash2, Upload } from 'lucide-react';
 import { Alert, Button } from '../ui';
-import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, jobFromForm, lineNeed, linesFromPaste, pasteLines, validateJobForm, withCommonItems, withUsualExtra, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
-import { normalizeTrimsUnit, type TrimsUnit } from '../../lib/trims-workbook-parser';
+import { TRIMS_UNITS, allocateJobs, emptyLine, fillCells, formFromJob, formWithChecklist, jobFromForm, linesFromPaste, needWith, pasteLines, validateJobForm, withCommonItems, withUsualExtra, type JobForm, type JobFormLine, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { factOf, isSameJob, mergeChecklist, newestLists, parseChecklists, storeJobOf, type Checklist } from '../../lib/trims-checklist';
+import { normalizeTrimsUnit, openWorkbook, type TrimsUnit } from '../../lib/trims-workbook-parser';
 import { GENERAL_ITEMS, LISTED_BUYERS, commonItems, nameKey, withBuyerList } from '../../lib/trims-common-items';
 import { countsPerPiece } from '../../lib/trims-need';
 import { fmtNum } from '../../lib/format';
 import { storeBuyer } from '../../lib/trims-buyer';
 import { oneOfEach, useList } from '../../lib/list-store';
+import ChecklistPicker from './ChecklistPicker';
+import { loadOrderFacts } from './ChecklistReview';
 import CommonItems from './CommonItems';
 import { SidePanel, type ViewProps } from './shared';
 
 const OTHER = '+';
 const uniq = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort();
 
-export default function JobEditor({ job, data, today, update, notify, onClose, onSaved }: { job: TrimsJob | null; data: StoreData; today: string; update: ViewProps['update']; notify: ViewProps['notify']; onClose: () => void; onSaved: (id: string) => void }) {
+export default function JobEditor({ job: opened, data, today, update, notify, onClose, onSaved }: { job: TrimsJob | null; data: StoreData; today: string; update: ViewProps['update']; notify: ViewProps['notify']; onClose: () => void; onSaved: (id: string) => void }) {
+  /** The job of the store that is being changed: the one that was opened, or the one a checklist belongs to. */
+  const [job, setJob] = useState(opened);
+  /** The job as the imported checklist made it. */
+  const [draft, setDraft] = useState<TrimsJob | null>(null);
+  const [found, setFound] = useState<Checklist[] | null>(null);
+  const [reading, setReading] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
   const listOf = (buyer: string) => commonItems(buyer, data.buyerItems, data.jobs);
   const [form, setForm] = useState<JobForm>(() => {
     const f = formFromJob(job), items = job && job.items.length === 0 ? listOf(job.buyer) : null;
@@ -92,12 +102,38 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     let savedId = '';
     const ok = await update((d) => {
       const old = form.id ? d.jobs.find((j) => j.id === form.id) ?? null : null;
-      const next = jobFromForm(form, old, today);
+      const made = draft && !old && d.jobs.some((j) => j.id === draft.id) ? { ...draft, id: `${draft.id}-${Date.now().toString(36)}` } : draft;
+      const next = jobFromForm(form, old, today, made);
       savedId = next.id;
       return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks, d.places) };
     });
     setSaving(false);
     if (ok) { notify(`Job ${form.jobNo.trim()} saved`); onSaved(savedId); }
+  };
+  /** Head and items of one checklist into the form. Nothing is saved before Save. */
+  const fill = async (list: Checklist) => {
+    const facts = await loadOrderFacts(), stored = job ?? storeJobOf(data.jobs, list), change = mergeChecklist(stored, list, today).job;
+    const next = { ...change, shipmentDate: change.shipmentDate || factOf(facts, list)?.shipDate || '' };
+    setFound(null); setJob(stored); setDraft(next); setErrors([]); setOtherBuyer(false); setDirty(true);
+    filledFor.current = next.buyer;
+    setForm((f) => formWithChecklist(f, next, stored));
+    notify(stored && !job ? `Job ${stored.jobNo} is already in the store. Check and save` : `${next.items.length} items from the checklist. Check and save`);
+  };
+  const readChecklist = async (chosen?: File) => {
+    if (!chosen) return;
+    setReading(true); setErrors([]);
+    try {
+      const { wb, utils } = await openWorkbook(chosen), { lists: all, noJob } = parseChecklists(wb, utils), newest = newestLists(all);
+      const mine = job ? newest.filter((l) => isSameJob(l.jobNo, job.jobNo)) : newest;
+      if (mine.length === 1) await fill(mine[0]);
+      else if (mine.length > 1) setFound(mine);
+      else setErrors([newest.length > 0 ? `This checklist is for job ${newest.slice(0, 3).map((l) => l.jobNo).join(', ')}, not for ${job?.jobNo}.` : noJob.length > 0 ? 'This checklist has no job number. Write it in the Job No. column and choose the file again.' : 'No checklist found in this file. Monthly store sheets go in Jobs > Import Excel.']);
+    } catch {
+      setErrors(['This file could not be read. Use .xlsx, .xls or .csv.']);
+    } finally {
+      setReading(false);
+      if (file.current) file.current.value = '';
+    }
   };
   const close = () => { if (dirty && !leaving) setLeaving(true); else onClose(); };
 
@@ -105,12 +141,14 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
     <label className="ts-field"><span>{label}</span><input type="text" value={form[key]} onChange={(e) => set({ [key]: e.target.value })} {...over} /></label>
   );
 
+  if (found) return <ChecklistPicker lists={found} jobs={data.jobs} onPick={fill} onClose={() => setFound(null)} />;
   if (editList) return <CommonItems buyer={storeBuyer(form.buyer)} items={listOf(form.buyer) ?? GENERAL_ITEMS} names={lists.item} save={saveList} onClose={() => setEditList(false)} />;
   return (
     <SidePanel
       wide
       title={job ? `Edit job ${job.jobNo}` : 'New job'}
       onClose={close}
+      action={<><Button size="sm" disabled={reading} title="Fill this form from the merchandiser's checklist" onClick={() => file.current?.click()}><Upload size={14} />{reading ? 'Reading…' : 'Import checklist'}</Button><input ref={file} type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => void readChecklist(e.target.files?.[0])} /></>}
       footer={<><label className="ts-check"><input type="checkbox" checked={form.checklistReceived} onChange={(e) => set({ checklistReceived: e.target.checked })} />Checklist received</label><span className="spacer" /><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={saving} onClick={save}>Save</Button></>}
     >
       {leaving && <Alert tone="warn" action={<><Button size="sm" onClick={() => setLeaving(false)}>Keep editing</Button><Button size="sm" variant="danger" onClick={onClose}>Discard</Button></>}>Changes are not saved.</Alert>}
@@ -159,7 +197,7 @@ export default function JobEditor({ job, data, today, update, notify, onClose, o
               const cell = (key: 'baseName' | 'colour' | 'size' | 'pieces' | 'perPiece' | 'requiredQty' | 'wastagePct' | 'supplierName', label: string, over: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
                 <td><input type="text" aria-label={`${label}, line ${i + 1}`} value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value, ...(key === 'baseName' ? { common: false } : key === 'wastagePct' ? { extra: 'TYPED' } : {}) })} {...over} /></td>
               );
-              const need = lineNeed(l, form.orderQty), counted = countsPerPiece(l.unit);
+              const need = needWith(l, form.orderQty, l.id ? [...(draft?.items ?? []), ...(job?.items ?? [])].find((it) => it.id === l.id) : undefined), counted = countsPerPiece(l.unit);
               return (
                 <tr key={l.id ?? `new-${i}`}>
                   {cell('baseName', 'Item', { list: 'ts-items', title: l.baseName })}

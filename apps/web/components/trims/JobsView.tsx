@@ -2,12 +2,14 @@
 import React, { useMemo } from 'react';
 import { Plus, Upload } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn } from '../ui';
-import { allocateJobs, checklistDue, inHouseState, personName, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
+import { allocateJobs, checklistDue, inHouseState, personName, quantityMissing, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
 import type { JobPreset } from './Dashboard';
+import MissingQty, { type TypedLines } from './MissingQty';
 import { CHECKLIST, InHouseBadge, Progress, QC, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
 
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
+  { key: 'NO_QTY', label: 'Quantity missing' },
   { key: 'IN_HOUSE', label: 'In-house' },
   { key: 'PARTIAL', label: 'Partial in-house' },
   { key: 'NOT_RECEIVED', label: 'Not in-house' },
@@ -16,12 +18,11 @@ export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'IMPORTED', label: 'Imported' },
   { key: 'TO_ACCEPT', label: 'To accept' },
   { key: 'CHECKLIST', label: 'Checklist due' },
-  { key: 'NO_QTY', label: 'Quantity missing' },
   { key: 'NO_DATE', label: 'No ship date' },
   { key: 'QC_FAIL', label: 'Inspection fail' },
 ];
 
-const noQty = (j: TrimsJob) => j.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+const noQty = (j: TrimsJob) => j.items.filter(quantityMissing).length;
 
 /** A job is passed until one of its goods fails. */
 const jobQc = (j: TrimsJob) => QC[j.items.some((it) => it.qualityStatus === 'FAIL') ? 'FAIL' : 'PASS'];
@@ -42,11 +43,14 @@ export function inPreset(job: TrimsJob, preset: JobPreset, today: string): boole
 interface Props extends ViewProps {
   preset: JobPreset;
   setPreset: (p: JobPreset) => void;
+  /** quantities typed in the list of missing ones and not saved yet */
+  typed: TypedLines;
+  setTyped: React.Dispatch<React.SetStateAction<TypedLines>>;
   newJob: () => void;
   importFile: () => void;
 }
 
-export default function JobsView({ jobs, today, update, canWrite, openJob, notify, preset, setPreset, newJob, importFile }: Props) {
+export default function JobsView({ jobs, today, update, canWrite, openJob, notify, preset, setPreset, typed, setTyped, newJob, importFile }: Props) {
   const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
   const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
@@ -81,13 +85,13 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
       <div className="ts-bar">
         <div className="ts-chips">
           {PRESETS.filter((p) => p.key === 'ALL' || p.key === 'IMPORTED' || p.key === preset || counts.get(p.key)! > 0).map((p) => (
-            <button key={p.key} type="button" className={preset === p.key ? 'is-on' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
+            <button key={p.key} type="button" className={preset === p.key ? 'is-on' : p.key === 'NO_QTY' ? 'is-mid' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
           ))}
         </div>
         {canWrite && <Button onClick={importFile}><Upload size={15} />Import Excel</Button>}
         {canWrite && <Button variant="primary" onClick={newJob}><Plus size={15} />New job</Button>}
       </div>
-      <DataGrid
+      {preset === 'NO_QTY' && canWrite ? <MissingQty jobs={rows} today={today} update={update} notify={notify} openJob={openJob} typed={typed} setTyped={setTyped} /> : <DataGrid
         columns={columns}
         rows={rows}
         rowKey={(j) => j.id}
@@ -97,7 +101,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
         bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}
         storageKey="trims-jobs"
         exportName="trims-jobs"
-      />
+      />}
     </div>
   );
 }

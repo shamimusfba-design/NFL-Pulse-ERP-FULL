@@ -13,13 +13,14 @@ type Group = 'IMPORT' | 'PAST' | 'SAME';
 const GROUPS: { key: Group; label: string }[] = [{ key: 'IMPORT', label: 'To import' }, { key: 'PAST', label: 'Old jobs' }, { key: 'SAME', label: 'Nothing new' }];
 const NO_FACTS = new Map<string, OrderFact>();
 
+export const loadOrderFacts = (): Promise<Map<string, OrderFact>> => api('/merch/bulk/jobs?all=1').then((d) => (Array.isArray(d?.rows) ? orderFacts(d.rows) : NO_FACTS)).catch(() => NO_FACTS);
 /** Ship dates and shipped jobs from the orders, where the ERP can be asked. The import works without them. */
 export function useOrderFacts(wanted: boolean) {
   const [facts, setFacts] = useState(NO_FACTS);
   useEffect(() => {
     if (!wanted) return;
     let alive = true;
-    void api('/merch/bulk/jobs?all=1').then((d) => { if (alive && Array.isArray(d?.rows)) setFacts(orderFacts(d.rows)); }).catch(() => undefined);
+    void loadOrderFacts().then((f) => { if (alive) setFacts(f); });
     return () => { alive = false; };
   }, [wanted]);
   return facts;

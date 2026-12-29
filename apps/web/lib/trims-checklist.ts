@@ -356,6 +356,13 @@ export function planChecklists(jobs: TrimsJob[], lists: Checklist[], today: stri
   return newestLists(lists).map((l) => { const same = byNumber.get(numberKey(l.jobNo)) ?? []; return mergeChecklist(same.find((j) => j.buyer === l.buyer) ?? same[0] ?? null, l, today); });
 }
 
+/** The job of the store that a checklist is for. */
+export function storeJobOf(jobs: TrimsJob[], list: Checklist): TrimsJob | null {
+  const same = jobs.filter((j) => isSameJob(j.jobNo, list.jobNo));
+  return same.find((j) => j.buyer === list.buyer) ?? same[0] ?? null;
+}
+export const isSameJob = (a: string, b: string) => numberKey(a) === numberKey(b);
+
 /** Ship date of a job from the orders of the ERP, and whether it has left. */
 export interface OrderFact { shipDate: string; shipped: boolean }
 export function orderFacts(rows: { jobNo: string; shipDate?: string | null; stage?: string; shipped?: number; qty?: number }[]): Map<string, OrderFact> {

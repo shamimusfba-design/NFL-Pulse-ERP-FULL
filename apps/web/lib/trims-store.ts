@@ -669,6 +669,13 @@ export function lineNeed(l: JobFormLine, orderQty: string): { calculated: boolea
   return { calculated: false, quantity, required: roundQty(quantity * (1 + extraPct / 100)) };
 }
 
+/** The need of a line of a job that is there already: a quantity nobody touched stays to the last piece, also when its extra % was rounded. */
+export function needWith(l: JobFormLine, orderQty: string, prev?: TrimsItem) {
+  const need = lineNeed(l, orderQty);
+  const same = Boolean(prev && !need.calculated && !prev.perPiece && prev.unit === l.unit && need.quantity === (prev.requiredQty || prev.totalOrderQty) && formNumber(l.wastagePct) === (prev.wastagePct || 0));
+  return { ...need, same, required: same ? prev!.totalOrderQty : need.required };
+}
+
 /** A line with a number per piece and an empty extra % gets the factory's usual one, which follows the quantity until a person types over it.
  * The factory's sheet counts the pieces of ONE colour, so an item of the whole order is worked out by the order divided by its colours. */
 export function withUsualExtra(l: JobFormLine, orderQty: string, colours = ''): JobFormLine {
@@ -705,17 +712,23 @@ export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
   return errors;
 }
 
+/** Fills the form from a checklist: `job` is what the checklist makes of it. What a person typed stays where the sheet says nothing. */
+export function formWithChecklist(form: JobForm, job: TrimsJob, stored: TrimsJob | null): JobForm {
+  const next = formFromJob(job), typed = form.lines.filter((l) => !l.id && !isOpen(l) && !isBlankLine(l));
+  const head = Object.fromEntries((['buyer', 'jobNo', 'styleNo', 'itemDescription', 'orderQty', 'merchandiser', 'shipmentDate', 'ccd', 'sewingLine'] as const).map((k) => [k, next[k] || form[k]]));
+  return { ...next, ...head, id: stored?.id, checklistReceived: true, lines: [...next.lines, ...typed] };
+}
+
 /** Turns a checked form into a job, keeping stock, inspection results and shelf places of existing lines. */
-export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string): TrimsJob {
-  const id = old?.id ?? `JOB-${form.jobNo.trim().replace(/[^a-zA-Z0-9]+/g, '-')}-${Date.now().toString(36)}`;
-  const base = { id, items: old?.items ?? [] };
+/** `draft` is the job as a checklist made it: its lines keep their names, so that a corrected checklist finds them again. */
+export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string, draft: TrimsJob | null = null): TrimsJob {
+  const id = old?.id ?? draft?.id ?? `JOB-${form.jobNo.trim().replace(/[^a-zA-Z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+  const base = { id, items: [...(old?.items ?? []), ...(draft?.items ?? [])] }, from = draft ?? old;
   let added = 0;
   const items = form.lines.filter((l) => l.baseName.trim()).map((l): TrimsItem => {
-    const prev = old?.items.find((it) => it.id === l.id);
-    const { calculated, quantity: required, required: total } = lineNeed(l, form.orderQty);
+    const prev = l.id ? base.items.find((it) => it.id === l.id) : undefined;
+    const { calculated, quantity: required, required: total, same } = needWith(l, form.orderQty, prev);
     const wastagePct = formNumber(l.wastagePct), perPiece = calculated ? formNumber(l.perPiece) : undefined, pieces = formNumber(l.pieces) || undefined;
-    // A quantity nobody touched stays to the last piece, also when its extra % was rounded.
-    const same = prev && !calculated && !prev.perPiece && required === (prev.requiredQty || prev.totalOrderQty) && wastagePct === (prev.wastagePct || 0);
     // A name nobody touched stays as it was saved: the next import finds the item by it.
     const was = prev && namesOf(prev), typed = { baseName: l.baseName.trim(), colour: l.colour.trim(), size: l.size.trim() };
     const names = prev && was && was.baseName === typed.baseName && was.colour === typed.colour && was.size === typed.size
@@ -726,6 +739,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
       {
         ...(prev ?? { id: newItemId(base, added++), receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS' as const, consumptionSource: 'MERCHANDISER' as const, balanceQty: 0, deliveryBalance: 0 }),
         ...names,
+        ...(prev && prev.totalOrderQty <= 0 && total > 0 ? { consumptionSource: 'STORE' as const } : {}),
         unit: l.unit,
         consumption: perPiece ?? (orderQty > 0 && required > 0 ? roundQty(required / orderQty) : prev?.consumption ?? 1),
         consumptionUnit: l.unit === 'CONES' ? 'cone/order' : 'pc/garment',
@@ -733,7 +747,7 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
         wastagePct,
         perPiece,
         pieces,
-        totalOrderQty: same ? prev.totalOrderQty : total,
+        totalOrderQty: total,
         supplierName: l.supplierName.trim(),
         imported: l.imported || undefined,
         rackNo: prev?.rackNo ?? '',
@@ -754,12 +768,12 @@ export function jobFromForm(form: JobForm, old: TrimsJob | null, today: string):
     merchandiser: form.merchandiser.trim(),
     shipmentDate: form.shipmentDate,
     ccd: form.ccd || undefined,
-    tnaSlot: old?.tnaSlot ?? '',
+    tnaSlot: from?.tnaSlot ?? '',
     sewingLine: form.sewingLine.trim(),
-    requestDate: old?.requestDate ?? today,
+    requestDate: from?.requestDate ?? today,
     checklistStatus: accepted ? 'ACCEPTED' : old?.checklistStatus === 'REVIEW_REQUESTED' ? 'REVIEW_REQUESTED' : 'PENDING_REVIEW',
-    acceptedAt: accepted ? old?.acceptedAt ?? today : undefined,
-    acceptedBy: accepted ? old?.acceptedBy ?? 'Trims Store' : undefined,
+    acceptedAt: accepted ? from?.acceptedAt ?? today : undefined,
+    acceptedBy: accepted ? from?.acceptedBy ?? 'Trims Store' : undefined,
     storeReviewNote: accepted ? undefined : old?.storeReviewNote,
     reviewRequestedAt: accepted ? undefined : old?.reviewRequestedAt,
     presentStatus: 'Checklist Due',
@@ -910,12 +924,15 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       const prev = match.get(it);
       if (!prev) return it;
       // Without an entry in the ERP the file is right, also when a quantity in it was corrected downwards.
+      // A blank in the sheet never takes away a quantity that was entered here.
+      const need = it.totalOrderQty <= 0 && prev.totalOrderQty > 0 ? prev : it;
       const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.stockEntry ? prev.receivedQty : prev.deliveredQty);
       return {
         ...it,
         id: prev.id,
+        ...(need === prev ? { unit: prev.unit, requiredQty: prev.requiredQty, wastagePct: prev.wastagePct, totalOrderQty: prev.totalOrderQty, consumption: prev.consumption, consumptionUnit: prev.consumptionUnit, consumptionSource: prev.consumptionSource } : {}),
         receivedQty,
-        balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
+        balanceQty: roundQty(Math.max(0, need.totalOrderQty - receivedQty)),
         deliveredQty: prev.deliveredQty,
         deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
         qualityStatus: prev.qualityStatus,
@@ -935,7 +952,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
     const ids = new Set(items.map((it) => it.id));
     // Lines no longer in the workbook are dropped unless the store has already worked on them.
     const matched = new Set(match.values());
-    const kept = old.items.filter((it) => !matched.has(it) && (it.deliveredQty > 0 || it.stockEntry));
+    const kept = old.items.filter((it) => !matched.has(it) && (it.deliveredQty > 0 || it.stockEntry || it.consumptionSource === 'STORE'));
     let n = items.length;
     const unique = [...items, ...kept].map((it, i) => {
       const clash = i < items.length ? items.findIndex((x) => x.id === it.id) !== i : ids.has(it.id);
@@ -1059,6 +1076,28 @@ export function checklistDue(job: TrimsJob): boolean {
   return job.checklistStatus !== 'ACCEPTED' || job.items.length === 0;
 }
 
+/** The required quantity still has to be entered. Goods reused from another job never had one. */
+export const quantityMissing = (it: TrimsItem) => it.totalOrderQty <= 0 && (it.receivedQty <= 0 || it.stockEntry !== 'CORRECTED');
+
+/** Items without quantity: the job that ships next on top, then jobs without a ship date, then those whose date has passed. */
+export interface MissingLine { key: string; job: TrimsJob; item: TrimsItem; line: JobFormLine }
+export function missingLines(jobs: TrimsJob[], today: string): MissingLine[] {
+  const turn = (j: TrimsJob) => (!j.shipmentDate ? '1' : `${j.shipmentDate >= today ? 0 : 2}${j.shipmentDate}`);
+  return [...jobs].sort((a, b) => turn(a).localeCompare(turn(b))).flatMap((job) => {
+    const { lines } = formFromJob(job);
+    return job.items.flatMap((item, i) => (quantityMissing(item) ? [{ key: `${job.id}|${item.id}`, job, item, line: lines[i] }] : []));
+  });
+}
+/** Puts the typed quantities (by the key of the line) on the newest jobs. An item that got its quantity elsewhere in the meantime keeps that. */
+export function fillQuantities(jobs: TrimsJob[], typed: Record<string, JobFormLine>, today: string): TrimsJob[] {
+  return jobs.map((job) => {
+    const open = new Set(job.items.filter((it) => quantityMissing(it) && typed[`${job.id}|${it.id}`]).map((it) => it.id));
+    if (open.size === 0) return job;
+    const form = formFromJob(job);
+    return jobFromForm({ ...form, lines: form.lines.map((l) => (open.has(l.id!) ? { ...typed[`${job.id}|${l.id}`], id: l.id } : l)) }, job, today);
+  });
+}
+
 export function shortItems(job: TrimsJob): TrimsItem[] {
   return job.items.filter((it) => it.receivedQty < it.totalOrderQty);
 }
@@ -1113,7 +1152,7 @@ export function groupJobs(jobs: TrimsJob[], nameOf: (j: TrimsJob) => string, tod
     if (tnaState(job, today) === 'LATE') g.late++;
     if (checklistDue(job)) g.checklistDue++;
     g.shortItems += shortItems(job).length;
-    if (!checklistDue(job)) g.noQtyItems += job.items.filter((it) => it.totalOrderQty <= 0 && it.receivedQty <= 0).length;
+    if (!checklistDue(job)) g.noQtyItems += job.items.filter(quantityMissing).length;
   }
   return [...map.values()].sort((a, b) => b.jobs - a.jobs || a.name.localeCompare(b.name));
 }
