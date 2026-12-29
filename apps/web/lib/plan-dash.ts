@@ -1,5 +1,6 @@
 /** Figures of the Planning Dashboard (Production). Every figure is of the jobs that the filters leave. */
 import { group, sum } from './cutting';
+import { demoTrims } from './demo-fill';
 import { addDays, daysBetween, passed, planSteps, isLateStep, PlanRow, slotDays, STEP_NAME, toShip } from './planning';
 import { slotOf } from './ta';
 import { monthOf, weekEnd, weekOf } from './week';
@@ -8,7 +9,7 @@ export type Insight = { today: string; jobs: { id: string; orderedOn: string | n
 /** From the merchandising dashboard: the price is estimated from the CM where no FOB is entered. */
 export type Money = { id: string; value: number; est: boolean; smv: number | null; cm: number | null };
 export type TrimsState = 'IN' | 'ORDERED' | 'DUE' | 'NONE';
-export type DashRow = PlanRow & { value: number; smv: number | null; cm: number | null; orderedOn: string | null; trimsNow: TrimsState; trimsText: string; target: number | null; run: Insight['jobs'][number]['run'] };
+export type DashRow = PlanRow & { value: number; smv: number | null; cm: number | null; orderedOn: string | null; trimsNow: TrimsState; trimsText: string; /** a made-up state where none is entered; no figure counts it */ trimsDemo: Exclude<TrimsState, 'NONE'> | null; target: number | null; run: Insight['jobs'][number]['run'] };
 
 export function trimsState(t: PlanRow['trims'], report: string | null, ordered: boolean | null): TrimsState {
   if (t?.items ? t.inHouse >= t.items : /^ok\b\.?$/i.test((report || '').trim())) return 'IN';
@@ -16,7 +17,7 @@ export function trimsState(t: PlanRow['trims'], report: string | null, ordered: 
 }
 export function joinRows(jobs: PlanRow[], money: Money[], insight: Insight | null): DashRow[] {
   const m = new Map(money.map((x) => [x.id, x])), f = new Map((insight?.jobs || []).map((x) => [x.id, x]));
-  return jobs.map((j) => { const a = m.get(j.id), b = f.get(j.id), now = trimsState(j.trims, b?.trims || null, b?.trimsOrdered ?? null); return { ...j, value: a?.value || 0, smv: a?.smv || null, cm: a?.cm || null, orderedOn: b?.orderedOn || null, trimsNow: now, trimsText: now === 'DUE' ? b?.trims?.trim() || '' : '', target: b?.target || null, run: b?.run || null }; });
+  return jobs.map((j) => { const a = m.get(j.id), b = f.get(j.id), now = trimsState(j.trims, b?.trims || null, b?.trimsOrdered ?? null); return { ...j, value: a?.value || 0, smv: a?.smv || null, cm: a?.cm || null, orderedOn: b?.orderedOn || null, trimsNow: now, trimsDemo: insight && now === 'NONE' && !j.shipped ? demoTrims(j.id, j.ccd, insight.today) : null, trimsText: now === 'DUE' ? b?.trims?.trim() || '' : '', target: b?.target || null, run: b?.run || null }; });
 }
 
 export type Period = 'month' | 'week' | 'slot';

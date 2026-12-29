@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
+import { DEMO_STEPS, demoTimes } from '../../lib/demo-fill';
 import { beforeCutting, Before, cellsOf, Message, messagesOf, Running, runningJobs, stepsWithTime, TimeLine, timeTaken, TrackData } from '../../lib/follow-tabs';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { DashRow, joinRows } from '../../lib/plan-dash';
@@ -28,7 +29,7 @@ export function FollowTabs({ tab }: { tab: Exclude<FollowTab, 'ship'> }) {
   return <>
     {f.bar()}
     <LoadError error={error} retry={load} />
-    {!data || !track ? !error && <SkeletonTable rows={8} /> : tab === 'pre' ? <Pre jobs={f.shown} track={track} today={data.today} onJob={go} /> : tab === 'run' ? <Run jobs={f.shown} all={jobs} today={data.today} off={off} onJob={go} /> : tab === 'time' ? <Time jobs={f.shown} onPick={(k, id) => id && f.setFilter({ ...f.filter, [k]: f.filter[k] === id ? '' : id })} /> : <Messages jobs={f.shown} track={track} today={data.today} onJob={go} />}
+    {!data || !track ? !error && <SkeletonTable rows={8} /> : tab === 'pre' ? <Pre jobs={f.shown} track={track} today={data.today} onJob={go} /> : tab === 'run' ? <Run jobs={f.shown} all={jobs} today={data.today} off={off} onJob={go} /> : tab === 'time' ? <Time jobs={f.shown} every={jobs} onPick={(k, id) => id && f.setFilter({ ...f.filter, [k]: f.filter[k] === id ? '' : id })} /> : <Messages jobs={f.shown} track={track} today={data.today} onJob={go} />}
     {data && job && (open.kind === 'job' ? <PlanJobPanel job={job} today={data.today} can={data.can} canMeet={data.canMeet} onEdit={() => setOpen({ kind: 'ta', id: job.id })} onMeet={() => setOpen({ kind: 'meet', id: job.id })} onClose={close} />
       : open.kind === 'ta' ? <TnaPanel job={job} can={data.can} today={data.today} onClose={close} onSaved={saved} /> : <MeetingPanel jobs={data.jobs} job={job} today={data.today} can onClose={close} onSaved={saved} />)}
   </>;
@@ -37,6 +38,7 @@ export function FollowTabs({ tab }: { tab: Exclude<FollowTab, 'ship'> }) {
 const say = (c: Cell | null) => (!c ? '' : c[0] === 'done' ? 'Done' : c[0] === 'na' ? 'Not needed' : c[0] === 'late' ? `${c[2]} days late` : c[1] ? fmtDate(c[1]) : 'Due');
 const TONE = { done: 'done', na: 'quiet', late: 'balance', run: 'mid', plan: 'quiet' } as const, col = (key: string, header: string, of: (r: Before) => Cell | null): GridColumn<Before> => ({ key, header, width: 125, value: (r) => say(of(r)), order: (r) => { const c = of(r); return c?.[0] === 'late' ? `0${String(999 - c[2]).padStart(3, '0')}` : c?.[1] || '9'; }, render: (r) => { const c = of(r); return c ? <Badge tone={TONE[c[0]]}>{say(c)}</Badge> : ''; } });
 const SAMPLE = { OK: ['Approved', 'done'], SENT: ['Sent, no comment', 'mid'], NOT: ['Not sent', 'balance'] } as const, TRIMS = { IN: ['In-house', 'done'], ORDERED: ['Ordered', 'mid'], DUE: ['Due', 'balance'], NONE: ['Not updated', 'quiet'] } as const;
+const trimsOf = (r: DashRow) => r.trimsText || (r.trimsDemo ? `${TRIMS[r.trimsDemo][0]}, Demo` : TRIMS[r.trimsNow][0]);
 const first = <T extends DashRow>(): GridColumn<T>[] => [{ key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }], ship = <T extends DashRow>(): GridColumn<T> => ({ key: 'ccd', header: 'Ship date', width: 100, value: (r) => fmtDate(r.ccd), order: (r) => r.ccd });
 
 /** From the approval to the PP meeting. */
@@ -47,7 +49,7 @@ function Pre({ jobs, track, today, onJob }: { jobs: DashRow[]; track: TrackData;
     { key: 'cut', label: 'Cutting day passed', tone: 'red', test: (r) => !!r.cutOn && r.cutOn < today }, { key: 'soon', label: 'Cutting in 14 days', tone: 'amber', test: (r) => !!r.cutOn && r.cutOn >= today && r.cutOn <= new Date(Date.parse(today) + 14 * 864e5).toISOString().slice(0, 10) }]), seen = x.rows(rows, 'cards');
   const card = (label: string, pick: string, test: (r: Before) => boolean, tone: 'red' | 'amber' | 'green') => { const l = seen.filter(test); return { label, pick, value: l.length, unit: `jobs · ${fmtNum(sum(l, (r) => r.orderQty))} pcs`, tone }; };
   const columns: GridColumn<Before>[] = [...first<Before>(), { key: 'cutOn', header: 'Cutting', width: 100, value: (r) => fmtDate(r.cutOn), order: (r) => r.cutOn, render: (r) => <span className={r.cutOn && r.cutOn < today ? 'mj-bad' : undefined}>{fmtDate(r.cutOn)}</span> },
-    { key: 'ppSample', header: 'PP sample', width: 140, value: (r) => SAMPLE[r.ppSample][0], render: (r) => <Badge tone={SAMPLE[r.ppSample][1]}>{SAMPLE[r.ppSample][0]}</Badge> }, col('file', 'File handover', (r) => r.file), { key: 'trims', header: 'Trims', width: 180, value: (r) => r.trimsText || TRIMS[r.trimsNow][0], render: (r) => <Badge tone={TRIMS[r.trimsNow][1]}>{r.trimsText || TRIMS[r.trimsNow][0]}</Badge> }, col('trimsIn', 'Trims in-house', (r) => (r.trimsNow === 'IN' ? ['done', null, 0, null] : r.trimsIn)),
+    { key: 'ppSample', header: 'PP sample', width: 140, value: (r) => SAMPLE[r.ppSample][0], render: (r) => <Badge tone={SAMPLE[r.ppSample][1]}>{SAMPLE[r.ppSample][0]}</Badge> }, col('file', 'File handover', (r) => r.file), { key: 'trims', header: 'Trims', width: 180, value: trimsOf, render: (r) => <Badge tone={TRIMS[r.trimsNow][1]}>{trimsOf(r)}</Badge> }, col('trimsIn', 'Trims in-house', (r) => (r.trimsNow === 'IN' ? ['done', null, 0, null] : r.trimsIn)),
     { key: 'fabric', header: 'Fabric', width: 80, numeric: true, unit: '%', value: (r) => r.fabricPct }, col('cad', 'CAD', (r) => r.cad), col('sizeSet', 'Size set', (r) => r.sizeSet), col('meeting', 'PP meeting', (r) => r.meeting), { key: 'ready', header: 'Ready', width: 85, value: (r) => (r.ready ? 'Ready' : ''), render: (r) => (r.ready ? <Badge tone="done">Ready</Badge> : '') },
     { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, { key: 'qty', header: 'Order pcs', width: 95, numeric: true, total: true, value: (r) => r.orderQty }, ship<Before>(), { key: 'line', header: 'Line', width: 120, value: (r) => [r.floor, r.lineName].filter(Boolean).join(' · ') }, { key: 'mr', header: 'Merchandiser', width: 125, value: (r) => r.merchandiser || '' }];
   return <>
@@ -71,8 +73,9 @@ function Run({ jobs, all, today, off, onJob }: { jobs: DashRow[]; all: DashRow[]
 }
 
 const TIME_BY: ['buyer' | 'mr' | 'floor', string][] = [['buyer', 'Buyer'], ['mr', 'Merchandiser'], ['floor', 'Floor']];
-function Time({ jobs, onPick }: { jobs: DashRow[]; onPick: (k: 'buyer' | 'mr' | 'floor', id: string) => void }) {
-  const [by, setBy] = useState<'buyer' | 'mr' | 'floor'>('buyer'), lines = useMemo(() => timeTaken(jobs, (j) => (by === 'buyer' ? j.buyer : by === 'mr' ? j.merchandiser || '' : j.floor || '')), [jobs, by]), all = useMemo(() => timeTaken(jobs, () => 'all')[0], [jobs]), steps = stepsWithTime(lines);
+function Time({ jobs, every, onPick }: { jobs: DashRow[]; every: DashRow[]; onPick: (k: 'buyer' | 'mr' | 'floor', id: string) => void }) {
+  const [by, setBy] = useState<'buyer' | 'mr' | 'floor'>('buyer'), missing = useMemo(() => DEMO_STEPS.filter((k) => !every.some((j) => j.steps.some((s) => s.key === k && s.on && s.start))), [every]);
+  const [lines, all] = useMemo(() => { const of = (key: (j: DashRow) => string) => demoTimes(timeTaken(jobs, key), jobs, key, missing); return [of((j) => (by === 'buyer' ? j.buyer : by === 'mr' ? j.merchandiser || '' : j.floor || '')), of(() => 'all')[0]]; }, [jobs, by, missing]), steps = stepsWithTime(lines).map(([k, name]) => [k, missing.includes(k) ? `${name}, Demo` : name] as const);
   const tone = (s?: TimeLine['steps'][string]) => (!s?.taken ? undefined : s.taken > s.given * 1.2 ? 'mj-bad' : undefined), d = (v?: number | null) => (v ? fmtNum(v, 1) : '');
   const columns: GridColumn<TimeLine>[] = [{ key: 'id', header: TIME_BY.find(([k]) => k === by)![1], width: 150, value: (r) => r.id || 'Not given' }, { key: 'jobs', header: 'Jobs', width: 70, numeric: true, value: (r) => r.jobs }, { key: 'lead', header: 'Order to ship', width: 105, numeric: true, value: (r) => r.lead },
     ...steps.flatMap(([k, name]): GridColumn<TimeLine>[] => [{ key: `${k}g`, header: 'T&A', band: name, width: 70, numeric: true, value: (r) => r.steps[k]?.given ?? null, render: (r) => d(r.steps[k]?.given) }, { key: k, header: 'Taken', band: name, width: 75, numeric: true, value: (r) => r.steps[k]?.taken ?? null, render: (r) => <span className={tone(r.steps[k])}>{d(r.steps[k]?.taken)}</span> }, { key: `${k}l`, header: 'Late, %', band: name, width: 78, numeric: true, value: (r) => (r.steps[k] ? Math.round((r.steps[k].late / r.steps[k].n) * 100) : null) }])];
