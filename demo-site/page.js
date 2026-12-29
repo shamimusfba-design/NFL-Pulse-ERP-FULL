@@ -67,6 +67,17 @@
   // The big files come while the person types the password. Not for a TV, nor for who goes on to the Trims Store.
   if (here === '/login' && !tv && !/^\/modules\/trims/.test(sessionStorage.getItem('demo-back') || '')) ready.then(function () { if (worker.controller) worker.controller.postMessage('DEMO_PREPARE'); });
   if (here !== '/' && here !== '/login' && !ownData.test(here) && !storeTv) ready.then(start);
+  // The entries of an earlier release could not be opened (sw.ts)
+  worker.addEventListener('message', function (e) {
+    if (e.data !== 'DEMO_LOST' || document.querySelector('.demo-lost')) return;
+    var note = document.createElement('div'), ok = document.createElement('button');
+    note.className = 'demo-mark demo-lost'; note.setAttribute('role', 'alert');
+    note.textContent = 'The new version could not open the entries made in this browser. It has started again with the published data. The Trims Store keeps its data. ';
+    note.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483647;width:min(560px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px;border-radius:8px;background:#7f1d1d;color:#fff;font:500 14px/1.45 system-ui,sans-serif';
+    ok.type = 'button'; ok.textContent = 'OK'; ok.style.cssText = 'margin-left:6px;padding:6px 16px;border:0;border-radius:6px;background:#fff;color:#7f1d1d;font:700 14px/1 system-ui,sans-serif;cursor:pointer';
+    ok.onclick = function () { note.remove(); if (worker.controller) worker.controller.postMessage('DEMO_LOST_SEEN'); };
+    note.appendChild(ok); document.documentElement.appendChild(note);
+  });
   document.addEventListener('DOMContentLoaded', function () {
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
