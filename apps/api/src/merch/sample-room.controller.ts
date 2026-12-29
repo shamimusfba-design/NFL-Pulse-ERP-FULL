@@ -45,7 +45,7 @@ class SettingDto { @IsObject() value!: Record<string, unknown>; }
 export class SampleRoomController {
   constructor(private prisma: PrismaService) {}
   private track = () => new SampleTrackingController(this.prisma);
-  private async units(a: Actor, scope?: string) { const t = this.track(); return (await t.load(a, await loadQuota(this.prisma), await t.scopeOf(a, scope))).units; }
+  private async units(a: Actor, scope?: string) { const t = this.track(), q = await loadQuota(this.prisma), team = new Map(q.active.map((l) => [l.name, l.team])); return (await t.load(a, q, await t.scopeOf(a, scope))).units.map((u) => ({ ...u, team: team.get(u.brand) || '' })); }
   /** For writing: every sample, whoever asks. The caller checks who may. */
   private async pick(keys: string[]) {
     const all = await this.units({ id: '', roles: ['ADMIN'] }), by = new Map<string, RoomUnit>();

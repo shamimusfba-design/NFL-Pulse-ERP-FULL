@@ -32,7 +32,7 @@ function Approvals() {
   const load = useCallback(() => { api('/planning/approvals/count').then((d) => d && setN(d)).catch(() => {}); }, []);
   useEffect(load, [load]); useFresh(load);
   const pick = (k: Kind) => { setKind(k); window.history.replaceState(null, '', k === 'bulk' ? '/modules/planning-approvals' : `/modules/planning-approvals?kind=${k}`); };
-  return <div className="fl-page"><Tools><Tabs value={kind} onChange={pick} items={[['bulk', 'Production', n.bulk], ['sample', 'Sample', n.sample], ['checklist', 'Checklist', n.checklist]]} /></Tools>{kind === 'bulk' ? <List mode="approvals" /> : kind === 'sample' ? <SampleRequests /> : <ChecklistApprovals onChanged={load} />}</div>;
+  return <div className="fl-page"><Tools><Tabs value={kind} onChange={pick} items={[['bulk', 'Production', n.bulk], ['sample', 'Sample', n.sample], ['checklist', 'Checklist', n.checklist]]} /></Tools>{kind === 'bulk' ? <List mode="approvals" /> : kind === 'sample' ? <SampleRequests start="TO_APPROVE" /> : <ChecklistApprovals onChanged={load} />}</div>;
 }
 
 function List({ mode }: { mode: 'orders' | 'approvals' }) {

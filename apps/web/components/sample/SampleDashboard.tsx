@@ -1,35 +1,32 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { FileSpreadsheet, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { fmtDay, fmtNum } from '../../lib/format';
-import { byExpected, cutRoom, isLive, kpiOf, lineRates, monthBefore, monthOf, NO_ROOM, RoomFilter, RoomRow, runningBy, samplesIn, sewDays, sewMonths, stageBand, Sum, sumOf, sumsBy, targetRows, toGo } from '../../lib/room';
+import { byExpected, cutRoom, isLive, isWhole, kpiOf, lineRates, monthBefore, monthOf, NO_ROOM, resultMonths, resultsOf, RoomFilter, RoomRow, runningBy, samplesIn, sewDays, stageBand, Sum, sumOf, sumsBy, targetRows } from '../../lib/room';
 import { monthText } from '../../lib/week';
 import { Tabs } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import { BarList, Button, Card, DataGrid, FilterSelect, GridColumn, Ring } from '../ui';
-import { ColumnChart } from '../ui/ColumnChart';
-import { ProductionImport } from './ProductionImport';
+import { Production } from './Production';
 import { pickColumns, RoomFilters, RoomPage, RoomProps } from './room';
 import { RoomPanel } from './RoomPanel';
-import { PlanPanel } from './TargetSetting';
 
 /** What the factory's monthly KPI shows. A click on a chart or a figure filters the page; the job list at the bottom follows every filter. */
 export default function SampleDashboard() { return <RoomPage title="Sample Room">{(p) => <Page {...p} />}</RoomPage>; }
 const sum = <T,>(l: T[], g: (x: T) => number) => l.reduce((n, x) => n + g(x), 0), pct = (v: number | null) => (v === null ? '–' : `${fmtNum(v, v % 1 ? 1 : 0)}%`), of = (a: number, b: number | undefined) => (b ? Math.round((a / b) * 100) : null);
 type By = 'buyer' | 'merchandiser' | 'kind' | 'month';
 type Line = Sum & { prev: number | null; target: { pcs?: number; styles?: number } | null };
-const NAME: Record<Exclude<By, 'month'>, (r: RoomRow) => string> = { buyer: (r) => r.buyer, merchandiser: (r) => r.merchandiser || 'Not given', kind: (r) => r.kind }, BLUE = '#2563eb', GREY = '#94a3b8', BARS: [string, string, string][] = [['target', 'Target', GREY], ['made', 'Achieved', BLUE]];
-const JOBS = pickColumns([['Order', ['buyer', 'styleNo', 'picture', 'kind', 'color', 'merchandiser']], ['Status', ['now', 'trims', 'approval']], ['Sewing, pcs', ['qty', 'sewn', 'sewLeft']], ['Delivery, pcs', ['sent', 'sentLeft']], ['T&A', ['sewStart', 'expected']], ['Remarks', ['delayReason']]], ['coll', 'finish', 'dyeEnd', 'sewEnd', 'sewnOn', 'brand', 'workOrderNo', 'item', 'note']);
+const NAME: Record<Exclude<By, 'month'>, (r: RoomRow) => string> = { buyer: (r) => r.buyer, merchandiser: (r) => r.merchandiser || 'Not given', kind: (r) => r.kind };
+export const JOBS = pickColumns([['Order', ['buyer', 'styleNo', 'picture', 'kind', 'color', 'merchandiser']], ['Status', ['now', 'trims', 'approval']], ['Sewing, pcs', ['qty', 'sewn', 'sewLeft']], ['Delivery, pcs', ['sent', 'sentLeft']], ['T&A', ['sewStart', 'expected']], ['Remarks', ['delayReason']]], ['coll', 'finish', 'dyeEnd', 'sewEnd', 'sewnOn', 'brand', 'workOrderNo', 'item', 'note']);
 /** Choices of the charts and figures. They cut the charts and the job list; the results of a month stay whole. */
 const PICKS: (keyof RoomFilter)[] = ['word', 'day', 'reason', 'month'];
 function Page({ d, saved }: RoomProps) {
-  const router = useRouter(), fx = useFxScope(), { today } = d, now = today.slice(0, 7), [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [picked, setPicked] = useState(''), [span, setSpan] = useState(''), [by, setBy] = useState<By>('buyer'), [remakes, setRemakes] = useState(false), [form, setForm] = useState<'' | 'plan' | 'import'>(''), [job, setJob] = useState('');
-  // The report of a month comes late: until the current month stands in it, the last month of the report is shown.
-  const told = useMemo(() => [...new Set(d.produced.map((p) => p.day.slice(0, 7)))].sort(), [d.produced]), month = picked || told.at(-1) || now, choice = useMemo(() => [...new Set([now, ...told, ...Object.keys(d.kpi.typed), ...Object.keys(d.kpi.file), ...d.made.filter((m) => m.what === 'SEW').map((m) => m.day.slice(0, 7))])].filter((m) => m <= now).sort().reverse(), [told, d.made, d.kpi, now]);
-  const base = useMemo(() => cutRoom(d.rows, f, PICKS), [d.rows, f]), rows = useMemo(() => cutRoom(d.rows, f).sort(byExpected), [d.rows, f]), wide = !(['q', 'buyer', 'brand', 'kind', 'merchandiser'] as const).some((k) => f[k]), whole = wide ? '' : ', all buyers';
-  const live = base.filter(isLive), late = live.filter((r) => r.late), due = live.filter((r) => r.expected === today), mine = base.filter((r) => monthOf(r) === month), s = sumOf(mine, today), k = kpiOf(d, month), q = wide ? k : { onTimePct: s.onTimePct, onTime: s.onTime, delivered: s.outStyles, rft: s.rft, remakePct: s.remakePct, remake: s.remakePcs }, goal = sum(targetRows(d, today), (t) => t.target), sewn = sum(sewDays(d, now).filter((x) => x.day === today), (x) => x.made);
-  const days = useMemo(() => sewDays(d, month), [d, month]), trend = useMemo(() => sewMonths(d, now), [d, now]), aim = d.months[month] || {}, over = k.overtime || 0, rates = lineRates(d, month), left = toGo(days, aim.pcs || 0, month, today), made = k.made || 0;
+  const router = useRouter(), fx = useFxScope(), { today } = d, now = today.slice(0, 7), [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [picked, setPicked] = useState(''), [span, setSpan] = useState(''), [by, setBy] = useState<By>('buyer'), [remakes, setRemakes] = useState(false), [job, setJob] = useState('');
+  const month = picked || resultMonths(d).first;
+  const base = useMemo(() => cutRoom(d.rows, f, PICKS), [d.rows, f]), rows = useMemo(() => cutRoom(d.rows, f).sort(byExpected), [d.rows, f]), wide = isWhole(f);
+  const live = base.filter(isLive), late = live.filter((r) => r.late), due = live.filter((r) => r.expected === today), mine = base.filter((r) => monthOf(r) === month), k = kpiOf(d, month), q = resultsOf(d, base, wide, month), goal = sum(targetRows(d, today), (t) => t.target), sewn = sum(sewDays(d, now).filter((x) => x.day === today), (x) => x.made);
+  const aim = d.months[month] || {}, over = k.overtime || 0, rates = lineRates(d, month);
   const pick = (more: Partial<RoomFilter>) => setF((x) => { const k = Object.keys(more) as (keyof RoomFilter)[], on = k.every((y) => x[y] === more[y]); return { ...x, ...(on ? Object.fromEntries(k.map((y) => [y, ''])) : more) }; });
   const group = (k: 'buyer' | 'merchandiser') => runningBy(cutRoom(d.rows, f, [k]).filter(isLive), NAME[k]).map((x) => ({ id: x.id === 'Not given' ? '' : x.id, name: x.id, parts: [[x.late, 'red'], [x.n - x.late, 'blue']] as [number, 'red' | 'blue'][], value: fmtNum(x.n), sub: `${fmtNum(x.pcs)} pcs` }));
   const why = (l: RoomRow[], g: (r: RoomRow) => string | null) => { const m = new Map<string, number>(); for (const r of l) if (g(r)) m.set(g(r)!, (m.get(g(r)!) || 0) + 1); const all = [...m].sort((a, b) => b[1] - a[1]), n = sum(all, (x) => x[1]); return [...all.slice(0, 4), ...(all.length > 4 ? [['Others', sum(all.slice(4), (x) => x[1])] as [string, number]] : [])].map(([name, v], i) => ({ id: i < 4 ? name : '', name, parts: [[v, 'amber' as const]] as [number, 'amber'][], value: fmtNum(v), sub: pct(of(v, n)) })); };
@@ -37,7 +34,7 @@ function Page({ d, saved }: RoomProps) {
   const cell = (name: string, value: string, note: string, tone = '', go?: () => void, on?: boolean) => <button type="button" className={`sd-cell${tone}`} disabled={!go} aria-pressed={on} onClick={go}><span><span>{name}</span><strong>{value}</strong><small>{note}</small></span></button>;
   const spans = useMemo(() => [...new Set(d.rows.map(monthOf))].filter(Boolean).sort().reverse(), [d.rows]);
   const list = useMemo((): Line[] => { if (by === 'month') return spans.map((m) => ({ ...sumOf(base.filter((r) => monthOf(r) === m), today, m, monthText(m)), prev: null, target: wide ? d.months[m] || {} : null })); const was = new Map(span ? sumsBy(base.filter((r) => monthOf(r) === monthBefore(span)), NAME[by], today).map((x) => [x.id, x.onTimePct]) : []); return sumsBy(span ? base.filter((r) => monthOf(r) === span) : base, NAME[by], today).map((x) => ({ ...x, prev: was.get(x.id) ?? null, target: null })); }, [by, base, spans, span, today, d.months, wide]);
-  const row = d.rows.find((r) => r.id === job), chosen = PICKS.filter((k) => f[k]).map((k) => (k === 'month' ? monthText(f[k]) : k === 'day' ? fmtDay(f[k]) : f[k])), can = d.can.room || d.can.plan;
+  const row = d.rows.find((r) => r.id === job), chosen = PICKS.filter((k) => f[k]).map((k) => (k === 'month' ? monthText(f[k]) : k === 'day' ? fmtDay(f[k]) : f[k]));
   return <>
     <RoomFilters d={d} f={f} set={setF} />
     <div className="sd-band is-eight" role="group" aria-label="Sample room" {...fx}>
@@ -45,15 +42,7 @@ function Page({ d, saved }: RoomProps) {
       {cell('Sewing today', fmtNum(sewn), goal ? `of ${fmtNum(goal)} pcs, ${pct(of(sewn, goal))}` : 'pcs', '', () => router.push('/modules/sample-room?tab=target'))}
       {cell('On time', pct(q.onTimePct), `${fmtNum(q.onTime || 0)} of ${fmtNum(q.delivered || 0)} in ${monthText(month)}`)}{cell('RFT', pct(q.rft), 'right first time')}{cell('Remake', pct(q.remakePct), `${fmtNum(q.remake || 0)} pcs`)}{cell('Overtime', fmtNum(over), aim.overtime ? `of ${fmtNum(aim.overtime)} man-hours` : 'man-hours', aim.overtime && over > aim.overtime ? ' is-red' : '')}
     </div>
-    <div className="sh-band sr-charts" {...fx}>
-      <Card title={`Monthly target${whole}`} action={<FilterSelect aria-label="Month of the production" value={month} onChange={(e) => setPicked(e.target.value)}>{choice.map((m) => <option key={m} value={m}>{monthText(m)}</option>)}</FilterSelect>}>
-        <dl className="sr-aim"><div><dt>Target</dt><dd>{aim.pcs ? fmtNum(aim.pcs) : '–'}</dd></div><div><dt>Achieved</dt><dd>{fmtNum(made)}</dd></div><div><dt>Achievement</dt><dd>{pct(of(made, aim.pcs))}</dd></div><div><dt>Average a day</dt><dd>{k.avg ? fmtNum(k.avg) : '–'}</dd></div>{left && <><div><dt>Balance</dt><dd>{fmtNum(left.pcs)}</dd></div>{left.days > 0 && left.pcs > 0 && <div><dt>Needed a day</dt><dd>{fmtNum(left.pcs / left.days)}</dd></div>}</>}</dl>
-        {!!aim.pcs && <i className="sr-meter"><b style={{ width: `${Math.min(100, of(made, aim.pcs)!)}%` }} /></i>}
-        {can && <span className="sr-make">{d.can.plan && <Button size="sm" onClick={() => setForm('plan')}>Set target</Button>}<Button size="sm" onClick={() => setForm('import')}><FileSpreadsheet size={15} />Import</Button></span>}
-      </Card>
-      <div className="is-wide"><ColumnChart height={190} title={`Per day production, ${monthText(month)}${whole}`} rows={days} x="day" name={(v) => (v ? fmtDay(v) : '')} bars={BARS} /></div>
-      <ColumnChart height={190} title={`Production by month${whole}`} rows={trend} x="month" name={(v) => (v ? monthText(v) : '')} bars={BARS} picked={month} onPick={setPicked} />
-    </div>
+    <Production d={d} month={month} onMonth={setPicked} whole={wide} saved={saved} />
     <div className="sh-band sr-charts is-tall" {...fx}>
       <Card title="Buyer wise, running samples"><BarList items={group('buyer')} picked={f.buyer} onPick={(buyer) => pick({ buyer })} empty="No running sample" /></Card>
       <Card title="Merchandiser wise, running samples"><BarList items={group('merchandiser')} picked={f.merchandiser} onPick={(merchandiser) => pick({ merchandiser })} empty="No running sample" /></Card>
@@ -68,7 +57,6 @@ function Page({ d, saved }: RoomProps) {
     <DataGrid storageKey="sample-dash-jobs" exportName="sample-jobs" rows={rows} columns={JOBS} rowKey={(r) => r.id} frozenColumns={2} emptyText="No sample here" onRowClick={(r) => setJob(r.id)}
       toolbarLeft={<><b className="sr-title">Job list</b>{chosen.length > 0 && <Button size="sm" onClick={() => setF({ ...f, word: '', day: '', reason: '', month: '' })}>{chosen.join(', ')}<X size={14} /></Button>}</>} />
     {row && <RoomPanel key={row.id} row={row} d={d} onPick={setJob} onClose={() => setJob('')} onSaved={saved} />}
-    {form === 'plan' && <PlanPanel d={d} saved={saved} onClose={() => setForm('')} />}{form === 'import' && <ProductionImport today={today} onClose={() => setForm('')} onSaved={(t) => { setForm(''); setPicked(''); saved(t); }} />}
   </>;
 }
 
