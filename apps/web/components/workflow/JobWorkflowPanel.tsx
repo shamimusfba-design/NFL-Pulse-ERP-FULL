@@ -21,13 +21,13 @@ export const STEP_LABEL: Record<string, string> = {
 export const STEP_KEYS = Object.keys(STEP_LABEL);
 export const STEP_TONE: Record<string, 'quiet' | 'info' | 'mid' | 'done' | 'balance'> = { WAIT: 'quiet', READY: 'info', SENT: 'mid', DONE: 'done', REVIEW: 'balance' };
 const STATUS_TEXT: Record<string, string> = { WAIT: 'Not started', READY: 'Due', SENT: 'With Planning', DONE: 'Done', REVIEW: 'Check again' };
-const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', stone: 'Stone attach', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
-const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
+export const TNA_LABEL: Record<string, string> = { yd: 'Yarn dyeing', knit: 'Knitting', dye: 'Dyeing', aop: 'AOP / peach / brush', trims: 'Trims in-house', file: 'File handover', size: 'Size set', pp: 'PP meeting', cut: 'Cutting', print: 'Printing', stone: 'Stone attach', emb: 'Embroidery', sew: 'Sewing', wash: 'Garment wash', fin: 'Finishing', prefinal: 'Pre-final', final: 'Final inspection', exf: 'Ex-factory' };
+export const ONE_DATE = ['trims', 'file', 'size', 'pp', 'prefinal', 'final', 'exf'];
 const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Technical', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
 type Consumption = { key: string; name: string; done: boolean };
-type Detail = { /** what the T&A waits for: CAD, IE bulletin, thread, and lace where the job has it */ consumptions: Consumption[]; /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+export type Detail = { /** what the T&A waits for: CAD, IE bulletin, thread, and lace where the job has it */ consumptions: Consumption[]; /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */
@@ -183,22 +183,30 @@ function Approval({ d, busy, send, bulk, desk, doc, making = false }: P & { doc:
 
 // An order entered without a colour breakdown gives no draft lines: Planning types the colour and fabric.
 const NEW_LINE = { colour: '', part: '', fabric: '', typed: true };
-function ReleaseForm({ d, busy, send, desk, onParts }: P & { onParts: () => void }) {
-  const [lines, setLines] = useState<any[] | null>(null);
-  const [approved, setApproved] = useState(0);
-  const [error, setError] = useState('');
-  useEffect(() => { api(`${desk}/release-draft`).then((x) => { setLines(x.lines?.length ? x.lines : [{ ...NEW_LINE, finishKg: x.approvedFinishKg || 0 }]); setApproved(x.approvedFinishKg || 0); }).catch((e) => setError(e.message)); }, [desk]);
+/** The knitting lines of the approved sheet, to be checked before they go out. */
+export function useReleaseLines(desk: string, on = true) {
+  const [lines, setLines] = useState<any[] | null>(null), [approved, setApproved] = useState(0), [error, setError] = useState('');
+  useEffect(() => { if (on) api(`${desk}/release-draft`).then((x) => { setLines(x.lines?.length ? x.lines : [{ ...NEW_LINE, finishKg: x.approvedFinishKg || 0 }]); setApproved(x.approvedFinishKg || 0); }).catch((e) => setError(e.message)); }, [desk, on]);
   const total = Math.round((lines || []).reduce((s, l) => s + (Number(l.finishKg) || 0), 0) * 10) / 10;
-  return (
-    <Section title="Release to knitting">
+  return {
+    ready: !!lines?.length && lines.every((l) => String(l.colour).trim() && String(l.fabric).trim()), body: { lines: (lines || []).map((l) => ({ colour: l.colour, colourCode: l.colourCode, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, finishKg: Number(l.finishKg) })) },
+    view: <>
       {error && <Alert tone="danger">{error}</Alert>}
-      <div className="wf-row wf-two"><span className="wf-meta">{[d.style.planningItemDesc || d.style.itemDescription, d.style.printEmbDesc].filter(Boolean).join(' · ')}</span><Button disabled={busy} onClick={onParts}>Item, print and emb</Button></div>
       {(lines || []).map((l, i) => <div key={i} className="wf-row wf-three">{l.typed
         ? (['colour', 'fabric'] as const).map((k) => <input key={k} className="fl-input" placeholder={k === 'colour' ? 'Colour' : 'Fabric'} aria-label={k === 'colour' ? 'Colour' : 'Fabric'} value={l[k]} onChange={(e) => setLines(lines!.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />)
         : <><span>{l.colour}{l.part ? ` · ${l.part}` : ''}</span><span>{l.fabric}</span></>}<Num label="Finish kg" value={String(l.finishKg)} onChange={(v) => setLines(lines!.map((x, j) => (j === i ? { ...x, finishKg: v } : x)))} /></div>)}
       {lines?.[0]?.typed && <Button size="sm" onClick={() => setLines([...lines, { ...NEW_LINE, finishKg: '' }])}>+ Colour</Button>}
       <div className="wf-meta">Total {fmtNum(total, 1)} kg · approved sheet {fmtNum(approved, 1)} kg</div>
-      <Button variant="primary" disabled={busy || !lines?.length || lines.some((l) => !String(l.colour).trim() || !String(l.fabric).trim())} onClick={() => send('Released to knitting', `${desk}/release`, { lines: lines!.map((l) => ({ colour: l.colour, colourCode: l.colourCode, part: l.part, fabric: l.fabric, gsm: l.gsm, composition: l.composition, finishKg: Number(l.finishKg) })) })}>Release</Button>
+    </>,
+  };
+}
+function ReleaseForm({ d, busy, send, desk, onParts }: P & { onParts: () => void }) {
+  const r = useReleaseLines(desk);
+  return (
+    <Section title="Release to knitting">
+      <div className="wf-row wf-two"><span className="wf-meta">{[d.style.planningItemDesc || d.style.itemDescription, d.style.printEmbDesc].filter(Boolean).join(' · ')}</span><Button disabled={busy} onClick={onParts}>Item, print and emb</Button></div>
+      {r.view}
+      <Button variant="primary" disabled={busy || !r.ready} onClick={() => send('Released to knitting', `${desk}/release`, r.body)}>Release</Button>
     </Section>
   );
 }

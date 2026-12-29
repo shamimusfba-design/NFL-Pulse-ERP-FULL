@@ -5,7 +5,7 @@
 .tv-board .pl-steps{height:8px;margin-top:6px} .tv-board .pl-steps i{max-width:none;background:rgb(var(--tv-w)/.16)}
 .tv-board .pl-steps i.is-done{background:var(--tv-done)} .tv-board .pl-steps i.is-mid{background:var(--tv-mid)} .tv-board .pl-steps i.is-due{background:var(--tv-due)}
 .qc-tv .qc-line strong.pl-week{font-size:14px;white-space:nowrap} .qc-tv .qc-line strong.pl-week+em{font-size:17px}
-.fl-panel:has(.pl-ta){width:min(920px,100vw)}
+.fl-panel:has(.pl-ta){width:min(1100px,100vw)}
 .pl-ta{width:100%;border-collapse:collapse;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .pl-ta :is(th,td){padding:4px 6px;border-bottom:1px solid var(--nos-line);text-align:left;white-space:nowrap}
 .fl-panel:has(.pl-ta) .body{grid-auto-rows:max-content}
@@ -62,7 +62,7 @@
 .pl-lead .is-kinds td:nth-child(4){min-width:76px}
 .pl-lead td:last-child:not(:nth-child(-n+3)):has(>button),.pl-lead .is-kinds td:last-child{min-width:34px;width:34px}
 /* Print and embroidery by part */
-.fl-panel:has(.pt-form){width:min(920px,100vw)}
+.fl-panel:has(.pt-form){width:min(1100px,100vw)}
 .pt-form{display:grid;gap:var(--sp-3)}
 .pt-form fieldset{border:0;margin:0;padding:0;display:grid;gap:var(--sp-3);justify-items:start}
 .pt-form fieldset>*{width:100%} .pt-form fieldset>.nos-btn{width:auto}

@@ -285,8 +285,9 @@ export function SewingGantt({top}:{top?:React.ReactNode}){
  const setOf=(value:string,set:(v:string)=>void,label:string,any:string,options:(string|[string,string])[],none='ALL')=><FilterSelect aria-label={label} value={value} onChange={e=>set(e.target.value)}><option value={none}>{any}</option>{options.map(o=>{const [v,l]=Array.isArray(o)?o:[o,o];return <option key={v} value={v}>{l}</option>})}</FilterSelect>;
  const filtered=jobFilter||factory!=='ALL';
  const clashAt=lines.find(l=>l.id===clashLine),clashPairs=useMemo(()=>clashAt?lineBars(jobsForLine(clashAt),(r:any)=>({start:dateInput(r.ganttPlan.startDate),finish:dateInput(r.ganttPlan.finishDate),shared:Number(r.ganttPlan.sharePct||100)<100})).clashes.filter(([,b])=>dateInput(b.ganttPlan.finishDate)>=dateInput(new Date())):[],[clashAt,jobsByLine]);
- // What the lines of the floor sew a day: the mean of the day targets planned on each.
- const perDay=useMemo(()=>visibleLines.reduce((sum,l)=>{const t=jobsForLine(l).map(r=>Number(r.ganttPlan?.dailyTarget||0)).filter(Boolean);return sum+(t.length?t.reduce((a,b)=>a+b,0)/t.length:0)},0),[visibleLines,jobsByLine]);
+ // The same day rate of a floor as on Pending Approval and the Dashboard.
+ const [rates,setRates]=useState<{floor:string;perDay:number}[]>([]);useEffect(()=>{api('/planning/floor-rates').then(d=>Array.isArray(d)&&setRates(d)).catch(()=>{})},[]);
+ const perDay=useMemo(()=>{const [f,,name]=floor.split('|');return rates.filter(r=>floor==='ALL'||r.floor===`${f}|${name}`).reduce((a,r)=>a+r.perDay,0)},[rates,floor]);
  const revision=revs?.floors.find(r=>{const [f,,name]=floor.split('|');return r.floor===`${f}|${name}`});
  const lineOf=(l:RatedLine)=>lines.find(x=>x.id===l.lineId)||lines.find(x=>masterFactory(x)===l.factory&&displayLineName(x)===l.line);
  const pickLine=(row:any,l:RatedLine)=>{const line=lineOf(l);if(!line)return;setMoveError('');setFloor(floorId(line));setPendingMove({row:{...row,ganttPlan:{...row.ganttPlan,lineId:line.id,lineCode:displayLineName(line),factoryCode:masterFactory(line),floorCode:line.floor.code,startDate:l.start,finishDate:l.finish}},line,startDate:l.start,finishDate:l.finish,originalPlan:null})};
