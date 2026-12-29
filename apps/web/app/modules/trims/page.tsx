@@ -15,6 +15,7 @@ import BinCards, { type GoodsRef } from '../../../components/trims/BinCard';
 import JobStockPrint from '../../../components/trims/JobStockPrint';
 import JobPanel from '../../../components/trims/JobPanel';
 import JobsView from '../../../components/trims/JobsView';
+import type { TypedLines } from '../../../components/trims/MissingQty';
 import LocationView from '../../../components/trims/LocationView';
 import ReuseView from '../../../components/trims/ReuseView';
 import StockView from '../../../components/trims/StockView';
@@ -61,6 +62,7 @@ function TrimsStoreScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(NO_FILTER);
   const [preset, setPreset] = useState<JobPreset>('ALL');
+  const [typed, setTyped] = useState<TypedLines>({});
   const [goodsJob, setGoodsJob] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [printing, setPrinting] = useState<{ goods: GoodsRef[] } | { stockOf: string } | null>(null);
@@ -145,7 +147,7 @@ function TrimsStoreScreen() {
       )}
 
       {tab === 'DASHBOARD' && <Dashboard {...view} showJobs={showJobs} showTab={go} setBuyer={(buyer) => setFilter({ ...filter, buyer })} setMerchandiser={(merchandiser) => setFilter({ ...filter, merchandiser })} />}
-      {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
+      {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} typed={typed} setTyped={setTyped} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
       {tab === 'RECEIVE' && canWrite && <GoodsView {...view} jobId={goodsJob} setJobId={setGoodsJob} />}
       {tab === 'STOCK' && <StockView {...view} openItem={openItem} />}
       {tab === 'LOCATION' && <LocationView {...view} filtered={narrowed} openItem={openItem} />}

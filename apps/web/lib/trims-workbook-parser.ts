@@ -53,7 +53,8 @@ export interface ParsedTrimsItem {
   unit: TrimsUnit;
   consumption: number;
   consumptionUnit: string;
-  consumptionSource: 'SAMPLE_IE' | 'TECHNICAL' | 'MERCHANDISER';
+  /** STORE: the sheet had no quantity and the store entered it */
+  consumptionSource: 'SAMPLE_IE' | 'TECHNICAL' | 'MERCHANDISER' | 'STORE';
   requiredQty: number;
   wastagePct: number;
   /** On one garment, in the item's unit, as a person gave it. Empty: the quantity was entered or came from a sheet. */

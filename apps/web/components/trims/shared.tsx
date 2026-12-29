@@ -157,7 +157,7 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
 }
 
 /** Slide-in panel from the right; a full screen sheet on phones. */
-export function SidePanel({ title, subtitle, onClose, footer, children, wide = false, popup = false }: { /** a small window in the middle */ popup?: boolean; title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
+export function SidePanel({ title, subtitle, onClose, footer, children, wide = false, popup = false, action }: { /** a button beside the title */ action?: React.ReactNode; /** a small window in the middle */ popup?: boolean; title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -173,6 +173,7 @@ export function SidePanel({ title, subtitle, onClose, footer, children, wide = f
       <div className={`ts-panel ${wide ? 'is-wide' : ''}`} role="dialog" aria-modal="true" tabIndex={-1} ref={panelRef} data-nos>
         <header>
           <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+          {action}
           <button type="button" className="ts-icon" aria-label="Close" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="ts-panel-body">{children}</div>

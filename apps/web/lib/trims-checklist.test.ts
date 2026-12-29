@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as XLSX from 'xlsx';
-import { applyChecklists, changesOf, checklistJobNo, factOf, isPast, orderFacts, parseChecklists, planChecklists, type ChecklistFile } from './trims-checklist';
+import { applyChecklists, changesOf, checklistJobNo, factOf, isPast, orderFacts, parseChecklists, planChecklists, storeJobOf, type ChecklistFile } from './trims-checklist';
 import { diffStore } from './trims-sync';
-import type { TrimsItem, TrimsJob } from './trims-store';
+import { emptyLine, fillQuantities, formFromJob, formWithChecklist, jobFromForm, mergeJobs, missingLines, validateJobForm, type TrimsItem, type TrimsJob } from './trims-store';
 
 const TODAY = '2026-12-26';
 const HEAD = ['S. No', 'Job No.', 'Acc.Name', 'Color/Size', 'Actual Qty (In Pcs)', 'Required Quantity with 5%', 'Receive quantity', 'Rcvd Balance Qty', 'Supplier Name', 'Booking Date', 'Recv Date'];
@@ -103,4 +103,42 @@ test('jobs that have left are told apart, and the ship date comes from the order
   const lists = [...list(), ...list('BSONL90003'), ...list('BSONL90004', ['Black'], '01.03.26'), ...list('BSONL90005')];
   assert.deepEqual(planChecklists([], lists, TODAY).map((c) => isPast(c, factOf(facts, c.list), TODAY)), [false, true, true, false]);
   assert.equal(applyChecklists([], list(), TODAY, facts)[0].shipmentDate, '2027-02-01');
+});
+
+test('a checklist fills the form of a new job, and the saved job is the one the import would have made', () => {
+  const [l] = list(), made = planChecklists([], [l], TODAY)[0].job, form = formWithChecklist({ ...formFromJob(null), sewingLine: '7' }, made, null);
+  assert.deepEqual([form.id, form.buyer, form.jobNo, form.orderQty, form.sewingLine, form.checklistReceived, form.lines.length], [undefined, 'ONLY', '90001 2nd', '1000', '7', true, l.items.length]);
+  assert.deepEqual(validateJobForm(form, []), []);
+  const saved = jobFromForm(form, null, TODAY, made), quantities = (j: TrimsJob) => j.items.map((i) => [i.id, i.itemName, i.unit, i.requiredQty, i.totalOrderQty, i.supplierName]);
+  assert.equal(saved.id, made.id);
+  assert.deepEqual(quantities(saved), quantities(made));
+  assert.deepEqual(changesOf(planChecklists([saved], [l], TODAY)[0]), 0);
+});
+
+test('a checklist chosen for a job of the store goes into that job, and a typed line stays', () => {
+  const [l] = list(), old = planChecklists([], [l], TODAY)[0].job, short = { ...old, id: 'J1', items: old.items.slice(0, 1).map((i) => ({ ...i, id: 'T-1', receivedQty: 40 })) };
+  assert.equal(storeJobOf([short], l), short);
+  const next = planChecklists([short], [l], TODAY)[0].job, form = formWithChecklist({ ...formFromJob(null), lines: [{ ...emptyLine(), baseName: 'Zip Puller', requiredQty: '10' }, emptyLine()] }, next, short);
+  const saved = jobFromForm(form, short, TODAY, next);
+  assert.deepEqual([saved.id, saved.items.length, saved.items[0].id, saved.items[0].receivedQty, saved.items.at(-1)!.itemName], ['J1', l.items.length + 1, 'T-1', 40, 'Zip Puller']);
+  assert.equal(new Set(saved.items.map((i) => i.id)).size, saved.items.length);
+});
+
+test('quantities typed in the list of missing ones stay when the same checklist comes again', () => {
+  const [l] = list(), [job] = applyChecklists([], [l], TODAY), missing = missingLines([job], TODAY);
+  assert.ok(missing.length > 1 && missing.every((m) => m.item.totalOrderQty === 0));
+  const [a, b] = missing, saved = fillQuantities([job], { [a.key]: { ...a.line, requiredQty: '250', wastagePct: '2' }, [b.key]: { ...b.line, unit: 'METER', perPiece: '0.5', wastagePct: '0', extra: 'TYPED' } }, TODAY);
+  const of = (jobs: TrimsJob[], id: string) => { const i = jobs[0].items.find((x) => x.id === id)!; return [i.requiredQty, i.totalOrderQty, i.unit]; };
+  assert.deepEqual([of(saved, a.item.id), of(saved, b.item.id)], [[250, 255, a.item.unit], [500, 500, 'METER']]);
+  assert.equal(missingLines(saved, TODAY).length, missing.length - 2);
+  const ships = ['2026-12-01', '', '2027-01-20', '2027-01-05'].map((shipmentDate, i) => ({ ...job, id: `D${i}`, shipmentDate }));
+  assert.deepEqual([...new Set(missingLines(ships, TODAY).map((m) => m.job.id))], ['D3', 'D2', 'D1', 'D0']);
+  assert.deepEqual(saved[0].items.filter((i) => ![a.item.id, b.item.id].includes(i.id)).map((i) => i.totalOrderQty), job.items.filter((i) => ![a.item.id, b.item.id].includes(i.id)).map((i) => i.totalOrderQty));
+  const again = applyChecklists(saved, [l], '2026-12-29');
+  assert.deepEqual([of(again, a.item.id), of(again, b.item.id)], [of(saved, a.item.id), of(saved, b.item.id)]);
+  // A monthly sheet with the job, one of the items still blank and the other one not in it.
+  const sheetJob = { ...job, items: job.items.filter((i) => i.id !== b.item.id).map((i, n) => ({ ...i, id: `S-${n}` })) }, merged = mergeJobs(saved, [sheetJob]);
+  assert.deepEqual([of(merged, a.item.id), of(merged, b.item.id)], [of(saved, a.item.id), of(saved, b.item.id)]);
+  // Someone else was first: their quantity stays.
+  assert.equal(of(fillQuantities(saved, { [a.key]: { ...a.line, requiredQty: '9' } }, TODAY), a.item.id)[1], 255);
 });
