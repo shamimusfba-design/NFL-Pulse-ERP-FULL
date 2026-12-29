@@ -1,7 +1,8 @@
 'use client';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
-import { Follow, lateAfter, lateBefore, Trial } from '../../lib/gantt';
+import { Follow, delayName, lateAfter, lateBefore, Trial } from '../../lib/gantt';
+import { ItemIcon } from '../ItemIcon';
 import { Button } from '../ui';
 
 const jobOf = (r: any) => displayJobNo(r.jobNo, r.buyerCode || r.buyer);
@@ -27,6 +28,19 @@ export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => ob
     <h3>No line yet <span>{rows.length}</span></h3>
     <div>{rows.map((r) => { const start = r.ganttPlan?.startDate || r.sewingStart; return <button key={r.styleId} type="button" {...drag(r)} onClick={() => onOpen(r)}><strong>{jobOf(r)}</strong><span>{fmtNum(r.orderQty)} pcs</span><span>{start ? `Sewing ${fmtDate(start)}` : 'No sewing date'}</span>{r.ganttPlan?.sheetPlace && <span>{r.ganttPlan.sheetPlace}</span>}</button>; })}</div>
   </section>;
+}
+
+const RISK: Record<string, string> = { ON_TRACK: 'On time', RISK: 'Risk', CRITICAL: 'Will miss ship date' };
+/** All details of the bar under the mouse, beside it and never outside the screen. */
+export function BarCard({ row: r, box, machine, manpower, target, hours }: { row: any; box: DOMRect; machine: number; manpower: number; target: number; hours: number }) {
+  const g = r.ganttPlan, up = box.bottom > window.innerHeight / 2, sewn = Number(g.actualQty || 0);
+  const facts: [string, React.ReactNode][] = [['Quantity', `${fmtNum(r.orderQty)} pcs`], ['Sewn', sewn ? `${fmtNum(sewn)} pcs` : ''], ['Plan', `${fmtDate(g.startDate)} to ${fmtDate(g.finishDate)}`], ['Ship date', fmtDate(r.ccd)], ['Shipment', RISK[g.risk]], ['Present status', r.presentStatus],
+    ['SMV', r.ieBulletin?.smv || g.smv], ['Target a day', target && fmtNum(target)], ['Manpower', manpower], ['Machines', machine], ['Hours', hours], ['Plan status', `${String(g.status || '').charAt(0)}${String(g.status || '').slice(1).toLowerCase()}${g.locked ? ', locked' : ''}`],
+    ['T&A', r.taApproved === false && 'Not approved'], ['Late because', delayName(g.delayReason)], ['Remark', g.remark || r.sectionData?.sewing?.remark]];
+  return <div className="gantt-card" role="tooltip" style={{ left: Math.max(8, Math.min(box.left, window.innerWidth - 308)), ...(up ? { bottom: window.innerHeight - box.top + 6 } : { top: box.bottom + 6 }) }}>
+    <header>{r.itemImageUrl ? <img src={r.itemImageUrl} alt="" /> : <ItemIcon item={r.itemDescription || r.styleNo} size={22} />}<div><b>{jobOf(r)} · {r.styleNo}</b><span>{r.itemDescription}</span></div></header>
+    <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+  </div>;
 }
 
 /** Pieces the line has to sew on every working day of the plan. */
