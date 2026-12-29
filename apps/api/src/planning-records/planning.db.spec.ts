@@ -13,7 +13,7 @@ import { OutsideController } from '../production/outside.controller';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
 import { SECTIONS } from '../management/execution.rules';
 
-const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const RUN = !!process.env.PLANNING_DB_TEST, skip = !RUN, tag = Date.now().toString(36).toUpperCase(), ahead = (n) => new Date(Date.now() + 6 * 36e5 + n * 864e5).toISOString().slice(0, 10);
 let hadLead, db, plan, board, user, buyer, factory, small, big;
 const as = (...roles) => ({ user: { id: user.id, name: 'Tester', roles } });
 const refused = (p, re) => assert.rejects(p, (e) => { assert.match(JSON.stringify(e.response ?? e.message), re); return true; });
@@ -101,8 +101,8 @@ test('a job split over two lines is in the way on both of them', { skip }, async
 test('a job that is being sewn is forecast from today with the pieces that are left', { skip }, async () => {
   await db.productionEntry.create({ data: { entryDate: new Date(ahead(-1)), process: 'SEW', styleId: big.id, color: 'Black', qty: 89_998_000, createdById: user.id } });
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10), r = await plan.ganttUpdate(big.id, { startDate: ahead(-30), onOverlap: 'ALLOW' }, as('PLANNING'));
-  // 20 people x 8 h x 60 / 10 min x 65% = 624 a day, at full speed after 30 days.
-  assert.deepEqual(r.dayTargets, [624, 624, 624, 128]); assert.equal(r.dayTargetsFrom, today); assert.ok(r.finishDate.slice(0, 10) > today);
+  // 20 people x 8 h x 60 / 10 min x 65% = 624 a day, at full speed after 30 days; half of it, because two jobs share the line.
+  assert.deepEqual(r.dayTargets, [...Array(6).fill(312), 128]); assert.equal(r.dayTargetsFrom, today); assert.ok(r.finishDate.slice(0, 10) > today);
 });
 test('the factory ship date, a cancelled order and the follow-up of one day', { skip }, async () => {
   const one = async (roles = ['SEWING'], day) => (await board.followUp(as(...roles), day)).jobs.find((j) => j.id === big.id), sent = { styleId: big.id, date: ahead(410), reason: 'Fabric delay' };

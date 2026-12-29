@@ -55,6 +55,7 @@ import {
 import { jobInSearch } from './job-number';
 import { oldStep } from './tasks/flow.rules';
 import { LEARNING_DAYS, largestShare, runningPace, sewingDays } from './planning.curve';
+import { closedDays, PUBLIC_HOLIDAYS } from './planning.holidays';
 
 export {
   TA_DATE_FIELDS,
@@ -90,7 +91,7 @@ export async function createSectionTasks(tx: Prisma.TransactionClient, order: { 
 }
 
 const PLANNING_ROLES = ['ADMIN', 'PLANNING'];
-const NFL_SHIFTING_LINES = new Set(['D1', 'D2', 'E1', 'E2', 'F', 'G1', 'G2', 'H1', 'H2', 'U', 'V1', 'V2', 'W1', 'W2', 'ZA1', 'ZA2']);
+export const NFL_SHIFTING_LINES = new Set(['D1', 'D2', 'E1', 'E2', 'F', 'G1', 'G2', 'H1', 'H2', 'U', 'V1', 'V2', 'W1', 'W2', 'ZA1', 'ZA2']);
 
 /** Reasons a planner picks when a line plan is late. The web has the same list. */
 export const DELAY_REASONS = ['FABRIC', 'TRIMS', 'PRINT_EMB', 'CUTTING', 'SAMPLE_PP', 'FILE', 'BUYER', 'LINE_BUSY', 'LOW_OUTPUT', 'MACHINE', 'MANPOWER', 'OTHER'] as const;
@@ -238,14 +239,7 @@ class GanttApproveDto {
 const NO_OUTPUT_YET: Record<string, [process: string, daily: number]> = { cutting: ['CUT', 60000], sewing: ['SEW', 42000], finishing: ['PACK', 45000] };
 const DEFAULT_CAPACITY_POLICIES = {
   weeklyHoliday: 'SUNDAY',
-  holidays: [
-    { date: '2026-03-26', name: 'Independence Day', factor: 0 },
-    { date: '2026-03-30', name: 'Eid-ul-Fitr Closure', factor: 0 },
-    { date: '2026-03-31', name: 'Eid-ul-Fitr Closure', factor: 0 },
-    { date: '2026-04-01', name: 'Eid-ul-Fitr Closure', factor: 0 },
-    { date: '2026-04-14', name: 'Pohela Boishakh', factor: 0 },
-    { date: '2026-05-01', name: 'May Day', factor: 0 },
-  ] as HolidayEntry[],
+  holidays: PUBLIC_HOLIDAYS,
   thresholds: { greenMax: 85, amberMax: 100 },
   bulk: {
     knitting: {
@@ -377,7 +371,7 @@ export class PlanningController {
       ...stored,
       bulk: Object.fromEntries(names.map((k) => [k, { ...(DEFAULT_CAPACITY_POLICIES.bulk as any)[k], ...stored.bulk?.[k] }])),
       weeklyHoliday: 'SUNDAY',
-      holidays: Array.isArray(stored.holidays) ? stored.holidays : DEFAULT_CAPACITY_POLICIES.holidays,
+      holidays: closedDays(stored.holidays),
     };
   }
 
@@ -964,7 +958,7 @@ export class PlanningController {
     const holidays = await this.holidays(), facts = await loadActuals(this.prisma, [styleId]);
     return this.prisma.$transaction(async (tx) => {
       const { plan, pushed } = await this.applyGantt(tx, styleId, dto, req.user, holidays);
-      return { ...plan, pushedPlans: pushed.length, follow: (await this.ganttResult(tx, [styleId], facts, holidays))[0].follow };
+      return { ...plan, pushedPlans: pushed.length, pushedIds: pushed, follow: (await this.ganttResult(tx, [styleId], facts, holidays))[0].follow };
     }, { timeout: 30_000 });
   }
 
@@ -1034,33 +1028,41 @@ export class PlanningController {
     // A job that is being sewn is forecast from today with the pieces that are left, so its bar follows the real output.
     const skipSunday = dto.skipSunday ?? before.skipSunday ?? true, today = new Date(`${dateOnly(new Date(Date.now() + 6 * 3600_000))}T00:00:00.000Z`), running = actualQty > 0 && startDate < today;
     const worked = running ? workingDays(startDate, addDays(today, -1), holidays, skipSunday) : 0, restFrom = running ? today : startDate;
-    const dayTargets = sewingDays(runningPace({ qty: remainingQty * largestShare(splitPlan), fullTarget: dailyTarget, startPct: learningEfficiencyPct, fullPct: efficiencyPct, learningDays, changeoverDays }, worked));
+    // Two jobs on one line at the same time only when Planning says so: each gets half of the line.
+    const here = (dto.lineCode ?? before.lineCode) === before.lineCode && effectiveFactory === String(before.factoryCode || 'NFL').toUpperCase() && dateOnly(startDate) === dateOnly(before.startDate);
+    const sharePct = dto.onOverlap === 'ALLOW' ? 50 : here ? before.sharePct : undefined, slower = (before.sharePct || 100) / (sharePct || 100);
+    const dayTargets = sewingDays(runningPace({ qty: remainingQty * largestShare(splitPlan), fullTarget: (dailyTarget * (sharePct || 100)) / 100, startPct: learningEfficiencyPct, fullPct: efficiencyPct, learningDays, changeoverDays }, worked));
     const requiredDays = dayTargets.length, autoFinish = !remainingQty && before.finishDate ? new Date(before.finishDate) : addWorkingDays(restFrom, requiredDays, holidays, skipSunday);
     const finishDate = dto.keepWorkingDays && before.startDate && before.finishDate
-      ? addWorkingDays(startDate, workingDays(new Date(before.startDate), new Date(before.finishDate), holidays), holidays)
+      ? addWorkingDays(startDate, Math.ceil(workingDays(new Date(before.startDate), new Date(before.finishDate), holidays) * slower), holidays)
       : dto.finishDate ? new Date(dto.finishDate) : autoFinish;
     if (finishDate < startDate) throw new BadRequestException('Finish date is before the start date');
     const lineCode = dto.lineCode ?? before.lineCode;
     const moved = lineCode !== before.lineCode || effectiveFactory !== String(before.factoryCode || 'NFL').toUpperCase() || dateOnly(startDate) !== dateOnly(before.startDate) || dateOnly(finishDate) !== dateOnly(before.finishDate);
-    const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [];
+    const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [], shared: typeof push = [];
     // A job split over several lines is in the way on each of them.
     const linesOf = (factory: string, line: string, split: any[]) => [...new Map([{ factory, line }, ...split.map((x: any) => ({ factory: String(x.factoryCode || factory).toUpperCase(), line: String(x.lineCode || '') }))].filter((x) => x.line).map((x) => [`${x.factory}|${x.line.toUpperCase()}`, x] as const))];
     const linesBefore = new Set(linesOf(String(before.factoryCode || 'NFL').toUpperCase(), String(before.lineCode || ''), before.splitPlan || []).map(([key]) => key));
     const linesNow = linesOf(effectiveFactory, String(lineCode || ''), splitPlan);
-    if ((moved || linesNow.some(([key]) => !linesBefore.has(key))) && dto.onOverlap !== 'ALLOW') {
+    if ((moved || linesNow.some(([key]) => !linesBefore.has(key))) && (dto.onOverlap !== 'ALLOW' || linesNow.length)) {
       const onLines: Array<{ line: string; others: LinePlan[] }> = [];
       for (const [, x] of linesNow) onLines.push({ line: x.line, others: await this.plansOnLine(x.factory, x.line, styleId, tx) });
       const clashes = onLines.map((x) => ({ ...x, clash: overlappingPlans(x.others, iso(startDate), iso(finishDate)) })).filter((x) => x.clash.length);
-      if (clashes.length && dto.onOverlap !== 'PUSH') {
+      if (dto.onOverlap === 'ALLOW') {
+        for (const o of clashes.flatMap((x) => x.clash)) if (!o.locked && !shared.some((x) => x.styleId === o.styleId)) {
+          const from = [o.startDate.slice(0, 10), iso(startDate).slice(0, 10)].sort()[1], to = [o.finishDate.slice(0, 10), iso(finishDate).slice(0, 10)].sort()[0];
+          shared.push({ styleId: o.styleId, newStart: new Date(o.startDate), newFinish: addWorkingDays(new Date(o.finishDate), workingDays(new Date(from), new Date(to), holidays) + 1, holidays) });
+        }
+      } else if (clashes.length && dto.onOverlap !== 'PUSH') {
         const all = [...new Map(clashes.flatMap((x) => x.clash).map((c) => [c.styleId, c] as const)).values()];
         throw new ConflictException({ code: 'GANTT_OVERLAP', message: `Line ${clashes.map((x) => x.line).join(', ')} is already planned on these days`, clashes: all.slice(0, 20).map((c) => ({ jobNo: c.jobNo, startDate: dateOnly(c.startDate), finishDate: dateOnly(c.finishDate) })), total: all.length });
       }
-      for (const { line, others } of clashes) {
+      if (dto.onOverlap !== 'ALLOW') for (const { line, others } of clashes) {
         const res = pushLaterPlans(others, iso(startDate), iso(finishDate), holidays);
         if (res.blockedBy) throw new BadRequestException(`Job ${res.blockedBy.jobNo} ${res.blockedBy.locked ? 'is locked' : 'is already running'} on line ${line} until ${dateOnly(res.blockedBy.finishDate)}. Start after that date.`);
         // Moving a job that also sews on another line could put it on top of a plan there.
-        const shared = res.moved.find((m) => m.split);
-        if (shared) throw new BadRequestException(`Job ${shared.jobNo} on line ${line} also sews on another line. Move that job first.`);
+        const twoLines = res.moved.find((m) => m.split);
+        if (twoLines) throw new BadRequestException(`Job ${twoLines.jobNo} on line ${line} also sews on another line. Move that job first.`);
         push.push(...res.moved);
       }
     }
@@ -1070,7 +1072,7 @@ export class PlanningController {
       workingHours, overtimeHours, totalHours, smv: smv || undefined, manpower: manpower || undefined, efficiencyPct, learningEfficiencyPct, achievementPct: dto.achievementPct ?? before.achievementPct ?? sectionSewing.achievementPct ?? 0, machineQty, machineRequirements: ie.machineRequirements || before.machineRequirements || [], standardTarget, changeoverMinutes, actualQty, remainingQty,
       dailyTarget, dayTargets, dayTargetsFrom: dateOnly(restFrom), learningDays, targetPerHour: targetPerHour || undefined, requiredDays, preStartDate: dto.preStartDate ? new Date(dto.preStartDate).toISOString() : before.preStartDate, startDate: startDate.toISOString(), finishDate: finishDate.toISOString(), autoCalculatedFinishDate: autoFinish.toISOString(), plannerManualOverride: true,
       ieInputStatus: (smv > 0 && manpower > 0 && machineQty > 0) ? 'READY' : 'PENDING_IE_OR_PLANNER_INPUT',
-      skipSunday: dto.skipSunday ?? before.skipSunday ?? true, locked: dto.locked ?? before.locked ?? false, shiftProfile: isShifting ? 'A+B' : (dto.shiftProfile ?? before.shiftProfile ?? 'GENERAL'), planningStatus: dto.planningStatus ?? before.planningStatus ?? 'PLANNED', splitPlan,
+      skipSunday: dto.skipSunday ?? before.skipSunday ?? true, locked: dto.locked ?? before.locked ?? false, shiftProfile: isShifting ? 'A+B' : (dto.shiftProfile ?? before.shiftProfile ?? 'GENERAL'), planningStatus: dto.planningStatus ?? before.planningStatus ?? 'PLANNED', splitPlan, sharePct,
       baselineStartDate: before.baselineStartDate || (before.status === 'APPROVED' ? before.startDate : undefined), baselineFinishDate: before.baselineFinishDate || (before.status === 'APPROVED' ? before.finishDate : undefined),
       ...(dto.remark !== undefined ? { remark: dto.remark } : {}), ...(dto.delayReason !== undefined ? { delayReason: dto.delayReason || undefined } : {}), status: dto.status || 'REVIEWED', reviewedAt: new Date().toISOString(), reviewedByUserId: user.id, reviewedByName: user.name,
     };
@@ -1081,15 +1083,15 @@ export class PlanningController {
     next.risk = bufferDays === null ? 'UNKNOWN' : bufferDays < 0 ? 'CRITICAL' : bufferDays <= 2 ? 'RISK' : 'ON_TRACK';
     await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: next }) } });
     await tx.auditLog.create({ data: { userId: user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(before), after: toPrismaJson(next) } });
-    for (const p of push) {
+    for (const p of [...push, ...shared]) {
       const other = await tx.style.findUniqueOrThrow({ where: { id: p.styleId }, include: { purchaseOrders: true } });
       const om = (other.sourceMetadata || {}) as any, otherCcd = firstCcd(other);
       const buffer = otherCcd ? Math.floor((otherCcd.getTime() - p.newFinish.getTime()) / 86400000) : null;
-      const plan = { ...om.ganttPlan, startDate: iso(p.newStart), finishDate: iso(p.newFinish), status: 'REVIEWED', bufferDays: buffer, risk: buffer === null ? 'UNKNOWN' : buffer < 0 ? 'CRITICAL' : buffer <= 2 ? 'RISK' : 'ON_TRACK', pushedByStyleId: styleId, reviewedAt: new Date().toISOString(), reviewedByUserId: user.id, reviewedByName: user.name };
+      const plan = { ...om.ganttPlan, startDate: iso(p.newStart), finishDate: iso(p.newFinish), status: 'REVIEWED', bufferDays: buffer, risk: buffer === null ? 'UNKNOWN' : buffer < 0 ? 'CRITICAL' : buffer <= 2 ? 'RISK' : 'ON_TRACK', pushedByStyleId: styleId, ...(shared.includes(p) ? { sharePct: 50 } : {}), reviewedAt: new Date().toISOString(), reviewedByUserId: user.id, reviewedByName: user.name };
       await tx.style.update({ where: { id: p.styleId }, data: { sourceMetadata: toPrismaJson({ ...om, ganttPlan: plan }) } });
       await tx.auditLog.create({ data: { userId: user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: p.styleId, before: toPrismaJson(om.ganttPlan), after: toPrismaJson(plan) } });
     }
-    return { plan: next, pushed: push.map((p) => p.styleId) };
+    return { plan: next, pushed: [...push, ...shared].map((p) => p.styleId) };
   }
 
   /** Dated plans on one line (by name, so plans imported under the T&A reference copy of the line are included). */
@@ -1124,10 +1126,20 @@ export class PlanningController {
     const latest = await this.prisma.auditLog.findFirst({ where: { entityType: 'STYLE', entityId: styleId, action: 'GANTT_PLAN_REVIEWED' }, orderBy: { createdAt: 'desc' } });
     const previous = latest?.before as any;
     if (!previous) throw new BadRequestException('No previous Gantt review is available to restore.');
+    // The jobs this change moved go back too, as long as nobody changed them since.
+    const moved = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: { not: styleId }, action: 'GANTT_PLAN_REVIEWED', createdAt: { gte: latest!.createdAt, lte: new Date(latest!.createdAt.getTime() + 30_000) }, after: { path: ['pushedByStyleId'], equals: styleId } } });
+    const others: string[] = [];
+    for (const m of moved) {
+      const [s, last] = await Promise.all([this.prisma.style.findUnique({ where: { id: m.entityId! } }), this.prisma.auditLog.findFirst({ where: { entityType: 'STYLE', entityId: m.entityId, action: { startsWith: 'GANTT_PLAN_' } }, orderBy: { createdAt: 'desc' } })]);
+      if (!s || last?.id !== m.id) continue;
+      await this.prisma.style.update({ where: { id: s.id }, data: { sourceMetadata: toPrismaJson({ ...(s.sourceMetadata as any), ganttPlan: m.before }) } });
+      await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_UNDONE', entityType: 'STYLE', entityId: s.id, before: toPrismaJson(m.after), after: toPrismaJson(m.before) } });
+      others.push(s.id);
+    }
     const restored = { ...previous, status: 'REVIEWED', undoneAt: new Date().toISOString(), undoneByUserId: req.user.id, undoneByName: req.user.name };
     await this.prisma.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: restored }) } });
     await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'GANTT_PLAN_UNDONE', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(current), after: toPrismaJson(restored) } });
-    return restored;
+    return { ...restored, others };
   }
 
   @Post('gantt/approve')
