@@ -22,8 +22,8 @@ export interface ViewProps {
   /** False for staff who may look but not enter. */
   canWrite: boolean;
   openJob: (id: string) => void;
-  /** Opens the bin cards of these goods for printing. */
-  printBin: (goods: { jobId: string; itemId: string }[]) => void;
+  /** Opens the bin cards of these goods for printing. `none`: to be ticked in the list first. */
+  printBin: (goods: { jobId: string; itemId: string }[], none?: boolean) => void;
   notify: (text: string, tone?: 'ok' | 'err' | 'info') => void;
 }
 
@@ -35,7 +35,7 @@ export const STATE: Record<InHouseState, { label: string; tone: 'done' | 'mid' |
 
 export const CHECKLIST = {
   ACCEPTED: { label: 'Received', tone: 'done' },
-  REVIEW_REQUESTED: { label: 'Sent back', tone: 'balance' },
+  REVIEW_REQUESTED: { label: 'Returned', tone: 'balance' },
   PENDING_REVIEW: { label: 'Due', tone: 'mid' },
 } as const;
 
@@ -157,6 +157,20 @@ export function JobPicker({ jobs, onPick, placeholder = 'Job No' }: { jobs: Trim
 }
 
 /** Slide-in panel from the right; a full screen sheet on phones. */
+/** All items of some jobs, for their bin cards. */
+export const goodsOf = (jobs: TrimsJob[]) => jobs.flatMap((j) => j.items.map((it) => ({ jobId: j.id, itemId: it.id })));
+
+/** Ticks in front of the items of a job. Nothing is ticked until a person does it. `box()` is the one in the heading, for all. */
+export function useTicks(items: TrimsItem[], onUntick?: (gone: TrimsItem[]) => void) {
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  const ticked = items.filter((it) => ids.has(it.id));
+  const change = (list: TrimsItem[], on: boolean) => { setIds((was) => { const next = new Set(was); for (const it of list) if (on) next.add(it.id); else next.delete(it.id); return next; }); if (!on) onUntick?.(list); };
+  const box = (it?: TrimsItem) => (it
+    ? <input type="checkbox" aria-label={`Select ${it.itemName}`} checked={ids.has(it.id)} onChange={(e) => change([it], e.target.checked)} />
+    : <input type="checkbox" aria-label="Select all items" checked={items.length > 0 && ticked.length === items.length} onChange={(e) => change(items, e.target.checked)} />);
+  return { ticked, box, untick: () => setIds(new Set()) };
+}
+
 export function SidePanel({ title, subtitle, onClose, footer, children, wide = false, popup = false, action }: { /** a button beside the title */ action?: React.ReactNode; /** a small window in the middle */ popup?: boolean; title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -164,7 +178,7 @@ export function SidePanel({ title, subtitle, onClose, footer, children, wide = f
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     if (!panelRef.current?.contains(before)) { panelRef.current?.focus(); focusFirst(panelRef.current?.querySelector('.ts-panel-body')); }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && [...document.querySelectorAll('.ts-panel')].pop() === panelRef.current) closeRef.current(); }; // only the panel on top
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('keydown', esc); before?.focus?.(); };
   }, []);

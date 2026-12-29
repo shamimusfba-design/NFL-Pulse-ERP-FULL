@@ -1,9 +1,9 @@
 /** Which tasks close by themselves, pure rules. */
-import { APPROVAL_TITLE, OLD_TNA_TITLE, RELEASE_TITLE, STEP_TASK_TITLE } from '../merch/merch.rules';
+import { APPROVAL_TITLE, CHECKLIST_TITLE, OLD_TNA_TITLE, RELEASE_TITLE, STEP_TASK_TITLE } from '../merch/merch.rules';
 import type { Actuals } from '../planning-records/actuals.rules';
 
 export type TaskKind = { title: string; module: string; entityType: string; flowKey?: string | null };
-const STARTS = [...Object.values(STEP_TASK_TITLE).map((t) => `${t}:`), 'Returned by Planning (', 'Accept trims list', 'Trims list sent back', 'Review / approve T&A', ...Object.values(APPROVAL_TITLE).map((t) => `${t}:`), `${RELEASE_TITLE}:`, `${OLD_TNA_TITLE}:`];
+const STARTS = [...Object.values(STEP_TASK_TITLE).map((t) => `${t}:`), 'Returned by Planning (', 'Accept trims list', 'Trims list sent back', 'Review / approve T&A', ...Object.values(APPROVAL_TITLE).map((t) => `${t}:`), `${CHECKLIST_TITLE}:`, `${RELEASE_TITLE}:`, `${OLD_TNA_TITLE}:`];
 const MERCH = ['MERCH_BULK', 'MERCH_SAMPLE'];
 /** A merchandiser of both sides does the work of both, the head of all. */
 export const workRoles = (roles: string[]) => [...new Set([...roles, ...(roles.some((r) => ['MERCH_BOTH', 'MERCH_HEAD'].includes(r)) ? [...MERCH, 'MERCH_BOTH'] : [])])];

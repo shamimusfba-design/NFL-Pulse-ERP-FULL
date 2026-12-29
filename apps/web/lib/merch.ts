@@ -20,7 +20,7 @@ export const daysTo = (d: string | null, today: string) => (d ? Math.round((Date
 
 /** The store's own entry counts too, for jobs that have no list from merchandising yet. */
 const inStore = (s: NonNullable<MerchRow['trimsStore']>) => (s.items > 0 && s.inHouse === s.items ? 'ALL_RECEIVED' : s.received ? 'PARTLY_RECEIVED' : 'NOT_RECEIVED');
-export const trimsOf = (r: MerchRow) => (r.trimsStore?.status === 'REVIEW_REQUESTED' ? 'SENT_BACK' : r.checklist !== 'READY' && r.trimsStore ? inStore(r.trimsStore) : !r.trims ? 'NONE' : r.checklist !== 'READY' ? 'DRAFT' : r.trims.inHouse !== 'NOT_RECEIVED' ? r.trims.inHouse : r.trims.ordered === 'NOT_STARTED' ? 'TO_ORDER' : r.trims.ordered);
+export const trimsOf = (r: MerchRow) => (r.checklist === 'SUBMITTED' ? 'WITH_PLANNING' : r.checklist === 'RETURNED' || r.trimsStore?.status === 'REVIEW_REQUESTED' ? 'SENT_BACK' : r.checklist !== 'READY' && r.trimsStore ? inStore(r.trimsStore) : !r.trims ? 'NONE' : r.checklist !== 'READY' ? 'DRAFT' : r.trims.inHouse !== 'NOT_RECEIVED' ? r.trims.inHouse : r.trims.ordered === 'NOT_STARTED' ? 'TO_ORDER' : r.trims.ordered);
 
 export const isShipped = (r: MerchRow) => r.shipped > 0 && r.shipped >= (r.qty * LIMIT.doneShare) / 100;
 export const isPassed = (r: MerchRow, today: string) => !isShipped(r) && !!r.shipDate && r.shipDate < today;

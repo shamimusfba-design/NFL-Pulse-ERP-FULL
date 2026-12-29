@@ -25,7 +25,7 @@ export function JobViews({ value, team }: { value: string; team?: boolean }) {
 export const SAMPLE_VIEWS: [string, string, string][] = [['dashboard', 'Dashboard', '/merchandising-sample'], ['styles', 'Styles', '/merchandising-sample?view=styles'], ['tracking', 'Tracking', '/merchandising-sample?view=tracking']];
 
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer);
-export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Sent back', 'red'], NOT_RECEIVED: ['Not in-house', 'red'], DRAFT: ['Draft', null], TO_ORDER: ['To order', 'amber'], ORDERING: ['Part ordered', 'amber'], ORDERED: ['Ordered', 'blue'], PARTLY_RECEIVED: ['Partial in-house', 'amber'], ALL_RECEIVED: ['In-house', 'green'] };
+export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Returned', 'red'], WITH_PLANNING: ['With Planning', 'blue'], NOT_RECEIVED: ['Not in-house', 'red'], DRAFT: ['Draft', null], TO_ORDER: ['To order', 'amber'], ORDERING: ['Part ordered', 'amber'], ORDERED: ['Ordered', 'blue'], PARTLY_RECEIVED: ['Partial in-house', 'amber'], ALL_RECEIVED: ['In-house', 'green'] };
 
 /** The filters of the merchandising screens: search, shipment week, merchandiser, buyer, stage and what a job still needs. */
 export function useMerchFilter(all: MerchRow[], today: string, /** the list filters by the present status, the board by the stage of the papers */ byNow = false) {

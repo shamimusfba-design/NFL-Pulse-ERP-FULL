@@ -218,7 +218,7 @@ export class WorkOrdersController {
     const found = await tx.trimsChecklistLine.findMany({ where: { id: { in: want } }, include: { checklist: { include: { style: { include: { order: true } } } } } });
     for (const l of found) {
       const o = l.checklist.style.order; if (o.merchandiserId && !ownsJob(a, o)) throw new BadRequestException(`Job ${o.jobNo} belongs to another merchandiser`);
-      if (l.checklist.status !== 'READY') throw new BadRequestException(`The trims list of job ${o.jobNo} is not finished. Finish it before ordering.`);
+      if (l.checklist.status !== 'READY') throw new BadRequestException(`The trims list of job ${o.jobNo} is not approved by Planning yet.`);
     }
     await tx.trimsChecklistLine.updateMany({ where: { id: { in: want }, orderStatus: 'NOT_ORDERED' }, data: { orderStatus: 'ORDERED', orderedAt: new Date() } });
     // Lines that are no longer on it are open again, unless another sheet has them or the store has the goods.

@@ -1282,6 +1282,11 @@ export function searchJobs(jobs: TrimsJob[], query: string): TrimsJob[] {
 /** Marks an item that comes from abroad, or takes the mark away. */
 export const setImported = (job: TrimsJob, itemId: string, imported: boolean): { job: TrimsJob; movements: Movement[] } => ({ job: { ...job, items: job.items.map((it) => (it.id === itemId ? { ...it, imported: imported || undefined } : it)) }, movements: [] });
 
+/** A checklist from merchandising, approved by Planning, that the store has not accepted: under New Checklists. */
+export const isNewChecklist = (job: TrimsJob) => job.checklistStatus !== 'ACCEPTED' && job.items.some((it) => it.checklistLineId);
+/** Such a job is only a request until it is accepted, unless its goods have come in already. */
+export const isRequest = (job: TrimsJob) => isNewChecklist(job) && !job.items.some((it) => it.receivedQty > 0);
+
 export function setChecklistStatus(job: TrimsJob, status: 'ACCEPTED' | 'REVIEW_REQUESTED', today: string, note = ''): TrimsJob {
   const next: TrimsJob = status === 'ACCEPTED'
     ? { ...job, checklistStatus: status, acceptedAt: today, acceptedBy: 'Trims Store', storeReviewNote: undefined, reviewRequestedAt: undefined }

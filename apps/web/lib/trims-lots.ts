@@ -27,6 +27,14 @@ export function movesOf(movements: Movement[], job: TrimsJob, item: TrimsItem): 
   return movements.filter((m) => (m.itemId && m.jobId ? m.jobId === job.id && m.itemId === item.id : m.jobNo === job.jobNo && m.itemName === item.itemName));
 }
 
+/** Entries of a bin card that stand on its first page and on each next one, counted on printed cards. A sticker is always one page. */
+const PAGE_LINES: Record<string, [first: number, next: number]> = { A4: [27, 39], A5: [15, 25], A6: [8, 16] };
+/** Pages of one bin card with so many entries. */
+export function binPages(paper: string, lines: number): number {
+  const [first, next] = PAGE_LINES[paper] ?? [Infinity, 1];
+  return lines <= first ? 1 : 1 + Math.ceil((lines - first) / next);
+}
+
 const sum = (list: { qty: number }[]) => roundQty(list.reduce((n, x) => n + x.qty, 0));
 
 /** The lots of the workbook stock. More receipts in the file than stock to explain were entered in the ERP as well. */

@@ -1,5 +1,7 @@
 // The Trims Store kept in this browser's IndexedDB: used only where the ERP runs without its server (the online preview).
 // Every change is one read-change-write transaction, so two open windows never overwrite each other.
+import { api } from '../../lib/api';
+import { arrive, type ApprovedList } from '../../lib/trims-arrival';
 import { allocateJobs, defaultRacks, migrateV13Jobs, tidyStore, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
 
 const DB = 'nfl-trims-store';
@@ -75,4 +77,13 @@ export async function firstData(): Promise<StoreData> {
 export async function browserData(): Promise<StoreData | null> {
   const saved = await transact(null).catch(() => null);
   return saved ?? (readLocal('nfl_trims_checklists_v13') ? firstData() : null);
+}
+
+/** An approved checklist goes into the store of this browser, where the ERP runs without a server for the store. */
+export async function arriveInBrowser(list: ApprovedList, today: string): Promise<boolean> {
+  const none = await api('/trims/changes?since=0').then(() => false, (e) => (e as { status?: number }).status === 404);
+  if (!none) return false;
+  await transact((await transact(null)) ?? (await firstData()), (d) => arrive(d, list, today));
+  const channel = new BroadcastChannel(CHANNEL); channel.postMessage('changed'); channel.close();
+  return true;
 }

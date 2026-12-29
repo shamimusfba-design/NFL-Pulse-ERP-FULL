@@ -4,7 +4,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { inStockQty, itemPlace, personName, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { OPENING, lastUpdate, ledgerOf, lotName, lotsOf, movesOf, type LedgerLine } from '../../lib/trims-lots';
 import { partsOf } from '../../lib/trims-name';
-import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView, type Paper } from '../print/PrintView';
+import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView, savedPaper, type Paper } from '../print/PrintView';
 import { moveLabel } from './HistoryView';
 
 export interface GoodsRef { jobId: string; itemId: string }
@@ -56,14 +56,17 @@ function Card({ job, item, data, paper }: { job: TrimsJob; item: TrimsItem; data
   );
 }
 
-/** Bin cards of the chosen goods, one card per item. */
-export default function BinCards({ goods, data, onClose }: { goods: GoodsRef[]; data: StoreData; onClose: () => void }) {
+export const BIN_PAPERS = [PAPERS.A4, PAPERS.A5, PAPERS.A6, PAPERS.S150, PAPERS.S75, PAPERS.S50];
+export const savedBinPaper = (key?: string) => savedPaper(BIN_PAPERS, 'bin-card', key);
+
+/** Bin cards of the chosen goods, one card per item. With `now` the print window opens at once on the saved paper. */
+export default function BinCards({ goods, data, now, onClose }: { goods: GoodsRef[]; data: StoreData; now?: boolean; onClose: () => void }) {
   const cards = goods.flatMap(({ jobId, itemId }) => {
     const job = data.jobs.find((j) => j.id === jobId), item = job?.items.find((it) => it.id === itemId);
     return job && item ? [{ job, item }] : [];
   });
   return (
-    <PrintView title={cards.length === 1 ? 'Bin card' : `${cards.length} bin cards`} papers={[PAPERS.A4, PAPERS.A5, PAPERS.A6, PAPERS.S150, PAPERS.S75, PAPERS.S50]} remember="bin-card" onClose={onClose}>
+    <PrintView title={cards.length === 1 ? 'Bin card' : `${cards.length} bin cards`} papers={BIN_PAPERS} remember="bin-card" now={now} onClose={onClose}>
       {(paper) => cards.map(({ job, item }) => <Card key={`${job.id}|${item.id}`} job={job} item={item} data={data} paper={paper} />)}
     </PrintView>
   );

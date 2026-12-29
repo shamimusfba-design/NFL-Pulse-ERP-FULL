@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownUp, Boxes, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Shirt, Tv, X } from 'lucide-react';
+import { ArrowDownUp, Boxes, ClipboardCheck, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Shirt, Tv, X } from 'lucide-react';
 import { usePageName } from '../../../components/PagePath';
 import Shell from '../../../components/Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../../../components/ui';
@@ -11,9 +11,11 @@ import ImportPanel from '../../../components/trims/ImportPanel';
 import GoodsView from '../../../components/trims/GoodsView';
 import ItemPanel from '../../../components/trims/ItemPanel';
 import JobEditor from '../../../components/trims/JobEditor';
+import BinCardList from '../../../components/trims/BinCardList';
 import BinCards, { type GoodsRef } from '../../../components/trims/BinCard';
 import JobStockPrint from '../../../components/trims/JobStockPrint';
 import JobPanel from '../../../components/trims/JobPanel';
+import NewChecklists from '../../../components/trims/NewChecklists';
 import JobsView from '../../../components/trims/JobsView';
 import type { TypedLines } from '../../../components/trims/MissingQty';
 import LocationView from '../../../components/trims/LocationView';
@@ -24,12 +26,13 @@ import { FilterBar, NO_FILTER, isFiltered } from '../../../components/trims/shar
 import StartStore from '../../../components/trims/StartStore';
 import { useTrimsStore } from '../../../components/trims/useTrimsStore';
 import { fmtNum } from '../../../lib/format';
-import { buildShelfContents, filterJobs, findJob, localDay, matchesSearch, shownLines, withPresentJobs } from '../../../lib/trims-store';
+import { buildShelfContents, filterJobs, findJob, isNewChecklist, isRequest, localDay, matchesSearch, shownLines, withPresentJobs } from '../../../lib/trims-store';
 import SampleTrims from '../../../components/sample/SampleTrims';
 import '../../../components/trims/trims.css';
 
 const TABS = [
   { key: 'DASHBOARD', label: 'Dashboard', Icon: LayoutDashboard },
+  { key: 'NEW', label: 'New Checklists', Icon: ClipboardCheck },
   { key: 'JOBS', label: 'Jobs', Icon: ClipboardList },
   { key: 'SAMPLE', label: 'Samples', Icon: Shirt },
   { key: 'RECEIVE', label: 'Receive & Issue', Icon: ArrowDownUp },
@@ -65,7 +68,7 @@ function TrimsStoreScreen() {
   const [typed, setTyped] = useState<TypedLines>({});
   const [goodsJob, setGoodsJob] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
-  const [printing, setPrinting] = useState<{ goods: GoodsRef[] } | { stockOf: string } | null>(null);
+  const [printing, setPrinting] = useState<{ goods: GoodsRef[]; none?: boolean } | { stockOf: string } | null>(null);
   const [today, setToday] = useState(() => localDay());
 
   useEffect(() => {
@@ -87,7 +90,9 @@ function TrimsStoreScreen() {
   };
 
   const all = data?.jobs;
-  const filtered = useMemo(() => filterJobs(all ?? [], filter), [all, filter]);
+  const taken = useMemo(() => (all ?? []).filter((j) => !isRequest(j)), [all]), arrived = useMemo(() => (all ?? []).filter(isNewChecklist), [all]), waiting = arrived.filter((j) => j.checklistStatus === 'PENDING_REVIEW').length;
+  const pool = tab === 'NEW' ? arrived : taken;
+  const filtered = useMemo(() => filterJobs(pool, filter), [pool, filter]);
   const jobs = useMemo(() => filtered.filter((j) => matchesSearch(j, search)), [filtered, search]);
   const shows = useMemo(() => shownLines(jobs, Boolean(filter.item)), [jobs, filter.item]);
   const contents = useMemo(() => buildShelfContents(all ?? []), [all]);
@@ -95,7 +100,7 @@ function TrimsStoreScreen() {
   const nav = (
     <nav className="ts-tabs" aria-label="Trims Store">
       {TABS.filter((t) => canWrite || t.key !== 'RECEIVE').map(({ key, label, Icon }) => (
-        <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}</button>
+        <button key={key} type="button" className={tab === key ? 'is-on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={16} />{label}{key === 'NEW' && waiting > 0 && <em>{fmtNum(waiting)}</em>}</button>
       ))}
     </nav>
   );
@@ -107,7 +112,7 @@ function TrimsStoreScreen() {
 
   const openJob = (jobId: string) => setPanel({ kind: 'job', jobId });
   const openItem = (jobId: string, itemId: string) => setPanel({ kind: 'item', jobId, itemId });
-  const printBin = (goods: GoodsRef[]) => setPrinting({ goods });
+  const printBin = (goods: GoodsRef[], none?: boolean) => setPrinting({ goods, none });
   const stockOf = printing && 'stockOf' in printing ? data.jobs.find((j) => j.id === printing.stockOf) : undefined;
   const view = { data, jobs, shows, today, update, canWrite, openJob, printBin, notify: toast.show };
   const job = panel && 'jobId' in panel ? data.jobs.find((j) => j.id === panel.jobId) ?? null : null;
@@ -138,29 +143,30 @@ function TrimsStoreScreen() {
       {tab !== 'TV' && !(tab === 'RECEIVE' && goodsJob) && (
         <div className="ts-bar">
           <label className="ts-search"><Search size={16} aria-hidden /><input type="text" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') openFound(); }} placeholder="Job, buyer, style, item, supplier" aria-label="Search the store" />{search && <button type="button" className="ts-link" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</label>
-          <FilterBar jobs={data.jobs} filter={filter} setFilter={setFilter} />
+          <FilterBar jobs={pool} filter={filter} setFilter={setFilter} />
           {narrowed && <Button variant="quiet" onClick={() => { setSearch(''); setFilter(NO_FILTER); }}>Clear</Button>}
-          <span className="ts-count">{fmtNum(jobs.length)} of {fmtNum(data.jobs.length)} jobs</span>
+          {tab !== 'NEW' && <><span className="ts-count">{fmtNum(jobs.length)} of {fmtNum(pool.length)} jobs</span>
           <span className="spacer" />
-          <Button variant="quiet" onClick={backup}><Download size={15} />Backup</Button>
+          <Button variant="quiet" onClick={backup}><Download size={15} />Backup</Button></>}
         </div>
       )}
 
       {tab === 'DASHBOARD' && <Dashboard {...view} showJobs={showJobs} showTab={go} setBuyer={(buyer) => setFilter({ ...filter, buyer })} setMerchandiser={(merchandiser) => setFilter({ ...filter, merchandiser })} />}
+      {tab === 'NEW' && <NewChecklists {...view} />}
       {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} typed={typed} setTyped={setTyped} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
       {tab === 'RECEIVE' && canWrite && <GoodsView {...view} jobId={goodsJob} setJobId={setGoodsJob} />}
       {tab === 'STOCK' && <StockView {...view} openItem={openItem} />}
       {tab === 'LOCATION' && <LocationView {...view} filtered={narrowed} openItem={openItem} />}
       {tab === 'REUSE' && <ReuseView {...view} />}
       {tab === 'HISTORY' && <HistoryView {...view} />}
-      {tab === 'TV' && <TrimsTvBoard allJobs={data.jobs} jobs={filtered} filter={filter} setFilter={setFilter} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
+      {tab === 'TV' && <TrimsTvBoard allJobs={taken} jobs={filtered} filter={filter} setFilter={setFilter} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
 
       {panel?.kind === 'job' && job && (
-        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={() => printBin(job.items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onGoods={() => { setGoodsJob(job.id); go('RECEIVE'); }} onItem={(it) => openItem(job.id, it.id)} />
+        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={(items) => printBin(items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onGoods={() => { setGoodsJob(job.id); go('RECEIVE'); }} onItem={(it) => openItem(job.id, it.id)} />
       )}
       {panel?.kind === 'item' && job && item && <ItemPanel key={item.id} onPrint={() => printBin([{ jobId: job.id, itemId: item.id }])} job={job} item={item} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onJob={() => openJob(job.id)} />}
       {panel?.kind === 'edit' && <JobEditor key={panel.jobId ?? 'new'} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onSaved={openJob} />}
-      {printing && 'goods' in printing && <BinCards goods={printing.goods} data={data} onClose={() => setPrinting(null)} />}
+      {printing && 'goods' in printing && (printing.goods.length > 1 ? <BinCardList goods={printing.goods} none={printing.none} data={data} onClose={() => setPrinting(null)} /> : <BinCards goods={printing.goods} data={data} onClose={() => setPrinting(null)} />)}
       {stockOf && <JobStockPrint job={stockOf} data={data} onClose={() => setPrinting(null)} />}
       {panel?.kind === 'import' && canWrite && <ImportPanel data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} />}
     </div>

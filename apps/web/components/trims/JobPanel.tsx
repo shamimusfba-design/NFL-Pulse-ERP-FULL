@@ -7,7 +7,7 @@ import { partsOf } from '../../lib/trims-name';
 import { perText } from '../../lib/trims-need';
 import { allocateJobs, inStockQty, personName, setChecklistStatus, type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { lotsByItem } from '../../lib/trims-lots';
-import { Balance, CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, type ViewProps } from './shared';
+import { Balance, CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, useTicks, type ViewProps } from './shared';
 
 interface Props {
   job: TrimsJob;
@@ -22,20 +22,22 @@ interface Props {
   onItem: (item: TrimsItem) => void;
   /** Prints the present stock of the job. */
   onPrint: () => void;
-  onBinCards: () => void;
+  /** The ticked items, or all of them when none is ticked. */
+  onBinCards: (items: TrimsItem[]) => void;
 }
 
 export default function JobPanel({ job, data, today, update, canWrite, notify, onClose, onEdit, onGoods, onItem, onPrint, onBinCards }: Props) {
   const lots = useMemo(() => lotsByItem([job], data.movements), [job, data.movements]);
   const [asking, setAsking] = useState<'review' | 'delete' | null>(null);
   const [note, setNote] = useState('');
+  const { ticked, box } = useTicks(job.items);
   const waiting = job.checklistStatus !== 'ACCEPTED';
   // A list from merchandising is sent back, not deleted.
   const untouched = !job.items.some((it) => it.checklistLineId) && !job.items.some((it) => it.receivedQty > 0) && !data.movements.some((m) => m.jobNo === job.jobNo);
 
   const setStatus = async (status: 'ACCEPTED' | 'REVIEW_REQUESTED') => {
     if (await update((d) => ({ ...d, jobs: allocateJobs(d.jobs.map((j) => (j.id === job.id ? setChecklistStatus(j, status, today, note.trim()) : j)), d.racks, d.places) }))) {
-      notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist marked as sent back');
+      notify(status === 'ACCEPTED' ? 'Checklist accepted' : 'Checklist returned');
       setAsking(null);
     }
   };
@@ -53,12 +55,12 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
       footer={
         <>
           {job.items.length > 0 && <Button onClick={onPrint}><Printer size={15} />Print stock</Button>}
-          {job.items.length > 0 && <Button onClick={onBinCards}><Printer size={15} />Bin cards</Button>}
+          {job.items.length > 0 && <Button onClick={() => onBinCards(ticked.length > 0 ? ticked : job.items)}><Printer size={15} />Bin cards{ticked.length > 0 && ` (${ticked.length})`}</Button>}
           <span className="spacer" />
           {canWrite && <>
           {untouched && <Button variant="quiet" onClick={() => setAsking('delete')}>Delete</Button>}
           <Button onClick={onEdit}><Pencil size={15} />Edit</Button>
-          {waiting && job.items.length > 0 && job.checklistStatus === 'PENDING_REVIEW' && <Button onClick={() => setAsking('review')}>Send back</Button>}
+          {waiting && job.items.length > 0 && job.checklistStatus === 'PENDING_REVIEW' && <Button onClick={() => setAsking('review')}>Return</Button>}
           {waiting && job.items.length > 0 && <Button variant="primary" onClick={() => setStatus('ACCEPTED')}>Accept checklist</Button>}
           {!waiting && <Button variant="primary" onClick={onGoods}><ArrowDownUp size={15} />Receive / issue</Button>}
           </>}
@@ -68,9 +70,9 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
       {asking === 'delete' && <Alert tone="danger" action={<><Button size="sm" onClick={() => setAsking(null)}>Cancel</Button><Button size="sm" variant="danger" onClick={remove}>Delete</Button></>}>Delete job {job.jobNo}?</Alert>}
       {asking === 'review' && (
         <div className="ts-inline">
-          <input type="text" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What must the merchandiser correct" aria-label="Correction needed" />
+          <input type="text" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason" aria-label="Reason for returning" />
           <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
-          <Button data-enter="save" size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Save</Button>
+          <Button data-enter="save" size="sm" variant="primary" disabled={!note.trim()} onClick={() => setStatus('REVIEW_REQUESTED')}>Return</Button>
         </div>
       )}
       {job.storeReviewNote && waiting && <Alert tone="warn">{job.storeReviewNote}</Alert>}
@@ -85,10 +87,11 @@ export default function JobPanel({ job, data, today, update, canWrite, notify, o
       ]} />
       <div className="ts-scroll">
         <table className="ts-table" data-no-export="true">
-          <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Per piece</th><th>Required</th><th>Received</th><th>Stock</th><th>Delivered</th><th>Balance</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th className="ts-tick">{box()}</th><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Per piece</th><th>Required</th><th>Received</th><th>Stock</th><th>Delivered</th><th>Balance</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {job.items.map((it) => (
               <tr key={it.id}>
+                <td className="ts-tick">{box(it)}</td>
                 <td><button type="button" className="ts-link" onClick={() => onItem(it)}>{partsOf(it).name}</button> {it.imported && <Badge tone="info">Import</Badge>}{lotCount(it) > 1 && <small>{lotCount(it)} lots</small>}</td>
                 <td>{partsOf(it).colour}</td>
                 <td>{partsOf(it).measure}</td>

@@ -42,6 +42,8 @@ export const STEP_TASK_TITLE: Partial<Record<Step, string>> = {
 
 /** What Planning gets to do when merchandising sends a paper. */
 export const APPROVAL_TITLE: Partial<Record<Step, string>> = { FABRIC_SHEET: 'Approve fabric order sheet', TNA: 'Approve T&A plan' };
+/** Planning approves the merchandiser's trims list before the store gets it (owner, 29 December 2026). */
+export const CHECKLIST_TITLE = 'Approve trims checklist';
 export const RELEASE_TITLE = 'Release fabric to knitting';
 /** Until 25 December 2026 the T&A opened at Planning's desk under this title. */
 export const OLD_TNA_TITLE = 'Generate and approve TNA';

@@ -17,7 +17,7 @@ export const storeRevision = async (tx: Tx) => (await tx.trimsChange.aggregate({
 
 const STYLES = { include: { breakdowns: { select: { color: true, qty: true } }, purchaseOrders: true, trimsChecklist: { include: { lines: { orderBy: { sortNo: 'asc' as const } } } } } };
 
-/** The merchandiser finished a list. A store that has not started yet gets it when it starts: false. */
+/** Planning approved a list. A store that has not started yet gets it when it starts: false. */
 export async function sendToStore(tx: Tx, a: Actor, orderId: string) {
   await lockStore(tx);
   const revision = await storeRevision(tx) + 1;
@@ -35,29 +35,41 @@ export async function sendWaiting(tx: Tx, revision: number) {
   for (const id of orders) await putInStore(tx, id, revision);
 }
 
+/** The approved lists of an order, and what the store wants to know of the order itself. */
+async function readOrder(tx: Tx, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { buyer: true, styles: STYLES } }), ready = order.styles.flatMap((s) => (s.trimsChecklist?.status === 'READY' ? [{ s, list: s.trimsChecklist }] : []));
+  const lines = ready.flatMap(({ s, list }) => list.lines.map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: Number(l.perPc), wastePct: Number(l.wastePct), requiredQty: Number(l.requiredQty), colour: l.colour, size: l.size, supplier: l.supplier, imported: l.imported, orderQty: garmentsFor(l.forColour, s.quantity, s.breakdowns) })));
+  const pos = order.styles.flatMap((s) => s.purchaseOrders), inOrder = (dates: Array<Date | null>) => dates.filter((d): d is Date => !!d).sort((x, y) => x.getTime() - y.getTime());
+  const person = order.merchandiserId ? await tx.user.findUnique({ where: { id: order.merchandiserId }, select: { name: true } }) : null, ccd = inOrder(pos.map((p) => p.ccd))[0], approved = inOrder(ready.map((r) => r.list.approvedAt)).at(-1);
+  return {
+    order, lines, merchandiser: person?.name, ccd, shipmentDate: inOrder(pos.map((p) => p.shipmentDate))[0] ?? ccd, approvedDay: approved && factoryToday(approved.getTime()),
+    styleNo: order.styles.map((s) => s.styleNo).join(', ').slice(0, 200), orderQty: order.styles.reduce((n, s) => n + s.quantity, 0), itemDescription: (order.styles[0]?.itemDescription ?? '').slice(0, 500),
+  };
+}
+
+/** The same list for a store that is kept in the browser. */
+export async function orderList(tx: Tx, orderId: string) {
+  const { order, ...rest } = await readOrder(tx, orderId);
+  return { ...rest, jobNo: order.jobNo, buyer: order.buyer.name };
+}
+
 async function putInStore(tx: Tx, orderId: string, revision: number) {
-  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { buyer: true, styles: STYLES } });
-  const lines = order.styles.flatMap((s) => (s.trimsChecklist?.status === 'READY' ? s.trimsChecklist.lines : []).map((l) => ({ id: l.id, name: l.name, spec: l.spec, unit: l.unit, perPc: Number(l.perPc), wastePct: Number(l.wastePct), requiredQty: Number(l.requiredQty), colour: l.colour, size: l.size, supplier: l.supplier, imported: l.imported, orderQty: garmentsFor(l.forColour, s.quantity, s.breakdowns) })));
+  const { order, lines, merchandiser, ccd, shipmentDate, approvedDay, styleNo, orderQty, itemDescription } = await readOrder(tx, orderId);
   if (!lines.length) return;
   const old = await findJob(tx, order, lines.map((l) => l.id));
   const links = (old?.items ?? []).flatMap((i) => (i.checklistLineId ? [i.checklistLineId] : []));
   const alive = new Set((await tx.trimsChecklistLine.findMany({ where: { id: { in: links } }, select: { id: true } })).map((l) => l.id));
   const { fromList, others } = mergeChecklist((old?.items ?? []).map((i) => ({ ...i, receivedQty: Number(i.receivedQty) })), lines, alive);
-
-  const pos = order.styles.flatMap((s) => s.purchaseOrders);
-  const first = (dates: Array<Date | null>) => dates.filter((d): d is Date => !!d).sort((x, y) => x.getTime() - y.getTime())[0];
-  const person = order.merchandiserId ? await tx.user.findUnique({ where: { id: order.merchandiserId }, select: { name: true } }) : null;
-  const shipmentDate = first(pos.map((p) => p.shipmentDate)) ?? first(pos.map((p) => p.ccd)), ccd = first(pos.map((p) => p.ccd));
+  const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
   const header = {
-    styleNo: order.styles.map((s) => s.styleNo).join(', ').slice(0, 200), orderQty: order.styles.reduce((n, s) => n + s.quantity, 0), checklistStatus: 'PENDING_REVIEW',
-    storeReviewNote: null, reviewRequestedAt: null, acceptedAt: null, acceptedBy: null, revision,
-    ...(person?.name ? { merchandiser: person.name } : {}), ...(shipmentDate ? { shipmentDate } : {}), ...(ccd ? { ccd } : {}),
+    styleNo, orderQty, checklistStatus: 'PENDING_REVIEW', storeReviewNote: null, reviewRequestedAt: null, acceptedAt: null, acceptedBy: null, revision,
+    ...(merchandiser ? { merchandiser } : {}), ...(shipmentDate ? { shipmentDate } : {}), ...(ccd ? { ccd } : {}), ...(approvedDay ? { requestDate: day(approvedDay) } : {}),
   };
   const id = old?.id ?? `ORD-${order.id}`;
   if (old) await tx.trimsJob.update({ where: { id }, data: header });
   else await tx.trimsJob.create({ data: {
-    merchandiser: '', ...header, id, jobNo: order.jobNo, buyer: order.buyer.name.toUpperCase(), itemDescription: (order.styles[0].itemDescription ?? '').slice(0, 500), tnaSlot: '', sewingLine: '',
-    requestDate: new Date(`${factoryToday()}T00:00:00.000Z`), createdRevision: revision, sortNo: 0,
+    merchandiser: '', requestDate: day(factoryToday()), ...header, id, jobNo: order.jobNo, buyer: order.buyer.name.toUpperCase(), itemDescription, tnaSlot: '', sewingLine: '',
+    createdRevision: revision, sortNo: 0,
   } });
   const stock = { receivedQty: 0, deliveredQty: 0, qualityStatus: 'PASS', supplierName: '' };
   const items = [...fromList.map(({ old: was, item }) => ({ ...(was ?? stock), ...item })), ...others];

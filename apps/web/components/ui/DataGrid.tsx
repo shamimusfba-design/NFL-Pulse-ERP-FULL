@@ -80,6 +80,8 @@ export type DataGridProps<T> = {
   /** turn on tick boxes and the bulk action bar */
   selectable?: boolean;
   bulkActions?: (selected: T[]) => React.ReactNode;
+  /** tells the page which rows are ticked, for a button outside the list */
+  onSelect?: (selected: T[]) => void;
   /** keeps saved views, column choice and density per user; unique per page */
   storageKey?: string;
   /** null: the page has its own Excel button */
@@ -137,7 +139,7 @@ const fmtN = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDi
 
 export function DataGrid<T>({
   columns: given, rows: every, rowKey, frozenColumns = 0,
-  onRowClick, selectedRowKey, selectable = false, bulkActions,
+  onRowClick, selectedRowKey, selectable = false, bulkActions, onSelect,
   storageKey, exportName = 'export', emptyText, emptyMessage,
   toolbarLeft, loading = false, fold, top, quick, quickBase, quickStart = '', pick: pickNow, onPick, onFilter, chips,
 }: DataGridProps<T>) {
@@ -370,6 +372,9 @@ export function DataGrid<T>({
   };
 
   const selectedRows = useMemo(() => sorted.filter(r => selected.has(rowKey(r))), [sorted, selected, rowKey]);
+  const ticked = onSelect ? selectedRows.map(rowKey).join('\n') : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only another choice counts, not a new list with the same rows
+  useEffect(() => { onSelect?.(selectedRows); }, [ticked]);
 
   /** `part`: the columns to draw beside the frozen ones; the rest is left empty in one cell on each side. */
   const renderCells = (r: T, inGroup: boolean, part: Part) => visibleCols.map((c, i) => (part && i >= frozenColumns && (i < part[0] || i >= part[1]) ? (

@@ -14,7 +14,7 @@ import { focusFirst } from '../shell/keyboard';
 import { showQty } from './BinCard';
 import LotTable from './LotTable';
 import { sheetKeys } from './sheetKeys';
-import { BackButton, Balance, InHouseBadge, PlaceSelect, ShipBadge, SidePanel, type ViewProps } from './shared';
+import { BackButton, Balance, InHouseBadge, PlaceSelect, ShipBadge, SidePanel, countText, useTicks, type ViewProps } from './shared';
 
 /** Goods that came on one day with one challan. Left out, the date at the top counts. */
 interface Line { qty: string; day?: string; challan?: string }
@@ -151,8 +151,11 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
     : issued.some((it) => entryOf(it).qualityStatus === 'FAIL') ? 'Failed items cannot be issued' : '';
   const dirty = Object.keys(draft).length > 0 || issued.length > 0 || Object.keys(tooMuch).length > 0;
   const blocked = !dirty || saving || Boolean(error);
-  const clear = () => { setDraft({}); setAll(NO_PLACE); setByLot({}); setTooMuch({}); };
+  const clear = () => { setDraft({}); setAll(NO_PLACE); setByLot({}); setTooMuch({}); untick(); };
   const items = dueOnly ? job.items.filter((it) => it.balanceQty > 0 || draft[it.id] || total(it.id) > 0) : job.items;
+  /** The fill buttons and the bin cards take the ticked items; without a tick the fill buttons take all.
+   * An item that is unticked again does not go out. */
+  const { ticked, box, untick } = useTicks(items, (gone) => { for (const it of gone) setItem(it, ''); }), chosen = ticked.length > 0 ? ticked : job.items, some = ticked.length > 0 ? ` (${ticked.length})` : '';
 
   const save = async (print = false) => {
     setSaving(true);
@@ -180,6 +183,8 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
     if (print) { if (done) onIssued(done); else printBin(got); }
   };
 
+  /** What goes out, in each unit: seen before it is saved. */
+  const sums = [...issued.reduce((m, it) => m.set(it.unit, roundQty((m.get(it.unit) ?? 0) + total(it.id))), new Map<string, number>())].map(([unit, qty]) => `${showQty(qty)} ${unit}`).join(', ');
   const doing = received.length > 0 && issued.length > 0 ? 'Receive and issue' : issued.length > 0 ? 'Issue' : received.length > 0 ? 'Receive' : 'Save';
   return (
     <Card title={<span className="ts-title"><BackButton onClick={onBack} /><button type="button" className="ts-link" onClick={() => openJob(job.id)}>Job {job.jobNo}</button> {job.buyer} · {job.styleNo} <InHouseBadge job={job} /> <ShipBadge job={job} today={today} /></span>}>
@@ -189,7 +194,7 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
           <h3>Receive</h3>
           <label className="ts-field"><span>Date</span><DateInput value={day} max={today} onChange={(e) => setDay(e.target.value || today)} /></label>
           <div className="ts-field"><span>Rack / shelf for all</span><PlaceSelect racks={data.racks} rackNo={all.rackNo} shelfNo={all.shelfNo} onChange={(rackNo, shelfNo) => { setAll({ rackNo, shelfNo }); if (shelfNo) setDraft((d) => ({ ...d, ...Object.fromEntries(items.map((it) => [it.id, { ...d[it.id], rackNo, shelfNo }])) })); }} /></div>
-          <Button onClick={() => setDraft((d) => ({ ...d, ...Object.fromEntries(job.items.filter((it) => it.balanceQty > 0).map((it) => [it.id, { ...d[it.id], lines: undefined, qty: String(it.balanceQty) }])) }))}>Fill balance</Button>
+          <Button onClick={() => setDraft((d) => ({ ...d, ...Object.fromEntries(chosen.filter((it) => it.balanceQty > 0).map((it) => [it.id, { ...d[it.id], lines: undefined, qty: String(it.balanceQty) }])) }))}>Fill balance{some}</Button>
         </section>
         <section className="ts-slip is-out" aria-label="Issue">
           <h3>Issue</h3>
@@ -197,18 +202,19 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
           <label className="ts-field"><span>Line</span><input type="text" list="ts-lines" value={line} onChange={(e) => setLine(e.target.value)} /></label>
           <datalist id="ts-lines">{lineNames.map((l) => <option key={l} value={l} />)}</datalist>
           <label className="ts-field"><span>Received by</span><input type="text" value={by} onChange={(e) => setBy(e.target.value)} /></label>
-          <Button title="All stock of the job, the oldest receipt first" onClick={() => { for (const it of job.items) if (issuableQty(it) > 0) setItem(it, String(issuableQty(it))); }}>Issue all</Button>
+          <Button title={`All stock of the ${ticked.length > 0 ? 'ticked items' : 'job'}, the oldest receipt first`} disabled={!chosen.some((it) => issuableQty(it) > 0)} onClick={() => { for (const it of chosen) if (issuableQty(it) > 0) setItem(it, String(issuableQty(it))); }}>{ticked.length > 0 ? `Fill stock${some}` : 'Issue all'}</Button>
         </section>
       </div>
       <div className="ts-scroll is-tall" ref={sheet} onKeyDown={sheetKeys}>
         <table className="ts-table ts-entry ts-both" data-no-export="true">
-          <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Order qty</th><th>Per piece</th><th>Required</th><th>Received</th><th>Balance</th><th className="is-in">Receive now</th><th className="is-in">Challan No</th><th>Stock</th><th className="is-out">Issue now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
+          <thead><tr><th className="ts-tick">{box()}</th><th>Item</th><th>Colour</th><th>Measurement</th><th>Unit</th><th>Order qty</th><th>Per piece</th><th>Required</th><th>Received</th><th>Balance</th><th className="is-in">Receive now</th><th className="is-in">Challan No</th><th>Stock</th><th className="is-out">Issue now</th><th>Inspection</th><th>Rack / shelf</th></tr></thead>
           <tbody>
             {items.map((it) => {
               const e = entryOf(it), list = lots.get(it.id)!, d = draft[it.id] ?? {}, more = d.lines, isOpen = open.has(it.id) && list.length + (more?.length ?? 0) > 0, stuck = issuableQty(it) <= 0, part = partsOf(it);
               return (
                 <React.Fragment key={it.id}>
                   <tr className={e.receiveQty > 0 || total(it.id) > 0 ? 'is-entered' : ''}>
+                    <td className="ts-tick">{box(it)}</td>
                     <td>{list.length > 0 || more
                       ? <button type="button" className="ts-unfold" aria-expanded={isOpen} onClick={() => toggle(it.id)}>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<span>{part.name}</span>{list.length > 1 && <b>{list.length} lots</b>}</button>
                       : part.name}{it.imported && " "}{it.imported && <Badge tone="info">Import</Badge>}</td>
@@ -235,7 +241,7 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
                     </td>
                     <td><PlaceSelect racks={data.racks} {...placeOf(it)} onChange={(rackNo, shelfNo) => set(it.id, { rackNo, shelfNo })} /></td>
                   </tr>
-                  {isOpen && <tr className="ts-lots"><td colSpan={15}><LotTable name={it.itemName} lots={list} typed={byLot[it.id]} disabled={stuck} onType={(typed) => setLots(it.id, typed)}>
+                  {isOpen && <tr className="ts-lots"><td colSpan={16}><LotTable name={it.itemName} lots={list} typed={byLot[it.id]} disabled={stuck} onType={(typed) => setLots(it.id, typed)}>
                     {more?.map((l, i) => (
                       <tr key={`new-${i}`} className="is-new">
                         <td><b>{lotName(list.length + i + 1)}</b></td>
@@ -254,8 +260,9 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
       </div>
       <div className="ts-actions">
         <label className="ts-check"><input type="checkbox" checked={dueOnly} onChange={(e) => setDueOnly(e.target.checked)} />Due items only</label>
-        <span className={error ? 'is-balance' : over.length ? 'is-mid' : ''}>{error || (over.length ? `${over.length} ${over.length === 1 ? 'item' : 'items'} above required` : [received.length > 0 && `${received.length} to receive`, issued.length > 0 && `${issued.length} to issue`].filter(Boolean).join(' · '))}</span>
+        <span className={error ? 'is-balance' : over.length ? 'is-mid' : ''}>{error || (over.length ? `${over.length} ${over.length === 1 ? 'item' : 'items'} above required` : [received.length > 0 && `${received.length} to receive`, issued.length > 0 && `${countText(issued.length, 'item')} to issue: ${sums}`].filter(Boolean).join(' · '))}</span>
         <span className="spacer" />
+        {ticked.length > 0 && <Button onClick={() => printBin(ticked.map((it) => ({ jobId: job.id, itemId: it.id })))}><Printer size={15} />Bin cards{some}</Button>}
         <Button disabled={!dirty || saving} onClick={clear}>Clear</Button>
         <Button disabled={dirty || saving || !job.items.some((it) => issuableQty(it) > 0)} title="These goods had already left: no gate pass" onClick={onDeliverAll}>Delivery all</Button>
         <Button data-enter="print" disabled={blocked || received.length + issued.length === 0} onClick={() => save(true)}><Printer size={15} />{issued.length > 0 ? 'Save and print gate pass' : 'Save and print bin cards'}</Button>

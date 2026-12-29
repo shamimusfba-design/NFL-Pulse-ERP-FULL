@@ -7,7 +7,7 @@ import { garmentOf } from '../planning-records/parts.rules';
 import { checkJob, loadQuota, passQuota } from '../quota/quota.data';
 import { PrismaService } from '../prisma.service';
 import { styleReuse } from '../reuse/reuse.controller';
-import { actorOf, audit, changeStep, ensureWorkflow, loadStyle, ownJobs, ownsJob, requireJobOwner, requireRole, seesAllJobs, seesMoney, stepDataOf, stepMapOf, stylePictures, toJson } from './merch.common';
+import { actorOf, audit, changeStep, closeTasks, ensureWorkflow, loadStyle, openTask, ownJobs, ownsJob, requireJobOwner, requireRole, seesAllJobs, seesMoney, stepDataOf, stepMapOf, stylePictures, toJson } from './merch.common';
 import { pictureOf, sumBreakdowns } from '../order.rules';
 import { PlanningController, createSectionTasks } from '../planning';
 import { CadDto, RECHECK, saveCad } from './cad.link';
@@ -17,7 +17,7 @@ import { taOfJob } from '../management/job-ta';
 import { furtherLot } from '../management/management.rules';
 import { mayTick } from '../technical/technical.rules';
 import { readStore, sendToStore } from '../trims/trims.link';
-import { checklistInHouse, checklistNeed, cleanBreakdown, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS, hasLace, laceDue, tnaPending } from './merch.rules';
+import { CHECKLIST_TITLE, checklistInHouse, checklistNeed, cleanBreakdown, handoverMissing, greyFabricKg, labDipSummary, LAB_DIP_STATUS, MERCH_EDIT_ROLES, MERCH_ROLES, PLANNING_ROLES, stageBy, stepsBy, Step, STEP_ROLES, STEP_TASK_TITLE, canAct, OWNER_STEPS, hasLace, laceDue, tnaPending } from './merch.rules';
 
 // ---------- DTOs ----------
 /** Extra fabric finishing after dyeing. Planning gives these their own dates. */
@@ -70,7 +70,7 @@ export class BulkMerchController {
     if (q) where.AND.push({ OR: [{ styleNo: { contains: q, mode: 'insensitive' } }, { order: { jobNo: { contains: q, mode: 'insensitive' } } }] });
     const rows = await this.prisma.style.findMany({
       where, orderBy: { order: { createdAt: 'desc' } },
-      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true, imported: true } } } } },
+      include: { order: { include: { buyer: true } }, breakdowns: { select: { color: true, qty: true } }, merchSteps: { select: { step: true, status: true } }, labDips: { select: { status: true } }, purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true } }, trimsChecklist: { select: { status: true, returnNote: true, lines: { select: { id: true, orderStatus: true, requiredQty: true, receivedQty: true, imported: true } } } } },
     });
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((s) => s.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const [store, status, image] = await Promise.all([readStore(this.prisma, rows), new ManagementController(this.prisma).statusByStyle(), stylePictures(this.prisma)]);
@@ -82,7 +82,7 @@ export class BulkMerchController {
       return {
         /** a price is entered; the price itself goes only to who may see it */ hasFob: price != null,
         styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiserId: s.order.merchandiserId, merchandiser: s.order.merchandiserId ? people.get(s.order.merchandiserId) || null : null,
-        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: made.SHIP || 0, orderQty: s.quantity, now, made, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), /** the day the order was confirmed: the PO date of a job from the reports */ orderDate: ymd(new Date((s.order.confirmedAt || s.order.createdAt).getTime() + 6 * 3600_000)), steps, stage: stageBy(steps, made, s.quantity), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
+        mine: s.order.merchandiserId ? s.order.merchandiserId === a.id : isMerch && s.order.createdById === a.id, colors: new Set(s.breakdowns.map((b) => b.color)).size, sized: s.breakdowns.reduce((n, b) => n + b.qty, 0), pos: s.purchaseOrders.map((p) => p.poNumber), shipped: made.SHIP || 0, orderQty: s.quantity, now, made, enteredOn: ymd(new Date(s.order.createdAt.getTime() + 6 * 3600_000)), /** the day the order was confirmed: the PO date of a job from the reports */ orderDate: ymd(new Date((s.order.confirmedAt || s.order.createdAt).getTime() + 6 * 3600_000)), steps, stage: stageBy(steps, made, s.quantity), labDip: labDipSummary(s.labDips), checklist: s.trimsChecklist?.status === 'DRAFT' && s.trimsChecklist.returnNote ? 'RETURNED' : s.trimsChecklist?.status || 'NOT_STARTED', trims, trimsStore: store.job(s), shipDate: ship,
         /** has T&A dates */ ta: !!(s.sourceMetadata as any)?.planning?.sewingEnd,
         fob, orderValue: fob != null ? Math.round(fob * s.quantity * 100) / 100 : null, printEmbType: s.printEmbType, printEmbDesc: s.printEmbDesc, itemDescription: s.planningItemDesc, packingList: s.packingListStatus, image: image(s.imageUrl, s.order.buyer.name, s.styleNo), picture: pictureOf(s, !!(s.order.sourceMetadata as any)?.jobType),
       };
@@ -468,20 +468,25 @@ export class BulkMerchController {
         else await tx.trimsChecklistLine.create({ data: { ...data, checklistId: checklist.id } });
       }
       await tx.trimsChecklist.update({ where: { id: checklist.id }, data: { status: 'DRAFT' } });
+      if (cl?.status === 'SUBMITTED') await closeTasks(tx, id, [CHECKLIST_TITLE], 'CANCELLED'); // taken back from Planning
       await audit(tx, a, 'MERCH_CHECKLIST_SAVED', 'STYLE', id, cl?.lines.length ?? 0, dto.lines.length);
       return tx.trimsChecklist.findUnique({ where: { id: checklist.id }, include: { lines: { orderBy: { sortNo: 'asc' } } } });
     });
   }
 
-  @Post('jobs/:styleId/checklist/ready')
-  async checklistReady(@Param('styleId') id: string, @Req() req: any) {
+  /** To Planning. The store gets the list when Planning has approved it (planning-approvals). */
+  @Post('jobs/:styleId/checklist/submit')
+  async submitChecklist(@Param('styleId') id: string, @Req() req: any) {
     const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Trims & accessories checklist');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
       if (!s.trimsChecklist?.lines.length) throw new BadRequestException('Add the checklist items first');
-      await tx.trimsChecklist.update({ where: { id: s.trimsChecklist.id }, data: { status: 'READY' } });
-      await audit(tx, a, 'MERCH_CHECKLIST_READY', 'STYLE', id, s.trimsChecklist.status, 'READY');
-      return { status: 'READY', store: await sendToStore(tx, a, s.orderId) };
+      if (s.trimsChecklist.status !== 'DRAFT') throw new BadRequestException(s.trimsChecklist.status === 'SUBMITTED' ? 'The checklist is already with Planning' : 'The checklist is already approved');
+      await tx.trimsChecklist.update({ where: { id: s.trimsChecklist.id }, data: { status: 'SUBMITTED', submittedAt: new Date(), returnNote: null } });
+      await closeReturned(tx, id, 'trims checklist');
+      await openTask(tx, s, CHECKLIST_TITLE, 'PLANNING');
+      await audit(tx, a, 'MERCH_CHECKLIST_SUBMITTED', 'STYLE', id, s.trimsChecklist.status, 'SUBMITTED');
+      return { status: 'SUBMITTED' };
     });
   }
 
@@ -490,7 +495,7 @@ export class BulkMerchController {
     const a = actorOf(req); requireRole(a, MERCH_EDIT_ROLES, 'Trims ordering');
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); requireJobOwner(a, s.order);
-      if (s.trimsChecklist?.status !== 'READY') throw new BadRequestException('Mark the checklist ready before ordering');
+      if (s.trimsChecklist?.status !== 'READY') throw new BadRequestException('Planning has not approved the checklist yet');
       const r = await tx.trimsChecklistLine.updateMany({ where: { checklistId: s.trimsChecklist.id, orderStatus: 'NOT_ORDERED' }, data: { orderStatus: 'ORDERED', orderedAt: new Date() } });
       await audit(tx, a, 'MERCH_TRIMS_ORDER_ALL', 'STYLE', id, null, { lines: r.count });
       return { ordered: r.count };
@@ -504,7 +509,7 @@ export class BulkMerchController {
       const line = await tx.trimsChecklistLine.findUnique({ where: { id: lineId }, include: { checklist: { include: { style: { include: { order: true } } } } } });
       if (!line) throw new BadRequestException('Checklist line not found');
       requireJobOwner(a, line.checklist.style.order);
-      if (line.checklist.status !== 'READY') throw new BadRequestException('Mark the checklist ready before ordering');
+      if (line.checklist.status !== 'READY') throw new BadRequestException('Planning has not approved the checklist yet');
       if (dto.status === 'NOT_ORDERED' && await tx.trimsItem.count({ where: { checklistLineId: lineId, receivedQty: { gt: 0 } } })) throw new BadRequestException('The store has already received this item; it cannot be set back to not ordered');
       const after = await tx.trimsChecklistLine.update({ where: { id: lineId }, data: { orderStatus: dto.status, orderedAt: dto.status === 'ORDERED' ? new Date() : null } });
       await audit(tx, a, 'MERCH_TRIMS_ORDER', 'STYLE', line.checklist.styleId, { line: line.name, status: line.orderStatus }, { line: line.name, status: dto.status });
