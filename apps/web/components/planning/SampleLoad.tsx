@@ -1,8 +1,9 @@
 'use client';
 import { X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
+import { demoTrims, partOf } from '../../lib/demo-fill';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { byExpected, cutRoom, isLive, isWhole, kindsOf, kpiOf, Load, LoadBy, LoadLine, loadOf, loadsBy, NO_ROOM, resultMonths, resultsOf, RoomFilter, sumOf } from '../../lib/room';
+import { byExpected, cutRoom, fabricOf, isLive, isWhole, kindsOf, kpiOf, Load, LoadBy, LoadLine, loadOf, loadsBy, NO_ROOM, resultMonths, resultsOf, RoomFilter, sumOf } from '../../lib/room';
 import { slotName } from '../../lib/ta';
 import { monthText, weekName, weekText } from '../../lib/week';
 import { Kpis, Tabs } from '../fabric/kit';
@@ -34,7 +35,10 @@ function Page({ d: room, saved }: RoomProps) {
   const rows = useMemo(() => cutRoom(d.rows, f), [d.rows, f]), live = useMemo(() => rows.filter(isLive).sort(byExpected), [rows]), all = loadOf(rows), due = loadOf(cutRoom(d.rows, f, ['day']).filter((r) => r.expected === today)), late = loadOf(cutRoom(d.rows, f, ['word']).filter((r) => r.late)), cloth = loadOf(cutRoom(d.rows, f, ['fabric'])), stuff = cutRoom(d.rows, f, ['trims']).filter(isLive);
   const list = useMemo(() => loadsBy(cutRoom(d.rows, f, [by]), by, today), [d.rows, f, by, today]), columns = useMemo(() => columnsOf(by, today), [by, today]), row = d.rows.find((r) => r.id === job);
   const pick = (k: keyof RoomFilter, v: string) => setF((x) => ({ ...x, [k]: x[k] === v ? '' : v })), chosen = PICKS.filter((k) => f[k]).map((k) => (k === 'word' ? f[k] : k === 'fabric' ? FABRIC[f[k]] : k === 'trims' ? trimsName(f[k]) : nameOf(k, f[k])));
-  const trims = ['IN_HOUSE', 'PARTLY_IN_HOUSE', 'ORDERED', 'NOT_STARTED', 'NOT_NEEDED', 'NONE'].map((id) => ({ id, n: loadOf(stuff.filter((r) => (r.trims || 'NONE') === id)).samples })).filter((x) => x.n);
+  const trims = ['IN_HOUSE', 'PARTLY_IN_HOUSE', 'ORDERED', 'NOT_STARTED', 'NOT_NEEDED', 'NONE'].map((id) => ({ id, n: loadOf(stuff.filter((r) => (r.trims || 'NONE') === id)).samples })).filter((x) => x.n && x.id !== 'NONE').map((x) => ({ ...x, name: trimsName(x.id) }));
+  // what is not entered yet, made up and beside the real figures
+  const bare = stuff.filter((r) => !r.trims), trimsDemo = ([['IN', 'In-house', 'green'], ['ORDERED', 'Ordered', 'amber'], ['DUE', 'Due', 'red']] as const).map(([k, name, tone]) => ({ name: `${name}, Demo`, tone, n: loadOf(bare.filter((r) => demoTrims(r.styleKey, r.expected, today) === k)).samples })).filter((x) => x.n);
+  const clothDemo = cutRoom(d.rows, f, ['fabric']).filter((r) => isLive(r) && fabricOf(r) === 'none').reduce((a, r) => { const p = partOf(`${r.id}kg`), need = Math.max(1, r.qty * 0.3), knit = p < 0.2 ? 0 : need; return [a[0] + need, a[1] + knit, a[2] + (p > 0.45 ? knit : 0)]; }, [0, 0, 0]).map(Math.round);
   const fact = (name: string, kg: number, go?: string, bad = false) => <div><dt>{name}</dt><dd className={bad && kg ? 'mj-bad' : undefined}>{go ? <button type="button" className="sd-num" style={{ padding: 0 }} aria-pressed={f.fabric === go} onClick={() => pick('fabric', go)}>{fmtNum(kg, kg % 1 ? 1 : 0)}</button> : fmtNum(kg, kg % 1 ? 1 : 0)}</dd></div>;
   const ofPeriod = (p: typeof period) => loadsBy(cutRoom(d.rows, f, [p]), p, today), kinds = loadsBy(cutRoom(d.rows, f, ['kind']), 'kind', today);
   const choose = (p: typeof period, any: string, name: (v: string) => string) => <FilterSelect aria-label={any} value={f[p]} onChange={(e) => setF({ ...f, [p]: e.target.value })}><option value="">{any}</option>{ofPeriod(p).filter((x) => x.id !== 'none' || f[p] === 'none').map((x) => <option key={x.id} value={x.id}>{name(x.id)}</option>)}</FilterSelect>;
@@ -49,8 +53,8 @@ function Page({ d: room, saved }: RoomProps) {
     <Bands rows={d.rows.filter((r) => isLive(r))} f={f} set={setF} samples />
     <DataGrid key={by} storageKey={`sample-load-${by}`} exportName={`sample-load-by-${by}`} rows={list} columns={columns} rowKey={(r) => r.id} frozenColumns={1} emptyText="No sample here" selectedRowKey={f[by] || null} onRowClick={(r) => r.id && pick(by, r.id)} toolbarLeft={<Tabs value={by} onChange={setBy} items={BY} />} />
     <div className="sh-band sr-charts" {...fx}>
-      <Card title="Fabric of the running samples, kg"><dl className="sr-aim">{fact('Required', cloth.needKg)}{fact('Knitted', cloth.knitKg)}{fact('Dyeing delivery', cloth.inKg, 'in')}{fact('Still to come', cloth.leftKg, 'due', true)}</dl>{cloth.noFabric > 0 && <Button size="sm" aria-pressed={f.fabric === 'none'} onClick={() => pick('fabric', 'none')}>Not updated: {fmtNum(cloth.noFabric)} of {fmtNum(cloth.samples)} samples</Button>}</Card>
-      <Card title="Trims and accessories, running samples"><BarList items={trims.map((x) => ({ id: x.id, name: x.id === 'NONE' ? 'Not updated' : trimsName(x.id), parts: [[x.n, x.id === 'IN_HOUSE' || x.id === 'NOT_NEEDED' ? 'green' : x.id === 'NOT_STARTED' ? 'red' : x.id === 'NONE' ? 'blue' : 'amber']], value: fmtNum(x.n) }))} picked={f.trims} onPick={(v) => pick('trims', v)} empty="No running sample" /></Card>
+      <Card title="Fabric of the running samples, kg"><dl className="sr-aim">{fact('Required', cloth.needKg)}{fact('Knitted', cloth.knitKg)}{fact('Dyeing delivery', cloth.inKg, 'in')}{fact('Still to come', cloth.leftKg, 'due', true)}</dl>{cloth.noFabric > 0 && <Button size="sm" aria-pressed={f.fabric === 'none'} onClick={() => pick('fabric', 'none')}>Not updated: {fmtNum(cloth.noFabric)} of {fmtNum(cloth.samples)} samples</Button>}{clothDemo[0] > 0 && <dl className="sr-aim">{fact('Required, Demo', clothDemo[0])}{fact('Knitted, Demo', clothDemo[1])}{fact('Dyeing delivery, Demo', clothDemo[2])}{fact('Still to come, Demo', clothDemo[0] - clothDemo[2])}</dl>}</Card>
+      <Card title="Trims and accessories, running samples"><BarList items={[...trims.map((x) => ({ ...x, tone: x.id === 'IN_HOUSE' || x.id === 'NOT_NEEDED' ? 'green' as const : x.id === 'NOT_STARTED' ? 'red' as const : 'amber' as const })), ...trimsDemo.map((x) => ({ ...x, id: 'NONE' }))].map((x) => ({ id: x.id, name: x.name, parts: [[x.n, x.tone]], value: fmtNum(x.n) }))} picked={f.trims} onPick={(v) => pick('trims', v)} empty="No running sample" /></Card>
     </div>
     <QuotaBlock samples buyer={f.buyer} />
     <Production d={d} month={month} onMonth={setPicked} whole={whole} saved={saved} />

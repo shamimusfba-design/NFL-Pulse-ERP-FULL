@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { demoQuota, noQuota } from '../../lib/demo-fill';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { expected, leftOf, Level, levelOf, QuotaJob, QuotaLine, QuotaReport, SampleItem, SampleUse, TONE, usedPct } from '../../lib/quota';
@@ -74,8 +75,8 @@ function Page({ samples }: { samples: boolean }) {
 export function QuotaBlock({ samples = false, buyer = '' }: { samples?: boolean; buyer?: string }) {
   const [month, setMonth] = useState(''), { data } = useLists({ report: '/quota' }), { data: s } = useLists({ use: `/quota/samples${samples && month ? `?month=${month}` : ''}` }), router = useRouter();
   const all = data.report as QuotaReport | undefined, use = s.use as { month: string; months: string[]; rows: SampleUse[]; items: SampleItem[] } | undefined; if (!Array.isArray(all?.rows) || (samples && !use)) return <SkeletonTable rows={4} />;
-  const d = { ...all, rows: all.rows.filter((r) => !buyer || r.buyers.some((b) => b.toLowerCase() === buyer.toLowerCase())), loose: buyer ? {} : all.loose }, at = samples ? use!.month : month || d.month, months = samples ? [...new Set([...use!.months, at])].sort() : d.months, go = () => router.push(samples ? '/modules/sample-room/quota' : '/modules/quota');
-  return <section className="ap-card"><h3 className="qt-title">{samples ? 'Sample quota' : 'Quota and orders'}<span><PickList aria-label="Quota month" value={at} onText={setMonth} options={months.map((m) => [m, monthText(m)])} /> <Button size="sm" onClick={go}>Quota page</Button></span></h3>{samples ? <Samples d={d} use={use!} onOpen={go} /> : <Bulk d={d} month={at} onOpen={go} />}</section>;
+  const demo = !samples && noQuota(all), d = { ...all, rows: (demo ? demoQuota(all) : all).rows.filter((r) => !buyer || r.buyers.some((b) => b.toLowerCase() === buyer.toLowerCase())), loose: buyer ? {} : all.loose }, at = samples ? use!.month : month || d.month, months = samples ? [...new Set([...use!.months, at])].sort() : d.months, go = () => router.push(samples ? '/modules/sample-room/quota' : '/modules/quota');
+  return <section className="ap-card"><h3 className="qt-title">{samples ? 'Sample quota' : 'Quota and orders'}<span>{demo && <Badge tone="quiet">Quota: Demo</Badge>} <PickList aria-label="Quota month" value={at} onText={setMonth} options={months.map((m) => [m, monthText(m)])} /> <Button size="sm" onClick={go}>Quota page</Button></span></h3>{samples ? <Samples d={d} use={use!} onOpen={go} /> : <Bulk d={d} month={at} onOpen={go} />}</section>;
 }
 
 /** One month: quota, orders, projection and what is left, for every sub-brand. */
