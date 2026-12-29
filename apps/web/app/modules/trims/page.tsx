@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, Boxes, ClipboardCheck, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Shirt, Tv, X } from 'lucide-react';
 import { usePageName } from '../../../components/PagePath';
 import Shell from '../../../components/Shell';
@@ -24,8 +24,10 @@ import StockView from '../../../components/trims/StockView';
 import TrimsTvBoard from '../../../components/trims/TrimsTvBoard';
 import { FilterBar, NO_FILTER, isFiltered } from '../../../components/trims/shared';
 import StartStore from '../../../components/trims/StartStore';
+import { useOrderFacts } from '../../../components/trims/ChecklistReview';
 import { useTrimsStore } from '../../../components/trims/useTrimsStore';
 import { fmtNum } from '../../../lib/format';
+import { factOf } from '../../../lib/trims-checklist';
 import { buildShelfContents, filterJobs, findJob, isNewChecklist, isRequest, localDay, matchesSearch, shownLines, withPresentJobs } from '../../../lib/trims-store';
 import SampleTrims from '../../../components/sample/SampleTrims';
 import '../../../components/trims/trims.css';
@@ -66,6 +68,10 @@ function TrimsStoreScreen() {
   const [filter, setFilter] = useState(NO_FILTER);
   const [preset, setPreset] = useState<JobPreset>('ALL');
   const [typed, setTyped] = useState<TypedLines>({});
+  const [loans, setLoans] = useState(false);
+  const [askFacts, setAskFacts] = useState(false);
+  const facts = useOrderFacts(askFacts);
+  const shippedOf = useCallback((j: { jobNo: string }) => factOf(facts, j)?.shipped, [facts]);
   const [goodsJob, setGoodsJob] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [printing, setPrinting] = useState<{ goods: GoodsRef[]; none?: boolean } | { stockOf: string } | null>(null);
@@ -81,6 +87,7 @@ function TrimsStoreScreen() {
     const t = setInterval(() => setToday(localDay()), 60000); // the TV stays open past midnight
     return () => { clearInterval(t); window.removeEventListener('popstate', back); };
   }, []);
+  useEffect(() => { if (tab === 'JOBS' || panel?.kind === 'job') setAskFacts(true); }, [tab, panel]); // asked once
   const go = (next: Tab) => {
     setTab(next);
     setPanel(null);
@@ -91,7 +98,8 @@ function TrimsStoreScreen() {
 
   const all = data?.jobs;
   const taken = useMemo(() => (all ?? []).filter((j) => !isRequest(j)), [all]), arrived = useMemo(() => (all ?? []).filter(isNewChecklist), [all]), waiting = arrived.filter((j) => j.checklistStatus === 'PENDING_REVIEW').length;
-  const pool = tab === 'NEW' ? arrived : taken;
+  // A closed job needs no more work, but what is left of it still lies on a rack and its history stays.
+  const open = useMemo(() => taken.filter((j) => !j.closedAt), [taken]), pool = tab === 'NEW' ? arrived : tab === 'DASHBOARD' || tab === 'RECEIVE' || tab === 'TV' ? open : taken;
   const filtered = useMemo(() => filterJobs(pool, filter), [pool, filter]);
   const jobs = useMemo(() => filtered.filter((j) => matchesSearch(j, search)), [filtered, search]);
   const shows = useMemo(() => shownLines(jobs, Boolean(filter.item)), [jobs, filter.item]);
@@ -122,7 +130,7 @@ function TrimsStoreScreen() {
   const openFound = () => {
     const found = findJob(data.jobs, search) ?? (jobs.length === 1 ? jobs[0] : null);
     if (!found) return;
-    if (tab === 'RECEIVE') setGoodsJob(found.id);
+    if (tab === 'RECEIVE' && !found.closedAt) setGoodsJob(found.id);
     else if (tab !== 'LOCATION') openJob(found.id);
   };
   const showJobs = (p: JobPreset) => { setPreset(p); go('JOBS'); };
@@ -153,16 +161,16 @@ function TrimsStoreScreen() {
 
       {tab === 'DASHBOARD' && <Dashboard {...view} showJobs={showJobs} showTab={go} setBuyer={(buyer) => setFilter({ ...filter, buyer })} setMerchandiser={(merchandiser) => setFilter({ ...filter, merchandiser })} />}
       {tab === 'NEW' && <NewChecklists {...view} />}
-      {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} typed={typed} setTyped={setTyped} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
+      {tab === 'JOBS' && <JobsView {...view} preset={preset} setPreset={setPreset} typed={typed} setTyped={setTyped} shippedOf={shippedOf} newJob={() => setPanel({ kind: 'edit', jobId: null })} importFile={() => setPanel({ kind: 'import' })} />}
       {tab === 'RECEIVE' && canWrite && <GoodsView {...view} jobId={goodsJob} setJobId={setGoodsJob} />}
       {tab === 'STOCK' && <StockView {...view} openItem={openItem} />}
       {tab === 'LOCATION' && <LocationView {...view} filtered={narrowed} openItem={openItem} />}
-      {tab === 'REUSE' && <ReuseView {...view} />}
+      {tab === 'REUSE' && <ReuseView {...view} loans={loans} setLoans={setLoans} />}
       {tab === 'HISTORY' && <HistoryView {...view} />}
-      {tab === 'TV' && <TrimsTvBoard allJobs={taken} jobs={filtered} filter={filter} setFilter={setFilter} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
+      {tab === 'TV' && <TrimsTvBoard allJobs={open} jobs={filtered} filter={filter} setFilter={setFilter} racks={data.racks} contents={contents} gatePasses={data.gatePasses} staleSince={state === 'OFFLINE' ? staleSince : null} />}
 
       {panel?.kind === 'job' && job && (
-        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={(items) => printBin(items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onGoods={() => { setGoodsJob(job.id); go('RECEIVE'); }} onItem={(it) => openItem(job.id, it.id)} />
+        <JobPanel key={job.id} onPrint={() => setPrinting({ stockOf: job.id })} onBinCards={(items) => printBin(items.map((it) => ({ jobId: job.id, itemId: it.id })))} job={job} shipped={shippedOf(job)} openJob={openJob} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onEdit={() => setPanel({ kind: 'edit', jobId: job.id })} onGoods={() => { setGoodsJob(job.id); go('RECEIVE'); }} onItem={(it) => openItem(job.id, it.id)} />
       )}
       {panel?.kind === 'item' && job && item && <ItemPanel key={item.id} onPrint={() => printBin([{ jobId: job.id, itemId: item.id }])} job={job} item={item} data={data} today={today} update={update} canWrite={canWrite} notify={toast.show} onClose={() => setPanel(null)} onJob={() => openJob(job.id)} />}
       {panel?.kind === 'edit' && <JobEditor key={panel.jobId ?? 'new'} job={job} data={data} today={today} update={update} notify={toast.show} onClose={() => setPanel(null)} onSaved={openJob} />}

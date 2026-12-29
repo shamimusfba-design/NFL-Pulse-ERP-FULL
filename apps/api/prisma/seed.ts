@@ -25,7 +25,7 @@ async function main() {
     ['YARN_MANAGEMENT', 'Yarn Management'], ['PROCUREMENT', 'Procurement / SCM'], ['YARN_STORE', 'Yarn Store'], ['YARN_DYEING', 'Yarn Dyeing'], ['KNITTING', 'Knitting'], ['GREIGE_STORE', 'Greige Fabric Store'],
     ['KNIT_PLANNER', 'Knitting Planner'], ['KNIT_REPORTER', 'Knitting Reporter'], ['KNIT_INCHARGE', 'Knitting Production Incharge'], ['KNIT_QUALITY', 'Knitting Quality'],
     ['DYEING', 'Dyeing'], ['DYEING_PLANNER', 'Dyeing Planner'], ['DYEING_LAB', 'Dyeing Lab'], ['LAB', 'Lab & Testing'], ['FABRIC_FINISHING', 'Fabric Finishing'], ['FINISHED_FABRIC_STORE', 'Finished Fabric Store'], ['CUTTING', 'Cutting'], ['PRINTING', 'Printing'], ['EMBROIDERY', 'Embroidery'],
-    ['SEWING', 'Sewing'], ['FINISHING', 'Finishing & Packing'], ['QUALITY', 'Quality Management'], ['TRIMS_STORE', 'Trims & Accessories Store'], ['SHIPMENT', 'Shipment & Commercial'], ['MAINTENANCE', 'Maintenance & Engineering'], ['HR', 'HR & Compliance'], ['BUYER', 'Buyer (read only)'],
+    ['SEWING', 'Sewing'], ['FINISHING', 'Finishing & Packing'], ['QUALITY', 'Quality Management'], ['TRIMS_STORE', 'Trims & Accessories Store'], ['TRIMS_HEAD', 'Trims Store Head'], ['SHIPMENT', 'Shipment & Commercial'], ['MAINTENANCE', 'Maintenance & Engineering'], ['HR', 'HR & Compliance'], ['BUYER', 'Buyer (read only)'],
     ['CUTTING_QC', 'Cutting Quality'], ['PRINT_QC', 'Print & Embroidery Quality'], ['SEWING_QC', 'Sewing Line Quality'], ['FINISHING_QC', 'Finishing Quality'],
   ];
   const roles = new Map<string, any>();
@@ -41,7 +41,7 @@ async function main() {
   await grant('PLANNING',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PLANNING_WRITE','REPORT_READ']);
   await grant('IE',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
   await grant('CAD',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
-  for (const r of ['SAMPLE','TECHNICAL','YARN_MANAGEMENT','PROCUREMENT','YARN_STORE','YARN_DYEING','KNITTING','GREIGE_STORE','DYEING','DYEING_PLANNER','DYEING_LAB','LAB','FABRIC_FINISHING','FINISHED_FABRIC_STORE','CUTTING','PRINTING','EMBROIDERY','SEWING','FINISHING','TRIMS_STORE','SHIPMENT','MAINTENANCE','KNIT_PLANNER','KNIT_REPORTER','KNIT_INCHARGE']) await grant(r,['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
+  for (const r of ['SAMPLE','TECHNICAL','YARN_MANAGEMENT','PROCUREMENT','YARN_STORE','YARN_DYEING','KNITTING','GREIGE_STORE','DYEING','DYEING_PLANNER','DYEING_LAB','LAB','FABRIC_FINISHING','FINISHED_FABRIC_STORE','CUTTING','PRINTING','EMBROIDERY','SEWING','FINISHING','TRIMS_STORE','TRIMS_HEAD','SHIPMENT','MAINTENANCE','KNIT_PLANNER','KNIT_REPORTER','KNIT_INCHARGE']) await grant(r,['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','PRODUCTION_WRITE','REPORT_READ']);
   await grant('QUALITY',['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
   for (const r of ['KNIT_QUALITY','CUTTING_QC','PRINT_QC','SEWING_QC','FINISHING_QC']) await grant(r,['MASTER_READ','ORDER_READ','TASK_READ','TASK_UPDATE','QUALITY_WRITE','REPORT_READ']);
 

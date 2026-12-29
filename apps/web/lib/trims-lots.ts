@@ -78,7 +78,7 @@ export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
   };
   for (const m of [...moves].reverse()) {
     if (m.qty < 0) take(-m.qty, m.lotId);
-    else if (m.type === 'RECEIVE' || m.type === 'TRANSFER' || m.type === 'COUNT') add({ id: m.id, day: m.day, type: m.type, ref: m.ref || (m.type === 'RECEIVE' ? '' : m.party), received: m.qty });
+    else if (m.type === 'RECEIVE' || m.type === 'TRANSFER' || m.type === 'COUNT' || m.type === 'LOAN') add({ id: m.id, day: m.day, type: m.type, ref: m.ref || (m.type === 'RECEIVE' ? '' : m.party), received: m.qty });
     else giveBack(m.qty, m.lotId);
   }
   // A workbook may correct a received quantity afterwards; what is on the shelf is always right.

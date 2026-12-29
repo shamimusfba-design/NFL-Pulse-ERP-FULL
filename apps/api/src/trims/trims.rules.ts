@@ -1,16 +1,24 @@
 /** Rules the server checks on every Trims Store save. The screens follow the same rules; the server does not rely on them. */
-export const TRIMS_ROLES = ['TRIMS_STORE'];
+export const TRIMS_ROLES = ['TRIMS_STORE', 'TRIMS_HEAD'];
+/** Who may open a closed job again. */
+export const REOPEN_ROLES = ['TRIMS_HEAD'];
 export const KINDS = ['CHANGE', 'IMPORT', 'RESTORE'] as const;
 export type Kind = (typeof KINDS)[number];
-export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT'] as const;
+export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT', 'DAMAGE', 'LOAN', 'LOAN_RETURN'] as const;
 
 /** Ledger lines that change the issued quantity. The others change the received quantity. */
 const ISSUE_SIDE = ['ISSUE', 'DELIVERED', 'LINE_RETURN', 'CANCEL'];
+/** Lines that change neither: goods lent and borrowed. */
+const LOAN_SIDE = ['LOAN', 'LOAN_RETURN'];
+/** What a closed job may still see: its rest goes to other jobs, and lent goods come back or go back. */
+const AFTER_CLOSING = ['TRANSFER', 'LOAN_RETURN'];
 
-export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; qualityStatus: string; failRemarks?: string | null }
-export interface JobStock { id: string; jobNo: string; items: ItemStock[] }
-export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string }
+export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; loanQty?: number; qualityStatus: string; failRemarks?: string | null }
+export interface JobStock { id: string; jobNo: string; closed?: boolean; items: ItemStock[] }
+export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string; note?: string }
 export interface GatePassRef { no: string; lines: { itemId: string; qty: number }[] }
+
+export interface LoanLine { id: string; day: string; fromJobId: string; fromItemId: string; toJobId: string; toItemId: string; qty: number; returnedQty: number; settledDay?: string | null }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -22,7 +30,8 @@ export function checkMovement(m: MovementLine, today: string): string | null {
   if (!m.jobId || !m.itemId) return `${m.itemName}: the job or item is missing`;
   if (m.day > today) return 'Date cannot be in the future';
   if (m.type === 'RECEIVE' && !m.ref.trim()) return `${m.itemName}: the challan number is missing`;
-  const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN'].includes(m.type) && m.qty > 0);
+  const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN', 'DAMAGE'].includes(m.type) && m.qty > 0);
+  if (m.type === 'DAMAGE' && !m.note?.trim()) return `${m.itemName}: a damage needs its reason`;
   return wrong ? `${m.itemName}: wrong quantity` : null;
 }
 
@@ -30,30 +39,51 @@ export function checkMovement(m: MovementLine, today: string): string | null {
  * Compares a job with what is saved. Stock may change only by the ledger lines sent with it, so the ledger always
  * explains the shelf. A workbook import may raise received quantities without a ledger line, never the issued ones.
  */
-export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves: MovementLine[]): string | null {
+export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves: MovementLine[], /** settled now, by item: + received for good, - given for good */ settled: Map<string, number> = new Map()): string | null {
   const at = `Job ${next.jobNo}`;
   if (new Set(next.items.map((i) => i.id)).size !== next.items.length) return `${at}: an item is listed twice`;
-  for (const it of next.items) if (it.receivedQty < 0 || it.deliveredQty < 0 || round(it.deliveredQty - it.receivedQty) > 0) return `${at} ${it.itemName}: more issued than received`;
+  for (const it of next.items) if (it.receivedQty < 0 || it.deliveredQty < 0 || round(it.deliveredQty - it.receivedQty - (it.loanQty ?? 0)) > 0) return `${at} ${it.itemName}: more issued than received`;
   if (kind === 'RESTORE') return null;
+  if (old?.closed && next.closed && (moves.some((m) => !AFTER_CLOSING.includes(m.type)) || kind === 'IMPORT' && next.items.some((it) => !same(it.receivedQty, old.items.find((x) => x.id === it.id)?.receivedQty ?? 0)))) return `${at} is closed`;
 
   const before = new Map((old?.items ?? []).map((i) => [i.id, i]));
   const ids = new Set(next.items.map((i) => i.id));
-  for (const gone of before.values()) if (!ids.has(gone.id) && (kind === 'IMPORT' ? gone.deliveredQty > 0 : gone.receivedQty > 0)) return `${at} ${gone.itemName}: received goods cannot be removed`;
+  for (const gone of before.values()) if (!ids.has(gone.id) && (kind === 'IMPORT' ? gone.deliveredQty > 0 : gone.receivedQty > 0 || !!gone.loanQty)) return `${at} ${gone.itemName}: received goods cannot be removed`;
   for (const it of next.items) {
     const was = before.get(it.id);
     if (it.qualityStatus === 'FAIL' && !it.failRemarks?.trim() && (was?.qualityStatus !== 'FAIL' || was.failRemarks?.trim())) return `${at} ${it.itemName}: a fail needs its reason`;
     const received = round(it.receivedQty - (was?.receivedQty ?? 0)), issued = round(it.deliveredQty - (was?.deliveredQty ?? 0));
     const mine = moves.filter((m) => m.itemId === it.id);
     const sum = (list: MovementLine[]) => round(list.reduce((s, m) => s + m.qty, 0));
-    const isIssue = (m: MovementLine) => ISSUE_SIDE.includes(m.type), isOut = (m: MovementLine) => m.type === 'TRANSFER' && m.qty < 0;
+    const isIssue = (m: MovementLine) => ISSUE_SIDE.includes(m.type), isLoan = (m: MovementLine) => LOAN_SIDE.includes(m.type), isOut = (m: MovementLine) => m.type === 'TRANSFER' && m.qty < 0;
     // Goods given to another job leave the received quantity (surplus) or count as issued (left over from the line).
     const given = -sum(mine.filter(isOut)), issuedMore = round(issued + sum(mine.filter(isIssue)));
     if (issuedMore < -0.005 || round(issuedMore - given) > 0.005) return `${at} ${it.itemName}: issued quantity does not match the ledger`;
-    if (kind === 'CHANGE' && !same(received, sum(mine.filter((m) => !isIssue(m) && !isOut(m))) - (given - issuedMore))) return `${at} ${it.itemName}: stock does not match the ledger`;
-    if (mine.some((m) => m.type === 'ISSUE' || (m.type === 'DELIVERED' && m.qty < 0)) && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
+    const done = settled.get(it.id) ?? 0;
+    if (!same(round((it.loanQty ?? 0) - (was?.loanQty ?? 0)), sum(mine.filter(isLoan)) - done)) return `${at} ${it.itemName}: the loan does not match the ledger`;
+    if (kind === 'CHANGE' && !same(received, sum(mine.filter((m) => !isIssue(m) && !isOut(m) && !isLoan(m))) - (given - issuedMore) + done)) return `${at} ${it.itemName}: stock does not match the ledger`;
+    if (mine.some((m) => m.type === 'ISSUE' || (m.type === 'LOAN' && m.qty < 0) || (m.type === 'DELIVERED' && m.qty < 0)) && was?.qualityStatus === 'FAIL') return `${at} ${it.itemName}: failed goods cannot be issued`;
   }
   const lost = moves.find((m) => !ids.has(m.itemId!));
   return lost ? `${at} ${lost.itemName}: item not found` : null;
+}
+
+/** A loan as it was and as it is sent: it is written once, and after that only returned or settled. */
+export function checkLoan(old: LoanLine | null, l: LoanLine, closed: (jobId: string) => boolean): string | null {
+  if (!old) return l.fromJobId === l.toJobId ? 'A loan goes to another job' : !same(l.returnedQty, 0) || l.settledDay ? 'A new loan is open' : closed(l.fromJobId) || closed(l.toJobId) ? 'A closed job neither lends nor borrows' : null;
+  if (old.settledDay || same(old.returnedQty, old.qty)) return 'This loan is already finished';
+  if ((['fromJobId', 'fromItemId', 'toJobId', 'toItemId', 'day'] as const).some((k) => old[k] !== l[k]) || !same(old.qty, l.qty)) return 'A loan cannot be changed';
+  return l.returnedQty < old.returnedQty - 0.005 || l.returnedQty > l.qty + 0.005 ? 'More returned than borrowed' : null;
+}
+export const loanLeft = (l: LoanLine) => (l.settledDay ? 0 : round(l.qty - l.returnedQty));
+
+/** The items of a job must hold exactly what the open loans say. */
+export function checkLoanSums(job: JobStock, loans: LoanLine[]): string | null {
+  const total = new Map<string, number>(), add = (id: string, qty: number) => total.set(id, round((total.get(id) ?? 0) + qty));
+  for (const l of loans) { if (l.toJobId === job.id) add(l.toItemId, loanLeft(l)); if (l.fromJobId === job.id) add(l.fromItemId, -loanLeft(l)); }
+  const wrong = job.items.find((it) => !same(it.loanQty ?? 0, total.get(it.id) ?? 0)), ids = new Set(job.items.map((it) => it.id));
+  if (wrong) return `Job ${job.jobNo} ${wrong.itemName}: the stock does not match its loans`;
+  return [...total].some(([id, qty]) => qty !== 0 && !ids.has(id)) ? `Job ${job.jobNo}: a borrowed item is missing` : null;
 }
 
 /** New gate passes must say the same as the issue lines of the ledger, and cancelled ones the same as the lines that undo them. */

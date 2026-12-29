@@ -64,7 +64,7 @@ export interface GatePass {
 }
 
 /** DELIVERED: goods that had left before issues were entered here. It has no gate pass; a positive line undoes it. */
-export type MovementType = 'RECEIVE' | 'ISSUE' | 'DELIVERED' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT';
+export type MovementType = 'RECEIVE' | 'ISSUE' | 'DELIVERED' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT' | 'DAMAGE' | 'LOAN' | 'LOAN_RETURN';
 
 /** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
 export interface Movement {
@@ -89,6 +89,22 @@ export interface Movement {
   by?: string;
 }
 
+/** Goods that one job gave to another until its own arrive. Returned in one or more parts, or settled: then nothing comes back. */
+export interface Loan {
+  id: string;
+  day: string;
+  fromJobId: string;
+  fromItemId: string;
+  toJobId: string;
+  toItemId: string;
+  qty: number;
+  returnedQty: number;
+  /** The day of the last return. */
+  returnedDay?: string;
+  settledDay?: string;
+  by?: string;
+}
+
 /** Everything the module stores. */
 export interface StoreData {
   jobs: TrimsJob[];
@@ -99,6 +115,7 @@ export interface StoreData {
   buyerItems?: BuyerItems[];
   /** The fixed rack and shelf of items, per buyer. */
   places?: BuyerPlaces[];
+  loans?: Loan[];
 }
 
 export const EMPTY_SHELF: ShelfContent = { stored: [], due: [] };
@@ -110,7 +127,7 @@ export function localDay(d: Date = new Date()): string {
 }
 
 export function inStockQty(it: TrimsItem): number {
-  return roundQty(Math.max(0, (it.receivedQty || 0) - (it.deliveredQty || 0)));
+  return roundQty(Math.max(0, (it.receivedQty || 0) + (it.loanQty || 0) - (it.deliveredQty || 0)));
 }
 
 /** "05A / 3": rack and shelf number as they stand on the rack. Empty without a place. */
@@ -243,6 +260,9 @@ export function withPresentJobs(data: StoreData): StoreData {
   return { ...data, gatePasses: data.gatePasses.map((g) => present(g, passJob.get(g.no))), movements: data.movements.map((m) => present(m, m.jobId)) };
 }
 
+/** Goods still to come; without a quantity nothing is awaited, and for a closed job neither. */
+export const isAwaited = (job: TrimsJob, it: TrimsItem) => !job.closedAt && it.receivedQty <= 0 && it.totalOrderQty > 0;
+
 /** What sits on each shelf right now, keyed by shelfKey(). */
 export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> {
   const map = new Map<string, ShelfContent>();
@@ -250,7 +270,7 @@ export function buildShelfContents(jobs: TrimsJob[]): Map<string, ShelfContent> 
     for (const item of job.items) {
       if (!item.rackNo || !item.shelfNo) continue;
       const inStock = inStockQty(item);
-      const isDue = item.receivedQty <= 0 && item.totalOrderQty > 0; // without a quantity nothing is awaited
+      const isDue = isAwaited(job, item);
       if (inStock <= 0 && !isDue) continue; // fully issued to the floor
       const key = shelfKey(item.rackNo, item.shelfNo);
       let content = map.get(key);
@@ -275,7 +295,7 @@ export function rackGoods(rack: StoreRack, contents: Map<string, ShelfContent>):
 // ---------------------------------------------------------------------------
 
 let movementSeq = 0;
-function movement(type: MovementType, job: TrimsJob, it: TrimsItem, qty: number, over: Partial<Movement> = {}): Movement {
+export function movement(type: MovementType, job: TrimsJob, it: TrimsItem, qty: number, over: Partial<Movement> = {}): Movement {
   const now = new Date();
   return {
     id: `${now.getTime().toString(36)}-${(++movementSeq).toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -295,18 +315,18 @@ function movement(type: MovementType, job: TrimsJob, it: TrimsItem, qty: number,
   };
 }
 
-function withItems(job: TrimsJob, items: TrimsItem[]): TrimsJob {
+export function withItems(job: TrimsJob, items: TrimsItem[]): TrimsJob {
   const next = { ...job, items };
   return { ...next, presentStatus: computeJobStatus(next) };
 }
 
-function withQty(it: TrimsItem, receivedQty: number, deliveredQty = it.deliveredQty): TrimsItem {
+export function withQty(it: TrimsItem, receivedQty: number, deliveredQty = it.deliveredQty): TrimsItem {
   return {
     ...it,
     receivedQty: roundQty(receivedQty),
     deliveredQty: roundQty(deliveredQty),
     balanceQty: roundQty(Math.max(0, it.totalOrderQty - receivedQty)),
-    deliveryBalance: roundQty(Math.max(0, receivedQty - deliveredQty)),
+    deliveryBalance: roundQty(Math.max(0, receivedQty + (it.loanQty ?? 0) - deliveredQty)),
   };
 }
 
@@ -530,6 +550,10 @@ export function countStock(job: TrimsJob, itemId: string, counted: number, reaso
 
 export interface SurplusLine {
   id: string;
+  /** The job is still running, so its line may need the goods after all. */
+  running: boolean;
+  /** Why the goods are free: the job was closed, they came back from the line, or more came than was required. */
+  source: string;
   jobId: string;
   originJobNo: string;
   buyer: string;
@@ -537,8 +561,8 @@ export interface SurplusLine {
   availableQty: number;
 }
 
-/** Received above the order quantity. */
-const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty - it.totalOrderQty) : 0);
+/** Received above the order quantity. What is lent to another job has already left it. */
+const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty + Math.min(0, it.loanQty ?? 0) - it.totalOrderQty) : 0);
 
 /** Passed goods in the store that their job does not need: received above the order, or left over from the line. */
 export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
@@ -547,30 +571,33 @@ export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
       if (item.qualityStatus !== 'PASS') return [];
       const availableQty = roundQty(Math.min(excessQty(item) + (item.leftoverQty ?? 0), inStockQty(item)));
       return availableQty > 0
-        ? [{ id: `${job.id}|${item.id}`, jobId: job.id, originJobNo: job.jobNo, buyer: job.buyer, item, availableQty }]
+        ? [{ id: `${job.id}|${item.id}`, jobId: job.id, originJobNo: job.jobNo, buyer: job.buyer, item, availableQty, running: !job.closedAt, source: job.closedAt ? 'Closing' : [(item.leftoverQty ?? 0) > 0 && 'Return', excessQty(item) > 0 && 'Extra'].filter(Boolean).join(', ') }]
         : [];
     })
   );
 }
 
-/** Moves surplus from one job to another; the goods stay on the same shelf. */
-export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: string, qty: number): { jobs: TrimsJob[]; movements: Movement[] } {
+/** Moves surplus from one job to another, onto one of its items or as a new one; the goods stay on the same shelf. */
+export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: string, qty: number, targetItemId?: string): { jobs: TrimsJob[]; movements: Movement[] } {
   const target = jobs.find((j) => j.id === targetJobId);
   const origin = jobs.find((j) => j.id === line.jobId);
-  if (!target || !origin || target === origin || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
-  const itemId = newItemId(target);
+  if (!target || !origin || target === origin || target.closedAt || !(qty > 0) || qty > line.availableQty) return { jobs, movements: [] };
+  const onto = target.items.find((it) => it.id === targetItemId && it.unit === line.item.unit);
+  if (targetItemId && !onto) return { jobs, movements: [] };
+  const itemId = onto?.id ?? newItemId(target);
   // What came back from the line counts as used by its own job, so that job does not look short again.
   const leftover = roundQty(Math.max(0, qty - excessQty(line.item)));
   const movements = [
     movement('TRANSFER', origin, line.item, -qty, { party: `Job ${target.jobNo}` }),
-    movement('TRANSFER', target, line.item, qty, { itemId, party: `Job ${origin.jobNo}` }),
+    movement('TRANSFER', target, onto ?? line.item, qty, { itemId, party: `Job ${origin.jobNo}` }),
   ];
   return {
     movements,
     jobs: jobs.map((job) => {
       if (job === origin) return withItems(job, job.items.map((it) => (it.id === line.item.id ? { ...withQty(it, it.receivedQty - (qty - leftover), it.deliveredQty + leftover), leftoverQty: roundQty((it.leftoverQty ?? 0) - leftover), stockEntry: 'CORRECTED' as const } : it)));
       if (job !== target) return job;
-      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, checklistLineId: undefined, openingLots: undefined }, qty, 0);
+      if (onto) return withItems(job, job.items.map((it) => (it === onto ? { ...withQty(it, it.receivedQty + qty), stockEntry: 'CORRECTED' as const, lastUpdated: localDay() } : it)));
+      const added = withQty({ ...line.item, id: itemId, requiredQty: 0, totalOrderQty: 0, leftoverQty: 0, loanQty: undefined, checklistLineId: undefined, openingLots: undefined }, qty, 0);
       return withItems(job, [...job.items, { ...added, stockEntry: 'CORRECTED' as const, failRemarks: `Reused from Job ${origin.jobNo}`, lastUpdated: localDay() }]);
     }),
   };
@@ -580,7 +607,7 @@ export function moveSurplus(jobs: TrimsJob[], line: SurplusLine, targetJobId: st
 // Job entry by the store
 // ---------------------------------------------------------------------------
 
-function newItemId(job: { id: string; items: { id: string }[] }, extra = 0): string {
+export function newItemId(job: { id: string; items: { id: string }[] }, extra = 0): string {
   const used = new Set(job.items.map((it) => it.id));
   let n = job.items.length + 1 + extra;
   while (used.has(`T-${job.id}-${n}`)) n++;
@@ -705,9 +732,10 @@ export function validateJobForm(form: JobForm, jobs: TrimsJob[]): string[] {
   const old = jobs.find((j) => j.id === form.id);
   if (form.checklistReceived && lines.length === 0) errors.push('Add at least one item, or mark the checklist as not received.');
   else if (form.checklistReceived && old?.checklistStatus !== 'ACCEPTED' && !lines.some((l) => lineNeed(l, form.orderQty).quantity !== 0)) errors.push('Enter the quantity of at least one item, or mark the checklist as not received.');
+  if (old?.closedAt) errors.push(`Job ${old.jobNo} is closed.`);
   const keptIds = new Set(lines.map((l) => l.id));
   old?.items.forEach((it) => {
-    if (!keptIds.has(it.id) && it.receivedQty > 0) errors.push(`${it.itemName} has been received and cannot be removed.`);
+    if (!keptIds.has(it.id) && (it.receivedQty > 0 || it.loanQty)) errors.push(`${it.itemName} has been received and cannot be removed.`);
   });
   return errors;
 }
@@ -919,6 +947,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       merged.set(jobKey(inc), id === inc.id ? inc : { ...inc, id });
       continue;
     }
+    if (old.closedAt) continue; // its account is final
     const match = matchItems(old.items, inc.items);
     const items = inc.items.map((it) => {
       const prev = match.get(it);
@@ -926,7 +955,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
       // Without an entry in the ERP the file is right, also when a quantity in it was corrected downwards.
       // A blank in the sheet never takes away a quantity that was entered here.
       const need = it.totalOrderQty <= 0 && prev.totalOrderQty > 0 ? prev : it;
-      const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.stockEntry ? prev.receivedQty : prev.deliveredQty);
+      const receivedQty = prev.stockEntry === 'CORRECTED' ? prev.receivedQty : Math.max(it.receivedQty, prev.stockEntry ? prev.receivedQty : roundQty(prev.deliveredQty - (prev.loanQty ?? 0)));
       return {
         ...it,
         id: prev.id,
@@ -934,7 +963,8 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
         receivedQty,
         balanceQty: roundQty(Math.max(0, need.totalOrderQty - receivedQty)),
         deliveredQty: prev.deliveredQty,
-        deliveryBalance: roundQty(Math.max(0, receivedQty - prev.deliveredQty)),
+        deliveryBalance: roundQty(Math.max(0, receivedQty + (prev.loanQty ?? 0) - prev.deliveredQty)),
+        loanQty: prev.loanQty,
         qualityStatus: prev.qualityStatus,
         stockEntry: prev.stockEntry,
         lastUpdated: prev.stockEntry && (prev.lastUpdated ?? '') > (it.lastUpdated ?? '') ? prev.lastUpdated : it.lastUpdated,
@@ -952,7 +982,7 @@ export function mergeJobs(existing: TrimsJob[], imported: TrimsJob[]): TrimsJob[
     const ids = new Set(items.map((it) => it.id));
     // Lines no longer in the workbook are dropped unless the store has already worked on them.
     const matched = new Set(match.values());
-    const kept = old.items.filter((it) => !matched.has(it) && (it.deliveredQty > 0 || it.stockEntry || it.consumptionSource === 'STORE'));
+    const kept = old.items.filter((it) => !matched.has(it) && (it.deliveredQty > 0 || it.stockEntry || it.loanQty || it.consumptionSource === 'STORE'));
     let n = items.length;
     const unique = [...items, ...kept].map((it, i) => {
       const clash = i < items.length ? items.findIndex((x) => x.id === it.id) !== i : ids.has(it.id);
@@ -1099,7 +1129,7 @@ export function fillQuantities(jobs: TrimsJob[], typed: Record<string, JobFormLi
 }
 
 export function shortItems(job: TrimsJob): TrimsItem[] {
-  return job.items.filter((it) => it.receivedQty < it.totalOrderQty);
+  return job.closedAt ? [] : job.items.filter((it) => it.receivedQty < it.totalOrderQty);
 }
 
 export function daysToShip(job: TrimsJob, today: string): number | null {

@@ -5,8 +5,10 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 | Call | Who | What |
 |---|---|---|
 | `GET /api/trims/changes?since=<revision>` | every signed-in user | What changed after that revision; the whole store for `0` |
-| `POST /api/trims/changes` | `TRIMS_STORE`, `ADMIN` | One save, all of it or nothing |
+| `POST /api/trims/changes` | `TRIMS_STORE`, `TRIMS_HEAD`, `ADMIN` | One save, all of it or nothing |
 | `GET /api/trims/buyer-items` | every signed-in user | The lists of common items that the store changed |
+| `GET /api/trims/loans` | every signed-in user | The open loans, with the jobs and items on both sides |
+| `GET /api/trims/orders?job=<id>` | every signed-in user | When the items of a job were ordered, from the merchandiser's list |
 
 - Every save gets the next **revision** (`TrimsChange`). Screens ask for changes every 5 seconds.
 - A save names the revision it was made on (`base`). If someone else changed the same job or rack after it, the answer is `409`; the screen loads the change and applies its own again. Work on different jobs never collides.
@@ -21,6 +23,8 @@ The store PC, the TV and every other computer share one Trims Store in PostgreSQ
 
 - `DELIVERED` (Delivery all) takes out goods that had left before issues were entered here: no gate pass, and not an issue of today. A positive line undoes it.
 - What was issued goes down again with `LINE_RETURN` (goods back from the line) or `CANCEL` (a wrong gate pass, sent in `cancelledPasses` with a reason). The gate pass stays in the list as cancelled. Goods back from the line count as free for another job (`leftoverQty`).
+- `loans` (`TrimsLoan`): goods one job lent to another. `LOAN` is a minus on the giver and a plus on the taker, `LOAN_RETURN` the other way round; `loanQty` of an item is borrowed minus lent and must match its loans. A loan goes only between items of the same unit. `settledDay` ends it without a return.
+- Closing: `closedAt`, `closedBy` (from the server) and `closing` (the final account as it was confirmed). After it only `TRANSFER` and `LOAN_RETURN` change the stock. `DAMAGE` needs a note. Reopening needs `TRIMS_HEAD` or `ADMIN`. Both are in the audit log.
 
 ## Common items of a buyer
 

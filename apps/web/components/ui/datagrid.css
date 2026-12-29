@@ -96,6 +96,7 @@ html:has(.nos-dg-box,.nos-sheet){scroll-padding-block:104px 96px}
 
 /* group and totals rows */
 .nos-dg-group .nos-dg-linkbtn{position:sticky;left:12px}
+.nos-dg-say{margin-left:14px;color:var(--nos-ink-2);font-weight:var(--fw-regular)}
 .nos-dg-group > td{overflow:visible;background:var(--nos-inset);font-weight:var(--fw-medium)}
 .nos-dg-subtotal > td{background:var(--nos-inset);font-weight:var(--fw-medium);color:var(--nos-ink-2)}
 .nos-dg-table tfoot td{height:34px;background:var(--nos-inset);font-weight:var(--fw-semibold);border-top:1px solid var(--nos-line-strong)}

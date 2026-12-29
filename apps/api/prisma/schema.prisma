@@ -2383,11 +2383,16 @@ model TrimsJob {
   reviewRequestedAt DateTime?   @db.Date
   acceptedAt        DateTime?   @db.Date
   acceptedBy        String?
+  closedAt          DateTime?   @db.Date // no more goods in or out; what is left is free for other jobs
+  closedBy          String?
+  closing           Json?       // the final account as confirmed: { reason?, lines: [{ itemId, required, received, issued, returned, left, counted, rest, note? }] }
   createdRevision   Int
   sortNo            Int
   revision          Int
   items             TrimsItem[]
   movements         TrimsMovement[]
+  lent              TrimsLoan[] @relation("lender")
+  borrowed          TrimsLoan[] @relation("borrower")
   @@unique([buyer, jobNo])
   @@index([jobNo])
   @@index([revision])
@@ -2425,6 +2430,7 @@ model TrimsItem {
   lastUpdated       DateTime? @db.Date
   stockEntry        String?   // RECEIVED | CORRECTED
   leftoverQty       Decimal   @default(0) @db.Decimal(14, 3) // came back from the line and is still free for another job
+  loanQty           Decimal   @default(0) @db.Decimal(14, 3) // open loans: + borrowed from another job, - lent to one; part of the stock
   checklistLineId   String?   // the merchandiser's TrimsChecklistLine this item came from
   openingLots       Json?     // how the stock of the workbook arrived, oldest first: [{ day?, qty, ref? }]
   @@id([jobId, id])
@@ -2458,6 +2464,28 @@ model TrimsBuyerPlaces {
   @@index([revision])
 }
 
+/// Goods one job gave to another. Returned in parts, or settled: then nothing comes back.
+model TrimsLoan {
+  id            String    @id
+  day           DateTime  @db.Date
+  fromJobId     String
+  from          TrimsJob  @relation("lender", fields: [fromJobId], references: [id], onDelete: Restrict)
+  fromItemId    String
+  toJobId       String
+  to            TrimsJob  @relation("borrower", fields: [toJobId], references: [id], onDelete: Restrict)
+  toItemId      String
+  qty           Decimal   @db.Decimal(14, 3)
+  returnedQty   Decimal   @default(0) @db.Decimal(14, 3)
+  returnedDay   DateTime? @db.Date
+  settledDay    DateTime? @db.Date
+  createdById   String?
+  createdByName String?
+  revision      Int
+  @@index([fromJobId])
+  @@index([toJobId])
+  @@index([revision])
+}
+
 model TrimsGatePass {
   no         String   @id
   jobNo      String
@@ -2481,7 +2509,7 @@ model TrimsMovement {
   id            String    @id
   at            DateTime
   day           DateTime  @db.Date
-  type          String    // RECEIVE | ISSUE | DELIVERED (left before issues were entered here) | RETURN (to supplier) | LINE_RETURN | CANCEL (gate pass) | TRANSFER | COUNT
+  type          String    // RECEIVE | ISSUE | DELIVERED (left before issues were entered here) | RETURN (to supplier) | LINE_RETURN | CANCEL (gate pass) | TRANSFER | COUNT | DAMAGE | LOAN | LOAN_RETURN
   jobId         String?
   job           TrimsJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
   itemId        String?
