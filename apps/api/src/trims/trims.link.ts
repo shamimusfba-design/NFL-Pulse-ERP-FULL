@@ -62,7 +62,7 @@ async function putInStore(tx: Tx, orderId: string, revision: number) {
   const { fromList, others } = mergeChecklist((old?.items ?? []).map((i) => ({ ...i, receivedQty: Number(i.receivedQty) })), lines, alive);
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
   const header = {
-    styleNo, orderQty, checklistStatus: 'PENDING_REVIEW', storeReviewNote: null, reviewRequestedAt: null, acceptedAt: null, acceptedBy: null, revision,
+    styleNo, orderQty, checklistStatus: 'PENDING_REVIEW', storeReviewNote: null, reviewRequestedAt: null, acceptedAt: null, acceptedBy: null, closedAt: null, closedBy: null, closing: Prisma.DbNull, revision,
     ...(merchandiser ? { merchandiser } : {}), ...(shipmentDate ? { shipmentDate } : {}), ...(ccd ? { ccd } : {}), ...(approvedDay ? { requestDate: day(approvedDay) } : {}),
   };
   const id = old?.id ?? `ORD-${order.id}`;

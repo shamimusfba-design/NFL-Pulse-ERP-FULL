@@ -7,7 +7,7 @@ import { Actor, actorOf, audit, requireRole, toJson, Tx } from '../merch/merch.c
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { answerLists, lockStore, sendWaiting, storeRevision } from './trims.link';
-import { checkGatePasses, checkJob, checkMovement, factoryToday, Kind, KINDS, MOVEMENT_TYPES, TRIMS_ROLES } from './trims.rules';
+import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, factoryToday, Kind, KINDS, LoanLine, loanLeft, MOVEMENT_TYPES, REOPEN_ROLES, TRIMS_ROLES } from './trims.rules';
 
 const DAY = /^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
 const UNITS = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
@@ -47,8 +47,43 @@ class ItemDto {
   @IsOptional() @Matches(DAY) lastUpdated?: string;
   @IsOptional() @IsIn(['RECEIVED', 'CORRECTED']) stockEntry?: string;
   @IsOptional() @IsNumber(QTY) @Min(0) @Max(1e10) leftoverQty?: number;
+  @IsOptional() @IsNumber(QTY) @Min(-1e10) @Max(1e10) loanQty?: number;
   @IsOptional() @IsString() @MaxLength(40) checklistLineId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => OpeningLotDto) openingLots?: OpeningLotDto[];
+}
+class CloseLineDto {
+  @IsString() @MaxLength(80) itemId!: string;
+  @IsString() @MaxLength(300) name!: string;
+  @IsString() @MaxLength(200) colour!: string;
+  @IsString() @MaxLength(200) measure!: string;
+  @IsString() @MaxLength(20) unit!: string;
+  @IsNumber(QTY) required!: number;
+  @IsNumber(QTY) received!: number;
+  @IsNumber(QTY) loan!: number;
+  @IsNumber(QTY) issued!: number;
+  @IsNumber(QTY) returned!: number;
+  @IsNumber(QTY) left!: number;
+  @IsNumber(QTY) @Min(0) counted!: number;
+  @IsIn(['LEFTOVER', 'SUPPLIER', 'DAMAGE']) rest!: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @IsNumber(QTY) free?: number;
+}
+class ClosingDto {
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => CloseLineDto) lines!: CloseLineDto[];
+}
+class LoanDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @Matches(DAY) @MinLength(10) day!: string;
+  @IsString() @MinLength(1) @MaxLength(80) fromJobId!: string;
+  @IsString() @MinLength(1) @MaxLength(80) fromItemId!: string;
+  @IsString() @MinLength(1) @MaxLength(80) toJobId!: string;
+  @IsString() @MinLength(1) @MaxLength(80) toItemId!: string;
+  @IsNumber(QTY) @Min(0.001) @Max(1e10) qty!: number;
+  @IsNumber(QTY) @Min(0) @Max(1e10) returnedQty!: number;
+  @IsOptional() @Matches(DAY) returnedDay?: string;
+  @IsOptional() @Matches(DAY) settledDay?: string;
+  @IsOptional() @IsString() @MaxLength(120) by?: string;
 }
 class JobDto {
   @IsString() @MinLength(1) @MaxLength(80) id!: string;
@@ -68,6 +103,9 @@ class JobDto {
   @IsOptional() @Matches(DAY) reviewRequestedAt?: string;
   @IsOptional() @Matches(DAY) acceptedAt?: string;
   @IsOptional() @IsString() @MaxLength(120) acceptedBy?: string;
+  @IsOptional() @Matches(DAY) closedAt?: string;
+  @IsOptional() @IsString() @MaxLength(120) closedBy?: string;
+  @IsOptional() @ValidateNested() @Type(() => ClosingDto) closing?: ClosingDto;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ItemDto) items!: ItemDto[];
 }
 class ShelfDto {
@@ -158,6 +196,7 @@ export class ChangeDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => CancelDto) cancelledPasses?: CancelDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerItemsDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerItemsDto) buyerItems?: BuyerItemsDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerPlacesDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerPlacesDto) places?: BuyerPlacesDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20_000) @ArrayUnique((l: LoanDto) => l?.id) @ValidateNested({ each: true }) @Type(() => LoanDto) loans?: LoanDto[];
 }
 
 const day = (s?: string | null) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
@@ -170,14 +209,16 @@ const HISTORY = 20_000;
 /** Same shape as the screens use. Balances and job status are worked out there from these figures. */
 function jobOut({ createdRevision: _c, sortNo: _s, revision: _r, items, ...j }: JobRow) {
   return {
-    ...j, shipmentDate: ymd(j.shipmentDate) ?? '', ccd: ymd(j.ccd), requestDate: ymd(j.requestDate) ?? '', reviewRequestedAt: ymd(j.reviewRequestedAt), acceptedAt: ymd(j.acceptedAt),
+    ...j, shipmentDate: ymd(j.shipmentDate) ?? '', ccd: ymd(j.ccd), requestDate: ymd(j.requestDate) ?? '', reviewRequestedAt: ymd(j.reviewRequestedAt), acceptedAt: ymd(j.acceptedAt), closedAt: ymd(j.closedAt),
     items: items.map(({ jobId: _j, sortNo: _n, ...it }) => ({
       ...it, consumption: Number(it.consumption), requiredQty: Number(it.requiredQty), wastagePct: Number(it.wastagePct), totalOrderQty: Number(it.totalOrderQty), perPiece: it.perPiece === null ? undefined : Number(it.perPiece), pieces: it.pieces ?? undefined,
-      receivedQty: Number(it.receivedQty), deliveredQty: Number(it.deliveredQty), leftoverQty: Number(it.leftoverQty), lastUpdated: ymd(it.lastUpdated),
+      receivedQty: Number(it.receivedQty), deliveredQty: Number(it.deliveredQty), leftoverQty: Number(it.leftoverQty), loanQty: Number(it.loanQty), lastUpdated: ymd(it.lastUpdated),
     })),
   };
 }
-const stockOf = (j: JobRow) => ({ id: j.id, jobNo: j.jobNo, items: j.items.map((i) => ({ id: i.id, itemName: i.itemName, receivedQty: Number(i.receivedQty), deliveredQty: Number(i.deliveredQty), qualityStatus: i.qualityStatus, failRemarks: i.failRemarks })) });
+type LoanRow = Prisma.TrimsLoanGetPayload<object>;
+const loanOut = ({ revision: _r, createdById: _b, createdByName, ...l }: LoanRow) => ({ ...l, day: ymd(l.day)!, qty: Number(l.qty), returnedQty: Number(l.returnedQty), returnedDay: ymd(l.returnedDay), settledDay: ymd(l.settledDay), by: createdByName });
+const stockOf = (j: JobRow) => ({ id: j.id, jobNo: j.jobNo, closed: Boolean(j.closedAt), items: j.items.map((i) => ({ id: i.id, itemName: i.itemName, receivedQty: Number(i.receivedQty), deliveredQty: Number(i.deliveredQty), loanQty: Number(i.loanQty), qualityStatus: i.qualityStatus, failRemarks: i.failRemarks })) });
 
 /** Trims & Accessories Store: jobs, shelves, gate passes and the stock ledger, shared by every computer and the TV. */
 @Controller('trims')
@@ -198,6 +239,22 @@ export class TrimsController {
     return this.prisma.trimsBuyerItems.findMany({ select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } });
   }
 
+  /** The open loans between jobs, for the merchandisers of both. */
+  @Get('loans')
+  async loans() {
+    const list = await this.prisma.trimsLoan.findMany({ where: { settledDay: null, returnedQty: { lt: this.prisma.trimsLoan.fields.qty } }, orderBy: { day: 'asc' } }), ids = [...new Set(list.flatMap((l) => [l.fromJobId, l.toJobId]))];
+    const jobs = await this.prisma.trimsJob.findMany({ where: { id: { in: ids } }, include: { items: { where: { OR: list.flatMap((l) => [{ jobId: l.fromJobId, id: l.fromItemId }, { jobId: l.toJobId, id: l.toItemId }]) } } } });
+    return { loans: list.map(loanOut), jobs: jobs.map(jobOut) };
+  }
+
+  /** When the items of a job were ordered, from the merchandiser's list. */
+  @Get('orders')
+  async orders(@Query('job') job: string | undefined) {
+    const links = await this.prisma.trimsItem.findMany({ where: { jobId: String(job ?? ''), checklistLineId: { not: null } }, select: { id: true, checklistLineId: true } });
+    const lines = new Map((await this.prisma.trimsChecklistLine.findMany({ where: { id: { in: links.map((l) => l.checklistLineId!) }, orderedAt: { not: null } }, select: { id: true, orderedAt: true, supplier: true } })).map((l) => [l.id, l]));
+    return links.flatMap((i) => { const l = lines.get(i.checklistLineId!); return l ? [{ itemId: i.id, day: factoryToday(l.orderedAt!.getTime()), supplier: l.supplier ?? '' }] : []; });
+  }
+
   /** One save: all of it or nothing. 409 = someone else changed the same job or rack first; the screen applies its change again on the new data. */
   @Post('changes')
   async save(@Body() dto: ChangeDto, @Req() req: any) {
@@ -215,7 +272,8 @@ export class TrimsController {
       const old = new Map((await tx.trimsJob.findMany({ where: { id: { in: [...ids, ...dto.deletedJobIds] } }, include: ITEMS })).map((j) => [j.id, j]));
       await this.checkFresh(tx, dto, old);
       const cancelled = await this.toCancel(tx, dto);
-      this.check(dto, old, cancelled);
+      const loans = await this.loansOf(tx, dto);
+      this.check(dto, old, cancelled, loans, a);
       await this.write(tx, dto, old, revision, a);
       for (const p of cancelled) {
         await tx.trimsGatePass.update({ where: { no: p.no }, data: { cancelledAt: new Date(), cancelledBy: a.name ?? null, cancelReason: p.reason, revision } });
@@ -234,22 +292,23 @@ export class TrimsController {
   private async delta(tx: Tx, since: number, a: Actor) {
     const revision = await storeRevision(tx);
     const canWrite = canAct(a.roles, TRIMS_ROLES);
-    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [], places: [] };
+    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [], places: [], loans: [] };
     if (since === revision && revision > 0) return none;
     const later = await tx.trimsChange.findMany({ where: { revision: { gt: since } }, select: { kind: true, deletedJobIds: true } });
     // After a restore, or when the browser is ahead of a database brought back from a backup, only the whole store is right.
     const full = since === 0 || since > revision || later.some((c) => c.kind === 'RESTORE');
     const where = full ? {} : { revision: { gt: since } };
-    const [jobs, racks, gatePasses, movements, buyerItems, places] = [
+    const [jobs, racks, gatePasses, movements, buyerItems, places, loans] = [
       await tx.trimsJob.findMany({ where, include: ITEMS, orderBy: [{ createdRevision: 'desc' }, { sortNo: 'asc' }] }),
       await tx.trimsRack.findMany({ where, orderBy: { sortNo: 'asc' } }),
       await tx.trimsGatePass.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
       await tx.trimsMovement.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
       await tx.trimsBuyerItems.findMany({ where, select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } }),
       await tx.trimsBuyerPlaces.findMany({ where, select: { buyer: true, places: true }, orderBy: { buyer: 'asc' } }),
+      await tx.trimsLoan.findMany({ where, orderBy: [{ day: 'desc' }, { revision: 'desc' }] }),
     ];
     return {
-      ...none, full, buyerItems, places, jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
+      ...none, full, buyerItems, places, loans: loans.map(loanOut), jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
       racks: racks.map(({ revision: _r, sortNo: _s, ...r }) => r),
       gatePasses: gatePasses.map(({ revision: _r, sortNo: _s, ...p }) => p),
       movements: movements.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...m }) => ({ ...m, day: ymd(m.day), qty: Number(m.qty), by: createdByName })),
@@ -260,7 +319,7 @@ export class TrimsController {
   private async clear(tx: Tx, a: Actor, revision: number) {
     if (revision > 1) requireRole(a, ['ADMIN'], 'Replacing all Trims Store data');
     const [jobs, movements] = [await tx.trimsJob.count(), await tx.trimsMovement.count()];
-    await tx.trimsMovement.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany(); await tx.trimsBuyerPlaces.deleteMany();
+    await tx.trimsMovement.deleteMany(); await tx.trimsLoan.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany(); await tx.trimsBuyerPlaces.deleteMany();
     await audit(tx, a, 'TRIMS_STORE_RESTORED', 'TRIMS_STORE', String(revision), { jobs, movements }, null);
   }
 
@@ -283,6 +342,15 @@ export class TrimsController {
     if (twin) throw new BadRequestException(`Job ${twin.jobNo} already exists`);
   }
 
+  /** The loans of these jobs as they are saved, and the sent ones by their id. */
+  private async loansOf(tx: Tx, dto: ChangeDto) {
+    if (dto.kind === 'RESTORE') return new Map<string, LoanRow>();
+    const ids = [...dto.jobs.map((j) => j.id), ...dto.deletedJobIds], sent = (dto.loans ?? []).map((l) => l.id);
+    const rows = await tx.trimsLoan.findMany({ where: { OR: [{ fromJobId: { in: ids } }, { toJobId: { in: ids } }, { id: { in: sent } }] } });
+    if (rows.some((l) => sent.includes(l.id) && l.revision > dto.base)) throw new ConflictException('Someone else changed this at the same time. Try again.');
+    return new Map(rows.map((l) => [l.id, l]));
+  }
+
   private async toCancel(tx: Tx, dto: ChangeDto) {
     const asked = new Map((dto.cancelledPasses ?? []).map((p) => [p.no, p.reason]));
     if (!asked.size) return [];
@@ -294,7 +362,7 @@ export class TrimsController {
     return found.map((p) => ({ no: p.no, reason: asked.get(p.no)!, lines: p.lines as unknown as PassLineDto[] }));
   }
 
-  private check(dto: ChangeDto, old: Map<string, JobRow>, cancelled: { no: string; lines: PassLineDto[] }[]) {
+  private check(dto: ChangeDto, old: Map<string, JobRow>, cancelled: { no: string; lines: PassLineDto[] }[], loans: Map<string, LoanRow>, a: Actor) {
     const fail = (m: string | null | undefined) => { if (m) throw new BadRequestException(m); };
     const seen = new Set<string>();
     for (const j of dto.jobs) {
@@ -306,11 +374,28 @@ export class TrimsController {
     if (dto.kind === 'IMPORT' && moves.length) fail('An import cannot carry stock movements');
     const today = factoryToday();
     for (const m of moves) { fail(checkMovement(m, today)); if (!seen.has(`${m.buyer}|${m.jobNo}`.toUpperCase())) fail(`${m.itemName}: job ${m.jobNo} is not in this save`); }
-    for (const j of dto.jobs) { const row = old.get(j.id); fail(checkJob(dto.kind, row ? stockOf(row) : null, j, moves.filter((m) => m.jobId === j.id))); }
-    const known = new Set(dto.jobs.map((j) => j.id));
+    const known = new Set(dto.jobs.map((j) => j.id)), closed = new Set(dto.jobs.filter((j) => j.closedAt).map((j) => j.id));
+    // A loan changes both jobs at once; a settled one moves its rest from the lender's received quantity to the borrower's.
+    const was = new Map([...loans].map(([id, l]) => [id, loanOut(l) as LoanLine])), settled = new Map<string, Map<string, number>>();
+    const settle = (jobId: string, itemId: string, qty: number) => { const m = settled.get(jobId) ?? new Map<string, number>(); m.set(itemId, (m.get(itemId) ?? 0) + qty); settled.set(jobId, m); };
+    for (const l of dto.loans ?? []) {
+      if (!known.has(l.fromJobId) || !known.has(l.toJobId)) fail('A loan needs both of its jobs in this save');
+      if (dto.kind === 'RESTORE') continue;
+      fail(checkLoan(was.get(l.id) ?? null, l, (id) => closed.has(id)));
+      if (l.settledDay) { const rest = loanLeft({ ...l, settledDay: null }); settle(l.toJobId, l.toItemId, rest); settle(l.fromJobId, l.fromItemId, -rest); }
+    }
+    const now = [...new Map([...was, ...(dto.loans ?? []).map((l) => [l.id, l as LoanLine] as const)]).values()];
+    for (const j of dto.jobs) {
+      const row = old.get(j.id), next = { ...j, closed: Boolean(j.closedAt) };
+      fail(checkJob(dto.kind, row ? stockOf(row) : null, next, moves.filter((m) => m.jobId === j.id), settled.get(j.id)));
+      fail(checkLoanSums(next, now));
+      if (dto.kind === 'RESTORE') continue;
+      if (row?.closedAt && !j.closedAt) requireRole(a, REOPEN_ROLES, 'Opening a closed job');
+      if (j.closedAt && !row?.closedAt && (j.closing?.lines.length !== j.items.length || moves.some((m) => m.jobId === j.id && m.type === 'COUNT' && !m.note?.trim()))) fail(`Job ${j.jobNo}: the final account is not complete`);
+    }
     if (moves.some((m) => !known.has(m.jobId!))) fail('A stock movement has no job');
     if (dto.kind !== 'RESTORE') fail(checkGatePasses(dto.gatePasses, moves, cancelled));
-    for (const id of dto.deletedJobIds) { const j = old.get(id); if (j && stockOf(j).items.some((i) => i.receivedQty > 0)) fail(`Job ${j.jobNo}: received goods, cannot be deleted`); if (j?.items.some((i) => i.checklistLineId)) fail(`Job ${j.jobNo} came from merchandising. Send the list back instead.`); }
+    for (const id of dto.deletedJobIds) { const j = old.get(id); if (j && (stockOf(j).items.some((i) => i.receivedQty > 0) || [...loans.values()].some((l) => l.fromJobId === id || l.toJobId === id))) fail(`Job ${j.jobNo}: received goods, cannot be deleted`); if (j?.items.some((i) => i.checklistLineId)) fail(`Job ${j.jobNo} came from merchandising. Send the list back instead.`); }
   }
 
   private async write(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>, revision: number, a: Actor) {
@@ -319,11 +404,15 @@ export class TrimsController {
       await tx.trimsJob.deleteMany({ where: { id: { in: dto.deletedJobIds } } });
       for (const id of dto.deletedJobIds) if (old.has(id)) await audit(tx, a, 'TRIMS_JOB_DELETED', 'TRIMS_JOB', id, jobOut(old.get(id)!), null);
     }
-    const header = ({ items: _i, id: _id, ...j }: JobDto) => {
+    const header = ({ items: _i, id: _id, closing, ...j }: JobDto) => {
+      const before = old.get(_id);
       const acceptedNow = dto.kind === 'CHANGE' && j.checklistStatus === 'ACCEPTED' && old.get(_id)?.checklistStatus !== 'ACCEPTED';
       return {
         ...j, storeReviewNote: j.storeReviewNote ?? null, acceptedBy: acceptedNow ? a.name ?? j.acceptedBy ?? null : j.acceptedBy ?? null,
         shipmentDate: day(j.shipmentDate), ccd: day(j.ccd), requestDate: day(j.requestDate), reviewRequestedAt: day(j.reviewRequestedAt), acceptedAt: day(j.acceptedAt), revision,
+        // who closed it, and the account of that day, stay as they were
+        closedAt: day(j.closedAt), closedBy: !j.closedAt ? null : dto.kind === 'RESTORE' ? j.closedBy ?? null : before?.closedAt ? before.closedBy : a.name ?? null,
+        ...(before?.closedAt && j.closedAt ? {} : { closing: j.closedAt && closing ? toJson(closing) : Prisma.DbNull }),
       };
     };
     const fresh = dto.jobs.map((j, i) => ({ j, i })).filter(({ j }) => !old.has(j.id));
@@ -332,7 +421,7 @@ export class TrimsController {
     await tx.trimsItem.deleteMany({ where: { jobId: { in: dto.jobs.filter((j) => old.has(j.id)).map((j) => j.id) } } });
     // The link to the merchandiser's list is the server's own; a screen can bring it back only after a restore.
     const links = new Map([...old.values()].flatMap((j) => j.items.map((i) => [`${j.id}|${i.id}`, i.checklistLineId] as const)));
-    const items = dto.jobs.flatMap((j) => j.items.map((it, sortNo) => ({ ...it, leftoverQty: it.leftoverQty ?? 0, openingLots: it.openingLots?.length ? toJson(it.openingLots) : undefined, checklistLineId: links.get(`${j.id}|${it.id}`) ?? it.checklistLineId ?? null, jobId: j.id, sortNo, lastUpdated: day(it.lastUpdated) })));
+    const items = dto.jobs.flatMap((j) => j.items.map((it, sortNo) => ({ ...it, leftoverQty: it.leftoverQty ?? 0, loanQty: it.loanQty ?? 0, openingLots: it.openingLots?.length ? toJson(it.openingLots) : undefined, checklistLineId: links.get(`${j.id}|${it.id}`) ?? it.checklistLineId ?? null, jobId: j.id, sortNo, lastUpdated: day(it.lastUpdated) })));
     for (const part of chunks(items)) await tx.trimsItem.createMany({ data: part });
 
     for (const [i, r] of dto.racks.entries()) {
@@ -346,6 +435,14 @@ export class TrimsController {
     for (const { buyer, places: list } of dto.places ?? []) {
       const data = { places: list.map((x) => ({ item: x.item, rackNo: x.rackNo, shelfNo: x.shelfNo })), revision };
       await tx.trimsBuyerPlaces.upsert({ where: { buyer }, create: { buyer, ...data }, update: data });
+    }
+    for (const l of dto.loans ?? []) {
+      const { by, ...rest } = l, data = { ...rest, day: day(l.day)!, returnedDay: day(l.returnedDay), settledDay: day(l.settledDay), revision };
+      await tx.trimsLoan.upsert({ where: { id: l.id }, create: { ...data, createdById: dto.kind === 'RESTORE' ? null : a.id, createdByName: dto.kind === 'RESTORE' ? by ?? null : a.name ?? null }, update: data });
+    }
+    for (const j of dto.jobs) {
+      const before = old.get(j.id);
+      if (dto.kind === 'CHANGE' && before && Boolean(before.closedAt) !== Boolean(j.closedAt)) await audit(tx, a, j.closedAt ? 'TRIMS_JOB_CLOSED' : 'TRIMS_JOB_REOPENED', 'TRIMS_JOB', j.id, before.closing, j.closing ?? null);
     }
     const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));
     for (const part of chunks(dto.gatePasses.map(({ cancelledAt, cancelledBy, cancelReason, ...p }, sortNo) => ({ ...p, ...(restore && cancelledAt ? { cancelledAt: new Date(cancelledAt), cancelledBy, cancelReason } : {}), issuedAt: restore ? new Date(p.issuedAt) : now, lines: toJson(p.lines), revision, sortNo })))) await tx.trimsGatePass.createMany({ data: part });

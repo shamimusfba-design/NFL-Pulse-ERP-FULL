@@ -77,6 +77,12 @@ Requirements" document.
 - From page to page nothing covers the screen: the frame of the page comes at once, a thin line under the clicked menu entry shows that it is on its way.
 - Only the opening of the ERP (after the sign-in, or a first page that takes longer than half a second) shows `OpeningScene`: the logo and the thread that knits a shirt. It never adds time, it goes the moment the page has its figures, and it stands still for people who ask for less motion. The logo is never changed.
 
+## Sewing Gantt
+- One thin row a line (owner, 29 December 2026): 24 px, one text line with job and quantity. Everything else is in the pop-up on the bar and in the editor.
+- One floor at a time, chosen above the board and remembered. All lines of the largest floor are seen at once on a 1366 x 768 screen; `Full screen` leaves only the board.
+- Two jobs on the same days never make a line higher: the days carry a red mark. Colour of a bar is the state, never the buyer.
+- Jobs without a line stay folded behind their button. `Approve all` and Excel take the floor on the screen.
+
 ## Keyboard
 Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
 - **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; In a date, right and left go through day, month and year.

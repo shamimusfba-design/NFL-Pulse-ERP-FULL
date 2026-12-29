@@ -232,7 +232,7 @@ async function signIn(path: string, request: Request) {
  * The Trims Store is not part of the demo: it is in use with the store's own jobs. On "not found" the screen works from its
  * browser copy (apps/web/components/trims/browserStore.ts), which holds those jobs and is not touched by a new release or a reset.
  */
-const OWN_DATA = '/api/trims/changes';
+const OWN_DATA = ['/api/trims/changes', '/api/trims/loans', '/api/trims/orders'];
 /**
  * What the page frame asks for while only the Trims Store is open. Answered here, because a TV with 1 to 2 GB of memory stops
  * responding when it has to start the database.
@@ -298,7 +298,7 @@ async function known(event: any, request: Request): Promise<Response> {
 
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
-  if (path === OWN_DATA) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
+  if (OWN_DATA.includes(path)) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
   const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');

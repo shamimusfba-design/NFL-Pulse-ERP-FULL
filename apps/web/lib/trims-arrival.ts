@@ -16,7 +16,7 @@ export function arrive(store: StoreData, a: ApprovedList, today: string): StoreD
     sheet: '', buyer: storeBuyer(a.buyer), jobNo: a.jobNo, styleNo: a.styleNo, description: withPlay(a.buyer, a.itemDescription), orderQty: a.orderQty, merchandiser: a.merchandiser || '', updated: day,
     items: a.lines.map((l) => ({ name: l.name, colour: l.colour || '', size: l.size || '', unit: normalizeTrimsUnit(l.unit), baseQty: l.wastePct > 0 ? Math.round(l.requiredQty / (1 + l.wastePct / 100)) : l.requiredQty, qty: l.requiredQty, extra: l.wastePct, metres: 0, supplier: l.supplier || '', perPc: l.perPc, garments: l.orderQty, imported: Boolean(l.imported) })),
   };
-  const old = storeJobOf(store.jobs, list), { job } = mergeChecklist(old && { ...old, requestDate: '' }, list, today); // no date: every line of an older list may change
+  const old = storeJobOf(store.jobs, list), { job } = mergeChecklist(old && { ...old, requestDate: '', closedAt: undefined, closedBy: undefined, closing: undefined }, list, today); // no date: every line of an older list may change; a closed job is open again
   const next = {
     ...job, orderQty: a.orderQty || job.orderQty, shipmentDate: (a.shipmentDate || job.shipmentDate).slice(0, 10), ccd: a.ccd?.slice(0, 10) || job.ccd, requestDate: day, checklistStatus: 'PENDING_REVIEW' as const, acceptedAt: undefined, acceptedBy: undefined, storeReviewNote: undefined, reviewRequestedAt: undefined,
     items: job.items.map((it) => ({ ...it, checklistLineId: it.checklistLineId ?? it.id })), // from merchandising, so it is returned and not deleted

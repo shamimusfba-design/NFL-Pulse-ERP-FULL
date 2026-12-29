@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGatePasses, checkJob, checkMovement, factoryToday, mergeChecklist, storeUnit, type ChecklistLine, type JobStock, type MovementLine, type StoreItem } from './trims.rules';
+import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, factoryToday, mergeChecklist, storeUnit, type ChecklistLine, type JobStock, type LoanLine, type MovementLine, type StoreItem } from './trims.rules';
 
 const job = (receivedQty: number, deliveredQty = 0, qualityStatus = 'PASS', id = 'A'): JobStock => ({ id: 'J', jobNo: '48552', items: [{ id, itemName: 'Zipper', receivedQty, deliveredQty, qualityStatus }] });
 const move = (type: string, qty: number, over: Partial<MovementLine> = {}): MovementLine => ({ type, qty, jobId: 'J', itemId: 'A', itemName: 'Zipper', day: '2026-12-24', ref: 'GP', ...over });
@@ -78,6 +78,41 @@ test('goods given to another job leave the received or count as issued, never bo
   assert.equal(checkJob('CHANGE', job(12, 5), job(10, 6), out), null); // some of each
   assert.match(checkJob('CHANGE', job(12, 5), job(9, 8), out)!, /does not match the ledger/);
   assert.match(checkJob('CHANGE', job(12, 5), job(12, 5), out)!, /does not match the ledger/);
+});
+
+const lent = (receivedQty: number, loanQty: number, deliveredQty = 0): JobStock => ({ id: 'J', jobNo: '48552', items: [{ id: 'A', itemName: 'Zipper', receivedQty, deliveredQty, loanQty, qualityStatus: 'PASS' }] });
+const loan = (over: Partial<LoanLine> = {}): LoanLine => ({ id: 'L', day: '2026-12-24', fromJobId: 'J', fromItemId: 'A', toJobId: 'K', toItemId: 'B', qty: 20, returnedQty: 0, ...over });
+
+test('a loan changes the stock, not the received quantity; only a settled one does', () => {
+  assert.equal(checkJob('CHANGE', lent(100, 0), lent(100, -20), [move('LOAN', -20)]), null);
+  assert.equal(checkJob('CHANGE', lent(100, -20), lent(100, -15), [move('LOAN_RETURN', 5)]), null);
+  assert.equal(checkJob('CHANGE', lent(100, -15), lent(85, 0), [], new Map([['A', -15]])), null);
+  assert.equal(checkJob('CHANGE', lent(10, 20, 30), lent(30, 0, 30), [], new Map([['A', 20]])), null);
+  assert.match(checkJob('CHANGE', lent(100, 0), lent(80, 0), [move('LOAN', -20)])!, /loan does not match/);
+  assert.match(checkJob('CHANGE', lent(100, 0), lent(100, -20), [])!, /loan does not match/);
+  assert.match(checkJob('CHANGE', lent(100, 0, 90), lent(100, -20, 90), [move('LOAN', -20)])!, /more issued/);
+  assert.equal(checkLoanSums(lent(100, -20), [loan()]), null);
+  assert.match(checkLoanSums(lent(100, 0), [loan()])!, /does not match its loans/);
+});
+
+test('a loan is written once, then only returned or settled', () => {
+  const open = () => false;
+  assert.equal(checkLoan(null, loan(), open), null);
+  assert.match(checkLoan(null, loan(), (id) => id === 'K')!, /closed job/);
+  assert.equal(checkLoan(loan(), loan({ returnedQty: 5 }), open), null);
+  assert.match(checkLoan(loan({ returnedQty: 5 }), loan({ returnedQty: 4 }), open)!, /More returned/);
+  assert.match(checkLoan(loan(), loan({ qty: 30 }), open)!, /cannot be changed/);
+  assert.match(checkLoan(loan({ settledDay: '2026-12-25' }), loan({ returnedQty: 5 }), open)!, /finished/);
+});
+
+test('a closed job takes and gives no goods, but its rest may go to another job', () => {
+  const shut = (receivedQty: number, deliveredQty = 0) => ({ ...job(receivedQty, deliveredQty), closed: true });
+  assert.match(checkJob('CHANGE', shut(10), shut(15), [move('RECEIVE', 5)])!, /is closed/);
+  assert.match(checkJob('CHANGE', shut(10), shut(10, 4), [move('ISSUE', -4)])!, /is closed/);
+  assert.match(checkJob('IMPORT', shut(10), shut(15), [])!, /is closed/);
+  assert.equal(checkJob('CHANGE', shut(10), shut(10, 4), [move('TRANSFER', -4)]), null);
+  assert.equal(checkJob('CHANGE', job(10), shut(7), [move('DAMAGE', -3, { note: 'Wet' })]), null);
+  assert.match(checkMovement(move('DAMAGE', -3), '2026-12-24')!, /needs its reason/);
 });
 
 const line = (id: string, name: string, over: Partial<ChecklistLine> = {}): ChecklistLine => ({ id, name, spec: null, unit: 'pcs', perPc: 1, wastePct: 3, requiredQty: 1030, orderQty: 1000, ...over });

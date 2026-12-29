@@ -197,7 +197,7 @@ const ROLE_SECTIONS: Record<string, string[]> = {
   YARN_MANAGEMENT: ['yarn-store'], PROCUREMENT: ['yarn-store'], YARN_STORE: ['yarn-store'], YARN_DYEING: ['yarn-store', 'dyeing'],
   KNITTING: ['knitting'], KNIT_PLANNER: ['knitting'], KNIT_REPORTER: ['knitting'], KNIT_INCHARGE: ['knitting'], KNIT_QUALITY: ['floor-entry', 'knitting', 'fabric-quality'],
   GREIGE_STORE: ['greige-store'], DYEING: ['dyeing', 'dyeing-lab'], DYEING_PLANNER: ['dyeing'], DYEING_LAB: ['dyeing-lab'], LAB: ['testing-lab'], FABRIC_FINISHING: ['floor-entry', 'fabric-quality', 'dyeing'],
-  FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
+  FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], TRIMS_HEAD: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
   SEWING: ['sewing', 'floor-entry'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality', 'floor-entry'], CUTTING_QC: ['floor-entry', 'quality'], PRINT_QC: ['floor-entry', 'quality'], SEWING_QC: ['floor-entry', 'quality'], FINISHING_QC: ['floor-entry', 'quality'], IE: ['ie', 'floor-entry'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it', 'floor-entry'],
 };
 const SEES_USERS = ['ADMIN', 'MANAGEMENT', 'PLANNING', 'IE', 'MERCH_HEAD'];

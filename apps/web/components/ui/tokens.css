@@ -150,7 +150,7 @@ button.fl-kpi{font:inherit} button.fl-kpi:focus-visible{outline:2px solid var(--
   :is(.main,.fl-panel,.nos-drawer) table:not(.rc-paper,.ie-form-table,.print-table,.cf-grid,.cf-mini-table,.ts-preview table) :is(th,td,td input:not([type=checkbox],[type=date]),td button){text-align:center!important}
   :is(.main,.fl-panel,.nos-drawer) table:not(.rc-paper,.ie-form-table,.nos-dg-table,.ts-preview table) td{vertical-align:middle}
   /* a heading across the whole table stays at its left edge */
-  :is(.main,.fl-panel,.nos-drawer) table :is(.nos-dg-group td,.is-group th,.ts-goods-head th){text-align:left!important}
+  :is(.main,.fl-panel,.nos-drawer) table :is(.nos-dg-group.nos-dg-group.nos-dg-group td,.is-group th,.ts-goods-head th){text-align:left!important}
 }
 
 /* The button that Enter presses (shell/keyboard.ts) */

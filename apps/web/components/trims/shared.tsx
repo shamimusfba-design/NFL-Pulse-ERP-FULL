@@ -97,6 +97,22 @@ export function FilterBar({ jobs, filter, setFilter }: { jobs: TrimsJob[]; filte
   );
 }
 
+/** Buttons of which one is on; `small`: a row of them beside a list, such as what it is grouped by. */
+export function Choice<K extends string>({ label, value, onChange, options, small }: { label: string; value: K; onChange: (k: K) => void; options: { key: K; label: string; count?: number }[]; small?: boolean }) {
+  return (
+    <div className={`ts-chips ${small ? 'is-small' : ''}`} role="group" aria-label={label}>
+      {small && <span>{label}</span>}
+      {options.map((o) => <button key={o.key} type="button" className={o.key === value ? 'is-on' : ''} aria-pressed={o.key === value} onClick={() => onChange(o.key)}>{o.label}{o.count !== undefined && <b>{fmtNum(o.count)}</b>}</button>)}
+    </div>
+  );
+}
+
+/** Who is signed in on this computer. The server checks every save again. */
+export function me(): { name: string; roles: string[] } {
+  try { const u = JSON.parse(localStorage.getItem('nfl_user') || 'null'); return { name: u?.name ?? '', roles: u?.roles ?? [] }; } catch { return { name: '', roles: [] }; }
+}
+export const isStoreHead = () => me().roles.some((r) => r === 'ADMIN' || r === 'TRIMS_HEAD');
+
 export const isFiltered = (f: StoreFilter) => Object.values(f).some(Boolean);
 export { NO_FILTER };
 

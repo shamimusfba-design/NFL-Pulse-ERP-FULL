@@ -279,3 +279,33 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 
 .ts-new>div>.nos-kpi{height:100%}
 .ts-new>.is-on>.nos-kpi{outline:2px solid var(--nos-required);outline-offset:-1px}
+
+.ts-chips.is-small{align-items:center;gap:4px}
+.ts-chips.is-small>span{margin-right:4px;color:var(--nos-ink-2)}
+.ts .ts-chips.is-small button{padding:4px 9px}
+.ts-dates{display:inline-flex;align-items:center;gap:6px;color:var(--nos-ink-2)}
+.ts .ts-dates input{width:128px;height:34px;padding:0 9px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit}
+/* ---------- loans, closing, the steps of a job ---------- */
+.ts-people{display:flex;flex-wrap:wrap;gap:8px}
+.ts-people>div{display:flex;align-items:stretch;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-card);overflow:hidden}
+.ts-people>.is-on{outline:2px solid var(--nos-required);outline-offset:-1px}
+.ts-people button{min-height:36px;padding:0 11px;border:0;background:none;color:var(--nos-ink);font-size:var(--fs-sm);cursor:pointer}
+.ts-people button+button{border-left:1px solid var(--nos-line)}
+.ts-people button[aria-pressed=true]{background:color-mix(in srgb,var(--nos-required-fill) 14%,var(--nos-card))}
+.ts-people button:disabled{color:var(--nos-ink-3);cursor:default}
+.ts-people small{margin-left:7px;color:var(--nos-ink-3)}
+.ts-people small.is-balance{color:var(--nos-balance)}
+.ts-loan{display:block;font-size:var(--fs-xs);white-space:nowrap}
+.ts-badges>.ts-loan{display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border:1px solid var(--nos-line);border-radius:999px;font-size:var(--fs-sm)}
+.ts-link.is-balance{color:var(--nos-balance)}
+.ts-panel .ts-close :is(td,td:nth-child(4)){min-width:0;padding:4px}
+.ts-panel .ts-close td:first-child{min-width:120px}
+.ts-panel .ts-close td.is-part{min-width:78px;overflow-wrap:normal}
+.ts-panel .ts-close .is-qty{width:88px!important}
+.ts-panel .ts-close td select{min-width:132px}
+.ts-panel .ts-close td:last-child input{min-width:140px}
+.ts-facts small{display:block;color:var(--nos-ink-2);font-weight:var(--fw-regular)}
+.ts-reason{display:inline-flex;margin-left:10px}
+.ts-reason input{min-height:34px;width:min(340px,60vw);padding:0 10px;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink)}
+.nos-alert .ts-check{margin-left:14px}
+.ts-steps tr.is-sub td{background:var(--nos-inset)}
