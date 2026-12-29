@@ -101,7 +101,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, print
         onRowClick={(j) => openJob(j.id)}
         selectable
         onSelect={setTicked}
-        bulkActions={(picked) => <><Button size="sm" variant="primary" onClick={() => printBin(goodsOf(picked))}><Printer size={15} />Bin cards</Button>{canWrite && picked.some((j) => j.checklistStatus !== 'ACCEPTED') && <Button size="sm" onClick={() => accept(picked)}>Accept checklists</Button>}</>}
+        bulkActions={(picked) => canWrite && picked.some((j) => j.checklistStatus !== 'ACCEPTED') && <Button size="sm" onClick={() => accept(picked)}>Accept checklists</Button>}
         storageKey="trims-jobs"
         exportName="trims-jobs"
       />}

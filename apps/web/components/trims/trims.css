@@ -19,7 +19,7 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 
 /* filter row */
 .ts-bar .ts-chips,.ts-bar h3{flex:1}
-.ts-search,.ts-picker{position:relative;display:flex;align-items:center;gap:8px;flex:0 1 340px;min-width:200px;height:34px;padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-3)}
+.ts-search,.ts-picker{position:relative;display:flex;align-items:center;gap:8px;flex:0 1 280px;min-width:200px;height:34px;padding:0 10px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink-3)}
 .ts .ts-search input,.ts .ts-picker input,.ts-panel .ts-picker input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--nos-ink);font:inherit;font-size:var(--fs-md)}
 .ts-search:focus-within,.ts-picker:focus-within{border-color:var(--nos-focus);box-shadow:0 0 0 2px rgba(37,99,235,.2)}
 .ts-count{color:var(--nos-ink-2);white-space:nowrap}
