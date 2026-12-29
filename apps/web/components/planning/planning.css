@@ -22,6 +22,7 @@
 .pl-grid table{width:100%;border-collapse:separate;border-spacing:3px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .pl-grid th{padding:4px 6px;color:var(--nos-ink-2);font-weight:600;white-space:nowrap;text-align:center}
 .pl-grid :is(tbody th,th[rowspan]){position:sticky;left:0;z-index:1;min-width:108px;max-width:140px;white-space:normal;background:var(--nos-card);text-align:left}
+.pl-grid th.is-behind{position:static}
 .pl-grid th small{display:block;color:var(--nos-ink-3);font-weight:400}
 .pl-grid td{padding:0}
 .pl-cell{min-height:48px;align-content:start;--c:var(--nos-line-strong);display:grid;gap:2px;width:100%;min-width:58px;padding:3px 5px;border:1px solid var(--nos-line);border-left:5px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 11%,var(--nos-card));color:var(--nos-ink);font:inherit;text-align:left;cursor:pointer}
