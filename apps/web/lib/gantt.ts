@@ -9,11 +9,22 @@ export const DELAY_REASONS: [string, string][] = [
 ];
 export const delayName = (code?: string | null) => DELAY_REASONS.find(([k]) => k === code)?.[1] || '';
 
-/** Bars of one line that share a day go under each other. Gives the row of every bar, in the order of the list, and the number of rows. */
-export function stackBars(bars: { start: string; finish: string }[]) {
-  const order = bars.map((b, i) => ({ ...b, i })).sort((a, b) => a.start.localeCompare(b.start) || a.finish.localeCompare(b.finish)), ends: string[] = [], at: number[] = [];
-  for (const b of order) { let k = ends.findIndex((e) => e < b.start); if (k < 0) k = ends.length; ends[k] = b.finish; at[b.i] = k; }
-  return { at, rows: Math.max(1, ends.length) };
+/**
+ * Bars of one line, all in one thin row. A later start lies over an earlier one; bars that start on the same day share the height (`at` of `of`),
+ * else one would hide the other. `clashes` are the days with more than one job.
+ */
+export function placeBars<T>(rows: T[], days: (r: T) => { start: string; finish: string }) {
+  const list = rows.map((row) => ({ row, ...days(row), at: 0, of: 1 })).sort((a, b) => a.start.localeCompare(b.start) || b.finish.localeCompare(a.finish)), clashes: { start: string; finish: string }[] = [];
+  let end = '';
+  for (const b of list) {
+    const same = list.filter((x) => x.start === b.start); b.at = same.indexOf(b); b.of = same.length;
+    if (b.start <= end) {
+      const finish = b.finish < end ? b.finish : end, last = clashes.at(-1);
+      if (last && b.start <= last.finish) { if (finish > last.finish) last.finish = finish; } else clashes.push({ start: b.start, finish });
+    }
+    if (b.finish > end) end = b.finish;
+  }
+  return { bars: list, clashes };
 }
 
 export type FollowStep = { key: string; label: string; start: string | null; end: string | null; taStart: string | null; taEnd: string | null };
