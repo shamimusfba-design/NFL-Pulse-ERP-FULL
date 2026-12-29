@@ -28,7 +28,7 @@ export default function ChecklistApprovals({ onChanged }: { onChanged: () => voi
     await (await import('../trims/browserStore')).arriveInBrowser(list, today);
   };
   const columns = useMemo((): GridColumn<Row>[] => [
-    { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 180, value: (r) => r.item || '' },
+    { key: 'buyer', header: 'Buyer', width: 140, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'item', header: 'Item', width: 180, value: (r) => r.item || '' },
     { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (r) => r.merchandiser || '' }, { key: 'qty', header: 'Order qty', width: 105, numeric: true, total: true, unit: 'pcs', value: (r) => r.qty },
     { key: 'items', header: 'Items', width: 80, numeric: true, total: true, value: (r) => r.lines.length }, { key: 'noQty', header: 'Qty missing', width: 110, numeric: true, total: true, value: (r) => noQty(r) || null }, { key: 'imported', header: 'Import items', width: 110, numeric: true, total: true, value: (r) => imported(r) || null },
     { key: 'shipDate', header: 'CCD', width: 95, value: (r) => fmtDate(r.shipDate), order: (r) => r.shipDate }, { key: 'submittedAt', header: 'Submitted', width: 105, value: (r) => fmtDate(r.submittedAt), order: (r) => r.submittedAt }, { key: 'ageDays', header: 'Waiting (days)', width: 125, numeric: true, value: (r) => r.ageDays },
@@ -49,7 +49,7 @@ export default function ChecklistApprovals({ onChanged }: { onChanged: () => voi
 function Sheet({ row, onClose, onApprove, onReturn }: { row: Row; onClose: () => void; onApprove: () => Promise<void>; onReturn: (reason: string) => Promise<void> }) {
   const [reason, setReason] = useState<string | null>(null), back = reason !== null;
   return (
-    <SidePanel title={`${displayJobNo(row.jobNo, row.buyer)} · ${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={() => (back ? onReturn(reason) : onApprove())} saveLabel={back ? 'Return' : 'Approve'} tone={back ? 'danger' : 'primary'} disabled={back && !reason.trim()}
+    <SidePanel title={`${displayJobNo(row.jobNo)} · ${row.buyer} · ${row.styleNo}`} onClose={onClose} onSave={() => (back ? onReturn(reason) : onApprove())} saveLabel={back ? 'Return' : 'Approve'} tone={back ? 'danger' : 'primary'} disabled={back && !reason.trim()}
       extra={<Button type="button" onClick={() => setReason(back ? null : '')}>{back ? 'Cancel return' : 'Return'}</Button>}>
       <div className="fl-wide mj-wide fl-scroll">
         {back && <Text autoFocus aria-label="Reason for returning" placeholder="Reason" maxLength={300} value={reason} onText={setReason} />}

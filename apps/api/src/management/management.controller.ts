@@ -21,6 +21,7 @@ import { choicesOf, fits, narrows, NO_FACTORY, NO_MERCHANDISER, NO_TEAM, readFil
 import { brandOf } from '../merch/dashboard.rules';
 import { fabricRows } from './job-summary.rules';
 import { orderOf } from '../yarn-knit/yk.data';
+import { jobInSearch } from '../job-number';
 import { ahead, AHEAD_STEPS, daysTo, jobKey, jobStage, MANAGEMENT_ROLES, presentStatus } from './management.rules';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -234,9 +235,9 @@ export class ManagementController {
   @Get('search')
   async search(@Query('q') q?: string) {
     const text = String(q || '').trim(); if (!text) return [];
-    const has = { contains: text, mode: 'insensitive' as const };
-    const rows = await this.prisma.style.findMany({ where: { OR: [{ styleNo: has }, { order: { jobNo: has } }, { order: { buyer: { name: has } } }] }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } }, take: 60, orderBy: { order: { jobNo: 'desc' } } });
-    const rank = (j: string) => (j.toLowerCase() === text.toLowerCase() ? 0 : j.toLowerCase().startsWith(text.toLowerCase()) ? 1 : 2);
+    const job = jobInSearch(text).toLowerCase(), has = { contains: text, mode: 'insensitive' as const };
+    const rows = await this.prisma.style.findMany({ where: { OR: [{ styleNo: has }, { order: { jobNo: { ...has, contains: job } } }, { order: { buyer: { name: has } } }] }, select: { id: true, styleNo: true, quantity: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } }, take: 60, orderBy: { order: { jobNo: 'desc' } } });
+    const rank = (j: string) => (j.toLowerCase() === job ? 0 : j.toLowerCase().startsWith(job) ? 1 : 2);
     return rows.map((r) => ({ id: r.id, jobNo: r.order.jobNo, buyer: r.order.buyer.name, styleNo: r.styleNo, orderQty: r.quantity })).sort((a, b) => rank(a.jobNo) - rank(b.jobNo)).slice(0, 8);
   }
 

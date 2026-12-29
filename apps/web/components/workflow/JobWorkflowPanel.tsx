@@ -3,7 +3,7 @@ import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useState } from 'react';
 import { QuotaCheck } from '../quota/QuotaCheck';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Badge, Button } from '../ui';
 import '../production/production.css';
@@ -54,13 +54,13 @@ export function JobWorkflowPanel({ styleId, onClose, onChanged, merch }: { style
   if (sample) return <SamplePanel key={`${sample.stage}|${sample.state}|${sample.sheets.length}`} row={sample} onClose={() => { setSample(null); load(); }} onDone={(t, row) => { onChanged(t); setSample(row); }} onReload={async () => { const row = await api(`/merch/samples/${sample.id}`); setSample(row); return row; }} />;
 
   if (tech) return <TechPanel styleId={styleId} onClose={() => { setTech(false); load(); }} onSaved={onChanged} />;
-  if (parts && s) return <PartsPanel styleId={styleId} title={`${displayJobNo(s.order.jobNo, s.order.buyer?.name)} · ${s.styleNo}`} onClose={() => setParts(false)} onSaved={(t) => { setParts(false); onChanged(t); load(); }} />;
+  if (parts && s) return <PartsPanel styleId={styleId} title={`${jobWithBuyer(s.order.jobNo, s.order.buyer?.name)} · ${s.styleNo}`} onClose={() => setParts(false)} onSaved={(t) => { setParts(false); onChanged(t); load(); }} />;
   if (cad) return <CadPanel styleId={styleId} onClose={() => setCad(false)} onSaved={(t) => { setCad(false); onChanged(t); load(); }} />;
 
   return (
     <div className="fl-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="fl-panel wf-panel" role="dialog" aria-modal="true" aria-label="Job workflow">
-        <header><h2>{s ? `${displayJobNo(s.order.jobNo, s.order.buyer?.name)} · ${s.styleNo}` : 'Job'}</h2><Button variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
+        <header><h2>{s ? `${displayJobNo(s.order.jobNo)} · ${s.styleNo}` : 'Job'}</h2><Button variant="quiet" size="sm" aria-label="Close" onClick={onClose}>✕</Button></header>
         <div className="body" style={{ display: 'block' }}>
           {error && <Alert tone="danger">{error}</Alert>}
           {d && <>

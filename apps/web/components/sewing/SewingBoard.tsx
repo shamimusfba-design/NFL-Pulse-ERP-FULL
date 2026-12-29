@@ -1,7 +1,7 @@
 'use client';
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { byJob, showPct, toneOf, totals } from '../../lib/ie';
 import { isFiltered, NO_FILTER, QualityFilter } from '../../lib/quality';
@@ -14,7 +14,7 @@ import '../ie/ie.css';
 import '../cutting/cutting.css';
 import './sewing.css';
 
-const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => displayJobNo(j.jobNo, j.buyer), short = (d: string | null) => fmtDay(d);
+const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => jobWithBuyer(j.jobNo, j.buyer), short = (d: string | null) => fmtDay(d);
 
 /** Every sewing line with its hours, target and input in hand; on the right what needs a look, or the jobs that the filter or the pressed line has found. For a TV and for the PC. */
 export default function SewingBoard({ data, rows, missing, period, filter, setFilter, filters, onJob, onMissing, wall }: {
@@ -61,7 +61,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
           <h3>Input critical</h3>
           <div className="tv-list">{!dry.length && <p>None</p>}{dry.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => setFilter({ ...filter, line: l.key })}><span><strong>{l.line}</strong> {l.next ? `next ${jobText(l.next)}` : l.jobs.map(jobText).join(', ')}</span><span>{fmtNum(l.wip)} pcs</span><b className="is-due">{l.days} d</b></button>)}</div>
           <h3>Will miss the ship date</h3>
-          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, factory: filter.factory, q: j.jobNo }))}><span><strong>{jobText(j)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
+          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, factory: filter.factory, q: j.jobNo }))}><span><strong>{displayJobNo(j.jobNo)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
         </>}</aside>
       </div>
     </TvBoard>
@@ -81,7 +81,7 @@ function Found({ rows, line, onJob }: { rows: Built; line: string; onJob?: (id: 
     <div className="tv-list">
       {!list.length && <p className="tv-none">Nothing found</p>}
       {list.slice(0, count).map((j) => { const [label, c] = STATE_TONE[j.state]; return <article key={j.styleId} className="tv-result">
-        <button type="button" onClick={() => onJob?.(j.styleId)}><strong>{jobText(j)}</strong><span>{j.buyer}</span><b className={tone(c)}>{label}</b></button>
+        <button type="button" onClick={() => onJob?.(j.styleId)}><strong>{displayJobNo(j.jobNo)}</strong><span>{j.buyer}</span><b className={tone(c)}>{label}</b></button>
         <p>{[j.styleNo, j.ccd && `Ship ${fmtDate(j.ccd)}`, j.merchandiser].filter(Boolean).join(' · ')}</p>
         <div className="tv-item"><div><span>{[j.made?.lines.length || j.lineName ? `Line ${j.made?.lines.join(', ') || j.lineName}` : 'No line', j.start && `plan ${short(j.start)} to ${short(j.finish)}`].filter(Boolean).join(', ')}</span></div>
           <dl><div><dt>Output</dt><dd>{fmtNum(j.made?.total.output || 0)}</dd></div><div><dt>Reached</dt><dd className={tone(toneOf(j.made?.total.achievement ?? null))}>{showPct(j.made?.total.achievement)}</dd></div><div><dt>On line</dt><dd>{fmtNum(j.here)}</dd></div><div><dt>Left</dt><dd>{fmtNum(Math.max(0, j.orderQty - j.sewn))}</dd></div></dl>

@@ -1,6 +1,7 @@
 'use client';
 import { PageSheet } from '../ui/PageSheet';
 import React, { useState } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { byQueue, canDeliver, KnitData, KnitRow, num, placeOf, sheetRows, Typed } from '../../lib/knit';
 import { sum } from '../../lib/yarn';
@@ -32,7 +33,7 @@ export default function KnitSheet({ rows, data, sheet, setSheet, onSaved }: { /*
       <PageSheet className="pk-sheet yk-sheet"><table>
         <thead><tr><th>Machine</th><th>Job</th><th>Colour</th><th>Fabric</th><th>T&A close</th><th>Plan today</th><th>To knit</th><th>Knitted</th><th>Rejected</th><th>To deliver</th><th>Delivered</th></tr></thead>
         <tbody>{!list.length && <tr><td colSpan={11}>No program here</td></tr>}{list.slice(0, count).map((l) => { const t = typed[l.id] || {}, ready = canDeliver(l, t); return <tr key={l.id}>
-          <td>{placeOf(l)}</td><td>{l.jobNo}<small>{placeOf(l)} · {l.colour} · {l.fabric}</small></td><td>{l.colour}</td><td>{l.fabric}</td><td className={l.late ? 'r' : ''}>{fmtDate(l.taClose) || '—'}</td><td>{plan.has(l.id) ? kg(plan.get(l.id)!) : '—'}</td><td>{kg(l.balanceKg)}</td>
+          <td>{placeOf(l)}</td><td>{jobWithBuyer(l.jobNo, l.buyer)}<small>{placeOf(l)} · {l.colour} · {l.fabric}</small></td><td>{l.colour}</td><td>{l.fabric}</td><td className={l.late ? 'r' : ''}>{fmtDate(l.taClose) || '—'}</td><td>{plan.has(l.id) ? kg(plan.get(l.id)!) : '—'}</td><td>{kg(l.balanceKg)}</td>
           <td>{cell(l, 'knitted', l.balanceKg * 1.1 + 1)}</td><td>{cell(l, 'rejected', num(t.knitted))}</td><td>{ready > 0 ? <button type="button" title="Deliver all" onClick={() => set(l.id, 'delivered')(String(ready))}>{kg(ready)}</button> : 0}</td><td>{cell(l, 'delivered', ready)}</td>
         </tr>; })}</tbody>
         <tfoot><tr><td>Total</td><td /><td /><td /><td /><td>{kg(sum(list, (l) => plan.get(l.id) || 0))}</td><td>{kg(sum(list, (l) => l.balanceKg))}</td><td>{kg(total('knitted'))}</td><td>{kg(total('rejected'))}</td><td>{kg(sum(list, (l) => l.toDeliverKg))}</td><td>{kg(total('delivered'))}</td></tr></tfoot>

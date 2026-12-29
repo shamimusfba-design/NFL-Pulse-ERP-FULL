@@ -1,5 +1,5 @@
 /** Quality reports of every section, from the checks that the QC people enter on the floor. DHU = defects ÷ checked; OQL is the same of the audits; defective % = defective ÷ checked. */
-import { displayJobNo } from './display';
+import { displayJobNo, jobWithBuyer } from './display';
 import type { Filterable } from './quality';
 import { Chart, Col, date, JOB, Kpi, per, plain, ratio, Report, roll, Row, share, slotsOf, sortBy, Span, sum, text } from './report-center';
 
@@ -33,7 +33,7 @@ const dhu = (l: CenterRow[]) => ratio(add(l, (r) => r.total), add(l, (r) => r.ch
 /** The figure by which a section is judged. */
 export const rateOf = (k: Kind, l: CenterRow[]) => (isKg(k) ? bad(l) : dhu(l));
 export const rateName = (k: Kind) => (isKg(k) ? 'Defect %' : isAudit(k) ? 'OQL %' : 'DHU %');
-const head = (r: CenterRow) => ({ buyer: r.buyer, job: r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '', jobNo: r.jobNo, floor: r.floor || '', line: r.lineName || '', color: r.color || '', place: r.place || '' });
+const head = (r: CenterRow) => ({ buyer: r.buyer, job: r.jobNo ? displayJobNo(r.jobNo) : '', jobNo: r.jobNo, floor: r.floor || '', line: r.lineName || '', color: r.color || '', place: r.place || '' });
 const base = (r: CenterRow) => ({ checks: r.checks, checked: r.checked, defective: r.defective, defects: r.total, lot: r.lot, passed: r.passed, failed: r.failed, held: r.held, results: r.passed + r.failed + r.held });
 export const mainDefects = (l: CenterRow[]) => [...tally(l)].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([d]) => d).join(', ');
 export const tally = (l: CenterRow[]) => { const m = new Map<string, number>(); for (const r of l) for (const [d, q] of Object.entries(r.defects)) m.set(d, (m.get(d) || 0) + q); return m; };
@@ -87,7 +87,7 @@ function sheet(kind: Kind, { data, now, was, span, full }: Input): Report {
   ];
   return {
     kpis: [kpi(name.replace(' %', ''), 'balance', main, l, p, pct), kpi('Checked', 'plan', (x) => add(x, (r) => r.checked), l, p, { unit: u }), kpi('Defective', 'mid', (x) => add(x, (r) => r.defective), l, p, { unit: u, better: 'down', dec }), ...(garment ? [kpi('Stitching DHU', 'mid', (x) => ratio(add(x, (r) => add(Object.entries(r.defects).filter(([d]) => stitch.has(d)), ([, q]) => q)), add(x, (r) => r.checked)), l, p, pct), kpi('Others DHU', 'mid', (x) => ratio(add(x, (r) => add(Object.entries(r.defects).filter(([d]) => !stitch.has(d)), ([, q]) => q)), add(x, (r) => r.checked)), l, p, pct)] : []), l.some((r) => r.passed + r.failed + r.held) ? kpi('Pass rate', 'done', passRate, l, p, { ...pct, better: 'up' }) : kpi('Jobs', 'done', (x) => new Set(x.map((r) => r.jobNo)).size, l, p)],
-    charts: [...(daily && !l.some((r) => Object.keys(r.hours).length) ? [{ title: `${name} by ${line ? 'line' : own ? 'table or machine' : 'job'}`, data: byGroup(l, line ? (r) => r.lineName || '' : own ? (r) => r.place || '' : (r) => displayJobNo(r.jobNo, r.buyer), main), series: [['v', name, 'RED']] } as Chart] : [trend(l, span, main, name)]), DEFECT_CHART(l)], columns, rows, total: true,
+    charts: [...(daily && !l.some((r) => Object.keys(r.hours).length) ? [{ title: `${name} by ${line ? 'line' : own ? 'table or machine' : 'job'}`, data: byGroup(l, line ? (r) => r.lineName || '' : own ? (r) => r.place || '' : (r) => jobWithBuyer(r.jobNo, r.buyer), main), series: [['v', name, 'RED']] } as Chart] : [trend(l, span, main, name)]), DEFECT_CHART(l)], columns, rows, total: true,
   };
 }
 
@@ -106,7 +106,7 @@ function audit({ data, now, was, span }: Input): Report {
 
 function finalRate({ data, now, was, span }: Input): Report {
   const l = of(now, 'FINAL'), p = of(was, 'FINAL');
-  const rows = roll(l, (r) => [r.floor, r.buyer].join('|'), (r) => ({ floor: r.floor || 'Not one floor', buyer: r.buyer, jobs: r.jobNo ? displayJobNo(r.jobNo, r.buyer) : '' }), base).sort(sortBy('floor', 'buyer'));
+  const rows = roll(l, (r) => [r.floor, r.buyer].join('|'), (r) => ({ floor: r.floor || 'Not one floor', buyer: r.buyer, jobs: r.jobNo ? displayJobNo(r.jobNo) : '' }), base).sort(sortBy('floor', 'buyer'));
   return {
     kpis: [kpi('Inspections', 'plan', (x) => add(x, (r) => r.checks), l, p), kpi('Passed', 'done', (x) => add(x, (r) => r.passed), l, p, { better: 'up' }), kpi('Failed', 'balance', (x) => add(x, (r) => r.failed), l, p, { better: 'down' }), kpi('Pass rate', 'done', passRate, l, p, { ...pct, better: 'up' }), kpi('OQL', 'mid', dhu, l, p, pct)],
     charts: [{ title: 'Pass rate by buyer (%)', data: byGroup(l, (r) => r.buyer, passRate, 12), series: [['v', 'Pass rate', 'GREEN']] }, span.from === span.to ? DEFECT_CHART(l) : trend(l, span, dhu, 'OQL %')],
@@ -135,7 +135,7 @@ function jobs({ data, now, was }: Input): Report {
   const garment = (x: CenterRow[]) => dhu(of(x, 'IN_LINE', 'END_LINE'));
   return {
     kpis: [kpi('Jobs checked', 'plan', (x) => new Set(x.map((r) => r.jobNo)).size, now, was), kpi('Sewing DHU', 'balance', garment, now, was, pct), kpi('Jobs over the limit', 'balance', (x) => [...new Set(x.map((r) => r.jobNo))].filter((j) => (garment(x.filter((r) => r.jobNo === j)) ?? 0) >= D).length, now, was, { better: 'down' }), kpi('Final inspections failed', 'mid', (x) => add(of(x, 'FINAL'), (r) => r.failed), now, was, { better: 'down' })],
-    charts: [{ title: 'Sewing DHU by job (%)', data: byGroup(now.filter((r) => r.jobNo), (r) => displayJobNo(r.jobNo, r.buyer), garment), series: [['v', 'DHU %', 'RED']] }, { title: 'Sewing DHU by buyer (%)', data: byGroup(now, (r) => r.buyer, garment), series: [['v', 'DHU %', 'RED']] }],
+    charts: [{ title: 'Sewing DHU by job (%)', data: byGroup(now.filter((r) => r.jobNo), (r) => jobWithBuyer(r.jobNo, r.buyer), garment), series: [['v', 'DHU %', 'RED']] }, { title: 'Sewing DHU by buyer (%)', data: byGroup(now, (r) => r.buyer, garment), series: [['v', 'DHU %', 'RED']] }],
     columns: [...JOB, text('style', 'Style', 130), plain('qty', 'Order (pcs)'), date('ccd', 'CCD'), ...used.map((k): Col => ({ ...plain(k, `${KIND_NAME[k]} ${rateName(k)}`, 1), pct: true, ...(isKg(k) ? {} : { max: isAudit(k) ? O : D }) })), text('result', 'Final result', 95), text('main', 'Main defects', 280)], rows, total: false,
   };
 }

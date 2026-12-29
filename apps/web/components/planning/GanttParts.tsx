@@ -1,10 +1,10 @@
 'use client';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { Follow, lateAfter, lateBefore, Trial } from '../../lib/gantt';
 import { Button } from '../ui';
 
-const jobOf = (r: any) => displayJobNo(r.jobNo, r.buyerCode || r.buyer);
+const jobOf = (r: any) => jobWithBuyer(r.jobNo, r.buyerCode || r.buyer);
 
 /** The strip of a running what-if: what it changes, and the way out. */
 export function TrialBar({ trial, busy, onBack, onKeep, onDrop, onJob }: { trial: Trial; busy: boolean; onBack: () => void; onKeep: () => void; onDrop: () => void; onJob: (r: any) => void }) {

@@ -29,7 +29,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       // The real server answers with a list; without a server the sample search answers with { jobs }.
       api(`/management/search?q=${encodeURIComponent(text)}`)
         .then((r: any) => (Array.isArray(r) ? r : api(`/jobs?q=${encodeURIComponent(text)}`).then((x: any) => x?.jobs)))
-        .then((list: any) => { if (on) setJobs((Array.isArray(list) ? list : []).slice(0, 8).map((j: any) => ({ key: `j${j.id || j.jobNo}`, href: jobHref(j.jobNo), name: displayJobNo(j.jobNo, j.buyer), note: [j.buyer, j.styleNo].filter(Boolean).join(' · '), right: j.orderQty ? `${fmtNum(Number(j.orderQty))} pcs` : '', icon: 'job' }))); })
+        .then((list: any) => { if (on) setJobs((Array.isArray(list) ? list : []).slice(0, 8).map((j: any) => ({ key: `j${j.id || j.jobNo}`, href: jobHref(j.jobNo), name: displayJobNo(j.jobNo), note: [j.buyer, j.styleNo].filter(Boolean).join(' · '), right: j.orderQty ? `${fmtNum(Number(j.orderQty))} pcs` : '', icon: 'job' }))); })
         .catch(() => { if (on) setJobs([]); })
         .finally(() => { if (on) setBusy(false); });
     }, 160);

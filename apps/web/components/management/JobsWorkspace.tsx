@@ -30,7 +30,7 @@ export default function JobsWorkspace({ title = 'Job 360' }: { title?: string })
   // The lists link with the buyer's short code in front ("ONL 48299"), people type the bare number.
   useEffect(() => {
     if (!q || !all.length) return;
-    const t = q.toLowerCase(), hits = cutJobs(all, { ...NO_FILTER, q }), exact = hits.filter((r) => [r.jobNo, displayJobNo(r.jobNo, r.buyer)].some((n) => n.toLowerCase() === t));
+    const t = displayJobNo(q).toLowerCase(), hits = cutJobs(all, { ...NO_FILTER, q }), exact = hits.filter((r) => displayJobNo(r.jobNo).toLowerCase() === t);
     if (exact.length === 1 || hits.length === 1) router.replace(`/jobs/${encodeURIComponent((exact[0] || hits[0]).jobNo)}`);
   }, [q, all, router]);
   const selects = <><FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter({ ...filter, factory })} /><Selects ta={{ step: '' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'Stage', 'All stages']]} /></>;

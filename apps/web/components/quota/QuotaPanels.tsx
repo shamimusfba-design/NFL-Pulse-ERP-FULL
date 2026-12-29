@@ -70,7 +70,7 @@ export function TargetPanel({ d, onClose, onSaved }: { d: QuotaReport } & Saved)
 export function PickPanel({ job, rows, onClose, onSaved }: { job: QuotaJob; rows: QuotaLine[] } & Saved) {
   const own = rows.filter((l) => l.buyers.includes(buyerName(job.buyer))), [id, setId] = useState(job.lineId || '');
   return (
-    <SidePanel title={displayJobNo(job.jobNo, job.buyer)} onClose={onClose} disabled={!id || id === job.lineId} onSave={async () => { await post('/quota/pick', { job: job.jobNo, lineId: id }, 'PUT'); onSaved(`${job.jobNo}: sub-brand saved`); }}
+    <SidePanel title={displayJobNo(job.jobNo)} onClose={onClose} disabled={!id || id === job.lineId} onSave={async () => { await post('/quota/pick', { job: job.jobNo, lineId: id }, 'PUT'); onSaved(`${job.jobNo}: sub-brand saved`); }}
       extra={job.how === 'job' && <Button type="button" onClick={async () => { await post('/quota/pick', { job: job.jobNo }, 'PUT'); onSaved(`${job.jobNo}: choice taken back`); }}>Take back</Button>}>
       <Facts rows={[['Buyer', job.buyer], ['Style', job.styleNo], ['Merchandiser', job.merchandiser], ['Order', `${fmtNum(job.qty)} pcs`], ['CCD', fmtDate(job.ccd)], ['In the reports', job.group]]} />
       <Field label="Sub-brand" wide><Pick required value={id} onText={setId} empty="Select" options={(own.length ? own : rows).map((l) => [l.id, l.name])} /></Field>

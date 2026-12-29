@@ -36,7 +36,7 @@ const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterda
 export const STATE: StatusMap = { LATE: ['Will miss ship date', 'red'], BEHIND: ['Behind', 'amber'], RUNNING: ['Running', 'green'], TO_START: ['To start', null], NO_LINE: ['No line', 'amber'], DONE: ['Sewn', 'blue'] };
 type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: 'SEW' | 'INPUT'; style?: StyleHit | null; start?: { lineId?: string } } | { kind: 'excel' } | { kind: 'reverse'; row: EntryRow };
 type EntryLine = EntryRow & Filterable;
-const MAX = 2000, jobText = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo, r.buyer) : ''), INK = { done: 'done', mid: 'mid', due: 'balance', '': 'ink' } as const;
+const MAX = 2000, jobText = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo) : ''), INK = { done: 'done', mid: 'mid', due: 'balance', '': 'ink' } as const;
 const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => (on ? <b style={{ color: 'var(--nos-balance)' }}>{children}</b> : <>{children}</>);
 
 export default function SewingWorkspace({ tab = 'lines' }: { tab?: SewingTab }) { return <Shell title="Sewing Lines"><ToastProvider><Workspace start={tab} /></ToastProvider></Shell>; }

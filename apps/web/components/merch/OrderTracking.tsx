@@ -2,6 +2,7 @@
 import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { Quick } from '../../lib/quick';
 import { Cell, dueFor, stageCell, standing, stuckElsewhere, TrackRow, TrackTask } from '../../lib/tracking';
@@ -74,7 +75,7 @@ function JobTrack({ row, d, onClose, onTa, onJob, onChanged }: { row: TrackRow; 
   const { show: toast } = useToast(), [busy, setBusy] = useState(''), now = standing(row, d.tasks);
   const tick = async (key: string, done: boolean) => { setBusy(key); try { await post(`/merch/tracking/${row.styleId}/tick`, { key, done }, 'PUT'); toast(done ? 'Marked as done' : 'Mark taken back'); onChanged(); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(''); } };
   return (
-    <SidePanel title={`${jobText(row)} · ${row.styleNo}`} onClose={onClose} extra={row.styleId && onTa && onJob ? <><Button type="button" onClick={onTa}>T&A</Button><Button type="button" variant="primary" onClick={onJob}>Open job</Button></> : null}>
+    <SidePanel title={`${jobWithBuyer(row.jobNo, row.buyer)} · ${row.styleNo}`} onClose={onClose} extra={row.styleId && onTa && onJob ? <><Button type="button" onClick={onTa}>T&A</Button><Button type="button" variant="primary" onClick={onJob}>Open job</Button></> : null}>
       <div className="fl-wide ot-job">
         <p className="ot-now">{now.tone === 'late' ? <><Badge tone="balance">Delayed at {now.who}</Badge> {now.what}, {days(now.late)}</> : now.tone === 'run' ? <><Badge tone="info">Open at {now.who}</Badge> {now.what}</> : <Badge tone="done">All tasks done</Badge>}</p>
         <p className="ot-facts">{[row.buyer, row.item, row.qty ? `${fmtNum(row.qty)} pcs` : '', row.shipDate ? `CCD ${fmtDate(row.shipDate)}` : '', row.merchandiser].filter(Boolean).join(' · ')}</p>

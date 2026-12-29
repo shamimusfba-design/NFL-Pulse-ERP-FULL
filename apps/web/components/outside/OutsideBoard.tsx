@@ -2,7 +2,7 @@
 import { Search, X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { daysSince, sum } from '../../lib/cutting';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer, displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { bySupplier, byStyle, dueOf, Holding, isLate, OutFlow, OutJob, OutsideData, Placed, rejectPct, startTone, waiting } from '../../lib/outside';
 import { isFiltered, NO_FILTER, QualityFilter, showPct } from '../../lib/quality';
@@ -44,12 +44,12 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
               <i className="ct-meter"><i style={{ width: `${Math.min(100, s.returned || 0)}%` }} /></i>
               <dl><span>Back <b>{s.returned === null ? '—' : `${s.returned}%`}</b></span><span className={s.rejectPct !== null && s.rejectPct > LIMIT.outReject ? 'is-bad' : ''}>Reject <b>{showPct(s.rejectPct)}</b></span></dl>
               <small>{s.late ? `${fmtNum(s.late)} pcs late` : s.next ? `Next due ${fmtDate(s.next)}` : 'Nothing outside'}{s.days ? ` · ${s.days} ${s.days === 1 ? 'day' : 'days'} of work` : ''}</small>
-              <small>{s.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ')}</small>
+              <small>{s.jobs.map((j) => jobWithBuyer(j.jobNo, j.buyer)).join(', ')}</small>
             </button>)}
           </div></div>
           <div><h3>Cut and waiting to be sent</h3>{!wait.length && <p className="tv-none">Nothing is waiting</p>}<div className="qc-lines">
             {wait.slice(0, PAGE).map((j) => <button type="button" key={j.styleId} className={`qc-line ${tone(j.tone)}`} onClick={() => onJob(j.styleId)}>
-              <span><strong className="ct-name">{displayJobNo(j.jobNo, j.buyer)}</strong><em>{fmtNum(j.toSend)}</em></span>
+              <span><strong className="ct-name">{jobWithBuyer(j.jobNo, j.buyer)}</strong><em>{fmtNum(j.toSend)}</em></span>
               <dl><span>{j.colors.length === 1 ? j.colors[0] : `${j.colors.length} colours`}</span><span>{j.sewingStart ? `Sewing ${fmtDay(j.sewingStart)}` : 'No sewing date'}</span></dl>
               <small>{j.artwork || j.styleNo}</small>
             </button>)}
@@ -58,9 +58,9 @@ export default function OutsideBoard({ name, data, jobs, holding, flow, period, 
         </section>
         <aside className="tv-panel">{found ? <Found jobs={shown} holding={held} today={today} onJob={onJob} /> : <>
           <h3>Late at suppliers</h3>
-          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((h) => <button key={`${h.styleId}${h.color}${h.partyKey}`} type="button" className="tv-wait" onClick={() => onJob(h.styleId)}><span><strong>{displayJobNo(h.jobNo, h.buyer)}</strong> {h.party}</span><span>{fmtNum(h.out)} pcs</span><b className="is-due">{daysSince(dueOf(h), today)} d</b></button>)}</div>
+          <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((h) => <button key={`${h.styleId}${h.color}${h.partyKey}`} type="button" className="tv-wait" onClick={() => onJob(h.styleId)}><span><strong>{jobWithBuyer(h.jobNo, h.buyer)}</strong> {h.party}</span><span>{fmtNum(h.out)} pcs</span><b className="is-due">{daysSince(dueOf(h), today)} d</b></button>)}</div>
           <h3>Pending for sewing</h3>
-          <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{displayJobNo(j.jobNo, j.buyer)}</strong> {j.lineName ? `line ${j.lineName}` : j.buyer}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDay(j.sewingStart)}</b></button>)}</div>
+          <div className="tv-list">{!risky.length && <p>None</p>}{risky.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => onJob(j.styleId)}><span><strong>{jobWithBuyer(j.jobNo, j.buyer)}</strong> {j.lineName && `line ${j.lineName}`}</span><span>{fmtNum(j.out)} pcs</span><b className={`is-${startTone(j.sewingStart, today)}`}>{fmtDay(j.sewingStart)}</b></button>)}</div>
         </>}</aside>
       </div>
     </TvBoard>
@@ -74,7 +74,7 @@ function Found({ jobs, holding, today, onJob }: { jobs: OutJob[]; holding: Holdi
     <div className="tv-list">
       {!list.length && <p className="tv-none">Nothing found</p>}
       {list.slice(0, count).map((j) => { const at = holding.filter((h) => h.styleId === j.styleId && h.out > 0), late = at.some((h) => isLate(h, today)); return <article key={j.styleId} className="tv-result">
-        <button type="button" onClick={() => onJob(j.styleId)}><strong>{displayJobNo(j.jobNo, j.buyer)}</strong><span>{j.buyer}</span><b className={late ? 'is-due' : j.out || j.toSend ? 'is-mid' : 'is-done'}>{late ? 'Late' : j.out ? 'Outside' : j.toSend ? 'To send' : j.cut ? 'Back' : 'Not cut'}</b></button>
+        <button type="button" onClick={() => onJob(j.styleId)}><strong>{displayJobNo(j.jobNo)}</strong><span>{j.buyer}</span><b className={late ? 'is-due' : j.out || j.toSend ? 'is-mid' : 'is-done'}>{late ? 'Late' : j.out ? 'Outside' : j.toSend ? 'To send' : j.cut ? 'Back' : 'Not cut'}</b></button>
         <p>{[j.styleNo, j.sewingStart && `Sewing ${fmtDate(j.sewingStart)}`, j.ccd && `Ship ${fmtDate(j.ccd)}`, j.merchandiser].filter(Boolean).join(' · ')}</p>
         <div className="tv-item"><dl><div><dt>To send</dt><dd>{fmtNum(j.toSend)}</dd></div><div><dt>Outside</dt><dd className={late ? 'is-due' : ''}>{fmtNum(j.out)}</dd></div><div><dt>Back</dt><dd>{fmtNum(j.back)}</dd></div><div><dt>Reject</dt><dd>{fmtNum(j.reject)}</dd></div></dl>
           {at.length > 0 && <p>{at.map((h) => `${h.party} ${fmtNum(h.out)} pcs, due ${fmtDate(dueOf(h))}`).join(' · ')}</p>}</div>

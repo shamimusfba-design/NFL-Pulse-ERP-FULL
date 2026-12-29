@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { cellProblem, cellTotal, emptyCells, PoField, PoForm, poProblems, poTotal, toCells, toRows } from '../../lib/order-entry';
 import { Facts, Field, LoadError, N, Num, Pick, post, SidePanel, Status, StatusMap, Tabs, Text } from '../fabric/kit';
@@ -31,7 +31,7 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow, onTa }: { st
   const saved = async (t: string) => { onChanged(t); await load(); };
   if (!d) return <SidePanel title="Job" onClose={onClose}><div className="fl-wide"><LoadError error={error} retry={load} /></div></SidePanel>;
   const sheets: SheetStyle[] = [{ styleNo: d.style.styleNo, sheet: d.style.sourceMetadata?.sheet, pos: (d.style.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, sheet: p.sourceMetadata?.sheet, deliveries: p.deliveries })) }];
-  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, onTa, title: `${displayJobNo(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['ship', 'Shipment'], ...(sheetViews(sheets).length ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
+  const props = { d, can: !!d.can?.EDIT, saved, onClose, onWorkflow, onTa, title: `${jobWithBuyer(d.style.order.jobNo, d.style.order.buyer?.name)} · ${d.style.styleNo}`, tabs: <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['job', 'Job'], ['po', 'POs'], ['ship', 'Shipment'], ...(sheetViews(sheets).length ? [['sheet', 'Buyer sheet'] as [Tab, string]] : []), ['colour', 'Colour and size'], ['labdip', 'Lab dip'], ['trims', 'Trims'], ['cost', 'Cost sheet']]} /></div> };
   const pos = (d.style.purchaseOrders || []).map((p: any) => `${p.id}${p.totalQty}${p.ccd}`).join();
   if (tab === 'po') return <Pos key={pos} {...props} />;
   if (tab === 'ship') return <SidePanel title={props.title} onClose={onClose}>{props.tabs}<div className="fl-wide mj-wide"><ShipCut key={pos} styles={[cutStyle(d.style, d.jobStyles)]} /></div></SidePanel>;
@@ -42,7 +42,7 @@ export function JobPanel({ styleId, onClose, onChanged, onWorkflow, onTa }: { st
   if (tab === 'cost') return <Cost {...props} />;
   return <Job key={d.style.quantity} {...props} onPos={() => setTab('po')} />;
 }
-const cutStyle = (s: any, jobStyles: number): CutStyle => ({ key: s.id, jobNo: displayJobNo(s.order.jobNo, s.order.buyer?.name), buyer: s.order.buyer?.name || '', styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription || '', picture: s.imageUrl || undefined, ...(s.topBottom ? { /* a job of the factory's reports counts pcs already */ set: !!s.order.sourceMetadata?.jobType && jobStyles === 1, bottom: s.bottomImageUrl || undefined } : {}), print: s.printEmbType || '', aop: isAop(s.sourceMetadata?.sheet, s.planningItemDesc || s.itemDescription), rows: s.breakdowns || [], pos: (s.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, ccd: day(p.ccd || p.shipmentDate), rows: p.breakdowns || [], deliveries: p.deliveries })) });
+const cutStyle = (s: any, jobStyles: number): CutStyle => ({ key: s.id, jobNo: displayJobNo(s.order.jobNo), buyer: s.order.buyer?.name || '', styleNo: s.styleNo, item: s.planningItemDesc || s.itemDescription || '', picture: s.imageUrl || undefined, ...(s.topBottom ? { /* a job of the factory's reports counts pcs already */ set: !!s.order.sourceMetadata?.jobType && jobStyles === 1, bottom: s.bottomImageUrl || undefined } : {}), print: s.printEmbType || '', aop: isAop(s.sourceMetadata?.sheet, s.planningItemDesc || s.itemDescription), rows: s.breakdowns || [], pos: (s.purchaseOrders || []).map((p: any) => ({ key: p.id, poNumber: p.poNumber, qty: p.totalQty, ccd: day(p.ccd || p.shipmentDate), rows: p.breakdowns || [], deliveries: p.deliveries })) });
 type P = { d: any; can: boolean; saved: (t: string) => Promise<void>; onClose: () => void; onWorkflow: () => void; onTa?: () => void; title: string; tabs: React.ReactNode };
 
 function Job({ d, can, saved, onClose, onWorkflow, onTa, title, tabs, onPos }: P & { onPos: () => void }) {

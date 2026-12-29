@@ -1,4 +1,5 @@
 /** The Sample page of Merchandising: rows as the server gives them (apps/api/src/merch/sample-tracking.controller.ts), its filter and the figures of its charts. */
+import { jobSearch } from './display';
 import type { Track } from './sample-track';
 import type { Cell, TrackTask } from './tracking';
 
@@ -41,7 +42,7 @@ const has = (r: SampleLine, k: keyof SampleFilter, v: string) => {
 /** The rows a filter leaves. `without`: a chart is added up without its own choice, so that its other parts stay. */
 export function cutSamples(rows: SampleLine[], f: SampleFilter, today: string, without: (keyof SampleFilter)[] = []): SampleLine[] {
   const on = (Object.keys(f) as (keyof SampleFilter)[]).filter((k) => f[k] && !without.includes(k)), q = f.q.trim().toLowerCase();
-  return rows.filter((r) => on.every((k) => (k === 'q' ? [r.styleNo, r.styleName, r.buyer, r.brand, r.merchandiser, r.sheetNo, r.jobNo, ...r.colours.map((c) => c.color)].some((v) => v?.toLowerCase().includes(q)) : k === 'now' ? NOW[f.now]?.(r, today) ?? true : has(r, k, f[k]))));
+  return rows.filter((r) => on.every((k) => (k === 'q' ? [r.styleNo, r.styleName, r.buyer, r.brand, r.merchandiser, r.sheetNo, jobSearch(r.jobNo, r.buyer), ...r.colours.map((c) => c.color)].some((v) => v?.toLowerCase().includes(q)) : k === 'now' ? NOW[f.now]?.(r, today) ?? true : has(r, k, f[k]))));
 }
 const n = (v: number) => v.toLocaleString('en-US');
 /** Hit rate by style: styles sampled as SMS or PP, how many samples left for the buyer, and how many styles became an order. */

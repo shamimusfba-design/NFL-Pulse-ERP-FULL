@@ -33,6 +33,9 @@ export function buyerShortCode(value?: string | null) {
   return BUYER_SHORT_CODE[raw] || BUYER_SHORT_CODE[compact] || raw.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'JOB';
 }
 
+/** What a search box means as a job number: "ONL 48460" and "ONLY 48460" are the job 48460. Other words stay as they are. */
+export const jobInSearch = (q: string) => q.trim().replace(/^[a-z&.\s-]+\s(?=\d{4})/i, '');
+
 function numericBase(value: string) {
   const matches = String(value || '').match(/\d+/g);
   return matches?.length ? matches[matches.length - 1] : '';

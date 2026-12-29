@@ -52,6 +52,7 @@ Requirements" document.
 - After them comes **T&A** (`components/planning/TaSelect.tsx`): T&A over, No T&A date, and the ten-day slots, each with its number of jobs. A new section page gives its own T&A step.
 - Excel-style filter in every column header (values with tick boxes and counts, search, A→Z); values never overlap.
   Filters drive cards, charts and the table together; active filters show as chips.
+- **Buyer once**: Buyer column first, then Job with the number alone (`displayJobNo`); without a buyer beside it `jobWithBuyer`. The grid takes a buyer off a job number by itself.
 - **What stands above a list** (owner, 27 December 2026: not the same graph everywhere, and the page must not be full before the table begins).
   - On a 1366 x 768 screen at least four rows of the list are seen without scrolling. Above it: the cards, ONE row of low charts (`.sh-band`, at most about 120 px high), the buttons, the filters.
   - The form follows the figures (`components/ui/Shapes.tsx`, all fed with the bars of `lib/bars.ts`): `Columns` for something over time, `Steps` for the stages of the work, `NameTable` for a few figures of floors, buyers or departments, `Share` or `Ring` for the parts of one total, `LineMap` for all sewing lines at a glance. Never two of the same form beside each other, except two rings.

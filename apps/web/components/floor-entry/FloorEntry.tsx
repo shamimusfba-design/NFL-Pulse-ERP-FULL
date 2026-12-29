@@ -3,7 +3,7 @@ import { Cable, CircleDot, ClipboardCheck, Clock, Gauge, LucideIcon, PackageChec
 import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtNum } from '../../lib/format';
 import { ENTRY_NAME, EntryId, FormId, Forms, myGroups } from '../../lib/floor-entry';
 import type { IeData } from '../../lib/ie';
@@ -50,7 +50,7 @@ function Desk() {
       {!groups.length && <EmptyState title="No entry form for your login" />}
       {groups.map((g) => <section className="fe-group" key={g.name}><h2>{g.name}</h2><div className="fe-tiles">{g.ids.map((id) => { const Icon = ICON[id], n = count(id), body = <><Icon size={22} /><span>{ENTRY_NAME[id]}</span>{n > 0 && <em>{n}</em>}</>; return id === 'OUTPUT' ? <Link key={id} href="/modules/sewing/entry">{body}</Link> : <button type="button" key={id} onClick={() => setOpen(id)}>{body}</button>; })}</div></section>)}
       {(mine.length > 0 || stops.length > 0 || changes.length > 0) && <Card title="Entered by me today"><div className="fe-mine">
-        {(all ? mine : mine.slice(0, 12)).map((m) => <div key={m.id}><span><b>{ENTRY_NAME[m.kind]}</b>{m.jobNo ? ` · ${displayJobNo(m.jobNo, m.buyer)}` : ''}<small>{[m.color, m.place, m.hour && `Hour ${m.hour}`].filter(Boolean).join(' · ')}</small></span>
+        {(all ? mine : mine.slice(0, 12)).map((m) => <div key={m.id}><span><b>{ENTRY_NAME[m.kind]}</b>{m.jobNo ? ` · ${jobWithBuyer(m.jobNo, m.buyer)}` : ''}<small>{[m.color, m.place, m.hour && `Hour ${m.hour}`].filter(Boolean).join(' · ')}</small></span>
           <span className="r">{m.kind === 'NEEDLE' ? <><b>{m.checked} changed</b><small>{m.defective} broken{m.total ? `, ${m.total} missing` : ''}</small></> : <><b>{showPct(share(m))}</b> {m.result && <Badge tone={TONE[m.result]}>{m.result.charAt(0) + m.result.slice(1).toLowerCase()}</Badge>}<small>{fmtNum(m.checked)} {KG.includes(m.kind) ? 'kg' : 'pcs'}</small></>}</span>
           <Button size="sm" variant="quiet" onClick={() => setCancel(m)}>Cancel</Button></div>)}
         {!all && mine.length > 12 && <Button variant="quiet" onClick={() => setAll(true)}>Show all {fmtNum(mine.length)}</Button>}

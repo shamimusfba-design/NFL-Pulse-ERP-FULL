@@ -26,7 +26,7 @@ export default function QualityLines({ all, follow, limits, filter, setFilter, o
     { key: 'line', header: 'Line', width: 85, value: (l) => l.line }, { key: 'floor', header: 'Floor', width: 130, value: (l) => l.floor }, { key: 'state', header: 'Status', width: 130, value: (l) => statusText(STATE, of(l)), render: (l) => <Status map={STATE} value={of(l)} /> }, { key: 'dhu', header: 'DHU', width: 85, value: (l) => showPct(l.dhu), order: (l) => l.dhu ?? -1, render: (l) => <b style={{ color: `var(--nos-${INK[of(l)]})` }}>{showPct(l.dhu)}</b> },
     { key: 'checked', header: 'Checked', width: 100, numeric: true, total: true, value: (l) => l.checked }, { key: 'defective', header: 'Defective', width: 105, numeric: true, total: true, value: (l) => l.defective }, { key: 'top', header: 'Main defect', width: 160, value: (l) => l.top },
     { key: 'hours', header: 'By hour', width: 230, value: (l) => [...l.hours].map(([h, v]) => `${h}: ${v}%`).join(' '), render: (l) => <span className="qc-hours qc-row-hours">{[...l.hours].sort((a, b) => a[0] - b[0]).map(([h, v]) => <i key={h} className={`is-${dhuTone(v, limits.dhu)}`} title={`Hour ${h}: ${showPct(v)}`}>{h}</i>)}</span> },
-    { key: 'jobs', header: 'Job', width: 220, value: (l) => l.jobs.map((j) => displayJobNo(j.jobNo, j.buyer)).join(', ') },
+    { key: 'buyer', header: 'Buyer', width: 120, value: (l) => [...new Set(l.jobs.map((j) => j.buyer))].join(', ') }, { key: 'jobs', header: 'Job', width: 220, value: (l) => l.jobs.map((j) => displayJobNo(j.jobNo)).join(', ') },
   ];
   return <>
     <Kpis {...x.cards} items={[

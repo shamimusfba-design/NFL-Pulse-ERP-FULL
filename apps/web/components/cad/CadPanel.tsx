@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { CadPart, CadState, Colour, EMPTY, grossOf, isUsed, kgOf, Line, netOf, toLine, toPart } from '../../lib/cad';
 import { cadParts } from '../../lib/cad';
 import { cadLines, SheetFabric } from '../../lib/po-sheet';
-import { displayJobNo } from '../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { sum } from '../../lib/yarn';
 import { Facts, Field, LoadError, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
@@ -36,11 +36,11 @@ export function CadPanel({ styleId, fabrics = [], onClose, onSaved }: { styleId:
   const set = (i: number, x: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...x } : l))), done = j.state === 'DONE' || j.state === 'RECHECK', changed = JSON.stringify(used.map(toPart)) !== first;
   const laces = lace.filter((l) => l.name.trim() || l.m), laceOk = !j.hasLace || (laces.length > 0 && laces.every((l) => l.name.trim() && Number(l.m) > 0)), setLaceAt = (i: number, x: Partial<{ name: string; m: string }>) => setLace(lace.map((l, k) => (k === i ? { ...l, ...x } : l)));
   const copy = (id: string) => { const from = id.startsWith('v') ? j.versions.find((v) => `v${v.version}` === id)?.parts : j.like.find((x) => x.styleId === id)?.parts; if (from) setLines(from.map((p) => toLine(p, j.colours))); };
-  const sources: [string, string][] = [...j.versions.slice(1).map((v) => [`v${v.version}`, `Version ${v.version}, ${fmtDate(v.at)}`] as [string, string]), ...j.like.map((x) => [x.styleId, `${displayJobNo(x.jobNo, x.buyer)} · ${x.styleNo}`] as [string, string])];
-  const save = async () => { const r = await post(`/cad/jobs/${styleId}`, { parts: used.map(toPart), ...(j.hasLace ? { lace: laces.map((l) => ({ name: l.name.trim(), metersPerPc: Number(l.m) })) } : {}), remarks, ...(done && changed ? { reason } : {}) }, 'PUT'); onSaved(`${displayJobNo(j.jobNo, j.buyer)}: ${fmtNum(r.finishKg)} kg confirmed${r.sheetOutdated ? '. The fabric order sheet has the old kg' : ''}`); };
+  const sources: [string, string][] = [...j.versions.slice(1).map((v) => [`v${v.version}`, `Version ${v.version}, ${fmtDate(v.at)}`] as [string, string]), ...j.like.map((x) => [x.styleId, `${displayJobNo(x.jobNo)} · ${x.styleNo}`] as [string, string])];
+  const save = async () => { const r = await post(`/cad/jobs/${styleId}`, { parts: used.map(toPart), ...(j.hasLace ? { lace: laces.map((l) => ({ name: l.name.trim(), metersPerPc: Number(l.m) })) } : {}), remarks, ...(done && changed ? { reason } : {}) }, 'PUT'); onSaved(`${displayJobNo(j.jobNo)}: ${fmtNum(r.finishKg)} kg confirmed${r.sheetOutdated ? '. The fabric order sheet has the old kg' : ''}`); };
   const head: [string, React.ReactNode][] = [['Item', j.item], ['Order', `${fmtNum(j.qty)} pcs`], ['Ship date', fmtDate(j.shipDate)], ['Colours', j.colours.map((c) => `${c.colour} ${fmtNum(c.qty)}`).join(', ')], ['PO sheet', j.sheetFabrics?.map((f) => f.note).filter(Boolean).join(', ')]];
   return (
-    <SidePanel title={`${displayJobNo(j.jobNo, j.buyer)} · ${j.styleNo}`} onClose={onClose} onSave={j.can ? save : undefined} saveLabel={j.state === 'RECHECK' && !changed ? 'Confirm again' : 'Confirm'} disabled={!used.length || !laceOk || (done && changed && !reason.trim())}
+    <SidePanel title={`${jobWithBuyer(j.jobNo, j.buyer)} · ${j.styleNo}`} onClose={onClose} onSave={j.can ? save : undefined} saveLabel={j.state === 'RECHECK' && !changed ? 'Confirm again' : 'Confirm'} disabled={!used.length || !laceOk || (done && changed && !reason.trim())}
       extra={done ? <Button type="button" onClick={() => window.open(`/print/fabric-order-sheet/${j.orderId}`, '_blank')}>Print</Button> : null}>
       <div className="fl-wide mj-wide cd-form">
         <LoadError error={error} retry={() => load(true)} />

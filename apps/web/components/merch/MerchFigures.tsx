@@ -39,7 +39,7 @@ function JobsOf({ query, onClose }: { query: string; onClose: () => void }) {
   const name = 'Jobs of the selection';
   const { data, ready, error, load } = useLists({ j: `/merch/dashboard?${[query, 'list=all'].filter(Boolean).join('&')}` }), rows: JobLine[] = data.j?.jobs || [];
   const cols: GridColumn<JobLine>[] = [
-    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo || '' }, { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
+    { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo || '' }, { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser },
     { key: 'ship', header: 'Shipment', width: 95, value: (r) => (r.ship ? monthName(r.ship) : ''), order: (r) => r.ship || '' }, n('qty', 'Order', (r) => r.qty, { unit: 'pcs', width: 95 }), n('shipped', 'Shipped', (r) => r.shipped, { unit: 'pcs', width: 95 }), n('left', 'In hand', (r) => r.left, { unit: 'pcs', width: 95 }),
     { key: 'price', header: 'FOB $', width: 95, numeric: true, value: (r) => r.price, render: (r) => (r.price ? `${r.price.toFixed(2)}${r.est ? ' est.' : ''}` : '') }, n('value', 'Value $', (r) => r.value, { unit: '$', width: 105 }),
   ];

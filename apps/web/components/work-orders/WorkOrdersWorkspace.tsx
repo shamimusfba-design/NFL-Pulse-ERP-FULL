@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { filterQuality, QualityFilter, startFilter } from '../../lib/quality';
 import { amountOf, DELIVERY, Kind, KIND, KINDS, Line, orderQty, PAYMENTS, Sheet, SheetJob, TERMS, totals, unitOf } from '../../lib/work-sheet';
@@ -117,7 +117,7 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
       <Field label="Payment"><Pick value={f.payment} empty="Not set" disabled={!can} onText={set('payment')} options={[...new Set([...PAYMENTS, ...(f.payment ? [f.payment] : [])])]} /></Field>
       <Field label="Currency"><Pick value={f.currency} disabled={!can} onText={set('currency')} options={[['BDT', 'Taka'], ['USD', 'US Dollar']]} /></Field>
       {printing && <Field label="Price for"><Pick value={f.per} disabled={!can} onText={set('per')} options={[['pcs', '1 piece'], ['dz', '1 dozen']]} /></Field>}
-      <div className="fl-wide wo-jobs">{jobs.map((j) => <span key={j.styleId}><b>{displayJobNo(j.job, j.buyer)}</b> {j.style} · {fmtNum(j.qty)} pcs{can && <Button type="button" size="sm" variant="quiet" aria-label={`Remove job ${j.job}`} onClick={() => { setJobs(jobs.filter((x) => x !== j)); setLines(lines.filter((l) => l.styleId !== j.styleId)); }}>✕</Button>}</span>)}
+      <div className="fl-wide wo-jobs">{jobs.map((j) => <span key={j.styleId}><b>{jobWithBuyer(j.job, j.buyer)}</b> {j.style} · {fmtNum(j.qty)} pcs{can && <Button type="button" size="sm" variant="quiet" aria-label={`Remove job ${j.job}`} onClick={() => { setJobs(jobs.filter((x) => x !== j)); setLines(lines.filter((l) => l.styleId !== j.styleId)); }}>✕</Button>}</span>)}
         {can && jobs.length > 0 && <><Button type="button" size="sm" onClick={() => setAdding(!adding)}>+ Job</Button>{saved && <Button type="button" size="sm" onClick={() => add(`/work-orders/prefill?kind=${kind}&styles=${jobs.map((j) => j.styleId).join(',')}`)}>Other items of these jobs</Button>}</>}</div>
       {can && adding && <StylePicker value={null} onChange={(h: StyleHit | null) => h && add(`/work-orders/prefill?kind=${kind}&styles=${h.styleId}`)} />}
       <div className="fl-wide wo-lines fl-scroll">
@@ -125,7 +125,7 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
           <thead><tr><th>{can && <input type="checkbox" aria-label="All lines" checked={all} onChange={() => setLines(lines.map((l) => ({ ...l, pick: !all })))} />}</th>{jobs.length > 1 && <th>Job</th>}{k.columns.map(([c, n]) => <th key={c}>{n}</th>)}<th>Price {SIGN[f.currency]}</th><th>Amount</th><th>Remarks</th></tr></thead>
           <tbody>{lines.map((l, i) => <tr key={i} className={l.pick ? undefined : 'is-off'}>
             <td>{can ? <input type="checkbox" aria-label={`Line ${i + 1}`} checked={l.pick} onChange={() => change(i, { pick: !l.pick })} /> : i + 1}</td>
-            {jobs.length > 1 && <td className="is-job">{can ? <Pick aria-label="Job" value={l.styleId} onText={(styleId) => change(i, { styleId, job: jobs.find((j) => j.styleId === styleId)!.job })} options={jobs.map((j): [string, string] => [j.styleId, displayJobNo(j.job, j.buyer)])} /> : displayJobNo(l.job, jobs.find((j) => j.styleId === l.styleId)?.buyer)}</td>}
+            {jobs.length > 1 && <td className="is-job">{can ? <Pick aria-label="Job" value={l.styleId} onText={(styleId) => change(i, { styleId, job: jobs.find((j) => j.styleId === styleId)!.job })} options={jobs.map((j): [string, string] => [j.styleId, jobWithBuyer(j.job, j.buyer)])} /> : jobWithBuyer(l.job, jobs.find((j) => j.styleId === l.styleId)?.buyer)}</td>}
             {k.columns.map(([c, n]) => c === 'order' ? <td key={c}><b>{fmtNum(orderQty(kind, toLine(l)))}</b></td>
               : c === 'unit' ? <td key={c}>{can ? <Pick aria-label={n} value={l.unit} onText={(unit) => change(i, { unit })} options={[...new Set(['pcs', 'cone', 'm', 'yds', 'kg', 'set', ...(l.unit ? [l.unit] : [])])]} /> : unitOf(kind, l)}</td>
               : c === 'qty' || c === 'extra' || c === 'rolls' || c === 'finish' ? <td key={c}>{can ? <Num aria-label={n} value={l[c]} onText={(v) => change(i, { [c]: v, ...(v && !l.pick && c === 'qty' ? { pick: true } : {}) })} /> : fmtNum(N(l[c]))}</td>

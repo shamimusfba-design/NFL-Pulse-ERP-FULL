@@ -27,7 +27,7 @@ const label = (p: string) => PROCESS.find(([k]) => k === p)?.[1] || p;
 const plain = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), same = (a: string | null, b: string) => plain(a) === plain(b);
 
 const COLUMNS: GridColumn<Row>[] = [
-  { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo, r.buyer) },
+  { key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: (r) => displayJobNo(r.jobNo) },
   { key: 'workOrderNo', header: 'Work order', width: 120, value: (r) => r.workOrderNo || '' }, { key: 'processType', header: 'Process', width: 115, value: (r) => label(r.processType) },
   { key: 'vendorName', header: 'Supplier', width: 160, value: (r) => r.vendorName }, { key: 'styleNo', header: 'Style', width: 130, value: (r) => r.styleNo },
   { key: 'orderQty', header: 'Work order qty', width: 125, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'sentQty', header: 'Sent', width: 90, numeric: true, total: true, value: (r) => r.sentQty },
@@ -118,7 +118,7 @@ function OrderPanel({ row, can: may, onMove, onClose, onSaved, process, canMove 
   return (
     <SidePanel title={row ? row.workOrderNo || 'No work order' : 'New work order'} onClose={onClose} onSave={can ? save : undefined}
       extra={<>{row?.sheetId && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?id=${row.sheetId}`}>Work order sheet</a>}{row && moves && canMove && <><Button type="button" onClick={() => onMove(row, moves[0])}>Send</Button><Button type="button" disabled={row.balanceQty <= 0} onClick={() => onMove(row, moves[1])}>Receive</Button></>}</>}>
-      {row ? <div className="fl-job fl-wide"><span><b>{displayJobNo(row.jobNo, row.buyer)}</b> · {row.styleNo}<br />{row.buyer}</span><Status map={STATUS} value={row.status} /></div> : <StylePicker value={style} onChange={(s) => { setStyle(s); if (s && !f.orderQty) set('orderQty')(String(s.orderQty)); }} />}
+      {row ? <div className="fl-job fl-wide"><span><b>{displayJobNo(row.jobNo)}</b> · {row.styleNo}<br />{row.buyer}</span><Status map={STATUS} value={row.status} /></div> : <StylePicker value={style} onChange={(s) => { setStyle(s); if (s && !f.orderQty) set('orderQty')(String(s.orderQty)); }} />}
       {row && <Facts rows={[['Sent', `${fmtNum(row.sentQty)} pcs`], ['Received', `${fmtNum(row.receivedQty)} pcs`], ['Reject', `${fmtNum(row.rejectQty)} pcs`], ['With supplier', `${fmtNum(row.balanceQty)} pcs`]]} />}
       <Field label="Work order no."><Text required maxLength={60} value={f.workOrderNo} disabled={!can || !isNew} onText={set('workOrderNo')} /></Field>
       <Field label="Process"><Pick value={f.processType} disabled={!can || !!row || !!process} onText={set('processType')} options={PROCESS} /></Field>

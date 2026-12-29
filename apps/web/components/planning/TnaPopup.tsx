@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { label } from '../../lib/labels';
 import { Line, paperLines, scaleOf, TA_STATE, TaRow, TaState, taState, totalDays, wordOf } from '../../lib/tna-view';
@@ -26,7 +26,7 @@ export function TnaPopup({ styleId, onClose }: { styleId: string; onClose: () =>
   return (
     <div className="tp-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <section className="tp" role="dialog" aria-modal="true" aria-label="T&A">
-        <header><h2>T&A{d && ` · ${displayJobNo(d.jobNo, d.buyer)} · ${d.styleNo}`}</h2>{d?.taStatus === 'APPROVED' && <Badge tone="done">Approved</Badge>}<span className="sp" /><Button variant="quiet" size="sm" aria-label="Close" autoFocus onClick={onClose}><X size={18} /></Button></header>
+        <header><h2>T&A{d && ` · ${jobWithBuyer(d.jobNo, d.buyer)} · ${d.styleNo}`}</h2>{d?.taStatus === 'APPROVED' && <Badge tone="done">Approved</Badge>}<span className="sp" /><Button variant="quiet" size="sm" aria-label="Close" autoFocus onClick={onClose}><X size={18} /></Button></header>
         <div className="tp-body"><LoadError error={error} retry={load} />{d ? <Body d={d} /> : !error && <p className="tp-wait">Loading</p>}</div>
       </section>
     </div>

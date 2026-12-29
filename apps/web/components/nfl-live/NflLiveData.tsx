@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { displayJobNo } from '../../lib/display';
+import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { LoadError, post, SidePanel, Tools } from '../fabric/kit';
 import type { StyleHit } from '../production/floor';
@@ -45,7 +45,7 @@ function Desk() {
       {d.waiting.length > 0 && <Card title="Jobs not found in the ERP"><div className="fl-scroll"><table className="mg-table"><thead><tr><th className="l">Job in NFL Live</th><th className="l">Style</th><th className="l">Line</th><th>Entries</th><th className="l">From</th><th className="l">To</th><th /></tr></thead><tbody>{d.waiting.map((w) => <tr key={w.jobText}><td className="l"><b>{w.jobNo || 'No job number'}</b></td><td className="l">{w.styleNo}</td><td className="l">{w.line}</td><td>{fmtNum(w.entries)}</td><td className="l">{fmtDate(w.from)}</td><td className="l">{fmtDate(w.to)}</td><td>{w.jobNo && <Button size="sm" onClick={() => { setStyle(null); setPick(w); }}>Choose job</Button>}</td></tr>)}</tbody></table></div></Card>}
       {d.lines.length > 0 && <Card title="Lines not found in the ERP"><div className="mg-list">{d.lines.map((l) => <div key={l.line}><span>{l.line}</span><span>{fmtNum(l.entries)} entries</span></div>)}</div></Card>}
       <Card title="Entries by kind"><div className="fl-scroll"><table className="mg-table"><thead><tr><th className="l">Entry</th><th className="l">First day</th><th className="l">Last day</th><th>Entries</th><th>In the ERP too</th></tr></thead><tbody>{d.sections.map((s) => <tr key={s.kind}><td className="l"><b>{s.name}</b></td><td className="l">{fmtDate(s.since)}</td><td className="l">{fmtDate(s.last)}</td><td>{s.entries ? fmtNum(s.entries) : ''}</td><td>{s.both ? fmtNum(s.both) : ''}</td></tr>)}</tbody></table></div></Card>
-      {d.chosen.length > 0 && <Card title="Jobs chosen by hand"><div className="mg-list">{d.chosen.map((c) => <div key={c.jobText}><span>{c.jobText.replace('|', ' · ')}</span><span>{c.jobNo ? displayJobNo(c.jobNo, c.buyer) : 'Job deleted'}</span></div>)}</div></Card>}
+      {d.chosen.length > 0 && <Card title="Jobs chosen by hand"><div className="mg-list">{d.chosen.map((c) => <div key={c.jobText}><span>{c.jobText.replace('|', ' · ')}</span><span>{c.jobNo ? jobWithBuyer(c.jobNo, c.buyer) : 'Job deleted'}</span></div>)}</div></Card>}
       {!d.sections.some((s) => s.entries) && !d.waiting.length && !d.lines.length && d.connected && <EmptyState title="Nothing entered in NFL Live yet" />}
       {pick && <SidePanel title={`Job ${pick.jobNo}`} disabled={!style} onClose={() => setPick(null)} onSave={async () => { setD(await post('/nfl-live/jobs', { jobText: pick.jobText, styleId: style!.styleId }, 'PUT')); setPick(null); show('Job chosen'); }}><StylePicker value={style} onChange={setStyle} /></SidePanel>}
     </div>

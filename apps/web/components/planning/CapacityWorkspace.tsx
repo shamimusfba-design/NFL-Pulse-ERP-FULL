@@ -1,5 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { jobWithBuyer } from '../../lib/display';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -72,8 +73,8 @@ function Side({ data, pick, map, found, today, onMove }: { data: CapacityData; p
   return <aside className="pl-side">
     <h3>{s.label}{out && ' outsource'} · {slot === BEHIND ? 'Behind' : `${fmtDate(slotDays(slot).from)} to ${fmtDate(slotDays(slot).to)}`}</h3>
     <p>{out ? `${fmtNum(Math.round(c.demand))} ${unit} with suppliers` : slot === BEHIND ? `${fmtNum(Math.round(c.demand))} ${unit} · ${workDays(c.demand, s.daily)} days of work` : <>{fmtNum(Math.round(c.demand))} of {fmtNum(c.capacity)} {unit} · {fmtNum(Math.abs(Math.round(free)))} {free < 0 ? 'too much' : 'free'}</>}</p>
-    {ideas.length > 0 && <><h4>To get under 100%</h4><ul className="is-ideas">{ideas.map((a) => <li key={a.styleId}><button type="button" onClick={() => onMove({ section: s.section, id: a.styleId, advice: a })}><span><b>{jobText(data.jobs[a.styleId])}</b> {a.kind === 'DATE' ? 'New dates' : 'Subcontract'}</span><b>−{fmtNum(Math.round(a.gain))}</b><small>{a.kind === 'DATE' ? `${fmtDate(a.start)} to ${fmtDate(a.end)}` : `${fmtNum(a.qty)} ${unit} to a supplier`}</small></button></li>)}</ul><h4>Jobs</h4></>}
-    <ul>{by.map((j) => <li key={j.id}><button type="button" onClick={() => onMove({ section: s.section, id: j.id, out })}><span><b>{jobText(j.h)}</b> {j.h.styleNo}</span><b>{fmtNum(Math.round(j.part))}</b><small>{fmtDate(j.start)} to {fmtDate(j.end)} · Ship {fmtDate(j.h.ccd) || '—'}{j.vendor ? ` · ${j.vendor}` : j.h.merchandiser ? ` · ${j.h.merchandiser}` : ''}</small></button></li>)}</ul>
+    {ideas.length > 0 && <><h4>To get under 100%</h4><ul className="is-ideas">{ideas.map((a) => <li key={a.styleId}><button type="button" onClick={() => onMove({ section: s.section, id: a.styleId, advice: a })}><span><b>{jobWithBuyer(data.jobs[a.styleId].jobNo, data.jobs[a.styleId].buyer)}</b> {a.kind === 'DATE' ? 'New dates' : 'Subcontract'}</span><b>−{fmtNum(Math.round(a.gain))}</b><small>{a.kind === 'DATE' ? `${fmtDate(a.start)} to ${fmtDate(a.end)}` : `${fmtNum(a.qty)} ${unit} to a supplier`}</small></button></li>)}</ul><h4>Jobs</h4></>}
+    <ul>{by.map((j) => <li key={j.id}><button type="button" onClick={() => onMove({ section: s.section, id: j.id, out })}><span><b>{jobWithBuyer(j.h.jobNo, j.h.buyer)}</b> {j.h.styleNo}</span><b>{fmtNum(Math.round(j.part))}</b><small>{fmtDate(j.start)} to {fmtDate(j.end)} · Ship {fmtDate(j.h.ccd) || '—'}{j.vendor ? ` · ${j.vendor}` : j.h.merchandiser ? ` · ${j.h.merchandiser}` : ''}</small></button></li>)}</ul>
     {!by.length && <p>No job</p>}
   </aside>;
 }

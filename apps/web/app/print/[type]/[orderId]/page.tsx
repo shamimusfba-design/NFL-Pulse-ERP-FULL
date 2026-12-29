@@ -6,7 +6,7 @@ import useAddress from '../../../../lib/useAddress';
 import PrintHead from '../../../../components/print/PrintHead';
 import '../../../../components/print/paper.css';
 import { api } from '../../../../lib/api';
-import { displayJobNo } from '../../../../lib/display';
+import { displayJobNo, jobWithBuyer } from '../../../../lib/display';
 
 const TA_ROWS = [
   { label:'Yarn Dyeing', start:'yarnDyeingStart', end:'yarnDyeingEnd' },
@@ -45,10 +45,10 @@ export default function PrintableJobDocument() {
 
   return <main className="print-page">
     <div className="print-toolbar no-print"><button onClick={() => window.print()}>Print</button><button onClick={() => window.close()}>Close</button></div>
-    <PrintHead title={title} no={displayJobNo(order.jobNo, order.buyer)} updated={order.updatedAt || undefined} />
+    <PrintHead title={title} no={displayJobNo(order.jobNo)} updated={order.updatedAt || undefined} />
 
     <section className="print-meta-grid">
-      <div><span>Buyer Job No</span><strong>{displayJobNo(order.jobNo, order.buyer)}</strong></div><div><span>Order Qty</span><strong>{num(order.totalQty)} pcs</strong></div><div><span>PO / Order Ref</span><strong>{poRefs || '—'}</strong></div>
+      <div><span>Buyer Job No</span><strong>{jobWithBuyer(order.jobNo, order.buyer)}</strong></div><div><span>Order Qty</span><strong>{num(order.totalQty)} pcs</strong></div><div><span>PO / Order Ref</span><strong>{poRefs || '—'}</strong></div>
     </section>
 
     {type === 'fabric-order-sheet' && <FabricOrderSheet order={order} cad={cad} />}

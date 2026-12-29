@@ -29,7 +29,7 @@ const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterda
 const KIND = { PRINT: { name: 'Printing', type: 'PRINTING', send: 'PRINT_SEND', receive: 'PRINT_RECEIVE' }, EMB: { name: 'Embroidery', type: 'EMBROIDERY', send: 'EMB_SEND', receive: 'EMB_RECEIVE' } } as const;
 const STATE: StatusMap = { LATE: ['Late', 'red'], SEND: ['To send', 'amber'], OUT: ['Outside', 'blue'], SHORT: ['Partly done', 'amber'], CUT: ['Not cut yet', null], DONE: ['Back', 'green'] };
 type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: Process; style?: StyleHit | null; party?: string } | { kind: 'excel' } | { kind: 'challan'; row: EntryRow };
-const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo, r.buyer), key = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const axis = { fontSize: 11, fill: 'var(--nos-ink-3)' }, jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo), key = (v: string | null) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const Bold = ({ v, tone }: { v: number; tone: string }) => <b style={v ? { color: `var(--nos-${tone})` } : { opacity: 0.5 }}>{fmtNum(v)}</b>;
 
 const NO_JOBS: OutsideData['jobs'] = [];
