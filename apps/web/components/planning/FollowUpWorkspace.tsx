@@ -56,7 +56,7 @@ function Workspace() {
         <Tools><Tabs<View> value={view} onChange={setView} items={[['balance', 'Balance'], ['made', 'Total done'], ['day', 'Day']]} /><span className="spacer" /><Text type="date" aria-label="Day" max={today} value={on} onText={(v) => { if (v) { setOn(v); setView('day'); } }} /></Tools>
         <DataGrid storageKey="follow-up" exportName={`production-shipment-follow-up-${view}`} {...x.table(rows)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} selectedRowKey={open?.id} onRowClick={(r) => setOpen({ id: r.id, edit: false })} emptyText="No job found" />
       </>}
-      {data && one && open && (open.edit ? <ShipDatePanel job={one} reasons={data.reasons} today={today} onClose={() => setOpen({ id: one.id, edit: false })} onSaved={(t) => { toast(t); setOpen(null); load(); }} /> : <JobPanel job={one} today={today} date={on} can={data.can} onEdit={() => setOpen({ id: one.id, edit: true })} onClose={() => setOpen(null)} />)}
+      {data && one && open && (open.edit ? <ShipDatePanel job={one} canCancel={!!data.canCancel} reasons={data.reasons} today={today} onClose={() => setOpen({ id: one.id, edit: false })} onSaved={(t) => { toast(t); setOpen(null); load(); }} /> : <JobPanel job={one} today={today} date={on} can={data.can} onEdit={() => setOpen({ id: one.id, edit: true })} onClose={() => setOpen(null)} />)}
     </div>
   );
 }
@@ -73,13 +73,13 @@ function JobPanel({ job: j, today, date, can, onEdit, onClose }: { job: FollowRo
   );
 }
 
-function ShipDatePanel({ job: j, reasons, today, onClose, onSaved }: { job: FollowRow; reasons: string[]; today: string; onClose: () => void; onSaved: (t: string) => void }) {
+function ShipDatePanel({ job: j, canCancel, reasons, today, onClose, onSaved }: { job: FollowRow; canCancel: boolean; reasons: string[]; today: string; onClose: () => void; onSaved: (t: string) => void }) {
   const was = j.shipPlan, [f, setF] = useState({ date: was?.date || j.ccd || '', reason: '', note: '', cancelled: false }), set = (k: 'date' | 'reason' | 'note') => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => { await post('/planning/ship-date', { styleId: j.id, ...f }); onSaved(f.cancelled ? `${jobText(j)} cancelled` : `${jobText(j)}: ship date saved`); };
   return (
     <SidePanel title={`${jobText(j)} · Ship date`} onClose={onClose} onSave={save} saveLabel={f.cancelled ? 'Cancel order' : was?.cancelled ? 'Open again' : 'Save'} tone={f.cancelled ? 'danger' : 'primary'}>
       <Facts rows={[['Buyer ship date', fmtDate(j.ccd) || '—'], ['Factory ship date', was?.date ? fmtDate(was.date) : ''], ['To ship', `${fmtNum(toShip(j))} pcs`]]} />
-      {!was?.cancelled && !j.ship && <div className="fl-wide"><Tabs value={f.cancelled ? 'cancel' : 'date'} onChange={(v) => setF({ ...f, cancelled: v === 'cancel' })} items={[['date', 'New date'], ['cancel', 'Cancel order']]} /></div>}
+      {canCancel && !was?.cancelled && !j.ship && <div className="fl-wide"><Tabs value={f.cancelled ? 'cancel' : 'date'} onChange={(v) => setF({ ...f, cancelled: v === 'cancel' })} items={[['date', 'New date'], ['cancel', 'Cancel order']]} /></div>}
       {!f.cancelled && <Field label="Ship date"><Text type="date" required min={today} value={f.date} onText={set('date')} /></Field>}
       <Field label="Reason"><Text required list="fu-reasons" maxLength={80} value={f.reason} onText={set('reason')} /></Field><datalist id="fu-reasons">{reasons.map((r) => <option key={r} value={r} />)}</datalist>
       <Field label="Note" wide><Text maxLength={300} value={f.note} onText={set('note')} /></Field>

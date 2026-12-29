@@ -49,9 +49,11 @@ export function sharesOf(f: Facts): Record<string, number> {
 }
 
 // ---------- capacity ----------
-export type Load = { styleId: string; section: string; start: string; end: string; qty: number; /** still to be done; not known: all of it */ left?: number };
+export type Load = { styleId: string; section: string; start: string; end: string; qty: number; /** still to be done; not known: all of it */ left?: number; /** made by a supplier: takes no capacity of ours */ out?: true; vendor?: string; /** what Planning or the T&A gave out, beside what the section's own lines already have there */ asked?: number; /** the days between the steps before and after: inside them the work can move without touching another step */ min?: string; max?: string };
+/** What Planning or the factory's list says about outside work of one step. `qty` alone: only that part goes out. `by`: Planning asked for it, a work order is still to be made. */
+export type Outside = { outside?: boolean; vendor?: string; qty?: number; from?: string; to?: string; by?: string | null; on?: string; reason?: string };
 /** By section: the part of the job that our own factory does, and the part of that which is still open. */
-export type Work = Record<string, { own: number; left: number }>;
+export type Work = Record<string, { own: number; left: number; /** open part of what is outside */ outLeft?: number }>;
 /** The open part of every floor step. Pieces that are further on have passed the earlier steps too. */
 export function floorLeft(qty: number, made: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = {}; let after = made.SHIP || 0;
@@ -69,26 +71,40 @@ export function bestMonth(days: { date: string; qty: number }[], today: string, 
   const rates = last.flatMap((m) => { const x = by.get(m), n = workdays(m); return x && x.days >= 15 && n > 0 ? [x.qty / n] : []; });
   return rates.length ? Math.round(Math.max(...rates) / 100) * 100 : null;
 }
-const FIELDS: Record<string, [string, string]> = {
+/** The two T&A dates of every section with a capacity. */
+export const FIELDS: Record<string, [string, string]> = {
   knitting: ['knittingStart', 'knittingEnd'], dyeing: ['dyeingFinishingStart', 'dyeingFinishingEnd'], cutting: ['cuttingStart', 'cuttingEnd'], printing: ['printingStart', 'printingEnd'],
   embroidery: ['embroideryStart', 'embroideryEnd'], sewing: ['sewingStartDate', 'sewingEnd'], finishing: ['finishingStart', 'finishingEnd'],
 };
+/** All steps in the order of the work, to know how far one can move. */
+const CHAIN: [string, string, string][] = [
+  ['yarnDyeing', 'yarnDyeingStart', 'yarnDyeingEnd'], ['knitting', ...FIELDS.knitting], ['dyeing', ...FIELDS.dyeing], ['aop', 'aopStart', 'aopEnd'], ['cutting', ...FIELDS.cutting], ['printing', ...FIELDS.printing], ['stone', 'stoneStart', 'stoneEnd'],
+  ['embroidery', ...FIELDS.embroidery], ['sewing', ...FIELDS.sewing], ['garmentWash', 'garmentWashStart', 'garmentWashEnd'], ['finishing', ...FIELDS.finishing], ['exFactory', 'exFactoryDate', 'exFactoryDate'],
+];
+function room(section: string, start: string, end: string, p: Record<string, any>, g?: Record<string, any> | null) {
+  const at = CHAIN.findIndex(([k]) => k === section), day = (k: string, f: string, plan: 'startDate' | 'finishDate') => dateOnly((k === 'sewing' && g?.[plan]) || p[f]);
+  const before = CHAIN.slice(0, at).flatMap(([k, , b]) => day(k, b, 'finishDate') || []).sort().at(-1), after = CHAIN.slice(at + 1).flatMap(([k, a]) => day(k, a, 'startDate') || []).sort()[0];
+  return { min: before && before < start ? before : start, max: after && after > end ? after : end };
+}
 export type LoadStyle = { id: string; quantity: number; fabricKg: number; needs: { print: boolean; emb: boolean }; planning: Record<string, any>; gantt?: Record<string, any> | null; work?: Work };
-/** What a job asks of every section and when. A section without a date is named in `undated`, never guessed from another date. Work given outside loads no section of ours. */
+/** What a job asks of every section and when. A section without a date is named in `undated`, never guessed from another date. Work given outside stands apart (`out`) and loads no section of ours. */
 export function loadsOf(s: LoadStyle, sections: string[]) {
-  const p = s.planning || {}, loads: Load[] = [], undated: string[] = [], outside = (k: string) => !!p.outsideProcesses?.[k]?.outside;
+  const p = s.planning || {}, loads: Load[] = [], undated: string[] = [];
   for (const section of sections) {
     if (section === 'printing' && !(s.needs.print || p.applicableProcesses?.printing)) continue;
     if (section === 'embroidery' && !(s.needs.emb || p.applicableProcesses?.embroidery)) continue;
-    if (outside(section)) continue;
-    const work = s.work?.[section], qty = (['knitting', 'dyeing'].includes(section) ? s.fabricKg : s.quantity) * (work?.own ?? 1);
-    if (!(qty > 0)) continue;
+    const work = s.work?.[section], all = ['knitting', 'dyeing'].includes(section) ? s.fabricKg : s.quantity, o: Outside = p.outsideProcesses?.[section] || {};
+    if (!(all > 0)) continue;
+    // `gone`: outside by the section's own lines. `more`: what Planning gives out on top of that.
+    const own = all * (work?.own ?? 1), gone = all - own, more = o.outside ? own : Math.min(own, Math.max(0, Number(o.qty || 0) - gone)), open = own * (work?.left ?? 1), moreOpen = o.outside ? open : Math.min(more, open);
     // The line plan is the plan for sewing; before a line is planned the T&A dates count.
     const g = section === 'sewing' && s.gantt?.lineCode ? s.gantt : null, [a, b] = FIELDS[section] || ['', ''];
     // Packing runs beside sewing: a T&A that has only its last day starts with sewing.
     const y = dateOnly(g?.finishDate || p[b]) || dateOnly(g?.startDate || p[a]), x = dateOnly(g?.startDate || p[a]) || (section === 'finishing' && dateOnly(p.sewingStartDate)) || y;
-    if (!x || !y) { if (work?.left !== 0) undated.push(section); continue; }
-    loads.push({ styleId: s.id, section, start: x < y ? x : y, end: x < y ? y : x, qty, ...(work ? { left: qty * work.left } : {}) });
+    if (!x || !y) { if (open > 0) undated.push(section); continue; }
+    const start = x < y ? x : y, end = x < y ? y : x, base = { styleId: s.id, section, start, end };
+    if (own > more) loads.push({ ...base, qty: own - more, ...(work ? { left: open - moreOpen } : {}), ...room(section, start, end, p, g || (s.gantt?.lineCode ? s.gantt : null)) });
+    if (gone + more > 0) loads.push({ ...base, ...(o.from && o.to ? { start: o.from, end: o.to } : {}), qty: gone + more, left: gone * (work?.outLeft ?? 1) + moreOpen, out: true, ...(more > 0 ? { asked: more } : {}), ...(o.vendor ? { vendor: o.vendor } : {}) });
   }
   return { loads, undated };
 }

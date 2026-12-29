@@ -22,6 +22,7 @@
 .pl-grid table{width:100%;border-collapse:separate;border-spacing:3px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .pl-grid th{padding:4px 6px;color:var(--nos-ink-2);font-weight:600;white-space:nowrap;text-align:center}
 .pl-grid :is(tbody th,th[rowspan]){position:sticky;left:0;z-index:1;min-width:108px;max-width:140px;white-space:normal;background:var(--nos-card);text-align:left}
+.pl-grid th.is-behind{position:static}
 .pl-grid th small{display:block;color:var(--nos-ink-3);font-weight:400}
 .pl-grid td{padding:0}
 .pl-cell{min-height:48px;align-content:start;--c:var(--nos-line-strong);display:grid;gap:2px;width:100%;min-width:58px;padding:3px 5px;border:1px solid var(--nos-line);border-left:5px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 11%,var(--nos-card));color:var(--nos-ink);font:inherit;text-align:left;cursor:pointer}
@@ -29,6 +30,9 @@
 .pl-cell.is-dim{opacity:.4}
 .pl-cell[aria-pressed=true]{outline:2px solid var(--nos-required);outline-offset:1px}
 .pl-cell strong{font-size:var(--fs-md);line-height:18px} .pl-cell small{color:var(--nos-ink-2);line-height:1.25} .pl-cell small{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px} .pl-cell small span{white-space:nowrap}
+.pl-cell.is-past{--c:var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink-3)}
+.pl-grid .is-out th{padding-left:14px;color:var(--nos-ink-3);font-weight:400} .pl-grid .is-out .pl-cell{min-height:26px;align-content:center;border-left-width:1px;border-style:dashed} .pl-grid .is-out .pl-cell b{font-weight:600}
+.pl-side h4{margin:4px 0 0;color:var(--nos-ink-2);font-size:var(--fs-sm)} .pl-side .is-ideas button{border-left:4px solid var(--nos-required)}
 .pl-when{display:inline-flex;gap:4px}
 .pl-cell i{display:block;height:5px;border-radius:3px;background:var(--nos-line);overflow:hidden} .pl-cell i i{height:100%;background:var(--c)}
 .pl-side{display:grid;gap:8px;padding:var(--sp-3);border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}

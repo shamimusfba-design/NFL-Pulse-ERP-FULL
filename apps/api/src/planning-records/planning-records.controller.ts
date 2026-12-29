@@ -98,7 +98,8 @@ export async function planningFollowUp(prisma: PrismaService) {
   };
 }
 
-export const SUBCONTRACT_ROLES = ['PLANNING', 'PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
+/** Planning asks for outside work (planning/capacity/move); the section or merchandising makes the work order. */
+export const SUBCONTRACT_ROLES = ['PRINTING', 'EMBROIDERY', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD'];
 
 @Controller('planning')
 @UseGuards(JwtAuthGuard)

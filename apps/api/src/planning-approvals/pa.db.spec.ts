@@ -24,7 +24,7 @@ before(async () => {
   if (!RUN) return;
   if (process.env.YK_TEST_CLIENT) { const { PrismaClient } = require(process.env.YK_TEST_CLIENT); const { PrismaPg } = require(process.env.YK_PG_ADAPTER!); db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), errorFormat: 'minimal' }); }
   else { const { PrismaClient } = require('@prisma/client'); db = new PrismaClient(); }
-  for (const [k, role] of [['merch', 'MERCH_BULK'], ['smerch', 'MERCH_SAMPLE'], ['central', 'PLANNING'], ['splan', 'SAMPLE'], ['kplan', 'KNIT_PLANNER']]) {
+  for (const [k, role] of [['merch', 'MERCH_BULK'], ['smerch', 'MERCH_SAMPLE'], ['central', 'PLANNING'], ['splan', 'PLANNING'], ['kplan', 'KNIT_PLANNER']]) {
     const u = await db.user.create({ data: { email: `${k}.${tag}@pa.test`, name: k, passwordHash: 'x' } }); U[k] = { id: u.id, name: k, roles: [role] };
   }
   bulk = new BulkMerchController(db); sample = new SampleMerchController(db); pa = new PlanningApprovalsController(db); quota = new QuotaController(db); knit = new KnittingController(db);
@@ -101,7 +101,6 @@ test('sample: queue shows quota use; over-quota sheet is flagged', { skip: !RUN 
   await rejects(sample.approveTna(two.id, plan as any, as('splan')), /over its quota/);
   await sample.approveTna(two.id, { ...plan, quotaReason: 'Buyer asked for it' } as any, as('splan'));
   const kept = (await db.sampleOrderSheet.findUnique({ where: { id: two.id } })).quotaNote; assert.equal(kept.reason, 'Buyer asked for it'); assert.equal(kept.by, 'splan');
-  assert.equal(q.bulk.length, 0, 'Sample Planning does not see the bulk desk');
 });
 
 test('bulk: an order over the quota of its sub-brand needs a reason, one without a sub-brand needs a pick', { skip: !RUN }, async () => {

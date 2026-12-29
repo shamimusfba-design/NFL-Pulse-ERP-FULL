@@ -354,7 +354,7 @@ export async function stageWorkbook(prisma:Db,fileBuffer:Buffer,fileName:string,
 
 /** Who may bring in which report. Everybody else only reads. */
 export const IMPORT_ROLES:Record<string,string[]>={
-  ERP_MASTER_IMPORT:['PLANNING','MERCH_HEAD','MANAGEMENT'],TNA_PLAN_EXECUTION:['PLANNING','MERCH_HEAD','MANAGEMENT'],SEWING_LINE_PLAN:['PLANNING','MANAGEMENT'],CUTTING_PRINT_INPUT:['PLANNING','MANAGEMENT','CUTTING'],IE_BULLETIN:['PLANNING','MANAGEMENT','IE'],
+  ERP_MASTER_IMPORT:['MERCH_HEAD','MANAGEMENT'],TNA_PLAN_EXECUTION:['PLANNING','MERCH_HEAD','MANAGEMENT'],SEWING_LINE_PLAN:['PLANNING','MANAGEMENT'],CUTTING_PRINT_INPUT:['PLANNING','MANAGEMENT','CUTTING'],IE_BULLETIN:['PLANNING','MANAGEMENT','IE'],
 };
 const typeOf=(b:{moduleSlug:string})=>b.moduleSlug.replace('report:','').toUpperCase();
 const allowed=(roles:string[],type:string)=>canAct(roles,IMPORT_ROLES[type]||[]);

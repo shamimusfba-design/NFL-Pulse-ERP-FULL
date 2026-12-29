@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byStep, CapacityData, cells, nextStep, PlanRow, slotDays, stateOf, Step, stepTone, withStep, workDays } from './planning';
+import { BEHIND, byStep, CapacityData, cells, clearBy, effectOf, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, suggest, withStep, workDays } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -32,3 +32,43 @@ test('capacity: all jobs give the load, the filter gives its own part', () => {
 });
 
 test('work behind is told in days of full work, at least one', () => { assert.equal(workDays(1000, 100), 10); assert.equal(workDays(3, 100), 1); assert.equal(workDays(0, 100), 0); assert.equal(workDays(5, 0), 0); });
+
+// February 2027: ten-day slots of 100 pcs a day, no work on Sundays
+const row = (styleId: string, start: string, end: string, slot: string, part: number, more: Partial<LoadRow> = {}): LoadRow => ({ styleId, section: 'sewing', start, end, qty: part, left: part, slot, part, ...more });
+const plan = (rows: LoadRow[]) => ({ thresholds: { greenMax: 85, amberMax: 100 }, holidays: [], jobs: { a: { ccd: '2027-03-10' }, b: { ccd: '2027-03-10' } }, sections: [{ section: 'sewing', label: 'Sewing', unit: 'PCS', daily: 100, sundayFactor: 0, undated: 0, slots: [{ slot: '2027-02-1', days: 9, capacity: 900 }, { slot: '2027-02-2', days: 9, capacity: 900 }, { slot: '2027-02-3', days: 7, capacity: 700 }] }], rows }) as unknown as CapacityData;
+const feb = '2027-02-01';
+
+test('capacity: outside work stands apart and takes none of ours; a period that is over has no colour', () => {
+  const c = cells(plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 1000), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 950), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 400, { out: true })]), null, '2027-02-2');
+  assert.deepEqual([c.get('sewing|2027-02-1')!.tone, c.get('sewing|2027-02-2')!.demand, c.get('sewing|2027-02-2')!.tone], ['', 950, 'due']);
+  assert.deepEqual([c.get(`${outside('sewing')}|2027-02-2`)!.demand, c.get(`${outside('sewing')}|2027-02-2`)!.pct], [400, null]);
+});
+
+test('capacity: open work is spread over working days from today; past its last day it is behind', () => {
+  const s = { sundayFactor: 0 };
+  assert.deepEqual([...spreadOpen(1000, '2027-02-06', '2027-02-12', s, [{ date: '2027-02-12', name: 'x', factor: 0 }], feb)], [['2027-02-1', 800], ['2027-02-2', 200]]); // 7.2. is a Sunday
+  assert.deepEqual([...spreadOpen(50, '2027-01-01', '2027-01-31', s, [], feb)], [[BEHIND, 50]]);
+});
+
+test('capacity: the day the work behind is caught up', () => {
+  const d = plan([row('a', '2027-01-01', '2027-01-20', BEHIND, 300), row('b', '2027-02-01', '2027-02-10', '2027-02-1', 800), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 600)]), s = d.sections[0];
+  assert.equal(clearBy(s, cells(d, null), '2027-02-1'), '2027-02-20');
+  assert.equal(clearBy(s, cells(plan([row('a', '', '', BEHIND, 9000)]), null), '2027-02-1'), '');
+  assert.equal(clearBy(s, cells(plan([]), null), '2027-02-1'), null);
+});
+
+test('capacity: over 100%: first into free days, the rest to a supplier; never past the ship date or into a full period', () => {
+  const full = (more: Partial<LoadRow>) => plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 700), row('b', '2027-02-04', '2027-02-06', '2027-02-1', 300, more)]), ask = (d: CapacityData) => suggest(d, cells(d, null), 'sewing', '2027-02-1', feb);
+  const [move, ...rest] = ask(full({ max: '2027-02-20' }));
+  assert.deepEqual([move.styleId, move.kind, rest.length], ['b', 'DATE', 0]); assert.ok(move.end > '2027-02-10' && move.end <= '2027-02-20' && move.gain >= 100);
+  assert.deepEqual(ask(full({})).map((a) => [a.styleId, a.kind, a.qty]), [['b', 'OUT', 100]]);
+  const late = full({ max: '2027-02-20' }); late.jobs.b.ccd = '2027-02-06'; assert.equal(ask(late)[0].kind, 'OUT');
+  const next = full({ max: '2027-02-20' }); next.rows.push(row('a', '2027-02-11', '2027-02-20', '2027-02-2', 900)); assert.deepEqual(ask(next).map((a) => a.kind), ['OUT']);
+  assert.deepEqual(ask(plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 900)])), []);
+});
+
+test('capacity: what a change does to the periods', () => {
+  const d = plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 900), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 100)]), map = cells(d, null);
+  assert.deepEqual(effectOf(d, map, 'sewing', 'a', { start: '2027-02-11', end: '2027-02-20' }, feb).map((e) => [e.slot, e.before, Math.round(e.after)]), [['2027-02-1', 900, 0], ['2027-02-2', 100, 1000]]);
+  assert.deepEqual(effectOf(d, map, 'sewing', 'a', { outQty: 300 }, feb).map((e) => [e.slot, Math.round(e.after)]), [['2027-02-1', 600]]);
+});

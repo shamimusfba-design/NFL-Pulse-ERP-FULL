@@ -25,7 +25,7 @@ test('load: undated work is named, outside work and processes the job does not n
   const s = { id: 'a', quantity: 900, fabricKg: 0, needs: { print: true, emb: false }, planning: { printingStart: '2027-01-04', printingEnd: '2027-01-05', sewingStartDate: '2027-01-10', sewingEnd: '2027-01-12' }, gantt: { lineCode: 'A', startDate: '2027-01-18', finishDate: '2027-01-20' } };
   const r = loadsOf(s, ['knitting', 'cutting', 'printing', 'embroidery', 'sewing']);
   assert.deepEqual(r.undated, ['cutting']); assert.deepEqual(r.loads.map((l) => [l.section, l.start]), [['printing', '2027-01-04'], ['sewing', '2027-01-18']]);
-  assert.deepEqual(loadsOf({ ...s, planning: { ...s.planning, outsideProcesses: { printing: { outside: true } } } }, ['printing']), { loads: [], undated: [] });
+  assert.deepEqual(loadsOf({ ...s, planning: { ...s.planning, outsideProcesses: { printing: { outside: true } } } }, ['printing']).loads.map((l) => l.out), [true]);
 });
 test('load is spread over the working days of the ten-day slots', () => {
   assert.deepEqual(['2027-01-10', '2027-01-11', '2027-01-31'].map(slotOf), ['2027-01-1', '2027-01-2', '2027-01-3']);
@@ -61,10 +61,17 @@ test('capacity: what is made leaves the load, open work past its last day stands
   assert.deepEqual([...spread(l, 0, [], '2027-01-25')].filter(([k]) => k === BEHIND), [[BEHIND, 400]]);
   assert.equal([...spread({ ...l, left: 0 }, 0, [], '2027-01-25')].some(([k]) => k === BEHIND), false);
   const r = loadsOf({ id: 'a', quantity: 100, fabricKg: 50, needs: { print: false, emb: false }, planning: { sewingStartDate: '2027-01-04', sewingEnd: '2027-01-08', finishingEnd: '2027-01-10', knittingEnd: '2026-12-10' }, work: { knitting: { own: 0.5, left: 0.2 } } }, ['knitting', 'finishing']);
-  assert.deepEqual(r.loads.map((x) => [x.section, x.start, x.qty, x.left]), [['knitting', '2026-12-10', 25, 5], ['finishing', '2027-01-04', 100, undefined]]);
+  assert.deepEqual(r.loads.map((x) => [x.section, x.start, x.qty, x.left]), [['knitting', '2026-12-10', 25, 5], ['knitting', '2026-12-10', 25, 25], ['finishing', '2027-01-04', 100, undefined]]);
 });
 test('capacity of a floor section: the best of the last three full months, a month with few entries does not count', () => {
   const month = (m: string, days: number, qty: number) => Array.from({ length: days }, (_, i) => ({ date: `${m}-${String(i + 1).padStart(2, '0')}`, qty }));
   assert.equal(bestMonth([...month('2026-12', 20, 900), ...month('2026-11', 25, 500), ...month('2026-10', 5, 9000), ...month('2026-08', 25, 9999)], '2026-12-28', () => 25), 500);
   assert.equal(bestMonth(month('2026-12', 20, 900), '2026-12-28', () => 25), null);
+});
+
+test('capacity: a part given to a supplier leaves our load with its own days, and a job knows its free days', () => {
+  const planning = { cuttingEnd: '2027-01-05', printingStart: '2027-01-10', printingEnd: '2027-01-14', sewingStartDate: '2027-01-20', sewingEnd: '2027-01-30', outsideProcesses: { printing: { outside: false, qty: 300, vendor: 'X', from: '2027-01-08', to: '2027-01-18' } } };
+  const [own, out] = loadsOf({ id: 'a', quantity: 1000, fabricKg: 50, needs: { print: true, emb: false }, planning }, ['printing']).loads;
+  assert.deepEqual([own.qty, own.out, own.min, own.max], [700, undefined, '2027-01-05', '2027-01-20']);
+  assert.deepEqual([out.qty, out.out, out.asked, out.vendor, out.start, out.end], [300, true, 300, 'X', '2027-01-08', '2027-01-18']);
 });

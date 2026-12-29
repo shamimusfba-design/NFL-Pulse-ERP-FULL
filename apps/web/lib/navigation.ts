@@ -1,6 +1,6 @@
 /** The one list of menus and pages. The side menu, the page tabs, the header, the search box and the print head all read it. */
 /** `href` may end in ?view=…: one screen of a page that holds several. */
-export type NavPage = { name: string; href: string };
+export type NavPage = { name: string; href: string; /** address that tells how much waits on this page */ count?: string };
 export type NavSection = {
   id: string;
   /** full name, on prints and in the search box */
@@ -54,16 +54,16 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: 'planning', name: 'Planning', sections: [
     { id: 'central-planning', name: 'Central Planning', href: '/modules/central-planning', match: ['/modules/follow-up', '/modules/execution', '/modules/ta', '/modules/planning-approvals', '/modules/capacity', '/modules/sewing-planning', '/modules/subcontract', '/modules/quota'], pages: [
-      { name: 'Planning', href: '/modules/central-planning' },
-      { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
-      { name: 'Execution Summary', href: '/modules/execution' },
-      { name: 'Approval', href: '/modules/planning-approvals' },
-      { name: 'Work Order Requests', href: '/modules/sample-orders?view=planning' },
+      // The owner's order (28 December 2026); the pages that were there before stand at the end.
+      { name: 'Dashboard', href: '/modules/central-planning' },
+      { name: 'Pending Approval', href: '/modules/planning-approvals', count: '/planning/approvals/count' },
+      { name: 'T&A', href: '/modules/ta' },
       { name: 'Quota', href: '/modules/quota' },
-      { name: 'T&A Plan', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
       { name: 'Sewing Gantt', href: '/modules/sewing-planning' },
       { name: 'Subcontract', href: '/modules/subcontract' },
+      { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
+      { name: 'Execution Summary', href: '/modules/execution' },
     ] },
   ] },
   { id: 'stores', name: 'Stores', sections: [

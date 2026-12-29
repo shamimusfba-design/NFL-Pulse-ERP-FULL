@@ -60,6 +60,7 @@ kbd{flex:none;padding:1px 6px;border:1px solid var(--nos-line-strong);border-rad
 #page-actions{flex:none;display:flex;gap:6px;padding:4px 0} #page-actions:empty{display:none}
 .page-tabs a{flex:none;padding:9px 10px 8px;border-bottom:2px solid transparent;color:var(--nos-ink-2);font-size:13px;font-weight:500;white-space:nowrap}
 .page-tabs a:hover{color:var(--nos-ink)} .page-tabs a[aria-current]{border-bottom-color:var(--nos-accent);color:var(--nos-accent);font-weight:600}
+.page-tabs em{margin-left:6px;padding:1px 7px;border-radius:9px;background:var(--nos-accent);color:#fff;font-size:11px;font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
 .page-tabs a:focus-visible{outline-offset:-3px}
 .main>.page{padding-top:14px}
 

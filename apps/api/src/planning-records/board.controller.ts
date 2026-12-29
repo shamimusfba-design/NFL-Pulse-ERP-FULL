@@ -16,7 +16,7 @@ import { loadActuals } from './actuals';
 import { saveShipPlan, shipPlans, SHIP_REASONS } from './ship-plan';
 import { loadParts, PartsDto, saveParts } from './parts';
 
-const SHIP_ROLES = ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT'], factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+const SHIP_ROLES = ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT'], CANCEL_ROLES = ['MERCH_HEAD', 'MANAGEMENT'], factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 class ShipDateDto { @IsString() styleId!: string; @IsOptional() @IsString() date?: string; @IsOptional() @IsString() @MaxLength(80) reason?: string; @IsOptional() @IsString() @MaxLength(300) note?: string; @IsOptional() @IsBoolean() cancelled?: boolean; }
 
 /** Every job with its T&A dates against what really happened, its line plan and its way to the shipment. Read by all staff; only Planning changes a plan. */
@@ -48,13 +48,13 @@ export class PlanningBoardController {
     const image = new Map(own.map((s) => [s.id, s.imageUrl]));
     const made = new Map<string, Record<string, number>>(), last = new Map(sent.map((s) => [s.styleId, s._max.entryDate!.toISOString().slice(0, 10)]));
     for (const m of day) made.set(m.styleId, { ...made.get(m.styleId), [m.process]: m._sum.qty || 0 });
-    return { today: d.today, date: on, reasons: SHIP_REASONS, can: canAct(actorOf(req).roles, SHIP_ROLES), jobs: d.jobs.map((j) => ({ ...j, day: made.get(j.id) || {}, shipPlan: plans.get(j.id) || null, lastShip: last.get(j.id) || null, image: picture(image.get(j.id), j.buyer, j.styleNo) })) };
+    return { today: d.today, date: on, reasons: SHIP_REASONS, can: canAct(actorOf(req).roles, SHIP_ROLES), canCancel: canAct(actorOf(req).roles, CANCEL_ROLES), jobs: d.jobs.map((j) => ({ ...j, day: made.get(j.id) || {}, shipPlan: plans.get(j.id) || null, lastShip: last.get(j.id) || null, image: picture(image.get(j.id), j.buyer, j.styleNo) })) };
   }
 
   /** The factory's own ship date, a cancelled order, or back to the buyer's date. Every change stays in the history of the job. */
   @Post('ship-date')
   async shipDate(@Req() req: any, @Body() b: ShipDateDto) {
-    const a = actorOf(req); requireRole(a, SHIP_ROLES, 'Changing the ship date');
+    const a = actorOf(req); requireRole(a, b.cancelled ? CANCEL_ROLES : SHIP_ROLES, b.cancelled ? 'Cancelling an order' : 'Changing the ship date');
     return this.prisma.$transaction((tx) => saveShipPlan(tx, a, b.styleId, b, factoryToday()));
   }
 
