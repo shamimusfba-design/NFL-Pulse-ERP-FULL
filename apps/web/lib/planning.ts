@@ -165,3 +165,24 @@ export function suggest(d: CapacityData, map: Map<string, Cell>, section: string
   }
   return out;
 }
+
+/** Load of the slot a step ends in, of the one before and the one after, in our own factory: without and with this job, as its dates stand on the screen. */
+export type Near = { slot: string; before: number | null; after: number | null };
+export function nearSlots(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, p: { start: string; end: string; qty: number; outside?: boolean }, today: string): Near[] {
+  const s = d.sections.find((x) => x.section === section); if (!s || !p.start || !p.end || p.end < p.start) return [];
+  const own = d.rows.filter((r) => r.styleId === styleId && r.section === section && !r.out), mine = spreadOpen(p.outside ? 0 : own.length ? own[0].left ?? own[0].qty : p.qty, p.start, p.end, s, d.holidays, today), at = d.slots.indexOf(slotOf(p.end)); if (at < 0) return [];
+  return [at - 1, at, at + 1].map((i) => { const slot = d.slots[i], c = slot && map.get(`${section}|${slot}`); if (!c || slot < slotOf(today)) return { slot: slot || '', before: null, after: null }; const base = Math.max(0, c.demand - sum(own.filter((r) => r.slot === slot), (r) => r.part)); return { slot, before: loadPct(base, c.capacity), after: loadPct(base + (mine.get(slot) || 0), c.capacity) }; });
+}
+type Dates = Record<string, { s: string; e: string }>;
+/** The T&A row of the order workflow of each section. */
+export const LOAD_ROW: Record<string, string> = { knit: 'knitting', dye: 'dyeing', cut: 'cutting', print: 'printing', emb: 'embroidery', sew: 'sewing', fin: 'finishing' };
+const kgRow = (k: string) => k === 'knit' || k === 'dye';
+/** Sections whose slot is over its limit with this job. */
+export const fullRows = (d: CapacityData, map: Map<string, Cell>, id: string, rows: Dates, qty: number, kg: number, today: string) => Object.keys(rows).filter((k) => LOAD_ROW[k] && (nearSlots(d, map, LOAD_ROW[k], id, { start: rows[k].s, end: rows[k].e, qty: kgRow(k) ? kg : qty }, today)[1]?.after || 0) > d.thresholds.amberMax);
+/** The dates some working days earlier, when that leaves fewer sections over their limit. A little early, never late: at most eight days, and never into the past. */
+export function earlier(d: CapacityData, map: Map<string, Cell>, id: string, rows: Dates, qty: number, kg: number, today: string): { days: number; rows: Dates; over: number; was: number } | null {
+  const off = new Set(d.holidays.filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => h.date.slice(0, 10))), back = (day: string, n: number) => { let x = day; while (n > 0) { x = addDays(x, -1); if (new Date(x).getUTCDay() !== 0 && !off.has(x)) n--; } return x; };
+  const was = fullRows(d, map, id, rows, qty, kg, today).length; let best: { days: number; rows: Dates; over: number; was: number } | null = null;
+  for (let n = 1; n <= 8 && was; n++) { const next = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.s && r.e && !['prefinal', 'final', 'exf'].includes(k) ? { ...r, s: back(r.s, n), e: back(r.e, n) } : r])); if (Object.values(next).some((r) => r.s && r.s < today)) break; const over = fullRows(d, map, id, next, qty, kg, today).length; if (over < (best?.over ?? was)) best = { days: n, rows: next, over, was }; }
+  return best;
+}

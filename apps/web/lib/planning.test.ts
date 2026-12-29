@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BEHIND, byStep, CapacityData, cells, clearBy, effectOf, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, suggest, withStep, workDays } from './planning';
+import { BEHIND, byStep, CapacityData, cells, clearBy, effectOf, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, suggest, withStep, workDays , earlier, nearSlots } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -35,7 +35,7 @@ test('work behind is told in days of full work, at least one', () => { assert.eq
 
 // February 2027: ten-day slots of 100 pcs a day, no work on Sundays
 const row = (styleId: string, start: string, end: string, slot: string, part: number, more: Partial<LoadRow> = {}): LoadRow => ({ styleId, section: 'sewing', start, end, qty: part, left: part, slot, part, ...more });
-const plan = (rows: LoadRow[]) => ({ thresholds: { greenMax: 85, amberMax: 100 }, holidays: [], jobs: { a: { ccd: '2027-03-10' }, b: { ccd: '2027-03-10' } }, sections: [{ section: 'sewing', label: 'Sewing', unit: 'PCS', daily: 100, sundayFactor: 0, undated: 0, slots: [{ slot: '2027-02-1', days: 9, capacity: 900 }, { slot: '2027-02-2', days: 9, capacity: 900 }, { slot: '2027-02-3', days: 7, capacity: 700 }] }], rows }) as unknown as CapacityData;
+const plan = (rows: LoadRow[]) => ({ slots: ['2027-02-1', '2027-02-2', '2027-02-3'], thresholds: { greenMax: 85, amberMax: 100 }, holidays: [], jobs: { a: { ccd: '2027-03-10' }, b: { ccd: '2027-03-10' } }, sections: [{ section: 'sewing', label: 'Sewing', unit: 'PCS', daily: 100, sundayFactor: 0, undated: 0, slots: [{ slot: '2027-02-1', days: 9, capacity: 900 }, { slot: '2027-02-2', days: 9, capacity: 900 }, { slot: '2027-02-3', days: 7, capacity: 700 }] }], rows }) as unknown as CapacityData;
 const feb = '2027-02-01';
 
 test('capacity: outside work stands apart and takes none of ours; a period that is over has no colour', () => {
@@ -71,4 +71,12 @@ test('capacity: what a change does to the periods', () => {
   const d = plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 900), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 100)]), map = cells(d, null);
   assert.deepEqual(effectOf(d, map, 'sewing', 'a', { start: '2027-02-11', end: '2027-02-20' }, feb).map((e) => [e.slot, e.before, Math.round(e.after)]), [['2027-02-1', 900, 0], ['2027-02-2', 100, 1000]]);
   assert.deepEqual(effectOf(d, map, 'sewing', 'a', { outQty: 300 }, feb).map((e) => [e.slot, Math.round(e.after)]), [['2027-02-1', 600]]);
+});
+
+test('T&A on the screen: the slot before, this one and the next, and a few days earlier when that frees a section', () => {
+  const d = plan([row('a', '2027-02-11', '2027-02-20', '2027-02-2', 950), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 40)]), map = cells(d, null), cap = d.sections[0].slots.map((s) => s.capacity);
+  const near = nearSlots(d, map, 'sewing', 'c', { start: '2027-02-15', end: '2027-02-19', qty: 100 }, feb); assert.equal(near[1].slot, '2027-02-2'); assert.ok(Math.abs(near[1].after! - near[1].before! - (100 / cap[d.slots.indexOf('2027-02-2')]) * 100) < 0.2);
+  // its own load that is saved already is not counted twice
+  const own = nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb); assert.equal(own[1].after, map.get('sewing|2027-02-2')!.pct);
+  const e = earlier(d, map, 'c', { sew: { s: '2027-02-12', e: '2027-02-15' }, exf: { s: '2027-02-25', e: '2027-02-25' } }, 300, 0, feb); assert.ok(e && e.over < e.was && e.rows.sew.e < '2027-02-15' && e.rows.exf.s === '2027-02-25');
 });

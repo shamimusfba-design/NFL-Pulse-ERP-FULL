@@ -62,9 +62,9 @@ export default function TableExportEnhancer() {
         exportButton.className = 'nos-dg-tool';
         exportButton.addEventListener('click', () => exportTable(table));
         const count = document.createElement('span');
-        count.textContent = table.tBodies.length
-          ? table.tBodies[0].rows.length.toLocaleString() + ' rows'
-          : Math.max(0, table.rows.length - 1).toLocaleString() + ' rows';
+        // the table lives on: a filter or a click changes its rows
+        const tell = () => { const n = table.tBodies.length ? table.tBodies[0].rows.length : Math.max(0, table.rows.length - 1), text = `${n.toLocaleString()} ${n === 1 ? 'row' : 'rows'}`; if (count.textContent !== text) count.textContent = text; };
+        tell(); new MutationObserver(tell).observe(table, { childList: true, subtree: true });
         count.style.cssText = 'margin-right:auto;font-size:var(--fs-sm);color:var(--nos-ink-2)';
         toolbar.append(count, exportButton);
         table.parentElement?.insertBefore(toolbar, table);

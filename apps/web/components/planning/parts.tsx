@@ -15,6 +15,8 @@ import './planning.css';
 
 export const STATE: Record<JobState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], MISS: ['Will miss ship date', 'red'], LATE: ['Step late', 'amber'], APPROVE: ['T&A to approve', 'amber'], NONE: ['No T&A', 'amber'], OK: ['On time', 'green'], SHIPPED: ['Shipped', 'green'] };
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo);
+/** A table row that opens something, by mouse and by keyboard. */
+export const pressable = (go: () => void) => ({ 'data-pick': true, tabIndex: 0, onClick: go, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } });
 /** W52 beside a ship date. */
 export const weekColumn = <T,>(on: (r: T) => string | null | undefined): GridColumn<T> => ({ key: 'week', header: 'Week', width: 75, value: (r) => weekName(on(r)), order: (r) => (on(r) ? weekOf(on(r)) : '') });
 export const percentText = (v: number | null) => (v === null ? '—' : `${v}%`);
