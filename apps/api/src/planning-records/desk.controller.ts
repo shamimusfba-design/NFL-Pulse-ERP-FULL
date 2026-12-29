@@ -2,6 +2,7 @@ import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { figuresOf } from '../dyeing/dyeing.rules';
 import { jobKey } from '../management/management.rules';
+import { ASSUMED, BROUGHT } from '../management/present-status';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
 import { sewingPlaces } from '../production/places';
@@ -10,6 +11,8 @@ import { subcontractRows } from './subcontract';
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; }, ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : '');
 const SECTION: Record<string, string> = { CUTTING: 'cutting', PRINTING: 'printing', EMBROIDERY: 'embroidery', SEWING: 'sewing', FINISHING: 'finishing' };
 export type OutsideRow = { section: string; id: string | null; jobNo: string; buyer: string; styleNo: string; ccd: string | null; factory: string; given: number; sent: number; received: number; due: string; /** given out for real: a work order, or goods sent. Before that it is a request of Planning */ order: boolean };
+
+export type Insight = { id: string; orderedOn: string | null; trims: string | null; trimsOrdered: boolean | null; target: number | null };
 
 /** One row per job and factory: what it was given, sent and gave back. */
 export function joinOutside(rows: OutsideRow[]): OutsideRow[] {
@@ -38,6 +41,21 @@ export class PlanningDeskController {
     for (const p of plans) { const x = at(p.factory, p.line); if (x) { x.lines++; x.perDay += p.target; } }
     for (const s of sewn) { const x = at(s.factory, s.line); if (x && s.date < today) x.days.set(s.date, (x.days.get(s.date) || 0) + s.qty); }
     return [...out.values()].map(({ days, ...x }) => { const last = [...days].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7); return { ...x, perDay: Math.round(x.perDay), made: last.length ? Math.round(last.reduce((a, [, q]) => a + q, 0) / last.length) : null, madeOn: last[0]?.[0] || null }; }).sort((a, b) => a.floor.localeCompare(b.floor));
+  }
+
+  /** What the board does not carry: the day of the order, the trims, the pace of a running job and every shipment by its day. What the reports brought forward has no day of its own. */
+  @Get('insight')
+  async insight() {
+    const [jobs, sewn, ships] = await Promise.all([
+      this.prisma.$queryRaw<Insight[]>`
+        SELECT s."id", CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM-DD') END AS "orderedOn", s."sourceMetadata"->'sectionData'->'trims'->>'status' AS trims, nullif(s."sourceMetadata"->'ganttPlan'->>'dailyTarget', '')::numeric::float AS target,
+          (SELECT bool_and(l."orderStatus" <> 'NOT_ORDERED') FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsOrdered"
+        FROM "Style" s JOIN "Order" o ON o."id" = s."orderId"`,
+      this.prisma.$queryRaw<{ id: string; first: string; last: string; days: number; made: number }[]>`SELECT "styleId" AS id, to_char(min("entryDate"), 'YYYY-MM-DD') AS first, to_char(max("entryDate"), 'YYYY-MM-DD') AS last, (count(DISTINCT "entryDate") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}))::int AS days, coalesce(sum("qty") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}), 0)::int AS made FROM "ProductionEntry" WHERE "process" = 'SEW' GROUP BY 1`,
+      this.prisma.$queryRaw<{ id: string; date: string; mode: string; qty: number }[]>`SELECT "styleId" AS id, to_char("entryDate", 'YYYY-MM-DD') AS date, coalesce("shipMode", '') AS mode, sum("qty")::int AS qty FROM "ProductionEntry" WHERE "process" = 'SHIP' AND coalesce("remarks", '') NOT IN (${BROUGHT}, ${ASSUMED}) GROUP BY 1, 2, 3`,
+    ]);
+    const run = new Map(sewn.map(({ id, ...r }) => [id, r]));
+    return { today: factoryToday(), jobs: jobs.map((j) => ({ ...j, run: run.get(j.id) || null })), ships };
   }
 
   /** The factories outside, section by section, and the fabric that has no factory yet. */

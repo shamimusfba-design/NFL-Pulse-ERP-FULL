@@ -58,7 +58,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Dashboard', href: '/modules/central-planning' },
       { name: 'Pending Approval', href: '/modules/planning-approvals', count: '/planning/approvals/count' },
       { name: 'T&A', href: '/modules/ta' },
-      { name: 'Quota', href: '/modules/quota' },
       { name: 'Capacity', href: '/modules/capacity' },
       { name: 'Gantt', href: '/modules/sewing-planning' },
       { name: 'Follow-up', href: '/modules/follow-up' },

@@ -33,7 +33,7 @@ import './sewing.css';
 export type SewingTab = 'lines' | 'hours' | 'jobs' | 'entries' | 'report';
 type Period = 'today' | 'yesterday' | '7' | '30' | 'month' | 'dates';
 const PERIODS: [Period, string][] = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['dates', 'Dates']];
-export const STATE: StatusMap = { LATE: ['Will miss ship date', 'red'], BEHIND: ['Behind', 'amber'], RUNNING: ['Running', 'green'], TO_START: ['To start', null], NO_LINE: ['No line', 'amber'], DONE: ['Sewn', 'blue'] };
+export const STATE: StatusMap = { LATE: ['Late for shipment', 'red'], BEHIND: ['Behind', 'amber'], RUNNING: ['Running', 'green'], TO_START: ['To start', null], NO_LINE: ['No line', 'amber'], DONE: ['Sewn', 'blue'] };
 type Panel = { kind: 'job'; id: string } | { kind: 'entry'; process: 'SEW' | 'INPUT'; style?: StyleHit | null; start?: { lineId?: string } } | { kind: 'excel' } | { kind: 'reverse'; row: EntryRow };
 type EntryLine = EntryRow & Filterable;
 const MAX = 2000, jobText = (r: { jobNo: string; buyer: string }) => (r.jobNo ? displayJobNo(r.jobNo) : ''), INK = { done: 'done', mid: 'mid', due: 'balance', '': 'ink' } as const;
@@ -138,9 +138,9 @@ function Jobs({ rows, all, filter, setFilter, onOpen }: { rows: SewJob[]; /** wi
   const fx = useFxScope(), late = seen.filter((r) => r.state === 'LATE'), ofFloor = useMemo(() => filterQuality<SewJob>(all, filter, 'floor'), [all, filter]);
   const of = (...states: SewJob['state'][]) => (r: SewJob) => (states.includes(r.state) ? leftOf(r) : 0), byFloor = barsBy(x.rows(ofFloor), (r) => r.floor, [['blue', of('RUNNING', 'TO_START', 'NO_LINE')], ['amber', of('BEHIND')], ['red', of('LATE')]], { none: 'No line planned', keep: filter.floor });
   return <>
-    <Kpis {...x.cards} items={[{ label: 'On the lines', value: sum(on, (r) => r.wip), unit: `pcs · ${fmtNum(on.filter((r) => r.wip > 0).length)} jobs`, tone: 'amber', pick: 'wip' }, { label: 'Left to sew', value: sum(live, (r) => Math.max(0, r.orderQty - r.sewn)), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'left' }, { label: 'Will miss ship date', value: sum(late, leftOf), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'LATE' }, { label: 'Ready for input', value: sum(live, (r) => r.ready), unit: 'pcs', tone: 'green', pick: 'ready' }]} />
+    <Kpis {...x.cards} items={[{ label: 'On the lines', value: sum(on, (r) => r.wip), unit: `pcs · ${fmtNum(on.filter((r) => r.wip > 0).length)} jobs`, tone: 'amber', pick: 'wip' }, { label: 'Left to sew', value: sum(live, (r) => Math.max(0, r.orderQty - r.sewn)), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'left' }, { label: 'Late for shipment', value: sum(late, leftOf), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'LATE' }, { label: 'Ready for input', value: sum(live, (r) => r.ready), unit: 'pcs', tone: 'green', pick: 'ready' }]} />
     <div className="sh-band" {...fx}>
-      <NameTable title="Left to sew, pcs" items={byFloor} picked={filter.floor} onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} rows={[['In time', (r) => fmtNum(r.parts[0][0])], ['Behind', (r) => fmtNum(r.parts[1][0]), 'amber'], ['Will miss ship date', (r) => fmtNum(r.parts[2][0]), 'red'], ['Jobs', (r) => (r.sub || '').replace(/ jobs?$/, '')]]} />
+      <NameTable title="Left to sew, pcs" items={byFloor} picked={filter.floor} onPick={(id) => setFilter({ ...toggle(filter, 'floor', id), line: '' })} rows={[['In time', (r) => fmtNum(r.parts[0][0])], ['Behind', (r) => fmtNum(r.parts[1][0]), 'amber'], ['Late for shipment', (r) => fmtNum(r.parts[2][0]), 'red'], ['Jobs', (r) => (r.sub || '').replace(/ jobs?$/, '')]]} />
     </div>
     <DataGrid storageKey="sewing-jobs" exportName="sewing-jobs" {...x.table(shown)} columns={columns} rowKey={(r) => r.styleId} frozenColumns={2} onRowClick={(r) => onOpen(r.styleId)} emptyText="No job here" quickBase={isLive} />
   </>;

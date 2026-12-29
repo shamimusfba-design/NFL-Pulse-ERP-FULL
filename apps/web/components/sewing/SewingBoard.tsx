@@ -60,7 +60,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
           <div className="tv-list">{!open.length && <p>None</p>}{open.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => (onMissing || ((line: string) => setFilter({ ...filter, line })))(l.key)}><span><strong>{l.line}</strong> {l.jobs.map(jobText).join(', ')}</span><span /><b className="is-mid">{hourText(l.missing)}</b></button>)}</div>
           <h3>Input critical</h3>
           <div className="tv-list">{!dry.length && <p>None</p>}{dry.slice(0, PAGE).map((l) => <button key={l.key} type="button" className="tv-wait" onClick={() => setFilter({ ...filter, line: l.key })}><span><strong>{l.line}</strong> {l.next ? `next ${jobText(l.next)}` : l.jobs.map(jobText).join(', ')}</span><span>{fmtNum(l.wip)} pcs</span><b className="is-due">{l.days} d</b></button>)}</div>
-          <h3>Will miss the ship date</h3>
+          <h3>Late for shipment</h3>
           <div className="tv-list">{!late.length && <p>None</p>}{late.slice(0, PAGE).map((j) => <button key={j.styleId} type="button" className="tv-wait" onClick={() => (onJob ? onJob(j.styleId) : setFilter({ ...NO_FILTER, factory: filter.factory, q: j.jobNo }))}><span><strong>{displayJobNo(j.jobNo)}</strong> {j.buyer}</span><span>{fmtNum(j.orderQty - j.sewn)} left</span><b className="is-due">{short(j.ccd)}</b></button>)}</div>
         </>}</aside>
       </div>
@@ -68,7 +68,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
   );
 }
 
-export const STATE_TONE: Record<SewJob['state'], [string, string]> = { LATE: ['Will miss ship date', 'due'], BEHIND: ['Behind', 'mid'], RUNNING: ['Running', 'done'], TO_START: ['To start', ''], NO_LINE: ['No line', 'mid'], DONE: ['Sewn', 'done'] };
+export const STATE_TONE: Record<SewJob['state'], [string, string]> = { LATE: ['Late for shipment', 'due'], BEHIND: ['Behind', 'mid'], RUNNING: ['Running', 'done'], TO_START: ['To start', ''], NO_LINE: ['No line', 'mid'], DONE: ['Sewn', 'done'] };
 /** The jobs behind the filter: first the ones on the lines, then the ones that start next. */
 function Found({ rows, line, onJob }: { rows: Built; line: string; onJob?: (id: string) => void }) {
   const list = useMemo(() => {

@@ -13,7 +13,7 @@ import '../cutting/cutting.css';
 import '../quality/quality.css';
 import './planning.css';
 
-export const STATE: Record<JobState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], MISS: ['Will miss ship date', 'red'], LATE: ['Step late', 'amber'], APPROVE: ['T&A to approve', 'amber'], NONE: ['No T&A', 'amber'], OK: ['On time', 'green'], SHIPPED: ['Shipped', 'green'] };
+export const STATE: Record<JobState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], MISS: ['Late for shipment', 'red'], LATE: ['Step late', 'amber'], APPROVE: ['T&A to approve', 'amber'], NONE: ['No T&A', 'amber'], OK: ['On time', 'green'], SHIPPED: ['Shipped', 'green'] };
 export const jobText = (r: { jobNo: string; buyer: string }) => displayJobNo(r.jobNo);
 /** A table row that opens something, by mouse and by keyboard. */
 export const pressable = (go: () => void) => ({ 'data-pick': true, tabIndex: 0, onClick: go, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } });
@@ -30,12 +30,12 @@ export function usePlan() {
 }
 
 /** The filters of the planning screens: search, factory, shipment week, merchandiser, buyer and floor. The choices follow each other. */
-export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true, /** T&A step of the page; empty: the first open step of a job */ step = '') {
+export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true, /** T&A step of the page; empty: the first open step of a job */ step = '', /** stands on top of the page, not in the first table */ above = false) {
   const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
   const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step={step} pool={rows} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);
-  const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <FilterRow><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</FilterRow>;
+  const bar = (more?: React.ReactNode, moreOn = false, moreClear?: () => void) => <FilterRow above={above}><Text aria-label="Search job, style or buyer" placeholder="Job, style or buyer" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{selects}{more}{(on || moreOn) && <Button size="sm" variant="quiet" onClick={() => { clear(); moreClear?.(); }}>Clear</Button>}</FilterRow>;
   return { filter, setFilter, shown, selects, bar, on };
 }
 
