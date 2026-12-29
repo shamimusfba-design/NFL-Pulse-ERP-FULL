@@ -2,7 +2,7 @@
 import { classifyTrimsCategory, roundQty } from './trims-workbook-parser';
 import type { BuyerItems } from './trims-common-items';
 import type { BuyerPlaces } from './trims-places';
-import { computeJobStatus, tidyStore, type GatePass, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
+import { computeJobStatus, tidyStore, type GatePass, type Loan, type Movement, type StoreData, type StoreRack, type TrimsItem, type TrimsJob } from './trims-store';
 
 /** RESTORE replaces the whole store; IMPORT may raise received stock without a ledger line. */
 export type ChangeKind = 'CHANGE' | 'IMPORT' | 'RESTORE';
@@ -21,6 +21,7 @@ export interface StoreChange {
   cancelledPasses: { no: string; reason: string }[];
   buyerItems: BuyerItems[];
   places: BuyerPlaces[];
+  loans: Loan[];
 }
 
 /** Answer of GET and POST /trims/changes: what changed after the revision that was asked for. */
@@ -35,6 +36,7 @@ export interface StoreDelta {
   movements: Movement[];
   buyerItems?: BuyerItems[];
   places?: BuyerPlaces[];
+  loans?: Loan[];
 }
 
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as T;
@@ -49,7 +51,7 @@ function wireItem(it: TrimsItem): WireItem {
     receivedQty: roundQty(it.receivedQty), deliveredQty: roundQty(it.deliveredQty), rackNo: it.rackNo, shelfNo: it.shelfNo,
     locationConfirmed: Boolean(it.locationConfirmed), qualityStatus: it.qualityStatus, failRemarks: it.failRemarks, supplierName: it.supplierName,
     lotBatchNo: it.lotBatchNo, lastUpdated: it.lastUpdated || undefined, stockEntry: it.stockEntry,
-    leftoverQty: roundQty(it.leftoverQty ?? 0), checklistLineId: it.checklistLineId,
+    leftoverQty: roundQty(it.leftoverQty ?? 0), loanQty: roundQty(it.loanQty ?? 0), checklistLineId: it.checklistLineId,
     openingLots: it.openingLots?.length ? it.openingLots.map((l) => clean({ day: l.day || undefined, qty: roundQty(l.qty), ref: l.ref || undefined })) : undefined,
   });
 }
@@ -59,6 +61,7 @@ export function wireJob(j: TrimsJob): WireJob {
     id: j.id, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, itemDescription: j.itemDescription, orderQty: Math.round(j.orderQty || 0), merchandiser: j.merchandiser,
     shipmentDate: j.shipmentDate, ccd: j.ccd || undefined, tnaSlot: j.tnaSlot, sewingLine: j.sewingLine, requestDate: j.requestDate, checklistStatus: j.checklistStatus,
     storeReviewNote: j.storeReviewNote, reviewRequestedAt: j.reviewRequestedAt || undefined, acceptedAt: j.acceptedAt || undefined, acceptedBy: j.acceptedBy,
+    closedAt: j.closedAt || undefined, closedBy: j.closedAt ? j.closedBy : undefined, closing: j.closedAt ? j.closing : undefined,
     items: j.items.map(wireItem),
   });
 }
@@ -69,6 +72,7 @@ const wirePass = (p: GatePass): GatePass => clean({
   lines: p.lines.map((l) => ({ itemId: l.itemId, itemName: l.itemName, qty: roundQty(l.qty), unit: l.unit, location: l.location })),
   cancelledAt: p.cancelledAt, cancelledBy: p.cancelledBy, cancelReason: p.cancelReason,
 });
+const wireLoan = (l: Loan): Loan => clean({ id: l.id, day: l.day, fromJobId: l.fromJobId, fromItemId: l.fromItemId, toJobId: l.toJobId, toItemId: l.toItemId, qty: roundQty(l.qty), returnedQty: roundQty(l.returnedQty), returnedDay: l.returnedDay, settledDay: l.settledDay, by: l.by });
 const wireRack = (r: StoreRack): StoreRack => ({
   rackId: r.rackId, side: r.side, dedicatedBuyer: r.dedicatedBuyer, zone: r.zone,
   shelves: r.shelves.map((s) => ({ shelfNo: s.shelfNo })),
@@ -78,7 +82,7 @@ function readJob(j: WireJob): TrimsJob {
   const job = clean({
     ...j,
     presentStatus: 'Checklist Due' as const,
-    items: j.items.map((it) => clean({ ...it, category: it.category || classifyTrimsCategory(it.baseName ?? it.itemName), balanceQty: roundQty(Math.max(0, it.totalOrderQty - it.receivedQty)), deliveryBalance: roundQty(Math.max(0, it.receivedQty - it.deliveredQty)) })),
+    items: j.items.map((it) => clean({ ...it, category: it.category || classifyTrimsCategory(it.baseName ?? it.itemName), balanceQty: roundQty(Math.max(0, it.totalOrderQty - it.receivedQty)), deliveryBalance: roundQty(Math.max(0, it.receivedQty + (it.loanQty ?? 0) - it.deliveredQty)) })),
   });
   return { ...job, presentStatus: computeJobStatus(job) };
 }
@@ -87,7 +91,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** What `after` changed. null when nothing did. */
 export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind = 'CHANGE'): StoreChange | null {
-  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement), cancelledPasses: [], buyerItems: after.buyerItems ?? [], places: after.places ?? [] };
+  if (kind === 'RESTORE') return { kind, jobs: after.jobs.map(wireJob), deletedJobIds: [], racks: after.racks.map(wireRack), gatePasses: after.gatePasses.map(wirePass), movements: after.movements.map(wireMovement), cancelledPasses: [], buyerItems: after.buyerItems ?? [], places: after.places ?? [], loans: (after.loans ?? []).map(wireLoan) };
   const jobs = new Map(before.jobs.map((j) => [j.id, j]));
   const racks = new Map(before.racks.map((r) => [r.rackId, r]));
   const kept = new Set(after.jobs.map((j) => j.id));
@@ -95,6 +99,7 @@ export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind 
   const moves = new Set(before.movements.map((m) => m.id));
   const lists = new Map((before.buyerItems ?? []).map((b) => [b.buyer, b]));
   const places = new Map((before.places ?? []).map((b) => [b.buyer, b]));
+  const loans = new Map((before.loans ?? []).map((l) => [l.id, l]));
   const change: StoreChange = {
     kind,
     jobs: after.jobs.flatMap((j) => {
@@ -110,13 +115,14 @@ export function diffStore(before: StoreData, after: StoreData, kind: ChangeKind 
     cancelledPasses: after.gatePasses.filter((p) => p.cancelledAt && passes.get(p.no)?.cancelledAt == null && passes.has(p.no)).map((p) => ({ no: p.no, reason: p.cancelReason ?? '' })),
     buyerItems: (after.buyerItems ?? []).filter((b) => !same(lists.get(b.buyer), b)),
     places: (after.places ?? []).filter((b) => !same(places.get(b.buyer), b)),
+    loans: (after.loans ?? []).filter((l) => { const old = loans.get(l.id); return old !== l && !(old && same(wireLoan(old), wireLoan(l))); }).map(wireLoan),
   };
-  return change.jobs.length + change.deletedJobIds.length + change.racks.length + change.gatePasses.length + change.movements.length + change.buyerItems.length + change.places.length > 0 ? change : null;
+  return change.jobs.length + change.deletedJobIds.length + change.racks.length + change.gatePasses.length + change.movements.length + change.buyerItems.length + change.places.length + change.loans.length > 0 ? change : null;
 }
 
 /** Brings the data of a screen up to the server's. New jobs, gate passes and movements go on top, newest first. */
 export function applyDelta(data: StoreData | null, delta: StoreDelta): StoreData {
-  if (delta.full || !data) return tidyStore({ jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean), buyerItems: delta.buyerItems ?? [], places: delta.places ?? [] });
+  if (delta.full || !data) return tidyStore({ jobs: delta.jobs.map(readJob), racks: delta.racks, gatePasses: delta.gatePasses, movements: delta.movements.map(clean), buyerItems: delta.buyerItems ?? [], places: delta.places ?? [], loans: (delta.loans ?? []).map(clean) });
   const merge = <T,>(list: T[], news: T[], id: (x: T) => string, gone: string[] = []): T[] => {
     if (news.length === 0 && gone.length === 0) return list;
     const changed = new Map(news.map((x) => [id(x), x]));
@@ -130,5 +136,6 @@ export function applyDelta(data: StoreData | null, delta: StoreDelta): StoreData
     movements: merge(data.movements, delta.movements.map(clean), (m) => m.id),
     buyerItems: merge(data.buyerItems ?? [], delta.buyerItems ?? [], (b) => b.buyer),
     places: merge(data.places ?? [], delta.places ?? [], (b) => b.buyer),
+    loans: merge(data.loans ?? [], (delta.loans ?? []).map(clean), (l) => l.id),
   });
 }

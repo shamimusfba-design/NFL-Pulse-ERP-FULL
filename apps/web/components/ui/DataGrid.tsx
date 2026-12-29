@@ -67,6 +67,19 @@ export type GridFold<T> = {
   /** what the other columns of the folded row show */
   cells?: Record<string, (rows: T[]) => React.ReactNode>;
   onClick?: (rows: T[]) => void;
+  /** the rows inside are shown until the arrow closes them */
+  open?: boolean;
+};
+/** Grouping chosen by buttons of the page itself, in place of the Group tool. */
+export type GridGroup<T> = {
+  /** the column to group by; '' for none */
+  by: string;
+  /** what stands beside the name of a group, such as "2 jobs, 3 items" */
+  say?: (rows: T[]) => React.ReactNode;
+  /** newest or last first */
+  desc?: boolean;
+  /** only the first group is open at first */
+  closed?: boolean;
 };
 type Line<T> = { fold: string; rows: T[] } | { row: T; inGroup?: boolean } | { group: string; rows: T[] } | { subtotal: string; rows: T[] };
 
@@ -92,8 +105,11 @@ export type DataGridProps<T> = {
   emptyMessage?: string;
   /** extra controls shown on the toolbar's left */
   toolbarLeft?: React.ReactNode;
+  /** a button of the page beside Excel, such as its own print */
+  toolbarRight?: React.ReactNode;
   loading?: boolean;
   fold?: GridFold<T>;
+  group?: GridGroup<T>;
   /** one-click filters above the table: 3 to 7, the most urgent first */
   quick?: Quick<T>[];
   /** The figures of the list, above the buttons and the filters */
@@ -142,7 +158,7 @@ export function DataGrid<T>({
   columns: given, rows: every, rowKey, frozenColumns = 0,
   onRowClick, selectedRowKey, selectable = false, bulkActions, onSelect,
   storageKey, exportName = 'export', emptyText, emptyMessage,
-  toolbarLeft, loading = false, fold, top, quick, quickBase, quickStart = '', pick: pickNow, onPick, onFilter, chips,
+  toolbarLeft, toolbarRight, loading = false, fold, group, top, quick, quickBase, quickStart = '', pick: pickNow, onPick, onFilter, chips,
 }: DataGridProps<T>) {
   const emptyLabel = emptyText ?? emptyMessage ?? 'No rows match the current filters.';
   const columns = useMemo(() => {
@@ -153,7 +169,7 @@ export function DataGrid<T>({
   const [filters, setFilters] = useState<Record<string, ColFilter>>({});
   const [ownPick, setOwnPick] = useState(quickStart), pick = pickNow ?? ownPick, setPick = onPick ?? setOwnPick;
   const [sort, setSort] = useState<SortState>(null);
-  const [groupBy, setGroupBy] = useState<string | null>(null);
+  const [ownGroup, setGroupBy] = useState<string | null>(null), groupBy = group ? group.by || null : ownGroup;
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(columns.filter(c => c.hiddenByDefault).map(c => c.key)));
   const [density, setDensity] = useState<'compact' | 'comfortable'>('comfortable');
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -247,8 +263,11 @@ export function DataGrid<T>({
       const k = txt(valueOf(col, r)) || '—';
       const arr = map.get(k); if (arr) arr.push(r); else map.set(k, [r]);
     }
-    return [...map.entries()].sort((a, b) => byText(a[0], b[0]));
-  }, [groupBy, sorted, columns, valueOf]);
+    return [...map.entries()].sort((a, b) => (group?.desc ? Number(a[0] === '—') - Number(b[0] === '—') || byText(b[0], a[0]) : byText(a[0], b[0])));
+  }, [groupBy, sorted, columns, valueOf, group?.desc]);
+  /** `collapsed` holds the groups that were clicked: closed ones, or with `closed` the ones that are not as they start. */
+  const isShut = useCallback((name: string) => collapsed.has(name) !== Boolean(group?.closed && groups && groups[0]?.[0] !== name), [collapsed, group?.closed, groups]);
+  useEffect(() => { setCollapsed(new Set()); }, [group?.by]);
 
   const totalsFor = useCallback((list: T[]) => {
     const t: Record<string, number> = {};
@@ -267,7 +286,8 @@ export function DataGrid<T>({
     return map;
   }, [fold, sorted]);
   // A search that leaves one job shows its rows at once.
-  const isOpen = useCallback((k: string) => unfolded.has(k) !== (folds?.size === 1), [unfolded, folds]);
+  const openFirst = Boolean(fold?.open) || folds?.size === 1;
+  const isOpen = useCallback((k: string) => unfolded.has(k) !== openFirst, [unfolded, openFirst]);
   const linesOf = useCallback((list: T[]): Line<T>[] => {
     if (!fold) return list.map(row => ({ row }));
     const map = new Map<string, T[]>();
@@ -276,8 +296,8 @@ export function DataGrid<T>({
   }, [fold, isOpen]);
   const lines = useMemo(() => (!groups ? linesOf(sorted) : groups.flatMap(([group, list]): Line<T>[] => [
     { group, rows: list },
-    ...(collapsed.has(group) ? [] : [...linesOf(list).map((l) => ('row' in l ? { ...l, inGroup: true } : l)), ...(hasTotals ? [{ subtotal: group, rows: list }] : [])]),
-  ])), [groups, collapsed, hasTotals, linesOf, sorted]);
+    ...(isShut(group) ? [] : [...linesOf(list).map((l) => ('row' in l ? { ...l, inGroup: true } : l)), ...(hasTotals ? [{ subtotal: group, rows: list }] : [])]),
+  ])), [groups, isShut, hasTotals, linesOf, sorted]);
   const allOpen = Boolean(folds?.size) && [...folds!.keys()].every(isOpen);
 
   /* ---- only draw the rows on screen: 5,000-row tables stay instant ---- */
@@ -457,15 +477,15 @@ export function DataGrid<T>({
 
   const renderLine = (line: Line<T>, part: Part) => {
     if ('group' in line) {
-      const open = !collapsed.has(line.group);
+      const open = !isShut(line.group);
       return (
         <tr className="nos-dg-group" key={`g-${line.group}`}>
           <td colSpan={span}>
             <button
               type="button" className="nos-dg-linkbtn" aria-expanded={open}
-              onClick={() => { const n = new Set(collapsed); if (open) n.add(line.group); else n.delete(line.group); setCollapsed(n); }}
+              onClick={() => { const n = new Set(collapsed); if (n.has(line.group)) n.delete(line.group); else n.add(line.group); setCollapsed(n); }}
             >
-              {open ? '▾' : '▸'} {line.group} · {line.rows.length} rows
+              {open ? '▾' : '▸'} {line.group}{group?.say ? <span className="nos-dg-say">{group.say(line.rows)}</span> : ` · ${line.rows.length} rows`}
             </button>
           </td>
         </tr>
@@ -535,7 +555,7 @@ export function DataGrid<T>({
             >
               <span className="nos-dg-th">
                 {c.key === fold?.arrow && (
-                  <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === (folds!.size === 1) ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
+                  <button type="button" className="nos-dg-arrow" aria-label={allOpen ? 'Close all' : 'Open all'} title={allOpen ? 'Close all' : 'Open all'} onClick={() => setUnfolded(allOpen === openFirst ? new Set(folds!.keys()) : new Set())}>{allOpen ? '▾' : '▸'}</button>
                 )}
                 <span className="nos-dg-htext" title={nameOf(c)}>{c.header}</span>
                 {c.filterable !== false && (
@@ -606,7 +626,7 @@ export function DataGrid<T>({
             )}
           </div>
         )}
-        <div className="nos-dg-menu-wrap">
+        {!group && <div className="nos-dg-menu-wrap">
           <button type="button" className={`nos-dg-tool ${groupBy ? 'is-on' : ''}`} aria-expanded={openMenu === '__group'} title="Group rows" aria-label="Group rows" onClick={() => setOpenMenu(openMenu === '__group' ? null : '__group')}><Group size={16} aria-hidden /><span>{groupBy ? nameOf(columns.find(c => c.key === groupBy) ?? { header: 'Group' }) : 'Group'}</span></button>
           {openMenu === '__group' && (
             <div className="nos-dg-menu nos-dg-filter"><div className="nos-dg-list is-tall">
@@ -615,7 +635,7 @@ export function DataGrid<T>({
               ))}
             </div></div>
           )}
-        </div>
+        </div>}
         <div className="nos-dg-menu-wrap">
           <button type="button" className={`nos-dg-tool ${visibleCols.length < columns.length ? 'is-on' : ''}`} aria-expanded={openMenu === '__cols'} title="Choose columns" aria-label="Choose columns" onClick={() => setOpenMenu(openMenu === '__cols' ? null : '__cols')}><Columns3 size={16} aria-hidden /><span>Columns</span></button>
           {openMenu === '__cols' && (
@@ -678,6 +698,7 @@ export function DataGrid<T>({
           </div>
         )}
         {exportName !== null && <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>}
+        {toolbarRight}
       </div>
       </div>
 

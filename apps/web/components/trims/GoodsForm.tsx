@@ -12,6 +12,9 @@ import { perText, piecesOf } from '../../lib/trims-need';
 import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { focusFirst } from '../shell/keyboard';
 import { showQty } from './BinCard';
+import { loanRows } from '../../lib/trims-loans';
+import { LoanPanel } from './LoanForm';
+import LoanLines from './LoanLines';
 import LotTable from './LotTable';
 import { sheetKeys } from './sheetKeys';
 import { BackButton, Balance, InHouseBadge, PlaceSelect, ShipBadge, SidePanel, countText, useTicks, type ViewProps } from './shared';
@@ -58,6 +61,7 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => { focusFirst(sheet.current, issueFirst ? '.is-out .is-qty' : '.is-due'); focusFirst(sheet.current, '.is-qty'); }, [issueFirst]);
   const [saving, setSaving] = useState(false);
+  const [loanId, setLoanId] = useState<string | null>(null), loans = useMemo(() => loanRows(data, today).filter((r) => r.state === 'OPEN' && (r.from.job.id === job.id || r.to.job.id === job.id)), [data, today, job.id]);
   const [dueOnly, setDueOnly] = useState(false);
 
   // ---------- receive ----------
@@ -189,6 +193,8 @@ export default function GoodsForm({ job, data, today, issueFirst, update, notify
   return (
     <Card title={<span className="ts-title"><BackButton onClick={onBack} /><button type="button" className="ts-link" onClick={() => openJob(job.id)}>Job {job.jobNo}</button> {job.buyer} · {job.styleNo} <InHouseBadge job={job} /> <ShipBadge job={job} today={today} /></span>}>
       {checklistDue(job) && <Alert tone="warn" action={<Button size="sm" onClick={() => openJob(job.id)}>Open job</Button>}>Checklist not accepted.</Alert>}
+      {loans.length > 0 && <div className="ts-badges"><LoanLines rows={loans} jobId={job.id} onOpen={setLoanId} /></div>}
+      {loanId && <LoanPanel key={loanId} loanId={loanId} data={data} today={today} update={update} notify={notify} canWrite openJob={openJob} onClose={() => setLoanId(null)} />}
       <div className="ts-slips">
         <section className="ts-slip" aria-label="Receive">
           <h3>Receive</h3>

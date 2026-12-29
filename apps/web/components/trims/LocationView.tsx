@@ -5,7 +5,7 @@ import { Badge, Button, Card } from '../ui';
 import { fmtNum } from '../../lib/format';
 import { storeBuyer } from '../../lib/trims-workbook-parser';
 import { getMasterRackBuyerColor } from '../../data/trims-master-racks';
-import { EMPTY_SHELF, allocateJobs, buildShelfContents, confirmShelf, inStockQty, isSuggested, rackGoods, shelfKey, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
+import { EMPTY_SHELF, allocateJobs, buildShelfContents, confirmShelf, inStockQty, isAwaited, isSuggested, rackGoods, shelfKey, type ShelfLine, type StoreRack, type TrimsItem } from '../../lib/trims-store';
 import { placeRows, withPlaceRows } from '../../lib/trims-places';
 import FixedPlaces from './FixedPlaces';
 import GoodsTable from './GoodsTable';
@@ -22,7 +22,7 @@ export default function LocationView({ data, jobs, filtered, update, canWrite, n
   const contents = useMemo(() => buildShelfContents(jobs), [jobs]);
   // A search that leaves only a few jobs also lists where their goods are.
   const found = filtered && jobs.length <= 3 ? jobs : [];
-  const unplaced = useMemo(() => jobs.flatMap((j) => j.items.filter((it) => !it.rackNo && (inStockQty(it) > 0 || (it.receivedQty <= 0 && it.totalOrderQty > 0))).map((item): ShelfLine => ({ jobId: j.id, jobNo: j.jobNo, buyer: j.buyer, item, inStock: inStockQty(item) }))), [jobs]);
+  const unplaced = useMemo(() => jobs.flatMap((j) => j.items.filter((it) => !it.rackNo && (inStockQty(it) > 0 || (isAwaited(j, it)))).map((item): ShelfLine => ({ jobId: j.id, jobNo: j.jobNo, buyer: j.buyer, item, inStock: inStockQty(item) }))), [jobs]);
   const rack = data.racks.find((r) => r.rackId === rackId) ?? null;
 
   return (
