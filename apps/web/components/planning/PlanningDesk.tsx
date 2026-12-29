@@ -1,22 +1,25 @@
 'use client';
-import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
 import { jobsText } from '../../lib/bars';
 import { sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
-import { byStep, isLateStep, JobState, nextStep, passed, PlanData, PlanRow, planSteps, stateOf, STEP_NAME, toShip, withStep } from '../../lib/planning';
+import { BEHIND, byStep, CapacityData, cells, isLateStep, JobState, nextStep, passed, PlanData, PlanRow, planSteps, slotDays, stateOf, STEP_NAME, toShip, withStep, workDays } from '../../lib/planning';
 import { isSoon, statusQuick } from '../../lib/quick';
+import { slotOf } from '../../lib/ta';
 import { Kpis, LoadError, Status, statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
-import { DataGrid, GridColumn, NameTable, SkeletonTable, ToastProvider, useCross, useToast } from '../ui';
+import { DataGrid, GridColumn, type NameRow, NameTable, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
 import { MeetingPanel } from './MeetingPanel';
 import { jobText, PlanJobPanel, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { TnaPanel } from './TnaPanel';
 import '../merch/merch.css';
 
 const NONE: PlanRow[] = [];
-export default function PlanningDeskPage() { return <Shell title="Planning"><ToastProvider><Desk /></ToastProvider></Shell>; }
+export default function PlanningDeskPage() { return <Shell title="Dashboard"><ToastProvider><Desk /></ToastProvider></Shell>; }
 
 function Desk() {
   const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [step, setStep] = useState(''), [open, setOpen] = useState<{ kind: 'job' | 'ta' | 'meet'; id: string } | null>(null);
@@ -32,6 +35,15 @@ function Desk() {
   );
 }
 
+/** What waits for approval and how full the coming periods are. Without an answer the page stands without them. */
+function useAhead(today: string) {
+  const [waiting, setWaiting] = useState<{ bulk: number; sample: number } | null>(null), [cap, setCap] = useState<CapacityData | null>(null);
+  const load = useCallback(() => { api('/planning/approvals/count').then(setWaiting).catch(() => {}); api('/planning/capacity/load?months=3').then((d) => Array.isArray(d?.sections) && setCap(d)).catch(() => {}); }, []);
+  useEffect(load, [load]); useFresh(load);
+  const now = slotOf(today), map = useMemo(() => cap && cells(cap, null, now), [cap, now]);
+  return { waiting, cap, map, slots: cap ? cap.slots.filter((s) => s >= now) : [] };
+}
+
 type State = JobState | '';
 const columnsOf = (today: string): GridColumn<PlanRow>[] => {
   const pcs = (key: string, header: string, f: (j: PlanRow) => number): GridColumn<PlanRow> => ({ key, header, width: 95, numeric: true, total: true, value: (j) => f(j) || '' }), late = (j: PlanRow) => (j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today)));
@@ -45,16 +57,19 @@ const columnsOf = (today: string): GridColumn<PlanRow>[] => {
 };
 /** What must ship and when, which step of the T&A is late, and every job with its plan. */
 function Board({ data, f, step, setStep, onJob }: { data: PlanData; f: ReturnType<typeof useJobFilter<PlanRow>>; step: string; setStep: (s: string) => void; onJob: (id: string) => void }) {
-  const { today } = data, { shown } = f, fx = useFxScope(), columns = useMemo(() => columnsOf(today), [today]);
+  const { today } = data, { shown } = f, ahead = useAhead(today), router = useRouter(), fx = useFxScope(), columns = useMemo(() => columnsOf(today), [today]);
   const x = useCross<PlanRow>([...statusQuick<PlanRow>(STATE, (j) => stateOf(j, today), ['PASSED', 'MISS', 'LATE', 'NONE', 'APPROVE']), { key: 'soon', label: 'Ships in 14 days', tone: 'amber', test: (j) => !j.shipped && isSoon(j.ccd, today, 14) }, { key: 'line', label: 'No sewing line', tone: 'amber', test: (j) => !j.shipped && !passed(j, today) && !j.lineName }, ...statusQuick<PlanRow>(STATE, (j) => stateOf(j, today), ['OK', 'SHIPPED'])]);
   const steps = byStep(x.rows(shown), today).filter((s) => s.late || s.due || s.key === step).sort((a, b) => b.late - a.late).filter((s, i) => i < 8 || s.key === step);
   // what can still ship in time stands first; shipment follows up what is past its date
   const rows = useMemo(() => (step ? withStep(shown, step, today).map((x) => x.j) : [...shown].sort((a, b) => Number(passed(a, today)) - Number(passed(b, today)) || (a.ccd || '9').localeCompare(b.ccd || '9'))), [shown, step, today]);
   const open = x.rows(rows, 'cards').filter((j) => !j.shipped), of = (s: State) => open.filter((j) => stateOf(j, today) === s), miss = of('MISS'), late = of('LATE'), none = of('NONE'), live = open.filter((j) => !passed(j, today)), noLine = live.filter((j) => !j.lineName), pcs = (l: PlanRow[]) => sum(l, toShip), jobs = (l: PlanRow[]) => `pcs · ${jobsText(l.length)}`;
+  const over = ahead.map && ahead.cap ? ahead.cap.sections.flatMap((s) => ahead.slots.filter((slot) => ahead.map!.get(`${s.section}|${slot}`)?.tone === 'due')).length : null, pctOf = (id: string, slot: string) => ahead.map!.get(`${id}|${slot}`)!;
   return <>
-    <Kpis {...x.cards} items={[{ label: 'Will miss ship date', value: pcs(miss), unit: jobs(miss), tone: 'red', pick: 'MISS' }, { label: 'Step late, still in time', value: pcs(late), unit: jobs(late), tone: 'amber', pick: 'LATE' }, { label: 'No sewing line', value: pcs(noLine), unit: jobs(noLine), tone: 'amber', pick: 'line' }, { label: 'No T&A', value: pcs(none), unit: jobs(none), tone: none.length ? 'amber' : 'green', pick: 'NONE' }]} />
+    <Kpis {...x.cards} onPick={(k) => (k.startsWith('/') ? router.push(k) : x.cards.onPick(k))} items={[...(ahead.waiting ? [{ label: 'Pending approval', value: ahead.waiting.bulk + ahead.waiting.sample, unit: `${fmtNum(ahead.waiting.bulk)} production · ${fmtNum(ahead.waiting.sample)} sample`, tone: ahead.waiting.bulk + ahead.waiting.sample ? 'amber' as const : 'green' as const, pick: '/modules/planning-approvals' }] : []), { label: 'Will miss ship date', value: pcs(miss), unit: jobs(miss), tone: 'red', pick: 'MISS' }, { label: 'Step late, still in time', value: pcs(late), unit: jobs(late), tone: 'amber', pick: 'LATE' }, { label: 'No sewing line', value: pcs(noLine), unit: jobs(noLine), tone: 'amber', pick: 'line' }, { label: 'No T&A', value: pcs(none), unit: jobs(none), tone: none.length ? 'amber' : 'green', pick: 'NONE' }, ...(over === null ? [] : [{ label: 'Over capacity', value: over, unit: 'periods in 3 months', tone: over ? 'red' as const : 'green' as const, pick: '/modules/capacity' }])]} />
     <div className="sh-band" {...fx}>
       <NameTable title="Open steps of the T&A" items={steps.map((s) => ({ id: s.key, name: s.name, parts: [[s.late, 'red'], [s.due, 'amber']], value: String(s.worst || '') }))} picked={step} empty="No late or due step" onPick={(id) => setStep(step === id ? '' : id)} rows={[['Late jobs', (r) => fmtNum(r.parts[0][0]), 'red'], [`Due in ${LIMIT.stepDue} days`, (r) => fmtNum(r.parts[1][0]), 'amber'], ['Longest late, days', (r) => r.value]]} />
+      {ahead.cap && ahead.map && <NameTable title="Capacity" items={ahead.cap.sections.map((s) => ({ id: s.section, name: s.label, parts: [], value: '' }))} onPick={(id) => router.push(`/modules/capacity?at=${id}|${ahead.slots.find((s) => pctOf(id, s).tone === 'due') || ahead.slots[0]}`)}
+        rows={[['Behind, days', (r) => { const q = ahead.map!.get(`${r.id}|${BEHIND}`)!.demand; return q > 0 ? fmtNum(workDays(q, ahead.cap!.sections.find((s) => s.section === r.id)!.daily)) : ''; }, 'red'], ...ahead.slots.slice(0, 5).map((slot): NameRow => [`${slotDays(slot).from.slice(8)}–${fmtDate(slotDays(slot).to).slice(0, 6).replace('-', ' ')}`, (r) => { const p = pctOf(r.id, slot).pct; return p === null ? '' : `${Math.round(p)}%`; }, (r) => ({ due: 'red', mid: 'amber' } as Record<string, 'red' | 'amber'>)[pctOf(r.id, slot).tone] || ''])]} />}
     </div>
     <DataGrid storageKey="planning-jobs" exportName="planning" {...x.table(rows)} columns={columns} rowKey={(j) => j.id} frozenColumns={2} quickBase={(j) => !j.shipped} emptyText="No job here" onRowClick={(j) => onJob(j.id)} />
   </>;

@@ -1,6 +1,7 @@
 import { group, sum } from './cutting';
 import { Tone } from './quality';
 import { LIMIT } from './limits';
+import { slotOf } from './ta';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
@@ -71,7 +72,7 @@ export const withStep = (jobs: PlanRow[], key: string, today: string) => jobs.fl
 
 
 // ---------- capacity ----------
-export type LoadRow = { styleId: string; section: string; start: string; end: string; qty: number; slot: string; part: number };
+export type LoadRow = { styleId: string; section: string; start: string; end: string; qty: number; slot: string; part: number; /** still to be done */ left?: number; /** at a supplier: takes no capacity of ours */ out?: true; vendor?: string; /** asked for by Planning */ asked?: number; /** free days between the steps before and after */ min?: string; max?: string };
 export type Head = { jobNo: string; buyer: string; styleNo: string; orderQty: number; merchandiser: string | null; ccd: string | null; factory?: string | null };
 export type Section = { section: string; label: string; unit: string; daily: number; /** taken from what the floor made, not written by Planning */ auto?: boolean; sundayFactor: number; undated: number; slots: { slot: string; days: number; capacity: number }[] };
 export type CapacityData = { from: string; months: number; thresholds: { greenMax: number; amberMax: number }; holidays: { date: string; name: string; factor?: number }[]; sections: Section[]; slots: string[]; rows: LoadRow[]; jobs: Record<string, Head>; samples: { section: string; label: string; unit: string; limit: number; slots: { slot: string; qty: number }[] }[]; can: boolean };
@@ -87,8 +88,80 @@ export const loadPct = (demand: number, capacity: number) => (capacity > 0 ? Mat
 export const loadTone = (pct: number | null, t: CapacityData['thresholds']): Tone => (pct === null || pct === 0 ? '' : pct > t.amberMax ? 'due' : pct > t.greenMax ? 'mid' : 'done');
 /** Days of full work that a quantity takes. */
 export const workDays = (qty: number, daily: number) => (daily > 0 && qty > 0 ? Math.max(1, Math.round(qty / daily)) : 0);
-/** Every cell of the plan: all jobs, and the part of the jobs that the filter has found. */
-export function cells(d: CapacityData, found: Set<string> | null) {
-  const by = group(d.rows, (r) => `${r.section}|${r.slot}`);
-  return new Map(d.sections.flatMap((s) => [{ slot: BEHIND, days: 0, capacity: 0 }, ...s.slots].map((c) => { const rows = by.get(`${s.section}|${c.slot}`) || [], demand = sum(rows, (r) => r.part), mine = found ? rows.filter((r) => found.has(r.styleId)) : rows, pct = loadPct(demand, c.capacity); return [`${s.section}|${c.slot}` as string, { demand, capacity: c.capacity, days: c.days, pct, mine: sum(mine, (r) => r.part), jobs: new Set(mine.map((r) => r.styleId)).size, tone: loadTone(pct, d.thresholds) }] as const; })));
+export type Cell = { demand: number; capacity: number; days: number; pct: number | null; mine: number; jobs: number; tone: Tone };
+/** The row of a section for what its suppliers do. */
+export const outside = (section: string) => `${section}~out`;
+/** Every cell of the plan: all jobs, and the part of the jobs that the filter has found. Work outside has cells of its own. A period before `now` has no colour: it cannot be planned any more. */
+export function cells(d: CapacityData, found: Set<string> | null, now = ''): Map<string, Cell> {
+  const by = group(d.rows, (r) => `${r.out ? outside(r.section) : r.section}|${r.slot}`);
+  return new Map(d.sections.flatMap((s) => [s.section, outside(s.section)].flatMap((name) => [{ slot: BEHIND, days: 0, capacity: 0 }, ...s.slots].map((c) => {
+    const rows = by.get(`${name}|${c.slot}`) || [], demand = sum(rows, (r) => r.part), mine = found ? rows.filter((r) => found.has(r.styleId)) : rows, capacity = name === s.section ? c.capacity : 0, pct = loadPct(demand, capacity);
+    return [`${name}|${c.slot}`, { demand, capacity, days: c.days, pct, mine: sum(mine, (r) => r.part), jobs: new Set(mine.map((r) => r.styleId)).size, tone: c.slot < now ? '' : loadTone(pct, d.thresholds) }] as [string, Cell];
+  }))));
+}
+
+/** Open work of a section on its slots, over the days it works, as the server does it (spread in actuals.rules.ts). */
+export function spreadOpen(left: number, start: string, end: string, s: Pick<Section, 'sundayFactor'>, holidays: CapacityData['holidays'], today: string): Map<string, number> {
+  if (!(left > 0)) return new Map();
+  if (end < today) return new Map([[BEHIND, left]]);
+  const off = new Map(holidays.map((h) => [h.date.slice(0, 10), Number(h.factor ?? 0)])), days: [string, number][] = [], out = new Map<string, number>();
+  for (let d = start > today ? start : today, i = 0; d <= end && i < 800; d = addDays(d, 1), i++) days.push([slotOf(d), off.get(d) ?? (new Date(d).getUTCDay() === 0 ? s.sundayFactor : 1)]);
+  const total = sum(days, ([, w]) => w);
+  for (const [slot, w] of days) { const q = left * (total ? w / total : 1 / days.length); if (q > 0) out.set(slot, (out.get(slot) || 0) + q); }
+  return out;
+}
+
+/** The last day of the period in which the work behind is caught up beside the planned work; null: nothing is behind, '': not in the months on the screen. */
+export function clearBy(s: Section, map: Map<string, Cell>, now: string): string | null {
+  let carry = map.get(`${s.section}|${BEHIND}`)?.demand || 0; if (carry <= 0) return null;
+  for (const c of s.slots) if (c.slot >= now) { carry = Math.max(0, carry + map.get(`${s.section}|${c.slot}`)!.demand - c.capacity); if (carry < 0.5) return slotDays(c.slot).to; }
+  return '';
+}
+
+export type Change = { start?: string; end?: string; /** goes to a supplier */ outQty?: number };
+export type Effect = { slot: string; capacity: number; before: number; after: number };
+/** The periods that a change of one job touches, before and after. */
+export function effectOf(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, c: Change, today: string): Effect[] {
+  const s = d.sections.find((x) => x.section === section), l = d.rows.find((r) => r.styleId === styleId && r.section === section && !r.out); if (!s || !l) return [];
+  const open = l.left ?? l.qty, was = spreadOpen(open, l.start, l.end, s, d.holidays, today), next = spreadOpen(Math.max(0, open - (c.outQty || 0)), c.start || l.start, c.end || l.end, s, d.holidays, today);
+  return [...new Set([...was.keys(), ...next.keys()])].filter((slot) => map.has(`${section}|${slot}`)).sort((a, b) => Number(b === BEHIND) - Number(a === BEHIND) || a.localeCompare(b)).flatMap((slot) => {
+    const cell = map.get(`${section}|${slot}`)!, by = (next.get(slot) || 0) - (was.get(slot) || 0); return Math.abs(by) < 0.5 ? [] : [{ slot, capacity: cell.capacity, before: cell.demand, after: Math.max(0, cell.demand + by) }];
+  });
+}
+
+export type Advice = { styleId: string; kind: 'DATE' | 'OUT'; start: string; end: string; qty: number; /** what it takes off the period */ gain: number };
+const MOST = 5;
+/**
+ * How a period over its capacity gets back under it. First dates: a job goes into its free days, between its own steps before and after and not past the
+ * ship date, where no other period gets over. What is still too much goes to a supplier: first from jobs that have not started, the largest first.
+ */
+export function suggest(d: CapacityData, map: Map<string, Cell>, section: string, slot: string, today: string): Advice[] {
+  const s = d.sections.find((x) => x.section === section), here = map.get(`${section}|${slot}`); if (!s || !here || slot === BEHIND || slot < slotOf(today) || here.demand <= here.capacity) return [];
+  const load = new Map(s.slots.map((c) => [c.slot, map.get(`${section}|${c.slot}`)!.demand])), room = new Map(s.slots.map((c) => [c.slot, c.capacity])), out: Advice[] = [], least = here.capacity * 0.01;
+  let over = here.demand - here.capacity;
+  const jobs = d.rows.filter((r) => r.section === section && r.slot === slot && !r.out && r.part > least).sort((a, b) => b.part - a.part);
+  for (const l of jobs.slice(0, 60)) {
+    if (over < 1 || out.length >= MOST) break;
+    const ship = d.jobs[l.styleId]?.ccd, max = [l.max || l.end, ...(ship ? [ship] : [])].sort()[0], min = [l.min || l.start, today].sort()[1], open = l.left ?? l.qty, was = spreadOpen(open, l.start, l.end, s, d.holidays, today), running = l.start <= today;
+    let best: (Advice & { put: Map<string, number> }) | null = null;
+    // A running job keeps its start and gets more days at the end; the others move as they are.
+    for (let n = 1; n <= 60; n++) for (const by of running ? [n] : [n, -n]) {
+      const start = running ? l.start : addDays(l.start, by), end = addDays(l.end, by); if (end > max || (!running && start < min)) continue;
+      const put = spreadOpen(open, start, end, s, d.holidays, today), gain = l.part - (put.get(slot) || 0);
+      if (gain <= least || gain <= (best?.gain || 0) + least || (best && best.gain >= over)) continue;
+      if ([...put].some(([k, q]) => k !== slot && q > (was.get(k) || 0) && (!room.has(k) || load.get(k)! - (was.get(k) || 0) + q > room.get(k)!))) continue;
+      best = { styleId: l.styleId, kind: 'DATE', start, end, qty: open, gain, put };
+    }
+    if (!best) continue;
+    const { put, ...advice } = best;
+    for (const k of new Set([...was.keys(), ...put.keys()])) if (load.has(k)) load.set(k, load.get(k)! - (was.get(k) || 0) + (put.get(k) || 0));
+    over -= advice.gain; out.push(advice);
+  }
+  const step = s.unit === 'KG' ? 10 : 100, moved = new Set(out.map((a) => a.styleId));
+  for (const l of [...jobs].sort((a, b) => Number(a.start <= today) - Number(b.start <= today))) {
+    if (over < 1 || out.length >= MOST + 2) break; if (moved.has(l.styleId)) continue;
+    const open = l.left ?? l.qty, qty = Math.min(open, Math.ceil((over * open) / l.part / step) * step), gain = (qty * l.part) / open;
+    over -= gain; out.push({ styleId: l.styleId, kind: 'OUT', start: l.start, end: l.end, qty: Math.round(qty), gain });
+  }
+  return out;
 }

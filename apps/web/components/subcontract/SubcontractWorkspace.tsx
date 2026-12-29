@@ -20,7 +20,7 @@ import { FilterBar, Selects } from '../yarnknit/shared';
 
 type Row = OrderRow;
 const STATUS: StatusMap = { NOT_SENT: ['Not sent', null], SENT_TO_VENDOR: ['With supplier', 'amber'], IN_PROGRESS: ['Partly back', 'blue'], DELAYED: ['Late', 'red'], COMPLETED: ['Completed', 'green'], NO_WORK_ORDER: ['No work order', 'amber'] };
-const PROCESS: [string, string][] = [['PRINTING', 'Printing'], ['EMBROIDERY', 'Embroidery'], ['WASH', 'Garment wash'], ['SEWING', 'Sewing'], ['OTHER', 'Other']];
+const PROCESS: [string, string][] = [['PRINTING', 'Printing'], ['EMBROIDERY', 'Embroidery'], ['WASH', 'Garment wash'], ['SEWING', 'Sewing'], ['CUTTING', 'Cutting'], ['FINISHING', 'Finishing'], ['OTHER', 'Other']];
 /** Send and receive of these are floor entries. */
 const MOVES: Record<string, [Process, Process]> = { PRINTING: ['PRINT_SEND', 'PRINT_RECEIVE'], EMBROIDERY: ['EMB_SEND', 'EMB_RECEIVE'] };
 const label = (p: string) => PROCESS.find(([k]) => k === p)?.[1] || p;

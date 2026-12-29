@@ -1,12 +1,15 @@
 'use client';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { Tabs, Tools } from '../fabric/kit';
 import { useJobFilter } from '../planning/parts';
 import { todayDhaka } from '../production/floor';
+import { SampleRequests } from '../sample/SampleOrders';
 import Shell from '../Shell';
-import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useToast } from '../ui';
+import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useFresh, useToast } from '../ui';
 import { Check, QuotaBadge, quotaState } from '../quota/QuotaCheck';
 import { JobWorkflowPanel, STEP_KEYS, STEP_LABEL } from './JobWorkflowPanel';
 
@@ -18,7 +21,16 @@ const DONE = ['In production', 'Shipped'];
 
 /** mode "orders": every order and its step. mode "approvals": only what waits for Central Planning. */
 export default function OrderWorkflow({ mode }: { mode: 'orders' | 'approvals' }) {
-  return <Shell title={mode === 'orders' ? 'Order Workflow' : 'Planning Approvals'}><ToastProvider><List mode={mode} /></ToastProvider></Shell>;
+  return <Shell title={mode === 'orders' ? 'Order Workflow' : 'Pending Approval'}><ToastProvider>{mode === 'orders' ? <List mode="orders" /> : <Suspense><Approvals /></Suspense>}</ToastProvider></Shell>;
+}
+
+/** What waits for Central Planning: the bulk orders, and the sample work orders. */
+function Approvals() {
+  const [kind, setKind] = useState<'bulk' | 'sample'>(useSearchParams().get('kind') === 'sample' ? 'sample' : 'bulk'), [n, setN] = useState({ bulk: 0, sample: 0 });
+  const load = useCallback(() => { api('/planning/approvals/count').then((d) => d && setN(d)).catch(() => {}); }, []);
+  useEffect(load, [load]); useFresh(load);
+  const pick = (k: 'bulk' | 'sample') => { setKind(k); window.history.replaceState(null, '', k === 'bulk' ? '/modules/planning-approvals' : '/modules/planning-approvals?kind=sample'); };
+  return <div className="fl-page"><Tools><Tabs value={kind} onChange={pick} items={[['bulk', 'Production', n.bulk], ['sample', 'Sample', n.sample]]} /></Tools>{kind === 'bulk' ? <List mode="approvals" /> : <SampleRequests />}</div>;
 }
 
 function List({ mode }: { mode: 'orders' | 'approvals' }) {

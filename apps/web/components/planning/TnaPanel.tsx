@@ -7,7 +7,7 @@ import { CapacityData, cells, daysBetween, loadPct, planChecks, PlanRow, slotDay
 import { Field, post, SidePanel, Text } from '../fabric/kit';
 import { Alert, Button, Choice, SkeletonTable } from '../ui';
 
-const OUTSIDE_LIST: Record<string, string> = { yarnDyeing: 'SUPPLIER_YARN', knitting: 'SUPPLIER_KNITTING', dyeing: 'SUPPLIER_DYEING', aop: 'SUPPLIER_FABRIC_FINISH', printing: 'SUPPLIER_PRINTING', embroidery: 'SUPPLIER_EMBROIDERY', garmentWash: 'SUPPLIER_WASH' };
+import { SUPPLIER_LIST } from './MovePanel';
 import { jobText } from './parts';
 
 /** step → the two date fields, the switch that turns it on, whether it can be done outside, and its capacity section */
@@ -18,7 +18,7 @@ const FIELD: Record<string, { f: [string, string]; on?: string; out?: string; ca
   garmentWash: { f: ['garmentWashStart', 'garmentWashEnd'], on: 'wash', out: 'garmentWash' }, finishing: { f: ['finishingStart', 'finishingEnd'], cap: 'finishing' }, preFinal: { f: ['preFinalInspection', 'preFinalInspection'] }, final: { f: ['finalInspection', 'finalInspection'] }, exFactory: { f: ['exFactoryDate', 'exFactoryDate'] },
 };
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : ''), slotOf = (d: string) => `${d.slice(0, 7)}-${d.slice(8) <= '10' ? 1 : d.slice(8) <= '20' ? 2 : 3}`;
-type Form = { dates: Record<string, string>; on: Record<string, boolean>; outside: Record<string, { outside?: boolean; vendor?: string }>; actual: Record<string, string>; reason: Record<string, string>; kg: string };
+type Form = { dates: Record<string, string>; on: Record<string, boolean>; outside: Record<string, { outside?: boolean; vendor?: string; /** only a part, from the capacity plan */ qty?: number; from?: string; to?: string }>; actual: Record<string, string>; reason: Record<string, string>; kg: string };
 
 /** The T&A of one job: plan dates, what happened, load of the section, and the approval. */
 export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; can: boolean; today: string; onClose: () => void; onSaved: (t: string) => void }) {
@@ -40,7 +40,7 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
   useEffect(() => { if (!first) return; let live = true; api(`/planning/capacity/load?from=${first}&months=6`).then((d) => live && Array.isArray(d?.sections) && setLoad(d)).catch(() => {}); return () => { live = false; }; }, [first]);
   const cell = useMemo(() => (load ? cells(load, null) : null), [load]);
   /** Load of the slot in which the step starts, with this job where it stands on the screen. */
-  const pctOf = (k: string) => { const cap = FIELD[k].cap, start = form!.dates[FIELD[k].f[0]]; if (!cap || !start || !cell || form!.outside[k]?.outside) return null; const c = cell.get(`${cap}|${slotOf(start)}`); if (!c) return null; const mine = load!.rows.filter((r) => r.styleId === job.id && r.section === cap && r.slot === slotOf(start)).reduce((a, r) => a + r.part, 0); return loadPct(mine ? c.demand : c.demand + (['knitting', 'dyeing'].includes(cap) ? Number(form!.kg) || job.fabricRequired : job.orderQty), c.capacity); };
+  const pctOf = (k: string) => { const cap = FIELD[k].cap, start = form!.dates[FIELD[k].f[0]]; if (!cap || !start || !cell || form!.outside[k]?.outside) return null; const c = cell.get(`${cap}|${slotOf(start)}`); if (!c) return null; const mine = load!.rows.filter((r) => r.styleId === job.id && r.section === cap && !r.out && r.slot === slotOf(start)).reduce((a, r) => a + r.part, 0); return loadPct(mine ? c.demand : c.demand + (['knitting', 'dyeing'].includes(cap) ? Number(form!.kg) || job.fabricRequired : job.orderQty), c.capacity); };
   const changed = !!form && approved && Object.values(FIELD).some(({ f }) => f.some((x) => form.dates[x] && day(p[x]) && form.dates[x] !== day(p[x])));
   const setDate = (k: string, i: 0 | 1, v: string) => { const { f } = FIELD[k]; setForm({ ...form!, dates: { ...form!.dates, ...(f[0] === f[1] ? { [f[0]]: v } : { [f[i]]: v, ...(i === 0 && v && (form!.dates[f[1]] || '') < v ? { [f[1]]: v } : {}) }) } }); };
   const save = async (approve: boolean) => {
@@ -86,7 +86,7 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
               <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>
               <td>{(late > 0 || form.reason[k]) && <input className="fl-input" type="text" aria-label={`${name} reason`} disabled={!can} value={form.reason[k]} onChange={(e) => setForm({ ...form, reason: { ...form.reason, [k]: e.target.value } })} />}</td>
-              <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], outside: e.target.checked } } })} /> {form.outside[k]?.outside && <Choice cell list={OUTSIDE_LIST[k] || 'SUPPLIER_OTHER'} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>
+              <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { vendor: form.outside[k]?.vendor, outside: e.target.checked } } })} /> {!form.outside[k]?.outside && !!form.outside[k]?.qty && <small>{fmtNum(form.outside[k].qty)} {form.outside[k].vendor}</small>}{form.outside[k]?.outside && <Choice cell list={SUPPLIER_LIST[k] || 'SUPPLIER_OTHER'} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>
             </tr>;
           })}
         </tbody></table></div>

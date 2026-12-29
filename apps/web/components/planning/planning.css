@@ -29,6 +29,9 @@
 .pl-cell.is-dim{opacity:.4}
 .pl-cell[aria-pressed=true]{outline:2px solid var(--nos-required);outline-offset:1px}
 .pl-cell strong{font-size:var(--fs-md);line-height:18px} .pl-cell small{color:var(--nos-ink-2);line-height:1.25} .pl-cell small{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px} .pl-cell small span{white-space:nowrap}
+.pl-cell.is-past{--c:var(--nos-line-strong);background:var(--nos-card);color:var(--nos-ink-3)}
+.pl-grid .is-out th{padding-left:14px;color:var(--nos-ink-3);font-weight:400} .pl-grid .is-out .pl-cell{min-height:26px;align-content:center;border-left-width:1px;border-style:dashed} .pl-grid .is-out .pl-cell b{font-weight:600}
+.pl-side h4{margin:4px 0 0;color:var(--nos-ink-2);font-size:var(--fs-sm)} .pl-side .is-ideas button{border-left:4px solid var(--nos-required)}
 .pl-when{display:inline-flex;gap:4px}
 .pl-cell i{display:block;height:5px;border-radius:3px;background:var(--nos-line);overflow:hidden} .pl-cell i i{height:100%;background:var(--c)}
 .pl-side{display:grid;gap:8px;padding:var(--sp-3);border:1px solid var(--nos-line);border-radius:var(--r-md);background:var(--nos-card)}

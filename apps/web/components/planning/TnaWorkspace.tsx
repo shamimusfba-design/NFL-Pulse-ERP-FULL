@@ -28,7 +28,7 @@ const planOf = (j: PlanRow): Plan => (j.auto ? 'AUTO' : j.ta);
 const READY: StatusMap = { YES: ['In house', 'green'], PART: ['Partly', 'amber'], NO: ['Not in', 'red'], NA: ['No data', null] };
 const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => <span style={on ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{children}</span>;
 
-export default function TnaPage() { return <Shell title="T&A Plan"><ToastProvider><Workspace /></ToastProvider></Shell>; }
+export default function TnaPage() { return <Shell title="T&A"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 
 function Workspace() {
   const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [step, setStep] = useState(''), [plan, setPlan] = useState<Plan | ''>(''), [busy, setBusy] = useState(false), [panel, setPanel] = useState<Panel | null>(null), [stamp, setStamp] = useState(0);

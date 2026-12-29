@@ -42,11 +42,12 @@ export function Steps({ items, picked, onPick, empty = 'Nothing here' }: Shape) 
   </Part>)}</div>;
 }
 /** The name of a row, its text, and its colour when the figure needs attention. */
-export type NameRow = [name: string, text: (x: BarItem) => string, tone?: Tone];
+export type NameRow = [name: string, text: (x: BarItem) => string, tone?: Tone | ((x: BarItem) => Tone | '')];
+const toneOf = (t: NameRow[2], x: BarItem) => { const v = typeof t === 'function' ? t(x) : t; return v ? `is-${v}` : ''; };
 export function NameTable({ title, items, rows, picked = '', onPick, empty = 'Nothing here' }: Shape & { title: string; rows: NameRow[] }) {
   if (!items.length) return <section className="nos-card"><div className="nos-card-hd"><b>{title}</b></div><None text={empty} /></section>;
   return <div className="sh-names" data-no-export><table><thead><tr><th scope="col">{title}</th>{items.map((x) => <th key={keyOf(x)} scope="col" className={paleOf(x, picked)}>{onPick && x.id ? <button type="button" title={x.name} aria-pressed={picked === x.id} onClick={() => onPick(x.id)}>{x.name}</button> : <span title={x.name}>{x.name}</span>}</th>)}</tr></thead>
-    <tbody>{rows.map(([name, text, tone]) => <tr key={name}><th scope="row">{name}</th>{items.map((x) => <td key={keyOf(x)} className={`${tone ? `is-${tone}` : ''} ${paleOf(x, picked)}`} onClick={onPick && x.id ? () => onPick(x.id) : undefined}>{text(x)}</td>)}</tr>)}</tbody></table></div>;
+    <tbody>{rows.map(([name, text, tone]) => <tr key={name}><th scope="row">{name}</th>{items.map((x) => <td key={keyOf(x)} className={`${toneOf(tone, x)} ${paleOf(x, picked)}`} onClick={onPick && x.id ? () => onPick(x.id) : undefined}>{text(x)}</td>)}</tr>)}</tbody></table></div>;
 }
 /** Parts of the same colour get lighter one after the other. */
 const shades = (items: BarItem[]) => { const seen = new Map<Tone, number>(); return items.map((x) => { const t = x.parts[0][1], n = seen.get(t) || 0; seen.set(t, n + 1); return Math.max(0.3, 1 - n * 0.24); }); };

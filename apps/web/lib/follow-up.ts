@@ -3,7 +3,7 @@ import { daysBetween, isLateStep, planSteps, PlanRow } from './planning';
 
 export type ShipPlan = { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string; changes: { date: string | null; reason: string; note: string; cancelled: boolean; by: string | null; on: string }[] };
 export type FollowRow = PlanRow & { made: Record<string, number>; needs: { print: boolean; emb: boolean }; day: Record<string, number>; shipPlan: ShipPlan | null; lastShip: string | null; image?: string | null };
-export type FollowData = { today: string; date: string; reasons: string[]; can: boolean; jobs: FollowRow[] };
+export type FollowData = { today: string; date: string; reasons: string[]; can: boolean; canCancel?: boolean; jobs: FollowRow[] };
 export type FollowState = 'CANCELLED' | 'SHIPPED' | 'PASSED' | 'SHORT' | 'MISS' | 'LATE' | 'OK' | 'NODATE';
 export type StageCol = [process: string, name: string];
 export const STAGE_COLS: StageCol[] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print back'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb back'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];

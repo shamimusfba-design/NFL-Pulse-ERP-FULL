@@ -50,11 +50,24 @@ export function joinSubcontract(orders: WorkOrder[], moves: Move[], today: strin
   return rows;
 }
 
+/** What Planning wants to give outside and no work order or challan covers yet. Knitting and dyeing have their own desks. */
+export type Asked = { styleId: string; key: string; vendor: string; qty: number; to: string; reason: string };
+const ASKED: Record<string, string> = { cutting: 'CUTTING', printing: 'PRINTING', embroidery: 'EMBROIDERY', sewing: 'SEWING', finishing: 'FINISHING' };
+export function askedRows(asked: Asked[], rows: SubcontractRow[], today: string): SubcontractRow[] {
+  return asked.flatMap((a) => {
+    const process = ASKED[a.key]; if (!process || rows.some((r) => r.styleId === a.styleId && r.processType === process)) return [];
+    const r = { id: `RQ:${a.styleId}|${process}`, styleId: a.styleId, workOrderNo: null, vendorName: a.vendor, processType: process, orderQty: a.qty, sentQty: 0, receivedQty: 0, rejectQty: 0, balanceQty: 0, toSendQty: a.qty, sentDate: '', receivedDate: '', expectedReturnDate: a.to, challanNo: '', remarks: a.reason };
+    return [{ ...r, status: subcontractStatus(r, today) }];
+  });
+}
+
 export async function subcontractRows(prisma: PrismaService, today: string) {
-  const [records, entries] = await Promise.all([
+  const [records, entries, asked] = await Promise.all([
     prisma.planningRecord.findMany({ where: { kind: 'SUBCONTRACT' } }),
     prisma.productionEntry.findMany({ where: { process: { in: Object.keys(PROCESS_OF) } }, select: { styleId: true, process: true, party: true, qty: true, rejectQty: true, entryDate: true } }),
+    prisma.$queryRaw<{ id: string; key: string; v: any }[]>`SELECT s.id, e.key, e.value AS v FROM "Style" s, jsonb_each(CASE WHEN jsonb_typeof(s."sourceMetadata"->'planning'->'outsideProcesses') = 'object' THEN s."sourceMetadata"->'planning'->'outsideProcesses' ELSE '{}'::jsonb END) e WHERE e.value->>'on' IS NOT NULL AND (e.value->>'qty')::numeric > 0`,
   ]);
   const orders = records.map((r) => { const d = r.data as any; return { ...d, styleId: r.styleId, orderQty: Number(d.orderQty ?? d.sentQty) || 0 } as WorkOrder; });
-  return joinSubcontract(orders, entries.map(({ entryDate, ...e }) => ({ ...e, date: entryDate.toISOString().slice(0, 10) })), today);
+  const rows = joinSubcontract(orders, entries.map(({ entryDate, ...e }) => ({ ...e, date: entryDate.toISOString().slice(0, 10) })), today);
+  return [...askedRows(asked.map(({ id, key, v }) => ({ styleId: id, key, vendor: v.vendor || '', qty: Number(v.qty), to: v.to || '', reason: v.reason || '' })), rows, today), ...rows];
 }

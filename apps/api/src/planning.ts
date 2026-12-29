@@ -1,6 +1,7 @@
+import { sewingPlaces } from './production/places';
 import { cancelledStyles } from './planning-records/ship-plan';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Prisma } from '@prisma/client';
 import { JwtAuthGuard } from './auth';
@@ -10,7 +11,7 @@ import { stepDataOf, toJson } from './merch/merch.common';
 import { draftPlan, LEAD_KEY, readLead, rowsFromPlan, syncTnaStep, withProcesses } from './merch/tna.link';
 import { cleanLead, DEFAULT_LEAD, KG_BANDS, LEAD_ROWS, leadProblem, leadTable, QTY_BANDS } from './planning-records/lead.rules';
 import { loadActuals } from './planning-records/actuals';
-import { type Actuals, BEHIND, bestMonth, Load, loadsOf, slotOf, spread } from './planning-records/actuals.rules';
+import { type Actuals, BEHIND, bestMonth, FIELDS, Load, loadsOf, type Outside, slotOf, spread } from './planning-records/actuals.rules';
 import { openWork } from './planning-records/open-work';
 import { planningFollowUp } from './planning-records/planning-records.controller';
 import { statusFacts } from './management/present-status';
@@ -211,6 +212,22 @@ class GanttWhatIfDto {
   @IsOptional() @IsBoolean() keep?: boolean;
 }
 
+class OutsideDto { @Type(() => Number) @IsNumber() @Min(0) qty!: number; @IsOptional() @IsString() @MaxLength(120) vendor?: string; @IsOptional() @IsDateString() from?: string; @IsOptional() @IsDateString() to?: string; }
+/** One job in one section: other dates, another sewing line, or (partly) to a supplier. */
+class MoveDto {
+  @IsString() styleId!: string;
+  @IsString() @IsIn(Object.keys(FIELDS)) section!: string;
+  @IsString() @MaxLength(300) reason!: string;
+  @IsOptional() @IsDateString() start?: string;
+  @IsOptional() @IsDateString() end?: string;
+  /** `key` of a sewing line */
+  @IsOptional() @IsString() line?: string;
+  @IsOptional() @IsIn(['PUSH', 'ALLOW']) onOverlap?: 'PUSH' | 'ALLOW';
+  /** qty 0: back in our own factory */
+  @IsOptional() @ValidateNested() @Type(() => OutsideDto) outside?: OutsideDto;
+}
+/** Who makes the work order for what Planning gives outside. */
+const OUTSIDE_DESK: Record<string, string> = { knitting: 'KNIT_PLANNER', dyeing: 'DYEING_PLANNER', cutting: 'MERCH_BULK', printing: 'PRINTING', embroidery: 'EMBROIDERY', sewing: 'MERCH_BULK', finishing: 'MERCH_BULK' };
 class GanttApproveDto {
   @IsOptional() @IsArray() styleIds?: string[];
   @IsOptional() @IsBoolean() capacityOverride?: boolean;
@@ -400,7 +417,7 @@ export class PlanningController {
     return {
       month: key, weeklyHoliday: 'SUNDAY', holidays, thresholds: policies.thresholds, sampleRows: [], samplePolicies: policies.sample, bulkPolicies: policies.bulk,
       rows: sections.map((s) => {
-        const own = rows.filter((l) => l.section === s.section), slots = s.slots.map((c, i) => { const list = own.filter((l) => l.slot === c.slot), demand = Number(list.reduce((a, l) => a + l.part, 0).toFixed(2)), loadPct = pct(demand, c.capacity); return { slot: i + 1, effectiveDays: c.days, demand, capacity: c.capacity, jobs: new Set(list.map((l) => l.styleId)).size, loadPct, status: loadPct <= green ? 'GOOD' : loadPct <= amber ? 'ATTENTION' : 'OVERLOAD' }; });
+        const own = rows.filter((l) => l.section === s.section && !l.out), slots = s.slots.map((c, i) => { const list = own.filter((l) => l.slot === c.slot), demand = Number(list.reduce((a, l) => a + l.part, 0).toFixed(2)), loadPct = pct(demand, c.capacity); return { slot: i + 1, effectiveDays: c.days, demand, capacity: c.capacity, jobs: new Set(list.map((l) => l.styleId)).size, loadPct, status: loadPct <= green ? 'GOOD' : loadPct <= amber ? 'ATTENTION' : 'OVERLOAD' }; });
         const monthDemand = slots.reduce((a, c) => a + c.demand, 0), monthCapacity = slots.reduce((a, c) => a + c.capacity, 0);
         return { section: s.section, label: s.label, unit: s.unit, sundayFactor: s.sundayFactor, slots, monthDemand, monthCapacity, monthLoadPct: pct(monthDemand, monthCapacity) };
       }),
@@ -413,8 +430,8 @@ export class PlanningController {
     const months = [...new Set(saved.flatMap((s) => { const m = (s.sourceMetadata || {}) as any, p = plans?.get(s.id) || m.planning || {}, days = [...TA_DATE_FIELDS.map((f) => p[f]), m.ganttPlan?.startDate, m.ganttPlan?.finishDate].flatMap((v) => dateOnly(v) || []).sort(), out: string[] = []; for (let d = days[0]?.slice(0, 7); d && d <= days.at(-1)!.slice(0, 7) && out.length < 24; d = monthKey(new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5)), 1)))) out.push(d); return out; }))];
     if (!months.length) return { maxLoadPct: 0, slots: [] };
     const { policies, sections, rows } = await this.capacityLoad(months, plans), limit = Number(policies.thresholds?.amberMax ?? 100);
-    const now = slotOf(new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), used = new Set(rows.filter((l) => ids.has(l.styleId) && (l.slot >= now)).map((l) => `${l.section}|${l.slot}`)), sum = new Map<string, number>();
-    for (const l of rows) { const k = `${l.section}|${l.slot}`; if (used.has(k)) sum.set(k, (sum.get(k) || 0) + l.part); }
+    const now = slotOf(new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10)), used = new Set(rows.filter((l) => !l.out && ids.has(l.styleId) && l.slot >= now).map((l) => `${l.section}|${l.slot}`)), sum = new Map<string, number>();
+    for (const l of rows) { const k = `${l.section}|${l.slot}`; if (!l.out && used.has(k)) sum.set(k, (sum.get(k) || 0) + l.part); }
     const all = sections.flatMap((s) => s.slots.flatMap((c) => { const demand = sum.get(`${s.section}|${c.slot}`); return demand === undefined ? [] : [{ section: s.label, slot: c.slot, demand: Math.round(demand), capacity: c.capacity, loadPct: c.capacity > 0 ? Number(((demand / c.capacity) * 100).toFixed(1)) : 999 }]; }));
     return { maxLoadPct: Math.max(0, ...all.map((s) => s.loadPct)), slots: all.filter((s) => s.loadPct > limit) };
   }
@@ -600,6 +617,71 @@ export class PlanningController {
     };
     await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'CAPACITY_POLICIES_UPDATED', entityType: 'SYSTEM_SETTING', entityId: 'CAPACITY_POLICIES', before: toPrismaJson({ policies: current }), after: toPrismaJson({ policies: next }) } });
     return next;
+  }
+
+  /** The sewing lines with the plans that share a day with these dates, the free ones first. */
+  @Get('capacity/lines')
+  async capacityLines(@Req() req: any, @Query('styleId') styleId = '', @Query('start') start = '', @Query('end') end = '') {
+    this.ensurePlanningView(req);
+    if (![start, end].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) || end < start) throw new BadRequestException('Choose the dates');
+    const { by, find } = await sewingPlaces(this.prisma), busy = new Map<string, { jobs: number; until: string }>();
+    const plans = await this.prisma.$queryRaw<{ factory: string | null; line: string; until: string; split: any }[]>`SELECT g->>'factoryCode' AS factory, g->>'lineCode' AS line, left(g->>'finishDate', 10) AS until, g->'splitPlan' AS split FROM (SELECT id, "sourceMetadata"->'ganttPlan' AS g FROM "Style") s
+      WHERE s.id <> ${styleId} AND jsonb_typeof(g) = 'object' AND left(g->>'startDate', 10) <= ${end} AND left(g->>'finishDate', 10) >= ${start}`;
+    for (const p of plans) for (const x of [{ factoryCode: p.factory, lineCode: p.line }, ...(Array.isArray(p.split) ? p.split : [])]) {
+      const k = find(x.factoryCode || p.factory || undefined, x.lineCode)?.key; if (!k) continue;
+      const b = busy.get(k) || { jobs: 0, until: '' }; busy.set(k, { jobs: b.jobs + 1, until: p.until > b.until ? p.until : b.until });
+    }
+    return [...by.values()].map(({ key, line, floor, factory }) => ({ key, line, floor, factory, jobs: 0, until: '', ...busy.get(key) })).sort((a, b) => a.jobs - b.jobs || a.until.localeCompare(b.until) || a.key.localeCompare(b.key, undefined, { numeric: true }));
+  }
+
+  /** Reshuffle from the capacity plan: writes the T&A, the line plan of sewing, or the request for outside work. A date after the ship date is refused: the buyer's date is not Planning's to move. */
+  @Post('capacity/move')
+  async capacityMove(@Body() dto: MoveDto, @Req() req: any) {
+    this.ensurePlanning(req);
+    const reason = dto.reason.trim(), day = (v?: string) => (v ? String(v).slice(0, 10) : ''), start = day(dto.start), end = day(dto.end), today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), nowIso = new Date().toISOString();
+    if (!reason) throw new BadRequestException('Write the reason');
+    if (!!start !== !!end) throw new BadRequestException('Give the start and the finish');
+    if (start && end < start) throw new BadRequestException('The finish is before the start');
+    if (dto.line && dto.section !== 'sewing') throw new BadRequestException('Only sewing has lines');
+    if (!start && !dto.line && !dto.outside) throw new BadRequestException('Nothing is changed');
+    const holidays = await this.holidays();
+    if ((await cancelledStyles(this.prisma)).has(dto.styleId)) throw new BadRequestException('This order is cancelled');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`CapacityMove ${dto.styleId}`}))`;
+      const read = () => tx.style.findUnique({ where: { id: dto.styleId }, include: { order: { include: { buyer: true } }, purchaseOrders: true } }), style = await read(); if (!style) throw new BadRequestException('Job not found');
+      const ccd = dateOnly(firstCcd(style)), late = [end, day(dto.outside?.to)].find((d) => d && ccd && d > ccd), sm0 = (style.sourceMetadata || {}) as any, [a, b] = FIELDS[dto.section], gantt = dto.section === 'sewing' && !!sm0.ganttPlan?.lineCode;
+      const was = { start: dateOnly((gantt && sm0.ganttPlan.startDate) || sm0.planning?.[a]) || '', end: dateOnly((gantt && sm0.ganttPlan.finishDate) || sm0.planning?.[b]) || '' };
+      if (late) throw new BadRequestException(`${late} is after the ship date ${ccd}. The merchandiser must first agree a new ship date`);
+      if (end && end < today) throw new BadRequestException('The finish has already passed');
+      if (start && start < today && start !== was.start) throw new BadRequestException('The new start has already passed');
+      if (dto.section === 'sewing' && (gantt || dto.line) && (start || dto.line)) {
+        const at = dto.line ? (await sewingPlaces(this.prisma)).by.get(dto.line) : null; if (dto.line && !at) throw new BadRequestException('Choose a sewing line');
+        const line = at && (await tx.line.findUnique({ where: { id: at.ids[0] }, include: { floor: true } }));
+        await this.applyGantt(tx, dto.styleId, { ...(line && at ? { lineId: line.id, lineCode: line.name, factoryCode: at.factory, floorCode: line.floor.code } : {}), startDate: start || was.start || undefined, finishDate: end || was.end || undefined, remark: reason, onOverlap: dto.onOverlap }, req.user, holidays);
+      }
+      const now = await read(), sm = (now!.sourceMetadata || {}) as any, before = sm.planning || {}, approved = before.taStatus === 'APPROVED', changed = start ? [...(dateOnly(before[a]) !== start ? [a] : []), ...(dateOnly(before[b]) !== end ? [b] : [])] : [];
+      const next: Record<string, any> = { ...before, taReviewedAt: nowIso, taLastUpdatedAt: nowIso, taLastUpdatedByUserId: req.user.id, taLastUpdatedByName: req.user.name };
+      if (changed.length) {
+        const version = Number(before.taVersion || 1) + (approved ? 1 : 0);
+        Object.assign(next, { [a]: new Date(start).toISOString(), [b]: new Date(end).toISOString(), taVersion: version, baselinePlan: before.baselinePlan || (approved ? Object.fromEntries(TA_DATE_FIELDS.flatMap((f) => (before[f] ? [[f, before[f]]] : []))) : null) });
+        if (approved) next.replanHistory = [{ version, previousVersion: version - 1, reason, changedFields: changed, replannedAt: nowIso, replannedByUserId: req.user.id, replannedByName: req.user.name }, ...(Array.isArray(before.replanHistory) ? before.replanHistory : [])];
+      }
+      if (dto.outside) {
+        const o = dto.outside, kg = ['knitting', 'dyeing'].includes(dto.section), all = Math.round(kg ? styleFacts(style).fabricKg : style.quantity);
+        if (o.qty > all) throw new BadRequestException(`The job has only ${all.toLocaleString('en-US')} ${kg ? 'kg' : 'pcs'}`);
+        if (o.qty > 0 && (!o.from || !o.to || day(o.to) < day(o.from))) throw new BadRequestException('Give the day it goes out and the day it is back');
+        const mine: Outside = o.qty > 0 ? { outside: o.qty >= all, qty: o.qty, vendor: o.vendor?.trim() || '', from: day(o.from), to: day(o.to), by: req.user.name || null, on: today, reason } : {};
+        const outside: Record<string, Outside> = { ...before.outsideProcesses, [dto.section]: mine };
+        Object.assign(next, { outsideProcesses: outside, printOutsidePlan: !!outside.printing?.outside, embroideryOutsidePlan: !!outside.embroidery?.outside });
+        const title = `Work order for outside ${dto.section}`, open = { entityId: style.id, title: { startsWith: `${title}:` }, status: { in: ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as any } };
+        await tx.task.updateMany({ where: open, data: { status: 'CANCELLED' } });
+        if (o.qty > 0) { const role = OUTSIDE_DESK[dto.section]; await tx.task.create({ data: { title: `${title}: ${style.order.jobNo} / ${style.styleNo}, ${Math.round(o.qty).toLocaleString('en-US')} ${kg ? 'kg' : 'pcs'}${mine.vendor ? `, ${mine.vendor}` : ''}`, module: 'PLANNING', entityType: 'STYLE', entityId: style.id, orderId: style.orderId, ownerRoleCode: role, ownerUserId: role === 'MERCH_BULK' ? style.order.merchandiserId || null : null, dueAt: new Date(mine.from!) } }); }
+      }
+      await tx.style.update({ where: { id: style.id }, data: { sourceMetadata: toPrismaJson({ ...sm, planning: next }) } });
+      if (changed.length) { await syncTnaStep(tx, actorOf(req), style.id, next, approved); if (approved) await createSectionTasks(tx, style.order, style, next); }
+      await tx.auditLog.create({ data: { userId: req.user.id, action: 'CAPACITY_MOVED', entityType: 'STYLE', entityId: style.id, before: toPrismaJson(before), after: toPrismaJson({ ...next, move: { section: dto.section, reason, from: was, start, end, line: dto.line || null, outside: dto.outside || null } }) } });
+      return { ok: true };
+    }, { timeout: 30_000 });
   }
 
   @Get('capacity/heatmap')

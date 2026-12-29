@@ -1,8 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { api } from '../../lib/api';
 import { NavSection, pageOf } from '../../lib/navigation';
+import { useFresh } from '../ui/useFresh';
 
 const PLACE = 'page-actions';
 
@@ -14,10 +16,17 @@ export default function PageTabs({ section, path }: { section: NavSection | null
   if (!section?.pages?.length) return null;
   return (
     <div className="page-tabs">
-      <nav ref={strip} aria-label={section.name}>{section.pages.map((p) => <Link key={p.href} href={p.href} aria-current={p.href === here ? 'page' : undefined}>{p.name}</Link>)}</nav>
+      <nav ref={strip} aria-label={section.name}>{section.pages.map((p) => <Link key={p.href} href={p.href} aria-current={p.href === here ? 'page' : undefined}>{p.name}{p.count && <Waiting from={p.count} />}</Link>)}</nav>
       <div id={PLACE} />
     </div>
   );
+}
+
+/** How much waits on a page. Who may not see it, sees no figure. */
+function Waiting({ from }: { from: string }) {
+  const [n, setN] = useState(0), load = useCallback(() => { api(from).then((d) => setN(Object.values(d || {}).reduce((a: number, v) => a + (Number(v) || 0), 0))).catch(() => setN(0)); }, [from]);
+  useEffect(load, [load]); useFresh(load);
+  return n > 0 ? <em>{n}</em> : null;
 }
 
 /** The buttons of a page, beside its tabs, so that they take no row of their own above the table. */

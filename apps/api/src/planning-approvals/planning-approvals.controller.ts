@@ -43,25 +43,35 @@ const PLANNERS = [...PLANNING_ROLES, ...SAMPLE_PLANNING];
 export class PlanningApprovalsController {
   constructor(private prisma: PrismaService) {}
 
+  /** Only how much waits, for the menu. */
+  @Get('count')
+  async count(@Req() req: any) {
+    const a = actorOf(req); requireRole(a, PLANNERS, 'Planning approvals');
+    return { bulk: canAct(a.roles, PLANNING_ROLES) ? (await this.waiting()).length : 0, sample: canAct(a.roles, SAMPLE_PLANNING) ? await this.prisma.sampleOrderSheet.count({ where: { status: 'TNA_PENDING' } }) : 0 };
+  }
+
+  /** Bulk jobs that wait for Planning, with their next action. */
+  private async waiting() {
+    // What waits comes first: with a year of released orders the 500 would fill up and hide it.
+    const open = await this.prisma.$queryRaw<{ styleId: string }[]>`select "styleId" from "MerchStep" where step in ('FABRIC_SHEET', 'TNA') and status in ('SENT', 'DONE') group by "styleId"
+        order by bool_or(status = 'SENT') desc, bool_or(coalesce(jsonb_typeof(data->'release') = 'object', false)), max("updatedAt") desc limit 500`;
+    const styles = await this.prisma.style.findMany({ where: { id: { in: open.map((x) => x.styleId) } }, include: STYLE_INCLUDE });
+    return styles.flatMap((s) => {
+      const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
+      const flags = { fabric: st.FABRIC_SHEET, tna: st.TNA, fabricSigned: !!fd.signedCopy, tnaSigned: !!td.signedCopy, tnaGenerated: !!td.rows, descMissing: !s.planningItemDesc || (!!s.printEmbType && s.printEmbType !== 'None' && !s.printEmbDesc), released: !!fd.release };
+      const action = nextAction(flags); return action ? [{ s, st, fd, td, flags, action }] : [];
+    });
+  }
+
   @Get('queue')
   async queue(@Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNERS, 'Planning approvals');
     const now = new Date(), q = await loadQuota(this.prisma), out: { bulk: any[]; sample: any[] } = { bulk: [], sample: [] };
 
     if (canAct(a.roles, PLANNING_ROLES)) {
-      // What waits comes first: with a year of released orders the 500 would fill up and hide it.
-      const open = await this.prisma.$queryRaw<{ styleId: string }[]>`select "styleId" from "MerchStep" where step in ('FABRIC_SHEET', 'TNA') and status in ('SENT', 'DONE') group by "styleId"
-        order by bool_or(status = 'SENT') desc, bool_or(coalesce(jsonb_typeof(data->'release') = 'object', false)), max("updatedAt") desc limit 500`;
-      const styles = await this.prisma.style.findMany({
-        where: { id: { in: open.map((x) => x.styleId) } },
-        include: STYLE_INCLUDE,
-      }), heads = await jobHeads(this.prisma, styles.map((s) => s.id));
-      for (const s of styles) {
-        const st = stepMapOf(s.merchSteps), fd = stepDataOf(s.merchSteps, 'FABRIC_SHEET'), td = stepDataOf(s.merchSteps, 'TNA');
+      const waiting = await this.waiting(), heads = await jobHeads(this.prisma, waiting.map((w) => w.s.id));
+      for (const { s, st, fd, td, flags, action } of waiting) {
         const row = (k: string) => s.merchSteps.find((x) => x.step === k);
-        const flags = { fabric: st.FABRIC_SHEET, tna: st.TNA, fabricSigned: !!fd.signedCopy, tnaSigned: !!td.signedCopy, tnaGenerated: !!td.rows, descMissing: !s.planningItemDesc || (!!s.printEmbType && s.printEmbType !== 'None' && !s.printEmbDesc), released: !!fd.release };
-        const action = nextAction(flags);
-        if (!action) continue;
         const waitingSince = st.FABRIC_SHEET === 'SENT' ? row('FABRIC_SHEET')?.updatedAt : st.TNA === 'SENT' ? row('TNA')?.updatedAt : (row('TNA')?.doneAt || row('FABRIC_SHEET')?.doneAt);
         out.bulk.push({
           styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, imageUrl: s.imageUrl,

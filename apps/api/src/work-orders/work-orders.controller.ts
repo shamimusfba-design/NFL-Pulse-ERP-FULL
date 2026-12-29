@@ -11,8 +11,8 @@ import { Kind, KIND, KINDS, Line, missing, orderQty, Sheet, SheetJob, TERMS, tot
 
 /** Print, embroidery and trims are ordered by merchandising, fabric and yarn by their own sections. */
 export const MAKERS: Record<Kind, string[]> = {
-  TRIMS: MERCH_EDIT_ROLES, PRINTING: [...MERCH_EDIT_ROLES, 'PRINTING', 'PLANNING'], EMBROIDERY: [...MERCH_EDIT_ROLES, 'EMBROIDERY', 'PLANNING'],
-  DYEING: ['DYEING_PLANNER', 'DYEING', 'PLANNING'], KNITTING: ['KNIT_PLANNER', 'KNIT_INCHARGE', 'KNITTING'], YARN_DYEING: ['YARN_DYEING', 'YARN_MANAGEMENT', 'KNIT_PLANNER', 'KNIT_INCHARGE'],
+  TRIMS: MERCH_EDIT_ROLES, PRINTING: [...MERCH_EDIT_ROLES, 'PRINTING'], EMBROIDERY: [...MERCH_EDIT_ROLES, 'EMBROIDERY'],
+  DYEING: ['DYEING_PLANNER', 'DYEING'], KNITTING: ['KNIT_PLANNER', 'KNIT_INCHARGE', 'KNITTING'], YARN_DYEING: ['YARN_DYEING', 'YARN_MANAGEMENT', 'KNIT_PLANNER', 'KNIT_INCHARGE'],
 };
 /** `linked`: the trims list lines that this sheet marked as ordered. */
 type Stored = Sheet & { linked?: string[] };
