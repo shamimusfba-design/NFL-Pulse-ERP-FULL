@@ -11,6 +11,7 @@ import { SampleRequests } from '../sample/SampleOrders';
 import Shell from '../Shell';
 import { Alert, Badge, Button, DataGrid, GridColumn, ToastProvider, useFresh, useToast } from '../ui';
 import { Check, QuotaBadge, quotaState } from '../quota/QuotaCheck';
+import ChecklistApprovals from './ChecklistApprovals';
 import { JobWorkflowPanel, STEP_KEYS, STEP_LABEL } from './JobWorkflowPanel';
 
 type Row = { styleId: string; jobNo: string; buyer: string; styleNo: string; qty: number; shipDate: string | null; stage: string; steps?: Record<string, string>; nextAction?: string; ageDays?: number; finishKg?: number | null; merchandiser?: string | null; ccd: string | null; quota?: Check | null };
@@ -24,13 +25,14 @@ export default function OrderWorkflow({ mode }: { mode: 'orders' | 'approvals' }
   return <Shell title={mode === 'orders' ? 'Order Workflow' : 'Pending Approval'}><ToastProvider>{mode === 'orders' ? <List mode="orders" /> : <Suspense><Approvals /></Suspense>}</ToastProvider></Shell>;
 }
 
-/** What waits for Central Planning: the bulk orders, and the sample work orders. */
+/** What waits for Central Planning: the bulk orders, the sample work orders and the trims checklists. */
+type Kind = 'bulk' | 'sample' | 'checklist';
 function Approvals() {
-  const [kind, setKind] = useState<'bulk' | 'sample'>(useSearchParams().get('kind') === 'sample' ? 'sample' : 'bulk'), [n, setN] = useState({ bulk: 0, sample: 0 });
+  const asked = useSearchParams().get('kind'), [kind, setKind] = useState<Kind>(asked === 'sample' || asked === 'checklist' ? asked : 'bulk'), [n, setN] = useState({ bulk: 0, sample: 0, checklist: 0 });
   const load = useCallback(() => { api('/planning/approvals/count').then((d) => d && setN(d)).catch(() => {}); }, []);
   useEffect(load, [load]); useFresh(load);
-  const pick = (k: 'bulk' | 'sample') => { setKind(k); window.history.replaceState(null, '', k === 'bulk' ? '/modules/planning-approvals' : '/modules/planning-approvals?kind=sample'); };
-  return <div className="fl-page"><Tools><Tabs value={kind} onChange={pick} items={[['bulk', 'Production', n.bulk], ['sample', 'Sample', n.sample]]} /></Tools>{kind === 'bulk' ? <List mode="approvals" /> : <SampleRequests />}</div>;
+  const pick = (k: Kind) => { setKind(k); window.history.replaceState(null, '', k === 'bulk' ? '/modules/planning-approvals' : `/modules/planning-approvals?kind=${k}`); };
+  return <div className="fl-page"><Tools><Tabs value={kind} onChange={pick} items={[['bulk', 'Production', n.bulk], ['sample', 'Sample', n.sample], ['checklist', 'Checklist', n.checklist]]} /></Tools>{kind === 'bulk' ? <List mode="approvals" /> : kind === 'sample' ? <SampleRequests /> : <ChecklistApprovals onChanged={load} />}</div>;
 }
 
 function List({ mode }: { mode: 'orders' | 'approvals' }) {

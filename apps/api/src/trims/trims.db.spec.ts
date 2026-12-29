@@ -6,6 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
+import { PlanningApprovalsController } from '../planning-approvals/planning-approvals.controller';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ChangeDto, TrimsController } from './trims.controller';
@@ -149,13 +150,23 @@ test('a gate pass is cancelled with its ledger lines, once', { skip }, async () 
 });
 
 test('the trims list goes from merchandising to the store and the receipts come back', { skip }, async () => {
-  const merch = new BulkMerchController(db), m = as('MERCH_BULK');
+  const merch = new BulkMerchController(db), m = as('MERCH_BULK'), desk = new PlanningApprovalsController(db), p = as('PLANNING');
   const buyer = await db.buyer.create({ data: { name: `Buyer ${tag}`, code: `B${tag}` } }), factory = await db.factory.create({ data: { name: `F ${tag}`, code: `F${tag}` } });
   const no = String(Date.now() % 100000 + 100000);
   const order = await db.order.create({ data: { jobNo: no, factoryId: factory.id, buyerId: buyer.id, totalQty: 1000, createdById: user.id, merchandiserId: user.id, styles: { create: { styleNo: `S-${tag}`, quantity: 1000 } } }, include: { styles: true } });
-  const style = order.styles[0].id, tasks = async () => (await db.task.findMany({ where: { orderId: order.id, status: 'PENDING', title: { contains: 'rims list' } } })).map((t) => t.title.split(':')[0]);
+  const style = order.styles[0].id, tasks = async () => (await db.task.findMany({ where: { orderId: order.id, status: 'PENDING', title: { contains: 'rims ' } } })).map((t) => t.title.split(':')[0]);
   const find = async () => (await api.changes('0', store())).jobs.find((j) => j.jobNo === no);
-  const list = (lines) => merch.saveChecklist(style, { lines }, m).then((c) => merch.checklistReady(style, m).then(() => c.lines));
+  const list = (lines) => merch.saveChecklist(style, { lines }, m).then((c) => merch.submitChecklist(style, m).then(() => desk.approveChecklist(style, p)).then(() => c.lines));
+
+  // Planning stands between: the store has nothing before the approval, and a returned list is the merchandiser's again.
+  const first = [{ name: 'Main label', spec: 'Woven', unit: 'pcs', perPc: 1, wastePct: 3 }], waits = async () => (await desk.checklists(p)).filter((c) => c.styleId === style).map((c) => c.lines.length), before = (await desk.count(p)).checklist;
+  await merch.saveChecklist(style, { lines: first }, m); await refused(desk.approveChecklist(style, p), /No trims checklist/);
+  await merch.submitChecklist(style, m); await refused(merch.submitChecklist(style, m), /already with Planning/); await refused(desk.approveChecklist(style, m), /not allowed/);
+  assert.deepEqual([await tasks(), await waits(), (await desk.count(p)).checklist - before, await find()], [['Approve trims checklist'], [1], 1, undefined]);
+  await desk.returnChecklist(style, { reason: 'Add the poly bag' }, p);
+  assert.deepEqual([await tasks(), await waits(), (await merch.detail(style, m)).style.trimsChecklist.returnNote], [['Returned by Planning (trims checklist)'], [], 'Add the poly bag']);
+  await merch.submitChecklist(style, m); await merch.saveChecklist(style, { lines: first }, m); // taken back
+  assert.deepEqual([await tasks(), await waits()], [[], []]);
 
   const seen = rev;
   const [label] = await list([{ name: 'Main label', spec: 'Woven', unit: 'pcs', perPc: 1, wastePct: 3 }, { name: 'Poly bag', unit: 'pcs', perPc: 1, wastePct: 0 }]);
@@ -195,7 +206,7 @@ test('a checklist keeps colour, measurement, supplier and import mark, and follo
     { name: 'Button', colour: 'Horn', size: '18L', supplier: 'Button Co', imported: true, perPc: 5, wastePct: 3 }, { name: 'Zipper', colour: 'White', forColour: 'White', perPc: 1, wastePct: 5 }, { name: 'Carton', perPc: 0, requiredQty: 84 },
   ] }, m);
   assert.deepEqual(lines.map((l) => [l.name, l.colour, l.size, l.supplier, l.imported, Number(l.requiredQty)]), [['Button', 'Horn', '18L', 'Button Co', true, 5150], ['Zipper', 'White', null, null, false, 315], ['Carton', null, null, null, false, 84]]);
-  assert.deepEqual(await merch.checklistReady(style, m), { status: 'READY', store: true });
+  await merch.submitChecklist(style, m); const sent = await new PlanningApprovalsController(db).approveChecklist(style, as('PLANNING')); assert.deepEqual([sent.status, sent.store, sent.list.jobNo, sent.list.lines.map((l) => l.name)], ['READY', true, no, ['Button', 'Zipper', 'Carton']]);
   assert.deepEqual(await items(), [['Button - Horn (18L)', 'Horn', '18L', 5000, 5150, 'Button Co', 5, true], ['Zipper - White', 'White', null, 300, 315, '', 1, false], ['Carton', null, null, 84, 84, '', null, false]]);
   assert.equal((await merch.list(m, no, undefined, undefined, undefined, '1', '1')).rows[0].trims.imported, 1);
   await merch.breakdown(style, { rows: [row('Black', 600), row('White', 400)] }, m);

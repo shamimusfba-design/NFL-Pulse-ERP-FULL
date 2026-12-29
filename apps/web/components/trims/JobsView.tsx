@@ -1,11 +1,11 @@
 'use client';
-import React, { useMemo } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, Printer, Upload } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn } from '../ui';
 import { allocateJobs, checklistDue, inHouseState, personName, quantityMissing, setChecklistStatus, shortItems, tnaState, type TrimsJob } from '../../lib/trims-store';
 import type { JobPreset } from './Dashboard';
 import MissingQty, { type TypedLines } from './MissingQty';
-import { CHECKLIST, InHouseBadge, Progress, QC, STATE, ShipBadge, dateCell, jobColumn, shipText, type ViewProps } from './shared';
+import { CHECKLIST, InHouseBadge, Progress, QC, STATE, ShipBadge, dateCell, jobColumn, shipText, goodsOf, type ViewProps } from './shared';
 
 export const PRESETS: { key: JobPreset; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -50,8 +50,9 @@ interface Props extends ViewProps {
   importFile: () => void;
 }
 
-export default function JobsView({ jobs, today, update, canWrite, openJob, notify, preset, setPreset, typed, setTyped, newJob, importFile }: Props) {
+export default function JobsView({ jobs, today, update, canWrite, openJob, printBin, notify, preset, setPreset, typed, setTyped, newJob, importFile }: Props) {
   const counts = useMemo(() => new Map(PRESETS.map((p) => [p.key, jobs.filter((j) => inPreset(j, p.key, today)).length])), [jobs, today]);
+  const [picked, setTicked] = useState<TrimsJob[]>([]), ticked = preset === 'NO_QTY' ? [] : picked;
   const rows = useMemo(() => jobs.filter((j) => inPreset(j, preset, today)), [jobs, preset, today]);
   const columns = useMemo((): GridColumn<TrimsJob>[] => [
     { key: 'buyer', header: 'Buyer', width: 120 },
@@ -88,6 +89,7 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
             <button key={p.key} type="button" className={preset === p.key ? 'is-on' : p.key === 'NO_QTY' ? 'is-mid' : ''} aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}<b>{counts.get(p.key)}</b></button>
           ))}
         </div>
+        <Button disabled={rows.length === 0} onClick={() => (ticked.length > 0 ? printBin(goodsOf(ticked)) : printBin(goodsOf(rows), true))}><Printer size={15} />Print bin cards{ticked.length > 0 && ` (${ticked.length})`}</Button>
         {canWrite && <Button onClick={importFile}><Upload size={15} />Import Excel</Button>}
         {canWrite && <Button variant="primary" onClick={newJob}><Plus size={15} />New job</Button>}
       </div>
@@ -97,8 +99,9 @@ export default function JobsView({ jobs, today, update, canWrite, openJob, notif
         rowKey={(j) => j.id}
         frozenColumns={2}
         onRowClick={(j) => openJob(j.id)}
-        selectable={canWrite}
-        bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => accept(picked)}>Accept checklists</Button>}
+        selectable
+        onSelect={setTicked}
+        bulkActions={(picked) => canWrite && picked.some((j) => j.checklistStatus !== 'ACCEPTED') && <Button size="sm" onClick={() => accept(picked)}>Accept checklists</Button>}
         storageKey="trims-jobs"
         exportName="trims-jobs"
       />}

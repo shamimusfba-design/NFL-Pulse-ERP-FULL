@@ -1,7 +1,7 @@
 import type React from 'react';
 import { focusBox } from '../shell/keyboard';
 
-const BOX = 'input:not(:disabled),select:not(:disabled)';
+const BOX = 'input:not(:disabled):not([type=checkbox]),select:not(:disabled)';
 const go = (e: React.KeyboardEvent, to: HTMLElement | null | undefined) => { if (!to) return; e.preventDefault(); if (to instanceof HTMLButtonElement) { to.focus(); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else focusBox(to); };
 
 /**
@@ -26,9 +26,17 @@ export function sheetKeys(e: React.KeyboardEvent<HTMLElement>) {
     }
     return go(e, head(down ? lots.nextElementSibling : lots.previousElementSibling));
   }
+  const tick = (tr: Element | null | undefined) => tr?.querySelector<HTMLElement>('.ts-tick input');
+  if (el.closest('.ts-tick')) {
+    if (left) return;
+    if (right) return go(e, head(row));
+    let to = down ? row.nextElementSibling : row.previousElementSibling;
+    while (to && !tick(to)) to = down ? to.nextElementSibling : to.previousElementSibling; // over the open lots
+    return go(e, tick(to));
+  }
   if (el.matches('.ts-unfold')) {
     if (right) return go(e, row.querySelector<HTMLElement>(BOX));
-    if (left) return;
+    if (left) return go(e, tick(row));
     const next = (down ? row.nextElementSibling : row.previousElementSibling) as HTMLElement | null;
     if (!next?.matches('.ts-lots')) return go(e, head(next));
     const typed = boxes(next);
@@ -40,5 +48,5 @@ export function sheetKeys(e: React.KeyboardEvent<HTMLElement>) {
     return go(e, all[all.indexOf(el) + (right ? 1 : -1)]);
   }
   // Left of the first box stands the opener of the lots.
-  if (left && el === row.querySelector(BOX)) go(e, row.querySelector<HTMLElement>('.ts-unfold'));
+  if (left && el === row.querySelector(BOX)) go(e, row.querySelector<HTMLElement>('.ts-unfold') ?? tick(row));
 }

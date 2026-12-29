@@ -9,7 +9,7 @@ import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/
 import { showQty } from './BinCard';
 import GoodsForm from './GoodsForm';
 import { focusFirst } from '../shell/keyboard';
-import { BackButton, Facts, InHouseBadge, Place, STATE, ShipBadge, SidePanel, dateCell, jobColumn, shipText, type ViewProps } from './shared';
+import { BackButton, Facts, InHouseBadge, Place, STATE, ShipBadge, SidePanel, dateCell, jobColumn, shipText, goodsOf, type ViewProps } from './shared';
 
 /** Receive and issue on one page: the lists of jobs, and the entry of the job that was chosen. */
 export default function GoodsView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
@@ -93,7 +93,7 @@ export default function GoodsView({ data, jobs, shows, today, update, canWrite, 
         : list === 'RETURN'
         ? <DataGrid key="return" columns={returnColumns} rows={issued} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} storageKey="trims-line-return" exportName="trims-with-the-line" emptyText="Nothing issued yet" />
         : list !== 'PASSES'
-        ? <DataGrid key={list} columns={goodsColumns} rows={list === 'ALL' ? open : list === 'DUE' ? due : ready} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable={canWrite && list === 'READY'} bulkActions={(picked) => <Button size="sm" variant="primary" onClick={() => deliver(picked)}>Delivery all</Button>} storageKey="trims-goods" exportName={list === 'READY' ? 'trims-ready-to-issue' : list === 'DUE' ? 'trims-waiting' : 'trims-receive-issue'} emptyText={list === 'READY' ? 'No stock to issue' : 'No goods waiting'} />
+        ? <DataGrid key={list} columns={goodsColumns} rows={list === 'ALL' ? open : list === 'DUE' ? due : ready} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable bulkActions={(picked) => <><Button size="sm" variant="primary" onClick={() => printBin(goodsOf(picked))}><Printer size={15} />Bin cards</Button>{canWrite && list === 'READY' && <Button size="sm" onClick={() => deliver(picked)}>Delivery all</Button>}</>} storageKey="trims-goods" exportName={list === 'READY' ? 'trims-ready-to-issue' : list === 'DUE' ? 'trims-waiting' : 'trims-receive-issue'} emptyText={list === 'READY' ? 'No stock to issue' : 'No goods waiting'} />
         : <DataGrid key="passes" columns={columns} rows={passes} rowKey={(g) => g.no} frozenColumns={2} onRowClick={(g) => setOpened(g.no)} storageKey="trims-passes" exportName="trims-gate-passes" emptyText="No gate pass yet" />}
       {pass && <PassPanel key={pass.no} jobs={data.jobs} pass={pass} update={update} notify={notify} onClose={() => setOpened(null)} onPrint={() => setPrinting(pass)} onJob={() => { const j = jobOfPass(data, pass); if (j) openJob(j.id); }} />}
       {printing && <GatePassPrint jobs={data.jobs} pass={printing} onClose={() => setPrinting(null)} />}

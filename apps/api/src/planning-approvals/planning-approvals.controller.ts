@@ -4,12 +4,13 @@ import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min, Validate
 import { JwtAuthGuard } from '../auth';
 import { jobHeads } from '../production/job.heads';
 import { PrismaService } from '../prisma.service';
-import { actorOf, audit, changeStep, closeTasks, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson } from '../merch/merch.common';
-import { canAct, PLANNING_ROLES, RELEASE_TITLE } from '../merch/merch.rules';
+import { Actor, actorOf, audit, changeStep, closeTasks, loadStyle, requireRole, stepDataOf, stepMapOf, STYLE_INCLUDE, toJson, Tx } from '../merch/merch.common';
+import { canAct, CHECKLIST_TITLE, PLANNING_ROLES, RELEASE_TITLE } from '../merch/merch.rules';
 import { SAMPLE_PLANNING } from '../merch/sample-merch.controller';
 import { checkJob, checkSample, loadQuota } from '../quota/quota.data';
 import { styleReuse } from '../reuse/reuse.controller';
 import { openFinishLines } from '../stores/fabric.link';
+import { orderList, sendToStore } from '../trims/trims.link';
 import { ageDays, checkRelease, colourQty, DocKey, nextAction, releaseDraft, ReleaseLine } from './pa.rules';
 
 const DOCS = ['FABRIC_SHEET', 'TNA'];
@@ -17,6 +18,7 @@ const DOC_NAME: Record<DocKey, string> = { FABRIC_SHEET: 'fabric order sheet', T
 
 class SignedDto { @IsIn(DOCS) doc!: DocKey; @IsOptional() @IsString() @MaxLength(200) note?: string; }
 class ReturnDto { @IsIn(DOCS) doc!: DocKey; @IsString() @MaxLength(300) reason!: string; }
+class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
 class LineDto {
   @IsString() @MaxLength(80) colour!: string; @IsOptional() @IsString() @MaxLength(40) colourCode?: string; @IsOptional() @IsString() @MaxLength(60) part?: string;
   @IsString() @MaxLength(120) fabric!: string; @IsOptional() @IsString() @MaxLength(20) gsm?: string; @IsOptional() @IsString() @MaxLength(120) composition?: string;
@@ -47,7 +49,7 @@ export class PlanningApprovalsController {
   @Get('count')
   async count(@Req() req: any) {
     const a = actorOf(req); requireRole(a, PLANNERS, 'Planning approvals');
-    return { bulk: canAct(a.roles, PLANNING_ROLES) ? (await this.waiting()).length : 0, sample: canAct(a.roles, SAMPLE_PLANNING) ? await this.prisma.sampleOrderSheet.count({ where: { status: 'TNA_PENDING' } }) : 0 };
+    return { bulk: canAct(a.roles, PLANNING_ROLES) ? (await this.waiting()).length : 0, sample: canAct(a.roles, SAMPLE_PLANNING) ? await this.prisma.sampleOrderSheet.count({ where: { status: 'TNA_PENDING' } }) : 0, checklist: canAct(a.roles, PLANNING_ROLES) ? await this.prisma.trimsChecklist.count({ where: { status: 'SUBMITTED' } }) : 0 };
   }
 
   /** Bulk jobs that wait for Planning, with their next action. */
@@ -129,6 +131,48 @@ export class PlanningApprovalsController {
       await tx.task.create({ data: { title: `Returned by Planning (${DOC_NAME[dto.doc]}): ${s.order.jobNo} / ${s.styleNo} — ${reason}`.slice(0, 250), module: 'MERCH', entityType: 'STYLE', entityId: id, orderId: s.orderId, ownerUserId: s.order.merchandiserId || s.order.createdById } });
       return { ...res, returned };
     });
+  }
+
+  // ---------- the merchandiser's trims checklist: Planning approves it, then the store gets it ----------
+  @Get('checklists')
+  async checklists(@Req() req: any) {
+    const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Trims checklists');
+    const lists = await this.prisma.trimsChecklist.findMany({ where: { status: 'SUBMITTED' }, orderBy: { submittedAt: 'asc' }, take: 500, include: { lines: { orderBy: { sortNo: 'asc' } }, style: { include: { order: { include: { buyer: true } } } } } });
+    const heads = await jobHeads(this.prisma, lists.map((c) => c.styleId)), now = new Date();
+    return lists.map(({ style: s, ...c }) => ({
+      styleId: s.id, jobNo: s.order.jobNo, buyer: s.order.buyer.name, styleNo: s.styleNo, item: s.itemDescription, qty: s.quantity, merchandiser: heads.get(s.id)?.merchandiser || null, shipDate: heads.get(s.id)?.ccd || null, submittedAt: c.submittedAt, ageDays: ageDays(c.submittedAt, now),
+      lines: c.lines.map((l) => ({ id: l.id, name: l.name, colour: l.colour, size: l.size, spec: l.spec, supplier: l.supplier, imported: l.imported, unit: l.unit, perPc: Number(l.perPc), wastePct: Number(l.wastePct), requiredQty: Number(l.requiredQty) })),
+    }));
+  }
+
+  /** The answer carries the list, for a store that is kept in the browser. */
+  @Post('jobs/:styleId/checklist/approve')
+  async approveChecklist(@Param('styleId') id: string, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Trims checklist approval');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await this.answerChecklist(tx, a, id, { status: 'READY', approvedAt: new Date() }, 'APPROVED', null);
+      return { status: 'READY', store: await sendToStore(tx, a, s.orderId), list: await orderList(tx, s.orderId) };
+    });
+  }
+
+  @Post('jobs/:styleId/checklist/return')
+  async returnChecklist(@Param('styleId') id: string, @Body() dto: ReasonDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, PLANNING_ROLES, 'Return to merchandiser');
+    const reason = String(dto.reason || '').trim(); if (!reason) throw new BadRequestException('Give the reason for returning');
+    return this.prisma.$transaction(async (tx) => {
+      const s = await this.answerChecklist(tx, a, id, { status: 'DRAFT', returnNote: reason }, 'RETURNED', reason);
+      await tx.task.create({ data: { title: `Returned by Planning (trims checklist): ${s.order.jobNo} / ${s.styleNo} — ${reason}`.slice(0, 250), module: 'MERCH', entityType: 'STYLE', entityId: id, orderId: s.orderId, ownerUserId: s.order.merchandiserId || s.order.createdById } });
+      return { status: 'DRAFT', returnNote: reason };
+    });
+  }
+
+  /** Two people cannot answer the same list: only the first finds it waiting. */
+  private async answerChecklist(tx: Tx, a: Actor, id: string, data: { status: string; approvedAt?: Date; returnNote?: string }, word: string, reason: string | null) {
+    const s = await loadStyle(tx, id);
+    if (!(await tx.trimsChecklist.updateMany({ where: { styleId: id, status: 'SUBMITTED' }, data })).count) throw new BadRequestException('No trims checklist is waiting with Planning');
+    await closeTasks(tx, id, [CHECKLIST_TITLE]);
+    await audit(tx, a, `PLANNING_CHECKLIST_${word}`, 'STYLE', id, 'SUBMITTED', { status: data.status, reason });
+    return s;
   }
 
   /** Suggested knitting release lines from CAD consumption × colour quantity. Planning may edit before releasing. */

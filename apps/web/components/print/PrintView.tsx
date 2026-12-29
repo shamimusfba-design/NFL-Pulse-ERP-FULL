@@ -21,6 +21,14 @@ export const PAPERS = {
   S50: paper('S50', 'Sticker 75 × 50 mm', 75, 50, 3, true),
 };
 
+/** The paper chosen last on this computer for one kind of print; with `key` it is changed first. */
+export function savedPaper(papers: Paper[], remember: string, key?: string): Paper {
+  try {
+    if (key) localStorage.setItem(`nfl-paper-${remember}`, key);
+    return papers.find((p) => p.key === localStorage.getItem(`nfl-paper-${remember}`)) ?? papers[0];
+  } catch { return papers.find((p) => p.key === key) ?? papers[0]; }
+}
+
 export function PrintView({ title, papers, remember, now = false, onClose, children }: {
   title: string;
   papers: Paper[];
@@ -30,7 +38,7 @@ export function PrintView({ title, papers, remember, now = false, onClose, child
   onClose: () => void;
   children: (paper: Paper) => React.ReactNode;
 }) {
-  const [size, setSize] = useState<Paper>(() => { try { return papers.find((p) => p.key === localStorage.getItem(`nfl-paper-${remember}`)) ?? papers[0]; } catch { return papers[0]; } });
+  const [size, setSize] = useState<Paper>(() => savedPaper(papers, remember));
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   const rootRef = useRef<HTMLDivElement>(null);
@@ -50,18 +58,13 @@ export function PrintView({ title, papers, remember, now = false, onClose, child
       window.removeEventListener('keydown', esc, true);
     };
   }, [now]);
-  const choose = (key: string) => {
-    const next = papers.find((p) => p.key === key)!;
-    setSize(next);
-    try { localStorage.setItem(`nfl-paper-${remember}`, key); } catch { /* chosen again next time */ }
-  };
   return createPortal(
     <div className={`nf-print is-${size.key} ${size.sticker ? 'is-sticker' : ''} ${now ? 'is-now' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={rootRef} data-nos data-no-export
       style={{ '--paper-w': `${size.width}mm`, '--paper-h': `${size.height}mm`, '--paper-m': `${size.margin}mm` } as React.CSSProperties}>
-      <style>{now ? '@page{margin:10mm}' : `@page{size:${size.width}mm ${size.height}mm;margin:${size.margin}mm}`}</style>
+      <style>{now && size.key === 'A4' ? '@page{margin:10mm}' : `@page{size:${size.width}mm ${size.height}mm;margin:${size.margin}mm}`}</style>
       <header className="nf-print-bar">
         <h2>{title}</h2>
-        <select aria-label="Paper" value={size.key} onChange={(e) => choose(e.target.value)}>{papers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
+        <select aria-label="Paper" value={size.key} onChange={(e) => setSize(savedPaper(papers, remember, e.target.value))}>{papers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
         <Button variant="primary" onClick={() => window.print()}><Printer size={15} />Print</Button>
         <button type="button" className="nf-print-close" aria-label="Close" onClick={onClose}><X size={18} /></button>
       </header>

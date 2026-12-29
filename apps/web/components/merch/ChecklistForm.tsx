@@ -10,7 +10,7 @@ import { merchandiserLines } from '../../lib/trims-common-items';
 import { openWorkbook } from '../../lib/trims-workbook-parser';
 import { LinePicker, LoadError, Num, Pick, post, SidePanel, Text } from '../fabric/kit';
 import { focusFirst } from '../shell/keyboard';
-import { Alert, Button, Choice, SkeletonTable } from '../ui';
+import { Alert, Badge, Button, Choice, SkeletonTable } from '../ui';
 import { PageSheet } from '../ui/PageSheet';
 import '../packing/packing.css';
 import { headOf } from './checklist-head';
@@ -42,13 +42,13 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
 
   const s = d.style, g = garmentsOf(s), h = { ...headOf(d), merchandiser: jobs.find((j) => j.styleId === styleId)?.merchandiser || '' }, cl = s.trimsChecklist, store = d.trimsStore, sentBack = store?.status === 'REVIEW_REQUESTED';
-  const ordered = !sentBack && Boolean(cl?.lines.some((l: any) => l.orderStatus === 'ORDERED')), can = Boolean(d.can?.EDIT) && !ordered, used = usedLines(rows), wrong = used.filter((l) => lineProblem(l, g));
+  const ordered = !sentBack && Boolean(cl?.lines.some((l: any) => l.orderStatus === 'ORDERED')), can = Boolean(d.can?.EDIT) && !ordered, used = usedLines(rows), wrong = used.filter((l) => lineProblem(l, g)), sent = !dirty && !sentBack && ['SUBMITTED', 'READY'].includes(cl?.status);
   const change = (next: Row[]) => { setRows(next); setDirty(true); }, set = (key: number, x: Partial<BomLine>) => change(rows.map((r) => (r.key === key ? { ...changed(r, x, garmentsOf(s)), key } : r)));
   const put = (i: number, more: BomLine[], drop = 0) => change([...rows.slice(0, i), ...more.map(keyed), ...rows.slice(i + drop)]);
   const run = async (work: () => Promise<unknown>) => { if (busy) return; setBusy(true); try { await work(); } catch (e: any) { onError(e.message || 'Could not save'); } finally { setBusy(false); } };
   const base = `/merch/bulk/jobs/${styleId}/checklist`, save = () => post(base, toBody(rows), 'PUT');
   const draft = () => run(async () => { await save(); await load(); onSaved('Checklist saved'); });
-  const send = () => run(async () => { await save(); const r = await post(`${base}/ready`); await load(); onSaved(r?.store ? 'Checklist sent to the Trims Store' : 'Checklist finished. The Trims Store takes it in with Import Excel'); });
+  const send = () => run(async () => { await save(); await post(`${base}/submit`); await load(); onSaved('Checklist submitted to Planning'); });
   const excel = () => run(async () => { const { saveChecklist } = await import('../../lib/checklist-xlsx'); saveChecklist(h, rows, g); });
   const read = (f: File) => run(async () => {
     const { wb, utils } = await openWorkbook(f), { lists } = parseChecklists(wb, utils), no = checklistJobNo(h.job).toLowerCase(), hit = lists.find((l) => l.jobNo.toLowerCase() === no) ?? (lists.length === 1 ? lists[0] : null);
@@ -62,10 +62,10 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
   </>;
   return (
     <div className="fl-page">
-      <div className="bom-bar"><Button type="button" variant="quiet" onClick={() => (dirty ? setAsking(true) : onClose())}>← All jobs</Button><h2>{h.job}</h2><span className="spacer" />{asking && dirty ? <><span role="alert" className="fl-unsaved">Not saved yet</span><Button type="button" onClick={() => setAsking(false)}>Keep editing</Button><Button type="button" variant="danger" onClick={onClose}>Close without saving</Button></> : actions}
+      <div className="bom-bar"><Button type="button" variant="quiet" onClick={() => (dirty ? setAsking(true) : onClose())}>← All jobs</Button><h2>{h.job}</h2>{cl?.status === 'SUBMITTED' && <Badge tone="info">With Planning</Badge>}{cl?.status === 'READY' && !sentBack && <Badge tone="done">Approved</Badge>}<span className="spacer" />{asking && dirty ? <><span role="alert" className="fl-unsaved">Not saved yet</span><Button type="button" onClick={() => setAsking(false)}>Keep editing</Button><Button type="button" variant="danger" onClick={onClose}>Close without saving</Button></> : actions}
         <input ref={file} hidden type="file" accept=".xls,.xlsx,.xlsm" aria-label="Checklist file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) read(f); }} /></div>
       <dl className="bom-facts">{([['Buyer', h.buyer], ['Style', h.style], ['Style name', h.styleName], ['Garment', h.garment], ['PO', h.po], ['Fabric', h.fabric], ['Print / emb', h.print], ['Order qty', `${fmtNum(g.qty)} pcs`], ['Ship date', h.ship]] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {sentBack && <Alert tone="danger">Sent back by the store: {store.note}</Alert>}{ordered && <Alert>Some items are already ordered, so the list is closed.</Alert>}
+      {cl?.status === 'DRAFT' && cl.returnNote ? <Alert tone="danger">Returned by Planning: {cl.returnNote}</Alert> : sentBack && cl?.status !== 'SUBMITTED' && <Alert tone="danger">Returned by the store: {store.note}</Alert>}{ordered && <Alert>Some items are already ordered, so the list is closed.</Alert>}
       <div ref={sheet}><PageSheet><table className="bom-table">
         <thead><tr><th>SL</th><th>Item</th><th>Colour</th><th>Measurement</th><th>For garment colour</th><th>Garments</th><th>Per pc</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Supplier</th><th>Import item</th><th>Remarks</th>{can ? <th /> : <><th>Booking date</th><th>Received</th></>}</tr></thead>
         <tbody>{rows.map((l, i) => { const each = Number(l.perPc) > 0, off = !can, name = l.name || `line ${i + 1}`; return <tr key={l.key} className={l.name.trim() && lineProblem(l, g) ? 'is-bad' : undefined} title={l.name.trim() ? lineProblem(l, g) || undefined : undefined}>
@@ -89,7 +89,7 @@ export default function ChecklistForm({ styleId, jobs, onClose, onSaved, onError
         </tr>; })}</tbody>
       </table></PageSheet>
       {can && <div className="pk-save"><span>{fmtNum(used.length)} items{used.some((l) => l.imported) ? ` · ${used.filter((l) => l.imported).length} import` : ''}{wrong.length > 0 && <em className="mj-bad"> · {wrong.length} without quantity</em>}</span>
-        <Button type="button" onClick={() => change([...rows, keyed(blankLine({ wastePct: '' }))])}>+ Item</Button><Button type="button" data-enter="save" disabled={busy || !used.length} onClick={draft}>Save draft</Button><Button type="button" variant="primary" disabled={busy || !used.length} onClick={send}>Send to Trims Store</Button></div>}</div>
+        <Button type="button" onClick={() => change([...rows, keyed(blankLine({ wastePct: '' }))])}>+ Item</Button><Button type="button" data-enter="save" disabled={busy || !used.length || sent} onClick={draft}>Save draft</Button><Button type="button" variant="primary" disabled={busy || !used.length || sent} onClick={send}>Submit to Planning</Button></div>}</div>
       {copy && <CopyPanel jobs={jobs.filter((j) => j.styleId !== styleId && j.trims?.lines)} buyer={h.buyer} onClose={() => setCopy(false)} onPick={async (id) => { const x = await api(`/merch/bulk/jobs/${id}`); change(copied(x.style.trimsChecklist?.lines ?? [], g).map(keyed)); setCopy(false); }} />}
     </div>
   );

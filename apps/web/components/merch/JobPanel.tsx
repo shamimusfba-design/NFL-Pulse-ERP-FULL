@@ -137,7 +137,8 @@ function Trims({ d, can, saved, onClose, title, tabs }: P) {
       {tabs}
       <div className="fl-wide mj-wide fl-scroll">
         {error && <p className="mj-bad">{error}</p>}
-        {store && <p className={sentBack ? 'mj-bad' : undefined}>{sentBack ? `Sent back by the store: ${store.note || ''}` : `Store: ${store.status === 'ACCEPTED' ? 'accepted' : 'not accepted yet'} · ${fmtNum(store.inHouse)} of ${fmtNum(store.items)} items in-house`}</p>}
+        {cl?.status === 'SUBMITTED' && <p>With Planning</p>}{cl?.status === 'DRAFT' && cl.returnNote && <p className="mj-bad">Returned by Planning: {cl.returnNote}</p>}
+        {store && <p className={sentBack ? 'mj-bad' : undefined}>{sentBack ? `Returned by the store: ${store.note || ''}` : `Store: ${store.status === 'ACCEPTED' ? 'accepted' : 'not accepted yet'} · ${fmtNum(store.inHouse)} of ${fmtNum(store.items)} items in-house`}</p>}
         {lines.length ? <table className="mj-table">
           <thead><tr><th>Item</th><th>Colour</th><th>Measurement</th><th>Per pc</th><th>Extra %</th><th>Required</th><th>Unit</th><th>Received</th><th>Order</th></tr></thead>
           <tbody>{lines.map((l) => <tr key={l.id}><td title={l.spec || undefined}>{l.name}{l.imported && <> <Badge tone="mid">Import</Badge></>}</td><td>{l.colour}</td><td>{l.size}</td><td>{N(l.perPc) || ''}</td><td>{N(l.perPc) ? N(l.wastePct) : ''}</td><td>{fmtNum(N(l.requiredQty))}</td><td>{l.unit}</td><td>{N(l.receivedQty) ? fmtNum(N(l.receivedQty)) : ''}</td><td>{can && ready && !N(l.receivedQty) ? <Button type="button" size="sm" variant={l.orderStatus === 'ORDERED' ? 'quiet' : 'secondary'} onClick={() => run('Saved', `/merch/bulk/checklist-lines/${l.id}/order`, { status: l.orderStatus === 'ORDERED' ? 'NOT_ORDERED' : 'ORDERED' }, 'PATCH')}>{l.orderStatus === 'ORDERED' ? 'Ordered ✓' : 'Mark ordered'}</Button> : l.orderStatus === 'ORDERED' ? <Badge tone="done">Ordered</Badge> : <Badge tone="quiet">Not ordered</Badge>}</td></tr>)}</tbody>

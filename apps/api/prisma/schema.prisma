@@ -1201,7 +1201,12 @@ model TrimsChecklist {
   id          String               @id @default(cuid())
   styleId     String               @unique
   style       Style                @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  /// DRAFT, SUBMITTED (with Planning), READY (approved, the store has it)
   status      String               @default("DRAFT")
+  submittedAt DateTime?
+  approvedAt  DateTime?
+  /// why Planning returned it
+  returnNote  String?
   lines       TrimsChecklistLine[]
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
