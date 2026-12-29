@@ -1,8 +1,11 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pictureColumn } from '../sample/ItemPicture';
 import { api } from '../../lib/api';
+import { barsBy, weekBars } from '../../lib/bars';
 import { sum } from '../../lib/cutting';
+import { weekOf } from '../../lib/week';
 import { balanceAt, behind, FollowData, FollowRow, followState, FollowState, inOrder, moved, nowOf, shipOn, STAGE_COLS } from '../../lib/follow-up';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { factoryOf } from '../../lib/quality';
@@ -12,16 +15,23 @@ import { fabricDue, isSoon, notDone, trimsDue } from '../../lib/quick';
 import { Facts, Field, Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
-import { Button, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { BarList, Button, Card, Columns, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
+import { FollowTab, FollowTabs } from './FollowTabs';
 import { NowFilter, NowStatus, nowColumn } from './NowStatus';
 import { weekColumn } from './parts';
 import { jobText, percentText, useJobFilter } from './parts';
 
-const STATE: Record<FollowState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], SHORT: ['Part shipped, late', 'red'], MISS: ['Will miss ship date', 'red'], LATE: ['Step late', 'amber'], OK: ['On time', 'green'], NODATE: ['No ship date', 'amber'], SHIPPED: ['Shipped', 'green'], CANCELLED: ['Cancelled', null] };
+const STATE: Record<FollowState, StatusMap[string]> = { PASSED: ['Ship date passed', 'red'], SHORT: ['Part shipped, late', 'red'], MISS: ['Late for shipment', 'red'], LATE: ['Step late', 'amber'], OK: ['On time', 'green'], NODATE: ['No ship date', 'amber'], SHIPPED: ['Shipped', 'green'], CANCELLED: ['Cancelled', null] };
 type View = 'balance' | 'made' | 'day'; type Row = FollowRow & { state: FollowState; /** the date the factory works to stands in the place of the buyer's, so the week filter follows it */ buyerDate: string | null };
 const Red = ({ children }: { children: React.ReactNode }) => <b style={{ color: 'var(--nos-balance)' }}>{children}</b>;
 
-export default function FollowUpPage() { return <Shell title="Production & Shipment Follow-up"><ToastProvider><Workspace /></ToastProvider></Shell>; }
+export default function FollowUpPage() { return <Shell title="Follow-up"><ToastProvider><Views /></ToastProvider></Shell>; }
+const TABS: [FollowTab, string][] = [['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
+/** The order of the work after the release. A link with a job number opens the shipment, as before. */
+function Views() {
+  const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useState<FollowTab>(TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'pre'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };
+  return <div className="fl-page pd"><Tools><Tabs value={tab} onChange={pick} items={TABS} /></Tools>{tab === 'ship' ? <Workspace /> : <FollowTabs key={tab} tab={tab} />}</div>;
+}
 function Workspace() {
   const today = todayDhaka(), { show: toast } = useToast(), [on, setOn] = useState(today), [data, setData] = useState<FollowData | null>(null), [error, setError] = useState(''), asked = useRef(0), [view, setView] = useState<View>('balance'), [state, setState] = useState(''), [now, setNow] = useState(''), [open, setOpen] = useState<{ id: string; edit: boolean } | null>(null);
   const load = useCallback(async () => {
@@ -41,18 +51,24 @@ function Workspace() {
     ...stages.map(([p, name]): GridColumn<Row> => ({ key: p, header: name, width: 88, numeric: true, total: true, value: (r) => (view === 'day' ? r.day[p] || '' : view === 'made' ? r.made[p] || '' : balanceAt(r, p) ?? '') })),
     { key: 'styleNo', header: 'Style', width: 125, value: (r) => r.styleNo }, pictureColumn((r) => r), { key: 'buyerDate', header: 'Buyer date', width: 100, value: (r) => fmtDate(r.buyerDate) }, { key: 'lastShip', header: 'Last shipment', width: 115, value: (r) => fmtDate(r.lastShip) }, { key: 'factory', header: 'Factory', width: 85, value: (r) => factoryOf(r) }, { key: 'floor', header: 'Floor', width: 90, value: (r) => r.floor || '' }, { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'reason', header: 'Reason', width: 200, value: (r) => [r.shipPlan?.reason, r.shipPlan?.note].filter(Boolean).join('. ') },
   ];
+  const thisWeek = (r: Row) => !!r.ccd && r.ccd >= today && weekOf(r.ccd) === weekOf(today), packed = (r: Row) => Math.max(0, r.packed - r.ship);
   const x = useCross<Row>([
-    { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => r.state === 'PASSED' || r.state === 'SHORT' }, { key: 'miss', label: 'Will miss ship date', tone: 'red', test: (r) => r.state === 'MISS' },
+    { key: 'week', label: 'This week', tone: 'amber', card: true, test: (r) => isLive(r) && thisWeek(r) }, { key: 'ready', label: 'Ready to ship', tone: 'green', card: true, test: (r) => isLive(r) && packed(r) > 0 },
+    { key: 'passed', label: 'Ship date passed', tone: 'red', test: (r) => r.state === 'PASSED' || r.state === 'SHORT' }, { key: 'miss', label: 'Late for shipment', tone: 'red', test: (r) => r.state === 'MISS' },
     { key: 'soon', label: `Ships in ${LIMIT.shipAmber} days`, tone: 'amber', test: (r) => isLive(r) && isSoon(r.ccd, today, LIMIT.shipAmber) }, { key: 'step', label: 'Step late', tone: 'amber', test: (r) => r.state === 'LATE' },
     { key: 'fabric', label: 'Fabric due', tone: 'amber', test: (r) => isLive(r) && fabricDue(r.fabricPct) && notDone(r.cut, r.orderQty) }, { key: 'trims', label: 'Trims due', tone: 'amber', test: (r) => isLive(r) && trimsDue(r.trims) && notDone(r.sewn, r.orderQty) },
     { key: 'month', label: 'By the end of this month', tone: 'blue', test: (r) => isLive(r) && !!r.ccd && r.ccd.slice(0, 7) <= today.slice(0, 7) }, { key: 'moved', label: 'Date moved', tone: 'amber', test: (r) => isLive(r) && !!r.shipPlan?.date }, { key: 'open', label: 'To ship', tone: 'blue', card: true, test: (r) => isLive(r) && toShip(r) > 0 }, { key: 'day', label: 'Shipped', tone: 'green', card: true, test: (r) => !!r.day.SHIP },
-  ]), seen = x.rows(rows, 'cards'), live = seen.filter(isLive), late = seen.filter((r) => r.state === 'PASSED' || r.state === 'SHORT'), miss = seen.filter((r) => r.state === 'MISS'), dayOf = (p: string) => sum(seen, (r) => r.day[p] || 0);
+  ]), seen = x.rows(rows, 'cards'), live = seen.filter(isLive), late = seen.filter((r) => r.state === 'PASSED' || r.state === 'SHORT'), miss = seen.filter((r) => r.state === 'MISS'), week = seen.filter((r) => isLive(r) && thisWeek(r)), ready = seen.filter((r) => isLive(r) && packed(r) > 0), dayOf = (p: string) => sum(seen, (r) => r.day[p] || 0);
   return (
     <div className="fl-page">
       {f.bar(<><FilterSelect aria-label="Shipment status" value={state} onChange={(e) => setState(e.target.value)}><option value="">All shipment status</option><option value="open">Open</option>{Object.entries(STATE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</FilterSelect><NowFilter rows={f.shown} value={now} onPick={setNow} /></>, !!state || !!now, () => { setState(''); setNow(''); })}
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
-        <Kpis {...x.cards} items={[{ label: 'To ship', value: sum(live, toShip), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'open' }, { label: 'Ship date passed', value: sum(late, toShip), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'passed' }, { label: 'Will miss ship date', value: sum(miss, toShip), unit: `pcs · ${fmtNum(miss.length)} jobs`, tone: 'red', pick: 'miss' }, { label: on === today ? 'Shipped today' : `Shipped ${fmtDate(on)}`, value: dayOf('SHIP'), unit: `pcs · ${fmtNum(dayOf('SEW'))} sewn`, tone: 'green', pick: 'day' }]} />
+        <Kpis {...x.cards} items={[{ label: 'This week', value: sum(week, toShip), unit: `pcs · ${fmtNum(week.length)} jobs`, tone: 'amber', pick: 'week' }, { label: 'Ready to ship', value: sum(ready, packed), unit: `pcs packed · ${fmtNum(ready.length)} jobs`, tone: 'green', pick: 'ready' }, { label: 'To ship', value: sum(live, toShip), unit: `pcs · ${fmtNum(live.length)} jobs`, tone: 'blue', pick: 'open' }, { label: 'Ship date passed', value: sum(late, toShip), unit: `pcs · ${fmtNum(late.length)} jobs`, tone: 'red', pick: 'passed' }, { label: 'Late for shipment', value: sum(miss, toShip), unit: `pcs · ${fmtNum(miss.length)} jobs`, tone: 'red', pick: 'miss' }, { label: on === today ? 'Shipped today' : `Shipped ${fmtDate(on)}`, value: dayOf('SHIP'), unit: `pcs · ${fmtNum(dayOf('SEW'))} sewn`, tone: 'green', pick: 'day' }]} />
+        <div className="sh-band">
+          <div className="is-wide"><Card title="To ship by week, pcs"><Columns items={weekBars(live, (r) => r.ccd, toShip, today, { red: (r) => r.state === 'MISS', keep: f.filter.week }).slice(0, 14)} picked={f.filter.week} onPick={(week) => f.setFilter({ ...f.filter, week: f.filter.week === week ? '' : week })} /></Card></div>
+          <Card title="To ship by buyer, pcs"><BarList items={barsBy(live, (r) => r.buyer, [['blue', toShip]], { top: 5, keep: f.filter.buyer })} picked={f.filter.buyer} onPick={(buyer) => f.setFilter({ ...f.filter, buyer: f.filter.buyer === buyer ? '' : buyer })} /></Card>
+        </div>
         <Tools><Tabs<View> value={view} onChange={setView} items={[['balance', 'Balance'], ['made', 'Total done'], ['day', 'Day']]} /><span className="spacer" /><Text type="date" aria-label="Day" max={today} value={on} onText={(v) => { if (v) { setOn(v); setView('day'); } }} /></Tools>
         <DataGrid storageKey="follow-up" exportName={`production-shipment-follow-up-${view}`} {...x.table(rows)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} selectedRowKey={open?.id} onRowClick={(r) => setOpen({ id: r.id, edit: false })} emptyText="No job found" />
       </>}

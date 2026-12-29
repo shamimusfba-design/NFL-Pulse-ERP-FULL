@@ -303,7 +303,7 @@ export function SewingGantt({top}:{top?:React.ReactNode}){
    <Text aria-label="Search job, style or item" placeholder="Job, style or item" className={query?'is-on':''} value={query} onText={setQuery} onKeyDown={e=>{if(e.key==='Enter')jumpToSearch()}}/>
    {setOf(month,setMonth,'Shipment month','All shipment months',monthOptions.map(m=>[m,monthText(m)]),'')}{setOf(week,setWeek,'Shipment week','All shipment weeks',weekOptions.map(w=>[w,weekText(w)]),'')}{setOf(mr,setMr,'Merchandiser','All merchandisers',mrOptions as string[],'')}{setOf(buyer,setBuyer,'Buyer','All buyers',buyerOptions)}
    <FactorySelect keep={false} value={factory} none="ALL" onPick={setFactory}/>{setOf(planStatus,setPlanStatus,'Plan status','Any plan status',[['DRAFT','Draft'],['REVIEWED','Reviewed'],['APPROVED','Approved']])}
-   {setOf(risk,setRisk,'Risk','Any risk',[['ON_TRACK','On time'],['RISK','Risk'],['CRITICAL','Will miss ship date'],['UNKNOWN','No ship date']])}{setOf(itemCategory,setItemCategory,'Item','All items',[['SWEATSHIRT','Sweatshirt'],['TSHIRT','T-shirt'],['PANTS','Pants'],['POLO','Polo'],['HOODIE','Hoodie, jacket']])}
+   {setOf(risk,setRisk,'Risk','Any risk',[['ON_TRACK','On time'],['RISK','Risk'],['CRITICAL','Late for shipment'],['UNKNOWN','No ship date']])}{setOf(itemCategory,setItemCategory,'Item','All items',[['SWEATSHIRT','Sweatshirt'],['TSHIRT','T-shirt'],['PANTS','Pants'],['POLO','Polo'],['HOODIE','Hoodie, jacket']])}
    {filtered&&<Button size="sm" variant="quiet" onClick={()=>{setFactory('ALL');setBuyer('ALL');setRisk('ALL');setPlanStatus('ALL');setItemCategory('ALL');setMonth('');setWeek('');setMr('');setQuery('')}}>Clear</Button>}
   </div>
   </div>

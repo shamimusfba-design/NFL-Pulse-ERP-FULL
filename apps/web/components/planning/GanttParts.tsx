@@ -14,7 +14,7 @@ export function TrialBar({ trial, busy, onBack, onKeep, onDrop, onJob }: { trial
     <div className="gantt-trial-head">
       <strong>What-if</strong>
       <span>{moved.length ? `${moved.length} ${moved.length === 1 ? 'job changes' : 'jobs change'}` : 'No job moved'}</span>
-      {!!moved.length && <span>Will miss ship date: {before} now, <b className={after > before ? 'is-worse' : after < before ? 'is-better' : ''}>{after} in this plan</b></span>}
+      {!!moved.length && <span>Late for shipment: {before} now, <b className={after > before ? 'is-worse' : after < before ? 'is-better' : ''}>{after} in this plan</b></span>}
       <span className="spacer" />
       <Button size="sm" disabled={busy || !trial.changes.length} onClick={onBack}>Undo last</Button><Button size="sm" disabled={busy} onClick={onDrop}>Discard</Button><Button size="sm" variant="primary" disabled={busy || !trial.changes.length} onClick={onKeep}>Keep this plan</Button>
     </div>
@@ -30,7 +30,7 @@ export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => ob
   </section>;
 }
 
-const RISK: Record<string, string> = { ON_TRACK: 'On time', RISK: 'Risk', CRITICAL: 'Will miss ship date' };
+const RISK: Record<string, string> = { ON_TRACK: 'On time', RISK: 'Risk', CRITICAL: 'Late for shipment' };
 /** All details of the bar under the mouse, beside it and never outside the screen. */
 export function BarCard({ row: r, box, machine, manpower, target, hours }: { row: any; box: DOMRect; machine: number; manpower: number; target: number; hours: number }) {
   const g = r.ganttPlan, up = box.bottom > window.innerHeight / 2, sewn = Number(g.actualQty || 0);

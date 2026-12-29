@@ -81,7 +81,7 @@ function Plans({ rows, f, step, setStep, plan, today, onOpen }: { rows: PlanRow[
     { key: 'line', header: 'Line', width: 75, value: (r) => r.lineName || '' }, { key: 'start', header: 'Sewing start', width: 110, value: (r) => fmtDate(r.start) }, { key: 'version', header: 'Version', width: 80, numeric: true, value: (r) => (r.ta === 'NONE' ? '' : r.version) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' },
   ], [today]);
   return <>
-    <Kpis {...x.cards} items={[kpi('No T&A', of('NONE'), 'red', 'none'), kpi('T&A to review', [...of('AUTO'), ...of('DRAFT')], 'amber', 'review'), kpi('Next step late', open.filter((j) => dangerOf(j, today)), 'red', 'step'), kpi('Will miss ship date', miss, 'red', 'MISS')]} />
+    <Kpis {...x.cards} items={[kpi('No T&A', of('NONE'), 'red', 'none'), kpi('T&A to review', [...of('AUTO'), ...of('DRAFT')], 'amber', 'review'), kpi('Next step late', open.filter((j) => dangerOf(j, today)), 'red', 'step'), kpi('Late for shipment', miss, 'red', 'MISS')]} />
     <div className="sh-band" {...fx}>
       <Card title="Next step of the open jobs" action={<BarKey items={[['red', 'Late'], ['blue', 'In time']]} />}><Steps items={steps} picked={step} empty="No open step" onPick={(id) => setStep(step === id ? '' : id)} /></Card>
     </div>

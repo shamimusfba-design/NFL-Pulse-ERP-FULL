@@ -13,3 +13,4 @@
 .qt-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:var(--fs-sm)}
 .qt-months{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;margin:10px 0 0}
 @media (max-width:760px){.qt-tab th,.qt-tab td{padding:5px 3px;font-size:var(--fs-xs)}}
+.qt-title{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}

@@ -10,9 +10,11 @@ export type RoomFilter = { q: string; buyer: string; brand: string; merchandiser
 export const NO_ROOM: RoomFilter = { q: '', buyer: '', brand: '', merchandiser: '', kind: '', coll: '', word: '', day: '', trims: '', approval: '', reason: '', month: '', week: '', slot: '', team: '', fabric: '', show: 'open' };
 export const isLive = (r: RoomRow) => !r.ended && LIVE_WORDS.includes(r.now[0]);
 export const filteredRoom = (f: RoomFilter) => (Object.keys(f) as (keyof RoomFilter)[]).some((k) => f[k] !== NO_ROOM[k]);
+/** A sample made for two types, such as "PP + Photo", belongs to each of them. */
+export const kindsOf = (r: Pick<RoomRow, 'kind'>) => r.kind.split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^col(ou?r)?\.? ?ref/i.test(k) ? 'Colour reference' : k));
 const TEST: Record<keyof RoomFilter, (r: RoomRow, v: string) => boolean> = {
   q: (r, v) => { const q = v.trim().toLowerCase(); return [r.styleNo, r.styleName, r.color, r.buyer, r.brand, r.merchandiser, r.workOrderNo, r.sheetNo, r.item].some((x) => x?.toLowerCase().includes(q)); },
-  buyer: (r, v) => r.buyer === v, brand: (r, v) => r.brand === v, merchandiser: (r, v) => r.merchandiser === v, kind: (r, v) => r.kind === v, coll: (r, v) => r.coll === v, word: (r, v) => (v === 'Delayed' ? r.late : r.now.includes(v)), day: (r, v) => (v === 'late' ? r.late : (r.expected || 'none') === v),
+  buyer: (r, v) => r.buyer === v, brand: (r, v) => r.brand === v, merchandiser: (r, v) => r.merchandiser === v, kind: (r, v) => kindsOf(r).includes(v), coll: (r, v) => r.coll === v, word: (r, v) => (v === 'Delayed' ? r.late : r.now.includes(v)), day: (r, v) => (v === 'late' ? r.late : (r.expected || 'none') === v),
   trims: (r, v) => (v === 'NONE' ? !r.trims : v === 'OUT' ? !!r.trims && !TRIMS_IN.includes(r.trims) : r.trims === v), approval: (r, v) => r.approval === v, reason: (r, v) => r.delayReason === v, month: (r, v) => monthOf(r) === v, week: (r, v) => weekOf(r.expected) === v, slot: (r, v) => LOAD_KEY.slot(r) === v, team: (r, v) => r.team === v, fabric: (r, v) => fabricOf(r) === v, show: (r, v) => v === 'all' || (v === 'done') === r.ended,
 };
 /** `without`: a band counts without its own choice, so that its other parts stay. */
@@ -150,7 +152,7 @@ export type LoadLine = Load & { id: string; rows: RoomRow[]; /** delivered sampl
 const TIMES: LoadBy[] = ['day', 'week', 'slot', 'month'];
 /** One line per type, date, person and so on. Dates stand in their order and only while something runs; names stay for their on time % and RFT %. */
 export function loadsBy(rows: RoomRow[], by: LoadBy, today: string): LoadLine[] {
-  const m = new Map<string, RoomRow[]>(), key = LOAD_KEY[by], time = TIMES.includes(by); for (const r of rows) m.set(key(r), [...(m.get(key(r)) || []), r]);
+  const m = new Map<string, RoomRow[]>(), key = LOAD_KEY[by], time = TIMES.includes(by); for (const r of rows) for (const k of by === 'kind' ? kindsOf(r) : [key(r)]) m.set(k, [...(m.get(k) || []), r]);
   return [...m].map(([id, l]) => { const s = sumOf(l, today); return { id, rows: l, ...loadOf(l), out: s.outStyles, onTimePct: s.onTimePct, rft: s.rft }; }).filter((x) => x.samples || (!time && (x.onTimePct !== null || x.rft !== null))).sort((a, b) => (time ? (a.id === 'none' ? '9' : a.id).localeCompare(b.id === 'none' ? '9' : b.id) : b.samples - a.samples || a.id.localeCompare(b.id)));
 }
 /** Months that have production or results, the newest first. The report of a month comes late: until the current month stands in it, the last month of the report is shown first. */

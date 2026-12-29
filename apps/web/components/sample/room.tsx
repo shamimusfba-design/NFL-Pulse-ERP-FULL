@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect } from 'react';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
-import { Band, dateBand, filteredRoom, lastOut, NO_ROOM, RoomData, RoomFilter, RoomRow, samplesIn, stageBand, toneOf, cutRoom } from '../../lib/room';
+import { kindsOf, Band, dateBand, filteredRoom, lastOut, NO_ROOM, RoomData, RoomFilter, RoomRow, samplesIn, stageBand, toneOf, cutRoom } from '../../lib/room';
 import { LoadError, post, StatusMap, Text, useLists } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import Shell from '../Shell';
@@ -54,14 +54,14 @@ export const pickColumns = (list: (string | [band: string, keys: string[]])[], h
 
 const names = (rows: RoomRow[], g: (r: RoomRow) => string | null) => [...new Set(rows.map(g).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 /** Search and one list per question. A list offers only what stands in the rows. */
-export function RoomFilters({ d, f, set, more = false, team = false }: { d: RoomData; f: RoomFilter; set: (f: RoomFilter) => void; /** also collection, delay reason, trims, approval and finished samples */ more?: boolean; /** also the team, for planning */ team?: boolean }) {
+export function RoomFilters({ d, f, set, more = false, team = false, above = false, children }: { above?: boolean; children?: React.ReactNode; d: RoomData; f: RoomFilter; set: (f: RoomFilter) => void; /** also collection, delay reason, trims, approval and finished samples */ more?: boolean; /** also the team, for planning */ team?: boolean }) {
   const list = (k: keyof RoomFilter, all: string, options: (string | [string, string])[]) => (options.length > 1 || f[k]) && <FilterSelect aria-label={all} value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })}><option value="">{all}</option>{options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{l}</option>; })}</FilterSelect>;
-  return <FilterRow>
+  return <FilterRow above={above}>
     <Text aria-label="Search style, colour, buyer or merchandiser" placeholder="Style, colour or merchandiser" className={f.q ? 'is-on' : ''} value={f.q} onText={(q) => set({ ...f, q })} />
-    {list('buyer', 'All buyers', names(d.rows, (r) => r.buyer))}{list('brand', 'All sub-brands', names(d.rows, (r) => r.brand))}{list('kind', 'All sample types', names(d.rows, (r) => r.kind))}{list('merchandiser', 'All merchandisers', names(d.rows, (r) => r.merchandiser))}{team && list('team', 'All teams', names(d.rows, (r) => r.team || null))}
+    {list('buyer', 'All buyers', names(d.rows, (r) => r.buyer))}{list('brand', 'All sub-brands', names(d.rows, (r) => r.brand))}{list('kind', 'All sample types', [...new Set(d.rows.flatMap(kindsOf))].sort())}{list('merchandiser', 'All merchandisers', names(d.rows, (r) => r.merchandiser))}{team && list('team', 'All teams', names(d.rows, (r) => r.team || null))}
     {more && <>{list('coll', 'All collections', names(d.rows, (r) => r.coll))}{list('trims', 'Trims status', [...Object.keys(TRIMS_MAP).filter((k) => d.rows.some((r) => r.trims === k)).map((k): [string, string] => [k, TRIMS_MAP[k][0]]), ['NONE', 'No update']])}{list('approval', 'Buyer approval', names(d.rows, (r) => r.approval))}{list('reason', 'Delay reason', names(d.rows, (r) => r.delayReason))}
       <FilterSelect aria-label="Open or delivered" value={f.show === 'open' ? '' : f.show} onChange={(e) => set({ ...f, show: e.target.value || 'open' })}><option value="">Open samples</option><option value="done">Delivered and closed</option><option value="all">All samples</option></FilterSelect></>}
-    {filteredRoom(more ? f : { ...f, show: NO_ROOM.show }) && <Button size="sm" variant="quiet" onClick={() => set({ ...NO_ROOM, show: more ? NO_ROOM.show : f.show })}>Clear</Button>}
+    {children}{filteredRoom(more ? f : { ...f, show: NO_ROOM.show }) && <Button size="sm" variant="quiet" onClick={() => set({ ...NO_ROOM, show: more ? NO_ROOM.show : f.show })}>Clear</Button>}
   </FilterRow>;
 }
 
