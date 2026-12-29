@@ -60,7 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'T&A', href: '/modules/ta' },
       { name: 'Quota', href: '/modules/quota' },
       { name: 'Capacity', href: '/modules/capacity' },
-      { name: 'Sewing Gantt', href: '/modules/sewing-planning' },
+      { name: 'Gantt', href: '/modules/sewing-planning' },
       { name: 'Subcontract', href: '/modules/subcontract' },
       { name: 'Production & Shipment Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },

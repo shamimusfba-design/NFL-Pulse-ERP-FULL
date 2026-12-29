@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lateAfter, lateBefore, newTrial, placeBars, withTrial } from './gantt';
+import { lateAfter, lateBefore, newTrial, lineBars, lineGaps, withTrial } from './gantt';
 
-test('jobs of a line stay in one row and the days with two jobs are marked', () => {
-  const bar = (id: string, start: number, finish: number) => ({ id, start: `2027-01-0${start}`, finish: `2027-01-0${finish}` }), place = (...b: ReturnType<typeof bar>[]) => { const p = placeBars(b, (x) => x); return [p.bars.map((x) => [x.row.id, x.at, x.of].join()).join(' '), p.clashes.map((c) => `${c.start.slice(-1)}-${c.finish.slice(-1)}`).join(' ')]; };
-  assert.deepEqual(place(bar('b', 5, 8), bar('a', 1, 5), bar('c', 9, 9)), ['a,0,1 b,0,1 c,0,1', '5-5']);
-  assert.deepEqual(place(bar('short', 1, 3), bar('long', 1, 6), bar('in', 4, 5)), ['long,0,2 short,1,2 in,0,1', '1-3 4-5']);
-  assert.deepEqual(place(bar('a', 1, 4), bar('b', 3, 7), bar('c', 4, 9)), ['a,0,1 b,0,1 c,0,1', '3-7']);
-  assert.deepEqual(place(bar('a', 1, 2), bar('b', 3, 4)), ['a,0,1 b,0,1', '']); assert.deepEqual(place(), ['', '']);
+test('jobs of a line stand one after another; more than one day together is a clash with a lane of its own', () => {
+  const bar = (id: string, start: number, finish: number, shared = false) => ({ id, start: `1970-01-0${start}`, finish: `1970-01-0${finish}`, shared }), place = (...b: ReturnType<typeof bar>[]) => { const p = lineBars(b, (x) => x); return [p.bars.map((x) => [x.row.id, x.from, x.to, x.lane].join()).join(' '), p.clashes.map(([a, c]) => a.id + c.id).join(' '), p.lanes]; };
+  assert.deepEqual(place(bar('b', 5, 8), bar('a', 1, 5), bar('c', 9, 9)), ['a,0,4.5,0 b,4.5,8,0 c,8,9,0', '', 1]);
+  assert.deepEqual(place(bar('a', 1, 4), bar('b', 3, 7)), ['a,0,4,0 b,2,7,1', 'ab', 2]);
+  assert.deepEqual(place(bar('a', 1, 4, true), bar('b', 3, 7, true)), ['a,0,4,0 b,2,7,1', '', 2]);
+  assert.deepEqual(place(bar('a', 1, 4), bar('b', 2, 2)), ['a,0,4,0 b,1,2,1', 'ab', 2]); assert.deepEqual(place(), ['', '', 1]);
+  const day = place(bar('a', 2, 2), bar('b', 2, 2), bar('c', 2, 3)); assert.deepEqual([day[1], day[2]], ['', 1]);
+});
+test('a gap counts working days only', () => {
+  // Sunday 3 January and the closed 5 January do not count.
+  assert.deepEqual(lineGaps([{ start: '2027-01-07', finish: '2027-01-08' }, { start: '2027-01-09', finish: '2027-01-09' }], '2027-01-02', new Set(['2027-01-05'])), [{ start: '2027-01-02', finish: '2027-01-06', days: 3 }]);
 });
 test('a trial lies over the saved rows and never changes them', () => {
   const rows = [{ styleId: 'a', ganttPlan: { risk: 'CRITICAL', actualQty: 5 } }, { styleId: 'b', ganttPlan: { risk: 'ON_TRACK' } }], t = newTrial();

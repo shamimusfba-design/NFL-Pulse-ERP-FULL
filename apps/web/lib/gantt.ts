@@ -9,24 +9,37 @@ export const DELAY_REASONS: [string, string][] = [
 ];
 export const delayName = (code?: string | null) => DELAY_REASONS.find(([k]) => k === code)?.[1] || '';
 
+const DAY = 864e5, dayNo = (d: string) => Math.round(Date.parse(d.slice(0, 10)) / DAY);
+export type Bar<T> = { row: T; start: string; finish: string; /** days from 1 January 1970, with the part of the day */ from: number; to: number; lane: number };
 /**
- * Bars of one line, all in one thin row. A later start lies over an earlier one; bars that start on the same day share the height (`at` of `of`),
- * else one would hide the other. `clashes` are the days with more than one job.
+ * Bars of one line, one after another. A line that ends one job and starts the next on the same day splits that day between them.
+ * Jobs with more days in common are a clash: the second gets a lane of its own, so two jobs never lie in one place. A line that is shared on purpose has lanes and no clash.
  */
-export function placeBars<T>(rows: T[], days: (r: T) => { start: string; finish: string }) {
-  const list = rows.map((row) => ({ row, ...days(row), at: 0, of: 1 })).sort((a, b) => a.start.localeCompare(b.start) || b.finish.localeCompare(a.finish)), clashes: { start: string; finish: string }[] = [];
-  let end = '';
-  for (const b of list) {
-    const same = list.filter((x) => x.start === b.start); b.at = same.indexOf(b); b.of = same.length;
-    if (b.start <= end) {
-      const finish = b.finish < end ? b.finish : end, last = clashes.at(-1);
-      if (last && b.start <= last.finish) { if (finish > last.finish) last.finish = finish; } else clashes.push({ start: b.start, finish });
-    }
-    if (b.finish > end) end = b.finish;
+export function lineBars<T>(rows: T[], days: (r: T) => { start: string; finish: string; shared?: boolean }) {
+  const list = rows.map((row) => { const { start, finish, shared } = days(row); return { row, start: start.slice(0, 10), finish: finish.slice(0, 10), shared: !!shared, from: dayNo(start), to: dayNo(finish) + 1, lane: 0 }; }).sort((a, b) => a.start.localeCompare(b.start) || a.finish.localeCompare(b.finish)), clashes: [T, T][] = [], lanes: (typeof list)[] = [];
+  const both = (a: (typeof list)[number], b: (typeof list)[number]) => { const n = Math.min(a.to, b.to) - Math.max(a.from, b.from); return n >= 2 || (n === 1 && b.to < a.to); };
+  list.forEach((b, i) => {
+    for (const a of list.slice(0, i)) if (both(a, b) && !(a.shared && b.shared)) clashes.push([a.row, b.row]);
+    const at = lanes.findIndex((l) => !l.some((a) => both(a, b))); b.lane = at < 0 ? lanes.length : at; (lanes[b.lane] ||= []).push(b);
+  });
+  for (const lane of lanes) {
+    const on = new Map<number, (typeof list)>(); for (const b of lane) for (const d of new Set([b.from, b.to - 1])) on.set(d, lane.filter((x) => x.from <= d && x.to > d));
+    const cut = lane.map((b) => { const first = on.get(b.from)!, last = on.get(b.to - 1)!; return [b.from + first.indexOf(b) / first.length, b.to - 1 + (last.indexOf(b) + 1) / last.length]; });
+    lane.forEach((b, i) => { [b.from, b.to] = cut[i]; });
   }
-  return { bars: list, clashes };
+  return { bars: list as Bar<T>[], clashes, lanes: Math.max(1, lanes.length) };
 }
-
+export const isOff = (day: string, closed: Set<string>) => new Date(day).getUTCDay() === 0 || closed.has(day);
+/** Free working days between the jobs of a line, from `from` on. */
+export function lineGaps(bars: { start: string; finish: string }[], from: string, closed: Set<string>) {
+  const out: { start: string; finish: string; days: number }[] = [], iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10); let end = dayNo(from) - 1;
+  for (const b of [...bars].sort((a, x) => a.start.localeCompare(x.start))) {
+    let days = 0; for (let d = end + 1; d < dayNo(b.start); d++) if (!isOff(iso(d), closed)) days++;
+    if (days) out.push({ start: iso(end + 1), finish: iso(dayNo(b.start) - 1), days });
+    end = Math.max(end, dayNo(b.finish));
+  }
+  return out;
+}
 export type FollowStep = { key: string; label: string; start: string | null; end: string | null; taStart: string | null; taEnd: string | null };
 export type Follow = { days: number; steps: FollowStep[] };
 export type TrialPlan = { styleId: string; ganttPlan: any; follow: Follow };

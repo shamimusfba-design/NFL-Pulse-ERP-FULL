@@ -1,1 +1,1 @@
-export { default } from '../../../components/planning/GanttWorkspace';
+export { default } from '../../../components/planning/GanttPage';

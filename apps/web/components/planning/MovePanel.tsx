@@ -38,7 +38,7 @@ export function MovePanel({ data, map, section, id, advice, out, today, onClose,
           <Field label="Start"><Text type="date" required max={head.ccd || undefined} value={start} onText={moveStart} /></Field>
           <Field label="Finish"><Text type="date" required min={start || today} max={head.ccd || undefined} value={end} onText={(v) => { setEnd(v); setClash(null); }} /></Field>
           {section === 'sewing' && <Field label="Line" wide><Pick value={line} empty="Present line" onText={(v) => { setLine(v); setClash(null); }} options={lines.map((l) => [l.key, `${l.factory} · ${l.floor} · ${l.line} · ${l.jobs ? `${l.jobs} job${l.jobs > 1 ? 's' : ''} to ${fmtDate(l.until)}` : 'free'}`])} /></Field>}
-          {clash && <div className="fl-wide"><Alert tone="warn">{clash.text}</Alert><Tabs value={clash.how} onChange={(how) => setClash({ ...clash, how })} items={[['PUSH', 'Push the later jobs'], ['ALLOW', 'Run side by side']]} /></div>}
+          {clash && <div className="fl-wide"><Alert tone="warn">{clash.text}</Alert><Tabs value={clash.how} onChange={(how) => setClash({ ...clash, how })} items={[['PUSH', 'Push the later jobs'], ['ALLOW', 'Share the line 50% / 50%']]} /></div>}
         </> : <>
           <Field label={`Quantity (${unit})`}><Num required value={qty} onText={setQty} /></Field>
           <Field label="Supplier"><Choice maxLength={120} list={SUPPLIER_LIST[section] || 'SUPPLIER_OTHER'} value={vendor} onText={setVendor} /></Field>
