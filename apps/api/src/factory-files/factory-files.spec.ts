@@ -4,6 +4,7 @@ import { firstJob, jobKeys, jobName } from './cells';
 import { mergeFiles, share } from './merge';
 import * as XLSX from 'xlsx';
 import { readFactoryFile, type Piece } from './readers';
+import { readShipPlan } from './ship-plan';
 
 const TODAY = '2026-12-25', piece = (kind: string, rows: any[], date = '2026-12-24', part = '') => ({ kind, part, date, rows }) as unknown as Piece;
 const TNA = { key: '50001', buyer: 'Shop', style: 'A-1', item: 'T Shirt', qty: 1000, factory: 'NFL', merch: 'Demo', printEmb: 'None', po: '2026-09-01', cutEnd: '2026-12-05', sewStart: '2026-12-08', sewEnd: '2026-12-15', exFactory: '2026-12-20' };
@@ -74,4 +75,15 @@ test('the order summary: the newest sheet, confirmed and projected pieces, and t
 test('the entries of a job add up to its totals, also when the lines made more than was cut', () => {
   const { jobs: [j] } = mergeFiles([piece('TNA', [TNA]), piece('CUTTING', [{ key: '50001', colour: 'Red', qty: 1000, cut: 500, input: 500 }], '2026-12-24', '2026-12-24'), piece('MIS', [{ job: '50001', line: 'A1', made: 560, tgt: 300 }], '2026-12-24', '2026-12-24')], TODAY);
   assert.deepEqual([j.totals.cut, j.totals.sewn, of(j.moves, 'CUT'), of(j.moves, 'SEW')], [500, 500, 500, 500]);
+});
+
+test('the shipment schedule of a floor: merged headings, carried jobs, packed orders, past weeks and years typed wrong', () => {
+  const wb = (sheets: Record<string, any[][]>) => { const b = XLSX.utils.book_new(); for (const [n, r] of Object.entries(sheets)) XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet(r), n); return XLSX.write(b, { type: 'buffer', bookType: 'xlsx' }) as Buffer; };
+  const three = readShipPlan(wb({ 'Print out': [['Demo Factory'], ['Sewing-03', '', '', '', 'DATE-30.12.26'], ['SL.', 'Buyer', 'Job No', 'Style', 'Po No', 'Plan Qty', '', 'Country', ' Sewing Qty', 'Ship Qty Balance', 'Cargo Closing Date', 'Remarks'],
+    [1, 'SHOP', 'BSX-50001(2nd)', 'A-1', 'NOF1000001', 900, 600, 'DENMARK', 600, '', '30.12.26', 'Ready for ship'], ['', '', '', '', 'NOF1000002', '', 300, 'CANADA', 300, '', '30.12.26', ''], [2, '', '50002', 'A-2', 'NOF1000003', '', 500, 'DENMARK', 200, '', '06.01.26', 'sew ok'], ['', 'Buyer Ttl / Job=02', '', '', '', '', 1400]] }))!;
+  assert.deepEqual([three.floor, three.date], ['Sewing 3', '2026-12-30']); assert.deepEqual(three.rows.map((r) => [r.key, r.po, r.qty, r.sewn, r.ready, r.ccd]), [['50001|2', 'NOF1000001', 600, 600, 'SHIP', '2026-12-30'], ['50001|2', 'NOF1000002', 300, 300, 'SHIP', '2026-12-30'], ['50002', 'NOF1000003', 500, 200, 'NO', '2027-01-06']]);
+  const head = ['S.L', 'Buyer', 'Job No', 'Style', 'PO No', 'TTL Qty', 'Plan Qty', 'Country', 'Ship Bal Qty', 'Ex-Factory Date', 'Present Status', 'Remarks'], back = ['', 'SHOP', '50009', 'B', 'VMI', 700, 700, '', 500, '10.06.26', 'sew ok', ''], week = (date: string, ...rows: any[][]) => [['Sewing-02', '', `Report Date: ${date}`], head, back, ...rows];
+  const two = readShipPlan(wb({ old: week('01.08.26', [1, 'SHOP', '50003', 'C', 'NOF1', 10, 10, '', 10, '05.01.27', '', '']), 'Week-3': week('30.12.26', [1, 'SHOP', '50004', 'C', 'NOF1000005', 40, 40, 'D', 40, '11.01.27', '', '']), 'Week-1': week('23.12.26', [1, 'SHOP', '50005', 'C', 'NOF1000006', 40, 40, 'D', 40, '28.12.26', 'sew run', ''], [2, 'SHOP', '50006', 'C', 'NOF1000007', 40, 40, 'D', 40, '30.12.26', 'Cut ok', '']) }))!;
+  assert.deepEqual(two.rows.map((r) => [r.key, r.po, r.qty, r.sewn, r.shipped, r.ready]), [['50009', '', 700, 700, 200, null], ['50004', 'NOF1000005', 40, null, 0, null], ['50006', 'NOF1000007', 40, 0, 0, null]]);
+  assert.equal(readShipPlan(wb({ a: [['Job No', 'Style']] })), null);
 });

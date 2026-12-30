@@ -109,7 +109,7 @@ const tidy = () => (tidied ??= (async () => {
 /** heavy.ts: about 4 MB of code. A small device that only shows the Trims Store never gets here. */
 async function loadServer() {
   if (!self.__demoServer) (0, eval)(await (await asset(DEMO.server)).text());
-  return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } } & Pick<typeof import('./fill/index'), 'empty' | 'fillDemo' | 'fillPapers'>;
+  return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } } & Pick<typeof import('./fill/index'), 'empty' | 'fillDemo' | 'fillPapers' | 'warehouse'>;
 }
 
 /** pdf-parse.ts asks for this when a PDF is read. The file does not leave the browser. */
@@ -374,6 +374,8 @@ async function answer(request: Request): Promise<Response> {
   const response = await s.handle(request);
   // Asking for tasks makes them up to date, and the dashboard lists the waiting ones
   if (path.startsWith('/api/tasks/')) await kept.drop('/api/management/overview');
+  // Real orders are here now: their cartons are made up at once, not only tomorrow
+  if (save && response.ok && path === '/api/production/cartons/schedule' && !(await isOff())) try { await self.__demoServer.warehouse(s.db); } catch (e) { console.warn('[demo] the cartons could not be filled', e); }
   if (save) { await kept.forget(); await s.save(); }
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
   if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters|merch\/sample-room\/(targets|hours|production|kpi|lines|cutting|months))\b/.test(path)) { const set = await readSettings(s.db); await write('settings', set); }

@@ -49,3 +49,9 @@ html:not([data-theme=dark]) .tv-board.fg-tv:not(.is-full),.tv-board.fg-tv.is-day
 .gd-bin{display:flex;align-items:center;gap:4mm;margin-top:3mm} .gd-bin>b{display:grid;place-items:center;min-width:26mm;height:26mm;padding:0 2mm;border:.8mm solid #000;font-size:48pt;line-height:1} .gd-bin strong{display:block;font-size:26pt;line-height:1.1} .gd-bin span{font-size:15pt;font-weight:700}
 .is-A6 .gd-bin,.is-sticker .gd-bin{gap:2mm;margin-top:1.5mm} .is-A6 .gd-bin>b,.is-sticker .gd-bin>b{min-width:15mm;height:15mm;font-size:28pt;border-width:.5mm} .is-A6 .gd-bin strong,.is-sticker .gd-bin strong{font-size:17pt} .is-A6 .gd-bin span,.is-sticker .gd-bin span{font-size:10pt}
 .is-S50 .gd-bin>b{min-width:12mm;height:12mm;font-size:23pt} .is-S50 .gd-bin strong{font-size:14.5pt} .is-S50 .gd-bin span{font-size:8.5pt} .is-S50 .gd-bin+.nf-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.gd-from { color: var(--nos-ink-2, inherit); font-size: 12.5px; }
+.gd-drop { display: grid; justify-items: center; gap: 10px; padding: 24px 16px; border: 1.5px dashed var(--nos-line); border-radius: 10px; text-align: center; }
+.gd-read { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--nos-line); }
+.gd-read > span:last-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-read > b, .gd-read > small { grid-column: 1 / -1; overflow-wrap: anywhere; }

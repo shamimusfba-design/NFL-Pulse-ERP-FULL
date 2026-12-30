@@ -1,9 +1,11 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { CartonMove, Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
-import { actorOf, audit, requireRole } from '../merch/merch.common';
+import { applyShipPlans, readShipPlan, scheduleOf, SHIP_PLAN } from '../factory-files/ship-plan';
+import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { doneShare } from '../planning-records/actuals.rules';
 import { cancelledStyles } from '../planning-records/ship-plan';
@@ -36,6 +38,12 @@ const ROLES = ['FINISHING', 'SHIPMENT'], LIVE = { voidedAt: null }, IN_ORDER = [
 const ymd = (d: Date) => d.toISOString().slice(0, 10), day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`), factoryToday = () => ymd(new Date(Date.now() + 6 * 3600_000));
 const total = (l: Iterable<number>) => { let n = 0; for (const v of l) n += v; return n; };
 
+type Made = { process: string; color: string; _sum: { qty: number | null; rejectQty: number | null } };
+type Later = { made: Made[]; ships: { entryDate: Date; poNo: string | null; styleId: string; _sum: { qty: number | null } }[]; audits: ReturnType<typeof auditStates> };
+const pickShip = ({ shipped, doneOn }: { shipped: number; doneOn: string | null }) => ({ shipped, doneOn });
+/** The shipments without the later ones. */
+const minus = <T extends { date: string; qty: number; po: string | null }>(l: T[], later: T[]) => l.map((x) => ({ ...x, qty: x.qty - total(later.filter((y) => y.date === x.date && y.po === x.po).map((y) => y.qty)) })).filter((x) => x.qty > 0);
+
 /** Finished Goods Warehouse: the packed cartons of every purchase order, block by block, and how far the order is. */
 @Controller('production/cartons')
 @UseGuards(JwtAuthGuard)
@@ -46,11 +54,11 @@ export class CartonsController {
   @Get()
   async goods(@Req() req: any) {
     const today = factoryToday(), { week, month } = windows(today), from = [week[0], month[0]].sort()[0], to = [week[1], month[1]].sort()[1], due = { gte: day(from), lt: new Date(+day(to) + 86400_000) };
-    const [all, off, blocks] = await Promise.all([
+    const [all, off, blocks, sheets] = await Promise.all([
       this.prisma.style.findMany({
-        where: { purchaseOrders: { some: { OR: [{ ccd: due }, { ccd: null, shipmentDate: due }, { cartonMoves: { some: LIVE } }] } } },
-        select: { id: true, itemDescription: true, quantity: true, purchaseOrders: { select: { id: true, poNumber: true, totalQty: true, ccd: true, shipmentDate: true, destination: true, cartonMoves: { where: LIVE, orderBy: IN_ORDER } } } },
-      }), cancelledStyles(this.prisma), this.blocks(this.prisma),
+        where: { purchaseOrders: { some: { OR: [{ ccd: due }, { ccd: null, shipmentDate: due }, { cartonMoves: { some: LIVE } }, /* late ones of the shipment schedule */ { ccd: { lt: day(from) }, sourceMetadata: { path: ['schedule', 'floor'], string_starts_with: 'Sewing' } }] } } },
+        select: { id: true, itemDescription: true, quantity: true, purchaseOrders: { select: { id: true, poNumber: true, totalQty: true, ccd: true, shipmentDate: true, destination: true, sourceMetadata: true, cartonMoves: { where: LIVE, orderBy: IN_ORDER } } } },
+      }), cancelledStyles(this.prisma), this.blocks(this.prisma), this.prisma.factoryFile.findMany({ where: { kind: SHIP_PLAN }, select: { part: true, reportDate: true, uploadedAt: true, rows: true }, orderBy: { part: 'asc' } }),
     ]);
     const styles = all.filter((s) => !off.has(s.id) || s.purchaseOrders.some((p) => p.cartonMoves.length)), ids = styles.map((s) => s.id);
     const [heads, moves, ships, audits, lines, plans, place] = await Promise.all([
@@ -61,30 +69,76 @@ export class CartonsController {
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'lineId'], where: { styleId: { in: ids }, process: 'SEW', lineId: { not: null } }, _sum: { qty: true } }),
       this.prisma.style.findMany({ where: { id: { in: ids } }, select: { id: true, sourceMetadata: true } }), sewingPlaces(this.prisma),
     ]), sewnOn = group(lines.filter((l) => place.byId.has(l.lineId!)), (l) => l.styleId), planOf = new Map(plans.map((s) => [s.id, (s.sourceMetadata as any)?.ganttPlan || {}])), made = group(moves, (m) => m.styleId), sent = group(ships, (s) => s.styleId), states = auditStates(audits), done = doneShare();
+    const since = await this.since(all.map((s) => [s.id, s.purchaseOrders.map((p) => scheduleOf(p.sourceMetadata)?.at || '').sort().pop() || ''])), dates = new Map(sheets.map((f) => [f.part, f.reportDate]));
     const pos = styles.flatMap((s) => {
       // The floor that has sewn most of the job, before that the floor of its line plan.
       const g = planOf.get(s.id)!, line = [...(sewnOn.get(s.id) || [])].sort((a, b) => (b._sum.qty || 0) - (a._sum.qty || 0))[0], at = line ? place.byId.get(line.lineId!)! : place.find(g.factoryCode, g.lineCode), floor: string | null = at?.floor || g.floorName || g.floorCode || null, sewnIn = line ? place.byId.get(line.lineId!)!.factory : null;
-      const own = made.get(s.id) || [], add = (process: string, k: 'qty' | 'rejectQty' = 'qty') => total(own.map((m) => (m.process === process ? m._sum[k] || 0 : 0)));
-      const orders = s.purchaseOrders.map((p) => ({ id: p.id, no: MADE_UP.test(p.poNumber) ? '' : p.poNumber, qty: p.totalQty, ccd: p.ccd || p.shipmentDate ? ymd((p.ccd || p.shipmentDate)!) : null, destination: p.destination, moves: p.cartonMoves })).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9') || a.no.localeCompare(b.no));
-      const out = allocate(orders, (sent.get(s.id) || []).map((x) => ({ date: ymd(x.entryDate), qty: x._sum.qty || 0, po: x.poNo }))).pos;
+      const add = (l: Made[], process: string, k: 'qty' | 'rejectQty' = 'qty') => total(l.map((m) => (m.process === process ? m._sum[k] || 0 : 0))), goodOf = (l: Made[]) => ({ sew: Math.max(0, add(l, 'SEW') - add(l, 'FINISH', 'rejectQty')), pack: add(l, 'PACK') });
+      const orders = s.purchaseOrders.map((p) => ({ id: p.id, no: MADE_UP.test(p.poNumber) || p.poNumber.startsWith('REF-') ? '' : p.poNumber, qty: p.totalQty, ccd: p.ccd || p.shipmentDate ? ymd((p.ccd || p.shipmentDate)!) : null, destination: p.destination, moves: p.cartonMoves, plan: scheduleOf(p.sourceMetadata) })).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9') || a.no.localeCompare(b.no));
       const goods = new Map(orders.map((p) => {
         const r = replay(p.moves), gone = total([...r.out.values()]), store = total([...r.store.values()].map((c) => c.pcs));
         return [p.id, { r, gone, store, numbers: [...r.store.keys(), ...r.out.keys()], put: gone + store }] as const;
-      }));
+      })), listed = orders.filter((p) => p.plan), rest = orders.filter((p) => !p.plan), own = made.get(s.id) || [], later = since.get(s.id), shipsOf = (l: typeof ships) => l.map((x) => ({ date: ymd(x.entryDate), qty: x._sum.qty || 0, po: x.poNo }));
       // Good pieces after ironing and quality check, so that sewing output less packing is what waits for packing.
-      const packed = share(add('PACK'), orders.map((p) => ({ id: p.id, qty: p.qty, base: Math.max(goods.get(p.id)!.put, out.get(p.id)!.shipped) }))), sewn = share(Math.max(add('SEW') - add('FINISH', 'rejectQty'), add('PACK')), orders.map((p) => ({ id: p.id, qty: p.qty, base: packed.get(p.id)! })));
-      const colors = own.filter((m) => m.process === 'PACK' && (m._sum.qty || 0) > 0).map((m) => stateFor(states, s.id, m.color)), checked = colors.includes('FAILED') ? 'FAILED' as const : colors.length && !colors.includes('NONE') ? 'PASS' as const : 'NONE' as const;
-      return orders.map(({ moves: rows, ...p }) => {
-        const g = goods.get(p.id)!, x = out.get(p.id)!, here = Math.max(0, packed.get(p.id)! - Math.max(x.shipped, g.gone));
+      const all = goodOf(own), fresh = goodOf(later?.made || []), shipsAll = shipsOf(sent.get(s.id) || []), newShips = shipsOf(later?.ships || []), n = new Map<string, { sewn: number; packed: number; shipped: number; doneOn: string | null }>();
+      if (rest.length) {
+        // What the job has beyond its shipment schedule keeps to its own pieces.
+        const most = listed.length ? total(rest.map((p) => p.qty)) : Infinity, out = allocate(rest, listed.length ? minus(shipsAll, newShips) : shipsAll).pos, pack = Math.min(most, all.pack - fresh.pack), packed = share(pack, rest.map((p) => ({ id: p.id, qty: p.qty, base: Math.max(goods.get(p.id)!.put, out.get(p.id)!.shipped) }))), sewn = share(Math.min(most, Math.max(all.sew - fresh.sew, all.pack - fresh.pack)), rest.map((p) => ({ id: p.id, qty: p.qty, base: packed.get(p.id)! })));
+        for (const p of rest) n.set(p.id, { sewn: sewn.get(p.id)!, packed: packed.get(p.id)!, ...pickShip(out.get(p.id)!) });
+      }
+      if (listed.length) {
+        // The sheet says how far these orders are; what is entered after it comes on top.
+        const out = allocate(listed.map((p) => ({ ...p, qty: Math.max(0, p.qty - p.plan!.shipped) })), newShips).pos, shipped = new Map(listed.map((p) => [p.id, p.plan!.shipped + out.get(p.id)!.shipped]));
+        const base = new Map(listed.map((p) => [p.id, Math.max(goods.get(p.id)!.store + Math.max(goods.get(p.id)!.gone, shipped.get(p.id)!), p.plan!.ready === 'SHIP' || p.plan!.ready === 'INSPECTION' ? p.qty : 0)])), room = (b: Map<string, number>) => total(listed.map((p) => Math.max(p.qty, b.get(p.id)!)));
+        const packed = share(Math.min(room(base), total(base.values()) + fresh.pack), listed.map((p) => ({ id: p.id, qty: p.qty, base: base.get(p.id)! }))), known = new Map(listed.map((p) => [p.id, Math.max(packed.get(p.id)!, p.plan!.sewn || 0)])), silent = listed.every((p) => p.plan!.sewn === null);
+        const more = silent ? Math.max(0, all.sew - total(rest.map((p) => p.qty)) - total(known.values())) : fresh.sew, sewn = share(Math.min(room(known), total(known.values()) + more), listed.map((p) => ({ id: p.id, qty: p.qty, base: known.get(p.id)! })));
+        for (const p of listed) n.set(p.id, { sewn: sewn.get(p.id)!, packed: packed.get(p.id)!, shipped: shipped.get(p.id)!, doneOn: out.get(p.id)!.doneOn || (p.plan!.shipped >= p.qty * done ? p.plan!.date : null) });
+      }
+      const audit = (l: typeof states, colors: string[]) => { const x = colors.map((c) => stateFor(l, s.id, c)); return x.includes('FAILED') ? 'FAILED' as const : x.length && !x.includes('NONE') ? 'PASS' as const : 'NONE' as const; }, colors = own.filter((m) => m.process === 'PACK' && (m._sum.qty || 0) > 0).map((m) => m.color || ''), checked = audit(states, colors), rechecked = listed.length ? audit(later?.audits || new Map(), colors.length ? colors : ['']) : 'NONE';
+      const factory = sewnIn || heads.get(s.id)!.factory || 'NFL', covered = (f: string | null) => (factory === 'NFL' && f ? dates.get(`Sewing ${f.match(/\d+/)?.[0].replace(/^0+/, '')}`) : undefined), sheetDay = covered(floor) || listed[0]?.plan!.date;
+      return orders.map(({ moves: rows, plan, ...p }) => {
+        const g = goods.get(p.id)!, x = n.get(p.id)!;
+        // The schedule holds everything that still has to leave. An order whose day has passed and that is not in it has left.
+        if (!plan && sheetDay && !x.doneOn && !g.store && p.ccd && p.ccd <= sheetDay) Object.assign(x, { shipped: p.qty, packed: Math.max(p.qty, x.packed), sewn: Math.max(p.qty, x.sewn), doneOn: p.ccd });
+        const here = Math.max(0, x.packed - Math.max(x.shipped, g.gone));
         // Shipment has everything of this order: its cartons are out, nobody enters that a second time here.
-        const cleared = !!x.doneOn || (x.shipped > 0 && !here), places = cleared ? [] : placesOf(g.r.store), last = [...rows].reverse().find((m) => m.kind === 'IN'), n = { sewn: sewn.get(p.id)!, packed: packed.get(p.id)!, shipped: x.shipped };
+        const cleared = !!x.doneOn || (x.shipped > 0 && !here), places = cleared ? [] : placesOf(g.r.store), last = [...rows].reverse().find((m) => m.kind === 'IN'), state = plan ? (rechecked === 'NONE' && plan.ready === 'SHIP' ? 'PASS' as const : rechecked) : checked;
         return {
-          ...p, ...heads.get(s.id)!, ccd: p.ccd, styleId: s.id, item: s.itemDescription, floor, ...(sewnIn && { factory: sewnIn }), ...n, doneOn: x.doneOn, state: goodsState({ qty: p.qty, ...n, shipped: !!x.doneOn, audit: checked }, done),
+          ...p, ...heads.get(s.id)!, ccd: p.ccd, styleId: s.id, item: s.itemDescription, floor: plan?.floor || floor, ...((plan || sewnIn) && { factory: plan ? 'NFL' : sewnIn }), ...x, state: goodsState({ qty: p.qty, ...x, shipped: !!x.doneOn, audit: state }, done), listed: plan ? true : sheetDay ? false : null,
           places, cartons: total(places.map((l) => l.cartons)), pcs: total(places.map((l) => l.pcs)), toPut: cleared ? 0 : Math.max(0, here - g.store), takeOut: cleared ? 0 : Math.max(0, g.store - here), nextNo: Math.max(0, ...g.numbers) + 1, missing: missing(g.numbers), perCarton: last?.perCarton || null, updated: rows.length ? ymd(rows[rows.length - 1].createdAt) : null,
         };
       });
     });
-    return { today, week, month, blocks, canEdit: canAct(actorOf(req).roles, ROLES), pos };
+    return { today, week, month, blocks, schedules: sheets.map((f) => ({ floor: f.part, date: f.reportDate })), canEdit: canAct(actorOf(req).roles, ROLES), pos };
+  }
+
+  /** What was entered after the shipment schedule of a job was read: [style, when]. */
+  private async since(read: string[][]) {
+    const found = new Map<string, Later>();
+    for (const [at, l] of group(read.filter(([, at]) => at), ([, at]) => at)) {
+      const ids = l.map(([id]) => id), createdAt = { gt: new Date(at) }, styleId = { in: ids };
+      const [made, ships, audits] = await Promise.all([
+        this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: { styleId, createdAt, process: { in: ['SEW', 'FINISH', 'PACK'] } }, _sum: { qty: true, rejectQty: true } }),
+        this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'poNo'], where: { styleId, createdAt, process: 'SHIP' }, _sum: { qty: true } }), this.prisma.qualityCheck.findMany({ where: { styleId, createdAt, checkType: 'AUDIT', voidedAt: null } }),
+      ]), m = group(made, (x) => x.styleId), s = group(ships, (x) => x.styleId), q = auditStates(audits);
+      for (const id of ids) found.set(id, { made: m.get(id) || [], ships: s.get(id) || [], audits: q });
+    }
+    return found;
+  }
+
+  /** The weekly shipment schedule of a sewing floor, as Excel. A newer one takes the place of the last. */
+  @Post('schedule')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 40 * 1024 * 1024 } }))
+  async schedule(@UploadedFile() file: any, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, [...ROLES, 'PLANNING'], 'Shipment schedule'); if (!file?.buffer) throw new BadRequestException('Choose the Excel file');
+    const name = String(file.originalname || 'schedule').slice(0, 200); let plan: ReturnType<typeof readShipPlan>; try { plan = readShipPlan(file.buffer); } catch { throw new BadRequestException('This file cannot be opened as Excel'); }
+    if (!plan) throw new BadRequestException('This is not a shipment schedule: no floor, date or PO list found');
+    const had = await this.prisma.factoryFile.findUnique({ where: { kind_part: { kind: SHIP_PLAN, part: plan.floor } }, select: { reportDate: true } }); if (had && had.reportDate > plan.date) throw new BadRequestException(`${plan.floor}: a newer schedule, of ${had.reportDate.split('-').reverse().join('.')}, is here`);
+    const { floor, date, rows } = plan, data = { reportDate: date, fileName: name, rows: rows.length, data: toJson(rows), uploadedAt: new Date(), uploadedByName: a.name || null };
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; await tx.factoryFile.upsert({ where: { kind_part: { kind: SHIP_PLAN, part: floor } }, update: data, create: { kind: SHIP_PLAN, part: floor, ...data } });
+      const result = (await applyShipPlans(tx)).get(floor)!; await tx.auditLog.create({ data: { userId: a.id, action: 'SHIPMENT_SCHEDULE', entityType: 'FACTORY_FILES', entityId: floor, after: toJson({ date, file: name, ...result }) } }); return { floor, date, ...result };
+    }, { timeout: 300_000, maxWait: 20_000 });
   }
 
   /** What was put away, moved and loaded in a period. */
@@ -102,7 +156,7 @@ export class CartonsController {
   async save(@Body() dto: MovesDto, @Req() req: any) {
     const a = actorOf(req), today = factoryToday(); requireRole(a, ROLES, 'Warehouse entry');
     return this.prisma.$transaction(async (tx) => {
-      const ids = [...new Set(dto.moves.map((m) => m.purchaseOrderId))], orders = new Map((await tx.purchaseOrder.findMany({ where: { id: { in: ids } }, select: { id: true, poNumber: true, styleId: true, style: { select: { order: { select: { jobNo: true } } } } } })).map((p) => [p.id, p])), styleIds = [...new Set([...orders.values()].map((p) => p.styleId))].sort();
+      const ids = [...new Set(dto.moves.map((m) => m.purchaseOrderId))], orders = new Map((await tx.purchaseOrder.findMany({ where: { id: { in: ids } }, select: { id: true, poNumber: true, totalQty: true, sourceMetadata: true, styleId: true, style: { select: { order: { select: { jobNo: true } } } } } })).map((p) => [p.id, p])), styleIds = [...new Set([...orders.values()].map((p) => p.styleId))].sort();
       await this.lock(tx, styleIds);
       const [had, packs, audits, blocks] = await Promise.all([
         tx.cartonMove.findMany({ where: { styleId: { in: styleIds }, ...LIVE }, orderBy: IN_ORDER }), tx.productionEntry.groupBy({ by: ['styleId', 'color'], where: { styleId: { in: styleIds }, process: 'PACK' }, _sum: { qty: true } }),
@@ -122,7 +176,7 @@ export class CartonsController {
         if (m.kind !== 'IN') { const { store } = replay(before); for (let n = m.fromNo; n <= m.toNo; n++) step.qty += store.get(n)?.pcs || 0; }
         const { problem } = replay([...before, step]); if (problem) return fail(problem);
         if (m.kind === 'IN') {
-          const packed = total(colors.map((c) => c._sum.qty || 0)), put = (inJob.get(po.styleId) || 0) + step.qty;
+          const plan = scheduleOf(po.sourceMetadata), own = total(before.map((x) => (x.kind === 'IN' ? x.qty : 0))) + step.qty, packed = Math.max(total(colors.map((c) => c._sum.qty || 0)), /* the schedule says that this order is packed */ (plan?.ready === 'SHIP' || plan?.ready === 'INSPECTION') && own <= po.totalQty ? Infinity : 0), put = (inJob.get(po.styleId) || 0) + step.qty;
           if (put > packed) return fail(`Only ${Math.max(0, packed - put + step.qty).toLocaleString('en-US')} packed pcs are left to put away`);
           inJob.set(po.styleId, put);
         }
