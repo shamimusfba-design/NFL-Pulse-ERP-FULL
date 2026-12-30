@@ -85,7 +85,7 @@ export function flowOf(f: FlowFacts): Partial<Record<FlowKey, StepState>> {
   const enough = (n: number) => f.orderQty > 0 && n >= f.orderQty * doneShare(), sewn = done('sewing');
   put('input', sum((x) => x.b.readyForInput), f.needs.emb ? 'Embroidery' : f.needs.print ? 'Printing' : 'Cutting', sewn || enough(good('INPUT')));
   put('sewing', sum((x) => x.b.sewingWip), 'Input', sewn);
-  put('finishing', sum((x) => x.b.finishingWip + Math.max(0, x.b.packingWip)), 'Sewing', done('finishing'));
+  put('finishing', sum((x) => x.b.packingWip), 'Sewing', done('finishing'));
   const shipped = done('exFactory'), packed = (states: AuditState[]) => sum((x) => (states.includes(x.audit) ? x.b.packedStock : 0));
   put('inspection', packed(['NONE', 'FAILED']), 'Finishing', shipped || (done('finishing') && packed(['NONE', 'FAILED']) === 0));
   put('shipment', packed(['PASSED', 'RELEASED']), packed(['NONE', 'FAILED']) ? 'Quality' : 'Finishing', shipped);

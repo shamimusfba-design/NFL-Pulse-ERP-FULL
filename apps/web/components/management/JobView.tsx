@@ -21,7 +21,7 @@ import './management.css';
 type Row = Record<string, any>;
 const STEP: Record<string, string> = { ORDER: 'Order', CAD: 'CAD', IE: 'IE', PP_SAMPLE: 'PP sample', THREAD: 'Thread', FABRIC_SHEET: 'Fabric sheet', TNA: 'T&A', FILE_HANDOVER: 'File handover', PRE_PRODUCTION: 'Pre-production', SIZE_SET: 'Size set', PP_MEETING: 'PP meeting' };
 const STEP_STATUS: StatusMap = { DONE: ['Done', 'green'], READY: ['To do', 'amber'], SENT: ['Sent', 'blue'], REVIEW: ['Review', 'red'], WAIT: ['Waiting', null] };
-const PCS: [string, string][] = [['CUT', 'Cut'], ['PRINT_RECEIVE', 'Print received'], ['EMB_RECEIVE', 'Embroidery received'], ['INPUT', 'Sewing input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
+const PCS: [string, string][] = [['CUT', 'Cut'], ['PRINT_RECEIVE', 'Print received'], ['EMB_RECEIVE', 'Embroidery received'], ['INPUT', 'Sewing input'], ['SEW', 'Sewn'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 const sum = (rows: Row[], f: (r: Row) => number) => rows.reduce((a, r) => a + (f(r) || 0), 0);
 
 function Step({ label, done, need, unit, note }: { label: string; done: number; need?: number; unit: string; note?: string }) {

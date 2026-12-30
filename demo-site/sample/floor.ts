@@ -6,7 +6,7 @@ import { GARMENT_DEFECTS, resultOf, type Stage, STAGES } from '../../apps/api/sr
 import { type Ctx, date, day, pick, rnd } from './common';
 import { EMBROIDERER, PEOPLE, PRINTER } from './names';
 
-const STEPS = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP'];
+const STEPS = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'PACK', 'SHIP'];
 
 /** Days a job has been on its line, so that a big order does not give a line more pieces than it can sew. */
 const daysOnLine = (job: Ctx['jobs'][number]) => Math.min(32, Math.max(10, Math.ceil((job.qty * Math.max(0, job.progress - 0.1)) / ((34 * 480 * 0.62) / (job.smv || 12)) / 0.85)));
@@ -57,7 +57,7 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
         const part = Math.floor(total / days.length);
         if (step === 'CUT' && last === 0) cutToday.push({ styleId: job.styleId, color, qty: Math.ceil((part * (1.04 + rnd(i, n) * 0.2)) / 50) * 50 });
         for (const at of days) {
-          const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'].includes(step) ? Math.floor(part * 0.004) : 0;
+          const reject = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'PACK'].includes(step) ? Math.floor(part * 0.004) : 0;
           const row = {
             entryDate: date(at), process: step, styleId: job.styleId, color, ...by,
             party: step.startsWith('PRINT') ? PRINTER : step.startsWith('EMB') ? EMBROIDERER : null, challanNo: /SEND|RECEIVE|SHIP/.test(step) ? `CH-${challan++}` : null, ...(step === 'SHIP' ? { poNo: poOf.get(job.styleId), shipMode: pick(['SEA', 'SEA', 'SEA', 'AIR', 'SEA_AIR'], i) } : {}),

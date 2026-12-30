@@ -99,7 +99,7 @@ export type ColourView = { unit: 'kg' | 'pcs'; heads: string[]; rows: ColourRow[
 /** Floor steps: the figures that say where a colour stands, the last one is what finishes the step. */
 const FLOOR: Record<string, [process: string, head: string][]> = {
   cutting: [['CUT', 'Cut']], printing: [['PRINT_SEND', 'Sent'], ['PRINT_RECEIVE', 'Received']], embroidery: [['EMB_SEND', 'Sent'], ['EMB_RECEIVE', 'Received']], sewing: [['INPUT', 'Input'], ['SEW', 'Sewn']],
-  finishing: [['FINISH', 'Finished'], ['PACK', 'Packed']], exFactory: [['PACK', 'Packed'], ['SHIP', 'Shipped']],
+  finishing: [['SEW', 'Sewn'], ['PACK', 'Packed']], exFactory: [['PACK', 'Packed'], ['SHIP', 'Shipped']],
 };
 /** The present status of a step colour by colour. null: no section counts this step by colour. */
 export function coloursOf(row: Pick<TaRow, 'key' | 'done'>, job: { production: Made[]; knitting: Made[]; dyeing: Made[] }): ColourView | null {

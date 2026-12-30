@@ -31,7 +31,7 @@ export default function JobSummary({ job: j, ship, papers, reload }: { job: Row;
       ['Buyer', j.buyer], ['Brand', s.brand && s.brand !== j.buyer && s.brand], ['Style', s.styleNo], ['Item', s.item], ['Season', s.season], ['Collection', s.collection], ['Merchandiser', j.merchandiser], ['Factory', `${j.factory} (${j.factoryCode})`],
       ['PO', pos.length ? (pos.length > 3 ? fmtNum(pos.length) : pos.map((p) => p.poNumber).join(', ')) : 'Not entered'], ['Colours', ordered.length || ''], ['Print / embroidery', [s.printEmb || 'None', s.printEmbDesc].filter(Boolean).join(', ')], ['SMV', s.smv], ['PO received', s.poReceived && fmtDate(s.poReceived)], ['Confirmed', j.confirmedAt && fmtDate(j.confirmedAt)],
       ['Factory ship date', own && !own.cancelled && own.date && `${fmtDate(own.date)}${own.reason ? `, ${own.reason}` : ''}`], ['Sewing line', s.line && `${s.line.name} · ${fmtDate(s.line.start)} to ${fmtDate(s.line.finish)}`], ['Trims', s.trims && s.trims.items ? `${s.trims.inHouse} of ${s.trims.items} in-house` : ''],
-      ['Present Status', s.now.length ? <NowStatus job={{ now: s.now, orderQty: s.qty } as any} made={Object.fromEntries(['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP'].map((p) => [p, add(colours, p)]))} /> : ''],
+      ['Present Status', s.now.length ? <NowStatus job={{ now: s.now, orderQty: s.qty } as any} made={Object.fromEntries(['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'PACK', 'SHIP'].map((p) => [p, add(colours, p)]))} /> : ''],
     ];
     return <React.Fragment key={s.id}>
       <Card title={j.styles.length > 1 ? `Order · ${s.styleNo}` : 'Order'}>

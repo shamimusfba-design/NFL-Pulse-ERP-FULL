@@ -22,7 +22,7 @@ export type Colour = { color: string; colour: string; batch: string; labdip: Row
 type Batch = { batch: string; colour: string; fabric: string; factory: string; machine: string; date: string | null; kg: number; dyed: boolean; checks: number; reprocess: number; reasons: string };
 export type History = { today: string; styles: StylePast[]; fabric: { days: Day[]; colours: Colour[]; knitting: Row[]; greige: Row[]; batches: Batch[]; cutLots: number }; sewing: { days: (SewDay & Row)[]; stops: Row[]; changes: Row[] }; trims: Row[] };
 
-const STEPS: [string, string][] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print received'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb received'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
+const STEPS: [string, string][] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print received'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb received'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 const FABRIC: [string, string][] = [['KNIT', 'Knitted'], ['GREIGE', 'Greige received'], ['DYE', 'Dyed'], ['DELIVER', 'Dyeing delivered'], ['TO_CUT', 'To cutting']];
 const MOVE: Record<string, string> = Object.fromEntries(STEPS), SHOWN = 14, add = (l: Row[], k: string) => l.reduce((a, r) => a + (Number(r[k]) || 0), 0), short = (d: string) => fmtDay(d);
 

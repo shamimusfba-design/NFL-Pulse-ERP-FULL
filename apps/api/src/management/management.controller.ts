@@ -192,7 +192,7 @@ export class ManagementController {
     return {
       date: today, month: today.slice(0, 7), choices: choicesOf(every.map(keys)),
       orders: { jobs: open.length, qty: sum(open, left), lateJobs: late.length, lateQty: sum(late, left), soonJobs: soon.length, soonQty: sum(soon, left), shippedQty: sum(jobs, (j) => j.SHIP) },
-      wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
+      wip: Object.fromEntries(['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'packingWip', 'packedStock'].map((k) => [k, sum(jobs, (j) => j.wip[k] || 0)])),
       fabric: store,
       quality: { dhu: dhu(checks.filter((c) => c.checkType !== 'AUDIT')), oql: oql(checks.filter((c) => c.checkType === 'AUDIT')) },
       trend: days.map((d) => ({ date: d, ...Object.fromEntries(PROCESSES.map((p) => [p, trendRows.reduce((a, x) => (x.process === p && ymd(x.entryDate) === d ? a + (x._sum.qty || 0) : a), 0)])) })),

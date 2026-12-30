@@ -45,8 +45,8 @@ export function balances(t: Totals, needs: Needs = { print: false, emb: false })
   return {
     atPrint, atEmb, inCutting, readyForInput: ready,
     sewingWip: t.INPUT.good - out('SEW'),
-    finishingWip: t.SEW.good - out('FINISH'),
-    packingWip: t.FINISH.good - t.PACK.good,
+    // Sewing output is what came good after ironing, quality check and poly. Good pieces of an old finishing entry are a part of it, only its rejects are gone.
+    packingWip: t.SEW.good - t.FINISH.reject - out('PACK'),
     packedStock: t.PACK.good - t.SHIP.good,
   };
 }
@@ -58,18 +58,18 @@ const SOURCE: Record<Process, { key: keyof Balances; text: string } | null> = {
   PRINT_SEND: { key: 'inCutting', text: 'in cutting' }, PRINT_RECEIVE: { key: 'atPrint', text: 'at the printer' },
   EMB_SEND: { key: 'inCutting', text: 'in cutting' }, EMB_RECEIVE: { key: 'atEmb', text: 'at embroidery' },
   INPUT: { key: 'readyForInput', text: 'ready for input' }, SEW: { key: 'sewingWip', text: 'on the sewing floor' },
-  FINISH: { key: 'finishingWip', text: 'sewn and waiting for finishing' }, PACK: { key: 'packingWip', text: 'finished and waiting for packing' },
+  FINISH: { key: 'packingWip', text: 'sewn and waiting for packing' }, PACK: { key: 'packingWip', text: 'sewn and waiting for packing' },
   SHIP: { key: 'packedStock', text: 'packed' },
 };
 /** Pieces the user can still enter for a process; null = no limit in the ledger (cutting). */
 export function available(p: Process, b: Balances) { const s = SOURCE[p]; return s ? Math.max(0, b[s.key]) : null; }
 
 /** Steps where pieces are inspected on the way out, so a reject can be entered. */
-const REJECTS: Process[] = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'];
+const REJECTS: Process[] = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH', 'PACK'];
 
 /** Error text when the entry is not possible, or null. `before` = totals without the entry. */
 export function checkEntry(before: Totals, needs: Needs, e: { process: Process; qty: number; rejectQty?: number }) {
-  if (e.rejectQty && !REJECTS.includes(e.process)) return `${PROCESS_LABEL[e.process]}: rejects are entered at print receive, embroidery receive, sewing output or finishing`;
+  if (e.rejectQty && !REJECTS.includes(e.process)) return `${PROCESS_LABEL[e.process]}: rejects are entered at print receive, embroidery receive, sewing output or packing`;
   const src = SOURCE[e.process];
   if (!src) return null;
   const take = e.qty + (e.rejectQty || 0);

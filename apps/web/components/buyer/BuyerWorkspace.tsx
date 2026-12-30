@@ -8,12 +8,12 @@ import { PagePath } from '../PagePath';
 import { Button, DataGrid, GridColumn, SkeletonTable } from '../ui';
 import './buyer.css';
 
-type Step = 'CUT' | 'SEW' | 'FINISH' | 'PACK' | 'SHIP';
+type Step = 'CUT' | 'SEW' | 'PACK' | 'SHIP';
 type Order = {
   id: string; buyer: string; jobNo: string; styleNo: string; item: string | null; orderQty: number; shipDate: string | null; stage: string; done: Record<Step, number>;
   pos: { poNumber: string | null; qty: number; shipDate: string | null; destination: string | null }[]; colors: { color: string; qty: number; sizes: { size: string; qty: number }[] }[];
 };
-const STEPS: [Step, string][] = [['CUT', 'Cut'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
+const STEPS: [Step, string][] = [['CUT', 'Cut'], ['SEW', 'Sewn'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 const STAGE: Record<string, [string, 'blue' | 'green' | 'amber' | null]> = {
   NOT_STARTED: ['In preparation', null], CUTTING: ['Cutting', 'blue'], SEWING: ['Sewing', 'blue'], FINISHING: ['Finishing', 'blue'], PACKING: ['Packing', 'amber'], PART_SHIPPED: ['Part shipped', 'amber'], SHIPPED: ['Shipped', 'green'],
 };
