@@ -12,7 +12,7 @@ import { listValues } from '../settings/lists';
 import { goodsState, missing, MOST_CARTONS, MOVE_KINDS, MoveKind, placesOf, replay, share, windows } from './cartons.rules';
 import { jobHeads } from './job.heads';
 import { allocate, MADE_UP } from './packing.rules';
-import { group } from './places';
+import { group, sewingPlaces } from './places';
 import { isDay } from './production.rules';
 import { auditStates, stateFor } from './quality.rules';
 
@@ -53,13 +53,17 @@ export class CartonsController {
       }), cancelledStyles(this.prisma), this.blocks(this.prisma),
     ]);
     const styles = all.filter((s) => !off.has(s.id) || s.purchaseOrders.some((p) => p.cartonMoves.length)), ids = styles.map((s) => s.id);
-    const [heads, moves, ships, audits] = await Promise.all([
+    const [heads, moves, ships, audits, lines, plans, place] = await Promise.all([
       jobHeads(this.prisma, ids),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: { styleId: { in: ids }, process: { in: ['SEW', 'FINISH', 'PACK'] } }, _sum: { qty: true, rejectQty: true } }),
       this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'poNo'], where: { styleId: { in: ids }, process: 'SHIP' }, _sum: { qty: true } }),
       this.prisma.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } }),
-    ]), made = group(moves, (m) => m.styleId), sent = group(ships, (s) => s.styleId), states = auditStates(audits), done = doneShare();
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'lineId'], where: { styleId: { in: ids }, process: 'SEW', lineId: { not: null } }, _sum: { qty: true } }),
+      this.prisma.style.findMany({ where: { id: { in: ids } }, select: { id: true, sourceMetadata: true } }), sewingPlaces(this.prisma),
+    ]), sewnOn = group(lines.filter((l) => place.byId.has(l.lineId!)), (l) => l.styleId), planOf = new Map(plans.map((s) => [s.id, (s.sourceMetadata as any)?.ganttPlan || {}])), made = group(moves, (m) => m.styleId), sent = group(ships, (s) => s.styleId), states = auditStates(audits), done = doneShare();
     const pos = styles.flatMap((s) => {
+      // The floor that has sewn most of the job, before that the floor of its line plan.
+      const g = planOf.get(s.id)!, line = [...(sewnOn.get(s.id) || [])].sort((a, b) => (b._sum.qty || 0) - (a._sum.qty || 0))[0], at = line ? place.byId.get(line.lineId!)! : place.find(g.factoryCode, g.lineCode), floor: string | null = at?.floor || g.floorName || g.floorCode || null, sewnIn = line ? place.byId.get(line.lineId!)!.factory : null;
       const own = made.get(s.id) || [], add = (process: string, k: 'qty' | 'rejectQty' = 'qty') => total(own.map((m) => (m.process === process ? m._sum[k] || 0 : 0)));
       const orders = s.purchaseOrders.map((p) => ({ id: p.id, no: MADE_UP.test(p.poNumber) ? '' : p.poNumber, qty: p.totalQty, ccd: p.ccd || p.shipmentDate ? ymd((p.ccd || p.shipmentDate)!) : null, destination: p.destination, moves: p.cartonMoves })).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9') || a.no.localeCompare(b.no));
       const out = allocate(orders, (sent.get(s.id) || []).map((x) => ({ date: ymd(x.entryDate), qty: x._sum.qty || 0, po: x.poNo }))).pos;
@@ -75,7 +79,7 @@ export class CartonsController {
         // Shipment has everything of this order: its cartons are out, nobody enters that a second time here.
         const cleared = !!x.doneOn || (x.shipped > 0 && !here), places = cleared ? [] : placesOf(g.r.store), last = [...rows].reverse().find((m) => m.kind === 'IN'), n = { sewn: sewn.get(p.id)!, packed: packed.get(p.id)!, shipped: x.shipped };
         return {
-          ...p, ...heads.get(s.id)!, ccd: p.ccd, styleId: s.id, item: s.itemDescription, ...n, doneOn: x.doneOn, state: goodsState({ qty: p.qty, ...n, shipped: !!x.doneOn, audit: checked }, done),
+          ...p, ...heads.get(s.id)!, ccd: p.ccd, styleId: s.id, item: s.itemDescription, floor, ...(sewnIn && { factory: sewnIn }), ...n, doneOn: x.doneOn, state: goodsState({ qty: p.qty, ...n, shipped: !!x.doneOn, audit: checked }, done),
           places, cartons: total(places.map((l) => l.cartons)), pcs: total(places.map((l) => l.pcs)), toPut: cleared ? 0 : Math.max(0, here - g.store), takeOut: cleared ? 0 : Math.max(0, g.store - here), nextNo: Math.max(0, ...g.numbers) + 1, missing: missing(g.numbers), perCarton: last?.perCarton || null, updated: rows.length ? ymd(rows[rows.length - 1].createdAt) : null,
         };
       });

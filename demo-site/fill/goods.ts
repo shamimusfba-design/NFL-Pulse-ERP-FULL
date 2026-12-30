@@ -2,8 +2,10 @@
 import { buyerName } from '../../apps/web/lib/buyer';
 import { allocate, MADE_UP } from '../../apps/api/src/production/packing.rules';
 import { replay, share, windows } from '../../apps/api/src/production/cartons.rules';
+import { needsOf } from '../../apps/api/src/production/production.rules';
+import { auditStates, stateFor } from '../../apps/api/src/production/quality.rules';
 import { listValues } from '../../apps/api/src/settings/lists';
-import { addDays, between, type Fill, part } from './base';
+import { addDays, between, EMBROIDERERS, type Fill, isSunday, part, pick, PRINTERS } from './base';
 import { split } from './sizes';
 
 const BESTSELLER = ['ONLY', 'Only & Sons', 'Name It'], NOF = /^NOF\d{6}$/, PER = 24;
@@ -45,8 +47,62 @@ export async function orders(f: Fill) {
   await f.set('PurchaseOrder', { totalQty: 'int' }, own); await f.set('PurchaseOrderBreakdown', { qty: 'int' }, ownSizes); await f.add('PurchaseOrder', pos); await f.add('PurchaseOrderBreakdown', sizes);
 }
 
+/** Pieces that stand on a sewing floor, as the factory gave them for the demo (30 December 2026): Sewing 2, and one and a half times that on Sewing 1 and 3. */
+export const LEVEL = { ready: 30_000, pass: 25_000, wip: 20_000 }, SCALE: Record<string, number> = { 1: 1.5, 2: 1, 3: 1.5 };
+const CHAIN = ['CUT', 'PRINT_SEND', 'PRINT_RECEIVE', 'EMB_SEND', 'EMB_RECEIVE', 'INPUT', 'SEW', 'FINISH', 'PACK', 'SHIP'];
+/**
+ * Every day: the jobs that ship this week and the next are brought to LEVEL on the three sewing floors of NFL, only by further entries, never by changing
+ * one. Returns the jobs that have passed their inspection (true) or wait for it (false).
+ */
+export async function levels(f: Fill): Promise<Map<string, boolean>> {
+  const { week } = windows(f.today), said = new Map<string, boolean>(), entries: any[] = [], days: string[] = []; for (let d = addDays(f.today, -1); days.length < 9; d = addDays(d, -1)) if (!isSunday(d)) days.push(d);
+  const jobs = (await f.rows(`with w as (select "styleId" id, sum("totalQty")::int qty, min(coalesce(ccd, "shipmentDate"))::date::text ccd, case when count(*) = 1 then min("poNumber") end po from "PurchaseOrder" group by 1 having min(coalesce(ccd, "shipmentDate"))::date >= $1::date and max(coalesce(ccd, "shipmentDate"))::date <= $2::date),
+      at as (select distinct on ("styleId") "styleId", "lineId" from (select "styleId", "lineId", sum(qty) q from "ProductionEntry" where process = 'SEW' and "lineId" is not null group by 1, 2) x order by "styleId", q desc)
+    select w.*, l.id "lineId", l.name "lineName", substring(o.code from '[0-9]+')::int floor, s."printEmbType", s."sourceMetadata"->'sectionData' sd from w join "Style" s on s.id = w.id left join at on at."styleId" = w.id
+      join "Line" l on l.id = coalesce(at."lineId", s."sourceMetadata"->'ganttPlan'->>'lineId') join "Floor" o on o.id = l."floorId" join "Section" c on c.id = o."sectionId" join "Factory" x on x.id = c."factoryId"
+    where x.code = 'NFL' and coalesce(upper(s."sourceMetadata"->'ganttPlan'->>'status'), '') not in ('CANCELLED', 'REJECTED') order by w.ccd, w.id`, [week[0], week[1]])) as any[], ids = jobs.map((j) => j.id);
+  const orders = await f.rows(`select id, "styleId", "poNumber" no, "totalQty" qty, coalesce(ccd, "shipmentDate")::date::text ccd from "PurchaseOrder" where "styleId" = any($1::text[]) order by 5, 3`, [ids]);
+  const units = new Map<string, any[]>(), states = auditStates(await f.rows(`select * from "QualityCheck" where "checkType" = 'AUDIT' and "voidedAt" is null and "styleId" = any($1::text[])`, [ids]) as any[]);
+  for (const b of await f.rows(`select "styleId" id, color, sum(qty)::int qty from "StyleBreakdown" where "styleId" = any($1::text[]) group by 1, 2 order by 2`, [ids])) units.set(b.id, [...(units.get(b.id) || []), { ...b, good: {}, bad: {} }]);
+  for (const e of await f.rows(`select "styleId" id, lower(color) color, process, sum(qty)::int q, sum("rejectQty")::int b from "ProductionEntry" where "styleId" = any($1::text[]) group by 1, 2, 3`, [ids])) { const u = units.get(e.id)?.find((x) => x.color.toLowerCase() === e.color); if (u) { u.good[e.process] = e.q; u.bad[e.process] = e.b; } }
+  const good = (u: any, p: string) => u.good[p] || 0, bad = (u: any, p: string) => u.bad[p] || 0, all = (j: any, fn: (u: any) => number) => (units.get(j.id) || []).reduce((n, u) => n + fn(u), 0), packed = (j: any) => all(j, (u) => good(u, 'PACK')), wip = (j: any) => Math.max(0, all(j, (u) => good(u, 'SEW') - bad(u, 'FINISH') - good(u, 'PACK'))), whole = (j: any) => packed(j) >= j.qty * 0.97;
+  /** Pieces of the orders that are packed in full and not shipped, as the page shares them out. */
+  const stands = (j: any) => { const l = orders.filter((o) => o.styleId === j.id), out = allocate(l, all(j, (u) => good(u, 'SHIP')) ? [{ date: f.today, po: j.po, qty: all(j, (u) => good(u, 'SHIP')) }] : []).pos, has = share(packed(j), l.map((o) => ({ id: o.id, qty: o.qty, base: out.get(o.id)!.shipped }))); return l.reduce((n, o) => n + (!out.get(o.id)!.doneOn && has.get(o.id)! >= o.qty * 0.97 ? has.get(o.id)! - out.get(o.id)!.shipped : 0), 0); };
+  /** Brings one colour to `pcs` good pieces at a step, and every step before it to what that needs. */
+  const bring = (j: any, u: any, last: string, pcs: number) => {
+    const needs = needsOf({ printEmbType: j.printEmbType, sourceMetadata: { sectionData: j.sd } }); let need = pcs;
+    for (let i = CHAIN.indexOf(last); i >= 0; i--) {
+      const process = CHAIN[i]; if ((process.startsWith('PRINT') && !needs.print) || (process.startsWith('EMB') && !needs.emb)) continue; const more = need - good(u, process), print = process.startsWith('PRINT');
+      if (more > 0) {
+        // Four working days for a step, the steps one after the other
+        const first = process === 'SHIP' ? 0 : Math.min(5, Math.max(0, CHAIN.indexOf('FINISH') - i)); let left = more;
+        for (let k = 3; k >= 0; k--) { const qty = k ? Math.min(left, Math.round((more / 4) * between(0.8, 1.2, u.id, u.color, process, k))) : left; left -= qty; if (qty > 0) entries.push({ id: f.id('lv'), entryDate: days[first + k], process, styleId: u.id, color: u.color, qty, rejectQty: 0, createdAt: `${days[first + k]}T10:00:00Z`, createdById: f.admin.id, createdByName: 'Factory',
+          ...(['INPUT', 'SEW'].includes(process) && { lineId: j.lineId, lineName: j.lineName }), ...(/^(PRINT|EMB)_/.test(process) && { party: pick(print ? PRINTERS : EMBROIDERERS, u.id, print ? 'PRINT' : 'EMB'), challanNo: `${process[0]}${process.endsWith('SEND') ? 'S' : 'R'}-${1000 + Math.floor(part(u.id, u.color, process, k) * 8999)}` }), ...(['PACK', 'SHIP'].includes(process) && { cartons: Math.ceil(qty / PER) }), ...(process === 'SHIP' && { poNo: j.po, shipMode: 'SEA', challanNo: `EX-${days[k].slice(2).replaceAll('-', '')}-${10 + Math.floor(part(u.id, k) * 90)}` }) }); }
+        u.good[process] = need;
+      }
+      need = Math.max(need, good(u, process)) + bad(u, process);
+    }
+  };
+  for (const [no, scale] of Object.entries(SCALE)) {
+    const here = jobs.filter((j) => j.floor === Number(no) && units.has(j.id) && !units.get(j.id)!.some((u) => good(u, 'PACK') > 0 && stateFor(states, j.id, u.color) === 'FAILED')), own = here.filter((j) => !all(j, (u) => good(u, 'SHIP'))), pass = LEVEL.pass * scale, want = pass + LEVEL.ready * scale; let sum = here.reduce((n, j) => n + stands(j), 0);
+    // More than the level: the first ones have left. Less: the jobs that lack the least are finished and packed.
+    for (const j of own.filter(whole)) { if (sum - stands(j) < want * 0.96) continue; sum -= stands(j); for (const u of units.get(j.id)!) bring(j, u, 'SHIP', good(u, 'PACK')); said.set(j.id, true); }
+    for (const j of own.filter((x) => !whole(x) && all(x, (u) => u.qty) >= x.qty * 0.97).sort((a, b) => all(a, (u) => u.qty - good(u, 'SEW')) - all(b, (u) => u.qty - good(u, 'SEW')))) { const more = j.qty - stands(j); if (sum + more > want * 1.04) continue; for (const u of units.get(j.id)!) bring(j, u, 'PACK', Math.max(u.qty, good(u, 'PACK'))); sum += more; }
+    // One that has passed stays so, then the first to ship pass next
+    const passed = (j: any) => units.get(j.id)!.every((u) => !good(u, 'PACK') || ['PASSED', 'RELEASED'].includes(stateFor(states, j.id, u.color))); let done = 0;
+    for (const j of here.filter((x) => stands(x) > 0).sort((a, b) => Number(passed(b)) - Number(passed(a)) || a.ccd.localeCompare(b.ccd))) { const n = stands(j), ok = passed(j) || done + n <= pass * 1.04; if (ok) done += n; said.set(j.id, ok); }
+    // Sewn and not packed
+    const rest = own.filter((j) => !whole(j)); let lack = Math.round(LEVEL.wip * scale - here.reduce((n, j) => n + wip(j), 0));
+    for (const j of rest) for (const u of units.get(j.id)!) {
+      if (lack > 0) { const n = Math.min(lack, Math.floor(u.qty * 0.92) - good(u, 'SEW')); if (n > 0) { bring(j, u, 'SEW', good(u, 'SEW') + n); lack -= n; } }
+      else if (lack < 0) { const n = Math.min(-lack, good(u, 'SEW') - bad(u, 'FINISH') - good(u, 'PACK'), Math.floor(u.qty * 0.92) - good(u, 'PACK')); if (n > 0) { bring(j, u, 'PACK', good(u, 'PACK') + n); lack += n; } }
+    }
+  }
+  await f.add('ProductionEntry', entries); return said;
+}
+
 /** Every day: what is packed of the jobs that ship this week and the next stands in one to three blocks, and most finished ones have passed their inspection. */
-export async function goods(f: Fill) {
+export async function goods(f: Fill, said = new Map<string, boolean>()) {
   const { week } = windows(f.today), blocks = listValues('CARTON_BLOCK', await f.rows(`select value, active from "ReferenceValue" where category = 'CARTON_BLOCK'`)); if (!blocks.length) return;
   const pos = await f.rows(`select p.id, p."styleId", p."poNumber" no, p."totalQty" qty, coalesce(p.ccd, p."shipmentDate")::date::text ccd from "PurchaseOrder" p where p."styleId" in (select "styleId" from "PurchaseOrder" where coalesce(ccd, "shipmentDate")::date between $1::date and $2::date) order by 5, 3`, [week[0], week[1]]), ids = [...new Set(pos.map((p) => p.styleId))];
   const made = new Map((await f.rows(`select "styleId", sum(qty) filter (where process = 'PACK')::int packed, max("entryDate") filter (where process = 'PACK' and qty > 0)::text "day" from "ProductionEntry" where "styleId" = any($1::text[]) group by 1`, [ids])).map((r) => [r.styleId, r]));
@@ -66,7 +122,7 @@ export async function goods(f: Fill) {
         moves.push({ id: f.id('cm'), entryDate: m.day, kind: 'IN', styleId: id, purchaseOrderId: p.id, fromNo: from, toNo: from + n - 1, perCarton: PER, qty, block: blocks[(first + i * 2) % blocks.length], createdById: f.admin.id, createdByName: 'Warehouse', createdAt: new Date(at + moves.length).toISOString() }); from += n;
       });
     }
-    if (whole && !seen.has(id) && (orders[0].ccd <= addDays(f.today, 1) || part(id, 'inspection') < 0.45)) audits.push({ id: f.id('qi'), checkDate: m.day, checkType: 'AUDIT', styleId: id, checkedQty: Math.min(125, m.packed), defectiveQty: 2, totalDefects: 2, defects: [{ name: 'Uncut thread', qty: 2 }], result: 'PASS', lotQty: m.packed, createdById: f.admin.id, createdByName: 'Quality' });
+    if (!seen.has(id) && (said.get(id) ?? (whole && (orders[0].ccd <= addDays(f.today, 1) || part(id, 'inspection') < 0.45)))) audits.push({ id: f.id('qi'), checkDate: m.day, checkType: 'AUDIT', styleId: id, checkedQty: Math.min(125, m.packed), defectiveQty: 2, totalDefects: 2, defects: [{ name: 'Uncut thread', qty: 2 }], result: 'PASS', lotQty: m.packed, createdById: f.admin.id, createdByName: 'Quality' });
   }
   await f.add('CartonMove', moves); await f.add('QualityCheck', audits);
 }

@@ -221,7 +221,7 @@ export async function loadDemoData(prisma: PrismaClient, createdById: string) {
     const quantity = Math.max(1200, Math.round(t.qty * qtyFactor));
     const breakdowns = buildBreakdown(quantity, t.code, i);
     const ccd = addDays(base, 18 + (i % 48));
-    const poNo = i === 0 ? 'NOF4754793' : i === 3 ? 'OVS-6084236-L1' : i === 4 ? 'PO2356063C' : `DEMO-PO-${String(i + 1).padStart(3, '0')}`;
+    const poNo = i === 0 ? 'NOF4754793' : i === 3 ? 'OVS-6084236-L1' : i === 4 ? 'PO2356063C' : `PO-${604118 + i * 37}`;
 
     const progress = [0.18, 0.34, 0.52, 0.71, 0.88][i % 5];
     const garmentKg = 0.19 + (i % 4) * 0.025;

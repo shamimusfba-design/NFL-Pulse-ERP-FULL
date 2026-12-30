@@ -1,12 +1,12 @@
 /** Finished Goods Warehouse: figures of the board, and the rows of an entry. The server gives every purchase order with its pieces and the places of its cartons (apps/api/src/production/cartons.controller.ts). */
 import { buyerName } from './buyer';
-import { jobSearch } from './display';
+import { floorText, jobSearch } from './display';
 import type { StatusMap } from '../components/fabric/kit';
 
 export type Place = { block: string; from: number; to: number; cartons: number; pcs: number };
 export type GoodsState = 'SEWING' | 'PACKING' | 'READY' | 'PASS' | 'FAILED' | 'SHIPPED';
 export type GoodsPo = {
-  id: string; no: string; styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; factory: string | null; destination: string | null; ccd: string | null; qty: number;
+  id: string; no: string; styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; factory: string | null; floor: string | null; destination: string | null; ccd: string | null; qty: number;
   sewn: number; packed: number; shipped: number; doneOn: string | null; state: GoodsState; places: Place[]; cartons: number; pcs: number; /** packed, not put away yet */ toPut: number; /** shipped, but still standing in a block */ takeOut: number; nextNo: number; missing: [number, number][]; perCarton: number | null; updated: string | null;
 };
 export type GoodsData = { today: string; week: [string, string]; month: [string, string]; blocks: string[]; canEdit: boolean; pos: GoodsPo[] };
@@ -27,6 +27,11 @@ const inside = (d: string | null, [from, to]: [string, string]) => !!d && d >= f
 export const onBoard = (d: Pick<GoodsData, 'week'>, p: GoodsPo) => p.cartons > 0 || (p.state !== 'SHIPPED' && inside(p.ccd, d.week));
 export const inMonth = (d: Pick<GoodsData, 'month'>, p: GoodsPo) => inside(p.ccd, d.month);
 
+/** The sewing floor of a job, as the other pages write it: NFL Sewing 1. */
+export const floorOf = (p: Pick<GoodsPo, 'factory' | 'floor'>) => (p.floor ? floorText(p.factory || 'NFL', p.floor) : '');
+export const floorsOf = (rows: GoodsPo[]) => [...new Set(rows.map(floorOf))].filter(Boolean).sort((a, b) => Number(b.startsWith('NFL')) - Number(a.startsWith('NFL')) || a.localeCompare(b, undefined, { numeric: true }));
+/** The buyers with a box of their own on the board (the factory, 30 December 2026). */
+export const MAIN_BUYERS = ['ONLY', 'Name It', 'Only & Sons', 'OVS', 'UTG'];
 const of: Record<Exclude<keyof GoodsFilter, 'q'>, (p: GoodsPo) => string> = { factory: (p) => p.factory || '', buyer: (p) => buyerName(p.buyer), mr: (p) => p.merchandiser || '', day: (p) => p.ccd || '', state: (p) => p.state };
 export function filterGoods(rows: GoodsPo[], f: GoodsFilter, ...skip: (keyof GoodsFilter)[]): GoodsPo[] {
   const on = (Object.keys(of) as (keyof typeof of)[]).filter((k) => f[k] && !skip.includes(k)), words = skip.includes('q') ? [] : f.q.toLowerCase().split(/\s+/).filter(Boolean);

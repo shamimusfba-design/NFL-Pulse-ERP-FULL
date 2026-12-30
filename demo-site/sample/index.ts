@@ -32,9 +32,9 @@ export async function makeSample(root: string): Promise<Made> {
     try { await part(ctx); } catch (e) { throw new Error(`Sample data: ${part.name} failed`, { cause: e }); }
   }
   await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
-  // The jobs that are packed and wait, and every second one that is being packed, leave this week or the next, so that the warehouse has something to show
-  await db.query(`update "PurchaseOrder" p set ccd = x.d, "shipmentDate" = x.d from (select id, $1::date + (row_number() over (order by id) % 8)::int d, row_number() over (order by id) n from "PurchaseOrder" p where exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'PACK')) x where p.id = x.id and (x.n % 2 = 0 or not exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'SHIP'))`, [dhaka()]);
-  await warehouse(db); await db.query(`delete from demo_info where key = 'goods'`);
+  // The jobs in work without a shipment, and every second one of the others, leave this week or the next, so that the warehouse has something to show
+  await db.query(`update "PurchaseOrder" p set ccd = x.d, "shipmentDate" = x.d from (select id, $1::date + (row_number() over (order by id) % 8)::int d, row_number() over (order by id) n from "PurchaseOrder" p where exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'CUT')) x where p.id = x.id and (x.n % 2 = 0 or not exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'SHIP'))`, [dhaka()]);
+  await warehouse(db); await db.query(`delete from demo_info where key = 'goods2'`);
   await noRealNames(db, root);
   const made = await pack(db, prisma);
   await demoMode(db, ctx.api);
@@ -57,6 +57,8 @@ async function demoMode(db: any, api: Ctx['api']) {
   const now = await one(entries); must(!(await fillDemo(db, today)) && (await one(entries)) === now && (await one(cartons)) === boxes, 'the same day was filled twice');
   for (const day of [1, 2]) await fillDemo(db, addDays(today, day)); // two, as one may be a Sunday
   must((await one(entries)) > now, 'the next days got no entries'); await fits('later');
+  // The level of the sewing floors is made with entries: no step may give more than the one before it (the made-up orders round their input by a few pieces)
+  must((await one(`select count(*) n from (select sum(case process when 'CUT' then qty else 0 end) c, sum(case process when 'INPUT' then qty else 0 end) i, sum(case process when 'SEW' then qty + "rejectQty" else 0 end) s, sum(case process when 'SEW' then qty else 0 end) sg, sum(case process when 'FINISH' then qty + "rejectQty" else 0 end) f, sum(case process when 'FINISH' then qty else 0 end) fg, sum(case process when 'PACK' then qty else 0 end) p, sum(case process when 'SHIP' then qty else 0 end) x from "ProductionEntry" group by "styleId", lower(color)) t where i > c + 10 or s > i or f > sg or p > fg or x > p`)) === 0, 'a step with more pieces than the step before it');
   const lines = await one(`select count(*) n from "Line"`); await empty(db);
   must((await one(entries)) + (await one(`select count(*) n from "Order"`)) === 0, 'entries left when it is off'); must((await one(`select count(*) n from "Line"`)) === lines, 'the lists are gone');
 }

@@ -13,11 +13,11 @@ const daysOnLine = (job: Ctx['jobs'][number]) => Math.min(32, Math.max(10, Math.
 
 const LINES = (factory: string) => ({ where: { active: true, floor: { section: { factory: { code: factory }, OR: [{ code: { startsWith: 'SEW' } }, { code: { startsWith: 'S-' } }] } } }, include: { floor: { include: { section: { include: { factory: true } } } } } });
 
-/** One line for every job, every third one in the second factory. Jobs that are being sewn have a plan that runs today, the others start later. */
+/** One line for every job, spread over the floors, every third one in the second factory. Jobs that are being sewn have a plan that runs today, the others start later. */
 export async function linePlan({ prisma, jobs }: Ctx) {
   const order = [{ floor: { code: 'asc' as const } }, { code: 'asc' as const }], nfl = await prisma.line.findMany({ ...LINES('NFL'), orderBy: order }), ncl = await prisma.line.findMany({ ...LINES('NCL'), orderBy: order });
   for (const [i, job] of jobs.entries()) {
-    const line = i % 3 === 2 ? ncl[(i - 2) / 3] : nfl[i - Math.floor(i / 3)], factory = line.floor.section.factory, style = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId } }), meta = style.sourceMetadata as any;
+    const line = i % 3 === 2 ? ncl[(i - 2) / 3] : nfl[((i - Math.floor(i / 3)) * 7) % nfl.length], factory = line.floor.section.factory, style = await prisma.style.findUniqueOrThrow({ where: { id: job.styleId } }), meta = style.sourceMetadata as any;
     const running = job.progress > 0.2, span = daysOnLine(job), start = running ? -span - 1 : 4 + (i % 12), dailyTarget = running ? Math.round((job.qty * job.progress) / span * (0.95 + rnd(i, 4) * 0.2)) : Math.round(job.qty / 10);
     job.line = { id: line.id, name: line.name, floor: line.floor.code };
     const ganttPlan = { ...meta.ganttPlan, status: 'REVIEWED', factoryCode: factory.code, factoryName: factory.name, floorCode: line.floor.code, floorName: line.floor.name, lineId: line.id, lineCode: line.code, startDate: `${day(start)}T00:00:00.000Z`, finishDate: `${day(start + 16)}T00:00:00.000Z`, workingHours: 8, baseDailyTarget: dailyTarget, dailyTarget, splitPlan: [] };
@@ -42,10 +42,10 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
     for (const { color, qty } of job.colors) {
       // Share of the order that has passed each step. Every step has at most what the step before it has.
       const share: Record<string, number> = {};
-      const packedAll = job.progress > 0.7 && i % 2 === 0; // Every second job at the end is packed and waits in the warehouse for its shipment
+      const packedAll = job.progress > 0.7 && i % 2 === 0; // some are packed in full
       let left = packedAll ? 2 : Math.max(0, job.progress + 0.08);
       for (const step of STEPS) {
-        if (packedAll && step === 'SHIP') continue;
+        if (step === 'SHIP' && !(i % 3 === 2 || i % 6 === 0)) continue; // most jobs of NFL wait in the warehouse for their shipment
         if ((step.startsWith('PRINT') && !needs.print) || (step.startsWith('EMB') && !needs.emb)) continue;
         share[step] = Math.max(0, left);
         left -= step === 'SHIP' ? 0 : 0.03 + rnd(i, step.length) * 0.05;

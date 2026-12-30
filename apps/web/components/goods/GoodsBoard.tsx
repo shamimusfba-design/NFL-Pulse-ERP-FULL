@@ -8,7 +8,7 @@ import { toggle } from '../../lib/cross-filter';
 import { demoMode } from '../../lib/demo-mode';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
-import { blocksOf, BlockLine, figures, filterGoods, GOODS, GoodsData, GoodsFilter, goodsChoices, GoodsJob, GoodsPo, GoodsState, inBlock, inMonth, jobsOf, monthPlan, NO_GOODS_FILTER, numbersText, onBoard, poName, readyPcs, sum, wip } from '../../lib/goods';
+import { blocksOf, BlockLine, figures, filterGoods, GOODS, GoodsData, GoodsFilter, goodsChoices, GoodsJob, GoodsPo, GoodsState, inBlock, inMonth, jobsOf, MAIN_BUYERS, monthPlan, NO_GOODS_FILTER, numbersText, onBoard, poName, readyPcs, sum, wip } from '../../lib/goods';
 import { monthText } from '../../lib/week';
 import { statusText } from '../fabric/kit';
 import { useFxScope } from '../fx';
@@ -22,13 +22,16 @@ const TONE: Record<GoodsState, string> = { SEWING: '', PACKING: 'is-mid', READY:
 const many = (n: number, one: string) => `${fmtNum(n)} ${n === 1 ? one : `${one}s`}`;
 export const binLines = (l: GoodsPo[]): Extract<GoodsPrint, { kind: 'bin' }>['lines'] => l.flatMap((po) => [...new Set(po.places.map((x) => x.block))].map((block) => ({ block, line: inBlock([po], block)[0] })));
 /** The papers of the jobs or orders that are shown. */
+/** Overall, or one sewing floor. */
+export const Floors = ({ floors, floor, onPick }: FloorPick) => <div className="fg-floors" role="group" aria-label="Sewing floor">{['', ...floors].map((f) => <button key={f} type="button" aria-pressed={floor === f} onClick={() => onPick(f)}>{f || 'Overall'}</button>)}</div>;
+export type FloorPick = { floors: string[]; floor: string; onPick: (floor: string) => void };
 export function PrintButtons({ jobs, onPrint, className }: { jobs: GoodsJob[]; onPrint: (p: GoodsPrint) => void; className?: string }) {
   const bins = binLines(jobs.flatMap((j) => j.hits)); if (!bins.length) return null;
   return <><button type="button" className={className} onClick={() => onPrint({ kind: 'location', jobs: jobs.filter((j) => j.hits.some((p) => p.cartons)) })}><Printer size={15} />Location sheet</button><button type="button" className={className} onClick={() => onPrint({ kind: 'bin', lines: bins })}><Printer size={15} />Bin cards</button></>;
 }
 
 /** The warehouse as it stands: figures and charts on top, the blocks with every purchase order below, the found jobs at the right. Made for a TV and a PC. */
-export default function GoodsBoard({ data, filter, setFilter, onPrint }: { data: GoodsData; filter: GoodsFilter; setFilter: (f: GoodsFilter) => void; onPrint: (p: GoodsPrint) => void }) {
+export default function GoodsBoard({ data, floors, filter, setFilter, onPrint }: { /** of the chosen floor */ data: GoodsData; floors: FloorPick; filter: GoodsFilter; setFilter: (f: GoodsFilter) => void; onPrint: (p: GoodsPrint) => void }) {
   const [block, setBlock] = useState(''), fx = useFxScope<HTMLDivElement>(), on = Object.values(filter).some(Boolean);
   const change = (f: Partial<GoodsFilter>) => { setBlock(''); setFilter({ ...filter, ...f }); }, clear = () => { setBlock(''); setFilter(NO_GOODS_FILTER); };
   useBackLayer(Boolean(filter.q || block), () => (block ? setBlock('') : change({ q: '' })));
@@ -38,7 +41,7 @@ export default function GoodsBoard({ data, filter, setFilter, onPrint }: { data:
   const plan = useMemo(() => filterGoods(data.pos.filter((p) => inMonth(data, p)), filter, 'day', 'state', 'q'), [data, filter]), m = useMemo(() => monthPlan(plan), [plan]), month = monthText(data.month[0].slice(0, 7));
   const buyers = useMemo(() => {
     const board = filterGoods(all, filter, 'buyer', 'state'), shipped = filterGoods(data.pos.filter((p) => inMonth(data, p)), filter, 'buyer', 'state', 'day', 'q');
-    return [...new Set(board.map((p) => buyerName(p.buyer)))].map((name) => { const own = board.filter((p) => buyerName(p.buyer) === name), f = figures(own); return { name, f, shipped: sum(shipped.filter((p) => buyerName(p.buyer) === name), (p) => p.shipped) }; }).sort((a, b) => b.f.cartons - a.f.cartons || b.f.jobs - a.f.jobs).slice(0, 7);
+    return [...new Set(board.map((p) => buyerName(p.buyer)))].map((name) => { const own = board.filter((p) => buyerName(p.buyer) === name), f = figures(own); return { name, f, shipped: sum(shipped.filter((p) => buyerName(p.buyer) === name), (p) => p.shipped) }; }).sort((a, b) => b.f.cartons - a.f.cartons || b.f.jobs - a.f.jobs).filter((b, _, l) => MAIN_BUYERS.includes(b.name) || !l.some((x) => MAIN_BUYERS.includes(x.name))).slice(0, 7);
   }, [all, data, filter]);
   const days = useMemo(() => barsBy(filterGoods(all, filter, 'day').filter((p) => p.ccd && p.ccd >= data.week[0] && p.ccd <= data.week[1]), (p) => p.ccd, [['green', readyPcs], ['blue', (p) => Math.max(0, p.qty - p.shipped - readyPcs(p))]], { sort: 'id', top: 14, name: fmtDay }), [all, data, filter]);
   const blocks = useMemo(() => blocksOf(data).map((name) => ({ name, lines: inBlock(all, name) })), [data, all]), hit = useMemo(() => new Set((filter.q ? found!.flatMap((j) => j.hits) : rows).map((p) => p.id)), [filter.q, found, rows]), open = blocks.find((b) => b.name === block);
@@ -48,15 +51,14 @@ export default function GoodsBoard({ data, filter, setFilter, onPrint }: { data:
   }, [all, data.today]);
   const cards: { label: string; value: number; unit: string; tone?: string; state?: GoodsState }[] = [
     { label: 'Jobs to ship', value: x.jobs, unit: many(x.pos, 'PO') }, { label: 'Sewing output', value: x.sewn, unit: 'pcs' }, { label: 'Packed', value: x.packed, unit: x.shipped ? `pcs · ${fmtNum(x.shipped)} shipped` : 'pcs' }, { label: 'Packing WIP', value: x.wip, unit: 'pcs', tone: 'is-mid' },
-    { label: 'Ready for inspection', value: x.ready, unit: `pcs · ${many(x.readyPos, 'PO')}`, tone: 'is-info', state: 'READY' }, { label: 'Inspection pass', value: x.pass, unit: `pcs · ${many(x.passPos, 'PO')}`, tone: 'is-done', state: 'PASS' },
+    { label: 'Ready for inspection', value: x.ready, unit: `pcs · ${many(x.readyPos, 'PO')}`, tone: 'is-info', state: 'READY' }, { label: 'Ready for shipment', value: x.pass, unit: `pcs · ${many(x.passPos, 'PO')} passed`, tone: 'is-done', state: 'PASS' },
     ...(x.failedPos ? [{ label: 'Inspection failed', value: x.failed, unit: `pcs · ${many(x.failedPos, 'PO')}`, tone: 'is-due', state: 'FAILED' as const }] : []), { label: 'Cartons', value: x.cartons, unit: `${fmtNum(x.pcs)} pcs` },
   ];
   const select = (key: 'factory' | 'buyer' | 'mr' | 'state', label: string, any: string, name = (v: string) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => change({ [key]: e.target.value })}><option value="">{any}</option>{goodsChoices(all, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   return (
     <TvBoard className="fg-tv" title="Finished Goods Warehouse" dayKey="nfl-goods-day" tools={<>
-      {demoMode() === 'on' && <span className="fg-demo">Demo</span>}
       <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => change({ q: e.target.value })} placeholder="Job, style or PO" aria-label="Search job, style or PO" />{filter.q && <button type="button" onClick={() => change({ q: '' })} aria-label="Clear search"><X size={18} /></button>}</label>
-      <div className="tv-filter">{select('buyer', 'Buyer', 'All buyers')}{select('state', 'Status', 'All statuses', (v) => statusText(GOODS, v))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('factory', 'Factory', 'All factories')}{on && <button type="button" onClick={clear} aria-label="Clear filters"><X size={18} /></button>}</div>
+      <div className="tv-filter">{select('buyer', 'Buyer', 'All buyers')}{select('state', 'Status', 'All statuses', (v) => statusText(GOODS, v))}{select('mr', 'Merchandiser', 'All merchandisers')}{select('factory', 'Factory', 'All factories')}<Floors {...floors} onPick={(f) => { setBlock(''); floors.onPick(f); }} />{on && <button type="button" onClick={clear} aria-label="Clear filters"><X size={18} /></button>}</div>
     </>}>
       <section className="tv-cards" style={{ '--n': cards.length } as React.CSSProperties}>{cards.map((c) => { const body = <><span>{c.label}</span><strong>{fmtNum(c.value)}</strong><small>{c.unit}</small></>, look = `tv-card ${c.tone || ''}`; return c.state ? <button key={c.label} type="button" className={look} aria-pressed={filter.state === c.state} onClick={() => { setBlock(''); setFilter(toggle(filter, 'state', c.state!)); }}>{body}</button> : <div key={c.label} className={look}>{body}</div>; })}</section>
       <section className="fg-band">
@@ -68,8 +70,8 @@ export default function GoodsBoard({ data, filter, setFilter, onPrint }: { data:
         <div className="fg-box"><h3>To ship by day, pcs<BarKey items={[['green', 'Packed'], ['blue', 'To pack']]} /></h3><Columns items={days} picked={filter.day} onPick={(id) => { setBlock(''); setFilter(toggle(filter, 'day', id)); }} empty="Nothing to ship" /></div>
       </section>
       <section className="tv-buyers" aria-label="Buyers" ref={fx.ref} data-fx={fx['data-fx']}>{buyers.map((b, i) => <button key={b.name} type="button" className={`tv-buyer ${filter.buyer && filter.buyer !== b.name ? 'is-pale' : ''}`} aria-pressed={filter.buyer === b.name} onClick={() => { setBlock(''); setFilter(toggle(filter, 'buyer', b.name)); }}>
-        <span className="fg-name"><strong>{b.name}</strong><small>{many(b.f.jobs, 'job')} · {many(b.f.cartons, 'carton')}</small></span>
-        <dl><div><dt>Shipped, {month}</dt><dd>{fmtNum(b.shipped)}</dd></div><div><dt>To inspect</dt><dd className={b.f.ready ? 'is-info' : ''}>{fmtNum(b.f.ready)}</dd></div><div><dt>Passed</dt><dd className={b.f.pass ? 'is-done' : ''}>{fmtNum(b.f.pass)}</dd></div></dl>
+        <span className="fg-name"><strong>{b.name}</strong><small><span className="fg-wide">{many(b.f.jobs, 'job')} · </span>{many(b.f.cartons, 'carton')}</small></span>
+        <dl><div><dt>Shipped<span className="fg-wide">, {month}</span></dt><dd>{fmtNum(b.shipped)}</dd></div><div><dt>To inspect</dt><dd className={b.f.ready ? 'is-info' : ''}>{fmtNum(b.f.ready)}</dd></div><div><dt>Passed</dt><dd className={b.f.pass ? 'is-done' : ''}>{fmtNum(b.f.pass)}</dd></div></dl>
         <span className="tv-bar fx-hbar" style={{ '--fx-i': i } as React.CSSProperties}>{b.f.pass > 0 && <i className="is-done" style={{ flexGrow: b.f.pass }} />}{b.f.ready > 0 && <i className="is-info" style={{ flexGrow: b.f.ready }} />}{b.f.wip > 0 && <i className="is-mid" style={{ flexGrow: b.f.wip }} />}</span>
       </button>)}</section>
       <div className="tv-body">
@@ -77,9 +79,9 @@ export default function GoodsBoard({ data, filter, setFilter, onPrint }: { data:
           <div className="tv-racks fg-blocks">{blocks.map(({ name, lines }) => { const shine = on && lines.some((l) => hit.has(l.po.id)); return (
             <div key={name} className={`tv-rack ${name === block ? 'is-open' : ''} ${on ? (shine ? 'is-hit' : 'is-dim') : ''}`}>
               <button type="button" className="fg-head" aria-pressed={name === block} onClick={() => setBlock(name === block ? '' : name)}><strong>{name}</strong><span>{many(lines.length, 'PO')}<br />{many(sum(lines, (l) => l.cartons), 'carton')} · {fmtNum(sum(lines, (l) => l.pcs))} pcs</span></button>
-              <div className="fg-cells">{lines.map((l) => <button key={l.po.id} type="button" className={`fg-cell ${TONE[l.po.state]} ${on ? (hit.has(l.po.id) ? 'is-found' : 'is-pale') : ''}`} title={`${poName(l.po)}, job ${displayJobNo(l.po.jobNo)}, cartons ${numbersText(l.places)}, ${fmtNum(l.pcs)} pcs, ${statusText(GOODS, l.po.state)}`} onClick={() => change({ ...NO_GOODS_FILTER, q: displayJobNo(l.po.jobNo) })}><strong>{l.po.no || displayJobNo(l.po.jobNo)}</strong><span>{numbersText(l.places)}</span></button>)}{!lines.length && <p>Empty</p>}</div>
+              <div className={`fg-cells ${lines.length > 20 ? 'is-many' : ''}`}>{lines.map((l) => <button key={l.po.id} type="button" className={`fg-cell ${TONE[l.po.state]} ${on ? (hit.has(l.po.id) ? 'is-found' : 'is-pale') : ''}`} title={`${poName(l.po)}, job ${displayJobNo(l.po.jobNo)}, cartons ${numbersText(l.places)}, ${fmtNum(l.pcs)} pcs, ${statusText(GOODS, l.po.state)}`} onClick={() => change({ ...NO_GOODS_FILTER, q: displayJobNo(l.po.jobNo) })}><strong>{l.po.no || displayJobNo(l.po.jobNo)}</strong><span>{numbersText(l.places)}</span></button>)}{!lines.length && <p>Empty</p>}</div>
             </div>); })}</div>
-          <div className="tv-legend">{(['PACKING', 'READY', 'PASS', 'FAILED'] as const).map((s) => <span key={s}><i className={`fg-cell ${TONE[s]}`} />{statusText(GOODS, s)}</span>)}</div>
+          <div className="tv-legend">{(['PACKING', 'READY', 'PASS', 'FAILED'] as const).map((s) => <span key={s}><i className={`fg-cell ${TONE[s]}`} />{statusText(GOODS, s)}</span>)}{demoMode() === 'on' && <span className="fg-demo">Demo</span>}</div>
         </section>
         <aside className="tv-panel">{open ? <Block name={open.name} lines={open.lines} onJob={(q) => change({ ...NO_GOODS_FILTER, q })} onPrint={onPrint} onClose={() => setBlock('')} /> : found ? <Found jobs={found} onJob={(q) => change({ ...NO_GOODS_FILTER, q })} onPrint={onPrint} /> : <>
           <h3>Next to ship</h3>
