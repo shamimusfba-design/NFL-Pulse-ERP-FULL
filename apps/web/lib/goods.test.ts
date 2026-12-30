@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { figures, filterGoods, goodsEntries, GoodsPo, inBlock, jobsOf, lastFor, monthPlan, NO_GOODS_FILTER, numbersText, onBoard } from './goods';
+import { figures, filterGoods, floorOf, floorsOf, goodsEntries, GoodsPo, inBlock, jobsOf, lastFor, monthPlan, NO_GOODS_FILTER, numbersText, onBoard } from './goods';
 
-const po = (x: Partial<GoodsPo>): GoodsPo => ({ id: 'p1', no: 'NOF704316', styleId: 's1', jobNo: 'ONL 48460', buyer: 'BS-ONL-Main', styleNo: 'ST-1', item: 'T-shirt', merchandiser: 'M', factory: 'NFL', destination: null, ccd: '2026-12-29', qty: 1000, sewn: 1000, packed: 1000, shipped: 0, doneOn: null, state: 'READY', places: [], cartons: 0, pcs: 0, toPut: 0, takeOut: 0, nextNo: 1, missing: [], perCarton: null, updated: null, ...x });
+const po = (x: Partial<GoodsPo>): GoodsPo => ({ id: 'p1', no: 'NOF704316', styleId: 's1', jobNo: 'ONL 48460', buyer: 'BS-ONL-Main', styleNo: 'ST-1', item: 'T-shirt', merchandiser: 'M', factory: 'NFL', floor: 'Sewing-01', destination: null, ccd: '2026-12-29', qty: 1000, sewn: 1000, packed: 1000, shipped: 0, doneOn: null, state: 'READY', places: [], cartons: 0, pcs: 0, toPut: 0, takeOut: 0, nextNo: 1, missing: [], perCarton: null, updated: null, ...x });
 const place = (block: string, from: number, to: number, pcs = (to - from + 1) * 24) => ({ block, from, to, cartons: to - from + 1, pcs });
 test('a job is found by its number, style or PO, always with all its orders', () => {
   const all = [po({}), po({ id: 'p2', no: 'NOF111111', state: 'PASS' }), po({ id: 'p3', styleId: 's2', jobNo: 'OVS 1', buyer: 'OVS SPA', no: 'X1', styleNo: 'ZZ' })], find = (q: string) => filterGoods(all, { ...NO_GOODS_FILTER, q });
@@ -30,4 +30,8 @@ test('moving and loading keep to the numbers of the block', () => {
   assert.match(goodsEntries('MOVE', l, { 'p1|A|1': { to: '41', block: 'B' } }, { date: '' }).wrong[0], /1–40/); assert.match(goodsEntries('MOVE', l, { 'p1|A|1': { to: '4', block: 'A' } }, { date: '' }).wrong[0], /already/);
   assert.deepEqual(goodsEntries('OUT', l, { 'p1|A|1': { from: '3', to: '40' } }, { date: 'd', challanNo: 'EX-1' }).moves, [{ date: 'd', kind: 'OUT', purchaseOrderId: 'p1', fromNo: 3, toNo: 40, challanNo: 'EX-1' }]);
   const two = po({ places: [place('A', 1, 5), place('B', 6, 7), place('A', 9, 9)] }), [b] = inBlock([two], 'A'); assert.deepEqual([numbersText(b.places), b.cartons], ['1–5, 9', 6]);
+});
+test('sewing floors by name, the own factory first', () => {
+  const rows = [po({ id: 'a' }), po({ id: 'b', floor: 'S-02', factory: 'NCL' }), po({ id: 'c', floor: null })];
+  assert.deepEqual(floorsOf(rows), ['NFL Sewing 1', 'NCL Sewing 2']); assert.equal(floorOf(rows[2]), '');
 });

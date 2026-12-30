@@ -6,27 +6,32 @@ import { buyerName } from '../../lib/buyer';
 import { demoMode } from '../../lib/demo-mode';
 import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { filterGoods, GOODS, GoodsData, GoodsFilter, goodsChoices, GoodsJob, GoodsMove, GoodsPo, inMonth, jobsOf, KIND, NO_GOODS_FILTER, numbersText, onBoard, poName, STATES, sum, wip } from '../../lib/goods';
+import { filterGoods, floorOf, floorsOf, GOODS, GoodsData, GoodsFilter, goodsChoices, GoodsJob, GoodsMove, GoodsPo, inMonth, jobsOf, KIND, NO_GOODS_FILTER, numbersText, onBoard, poName, STATES, sum, wip } from '../../lib/goods';
 import { statusQuick } from '../../lib/quick';
 import { Facts, Field, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Button, DataGrid, FilterRow, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useFresh, useToast } from '../ui';
-import GoodsBoard, { binLines } from './GoodsBoard';
+import GoodsBoard, { binLines, Floors } from './GoodsBoard';
 import GoodsPrints, { GoodsPrint } from './GoodsPrints';
 import GoodsSheet, { EMPTY_GOODS, GoodsTyped } from './GoodsSheet';
 import '../packing/packing.css';
 import './goods.css';
 
+/** The floor this computer looked at last. The first time it is Sewing 2 (the factory, 30 December 2026). */
+const FLOOR_KEY = 'nfl-goods-floor', savedFloor = () => { try { return localStorage.getItem(FLOOR_KEY) ?? 'NFL Sewing 2'; } catch { return 'NFL Sewing 2'; } };
 type Tab = 'board' | 'orders' | 'entry' | 'moves';
 const MOVES: StatusMap = { IN: ['Put away', 'green'], MOVE: ['Move', 'blue'], OUT: ['Load', 'amber'], VOID: ['Cancelled', 'red'] };
 
 export default function GoodsWorkspace() { return <Shell title="Finished Goods Warehouse"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show: toast } = useToast(), [data, setData] = useState<GoodsData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
+  const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useState(savedFloor), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
   const [sheet, setSheet] = useState<GoodsTyped>(EMPTY_GOODS), [print, setPrint] = useState<GoodsPrint | null>(null), [job, setJob] = useState(''), [version, setVersion] = useState(0);
   const load = useCallback(async () => { try { const d = await api('/production/cartons'); if (!Array.isArray(d?.pos)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
+  // One floor is open at a time, or all of them; every figure of the page belongs to it.
+  const floors = useMemo(() => floorsOf(every?.pos || []), [every]), on = floors.includes(floor) ? floor : '', data = useMemo(() => every && (on ? { ...every, pos: every.pos.filter((p) => floorOf(p) === on) } : every), [every, on]);
+  const pick = { floors, floor: on, onPick: (f: string) => { setFloor(f); try { localStorage.setItem(FLOOR_KEY, f); } catch { /* it opens on the usual floor next time */ } } };
   const typing = Object.values(sheet.typed).some((t) => t.to || t.from);
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
   const saved = useCallback((text: string) => { toast(text); load(); setVersion((v) => v + 1); }, [toast, load]);
@@ -37,10 +42,10 @@ function Workspace() {
       <Tools><span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={([['board', 'Warehouse'], ['orders', 'PO list'], ['entry', 'Entry'], ['moves', 'History']] as [Tab, string][]).filter(([id]) => id !== 'entry' || data?.canEdit)} /></Tools>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
-        {tab === 'board' && <GoodsBoard data={data} filter={filter} setFilter={setFilter} onPrint={setPrint} />}
-        {(tab === 'orders' || tab === 'entry') && <FilterRow><Text aria-label="Search job, style or PO" placeholder="Job, style or PO" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('buyer', 'Buyer', 'All buyers')}{select('mr', 'Merchandiser', 'All merchandisers')}{select('factory', 'Factory', 'All factories')}{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_GOODS_FILTER)}>Clear</Button>}</FilterRow>}
+        {tab === 'board' && <GoodsBoard data={data} floors={pick} filter={filter} setFilter={setFilter} onPrint={setPrint} />}
+        {(tab === 'orders' || tab === 'entry') && <FilterRow><Text aria-label="Search job, style or PO" placeholder="Job, style or PO" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{select('buyer', 'Buyer', 'All buyers')}{select('mr', 'Merchandiser', 'All merchandisers')}{select('factory', 'Factory', 'All factories')}<Floors {...pick} />{Object.values(filter).some(Boolean) && <Button size="sm" variant="quiet" onClick={() => setFilter(NO_GOODS_FILTER)}>Clear</Button>}</FilterRow>}
         {tab === 'orders' && <Orders rows={rows} onOpen={setJob} />}
-        {tab === 'entry' && data.canEdit && <GoodsSheet rows={rows} all={mine} blocks={data.blocks} today={data.today} sheet={sheet} setSheet={setSheet} onSaved={saved} />}
+        {tab === 'entry' && data.canEdit && <GoodsSheet rows={rows} all={every!.pos} blocks={data.blocks} today={data.today} sheet={sheet} setSheet={setSheet} onSaved={saved} />}
         {tab === 'moves' && <Moves key={version} can={data.canEdit} onSaved={saved} />}
       </>}
       {found && <JobPanel key={found.styleId} job={found} onPrint={setPrint} onClose={() => setJob('')} />}
@@ -56,7 +61,7 @@ function Orders({ rows, onOpen }: { rows: GoodsPo[]; onOpen: (styleId: string) =
     { key: 'buyer', header: 'Buyer', width: 110, value: (p) => buyerName(p.buyer) }, { key: 'jobNo', header: 'Job', width: 90, value: (p) => displayJobNo(p.jobNo) }, { key: 'no', header: 'PO', width: 115, value: (p) => p.no }, { key: 'state', header: 'Status', width: 160, value: (p) => statusText(GOODS, p.state), render: (p) => <Status map={GOODS} value={p.state} /> },
     { key: 'styleNo', header: 'Style', width: 125, value: (p) => p.styleNo }, { key: 'item', header: 'Item', width: 170, value: (p) => p.item || '' }, { key: 'ccd', header: 'Ship date', width: 95, value: (p) => fmtDate(p.ccd) }, { key: 'destination', header: 'Destination', width: 115, value: (p) => p.destination || '' },
     ...([['qty', 'PO qty', (p) => p.qty], ['sewn', 'Sewing output', (p) => p.sewn], ['packed', 'Packed', (p) => p.packed], ['wip', 'Packing WIP', wip], ['shipped', 'Shipped', (p) => p.shipped], ['cartons', 'Cartons', (p) => p.cartons], ['pcs', 'Pcs in blocks', (p) => p.pcs], ['toPut', 'To put away', (p) => p.toPut]] as [string, string, (p: GoodsPo) => number][]).map(([key, header, value]) => ({ key, header, width: 100, numeric: true, total: true, value })),
-    { key: 'places', header: 'Block and carton no.', width: 220, value: (p) => p.places.map((l) => `${l.block} ${numbersText([l])}`).join(', ') }, { key: 'missing', header: 'Missing carton no.', width: 140, value: (p) => numbersText(p.missing.map(([from, to]) => ({ from, to }))) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (p) => p.merchandiser || '' },
+    { key: 'floor', header: 'Sewing floor', width: 130, value: floorOf }, { key: 'places', header: 'Block and carton no.', width: 220, value: (p) => p.places.map((l) => `${l.block} ${numbersText([l])}`).join(', ') }, { key: 'missing', header: 'Missing carton no.', width: 140, value: (p) => numbersText(p.missing.map(([from, to]) => ({ from, to }))) }, { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (p) => p.merchandiser || '' },
   ], []);
   return <DataGrid storageKey="finished-goods" exportName={demoMode() === 'on' ? 'demo-finished-goods' : 'finished-goods'} {...x.table(sorted)} columns={columns} rowKey={(p) => p.id} frozenColumns={3} onRowClick={(p) => onOpen(p.styleId)} emptyText="No order here" />;
 }

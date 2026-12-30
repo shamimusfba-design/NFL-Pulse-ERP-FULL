@@ -5,9 +5,10 @@ import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { Alert, Button, Skeleton } from '../ui';
 import './rating.css';
+import { floorText } from '../../lib/display';
 
 export type RatedLine = { key: string; lineId: string; line: string; floor: string; factory: string; start: string; finish: string; spare: number | null; target: number; after: string | null; changeover: number | null; score: number; parts: { key: string; label: string; got: number; max: number; text: string }[] };
-export const floorText = (factory: string, floor: string) => `${factory} Sewing ${floor.match(/\d+/)?.[0].replace(/^0+/, '') || floor}`;
+export { floorText };
 
 /** The lines that suit a job best, with the rating part by part. */
 export function LineRating({ styleId, start, picked, skipFloor, disabled, onPick }: { styleId: string; start?: string; picked?: string; /** "NFL|Sewing-02": not on this floor */ skipFloor?: string; disabled?: boolean; onPick: (l: RatedLine) => void }) {

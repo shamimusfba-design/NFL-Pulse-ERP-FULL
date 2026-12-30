@@ -49,3 +49,5 @@ export function formatFloorLine(factory?: string | null, floor?: string | null, 
   }
   return `${fac}${flNum}- ${lineStr}`;
 }
+/** A sewing floor in words: NFL Sewing 1. */
+export const floorText = (factory: string, floor: string) => `${factory} Sewing ${floor.match(/\d+/)?.[0].replace(/^0+/, '') || floor}`;

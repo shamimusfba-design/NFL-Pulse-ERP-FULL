@@ -289,7 +289,8 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Packing WIP = sewing output - packed. Sewing output is the good pieces of the lines without the rejects of finishing. Ready for inspection = packed in full (share of a finished order) without a passed final audit.
 - The board shows orders that ship this week or the next (Sunday to Saturday) and are not shipped, and everything that stands in a block. When all pieces of an order are shipped its cartons leave the blocks by themselves.
 - PO numbers of the Bestseller brands (ONLY, ONLY & SONS, NAME IT) are NOF and 6 digits.
-- While Demo mode is on, the board, the location sheet and the bin cards say "Demo".
+- While Demo mode is on, the small label of the site (in full screen the end of the colour key), the location sheet and the bin cards say "Demo". No PO number does.
+- Sewing floor: Overall or one floor for the whole page; it opens on Sewing 2, then on the floor that computer chose last. Buyer boxes: ONLY, Name It, Only & Sons, OVS, UTG; the other buyers are in the totals and the Buyer filter. It is the floor that has sewn most of the job, before that the floor of its line plan.
 
 ## Yarn and knitting: stock, need, day sheet (2026-12-24)
 
