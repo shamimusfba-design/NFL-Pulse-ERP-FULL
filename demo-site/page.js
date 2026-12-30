@@ -50,7 +50,8 @@
   var setMode = function (on) { if (on === !off) return; localStorage.setItem(MODE, on ? 'on' : 'off'); location.reload(); };
   worker.addEventListener('message', function (e) { if (e.data && typeof e.data.demoMode === 'boolean') setMode(e.data.demoMode); });
   if (window.top === window) ready.then(function () { return fetch('/api/demo-mode'); }).then(function (r) { return r.json(); }).then(function (m) { if (typeof m.on === 'boolean') setMode(m.on); }).catch(function () {});
-  var start = function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); };
+  // Not on a TV: the browser then ends the service worker, and every page after it says "Failed to fetch"
+  var start = function () { if (worker.controller && !(tv && !/Windows|Macintosh|CrOS/.test(navigator.userAgent))) worker.controller.postMessage('DEMO_START'); };
   var realFetch = window.fetch, real = '__REAL__';
   window.fetch = function (input, init) {
     var url = new URL(typeof input === 'string' ? input : input.url || input, location.href);
