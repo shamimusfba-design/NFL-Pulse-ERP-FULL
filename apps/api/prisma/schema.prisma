@@ -281,6 +281,7 @@ model Style {
   bottomBackPrint    Boolean @default(false)
   packingListStatus String   @default("NOT_STARTED")
   productionEntries ProductionEntry[]
+  cartonMoves       CartonMove[]
   qualityChecks     QualityCheck[]
   sectionChecks SectionCheck[]
   qualityActions QualityAction[]
@@ -321,6 +322,7 @@ model PurchaseOrder {
   breakdowns     PurchaseOrderBreakdown[]
   deliveries     PurchaseOrderDelivery[]
   lotAllocations ProductionLotAllocation[]
+  cartonMoves    CartonMove[]
   @@unique([styleId, poNumber])
 }
 
@@ -2044,6 +2046,33 @@ model ProductionEntry {
   @@index([styleId, color, process])
   @@index([process, entryDate])
   @@index([entryDate, lineId])
+}
+
+/// Finished Goods Warehouse: cartons of a purchase order, by number, going into a block, to another block, or out. Where a carton lies is worked out from these rows in the order they were entered.
+model CartonMove {
+  id              String        @id @default(cuid())
+  entryDate       DateTime      @db.Date
+  kind            String        // IN | MOVE | OUT
+  styleId         String
+  style           Style         @relation(fields: [styleId], references: [id], onDelete: Restrict)
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  fromNo          Int
+  toNo            Int
+  perCarton       Int           @default(0) // IN: pieces of a full carton; the last carton of the row holds the rest
+  qty             Int           // pieces in these cartons
+  block           String?       // IN and MOVE: where they lie now
+  challanNo       String?       // OUT
+  remarks         String?
+  voidedAt        DateTime?
+  voidReason      String?
+  voidedByName    String?
+  createdById     String
+  createdByName   String?
+  createdAt       DateTime      @default(now())
+  @@index([purchaseOrderId, createdAt])
+  @@index([styleId])
+  @@index([entryDate])
 }
 
 // Garment quality checks. DHU uses IN_LINE / END_LINE rows; OQL uses AUDIT rows. The two are never mixed.

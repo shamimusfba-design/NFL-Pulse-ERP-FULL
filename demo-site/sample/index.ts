@@ -1,5 +1,5 @@
 // Fills a new database with made-up data and returns it as one file. Runs in Node, at build time.
-import { addDays, dhaka, empty, fillDemo, fillPapers } from '../fill';
+import { addDays, dhaka, empty, fillDemo, fillPapers, warehouse } from '../fill';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -32,6 +32,9 @@ export async function makeSample(root: string): Promise<Made> {
     try { await part(ctx); } catch (e) { throw new Error(`Sample data: ${part.name} failed`, { cause: e }); }
   }
   await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
+  // The jobs that are packed and wait, and every second one that is being packed, leave this week or the next, so that the warehouse has something to show
+  await db.query(`update "PurchaseOrder" p set ccd = x.d, "shipmentDate" = x.d from (select id, $1::date + (row_number() over (order by id) % 8)::int d, row_number() over (order by id) n from "PurchaseOrder" p where exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'PACK')) x where p.id = x.id and (x.n % 2 = 0 or not exists (select 1 from "ProductionEntry" e where e."styleId" = p."styleId" and e.process = 'SHIP'))`, [dhaka()]);
+  await warehouse(db); await db.query(`delete from demo_info where key = 'goods'`);
   await noRealNames(db, root);
   const made = await pack(db, prisma);
   await demoMode(db, ctx.api);
@@ -44,9 +47,16 @@ async function demoMode(db: any, api: Ctx['api']) {
   const pcs = `select coalesce(sum(qty), 0) n from "StyleBreakdown"`, entries = `select count(*) n from "ProductionEntry"`, today = dhaka(), before = await one(pcs);
   must(await fillDemo(db, today), 'the first fill added nothing'); must(await fillPapers(db, api, today), 'no samples and work orders added');
   must((await one(pcs)) === before, 'the sizes do not add up to the order'); must((await one(`select count(*) n from "StyleBreakdown" where size = 'ALL'`)) === 0, 'orders without sizes');
-  const now = await one(entries); must(!(await fillDemo(db, today)) && (await one(entries)) === now, 'the same day was filled twice');
+  const cartons = `select count(*) n from "CartonMove"`, boxes = await one(cartons), byPo = `select count(*) n from "PurchaseOrder" p join "Style" s on s.id = p."styleId" join "Order" o on o.id = s."orderId" join "Buyer" y on y.id = o."buyerId"`;
+  must(boxes > 0, 'no cartons in the warehouse');
+  must((await one(`${byPo} where y.name ~* '^(only|name it|bs)' and p."poNumber" !~ '^NOF[0-9]{6}$'`)) === 0, 'a Bestseller order without its NOF number');
+  must((await one(`select count(*) n from (select "styleId", sum("totalQty") q from "PurchaseOrder" group by 1 having count(*) > 1) p join "Style" s on s.id = p."styleId" where s.quantity <> p.q`)) === 0, 'the orders of a job do not add up');
+  must((await one(`select count(*) n from (select "purchaseOrderId", sum(qty) q from "PurchaseOrderBreakdown" group by 1) b join "PurchaseOrder" p on p.id = b."purchaseOrderId" where p."totalQty" <> b.q`)) === 0, 'the sizes of an order do not add up');
+  const fits = async (when: string) => { must((await one(`select count(*) n from (select "styleId", sum(qty) q from "CartonMove" where kind = 'IN' group by 1) c where c.q > (select coalesce(sum(e.qty), 0) from "ProductionEntry" e where e."styleId" = c."styleId" and e.process = 'PACK')`)) === 0, `more in cartons than packed, ${when}`); must((await one(`select count(*) n from "CartonMove" a join "CartonMove" b on a."purchaseOrderId" = b."purchaseOrderId" and a.id < b.id and a."fromNo" <= b."toNo" and b."fromNo" <= a."toNo" where a.kind = 'IN' and b.kind = 'IN'`)) === 0, `a carton number twice, ${when}`); };
+  await fits('first day');
+  const now = await one(entries); must(!(await fillDemo(db, today)) && (await one(entries)) === now && (await one(cartons)) === boxes, 'the same day was filled twice');
   for (const day of [1, 2]) await fillDemo(db, addDays(today, day)); // two, as one may be a Sunday
-  must((await one(entries)) > now, 'the next days got no entries');
+  must((await one(entries)) > now, 'the next days got no entries'); await fits('later');
   const lines = await one(`select count(*) n from "Line"`); await empty(db);
   must((await one(entries)) + (await one(`select count(*) n from "Order"`)) === 0, 'entries left when it is off'); must((await one(`select count(*) n from "Line"`)) === lines, 'the lists are gone');
 }

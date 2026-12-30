@@ -106,7 +106,7 @@ export async function roll(f: Fill, from: string): Promise<Line[]> {
 
   const units = new Map<string, Unit>(), iso = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
   for (const s of await f.rows(`select s.id, s."printEmbType", s."sourceMetadata"->'ganttPlan' g, s."sourceMetadata"->'ieBulletin'->>'smv' smv, s."sourceMetadata"->'production'->>'fabricRequired' kg, s."sourceMetadata"->'sectionData' sd, s.quantity, coalesce(s."planningItemDesc", s."itemDescription") item,
-      (select min(coalesce(p.ccd, p."shipmentDate")) from "PurchaseOrder" p where p."styleId" = s.id) ccd, (select min(p."poNumber") from "PurchaseOrder" p where p."styleId" = s.id) po, b.color, sum(b.qty)::int qty
+      (select min(coalesce(p.ccd, p."shipmentDate")) from "PurchaseOrder" p where p."styleId" = s.id) ccd, (select min(p."poNumber") from "PurchaseOrder" p where p."styleId" = s.id having count(*) = 1) po, b.color, sum(b.qty)::int qty
     from "Style" s join "StyleBreakdown" b on b."styleId" = s.id group by s.id, b.color`)) {
     const kg = Number(s.kg) / s.quantity, g = s.g || {};
     if (['CANCELLED', 'REJECTED'].includes(String(g.status || g.planningStatus || '').toUpperCase())) continue;

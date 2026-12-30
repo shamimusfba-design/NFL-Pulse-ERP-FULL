@@ -1,0 +1,150 @@
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { CartonMove, Prisma } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { JwtAuthGuard } from '../auth';
+import { actorOf, audit, requireRole } from '../merch/merch.common';
+import { canAct } from '../merch/merch.rules';
+import { doneShare } from '../planning-records/actuals.rules';
+import { cancelledStyles } from '../planning-records/ship-plan';
+import { PrismaService } from '../prisma.service';
+import { listValues } from '../settings/lists';
+import { goodsState, missing, MOST_CARTONS, MOVE_KINDS, MoveKind, placesOf, replay, share, windows } from './cartons.rules';
+import { jobHeads } from './job.heads';
+import { allocate, MADE_UP } from './packing.rules';
+import { group } from './places';
+import { isDay } from './production.rules';
+import { auditStates, stateFor } from './quality.rules';
+
+class MoveDto {
+  @IsDateString() date!: string;
+  @IsIn(MOVE_KINDS as unknown as string[]) kind!: MoveKind;
+  @IsString() purchaseOrderId!: string;
+  @Type(() => Number) @IsInt() @Min(1) @Max(MOST_CARTONS) fromNo!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(MOST_CARTONS) toNo!: number;
+  /** IN only: pieces of a full carton, and of all cartons of the row */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) perCarton?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) qty?: number;
+  @IsOptional() @IsString() @MaxLength(40) block?: string;
+  @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
+  @IsOptional() @IsString() @MaxLength(300) remarks?: string;
+}
+class MovesDto { @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => MoveDto) moves!: MoveDto[]; }
+class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
+
+const ROLES = ['FINISHING', 'SHIPMENT'], LIVE = { voidedAt: null }, IN_ORDER = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+const ymd = (d: Date) => d.toISOString().slice(0, 10), day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`), factoryToday = () => ymd(new Date(Date.now() + 6 * 3600_000));
+const total = (l: Iterable<number>) => { let n = 0; for (const v of l) n += v; return n; };
+
+/** Finished Goods Warehouse: the packed cartons of every purchase order, block by block, and how far the order is. */
+@Controller('production/cartons')
+@UseGuards(JwtAuthGuard)
+export class CartonsController {
+  constructor(private prisma: PrismaService) {}
+
+  /** The jobs that ship this month, this week or the next, and every job with cartons in the warehouse; always with all purchase orders of the job. */
+  @Get()
+  async goods(@Req() req: any) {
+    const today = factoryToday(), { week, month } = windows(today), from = [week[0], month[0]].sort()[0], to = [week[1], month[1]].sort()[1], due = { gte: day(from), lt: new Date(+day(to) + 86400_000) };
+    const [all, off, blocks] = await Promise.all([
+      this.prisma.style.findMany({
+        where: { purchaseOrders: { some: { OR: [{ ccd: due }, { ccd: null, shipmentDate: due }, { cartonMoves: { some: LIVE } }] } } },
+        select: { id: true, itemDescription: true, quantity: true, purchaseOrders: { select: { id: true, poNumber: true, totalQty: true, ccd: true, shipmentDate: true, destination: true, cartonMoves: { where: LIVE, orderBy: IN_ORDER } } } },
+      }), cancelledStyles(this.prisma), this.blocks(this.prisma),
+    ]);
+    const styles = all.filter((s) => !off.has(s.id) || s.purchaseOrders.some((p) => p.cartonMoves.length)), ids = styles.map((s) => s.id);
+    const [heads, moves, ships, audits] = await Promise.all([
+      jobHeads(this.prisma, ids),
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'color', 'process'], where: { styleId: { in: ids }, process: { in: ['SEW', 'FINISH', 'PACK'] } }, _sum: { qty: true, rejectQty: true } }),
+      this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate', 'poNo'], where: { styleId: { in: ids }, process: 'SHIP' }, _sum: { qty: true } }),
+      this.prisma.qualityCheck.findMany({ where: { styleId: { in: ids }, checkType: 'AUDIT', voidedAt: null } }),
+    ]), made = group(moves, (m) => m.styleId), sent = group(ships, (s) => s.styleId), states = auditStates(audits), done = doneShare();
+    const pos = styles.flatMap((s) => {
+      const own = made.get(s.id) || [], add = (process: string, k: 'qty' | 'rejectQty' = 'qty') => total(own.map((m) => (m.process === process ? m._sum[k] || 0 : 0)));
+      const orders = s.purchaseOrders.map((p) => ({ id: p.id, no: MADE_UP.test(p.poNumber) ? '' : p.poNumber, qty: p.totalQty, ccd: p.ccd || p.shipmentDate ? ymd((p.ccd || p.shipmentDate)!) : null, destination: p.destination, moves: p.cartonMoves })).sort((a, b) => (a.ccd || '9').localeCompare(b.ccd || '9') || a.no.localeCompare(b.no));
+      const out = allocate(orders, (sent.get(s.id) || []).map((x) => ({ date: ymd(x.entryDate), qty: x._sum.qty || 0, po: x.poNo }))).pos;
+      const goods = new Map(orders.map((p) => {
+        const r = replay(p.moves), gone = total([...r.out.values()]), store = total([...r.store.values()].map((c) => c.pcs));
+        return [p.id, { r, gone, store, numbers: [...r.store.keys(), ...r.out.keys()], put: gone + store }] as const;
+      }));
+      // Good pieces after ironing and quality check, so that sewing output less packing is what waits for packing.
+      const packed = share(add('PACK'), orders.map((p) => ({ id: p.id, qty: p.qty, base: Math.max(goods.get(p.id)!.put, out.get(p.id)!.shipped) }))), sewn = share(Math.max(add('SEW') - add('FINISH', 'rejectQty'), add('PACK')), orders.map((p) => ({ id: p.id, qty: p.qty, base: packed.get(p.id)! })));
+      const colors = own.filter((m) => m.process === 'PACK' && (m._sum.qty || 0) > 0).map((m) => stateFor(states, s.id, m.color)), checked = colors.includes('FAILED') ? 'FAILED' as const : colors.length && !colors.includes('NONE') ? 'PASS' as const : 'NONE' as const;
+      return orders.map(({ moves: rows, ...p }) => {
+        const g = goods.get(p.id)!, x = out.get(p.id)!, here = Math.max(0, packed.get(p.id)! - Math.max(x.shipped, g.gone));
+        // Shipment has everything of this order: its cartons are out, nobody enters that a second time here.
+        const cleared = !!x.doneOn || (x.shipped > 0 && !here), places = cleared ? [] : placesOf(g.r.store), last = [...rows].reverse().find((m) => m.kind === 'IN'), n = { sewn: sewn.get(p.id)!, packed: packed.get(p.id)!, shipped: x.shipped };
+        return {
+          ...p, ...heads.get(s.id)!, ccd: p.ccd, styleId: s.id, item: s.itemDescription, ...n, doneOn: x.doneOn, state: goodsState({ qty: p.qty, ...n, shipped: !!x.doneOn, audit: checked }, done),
+          places, cartons: total(places.map((l) => l.cartons)), pcs: total(places.map((l) => l.pcs)), toPut: cleared ? 0 : Math.max(0, here - g.store), takeOut: cleared ? 0 : Math.max(0, g.store - here), nextNo: Math.max(0, ...g.numbers) + 1, missing: missing(g.numbers), perCarton: last?.perCarton || null, updated: rows.length ? ymd(rows[rows.length - 1].createdAt) : null,
+        };
+      });
+    });
+    return { today, week, month, blocks, canEdit: canAct(actorOf(req).roles, ROLES), pos };
+  }
+
+  /** What was put away, moved and loaded in a period. */
+  @Get('moves')
+  async moves(@Query('from') from?: string, @Query('to') to?: string) {
+    const rows = await this.prisma.cartonMove.findMany({
+      where: { entryDate: { ...(isDay(from) ? { gte: day(from) } : {}), ...(isDay(to) ? { lte: day(to) } : {}) } }, orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }], take: 2000,
+      include: { purchaseOrder: { select: { poNumber: true } }, style: { select: { styleNo: true, order: { select: { jobNo: true, buyer: { select: { name: true } } } } } } },
+    });
+    return rows.map(({ style, purchaseOrder, entryDate, ...r }) => ({ ...r, date: ymd(entryDate), po: MADE_UP.test(purchaseOrder.poNumber) ? '' : purchaseOrder.poNumber, jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo }));
+  }
+
+  /** All rows are saved together, or none. */
+  @Post()
+  async save(@Body() dto: MovesDto, @Req() req: any) {
+    const a = actorOf(req), today = factoryToday(); requireRole(a, ROLES, 'Warehouse entry');
+    return this.prisma.$transaction(async (tx) => {
+      const ids = [...new Set(dto.moves.map((m) => m.purchaseOrderId))], orders = new Map((await tx.purchaseOrder.findMany({ where: { id: { in: ids } }, select: { id: true, poNumber: true, styleId: true, style: { select: { order: { select: { jobNo: true } } } } } })).map((p) => [p.id, p])), styleIds = [...new Set([...orders.values()].map((p) => p.styleId))].sort();
+      await this.lock(tx, styleIds);
+      const [had, packs, audits, blocks] = await Promise.all([
+        tx.cartonMove.findMany({ where: { styleId: { in: styleIds }, ...LIVE }, orderBy: IN_ORDER }), tx.productionEntry.groupBy({ by: ['styleId', 'color'], where: { styleId: { in: styleIds }, process: 'PACK' }, _sum: { qty: true } }),
+        tx.qualityCheck.findMany({ where: { styleId: { in: styleIds }, checkType: 'AUDIT', voidedAt: null } }), this.blocks(tx),
+      ]), states = auditStates(audits), errors: string[] = [], rows: Prisma.CartonMoveCreateManyInput[] = [], byPo = new Map<string, Pick<CartonMove, 'kind' | 'fromNo' | 'toNo' | 'perCarton' | 'qty' | 'block'>[]>(group(had, (m) => m.purchaseOrderId));
+      const inJob = new Map([...group(had.filter((m) => m.kind === 'IN'), (m) => m.styleId)].map(([k, l]) => [k, total(l.map((m) => m.qty))])), at = Math.max(Date.now(), ...had.map((m) => +m.createdAt + 1));
+      dto.moves.forEach((m, i) => {
+        const po = orders.get(m.purchaseOrderId), fail = (t: string) => { errors.push(`${po ? `Job ${po.style.order.jobNo} ${MADE_UP.test(po.poNumber) ? '' : `PO ${po.poNumber}`}`.trim() : `Row ${i + 1}`}: ${t}`); };
+        if (!po) return fail('PO not found');
+        if (m.date.slice(0, 10) > today) return fail('Date cannot be in the future');
+        const typed = m.block?.trim().toLowerCase(), block = m.kind === 'OUT' ? null : blocks.find((b) => b.toLowerCase() === typed) || null;
+        if (m.kind !== 'OUT' && typed && !block) return fail(`Block ${m.block} is not in the list`);
+        if (m.kind === 'OUT' && !m.challanNo?.trim()) return fail('Challan no. is required');
+        const colors = packs.filter((p) => p.styleId === po.styleId && (p._sum.qty || 0) > 0);
+        if (m.kind === 'OUT' && colors.some((c) => stateFor(states, po.styleId, c.color) === 'FAILED')) return fail('The final audit failed. It loads after a passed re-audit or a written release by Quality');
+        const before = byPo.get(po.id) || [], step = { kind: m.kind, fromNo: m.fromNo, toNo: m.toNo, perCarton: m.kind === 'IN' ? m.perCarton || 0 : 0, qty: m.kind === 'IN' ? m.qty ?? (m.toNo - m.fromNo + 1) * (m.perCarton || 0) : 0, block };
+        if (m.kind !== 'IN') { const { store } = replay(before); for (let n = m.fromNo; n <= m.toNo; n++) step.qty += store.get(n)?.pcs || 0; }
+        const { problem } = replay([...before, step]); if (problem) return fail(problem);
+        if (m.kind === 'IN') {
+          const packed = total(colors.map((c) => c._sum.qty || 0)), put = (inJob.get(po.styleId) || 0) + step.qty;
+          if (put > packed) return fail(`Only ${Math.max(0, packed - put + step.qty).toLocaleString('en-US')} packed pcs are left to put away`);
+          inJob.set(po.styleId, put);
+        }
+        byPo.set(po.id, [...before, step]);
+        rows.push({ ...step, entryDate: day(m.date), styleId: po.styleId, purchaseOrderId: po.id, challanNo: m.kind === 'OUT' ? m.challanNo!.trim() : null, remarks: m.remarks?.trim() || null, createdById: a.id, createdByName: a.name, createdAt: new Date(at + i) });
+      });
+      if (errors.length) throw new BadRequestException(errors.slice(0, 5).join(' · ') + (errors.length > 5 ? ` · and ${errors.length - 5} more` : ''));
+      await tx.cartonMove.createMany({ data: rows });
+      return { saved: rows.length, cartons: total(rows.map((r) => r.toNo - r.fromNo + 1)), pcs: total(rows.map((r) => r.qty)) };
+    }, { timeout: 30_000 });
+  }
+
+  /** Takes a wrong row back. The row stays in the history with the reason. */
+  @Post(':id/void')
+  async cancel(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, ROLES, 'Warehouse correction'); if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
+    return this.prisma.$transaction(async (tx) => {
+      const found = await tx.cartonMove.findUnique({ where: { id } }); if (!found) throw new NotFoundException('Entry not found');
+      await this.lock(tx, [found.styleId]);
+      const rows = await tx.cartonMove.findMany({ where: { purchaseOrderId: found.purchaseOrderId, ...LIVE }, orderBy: IN_ORDER }); if (!rows.some((r) => r.id === id)) throw new BadRequestException('This entry is already cancelled');
+      const { problem } = replay(rows.filter((r) => r.id !== id)); if (problem) throw new BadRequestException(`These cartons have a later entry. Cancel that one first. ${problem}`);
+      const saved = await tx.cartonMove.update({ where: { id }, data: { voidedAt: new Date(), voidReason: dto.reason.trim(), voidedByName: a.name } });
+      await audit(tx, a, 'CANCEL', 'CartonMove', id, found, saved); return { id };
+    });
+  }
+
+  private lock = async (tx: Prisma.TransactionClient, styleIds: string[]) => { for (const id of styleIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`; };
+  private blocks = async (db: PrismaService | Prisma.TransactionClient) => listValues('CARTON_BLOCK', await db.referenceValue.findMany({ where: { category: 'CARTON_BLOCK' }, select: { value: true, active: true } }));
+}
