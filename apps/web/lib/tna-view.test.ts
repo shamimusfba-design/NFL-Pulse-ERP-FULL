@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coloursOf, completionOf, completionRows, paperLines, resultOf, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
+import { coloursOf, completionOf, completionRows, paperLines, resultOf, slackOf, scaleOf, taState, TaRow, totalDays, wordOf } from './tna-view';
 
 const row = (key: string, start: string | null, end: string | null, more: Partial<TaRow> = {}): TaRow => ({ key, label: key, start, end, first: null, actualStart: null, actualEnd: null, done: false, pct: null, late: 0, reason: null, outside: null, ...more });
 const T = '2026-12-26';
@@ -53,4 +53,8 @@ test('the present status of a step, colour by colour', () => {
   const sew = coloursOf(row('sewing', null, null), job)!; assert.deepEqual([sew.heads, sew.rows[0].cells, sew.rows[0].left, sew.rows[0].word], [['Input', 'Sewn'], [500, 400], 600, 'Sewing Running']);
   const knit = coloursOf(row('knitting', null, null), job)!; assert.deepEqual([knit.unit, knit.rows.length, knit.rows[0].pct], ['kg', 1, 50]);
   assert.deepEqual(coloursOf(row('dyeing', null, null), job)!.rows.map((r) => [r.word, r.more]), [['Dyeing Run', ['Lab test fail']]]); assert.equal(coloursOf(row('pp', null, null), job), null);
+});
+test('slack time: the free days until the next dated line, and from the last fabric step to cutting', () => {
+  const r = (key: string, start: string, end = start) => ({ key, start, end });
+  assert.deepEqual(slackOf([r('knitting', '2027-01-04', '2027-01-09'), r('dyeing', '2027-01-12', '2027-01-20'), r('aop', '', ''), r('pp', '2027-01-28'), r('cutting', '2027-01-30', '2027-02-02'), r('sewing', '2027-02-01', '2027-02-08')]), { knitting: 2, dyeing: 7, pp: 1, cutting: 0, sewing: null, slack: 9 });
 });

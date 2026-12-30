@@ -38,30 +38,10 @@ export const linesBy = (rows: DashRow[], key: (j: DashRow) => string, today: str
 /** A shipment this many days late goes by air to reach the buyer in time. A later ship date still leaves time to catch up. */
 export const AIR_DAYS = 7, AIR_WITHIN = 45;
 export const airRisk = (j: PlanRow, today: string) => !j.shipped && !!j.ccd && j.ccd >= today && j.ccd <= addDays(today, AIR_WITHIN) && j.slip >= AIR_DAYS;
-/** What helps a job that will be late. */
-export function actionOf(j: PlanRow): string {
-  if (j.sewn >= j.orderQty * 0.97) return 'Finish and pack first';
-  if (j.sewn > 0) return 'Second line or overtime';
-  if (!j.cut && typeof j.fabricPct === 'number' && j.fabricPct < 97) return 'Fabric first';
-  if (!j.lineName) return 'Give a sewing line';
-  return j.cut ? 'Start sewing earlier' : 'Start cutting now';
-}
 /** The first open step that is past its day: what a late job waits for. */
 export const waitsFor = (j: PlanRow, today: string) => { const s = planSteps(j).find((x) => isLateStep(x, today)); return s ? STEP_NAME[s.key] : ''; };
 
 export type FloorWeek = { floor: string; week: string; load: number; can: number };
-export type Overload = FloorWeek & { over: number; pct: number; action: { kind: 'overtime'; hours: number } | { kind: 'move'; to: string; qty: number; hours: number; out: number } | { kind: 'out'; out: number } };
-/** The day of a floor in its line plan. Two hours more a day is the most that is planned. */
-const HOURS = 10, MOST = 2;
-/** Floor weeks over their capacity, the fullest first, and the smallest thing that solves each: overtime, another floor with room in that week, or work outside. */
-export function overloads(cells: FloorWeek[]): Overload[] {
-  const room = new Map(cells.map((c) => [`${c.floor}~${c.week}`, Math.max(0, c.can - c.load)])), hours = (over: number, can: number) => Math.ceil((over / can) * HOURS * 2) / 2;
-  return cells.filter((c) => c.can > 0 && c.load > c.can).sort((a, b) => b.load / b.can - a.load / a.can).map((c) => {
-    const over = Math.round(c.load - c.can), x = { ...c, over, pct: Math.round((c.load / c.can) * 100) };
-    if (hours(over, c.can) <= MOST) return { ...x, action: { kind: 'overtime' as const, hours: hours(over, c.can) } };
-    const to = cells.filter((o) => o.week === c.week && o.floor !== c.floor).map((o) => ({ floor: o.floor, free: room.get(`${o.floor}~${o.week}`)! })).sort((a, b) => b.free - a.free)[0];
-    if (!to || to.free < over * 0.1) return { ...x, action: { kind: 'out' as const, out: over } };
-    const qty = Math.round(Math.min(over, to.free)), rest = over - qty, h = rest > 0 ? Math.min(MOST, hours(rest, c.can)) : 0; room.set(`${to.floor}~${c.week}`, to.free - qty);
-    return { ...x, action: { kind: 'move' as const, to: to.floor, qty, hours: h, out: Math.max(0, Math.round(rest - (h / HOURS) * c.can)) } };
-  });
-}
+export type Overload = FloorWeek & { over: number; pct: number };
+/** Floor weeks over their capacity, the fullest first. */
+export const overloads = (cells: FloorWeek[]): Overload[] => cells.filter((c) => c.can > 0 && c.load > c.can).sort((a, b) => b.load / b.can - a.load / a.can).map((c) => ({ ...c, over: Math.round(c.load - c.can), pct: Math.round((c.load / c.can) * 100) }));

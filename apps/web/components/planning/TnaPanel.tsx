@@ -4,12 +4,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { daysBetween, planChecks, PlanRow, slotDays, STEPS, stepTone } from '../../lib/planning';
+import { slackOf } from '../../lib/tna-view';
 import { Field, post, SidePanel, Text } from '../fabric/kit';
 import { Alert, Button, Choice, SkeletonTable } from '../ui';
 
 import { SUPPLIER_LIST } from './MovePanel';
 import { jobText } from './parts';
-import { SlotCells, useSections } from './SlotLoad';
+import { SlotCells, SlotHead, SLOTS, useSections } from './SlotLoad';
 
 /** step → the two date fields, the switch that turns it on, whether it can be done outside, and its capacity section */
 const FIELD: Record<string, { f: [string, string]; on?: string; out?: string; cap?: string }> = {
@@ -60,7 +61,7 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
   const calculate = async () => { setBusy(true); setError(''); try { await post(`/planning/ta/orders/${job.orderId}/generate`, { styleId: job.id, applicableProcesses: Object.fromEntries(Object.entries(FIELD).filter(([, v]) => v.on).map(([k, v]) => [v.on!, !!form?.on[k]])), fabricRequiredKg: Number(form?.kg) || undefined }); await read(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   const basis = new Map<string, string>((p.taGeneration?.processBasis || []).map((x: any) => [x.key, x.basis])), dateOf = (i: 0 | 1) => Object.fromEntries(Object.entries(FIELD).map(([k, { f, on }]) => [k, on && !form?.on[k] ? '' : form?.dates[f[i]]]));
   const checks = form && !job.shipped && !job.cut ? planChecks(dateOf(1), dateOf(0), approved ? 0 : Number(p.taGeneration?.remainingGapDays || 0)) : [];
-  const rows = form ? STEPS.filter(([k]) => !FIELD[k].on || form.on[k]) : [];
+  const rows = form ? STEPS.filter(([k]) => !FIELD[k].on || form.on[k]) : [], slack = form ? slackOf(rows.map(([key]) => ({ key, start: form.dates[FIELD[key].f[0]], end: form.dates[FIELD[key].f[1]] }))) : {};
   return (
     <SidePanel title={`T&A · ${jobText(job)}`} onClose={onClose} extra={can && form && <>
       <Button type="button" disabled={busy || (changed && !replan.trim())} onClick={() => save(false)}>{job.auto ? 'Save and next' : 'Save'}</Button>
@@ -72,16 +73,17 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
       {checks.length > 0 && <div className="fl-wide"><Alert tone="warn">{checks.join(' · ')}</Alert></div>}
       {!form ? !error && <div className="fl-wide"><SkeletonTable rows={8} /></div> : <>
         <div className="fl-wide fl-chips">{Object.entries(FIELD).filter(([, v]) => v.on).map(([k]) => <button type="button" key={k} disabled={!can} aria-pressed={form.on[k]} onClick={() => setForm({ ...form, on: { ...form.on, [k]: !form.on[k] } })}>{STEPS.find((s) => s[0] === k)![1]}</button>)}</div>
-        <div className="fl-wide pl-ta-wrap" style={{ overflowX: 'auto' }}><table className="pl-ta"><thead><tr><th>Step</th><th>Start</th><th>Finish</th><th>Days</th><th>Slot before</th><th>This slot</th><th>Slot after</th><th>Actual</th><th>Late</th><th>Reason</th><th>Outside</th></tr></thead><tbody>
+        <div className="fl-wide pl-ta-wrap" style={{ overflowX: 'auto' }}><table className="pl-ta"><thead><tr><th>Step</th><th>Start</th><th>End</th><th>Slack time</th><th>Lead time</th><SlotHead /><th>Actual</th><th>Late</th><th>Reason</th><th>Outside</th></tr></thead><tbody>
           {rows.map(([k, name]) => {
             const { f, out } = FIELD[k], one = f[0] === f[1], a = style.actuals?.[k], typed = form.actual[k], end = form.dates[f[1]], on = typed || a?.finish || null, done = !!on || !!a?.done, late = end ? (on ? daysBetween(end, on) : !done && end < today ? daysBetween(end, today) : 0) : 0, was = day(base[f[1]]), tone = end ? stepTone({ key: k, start: null, end, done, on, days: late }, today) : '';
             return <tr key={k} className={tone && `is-${tone}`}>
               <td>{name}</td>
-              <td colSpan={one ? 2 : 1}><DateInput className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
-              {!one && <td><DateInput className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
+              <td colSpan={one ? 2 : 1}><DateInput said="–" className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
+              {!one && <td><DateInput said="–" className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
+              <td>{slack[k] ?? ''}</td>
               <td title={basis.get(k)}>{!one && form.dates[f[0]] && end ? daysBetween(form.dates[f[0]], end) + 1 : ''}</td>
-              {load && cell ? <SlotCells data={load} map={cell} today={today} section={done ? undefined : FIELD[k].cap} id={job.id} start={form.dates[f[0]]} end={end} outside={!!form.outside[k]?.outside} qty={['knitting', 'dyeing'].includes(k) ? Number(form.kg) || job.fabricRequired : job.orderQty} /> : <td colSpan={3} />}
-              <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
+              {load && cell ? <SlotCells data={load} map={cell} today={today} section={done ? undefined : FIELD[k].cap} id={job.id} start={form.dates[f[0]]} end={end} outside={!!form.outside[k]?.outside} qty={['knitting', 'dyeing'].includes(k) ? Number(form.kg) || job.fabricRequired : job.orderQty} /> : <td colSpan={SLOTS} />}
+              <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput said="–" className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>
               <td>{(late > 0 || form.reason[k]) && <input className="fl-input" type="text" aria-label={`${name} reason`} disabled={!can} value={form.reason[k]} onChange={(e) => setForm({ ...form, reason: { ...form.reason, [k]: e.target.value } })} />}</td>
               <td>{out && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { vendor: form.outside[k]?.vendor, outside: e.target.checked } } })} /> {!form.outside[k]?.outside && !!form.outside[k]?.qty && <small>{fmtNum(form.outside[k].qty)} {form.outside[k].vendor}</small>}{form.outside[k]?.outside && <Choice cell list={SUPPLIER_LIST[k] || 'SUPPLIER_OTHER'} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>

@@ -1,6 +1,7 @@
 import { group, sum } from './cutting';
 import { Tone } from './quality';
 import { LIMIT } from './limits';
+import { fmtDate } from './format';
 import { slotOf } from './ta';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
@@ -80,6 +81,7 @@ export type CapacityData = { from: string; months: number; thresholds: { greenMa
 /** Open work whose last day has passed: no slot of its own. */
 export const BEHIND = 'behind';
 /** "2027-01-3" → 21.01 to 31.01 */
+export const slotTitle = (slot: string) => { const d = slotDays(slot); return `${fmtDate(d.from)} to ${fmtDate(d.to)}`; };
 export function slotDays(slot: string) {
   const [y, m, n] = slot.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), mm = String(m).padStart(2, '0');
   return { from: `${y}-${mm}-${['01', '11', '21'][n - 1]}`, to: `${y}-${mm}-${['10', '20', String(last)][n - 1]}` };
@@ -166,12 +168,12 @@ export function suggest(d: CapacityData, map: Map<string, Cell>, section: string
   return out;
 }
 
-/** Load of the slot a step ends in, of the one before and the one after, in our own factory: without and with this job, as its dates stand on the screen. */
+/** Load of the slot a step ends in and of `reach` slots before and after it, in our own factory: without and with this job, as its dates stand on the screen. */
 export type Near = { slot: string; before: number | null; after: number | null };
-export function nearSlots(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, p: { start: string; end: string; qty: number; outside?: boolean }, today: string): Near[] {
+export function nearSlots(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, p: { start: string; end: string; qty: number; outside?: boolean }, today: string, reach = 1): Near[] {
   const s = d.sections.find((x) => x.section === section); if (!s || !p.start || !p.end || p.end < p.start) return [];
   const own = d.rows.filter((r) => r.styleId === styleId && r.section === section && !r.out), mine = spreadOpen(p.outside ? 0 : own.length ? own[0].left ?? own[0].qty : p.qty, p.start, p.end, s, d.holidays, today), at = d.slots.indexOf(slotOf(p.end)); if (at < 0) return [];
-  return [at - 1, at, at + 1].map((i) => { const slot = d.slots[i], c = slot && map.get(`${section}|${slot}`); if (!c || slot < slotOf(today)) return { slot: slot || '', before: null, after: null }; const base = Math.max(0, c.demand - sum(own.filter((r) => r.slot === slot), (r) => r.part)); return { slot, before: loadPct(base, c.capacity), after: loadPct(base + (mine.get(slot) || 0), c.capacity) }; });
+  return Array.from({ length: 2 * reach + 1 }, (_, i) => at - reach + i).map((i) => { const slot = d.slots[i], c = slot && map.get(`${section}|${slot}`); if (!c || slot < slotOf(today)) return { slot: slot || '', before: null, after: null }; const base = Math.max(0, c.demand - sum(own.filter((r) => r.slot === slot), (r) => r.part)); return { slot, before: loadPct(base, c.capacity), after: loadPct(base + (mine.get(slot) || 0), c.capacity) }; });
 }
 type Dates = Record<string, { s: string; e: string }>;
 /** The T&A row of the order workflow of each section. */

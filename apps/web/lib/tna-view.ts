@@ -4,9 +4,9 @@ import { daysBetween } from './planning';
 
 export type TaRow = { key: string; label: string; start: string | null; end: string | null; first: string | null; actualStart: string | null; actualEnd: string | null; done: boolean; pct: number | null; late: number; reason: string | null; outside: string | null; qty?: { need: number; made: number; unit: 'pcs' | 'kg' } | null; note?: string | null; /** the day is the buyer's CCD, the job has no T&A day */ byCcd?: boolean };
 /** Names and order of the paper. Its "Sewing, Ironing, Folding, Packing & Finishing" is followed by the sewn pieces, Cartoning by the packed ones. */
-const PAPER: [key: string, name: string][] = [
-  ['yarnDyeing', 'Yarn Dyeing (Y/D)'], ['knitting', 'Knitting'], ['dyeing', 'Dyeing, Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'], ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cutting', 'Cutting'], ['printing', 'Printing'],
-  ['stone', 'Stone Attach'], ['embroidery', 'Embroidery / Sequence'], ['sewing', 'Sewing & Finishing'], ['garmentWash', 'Garment Washing / Dyeing'], ['finishing', 'Cartoning'], ['preFinal', 'Pre-final Inspection'], ['final', 'Final Inspection'], ['exFactory', 'Ex-Factory Date'],
+export const PAPER: [key: string, name: string][] = [
+  ['yarnDyeing', 'Yarn Dyeing (Y/D)'], ['knitting', 'Knitting'], ['dyeing', 'Dyeing – Finishing'], ['aop', 'All Over Print (AOP)'], ['slack', 'Slack Time'], ['trims', 'Trims & Accessories'], ['file', 'Production & Other File Handover'], ['pp', 'PP Meeting'], ['cutting', 'Cutting'], ['printing', 'Printing'],
+  ['stone', 'Stone Attach'], ['embroidery', 'Embroidery / Sequence'], ['sewing', 'Sewing, Ironing, Folding, Packing & Finishing'], ['garmentWash', 'Garment Washing / Dyeing'], ['finishing', 'Cartoning'], ['preFinal', 'Pre-final Inspection'], ['final', 'Final Inspection'], ['exFactory', 'Ex-Factory Date'],
 ];
 /** Steps that the ERP plans too but the paper does not have, and the step they stand before. */
 const MORE: Record<string, string> = { yarn: 'yarnDyeing', testCutting: 'pp' };
@@ -22,6 +22,11 @@ export function paperLines(rows: TaRow[]): Line[] {
     // Slack: the days between the last fabric step and the start of cutting
     key === 'slack' ? { ...none(key), name, days: fabric && cut ? Math.max(0, daysBetween(fabric, cut) - 1) : null } : line(key, name),
   ]);
+}
+/** Free days of every line until the next dated line starts, as on the printed T&A plan. The line "Slack Time" has those between the last fabric step and cutting. */
+export function slackOf(rows: { key: string; start?: string | null; end?: string | null }[]): Record<string, number | null> {
+  const list = rows.filter((r) => r.start && r.end), fabric = ['aop', 'dyeing', 'knitting'].map((k) => list.find((r) => r.key === k)?.end).find(Boolean), cut = list.find((r) => r.key === 'cutting')?.start, free = (a: string, b: string) => Math.max(0, daysBetween(a, b) - 1);
+  return { ...Object.fromEntries(list.map((r, i) => [r.key, list[i + 1] ? free(r.end!, list[i + 1].start!) : null])), slack: fabric && cut ? free(fabric, cut) : null };
 }
 /** From the first planned day to ex-factory. */
 export function totalDays(rows: TaRow[]): number | null {

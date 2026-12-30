@@ -78,5 +78,6 @@ test('T&A on the screen: the slot before, this one and the next, and a few days 
   const near = nearSlots(d, map, 'sewing', 'c', { start: '2027-02-15', end: '2027-02-19', qty: 100 }, feb); assert.equal(near[1].slot, '2027-02-2'); assert.ok(Math.abs(near[1].after! - near[1].before! - (100 / cap[d.slots.indexOf('2027-02-2')]) * 100) < 0.2);
   // its own load that is saved already is not counted twice
   const own = nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb); assert.equal(own[1].after, map.get('sewing|2027-02-2')!.pct);
+  assert.deepEqual(nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb, 3).map((n) => n.slot)[3], '2027-02-2'); assert.equal(nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb, 3).length, 7);
   const e = earlier(d, map, 'c', { sew: { s: '2027-02-12', e: '2027-02-15' }, exf: { s: '2027-02-25', e: '2027-02-25' } }, 300, 0, feb); assert.ok(e && e.over < e.was && e.rows.sew.e < '2027-02-15' && e.rows.exf.s === '2027-02-25');
 });

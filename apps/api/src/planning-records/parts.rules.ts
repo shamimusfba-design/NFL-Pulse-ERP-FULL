@@ -2,7 +2,9 @@
 /** Parts of a garment, and the print and embroidery on them. The words are those of the factory's T&A reports, written out. */
 export type PartKind = 'PRINT' | 'EMB';
 /** One print or embroidery on one part. No colours = every colour of the job. */
-export type PartRow = { kind: PartKind; part: string; type: string; /** number of colours in the artwork */ clr: number | null; colors: string[]; note: string };
+export type PartRow = { kind: PartKind; part: string; type: string; /** number of colours in the artwork */ clr: number | null; colors: string[]; note: string; /** pieces with it, when not every piece of its colours */ pcs?: number | null };
+/** Processes that Planning chooses for a job. Singeing has no line on the T&A paper. */
+export const PROCESSES: [key: string, name: string][] = [['YD', 'Yarn dyeing'], ['AOP', 'AOP'], ['BRUSH', 'Brush'], ['PEACH', 'Peach finish'], ['SINGEING', 'Singeing'], ['STONE', 'Stone attach'], ['WASH', 'Garment wash']];
 
 const SLEEVES = ['Both sleeves', 'One sleeve'], LEGS = ['Thigh', 'One leg', 'Both legs', 'Leg panel'];
 const TOP = ['Chest', 'Front', 'Back', 'Neck', ...SLEEVES, 'Pocket', 'Bottom'], TANK = ['Chest', 'Front', 'Back', 'Neck', 'Bottom'], PANT = ['Waist', ...LEGS, 'Front', 'Back', 'Pocket', 'Bottom'];
@@ -85,7 +87,7 @@ export const positionText = (rows: PartRow[], kind: PartKind) => [...new Set(row
 export function describe(rows: PartRow[], kind?: PartKind): string {
   const groups = new Map<string, PartRow[]>();
   for (const r of rows) if (!kind || r.kind === kind) { const k = `${r.colors.join(', ')}|${r.kind}|${r.part}`; groups.set(k, [...(groups.get(k) || []), r]); }
-  return [...groups.values()].map((l) => `${l[0].colors.length ? `${l[0].colors.join(', ')}: ` : ''}${l[0].part} ${l.map((r) => [r.clr && `${r.clr} clr`, r.type, r.note && `(${r.note})`].filter(Boolean).join(' ')).join(', ')} ${l[0].kind === 'PRINT' ? 'print' : 'emb'}`).join('; ');
+  return [...groups.values()].map((l) => `${l[0].colors.length ? `${l[0].colors.join(', ')}: ` : ''}${l[0].part} ${l.map((r) => [r.pcs && `${r.pcs} pcs`, r.clr && `${r.clr} clr`, r.type, r.note && `(${r.note})`].filter(Boolean).join(' ')).join(', ')} ${l[0].kind === 'PRINT' ? 'print' : 'emb'}`).join('; ');
 }
 export type Garment = { item: string; rows: PartRow[]; by?: string; at?: string };
 /** What Planning saved for a job (style.sourceMetadata.garment); null before that. */

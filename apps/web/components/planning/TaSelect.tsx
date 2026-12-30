@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { filterQuality, Filterable, QualityFilter } from '../../lib/quality';
 import { Quick } from '../../lib/quick';
+import { slotTitle } from '../../lib/planning';
 import { endsOf, HasTa, isTa, NO_DATE, OVER, slotBars, slotName, taChoices, TaEnds, TaJobs, TaPick } from '../../lib/ta';
 import { todayDhaka } from '../production/floor';
 import { jobsText } from '../../lib/bars';
@@ -42,7 +43,7 @@ export function TaList({ step, own = false, rows, value, onPick, className }: { 
   // new dates, or another step on the same page: the choice stays and is compared again
   useEffect(() => { if (ends && value && (value.ends !== ends || value.today !== today)) onPick({ ...value, ends, today }); }); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = value?.pick || '', known = !pick || pick === OVER || pick === NO_DATE || !!c && [...c.slots, ...c.past].some((x) => x.slot === pick);
-  const slot = (x: { slot: string; jobs: number }) => <option key={x.slot} value={x.slot}>{`${slotName(x.slot)} (${x.jobs})`}</option>;
+  const slot = (x: { slot: string; jobs: number }) => <option key={x.slot} value={x.slot} title={slotTitle(x.slot)}>{`${slotName(x.slot)} (${x.jobs})`}</option>;
   return <FilterSelect aria-label="T&A" className={className} disabled={!c} value={pick} onChange={(e) => onPick(e.target.value && ends ? { pick: e.target.value, ends, today } : null)}>
     <option value="">All T&amp;A dates</option>
     <option value={OVER}>{`T&A overdue (${c?.over || 0})`}</option>

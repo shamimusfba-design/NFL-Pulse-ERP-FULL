@@ -59,17 +59,17 @@ export const KINDS: Kind[] = [
   kind('stone', 'Stone, bead or pearl', 'stone, bead, beads, beading, pearl, pearls'),
   kind('embroidery', 'Embroidery', 'embroidery, emb'), kind('embroidery', 'Applique', 'applique'), kind('embroidery', 'Sequin', 'sequin, sequins'),
 ];
-export type LeadTable = { days: Record<string, { normal: number[]; shortest: number[] }>; buyers: BuyerLead[]; kinds: Kind[] };
-export const DEFAULT_LEAD: LeadTable = { days: Object.fromEntries(LEAD_ROWS.map((r) => [r.key, { normal: r.normal, shortest: r.shortest }])), buyers: BUYER_LEADS, kinds: KINDS };
+export type LeadTable = { /** the upper limit of each quantity range; what is more falls in the last one */ bands: { kg: number[]; qty: number[] }; days: Record<string, { normal: number[]; shortest: number[] }>; buyers: BuyerLead[]; kinds: Kind[] };
+export const DEFAULT_LEAD: LeadTable = { bands: { kg: KG_BANDS, qty: QTY_BANDS }, days: Object.fromEntries(LEAD_ROWS.map((r) => [r.key, { normal: r.normal, shortest: r.shortest }])), buyers: BUYER_LEADS, kinds: KINDS };
 /** The table in use now; the server reads it from the database before it makes a T&A. */
 let use: LeadTable = DEFAULT_LEAD;
 export const leadTable = () => use;
-export function setLead(own: Partial<LeadTable> | null | undefined) { use = own ? { days: { ...DEFAULT_LEAD.days, ...own.days }, buyers: own.buyers?.length ? own.buyers : DEFAULT_LEAD.buyers, kinds: own.kinds || DEFAULT_LEAD.kinds } : DEFAULT_LEAD; }
+export function setLead(own: Partial<LeadTable> | null | undefined) { use = own ? { bands: own.bands || DEFAULT_LEAD.bands, days: { ...DEFAULT_LEAD.days, ...own.days }, buyers: own.buyers?.length ? own.buyers : DEFAULT_LEAD.buyers, kinds: own.kinds || DEFAULT_LEAD.kinds } : DEFAULT_LEAD; }
 
-const band = (basis: Basis, v: number) => { if (basis === 'one') return 0; const i = (basis === 'kg' ? KG_BANDS : QTY_BANDS).findIndex((x) => v <= x); return i < 0 ? 5 : i; };
+const band = (basis: Basis, v: number, t: LeadTable) => { if (basis === 'one') return 0; const i = t.bands[basis].findIndex((x) => v <= x); return i < 0 ? 5 : i; };
 const BASIS = Object.fromEntries(LEAD_ROWS.map((r) => [r.key, r.basis])) as Record<string, Basis>;
 /** [normal, shortest] days of one row for this order. */
-export function daysOf(key: string, kg: number, qty: number, t = use): [number, number] { const i = band(BASIS[key], BASIS[key] === 'kg' ? kg : qty), d = t.days[key]; return [d.normal[i], Math.min(d.shortest[i], d.normal[i])]; }
+export function daysOf(key: string, kg: number, qty: number, t = use): [number, number] { const i = band(BASIS[key], BASIS[key] === 'kg' ? kg : qty, t), d = t.days[key]; return [d.normal[i], Math.min(d.shortest[i], d.normal[i])]; }
 const words = (list: string) => list.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
 const safe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A word must stand alone: "rib" is not found in "stripe". */
@@ -80,6 +80,7 @@ export const buyerLead = (buyer: string, t = use) => t.buyers.filter((b) => b.wo
 const whole = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 /** Why a table cannot be saved, or null. */
 export function leadProblem(t: LeadTable): string | null {
+  for (const [k, name] of [['kg', 'Kg'], ['qty', 'Pieces']] as const) if (t.bands[k].length !== 5 || !t.bands[k].every((v, i, l) => whole(v, 1, 10_000_000) && (!i || v > l[i - 1]))) return `${name}: write five limits, each more than the one before`;
   for (const r of LEAD_ROWS) {
     const d = t.days?.[r.key], n = r.basis === 'one' ? 1 : 6, min = r.wait ? -30 : 1;
     if (!d || d.normal?.length !== n || d.shortest?.length !== n || ![...d.normal, ...d.shortest].every((v) => whole(v, min, 90))) return `${r.label}: write whole days, ${min} to 90`;
@@ -96,6 +97,7 @@ export function leadProblem(t: LeadTable): string | null {
 export function cleanLead(t: any): LeadTable {
   const text = (v: unknown) => String(v ?? '').trim().slice(0, 200);
   return {
+    bands: { kg: [...(t?.bands?.kg || KG_BANDS)], qty: [...(t?.bands?.qty || QTY_BANDS)] },
     days: Object.fromEntries(LEAD_ROWS.map((r) => [r.key, { normal: [...(t?.days?.[r.key]?.normal || [])], shortest: [...(t?.days?.[r.key]?.shortest || [])] }])),
     buyers: (Array.isArray(t?.buyers) ? t.buyers : []).map((b: any) => ({ name: text(b.name), words: text(b.words), finalToEx: b.finalToEx, exToShip: b.exToShip })), kinds: (Array.isArray(t?.kinds) ? t.kinds : []).map((k: any) => ({ name: text(k.name), words: text(k.words), step: k.step, days: k.days, place: k.place || '' })),
   };

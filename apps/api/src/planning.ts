@@ -9,7 +9,7 @@ import { PrismaService } from './prisma.service';
 import { actorOf } from './merch/merch.common';
 import { stepDataOf, toJson } from './merch/merch.common';
 import { draftPlan, LEAD_KEY, readLead, rowsFromPlan, syncTnaStep, withProcesses } from './merch/tna.link';
-import { cleanLead, DEFAULT_LEAD, KG_BANDS, LEAD_ROWS, leadProblem, leadTable, QTY_BANDS } from './planning-records/lead.rules';
+import { cleanLead, DEFAULT_LEAD, LEAD_ROWS, leadProblem, leadTable } from './planning-records/lead.rules';
 import { loadActuals } from './planning-records/actuals';
 import { type Actuals, BEHIND, bestMonth, FIELDS, Load, loadsOf, type Outside, slotOf, spread } from './planning-records/actuals.rules';
 import { openWork } from './planning-records/open-work';
@@ -578,7 +578,7 @@ export class PlanningController {
   @Get('ta/lead-times')
   async leadTimes(@Req() req: any) {
     const row = await readLead(this.prisma);
-    return { can: (req.user.roles || []).some((r: string) => PLANNING_ROLES.includes(r)), kgBands: KG_BANDS, qtyBands: QTY_BANDS, rows: LEAD_ROWS.map(({ key, group, label, basis, wait, jobs }) => ({ key, group, label, basis, wait: !!wait, jobs: jobs || null })), table: leadTable(), first: DEFAULT_LEAD, changed: row ? { by: row.updatedByName, at: row.updatedAt } : null };
+    return { can: (req.user.roles || []).some((r: string) => PLANNING_ROLES.includes(r)), rows: LEAD_ROWS.map(({ key, group, label, basis, wait, jobs }) => ({ key, group, label, basis, wait: !!wait, jobs: jobs || null })), table: leadTable(), first: DEFAULT_LEAD, changed: row ? { by: row.updatedByName, at: row.updatedAt } : null };
   }
 
   @Put('ta/lead-times')
