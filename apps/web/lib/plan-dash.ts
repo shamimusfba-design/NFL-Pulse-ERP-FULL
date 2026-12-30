@@ -33,7 +33,7 @@ export function lineOf(id: string, l: DashRow[], today: string): Line {
   return { id, jobs: l.length, pcs, value: sum(l, (j) => j.value), onLine: sum(l, (j) => (j.lineName || j.shipped ? j.orderQty : 0)), cut: sum(l, (j) => j.cut), sewn: sum(l, (j) => j.sewn), packed: sum(l, (j) => j.packed), shipped: sum(l, (j) => j.ship), left: sum(l, toShip), late: l.filter((j) => isLate(j, today)).length,
     avgQty: l.length ? Math.round(pcs / l.length) : 0, smv: mean(l, (j) => j.smv), cm: mean(l, (j) => j.cm), lead: lead.length ? Math.round(sum(lead, (j) => daysBetween(j.orderedOn!, j.ccd!)) / lead.length) : null };
 }
-export const linesBy = (rows: DashRow[], key: (j: DashRow) => string, today: string) => [...group(rows, key)].map(([id, l]) => lineOf(id, l, today));
+export const linesBy = <T extends DashRow>(rows: T[], key: (j: T) => string, today: string) => [...group(rows, key)].map(([id, l]) => lineOf(id, l, today));
 
 /** A shipment this many days late goes by air to reach the buyer in time. A later ship date still leaves time to catch up. */
 export const AIR_DAYS = 7, AIR_WITHIN = 45;
