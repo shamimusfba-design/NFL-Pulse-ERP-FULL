@@ -85,13 +85,16 @@ Requirements" document.
 - Jobs without a line stay folded behind their button. `Approve all` and Excel take the floor on the screen.
 
 ## Keyboard
-Data entry works without the mouse on every page (their rule of 26 Dec 2026). One listener does it: `components/shell/keyboard.ts`.
-- **Arrows** go to the next box right, left, down or up. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value; In a date, right and left go through day, month and year.
-- **Enter** presses the main button of the entry: Save, Issue, Receive. A held or second Enter does nothing. In a search it takes the first line found, and never saves or imports. Ctrl+Enter also prints, where the page has such a button.
-- **Drop-down list**: Enter (or Space) opens it and never saves from there; the arrows go through the choices, Enter takes one, Esc closes it. Closed, the arrows go on to the next box and the value stays.
-- In a list, the down arrow goes from the search into the rows, Enter opens the row, and closing the panel goes back to it.
-- An entry opens with the cursor in its first box (not on a phone).
-- A form with a submit button and a panel with its main button in the foot need nothing. The boxes in the rows of a list go up and down with the arrows; Space ticks a row. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
+Everything works without the mouse on every page, also on every page still to be made (their rule of 26 Dec 2026, said again 28 and 30 Dec 2026). One listener does it: `components/shell/keyboard.ts`, in the frame of the whole site (`app/layout.tsx`). **A new form needs nothing for the arrows:** they find every box, drop-down, tick box, button, link, chip and row by where it stands on the screen.
+- **Arrows** go to the next box or button right, left, down or up, inside an open panel or menu, or over the page; up from the top of a page goes on to the tabs and the header. Inside a text the left and right arrow first move the cursor. They never change a quantity or a chosen value. While reading a page the arrows roll it until the next button is near.
+- **Date**: the arrows go to the next box; while it is being typed, right and left go through day, month and year. F4 or Space opens the calendar.
+- **Enter** presses the main button of the entry: Save, Issue, Receive, Next. A held or second Enter does nothing. In a search it takes the first line found, and never saves or imports. Where there is nothing to save, Enter goes on to the next box, and ticks a tick box. Ctrl+Enter saves from anywhere in the entry, also from a button, and also prints where the page has such a button. On a button Enter presses that button.
+- **Drop-down list**: Enter (or Space) opens it and never saves from there; the arrows go through the choices, Enter takes one, Esc closes it. Closed, the arrows go on to the next box and the value stays. The filter lists do the same.
+- In a list, the down arrow goes from the search into the rows, right goes to the buttons and links of the row, Enter opens the row, and closing the panel goes back to it.
+- **A panel** (`role="dialog" aria-modal="true"`) gets the cursor in its first box when it opens (not on a phone), Esc closes it, and the cursor goes back.
+- A form with a submit button and a panel with its main button in the `<footer>` need nothing for Enter. Elsewhere mark the button with `data-enter="save"` (or `"print"`), and a small form inside a page or panel with `data-enter-area`. Never give a button that deletes, cancels or approves this mark.
+- A page may handle a key itself (`preventDefault`), only for a better order of its own sheet.
+- **Checked by itself**: `scripts/check-ux-standard.mjs` stops the build when something can only be clicked with the mouse. The "Keyboard" check of a pull request (`scripts/check-keyboard.mjs`) opens every page and the panels behind its buttons, presses the four arrows on the boxes and buttons, and fails when a box cannot be left or reached. Dragging a card is always a second way: the same is done from its panel.
 
 ## Look
 - Cards, charts, tables and buttons look the same on every page (sizes, borders, fonts).

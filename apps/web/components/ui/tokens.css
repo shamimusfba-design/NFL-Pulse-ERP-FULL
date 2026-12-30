@@ -156,3 +156,13 @@ button.fl-kpi{font:inherit} button.fl-kpi:focus-visible{outline:2px solid var(--
 /* The button that Enter presses (shell/keyboard.ts) */
 @media(hover:hover) and (pointer:fine){.nos-btn[data-enter=save]:not(:disabled)::after,.fl-panel footer button[type=submit]:not(:disabled)::after{content:'\21B5';opacity:.75} .nos-btn[data-enter=print]:not(:disabled)::after{content:'Ctrl \21B5';font-size:var(--fs-xs);opacity:.75}}
 @media print{.nos-btn[data-enter]::after{content:none}}
+
+/* Whoever works with the arrows always sees where the keyboard is, also where a style of its own takes the outline away (shell/keyboard.ts). */
+html[data-keys] :is(button,a,input,select,textarea,summary,[tabindex]):not(tr):focus,html[data-keys] label:has(>input:is([type=checkbox],[type=radio],[type=file]):focus){outline:2px solid var(--nos-focus)!important;outline-offset:-1px!important}
+html[data-keys] :is(button,a):focus{box-shadow:inset 0 0 0 3px var(--nos-card)!important} /* blue around a blue button needs a gap, inside, where no scroll cuts it off */
+:is([role=dialog],dialog)[tabindex]:focus{outline:0}
+/* Not under the header and the totals row that stay in place while the page rolls. */
+html[data-keys] .page :is(button,a,input,select,textarea,summary){scroll-margin-block:110px 70px}
+
+/* A file box hidden in its label is still a stop of the keyboard: only the label is seen. */
+label:has(>input[type=file][hidden]){position:relative} label>input[type=file][hidden]{display:block!important;position:absolute;width:1px;height:1px;opacity:0}

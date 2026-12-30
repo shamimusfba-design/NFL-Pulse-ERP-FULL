@@ -91,7 +91,7 @@ function Found({ rows, left, onShelf, onJob, onLine }: { rows: Row[]; left: Left
       {jobs.slice(0, count).map(({ k, list, stock, balance }) => <article key={k} className="tv-result">
         <button type="button" onClick={() => onJob(list[0].j)}><strong>{list[0].j}</strong><span>{buyerName(list[0].b)}</span><b className={balance <= 0.5 ? 'is-done' : stock > 0.5 ? 'is-mid' : 'is-due'}>{balance <= 0.5 ? 'All received' : stock > 0.5 ? 'Partly received' : 'To come'}</b></button>
         <p>{[list[0].sl && `Lot ${list[0].sl}`, list[0].ship && `Ship ${fmtDate(list[0].ship)}`, list[0].mr].filter(Boolean).join(' · ')}</p>
-        {list.map((r) => <div key={r.id} className="tv-item" role="button" tabIndex={0} onClick={() => onLine(r)} onKeyDown={(e) => e.key === 'Enter' && onLine(r)}>
+        {list.map((r) => <div key={r.id} className="tv-item" role="button" tabIndex={0} onClick={() => onLine(r)}>
           <div><span>{r.c} · {r.fabric}</span>{r.at.map((x: any) => <b key={x.k} className="is-place">{shelfName(x.k)}</b>)}{!r.at.length && r.physical > 0.5 && <b>No shelf</b>}</div>
           <dl style={{ gridTemplateColumns: 'repeat(5,minmax(min-content,1fr))' }}><div><dt>Required</dt><dd>{fmtNum(Math.round(r.required))}</dd></div><div><dt>Received</dt><dd>{fmtNum(Math.round(r.received))}</dd></div><div><dt>Issued</dt><dd>{fmtNum(Math.round(r.issued))}</dd></div><div><dt>In store</dt><dd className={r.physical > 0.5 ? 'is-done' : ''}>{fmtNum(Math.round(r.physical))}</dd></div><div><dt>To come</dt><dd className={r.balance > 0.5 ? 'is-due' : ''}>{fmtNum(Math.round(r.balance))}</dd></div></dl>
         </div>)}

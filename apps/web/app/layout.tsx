@@ -4,6 +4,7 @@ import '../components/fx/fx.css';
 import TableExportEnhancer from '../components/TableExportEnhancer';
 import FxEnhancer from '../components/fx/FxEnhancer';
 import { PaperMode } from '../components/print/PagePrint';
+import Keyboard from '../components/shell/KeyListener';
 import PwaRegister from '../components/PwaRegister';
 
 export const metadata = {
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <TableExportEnhancer />
         <FxEnhancer />
         <PwaRegister />
+        <Keyboard />
         <PaperMode />
         {children}
       </body>

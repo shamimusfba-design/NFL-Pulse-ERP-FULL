@@ -50,7 +50,6 @@ export function KpiCard({ label, value, unit, sub, tone, delta, deltaDirection, 
       className="nos-kpi"
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      onKeyDown={onClick ? (e) => { if (e.key === 'Enter') e.currentTarget.click(); } : undefined}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       data-tone={tone}
