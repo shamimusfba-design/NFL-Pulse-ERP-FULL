@@ -287,10 +287,10 @@ export class BulkMerchController {
   }
 
   @Post('jobs/:styleId/tna/generate')
-  async tnaGenerate(@Param('styleId') id: string, @Req() req: any) {
+  async tnaGenerate(@Param('styleId') id: string, @Req() req: any, /** asked on Planning's approval page: a person may hold both desks */ @Query('plan') plan?: string) {
     const a = actorOf(req);
     return this.prisma.$transaction(async (tx) => {
-      let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = canAct(a.roles, PLANNING_ROLES);
+      let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = plan === '1' && canAct(a.roles, PLANNING_ROLES);
       // Planning makes the T&A itself when the fabric order sheet is with it and every consumption is there (owner, 30 December 2026).
       if (plans && st.TNA === 'READY' && ['SENT', 'DONE'].includes(st.FABRIC_SHEET)) { this.tnaReady(s); await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null }); s = await loadStyle(tx, id); }
       this.tnaDesk(a, s); await readLead(tx);

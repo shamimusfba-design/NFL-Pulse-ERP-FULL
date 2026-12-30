@@ -77,7 +77,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
 
   const list = d.style.trimsChecklist?.status, papers: [string, boolean][] = [['Fabric order sheet', has('FABRIC_SHEET')], ['Trims checklist', !!list && list !== 'DRAFT'], ...(d.consumptions || []).map((c): [string, boolean] => [c.name, c.done])], waits = (d.consumptions || []).filter((c) => !c.done).map((c) => c.name);
   /** The T&A can be made: every consumption and the fabric order sheet are there. */
-  const makes = has('FABRIC_SHEET') && !waits.length && ['READY', 'SENT'].includes(w.TNA), generate = async () => { await post(`${bulk}/tna/generate`); setAgain(false); await load(); };
+  const makes = has('FABRIC_SHEET') && !waits.length && ['READY', 'SENT'].includes(w.TNA), generate = async () => { await post(`${bulk}/tna/generate?plan=1`); setAgain(false); await load(); };
   const saveDates = () => post(`${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT');
   const next = () => run(async () => {
     if (step === 1 && form.can && form.dirty) { const steps = form.stepped; await form.save(); await load(); if (steps) setAgain(true); }
