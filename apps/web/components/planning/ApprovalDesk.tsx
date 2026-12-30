@@ -3,12 +3,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api';
 import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { group, sum } from '../../lib/cutting';
+import { floorLoad, LOAD_VIEWS, type LoadView, periodCapacity, periodNote, periodOf, periods } from '../../lib/floor-load';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { isOff } from '../../lib/gantt';
 import { addDays, type CapacityData, daysBetween, earlier, fullRows, LOAD_ROW, loadPct, loadTone, type PlanData, type PlanRow } from '../../lib/planning';
 import { PAPER, slackOf } from '../../lib/tna-view';
-import { isWeek, monthText, weekEnd, weekName, weekOf } from '../../lib/week';
-import { post, Text } from '../fabric/kit';
+import { monthText, weekName } from '../../lib/week';
+import { post, Tabs, Text } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import { Files } from '../sample/Files';
 import { type Check, QuotaBadge, QuotaCheck } from '../quota/QuotaCheck';
@@ -27,15 +27,14 @@ import './approval.css';
 type Req = { styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; shipDate: string | null; fabric: { status: string; finishKg: number | null }; tna: { status: string }; quota?: Check | null; nextAction: string; ageDays: number };
 export type FloorRate = { floor: string; lines: number; perDay: number; made: number | null; madeOn: string | null };
 type Rows = Record<string, { s: string; e: string; d?: number }>;
-export const toSew = (j: PlanRow) => (j.shipped ? 0 : Math.max(0, j.orderQty - j.sewn)), floorOf = (j: PlanRow) => (j.floor ? `${String(j.factory || 'NFL').toUpperCase()}|${j.floor}` : ''), floorName = (k: string) => { const [f, ...r] = k.split('|'); return floorText(f, r.join('|')); };
+export const floorName = (k: string) => { const [f, ...r] = k.split('|'); return floorText(f, r.join('|')); };
 export const closedOf = (d?: CapacityData | null) => new Set((d?.holidays || []).filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => h.date.slice(0, 10)));
-export const workdays = (from: string, to: string, off: Set<string>) => { let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) if (!isOff(d, off)) n++; return n; };
-export const weeksFrom = (day: string, n: number) => { const out: string[] = []; for (let d = day; out.length < n; d = addDays(weekEnd(weekOf(d)), 1)) out.push(weekOf(d)); return out; };
 
-/** Pieces still to sew by ship week and floor, against what the floor makes in that week. With a job: the load without it and with it, on every floor. */
-export function FloorWeeks({ jobs, rates, off, from, count, add }: { jobs: PlanRow[]; rates: FloorRate[]; off: Set<string>; from: string; count: number; add?: { id: string; qty: number; ccd: string | null } }) {
-  const weeks = weeksFrom(from, count), by = useMemo(() => { const m = new Map<string, number>(); for (const j of jobs) { const k = floorOf(j), w = weekOf(j.ccd); if (!k || !isWeek(w) || j.id === add?.id) continue; const q = toSew(j); if (q) m.set(`${k}~${w}`, (m.get(`${k}~${w}`) || 0) + q); } return m; }, [jobs, add?.id]), mine = add?.ccd ? weekOf(add.ccd) : '';
-  return <div className="ap-scroll" data-no-export><table className="ap-tab"><thead><tr><th>Floor</th>{weeks.map((w) => <th key={w} className={w === mine ? 'is-own' : ''}>{weekName(w)}<br /><small>{fmtDate(w).slice(0, 6)}</small></th>)}</tr></thead><tbody>{rates.map((r) => <tr key={r.floor}><td>{floorName(r.floor)}</td>{weeks.map((w) => { const q = by.get(`${r.floor}~${w}`) || 0, cap = r.perDay * Math.max(1, workdays(w, weekEnd(w), off)), was = Math.round(loadPct(q, cap) || 0), now = w === mine ? Math.round(loadPct(q + add!.qty, cap) || 0) : was; return <td key={w} className={`sl-cell is-${loadTone(now, { greenMax: 85, amberMax: 100 }) || 'none'}`}><small>{fmtNum(q)}</small><b>{was !== now && <i>{was}%</i>}{now}%</b></td>; })}</tr>)}</tbody></table></div>;
+/** Pieces still to sew by ship week, slot or month and floor, against what the floor makes in that time. With a job: the load without it and with it, on every floor. */
+export function FloorLoad({ jobs, rates, off, from, count, add }: { jobs: PlanRow[]; rates: FloorRate[]; off: Set<string>; from: string; count: number; add?: { id: string; qty: number; ccd: string | null } }) {
+  const today = todayDhaka(), [view, setView] = useState<LoadView>('Week'), cols = periods(view, from, view === 'Month' ? Math.min(count, 6) : count), by = useMemo(() => floorLoad(jobs, view, add?.id), [jobs, view, add?.id]), mine = periodOf(view, add?.ccd);
+  return <><div className="ap-view"><h3>Pieces to sew by ship {view.toLowerCase()} and floor</h3><Tabs<LoadView> items={LOAD_VIEWS.map((v) => [v, v])} value={view} onChange={setView} /></div>
+    <div className="ap-scroll" data-no-export><table className="ap-tab"><thead><tr><th>Floor</th>{cols.map((p) => <th key={p.key} className={p.key === mine ? 'is-own' : ''}>{p.name}{view !== 'Month' && <><br /><small>{periodNote(view, p)}</small></>}</th>)}</tr></thead><tbody>{rates.map((r) => <tr key={r.floor}><td>{floorName(r.floor)}</td>{cols.map((p) => { const q = by.get(`${r.floor}~${p.key}`) || 0, cap = periodCapacity(p, r.perDay, off, today), was = Math.round(loadPct(q, cap) || 0), now = p.key === mine ? Math.round(loadPct(q + add!.qty, cap) || 0) : was; return <td key={p.key} className={`sl-cell is-${loadTone(now, { greenMax: 85, amberMax: 100 }) || 'none'}`}><small>{fmtNum(q)}</small><b>{was !== now && <i>{was}%</i>}{now}%</b></td>; })}</tr>)}</tbody></table></div></>;
 }
 
 /** What waits for Central Planning: the requests at the left, one job step by step at the right. Planning checks the papers and adds the print types and the processes. */
@@ -52,7 +51,7 @@ export default function ApprovalDesk({ onChanged }: { onChanged: () => void }) {
         {shown.map((r) => <button key={r.styleId} type="button" aria-pressed={open === r.styleId} onClick={() => setOpen(r.styleId)}><b>{jobWithBuyer(r.jobNo, r.buyer)}</b><em className={r.ageDays > 3 ? 'is-late' : ''}>{r.ageDays ? `${r.ageDays} days` : 'Today'}</em><small>{[r.item, `${fmtNum(r.qty)} pcs`].filter(Boolean).join(' · ')}</small><small>Ship {fmtDate(r.shipDate) || '—'} · {r.nextAction}</small></button>)}
       </div></aside>
     {row ? <Job key={row.styleId} row={row} today={today} plan={plan} rates={rates} off={off} sections={sections} onSaved={saved} />
-      : <div className="ap-main"><Summary list={list} plan={plan} today={today} onOpen={setOpen} />{plan && rates.length > 0 && <section className="ap-card"><h3>Pieces to sew by ship week and floor</h3><FloorWeeks jobs={plan.jobs} rates={rates} off={off} from={today} count={8} /></section>}</div>}
+      : <div className="ap-main"><Summary list={list} plan={plan} today={today} onOpen={setOpen} />{plan && rates.length > 0 && <section className="ap-card"><FloorLoad jobs={plan.jobs} rates={rates} off={off} from={today} count={8} /></section>}</div>}
   </div>;
 }
 
@@ -116,7 +115,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
     {error && <Alert tone="danger">{error}</Alert>}
     {step === 1 && <JobBrief d={d} desk={desk} shipDate={row.shipDate} form={form.view} formDue={form.can && form.dirty && !form.ready} reload={load} />}
     {step === 2 && <>
-      {plan && rates.length > 0 ? <FloorWeeks jobs={plan.jobs} rates={rates} off={off} from={row.shipDate && addDays(row.shipDate, -14) > today ? addDays(row.shipDate, -14) : today} count={5} add={{ id, qty: row.qty, ccd: row.shipDate }} /> : <SkeletonTable rows={4} />}
+      {plan && rates.length > 0 ? <FloorLoad jobs={plan.jobs} rates={rates} off={off} from={row.shipDate && addDays(row.shipDate, -14) > today ? addDays(row.shipDate, -14) : today} count={5} add={{ id, qty: row.qty, ccd: row.shipDate }} /> : <SkeletonTable rows={4} />}
       {w.FABRIC_SHEET === 'SENT' && <><h3>Quota</h3><QuotaCheck of="job" id={id} reason={why} onReason={setWhy} onState={setRoom} /></>}
     </>}
     {step === 3 && <>

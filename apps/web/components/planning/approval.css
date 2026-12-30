@@ -33,3 +33,4 @@
 .jb-top{display:flex;gap:var(--sp-3);margin-bottom:var(--sp-3)} .jb-top .ap-facts{flex:1;align-content:start} .jb-top .js-pic{width:190px} .jb-top :is(.js-pic img,.js-none){height:200px} .jb-top .js-pic .is-small img{height:70px} .jb-files{margin:0;justify-content:center} .jb-own{margin-top:14px;padding:var(--sp-3);border:1px solid color-mix(in srgb,var(--nos-required) 35%,var(--nos-line));border-radius:8px;background:color-mix(in srgb,var(--nos-required) 4%,var(--nos-card))} .jb-own[hidden]{display:none} .ap-card p.is-late{margin:8px 0 0;color:var(--nos-balance);font-weight:600}
 .ap :is(button,select,input,a,tr[tabindex]):focus-visible{outline:2px solid var(--nos-required);outline-offset:1px}
 @media(max-width:760px){.jb-top{flex-direction:column} .jb-top .js-pic{width:100%}}
+.ap-view{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px} .ap-card .ap-view h3{margin:0}
