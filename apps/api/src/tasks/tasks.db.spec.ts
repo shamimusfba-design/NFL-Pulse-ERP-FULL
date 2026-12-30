@@ -39,7 +39,6 @@ test('what one section finishes is pending at the next one, up to the shipment',
   assert.deepEqual(await pending(), { input: [100, 'Cutting'] });
   await enter('INPUT', 60); assert.deepEqual(await pending(), { input: [40, 'Cutting'], sewing: [60, 'Input'] }); await enter('INPUT', 40);
   await enter('SEW', 100); assert.deepEqual(await pending(), { finishing: [100, 'Sewing'] });
-  await enter('FINISH', 100); assert.deepEqual(await pending(), { finishing: [100, 'Sewing'] }, 'still to pack');
   await enter('PACK', 100); assert.deepEqual(await pending(), { inspection: [100, 'Finishing'] });
   await db.qualityCheck.create({ data: { checkType: 'AUDIT', styleId: style.id, color: 'Black', checkDate: new Date('2026-12-21'), result: 'PASS', checkedQty: 20, defectiveQty: 0, totalDefects: 0, defects: [], createdById: cut.user.id } }); entriesChanged();
   assert.deepEqual(await pending(), { shipment: [100, 'Finishing'] });

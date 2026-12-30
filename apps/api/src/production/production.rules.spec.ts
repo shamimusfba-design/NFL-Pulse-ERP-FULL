@@ -8,9 +8,9 @@ const ledger = (...rows: Array<[Process, number, number?]>) => rows.reduce((t, [
 test('pieces move step by step and every balance adds up to the cut quantity', () => {
   const t = ledger(['CUT', 1000], ['PRINT_SEND', 600], ['PRINT_RECEIVE', 480, 20], ['INPUT', 700], ['SEW', 500, 10], ['FINISH', 400, 5], ['PACK', 300], ['SHIP', 250]);
   const b = balances(t);
-  assert.deepEqual(b, { atPrint: 100, atEmb: 0, inCutting: 180, readyForInput: 180, sewingWip: 190, finishingWip: 95, packingWip: 100, packedStock: 50 });
+  assert.deepEqual(b, { atPrint: 100, atEmb: 0, inCutting: 180, readyForInput: 180, sewingWip: 190, packingWip: 195, packedStock: 50 });
   const rejects = 20 + 10 + 5;
-  assert.equal(b.atPrint + b.inCutting + b.sewingWip + b.finishingWip + b.packingWip + b.packedStock + rejects + 250, 1000);
+  assert.equal(b.atPrint + b.inCutting + b.sewingWip + b.packingWip + b.packedStock + rejects + 250, 1000);
 });
 
 test('an entry above the available balance is refused with the available quantity', () => {
@@ -19,7 +19,7 @@ test('an entry above the available balance is refused with the available quantit
   assert.match(checkEntry(t, none, { process: 'INPUT', qty: 101 })!, /only 100 pcs ready for input, entry is 101/);
   assert.match(checkEntry(ledger(['CUT', 100], ['INPUT', 50]), none, { process: 'SEW', qty: 48, rejectQty: 3 })!, /only 50 pcs/);
   assert.match(checkEntry(emptyTotals(), none, { process: 'SHIP', qty: 1 })!, /only 0 pcs packed/);
-  for (const process of ['CUT', 'INPUT', 'PACK'] as Process[]) assert.match(checkEntry(t, none, { process, qty: 60, rejectQty: 40 })!, /rejects are entered at/);
+  for (const process of ['CUT', 'INPUT', 'SHIP'] as Process[]) assert.match(checkEntry(t, none, { process, qty: 60, rejectQty: 40 })!, /rejects are entered at/);
 });
 
 test('a printed style is ready for input only for pieces that came back good', () => {

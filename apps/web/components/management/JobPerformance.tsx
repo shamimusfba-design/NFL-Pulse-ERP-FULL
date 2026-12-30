@@ -18,7 +18,7 @@ export function ProductionSummary({ style: s, title }: { style: Row; title: stri
   return <Card title={title}><Table total rows={rows} cols={[
     ['Colour', (r) => r.color], col('Order', (r) => r.orderQty), col('Cut', (r) => r.CUT), ['Extra cut', (r) => (extra(r) ? `${num(extra(r))} (${pct((extra(r) / r.orderQty) * 100)})` : ''), more ? `${num(more)} (${pct((more / order) * 100)})` : ''], red('Cutting reject', rej('CUT')),
     col('Print sent', (r) => r.PRINT_SEND), col('Print received', (r) => r.PRINT_RECEIVE), red('Print reject', rej('PRINT_RECEIVE')), col('Emb sent', (r) => r.EMB_SEND), col('Emb received', (r) => r.EMB_RECEIVE), red('Emb reject', rej('EMB_RECEIVE')),
-    col('Input', (r) => r.INPUT), col('Input balance', waiting), col('Sewn', (r) => r.SEW), red('Sewing reject', rej('SEW')), col('Sewing WIP', (r) => r.sewingWip), col('Finished', (r) => r.FINISH), red('Finishing reject', rej('FINISH')), col('Packed', (r) => r.PACK), col('Shipped', (r) => r.SHIP),
+    col('Input', (r) => r.INPUT), col('Input balance', waiting), col('Sewn', (r) => r.SEW), red('Sewing reject', rej('SEW')), col('Sewing WIP', (r) => r.sewingWip), col('Packing WIP', (r) => r.packingWip), red('Packing reject', (r) => rej('FINISH')(r) + rej('PACK')(r)), col('Packed', (r) => r.PACK), col('Shipped', (r) => r.SHIP),
   ]} /></Card>;
 }
 

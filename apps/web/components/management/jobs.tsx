@@ -25,6 +25,6 @@ export const JOB_COLUMNS: GridColumn<JobRow>[] = [
   pcs('orderQty', 'Order'), { key: 'ccd', header: 'CCD', width: 90, value: (r) => (r.ccd ? fmtDate(r.ccd) : '') }, weekColumn<JobRow>((r) => r.ccd),
   { key: 'daysLeft', header: 'Days left', width: 90, numeric: true, value: (r) => r.daysLeft, render: (r) => (r.daysLeft === null ? '' : <span style={{ color: r.daysLeft < 0 ? 'var(--nos-balance)' : r.daysLeft <= 14 ? 'var(--nos-mid)' : undefined }}>{r.daysLeft}</span>) },
   { key: 'stage', header: 'Stage', width: 120, hiddenByDefault: true, value: (r) => statusText(STAGE, r.stage), render: (r) => <Status map={STAGE} value={r.stage} /> }, nowColumn<JobRow>((r) => r as unknown as Record<string, number>), { key: 'factory', header: 'Factory', width: 85, value: (r) => r.factory || '' }, { key: 'line', header: 'Line', width: 75, value: (r) => r.line || '' },
-  { key: 'fabricPct', header: 'Fabric %', width: 90, numeric: true, value: (r) => r.fabricPct }, pcs('CUT', 'Cut'), pcs('INPUT', 'Input'), pcs('SEW', 'Sewn'), pcs('FINISH', 'Finished'), pcs('PACK', 'Packed'), pcs('SHIP', 'Shipped'),
+  { key: 'fabricPct', header: 'Fabric %', width: 90, numeric: true, value: (r) => r.fabricPct }, pcs('CUT', 'Cut'), pcs('INPUT', 'Input'), pcs('SEW', 'Sewn'), pcs('PACK', 'Packed'), pcs('SHIP', 'Shipped'),
   { key: 'balance', header: 'To ship', width: 95, numeric: true, total: true, unit: 'pcs', value: toShip },
 ];

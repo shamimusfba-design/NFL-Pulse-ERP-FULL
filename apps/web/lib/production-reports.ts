@@ -2,9 +2,9 @@
 import { Chart, Kpi, ratio, Report, roll, share, slotsOf, sortBy, Span, sum, text } from './report-center';
 
 export const PRODUCTION_REPORTS: { group: string; items: [string, string][] }[] = [{ group: 'Production', items: [['buyers', 'Production by Buyer']] }];
-const STEPS: [string, string][] = [['CUT', 'Cutting'], ['PRINT_SEND', 'Print send'], ['PRINT_RECEIVE', 'Print receive'], ['EMB_SEND', 'Embroidery send'], ['EMB_RECEIVE', 'Embroidery receive'], ['INPUT', 'Sewing input'], ['SEW', 'Sewing output'], ['FINISH', 'Finishing'], ['PACK', 'Packing'], ['SHIP', 'Shipment']];
+const STEPS: [string, string][] = [['CUT', 'Cutting'], ['PRINT_SEND', 'Print send'], ['PRINT_RECEIVE', 'Print receive'], ['EMB_SEND', 'Embroidery send'], ['EMB_RECEIVE', 'Embroidery receive'], ['INPUT', 'Sewing input'], ['SEW', 'Sewing output'], ['PACK', 'Packing'], ['SHIP', 'Shipment']];
 /** Processes that count rejected pieces. */
-const REJECTS = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'FINISH'];
+const REJECTS = ['PRINT_RECEIVE', 'EMB_RECEIVE', 'SEW', 'PACK'];
 export type ProductionRow = { id: string; date: string; buyer: string; merchandiser: string | null; reject: number } & Record<string, any>;
 const add = (l: ProductionRow[], k: string) => l.reduce((a, r) => a + (r[k] || 0), 0), good = (l: ProductionRow[]) => REJECTS.reduce((a, k) => a + add(l, k), 0);
 export function productionReport(now: ProductionRow[], was: ProductionRow[], span: Span): Report {

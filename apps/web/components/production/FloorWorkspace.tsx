@@ -150,7 +150,7 @@ function ViewSwitch({ view, onChange }: { view: string; onChange: (v: 'BALANCE' 
 
 /** Where the pieces are now, step by step. */
 function StageBalance({ rows, own }: { rows: SummaryRow[]; own: string[] }) {
-  const data = (['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'finishingWip', 'packingWip', 'packedStock'] as const).map((k) => ({ key: k, name: BALANCE[k].label, qty: rows.reduce((s, r) => s + Math.max(0, r[k]), 0) }));
+  const data = (['inCutting', 'atPrint', 'atEmb', 'sewingWip', 'packingWip', 'packedStock'] as const).map((k) => ({ key: k, name: BALANCE[k].label, qty: rows.reduce((s, r) => s + Math.max(0, r[k]), 0) }));
   return (
     <Card title="Where the pieces are (pcs)">
       <ResponsiveContainer width="100%" height={210}>
