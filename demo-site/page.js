@@ -2,7 +2,7 @@
 (function () {
   if (!('serviceWorker' in navigator)) return;
   var here = location.pathname;
-  // Pages with real data of their own: they need no sample database
+  // Pages with data of their own: they need no database
   var ownData = /^\/(modules\/trims|nfl-live)/;
   // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
   var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
@@ -36,6 +36,12 @@
     }).catch(done);
     setTimeout(done, 30000);
   });
+  // Demo mode (Settings). The pages read it from <html> before they draw, so it is kept beside the service worker's own note.
+  var MODE = 'nfl_demo_mode', off = localStorage.getItem(MODE) === 'off';
+  document.documentElement.dataset.demo = off ? 'off' : 'on';
+  var setMode = function (on) { if (on === !off) return; localStorage.setItem(MODE, on ? 'on' : 'off'); location.reload(); };
+  worker.addEventListener('message', function (e) { if (e.data && typeof e.data.demoMode === 'boolean') setMode(e.data.demoMode); });
+  if (window.top === window) ready.then(function () { return fetch('/api/demo-mode'); }).then(function (r) { return r.json(); }).then(function (m) { if (typeof m.on === 'boolean') setMode(m.on); }).catch(function () {});
   var start = function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); };
   var realFetch = window.fetch, real = '__REAL__';
   window.fetch = function (input, init) {
@@ -79,22 +85,23 @@
     note.appendChild(ok); document.documentElement.appendChild(note);
   });
   document.addEventListener('DOMContentLoaded', function () {
+    if (off) return;
     // Outside <body>, so React does not remove it
     var mark = document.createElement('button');
     mark.type = 'button'; mark.className = 'demo-mark'; // never on paper
     // Room under the menu, so the mark covers no link
-    var room = document.createElement('style'); room.textContent = '.sidebar{padding-bottom:38px}@media print{.sidebar{padding:0}.demo-mark{display:none}}'; document.head.appendChild(room);
-    mark.textContent = 'DEMO';
-    mark.title = (real ? '' : 'Sample data. ') + 'Entries stay in this browser only.';
-    mark.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;font:700 11px/1 system-ui,sans-serif;letter-spacing:.08em;padding:6px 9px;border:0;border-radius:6px;background:#b45309;color:#fff;cursor:pointer;opacity:.92';
+    var room = document.createElement('style'); room.textContent = '.sidebar{padding-bottom:24px}@media print{.sidebar{padding:0}.demo-mark{display:none}}'; document.head.appendChild(room);
+    mark.textContent = 'Demo';
+    mark.title = 'Entries stay in this browser only.';
+    mark.style.cssText = 'position:fixed;left:6px;bottom:5px;z-index:2147483647;font:500 10px/1 system-ui,sans-serif;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:#94a3b8;cursor:pointer';
     mark.onclick = function () {
       if (!confirm((real ? '' : 'Demo with sample data. ') + 'Entries stay in this browser only and are not saved on a server.\n\nStart again with ' + (real ? 'the data as it was published' : 'fresh sample data') + '? The Trims Store keeps its data.')) return;
-      mark.textContent = 'DEMO …';
-      worker.addEventListener('message', function (e) { if (e.data === 'DEMO_RESET_DONE') { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('nfl_trims') !== 0) localStorage.removeItem(k); }); location.href = '/login'; } });
+      mark.textContent = 'Demo …';
+      worker.addEventListener('message', function (e) { if (e.data === 'DEMO_RESET_DONE') { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('nfl_trims') !== 0 && k !== MODE) localStorage.removeItem(k); }); location.href = '/login'; } });
       worker.ready.then(function (r) { r.active.postMessage('DEMO_RESET'); });
     };
     document.documentElement.appendChild(mark);
-    // These pages show real data, so the mark would be wrong there; on a full-screen board it would cover something
-    setInterval(function () { mark.hidden = ownData.test(location.pathname) || document.documentElement.classList.contains('tv-is-full'); }, 500);
+    // NFL Live shows real data, so the mark would be wrong there; on a full-screen board it would cover something
+    setInterval(function () { mark.hidden = /^\/nfl-live/.test(location.pathname) || document.documentElement.classList.contains('tv-is-full'); }, 500);
   });
 })();

@@ -5,7 +5,7 @@ const DAY = 86400e3, NAME = 'nfl-kept-', RETRY = 10 * 60e3, MOST = 14;
 /** What a person who has not opened anything yet will most likely open. {0} is today. */
 const LIKELY = ['/api/tasks/count', '/api/management/overview', '/api/management/jobs', '/api/planning/ta-ends', '/api/planning/follow-up?date={0}', '/api/production/sewing/board?from={0}&to={0}', '/api/ie-floor?from={0}&to={0}', '/api/masters/lines', '/api/production/packing?from={0}&to={0}', '/api/stores/finished/bootstrap', '/api/merch/bulk/jobs', '/api/tasks/board'];
 /** Sign-in is not kept, nor anything that is only told once. */
-const NEVER = /^\/api\/(auth\/(?!me$)|trims\/|files\/)/;
+const NEVER = /^\/api\/(auth\/(?!me$)|trims\/|files\/|demo-mode$)/;
 
 const dhaka = (at = Date.now()) => new Date(at + 6 * 3600e3).toISOString().slice(0, 10);
 /** Dates near today become {0}, {-6}, {7}: what was asked yesterday is asked for today in the same way. */

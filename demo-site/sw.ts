@@ -40,6 +40,19 @@ const store = async <T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => ID
   const request = run((await idb).transaction('files', mode).objectStore('files'));
   return new Promise<T>((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
 };
+
+// ---------- Demo mode (Settings) ----------
+/**
+ * On: the data of the file, filled up by fill/. Off: a second database without any entry, for real use. Each keeps its own entries in this
+ * browser, so switching loses nothing and never mixes the two. What belongs to one database has its name in front of the key when it is off.
+ */
+let off: Promise<boolean> | null = null;
+const isOff = () => (off ??= store<string | undefined>('readonly', (s) => s.get('mode')).then((m) => m === 'off').catch(() => false));
+const SHARED = ['key', 'seen', 'mode'], OFF = 'off:';
+const own = async (key: string) => ((await isOff()) && !SHARED.includes(key) ? OFF + key : key);
+const read = async <T>(key: string) => { const k = await own(key); return store<T>('readonly', (s) => s.get(k)); };
+const write = async (key: string, value: unknown) => { const k = await own(key); await store('readwrite', (s) => s.put(value, k)); };
+const erase = async (key: string) => { const k = await own(key); await store('readwrite', (s) => s.delete(k) as IDBRequest); };
 const dropDatabase = (name: string) => new Promise<void>((done) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => done(); });
 
 // ---------- the lock of the factory's own data ----------
@@ -47,12 +60,13 @@ const bytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(
 const unseal = (key: CryptoKey, data: Uint8Array) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12));
 type Kept = { salt: string; key: CryptoKey } | undefined;
 /** The key of this device. The password itself is not kept. */
-const keptKey = async () => { const k = await store<Kept>('readonly', (s) => s.get('key')); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
+const keptKey = async () => { const k = await read<Kept>('key'); return k && k.salt === DEMO.lock?.salt ? k.key : undefined; };
 const locked = async () => !!DEMO.lock && !(await keptKey());
-/** Empties the store but for the key, what each person opens most and what was set on the Settings pages: a new release does not ask for them again. */
+/** Empties the store of the present mode but for the key, what each person opens most and what was set on the Settings pages: a new release does not ask for them again. */
 const clearStore = async (settingsToo = false) => {
-  const keep = await Promise.all((settingsToo ? ['key', 'seen'] : ['key', 'seen', 'settings']).map(async (name) => [name, await store<unknown>('readonly', (s) => s.get(name))] as const));
-  await store('readwrite', (s) => s.clear()); await kept.forget(); for (const [name, value] of keep) if (value) await store('readwrite', (s) => s.put(value, name));
+  const present = await isOff(), stay = await Promise.all((settingsToo ? SHARED : [...SHARED, 'settings']).map(own));
+  for (const k of (await store('readonly', (s) => s.getAllKeys())).map(String)) if (k.startsWith(OFF) === present && !stay.includes(k)) await store('readwrite', (s) => s.delete(k) as IDBRequest);
+  await kept.forget();
 };
 const sha = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 /** Opens the lock with the password of this login. False: unknown address or wrong password. */
@@ -63,7 +77,7 @@ async function unlock(email: string, password: unknown): Promise<boolean> {
   const found = await unseal(own, door).catch(() => null); if (!found) return false;
   const key = await crypto.subtle.importKey('raw', found, 'AES-GCM', false, ['decrypt']);
   await tidy().catch(() => undefined); // it empties the store after a new release
-  await store('readwrite', (s) => s.put({ salt: lock.salt, key }, 'key'));
+  await write('key', { salt: lock.salt, key });
   return true;
 }
 async function firstData(): Promise<Blob> {
@@ -73,20 +87,21 @@ async function firstData(): Promise<Blob> {
 }
 
 /** The release that last opened the database. */
-const releaseOf = async (ready: string) => (await store<string | undefined>('readonly', (s) => s.get('release'))) ?? ready.split('/')[0];
-/** Away with every database and what belongs to it. */
+const releaseOf = async (ready: string) => (await read<string | undefined>('release')) ?? ready.split('/')[0];
+/** Away with the databases of the present mode and what belongs to them. */
 const startAfresh = async () => {
-  for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files') await dropDatabase(name);
+  for (const { name } of (await indexedDB.databases?.()) ?? []) if (name?.includes(DB_PREFIX) && name !== 'nfl-demo-files' && name.includes(`${DB_PREFIX}off-`) === (await isOff())) await dropDatabase(name);
   await clearStore();
 };
 /**
  * "ready" is written last. Without it the first start was cut off, and that database is thrown away. One of an earlier release stays, with
  * all entries, as long as the published data file is the same (`start` brings it up to date). The made-up data starts afresh: its days move.
+ * With Demo mode off nothing comes from the data file, so those entries always stay.
  */
 let tidied: Promise<string | undefined> | null = null;
 const tidy = () => (tidied ??= (async () => {
-  const ready = await store<string | undefined>('readonly', (s) => s.get('ready'));
-  if (ready && ((await releaseOf(ready)) === DEMO.build || (DEMO.migrations && (await store<string | undefined>('readonly', (s) => s.get('data'))) === DEMO.sample))) return ready;
+  const ready = await read<string | undefined>('ready');
+  if (ready && ((await releaseOf(ready)) === DEMO.build || (DEMO.migrations && ((await isOff()) || (await read<string | undefined>('data')) === DEMO.sample)))) return ready;
   await startAfresh();
   return undefined;
 })());
@@ -94,7 +109,7 @@ const tidy = () => (tidied ??= (async () => {
 /** heavy.ts: about 4 MB of code. A small device that only shows the Trims Store never gets here. */
 async function loadServer() {
   if (!self.__demoServer) (0, eval)(await (await asset(DEMO.server)).text());
-  return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } };
+  return self.__demoServer as { startServer: typeof import('./server').startServer; files: Map<string, Uint8Array>; onFile: { changed?: (path: string, data: any) => void } } & Pick<typeof import('./fill/index'), 'empty' | 'fillDemo' | 'fillPapers'>;
 }
 
 /** pdf-parse.ts asks for this when a PDF is read. The file does not leave the browser. */
@@ -104,7 +119,7 @@ self.__demoPdf = async () => {
 };
 
 async function start() {
-  const [{ startServer, files, onFile }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
+  const [{ startServer, files, onFile, empty }, compiler, wasmModule, fsBundle] = await Promise.all([loadServer(), compile(DEMO.compiler), compile(DEMO.pglite), asset(DEMO.pgdata).then((r) => r.blob())]);
   (globalThis as any).__queryCompiler = compiler;
   let ready = await tidy();
   await kept.tidy().catch(() => undefined);
@@ -117,27 +132,67 @@ async function start() {
     let old: typeof server;
     try {
       old = await open(ready!); await migrate(old.db, migrations); if (DEMO.lock?.people) await people(old.db);
-      if (await store('readonly', (s) => s.get('users'))) await saveAccounts(old.db);
-      await old.save(); await store('readwrite', (s) => s.put(DEMO.build, 'release')); server = old; await oldCaches();
+      if (await read('users')) await saveAccounts(old.db);
+      await old.save(); await write('release', DEMO.build); server = old; await oldCaches();
     } catch (e) {
       console.warn('[demo] the database of the earlier release does not open', e); await old?.db.close().catch(() => undefined);
-      if (go === 2) { await startAfresh(); ready = undefined; lost = true; }
+      if (go === 2) { if (await isOff()) throw e; /* real entries are never thrown away */ await startAfresh(); ready = undefined; lost = true; }
     }
   }
-  const name = ready ?? `${DEMO.build}/${Date.now()}`;
+  const blank = await isOff(), name = ready ?? `${blank ? 'off-' : ''}${DEMO.build}/${Date.now()}`;
   server ??= await open(name, ready ? undefined : await firstData());
   if (!ready) {
     await migrate(server.db, migrations);
-    await bringUpToDate(server.db);
+    if (blank) await empty(server.db); else await bringUpToDate(server.db);
     if (DEMO.lock?.people) await people(server.db);
-    const kept = await store<KeptSettings | undefined>('readonly', (s) => s.get('settings')); if (kept) await writeSettings(server.db, kept);
+    const kept = await read<KeptSettings | undefined>('settings'); if (kept) await writeSettings(server.db, kept);
     await server.save();
-    for (const [key, value] of [['release', DEMO.build], ['data', DEMO.sample], ...(lost ? [['lost', 'yes']] : []), ['ready', name]]) await store('readwrite', (s) => s.put(value, key));
+    for (const [key, value] of [['release', DEMO.build], ['data', DEMO.sample], ...(lost ? [['lost', 'yes']] : []), ['ready', name]]) await write(key, value);
     await oldCaches();
   }
-  for (const key of await store('readonly', (s) => s.getAllKeys())) if (String(key).startsWith('/')) files.set(String(key), await store('readonly', (s) => s.get(key)));
-  onFile.changed = (path: string, data: any) => void store('readwrite', (s) => (data ? s.put(data, path) : s.delete(path)) as IDBRequest);
+  const front = blank ? `${OFF}/` : '/'; files.clear();
+  for (const key of (await store('readonly', (s) => s.getAllKeys())).map(String)) if (key.startsWith(front)) files.set(key.slice(front.length - 1), await store('readonly', (s) => s.get(key)));
+  onFile.changed = (path: string, data: any) => void (data ? write(path, data) : erase(path));
   return server;
+}
+
+let filled: { server: unknown; day: string; done: Promise<void> } | null = null;
+/** Demo mode on: the gaps of the factory's data are filled up to today, once a day. If that fails, the pages show what is there. */
+async function fillUp(s: Awaited<ReturnType<typeof start>>) {
+  const day = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10); // Dhaka
+  if (filled?.server !== s || filled.day !== day) filled = { server: s, day, done: (async () => {
+    if ((await isOff()) || !(await s.db.query(`select 1 from demo_info where key = 'real'`)).rows.length) return;
+    try { if (await self.__demoServer.fillDemo(s.db)) { await kept.forget(); await s.save(); } } catch (e) { console.warn('[demo] the gaps could not be filled', e); }
+  })() };
+  return filled.done;
+}
+let papersOf: typeof filled = null, rest: Promise<void> = Promise.resolve();
+/** What is entered through the ERP itself takes longer. It runs behind the pages, between their questions. */
+async function fillRest(mine: NonNullable<typeof filled>) {
+  const s = await running(); await mine.done; if (mine.server !== s || (await isOff())) return;
+  const admin = (await s.db.query(`${PEOPLE} and u.email = 'admin@nflbd.com' group by u.id`)).rows[0] as DemoUser | undefined; if (!admin || !(await s.db.query(`select 1 from demo_info where key = 'filled'`)).rows.length) return;
+  const authorization = `Bearer ${session(admin).accessToken}`;
+  const api = async (method: string, path: string, body?: unknown) => {
+    await quiet(400); if (server === null || filled !== mine) throw new Error('The database was closed');
+    const res = await s.handle(new Request(new URL(`/api${path}`, self.location.origin), { method, headers: { authorization, ...JSON_TYPE }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+    if (!res.ok) throw new Error(`${method} ${path} ${res.status} ${(await res.text()).slice(0, 200)}`); return res.json();
+  };
+  try { if (await self.__demoServer.fillPapers(s.db, api)) { await kept.forget(); await s.save(); } } catch (e) { console.warn('[demo] samples and work orders could not be added', e); }
+}
+
+/** Settings asks for the mode and changes it. Only the administrator may. */
+async function demoMode(request: Request) {
+  const can = !!verify((request.headers.get('authorization') ?? '').slice(7), ACCESS_SECRET)?.roles?.includes('ADMIN');
+  if (request.method === 'GET') return json(200, { on: !(await isOff()), can });
+  if (!can) return json(403, { message: 'Only the administrator changes the Demo mode', statusCode: 403 });
+  if (await locked()) return json(423, { message: 'Locked', statusCode: 423 });
+  const on = (await request.json().catch(() => ({}))).on !== false, was = !(await isOff()); if (on === was) return json(200, { on });
+  const change = async (to: boolean) => { const old = await server?.catch(() => null); await store('readwrite', (s) => s.put(to ? 'on' : 'off', 'mode')); off = server = tidied = filled = null; await rest; /* it stops at its next request */ await old?.db.close().catch(() => undefined); await kept.forget(); };
+  await change(on);
+  try { await fillUp(await running()); } catch (e) { console.error('[demo] the mode could not be changed', e); await change(was); return json(503, { message: 'The Demo mode could not be changed. Reload the page and try again.', statusCode: 503 }); }
+  await kept.forget(); // an answer of the other database that came in between
+  for (const c of await self.clients.matchAll()) c.postMessage({ demoMode: on });
+  return json(200, { on });
 }
 
 /**
@@ -192,7 +247,7 @@ const json = (status: number, value: unknown) => new Response(JSON.stringify(val
 const addressOf = (email: unknown) => { const typed = String(email ?? '').trim().toLowerCase(); return typed.includes('@') ? typed.replace(/@nfl\.local$/, '@nflbd.com') : `${typed}@nflbd.com`; };
 /** The accounts of the sample, or the list as it is after someone changed it on the accounts page. With made-up data any other address is the administrator. */
 async function account(email: unknown): Promise<DemoUser | undefined> {
-  const changed = await store<{ build: string; users: DemoUser[] } | undefined>('readonly', (s) => s.get('users')).catch(() => undefined);
+  const changed = await read<{ build: string; users: DemoUser[] } | undefined>('users').catch(() => undefined);
   const users = changed?.build === DEMO.build ? changed.users : DEMO.users, found = users.find((u) => u.email === addressOf(email));
   return found || DEMO.lock ? found : users.find((u) => u.email === 'admin@nflbd.com') ?? DEMO.users[0];
 }
@@ -205,7 +260,7 @@ async function person(email: unknown): Promise<DemoUser | undefined> {
 }
 const saveAccounts = async (db: any) => {
   const { rows } = await db.query(`${PEOPLE} group by u.id`);
-  await store('readwrite', (s) => s.put({ build: DEMO.build, users: rows }, 'users'));
+  await write('users', { build: DEMO.build, users: rows });
 };
 /**
  * A department's address gives that department's rights. The sample holds nothing to protect, so any password opens it. The factory's own
@@ -229,8 +284,8 @@ async function signIn(path: string, request: Request) {
 
 // ---------- the Trims Store ----------
 /**
- * The Trims Store is not part of the demo: it is in use with the store's own jobs. On "not found" the screen works from its
- * browser copy (apps/web/components/trims/browserStore.ts), which holds those jobs and is not touched by a new release or a reset.
+ * The Trims Store does not use the database here. On "not found" the screen works from its browser copy
+ * (apps/web/components/trims/browserStore.ts), one for each mode, which is not touched by a new release or a reset.
  */
 const OWN_DATA = ['/api/trims/changes', '/api/trims/loans', '/api/trims/orders'];
 /**
@@ -280,6 +335,7 @@ async function askAhead(who: { sub: string; roles?: string[] }, authorization: s
 async function known(event: any, request: Request): Promise<Response> {
   const url = new URL(request.url), path = url.pathname + url.search, authorization = request.headers.get('authorization') ?? '';
   const who = request.method === 'GET' && !request.headers.get('x-demo-tv') && kept.canKeep(url.pathname) ? verify(authorization.slice(7), ACCESS_SECRET) : null;
+  if (url.pathname === '/api/demo-mode') return demoMode(request);
   if (request.method === 'GET' && path !== '/api/tasks/count') asked = Date.now();
   if (!who || (await locked())) return answer(request);
   await tidy();
@@ -304,12 +360,12 @@ async function answer(request: Request): Promise<Response> {
   const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');
   if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
   if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js goes to the sign-in
-  if (!server && DEMO.tv && tv && page === '/modules/finished-fabric/entry') {
+  if (!server && DEMO.tv && tv && !(await isOff()) && page === '/modules/finished-fabric/entry') {
     const known = path.startsWith('/api/stores/') ? await onTv() : {};
     return path in known ? json(200, known[path]) : withoutServer(path, request);
   }
   let s: Awaited<ReturnType<typeof start>>;
-  try { s = await running(); } catch (e) {
+  try { s = await running(); await fillUp(s); } catch (e) {
     console.error('[demo] could not start', e);
     return json(503, { message: 'The demo could not start in this browser. Reload the page, or try Chrome.' });
   }
@@ -320,7 +376,7 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/tasks/')) await kept.drop('/api/management/overview');
   if (save) { await kept.forget(); await s.save(); }
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
-  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters|merch\/sample-room\/(targets|hours|production|kpi|lines|cutting|months))\b/.test(path)) { const set = await readSettings(s.db); await store('readwrite', (x) => x.put(set, 'settings')); }
+  if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters|merch\/sample-room\/(targets|hours|production|kpi|lines|cutting|months))\b/.test(path)) { const set = await readSettings(s.db); await write('settings', set); }
   return response;
 }
 
@@ -343,7 +399,10 @@ async function step(pathname: string, request: Request): Promise<Response> {
 self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url);
   if (url.origin === self.location.origin && event.request.headers.get('rsc') === '1' && steps.size) { event.respondWith(step(url.pathname, event.request)); return; }
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) event.respondWith(known(event, event.request));
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    const response = known(event, event.request); event.respondWith(response);
+    event.waitUntil(response.then(() => (server && filled && papersOf !== filled ? (rest = fillRest((papersOf = filled)).catch(() => undefined)) : undefined)).catch(() => undefined));
+  }
 });
 // Space first: a database that this release cannot go on with goes as soon as it takes over
 self.addEventListener('activate', (event: any) => event.waitUntil(tidy().then(() => kept.tidy()).catch(() => { tidied = null; })));
@@ -351,14 +410,14 @@ self.addEventListener('message', (event: any) => {
   if (event.data === 'DEMO_CLAIM') event.waitUntil(self.clients.claim());
   if (event.data === 'DEMO_BUILD') event.source.postMessage({ demoBuild: DEMO.build });
   if (event.data === 'DEMO_PREPARE') event.waitUntil(prepare().catch(() => undefined));
-  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : quiet(300).then(() => running()).then(async () => { if (await store('readonly', (s) => s.get('lost'))) event.source.postMessage('DEMO_LOST'); }))).catch(() => undefined));
-  if (event.data === 'DEMO_LOST_SEEN') event.waitUntil(store('readwrite', (s) => s.delete('lost') as IDBRequest));
+  if (event.data === 'DEMO_START') event.waitUntil(locked().then((shut) => (shut ? undefined : quiet(300).then(() => running()).then(async () => { if (await read('lost')) event.source.postMessage('DEMO_LOST'); }))).catch(() => undefined));
+  if (event.data === 'DEMO_LOST_SEEN') event.waitUntil(erase('lost'));
   if (event.data === 'DEMO_RESET') event.waitUntil((async () => {
     const old = await running().catch(() => null);
     await old?.db.close();
     await clearStore(true);
-    server = tidied = null;
-    await running();
+    server = tidied = filled = null;
+    await fillUp(await running());
     event.source.postMessage('DEMO_RESET_DONE');
   })());
 });

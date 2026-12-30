@@ -3,6 +3,7 @@ import { PageSheet } from '../ui/PageSheet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import history from '../../data/factory-kpi-master.json';
 import { api } from '../../lib/api';
+import { demoMode } from '../../lib/demo-mode';
 import { KPI_DEPARTMENTS, KPI_METRICS_BY_DEPARTMENT, KpiMetricDefinition } from '../../lib/factoryKpiMaster';
 import { fmtNum } from '../../lib/format';
 import { Facts, Field, LoadError, N, Num, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
@@ -27,7 +28,7 @@ function Board() {
   useEffect(() => { api('/auth/me').then((u) => setWrite((u?.user?.roles || []).some((r: string) => ['ADMIN', 'IE', 'MANAGEMENT'].includes(r)))).catch(() => {}); }, []);
   const cells = useMemo(() => {
     const m = new Map<string, Cell>(), auto = new Map<string, number>(), id = (s: string, n: string, month: number) => `${s}|${n}|${month}`;
-    if (year === HISTORY_YEAR) for (const r of (history as any).kpiTracker2026) MONTHS.forEach((k, i) => { if (typeof r[k] === 'number') m.set(id(r.department, r.particular, i + 1), { value: r[k], from: 'sheet' }); });
+    if (year === HISTORY_YEAR && demoMode() !== 'off') for (const r of (history as any).kpiTracker2026) MONTHS.forEach((k, i) => { if (typeof r[k] === 'number') m.set(id(r.department, r.particular, i + 1), { value: r[k], from: 'sheet' }); });
     for (const a of data?.auto || []) { auto.set(id(a.section, a.name, a.month), a.value); if (!m.has(id(a.section, a.name, a.month))) m.set(id(a.section, a.name, a.month), { value: a.value, from: 'auto' }); }
     for (const t of data?.manual || []) if (t.value !== null) m.set(id(t.section, t.name, t.month), { value: t.value, from: 'typed', by: t.by, remarks: t.remarks });
     return { get: (d: KpiMetricDefinition, month: number) => m.get(id(d.department, d.particular, month)), auto: (d: KpiMetricDefinition, month: number) => auto.get(id(d.department, d.particular, month)) };

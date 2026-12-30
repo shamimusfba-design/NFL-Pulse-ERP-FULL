@@ -1,12 +1,15 @@
 // The Trims Store kept in this browser's IndexedDB: used only where the ERP runs without its server (the online preview).
 // Every change is one read-change-write transaction, so two open windows never overwrite each other.
 import { api } from '../../lib/api';
+import { demoMode } from '../../lib/demo-mode';
 import { arrive, type ApprovedList } from '../../lib/trims-arrival';
-import { allocateJobs, defaultRacks, migrateV13Jobs, tidyStore, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
+import { demoStore } from '../../lib/trims-demo';
+import { allocateJobs, defaultRacks, localDay, migrateV13Jobs, tidyStore, withBoardLayout, type StoreData, type TrimsJob } from '../../lib/trims-store';
 
 const DB = 'nfl-trims-store';
 const STORE = 'kv';
-const KEY = 'data';
+/** With Demo mode off the store has its own place in this browser and starts empty, so the two never mix. */
+const KEY = () => (demoMode() === 'off' ? 'data-off' : 'data');
 export const CHANNEL = 'nfl-trims-store';
 
 function openDb(): Promise<IDBDatabase> {
@@ -25,7 +28,7 @@ export async function transact(initial: StoreData | null, change?: (d: StoreData
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, change ? 'readwrite' : 'readonly');
       const store = tx.objectStore(STORE);
-      const read = store.get(KEY);
+      const key = KEY(), read = store.get(key);
       let result: StoreData | null = null;
       let failure: unknown = null;
       read.onsuccess = () => {
@@ -33,7 +36,7 @@ export async function transact(initial: StoreData | null, change?: (d: StoreData
         if (!change || !result) return;
         try {
           const next = change(result);
-          if (next !== result) store.put(next, KEY);
+          if (next !== result) store.put(next, key);
           result = next;
         } catch (err) {
           failure = err;
@@ -68,9 +71,18 @@ export async function workbookData(): Promise<StoreData> {
 
 /** First start on this browser: data saved by the previous release, else the store's own workbook. */
 export async function firstData(): Promise<StoreData> {
+  if (demoMode() === 'off') return tidyStore({ jobs: [], racks: defaultRacks(), gatePasses: [], movements: [] });
   const base = await workbookData();
   const oldJobs = readLocal<TrimsJob>('nfl_trims_checklists_v13');
   return oldJobs ? tidyStore({ ...base, jobs: allocateJobs(migrateV13Jobs(oldJobs, base.jobs), base.racks) }) : base;
+}
+
+/** The store as a page opens it. In Demo mode the goods of the days since the last visit come in and go out first. */
+export async function openStore(): Promise<StoreData> {
+  const saved = await transact(null), today = localDay();
+  if (demoMode() !== 'on') return saved ?? firstData();
+  if (saved?.demoDay === today) return saved;
+  return (await transact(saved ?? (await firstData()), (d) => demoStore(d, today)))!;
 }
 
 /** What a person entered in this browser before the store moved to the server; null when there is nothing. */

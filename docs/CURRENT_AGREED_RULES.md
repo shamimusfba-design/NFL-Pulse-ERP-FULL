@@ -102,7 +102,8 @@ This document captures the current confirmed design rules so future implementati
 ## Demo data
 - Demo jobs use 990001–990050 and are tagged as demo data.
 - Admin can load/reset or delete all demo jobs without targeting real orders.
-- Central Planning fills places that have no entry with made-up figures (`apps/web/lib/demo-fill.ts`): orders of last year and of the months before the first entry, weeks before the first shipment, trims without a state, fabric and trims of samples, bulk quota when no sub-brand has one, days taken by knitting, dyeing and trims, factories outside for print and embroidery. Each says "Demo", none is added to a real figure, a card or a warning, and it goes away when the real one is entered.
+- Demo mode (the owner's decision, 30 December 2026): real use has not started, so everything on the free site counts as demo. While it is on, every gap in the pages and reports is filled with made-up figures, sizes included. One small "Demo" at the bottom left says so; no figure has a mark of its own.
+- Settings > My settings > Demo mode, administrator only, asks once. Off: the ERP is empty for real entry, Trims Store included. Lists stay (buyers, lines, floors, people, rules, settings). Nothing is deleted, entries of the two modes never mix, and switching back brings the demo back. On the free site the switch counts for that browser only.
 
 ## Fabric stores: greige and finished (2026-12-24)
 - One order, typed once (`stores/fabric.link.ts`): releasing a job to knitting opens its colours in dyeing and in the finished fabric store ("to come"); the knitting plan opens the greige store lines. Fabric entered as delivered in the knitting report is a challan waiting in the greige store. Greige received and delivered by the store is written into the dyeing line. A line from the old report is matched only when job, colour and fabric point to one line.
