@@ -148,6 +148,10 @@ test('item, print and embroidery by part: Planning saves, the reports only propo
   // Marked by merchandising, not described yet: empty rows for Planning.
   await db.style.update({ where: { id: big.id }, data: { printEmbType: 'Print + Embroidery', printEmbDesc: null } }); assert.deepEqual((await board.parts(as('PLANNING'), big.id)).jobs[0].rows.map((r) => [r.kind, r.part, r.type]), [['PRINT', '', ''], ['EMB', '', '']]);
   assert.equal((await board.parts(as('CUTTING'), small.id)).can, false); assert.equal(first.item, 'T-shirt'); assert.equal(first.saved, false);
+  // Planning chooses the processes; the T&A reads them from the job
+  await board.setParts(as('PLANNING'), big.id, { item: 'T-shirt', desc: 'Tee', rows: [{ kind: 'PRINT', part: 'Chest', type: 'Rubber', clr: 2, pcs: 40, colors: [] }], processes: ['YD', 'PEACH', 'SINGEING'] } as any);
+  const own = (await board.parts(as('PLANNING'), big.id)).jobs[0] as any; assert.deepEqual(own.processes, ['YD', 'PEACH', 'SINGEING']); assert.equal(own.rows[0].pcs, 40);
+  assert.deepEqual((await db.style.findUnique({ where: { id: big.id } })).sourceMetadata.planning.applicableProcesses, { yarnDyeing: true, aop: true, stone: false, wash: false, printing: true, embroidery: false });
   assert.deepEqual(first.rows.map((r) => [r.part, r.type, r.clr, r.colors.join()]), [['Chest', 'Rubber', 2, 'Black'], ['Neck', 'Label', null, '']]);
   const row = { kind: 'PRINT', part: 'Chest', type: 'Rubber', clr: 2, colors: ['Black'] }, body = (...rows) => ({ item: 'T-shirt', desc: 'SS o nk TS', rows });
   await refused(board.setParts(as('MERCH_BULK'), small.id, body(row)), /not allowed/);

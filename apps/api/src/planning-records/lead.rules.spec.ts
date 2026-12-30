@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaRows, scheduleFromCcd } from '../planning.rules';
+import { buildTaRows, scheduleFromCcd, styleFacts } from '../planning.rules';
 import { buyerLead, cleanLead, DEFAULT_LEAD, daysOf, kindsOf, leadProblem, says, setLead } from './lead.rules';
 
 const job = (more: any = {}, fabric = '100% cotton s/j 160 gsm', planning: any = {}) => ({ quantity: 4000, buyerName: 'ONLY', printEmbType: 'None', purchaseOrders: [{ ccd: '2027-06-23' }], ...more, sourceMetadata: { production: { fabricRequired: 800 }, sectionData: { fabric: { description: fabric }, ...more.section }, planning } });
@@ -47,4 +47,16 @@ test('Planning can change the days, but not against the two rules of the PP meet
   } finally { setLead(null); }
   const bad = (f: (x: any) => void) => { const x: any = structuredClone(DEFAULT_LEAD); f(x); return leadProblem(cleanLead(x)); };
   assert.match(bad((x) => { x.days.fabricToPp.shortest[0] = 5; })!, /7 days/); assert.match(bad((x) => { x.days.trimsToPp.shortest[0] = 0; })!, /Trims/); assert.match(bad((x) => { x.days.sewing.shortest[0] = 30; })!, /shortest/); assert.match(bad((x) => { x.kinds[0].words = ''; })!, /words/); assert.match(bad((x) => { delete x.days.sewing; })!, /Sewing/);
+});
+test('Planning can move the kg and pcs limits; an own table without limits keeps the first ones', () => {
+  const t = cleanLead(structuredClone(DEFAULT_LEAD)); t.bands.qty[0] = 4000; assert.equal(leadProblem(t), null);
+  assert.equal(daysOf('sewing', 0, 3500, t)[0], DEFAULT_LEAD.days.sewing.normal[0]); assert.equal(daysOf('sewing', 0, 3500)[0], DEFAULT_LEAD.days.sewing.normal[1]);
+  t.bands.qty[1] = 4000; assert.match(leadProblem(t)!, /Pieces/);
+  const old: any = structuredClone(DEFAULT_LEAD); delete old.bands; setLead(old); try { assert.equal(daysOf('knitting', 900, 0)[0], DEFAULT_LEAD.days.knitting.normal[1]); } finally { setLead(null); }
+});
+test('the fabric processes that Planning chose win over the words of the job', () => {
+  const facts = (planning: any) => styleFacts({ quantity: 100, sourceMetadata: { planning, sectionData: { fabric: { description: 'Fleece, AOP' } } } });
+  assert.deepEqual(facts({}).finish, { aop: true, brush: false, peach: false });
+  const own = facts({ fabricProcesses: ['PEACH', 'SINGEING'], applicableProcesses: { aop: true } }); assert.deepEqual(own.finish, { aop: false, brush: false, peach: true }); assert.equal(own.aopApplicable, true);
+  assert.equal(facts({ fabricProcesses: ['SINGEING'], applicableProcesses: { aop: false } }).aopApplicable, false);
 });

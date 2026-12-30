@@ -122,7 +122,9 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   await assert.rejects(pa.release('S1', { lines: [{ colour: 'Black', fabric: 'S/J', finishKg: 10 }] } as any, PLAN), /Already released/);
 
   await assert.rejects(c.tnaSend('S1', MERCH), /Make the T&A dates first/);
-  await assert.rejects(c.tnaGenerate('S1', PLAN), /not allowed/); await assert.rejects(c.tnaGenerate('S1', OTHER_MERCH), /Only the job merchandiser/);
+  await assert.rejects(c.tnaGenerate('S1', PLAN), /not allowed/); await c.tnaGenerate('S1', PLAN, '1'); assert.equal(st().TNA, 'SENT'); // Planning makes the T&A itself once the papers are there, and may give it back
+  await pa.returnDoc('S1', { doc: 'TNA', reason: 'Other days' } as any, PLAN); assert.equal(st().TNA, 'READY');
+  await assert.rejects(c.tnaGenerate('S1', OTHER_MERCH), /Only the job merchandiser/);
   const g = await c.tnaGenerate('S1', MERCH);
   const rows = g.rows as any;
   assert.ok(rows.knit.s <= rows.dye.s && rows.dye.s <= rows.file.s && rows.file.s <= rows.size.s && rows.size.s <= rows.pp.s && rows.pp.s <= rows.cut.s && rows.cut.s <= rows.print.s && rows.print.s <= rows.sew.s);

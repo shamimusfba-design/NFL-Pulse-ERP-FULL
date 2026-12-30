@@ -10,9 +10,9 @@ export const OVER = 'over', NO_DATE = 'none';
 
 /** "2027-01-2": the second slot of January. Day 1 to 10, 11 to 20 and the rest of the month, as in the factory's own files. */
 export const slotOf = (d: string) => `${d.slice(0, 7)}-${d.slice(8, 10) <= '10' ? 1 : d.slice(8, 10) <= '20' ? 2 : 3}`;
-const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], NTH = ['1st', '2nd', '3rd'];
-/** Jan-2nd'27 */
-export const slotName = (s: string) => `${MONTH[Number(s.slice(5, 7)) - 1]}-${NTH[Number(s.slice(8)) - 1]}'${s.slice(2, 4)}`;
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Jan S2 */
+export const slotName = (s: string) => `${MONTH[Number(s.slice(5, 7)) - 1]} S${s.slice(8)}`;
 
 /** Null: a row without a job, such as stock of nobody. */
 export const taOf = (r: HasTa, ends: TaEnds): TaEnd | null => r.taEnd || (r.styleId && ends[r.styleId]) || (r.jobNo ? ends[r.jobNo] || { end: null, done: false } : null);

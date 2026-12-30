@@ -14,9 +14,11 @@ function ymd(v: any) {
 function text(v: any) { return v === null || v === undefined ? '' : String(v); }
 function num(v: any) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 /** Days of every activity, and the days until the next one starts. */
-export function withDays(rows: { activity: string; start: string; end: string }[]) {
+export function withDays(given: { activity: string; start: string; end: string }[]) {
+  // Their paper has the line "Slack Time" after the fabric: the free days between the last fabric step and cutting.
+  const at = given.findIndex((r) => r.activity.startsWith('Trims')), rows = at < 0 || given.some((r) => r.activity === 'Slack Time') ? given : [...given.slice(0, at), { activity: 'Slack Time', start: '', end: '' }, ...given.slice(at)], fabric = given.slice(0, Math.max(0, at)).filter((r) => r.end).pop()?.end, cut = given.find((r) => r.activity === 'Cutting')?.start;
   const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400_000);
-  return rows.map((r, i) => { const next = rows.slice(i + 1).find((x) => x.start); return { ...r, processingDays: r.start && r.end && r.start !== r.end ? days(r.start, r.end) + 1 : '', slackDays: r.end && next ? days(r.end, next.start) - 1 : '' }; });
+  return rows.map((r, i) => { const next = rows.slice(i + 1).find((x) => x.start); return { ...r, processingDays: r.start && r.end && r.start !== r.end ? days(r.start, r.end) + 1 : '', slackDays: r.activity === 'Slack Time' ? (fabric && cut ? Math.max(0, days(fabric, cut) - 1) : '') : r.end && next ? Math.max(0, days(r.end, next.start) - 1) : '' }; });
 }
 
 @Controller('documents')

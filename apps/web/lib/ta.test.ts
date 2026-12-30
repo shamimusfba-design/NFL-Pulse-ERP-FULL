@@ -14,7 +14,7 @@ const rows = [{ styleId: 'a', jobNo: '1', buyer: 'ONLY' }, { jobNo: '2', buyer: 
 const got = (step: string, pick: string) => rows.filter((r) => isTa(r, { pick, today, ends: endsOf(d, step) })).map((r) => r.jobNo);
 
 test('ten-day slots and their names', () => {
-  assert.deepEqual(['2027-01-01', '2027-01-10', '2027-01-11', '2027-01-20', '2027-01-21', '2027-01-31'].map(slotOf).map(slotName), ["Jan-1st'27", "Jan-1st'27", "Jan-2nd'27", "Jan-2nd'27", "Jan-3rd'27", "Jan-3rd'27"]);
+  assert.deepEqual(['2027-01-01', '2027-01-10', '2027-01-11', '2027-01-20', '2027-01-21', '2027-01-31'].map(slotOf).map(slotName), ["Jan S1", "Jan S1", "Jan S2", "Jan S2", "Jan S3", "Jan S3"]);
 });
 test('over: the last day has passed and work is left; today itself is not over', () => {
   assert.deepEqual(got('cutting', OVER), ['1']); assert.deepEqual(got('sewing', OVER), []); assert.deepEqual(got('sewing', '2026-12-3'), ['2']);
@@ -39,5 +39,5 @@ test('it works together with the other filters', () => {
 });
 test('work left by the end of its T&A: over first, the coming slots, then without a date', () => {
   const r = (jobNo: string, end: string | null, kg: number) => ({ jobNo, taEnd: { end, done: false }, kg }), rows = [r('A', '2026-12-20', 10), r('A', '2026-12-26', 5), r('B', '2026-12-27', 7), r('C', '2027-01-11', 3), r('D', null, 2), r('E', '2026-12-01', 0)];
-  assert.deepEqual(slotBars(rows, (x) => x.kg, '2026-12-27').map((b) => [b.id, b.name, b.kg, b.jobs, b.late]), [['over', 'T&A overdue', 15, 1, true], ['2026-12-3', "Dec-3rd'26", 7, 1, false], ['2027-01-2', "Jan-2nd'27", 3, 1, false], ['none', 'No T&A date', 2, 1, false]]);
+  assert.deepEqual(slotBars(rows, (x) => x.kg, '2026-12-27').map((b) => [b.id, b.name, b.kg, b.jobs, b.late]), [['over', 'T&A overdue', 15, 1, true], ['2026-12-3', "Dec S3", 7, 1, false], ['2027-01-2', "Jan S2", 3, 1, false], ['none', 'No T&A date', 2, 1, false]]);
 });

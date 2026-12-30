@@ -287,11 +287,14 @@ export class BulkMerchController {
   }
 
   @Post('jobs/:styleId/tna/generate')
-  async tnaGenerate(@Param('styleId') id: string, @Req() req: any) {
+  async tnaGenerate(@Param('styleId') id: string, @Req() req: any, /** asked on Planning's approval page: a person may hold both desks */ @Query('plan') plan?: string) {
     const a = actorOf(req);
     return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id); this.tnaDesk(a, s); await readLead(tx);
-      const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays), rows = rowsFromPlan(planning);
+      let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = plan === '1' && canAct(a.roles, PLANNING_ROLES);
+      // Planning makes the T&A itself when the fabric order sheet is with it and every consumption is there (owner, 30 December 2026).
+      if (plans && st.TNA === 'READY' && ['SENT', 'DONE'].includes(st.FABRIC_SHEET)) { this.tnaReady(s); await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null }); s = await loadStyle(tx, id); }
+      this.tnaDesk(a, s); await readLead(tx);
+      const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays, plans), rows = rowsFromPlan(planning);
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
       await audit(tx, a, 'MERCH_TNA_GENERATED', 'STYLE', id, null, rows);

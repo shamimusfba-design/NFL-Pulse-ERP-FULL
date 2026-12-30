@@ -168,10 +168,10 @@ export function styleFacts(style: any) {
   const fabricText = [...parts.flatMap((x) => [x.fabric, x.comp]), sectionData.knitting?.fabricType, sectionData.fabric?.description, ...finishProcesses, ...route].filter(Boolean).join(' · ');
   const printText = [style?.printEmbDesc, sm.printEmbDescription].filter(Boolean).join(' · ');
   // Fleece is always brushed (all 173 fleece lines of the 2026 fabric reports without AOP are).
-  const allOver = says(fabricText, 'aop, all over print'), finish = { aop: allOver, brush: says(fabricText, allOver ? 'brush, brushed' : 'brush, brushed, fleece'), peach: says(fabricText, 'peach, peached') };
+  const allOver = says(fabricText, 'aop, all over print'), told = { aop: allOver, brush: says(fabricText, allOver ? 'brush, brushed' : 'brush, brushed, fleece'), peach: says(fabricText, 'peach, peached') };
   const stone = printApplicable || embApplicable ? kindsOf('stone', printText).length > 0 : false;
   // What the planner switched on or off in the T&A wins over what the order says.
-  const set: Record<string, boolean | undefined> = sm.planning?.applicableProcesses || {};
+  const set: Record<string, boolean | undefined> = sm.planning?.applicableProcesses || {}, own: string[] | undefined = sm.planning?.fabricProcesses, finish = Array.isArray(own) ? { aop: own.includes('AOP'), brush: own.includes('BRUSH'), peach: own.includes('PEACH') } : told;
   return {
     sm, sectionData, production, qty, fabricKg, yarnDyeKg, printApplicable: set.printing ?? printApplicable, embApplicable: set.embroidery ?? embApplicable, yarnDyeingApplicable: set.yarnDyeing ?? (yarnDyeingApplicable || says(fabricText, 'y/d, yd, yarn dyed')),
     aopApplicable: set.aop ?? (aopApplicable || finish.aop || finish.brush || finish.peach), stoneApplicable: set.stone ?? stone, finish, fabricText, printText,

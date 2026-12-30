@@ -9,11 +9,11 @@ type Row = { key: string; group: string; label: string; basis: 'kg' | 'qty' | 'o
 type Days = { normal: number[]; shortest: number[] };
 type Buyer = { name: string; words: string; finalToEx: number; exToShip: number };
 type Kind = { name: string; words: string; step: string; days: number; place: string };
-type Table = { days: Record<string, Days>; buyers: Buyer[]; kinds: Kind[] };
-type Data = { can: boolean; kgBands: number[]; qtyBands: number[]; rows: Row[]; table: Table; first: Table; changed: { by: string | null; at: string } | null };
+type Bands = { kg: number[]; qty: number[] };
+type Table = { bands: Bands; days: Record<string, Days>; buyers: Buyer[]; kinds: Kind[] };
+type Data = { can: boolean; rows: Row[]; table: Table; first: Table; changed: { by: string | null; at: string } | null };
 type Show = 'normal' | 'shortest';
 const STEP: [string, string][] = [['knitting', 'Knitting'], ['dyeing', 'Dyeing'], ['aop', 'AOP, brush, peach'], ['printing', 'Print'], ['stone', 'Stone'], ['embroidery', 'Embroidery']], PLACE: [string, string][] = [['', 'Not set'], ['IN', 'In-house'], ['OUT', 'Outside']];
-const bands = (b: number[], unit: string) => [...b.map((v) => `Up to ${fmtNum(v)}`), `Over ${fmtNum(b[b.length - 1])}`].map((t, i) => (i ? t : `${t} ${unit}`));
 const number = (v: string) => (v === '' || v === '-' ? NaN : Number(v));
 
 /** The days every section needs. The automatic T&A counts back from the ship date with them. */
@@ -27,8 +27,8 @@ export function LeadTimes() {
   const cell = (r: Row, k: Show, i: number) => <td key={`${k}${i}`}><Text type="number" step={1} min={r.wait ? -30 : 1} max={90} disabled={!d.can} aria-label={`${r.label}, ${k} days${r.basis === 'one' ? '' : `, ${i + 1}`}`} value={Number.isNaN(t.days[r.key][k][i]) ? '' : t.days[r.key][k][i]}
     onText={(v) => setT({ ...t, days: { ...t.days, [r.key]: { ...t.days[r.key], [k]: t.days[r.key][k].map((x, n) => (n === i ? number(v) : x)) } } })} /></td>;
   const head = (r: Row) => <th scope="row">{r.label}<small>{[r.wait ? 'Days between' : '', r.jobs ? `${fmtNum(r.jobs)} jobs` : ''].filter(Boolean).join(' · ')}</small></th>;
-  const table = (basis: 'kg' | 'qty', title: string, list: string[]) => <section className="pl-lead"><h3>{title}</h3><div className="pl-grid" data-no-export><table>
-    <thead><tr><th>Step</th>{list.map((x) => <th key={x}>{x}</th>)}</tr></thead><tbody>{d.rows.filter((r) => r.basis === basis).map((r) => <tr key={r.key}>{head(r)}{list.map((_, i) => cell(r, show, i))}</tr>)}</tbody></table></div></section>;
+  const table = (basis: 'kg' | 'qty', title: string) => <section className="pl-lead"><h3>{title}</h3><div className="pl-grid" data-no-export><table>
+    <thead><tr><th>Step</th>{t.bands[basis].map((x, i) => <th key={i}><small>Up to</small><Text type="number" step={1} min={1} disabled={!d.can} aria-label={`${title}, limit ${i + 1}`} value={Number.isNaN(x) ? '' : x} onText={(v) => setT({ ...t, bands: { ...t.bands, [basis]: t.bands[basis].map((y, n) => (n === i ? number(v) : y)) } })} /></th>)}<th>Over {fmtNum(t.bands[basis][4] || 0)}</th></tr></thead><tbody>{d.rows.filter((r) => r.basis === basis).map((r) => <tr key={r.key}>{head(r)}{[0, 1, 2, 3, 4, 5].map((i) => cell(r, show, i))}</tr>)}</tbody></table></div></section>;
   const buyer = (i: number, v: Partial<Buyer>) => setT({ ...t, buyers: t.buyers.map((b, k) => (k === i ? { ...b, ...v } : b)) }), kind = (i: number, v: Partial<Kind>) => setT({ ...t, kinds: t.kinds.map((b, k) => (k === i ? { ...b, ...v } : b)) });
   const days = (label: string, v: number, onText: (n: number) => void) => <Text type="number" step={1} min={0} max={60} disabled={!d.can} aria-label={label} value={Number.isNaN(v) ? '' : v} onText={(x) => onText(number(x))} />;
   return <div className="pl-leads">
@@ -39,8 +39,8 @@ export function LeadTimes() {
       {d.can && !first && <Button disabled={busy} onClick={() => setT(structuredClone(d.first))}>Back to 2026 figures</Button>}
       {d.can && <Button variant="primary" disabled={busy || !dirty} onClick={save}>Save</Button>}
     </Tools>
-    {table('kg', 'Fabric, days by kg', bands(d.kgBands, 'kg'))}
-    {table('qty', 'Garment, days by pieces', bands(d.qtyBands, 'pcs'))}
+    {table('kg', 'Fabric, days by kg')}
+    {table('qty', 'Garment, days by pieces')}
     <div className="pl-lead2">
       <section className="pl-lead"><h3>Same for every quantity</h3><div className="pl-grid" data-no-export><table><thead><tr><th>Step</th><th>Normal</th><th>Shortest</th></tr></thead><tbody>{d.rows.filter((r) => r.basis === 'one').map((r) => <tr key={r.key}>{head(r)}{cell(r, 'normal', 0)}{cell(r, 'shortest', 0)}</tr>)}</tbody></table></div></section>
       <section className="pl-lead"><h3>Buyers</h3><div className="pl-grid" data-no-export><table><thead><tr><th>Buyer</th><th>Final to ex-factory</th><th>Ex-factory to ship</th><th /></tr></thead><tbody>
