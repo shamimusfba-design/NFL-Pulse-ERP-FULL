@@ -14,18 +14,21 @@
   // After signing in, the ERP opens the own section. When a page asked for the sign-in, go back to it, but never to the page of the person before:
   // who signs out or signs in with another login gets the own section. On a TV the start page is the board of the login.
   if (window.top === window) {
+    var go = function (to) { window.fetch = function () { return new Promise(function () {}); }; location.replace(to); };
+    var boards = JSON.parse('__BOARDS__'), board = tv && (who().roles || []).map(function (r) { return boards[r]; }).find(Boolean);
+    // A TV that is switched on, whatever page its browser opens: straight to the board of the login it has. Back leads to the sign-in for another one.
+    if (board && !sessionStorage.getItem('demo-who') && !document.referrer && !/[?&]full=1/.test(location.search)) { sessionStorage.setItem('demo-who', who().email); go(board); return; }
     if (here === '/login') {
       var from = document.referrer ? new URL(document.referrer) : null;
       if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') { sessionStorage.setItem('demo-back', from.pathname + from.search); sessionStorage.setItem('demo-back-of', who().email || ''); }
       if (sessionStorage.getItem('demo-who') && !who().email) sessionStorage.removeItem('demo-back'); // signed out by hand; a session that ran out keeps the name
-      sessionStorage.removeItem('demo-who');
     } else {
-      var back = sessionStorage.getItem('demo-back'), of = sessionStorage.getItem('demo-back-of'), boards = JSON.parse('__BOARDS__');
+      var back = sessionStorage.getItem('demo-back'), of = sessionStorage.getItem('demo-back-of');
       sessionStorage.removeItem('demo-back');
       if (!/\/login\/?$/.test(document.referrer) || (of && of !== who().email)) back = null;
-      if (!back && tv && here === '/') back = (who().roles || []).map(function (r) { return boards[r]; }).find(Boolean);
+      if (!back && here === '/') back = board;
       if (who().email) sessionStorage.setItem('demo-who', who().email);
-      if (back && back !== here + location.search) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
+      if (back && back !== here + location.search) { go(back); return; }
     }
   }
   // The Trims Store keeps its own data in this browser (see sw.ts). This mark would make it wait for a server instead.
