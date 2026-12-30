@@ -42,7 +42,7 @@ test('cut → input → sew → finish → pack → ship, with every balance fro
   await save(['FINISHING'], { process: 'FINISH', qty: 200 }, { process: 'PACK', qty: 150 });
   await save(['SHIPMENT'], { process: 'SHIP', qty: 100, challanNo: 'INV-1' });
   const r = await row();
-  assert.deepEqual([r.readyForInput, r.sewingWip, r.finishingWip, r.packingWip, r.packedStock, r.SHIP, r.orderQty], [590, 195, 100, 50, 50, 100, 1000]);
+  assert.deepEqual([r.readyForInput, r.sewingWip, r.packingWip, r.packedStock, r.SHIP, r.orderQty], [590, 195, 150, 50, 100, 1000]);
 });
 
 test('impossible entries are refused and nothing is saved', { skip }, async () => {

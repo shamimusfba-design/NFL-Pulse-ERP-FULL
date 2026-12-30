@@ -13,11 +13,20 @@ import { cutPlan } from '../cutting/extra-cut.rules';
 import { LIVE_USER, notLive } from '../nfl-live/live.cover';
 import { inErp } from '../nfl-live/live.rules';
 import { comesBack, recount } from '../nfl-live/live.sync';
-import { MADE_UP, poKey, SHIP_MODES } from './packing.rules';
+import { saveMoves, MoveInput } from './cartons.controller';
+import { MOST_CARTONS, replay } from './cartons.rules';
+import { byColour, MADE_UP, poKey, portion, SHIP_MODES } from './packing.rules';
 import { jobInSearch } from '../job-number';
 import { auditStates, stateFor } from './quality.rules';
 import { addRow, available, balances, checkEntry, checkReceive, checkReversal, correctRoles, dhu, Holder, holders, partyKey, emptyTotals, needsOf, oql, Process, PROCESS_LABEL, PROCESS_ROLES, PROCESSES, Totals, isDay } from './production.rules';
 
+/** Cartons that a packing entry puts into a block of the Finished Goods Warehouse. */
+class CartonsDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(MOST_CARTONS) fromNo!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(MOST_CARTONS) toNo!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(10_000) perCarton!: number;
+  @IsString() @MaxLength(40) block!: string;
+}
 class EntryDto {
   @IsDateString() date!: string;
   @IsIn(PROCESSES as unknown as string[]) process!: Process;
@@ -25,7 +34,8 @@ class EntryDto {
   /** import rows name the job and style instead of sending the id */
   @IsOptional() @IsString() @MaxLength(60) jobNo?: string;
   @IsOptional() @IsString() @MaxLength(120) styleNo?: string;
-  @IsString() @MaxLength(80) color!: string;
+  /** packing by purchase order names no colour */
+  @IsOptional() @IsString() @MaxLength(80) color?: string;
   @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) qty!: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) rejectQty?: number;
   @IsOptional() @IsObject() sizes?: Record<string, number>;
@@ -39,8 +49,12 @@ class EntryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) cartons?: number;
   @IsOptional() @IsString() @MaxLength(120) party?: string;
   @IsOptional() @IsString() @MaxLength(60) challanNo?: string;
-  /** shipment only */
+  /** packing and shipment */
   @IsOptional() @IsString() @MaxLength(60) poNo?: string;
+  /** packing: the order by its id, as an order without a number has only that */
+  @IsOptional() @IsString() @MaxLength(60) purchaseOrderId?: string;
+  @IsOptional() @ValidateNested() @Type(() => CartonsDto) put?: CartonsDto;
+  /** shipment only */
   @IsOptional() @IsString() @MaxLength(20) shipMode?: string;
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
 }
@@ -55,7 +69,7 @@ const STYLE_SELECT = {
   id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true, layPlan: { select: { data: true } },
   order: { select: { id: true, jobNo: true, buyer: { select: { name: true } } } },
   breakdowns: { select: { color: true, size: true, qty: true } },
-  purchaseOrders: { select: { poNumber: true, ccd: true, shipmentDate: true }, orderBy: { ccd: 'asc' as const } },
+  purchaseOrders: { select: { id: true, poNumber: true, totalQty: true, ccd: true, shipmentDate: true }, orderBy: { ccd: 'asc' as const } },
 } satisfies Prisma.StyleSelect;
 type StyleRow = Prisma.StyleGetPayload<{ select: typeof STYLE_SELECT }>;
 
@@ -143,7 +157,7 @@ export class ProductionController {
       orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }], take: 2000,
     });
     const reversed = new Set((await this.prisma.productionEntry.findMany({ where: { reversalOfId: { in: rows.map((r) => r.id) } }, select: { reversalOfId: true } })).map((r) => r.reversalOfId));
-    return rows.map(({ style, entryDate, ...r }) => ({ ...r, date: ymd(entryDate), jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo, reversed: reversed.has(r.id) }));
+    return rows.map(({ style, entryDate, ...r }) => ({ ...r, poNo: r.poNo && MADE_UP.test(r.poNo) ? null : r.poNo, /** rows of one packing entry, a row for each colour */ batch: r.process === 'PACK' && r.poNo ? `${r.styleId}|${r.poNo}|${ymd(entryDate)}|${+r.createdAt}` : null, date: ymd(entryDate), jobNo: style.order.jobNo, buyer: style.order.buyer.name, styleNo: style.styleNo, reversed: reversed.has(r.id) }));
   }
 
   /** Jobs whose PP meeting is not done. true: bulk cutting must wait. false: an older job, entered before this rule, gets a warning only. */
@@ -180,22 +194,52 @@ export class ProductionController {
       }
       const waiting = dto.entries.some((e) => e.process === 'CUT') ? await this.ppMeetingDue(tx, ids) : new Map<string, boolean>();
 
-      const fromLive = new Set(dto.entries.some((e) => e.process === 'FINISH' || e.process === 'SEW') ? (await tx.productionEntry.findMany({ where: { styleId: { in: ids }, process: 'SEW', createdById: LIVE_USER }, distinct: ['styleId'], select: { styleId: true } })).map((r) => r.styleId) : []);
-      const jobLeft = (id: string, p: string) => [...totals].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, t]) => s + (p === 'SEW' ? t.INPUT.good - t.SEW.good - t.SEW.reject : t.SEW.good - t.FINISH.good - t.FINISH.reject), 0);
+      const fromLive = new Set(dto.entries.some((e) => e.process === 'PACK' || e.process === 'SEW') ? (await tx.productionEntry.findMany({ where: { styleId: { in: ids }, process: 'SEW', createdById: LIVE_USER }, distinct: ['styleId'], select: { styleId: true } })).map((r) => r.styleId) : []);
+      const jobLeft = (id: string, p: string) => [...totals].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, t]) => s + (p === 'SEW' ? t.INPUT.good - t.SEW.good - t.SEW.reject : t.SEW.good - t.FINISH.reject - t.PACK.good - t.PACK.reject), 0);
       // What NFL Live has for the same line and hour leaves when the ERP entry comes, so it does not stand in its way.
       const sewDays = [...new Set(dto.entries.filter((e) => e.process === 'SEW' && e.qty).map((e) => e.date.slice(0, 10)))];
       let live = sewDays.length ? await tx.productionEntry.findMany({ where: { process: 'SEW', createdById: LIVE_USER, entryDate: { in: sewDays.map(day) } }, select: { id: true, entryDate: true, styleId: true, color: true, qty: true, lineId: true, lineName: true, hour: true } }) : [];
       const places = live.length ? await sewingPlaces(tx) : null, place = (id?: string | null) => places?.byId.get(id || '')?.key || id;
 
+      const byPo = (e: EntryDto) => e.process === 'PACK' && !e.color?.trim(), moves: MoveInput[] = [];
+      const orderColours = new Map<string, Map<string, number>>(), packedAs = new Map<string, Map<string, number>>(), put = (m: Map<string, Map<string, number>>, k: string, color: string, n: number) => { const x = m.get(k) || new Map<string, number>(), c = color.trim().toUpperCase(); x.set(c, (x.get(c) || 0) + n); m.set(k, x); };
+      let at0 = Date.now();
+      if (dto.entries.some(byPo)) {
+        for (const b of await tx.purchaseOrderBreakdown.groupBy({ by: ['purchaseOrderId', 'color'], where: { purchaseOrder: { styleId: { in: ids } } }, _sum: { qty: true } })) put(orderColours, b.purchaseOrderId, b.color, b._sum.qty || 0);
+        for (const p of await tx.productionEntry.groupBy({ by: ['styleId', 'poNo', 'color'], where: { styleId: { in: ids }, process: 'PACK', poNo: { not: null } }, _sum: { qty: true } })) put(packedAs, `${p.styleId}|${poKey(p.poNo)}`, p.color, p._sum.qty || 0);
+        at0 = Math.max(at0, ...(await tx.cartonMove.aggregate({ where: { styleId: { in: ids } }, _max: { createdAt: true } }).then((r) => (r._max.createdAt ? [+r._max.createdAt + 1] : []))));
+      }
+      /** Packing by purchase order: how many pieces, and if known which cartons and where. The pieces go to the colours of the job. */
+      const packOrder = (e: EntryDto, i: number, style: StyleRow, at: string, fail: (m: string) => void) => {
+        const info = styleInfo(style), rejectQty = e.rejectQty || 0, job = `Job ${info.jobNo}`, all = style.purchaseOrders, asked = e.purchaseOrderId || e.poNo?.trim();
+        const po = e.purchaseOrderId ? all.find((p) => p.id === e.purchaseOrderId) : asked ? all.find((p) => poKey(p.poNumber) === poKey(e.poNo)) : all.length === 1 ? all[0] : undefined;
+        if (asked && !po) return fail(`PO ${e.poNo?.trim() || ''} is not in job ${info.jobNo}`.replace(/\s+/g, ' '));
+        if (!po && all.length) return fail(`${job} has ${all.length} POs. Write the PO`);
+        const name = po && !MADE_UP.test(po.poNumber) ? `${job} PO ${po.poNumber}` : job, room = new Map<string, number>(info.colors.map((c) => [c.color, 0]));
+        for (const [k, t] of totals) if (k.startsWith(`${style.id}|`)) room.set(k.slice(style.id.length + 1), balances(t, info.needs).packingWip);
+        const have = Math.max(0, [...room.values()].reduce((a, n) => a + n, 0)), take = e.qty + rejectQty;
+        if (take > have) return fail(`${name}: only ${have.toLocaleString('en-US')} pcs sewn and waiting for packing, entry is ${take.toLocaleString('en-US')} pcs`);
+        if (e.put && (!po || !e.qty)) return fail(`${name}: cartons need the packed pieces of a PO`);
+        const k = `${style.id}|${poKey(po?.poNumber)}`, own = packedAs.get(k), wants = po && orderColours.get(po.id), need = new Map([...room.keys()].map((c) => [c, (wants?.get(c.trim().toUpperCase()) || 0) - (own?.get(c.trim().toUpperCase()) || 0)]));
+        const good = byColour(e.qty, room, need), bad = byColour(rejectQty, new Map([...room].map(([c, n]) => [c, n - (good.get(c) || 0)])), new Map()), cartons = portion(e.put ? e.put.toNo - e.put.fromNo + 1 : e.cartons || 0, good), createdAt = new Date(at0 + i);
+        for (const color of room.keys()) {
+          const qty = good.get(color) || 0, reject = bad.get(color) || 0; if (!qty && !reject) continue;
+          totals.set(keyOf(style.id, color), addRow(totals.get(keyOf(style.id, color)) || emptyTotals(), { process: 'PACK', qty, rejectQty: reject })); put(packedAs, k, color, qty);
+          rows.push({ entryDate: day(e.date), process: 'PACK', styleId: style.id, color, qty, rejectQty: reject, cartons: cartons.get(color) || undefined, poNo: po?.poNumber || null, remarks: e.remarks?.trim() || null, createdById: a.id, createdByName: a.name, createdAt });
+        }
+        if (po) { const over = [...packedAs.get(k)!.values()].reduce((x, n) => x + n, 0) - po.totalQty; if (over > 0) warnings.push(`${at}${name}: packed is ${over.toLocaleString('en-US')} pcs over the PO`); }
+        if (e.put) moves.push({ kind: 'IN', date: e.date, purchaseOrderId: po!.id, qty: e.qty, ...e.put, at: createdAt });
+      };
       dto.entries.forEach((e, i) => {
         const at = many ? `Row ${i + 1}: ` : '';
         const fail = (m: string) => { errors.push(at + m); };
         const style = styles.get(i);
         if (!style) return fail(`Job ${e.jobNo || ''} ${e.styleNo || ''} not found`.replace(/\s+/g, ' '));
-        const info = styleInfo(style), rejectQty = e.rejectQty || 0, color = this.matchColor(e.color, info.colors);
-        if (!color) return fail(`Colour ${e.color || '(empty)'} is not in job ${info.jobNo}`);
+        const info = styleInfo(style), rejectQty = e.rejectQty || 0, pack = byPo(e), color = pack ? '' : this.matchColor(e.color || '', info.colors);
+        if (!color && !pack) return fail(`Colour ${e.color || '(empty)'} is not in job ${info.jobNo}`);
         if (e.qty + rejectQty <= 0) return fail('Quantity must be more than 0');
         if (e.date.slice(0, 10) > today) return fail('Date cannot be in the future');
+        if (pack || !color) return packOrder(e, i, style, at, fail);
         const sizes = Object.fromEntries(Object.entries(e.sizes || {}).map(([k, v]) => [k, Number(v)] as const).filter(([, v]) => v > 0));
         const sizeSum = Object.values(sizes).reduce((x, y) => x + y, 0);
         if (sizeSum && sizeSum !== e.qty) return fail(`Sizes add up to ${sizeSum}, quantity is ${e.qty}`);
@@ -206,8 +250,8 @@ export class ProductionController {
         if (['PRINT_SEND', 'EMB_SEND', 'PRINT_RECEIVE', 'EMB_RECEIVE'].includes(e.process) && (!e.party?.trim() || !e.challanNo?.trim())) return fail('Supplier and challan no. are required');
         if (e.process === 'SHIP' && !e.challanNo?.trim()) return fail('Challan / invoice no. is required');
 
-        const po = e.process === 'SHIP' && e.poNo?.trim() ? style.purchaseOrders.find((p) => poKey(p.poNumber) === poKey(e.poNo)) : undefined, mode = e.process === 'SHIP' && e.shipMode?.trim() ? SHIP_MODES.find((m) => m === e.shipMode!.trim().toUpperCase().replace(/[^A-Z]+/g, '_')) : undefined;
-        if (e.process === 'SHIP' && e.poNo?.trim() && !po) return fail(`PO ${e.poNo.trim()} is not in job ${info.jobNo}`);
+        const byNo = e.process === 'SHIP' || e.process === 'PACK', po = byNo && e.poNo?.trim() ? style.purchaseOrders.find((p) => poKey(p.poNumber) === poKey(e.poNo)) : undefined, mode = e.process === 'SHIP' && e.shipMode?.trim() ? SHIP_MODES.find((m) => m === e.shipMode!.trim().toUpperCase().replace(/[^A-Z]+/g, '_')) : undefined;
+        if (byNo && e.poNo?.trim() && !po) return fail(`PO ${e.poNo.trim()} is not in job ${info.jobNo}`);
         if (e.process === 'SHIP' && e.shipMode?.trim() && !mode) return fail(`Ship by ${e.shipMode.trim()} is not known. Write Sea, Air, Sea-Air or Road`);
         const table = e.process === 'CUT' && e.table?.trim() ? tables.find((t) => t.code.toUpperCase() === e.table!.trim().toUpperCase()) : undefined;
         if (e.process === 'CUT' && e.table?.trim() && !table) return fail(`Cutting table ${e.table} is not in the list`);
@@ -229,7 +273,7 @@ export class ProductionController {
         const t = totals.get(k) || emptyTotals();
         const short = checkEntry(t, info.needs, { process: e.process, qty: e.qty, rejectQty });
         // NFL Live counts a job without its colours, so sewing and finishing are checked on the whole job there.
-        if (short && !((e.process === 'FINISH' || e.process === 'SEW') && fromLive.has(style.id) && jobLeft(style.id, e.process) >= e.qty + rejectQty)) return fail(`Job ${info.jobNo} ${color}. ${short}`);
+        if (short && !((e.process === 'PACK' || e.process === 'SEW') && fromLive.has(style.id) && jobLeft(style.id, e.process) >= e.qty + rejectQty)) return fail(`Job ${info.jobNo} ${color}. ${short}`);
         const outside = isOutside(e.process) ? held.get(kindOf(e.process)) : undefined;
         if (outside) {
           const at = outside.get(k) || new Map<string, Holder>(), party = e.party!.trim(), pk = partyKey(party), back = e.process.endsWith('RECEIVE');
@@ -260,6 +304,7 @@ export class ProductionController {
       if (dto.dryRun) return { saved: 0, valid: rows.length, errors, warnings };
       if (errors.length) throw new BadRequestException(errors.slice(0, 10).join(' · ') + (errors.length > 10 ? ` · and ${errors.length - 10} more` : ''));
       await tx.productionEntry.createMany({ data: rows });
+      if (moves.length) await saveMoves(tx, a, moves);
       return { saved: rows.length, valid: rows.length, errors, warnings };
     }, { timeout: 30_000 });
     if (saved.saved) await recount(this.prisma, dto.entries.flatMap((e, i) => (e.process === 'SEW' ? [{ date: e.date, kinds: ['OUTPUT' as const], lineId: sewnOn[i] }] : [])));
@@ -284,19 +329,31 @@ export class ProductionController {
       await this.lock(tx, [found.styleId]);
       if (found.reversalOfId) throw new BadRequestException('This row is already a correction');
       if (await tx.productionEntry.findUnique({ where: { reversalOfId: id } })) throw new BadRequestException('This entry is already reversed');
-      const style = await tx.style.findUniqueOrThrow({ where: { id: found.styleId }, select: STYLE_SELECT });
-      const t = (await this.totals(tx, [found.styleId])).get(keyOf(found.styleId, found.color)) || emptyTotals();
-      if (process === 'SEW') addRow(t, { process, qty: await comesBack(tx, found) });
-      const blocked = checkReversal(t, needsOf(style), { process, qty: found.qty, rejectQty: found.rejectQty });
-      if (blocked) throw new BadRequestException(blocked);
+      const style = await tx.style.findUniqueOrThrow({ where: { id: found.styleId }, select: STYLE_SELECT }), totals = await this.totals(tx, [found.styleId]);
+      // A packing entry by purchase order has a row for each colour and may have brought its cartons: all of it goes back together.
+      const same = process === 'PACK' && found.poNo ? { styleId: found.styleId, entryDate: found.entryDate, createdAt: found.createdAt } : null, all = same ? await tx.productionEntry.findMany({ where: { ...same, process, poNo: found.poNo, reversalOfId: null }, orderBy: { color: 'asc' } }) : [found];
+      for (const x of all) {
+        const t = totals.get(keyOf(x.styleId, x.color)) || emptyTotals();
+        if (process === 'SEW') addRow(t, { process, qty: await comesBack(tx, x) });
+        const blocked = checkReversal(t, needsOf(style), { process, qty: x.qty, rejectQty: x.rejectQty });
+        if (blocked) throw new BadRequestException(blocked);
+      }
       if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
         const left = (await this.held(tx, [found.styleId], kindOf(process))).get(keyOf(found.styleId, found.color))?.get(partyKey(found.party))?.qty || 0;
         if (left < found.qty) throw new BadRequestException(`${found.party} has already returned these pieces. Reverse the receive entry first.`);
       }
-      const { id: _id, createdAt: _at, sizes, ...rest } = found;
-      const negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
-      const row = await tx.productionEntry.create({ data: { ...rest, sizes: negative, qty: 0 - found.qty, rejectQty: 0 - found.rejectQty, fabricKg: found.fabricKg ? found.fabricKg.negated() : null, cartons: found.cartons ? -found.cartons : null, reversalOfId: id, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
-      await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', found.styleId, found, row);
+      const brought = same ? await tx.cartonMove.findMany({ where: { ...same, kind: 'IN', voidedAt: null, purchaseOrder: { poNumber: found.poNo! } } }) : [];
+      for (const m of brought) {
+        const rest = await tx.cartonMove.findMany({ where: { purchaseOrderId: m.purchaseOrderId, voidedAt: null, id: { not: m.id } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+        if (replay(rest).problem) throw new BadRequestException('The cartons of this entry were moved or loaded since. Cancel that first in Finished Goods Warehouse');
+        await tx.cartonMove.update({ where: { id: m.id }, data: { voidedAt: new Date(), voidReason: dto.reason.trim(), voidedByName: a.name } });
+      }
+      const back = new Date(); let row = found;
+      for (const x of all) {
+        const { id: own, createdAt: _at, sizes, ...rest } = x, negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
+        const saved = await tx.productionEntry.create({ data: { ...rest, createdAt: back, sizes: negative, qty: 0 - x.qty, rejectQty: 0 - x.rejectQty, fabricKg: x.fabricKg ? x.fabricKg.negated() : null, cartons: x.cartons ? -x.cartons : null, reversalOfId: own, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
+        await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', x.styleId, x, saved); if (own === id) row = saved;
+      }
       return row;
     });
     if (done.process === 'SEW') await recount(this.prisma, [{ date: done.entryDate, kinds: ['OUTPUT'], lineId: done.lineId }]);

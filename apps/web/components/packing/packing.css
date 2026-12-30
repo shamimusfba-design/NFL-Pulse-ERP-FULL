@@ -22,3 +22,8 @@
 .fl-panel:has(.pk-job){width:min(680px,100vw)} .fl-panel:has(.pk-job) .body{grid-auto-rows:max-content}
 .pk-sheet select{max-width:210px;padding:5px;border:1px solid var(--nos-line-strong);border-radius:4px;background:var(--nos-card);color:var(--nos-ink);font:inherit}
 @media(max-width:760px){.pk-sheet select{max-width:92px;min-height:36px;font-size:16px}}
+/* The packing sheet by purchase order: all boxes in sight on a laptop with the menu open */
+.pk-po :is(th,td){padding-inline:5px} .pk-po thead th{white-space:normal;line-height:1.25} .pk-po input{width:50px} .pk-po td:nth-child(9) input{width:68px} .pk-po select{min-width:48px;padding-inline:2px}
+@media(max-width:1300px){.pk-po :is(th,td){padding-inline:3px}.pk-po td:nth-child(9) input{width:60px}.pk-po select{min-width:40px}}
+.pk-po input:not([data-own]){color:var(--nos-ink-3);font-weight:400;border-color:var(--nos-line-strong)}
+@media(max-width:760px){.pk-sheet.pk-po :is(th,td):is(:nth-child(6),:nth-child(7)){display:none}.pk-sheet.pk-po :is(th,td):nth-child(2){position:sticky;left:0;z-index:1}.pk-sheet.pk-po tbody td:nth-child(2){background:var(--nos-card)}.pk-sheet.pk-po :is(thead,tfoot) :is(th,td):nth-child(2){background:var(--nos-inset)}.pk-sheet.pk-po td[colspan]{display:table-cell}}

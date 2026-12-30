@@ -16,7 +16,7 @@ const atPrint = (u: Unit) => got(u, 'PRINT_SEND') - gone(u, 'PRINT_RECEIVE'), at
 const inCutting = (u: Unit) => got(u, 'CUT') - (got(u, 'PRINT_SEND') - got(u, 'PRINT_RECEIVE')) - (got(u, 'EMB_SEND') - got(u, 'EMB_RECEIVE')) - got(u, 'INPUT');
 /** Cut panels that sewing can take: with print or embroidery only what came back good. */
 export const ready = (u: Unit) => Math.max(0, Math.min(inCutting(u), u.needs.print ? got(u, 'PRINT_RECEIVE') - got(u, 'INPUT') : Infinity, u.needs.emb ? got(u, 'EMB_RECEIVE') - got(u, 'INPUT') : Infinity));
-const wip = (u: Unit) => got(u, 'INPUT') - gone(u, 'SEW'), unfinished = (u: Unit) => got(u, 'SEW') - gone(u, 'FINISH'), packed = (u: Unit) => got(u, 'PACK') - got(u, 'SHIP');
+const wip = (u: Unit) => got(u, 'INPUT') - gone(u, 'SEW'), unpacked = (u: Unit) => got(u, 'SEW') - (u.bad.FINISH || 0) - gone(u, 'PACK'), packed = (u: Unit) => got(u, 'PACK') - got(u, 'SHIP');
 /** All pieces at once when little is left, so that no day has a rest of three pieces. */
 const take = (have: number, want: number) => (have <= want * 1.1 ? have : Math.floor(want));
 
@@ -41,11 +41,11 @@ export function oneDay(day: string, units: Unit[], lines: Line[], last: boolean)
     for (const u of list) enter(u, 'SHIP', packed(u), { poNo: u.po, shipMode, challanNo, cartons: Math.ceil(packed(u) / 24) });
   }
 
-  // Finishing and packing of what was sewn until the day before
+  // Packing of what was sewn until the day before
   room = (rest ? 45_000 : 112_000) * between(0.86, 1.1, day, 'finish');
-  for (const u of units.filter((x) => unfinished(x) > 0).sort(byDate)) {
-    if (room <= 0) break; const have = unfinished(u), n = take(have, Math.min(room, 9000)), rejectQty = Math.floor(n * between(0, 0.006, u.styleId, day)); room -= n;
-    enter(u, 'FINISH', n - rejectQty, { rejectQty }); const q = got(u, 'FINISH') - got(u, 'PACK'); enter(u, 'PACK', q, { cartons: Math.ceil(q / 24) });
+  for (const u of units.filter((x) => unpacked(x) > 0).sort(byDate)) {
+    if (room <= 0) break; const have = unpacked(u), n = take(have, Math.min(room, 9000)), rejectQty = Math.floor(n * between(0, 0.006, u.styleId, day)); room -= n;
+    enter(u, 'PACK', n - rejectQty, { rejectQty, poNo: u.po, cartons: Math.ceil((n - rejectQty) / 24) });
   }
 
   // Sewing: every line takes input for about two days and works on it

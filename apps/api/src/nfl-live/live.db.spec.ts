@@ -80,7 +80,7 @@ test('checks, stoppages and the day plan in both places count once too', { skip 
   await db.ieTargetEntry.deleteMany({ where: { styleId: style.id } }); await db.ieActualAssignment.deleteMany({ where: { date: new Date(`${today}T00:00:00.000Z`), lineCode: 'A1', updatedByName: 'Tester' } }); await db.ieNptRecord.deleteMany({ where: { createdByName: 'Tester' } }); await db.qualityCheck.deleteMany({ where: { createdById: user.id } }); await db.sectionCheck.deleteMany({ where: { createdById: user.id } });
 });
 test('finishing looks at the whole job, because the colours of the output were not entered', { skip }, async () => {
-  const p = new ProductionController(db), at = { date: today, styleId: style.id }; const f = await p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 50 }] }, as('ADMIN')); assert.equal(f.saved, 1); await assert.rejects(p.create({ entries: [{ ...at, process: 'FINISH', color: 'Black', qty: 11 }] }, as('ADMIN')), /waiting for finishing/);
+  const p = new ProductionController(db), at = { date: today, styleId: style.id }; const f = await p.create({ entries: [{ ...at, process: 'PACK', color: 'Black', qty: 50 }] }, as('ADMIN')); assert.equal(f.saved, 1); await assert.rejects(p.create({ entries: [{ ...at, process: 'PACK', color: 'Black', qty: 11 }] }, as('ADMIN')), /waiting for packing/);
 });
 test('an unknown job waits, and comes in when a person chooses it', { skip }, async () => {
   put('production_entries', 'P3', { hourSlot: '10:00 - 11:00', outputQty: 40, jobNo: `9${number}` }); await run(); assert.equal((await entry('production_entries/P3')).state, 'NO_JOB');

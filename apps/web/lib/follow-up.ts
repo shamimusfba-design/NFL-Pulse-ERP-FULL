@@ -6,7 +6,7 @@ export type FollowRow = PlanRow & { made: Record<string, number>; needs: { print
 export type FollowData = { today: string; date: string; reasons: string[]; can: boolean; canCancel?: boolean; jobs: FollowRow[] };
 export type FollowState = 'CANCELLED' | 'SHIPPED' | 'PASSED' | 'SHORT' | 'MISS' | 'LATE' | 'OK' | 'NODATE';
 export type StageCol = [process: string, name: string];
-export const STAGE_COLS: StageCol[] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print back'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb back'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['FINISH', 'Finished'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
+export const STAGE_COLS: StageCol[] = [['CUT', 'Cut'], ['PRINT_SEND', 'Print sent'], ['PRINT_RECEIVE', 'Print back'], ['EMB_SEND', 'Emb sent'], ['EMB_RECEIVE', 'Emb back'], ['INPUT', 'Input'], ['SEW', 'Sewn'], ['PACK', 'Packed'], ['SHIP', 'Shipped']];
 
 /** The date the factory works to: its own when it gave one, else the buyer's. */
 export const shipOn = (j: FollowRow) => j.shipPlan?.date || j.ccd;
