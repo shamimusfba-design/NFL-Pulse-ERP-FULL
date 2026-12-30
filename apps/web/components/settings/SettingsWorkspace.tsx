@@ -60,7 +60,7 @@ function Mine({ can }: { can: boolean }) {
       <section className="st-card"><h2>Display</h2><div className="st-mine">
         <div className="fl-f">Day or night<Tabs value={d.theme} onChange={(theme) => change({ theme })} items={[['light', 'Day'], ['dark', 'Night']]} /></div>
         <div className="fl-f">Text size<Tabs value={d.text} onChange={(text) => change({ text })} items={[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]} /></div>
-        <Field label="First page after sign-in"><Pick value={d.startPage} onText={(startPage) => change({ startPage })} empty="Dashboard" options={pages.filter(([href]) => href !== '/')} /></Field>
+        <Field label="First page after sign-in"><Pick value={d.startPage} onText={(startPage) => change({ startPage })} empty="My section" options={pages} /></Field>
       </div></section>
       <ColourCard mine={d} factory={factory} can={can} onMine={({ accent, menu }) => change({ accent, menu })} onEveryone={everyone} />
       <DemoCard />

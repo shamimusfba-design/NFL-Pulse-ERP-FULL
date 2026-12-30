@@ -1,3 +1,5 @@
+import { publishedDay } from '../../lib/tv';
+
 /** Shared definitions of the floor production screens. The rules themselves live in the API (apps/api/src/production). */
 export type Process = 'CUT' | 'PRINT_SEND' | 'PRINT_RECEIVE' | 'EMB_SEND' | 'EMB_RECEIVE' | 'INPUT' | 'SEW' | 'FINISH' | 'PACK' | 'SHIP';
 export type BalanceKey = 'inCutting' | 'readyForInput' | 'atPrint' | 'atEmb' | 'sewingWip' | 'finishingWip' | 'packingWip' | 'packedStock';
@@ -49,7 +51,7 @@ export const SHIP_MODE: [string, string][] = [['SEA', 'Sea'], ['AIR', 'Air'], ['
 export const modeText = (m: string | null | undefined) => SHIP_MODE.find(([k]) => k === m)?.[1] || '';
 
 /** Calendar day in Dhaka, whatever the browser's time zone is. */
-export const todayDhaka = (shift = 0) => new Date(Date.now() + 6 * 3600_000 + shift * 86400_000).toISOString().slice(0, 10);
+export const todayDhaka = (shift = 0) => new Date((Date.parse(publishedDay()) || Date.now() + 6 * 3600_000) + shift * 86400_000).toISOString().slice(0, 10);
 
 const HEADERS: Record<string, string[]> = {
   date: ['date', 'entry date', 'production date'], jobNo: ['job', 'job no', 'job no.', 'job number'], styleNo: ['style', 'style no', 'style no.'], color: ['color', 'colour'], qty: ['qty', 'quantity', 'good qty', 'pcs'],

@@ -13,6 +13,7 @@ import { Quick, statusQuick } from '../../lib/quick';
 import { group, IeData, showPct, toneOf, totals } from '../../lib/ie';
 import { choices, Filterable, filterQuality, isFiltered, NO_FILTER, QualityFilter, FACTORIES, factoryOf, inFactory } from '../../lib/quality';
 import { build, Built, By, cut, dhuPct, hourRows, missingHours, rejectPct, report, ReportRow, SewData, SewJob, sum } from '../../lib/sewing';
+import { publishedDay } from '../../lib/tv';
 import { Kpis, LoadError, PickList, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import { EntryPanel, LineOption } from '../production/EntryPanel';
@@ -90,7 +91,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
     <div className="fl-page">
       <Tools>
         {output && <Button variant="primary" onClick={() => openEntry('SEW')}>+ Output</Button>}{can?.canInput && <Button onClick={() => openEntry('INPUT')}>+ Input</Button>}{output && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
-        <span className="spacer" />
+        {publishedDay() && <b>Figures of {fmtDate(publishedDay())}</b>}<span className="spacer" />
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
         <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target="_blank">TV screen</Link>
       </Tools>

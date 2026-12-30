@@ -5,6 +5,7 @@ import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useSt
 import { forgetOpening, openNext, OpeningScene } from '../../components/shell/Opening';
 import { Alert, Button } from '../../components/ui';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
+import { homeOf } from '../../lib/navigation';
 import { loadDisplay, syncSettings } from '../../lib/settings';
 import { isTv, tvBoardOf } from '../../lib/tv';
 import { Scene, Style } from './Scene';
@@ -170,7 +171,7 @@ export default function LoginPage() {
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
     const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
     if (!userRoles.includes('BUYER') && !isTv()) openNext();
-    window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || '/';
+    window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || homeOf(userRoles);
   }
 
   function startRipple(e: PointerEvent<HTMLButtonElement>) {
