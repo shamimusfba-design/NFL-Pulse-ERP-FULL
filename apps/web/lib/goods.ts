@@ -46,16 +46,18 @@ export function jobsOf(hits: GoodsPo[], all: GoodsPo[]): GoodsJob[] {
   for (const p of all) if (own.has(p.styleId)) { const l = by.get(p.styleId); if (l) l.push(p); else by.set(p.styleId, [p]); }
   return [...own].map(([styleId, l]) => ({ styleId, head: l[0], pos: by.get(styleId) || l, hits: l })).sort((a, b) => (a.head.ccd || '9').localeCompare(b.head.ccd || '9') || a.head.jobNo.localeCompare(b.head.jobNo));
 }
-export type Figures = { jobs: number; pos: number; sewn: number; packed: number; shipped: number; wip: number; ready: number; readyPos: number; pass: number; passPos: number; failed: number; failedPos: number; cartons: number; pcs: number };
+export type Figures = { jobs: number; pos: number; sewn: number; packed: number; shipped: number; wip: number; ready: number; readyPos: number; pass: number; passPos: number; failed: number; failedPos: number; cartons: number; pcs: number; /** packed, not in a block yet */ toPut: number };
 const audit = (l: GoodsPo[], s: GoodsState) => l.filter((p) => p.state === s);
 export function figures(l: GoodsPo[]): Figures {
   const [ready, pass, failed] = (['READY', 'PASS', 'FAILED'] as const).map((s) => audit(l, s));
-  return { jobs: new Set(l.map((p) => p.styleId)).size, pos: l.length, sewn: sum(l, (p) => p.sewn), packed: sum(l, (p) => p.packed), shipped: sum(l, (p) => p.shipped), wip: sum(l, wip), ready: sum(ready, readyPcs), readyPos: ready.length, pass: sum(pass, readyPcs), passPos: pass.length, failed: sum(failed, readyPcs), failedPos: failed.length, cartons: sum(l, (p) => p.cartons), pcs: sum(l, (p) => p.pcs) };
+  return { jobs: new Set(l.map((p) => p.styleId)).size, pos: l.length, sewn: sum(l, (p) => p.sewn), packed: sum(l, (p) => p.packed), shipped: sum(l, (p) => p.shipped), wip: sum(l, wip), ready: sum(ready, readyPcs), readyPos: ready.length, pass: sum(pass, readyPcs), passPos: pass.length, failed: sum(failed, readyPcs), failedPos: failed.length, cartons: sum(l, (p) => p.cartons), pcs: sum(l, (p) => p.pcs), toPut: sum(l, (p) => p.toPut) };
 }
-/** The orders with a ship date in the month: planned, shipped, the balance, and what of the balance is packed and passed. */
+/** Shipped pieces that count for the plan: never more than the order. */
+export const onPlan = (p: GoodsPo) => Math.min(p.qty, p.shipped);
+/** The orders with a ship date in the month: planned, shipped, the balance (always plan less shipped), and what of the balance is packed and passed. `over` was shipped above the order quantity. */
 export function monthPlan(l: GoodsPo[]) {
-  const left = (p: GoodsPo) => (p.doneOn ? 0 : Math.max(0, p.qty - p.shipped)), packed = (p: GoodsPo) => Math.min(left(p), readyPcs(p));
-  return { plan: sum(l, (p) => p.qty), shipped: sum(l, (p) => p.shipped), balance: sum(l, left), ready: sum(l, packed), pass: sum(audit(l, 'PASS'), packed), jobs: new Set(l.map((p) => p.styleId)).size };
+  const left = (p: GoodsPo) => p.qty - onPlan(p), packed = (p: GoodsPo) => (p.doneOn ? 0 : Math.min(left(p), readyPcs(p)));
+  return { plan: sum(l, (p) => p.qty), shipped: sum(l, onPlan), over: sum(l, (p) => p.shipped - onPlan(p)), balance: sum(l, left), ready: sum(l, packed), pass: sum(audit(l, 'PASS'), packed), jobs: new Set(l.map((p) => p.styleId)).size };
 }
 /** What stands in one block: a line for each order, the next ship date first. */
 export type BlockLine = { po: GoodsPo; places: Place[]; cartons: number; pcs: number };

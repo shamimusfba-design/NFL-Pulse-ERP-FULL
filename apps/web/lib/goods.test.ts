@@ -16,8 +16,8 @@ test('what stands on the board, and its figures', () => {
   assert.deepEqual([f.jobs, f.pos, f.sewn, f.packed, f.wip, f.ready, f.pass, f.cartons], [2, 3, 2900, 2600, 300, 1000, 800, 4]);
 });
 test('the plan of the month: shipped, balance, ready, passed', () => {
-  const m = monthPlan([po({ shipped: 980, doneOn: '2026-12-20', state: 'SHIPPED' }), po({ id: 'p2', shipped: 100, state: 'PASS' }), po({ id: 'p3', packed: 400, state: 'PACKING' })]);
-  assert.deepEqual(m, { plan: 3000, shipped: 1080, balance: 1900, ready: 1300, pass: 900, jobs: 1 });
+  const m = monthPlan([po({ shipped: 980, doneOn: '2026-12-20', state: 'SHIPPED' }), po({ id: 'p2', shipped: 100, state: 'PASS' }), po({ id: 'p3', packed: 400, state: 'PACKING' }), po({ id: 'p4', shipped: 1030, doneOn: '2026-12-20', state: 'SHIPPED' })]);
+  assert.deepEqual(m, { plan: 4000, shipped: 2080, over: 30, balance: 1920, ready: 1300, pass: 900, jobs: 1 });
 });
 test('one order over three blocks: numbers, carton size and the last carton follow by themselves', () => {
   const p = po({ toPut: 2390 }), line = (nth: number) => ({ key: `p1|${nth}`, po: p, nth }), lines = [0, 1, 2].map(line);
