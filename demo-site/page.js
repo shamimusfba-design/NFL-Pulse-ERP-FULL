@@ -6,18 +6,29 @@
   var ownData = /^\/(modules\/trims|nfl-live)/;
   // Weak and without touch: a TV. Its browser stops responding when it has to run the database.
   var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
-  // The finished fabric store on its TV: sw.ts has its figures in a small file
-  var storeTv = (tv || (/Android/i.test(navigator.userAgent) && /[?&]full=1/.test(location.search))) && /^\/modules\/finished-fabric\/entry/.test(here);
-  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the board of the store.
+  // Boards whose figures sw.ts has in a small file: page and the day they were published, or '' when the board does not say it
+  var days = JSON.parse('__TV_DAYS__'), page = here.replace(/(.)\/$/, '$1');
+  var smallDevice = tv || (/Android/i.test(navigator.userAgent) && /[?&]full=1/.test(location.search)), boardTv = smallDevice && page in days;
+  if (smallDevice) document.documentElement.dataset.tvDays = '__TV_DAYS__';
+  var who = function () { try { return JSON.parse(localStorage.getItem('nfl_user')) || {}; } catch (e) { return {}; } };
+  // After signing in, the ERP opens the own section. When a page asked for the sign-in, go back to it, but never to the page of the person before:
+  // who signs out or signs in with another login gets the own section. On a TV the start page is the board of the login.
   if (window.top === window) {
+    var go = function (to) { window.fetch = function () { return new Promise(function () {}); }; location.replace(to); };
+    var boards = JSON.parse('__BOARDS__'), board = tv && (who().roles || []).map(function (r) { return boards[r]; }).find(Boolean);
+    // A TV that is switched on, whatever page its browser opens: straight to the board of the login it has. Back leads to the sign-in for another one.
+    if (board && !sessionStorage.getItem('demo-who') && !document.referrer && !/[?&]full=1/.test(location.search)) { sessionStorage.setItem('demo-who', who().email); go(board); return; }
     if (here === '/login') {
       var from = document.referrer ? new URL(document.referrer) : null;
-      if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') sessionStorage.setItem('demo-back', from.pathname + from.search);
-    } else if (here === '/' || here === '/management') {
-      var back = sessionStorage.getItem('demo-back');
+      if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') { sessionStorage.setItem('demo-back', from.pathname + from.search); sessionStorage.setItem('demo-back-of', who().email || ''); }
+      if (sessionStorage.getItem('demo-who') && !who().email) sessionStorage.removeItem('demo-back'); // signed out by hand; a session that ran out keeps the name
+    } else {
+      var back = sessionStorage.getItem('demo-back'), of = sessionStorage.getItem('demo-back-of');
       sessionStorage.removeItem('demo-back');
-      if (tv && (!back || back === '/management')) back = /FINISHED_FABRIC_STORE/.test(localStorage.getItem('nfl_user')) ? '/modules/finished-fabric/entry?tab=TV&full=1' : '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
-      if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
+      if (!/\/login\/?$/.test(document.referrer) || (of && of !== who().email)) back = null;
+      if (!back && here === '/') back = board;
+      if (who().email) sessionStorage.setItem('demo-who', who().email);
+      if (back && back !== here + location.search) { go(back); return; }
     }
   }
   // The Trims Store keeps its own data in this browser (see sw.ts). This mark would make it wait for a server instead.
@@ -42,7 +53,8 @@
   var setMode = function (on) { if (on === !off) return; localStorage.setItem(MODE, on ? 'on' : 'off'); location.reload(); };
   worker.addEventListener('message', function (e) { if (e.data && typeof e.data.demoMode === 'boolean') setMode(e.data.demoMode); });
   if (window.top === window) ready.then(function () { return fetch('/api/demo-mode'); }).then(function (r) { return r.json(); }).then(function (m) { if (typeof m.on === 'boolean') setMode(m.on); }).catch(function () {});
-  var start = function () { if (worker.controller) worker.controller.postMessage('DEMO_START'); };
+  // Not on a TV: the browser then ends the service worker, and every page after it says "Failed to fetch"
+  var start = function () { if (worker.controller && !(tv && !/Windows|Macintosh|CrOS/.test(navigator.userAgent))) worker.controller.postMessage('DEMO_START'); };
   var realFetch = window.fetch, real = '__REAL__';
   window.fetch = function (input, init) {
     var url = new URL(typeof input === 'string' ? input : input.url || input, location.href);
@@ -51,7 +63,7 @@
     var ask = function () {
       var request = whole.clone();
       request.headers.set('x-demo-page', window.top === window ? location.pathname : here);
-      if (tv || storeTv) request.headers.set('x-demo-tv', '1');
+      if (tv || boardTv) request.headers.set('x-demo-tv', '1');
       return realFetch.call(window, request).then(function (res) {
         if (res.status !== 423 || window.top.location.pathname === '/login' || ownData.test(window.top.location.pathname)) return res;
         // The factory's own data opens with the password of the sign-in, and this device has not had it yet. The sign-in leads back here.
@@ -72,7 +84,7 @@
   if (window.top !== window) return;
   // The big files come while the person types the password. Not for a TV, nor for who goes on to the Trims Store.
   if (here === '/login' && !tv && !/^\/modules\/trims/.test(sessionStorage.getItem('demo-back') || '')) ready.then(function () { if (worker.controller) worker.controller.postMessage('DEMO_PREPARE'); });
-  if (here !== '/' && here !== '/login' && !ownData.test(here) && !storeTv) ready.then(start);
+  if (here !== '/' && here !== '/login' && !ownData.test(here) && !boardTv) ready.then(start);
   // The entries of an earlier release could not be opened (sw.ts)
   worker.addEventListener('message', function (e) {
     if (e.data !== 'DEMO_LOST' || document.querySelector('.demo-lost')) return;

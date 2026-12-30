@@ -30,7 +30,7 @@ const pglite = path.dirname(createRequire(import.meta.url).resolve('@electric-sq
 const compiler = fs.readFileSync(at('generated/internal/query_compiler_bg.wasm'));
 await bundle('sample/make.ts', at('dist/sample.cjs'), { format: 'cjs', platform: 'node', external: ['@electric-sql/pglite', 'node:*'], minify: false });
 globalThis.__queryCompiler = new WebAssembly.Module(compiler);
-const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA, FACTORY_SHIPPED_TO, FACTORY_LOGINS, FACTORY_PEOPLE } = process.env, locked = at('data/factory.bin'), forTv = at('data/tv.bin'), about = at('data/factory.json');
+const make = createRequire(import.meta.url)(at('dist/sample.cjs')), { FACTORY_FILES, FACTORY_PASSWORD, FACTORY_DATA, FACTORY_SHIPPED_TO, FACTORY_LOGINS, FACTORY_PEOPLE, FACTORY_SCHEDULES } = process.env, locked = at('data/factory.bin'), about = at('data/factory.json');
 const lockOf = () => (fs.existsSync(about) ? JSON.parse(fs.readFileSync(about, 'utf8')) : null);
 // FACTORY_FILES: a folder with the factory's own reports. They become data/factory.bin, locked with FACTORY_PASSWORD, and that file goes into the repository.
 if (FACTORY_FILES) {
@@ -52,10 +52,12 @@ if (FACTORY_PEOPLE) {
   if (staff.length) now.lock.staff = await sealed(FACTORY_PASSWORD, JSON.stringify(staff), now.lock); else delete now.lock.staff;
   fs.writeFileSync(about, JSON.stringify(now, null, 1));
 }
-// The TV of the finished fabric store gets its own small file from the same data, with the same lock. FACTORY_PASSWORD alone makes it again.
+// The boards on a TV get small files of their own from the same data, with the same lock. FACTORY_PASSWORD alone makes them again, as of today.
+// FACTORY_SCHEDULES: a folder with the shipment schedules of the sewing floors, for the Finished Goods Warehouse.
 if (FACTORY_PASSWORD) {
-  const { lock: mine, users: people } = lockOf();
-  fs.writeFileSync(forTv, (await lock(FACTORY_PASSWORD, await make.tvAnswers(root, await unlock(FACTORY_PASSWORD, fs.readFileSync(locked), mine), people), mine)).bytes);
+  const now = lockOf(), { day, files } = await make.tvAnswers(root, await unlock(FACTORY_PASSWORD, fs.readFileSync(locked), now.lock), now.users, FACTORY_SCHEDULES);
+  for (const [name, data] of Object.entries(files)) fs.writeFileSync(at('data', name), (await lock(FACTORY_PASSWORD, data, now.lock)).bytes);
+  fs.writeFileSync(about, JSON.stringify({ ...now, tvDay: day }, null, 1));
 }
 // FACTORY_DATA=1: the site gets that locked file. Otherwise made-up data.
 const real = FACTORY_FILES || FACTORY_PASSWORD || FACTORY_DATA ? { sample: fs.readFileSync(locked), ...lockOf() } : null;
@@ -85,6 +87,7 @@ if (!process.argv[2] && fs.existsSync(idFile)) {
     fs.copyFileSync(path.join(app, f), path.join(site, steps.base, f));
   }
 }
+const tvFiles = real ? Object.entries(make.TV_FILES).filter(([name]) => fs.existsSync(at('data', name))).map(([name, f]) => ({ ...f, url: put(name, fs.readFileSync(at('data', name))) })) : [];
 const DEMO = {
   steps,
   build: Date.now().toString(36),
@@ -93,7 +96,7 @@ const DEMO = {
   compiler: put('compiler.wasm', compiler),
   sample: put(real ? 'factory.bin' : 'sample.bin', sample),
   // Nobody can bring a locked database up to date here, so the browser does it after opening it
-  ...(real && { lock: real.lock, tv: put('tv.bin', fs.readFileSync(forTv)), migrations: put('migrations.json', JSON.stringify(make.migrationsOf(root))) }),
+  ...(real && { lock: real.lock, tv: Object.fromEntries(tvFiles.flatMap((f) => f.pages.map((p) => [p, f.url]))), migrations: put('migrations.json', JSON.stringify(make.migrationsOf(root))) }),
   pdf: put('pdf.js', fs.readFileSync(at('dist/pdf.js'))),
   server: put('server.js', fs.readFileSync(at('dist/server.js'))),
   users,
@@ -104,7 +107,7 @@ const start = put('worker.js', fs.readFileSync(at('dist/worker.js')));
 const worker = path.join(site, 'sw.js');
 fs.writeFileSync(worker, `importScripts('${start}');\n${fs.readFileSync(worker, 'utf8')}`);
 
-const script = `<script src="${put('page.js', fs.readFileSync(at('page.js'), 'utf8').replace('__BUILD__', DEMO.build).replace('__REAL__', real ? 'real' : ''))}"></script>`;
+const script = `<script src="${put('page.js', fs.readFileSync(at('page.js'), 'utf8').replace('__BUILD__', DEMO.build).replace('__REAL__', real ? 'real' : '').replace('__BOARDS__', JSON.stringify(make.BOARDS)).replaceAll('__TV_DAYS__', JSON.stringify(Object.fromEntries(tvFiles.flatMap((f) => f.pages.map((p) => [p, f.dated ? real.tvDay : '']))))))}"></script>`;
 let pages = 0;
 (function walk(dir) {
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {

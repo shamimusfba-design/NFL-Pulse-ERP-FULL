@@ -6,7 +6,7 @@ import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what the TV of the finished fabric store shows, without the database */ tv?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what a page shows on a TV, without the database */ tv?: Record<string, string>; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -272,6 +272,7 @@ async function signIn(path: string, request: Request) {
   if (path === '/api/auth/login') {
     const user = await account(body.email);
     if (user && (!DEMO.lock || (await unlock(user.email, body.password)))) return json(201, session(user));
+    if (!user && !server && isTv(request)) return json(503, { message: 'On this TV sign in with the address of a section, such as sewing@nflbd.com' });
     // A single person, such as a merchandiser: the name is in the data only, so the data is opened first
     const own = !user && DEMO.lock?.people && (await unlock(addressOf(body.email), body.password)) ? await person(body.email) : undefined;
     if (own) return json(201, session(own));
@@ -301,13 +302,13 @@ function withoutServer(path: string, request: Request) {
   return json(404, { message: 'Not available on this page of the site.', statusCode: 404 });
 }
 
-let shown: Promise<Record<string, unknown>> | null = null;
-/** The finished fabric store on its TV: the figures as they were published, to look at only. */
-const onTv = () => (shown ??= (async () => {
+const shown = new Map<string, Promise<Record<string, string>>>();
+/** A board on a TV: the figures as they were published, to look at only. */
+const onTv = (url: string) => { if (!shown.has(url)) { const job = (async () => {
   const key = await keptKey(); if (!key) throw new Error('locked');
-  const file = await unseal(key, new Uint8Array(await (await asset(DEMO.tv!)).arrayBuffer()));
+  const file = await unseal(key, new Uint8Array(await (await asset(url)).arrayBuffer()));
   return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
-})().catch((e) => { shown = null; throw e; }));
+})(); shown.set(url, job); job.catch(() => shown.delete(url)); } return shown.get(url)!; };
 
 // ---------- answers that are there already ----------
 /** The last question of the open page; the work ahead waits until it is quiet. */
@@ -352,18 +353,25 @@ async function known(event: any, request: Request): Promise<Response> {
   return response;
 }
 
+/** A TV must not start the database: the browser ends the service worker for its memory, and every page then says "Failed to fetch". An old PC may try. */
+const isTv = (request: Request) => !!request.headers.get('x-demo-tv') && !/Windows|Macintosh|CrOS/.test(self.navigator.userAgent);
+const ON_PC = 'This TV cannot open this page. Open it on a PC.';
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (OWN_DATA.includes(path)) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
-  const page = request.headers.get('x-demo-page') ?? '', tv = !!request.headers.get('x-demo-tv');
+  const page = (request.headers.get('x-demo-page') ?? '').replace(/(.)\/$/, '$1'), tv = !!request.headers.get('x-demo-tv');
   if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
   if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js goes to the sign-in
-  if (!server && DEMO.tv && tv && !(await isOff()) && page === '/modules/finished-fabric/entry') {
-    const known = path.startsWith('/api/stores/') ? await onTv() : {};
-    return path in known ? json(200, known[path]) : withoutServer(path, request);
+  if (!server && tv && DEMO.tv?.[page] && !(await isOff())) {
+    if (path === '/api/management/ping') return json(200, { ok: true });
+    if (/^\/api\/(auth|tasks|settings)\//.test(path)) return withoutServer(path, request);
+    try { const known = await onTv(DEMO.tv[page]), asked = path + new URL(request.url).search; return asked in known ? new Response(typeof known[asked] === 'string' ? known[asked] : JSON.stringify(known[asked]), { headers: { ...JSON_TYPE, 'cache-control': 'no-store' } }) : withoutServer(path, request); }
+    catch (e) { console.error('[demo] the board could not be read', e); return json(503, { message: 'The figures could not be loaded. Check the network and press Retry.' }); }
   }
+  if (!server && isTv(request)) return json(503, { message: ON_PC });
   let s: Awaited<ReturnType<typeof start>>;
   try { s = await running(); await fillUp(s); } catch (e) {
     console.error('[demo] could not start', e);
@@ -402,7 +410,7 @@ self.addEventListener('fetch', (event: any) => {
   const url = new URL(event.request.url);
   if (url.origin === self.location.origin && event.request.headers.get('rsc') === '1' && steps.size) { event.respondWith(step(url.pathname, event.request)); return; }
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
-    const response = known(event, event.request); event.respondWith(response);
+    const response = known(event, event.request).catch((e) => { console.error('[demo]', url.pathname, e); return json(503, { message: 'The ERP could not answer in this browser. Reload the page.' }); }); event.respondWith(response);
     event.waitUntil(response.then(() => (server && filled && papersOf !== filled ? (rest = fillRest((papersOf = filled)).catch(() => undefined)) : undefined)).catch(() => undefined));
   }
 });
