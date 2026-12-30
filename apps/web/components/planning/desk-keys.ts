@@ -16,5 +16,5 @@ export function deskKeys(e: React.KeyboardEvent<HTMLElement>) {
   if (across && el instanceof HTMLInputElement && ['text', 'search'].includes(el.type) && !el.dataset.cell) { const a = el.selectionStart ?? 0, b = el.selectionEnd ?? 0; if (!(a === 0 && b === el.value.length) && !(a === b && (way === 'right' ? b === el.value.length : a === 0))) return; }
   const list = el.closest('aside'), all = [...desk.querySelectorAll<HTMLElement>(STOP)].filter((x) => x !== el && !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0 && (across || x.closest('aside') === list));
   const at = nextBox(el.getBoundingClientRect(), all.map((x) => x.getBoundingClientRect()), way), to = at >= 0 ? (way === 'down' && all[at].closest('.ap-foot') && !el.closest('.ap-foot') && all.find((x) => x.dataset.enter === 'save')) || all[at] : way === 'right' && list ? all.find((x) => !x.closest('aside')) : undefined;
-  e.preventDefault(); if (to) focusBox(to);
+  if (to) { e.preventDefault(); focusBox(to); } // else the keys of the whole ERP go on from here (shell/keyboard.ts)
 }

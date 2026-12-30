@@ -1,0 +1,31 @@
+# Builds the web app with the demo and works through every page with the arrow keys, so a new form that needs the mouse is seen before the merge.
+name: Keyboard
+
+on:
+  pull_request:
+    paths: ['apps/web/**', '.github/workflows/keyboard.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arrows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci || npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - run: node scripts/prepare-hosting.js && npm ci --prefix demo-site && node demo-site/build.mjs
+      # Outside the project: installing it inside would change the packages of the ERP
+      - run: npm install --prefix /tmp/browser playwright && npx --prefix /tmp/browser playwright install --with-deps chromium
+      - run: node apps/web/scripts/check-keyboard.mjs
+        env:
+          NODE_PATH: /tmp/browser/node_modules

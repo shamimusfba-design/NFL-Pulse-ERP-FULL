@@ -419,7 +419,7 @@ export function DataGrid<T>({
   )));
 
   const foldRow = (k: string, inside: T[]) => (
-    <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
+    <tr key={`fold-${k}`} className="nos-dg-fold" onClick={fold!.onClick ? () => fold!.onClick!(inside) : undefined} tabIndex={fold!.onClick ? -1 : undefined} style={fold!.onClick ? { cursor: 'pointer' } : undefined}>
       {selectable && (
         <td className="nos-dg-frozen nos-dg-tick" style={{ left: 0 }} onClick={e => e.stopPropagation()}>
           <input

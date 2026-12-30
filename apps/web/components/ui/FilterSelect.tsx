@@ -59,7 +59,7 @@ export default function FilterSelect({ value, onChange, children, className = ''
   const label = name || any?.text || '';
   return (
     <span ref={wrap} className={`flt ${on ? 'is-on' : ''} ${open ? 'is-open' : ''} ${className}`}>
-      <button type="button" className="flt-btn" disabled={disabled} title={title} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen?.text ?? ''}`} onClick={() => (open ? close() : show())} onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); show(); } }}>
+      <button type="button" className="flt-btn" disabled={disabled} title={title} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen?.text ?? ''}`} onClick={() => (open ? close() : show())}>
         {any && <span>{label}</span>}{(on || !any) && <b>{chosen?.text ?? ''}</b>}{!on && <ChevronDown size={14} aria-hidden />}
       </button>
       {on && <button type="button" className="flt-x" aria-label={`Clear ${label}`} title={`Clear ${label}`} onClick={() => any && pick(any)}><X size={14} aria-hidden /></button>}
