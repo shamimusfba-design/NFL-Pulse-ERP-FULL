@@ -4,6 +4,8 @@ import { AlertCircle, ArrowRight, CalendarDays, ChartColumnIncreasing, CheckCirc
 import React, { FormEvent, KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { forgetOpening, openNext, OpeningScene } from '../../components/shell/Opening';
 import { Alert, Button } from '../../components/ui';
+import { SIGNED_OUT } from '../../lib/api';
+import { homeOf } from '../../lib/navigation';
 import { forgetNflLive, isEmployeeId, signInNflLive } from '../../lib/nfl-live';
 import { loadDisplay, syncSettings } from '../../lib/settings';
 import { isTv, tvBoardOf } from '../../lib/tv';
@@ -150,6 +152,7 @@ export default function LoginPage() {
     localStorage.setItem('nfl_access_token', data.accessToken || 'session-token');
     localStorage.setItem('nfl_refresh_token', data.refreshToken || 'session-refresh-token');
     localStorage.setItem('nfl_user', JSON.stringify(data.user));
+    localStorage.removeItem(SIGNED_OUT);
 
     const userRoles: string[] = (data.user.roles || []).map((r: any) => String(r).toUpperCase());
     const isDirectorOrAdmin = userRoles.some(r => ['DIRECTOR', 'OWNER', 'ADMIN', 'SUPER ADMIN'].includes(r));
@@ -170,7 +173,7 @@ export default function LoginPage() {
     const wanted = syncSettings(true).then(() => loadDisplay().startPage).catch(() => '');
     const startPage = await Promise.race([wanted, new Promise<string>((r) => setTimeout(() => r(''), 2000))]);
     if (!userRoles.includes('BUYER') && !isTv()) openNext();
-    window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || '/';
+    window.location.href = userRoles.includes('BUYER') ? '/buyer' : (isTv() && tvBoardOf(userRoles)) || startPage || homeOf(userRoles);
   }
 
   function startRipple(e: PointerEvent<HTMLButtonElement>) {

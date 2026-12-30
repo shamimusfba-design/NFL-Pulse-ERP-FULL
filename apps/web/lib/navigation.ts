@@ -199,6 +199,17 @@ const ROLE_SECTIONS: Record<string, string[]> = {
   FINISHED_FABRIC_STORE: ['finished-fabric'], TRIMS_STORE: ['trims'], TRIMS_HEAD: ['trims'], CUTTING: ['cutting'], PRINTING: ['printing'], EMBROIDERY: ['embroidery'],
   SEWING: ['sewing', 'floor-entry'], FINISHING: ['sewing'], SHIPMENT: ['sewing'], QUALITY: ['quality', 'floor-entry'], CUTTING_QC: ['floor-entry', 'quality'], PRINT_QC: ['floor-entry', 'quality'], SEWING_QC: ['floor-entry', 'quality'], FINISHING_QC: ['floor-entry', 'quality'], IE: ['ie', 'floor-entry'], HR: ['hr-compliance'], MAINTENANCE: ['mis-it', 'floor-entry'],
 };
+/** Logins that share a section but each have their own page in it. */
+const ROLE_HOME: Record<string, string> = { SEWING: '/modules/sewing', FINISHING: '/modules/finishing', SHIPMENT: '/modules/shipment' };
+
+/** The page a login opens after signing in: the dashboard of its own section, or the section's first page where it has none. */
+export function homeOf(roles?: string[]): string {
+  if (!roles?.length || roles.includes('ADMIN') || roles.includes('MANAGEMENT')) return '/';
+  const role = roles.find((r) => ROLE_HOME[r] || ROLE_SECTIONS[r]); if (!role) return '/';
+  if (ROLE_HOME[role]) return ROLE_HOME[role];
+  const own = SECTIONS.find((s) => s.id === ROLE_SECTIONS[role][0]);
+  return own?.pages?.find((p) => /dashboard$/i.test(p.name))?.href ?? own?.href ?? '/';
+}
 const SEES_USERS = ['ADMIN', 'MANAGEMENT', 'PLANNING', 'IE', 'MERCH_HEAD'];
 
 /** The menu of a user: the own department first. Nothing is taken away but the page that only some roles may open; the server guards every save. */

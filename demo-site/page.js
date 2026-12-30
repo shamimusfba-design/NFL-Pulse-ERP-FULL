@@ -8,15 +8,20 @@
   var tv = /\bTV\b|SmartTV|SMART-TV|GoogleTV|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent) || (navigator.deviceMemory <= 2 && !navigator.maxTouchPoints);
   // The finished fabric store on its TV: sw.ts has its figures in a small file
   var storeTv = (tv || (/Android/i.test(navigator.userAgent) && /[?&]full=1/.test(location.search))) && /^\/modules\/finished-fabric\/entry/.test(here);
-  // After signing in, the ERP opens the dashboard. Go back to the page that asked for the sign-in, and on a TV to the board of the store.
+  // After signing in, the ERP opens the page of the person's section. A page that asked for the sign-in comes back instead, but only for
+  // the same person and not after a logout: the next person on this device must not land where the last one was.
   if (window.top === window) {
+    var from = document.referrer ? new URL(document.referrer) : null, own = from && from.origin === location.origin ? from.pathname : '';
+    var who = function () { try { return JSON.parse(localStorage.getItem('nfl_user')).email || ''; } catch (e) { return ''; } };
     if (here === '/login') {
-      var from = document.referrer ? new URL(document.referrer) : null;
-      if (from && from.origin === location.origin && from.pathname !== '/login' && from.pathname !== '/') sessionStorage.setItem('demo-back', from.pathname + from.search);
-    } else if (here === '/' || here === '/management') {
-      var back = sessionStorage.getItem('demo-back');
-      sessionStorage.removeItem('demo-back');
-      if (tv && (!back || back === '/management')) back = /FINISHED_FABRIC_STORE/.test(localStorage.getItem('nfl_user')) ? '/modules/finished-fabric/entry?tab=TV&full=1' : '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
+      if (localStorage.getItem('nos-signed-out')) sessionStorage.removeItem('demo-back');
+      else if (own && own !== '/login' && own !== '/') { sessionStorage.setItem('demo-back', own + from.search); sessionStorage.setItem('demo-back-of', who()); }
+    } else {
+      var back = sessionStorage.getItem('demo-back'), of = sessionStorage.getItem('demo-back-of'), main = here === '/' || here === '/management';
+      sessionStorage.removeItem('demo-back'); sessionStorage.removeItem('demo-back-of');
+      if (own !== '/login' || (of && of !== who()) || /^\/buyer/.test(here) || (tv && !main)) back = null;
+      // The main dashboard needs the database, so a TV opens the board of the store
+      if (tv && main && (!back || back === '/management')) back = /FINISHED_FABRIC_STORE/.test(localStorage.getItem('nfl_user')) ? '/modules/finished-fabric/entry?tab=TV&full=1' : '/modules/trims?tab=TV&full=1'; // full=1: full screen at once
       if (back && back !== here) { window.fetch = function () { return new Promise(function () {}); }; location.replace(back); return; }
     }
   }
