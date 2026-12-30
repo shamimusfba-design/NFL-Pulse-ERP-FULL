@@ -59,7 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Pending Approval', href: '/modules/planning-approvals', count: '/planning/approvals/count' },
       { name: 'T&A', href: '/modules/ta' },
       { name: 'Capacity', href: '/modules/capacity' },
-      { name: 'Gantt', href: '/modules/sewing-planning' },
+      { name: 'Line Plan', href: '/modules/sewing-planning' },
       { name: 'Follow-up', href: '/modules/follow-up' },
       { name: 'Execution Summary', href: '/modules/execution' },
     ] },
@@ -114,7 +114,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', match: ['/modules/sewing', '/modules/finishing', '/modules/finished-goods', '/modules/shipment'], pages: [
       { name: 'Hourly Entry', href: '/modules/sewing/entry' },
       { name: 'Sewing Lines', href: '/modules/sewing' },
-      { name: 'Line Plan', href: '/modules/sewing/line-plan' },
+      { name: 'Line Status', href: '/modules/sewing/line-plan' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
       { name: 'Finished Goods Warehouse', href: '/modules/finished-goods' },
       { name: 'Shipment', href: '/modules/shipment' },

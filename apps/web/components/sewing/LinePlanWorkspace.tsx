@@ -40,7 +40,7 @@ export default function LinePlanWorkspace() {
   const x = useCross(quick), seen = x.rows(live, 'cards'), of = (s: string) => seen.filter((r) => r.sewingStatus === s), sum = (l: PlanJob[], f: (r: PlanJob) => number) => l.reduce((a, r) => a + f(r), 0), toShip = (r: PlanJob) => Math.max(0, r.orderQty - r.SHIP);
   const due = seen.filter((r) => isSoon(r.ccd, today, 14)), passed = seen.filter((r) => r.ccd && r.ccd < today);
   return (
-    <Shell title="Line Plan & Shipment Follow-up">
+    <Shell title="Line Status & Shipment">
       <div className="fl-page">
         <LoadError error={error} retry={load} />
         {!ready && !error && <SkeletonTable rows={10} />}
@@ -51,10 +51,10 @@ export default function LinePlanWorkspace() {
           ] : [
             { label: 'To ship', value: sum(seen, toShip), unit: `pcs · ${fmtNum(seen.length)} jobs`, tone: 'blue' }, { label: 'CCD in 14 days', value: sum(due, toShip), unit: `pcs · ${due.length} jobs`, tone: 'amber', pick: 'soon' }, { label: 'CCD passed', value: sum(passed, toShip), unit: `pcs · ${passed.length} jobs`, tone: 'red', pick: 'passed' }, { label: 'Packed stock', value: sum(seen, (r) => r.packedStock), unit: 'pcs', tone: 'green', pick: 'packed' },
           ]} />
-          <Tools><Tabs value={view} onChange={setView} items={[['sewing', 'Line plan'], ['shipment', 'Shipment']]} /></Tools>
+          <Tools><Tabs value={view} onChange={setView} items={[['sewing', 'Sewing'], ['shipment', 'Shipment']]} /></Tools>
           <DataGrid key={view} storageKey={`line-plan-${view}`} exportName={view === 'sewing' ? 'line-plan' : 'shipment-follow-up'} {...x.table(shown)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} emptyText="No jobs here" onRowClick={setOpen} />
         </>}
-        {open && <SidePanel title={`${displayJobNo(open.jobNo)} · ${open.styleNo}`} onClose={() => setOpen(null)} extra={<><Button type="button" onClick={() => router.push('/modules/sewing-planning')}>Gantt chart</Button><Button type="button" onClick={() => router.push(`/jobs/${encodeURIComponent(open.jobNo)}`)}>Job 360</Button></>}>
+        {open && <SidePanel title={`${displayJobNo(open.jobNo)} · ${open.styleNo}`} onClose={() => setOpen(null)} extra={<><Button type="button" onClick={() => router.push('/modules/sewing-planning')}>Sewing Line Plan</Button><Button type="button" onClick={() => router.push(`/jobs/${encodeURIComponent(open.jobNo)}`)}>Job 360</Button></>}>
           <div className="fl-wide"><Status map={SEWING} value={open.sewingStatus} /></div>
           <Facts rows={[['Buyer', open.buyer], ['Item', open.item], ['Merchandiser', open.merchandiser], ['Line', lineOf(open)], ['Plan', open.start && `${fmtDate(open.start)} to ${fmtDate(open.finish)}`], ['Sewing started', fmtDate(open.actualStart)], ['Forecast finish', fmtDate(open.forecast)], ['CCD', fmtDate(open.ccd)], ['Last input', fmtDate(open.lastInput)], ['PP meeting', open.ppMeeting ? 'Held' : 'Not held'], ['Fabric received', open.fabricRequired ? `${fmtNum(open.fabricDelivered)} of ${fmtNum(open.fabricRequired)} kg` : '']]} />
           <table className="fl-hours fl-wide"><thead><tr><th>Step</th><th>Done</th><th>Left</th></tr></thead><tbody>{([['Cut', open.CUT], ['Input', open.INPUT], ['Sewn', open.SEW], ['Finished', open.FINISH], ['Packed', open.PACK], ['Shipped', open.SHIP]] as [string, number][]).map(([l, v]) => <tr key={l}><td>{l}</td><td>{fmtNum(v)}</td><td>{fmtNum(Math.max(0, open.orderQty - v))}</td></tr>)}</tbody></table>

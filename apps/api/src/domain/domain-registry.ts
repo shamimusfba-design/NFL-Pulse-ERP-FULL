@@ -25,7 +25,7 @@ export const DOMAIN_MODULES: DomainModuleDefinition[] = [
   { slug:'cad', name:'CAD / Pattern / Size Set', group:'Pre-production', status:'BLUEPRINT', purpose:'Technical readiness and handover.' },
   { slug:'ie', name:'IE Bulletin', group:'Pre-production', status:'NEXT', purpose:'SMV, manpower, efficiency and planning readiness.' },
   { slug:'ta', name:'T&A', group:'Planning', status:'NEXT', purpose:'Rule-based activity plan, dependency and execution tracking.' },
-  { slug:'planning', name:'Central Planning / Gantt', group:'Planning', status:'NEXT', purpose:'FastReact-style line allocation, change control and plan versions.' },
+  { slug:'planning', name:'Central Planning / Line Plan', group:'Planning', status:'NEXT', purpose:'FastReact-style line allocation, change control and plan versions.' },
   { slug:'capacity', name:'Capacity Balancing', group:'Planning', status:'BLUEPRINT', purpose:'Three-slot monthly capacity/load/outsource control.' },
   { slug:'subcontract', name:'Subcontract', group:'Planning', status:'BLUEPRINT', purpose:'Outside process allocation and released/unreleased load.' },
   { slug:'cutting', name:'Cutting / Input', group:'Production', status:'BLUEPRINT', purpose:'Cuttable gate, daily cut plan, color-wise production and input coverage.' },

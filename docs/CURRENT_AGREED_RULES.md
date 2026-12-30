@@ -235,7 +235,7 @@ Code: `apps/api/src/planning-records`, `apps/web/lib/planning.ts`, `apps/web/com
   Release records the signed papers, approves fabric order sheet, trims checklist and T&A, puts the job on the line and sends the fabric to knitting. Return needs a reason.
 - **Capacity** (owner, 2026-12-30): one bar per section, in-house against outside, with the mark of our capacity, for a slot or a month. Work is in-house until it is really given outside (a work order, or goods sent); over 100% is shown as it is. Below it the factories outside with given, sent, received, at the factory and late; released fabric without a factory after 7 days is "Allocation pending".
 - What a floor makes a day (`GET planning/floor-rates`): the mean day target of each of its lines, jobs that ended in the last three weeks or later.
-- **Menu of Central Planning** (owner, 2026-12-30): Dashboard, Pending Approval, T&A, Capacity, Gantt, Follow-up, Execution Summary. The subcontract orders open from Capacity, the Quota page from the quota on the Dashboard.
+- **Menu of Central Planning** (owner, 2026-12-30): Dashboard, Pending Approval, T&A, Capacity, Line Plan, Follow-up, Execution Summary. The subcontract orders open from Capacity, the Quota page from the quota on the Dashboard.
 - **Planning Dashboard** (owner, 2026-12-30): Bulk and Sample apart, nothing of the approvals on it. Every figure follows the filters (month, week, slot, ship dates from and to, factory, floor, buyer, merchandiser) and a click on a card, a bar or a line.
   - No total value or total CM in Central Planning, averages only (owner, 2026-12-30). SMV and CM are weighted by pieces over the jobs that have them. Lead time: order date to ship date.
   - Floor pace: pieces still to sew of the jobs that ship in 28 days ÷ working days, against the mean of the last seven days with entries. Jobs past their ship date are not in it.
@@ -834,3 +834,7 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
 - Print and embroidery are entered as a sheet for every garment colour: a line for each part, a column for each print type in use, the number of print colours in the cell, embroidery in the same line. "Copy to all colours" replaces the lines of the other colours. The saved rows did not change (`lib/print-grid.ts`).
 - The four steps work without a mouse: arrows go to every box and button, Enter chooses or goes on, Ctrl and Enter presses Next or Release from anywhere (`components/planning/desk-keys.ts`).
 - "Pieces to sew by ship ... and floor" has the buttons Week, Slot and Month, on the first page and in the second step (`lib/floor-load.ts`). Capacity counts the working days of the time shown; in the running week, slot or month only the days from today on.
+
+## Line Plan (owner, 30 December 2026)
+- The word "Gantt" is not on the screens. Central Planning > Line Plan has the tabs Sewing Line Plan, Cutting Plan, Print Plan and Embroidery Plan. The page of Sewing & Finishing that had the same name is "Line Status".
+- Nothing opens when the mouse stands on a job. One click shows the card of the job, a double click opens the panel for changing it; the card has a Change button for a phone. Keys: Enter, Enter again, Esc. The same on all four plans (`components/planning/bar-card.tsx`).
