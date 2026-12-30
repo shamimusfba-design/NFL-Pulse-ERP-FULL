@@ -12,6 +12,8 @@ test('a job is found by its number, style or PO, always with all its orders', ()
 test('what stands on the board, and its figures', () => {
   const d = { week: ['2026-12-27', '2027-01-09'] as [string, string] };
   assert.deepEqual([po({}), po({ state: 'SHIPPED' }), po({ ccd: '2027-01-10' }), po({ ccd: '2027-03-01', cartons: 3 }), po({ ccd: null })].map((p) => onBoard(d, p)), [true, false, false, true, false]);
+  // A floor with a shipment schedule: its late orders stay, what the sheet does not have goes
+  assert.deepEqual([po({ listed: true, ccd: '2026-11-05' }), po({ listed: true, ccd: '2027-01-10' }), po({ listed: false })].map((p) => onBoard(d, p)), [true, false, false]);
   const f = figures([po({ sewn: 900, packed: 600, state: 'PACKING' }), po({ id: 'p2', state: 'READY' }), po({ id: 'p3', styleId: 's2', state: 'PASS', shipped: 200, cartons: 4, pcs: 96 })]);
   assert.deepEqual([f.jobs, f.pos, f.sewn, f.packed, f.wip, f.ready, f.pass, f.cartons], [2, 3, 2900, 2600, 300, 1000, 800, 4]);
 });

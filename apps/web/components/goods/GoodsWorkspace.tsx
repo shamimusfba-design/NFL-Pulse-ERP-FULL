@@ -1,6 +1,6 @@
 'use client';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Printer } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileSpreadsheet, Printer, Upload } from 'lucide-react';
 import { api } from '../../lib/api';
 import { buyerName } from '../../lib/buyer';
 import { demoMode } from '../../lib/demo-mode';
@@ -26,7 +26,7 @@ const MOVES: StatusMap = { IN: ['Put away', 'green'], MOVE: ['Move', 'blue'], OU
 export default function GoodsWorkspace() { return <Shell title="Finished Goods Warehouse"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
   const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useState(FIRST_FLOOR), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
-  const [sheet, setSheet] = useState<GoodsTyped>(EMPTY_GOODS), [print, setPrint] = useState<GoodsPrint | null>(null), [job, setJob] = useState(''), [version, setVersion] = useState(0);
+  const [sheet, setSheet] = useState<GoodsTyped>(EMPTY_GOODS), [print, setPrint] = useState<GoodsPrint | null>(null), [job, setJob] = useState(''), [reading, setReading] = useState(false), [version, setVersion] = useState(0);
   const load = useCallback(async () => { try { const d = await api('/production/cartons'); if (!Array.isArray(d?.pos)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
   // One floor is open at a time, or all of them; every figure of the page belongs to it.
@@ -39,7 +39,7 @@ function Workspace() {
   const select = (key: 'buyer' | 'mr' | 'factory', label: string, any: string) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{goodsChoices(mine, filter, key).map((v) => <option key={v} value={v}>{v}</option>)}</FilterSelect>;
   return (
     <div className="fl-page">
-      <Tools><span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={([['board', 'Warehouse'], ['orders', 'PO list'], ['entry', 'Entry'], ['moves', 'History']] as [Tab, string][]).filter(([id]) => id !== 'entry' || data?.canEdit)} /></Tools>
+      <Tools>{data?.schedules?.length ? <span className="gd-from">Shipment schedule: {data.schedules.map((s) => `${s.floor}, ${fmtDate(s.date)}`).join(' · ')}</span> : null}<span className="spacer" />{every?.canEdit && <Button size="sm" onClick={() => setReading(true)}><Upload size={15} />Shipment schedule</Button>}<Tabs<Tab> value={tab} onChange={setTab} items={([['board', 'Warehouse'], ['orders', 'PO list'], ['entry', 'Entry'], ['moves', 'History']] as [Tab, string][]).filter(([id]) => id !== 'entry' || data?.canEdit)} /></Tools>
       <LoadError error={error} retry={load} />
       {!data ? !error && <SkeletonTable rows={8} /> : <>
         {tab === 'board' && <GoodsBoard data={data} floors={pick} filter={filter} setFilter={setFilter} onPrint={setPrint} />}
@@ -48,9 +48,33 @@ function Workspace() {
         {tab === 'entry' && data.canEdit && <GoodsSheet rows={rows} all={every!.pos} blocks={data.blocks} today={data.today} sheet={sheet} setSheet={setSheet} onSaved={saved} />}
         {tab === 'moves' && <Moves key={version} can={data.canEdit} onSaved={saved} />}
       </>}
+      {reading && <Schedules onRead={load} onClose={() => setReading(false)} />}
       {found && <JobPanel key={found.styleId} job={found} onPrint={setPrint} onClose={() => setJob('')} />}
       {print && <GoodsPrints print={print} onClose={() => setPrint(null)} />}
     </div>
+  );
+}
+
+type Sheet = { file: string; state: 'WAIT' | 'READ' | 'BAD'; text: string; missing?: string[] };
+const SHEET: StatusMap = { WAIT: ['Reading', 'blue'], READ: ['Read', 'green'], BAD: ['Failed', 'red'] };
+/** The weekly shipment schedules of the sewing floors, as Excel: one file for each floor, all at once or one by one. */
+function Schedules({ onRead, onClose }: { onRead: () => Promise<void>; onClose: () => void }) {
+  const [sheets, setSheets] = useState<Sheet[]>([]), [busy, setBusy] = useState(false), input = useRef<HTMLInputElement>(null);
+  const take = async (list: FileList | null) => {
+    const files = [...(list || [])].filter((f) => /\.xls[xmb]?$/i.test(f.name) && !f.name.startsWith('~$')); if (input.current) input.current.value = ''; if (!files.length || busy) return;
+    setBusy(true); setSheets(files.map((f) => ({ file: f.name, state: 'WAIT', text: '' })));
+    for (const [i, file] of files.entries()) {
+      const body = new FormData(); body.append('file', file); let r: Omit<Sheet, 'file'>;
+      try { const x = await api('/production/cartons/schedule', { method: 'POST', body }); r = { state: 'READ', text: `${x.floor}, ${fmtDate(x.date)}: ${fmtNum(x.jobs)} jobs, ${fmtNum(x.orders)} POs, ${fmtNum(x.pcs)} pcs`, missing: x.missing }; } catch (e: any) { r = { state: 'BAD', text: e.message }; }
+      setSheets((l) => l.map((s, k) => (k === i ? { ...s, ...r } : s)));
+    }
+    await onRead(); setBusy(false);
+  };
+  return (
+    <SidePanel title="Shipment schedule" onClose={onClose}>
+      <div className="fl-wide gd-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files); }}><FileSpreadsheet size={28} aria-hidden /><b>Drop the Excel files of the floors here</b><Button type="button" variant="primary" autoFocus disabled={busy} onClick={() => input.current?.click()}>Choose files</Button><input ref={input} type="file" hidden multiple accept=".xlsx,.xlsm,.xls,.xlsb" aria-label="Shipment schedule files" onChange={(e) => void take(e.target.files)} /></div>
+      {sheets.map((s) => <div key={s.file} className="fl-wide gd-read" role="status"><Status map={SHEET} value={s.state} /><span title={s.file}>{s.file}</span>{s.text && <b>{s.text}</b>}{!!s.missing?.length && <small>Not in the ERP: {s.missing.join(', ')}</small>}</div>)}
+    </SidePanel>
   );
 }
 

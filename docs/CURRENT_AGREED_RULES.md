@@ -288,9 +288,14 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Finished Goods Warehouse (2026-12-30): cartons are kept by purchase order as carton numbers from-to in a block. Blocks A to E are a list in Settings (Warehouse blocks). Entries are Put away, Move and Load; a row is cancelled with a reason, the newest first. A PO never gets more pieces into blocks than it has packed; a failed final audit stops the loading.
 - Packing WIP = sewing output - packed. Sewing output is the good pieces of the lines without the rejects of finishing. Ready for inspection = packed in full (share of a finished order) without a passed final audit.
 - The board shows orders that ship this week or the next (Sunday to Saturday) and are not shipped, and everything that stands in a block. When all pieces of an order are shipped its cartons leave the blocks by themselves.
-- PO numbers of the Bestseller brands (ONLY, ONLY & SONS, NAME IT) are NOF and 6 digits.
+- PO numbers of the Bestseller brands (ONLY, ONLY & SONS, NAME IT) are NOF and 7 digits in the factory's shipment schedules; the made-up ones have 6.
 - While Demo mode is on, the small label of the site (in full screen the end of the colour key), the location sheet and the bin cards say "Demo". No PO number does.
 - Sewing floor: Overall or one floor for the whole page; it always opens on Sewing 2. The floors stand in a row of their own; figures shrink with their box, so seven digits fit (checked from 1024 px to a TV). Buyer boxes: ONLY, Name It, Only & Sons, OVS, UTG; the other buyers are in the totals and the Buyer filter. It is the floor that has sewn most of the job, before that the floor of its line plan.
+- **Shipment schedule** (asked for by the owner, 30 December 2026): the button of the page reads the weekly Excel sheet of each NFL sewing floor (`apps/api/src/factory-files/ship-plan.ts`). PO, quantity, ship date, country, sewing and what is ready then come from the sheet, line by line; its hand-typed totals are not used. The newest sheet of a floor counts, an older one is refused, and entries made after it are added to it.
+  - The board shows the orders of the sheet up to the end of next week, the late ones too. An order that is not in the sheet has left when its ship date is the day of the sheet or earlier.
+  - "Ready for ship" is packed and passed, "Ready for inspection" is packed. Only the Sewing 3 sheet says this.
+  - Where the sheet has no sewing figure, the sewing of the ERP goes to the orders of the job, first ship date first.
+  - Jobs that the ERP does not know are named after the import and are not on the board.
 
 ## Yarn and knitting: stock, need, day sheet (2026-12-24)
 

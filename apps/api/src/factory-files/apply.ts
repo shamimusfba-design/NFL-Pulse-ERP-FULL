@@ -12,6 +12,7 @@ import { SampleScheduleController } from '../samples/schedule.controller';
 import { colourKey, firstJob } from './cells';
 import { Job, Merged, lastDate, mergeFiles, Segment, workDays } from './merge';
 import { Kind, Piece } from './readers';
+import { applyShipPlans, SHIP_PLAN } from './ship-plan';
 /** An extension moves the closing date too. */
 const closing = (j: Job) => [j.dates.ccd, lastDate(j)].filter(Boolean).sort().pop() || '';
 
@@ -224,14 +225,14 @@ async function writeFinished(tx: Tx, fabric: any[], stock: any[], jobs: Map<stri
 /** Puts the newest reports together and brings the whole ERP to them. */
 export async function applyFiles(prisma: PrismaService, a: Actor, today: string, wipe: boolean, until?: string) {
   const before = (await prisma.factoryFile.findUnique({ where: { kind_part: { kind: 'RESULT', part: '' } } }))?.data as any, shippedTo: string = until ?? before?.shippedTo ?? ''; // stays from one import to the next
-  const stored = await prisma.factoryFile.findMany({ where: { kind: { not: 'RESULT' } }, orderBy: [{ kind: 'asc' }, { part: 'asc' }] }); if (!stored.length) throw new Error('Give the reports first');
+  const stored = await prisma.factoryFile.findMany({ where: { kind: { notIn: ['RESULT', SHIP_PLAN] } }, orderBy: [{ kind: 'asc' }, { part: 'asc' }] }); if (!stored.length) throw new Error('Give the reports first');
   const pieces = stored.map((f) => ({ kind: f.kind as Kind, part: f.part, date: f.reportDate, rows: f.data as any[] })) as Piece[], rowsOf = (k: Kind) => pieces.filter((p) => p.kind === k).flatMap((p) => p.rows), m = mergeFiles(pieces, today, shippedTo), files = new Map(stored.map((f) => [f.kind as Kind, f.fileName]));
   if (!m.jobs.length) throw new Error('There is no job in these reports. Give the T&A Plan & Execution Summary first');
   const find = lineFinder(await sewingPlaces(prisma)), jobs = new Map(m.jobs.map((j) => [j.key, j])), shipped = new Set(m.jobs.filter((j) => j.totals.cut >= j.qty * 0.95).map((j) => j.key));
   const done = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; if (wipe) await clear(tx);
     const jobsDone = await writeJobs(tx, a, m, find, today), days = await writeDays(tx, a, m, find, jobsDone.styleOf, files), knit = await writeKnitting(tx, rowsOf('KNITTING'), rowsOf('FABRIC'), shipped); await writeFinished(tx, rowsOf('FABRIC'), rowsOf('FABRIC_STOCK'), jobs, m.asOf);
-    const { styleOf: _, ...counts } = jobsDone; return { ...counts, ...days, ...knit };
+    await applyShipPlans(tx); const { styleOf: _, ...counts } = jobsDone; return { ...counts, ...days, ...knit };
   }, { timeout: 600_000, maxWait: 20_000 });
   const req = { user: { ...a, roles: ['ADMIN'] } }, fabricDate = stored.find((f) => f.kind === 'FABRIC')?.reportDate || '', failed: string[] = [];
   const own = async (name: string, run: () => Promise<unknown>) => { try { await run(); } catch (e: any) { failed.push(`${name}: ${e?.message || e}`); } };

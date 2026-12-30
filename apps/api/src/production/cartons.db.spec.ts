@@ -52,3 +52,24 @@ test('pieces that left before the warehouse was used do not take the cartons awa
   await made('SHIP', 100, { poNo: `B${tag}` }); await made('FINISH', 100); await made('PACK', 100);
   const { b } = await get(); assert.deepEqual([b.packed, b.shipped, b.pcs, b.toPut, b.takeOut], [400, 100, 290, 10, 0]);
 });
+
+test('the shipment schedule puts the real orders on the job, and what is entered later comes on top', { skip }, async () => {
+  const XLSX = await import('xlsx'), nos = String(10000 + Math.floor(Math.random() * 89999)), entry = (process, qty, createdAt) => db.productionEntry.create({ data: { entryDate: new Date(today), process, styleId: job.styles[0].id, color: 'Black', qty, createdById: user.id, createdAt } });
+  const factories = await db.factory.findMany({ where: { code: 'NFL' } }), job = await db.order.create({ data: { jobNo: `T ${nos}`, buyerId: buyer.id, factoryId: factories[0]?.id || factory.id, createdById: user.id, totalQty: 3000, styles: { create: { styleNo: `W${tag}`, quantity: 3000, purchaseOrders: { create: { id: `ff_p_${tag}`, poNumber: 'IMPORT-MASTER', totalQty: 3000, ccd: new Date(today) } } } } }, include: { styles: true } });
+  await entry('SEW', 2000, new Date(Date.now() - 60_000)); await entry('PACK', 2000, new Date(Date.now() - 60_000)); const kept = await db.factoryFile.findMany({ where: { kind: 'SHIP_PLAN' } }); await db.factoryFile.deleteMany({ where: { kind: 'SHIP_PLAN' } });
+  const d = today.split('-').reverse().join('.'), file = (...rows) => { const b = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(b, XLSX.utils.aoa_to_sheet([['Sewing-03', '', `DATE-${d}`], ['SL.', 'Buyer', 'Job No', 'Style', 'Po No', 'Plan Qty', 'Country', 'Sewing Qty', 'Cargo Closing Date', 'Remarks'], ...rows]), 'a'); return { buffer: XLSX.write(b, { type: 'buffer', bookType: 'xlsx' }), originalname: 'a.xlsx' }; };
+  const send = (...rows) => api.schedule(file(...rows), as('SHIPMENT')), look = async () => Object.fromEntries((await api.goods(as('SHIPMENT'))).pos.filter((p) => p.jobNo === `T ${nos}`).map((p) => [p.no || 'rest', p])), one = ['1', 'X', nos, 'W', 'NOF1234567', 600, 'DENMARK', 600, d, 'Ready for ship'], two = ['2', 'X', nos, 'W', 'NOF1234568', 500, 'CANADA', 200, d, 'sew ok'];
+  try {
+    await bad(api.schedule(file(one), as('SEWING')), /not allowed/); await bad(api.schedule({ buffer: Buffer.from('x') }, as('SHIPMENT')), /schedule|Excel/);
+    assert.deepEqual(await send(one, two, ['3', 'X', '00001', 'Z', 'NOF1', 5, '', 0, d, '']), { floor: 'Sewing 3', date: today, orders: 2, jobs: 1, pcs: 1100, missing: ['00001'] });
+    let x = await look(); assert.deepEqual([x.NOF1234567, x.NOF1234568].map((p) => [p.qty, p.sewn, p.packed, p.shipped, p.state, p.floor, p.listed]), [[600, 600, 600, 0, 'PASS', 'Sewing 3', true], [500, 200, 0, 0, 'SEWING', 'Sewing 3', true]]); assert.deepEqual([x.rest.qty, x.rest.packed, x.rest.listed], [1900, 1900, false]);
+    // cartons of the ready order, more sewing and packing, a shipment
+    await api.save({ moves: [{ date: today, kind: 'IN', purchaseOrderId: x.NOF1234567.id, fromNo: 1, toNo: 25, perCarton: 24, qty: 600, block: 'A' }] }, as('SHIPMENT')); await entry('SEW', 300); await entry('PACK', 100); await db.productionEntry.create({ data: { entryDate: new Date(today), process: 'SHIP', styleId: job.styles[0].id, color: 'Black', qty: 600, poNo: 'NOF1234567', createdById: user.id } });
+    x = await look(); assert.deepEqual([x.NOF1234567.state, x.NOF1234567.cartons, x.NOF1234568.sewn, x.NOF1234568.packed, x.NOF1234568.toPut, x.rest.qty], ['SHIPPED', 0, 500, 100, 100, 1900]);
+    // the next sheet: one order less, the typed cartons keep their order; the same sheet twice changes nothing
+    await send(two); await send(two); x = await look(); assert.deepEqual(Object.keys(x).sort(), ['NOF1234567', 'NOF1234568', 'rest']); assert.equal(x.rest.qty, 1900); assert.equal(await db.purchaseOrder.count({ where: { styleId: job.styles[0].id } }), 3);
+  } finally {
+    await db.factoryFile.deleteMany({ where: { kind: 'SHIP_PLAN' } }); if (kept.length) await db.factoryFile.createMany({ data: kept }); const styleId = job.styles[0].id;
+    await db.cartonMove.deleteMany({ where: { styleId } }); await db.productionEntry.deleteMany({ where: { styleId } }); await db.purchaseOrder.deleteMany({ where: { styleId } }); await db.order.delete({ where: { id: job.id } });
+  }
+});

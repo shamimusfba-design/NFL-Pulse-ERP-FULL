@@ -7,9 +7,9 @@ export type Place = { block: string; from: number; to: number; cartons: number; 
 export type GoodsState = 'SEWING' | 'PACKING' | 'READY' | 'PASS' | 'FAILED' | 'SHIPPED';
 export type GoodsPo = {
   id: string; no: string; styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; factory: string | null; floor: string | null; destination: string | null; ccd: string | null; qty: number;
-  sewn: number; packed: number; shipped: number; doneOn: string | null; state: GoodsState; places: Place[]; cartons: number; pcs: number; /** packed, not put away yet */ toPut: number; /** shipped, but still standing in a block */ takeOut: number; nextNo: number; missing: [number, number][]; perCarton: number | null; updated: string | null;
+  sewn: number; packed: number; shipped: number; doneOn: string | null; state: GoodsState; places: Place[]; cartons: number; pcs: number; /** packed, not put away yet */ toPut: number; /** shipped, but still standing in a block */ takeOut: number; nextNo: number; missing: [number, number][]; /** in the shipment schedule of its floor; false: the floor has one, without this order */ listed?: boolean | null; perCarton: number | null; updated: string | null;
 };
-export type GoodsData = { today: string; week: [string, string]; month: [string, string]; blocks: string[]; canEdit: boolean; pos: GoodsPo[] };
+export type GoodsData = { today: string; week: [string, string]; month: [string, string]; blocks: string[]; schedules?: { floor: string; date: string }[]; canEdit: boolean; pos: GoodsPo[] };
 export type GoodsMove = { id: string; date: string; kind: Kind; purchaseOrderId: string; po: string; jobNo: string; buyer: string; styleNo: string; fromNo: number; toNo: number; qty: number; block: string | null; challanNo: string | null; remarks: string | null; voidedAt: string | null; voidReason: string | null; createdByName: string | null };
 export type Kind = 'IN' | 'MOVE' | 'OUT';
 export const KIND: Record<Kind, string> = { IN: 'Put away', MOVE: 'Move', OUT: 'Load' };
@@ -23,8 +23,8 @@ export const wip = (p: GoodsPo) => p.sewn - p.packed;
 /** Packed and not shipped yet, never more than the order needs. */
 export const readyPcs = (p: GoodsPo) => Math.max(0, Math.min(p.packed, Math.max(p.qty, p.pcs)) - p.shipped);
 const inside = (d: string | null, [from, to]: [string, string]) => !!d && d >= from && d <= to;
-/** The board: orders that leave this week or the next and are not shipped, and everything that stands in a block. */
-export const onBoard = (d: Pick<GoodsData, 'week'>, p: GoodsPo) => p.cartons > 0 || (p.state !== 'SHIPPED' && inside(p.ccd, d.week));
+/** The board: orders that leave this week or the next and are not shipped, and everything that stands in a block. A floor with a shipment schedule shows the orders of its sheet, the late ones too. */
+export const onBoard = (d: Pick<GoodsData, 'week'>, p: GoodsPo) => p.cartons > 0 || (p.state !== 'SHIPPED' && p.listed !== false && (p.listed ? !!p.ccd && p.ccd <= d.week[1] : inside(p.ccd, d.week)));
 export const inMonth = (d: Pick<GoodsData, 'month'>, p: GoodsPo) => inside(p.ccd, d.month);
 
 /** The sewing floor of a job, as the other pages write it: NFL Sewing 1. */
@@ -43,7 +43,9 @@ export type GoodsJob = { styleId: string; head: GoodsPo; /** all orders of the j
 /** The jobs of some orders, each with all its orders: the next ship date first. */
 export function jobsOf(hits: GoodsPo[], all: GoodsPo[]): GoodsJob[] {
   const by = new Map<string, GoodsPo[]>(), own = new Map<string, GoodsPo[]>(); for (const p of hits) { const l = own.get(p.styleId); if (l) l.push(p); else own.set(p.styleId, [p]); }
-  for (const p of all) if (own.has(p.styleId)) { const l = by.get(p.styleId); if (l) l.push(p); else by.set(p.styleId, [p]); }
+  // What a job has beyond its shipment schedule has no number and no day of its own.
+  const real = new Set(all.filter((p) => p.listed).map((p) => p.styleId));
+  for (const p of all) if (own.has(p.styleId) && (p.no || !real.has(p.styleId) || p.listed || p.cartons)) { const l = by.get(p.styleId); if (l) l.push(p); else by.set(p.styleId, [p]); }
   return [...own].map(([styleId, l]) => ({ styleId, head: l[0], pos: by.get(styleId) || l, hits: l })).sort((a, b) => (a.head.ccd || '9').localeCompare(b.head.ccd || '9') || a.head.jobNo.localeCompare(b.head.jobNo));
 }
 export type Figures = { jobs: number; pos: number; sewn: number; packed: number; shipped: number; wip: number; ready: number; readyPos: number; pass: number; passPos: number; failed: number; failedPos: number; cartons: number; pcs: number; /** packed, not in a block yet */ toPut: number };
