@@ -124,6 +124,10 @@ test('full bulk workflow: CAD + IE + PP sample → fabric sheet and TNA by merch
   await assert.rejects(c.tnaSend('S1', MERCH), /Make the T&A dates first/);
   await assert.rejects(c.tnaGenerate('S1', PLAN), /not allowed/); await c.tnaGenerate('S1', PLAN, '1'); assert.equal(st().TNA, 'SENT'); // Planning makes the T&A itself once the papers are there, and may give it back
   await pa.returnDoc('S1', { doc: 'TNA', reason: 'Other days' } as any, PLAN); assert.equal(st().TNA, 'READY');
+  // A consumption that is still missing stops the approval, not the dates.
+  const stepRow = (k: string): any => style.merchSteps.find((x: any) => x.step === k); Object.assign(stepRow('THREAD'), { status: 'READY' }); Object.assign(stepRow('TNA'), { status: 'WAIT' });
+  assert.ok((await c.tnaGenerate('S1', PLAN, '1')).rows.cut); assert.equal(st().TNA, 'SENT'); stepRow('TNA').data.signedCopy = { by: 'x' }; await assert.rejects(c.tnaApprove('S1', PLAN), /Thread consumption pending/);
+  Object.assign(stepRow('THREAD'), { status: 'DONE' }); Object.assign(stepRow('TNA'), { status: 'READY' }); delete stepRow('TNA').data.signedCopy;
   await assert.rejects(c.tnaGenerate('S1', OTHER_MERCH), /Only the job merchandiser/);
   const g = await c.tnaGenerate('S1', MERCH);
   const rows = g.rows as any;

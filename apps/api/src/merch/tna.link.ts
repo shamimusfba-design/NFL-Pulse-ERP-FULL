@@ -47,10 +47,10 @@ export const LEAD_KEY = 'taLeadTimes';
 export async function readLead(db: { factorySetting: Tx['factorySetting'] }) { const row = await db.factorySetting.findUnique({ where: { key: LEAD_KEY } }); setLead(row?.value as any); return row; }
 
 /** The dates counted back from the ship date. An approved T&A is never touched; one that has dates only when `again` is asked for. */
-export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Actor, holidays: HolidayEntry[] = [], again = false) {
+export function draftPlan(style: TaStyle, finishing: string[] | undefined, a: Actor, holidays: HolidayEntry[] = [], again = false, anew = false) {
   const step = (style.merchSteps || []).find((x) => x.step === 'FABRIC_SHEET')?.data as { finishing?: string[] } | undefined;
   const meta = withProcesses((style.sourceMetadata || {}) as any, style.printEmbType, finishing || step?.finishing), before = meta.planning || {}, now = new Date().toISOString();
-  if (before.taStatus === 'APPROVED' || (!again && before.cuttingStart)) return { meta, planning: before, made: false };
+  if ((before.taStatus === 'APPROVED' && !anew) || (!again && before.cuttingStart)) return { meta, planning: before, made: false };
   if (!firstCcd(style)) throw new BadRequestException(`${style.styleNo}: enter the ship date first`);
   const { madeOutside, ...dates } = scheduleFromCcd({ ...style, sourceMetadata: meta }, undefined, holidays);
   // Dates of steps that this job does not have go away; what the planner said about outside work stays.

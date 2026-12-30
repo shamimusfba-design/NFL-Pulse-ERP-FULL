@@ -75,13 +75,13 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
   const past = dated.filter((k) => rows[k].s && rows[k].s < today), late = row.shipDate && dated.some((k) => rows[k].e > row.shipDate!), release = useReleaseLines(desk, has('FABRIC_SHEET'));
   if (!d) return <div className="ap-card">{error ? <Alert tone="danger">{error}</Alert> : <SkeletonTable rows={8} />}</div>;
 
-  const list = d.style.trimsChecklist?.status, papers: [string, boolean][] = [['Fabric order sheet', has('FABRIC_SHEET')], ['Trims checklist', !!list && list !== 'DRAFT'], ...(d.consumptions || []).map((c): [string, boolean] => [c.name, c.done])], waits = (d.consumptions || []).filter((c) => !c.done).map((c) => c.name);
-  /** The T&A can be made: every consumption and the fabric order sheet are there. */
-  const makes = has('FABRIC_SHEET') && !waits.length && ['READY', 'SENT'].includes(w.TNA), generate = async () => { await post(`${bulk}/tna/generate?plan=1`); setAgain(false); await load(); };
+  const list = d.style.trimsChecklist?.status, papers: [string, boolean][] = [['Fabric order sheet', has('FABRIC_SHEET')], ['Trims checklist', !!list && list !== 'DRAFT'], ...(d.consumptions || []).map((c): [string, boolean] => [c.name, c.done])];
+  /** The T&A can be made: the fabric order sheet is here. A paper that is missing stops the release only. */
+  const returned = w.TNA !== 'SENT' && !!tna.returned, makes = w.TNA === 'SENT' || (has('FABRIC_SHEET') && w.TNA !== 'DONE'), generate = async (anew = true) => { await post(`${bulk}/tna/generate?plan=${anew ? 'new' : 1}`); setAgain(false); await load(); };
   const saveDates = () => post(`${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT');
   const next = () => run(async () => {
     if (step === 1 && form.can && form.dirty) { const steps = form.stepped; await form.save(); await load(); if (steps) setAgain(true); }
-    if (step === 2 && makes && (again || !tna.rows) && !(w.TNA === 'READY' && tna.returned)) await generate();
+    if (step === 2 && makes && !returned && (again || w.TNA !== 'SENT' || !dated.length)) await generate(again);
     if (step === 3 && edit && dirty) { await saveDates(); await load(); }
     setStep(step + 1); setFar(Math.max(far, step + 1));
   });
@@ -114,12 +114,12 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
       {w.FABRIC_SHEET === 'SENT' && <><h3>Quota</h3><QuotaCheck of="job" id={id} reason={why} onReason={setWhy} onState={setRoom} /></>}
     </>}
     {step === 3 && <>
-      {!has('TNA') && <Alert tone="warn">{!has('FABRIC_SHEET') || waits.length ? `The T&A opens after: ${[...(has('FABRIC_SHEET') ? [] : ['Fabric order sheet']), ...waits].join(', ')}` : 'The T&A is with the merchandiser'}</Alert>}
-      {makes && <div className="ap-foot" style={{ margin: '0 0 10px', padding: 0, border: 0 }}><Button disabled={busy} onClick={() => run(generate)}>Auto T&amp;A</Button>{easy && <Button variant="primary" onClick={() => setRows(easy.rows)}>{easy.days} {easy.days === 1 ? 'day' : 'days'} earlier: {easy.over ? `${easy.over} sections` : 'no section'} over</Button>}{full.length > 0 && <span className="is-late">{full.map((k) => TNA_LABEL[k]).join(', ')} over 100%</span>}</div>}
+      {!has('TNA') && <Alert tone="warn">{has('FABRIC_SHEET') ? 'The T&A is with the merchandiser' : 'The T&A opens after the fabric order sheet'}</Alert>}
+      {makes && <div className="ap-foot" style={{ margin: '0 0 10px', padding: 0, border: 0 }}><Button disabled={busy} onClick={() => run(() => generate())}>Auto T&amp;A</Button>{easy && <Button variant="primary" onClick={() => setRows(easy.rows)}>{easy.days} {easy.days === 1 ? 'day' : 'days'} earlier: {easy.over ? `${easy.over} sections` : 'no section'} over</Button>}{full.length > 0 && <span className="is-late">{full.map((k) => TNA_LABEL[k]).join(', ')} over 100%</span>}</div>}
       {past.length > 0 && edit && <Alert tone="warn">{past.map((k) => TNA_LABEL[k]).join(', ')}: the start is already past</Alert>}
       {late && <Alert tone="danger">A step ends after the ship date</Alert>}
       <div className="ap-scroll" data-no-export><table className="ap-tab ap-ta"><thead><tr><th>Activity / Work</th><th>Start</th><th>End</th><th>Slack time</th><th>Lead time</th><SlotHead /></tr></thead><tbody>{PAPER.map(([key, name]) => { const k = TA_KEY[key], r = rows[k] || { s: '', e: '' }, one = ONE_DATE.includes(k); return key === 'slack' ? <tr key={key}><td>{name}</td><td colSpan={2} /><td><b>{slack.slack ?? ''}</b></td><td /><td colSpan={SLOTS} /></tr> : <tr key={key}><td>{name}</td>
-        <td colSpan={one ? 2 : 1}><DateInput said="–" className="fl-input" aria-label={`${name} ${one ? 'date' : 'start'}`} disabled={!edit} value={r.s} onChange={(e) => { const s = e.target.value; setDate(k, { s, e: one || !s || r.e < s ? s : r.e }); }} /></td>{!one && <td><DateInput said="–" className="fl-input" aria-label={`${name} end`} disabled={!edit} min={r.s || undefined} value={r.e} onChange={(e) => setDate(k, { s: r.s, e: e.target.value })} /></td>}
+        <td><DateInput said="–" className="fl-input" aria-label={`${name} ${one ? 'date' : 'start'}`} disabled={!edit} value={r.s} onChange={(e) => { const s = e.target.value; setDate(k, { s, e: one || !s || r.e < s ? s : r.e }); }} /></td>{one ? <td /> : <td><DateInput said="–" className="fl-input" aria-label={`${name} end`} disabled={!edit} min={r.s || undefined} value={r.e} onChange={(e) => setDate(k, { s: r.s, e: e.target.value })} /></td>}
         <td>{slack[key] ?? ''}</td><td>{one || !r.s || !r.e ? '' : daysBetween(r.s, r.e) + 1}</td>
         {live && r.s && r.e ? <SlotCells {...live} section={LOAD_ROW[k]} id={id} start={r.s} end={r.e} qty={k === 'knit' || k === 'dye' ? kg : row.qty} /> : <td colSpan={SLOTS} />}</tr>; })}</tbody><tfoot><tr><td>Total Production Time</td><td colSpan={3} /><td><b>{total ?? ''}</b></td><td colSpan={SLOTS} /></tr></tfoot></table></div>
     </>}
@@ -134,7 +134,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
       {has('FABRIC_SHEET') && !sheet.release && <><h3>Fabric to knit</h3>{release.view}</>}
     </>}
     {back ? <div className="ap-foot">{sent.length > 1 && <select className="fl-input" aria-label="What is returned" value={back.doc} onChange={(e) => setBack({ ...back, doc: e.target.value })}><option value="TNA">T&amp;A</option><option value="FABRIC_SHEET">Fabric order sheet</option></select>}<Text autoFocus aria-label="Reason for returning" placeholder="Reason" maxLength={300} value={back.reason} onText={(reason) => setBack({ ...back, reason })} /><Button variant="danger" disabled={busy || !back.reason.trim()} onClick={() => run(async () => { await post(`${desk}/return`, back); onSaved('Returned to the merchandiser'); })}>Return</Button><Button onClick={() => setBack(null)}>Cancel</Button></div>
-      : <div className="ap-foot">{sent.length > 0 && <Button disabled={busy} onClick={() => setBack({ doc: sent.at(-1)!, reason: '' })}>Return</Button>}<span className="spacer" />{step > 1 && <Button disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>}
+      : <div className="ap-foot">{sent.length > 0 && <Button disabled={busy} onClick={() => setBack({ doc: sent.at(-1)!, reason: '' })}>Return</Button>}<span className="spacer" />{step === 1 && form.can && form.dirty && !form.ready && <span className="is-late">{form.missing}</span>}{step > 1 && <Button disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>}
         {step < 4 ? <Button variant="primary" disabled={busy || (step === 1 && form.can && form.dirty && !form.ready) || (step === 3 && edit && dirty && empty)} onClick={next}>Next</Button> : <>{missing.length > 0 && !sheet.release && <Button disabled={busy || !fabricOk} onClick={() => finish(false)}>Release fabric only</Button>}<Button variant="primary" disabled={busy || missing.length > 0 || !fabricOk || (needTna && !ticks.tna)} onClick={() => finish(true)}>Release</Button></>}</div>}
   </section>;
 }
