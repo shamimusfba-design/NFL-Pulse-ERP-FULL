@@ -820,7 +820,7 @@ export class PlanningController {
       merchandisingDatesReleased: Boolean(dto.approve),
       ganttDraftAutoLoaded: Boolean(dto.approve),
       message: dto.approve
-        ? `T&A approved and released. ${createdTasksCount} downstream section tasks created and Sewing Gantt draft auto-loaded.`
+        ? `T&A approved and released. ${createdTasksCount} downstream section tasks created and sewing line plan draft auto-loaded.`
         : status === 'APPROVED' ? 'T&A saved.' : 'T&A draft saved. Merchandising will not see draft dates until approval.',
     };
   }
@@ -939,7 +939,7 @@ export class PlanningController {
       eligible += 1;
       await this.autoLoadGanttForOrder(order.id, req.user);
     }
-    return { ok: true, eligibleOrders: eligible, message: 'Approved T&A Jobs are loaded into the Sewing Gantt as planning drafts.' };
+    return { ok: true, eligibleOrders: eligible, message: 'Approved T&A Jobs are loaded into the sewing line plan as planning drafts.' };
   }
 
   private async holidays() {
@@ -1125,7 +1125,7 @@ export class PlanningController {
     if (current.locked) throw new BadRequestException('Unlock the plan before undo.');
     const latest = await this.prisma.auditLog.findFirst({ where: { entityType: 'STYLE', entityId: styleId, action: 'GANTT_PLAN_REVIEWED' }, orderBy: { createdAt: 'desc' } });
     const previous = latest?.before as any;
-    if (!previous) throw new BadRequestException('No previous Gantt review is available to restore.');
+    if (!previous) throw new BadRequestException('No previous line plan is available to restore.');
     // The jobs this change moved go back too, as long as nobody changed them since.
     const moved = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: { not: styleId }, action: 'GANTT_PLAN_REVIEWED', createdAt: { gte: latest!.createdAt, lte: new Date(latest!.createdAt.getTime() + 30_000) }, after: { path: ['pushedByStyleId'], equals: styleId } } });
     const others: string[] = [];
@@ -1164,7 +1164,7 @@ export class PlanningController {
     const validation = validateGanttFloorCapacity(allStyles, targetIds, floorCapacity);
     if (!validation.ok && !dto.capacityOverride) {
       const details = [...validation.unconfiguredIssues, ...validation.overloads].join('; ');
-      throw new BadRequestException(`Gantt floor capacity validation failed: ${details}. Configure machine counts/floor capacity or pass capacityOverride.`);
+      throw new BadRequestException(`Floor capacity validation failed: ${details}. Configure machine counts/floor capacity or pass capacityOverride.`);
     }
 
     let approved = 0;
@@ -1181,7 +1181,7 @@ export class PlanningController {
       ok: true,
       approved,
       unconfiguredWarnings: validation.unconfiguredIssues,
-      message: `${approved} Gantt plan item(s) approved as the current official line plan after floor machine-capacity validation.`,
+      message: `${approved} line plan item(s) approved as the current official line plan after floor machine-capacity validation.`,
     };
   }
 }

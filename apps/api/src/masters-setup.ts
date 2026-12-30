@@ -133,7 +133,7 @@ export class MastersSetupController {
       const active = dto.active ?? was?.active ?? true;
       if (was?.active && !active) {
         const jobs = await this.jobsPlannedOn(was.id);
-        if (jobs.length) throw new ConflictException(`Line ${was.name} still has planned jobs: ${jobs.slice(0, 5).join(', ')}${jobs.length > 5 ? ` and ${jobs.length - 5} more` : ''}. Move them in the Gantt first.`);
+        if (jobs.length) throw new ConflictException(`Line ${was.name} still has planned jobs: ${jobs.slice(0, 5).join(', ')}${jobs.length > 5 ? ` and ${jobs.length - 5} more` : ''}. Move them in the Line Plan first.`);
       }
       const data = { floorId: floor.id, code: name, name, active };
       const line = was ? await tx.line.update({ where: { id: was.id }, data }) : await tx.line.create({ data });

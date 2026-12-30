@@ -1,4 +1,5 @@
 'use client';
+import { CardBox } from './bar-card';
 import { jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { Follow, delayName, lateAfter, lateBefore, Trial } from '../../lib/gantt';
@@ -31,20 +32,20 @@ export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => ob
 }
 
 const RISK: Record<string, string> = { ON_TRACK: 'On time', RISK: 'Risk', CRITICAL: 'Late for shipment' };
-/** All details of the bar under the mouse, beside it and never outside the screen. */
-export function BarCard({ row: r, box, machine, manpower, target, hours }: { row: any; box: DOMRect; machine: number; manpower: number; target: number; hours: number }) {
-  const g = r.ganttPlan, up = box.bottom > window.innerHeight / 2, sewn = Number(g.actualQty || 0);
+/** All details of the bar that was clicked. */
+export function BarCard({ row: r, box, machine, manpower, target, hours, onClose, onChange }: { row: any; box: DOMRect; machine: number; manpower: number; target: number; hours: number; onClose: () => void; onChange: () => void }) {
+  const g = r.ganttPlan, sewn = Number(g.actualQty || 0);
   const facts: [string, React.ReactNode][] = [['Quantity', `${fmtNum(r.orderQty)} pcs`], ['Sewn', sewn ? `${fmtNum(sewn)} pcs` : ''], ['Plan', `${fmtDate(g.startDate)} to ${fmtDate(g.finishDate)}`], ['Ship date', fmtDate(r.ccd)], ['Shipment', RISK[g.risk]], ['Present status', r.presentStatus],
     ['SMV', r.ieBulletin?.smv || g.smv], ['Target a day', target && fmtNum(target)], ['Manpower', manpower], ['Machines', machine], ['Hours', hours], ['Plan status', `${String(g.status || '').charAt(0)}${String(g.status || '').slice(1).toLowerCase()}${g.locked ? ', locked' : ''}`],
     ['T&A', r.taApproved === false && 'Not approved'], ['Before sewing', r.follow?.steps?.map((x: any) => `${x.label} ${fmtDate(x.end || x.start)}`).join(', ')], ['Line', g.sharePct ? `Shared, ${g.sharePct}%` : g.splitPlan?.length ? `${g.lineCode}, ${g.splitPlan.map((x: any) => `${x.lineCode} ${x.pct}%`).join(', ')}` : g.lineCode], ['Late because', delayName(g.delayReason)], ['Remark', g.remark || r.sectionData?.sewing?.remark]];
   const s = r.ready || {}, q = Math.max(1, Number(r.orderQty || 0)), pcs = (v: any) => (Number(v || 0) / q) * 100, steps: [string, number, string][] = [
     ...(s.fabricPct != null ? [['Fabric', s.fabricPct, `${s.fabricPct}%`] as [string, number, string]] : []), ...(s.trims?.items ? [['Trims', (s.trims.inHouse / s.trims.items) * 100, `${s.trims.inHouse} of ${s.trims.items}`] as [string, number, string]] : []),
     ...([['Cutting', s.cut], ['Print', s.print], ['Embroidery', s.emb], ['Input', s.input], ['Sewing', s.sewn]] as [string, any][]).filter(([, v]) => v != null).map(([k, v]) => [k, pcs(v), fmtNum(v)] as [string, number, string])];
-  return <div className="gantt-card" role="tooltip" style={{ left: Math.max(8, Math.min(box.left, window.innerWidth - 388)), ...(up ? { bottom: window.innerHeight - box.top + 6 } : { top: box.bottom + 6 }) }}>
+  return <CardBox box={box} label={jobOf(r)} onClose={onClose} onChange={onChange}>
     <header>{r.itemImageUrl ? <img src={r.itemImageUrl} alt="" /> : <ItemIcon item={r.itemDescription || r.styleNo} size={22} />}<div><b>{jobOf(r)} · {r.styleNo}</b><span>{r.itemDescription}</span></div></header>
     <div className="gantt-card-steps">{steps.map(([k, v, t]) => <div key={k}><span>{k}</span><i><i style={{ width: `${Math.min(100, v)}%` }} data-tone={v >= 97 ? 'g' : v > 0 ? 'a' : 'r'} /></i><b>{t}</b></div>)}</div>
     <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-  </div>;
+  </CardBox>;
 }
 
 /** Pieces the line has to sew on every working day of the plan. */
