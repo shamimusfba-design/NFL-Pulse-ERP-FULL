@@ -116,6 +116,8 @@ export interface StoreData {
   /** The fixed rack and shelf of items, per buyer. */
   places?: BuyerPlaces[];
   loans?: Loan[];
+  /** Demo mode: the day up to which the store was filled (trims-demo.ts). */
+  demoDay?: string;
 }
 
 export const EMPTY_SHELF: ShelfContent = { stored: [], due: [] };

@@ -12,6 +12,7 @@ import { NAV_GROUPS } from '../../lib/navigation';
 import Shell from '../Shell';
 import { Alert, Button, SkeletonTable, ToastProvider, useToast } from '../ui';
 import ColourCard from './ColourCard';
+import DemoCard from './DemoCard';
 import DashboardParts from './DashboardParts';
 import Lists from './Lists';
 import WordCards from './Words';
@@ -62,6 +63,7 @@ function Mine({ can }: { can: boolean }) {
         <Field label="First page after sign-in"><Pick value={d.startPage} onText={(startPage) => change({ startPage })} empty="Dashboard" options={pages.filter(([href]) => href !== '/')} /></Field>
       </div></section>
       <ColourCard mine={d} factory={factory} can={can} onMine={({ accent, menu }) => change({ accent, menu })} onEveryone={everyone} />
+      <DemoCard />
       <Password />
     </div>
   );

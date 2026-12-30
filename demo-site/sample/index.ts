@@ -1,4 +1,5 @@
 // Fills a new database with made-up data and returns it as one file. Runs in Node, at build time.
+import { addDays, dhaka, empty, fillDemo, fillPapers } from '../fill';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -32,7 +33,22 @@ export async function makeSample(root: string): Promise<Made> {
   }
   await ctx.api('GET', '/tasks/board'); // the sections get their pending work from the entries above
   await noRealNames(db, root);
-  return pack(db, prisma);
+  const made = await pack(db, prisma);
+  await demoMode(db, ctx.api);
+  return made;
+}
+
+/** The two modes on the finished sample (it is packed by now), so a change of the tables that breaks one stops the build and not the site. */
+async function demoMode(db: any, api: Ctx['api']) {
+  const one = async (sql: string) => Number((await db.query(sql)).rows[0].n), must = (ok: boolean, what: string) => { if (!ok) throw new Error(`Demo mode: ${what}`); };
+  const pcs = `select coalesce(sum(qty), 0) n from "StyleBreakdown"`, entries = `select count(*) n from "ProductionEntry"`, today = dhaka(), before = await one(pcs);
+  must(await fillDemo(db, today), 'the first fill added nothing'); must(await fillPapers(db, api, today), 'no samples and work orders added');
+  must((await one(pcs)) === before, 'the sizes do not add up to the order'); must((await one(`select count(*) n from "StyleBreakdown" where size = 'ALL'`)) === 0, 'orders without sizes');
+  const now = await one(entries); must(!(await fillDemo(db, today)) && (await one(entries)) === now, 'the same day was filled twice');
+  for (const day of [1, 2]) await fillDemo(db, addDays(today, day)); // two, as one may be a Sunday
+  must((await one(entries)) > now, 'the next days got no entries');
+  const lines = await one(`select count(*) n from "Line"`); await empty(db);
+  must((await one(entries)) + (await one(`select count(*) n from "Order"`)) === 0, 'entries left when it is off'); must((await one(`select count(*) n from "Line"`)) === lines, 'the lists are gone');
 }
 
 /** The database as one small file, and the accounts that can sign in. */

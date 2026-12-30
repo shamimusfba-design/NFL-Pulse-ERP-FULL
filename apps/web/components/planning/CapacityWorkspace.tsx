@@ -1,6 +1,5 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { demoOutside } from '../../lib/demo-fill';
 import { displayJobNo } from '../../lib/display';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
@@ -41,7 +40,7 @@ function Workspace() {
   const months = [...new Set(data.slots.map((s) => s.slice(0, 7)))], periods = kind === 'month' ? months : data.slots.filter((s) => s >= now || s.slice(0, 7) === now.slice(0, 7)), slotsOf = (p: string) => (kind === 'month' ? data.slots.filter((s) => s.startsWith(p)) : [p]), period = periods.includes(at) ? at : kind === 'month' ? at.slice(0, 7) : periods.find((p) => p.startsWith(at)) || now, nameOf = (p: string) => (kind === 'month' ? monthText(p) : slotName(p));
   const total = (s: string, slots: string[]) => { const own = slots.map((x) => map.get(`${s}|${x}`)!).filter(Boolean), away = slots.map((x) => map.get(`${outside(s)}|${x}`)!).filter(Boolean), pick = (c: Cell) => (found ? c.mine : c.demand); return { own: sum(own, pick), out: sum(away, pick), cap: sum(own, (c) => c.capacity) }; };
   const s = data.sections.find((x) => x.section === section) || data.sections[0], slots = slotsOf(period), i = periods.indexOf(period);
-  const demo = !!out && ['printing', 'embroidery'].includes(s.section) && !out.rows.some((r) => r.section === s.section && r.order), mine: Out[] = demo ? demoOutside(s.section, today) : (out?.rows || []).filter((r) => r.section === s.section && r.order && (!found || (r.id && found.has(r.id))) && (openAt(r) || (r.due && slots.includes(slotOf(r.due))))), waiting = s.section === 'knitting' ? (out?.pending || []).filter((p) => p.days > ALLOCATE_DAYS) : [];
+  const mine: Out[] = (out?.rows || []).filter((r) => r.section === s.section && r.order && (!found || (r.id && found.has(r.id))) && (openAt(r) || (r.due && slots.includes(slotOf(r.due))))), waiting = s.section === 'knitting' ? (out?.pending || []).filter((p) => p.days > ALLOCATE_DAYS) : [];
   return (
     <div className="fl-page">
       <LoadError error={error} retry={load} />
@@ -57,7 +56,7 @@ function Workspace() {
           </button>; })}
       </section>
       <div className={mine.length || waiting.length ? 'cp-two' : 'cp-two is-one'}>
-        {(mine.length > 0 || waiting.length > 0) && <Factories demo={demo} rows={mine} waiting={waiting} unit={s.unit} label={s.label} today={today} picked={factory} onPick={setFactory} />}
+        {(mine.length > 0 || waiting.length > 0) && <Factories rows={mine} waiting={waiting} unit={s.unit} label={s.label} today={today} picked={factory} onPick={setFactory} />}
         <Side data={real} section={s} slots={slots} name={nameOf(period)} map={map} found={found} today={today} factory={factory} given={mine} onBack={() => setFactory('')} onMove={setMove} />
       </div>
       {move && <MovePanel key={`${move.section}${move.id}`} {...move} data={real} map={map} today={today} onClose={() => setMove(null)} onSaved={(t) => { toast(t); setMove(null); load(); }} />}
@@ -67,9 +66,9 @@ function Workspace() {
 }
 
 /** The factories outside of one section: what each was given, sent and gave back, and what is late. */
-function Factories({ demo, rows, waiting, unit, label, today, picked, onPick }: { demo: boolean; rows: Out[]; waiting: Outside['pending']; unit: string; label: string; today: string; picked: string; onPick: (f: string) => void }) {
+function Factories({ rows, waiting, unit, label, today, picked, onPick }: { rows: Out[]; waiting: Outside['pending']; unit: string; label: string; today: string; picked: string; onPick: (f: string) => void }) {
   const by = [...group(rows, (r) => r.factory)].map(([name, l]) => ({ name, l, given: sum(l, (r) => r.given), sent: sum(l, (r) => r.sent), back: sum(l, (r) => r.received), at: sum(l, (r) => Math.max(0, r.sent - r.received)), late: l.filter((r) => lateDays(r, today) > 0).length })).sort((a, b) => b.given - a.given), n = (v: number) => fmtNum(Math.round(v));
-  return <section className="ap-card"><h3>{label}: factories outside, {unitText(unit)} {demo && <Badge tone="quiet">Demo</Badge>}</h3>
+  return <section className="ap-card"><h3>{label}: factories outside, {unitText(unit)}</h3>
     {!by.length ? <p>Nothing is outside</p> : <div className="ap-scroll"><table className="ap-tab"><thead><tr><th>Factory</th><th>Jobs</th><th>Given</th><th>Sent</th><th>Received</th><th>At the factory</th><th>Balance</th><th>Late jobs</th></tr></thead><tbody>
       {by.map((x) => <tr key={x.name} {...pressable(() => onPick(picked === (x.name || ' ') ? '' : x.name || ' '))} aria-selected={picked === (x.name || ' ')}><td>{x.name || 'Factory not written'}</td><td>{n(x.l.length)}</td><td>{n(x.given)}</td><td>{n(x.sent)}</td><td>{n(x.back)}</td><td>{n(x.at)}</td><td>{n(Math.max(0, x.given - x.back))}</td><td className={x.late ? 'is-late' : ''}>{x.late}</td></tr>)}
     </tbody></table></div>}

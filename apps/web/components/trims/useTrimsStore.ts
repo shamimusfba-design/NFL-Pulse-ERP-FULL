@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { StoreData } from '../../lib/trims-store';
 import { applyDelta, diffStore, type StoreDelta } from '../../lib/trims-sync';
-import { CHANNEL, firstData, transact } from './browserStore';
+import { CHANNEL, firstData, openStore, transact } from './browserStore';
 import type { Update } from './shared';
 
 const POLL_MS = 5000;
@@ -74,7 +74,7 @@ export function useTrimsStore(onError: (message: string) => void): TrimsStore {
 
   const loadBrowser = useCallback(async () => {
     try {
-      const data = (await transact(null)) ?? (await firstData());
+      const data = await openStore();
       show({ revision: 0, canWrite: true, data });
       setState('READY');
     } catch {
