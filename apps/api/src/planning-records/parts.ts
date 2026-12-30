@@ -21,7 +21,7 @@ class PartDto {
 export class PartsDto {
   @IsString() @MaxLength(60) item!: string;
   @IsString() @MaxLength(300) desc!: string;
-  @IsArray() @ArrayMaxSize(80) @ValidateNested({ each: true }) @Type(() => PartDto) rows!: PartDto[];
+  @IsArray() @ArrayMaxSize(400) @ValidateNested({ each: true }) @Type(() => PartDto) rows!: PartDto[];
   /** the processes of the job; left out: they stay as they are */ @IsOptional() @IsArray() @IsIn(PROCESSES.map(([k]) => k), { each: true }) processes?: string[];
 }
 
@@ -41,12 +41,12 @@ function processesOf(s: any): string[] {
 
 /** Item, description, and the print and embroidery by part of every job. Before Planning has saved them, what the reports say is proposed. */
 export async function loadParts(db: PrismaService, styleId?: string) {
-  const [words, styles] = await Promise.all([wordsOf(db), db.style.findMany({ where: styleId ? { id: styleId } : {}, select: { id: true, itemDescription: true, planningItemDesc: true, printEmbType: true, printEmbDesc: true, sourceMetadata: true, quantity: true, ...(styleId ? { merchSteps: { select: { step: true, data: true } } } : {}), breakdowns: { select: { color: true }, distinct: ['color'], orderBy: { color: 'asc' } } } })]);
+  const [words, styles] = await Promise.all([wordsOf(db), db.style.findMany({ where: styleId ? { id: styleId } : {}, select: { id: true, itemDescription: true, planningItemDesc: true, printEmbType: true, printEmbDesc: true, sourceMetadata: true, quantity: true, ...(styleId ? { merchSteps: { select: { step: true, data: true } } } : {}), breakdowns: { select: { color: true, qty: true }, orderBy: { color: 'asc' } } } })]);
   return {
     words, jobs: styles.map((s) => {
-      const meta = (s.sourceMetadata || {}) as any, saved = garmentOf(meta), colors = s.breakdowns.map((b) => b.color), desc = s.planningItemDesc || s.itemDescription || '', from = meta.factoryFiles || {};
+      const meta = (s.sourceMetadata || {}) as any, saved = garmentOf(meta), qty: Record<string, number> = {}, colors = (s.breakdowns.forEach((b) => { qty[b.color] = (qty[b.color] || 0) + b.qty; }), Object.keys(qty)), desc = s.planningItemDesc || s.itemDescription || '', from = meta.factoryFiles || {};
       return {
-        id: s.id, ...(styleId ? { processes: processesOf(s) } : {}), item: saved?.item || itemOf(meta.item, desc), desc, type: s.printEmbType, colors, saved: !!saved, by: saved?.by || null, at: saved?.at || null,
+        id: s.id, ...(styleId ? { processes: processesOf(s) } : {}), item: saved?.item || itemOf(meta.item, desc), desc, type: s.printEmbType, colors, ...(styleId ? { qty } : {}), saved: !!saved, by: saved?.by || null, at: saved?.at || null,
         /** what Planning typed in its report */ text: saved ? '' : s.printEmbDesc || '',
         rows: saved ? saved.rows : s.printEmbType === 'None' ? [] : withMarked(readParts(s.printEmbDesc || '', { PRINT: partsOf(from.printPos), EMB: partsOf(from.embPos) }, colors), s.printEmbType),
       };

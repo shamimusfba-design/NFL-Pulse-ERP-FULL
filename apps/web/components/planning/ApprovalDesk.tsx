@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { group, sum } from '../../lib/cutting';
@@ -13,8 +13,11 @@ import { todayDhaka } from '../production/floor';
 import { Files } from '../sample/Files';
 import { type Check, QuotaBadge, QuotaCheck } from '../quota/QuotaCheck';
 import { Alert, Badge, Button, SkeletonTable, useFresh, useToast } from '../ui';
+import { focusBox } from '../shell/keyboard';
 import { DateInput } from '../ui/DateInput';
 import { type Detail, ONE_DATE, TNA_LABEL, useReleaseLines } from '../workflow/JobWorkflowPanel';
+import { deskKeys } from './desk-keys';
+import { JobBrief } from './JobBrief';
 import { floorText, LineRating, type RatedLine } from './LineRating';
 import { pressable } from './parts';
 import { usePartsForm } from './PartsPanel';
@@ -41,9 +44,9 @@ export default function ApprovalDesk({ onChanged }: { onChanged: () => void }) {
   const load = useCallback(async () => { try { const d = await api('/planning/approvals/queue'); if (!Array.isArray(d?.bulk)) throw new Error('The ERP server is not connected'); setList(d.bulk); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); api('/planning/board').then((d) => Array.isArray(d?.jobs) && setPlan(d)).catch(() => {}); api('/planning/floor-rates').then((d) => Array.isArray(d) && setRates(d)).catch(() => {}); }, [load]); useFresh(load);
   const sections = useSections(today.slice(0, 7)), off = useMemo(() => closedOf(sections.data), [sections.data]), shown = (list || []).filter((r) => `${r.jobNo} ${displayJobNo(r.jobNo)} ${r.buyer} ${r.styleNo} ${r.merchandiser || ''}`.toLowerCase().includes(q.toLowerCase())), row = list?.find((r) => r.styleId === open);
-  const saved = (t: string, stay = false) => { toast(t); if (!stay) setOpen(''); load(); onChanged(); };
+  const saved = (t: string, stay = false) => { toast(t); if (!stay) { setOpen(''); setTimeout(() => document.querySelector<HTMLElement>('.ap-list button')?.focus(), 100); } load(); onChanged(); };
   if (!list) return error ? <Alert tone="danger" action={<Button size="sm" onClick={load}>Retry</Button>}>{error}</Alert> : <SkeletonTable rows={8} />;
-  return <div className="ap">
+  return <div className="ap" onKeyDown={deskKeys}>
     <aside className="ap-card"><Text aria-label="Search job, buyer or merchandiser" placeholder="Job, buyer or merchandiser" value={q} onText={setQ} style={{ marginBottom: 8, width: '100%' }} />
       <div className="ap-list"><button type="button" aria-pressed={!row} onClick={() => setOpen('')}><b>All requests</b><em>{fmtNum(list.length)}</em><small>{fmtNum(sum(list, (r) => r.qty))} pcs</small></button>
         {shown.map((r) => <button key={r.styleId} type="button" aria-pressed={open === r.styleId} onClick={() => setOpen(r.styleId)}><b>{jobWithBuyer(r.jobNo, r.buyer)}</b><em className={r.ageDays > 3 ? 'is-late' : ''}>{r.ageDays ? `${r.ageDays} days` : 'Today'}</em><small>{[r.item, `${fmtNum(r.qty)} pcs`].filter(Boolean).join(' · ')}</small><small>Ship {fmtDate(r.shipDate) || '—'} · {r.nextAction}</small></button>)}
@@ -70,9 +73,17 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
   const load = useCallback(async () => { const x: Detail = await api(bulk); if (!x?.steps) throw new Error('The ERP server is not connected'); setD(x); setRows(x.stepData.TNA?.rows || {}); return x; }, [bulk]);
   useEffect(() => { load().catch((e) => setError(e.message)); }, [load]);
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setError(''); try { await f(); } catch (e: any) { setError(e.message); await load().catch(() => {}); } finally { setBusy(false); } };
-  const w = d?.steps || {}, has = (k: string) => ['SENT', 'DONE'].includes(w[k]), sheet = d?.stepData.FABRIC_SHEET || {}, tna = d?.stepData.TNA || {}, dirty = JSON.stringify(rows) !== JSON.stringify(tna.rows || {}), kg = Number(sheet.finishKg || row.fabric.finishKg || 0), dated = Object.keys(TNA_LABEL).filter((k) => rows[k]), empty = dated.some((k) => !rows[k].s || !rows[k].e);
+  const w = d?.steps || {}, has = (k: string) => ['SENT', 'DONE'].includes(w[k]), sheet = d?.stepData.FABRIC_SHEET || {}, tna = d?.stepData.TNA || {}, dirty = JSON.stringify(rows) !== JSON.stringify(tna.rows || {}), kg = Number(sheet.finishKg || row.fabric.finishKg || d?.stepData.CAD?.finishKg || 0), dated = Object.keys(TNA_LABEL).filter((k) => rows[k]), empty = dated.some((k) => !rows[k].s || !rows[k].e);
   const edit = w.TNA === 'SENT', live = sections.data && sections.map ? { data: sections.data, map: sections.map, today } : null, full = live && !empty ? fullRows(live.data, live.map, id, rows, row.qty, kg, today) : [], easy = useMemo(() => (live && edit && !empty && full.length ? earlier(live.data, live.map, id, rows, row.qty, kg, today) : null), [sections.map, rows, edit]); // eslint-disable-line react-hooks/exhaustive-deps
   const past = dated.filter((k) => rows[k].s && rows[k].s < today), late = row.shipDate && dated.some((k) => rows[k].e > row.shipDate!), release = useReleaseLines(desk, has('FABRIC_SHEET'));
+  // The keyboard goes on in the new step: its tab, its first date, else the main button.
+  const area = useRef<HTMLElement>(null), stood = useRef(0);
+  useEffect(() => {
+    if (!d || busy) return; const now = document.activeElement, moved = stood.current !== step; stood.current = step;
+    if (!moved && now && now !== document.body) return;
+    let left = 20; const look = () => { if (step === 4 && left-- > 0 && !area.current?.querySelector('.lr-line')) { at = setTimeout(look, 250); return; } const el = area.current?.querySelector<HTMLElement>(step === 1 ? '.fb-tabs button' : step === 3 ? '.ap-ta input:not(:disabled)' : step === 4 ? '.lr-line' : '[data-enter=save]:not(:disabled)') || area.current?.querySelector<HTMLElement>('[data-enter=save]:not(:disabled)') || area.current?.querySelector<HTMLElement>('.ap-foot button:not(:disabled)'); if (el && window.matchMedia('(pointer:fine)').matches) focusBox(el); }; let at = setTimeout(look, 60);
+    return () => clearTimeout(at);
+  }, [step, busy, !!d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <div className="ap-card">{error ? <Alert tone="danger">{error}</Alert> : <SkeletonTable rows={8} />}</div>;
 
   const list = d.style.trimsChecklist?.status, papers: [string, boolean][] = [['Fabric order sheet', has('FABRIC_SHEET')], ['Trims checklist', !!list && list !== 'DRAFT'], ...(d.consumptions || []).map((c): [string, boolean] => [c.name, c.done])];
@@ -96,19 +107,14 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
     onSaved(`${jobWithBuyer(row.jobNo, row.buyer)} ${all ? 'released to all sections' : 'fabric released'}`);
   });
   const sent = ['FABRIC_SHEET', 'TNA'].filter((k) => w[k] === 'SENT'), needSheet = w.FABRIC_SHEET === 'SENT' && !sheet.signedCopy, needTna = w.TNA === 'SENT' && !tna.signedCopy;
-  const cad: { fabric?: string; comp?: string; gsm?: string | number }[] = d.stepData.CAD?.parts || [], colours = new Set((d.style.breakdowns || []).map((b: any) => b.color)).size, pos: any[] = d.style.purchaseOrders || [];
   const missing = [...papers.filter(([, ok]) => !ok).map(([n]) => n), ...(has('TNA') && dated.length && !empty ? [] : ['T&A']), ...(line || d.line ? [] : ['Sewing line'])], fabricOk = has('FABRIC_SHEET') && (w.FABRIC_SHEET === 'DONE' || room) && (!needSheet || ticks.sheet) && (!!sheet.release || release.ready);
   const setDate = (k: string, v: { s: string; e: string }) => { const { [k]: _, ...rest } = rows; setRows(v.s || v.e ? { ...rest, [k]: { ...rows[k], ...v } } : rest); }, paper = PAPER.map(([key]) => ({ key, start: rows[TA_KEY[key]]?.s, end: rows[TA_KEY[key]]?.e })), slack = slackOf(paper), total = rows.exf?.e && dated.length ? daysBetween(dated.map((k) => rows[k].s).filter(Boolean).sort()[0], rows.exf.e) + 1 : null;
   const facts = (l: [string, React.ReactNode][]) => <div className="ap-facts">{l.map(([a, b]) => <div key={a}><small>{a}</small><b>{b || '—'}</b></div>)}</div>;
-  return <section className="ap-card">
+  return <section className="ap-card" data-enter-area ref={area}>
     <div className="ap-head"><h2>{jobWithBuyer(row.jobNo, row.buyer)}</h2><span>{[row.styleNo, row.item].filter(Boolean).join(' · ')}</span><b>{fmtNum(row.qty)} pcs</b><span>Ship <b>{fmtDate(row.shipDate) || '—'}</b>{row.shipDate && `, ${weekName(row.shipDate)}`}</span><span>{row.merchandiser}</span><QuotaBadge check={row.quota} /></div>
     <div className="ap-steps">{STEPS.map((s, i) => <button key={s} type="button" disabled={i + 1 > far || busy} aria-current={step === i + 1 ? 'step' : undefined} className={i + 1 < step ? 'is-done' : ''} onClick={() => setStep(i + 1)}><b>{i + 1 < step ? '✓' : i + 1}</b>{s}</button>)}</div>
     {error && <Alert tone="danger">{error}</Alert>}
-    {step === 1 && <>
-      {facts([['PO', pos.map((p) => p.poNumber).filter((n) => n && !/^IMPORT/.test(n)).join(', ')], ['Colours', colours || ''], ['Fabric', [...new Set(cad.map((p) => [p.fabric, p.gsm && `${p.gsm} GSM`].filter(Boolean).join(' ')))].filter(Boolean).join(', ')], ['Composition', [...new Set(cad.map((p) => p.comp).filter(Boolean))].join(', ')], ['Finish fabric', kg ? `${fmtNum(kg)} kg` : ''], ['SMV', d.stepData.IE?.smv], ['Machines', d.stepData.IE?.machines]])}
-      <h3>Papers</h3><div className="ap-docs">{papers.map(([name, ok]) => <Badge key={name} tone={ok ? 'done' : 'balance'}>{ok ? `✓ ${name}` : `${name} not done`}</Badge>)}</div>
-      <h3>Item, print and embroidery</h3>{form.view}
-    </>}
+    {step === 1 && <JobBrief d={d} desk={desk} shipDate={row.shipDate} form={form.view} formDue={form.can && form.dirty && !form.ready} reload={load} />}
     {step === 2 && <>
       {plan && rates.length > 0 ? <FloorWeeks jobs={plan.jobs} rates={rates} off={off} from={row.shipDate && addDays(row.shipDate, -14) > today ? addDays(row.shipDate, -14) : today} count={5} add={{ id, qty: row.qty, ccd: row.shipDate }} /> : <SkeletonTable rows={4} />}
       {w.FABRIC_SHEET === 'SENT' && <><h3>Quota</h3><QuotaCheck of="job" id={id} reason={why} onReason={setWhy} onState={setRoom} /></>}
@@ -133,9 +139,9 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
       <div className="ap-ticks">{w.TNA === 'SENT' && <label className="fl-check"><input type="checkbox" disabled={!!tna.signedCopy} checked={!!tna.signedCopy || ticks.tna} onChange={(e) => setTicks({ ...ticks, tna: e.target.checked })} /> T&amp;A hard copy received</label>}{w.FABRIC_SHEET === 'SENT' && <label className="fl-check"><input type="checkbox" disabled={!!sheet.signedCopy} checked={!!sheet.signedCopy || ticks.sheet} onChange={(e) => setTicks({ ...ticks, sheet: e.target.checked })} /> Fabric order sheet hard copy received</label>}</div>
       {has('FABRIC_SHEET') && !sheet.release && <><h3>Fabric to knit</h3>{release.view}</>}
     </>}
-    {back ? <div className="ap-foot">{sent.length > 1 && <select className="fl-input" aria-label="What is returned" value={back.doc} onChange={(e) => setBack({ ...back, doc: e.target.value })}><option value="TNA">T&amp;A</option><option value="FABRIC_SHEET">Fabric order sheet</option></select>}<Text autoFocus aria-label="Reason for returning" placeholder="Reason" maxLength={300} value={back.reason} onText={(reason) => setBack({ ...back, reason })} /><Button variant="danger" disabled={busy || !back.reason.trim()} onClick={() => run(async () => { await post(`${desk}/return`, back); onSaved('Returned to the merchandiser'); })}>Return</Button><Button onClick={() => setBack(null)}>Cancel</Button></div>
+    {back ? <div className="ap-foot">{sent.length > 1 && <select className="fl-input" aria-label="What is returned" value={back.doc} onChange={(e) => setBack({ ...back, doc: e.target.value })}><option value="TNA">T&amp;A</option><option value="FABRIC_SHEET">Fabric order sheet</option></select>}<Text autoFocus aria-label="Reason for returning" placeholder="Reason" maxLength={300} value={back.reason} onText={(reason) => setBack({ ...back, reason })} /><Button variant="danger" data-enter="save" disabled={busy || !back.reason.trim()} onClick={() => run(async () => { await post(`${desk}/return`, back); onSaved('Returned to the merchandiser'); })}>Return</Button><Button onClick={() => setBack(null)}>Cancel</Button></div>
       : <div className="ap-foot">{sent.length > 0 && <Button disabled={busy} onClick={() => setBack({ doc: sent.at(-1)!, reason: '' })}>Return</Button>}<span className="spacer" />{step === 1 && form.can && form.dirty && !form.ready && <span className="is-late">{form.missing}</span>}{step > 1 && <Button disabled={busy} onClick={() => setStep(step - 1)}>Back</Button>}
-        {step < 4 ? <Button variant="primary" disabled={busy || (step === 1 && form.can && form.dirty && !form.ready) || (step === 3 && edit && dirty && empty)} onClick={next}>Next</Button> : <>{missing.length > 0 && !sheet.release && <Button disabled={busy || !fabricOk} onClick={() => finish(false)}>Release fabric only</Button>}<Button variant="primary" disabled={busy || missing.length > 0 || !fabricOk || (needTna && !ticks.tna)} onClick={() => finish(true)}>Release</Button></>}</div>}
+        {step < 4 ? <Button variant="primary" disabled={busy || (step === 1 && form.can && form.dirty && !form.ready) || (step === 3 && edit && dirty && empty)} data-enter="save" onClick={next}>Next</Button> : <>{missing.length > 0 && !sheet.release && <Button disabled={busy || !fabricOk} onClick={() => finish(false)}>Release fabric only</Button>}<Button variant="primary" disabled={busy || missing.length > 0 || !fabricOk || (needTna && !ticks.tna)} data-enter="save" onClick={() => finish(true)}>Release</Button></>}</div>}
   </section>;
 }
 

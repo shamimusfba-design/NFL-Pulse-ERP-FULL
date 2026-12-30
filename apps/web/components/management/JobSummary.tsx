@@ -5,16 +5,17 @@ import { label } from '../../lib/labels';
 import { NO_PICTURE, shrink, storePictures } from '../../lib/pictures';
 import { byPo } from '../../lib/job-qty';
 import { post } from '../fabric/kit';
+import { shapeOf } from '../sample/ItemPicture';
 import { NowStatus } from '../planning/NowStatus';
 import { Badge, Card } from '../ui';
 import { add, Col, day, empty, JobFiles, num, Papers, Row, Table } from './JobTable';
 
 /** The garment itself, large and first. Without a picture the merchandiser adds it here. */
-function Picture({ style: s, can, onChange }: { style: Row; can: boolean; onChange: () => unknown }) {
+export function Picture({ style: s, can, onChange }: { style: Row; can: boolean; onChange: () => unknown }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), shown: string[] = [s.imageUrl, s.backImageUrl, s.bottomImageUrl].filter(Boolean);
   const take = async (file?: File) => { if (!file) return; setBusy(true); setError(''); try { const { front } = await storePictures({ front: await shrink(file) }); await post(`/orders/styles/${s.id}/pictures`, { front }, 'PATCH'); await onChange(); } catch (e: any) { setError(e.message || NO_PICTURE); } finally { setBusy(false); } };
   if (shown.length) return <div className="js-pic">{shown.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer" className={i ? 'is-small' : ''}><img src={u} alt={i ? '' : `${s.styleNo} ${s.item || ''}`} /></a>)}</div>;
-  return <div className="js-pic"><div className="js-none"><span>No picture</span>{can && <label className="nos-btn nos-btn-secondary nos-btn-sm">{busy ? 'Uploading…' : 'Add picture'}<input type="file" hidden accept="image/*" disabled={busy} onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} /></label>}{error && <small role="alert" className="t-late">{error}</small>}</div></div>;
+  return <div className="js-pic"><div className="js-none"><svg viewBox="0 0 48 48" aria-hidden="true"><path d={shapeOf(s.item || '')} /></svg><span>No picture</span>{can && <label className="nos-btn nos-btn-secondary nos-btn-sm">{busy ? 'Uploading…' : 'Add picture'}<input type="file" hidden accept="image/*" disabled={busy} onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} /></label>}{error && <small role="alert" className="t-late">{error}</small>}</div></div>;
 }
 
 /** What the order is: quantity and shipment, buyer and style, fabric, colours and POs. How far the work is stands under Order completion. */
