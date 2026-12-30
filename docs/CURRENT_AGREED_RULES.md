@@ -290,7 +290,7 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - The board shows orders that ship this week or the next (Sunday to Saturday) and are not shipped, and everything that stands in a block. When all pieces of an order are shipped its cartons leave the blocks by themselves.
 - PO numbers of the Bestseller brands (ONLY, ONLY & SONS, NAME IT) are NOF and 6 digits.
 - While Demo mode is on, the small label of the site (in full screen the end of the colour key), the location sheet and the bin cards say "Demo". No PO number does.
-- Sewing floor: Overall or one floor for the whole page; it opens on Sewing 2, then on the floor that computer chose last. Buyer boxes: ONLY, Name It, Only & Sons, OVS, UTG; the other buyers are in the totals and the Buyer filter. It is the floor that has sewn most of the job, before that the floor of its line plan.
+- Sewing floor: Overall or one floor for the whole page; it always opens on Sewing 2. The floors stand in a row of their own; figures shrink with their box, so seven digits fit (checked from 1024 px to a TV). Buyer boxes: ONLY, Name It, Only & Sons, OVS, UTG; the other buyers are in the totals and the Buyer filter. It is the floor that has sewn most of the job, before that the floor of its line plan.
 
 ## Yarn and knitting: stock, need, day sheet (2026-12-24)
 

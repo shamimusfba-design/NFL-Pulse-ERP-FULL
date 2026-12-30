@@ -18,20 +18,20 @@ import GoodsSheet, { EMPTY_GOODS, GoodsTyped } from './GoodsSheet';
 import '../packing/packing.css';
 import './goods.css';
 
-/** The floor this computer looked at last. The first time it is Sewing 2 (the factory, 30 December 2026). */
-const FLOOR_KEY = 'nfl-goods-floor', savedFloor = () => { try { return localStorage.getItem(FLOOR_KEY) ?? 'NFL Sewing 2'; } catch { return 'NFL Sewing 2'; } };
+/** The page always opens on this floor (the factory, 30 December 2026). */
+const FIRST_FLOOR = 'NFL Sewing 2';
 type Tab = 'board' | 'orders' | 'entry' | 'moves';
 const MOVES: StatusMap = { IN: ['Put away', 'green'], MOVE: ['Move', 'blue'], OUT: ['Load', 'amber'], VOID: ['Cancelled', 'red'] };
 
 export default function GoodsWorkspace() { return <Shell title="Finished Goods Warehouse"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useState(savedFloor), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
+  const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useState(FIRST_FLOOR), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
   const [sheet, setSheet] = useState<GoodsTyped>(EMPTY_GOODS), [print, setPrint] = useState<GoodsPrint | null>(null), [job, setJob] = useState(''), [version, setVersion] = useState(0);
   const load = useCallback(async () => { try { const d = await api('/production/cartons'); if (!Array.isArray(d?.pos)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
   // One floor is open at a time, or all of them; every figure of the page belongs to it.
   const floors = useMemo(() => floorsOf(every?.pos || []), [every]), on = floors.includes(floor) ? floor : '', data = useMemo(() => every && (on ? { ...every, pos: every.pos.filter((p) => floorOf(p) === on) } : every), [every, on]);
-  const pick = { floors, floor: on, onPick: (f: string) => { setFloor(f); try { localStorage.setItem(FLOOR_KEY, f); } catch { /* it opens on the usual floor next time */ } } };
+  const pick = { floors, floor: on, onPick: setFloor };
   const typing = Object.values(sheet.typed).some((t) => t.to || t.from);
   useEffect(() => { if (!typing) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [typing]);
   const saved = useCallback((text: string) => { toast(text); load(); setVersion((v) => v + 1); }, [toast, load]);
