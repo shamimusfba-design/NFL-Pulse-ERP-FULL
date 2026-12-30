@@ -179,6 +179,7 @@ export class BulkMerchController {
     const history = await this.prisma.auditLog.findMany({ where: { entityType: 'STYLE', entityId: styleId }, orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { name: true } } } });
     const cost = await this.prisma.costSheet.findUnique({ where: { entityType_entityId: { entityType: 'STYLE', entityId: styleId } } });
     const files = await this.prisma.jobFile.findMany({ where: { OR: [{ styleId }, { sampleStyle: { styleId } }] }, select: { id: true, kind: true, name: true, size: true }, orderBy: { createdAt: 'asc' } });
+    const samples = await this.prisma.sampleOrderSheet.findMany({ where: { sampleStyle: { styleId } }, select: { id: true, sampleType: true, round: true, requiredDate: true, sentAt: true, sentQty: true, result: true, comments: true }, orderBy: { createdAt: 'asc' } });
     const g = (s.sourceMetadata as any)?.ganttPlan, own = ownsJob(a, s.order), money = seesMoney(a, s.order);
     if (!money) { const { pricePerItem: _p, fobPrice: _f, ...meta } = (s.sourceMetadata || {}) as any; s = { ...s, fob: null, sourceMetadata: meta }; }
     // Which forms the screen shows this user. The same rules are checked again on every save.
@@ -187,7 +188,7 @@ export class BulkMerchController {
     return {
       can: { ...can, PRE_PRODUCTION: can.PRE_PRODUCTION || preDepts.length > 0 }, preDepts,
       /** consumptions the T&A needs, each with its state */ consumptions: [['CAD', 'CAD consumption'], ['IE', 'IE bulletin'], ['THREAD', 'Thread consumption']].map(([key, name]) => ({ key, name, done: steps[key as Step] === 'DONE' })).concat(hasLace(s.sourceMetadata) ? [{ key: 'LACE', name: 'Lace consumption', done: !laceDue(s.sourceMetadata, stepDataOf(s.merchSteps, 'CAD')) }] : []), lace: hasLace(s.sourceMetadata),
-      files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
+      files, samples, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
       style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), jobStyles: await this.prisma.style.count({ where: { orderId: s.orderId } }), stage: stageBy(steps, made, s.quantity),
       // An approved T&A that came in with the job has its dates in the plan only.
       stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; status: string; data: any }) => [r.step, r.step === 'TNA' && r.status === 'DONE' && !r.data?.rows ? { ...r.data, rows: rowsFromPlan((s.sourceMetadata as any)?.planning || {}) } : r.data] as [string, unknown])),

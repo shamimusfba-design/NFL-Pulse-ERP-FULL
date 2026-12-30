@@ -27,7 +27,7 @@ const FABRIC_PROCESSES = ['AOP', 'Peach Finish', 'Brush'];
 const DEPARTMENTS = ['CAD', 'Technical', 'Sample', 'Trims store', 'Cutting', 'Sewing', 'Finishing', 'Quality', 'IE'];
 
 type Consumption = { key: string; name: string; done: boolean };
-export type Detail = { /** what the T&A waits for: CAD, IE bulletin, thread, and lace where the job has it */ consumptions: Consumption[]; /** a further lot: only the PO sheet goes to the sections */ further?: boolean; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
+export type Detail = { /** what the T&A waits for: CAD, IE bulletin, thread, and lace where the job has it */ consumptions: Consumption[]; /** a further lot: only the PO sheet goes to the sections */ further?: boolean; lace?: boolean; /** samples of the style before and after the order */ samples?: Record<string, any>[]; can: Record<string, boolean>; files: JobFile[]; preDepts: string[]; line: { name: string; start: string; finish: string } | null; style: any; steps: Record<string, string>; stage: string; stepData: Record<string, any>; history: { at: string; by: string | null; action: string }[] };
 type Send = (label: string, path: string, body?: unknown, method?: string) => Promise<void>;
 
 /** One job's path from order to PP meeting. Shows only the form of the step that is due now. */

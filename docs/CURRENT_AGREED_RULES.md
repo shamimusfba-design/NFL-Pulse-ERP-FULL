@@ -815,3 +815,10 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
 - Where no buyer stands beside it (the title of a panel, a chart, a TV strip), the name goes in front: `ONLY 48460` (`jobWithBuyer`). A bar of the sewing Gantt starts with the number, `48460 · ONLY`, so a narrow bar still shows it. The short names ONL, ONS, NMT are not shown any more.
 - A search finds a job by `48460`, `ONL 48460` and `ONLY 48460` (`jobSearch`, on the server `jobInSearch`).
 - Only the screen and the Excel files change. Saved job numbers, matching and imports stay as they are; `BS-NMT 45590 4th` of the knitting report shows as `45590 4th`, `New ADV-375` stays.
+
+## Pending Approval, first step and keyboard (owner, 30 December 2026)
+- Next always makes the T&A when the fabric order sheet is with Planning. A missing consumption or paper stops the release, not Next. Dates that were approved before stay; "Auto T&A" works them out again.
+- Lines of the T&A with one date have it under Start.
+- The first step shows all of a job before it starts: picture, then tabs Quantity (colour and size, PO), Print & Emb, Fabric & Trims, Sample, Documents. What a section still has to give is red, with its name and "due".
+- Print and embroidery are entered as a sheet for every garment colour: a line for each part, a column for each print type in use, the number of print colours in the cell, embroidery in the same line. "Copy to all colours" replaces the lines of the other colours. The saved rows did not change (`lib/print-grid.ts`).
+- The four steps work without a mouse: arrows go to every box and button, Enter chooses or goes on, Ctrl and Enter presses Next or Release from anywhere (`components/planning/desk-keys.ts`).

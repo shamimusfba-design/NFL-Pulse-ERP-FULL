@@ -780,6 +780,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Not issued",
   "Not marked",
   "Not needed",
+  "Not ordered",
   "Not saved",
   "Not started",
   "Not used",
@@ -796,6 +797,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Partly",
   "Partly back",
   "Partly done",
+  "Partly in-house",
   "Partly issued",
   "Partly received",
   "Pass",
@@ -862,6 +864,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Will miss CCD",
   "With buyer",
   "With Planning",
+  "With the buyer",
   "Yarn details"
  ],
  "Figures and titles": [
@@ -1306,7 +1309,6 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Next new job",
   "Next ship date",
   "No longer in the chart",
-  "No. of colours",
   "Normal hours a day",
   "Not counted",
   "Not in the report",
