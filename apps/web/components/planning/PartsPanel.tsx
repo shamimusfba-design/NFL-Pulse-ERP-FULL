@@ -30,7 +30,7 @@ export function usePartsForm(styleId: string, steps = false) {
   /** The T&A stands on these: other steps need other days. */
   const stepped = !!j && (JSON.stringify([...on].sort()) !== JSON.stringify([...(j.processes || [])].sort()) || line !== describe(j.rows));
   return {
-    can: !!data?.can, rows, ready: !!j && !!item && !rows.some((r) => !r.part || !r.type), dirty: !!j && (!j.saved || stepped || item !== j.item || desc !== j.desc || JSON.stringify(rows) !== JSON.stringify(j.rows)), stepped, save,
+    can: !!data?.can, rows, ready: !!j && !!item && !rows.some((r) => !r.part || !r.type), dirty: !!j && (!j.saved || stepped || item !== j.item || desc !== j.desc || JSON.stringify(rows) !== JSON.stringify(j.rows)), stepped, save, /** what still has to be chosen */ missing: j ? [!item && 'Item', rows.some((r) => !r.part || !r.type) && 'Part and type of the print or embroidery'].filter(Boolean).join(', ') : '',
     view: !j || !words ? (error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={5} />) : <div className="pt-form"><fieldset disabled={!data!.can}>
       <div className="pt-head"><Field label="Item"><Pick required value={item} onText={setItem} empty="Select" options={keep(words.items, item)} /></Field><Field label="Item description"><Text maxLength={300} value={desc} onText={setDesc} /></Field></div>
       {j.text && <Facts rows={[['T&A report', j.text]]} />}

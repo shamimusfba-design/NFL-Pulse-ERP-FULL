@@ -78,8 +78,8 @@ export function TnaPanel({ job, can, today, onClose, onSaved }: { job: PlanRow; 
             const { f, out } = FIELD[k], one = f[0] === f[1], a = style.actuals?.[k], typed = form.actual[k], end = form.dates[f[1]], on = typed || a?.finish || null, done = !!on || !!a?.done, late = end ? (on ? daysBetween(end, on) : !done && end < today ? daysBetween(end, today) : 0) : 0, was = day(base[f[1]]), tone = end ? stepTone({ key: k, start: null, end, done, on, days: late }, today) : '';
             return <tr key={k} className={tone && `is-${tone}`}>
               <td>{name}</td>
-              <td colSpan={one ? 2 : 1}><DateInput said="–" className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
-              {!one && <td><DateInput said="–" className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
+              <td><DateInput said="–" className="fl-input" aria-label={`${name}${one ? '' : ' start'}`} disabled={!can} value={form.dates[f[0]]} onChange={(e) => setDate(k, 0, e.target.value)} />{one && was && was !== end && <s>{fmtDate(was)}</s>}</td>
+              {one ? <td /> : <td><DateInput said="–" className="fl-input" aria-label={`${name} finish`} disabled={!can} min={form.dates[f[0]] || undefined} value={end} onChange={(e) => setDate(k, 1, e.target.value)} />{was && was !== end && <s>{fmtDate(was)}</s>}</td>}
               <td>{slack[k] ?? ''}</td>
               <td title={basis.get(k)}>{!one && form.dates[f[0]] && end ? daysBetween(form.dates[f[0]], end) + 1 : ''}</td>
               {load && cell ? <SlotCells data={load} map={cell} today={today} section={done ? undefined : FIELD[k].cap} id={job.id} start={form.dates[f[0]]} end={end} outside={!!form.outside[k]?.outside} qty={['knitting', 'dyeing'].includes(k) ? Number(form.kg) || job.fabricRequired : job.orderQty} /> : <td colSpan={SLOTS} />}

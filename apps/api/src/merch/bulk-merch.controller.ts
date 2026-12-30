@@ -189,7 +189,8 @@ export class BulkMerchController {
       /** consumptions the T&A needs, each with its state */ consumptions: [['CAD', 'CAD consumption'], ['IE', 'IE bulletin'], ['THREAD', 'Thread consumption']].map(([key, name]) => ({ key, name, done: steps[key as Step] === 'DONE' })).concat(hasLace(s.sourceMetadata) ? [{ key: 'LACE', name: 'Lace consumption', done: !laceDue(s.sourceMetadata, stepDataOf(s.merchSteps, 'CAD')) }] : []), lace: hasLace(s.sourceMetadata),
       files, line: g?.lineCode ? { name: [g.factoryName || g.factoryCode, g.floorName || g.floorCode, g.lineCode].filter(Boolean).join(' · '), start: g.startDate, finish: g.finishDate } : null,
       style: { ...s, trimsChecklist: s.trimsChecklist && { ...s.trimsChecklist, lines: s.trimsChecklist.lines.map(store.line) } }, trimsStore: store.job(s), steps, further: furtherLot(s.order.jobNo), jobStyles: await this.prisma.style.count({ where: { orderId: s.orderId } }), stage: stageBy(steps, made, s.quantity),
-      stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; data: unknown }) => [r.step, r.data] as [string, unknown])),
+      // An approved T&A that came in with the job has its dates in the plan only.
+      stepData: Object.fromEntries(s.merchSteps.map((r: { step: string; status: string; data: any }) => [r.step, r.step === 'TNA' && r.status === 'DONE' && !r.data?.rows ? { ...r.data, rows: rowsFromPlan((s.sourceMetadata as any)?.planning || {}) } : r.data] as [string, unknown])),
       labDip: labDipSummary(s.labDips), costSheet: cost ? { status: cost.status, fob: money ? cost.fob : null } : null,
       history: history.map((h) => ({ at: h.createdAt, by: h.user?.name || null, action: h.action })),
     };
@@ -287,14 +288,14 @@ export class BulkMerchController {
   }
 
   @Post('jobs/:styleId/tna/generate')
-  async tnaGenerate(@Param('styleId') id: string, @Req() req: any, /** asked on Planning's approval page: a person may hold both desks */ @Query('plan') plan?: string) {
+  async tnaGenerate(@Param('styleId') id: string, @Req() req: any, /** asked on Planning's approval page, as a person may hold both desks. "new": also approved dates are worked out again */ @Query('plan') plan?: string) {
     const a = actorOf(req);
     return this.prisma.$transaction(async (tx) => {
-      let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = plan === '1' && canAct(a.roles, PLANNING_ROLES);
-      // Planning makes the T&A itself when the fabric order sheet is with it and every consumption is there (owner, 30 December 2026).
-      if (plans && st.TNA === 'READY' && ['SENT', 'DONE'].includes(st.FABRIC_SHEET)) { this.tnaReady(s); await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null }); s = await loadStyle(tx, id); }
+      let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = !!plan && canAct(a.roles, PLANNING_ROLES);
+      // Planning makes the T&A itself as soon as the fabric order sheet is with it. A consumption that is not there yet stops the approval, not the dates (owner, 30 December 2026).
+      if (plans && !['SENT', 'DONE'].includes(st.TNA) && ['SENT', 'DONE'].includes(st.FABRIC_SHEET)) { await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null }); s = await loadStyle(tx, id); }
       this.tnaDesk(a, s); await readLead(tx);
-      const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays, plans), rows = rowsFromPlan(planning);
+      const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays, plans, plan === 'new'), rows = rowsFromPlan(planning);
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
       await audit(tx, a, 'MERCH_TNA_GENERATED', 'STYLE', id, null, rows);
@@ -313,7 +314,7 @@ export class BulkMerchController {
     return this.prisma.$transaction(async (tx) => {
       const s = await loadStyle(tx, id); this.tnaDesk(a, s);
       const before = stepDataOf(s.merchSteps, 'TNA'), meta = (s.sourceMetadata || {}) as any;
-      if (meta.planning?.taStatus === 'APPROVED') throw new BadRequestException('This T&A is already approved. Change the dates in the T&A screen, with a reason');
+      if (meta.planning?.taStatus === 'APPROVED' && stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('This T&A is already approved. Change the dates in the T&A screen, with a reason');
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning: { ...(meta.planning || {}), ...planFromRows(dto.rows), taStatus: 'DRAFT', taLastUpdatedAt: new Date(), taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name } }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...before, rows: dto.rows }) } });
       await audit(tx, a, 'MERCH_TNA_EDITED', 'STYLE', id, before.rows, dto.rows);
@@ -329,6 +330,7 @@ export class BulkMerchController {
       if (stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('No TNA is waiting for approval');
       if (stepMapOf(s.merchSteps).FABRIC_SHEET !== 'DONE') throw new BadRequestException('Approve the fabric order sheet first');
       if (!stepDataOf(s.merchSteps, 'TNA').rows) throw new BadRequestException('Generate the TNA dates first');
+      this.tnaReady(s);
       if (!stepDataOf(s.merchSteps, 'TNA').signedCopy) throw new BadRequestException('Record the signed physical TNA first (Planning approvals → Signed copy received)');
       const meta = (s.sourceMetadata || {}) as any, before = meta.planning || {}, now = new Date().toISOString();
       const res = await changeStep(tx, a, s, 'TNA', 'DONE');

@@ -30,12 +30,12 @@ export async function merch(f: Fill, first: boolean) {
 
   // Steps from the CAD to the PP meeting: finished as many days before the shipment as the work needs, never backwards.
   const steps: any[] = [], cads: any[] = [], change: unknown[][] = [];
-  // What waits for Planning: the orders with the most time left. Everything else is released to knitting.
-  const wait = new Map(jobs.filter((j) => j.left > 70 && !j.cut && !j.shipped).sort((a, b) => b.left - a.left || (a.id < b.id ? -1 : 1)).slice(0, 26).map((j, i) => [j.id, i % 3]));
+  // What waits for Planning: the orders with the most time left. Everything else is released to knitting. Once only: what is approved stays approved the next day.
+  const wait = new Map((first ? jobs : []).filter((j) => j.left > 70 && !j.cut && !j.shipped).sort((a, b) => b.left - a.left || (a.id < b.id ? -1 : 1)).slice(0, 26).map((j, i) => [j.id, i % 3]));
   for (const j of jobs) {
     const now: Record<string, string> = { ...(j.steps || {}) }, begun = j.cut > 0 || j.sewn > 0 || j.shipped > 0, day = (s: Step) => { const d = addDays(j.ship, -(LINKS[s] || 90) + Math.round(between(-6, 6, j.id, s))); return d > f.today ? f.today : d; };
-    for (const s of STEPS) if (now[s] !== 'DONE') { const ok = s === 'ORDER' || (NEEDS[s].every((x) => now[x] === 'DONE') && (begun || j.left < (LINKS[s] || 0) + between(-9, 9, j.id, s))); now[s] = ok ? 'DONE' : NEEDS[s].every((x) => now[x] === 'DONE') ? ((s === 'FABRIC_SHEET' || s === 'TNA') && part(j.id, s, 'sent') < 0.5 ? 'SENT' : 'READY') : 'WAIT'; }
-    const turn = wait.get(j.id); if (turn !== undefined) { Object.assign(now, { ORDER: 'DONE', CAD: 'DONE', IE: 'DONE', THREAD: 'DONE', FABRIC_SHEET: turn ? 'DONE' : 'SENT', TNA: turn === 1 ? 'SENT' : turn ? 'DONE' : 'WAIT' }); for (const s of STEPS.slice(STEPS.indexOf('TNA') + 1)) now[s] = 'WAIT'; }
+    for (const s of STEPS) if (now[s] !== 'DONE') { const sent = now[s] === 'SENT', ok = s === 'ORDER' || (NEEDS[s].every((x) => now[x] === 'DONE') && (begun || j.left < (LINKS[s] || 0) + between(-9, 9, j.id, s))); now[s] = ok ? 'DONE' : NEEDS[s].every((x) => now[x] === 'DONE') ? ((s === 'FABRIC_SHEET' || s === 'TNA') && (sent || part(j.id, s, 'sent') < 0.5) ? 'SENT' : 'READY') : 'WAIT'; }
+    const turn = wait.get(j.id); if (turn !== undefined) { Object.assign(now, { ORDER: 'DONE', CAD: 'DONE', IE: 'DONE', THREAD: 'DONE', FABRIC_SHEET: turn ? 'DONE' : 'SENT', TNA: turn === 1 ? 'SENT' : turn ? 'DONE' : 'READY' }); for (const s of STEPS.slice(STEPS.indexOf('TNA') + 1)) now[s] = 'WAIT'; }
     const kgDz = round((j.kg / Math.max(1, j.qty)) * 12, 0.01), cadParts = PARTS.map(([p, fabric, gsm, comp, share]) => ({ part: p, fabric, gsm, comp, consKgDz: round(kgDz * share, 0.001) }));
     const data: Partial<Record<Step, object>> = {
       CAD: { parts: cadParts, finishKg: round(j.kg, 0.1) }, IE: { smv: j.smv, operations: Math.round(8 + j.smv * 0.9), machines: Math.round(10 + j.smv * 1.1) }, THREAD: { lines: [{ name: 'Sewing thread Tkt 120', metersPerPc: Math.round(70 + j.smv * 7) }, { name: 'Overlock thread Tkt 180', metersPerPc: Math.round(45 + j.smv * 4) }] },
