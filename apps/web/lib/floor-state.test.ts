@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { floorLines, leftOf, mainStatus, stateRows } from './floor-state';
+import type { GoodsPo } from './goods';
+import type { DashRow } from './plan-dash';
+
+const job = (o: Record<string, unknown> = {}) => ({ id: 'a', factory: 'NFL', floor: 'F1', orderQty: 1000, shipped: false, now: ['Cut Run'], cut: 0, input: 0, sewn: 0, packed: 0, ship: 0, made: {}, needs: {}, fabricRequired: 0, fabricDelivered: 0, trimsNow: 'NONE', ...o }) as unknown as DashRow;
+const po = (o: Partial<GoodsPo>) => ({ styleId: 'a', qty: 500, packed: 500, shipped: 0, pcs: 0, state: 'READY', ...o }) as GoodsPo;
+
+test('a floor adds up: load = shipped + closed short + balance', () => {
+  const rows = stateRows([job({ ship: 1040, shipped: true }), job({ id: 'b', ship: 980, shipped: true }), job({ id: 'c', ship: 300 }), job({ id: 'd', floor: null })], []), l = floorLines(rows);
+  assert.deepEqual(l.map((x) => x.id), ['NFL|F1', 'none']);
+  assert.deepEqual([l[0].load, l[0].sent, l[0].over, l[0].short, l[0].balance], [3000, 2280, 40, 20, 700]);
+  for (const x of l) assert.equal(x.load, x.sent + x.short + x.balance);
+});
+test('a section owes the order less what is done; print and embroidery only where the job needs them', () => {
+  const l = leftOf(job({ cut: 800, input: 500, sewn: 200, needs: { print: true }, made: { PRINT_RECEIVE: 600 } }));
+  assert.deepEqual([l.cutting, l.print, l.emb, l.sew], [200, 400, 0, 800]);
+  assert.equal(leftOf(job({ cut: 100, sewn: 900 })).cutting, 100); // sewn pieces were cut
+  assert.deepEqual(Object.values(leftOf(job({ shipped: true, ship: 990 }))).slice(3, 10), [0, 0, 0, 0, 0, 0, 0]);
+});
+test('ready pieces follow the warehouse, never more than the balance', () => {
+  const l = leftOf(job({ ship: 100 }), [po({ state: 'PASS' }), po({}), po({ state: 'PACKING' })]);
+  assert.deepEqual([l.pass, l.ready], [500, 400]);
+  assert.deepEqual([leftOf(job({ packed: 990 })).ready, leftOf(job({ packed: 990, now: ['Inspection Pass'] })).pass, leftOf(job({ packed: 400 })).ready], [990, 990, 0]);
+});
+test('what nobody has written is not zero', () => {
+  const l = leftOf(job()); assert.deepEqual([l.fabric, l.trims], [null, null]);
+  assert.equal(leftOf(job({ fabricRequired: 100, fabricDelivered: 40 })).fabric, 60); assert.equal(leftOf(job({ cut: 1000 })).fabric, 0);
+  assert.equal(leftOf(job({ trimsNow: 'ORDERED' })).trims, false);
+});
+test('one status a job', () => { assert.deepEqual([mainStatus(['Cut Run', 'Sewing Running', 'Part Shipped']), mainStatus(['Part Shipped']), mainStatus([])], ['Sewing Running', 'Part Shipped', '']); });
