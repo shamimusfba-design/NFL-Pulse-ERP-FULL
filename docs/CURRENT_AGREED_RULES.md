@@ -285,6 +285,11 @@ Code: `apps/api/src/production/packing.controller.ts`, `packing.rules.ts`, `apps
 - Colours: red = ship date passed or within 2 days, amber = within 7 days (*assumed, not confirmed*).
 - Day entry and New challan save many rows together, or none. Pieces finished on the sheet can be packed on the same sheet. Cartons are optional.
 - PO numbers that the plan import made up (`REF-…`, `IMPORT-MASTER`) are not shown.
+- Finished Goods Warehouse (2026-12-30): cartons are kept by purchase order as carton numbers from-to in a block. Blocks A to E are a list in Settings (Warehouse blocks). Entries are Put away, Move and Load; a row is cancelled with a reason, the newest first. A PO never gets more pieces into blocks than it has packed; a failed final audit stops the loading.
+- Packing WIP = sewing output - packed. Sewing output is the good pieces of the lines without the rejects of finishing. Ready for inspection = packed in full (share of a finished order) without a passed final audit.
+- The board shows orders that ship this week or the next (Sunday to Saturday) and are not shipped, and everything that stands in a block. When all pieces of an order are shipped its cartons leave the blocks by themselves.
+- PO numbers of the Bestseller brands (ONLY, ONLY & SONS, NAME IT) are NOF and 6 digits.
+- While Demo mode is on, the board, the location sheet and the bin cards say "Demo".
 
 ## Yarn and knitting: stock, need, day sheet (2026-12-24)
 

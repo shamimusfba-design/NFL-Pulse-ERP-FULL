@@ -111,11 +111,12 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Sample Embroidery', href: '/modules/embroidery/sample' },
       { name: 'Work Order Requests', href: '/modules/sample-orders?view=embroidery' },
     ] },
-    { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', match: ['/modules/sewing', '/modules/finishing', '/modules/shipment'], pages: [
+    { id: 'sewing', name: 'Sewing & Finishing', href: '/modules/sewing/entry', match: ['/modules/sewing', '/modules/finishing', '/modules/finished-goods', '/modules/shipment'], pages: [
       { name: 'Hourly Entry', href: '/modules/sewing/entry' },
       { name: 'Sewing Lines', href: '/modules/sewing' },
       { name: 'Line Plan', href: '/modules/sewing/line-plan' },
       { name: 'Finishing & Packing', href: '/modules/finishing' },
+      { name: 'Finished Goods Warehouse', href: '/modules/finished-goods' },
       { name: 'Shipment', href: '/modules/shipment' },
     ] },
   ] },

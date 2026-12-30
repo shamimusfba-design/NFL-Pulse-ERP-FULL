@@ -5,6 +5,7 @@ import { daily } from './daily';
 import { fabric } from './fabric';
 import { roll } from './floor';
 import { heads, registers } from './gaps';
+import { goods, numbers, orders } from './goods';
 import { ie } from './ie';
 import { jobsOf, merch } from './merch';
 import { type Api, dayPlan, papers, samples } from './samples';
@@ -15,16 +16,24 @@ const makeFill = async (db: any, today: string) => new Fill(db, today, (await db
 
 /** Fills up to today, all or nothing. A second call on the same day does nothing. Returns true when something was added. */
 export async function fillDemo(db: any, today = dhaka()): Promise<boolean> {
-  const last = await info(db, 'filled'), f = await makeFill(db, today); if (last && last >= today) return false;
+  const last = await info(db, 'filled'), put = await info(db, 'goods'), f = await makeFill(db, today); if (last && last >= today && put && put >= today) return false;
   const [{ d }] = await f.rows(`select max("entryDate")::date::text d from "ProductionEntry"`), from = addDays(last || d || addDays(today, -1), 1), month = addDays(today, -30);
   await db.query('begin');
   try {
-    if (!last) await heads(f);
-    const lines = await roll(f, from); await sizes(f); await ie(f); await daily(f, !last && month < from ? month : from, lines);
-    await fabric(f, from, !last); await samples(f, await merch(f, !last), !last); await registers(f, from, !last);
-    await mark(db, 'filled', today); await db.query('commit');
+    if (!last || last < today) {
+      if (!last) await heads(f);
+      const lines = await roll(f, from); await sizes(f); await ie(f); await daily(f, !last && month < from ? month : from, lines);
+      await fabric(f, from, !last); await samples(f, await merch(f, !last), !last); await registers(f, from, !last);
+      await mark(db, 'filled', today);
+    }
+    await warehouse(db, today, f); await db.query('commit');
   } catch (e) { await db.query('rollback'); throw e; }
   return true;
+}
+/** The Finished Goods Warehouse. A day of its own: a browser that was filled before the warehouse was there still gets it. */
+export async function warehouse(db: any, today = dhaka(), f?: Fill) {
+  f ??= await makeFill(db, today); if (!(await info(db, 'goods'))) await numbers(f);
+  await orders(f); await goods(f); await mark(db, 'goods', today);
 }
 /** Samples before the order and work orders, once, and the sample room's plan of every day, through the ERP itself. It takes some seconds, so the pages do not wait for it. */
 export async function fillPapers(db: any, api: Api, today = dhaka()): Promise<boolean> {
@@ -34,4 +43,4 @@ export async function fillPapers(db: any, api: Api, today = dhaka()): Promise<bo
   await dayPlan(f, api);
   await api('GET', '/tasks/board'); await mark(db, 'papers', today); return true; // the sections get their pending work from the entries above
 }
-export { empty } from './empty'; export * from './base'; export * from './sizes'; export * from './floor'; export * from './daily'; export * from './ie'; export * from './fabric'; export * from './merch'; export * from './samples';
+export { empty } from './empty'; export * from './base'; export * from './sizes'; export * from './floor'; export * from './goods'; export * from './daily'; export * from './ie'; export * from './fabric'; export * from './merch'; export * from './samples';

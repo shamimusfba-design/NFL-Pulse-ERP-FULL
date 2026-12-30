@@ -42,8 +42,10 @@ export async function floor({ prisma, admin, jobs, api }: Ctx) {
     for (const { color, qty } of job.colors) {
       // Share of the order that has passed each step. Every step has at most what the step before it has.
       const share: Record<string, number> = {};
-      let left = Math.max(0, job.progress + 0.08);
+      const packedAll = job.progress > 0.7 && i % 2 === 0; // Every second job at the end is packed and waits in the warehouse for its shipment
+      let left = packedAll ? 2 : Math.max(0, job.progress + 0.08);
       for (const step of STEPS) {
+        if (packedAll && step === 'SHIP') continue;
         if ((step.startsWith('PRINT') && !needs.print) || (step.startsWith('EMB') && !needs.emb)) continue;
         share[step] = Math.max(0, left);
         left -= step === 'SHIP' ? 0 : 0.03 + rnd(i, step.length) * 0.05;

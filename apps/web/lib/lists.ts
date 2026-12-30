@@ -44,6 +44,7 @@ export const LISTS: Record<string, ListDef> = {
   SAMPLE_REMAKE: { group: 'Reasons and places', name: 'Sample remake reasons', roles: SAMPLES, start: ['Buyer comments', 'Measurement', 'Fabric', 'Print', 'Embroidery', 'Sewing', 'Trims'] },
   SAMPLE_PLACE: { group: 'Reasons and places', name: 'Sample places', roles: SAMPLES, keep: ['Sample room', 'Line', 'Line B', 'NCL'], start: ['Sample room', 'Line', 'Line B', 'NCL'] },
   MACHINE_PROBLEM: { group: 'Reasons and places', name: 'Machine problems', roles: ['MAINTENANCE'], start: ['Thread breaks', 'Needle breaks', 'Skipped stitch', 'Oil leak', 'Motor or power', 'Noise or jam', 'Tension or feed'] },
+  CARTON_BLOCK: { group: 'Reasons and places', name: 'Warehouse blocks', roles: ['FINISHING', 'SHIPMENT'], start: ['A', 'B', 'C', 'D', 'E'] },
   // "table · floor", as Cutting reads it
   CUTTING_TABLE: { group: 'Reasons and places', name: 'Cutting tables', roles: ['CUTTING', 'PLANNING'], start: ['T1 · Sewing-03', 'T2 · Sewing-03', 'T3 · Sewing-02', 'T4 · Sewing-02', 'T5 · Sewing-01', 'T6 · Sewing-01', 'Y/D · Yarn dyed'] },
 };
