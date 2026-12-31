@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
@@ -22,7 +23,7 @@ type Measure = 'qty' | 'value' | 'jobs';
 export default function MerchDashboard() { return <Shell title="Merchandising"><ToastProvider><Page /></ToastProvider></Shell>; }
 /** The dashboard: the work, the figures, and the orders by month, buyer, merchandiser and stage (also under ?view=report). */
 function Page() {
-  const [part, setPart] = useState<'work' | 'figures' | 'report'>(useSearchParams().get('view') === 'report' ? 'report' : 'work');
+  const [part, setPart] = useScreenState<'work' | 'figures' | 'report'>('MerchDashboard.Page.part', useSearchParams().get('view') === 'report' ? 'report' : 'work');
   const report = part === 'report', { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', t: '/merch/tracking' }), today = todayDhaka();
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const all: MerchRow[] = data.jobs?.rows || [], f = useMerchFilter(all, today);
@@ -37,7 +38,7 @@ function Page() {
 }
 
 function ReportTab({ rows, today }: { rows: MerchRow[]; today: string }) {
-  const [by, setBy] = useState<By>('month'), [measure, setMeasure] = useState<Measure>('qty'), list = useMemo(() => merchReport(rows, by, today), [rows, by, today]);
+  const [by, setBy] = useScreenState<By>('MerchDashboard.ReportTab.by', 'month'), [measure, setMeasure] = useScreenState<Measure>('MerchDashboard.ReportTab.measure', 'qty'), list = useMemo(() => merchReport(rows, by, today), [rows, by, today]);
   const coming = rows.filter((r) => isComing(r, today)), near = coming.filter((r) => needs(r, 'near', today)), price = avgFob(rows), unit = measure === 'value' ? '$' : measure === 'jobs' ? 'jobs' : 'pcs';
   const bars = (l: Report[], b: By) => (b === 'month' ? l.filter((x) => x.id !== 'none').slice(-12) : b === 'stage' ? l : [...l].sort((x, y) => y[measure] - x[measure]).slice(0, 10)).map((x) => ({ ...x, name: STAGE_SHORT[x.name] || x.name }));
   const chart = (b: By, l: ReturnType<typeof bars>) => <Card key={b} title={`${b === 'month' ? 'Ship month' : NAME[b]}, ${unit}`}><ResponsiveContainer width="100%" height={230}><BarChart data={l} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--nos-line)" /><XAxis dataKey="name" tick={axis} tickLine={false} axisLine={false} interval={0} angle={l.length > 6 ? -30 : 0} textAnchor={l.length > 6 ? 'end' : 'middle'} height={l.length > 6 ? 52 : 30} tickFormatter={(v) => (String(v).length > 13 ? `${String(v).slice(0, 12)}…` : v)} /><YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={short} width={48} /><Tooltip formatter={(v) => `${fmtNum(Math.round(Number(v)))} ${unit}`} /><Bar {...FX_BAR} dataKey={measure} name={NAME[b]} fill="#2563eb" maxBarSize={44} /></BarChart></ResponsiveContainer></Card>;

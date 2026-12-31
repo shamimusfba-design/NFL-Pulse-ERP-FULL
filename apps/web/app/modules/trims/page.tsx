@@ -1,5 +1,6 @@
 'use client';
 
+import { useScreenState } from '../../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, Boxes, ClipboardCheck, ClipboardList, Download, History, LayoutDashboard, MapPin, Recycle, Search, Shirt, Tv, X } from 'lucide-react';
 import { usePageName } from '../../../components/PagePath';
@@ -64,9 +65,9 @@ function TrimsStoreScreen() {
   const data = useMemo(() => stored && withPresentJobs(stored), [stored]);
   const [tab, setTab] = useState<Tab>('DASHBOARD');
   usePageName(TABS.find((t) => t.key === tab)!.label);
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState(NO_FILTER);
-  const [preset, setPreset] = useState<JobPreset>('ALL');
+  const [search, setSearch] = useScreenState('Trims.TrimsStoreScreen.search', '');
+  const [filter, setFilter] = useScreenState('Trims.TrimsStoreScreen.filter', NO_FILTER);
+  const [preset, setPreset] = useScreenState<JobPreset>('Trims.TrimsStoreScreen.preset', 'ALL');
   const [typed, setTyped] = useState<TypedLines>({});
   const [loans, setLoans] = useState(false);
   const [askFacts, setAskFacts] = useState(false);

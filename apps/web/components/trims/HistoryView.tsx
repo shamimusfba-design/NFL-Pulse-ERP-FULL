@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn, type GridFold, type GridGroup } from '../ui';
@@ -38,7 +39,7 @@ const itemsOf = (rows: HistoryRow[]) => new Set(rows.map((r) => `${jobKey(r)}|${
 
 /** What came in, what went out, and every line of the ledger; by day, buyer, job, item, supplier or receiver. */
 export default function HistoryView({ data, shows, openJob }: ViewProps) {
-  const [kind, setKind] = useState<HistoryKind>('RECEIPT'), [by, setBy] = useState<By>('day'), [from, setFrom] = useState(''), [to, setTo] = useState('');
+  const [kind, setKind] = useScreenState<HistoryKind>('HistoryView.kind', 'RECEIPT'), [by, setBy] = useScreenState<By>('HistoryView.by', 'day'), [from, setFrom] = useScreenState('HistoryView.from', ''), [to, setTo] = useScreenState('HistoryView.to', '');
   const [test, setTest] = useState<((r: HistoryRow) => boolean) | null>(null), [printing, setPrinting] = useState(false);
   const lists = useMemo(() => new Map(KINDS.map((k) => [k.key, historyRows(data, k.key, from, to).filter((r) => shows(r, [r.itemId]))])), [data, from, to, shows]);
   const rows = lists.get(kind)!;

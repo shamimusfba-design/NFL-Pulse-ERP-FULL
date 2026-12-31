@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { barsBy } from '../../lib/bars';
@@ -45,7 +46,7 @@ function Workspace() {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ list: '/planning/subcontract' });
   useFresh(load);
-  const [tab, setTab] = useState('ALL'), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState(''), fx = useFxScope();
+  const [tab, setTab] = useScreenState('SubcontractWorkspace.tab', 'ALL'), [filter, setFilter] = useScreenState<QualityFilter>('SubcontractWorkspace.filter', startFilter), [party, setParty] = useScreenState('SubcontractWorkspace.party', ''), fx = useFxScope();
   const all = useMemo<Row[]>(() => data.list?.rows || [], [data.list]);
   const found = useMemo(() => filterQuality(all, filter).filter((r) => !party || same(r.vendorName, party)), [all, filter, party]);
   if (!ready) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;

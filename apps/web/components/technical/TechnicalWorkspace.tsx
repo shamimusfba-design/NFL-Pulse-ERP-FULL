@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { barsBy, jobsText } from '../../lib/bars';
@@ -29,7 +30,7 @@ const QUICK: [Need, QuickTone][] = [['late', 'red'], ['sew', 'red'], ['problem',
 
 export default function TechnicalWorkspace() { return <Shell title="Technical"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), today = todayDhaka(), [rows, setRows] = useState<TechRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('jobs'), [open, setOpen] = useState<TechRow | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const { show } = useToast(), today = todayDhaka(), [rows, setRows] = useState<TechRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('TechnicalWorkspace.tab', 'jobs'), [open, setOpen] = useState<TechRow | null>(null), [filter, setFilter] = useScreenState<QualityFilter>('TechnicalWorkspace.filter', startFilter);
   const load = useCallback(async () => { try { const x = await api('/technical/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setRows(x.rows); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
   const all = rows || NONE, shown = useMemo(() => cutTech(all, filter), [all, filter]), pool = useMemo(() => techPool(all), [all]);
@@ -74,7 +75,7 @@ function Jobs({ all, rows, filter, setFilter, today, onJob }: { all: TechRow[]; 
 
 const NAME: Record<By, string> = { month: 'Meeting month', buyer: 'Buyer', merch: 'Merchandiser', stage: 'Stage' }, BYS = Object.keys(NAME) as By[], pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 function ReportTab({ rows, today }: { rows: TechRow[]; today: string }) {
-  const [by, setBy] = useState<By>('buyer'), x = useCross<TechRow>([], { ...Object.fromEntries(BYS.map((b) => [b, { of: (r: TechRow) => techGroup(r, b), name: (id: string) => (b !== 'month' ? id : id === 'none' ? 'Not held yet' : monthName(id)) }])), problem: { of: (r) => r.found.map((q) => q.check) } }), seen = x.rows(rows), list = techReport(x.rows(rows, by), by, today), problems = problemReport(x.rows(rows, 'problem')), p = pace(seen), nameOf = (r: Report) => (by !== 'month' ? r.name : r.id === 'none' ? 'Not held yet' : monthName(r.id));
+  const [by, setBy] = useScreenState<By>('TechnicalWorkspace.ReportTab.by', 'buyer'), x = useCross<TechRow>([], { ...Object.fromEntries(BYS.map((b) => [b, { of: (r: TechRow) => techGroup(r, b), name: (id: string) => (b !== 'month' ? id : id === 'none' ? 'Not held yet' : monthName(id)) }])), problem: { of: (r) => r.found.map((q) => q.check) } }), seen = x.rows(rows), list = techReport(x.rows(rows, by), by, today), problems = problemReport(x.rows(rows, 'problem')), p = pace(seen), nameOf = (r: Report) => (by !== 'month' ? r.name : r.id === 'none' ? 'Not held yet' : monthName(r.id));
   const n = (key: keyof Report, header: string, width = 100, unit = 'jobs') => ({ key: String(key), header, width, numeric: true, total: true, unit, value: (r: Report) => Number(r[key]) || null }), share = (key: 'sizeOnTime' | 'meetOnTime', header: string) => ({ key, header, width: 130, numeric: true, value: (r: Report) => r[key], render: (r: Report) => (r[key] === null ? '' : pct(r[key])) });
   return (
     <>

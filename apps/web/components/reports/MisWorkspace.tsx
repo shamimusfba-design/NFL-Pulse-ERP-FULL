@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
@@ -22,7 +23,7 @@ const DESK_CARDS: Quick<Desk>[] = [{ key: 'daily', label: 'Daily departments, en
 const PEOPLE_QUICK: Quick<Person>[] = [{ key: 'today', label: 'Entered today', tone: 'green', test: (p) => p.today > 0 }];
 /** Which department enters its data and which does not. */
 export default function MisWorkspace() {
-  const router = useRouter(), [data, setData] = useState<EntryData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<'desks' | 'people'>('desks'), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const router = useRouter(), [data, setData] = useState<EntryData | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<'desks' | 'people'>('MisWorkspace.tab', 'desks'), [filter, setFilter] = useScreenState<QualityFilter>('MisWorkspace.filter', startFilter);
   const load = useCallback(async () => { try { const d = await api('/management/reports/entry-status'); if (!Array.isArray(d?.people)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load, 60_000);
   // The shared filter bar: "floor" is the section here and "line" is the state.

@@ -1,5 +1,6 @@
 'use client';
 
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useFxScope } from '../fx';
@@ -66,8 +67,8 @@ export default function TrimsTvBoard({ allJobs, jobs, filter, setFilter, racks, 
   const size = useWidthStep(boardRef, SIZES, 'is-xl');
   const rackSize = useWidthStep(racksRef, RACK_SIZES, '');
   const fx = useFxScope<HTMLDivElement>();
-  const [query, setQuery] = useState('');
-  const [rackId, setRackId] = useState<string | null>(null);
+  const [query, setQuery] = useScreenState('TrimsTvBoard.query', '');
+  const [rackId, setRackId] = useScreenState<string | null>('TrimsTvBoard.rackId', null);
   /** A new search takes the side panel back from a chosen rack. */
   const search = (text: string) => { setQuery(text); setRackId(null); };
   // Back on the remote first closes the rack or job that is open, then the full screen.

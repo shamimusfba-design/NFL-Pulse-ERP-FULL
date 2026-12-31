@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Badge, DataGrid, KpiCard, type GridColumn, type GridGroup } from '../ui';
 import { fmtNum } from '../../lib/format';
@@ -17,7 +18,7 @@ const STATE = { OPEN: { label: 'Open', tone: 'mid' }, RETURNED: { label: 'Return
 
 /** Who lent what to whom. The cards and the merchandisers above the list filter it, both together. */
 export default function LoanList({ rows, onOpen, openOnly }: { rows: LoanRow[]; /** the rows are open loans only */ openOnly?: boolean; onOpen?: (r: LoanRow) => void }) {
-  const [show, setShow] = useState<Show>('OPEN'), [who, setWho] = useState<{ name: string; side: 'GIVEN' | 'TAKEN' | null } | null>(null), [by, setBy] = useState<By>('');
+  const [show, setShow] = useScreenState<Show>('LoanList.show', 'OPEN'), [who, setWho] = useState<{ name: string; side: 'GIVEN' | 'TAKEN' | null } | null>(null), [by, setBy] = useScreenState<By>('LoanList.by', '');
   const ofWho = (r: LoanRow) => !who || (who.side !== 'TAKEN' && r.from.merchandiser === who.name) || (who.side !== 'GIVEN' && r.to.merchandiser === who.name);
   const inList = rows.filter((r) => inShow(r, show)), people = byMerchandiser(inList), shown = inList.filter(ofWho);
   const card = (key: Show, label: string, tone?: 'balance' | 'mid' | 'done' | 'plan') => {

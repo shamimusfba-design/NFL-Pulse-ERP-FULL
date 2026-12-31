@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { jobWithBuyer } from '../../lib/display';
 import { api } from '../../lib/api';
@@ -40,7 +41,7 @@ export default function YarnWorkspace({ view }: { view: View }) {
 
 function Workspace({ view }: { view: View }) {
   const { show } = useToast(), store = view === 'store', desk = useDeskPeriod<YarnData>('/yarn/desk', (d) => Array.isArray(d?.counts) && Array.isArray(d?.moves)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>(store ? 'lots' : 'buy'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const [tab, setTab] = useScreenState<Tab>('YarnWorkspace.tab', store ? 'lots' : 'buy'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useScreenState<QualityFilter>('YarnWorkspace.filter', startFilter);
   const cut = useMemo(() => (data ? cutYarn(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? yarnChoices(data) : []), [data]);
   const [need, setNeed] = useState(''), today = data?.today || todayDhaka(), all = useMemo(() => (data && cut && !store ? buyRows(data, cut, filter) : []), [data, cut, filter, store]), buy = useMemo(() => buyIn(all, need, today), [all, need, today]), when = useMemo(() => buyWhen(all, today), [all, today]);
   const done = (text: string) => { show(text); setOpen(null); return load(); }, close = () => setOpen(null), can = data?.can;
@@ -117,7 +118,7 @@ function Orders({ rows, onOpen }: { rows: Pipe[]; onOpen: (id: string) => void }
 const BY: [YarnBy, string][] = [['date', 'Day'], ['count', 'Count'], ['job', 'Job'], ['party', 'Supplier / factory']];
 const MOVE_QUICK: Quick<YarnMove>[] = (['RECEIPT', 'ISSUE', 'RETURN', 'COUNT'] as const).map((k) => ({ key: k, label: KIND[k], tone: null, card: true, test: (m) => m.kind === k }));
 function Report({ moves }: { moves: YarnMove[] }) {
-  const [by, setBy] = useState<YarnBy>('date'), x = useCross<YarnMove>(MOVE_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (m: YarnMove) => yarnKey(m, k), name: (id: string) => (k === 'date' ? fmtDate(id) : id === 'none' ? 'Not written' : id) }]))), list = yarnReport(x.rows(moves, by), by), days = yarnReport(x.rows(moves, 'date'), 'date').reverse(), counts = yarnReport(x.rows(moves, 'count'), 'count').filter((r, i) => i < 10 || r.id === x.chart('count').picked), seen = yarnReport(x.rows(moves, 'cards'), 'date'), all = (f: (r: YarnReport) => number) => sum(seen, f), bars: [string, string, string][] = [['received', 'Received', '#16a34a'], ['issued', 'Issued', '#2563eb']];
+  const [by, setBy] = useScreenState<YarnBy>('YarnWorkspace.Report.by', 'date'), x = useCross<YarnMove>(MOVE_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (m: YarnMove) => yarnKey(m, k), name: (id: string) => (k === 'date' ? fmtDate(id) : id === 'none' ? 'Not written' : id) }]))), list = yarnReport(x.rows(moves, by), by), days = yarnReport(x.rows(moves, 'date'), 'date').reverse(), counts = yarnReport(x.rows(moves, 'count'), 'count').filter((r, i) => i < 10 || r.id === x.chart('count').picked), seen = yarnReport(x.rows(moves, 'cards'), 'date'), all = (f: (r: YarnReport) => number) => sum(seen, f), bars: [string, string, string][] = [['received', 'Received', '#16a34a'], ['issued', 'Issued', '#2563eb']];
   return <>
     <Kpis {...x.cards} items={[{ label: 'Received', value: all((r) => r.received), unit: 'kg', tone: 'green', pick: 'RECEIPT' }, { label: 'Issued', value: all((r) => r.issued), unit: 'kg', tone: 'blue', pick: 'ISSUE' }, { label: 'Returned', value: all((r) => r.returned), unit: 'kg', tone: 'amber', pick: 'RETURN' }, { label: 'Count difference', value: all((r) => r.counted), unit: 'kg', tone: 'red', pick: 'COUNT' }]} />
     {days.length > 0 && <div className="ct-charts"><KgChart title="By day (kg)" rows={days} x="date" name={(v) => fmtDay(v)} bars={bars} {...x.chart('date')} /><KgChart title="By count (kg)" rows={counts} x="id" name={(v) => (v === 'none' ? 'Not written' : v)} bars={bars} {...x.chart('count')} /></div>}

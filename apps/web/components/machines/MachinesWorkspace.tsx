@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { toggle } from '../../lib/cross-filter';
@@ -27,7 +28,7 @@ const STATE: StatusMap = { WAITING: ['Waiting', 'red'], REPAIR: ['In repair', 'a
 
 export default function MachinesWorkspace() { return <Shell title="Machine Engineering"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('repairs'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const { show } = useToast(), today = todayDhaka(), [data, setData] = useState<MachineData | null>(null), [now, setNow] = useState(() => Date.now()), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('MachinesWorkspace.tab', 'repairs'), [open, setOpen] = useState<Open | null>(null), [filter, setFilter] = useScreenState<QualityFilter>('MachinesWorkspace.filter', startFilter);
   const load = useCallback(async () => { try { const x = await api('/maintenance/board'); if (!Array.isArray(x?.types)) throw new Error('The ERP server is not connected'); setData(x); setNow(Date.now()); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load, 60_000);
   const all = useMemo(() => (data ? typeRows(data, today) : []), [data, today]), shown = useMemo(() => (data ? cutMachines(data, all, filter) : { types: [], plans: [], breakdowns: [] }), [data, all, filter]), moves = useMemo(() => changes(data?.plans || [], today).filter((m) => shown.plans.some((p) => p.styleId === m.id)), [data, shown, today]);
@@ -100,7 +101,7 @@ function Moves({ rows }: { rows: Change[] }) {
 
 const NAME: Record<By, string> = { type: 'Machine', floor: 'Floor', line: 'Line', problem: 'Problem', mechanic: 'Mechanic', month: 'Month' };
 function ReportTab({ rows, today }: { rows: Breakdown[]; today: string }) {
-  const [by, setBy] = useState<By>('type'), [days, setDays] = useState('30'), l = useMemo(() => since(rows, addDays(today, 1 - Number(days))), [rows, today, days]), x = useCross<Breakdown>([], Object.fromEntries((Object.keys(NAME) as By[]).map((b) => [b, { of: (r: Breakdown) => breakGroup(r, b), name: (id: string) => (b === 'month' ? monthName(id) : id) }]))), list = breakReport(x.rows(l, by), by), t = totals(x.rows(l)), nameOf = (r: Report) => (by === 'month' ? monthName(r.id) : r.id), chart = list.filter((r, i) => i < 12 || r.id === x.chart(by).picked), show = (id: string) => (by === 'month' ? monthName(id) : id);
+  const [by, setBy] = useScreenState<By>('MachinesWorkspace.ReportTab.by', 'type'), [days, setDays] = useScreenState('MachinesWorkspace.ReportTab.days', '30'), l = useMemo(() => since(rows, addDays(today, 1 - Number(days))), [rows, today, days]), x = useCross<Breakdown>([], Object.fromEntries((Object.keys(NAME) as By[]).map((b) => [b, { of: (r: Breakdown) => breakGroup(r, b), name: (id: string) => (b === 'month' ? monthName(id) : id) }]))), list = breakReport(x.rows(l, by), by), t = totals(x.rows(l)), nameOf = (r: Report) => (by === 'month' ? monthName(r.id) : r.id), chart = list.filter((r, i) => i < 12 || r.id === x.chart(by).picked), show = (id: string) => (by === 'month' ? monthName(id) : id);
   const time = (key: 'wait' | 'repair', header: string) => ({ key, header, width: 130, numeric: true, value: (r: Report) => r[key], render: (r: Report) => (r[key] === null ? '' : spent(r[key])) }), n = (key: 'count' | 'open' | 'stop' | 'lost', header: string, width: number) => ({ key, header, width, numeric: true, total: true, value: (r: Report) => r[key], render: (r: Report) => fmtNum(r[key]) });
   return <>
     <Kpis items={[{ label: 'Breakdowns', value: t.count, unit: `${fmtNum(t.open)} open`, tone: 'red' }, { label: 'Waiting', value: spent(t.wait), unit: 'on average', tone: 'amber' }, { label: 'Repair', value: spent(t.repair), unit: 'on average', tone: 'blue' }, { label: 'Lines stopped', value: t.stop, unit: `min · ${fmtNum(Math.round(t.lost / 60))} person hours lost`, tone: 'red' }]} />

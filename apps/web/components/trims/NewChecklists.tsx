@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Button, DataGrid, KpiCard, type GridColumn } from '../ui';
 import { fmtNum } from '../../lib/format';
@@ -12,7 +13,7 @@ type Show = 'PENDING' | 'NEAR' | 'NO_QTY' | 'IMPORTED' | 'RETURNED';
 
 /** The checklists that Planning approved and the store has not taken in: `jobs` holds only these. The cards and the buyers filter the list. */
 export default function NewChecklists({ jobs, today, update, canWrite, openJob, notify }: ViewProps) {
-  const [show, setShow] = useState<Show>('PENDING'), [buyer, setBuyer] = useState('');
+  const [show, setShow] = useScreenState<Show>('NewChecklists.show', 'PENDING'), [buyer, setBuyer] = useScreenState('NewChecklists.buyer', '');
   const inShow = (j: TrimsJob, s: Show) => (s === 'RETURNED') === (j.checklistStatus === 'REVIEW_REQUESTED') && (s === 'NEAR' ? (daysToShip(j, today) ?? 999) <= LIMIT.nearDays : s === 'NO_QTY' ? noQty(j) > 0 : s === 'IMPORTED' ? imported(j) > 0 : true);
   const ofBuyer = jobs.filter((j) => !buyer || j.buyer === buyer), inList = jobs.filter((j) => inShow(j, show));
   const buyers = [...inList.reduce((m, j) => m.set(j.buyer, (m.get(j.buyer) ?? 0) + 1), new Map<string, number>(buyer ? [[buyer, 0]] : []))].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));

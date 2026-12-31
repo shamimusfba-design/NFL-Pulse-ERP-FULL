@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import { Search, X } from 'lucide-react';
@@ -24,7 +25,7 @@ export const tone = (t: string) => (t ? `is-${t}` : ''), short = (d: string | nu
 
 /** The period of a page: the two dates, their label and the controls to choose them. */
 export function usePeriod(first: Period = 'today') {
-  const [period, setPeriod] = useState<Period>(first), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() });
+  const [period, setPeriod] = useScreenState<Period>('shared.usePeriod.period', first), [dates, setDates] = useScreenState('shared.usePeriod.dates', { from: todayDhaka(-6), to: todayDhaka() });
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   return {
     from, to, label: from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`, pick: <PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} />,

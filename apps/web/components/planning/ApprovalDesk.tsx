@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { displayJobNo, jobWithBuyer } from '../../lib/display';
@@ -32,7 +33,7 @@ export const closedOf = (d?: CapacityData | null) => new Set((d?.holidays || [])
 
 /** Pieces still to sew by ship week, slot or month and floor, against what the floor makes in that time. With a job: the load without it and with it, on every floor. */
 export function FloorLoad({ jobs, rates, off, from, count, add }: { jobs: PlanRow[]; rates: FloorRate[]; off: Set<string>; from: string; count: number; add?: { id: string; qty: number; ccd: string | null } }) {
-  const today = todayDhaka(), [view, setView] = useState<LoadView>('Week'), cols = periods(view, from, view === 'Month' ? Math.min(count, 6) : count), by = useMemo(() => floorLoad(jobs, view, add?.id), [jobs, view, add?.id]), mine = periodOf(view, add?.ccd);
+  const today = todayDhaka(), [view, setView] = useScreenState<LoadView>('ApprovalDesk.FloorLoad.view', 'Week'), cols = periods(view, from, view === 'Month' ? Math.min(count, 6) : count), by = useMemo(() => floorLoad(jobs, view, add?.id), [jobs, view, add?.id]), mine = periodOf(view, add?.ccd);
   return <><div className="ap-view"><h3>Pieces to sew by ship {view.toLowerCase()} and floor</h3><Tabs<LoadView> items={LOAD_VIEWS.map((v) => [v, v])} value={view} onChange={setView} /></div>
     <div className="ap-scroll" data-no-export><table className="ap-tab"><thead><tr><th>Floor</th>{cols.map((p) => <th key={p.key} className={p.key === mine ? 'is-own' : ''}>{p.name}{view !== 'Month' && <><br /><small>{periodNote(view, p)}</small></>}</th>)}</tr></thead><tbody>{rates.map((r) => <tr key={r.floor}><td>{floorName(r.floor)}</td>{cols.map((p) => { const q = by.get(`${r.floor}~${p.key}`) || 0, cap = periodCapacity(p, r.perDay, off, today), was = Math.round(loadPct(q, cap) || 0), now = p.key === mine ? Math.round(loadPct(q + add!.qty, cap) || 0) : was; return <td key={p.key} className={`sl-cell is-${loadTone(now, { greenMax: 85, amberMax: 100 }) || 'none'}`}><small>{fmtNum(q)}</small><b>{was !== now && <i>{was}%</i>}{now}%</b></td>; })}</tr>)}</tbody></table></div></>;
 }

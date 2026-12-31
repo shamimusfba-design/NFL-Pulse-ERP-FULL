@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -60,7 +61,7 @@ const PERIODS: [Period, string][] = [['month', 'Month'], ['week', 'Week'], ['slo
 const TRIMS: Record<TrimsState, [string, 'green' | 'blue' | 'red' | 'amber']> = { IN: [TRIMS_NAME.IN, 'green'], ORDERED: [TRIMS_NAME.ORDERED, 'blue'], DUE: [TRIMS_NAME.DUE, 'red'], NONE: [TRIMS_NAME.NONE, 'amber'] };
 
 function Board({ data, jobs, rates, ships, onJob }: { data: PlanData; jobs: StateRow[]; rates: FloorRate[]; ships: Insight['ships']; onJob: (id: string) => void }) {
-  const { today } = data, f = useJobFilter(jobs, true, true, '', true), fx = useFxScope(), [slot, setSlot] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState(''), [step, setStep] = useState(''), [period, setPeriod] = useState<Period>('week'), [by, setBy] = useState<By>('month'), [who, setWho] = useState<Who>('at'), [report, setReport] = useState(false);
+  const { today } = data, f = useJobFilter(jobs, true, true, '', true), fx = useFxScope(), [slot, setSlot] = useState(''), [from, setFrom] = useScreenState('BulkDashboard.Board.from', ''), [to, setTo] = useScreenState('BulkDashboard.Board.to', ''), [step, setStep] = useScreenState('BulkDashboard.Board.step', ''), [period, setPeriod] = useScreenState<Period>('BulkDashboard.Board.period', 'week'), [by, setBy] = useScreenState<By>('BulkDashboard.Board.by', 'month'), [who, setWho] = useScreenState<Who>('BulkDashboard.Board.who', 'at'), [report, setReport] = useState(false);
   const sections = useSections(today.slice(0, 7), 6), off = useMemo(() => closedOf(sections.data), [sections.data]);
   const cut = useCallback((skip = '') => filterQuality(jobs, f.filter, skip as keyof QualityFilter).filter((j) => (!slot || skip === 'slot' || periodOf('slot', j.ccd) === slot) && (!from || (!!j.ccd && j.ccd >= from)) && (!to || (!!j.ccd && j.ccd <= to))), [jobs, f.filter, slot, from, to]);
   const x = useCross<StateRow>([

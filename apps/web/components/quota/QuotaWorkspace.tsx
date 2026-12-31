@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
@@ -32,7 +33,7 @@ function columnsOf<T extends Row>(figures: GridColumn<T>[], people = true): Grid
 }
 
 function Page({ samples }: { samples: boolean }) {
-  const { show } = useToast(), [view, setView] = useState<View>(samples ? 'samples' : 'bulk'), [month, setMonth] = useState(''), [sampleMonth, setSampleMonth] = useState(''), [open, setOpen] = useState<Open | null>(null), [only, setOnly] = useState('');
+  const { show } = useToast(), [view, setView] = useScreenState<View>('QuotaWorkspace.Page.view', samples ? 'samples' : 'bulk'), [month, setMonth] = useScreenState('QuotaWorkspace.Page.month', ''), [sampleMonth, setSampleMonth] = useScreenState('QuotaWorkspace.Page.sampleMonth', ''), [open, setOpen] = useState<Open | null>(null), [only, setOnly] = useScreenState('QuotaWorkspace.Page.only', '');
   const { data, error, load } = useLists({ report: '/quota' }), d = data.report as QuotaReport | undefined, at = month || d?.month || '';
   const jobs = useLists({ jobs: `/quota/jobs?month=${at}` }), use = useLists({ use: `/quota/samples${sampleMonth ? `?month=${sampleMonth}` : ''}` });
   const reload = useCallback(() => { load(); jobs.load(); use.load(); }, [load, jobs.load, use.load]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,7 +73,7 @@ function Page({ samples }: { samples: boolean }) {
 
 /** Quota against orders on a dashboard: bulk, or samples by their type. The buyer chosen on the page narrows it. A sub-brand opens the Quota page. */
 export function QuotaBlock({ samples = false, buyer = '' }: { samples?: boolean; buyer?: string }) {
-  const [month, setMonth] = useState(''), { data } = useLists({ report: '/quota' }), { data: s } = useLists({ use: `/quota/samples${samples && month ? `?month=${month}` : ''}` }), router = useRouter();
+  const [month, setMonth] = useScreenState('QuotaWorkspace.QuotaBlock.month', ''), { data } = useLists({ report: '/quota' }), { data: s } = useLists({ use: `/quota/samples${samples && month ? `?month=${month}` : ''}` }), router = useRouter();
   const all = data.report as QuotaReport | undefined, use = s.use as { month: string; months: string[]; rows: SampleUse[]; items: SampleItem[] } | undefined; if (!Array.isArray(all?.rows) || (samples && !use)) return <SkeletonTable rows={4} />;
   const d = { ...all, rows: all.rows.filter((r) => !buyer || r.buyers.some((b) => b.toLowerCase() === buyer.toLowerCase())), loose: buyer ? {} : all.loose }, at = samples ? use!.month : month || d.month, months = samples ? [...new Set([...use!.months, at])].sort() : d.months, go = () => router.push(samples ? '/modules/sample-room/quota' : '/modules/quota');
   return <section className="ap-card"><h3 className="qt-title">{samples ? 'Sample quota' : 'Quota and orders'}<span><PickList aria-label="Quota month" value={at} onText={setMonth} options={months.map((m) => [m, monthText(m)])} /> <Button size="sm" onClick={go}>Quota page</Button></span></h3>{samples ? <Samples d={d} use={use!} onOpen={go} /> : <Bulk d={d} month={at} onOpen={go} />}</section>;

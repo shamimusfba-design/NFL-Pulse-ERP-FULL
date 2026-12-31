@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
@@ -23,8 +24,8 @@ const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => <s
 
 export default function ExecutionPage() { return <Shell title="Execution Summary"><Workspace /></Shell>; }
 function Workspace() {
-  const router = useRouter(), today = todayDhaka(), [section, setSection] = useState<SectionId>('knitting'), [on, setOn] = useState(today), [data, setData] = useState<ExecData | null>(null), [error, setError] = useState(''), asked = useRef(0);
-  const [f, setF] = useState<ExecFilter>(NO_EXEC), [by, setBy] = useState<ExecBy>('slot'), [view, setView] = useState<'summary' | 'jobs'>('summary');
+  const router = useRouter(), today = todayDhaka(), [section, setSection] = useScreenState<SectionId>('ExecutionWorkspace.section', 'knitting'), [on, setOn] = useScreenState('ExecutionWorkspace.on', today), [data, setData] = useState<ExecData | null>(null), [error, setError] = useState(''), asked = useRef(0);
+  const [f, setF] = useState<ExecFilter>(NO_EXEC), [by, setBy] = useScreenState<ExecBy>('ExecutionWorkspace.by', 'slot'), [view, setView] = useScreenState<'summary' | 'jobs'>('ExecutionWorkspace.view', 'summary');
   const load = useCallback(async () => {
     const n = ++asked.current;
     try { const d = await api(`/management/reports/execution?section=${section}&date=${on}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }

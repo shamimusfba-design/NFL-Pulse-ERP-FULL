@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { isPale, paleOf, rowOf, toggle } from '../../lib/cross-filter';
@@ -51,8 +52,8 @@ function JobsOf({ query, onClose }: { query: string; onClose: () => void }) {
  * `filter`: the page holds the filter line itself (main dashboard); without it the line stands here.
  */
 export default function MerchFigures({ filter, onFilter }: { filter?: DashFilter; onFilter?: (f: DashFilter) => void }) {
-  const [team, setTeam] = useState(false), [own, setOwn] = useState<DashFilter>(NO_FILTER), f = filter || own, query = [team ? 'scope=team' : '', filterQuery(f)].filter(Boolean).join('&');
-  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useState<Tab>('value'), [by, setBy] = useState<By>('byMerchandiser'), [unit, setUnit] = useState<'pcs' | 'value'>('pcs'), [shipBy, setShipBy] = useState<ShipBy>('byMonth'), [share, setShare] = useState<Share>('pcs'), [jobsOpen, setJobsOpen] = useState(false);
+  const [team, setTeam] = useScreenState('MerchFigures.team', false), [own, setOwn] = useState<DashFilter>(NO_FILTER), f = filter || own, query = [team ? 'scope=team' : '', filterQuery(f)].filter(Boolean).join('&');
+  const { data, ready, error, load } = useLists({ d: `/merch/dashboard${query ? `?${query}` : ''}` }), [tab, setTab] = useScreenState<Tab>('MerchFigures.tab', 'value'), [by, setBy] = useScreenState<By>('MerchFigures.by', 'byMerchandiser'), [unit, setUnit] = useScreenState<'pcs' | 'value'>('MerchFigures.unit', 'pcs'), [shipBy, setShipBy] = useState<ShipBy>('byMonth'), [share, setShare] = useState<Share>('pcs'), [jobsOpen, setJobsOpen] = useState(false);
   // Cross-filtering: a click on a part of a chart or a line of a table chooses it for the whole page (lib/cross-filter.ts).
   const pick = (dim: keyof DashFilter, value: string) => (filter ? onFilter?.(toggle(f, dim, value)) : setOwn(toggle(f, dim, value)));
   const d: Data | undefined = data.d?.totals ? data.d : undefined;

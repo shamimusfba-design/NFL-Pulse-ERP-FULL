@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { displayJobNo } from '../../lib/display';
@@ -20,7 +21,7 @@ export default function LinePlanWorkspace() {
   const router = useRouter();
   const { data, ready, error, load } = useLists({ rows: '/management/sewing-plan' });
   useFresh(load);
-  const [view, setView] = useState<View>('sewing'), [open, setOpen] = useState<PlanJob | null>(null);
+  const [view, setView] = useScreenState<View>('LinePlanWorkspace.view', 'sewing'), [open, setOpen] = useState<PlanJob | null>(null);
   const all: PlanJob[] = data.rows || EMPTY, f = useJobFilter(all, true, true, 'sewing'), inFloor = f.shown;
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10);
   const live = useMemo(() => inFloor.filter((r) => (view === 'sewing' ? r.sewingStatus !== 'DONE' : r.stage !== 'SHIPPED')), [inFloor, view]), shown = useMemo(() => [...live].sort((a, b) => (a[view === 'sewing' ? 'start' : 'ccd'] || '9').localeCompare(b[view === 'sewing' ? 'start' : 'ccd'] || '9')), [live, view]);

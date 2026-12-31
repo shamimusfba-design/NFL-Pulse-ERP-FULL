@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
@@ -22,7 +23,7 @@ export const JOBS = pickColumns([['Order', ['buyer', 'styleNo', 'picture', 'kind
 /** Choices of the charts and figures. They cut the charts and the job list; the results of a month stay whole. */
 const PICKS: (keyof RoomFilter)[] = ['word', 'day', 'reason', 'month'];
 function Page({ d, saved }: RoomProps) {
-  const router = useRouter(), fx = useFxScope(), { today } = d, now = today.slice(0, 7), [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [picked, setPicked] = useState(''), [span, setSpan] = useState(''), [by, setBy] = useState<By>('buyer'), [remakes, setRemakes] = useState(false), [job, setJob] = useState('');
+  const router = useRouter(), fx = useFxScope(), { today } = d, now = today.slice(0, 7), [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [picked, setPicked] = useScreenState('SampleDashboard.Page.picked', ''), [span, setSpan] = useScreenState('SampleDashboard.Page.span', ''), [by, setBy] = useScreenState<By>('SampleDashboard.Page.by', 'buyer'), [remakes, setRemakes] = useState(false), [job, setJob] = useState('');
   const month = picked || resultMonths(d).first;
   const base = useMemo(() => cutRoom(d.rows, f, PICKS), [d.rows, f]), rows = useMemo(() => cutRoom(d.rows, f).sort(byExpected), [d.rows, f]), wide = isWhole(f);
   const live = base.filter(isLive), late = live.filter((r) => r.late), due = live.filter((r) => r.expected === today), mine = base.filter((r) => monthOf(r) === month), k = kpiOf(d, month), q = resultsOf(d, base, wide, month), goal = sum(targetRows(d, today), (t) => t.target), sewn = sum(sewDays(d, now).filter((x) => x.day === today), (x) => x.made);

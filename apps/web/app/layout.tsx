@@ -6,6 +6,7 @@ import FxEnhancer from '../components/fx/FxEnhancer';
 import { PaperMode } from '../components/print/PagePrint';
 import Keyboard from '../components/shell/KeyListener';
 import PwaRegister from '../components/PwaRegister';
+import Screens from '../components/shell/Screens';
 
 export const metadata = {
   title: 'NFL PULSE ERP · Northern Fashions Limited & Northern Clothing Ltd.',
@@ -41,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PwaRegister />
         <Keyboard />
         <PaperMode />
-        {children}
+        <Screens>{children}</Screens>
       </body>
     </html>
   );

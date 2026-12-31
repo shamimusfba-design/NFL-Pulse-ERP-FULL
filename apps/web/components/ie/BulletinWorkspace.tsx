@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -32,7 +33,7 @@ export default function BulletinWorkspace() { return <Shell title="IE Bulletin">
 function Workspace() {
   const router = useRouter();
   const { show: toast } = useToast();
-  const [rows, setRows] = useState<Bulletin[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('open'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null), [doc, setDoc] = useState<LibraryDoc | null>(null), [library, setLibrary] = useState<LibraryRow[]>([]), [excel, setExcel] = useState(false), [me, setMe] = useState<{ name: string; ie: boolean } | null>(null), ie = !!me?.ie;
+  const [rows, setRows] = useState<Bulletin[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('BulletinWorkspace.tab', 'open'), [filter, setFilter] = useScreenState<QualityFilter>('BulletinWorkspace.filter', startFilter), [open, setOpen] = useState<Open | null>(null), [doc, setDoc] = useState<LibraryDoc | null>(null), [library, setLibrary] = useState<LibraryRow[]>([]), [excel, setExcel] = useState(false), [me, setMe] = useState<{ name: string; ie: boolean } | null>(null), ie = !!me?.ie;
   const load = useCallback(async () => { try { const [r, l] = await Promise.all([api('/ie-bulletins'), api('/ie-bulletins/library')]); if (!Array.isArray(r)) throw new Error('The ERP server is not connected'); setLibrary(Array.isArray(l) ? l : []); setRows(r); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); api('/auth/me').then((u) => setMe({ name: u?.user?.name || '', ie: (u?.user?.roles || []).some((r: string) => ['ADMIN', 'IE'].includes(r)) })).catch(() => setMe({ name: '', ie: false })); }, [load]);
   useEffect(() => { const at = new URLSearchParams(window.location.search), q = at.get('job') || at.get('q'); if (q) { setFilter((f) => ({ ...f, q })); setTab('all'); } const move = () => setOpen(openOf()); move(); window.addEventListener('popstate', move); return () => window.removeEventListener('popstate', move); }, []);

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
@@ -22,7 +23,7 @@ const money = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e4 
 type By = 'section' | 'team' | 'merchandiser';
 
 export default function MerchHome({ t, jobs }: { t: TrackData; jobs: MerchRow[] }) {
-  const today = t.today, [f, setF] = useState<WorkFilter>(NO_WORK_FILTER), [by, setBy] = useState<By>('section'), pick = (dim: keyof WorkFilter, value: string) => setF((now) => toggle(now, dim, value)), on = Object.values(f).some(Boolean);
+  const today = t.today, [f, setF] = useState<WorkFilter>(NO_WORK_FILTER), [by, setBy] = useScreenState<By>('MerchHome.by', 'section'), pick = (dim: keyof WorkFilter, value: string) => setF((now) => toggle(now, dim, value)), on = Object.values(f).some(Boolean);
   const all = useMemo(() => t.rows.filter((r) => r.styleId), [t]), of = (skip?: keyof WorkFilter) => all.filter((r) => fitsWork(r, t.tasks, t.stages, f, skip));
   // Each chart is added up without its own choice, so its other parts stay on the page, pale.
   const rows = useMemo(() => of(), [all, f]), stages = useMemo(() => byStage(of('stage'), t.tasks, t.stages), [all, f]), stuck = useMemo(() => stuckBy(of('section'), t.tasks), [all, f]); // eslint-disable-line react-hooks/exhaustive-deps

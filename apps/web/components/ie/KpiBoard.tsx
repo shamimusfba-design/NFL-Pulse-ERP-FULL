@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { PageSheet } from '../ui/PageSheet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import history from '../../data/factory-kpi-master.json';
@@ -22,7 +23,7 @@ type Open = { m: KpiMetricDefinition; month: number; cell?: Cell; auto?: number 
 export default function KpiBoard() { return <Shell title="Factory KPI"><ToastProvider><Board /></ToastProvider></Shell>; }
 /** Twelve months of every KPI: the ERP's own value where it has one, the factory's KPI sheet for the months before, and typed values over both. */
 function Board() {
-  const { show } = useToast(), thisYear = Number(todayDhaka().slice(0, 4)), [year, setYear] = useState(thisYear), [section, setSection] = useState(''), [data, setData] = useState<any>(null), [error, setError] = useState(''), [open, setOpen] = useState<Open | null>(null), [write, setWrite] = useState(false);
+  const { show } = useToast(), thisYear = Number(todayDhaka().slice(0, 4)), [year, setYear] = useScreenState('KpiBoard.Board.year', thisYear), [section, setSection] = useScreenState('KpiBoard.Board.section', ''), [data, setData] = useState<any>(null), [error, setError] = useState(''), [open, setOpen] = useState<Open | null>(null), [write, setWrite] = useState(false);
   const load = useCallback(() => { api(`/ie-floor/kpi?year=${year}`).then((d) => { if (!Array.isArray(d?.auto)) throw new Error('The ERP server is not connected'); setData(d); setError(''); }).catch((e) => setError(e.message)); }, [year]);
   useEffect(load, [load]);
   useEffect(() => { api('/auth/me').then((u) => setWrite((u?.user?.roles || []).some((r: string) => ['ADMIN', 'IE', 'MANAGEMENT'].includes(r)))).catch(() => {}); }, []);

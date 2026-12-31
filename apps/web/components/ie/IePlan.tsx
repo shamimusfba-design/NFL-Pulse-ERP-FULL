@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { weekName } from '../../lib/week';
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -13,7 +14,7 @@ import { Page, useFilters } from './Registers';
 type Tab = 'line' | 'target' | 'machine' | 'skill';
 export default function IePlanWorkspace() { return <Page title="Line & Machine Plan"><Choose /></Page>; }
 function Choose() {
-  const [from, setFrom] = useState(todayDhaka()), [weeks, setWeeks] = useState('6'), [tab, setTab] = useState<Tab>('line');
+  const [from, setFrom] = useScreenState('IePlan.Choose.from', todayDhaka()), [weeks, setWeeks] = useScreenState('IePlan.Choose.weeks', '6'), [tab, setTab] = useScreenState<Tab>('IePlan.Choose.tab', 'line');
   return <div className="fl-page"><Tools><Text type="date" aria-label="From" style={{ width: 150 }} value={from} onText={(v) => v && setFrom(v)} /><PickList aria-label="Weeks" value={weeks} onText={setWeeks} options={[['2', '2 weeks'], ['4', '4 weeks'], ['6', '6 weeks'], ['12', '12 weeks']]} /><span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={[['line', 'Line plan'], ['target', 'Daily target'], ['machine', 'Machines'], ['skill', 'Skills']]} /></Tools><Plan key={`${from}|${weeks}`} from={from} days={Number(weeks) * 7} tab={tab} /></div>;
 }
 

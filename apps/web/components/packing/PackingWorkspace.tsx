@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekName, weekOf, weekText } from '../../lib/week';
 import Link from 'next/link';
@@ -48,8 +49,8 @@ export default function PackingWorkspace({ desk }: { desk: Desk }) { return <She
 
 function Workspace({ desk }: { desk: Desk }) {
   const { show: toast } = useToast(), def = DESK[desk], ship = desk === 'shipment', asked = useRef(0);
-  const [data, setData] = useState<PackData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>(ship ? 'orders' : 'jobs'), [panel, setPanel] = useState<Panel | null>(null), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const [data, setData] = useState<PackData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('PackingWorkspace.tab', ship ? 'orders' : 'jobs'), [panel, setPanel] = useState<Panel | null>(null), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [period, setPeriod] = useScreenState<Period>('PackingWorkspace.period', 'today'), [dates, setDates] = useScreenState('PackingWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useScreenState<QualityFilter>('PackingWorkspace.filter', startFilter);
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const withEntries = tab === 'entries', steps = def.entry.join(',');
   const load = useCallback(async () => {
@@ -173,7 +174,7 @@ function Entries({ desk, rows, full, can, onOpen }: { desk: Desk; rows: Seen[] |
 
 const BY: [By, string][] = [['date', 'Day'], ['factory', 'Factory'], ['job', 'Job'], ['buyer', 'Buyer'], ['floor', 'Floor']];
 function Report({ desk, data, filter, setFilter }: { desk: Desk; data: PackData; filter: QualityFilter; setFilter: (f: QualityFilter) => void }) {
-  const ship = desk === 'shipment', [by, setBy] = useState<By>('date'), x = useCross<{ date: string }>([], { date: { of: (r) => r.date, name: fmtDate } }), day = x.chart('date');
+  const ship = desk === 'shipment', [by, setBy] = useScreenState<By>('PackingWorkspace.Report.by', 'date'), x = useCross<{ date: string }>([], { date: { of: (r) => r.date, name: fmtDate } }), day = x.chart('date');
   const all = useMemo(() => { const of = (skip?: keyof QualityFilter) => { const c = cutPack(data, filter, skip); return { flow: c.flow.filter((f) => (ship ? f.process === 'SHIP' || f.process === 'PACK' : f.process !== 'SHIP')), parts: c.parts }; }; return { all: of(), buyer: of('buyer'), list: of(by === 'date' || by === 'job' ? undefined : by) }; }, [data, filter, ship, by]);
   const left = (c: Pick<Cut, 'flow' | 'parts'>, skip = '') => ({ flow: x.rows(c.flow, skip), parts: x.rows(c.parts, skip) }), used = left(all.all), cut = used, list = report(left(all.list, by === 'date' ? 'date' : ''), by), days = report(left(all.all, 'date'), 'date').reverse(), buyers = report(left(all.buyer), 'buyer').filter((r, i) => i < 12 || r.buyer === filter.buyer);
   // a click on a line of the table chooses it for the whole page, as a click on a bar does

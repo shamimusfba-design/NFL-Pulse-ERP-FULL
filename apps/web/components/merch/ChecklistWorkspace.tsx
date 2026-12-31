@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
@@ -22,7 +23,7 @@ const TO_MAKE = ['NONE', 'DRAFT', 'SENT_BACK'];
 const jobOf = () => new URLSearchParams(window.location.search).get('job');
 
 function Workspace() {
-  const { show: toast } = useToast(), { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1' }), [open, setOpen] = useState<string | null>(null), [tab, setTab] = useState<'open' | 'planning' | 'import' | 'all' | 'loans'>('open'), [loans, setLoans] = useState<LoanRow[]>([]);
+  const { show: toast } = useToast(), { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1' }), [open, setOpen] = useState<string | null>(null), [tab, setTab] = useScreenState<'open' | 'planning' | 'import' | 'all' | 'loans'>('ChecklistWorkspace.tab', 'open'), [loans, setLoans] = useState<LoanRow[]>([]);
   useEffect(() => { let alive = true; void storeLoans(todayDhaka()).then((l) => { if (alive) setLoans(l); }); return () => { alive = false; }; }, []);
   useEffect(() => { const read = () => setOpen(jobOf()); read(); window.addEventListener('popstate', read); return () => window.removeEventListener('popstate', read); }, []);
   const go = (job: string | null) => { window.history.pushState(null, '', window.location.pathname + (job ? `?job=${encodeURIComponent(job)}` : '')); setOpen(job); window.scrollTo(0, 0); };

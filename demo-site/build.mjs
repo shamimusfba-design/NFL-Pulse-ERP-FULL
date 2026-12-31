@@ -91,6 +91,7 @@ const tvFiles = real ? Object.entries(make.TV_FILES).filter(([name]) => fs.exist
 const DEMO = {
   steps,
   build: Date.now().toString(36),
+  screens: process.env.SCREENS_URL || 'https://nfl-erp-default-rtdb.asia-southeast1.firebasedatabase.app', // rules: database.rules.json
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),

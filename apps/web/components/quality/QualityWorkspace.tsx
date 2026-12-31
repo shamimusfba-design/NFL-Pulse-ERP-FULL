@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,7 +31,7 @@ export default function QualityWorkspace() { return <Shell title="Garments Quali
 function Workspace() {
   const { show: toast } = useToast();
   const [data, setData] = useState<QualityData | null>(null), [audits, setAudits] = useState<AuditLine[] | null>(null), [error, setError] = useState('');
-  const [period, setPeriod] = useState<Period>('7'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter), [tab, setTab] = useState<Tab>('lines');
+  const [period, setPeriod] = useScreenState<Period>('QualityWorkspace.period', '7'), [dates, setDates] = useScreenState('QualityWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useScreenState<QualityFilter>('QualityWorkspace.filter', startFilter), [tab, setTab] = useScreenState<Tab>('QualityWorkspace.tab', 'lines');
   const [panel, setPanel] = useState<Panel | null>(null), [lines, setLines] = useState<LineOption[]>([]), [roles, setRoles] = useState<string[]>([]);
 
   const asked = useRef(0);

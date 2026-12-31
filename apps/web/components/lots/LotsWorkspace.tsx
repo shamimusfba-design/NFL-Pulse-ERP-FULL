@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -20,7 +21,7 @@ export default function LotsWorkspace() { return <Shell title="Production Lots">
 const LOT_QUICK = statusQuick<Lot>({ ...LOT, DRAFT: ['To approve', 'amber'], APPROVED: ['To release', 'amber'] }, (r) => r.status, ['DRAFT', 'APPROVED', 'RELEASED', 'CLOSED', 'CANCELLED']);
 function Workspace() {
   const x = useCross<Lot>(LOT_QUICK);
-  const { show } = useToast(), today = todayDhaka(), { data, ready, error, load } = useLists({ d: '/production-lots' }), [tab, setTab] = useState<'lots' | 'jobs'>('jobs'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open>(null);
+  const { show } = useToast(), today = todayDhaka(), { data, ready, error, load } = useLists({ d: '/production-lots' }), [tab, setTab] = useScreenState<'lots' | 'jobs'>('LotsWorkspace.tab', 'jobs'), [filter, setFilter] = useScreenState<QualityFilter>('LotsWorkspace.filter', startFilter), [open, setOpen] = useState<Open>(null);
   useFresh(load);
   const d: LotData | undefined = data.d, lots = useMemo(() => filterQuality(d?.lots || [], filter), [d, filter]), jobs = useMemo(() => filterQuality(d?.jobs || [], filter), [d, filter]);
   const lotColumns = useMemo<GridColumn<Lot>[]>(() => [

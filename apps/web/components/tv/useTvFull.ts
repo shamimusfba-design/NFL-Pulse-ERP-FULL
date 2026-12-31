@@ -4,6 +4,7 @@
 // fits every TV without scrolling. Back on the remote leaves it.
 import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { useBackLayer } from '../../lib/back-layers';
+import { boards, hasMonitor, isScreen, menus, toMonitor } from '../../lib/screens';
 
 type FullDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
 type FullElement = HTMLElement & { webkitRequestFullscreen?: () => void; webkitRequestFullScreen?: () => void };
@@ -40,11 +41,13 @@ export interface TvFull {
 
 /** `width` and `height`: the smallest size at which the board shows everything. */
 export function useTvFull({ width, height }: { width: number; height: number }): TvFull {
-  const [full, setFull] = useState(() => typeof window !== 'undefined' && askedFull());
+  const [full, setFull] = useState(() => typeof window !== 'undefined' && (askedFull() || isScreen()));
   const [fit, setFit] = useState(() => (full ? fitTo(window.innerWidth, window.innerHeight, width, height) : null));
   const open = useCallback(() => { setFit(fitTo(window.innerWidth, window.innerHeight, width, height)); setFull(true); }, [width, height]);
-  const close = useCallback(() => { leaveNative(); setFull(false); }, []);
+  const close = useCallback(() => { leaveNative(); setFull(false); menus(true); }, []);
+  const here = () => { enterNative(); open(); };
   useBackLayer(full, close, () => address(true));
+  useEffect(() => { if (!isScreen()) return; boards.add(open); return () => { boards.delete(open); }; }, [open]);
 
   useLayoutEffect(() => {
     // The entry below full screen, for Back
@@ -53,7 +56,7 @@ export function useTvFull({ width, height }: { width: number; height: number }):
 
   useEffect(() => {
     if (!full) return;
-    const changed = () => { if (!nativeElement()) setTimeout(() => setFull(false), 300); }; // Back may be closing it already
+    const changed = () => { if (!nativeElement()) setTimeout(() => { setFull(false); menus(true); }, 300); }; // Back may be closing it already
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !nativeElement()) close(); };
     document.addEventListener('fullscreenchange', changed);
     document.addEventListener('webkitfullscreenchange', changed);
@@ -80,7 +83,8 @@ export function useTvFull({ width, height }: { width: number; height: number }):
 
   return {
     full,
-    toggle: () => { if (full) close(); else { enterNative(); open(); } },
+    // With a second monitor or TV on this PC the board opens there
+    toggle: () => { if (full) close(); else if (hasMonitor()) void toMonitor().then((there) => { if (!there) here(); }); else here(); },
     boardStyle: full && fit ? { width: fit.w, height: fit.h, transform: `scale(${fit.k})` } : undefined,
   };
 }

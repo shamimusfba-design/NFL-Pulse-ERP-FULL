@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { displayJobNo } from '../../lib/display';
@@ -38,7 +39,7 @@ const OLD: Record<string, Tab> = { sewing: 'performance', materials: 'quality' }
 /** One job from order to shipment, each figure from the department that owns it. */
 export default function JobView({ jobNo }: { jobNo: string }) {
   const at = `/management/jobs/${encodeURIComponent(jobNo)}`, { data, ready, error, load } = useLists({ j: at }), docs = useLists({ d: `/merch/files/approved?jobNo=${encodeURIComponent(jobNo)}` }), past = useLists({ h: `${at}/history` });
-  const [tab, setTab] = useState<Tab>('summary');
+  const [tab, setTab] = useScreenState<Tab>('JobView.tab', 'summary');
   useEffect(() => { const asked = new URLSearchParams(window.location.search).get('tab') || '', t = (OLD[asked] || asked) as Tab; if (TABS.some(([k]) => k === t)) setTab(t); }, []);
   const open = (t: Tab) => { setTab(t); window.history.replaceState(window.history.state, '', `${window.location.pathname}${t === 'summary' ? '' : `?tab=${t}`}`); };
   const j: Row | undefined = data.j, h: History | undefined = past.data.h;

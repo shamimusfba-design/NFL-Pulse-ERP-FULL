@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
@@ -29,7 +30,7 @@ export const TRIMS: StatusMap = { NONE: ['No list', null], SENT_BACK: ['Returned
 
 /** The filters of the merchandising screens: search, shipment week, merchandiser, buyer, stage and what a job still needs. */
 export function useMerchFilter(all: MerchRow[], today: string, /** the list filters by the present status, the board by the stage of the papers */ byNow = false) {
-  const [now, setNow] = useState(''), rows = useMemo(() => (now ? all.filter((r) => r.now.includes(now)) : all), [all, now]), [filter, set] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
+  const [now, setNow] = useScreenState('parts.useMerchFilter.now', ''), rows = useMemo(() => (now ? all.filter((r) => r.now.includes(now)) : all), [all, now]), [filter, set] = useState<QualityFilter>(startFilter), [need, setNeed] = useState<Need | ''>('');
   const setFilter = (f: QualityFilter) => { set(f); if (f === NO_FILTER) { setNeed(''); setNow(''); } };
   const part = useMemo(() => (need ? rows.filter((r) => needs(r, need, today)) : rows), [rows, need, today]), shown = useMemo(() => cutJobs(part, filter), [part, filter]), pool = useMemo(() => merchPool(part), [part]);
   const has = useMemo(() => { const l = cutJobs(rows, filter); return NEEDS.filter((n) => n === need || l.some((r) => needs(r, n, today))); }, [rows, filter, need, today]);

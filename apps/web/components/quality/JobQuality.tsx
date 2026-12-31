@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
@@ -47,7 +48,7 @@ const sums = (l: CenterRow[], k: 'checked' | 'defective' | 'total' | 'passed' | 
 
 /** Quality of one style in Job 360: what the fabric division found, what the garment division found, the PP meeting and the accessories. The reports over many jobs stand in the quality module. */
 export default function JobQuality({ style, jobNo, name, past: h, papers }: { style: Row; jobNo: string; /** the style, when the job has several */ name?: string; past: History; papers?: Papers }) {
-  const { data: d, error } = useJobQuality(style.id), [part, setPart] = useState<Part>('garment'), trims = h.trims, bad = trims.filter((t) => t.quality === 'FAIL').length;
+  const { data: d, error } = useJobQuality(style.id), [part, setPart] = useScreenState<Part>('JobQuality.part', 'garment'), trims = h.trims, bad = trims.filter((t) => t.quality === 'FAIL').length;
   if (error) return <Alert tone="danger">{error}</Alert>;
   if (!d) return <SkeletonTable rows={6} />;
   return <>

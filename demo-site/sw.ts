@@ -6,7 +6,7 @@ import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what a page shows on a TV, without the database */ tv?: Record<string, string>; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; /** database where the screens of other computers meet */ screens: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what a page shows on a TV, without the database */ tv?: Record<string, string>; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -320,6 +320,17 @@ async function ask(request: Request, path: string, who: { sub: string; roles?: s
   if (response.status === 200) await kept.keep(who, path, response.clone(), mark);
   return response;
 }
+/**
+ * The place and the key of the screens (apps/web/lib/screens.ts): made from the factory's data, so nothing about them is in the public files.
+ * Every device that opens the data gets the same; new TV files give a new one, and the screens then report again by themselves.
+ */
+let screenSecret: Promise<string> | null = null;
+async function screens(request: Request) {
+  const who = verify((request.headers.get('authorization') ?? '').slice(7), ACCESS_SECRET), key = await keptKey(), url = DEMO.tv?.['/modules/finished-fabric/entry'];
+  if (!who || who.roles?.includes('BUYER') || !DEMO.lock || !key || !url) return json(404, { message: 'Screens of other computers are not available here', statusCode: 404 });
+  screenSecret ??= asset(url).then((r) => r.arrayBuffer()).then((b) => unseal(key, new Uint8Array(b))).then((b) => crypto.subtle.digest('SHA-256', b)).then((b) => btoa(String.fromCharCode(...new Uint8Array(b))));
+  try { return json(200, { url: DEMO.screens, secret: await screenSecret }); } catch { screenSecret = null; return json(503, { message: 'The screens could not be reached', statusCode: 503 }); }
+}
 /** Asks for the pages this person will open next, one by one, and only while nothing else is asked. */
 async function askAhead(who: { sub: string; roles?: string[] }, authorization: string) {
   if (aheadOn) return; aheadOn = true;
@@ -337,6 +348,7 @@ async function known(event: any, request: Request): Promise<Response> {
   const url = new URL(request.url), path = url.pathname + url.search, authorization = request.headers.get('authorization') ?? '';
   const who = request.method === 'GET' && !request.headers.get('x-demo-tv') && kept.canKeep(url.pathname) ? verify(authorization.slice(7), ACCESS_SECRET) : null;
   if (url.pathname === '/api/demo-mode') return demoMode(request);
+  if (url.pathname === '/api/screens/key') return screens(request);
   if (request.method === 'GET' && path !== '/api/tasks/count') asked = Date.now();
   if (!who || (await locked())) return answer(request);
   await tidy();

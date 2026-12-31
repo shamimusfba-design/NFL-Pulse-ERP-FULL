@@ -1,4 +1,5 @@
 'use client';
+import { targetScreen, useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import Link from 'next/link';
@@ -49,8 +50,8 @@ export function SewingWall() {
 
 function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
   const { show: toast } = useToast(), asked = useRef(0), address = useSearchParams(), askedFloor = address?.get('floor') || '', askedFactory = address?.get('factory') || '';
-  const [data, setData] = useState<{ sew: SewData; ie: IeData } | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<SewingTab>(start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>({ ...NO_FILTER, floor: askedFloor, factory: FACTORIES.includes(askedFactory) ? askedFactory : '' }), [sheet, setSheet] = useState<{ day: string; typed: Record<string, string> }>({ day: '', typed: {} });
+  const [data, setData] = useState<{ sew: SewData; ie: IeData } | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<SewingTab>('SewingWorkspace.tab', start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
+  const [period, setPeriod] = useScreenState<Period>('SewingWorkspace.period', 'today'), [dates, setDates] = useScreenState('SewingWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useScreenState<QualityFilter>('SewingWorkspace.filter', { ...NO_FILTER, floor: askedFloor, factory: FACTORIES.includes(askedFactory) ? askedFactory : '' }), [sheet, setSheet] = useState<{ day: string; typed: Record<string, string> }>({ day: '', typed: {} });
 
   const range = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const hourly = tab === 'hours', withEntries = hourly || tab === 'entries', to = range[1], from = hourly ? to : range[0]; // hours are typed for one day: the last day of the period
@@ -85,7 +86,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
   const select = (key: 'month' | 'week' | 'mr' | 'buyer' | 'floor' | 'line', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })}><option value="">{any}</option>{choices(pool, filter, key).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const filters = <><PickList aria-label="Period" value={period} onText={(v) => setPeriod(v as Period)} options={PERIODS} /><FactorySelect value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step="sewing" pool={pool} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{select('floor', 'Floor', 'All floors')}{select('line', 'Line', 'All lines', (v) => names.get(v) || v.split('|')[1] || v)}</>;
   // The wall TV keeps the board that is read from far away.
-  if (wall) return <><LoadError error={error} retry={load} />{data && onBoard ? <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} /> : (!error && <SkeletonTable rows={8} />)}</>;
+  if (wall) return <><LoadError error={error} retry={load} />{data && onBoard ? <SewingBoard data={data.sew} rows={onBoard} missing={missing} period={single ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`} filter={filter} setFilter={setFilter} filters={filters} wall /> : (!error && <SkeletonTable rows={8} />)}</>;
   const can = data?.sew, output = !!can?.canSew, job = panel?.kind === 'job' ? byStyle.get(panel.id) : undefined;
   return (
     <div className="fl-page">
@@ -93,7 +94,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
         {output && <Button variant="primary" onClick={() => openEntry('SEW')}>+ Output</Button>}{can?.canInput && <Button onClick={() => openEntry('INPUT')}>+ Input</Button>}{output && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
         {publishedDay() && <b>Figures of {fmtDate(publishedDay())}</b>}<span className="spacer" />
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
-        <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target="_blank">TV screen</Link>
+        <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target={targetScreen() ? undefined : '_blank'}>TV screen</Link>
       </Tools>
       <FilterRow>
         <Text aria-label="Search job, style or line" placeholder="Job, style or line" className={filter.q ? 'is-on' : ''} value={filter.q} onText={(q) => setFilter({ ...filter, q })} />{filters}
@@ -159,7 +160,7 @@ function Entries({ rows, full, onOpen }: { rows: EntryLine[] | null; full: boole
 const BY: [By, string][] = [['date', 'Day'], ['factory', 'Factory'], ['line', 'Line'], ['floor', 'Floor'], ['job', 'Job'], ['buyer', 'Buyer']];
 /** Output against target, efficiency, rejects and DHU, added up in the way that is asked. */
 function Report({ all, filter, setFilter, limit }: { all: Built; filter: QualityFilter; setFilter: (f: QualityFilter) => void; limit: number }) {
-  const [by, setBy] = useState<By>('date'), x = useCross<{ date: string }>([], { date: { of: (r) => r.date, name: fmtDate } }), day = x.chart('date');
+  const [by, setBy] = useScreenState<By>('SewingWorkspace.Report.by', 'date'), x = useCross<{ date: string }>([], { date: { of: (r) => r.date, name: fmtDate } }), day = x.chart('date');
   const cuts = useMemo(() => ({ all: cut(all, filter), floor: cut(all, filter, 'floor'), list: cut(all, filter, by === 'date' || by === 'job' ? undefined : by) }), [all, filter, by]), left = (b: Built, skip = ''): Built => ({ ...b, rows: x.rows(b.rows, skip), flow: x.rows(b.flow, skip), checks: x.rows(b.checks, skip) });
   const rows = left(cuts.all), list = report(left(cuts.list, by === 'date' ? 'date' : ''), by), t = totals(rows.rows), reject = rejectPct(rows.flow), dhu = dhuPct(rows.checks), days = report(left(cuts.all, 'date'), 'date').reverse();
   const hours = (() => { const m = new Map<number, number>(); for (const r of rows.rows) for (const [h, q] of Object.entries(r.hours)) m.set(Number(h), (m.get(Number(h)) || 0) + q); return [...m].sort((a, b) => a[0] - b[0]).map(([hour, output]) => ({ hour: `Hour ${hour}`, output })); })();

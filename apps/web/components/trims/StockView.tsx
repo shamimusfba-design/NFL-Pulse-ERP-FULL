@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Badge, Button, DataGrid, type GridColumn, type GridFold, type GridGroup } from '../ui';
@@ -24,8 +25,8 @@ type By = 'jobNo' | 'item' | 'buyer' | 'supplier';
 const qty = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
 
 export default function StockView({ data, jobs, openItem, openJob, printBin }: ViewProps & { openItem: (jobId: string, itemId: string) => void }) {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('STOCK');
-  const [by, setBy] = useState<By>('jobNo');
+  const [filter, setFilter] = useScreenState<(typeof FILTERS)[number]['key']>('StockView.filter', 'STOCK');
+  const [by, setBy] = useScreenState<By>('StockView.by', 'jobNo');
   // What a supplier still has to bring is the question behind that view.
   const groupBy = (next: By) => { setBy(next); if (next === 'supplier' && filter === 'STOCK') setFilter('DUE'); if (by === 'supplier' && next !== by && filter === 'DUE') setFilter('STOCK'); };
   const lots = useMemo(() => lotsByItem(jobs, data.movements), [jobs, data.movements]);

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pictureColumn } from '../sample/ItemPicture';
@@ -29,11 +30,11 @@ export default function FollowUpPage() { return <Shell title="Follow-up"><ToastP
 const TABS: [FollowTab, string][] = [['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
 /** The order of the work after the release. A link with a job number opens the shipment, as before. */
 function Views() {
-  const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useState<FollowTab>(TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'pre'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };
+  const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useScreenState<FollowTab>('FollowUpWorkspace.Views.tab', TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'pre'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };
   return <div className="fl-page pd"><Tools><Tabs value={tab} onChange={pick} items={TABS} /></Tools>{tab === 'ship' ? <Workspace /> : <FollowTabs key={tab} tab={tab} />}</div>;
 }
 function Workspace() {
-  const today = todayDhaka(), { show: toast } = useToast(), [on, setOn] = useState(today), [data, setData] = useState<FollowData | null>(null), [error, setError] = useState(''), asked = useRef(0), [view, setView] = useState<View>('balance'), [state, setState] = useState(''), [now, setNow] = useState(''), [open, setOpen] = useState<{ id: string; edit: boolean } | null>(null);
+  const today = todayDhaka(), { show: toast } = useToast(), [on, setOn] = useScreenState('FollowUpWorkspace.on', today), [data, setData] = useState<FollowData | null>(null), [error, setError] = useState(''), asked = useRef(0), [view, setView] = useScreenState<View>('FollowUpWorkspace.view', 'balance'), [state, setState] = useScreenState('FollowUpWorkspace.state', ''), [now, setNow] = useScreenState('FollowUpWorkspace.now', ''), [open, setOpen] = useState<{ id: string; edit: boolean } | null>(null);
   const load = useCallback(async () => {
     const n = ++asked.current;
     try { const d = await api(`/planning/follow-up?date=${on}`); if (!Array.isArray(d?.jobs)) throw new Error('The ERP server is not connected'); if (n === asked.current) { setData(d); setError(''); } } catch (e: any) { if (n === asked.current) setError(e.message); }

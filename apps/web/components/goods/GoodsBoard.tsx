@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { Printer, Search, X } from 'lucide-react';
 import { useBackLayer } from '../../lib/back-layers';
@@ -32,7 +33,7 @@ export function PrintButtons({ jobs, onPrint, className }: { jobs: GoodsJob[]; o
 
 /** The warehouse as it stands: figures and charts on top, the blocks with every purchase order below, the found jobs at the right. Made for a TV and a PC. */
 export default function GoodsBoard({ data, floors, filter, setFilter, onPrint }: { /** of the chosen floor */ data: GoodsData; floors: FloorPick; filter: GoodsFilter; setFilter: (f: GoodsFilter) => void; onPrint: (p: GoodsPrint) => void }) {
-  const [block, setBlock] = useState(''), fx = useFxScope<HTMLDivElement>(), on = Object.values(filter).some(Boolean);
+  const [block, setBlock] = useScreenState('GoodsBoard.block', ''), fx = useFxScope<HTMLDivElement>(), on = Object.values(filter).some(Boolean);
   const change = (f: Partial<GoodsFilter>) => { setBlock(''); setFilter({ ...filter, ...f }); }, clear = () => { setBlock(''); setFilter(NO_GOODS_FILTER); };
   useBackLayer(Boolean(filter.q || block), () => (block ? setBlock('') : change({ q: '' })));
   const all = useMemo(() => data.pos.filter((p) => onBoard(data, p)), [data]), rows = useMemo(() => filterGoods(all, filter), [all, filter]), x = useMemo(() => figures(filterGoods(all, filter, 'state')), [all, filter]);
