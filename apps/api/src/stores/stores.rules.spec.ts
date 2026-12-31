@@ -50,6 +50,14 @@ test('finished: cutting OK + shipment passed before reuse; cutting issue limited
 });
 
 const ST = ['Finished Fabric Store'];
+test('a wrong return from cutting is cancelled with a reason; the issue behind a return stays until then', () => {
+  const cut = { no: 'FI-1', i: 0, body: 250 }, ret = { i: 0, kg: 50, n: 'left' }, off = { i: 0, kg: -50, rev: 'RT-1', why: 'Typed twice' };
+  const run = (x: object, who = ['Cutting']) => { const list = [ret, { ...off, ...x }]; return checkSlice('ret', [ret], list, fctx(who, { cut: [cut], ret: list })).join(); };
+  assert.equal(run({}), ''); assert.equal(run({}, ST), ''); assert.match(run({ why: '' }), /Write why/); assert.match(run({ kg: -40 }), /same quantity/); assert.match(run({ rev: 'RT-9' }), /not found/);
+  const twice = [ret, off, off]; assert.match(checkSlice('ret', [ret, off], twice, fctx(['Cutting'], { cut: [cut], ret: twice })).join(), /already cancelled/);
+  const undo = { ...cut, no: 'FI-2', body: -250, rev: 'FI-1', why: 'Wrong job' }, all = (r: any[]) => checkSlice('cut', [cut], [cut, undo], fctx(ST, { cut: [cut, undo], ret: r })).join();
+  assert.match(all([ret]), /Cancel that return first/); assert.equal(all([ret, off]), '');
+});
 const got = { id: 'd1', i: 0, ch: 'D-1', body: 200, st: 'Accepted', acc: { body: 200, shelf: '1-S03' } };
 test('shelves: placing, moving and issuing never takes more than a shelf or the store has', () => {
   // 300 kg from the report without a shelf + 200 kg received on 1-S03

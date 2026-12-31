@@ -100,11 +100,11 @@ export function SettingsPanel({ limits, defects, canLimits, onClose, onDone }: D
 /** Hourly sheet from Excel. The server checks every row first; nothing is saved while one row is wrong. */
 export function SheetPanel({ defects, onClose, onDone }: Done & { defects: string[] }) {
   const [rows, setRows] = useState<Record<string, any>[]>([]), [check, setCheck] = useState<{ valid: number; errors: string[]; warnings: string[] } | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const pick = async (file?: File) => {
-    if (!file) return;
+  const [file, setFile] = useState(''), pick = async (from?: File) => {
+    if (!from) return; setFile(from.name);
     setBusy(true); setError(''); setCheck(null); setRows([]);
     try {
-      const XLSX = await import('xlsx'), book = XLSX.read(await file.arrayBuffer(), { cellDates: true }), found = sheetToChecks(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, raw: true }) as unknown[][]);
+      const XLSX = await import('xlsx'), book = XLSX.read(await from.arrayBuffer(), { cellDates: true }), found = sheetToChecks(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, raw: true }) as unknown[][]);
       if (!found.length) throw new Error('The sheet has no rows');
       if (found.length > 2000) throw new Error('One file can have up to 2,000 rows');
       setRows(found); setCheck(await post('/production/quality/import', { checks: found, dryRun: true }));
@@ -112,7 +112,7 @@ export function SheetPanel({ defects, onClose, onDone }: Done & { defects: strin
   };
   const blank = async () => { const XLSX = await import('xlsx'), book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...SHEET_COLUMNS, ...defects]]), 'Quality'); XLSX.writeFile(book, 'quality-checks.xlsx'); };
   return (
-    <SidePanel title="Import from Excel" onClose={onClose} disabled={busy || !check || check.errors.length > 0} saveLabel={check ? `Save ${fmtNum(check.valid)} rows` : 'Save'} onSave={async () => { const r = await post('/production/quality/import', { checks: rows }); onDone(`${fmtNum(r.saved)} rows saved`); }} extra={<Button type="button" onClick={blank}>Blank sheet</Button>}>
+    <SidePanel title="Import from Excel" onClose={onClose} disabled={busy || !check || check.errors.length > 0} saveLabel={check ? `Save ${fmtNum(check.valid)} rows` : 'Save'} onSave={async () => { const r = await post('/production/quality/import', { checks: rows, file }); onDone(`${fmtNum(r.saved)} rows saved`); }} extra={<Button type="button" onClick={blank}>Blank sheet</Button>}>
       <label className="fl-f fl-wide">File<input className="fl-input" type="file" accept=".xlsx,.xls,.csv" onChange={(e) => pick(e.target.files?.[0])} /></label>
       {busy && <div className="fl-wide">Checking…</div>}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
       {check && <div className="fl-wide" style={{ display: 'grid', gap: 8 }}><Alert tone={check.errors.length ? 'warn' : 'info'}>{fmtNum(check.valid)} of {fmtNum(rows.length)} rows are correct</Alert>{check.errors.slice(0, 50).map((x) => <div key={x} style={{ fontSize: 13, color: 'var(--nos-balance)' }}>{x}</div>)}</div>}

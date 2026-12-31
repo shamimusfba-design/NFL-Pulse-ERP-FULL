@@ -37,7 +37,7 @@ test('trims come from the merchandiser\'s list, are marked ordered when issued a
   assert.deepEqual(await status(), ['NOT_ORDERED', 'NOT_ORDERED']); await api.issue(w.id, merch()); assert.deepEqual(await status(), ['ORDERED', 'NOT_ORDERED']);
   assert.equal((await api.prefill('TRIMS', a.id)).lines[0].on, w.no);
   await refused(api.save(w.id, { ...head, lines: p.lines }, merch()), /Revise it first/);
-  await api.revise(w.id, merch()); await api.save(w.id, { ...head, lines: [p.lines[1]] }, merch()); await api.issue(w.id, merch());
+  await api.revise(w.id, { reason: 'Quantity changed' }, merch()); await api.save(w.id, { ...head, lines: [p.lines[1]] }, merch()); await api.issue(w.id, merch());
   assert.deepEqual(await status(), ['NOT_ORDERED', 'ORDERED']); assert.equal((await api.one(w.id, merch())).revision, 1);
   await refused(api.cancel(w.id, {}, merch()), /why/); await api.cancel(w.id, { reason: 'Other supplier' }, merch()); assert.deepEqual(await status(), ['NOT_ORDERED', 'NOT_ORDERED']);
 });
@@ -48,7 +48,7 @@ test('a printing sheet of two jobs becomes the work orders that Printing follows
   const mine = async () => (await plan.subcontracts(merch())).rows.filter((r) => [a.id, b.id].includes(r.styleId)), rows = await mine();
   assert.deepEqual(rows.map((r) => [r.workOrderNo, r.vendorName, r.orderQty, r.expectedReturnDate, r.sheetId]).sort(), [[`${w.no}/${tag} 2nd`, 'Sky Prints', 1000, '2027-02-01', w.id], [`${w.no}/${tag}`, 'Sky Prints', 1000, '2027-02-01', w.id]]);
   await refused(plan.subcontract({ styleId: a.id, workOrderNo: rows[0].workOrderNo, vendorName: 'X', orderQty: 5 }, merch()), /comes from its work order sheet|already exists/);
-  await api.revise(w.id, merch()); await api.save(w.id, { ...head, lines: p.lines.filter((l) => l.styleId === a.id) }, merch()); await api.issue(w.id, merch());
+  await api.revise(w.id, { reason: 'Quantity changed' }, merch()); await api.save(w.id, { ...head, lines: p.lines.filter((l) => l.styleId === a.id) }, merch()); await api.issue(w.id, merch());
   assert.deepEqual((await mine()).map((r) => r.workOrderNo), [w.no]); await api.cancel(w.id, { reason: 'x' }, merch()); assert.equal((await mine()).length, 0);
 });
 test('print lines by part as Planning entered them; a merchandiser sees the sheets of the own jobs', { skip }, async () => {

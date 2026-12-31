@@ -28,7 +28,7 @@ async function many<T>(rows: T[], write: (part: T[]) => Promise<unknown>, size =
  * TRUNCATE without CASCADE is on purpose: a table that points to one of these and is not in the list stops the clearing.
  */
 export const JOB_TABLES = [
-  'Order', 'Style', 'StyleBreakdown', 'PurchaseOrder', 'PurchaseOrderDelivery', 'PurchaseOrderBreakdown', 'ProductionLot', 'ProductionLotAllocation', 'Task', 'MerchStep', 'TrimsChecklist', 'TrimsChecklistLine', 'LabDip', 'CostSheet',
+  'Order', 'Style', 'StyleBreakdown', 'PurchaseOrder', 'PurchaseOrderDelivery', 'PurchaseOrderBreakdown', 'CartonMove', 'ProductionLot', 'ProductionLotAllocation', 'Task', 'MerchStep', 'TrimsChecklist', 'TrimsChecklistLine', 'LabDip', 'CostSheet',
   'SampleOrderSheet', 'SampleStyle', 'SampleOrderColor', 'JobFile', 'CadVersion', 'LayPlan', 'PlanningRecord', 'CuttingPlanLine', 'ProductionEntry', 'QualityCheck', 'SectionCheck', 'QualityAction', 'NeedleLog',
   'KnitJob', 'KnitLine', 'KnitQueueItem', 'KnitOutsideAllocation', 'KnitProduction', 'KnitRemark', 'KnitInspection', 'DyeingLine', 'DyeingStateSlice', 'DyeingChange', 'StoreLine', 'StoreSlice', 'StoreChange', 'ReuseStock', 'ReuseReservation',
   'IeTargetEntry', 'IeNptRecord', 'IeQcoRecord', 'IeActualAssignment', 'MisPerformanceRecord', 'MisSummarySnapshot', 'SampleScheduleLine', 'ImportBatch', 'ImportRow', 'ImportProjection', 'ImportMutation', 'LiveEntry',
@@ -107,7 +107,7 @@ function stepsOf(j: Job): Partial<Record<(typeof STEPS)[number], string>> {
 }
 
 /** Orders, styles, colours, dates and the pieces of every step. */
-async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: string) {
+async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: string, since?: Date) {
   const factories = new Map((await tx.factory.findMany({ select: { id: true, code: true } })).map((f) => [f.code, f.id])), buyers = new Map<string, string>();
   for (const name of new Set(m.jobs.map((j) => j.buyer))) { const code = name.slice(0, 80); buyers.set(name, (await tx.buyer.upsert({ where: { code }, update: {}, create: { code, name, active: name !== 'Buyer not given' } })).id); }
   // A job that somebody has already opened in the ERP, "ONL 50015", is the same job as 50015 of the sheets.
@@ -150,7 +150,20 @@ async function writeJobs(tx: Tx, a: Actor, m: Merged, find: Finder, today: strin
     entries.push({ id: `${MARK}e${++k}`, entryDate: at(x.date), process: x.process, styleId: styleOf.get(j.key), color: x.colour, qty, lineId: line?.ids[0] || null, lineName: line?.line || null, party: x.party || null, poNo: x.po || null, shipMode: x.mode ? (/air/i.test(x.mode) ? (/sea/i.test(x.mode) ? 'SEA_AIR' : 'AIR') : /road/i.test(x.mode) ? 'ROAD' : 'SEA') : null, challanNo: x.challan || null, cartons: x.cartons || null, remarks: x.assumed ? ASSUMED : x.opening ? BROUGHT : null, createdById: a.id, createdByName: 'Factory reports' });
   }
   await many(entries, (data) => tx.productionEntry.createMany({ data }), 2000);
-  return { styleOf, orders: orders.length, updated: orderFix.length, entries: entries.length };
+  return { styleOf, orders: orders.length, updated: orderFix.length, entries: entries.length, dropped: since ? await dropJobs(tx, since, [...styleOf.values()]) : undefined };
+}
+
+/** A report was taken back: the jobs that only it had brought go, unless somebody has worked on them. Those are named. */
+async function dropJobs(tx: Tx, since: Date, still: string[]) {
+  const has = new Set(still), late = (await tx.order.findMany({ where: { id: { startsWith: MARK }, createdAt: { gte: since } }, include: { styles: { select: { id: true } } } })).filter((o) => !o.styles.some((s) => has.has(s.id))); if (!late.length) return { gone: 0, kept: [] as string[] };
+  await tx.merchStep.deleteMany({ where: { id: { startsWith: MARK }, styleId: { in: late.flatMap((o) => o.styles.map((s) => s.id)) } } });
+  const used = async (table: string, ids: string[]) => {
+    const links = await tx.$queryRaw<{ t: string; c: string }[]>`SELECT c.relname::text t, a.attname::text c FROM pg_constraint x JOIN pg_class c ON c.oid = x.conrelid JOIN pg_class p ON p.oid = x.confrelid JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = x.conkey[1] WHERE x.contype = 'f' AND x.connamespace = current_schema()::regnamespace AND p.relname = ${table}`, out = new Set<string>();
+    for (const l of links) if (!(table === 'Order' && l.t === 'Style')) for (const r of await tx.$queryRaw<{ v: string }[]>`SELECT DISTINCT ${Prisma.raw(`"${l.c}"`)} v FROM ${Prisma.raw(`"${l.t}"`)} WHERE ${Prisma.raw(`"${l.c}"`)} = ANY(${ids})`) out.add(r.v); return out;
+  };
+  const style = await used('Style', late.flatMap((o) => o.styles.map((s) => s.id))), order = await used('Order', late.map((o) => o.id)), free = late.filter((o) => !order.has(o.id) && !o.styles.some((s) => style.has(s.id)));
+  await tx.style.deleteMany({ where: { orderId: { in: free.map((o) => o.id) } } }); await tx.order.deleteMany({ where: { id: { in: free.map((o) => o.id) } } });
+  return { gone: free.length, kept: late.filter((o) => !free.includes(o)).map((o) => o.jobNo) };
 }
 
 /** What every line made on every day, IE's targets and the quality reports. */
@@ -183,8 +196,8 @@ async function writeDays(tx: Tx, a: Actor, m: Merged, find: Finder, styleOf: Map
 }
 
 /** Knitting lines, and the greige store that receives from them. */
-async function writeKnitting(tx: Tx, rows: any[], fabric: any[], shipped: Set<string>) {
-  if (!rows.length) return { knit: 0 };
+async function writeKnitting(tx: Tx, rows: any[], fabric: any[], shipped: Set<string>, since?: Date) {
+  if (!rows.length && !since) return { knit: 0 };
   const made = new Map((await tx.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } })).map((x) => [x.knitLineId, n(x._sum.knittedKg)])), old = await tx.knitLine.findMany({ where: { source: 'EXECUTION_REPORT' } });
   const keyOf = (x: any) => [x.jobCode, x.colour, x.fabric, x.gsm || '', x.yarnCount || ''].join('|').toUpperCase(), free = new Map<string, any[]>(); for (const l of old) free.set(keyOf(l), [...(free.get(keyOf(l)) || []), l]);
   const add: any[] = [], fix: any[] = [], used = new Set<string>(); let k = old.length;
@@ -193,25 +206,30 @@ async function writeKnitting(tx: Tx, rows: any[], fabric: any[], shipped: Set<st
     const hit = free.get(keyOf(data))?.shift(), id = hit?.id || `${MARK}k${++k}`; used.add(id); const row = { id, source: 'EXECUTION_REPORT', ...data, openingKnitKg: Math.max(0, r2(n(r.made) - (made.get(id) || 0))) }; (hit ? fix : add).push(row);
   }
   await many(add, (data) => tx.knitLine.createMany({ data })); for (const { id, ...data } of fix) { const had = old.find((o) => o.id === id)!; if (n(had.openingKnitKg) !== data.openingKnitKg || n(had.orderKg) !== data.orderKg || had.remarks !== data.remarks) await tx.knitLine.update({ where: { id }, data }); }
+  if (since) await tx.knitLine.deleteMany({ where: { id: { startsWith: MARK, notIn: [...used] }, createdAt: { gte: since }, jobId: null, queue: null, outside: null, production: { none: {} }, notes: { none: {} }, inspections: { none: {} } } });
 
   // Greige store: received = what knitting delivered; given to dyeing as soon as the fabric report shows the colour dyed.
   const dyed = new Map<string, number>(); for (const f of fabric) if (f.c && (f.dt || f.db || f.vt)) dyed.set(`${firstJob(f.j)}|${colourKey(f.c)}`, 1);
   const lines = rows.map((r) => ({ m: r.month || undefined, b: r.buyer, j: r.job, c: r.colour || '-', ft: r.fabric, gsm: r.gsm, dia: r.dia, yb: r.brand, yl: r.lot, fq: r.order, gq: r.order, rq: r.delivered, rd: r.done || (r.delivered ? r.end || r.fos : undefined), ...(r.delivered && (dyed.has(`${r.key}|${colourKey(r.colour)}`) || shipped.has(r.key)) ? { iq: r.delivered } : {}), kc: r.factory, ks: r.start, ke: r.end, sl: r.slot }));
-  await storeLines(tx, 'GREIGE', 'G', lines, (x) => [x.b, x.j, x.c, x.ft, x.gsm, x.yl].join('|'));
+  await storeLines(tx, 'GREIGE', 'G', lines, (x) => [x.b, x.j, x.c, x.ft, x.gsm, x.yl].join('|'), since);
   return { knit: rows.length };
 }
 /** Lines of a store keep their position, because the store's own records point to it: known ones are changed, new ones go to the end. */
-async function storeLines(tx: Tx, desk: 'GREIGE' | 'FINISHED', kind: string, rows: any[], keyOf: (x: any) => string) {
+async function storeLines(tx: Tx, desk: 'GREIGE' | 'FINISHED', kind: string, rows: any[], keyOf: (x: any) => string, since?: Date) {
   const old = await tx.storeLine.findMany({ where: { desk, kind }, orderBy: { sourceRow: 'asc' } }), free = new Map<string, number[]>(); for (const l of old) free.set(keyOf(l.data), [...(free.get(keyOf(l.data)) || []), l.sourceRow]);
   let next = (old[old.length - 1]?.sourceRow ?? -1) + 1; const add: any[] = [], fix: any[] = [], at_: number[] = [];
   for (const x of rows) { const data = toJson(clean(x)), hit = free.get(keyOf(data))?.shift(); if (hit !== undefined) { fix.push({ r: hit, d: data }); at_.push(hit); } else { add.push({ id: `${MARK}${kind}${next}`, desk, kind, sourceRow: next, data }); at_.push(next++); } }
   await many(add, (data) => tx.storeLine.createMany({ data }), 2000); await many(fix, (p) => tx.$executeRaw`UPDATE "StoreLine" l SET data = x.d FROM jsonb_to_recordset(${JSON.stringify(p)}::jsonb) AS x(r int, d jsonb) WHERE l.desk = ${desk} AND l.kind = ${kind} AND l."sourceRow" = x.r`, 2000);
+  if (since) { // the last lines go when only a report that was taken back had them and nothing points to one of them
+    const late = await tx.storeLine.findMany({ where: { desk, kind, id: { startsWith: MARK }, createdAt: { gte: since }, sourceRow: { notIn: at_ } }, select: { id: true, sourceRow: true } }), text = JSON.stringify((await tx.storeSlice.findMany({ where: { desk, slice: { not: 'cut' } } })).map((s) => s.data)), own = JSON.stringify(((await tx.storeSlice.findUnique({ where: { desk_slice: { desk, slice: 'cut' } } }))?.data as any[] || []).filter?.((x) => !String(x.id).startsWith(MARK)) || []);
+    if (late.length && !late.some((l) => new RegExp(`"i":${l.sourceRow}\\b|"${kind}?${l.sourceRow}"`).test(text + own)) && !at_.some((x) => x > Math.min(...late.map((l) => l.sourceRow)))) await tx.storeLine.deleteMany({ where: { id: { in: late.map((l) => l.id) } } });
+  }
   return at_;
 }
 /** Finished fabric store: what dyeing delivered, and what went to cutting by the store's own stock report. */
-async function writeFinished(tx: Tx, fabric: any[], stock: any[], jobs: Map<string, Job>, asOf: string) {
-  const rows = fabric.filter((f) => f.c); if (!rows.length) return;
-  const KEEP = ['m', 'b', 'j', 'st', 'c', 'f', 'gsm', 'dia', 'ap', 'rb', 'rl', 'rs', 'vb', 'vl', 'vs', 'ch', 'ae', 'df', 'tpe', 'sl', 'mr'], at_ = await storeLines(tx, 'FINISHED', 'F', rows.map((f) => Object.fromEntries(KEEP.map((k) => [k, f[k]]))), (x) => [x.b, x.j, x.c, x.f, x.gsm, x.sl].join('|'));
+async function writeFinished(tx: Tx, fabric: any[], stock: any[], jobs: Map<string, Job>, asOf: string, since?: Date) {
+  const rows = fabric.filter((f) => f.c); if (!rows.length && !since) return;
+  const KEEP = ['m', 'b', 'j', 'st', 'c', 'f', 'gsm', 'dia', 'ap', 'rb', 'rl', 'rs', 'vb', 'vl', 'vs', 'ch', 'ae', 'df', 'tpe', 'sl', 'mr'], at_ = await storeLines(tx, 'FINISHED', 'F', rows.map((f) => Object.fromEntries(KEEP.map((k) => [k, f[k]]))), (x) => [x.b, x.j, x.c, x.f, x.gsm, x.sl].join('|'), since);
   const books = new Map<string, { inB: number; outB: number; inR: number; outR: number }>(); for (const s of stock) { const k = `${s.key}|${colourKey(s.colour)}`, b = books.get(k) || { inB: 0, outB: 0, inR: 0, outR: 0 }; for (const f of ['inB', 'outB', 'inR', 'outR'] as const) b[f] += n(s[f]); books.set(k, b); }
   const slice = await tx.storeSlice.findUnique({ where: { desk_slice: { desk: 'FINISHED', slice: 'cut' } } }), own = ((slice?.data as any[]) || []).filter((x) => !String(x.id).startsWith(MARK)), typed = new Map<number, number>(); for (const x of own) if ((x.d || '') <= asOf) typed.set(x.i, (typed.get(x.i) || 0) + n(x.body) + n(x.lrib) + n(x.sj));
   const out: any[] = [];
@@ -223,7 +241,7 @@ async function writeFinished(tx: Tx, fabric: any[], stock: any[], jobs: Map<stri
 }
 
 /** Puts the newest reports together and brings the whole ERP to them. */
-export async function applyFiles(prisma: PrismaService, a: Actor, today: string, wipe: boolean, until?: string) {
+export async function applyFiles(prisma: PrismaService, a: Actor, today: string, wipe: boolean, until?: string, /** a report uploaded then was taken back */ since?: Date) {
   const before = (await prisma.factoryFile.findUnique({ where: { kind_part: { kind: 'RESULT', part: '' } } }))?.data as any, shippedTo: string = until ?? before?.shippedTo ?? ''; // stays from one import to the next
   const stored = await prisma.factoryFile.findMany({ where: { kind: { notIn: ['RESULT', SHIP_PLAN] } }, orderBy: [{ kind: 'asc' }, { part: 'asc' }] }); if (!stored.length) throw new Error('Give the reports first');
   const pieces = stored.map((f) => ({ kind: f.kind as Kind, part: f.part, date: f.reportDate, rows: f.data as any[] })) as Piece[], rowsOf = (k: Kind) => pieces.filter((p) => p.kind === k).flatMap((p) => p.rows), m = mergeFiles(pieces, today, shippedTo), files = new Map(stored.map((f) => [f.kind as Kind, f.fileName]));
@@ -231,13 +249,13 @@ export async function applyFiles(prisma: PrismaService, a: Actor, today: string,
   const find = lineFinder(await sewingPlaces(prisma)), jobs = new Map(m.jobs.map((j) => [j.key, j])), shipped = new Set(m.jobs.filter((j) => j.totals.cut >= j.qty * 0.95).map((j) => j.key));
   const done = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; if (wipe) await clear(tx);
-    const jobsDone = await writeJobs(tx, a, m, find, today), days = await writeDays(tx, a, m, find, jobsDone.styleOf, files), knit = await writeKnitting(tx, rowsOf('KNITTING'), rowsOf('FABRIC'), shipped); await writeFinished(tx, rowsOf('FABRIC'), rowsOf('FABRIC_STOCK'), jobs, m.asOf);
+    const jobsDone = await writeJobs(tx, a, m, find, today, since), days = await writeDays(tx, a, m, find, jobsDone.styleOf, files), knit = await writeKnitting(tx, rowsOf('KNITTING'), rowsOf('FABRIC'), shipped, since); await writeFinished(tx, rowsOf('FABRIC'), rowsOf('FABRIC_STOCK'), jobs, m.asOf, since);
     await applyShipPlans(tx); const { styleOf: _, ...counts } = jobsDone; return { ...counts, ...days, ...knit };
   }, { timeout: 600_000, maxWait: 20_000 });
   const req = { user: { ...a, roles: ['ADMIN'] } }, fabricDate = stored.find((f) => f.kind === 'FABRIC')?.reportDate || '', failed: string[] = [];
   const own = async (name: string, run: () => Promise<unknown>) => { try { await run(); } catch (e: any) { failed.push(`${name}: ${e?.message || e}`); } };
   if (rowsOf('FABRIC').length) await own('Dyeing', () => new DyeingDeskController(prisma).importReport(req, { date: fabricDate && fabricDate <= today ? fabricDate : today, file: files.get('FABRIC')!, lines: rowsOf('FABRIC') } as any));
-  const samples = stored.find((f) => f.kind === 'SAMPLES'); if (samples) await own('Samples', () => new SampleScheduleController(prisma).load(req, { month: samples.part || today.slice(0, 7), rows: samples.data as any[] } as any));
+  const samples = stored.find((f) => f.kind === 'SAMPLES'); if (samples) await own('Samples', () => new SampleScheduleController(prisma).load(req, { month: samples.part || today.slice(0, 7), rows: samples.data as any[], file: samples.fileName } as any));
   await own('Quota', () => loadQuotaFiles(prisma, stored, a.name || null));
   const sum = (f: (j: Job) => number) => m.jobs.reduce((x, j) => x + f(j), 0), result = {
     at: new Date().toISOString(), by: a.name || '', asOf: m.asOf, shippedTo, wiped: wipe, jobs: m.jobs.length, ...done, fabricLines: rowsOf('FABRIC').length, planned: m.jobs.filter((j) => j.plan.length).length,

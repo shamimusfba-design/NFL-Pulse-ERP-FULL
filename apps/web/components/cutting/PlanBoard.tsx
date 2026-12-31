@@ -63,13 +63,13 @@ export function PlanPanel({ at, kind, plan, onClose, onSaved }: { at: PlanTarget
     onSaved(line ? 'Plan changed' : kind === 'CUT' ? 'Planned' : 'Fabric asked from the store');
   };
   const act = (fn: () => Promise<unknown>, text: string) => async () => { try { await fn(); onSaved(text); } catch (e: any) { setFail(e.message); } };
-  const [fail, setFail] = useState('');
+  const [fail, setFail] = useState(''), [why, setWhy] = useState<string | null>(null);
   // More than the cutting matrix leaves for this colour.
   const above = job && kind === 'CUT' ? Math.round(N(f.qty)) + job.planned - job.balance : 0;
   const shown = line || job;
   return (
-    <SidePanel title={kind === 'CUT' ? 'Cutting target' : 'Fabric relaxation'} onClose={onClose} onSave={edit ? save : undefined} saveLabel={kind === 'RELAX' && !line ? 'Ask for fabric' : 'Save'} disabled={!shown}
-      extra={line && edit && <><Button type="button" variant="danger" onClick={act(() => api(`/production/cutting/plan/${line.id}`, { method: 'DELETE' }), 'Removed')}>Remove</Button>{kind === 'RELAX' && <Button type="button" onClick={act(() => post(`/production/cutting/plan/${line.id}`, { fabricIn: !line.fabricIn }, 'PUT'), line.fabricIn ? 'Marked as not received' : 'Fabric received')}>{line.fabricIn ? 'Not received' : 'Fabric received'}</Button>}</>}>
+    <SidePanel title={kind === 'CUT' ? 'Cutting target' : 'Fabric relaxation'} onClose={onClose} onSave={why !== null ? async () => { await post(`/production/cutting/plan/${line!.id}`, { reason: why }, 'DELETE'); onSaved('Removed'); } : edit ? save : undefined} tone={why !== null ? 'danger' : 'primary'} saveLabel={why !== null ? 'Remove from plan' : kind === 'RELAX' && !line ? 'Ask for fabric' : 'Save'} disabled={!shown}
+      extra={line && edit && <><Button type="button" variant={why === null ? 'danger' : undefined} onClick={() => setWhy(why === null ? '' : null)}>{why === null ? 'Remove' : 'Back'}</Button>{kind === 'RELAX' && <Button type="button" onClick={act(() => post(`/production/cutting/plan/${line.id}`, { fabricIn: !line.fabricIn }, 'PUT'), line.fabricIn ? 'Marked as not received' : 'Fabric received')}>{line.fabricIn ? 'Not received' : 'Fabric received'}</Button>}</>}>
       {!shown && <div className="fl-f fl-wide">Job / colour<input className="fl-input" autoFocus aria-label="Job / colour" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /><div className="fl-hits">{hits.map((j) => <button type="button" key={j.id} onClick={() => pick(j)}><span><b>{jobWithBuyer(j.jobNo, j.buyer)}</b> {colour(j.color)}</span><span>{fmtNum(j.balance)}</span></button>)}{!hits.length && <button type="button" disabled>Nothing found</button>}</div></div>}
       {shown && <div className="fl-job fl-wide"><span><b>{displayJobNo(shown.jobNo)}</b> · {shown.styleNo}<br />{shown.buyer} · {colour(shown.color)}</span>{!line && !at.job && <Button type="button" size="sm" onClick={() => setJob(null)}>Change</Button>}</div>}
       {job && <Facts rows={[['To cut', `${fmtNum(job.toCut)} pcs (+${job.cutPct}%)`], ['Balance', `${fmtNum(job.balance)} pcs`], ['Already planned', `${fmtNum(job.planned)} pcs`], ['Fabric received', job.fabricPct === null ? '—' : `${job.fabricPct}%`], ['PP meeting', PP[job.ppMeeting]], ['Sewing start', fmtDate(job.sewingStart) || '—'], ['Print / emb', pe(job)]]} />}
@@ -78,6 +78,7 @@ export function PlanPanel({ at, kind, plan, onClose, onSaved }: { at: PlanTarget
       {shown && <><Field label="Table"><Pick required disabled={!edit} value={f.table} onText={(table) => setF({ ...f, table })} empty="" options={plan.tables.map((t): [string, string] => [t.code, `${t.code} · ${t.floor}`])} /></Field>
         <Field label="Date"><Text required disabled={!edit} type="date" min={plan.today} value={f.date} onText={(date) => setF({ ...f, date })} /></Field>
         <Field label="Pieces"><Num required disabled={!edit} min={1} step={1} value={f.qty} onText={(qty) => setF({ ...f, qty })} /></Field></>}
+      {why !== null && <Field label="Why is it removed?" wide><Text autoFocus required maxLength={300} value={why} onText={setWhy} /></Field>}
       {above > 0 && <div className="fl-wide"><Alert tone="warn">{fmtNum(above)} pcs over the cutting limit</Alert></div>}
       {fail && <div className="fl-wide" role="alert" style={{ color: 'var(--nos-balance)' }}>{fail}</div>}
     </SidePanel>

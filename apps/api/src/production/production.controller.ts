@@ -63,7 +63,7 @@ class EntriesDto {
   /** true = check only, nothing is saved (import preview) */
   @IsOptional() @IsBoolean() dryRun?: boolean;
 }
-class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
+class ReasonDto { @IsString() @MaxLength(300) reason!: string; /** the other rows of the same challan */ @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) alsoIds?: string[]; }
 
 const STYLE_SELECT = {
   id: true, styleNo: true, itemDescription: true, planningItemDesc: true, quantity: true, printEmbType: true, sourceMetadata: true, imageUrl: true, layPlan: { select: { data: true } },
@@ -316,48 +316,56 @@ export class ProductionController {
   async reverse(@Param('id') id: string, @Body() dto: ReasonDto, @Req() req: any) {
     const a = actorOf(req);
     if (!dto.reason.trim()) throw new BadRequestException('Write the reason');
-    notLive(id);
+    // The other rows of the same challan go back together with it, or none does.
+    const ids = [id, ...(dto.alsoIds || []).filter((x) => x !== id)]; ids.forEach(notLive);
     const done = await this.prisma.$transaction(async (tx) => {
-      const found = await tx.productionEntry.findUnique({ where: { id } });
-      if (!found) throw new NotFoundException('Entry not found');
-      const process = found.process as Process;
-      requireRole(a, PROCESS_ROLES[process], `${PROCESS_LABEL[process]} correction`);
-      if (PROCESS_ROLES[process].length > 1) {
-        const maker = await tx.userRole.findMany({ where: { userId: found.createdById }, select: { role: { select: { code: true } } } });
-        if (!canAct(a.roles, correctRoles(process, maker.map((r) => r.role.code)))) throw new ForbiddenException(`${found.createdByName || 'Another section'} entered this. Only that section can correct it`);
-      }
-      await this.lock(tx, [found.styleId]);
-      if (found.reversalOfId) throw new BadRequestException('This row is already a correction');
-      if (await tx.productionEntry.findUnique({ where: { reversalOfId: id } })) throw new BadRequestException('This entry is already reversed');
-      const style = await tx.style.findUniqueOrThrow({ where: { id: found.styleId }, select: STYLE_SELECT }), totals = await this.totals(tx, [found.styleId]);
-      // A packing entry by purchase order has a row for each colour and may have brought its cartons: all of it goes back together.
-      const same = process === 'PACK' && found.poNo ? { styleId: found.styleId, entryDate: found.entryDate, createdAt: found.createdAt } : null, all = same ? await tx.productionEntry.findMany({ where: { ...same, process, poNo: found.poNo, reversalOfId: null }, orderBy: { color: 'asc' } }) : [found];
-      for (const x of all) {
-        const t = totals.get(keyOf(x.styleId, x.color)) || emptyTotals();
-        if (process === 'SEW') addRow(t, { process, qty: await comesBack(tx, x) });
-        const blocked = checkReversal(t, needsOf(style), { process, qty: x.qty, rejectQty: x.rejectQty });
-        if (blocked) throw new BadRequestException(blocked);
-      }
-      if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
-        const left = (await this.held(tx, [found.styleId], kindOf(process))).get(keyOf(found.styleId, found.color))?.get(partyKey(found.party))?.qty || 0;
-        if (left < found.qty) throw new BadRequestException(`${found.party} has already returned these pieces. Reverse the receive entry first.`);
-      }
-      const brought = same ? await tx.cartonMove.findMany({ where: { ...same, kind: 'IN', voidedAt: null, purchaseOrder: { poNumber: found.poNo! } } }) : [];
-      for (const m of brought) {
-        const rest = await tx.cartonMove.findMany({ where: { purchaseOrderId: m.purchaseOrderId, voidedAt: null, id: { not: m.id } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-        if (replay(rest).problem) throw new BadRequestException('The cartons of this entry were moved or loaded since. Cancel that first in Finished Goods Warehouse');
-        await tx.cartonMove.update({ where: { id: m.id }, data: { voidedAt: new Date(), voidReason: dto.reason.trim(), voidedByName: a.name } });
-      }
-      const back = new Date(); let row = found;
-      for (const x of all) {
-        const { id: own, createdAt: _at, sizes, ...rest } = x, negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
-        const saved = await tx.productionEntry.create({ data: { ...rest, createdAt: back, sizes: negative, qty: 0 - x.qty, rejectQty: 0 - x.rejectQty, fabricKg: x.fabricKg ? x.fabricKg.negated() : null, cartons: x.cartons ? -x.cartons : null, reversalOfId: own, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
-        await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', x.styleId, x, saved); if (own === id) row = saved;
-      }
-      return row;
-    });
+      const rows = await tx.productionEntry.findMany({ where: { id: { in: ids } }, select: { styleId: true, process: true, challanNo: true, entryDate: true } });
+      if (rows.length > 1 && new Set(rows.map((r) => `${r.process}|${(r.challanNo || '').toUpperCase()}|${+r.entryDate}`)).size > 1) throw new BadRequestException('Only the entries of one challan can be reversed together');
+      if (rows.length > 1) await this.lock(tx, [...new Set(rows.map((r) => r.styleId))]);
+      const first = await this.reverseOne(tx, a, id, dto); for (const x of ids.slice(1)) await this.reverseOne(tx, a, x, dto); return first;
+    }, { timeout: 30_000 });
     if (done.process === 'SEW') await recount(this.prisma, [{ date: done.entryDate, kinds: ['OUTPUT'], lineId: done.lineId }]);
     return done;
+  }
+
+  private async reverseOne(tx: Prisma.TransactionClient, a: Actor, id: string, dto: ReasonDto) {
+    const found = await tx.productionEntry.findUnique({ where: { id } });
+    if (!found) throw new NotFoundException('Entry not found');
+    const process = found.process as Process;
+    requireRole(a, PROCESS_ROLES[process], `${PROCESS_LABEL[process]} correction`);
+    if (PROCESS_ROLES[process].length > 1) {
+      const maker = await tx.userRole.findMany({ where: { userId: found.createdById }, select: { role: { select: { code: true } } } });
+      if (!canAct(a.roles, correctRoles(process, maker.map((r) => r.role.code)))) throw new ForbiddenException(`${found.createdByName || 'Another section'} entered this. Only that section can correct it`);
+    }
+    await this.lock(tx, [found.styleId]);
+    if (found.reversalOfId) throw new BadRequestException('This row is already a correction');
+    if (await tx.productionEntry.findUnique({ where: { reversalOfId: id } })) throw new BadRequestException('This entry is already reversed');
+    const style = await tx.style.findUniqueOrThrow({ where: { id: found.styleId }, select: STYLE_SELECT }), totals = await this.totals(tx, [found.styleId]);
+    // A packing entry by purchase order has a row for each colour and may have brought its cartons: all of it goes back together.
+    const same = process === 'PACK' && found.poNo ? { styleId: found.styleId, entryDate: found.entryDate, createdAt: found.createdAt } : null, all = same ? await tx.productionEntry.findMany({ where: { ...same, process, poNo: found.poNo, reversalOfId: null }, orderBy: { color: 'asc' } }) : [found];
+    for (const x of all) {
+      const t = totals.get(keyOf(x.styleId, x.color)) || emptyTotals();
+      if (process === 'SEW') addRow(t, { process, qty: await comesBack(tx, x) });
+      const blocked = checkReversal(t, needsOf(style), { process, qty: x.qty, rejectQty: x.rejectQty });
+      if (blocked) throw new BadRequestException(blocked);
+    }
+    if (process === 'PRINT_SEND' || process === 'EMB_SEND') {
+      const left = (await this.held(tx, [found.styleId], kindOf(process))).get(keyOf(found.styleId, found.color))?.get(partyKey(found.party))?.qty || 0;
+      if (left < found.qty) throw new BadRequestException(`${found.party} has already returned these pieces. Reverse the receive entry first.`);
+    }
+    const brought = same ? await tx.cartonMove.findMany({ where: { ...same, kind: 'IN', voidedAt: null, purchaseOrder: { poNumber: found.poNo! } } }) : [];
+    for (const m of brought) {
+      const rest = await tx.cartonMove.findMany({ where: { purchaseOrderId: m.purchaseOrderId, voidedAt: null, id: { not: m.id } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+      if (replay(rest).problem) throw new BadRequestException('The cartons of this entry were moved or loaded since. Cancel that first in Finished Goods Warehouse');
+      await tx.cartonMove.update({ where: { id: m.id }, data: { voidedAt: new Date(), voidReason: dto.reason.trim(), voidedByName: a.name } });
+    }
+    const back = new Date(); let row = found;
+    for (const x of all) {
+      const { id: own, createdAt: _at, sizes, ...rest } = x, negative = sizes ? Object.fromEntries(Object.entries(sizes as Record<string, number>).map(([k, v]) => [k, -v])) : undefined;
+      const saved = await tx.productionEntry.create({ data: { ...rest, createdAt: back, sizes: negative, qty: 0 - x.qty, rejectQty: 0 - x.rejectQty, fabricKg: x.fabricKg ? x.fabricKg.negated() : null, cartons: x.cartons ? -x.cartons : null, reversalOfId: own, remarks: dto.reason.trim(), createdById: a.id, createdByName: a.name } });
+      await audit(tx, a, 'PRODUCTION_ENTRY_REVERSED', 'STYLE', x.styleId, x, saved); if (own === id) row = saved;
+    }
+    return row;
   }
 
   /** Factory view of one day: every process, sewing by hour and by line, quality, and the last 14 days. */

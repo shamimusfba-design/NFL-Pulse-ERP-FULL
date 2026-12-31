@@ -15,7 +15,7 @@ export async function readSlices(db: any, names: Slice[]): Promise<Record<string
 export async function writeSlice(tx: any, slice: Slice, data: unknown, a: Actor, summary: string) {
   const d = toJson(data);
   await tx.dyeingStateSlice.upsert({ where: { slice }, create: { slice, data: d, version: 1, updatedById: a.id }, update: { data: d, version: { increment: 1 }, updatedById: a.id } });
-  await tx.dyeingChange.create({ data: { slice, summary: summary.slice(0, 250), actorId: a.id, actorName: a.name || null } });
+  await tx.dyeingChange.create({ data: { slice, summary: summary.slice(0, 2000), actorId: a.id, actorName: a.name || null } });
 }
 /** Merchandiser and shipment date of every job that is in the order book. */
 export async function jobsOf(prisma: any, codes: string[]) {

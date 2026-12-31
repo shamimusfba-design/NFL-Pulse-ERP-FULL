@@ -11,6 +11,7 @@ import { isReleased } from './bulletin.release';
 import { CmChart, CmChoice, cmMonths, cmOf, readCmChart, readCutPack, smvPaid } from './cm.rules';
 import { IeFloorController } from './floor.controller';
 import { classify } from './library.rules';
+import { track } from '../history/undo';
 
 class ExtraDto { @IsString() @MaxLength(160) name!: string; @Type(() => Number) @IsNumber() @Min(0) @Max(100) cm!: number; }
 class ChoiceDto {
@@ -74,6 +75,7 @@ export class IeCmController {
       const have = new Map<string, string>(((old?.data as any)?.rows || []).map((r: any): [string, string] => [r.garment, JSON.stringify(r)]));
       const result = { sheet, cutPack: chart.rows.filter((r) => r.cutPack).length, date: chart.date, bulkFrom: chart.bulkFrom, rows: chart.rows.length, extras: chart.extras.length, skipped, added: chart.rows.filter((r) => !have.has(r.garment)).length, changed: chart.rows.filter((r) => have.has(r.garment) && have.get(r.garment) !== JSON.stringify(r)).length, gone: [...have.keys()].filter((g) => !chart.rows.some((r) => r.garment === g)).length };
       if (dryRun) return { ...result, saved: 0 };
+      await track(tx, a, 'CM_CHART', file.originalname);
       if (old) await tx.costRateSet.create({ data: { id: `${CHART} ${old.updatedAt.toISOString()}`, data: toJson(old.data), updatedById: old.updatedById } });
       const data = toJson({ ...chart, file: String(file.originalname).slice(0, 200) });
       await tx.costRateSet.upsert({ where: { id: CHART }, update: { data, updatedById: a.id }, create: { id: CHART, data, updatedById: a.id } });

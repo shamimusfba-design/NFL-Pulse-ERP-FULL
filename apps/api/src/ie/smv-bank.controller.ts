@@ -8,6 +8,7 @@ import { JwtAuthGuard } from '../auth';
 import { actorOf, audit, requireRole } from '../merch/merch.common';
 import { PrismaService } from '../prisma.service';
 import { BankRow, PART_PREFIX, readSmvBank } from './bulletin.sheet';
+import { track } from '../history/undo';
 
 const PARTS = ['SEWING', 'HAND', 'FINISHING'] as const;
 class OperationDto {
@@ -95,6 +96,7 @@ export class SmvBankController {
       const fresh = rows.filter((r) => !have.has(r.code)), changed = rows.filter((r) => { const h = have.get(r.code); return h && (!h.active || differs(h, data(r))); });
       const result = { rows: rows.length, added: fresh.length, changed: changed.length, skipped, sheets, changes: changed.slice(0, 200).map((r) => ({ code: r.code, operation: r.operation, from: have.get(r.code)!.smv, to: r.smv })) };
       if (dryRun) return { ...result, saved: 0 };
+      await track(tx, a, 'SMV_BANK', file.originalname);
       if (fresh.length) await tx.ieOperation.createMany({ data: fresh.map(data) as Prisma.IeOperationCreateManyInput[] });
       for (const r of changed) await tx.ieOperation.update({ where: { code: r.code }, data: data(r) });
       await audit(tx, a, 'IE_SMV_BANK_EXCEL', 'IE_OPERATION', 'EXCEL', null, { file: file.originalname, added: fresh.length, changed: changed.length, changes: result.changes });

@@ -12,6 +12,7 @@ import { recount } from '../nfl-live/live.sync';
 import { jobHeads } from './job.heads';
 import { dhu, isDay, oql } from './production.rules';
 import { auditResult, auditStates, checkProblem, lastAudit, QUALITY_DEFAULTS, stateFor } from './quality.rules';
+import { track } from '../history/undo';
 
 class DefectDto { @IsString() @MaxLength(80) name!: string; @Type(() => Number) @IsInt() @Min(1) qty!: number; }
 class CheckDto {
@@ -33,6 +34,7 @@ class CheckDto {
   @IsOptional() @IsString() @MaxLength(300) remarks?: string;
 }
 class ChecksDto {
+  @IsOptional() @IsString() @MaxLength(300) file?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => CheckDto) checks!: CheckDto[];
   /** true = check only, nothing is saved (import preview) */
   @IsOptional() @IsBoolean() dryRun?: boolean;
@@ -112,7 +114,7 @@ export class QualityController {
   }
 
   /** Saves one or many checks together, or none of them. */
-  private async save(checks: CheckDto[], req: any, dryRun: boolean, imported: boolean) {
+  private async save(checks: CheckDto[], req: any, dryRun: boolean, imported: boolean, file?: string) {
     const a = actorOf(req); requireRole(a, checks.some((c) => c.checkType === 'AUDIT') ? ['QUALITY'] : ['QUALITY', 'SEWING_QC'], 'Quality entry');
     const today = factoryToday();
     return this.prisma.$transaction(async (tx) => {
@@ -150,6 +152,7 @@ export class QualityController {
       });
       if (dryRun) return { saved: 0, valid: rows.length, errors, warnings, rows: [] };
       if (errors.length) throw new BadRequestException(errors.slice(0, 10).join(' · ') + (errors.length > 10 ? ` · and ${errors.length - 10} more` : ''));
+      if (imported) await track(tx, a, 'QUALITY', file || 'Quality checks');
       const saved = await tx.qualityCheck.createManyAndReturn({ data: rows });
       return { saved: saved.length, valid: saved.length, errors, warnings, rows: saved };
     }, { timeout: 30_000 });
@@ -161,7 +164,7 @@ export class QualityController {
     await this.counted(r.rows); return { ...r.rows[0], warning: r.warnings[0] || null };
   }
   @Post('import')
-  async importChecks(@Body() dto: ChecksDto, @Req() req: any) { const { rows, ...r } = await this.save(dto.checks, req, Boolean(dto.dryRun), true); await this.counted(rows); return r; }
+  async importChecks(@Body() dto: ChecksDto, @Req() req: any) { const { rows, ...r } = await this.save(dto.checks, req, Boolean(dto.dryRun), true, dto.file); await this.counted(rows); return r; }
   /** A check that NFL Live has too counts once. */
   private counted(rows: { checkType: string; checkDate: Date; lineId: string | null }[]) { return recount(this.prisma, rows.filter((r) => r.checkType !== 'AUDIT').map((r) => ({ date: r.checkDate, kinds: [r.checkType as LiveKind], lineId: r.lineId }))); }
 

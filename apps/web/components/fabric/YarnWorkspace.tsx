@@ -315,10 +315,10 @@ function LotPanel({ row, outside, can, onClose, onDone }: P & { row: Lot; outsid
 
 function YarnImport({ onClose, onDone }: P) {
   const [asOf, setAsOf] = useState(todayDhaka()); const [book, setBook] = useState<Awaited<ReturnType<typeof readYarnBook>> | null>(null); const [bad, setBad] = useState('');
-  const asked = useRef(0);
-  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); if (!file) return; try { const b = await readYarnBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
+  const asked = useRef(0), [name, setName] = useState('');
+  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); setName(file?.name || ''); if (!file) return; try { const b = await readYarnBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
   return (
-    <SidePanel title="Import yarn stock" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.lots.length)} lots` : 'Save'} extra={<Button type="button" onClick={yarnTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/yarn/import', { asOf, counts: book!.counts, lots: book!.lots }); return onDone(`${kg(r.lotsWithOpening)} lots and ${kg(r.counts)} counts saved${r.known ? `. ${kg(r.known)} lots were already here and stay as they are` : ''}`); }}>
+    <SidePanel title="Import yarn stock" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.lots.length)} lots` : 'Save'} extra={<Button type="button" onClick={yarnTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/yarn/import', { asOf, counts: book!.counts, lots: book!.lots, file: name }); return onDone(`${kg(r.lotsWithOpening)} lots and ${kg(r.counts)} counts saved${r.known ? `. ${kg(r.known)} lots were already here and stay as they are` : ''}`); }}>
       <Field label="Stock date"><Text type="date" required max={todayDhaka()} value={asOf} onText={setAsOf} /></Field>
       <Field label="File" wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => pick(e.target.files?.[0])} /></Field>
       {bad && <div className="fl-wide" style={{ color: 'var(--nos-balance)', fontSize: 13 }}>{bad}</div>}

@@ -15,6 +15,7 @@ import { sendSample, stepLines, stepSheet, syncSheet } from './sample-step';
 import { SampleStyleController } from './sample-style.controller';
 import { SampleTrackingController } from './sample-tracking.controller';
 import { sameName } from './team.rules';
+import { track } from '../history/undo';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/, WORK = ['CUT', 'SEW'], LINE_IDS = SAMPLE_LINES.map((l) => l.id), CUT_IDS = CUT_RATES.map((l) => l.id), KEEP_MONTHS = 6;
 const ymd = (d: Date) => d.toISOString().slice(0, 10), at = (d: string) => new Date(`${d}T00:00:00.000Z`), factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -35,7 +36,7 @@ class PowerRow { @IsIn(LINE_IDS) line!: string; @Type(() => Number) @IsNumber() 
 class TargetDto { @Matches(DAY) day!: string; @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PowerRow) rows!: PowerRow[]; }
 class HoursDto { @Type(() => Number) @IsNumber() @Min(0) @Max(24) hours!: number; /** only this day; without it from today on */ @IsOptional() @Matches(DAY) day?: string; }
 class LineDayRow { @Matches(DAY) day!: string; @IsIn(REPORT_LINES) line!: string; @IsInt() @Min(0) @Max(100000) pcs!: number; @IsNumber() @Min(0) @Max(100000) manHours!: number; }
-class ProductionDto { @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; /** results of the month from the KPI report */ @IsOptional() @IsObject() kpi?: Record<string, unknown>; }
+class ProductionDto { @IsOptional() @IsString() @MaxLength(300) file?: string; @IsArray() @ArrayMaxSize(4000) @ValidateNested({ each: true }) @Type(() => LineDayRow) rows!: LineDayRow[]; @IsObject() targets!: Record<string, number>; /** results of the month from the KPI report */ @IsOptional() @IsObject() kpi?: Record<string, unknown>; }
 class KpiDto { /** the typed figures of the changed months; a month without any is taken off */ @IsObject() typed!: Record<string, unknown>; @IsObject() targets!: Record<string, number>; }
 class SettingDto { @IsObject() value!: Record<string, unknown>; }
 
@@ -223,6 +224,7 @@ export class SampleRoomController {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sample-production'))`;
       const get = async (key: string) => (await tx.factorySetting.findUnique({ where: { key } }))?.value, put = (key: string, value: Prisma.InputJsonValue) => tx.factorySetting.upsert({ where: { key }, update: { value, ...who }, create: { key, value, ...who } });
+      await track(tx, a, 'SAMPLE_PRODUCTION', b.file || 'Production report');
       if (rows.length) await put(SAMPLE_PRODUCTION_KEY, toJson(addDaysOf(await get(SAMPLE_PRODUCTION_KEY), rows, from)));
       const kpi = Object.entries(kpisOf(b.kpi)).filter(([m, v]) => m <= today.slice(0, 7) && Object.keys(v).length); if (kpi.length) await put(SAMPLE_KPI_FILE_KEY, toJson({ ...kpisOf(await get(SAMPLE_KPI_FILE_KEY)), ...Object.fromEntries(kpi) }));
       const had = monthsOf(await get(SAMPLE_MONTHS_KEY)), given = monthsOf(Object.fromEntries(Object.entries(b.targets).map(([m, pcs]) => [m, { pcs }]))), fresh = Object.keys(given).filter((m) => m >= from.slice(0, 7) && !had[m]?.pcs);

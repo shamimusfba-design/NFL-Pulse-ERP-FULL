@@ -28,5 +28,5 @@ test('a style is divided into lots and no piece goes twice', opt, async () => {
 });
 test('a cancelled lot gives its pieces back', opt, async () => {
   const lot = (await lots()).find((l) => l.code === 'LOT-01')!; await rejects(c.status(lot.id, { status: 'RELEASED' }, me), /cannot move/); await c.status(lot.id, { status: 'APPROVED' }, me); assert.equal((await lots()).find((l) => l.id === lot.id)!.approvedBy, 'me');
-  await c.status(lot.id, { status: 'CANCELLED' }, me); assert.equal((await job())!.inLots, 50);
+  await rejects(c.status(lot.id, { status: 'CANCELLED' }, me), /Write the reason/); await c.status(lot.id, { status: 'CANCELLED', reason: 'Wrong PO' }, me); assert.equal((await job())!.inLots, 50);
 });

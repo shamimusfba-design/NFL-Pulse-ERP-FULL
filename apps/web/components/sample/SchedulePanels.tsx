@@ -48,15 +48,16 @@ export function ImportPanel({ book: b = SCHEDULE, onClose, onSaved }: { book?: W
   const [months, setMonths] = useState<Record<string, any[]>>({}), [month, setMonth] = useState(''), [check, setCheck] = useState<any>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const test = async (m: string, all: Record<string, any[]>) => { setMonth(m); setCheck(null); setCheck(await post(b.path, { month: m, rows: all[m], dryRun: true })); };
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(''); try { await work(); } catch (e: any) { setError(e.message || 'Could not read the file'); } finally { setBusy(false); } };
-  const read = (file?: File) => file && run(async () => {
+  const [file, setFile] = useState(''), read = (from?: File) => from && run(async () => {
+    setFile(from.name);
     setCheck(null); setMonths({});
-    const XLSX = await import('xlsx'), book = XLSX.read(await file.arrayBuffer(), { cellDates: true }), found: Record<string, any[]> = {};
+    const XLSX = await import('xlsx'), book = XLSX.read(await from.arrayBuffer(), { cellDates: true }), found: Record<string, any[]> = {};
     for (const name of book.SheetNames) { const s = b.read(name, XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true }) as unknown[][]); if (s?.rows.length) found[s.month] = [...(found[s.month] || []), ...s.rows]; }
     const list = Object.keys(found).sort(); if (!list.length) throw new Error(b.none);
     setMonths(found); await test(list[list.length - 1], found);
   });
   return (
-    <SidePanel title={b.title} onClose={onClose} saveLabel="Import" disabled={busy || !check || check.errors.length > 0} onSave={async () => { const r = await post(b.path, { month, rows: months[month] }); onSaved(`${fmtNum(r.added)} added, ${fmtNum(r.updated)} updated`, month); }}>
+    <SidePanel title={b.title} onClose={onClose} saveLabel="Import" disabled={busy || !check || check.errors.length > 0} onSave={async () => { const r = await post(b.path, { month, rows: months[month], file }); onSaved(`${fmtNum(r.added)} added, ${fmtNum(r.updated)} updated`, month); }}>
       <Field label={b.label} wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => read(e.target.files?.[0])} /></Field>
       {Object.keys(months).length > 0 && <Field label="Month" wide><Pick value={month} onText={(m) => run(() => test(m, months))} options={Object.keys(months).sort().map((m) => [m, `${monthName(m)}, ${fmtNum(months[m].length)} lines`])} /></Field>}
       {busy && <div className="fl-wide">Checking…</div>}{error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}

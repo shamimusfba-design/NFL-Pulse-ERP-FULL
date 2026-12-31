@@ -3,7 +3,7 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { api, refreshSession } from '../lib/api';
-import { pageOf, sectionOf } from '../lib/navigation';
+import { historyOf, pageOf, sectionOf } from '../lib/navigation';
 import useAddress from '../lib/useAddress';
 import { applyDisplay, loadDisplay, readStoredLimits, saveDisplay, syncSettings } from '../lib/settings';
 import { PageNameContext } from './PagePath';
@@ -127,7 +127,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
       <Sidebar path={pathname} section={section} roles={user?.roles} tasks={tasks} narrow={narrow && !drawer} />
       <main className="main">
         <PagePrintHead title={[header.section?.full || header.section?.name, header.page].filter(Boolean).join(': ')} />
-        <Topbar section={header.section} page={header.page} path={address} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />
+        <Topbar history={historyOf(section)} section={header.section} page={header.page} path={address} tasks={tasks} theme={theme} user={user} onMenu={toggleMenu} onSearch={() => setSearching(true)} onTheme={toggleTheme} />
         <PageTabs section={section} path={address} />
         <Opening />
         <div key={`${pathname} ${limitsRound}`} className="page">

@@ -2675,3 +2675,32 @@ model WorkOrderSheet {
   updatedAt     DateTime  @updatedAt
   @@index([kind, status])
 }
+
+// Every Excel import that can be taken back. The rows it added, changed or removed are written down by a trigger on every table
+// (migration import_runs); a migration that adds a table ends with: SELECT import_watch();
+model ImportRun {
+  id            String         @id @default(cuid())
+  at            DateTime       @default(now())
+  kind          String
+  part          String         @default("")
+  file          String
+  createdById   String?
+  createdByName String?
+  takenBackAt   DateTime?
+  takenBackBy   String?
+  reason        String?
+  back          Int?
+  kept          String[]
+  changes       ImportChange[]
+  @@index([kind, at])
+}
+
+model ImportChange {
+  id        BigInt    @id @default(autoincrement())
+  runId     String
+  run       ImportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tableName String
+  before    Json?
+  after     Json?
+  @@index([runId])
+}

@@ -41,7 +41,7 @@ test('day plan against what was cut', { skip }, async () => {
   await api.edit(lines.find((l) => l.table === 'T2').id, { table: 'T1' }, me()); // same job on the same table: one line
   ({ lines } = await mine()); assert.deepEqual(lines.map((l) => [l.table, l.qty]), [['T1', 600]]);
   await api.edit(lines[0].id, { date: next }, me()); ({ lines } = await mine()); assert.equal(lines[0].date, next);
-  await api.remove(lines[0].id, me()); assert.equal((await mine()).lines.length, 0);
+  await api.remove(lines[0].id, { reason: 'Wrong table' }, me()); assert.equal((await mine()).lines.length, 0);
 });
 
 test('relaxation asks the fabric store and closes the task when the fabric arrives', { skip }, async () => {

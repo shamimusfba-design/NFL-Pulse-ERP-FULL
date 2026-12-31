@@ -399,9 +399,10 @@ export class ImportsController{
     this.check(req,typeOf(await this.batch(batchId)));
     return this.locked(async tx=>{const r=await commitReportBatch(tx,batchId,actorOf(req).id);const released=await closeImportedBulletins(tx,batchId,actorOf(req)),library=await importLibrary(tx,batchId,actorOf(req));await audit(tx,actorOf(req),'IMPORT_SAVED','IMPORT',batchId,null,{jobs:r.groups});return {batchId,jobs:r.groups,released,library}});
   }
-  @Post(':batchId/rollback') async rollback(@Param('batchId')batchId:string,@Req()req:any){
+  @Post(':batchId/rollback') async rollback(@Param('batchId')batchId:string,@Body()b:{reason?:string},@Req()req:any){
+    const reason=text(b?.reason).slice(0,300);if(!reason)throw new BadRequestException('Write the reason');
     this.check(req,typeOf(await this.batch(batchId)));
-    return this.locked(async tx=>{const r=await rollbackReportBatch(tx,batchId);await audit(tx,actorOf(req),'IMPORT_TAKEN_BACK','IMPORT',batchId,null,r);return {batchId,...r}});
+    return this.locked(async tx=>{const r=await rollbackReportBatch(tx,batchId);await audit(tx,actorOf(req),'IMPORT_TAKEN_BACK','IMPORT',batchId,null,{...r,reason});return {batchId,...r}});
   }
   /** Throws away a file that was only read and never saved. */
   @Post(':batchId/discard') async discard(@Param('batchId')batchId:string,@Req()req:any){

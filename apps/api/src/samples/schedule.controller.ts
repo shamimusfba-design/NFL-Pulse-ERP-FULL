@@ -6,11 +6,12 @@ import { PrismaService } from '../prisma.service';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { deliveryState, isDate, orderedLine, OrderedSheet, planYear, sampleKeys, scheduleLines, STAGES, cleanTrack, trackProblem } from './schedule.rules';
+import { track } from '../history/undo';
 
 const ROLES = ['SAMPLE', 'MERCH_SAMPLE', 'MERCH_BOTH', 'MERCH_HEAD'];
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
-class ImportDto { @Matches(/^20\d{2}-(0[1-9]|1[0-2])$/) month!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(10000) rows!: any[]; @IsOptional() @IsBoolean() dryRun?: boolean; }
+class ImportDto { @IsOptional() @IsString() @MaxLength(300) file?: string; @Matches(/^20\d{2}-(0[1-9]|1[0-2])$/) month!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(10000) rows!: any[]; @IsOptional() @IsBoolean() dryRun?: boolean; }
 class LineDto {
   @IsOptional() @IsString() stage?: string; @IsOptional() @IsInt() @Min(0) @Max(1000000) sewnQty?: number; @IsOptional() @IsString() sewnOn?: string; @IsOptional() @IsInt() @Min(0) @Max(1000000) deliveredQty?: number; @IsOptional() @IsString() deliveredOn?: string;
   @IsOptional() @IsString() dueOn?: string; @IsOptional() @IsString() @MaxLength(80) delayReason?: string; @IsOptional() @IsString() @MaxLength(40) place?: string; @IsOptional() @IsString() @MaxLength(300) note?: string;
@@ -72,6 +73,7 @@ export class SampleScheduleController {
     if (b.dryRun || errors.length) { if (errors.length && !b.dryRun) throw new BadRequestException(errors.slice(0, 5).join('. ')); return result; }
     const who = { updatedById: a.id, updatedByName: a.name || null };
     await this.prisma.$transaction(async (tx) => {
+      await track(tx, a, 'SAMPLE_SCHEDULE', b.file || 'Sample schedule', b.month);
       await tx.sampleScheduleLine.createMany({ data: fresh.map((l) => ({ ...l, ...who, month: b.month })) });
       for (const l of change) await tx.sampleScheduleLine.update({ where: { month_rowKey: { month: b.month, rowKey: l.rowKey } }, data: { ...l, ...(first.get(l.rowKey) && { dueOn: first.get(l.rowKey) }), ...who } });
       await audit(tx, a, 'SAMPLE_SCHEDULE_IMPORT', 'SAMPLE_SCHEDULE', b.month, null, result);

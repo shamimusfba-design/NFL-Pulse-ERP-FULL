@@ -9,11 +9,12 @@ import { canAct } from '../merch/merch.rules';
 import { addMonths } from '../quota/quota.data';
 import { DYE_FIELDS, DYE_ROLES, FABRIC_DATES, FabricDate, fabricLines, fabricProblem, fabricState, KNIT_FIELDS, KNIT_ROLES, matchKey, sampleGroup, sheetLines } from './fabric.rules';
 import { fabricView, openSheets, readFabric } from './fabric.data';
+import { track } from '../history/undo';
 
 const today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), at = (d?: string | null) => (d ? new Date(`${d}T00:00:00.000Z`) : null), ROLES = [...new Set([...KNIT_ROLES, ...DYE_ROLES])];
 /** Open work is looked for in the sheets of this many months. */
 const KEEP = 6;
-class ImportDto { @Matches(/^20\d{2}-(0[1-9]|1[0-2])$/) month!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(10000) @IsObject({ each: true }) rows!: any[]; @IsOptional() @IsBoolean() dryRun?: boolean; }
+class ImportDto { @IsOptional() @IsString() @MaxLength(300) file?: string; @Matches(/^20\d{2}-(0[1-9]|1[0-2])$/) month!: string; @IsArray() @ArrayNotEmpty() @ArrayMaxSize(10000) @IsObject({ each: true }) rows!: any[]; @IsOptional() @IsBoolean() dryRun?: boolean; }
 class AddDto { @IsArray() @ArrayNotEmpty() @ArrayMaxSize(50) @IsObject({ each: true }) lines!: any[]; }
 class LineDto {
   @IsString() @MaxLength(120) id!: string; @IsOptional() @IsNumber() @Min(0) @Max(100_000) orderKg?: number; @IsOptional() @IsNumber() @Min(0) @Max(100_000) knitKg?: number; @IsOptional() @IsNumber() @Min(0) @Max(100_000) deliveredKg?: number;
@@ -45,6 +46,7 @@ export class SampleFabricController {
     if (b.dryRun || errors.length) { if (errors.length && !b.dryRun) throw new BadRequestException(errors.slice(0, 5).join('. ')); return result; }
     const row = (l: (typeof lines)[number]) => ({ ...l, texts: l.texts ? toJson(l.texts) : Prisma.DbNull, updatedByName: a.name || null });
     await this.prisma.$transaction(async (tx) => {
+      await track(tx, a, 'SAMPLE_FABRIC', b.file || 'Sample report', b.month);
       await tx.sampleFabricLine.createMany({ data: fresh.map((l) => ({ ...row(l), month: b.month })) });
       for (const l of change) await tx.sampleFabricLine.update({ where: { month_rowKey: { month: b.month, rowKey: l.rowKey } }, data: row(l) });
       await audit(tx, a, 'SAMPLE_FABRIC_IMPORT', 'SAMPLE_FABRIC', b.month, null, result);

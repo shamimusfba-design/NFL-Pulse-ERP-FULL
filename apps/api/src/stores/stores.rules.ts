@@ -129,8 +129,8 @@ function reuseKg(rid: string, c: Ctx) {
 function appendOnly(name: string, o: any[], n: any[], c: Ctx, errs: string[]) {
   const nk = new Set(n.map((x) => canon(x)));
   for (const x of o) if (!nk.has(canon(x)) && !(x?.demo && (has(c, [STORE_ROLE[c.desk]]) || c.demo))) errs.push(`${name} records cannot be changed or removed`);
-  const ok = new Set(o.map((x) => canon(x)));
-  return n.filter((x) => !ok.has(canon(x)));
+  const old = new Map<string, number>(); for (const x of o) old.set(canon(x), (old.get(canon(x)) || 0) + 1);
+  return n.filter((x) => { const k = canon(x), left = old.get(k) || 0; old.set(k, left - 1); return left <= 0; }); // the same row a second time is a new row
 }
 function okLine(i: unknown, kind: string, c: Ctx) { return Number.isInteger(i) && (i as number) >= 0 && (i as number) < (c.lines[kind] || []).length; }
 
@@ -242,14 +242,21 @@ export function checkSlice(slice: string, oldD: any, newD: any, c: Ctx): string[
     for (const x of appendOnly('Cutting issue', oldD || [], newD || [], c, errs)) {
       if (!ownOrDemo([store], x)) errs.push(`${store} issues fabric`);
       if (!String(x.lot || '').trim()) errs.push('Enter the cutting lot no');
-      if (!isReversal(x, c.state.cut || [], errs, tri) && !(tri(x) > 0)) errs.push('Enter the qty');
+      const back = isReversal(x, c.state.cut || [], errs, tri), all = (list: any[], kg: (r: any) => number) => (list || []).reduce((a, y) => a + (y.i === x.i ? kg(y) : 0), 0);
+      if (!back && !(tri(x) > 0)) errs.push('Enter the qty');
+      if (back && all(c.state.cut, tri) - all(c.state.ret, (r) => num(r.kg)) < -0.5) errs.push('Part of this issue came back from cutting. Cancel that return first');
       takes(x, tri(x), racksOf(c.desk, c.state), errs); checkShelves(x.i, c, errs);
       if (okLine(x.i, 'F', c) && finishedStock(x.i, c) < -0.5) errs.push('More than the stock');
     }
     return [...new Set(errs)];
   }
   if (slice === 'ret') {
-    for (const x of appendOnly('Return', oldD || [], newD || [], c, errs)) { if (!has(c, ['Cutting'])) errs.push('Cutting returns fabric'); if (!(num(x.kg) > 0)) errs.push('Enter the kg'); if (x.to && !shelfExists(x.to, racksOf(c.desk, c.state))) errs.push('Unknown shelf'); }
+    const all = (c.state.ret || []).map((r: any, k: number) => ({ ...r, no: `RT-${k + 1}` })); // a return has no number of its own: its place in the list is one
+    for (const x of appendOnly('Return', oldD || [], newD || [], c, errs)) {
+      const back = isReversal(x, all, errs, (r) => num(r.kg)); if (!has(c, back ? ['Cutting', store] : ['Cutting'])) errs.push('Cutting returns fabric'); if (!back && !(num(x.kg) > 0)) errs.push('Enter the kg');
+      if (back) { if ((all.find((r: any) => r.no === x.rev)?.to || '') !== (x.to || '')) errs.push('Unknown shelf'); checkShelves(x.i, c, errs); if (okLine(x.i, 'F', c) && finishedStock(x.i, c) < -0.5) errs.push('This fabric has already been given out'); }
+      if (x.to && !shelfExists(x.to, racksOf(c.desk, c.state))) errs.push('Unknown shelf');
+    }
     return [...new Set(errs)];
   }
   if (slice === 'cutok') {

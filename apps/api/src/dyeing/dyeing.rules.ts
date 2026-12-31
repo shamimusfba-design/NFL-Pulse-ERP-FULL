@@ -184,15 +184,14 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
         if (w.route === 'Subcontract' && (!w.fac || w.fac === 'NFL')) errs.push(`${no}: choose the subcontract factory`);
         if (w.st === 'Approved' && !has(c, ['Planning & Control', 'Dyeing Planner'])) errs.push(`${no}: approval is by Planning & Control`);
       } else if (!same(was, w)) {
-        if (was.st !== 'Approved' && w.st === 'Approved') { if (!has(c, ['Planning & Control', 'Dyeing Planner'])) errs.push(`${no}: approval is by Planning & Control`); }
+        if (was.st !== 'Approved' && was.st !== 'Cancelled' && w.st === 'Approved') { if (!has(c, ['Planning & Control', 'Dyeing Planner'])) errs.push(`${no}: approval is by Planning & Control`); }
+        else if (w.st === 'Cancelled') { if (was.st === 'Cancelled') errs.push(`${no} is cancelled already`); else if (!has(c, was.st === 'Approved' ? ['Planning & Control'] : ['Dyeing Planner', 'Planning & Control'])) errs.push(`${no}: only ${was.st === 'Approved' ? '' : 'the Dyeing Planner or '}Planning & Control cancels`); else if (was.st === 'Approved' && (was.rows || []).some((id: string) => c.state.ent?.[id]?.length || (c.state.batches || []).some((b: any) => b.parts?.some((p: any) => p.i === id)))) errs.push(`Work on ${no} has started. Cancel its batches and entries first`); else if (!String(w.why || '').trim()) errs.push(`Write why ${no} is cancelled`); }
+        else if (was.st === 'Cancelled') errs.push(`${no} is cancelled`);
         else if (was.st === 'Approved' && !same({ ...was, st: 0 }, { ...w, st: 0 })) errs.push(`${no} is approved and cannot be changed`);
         else if (!has(c, ['Dyeing Planner'])) errs.push(`${no}: only the Dyeing Planner edits work orders`);
       }
     }
-    for (const [no, was] of o) if (!n.has(no)) {
-      if (was.st === 'Approved') errs.push(`${no} is approved and cannot be cancelled`);
-      else if (!has(c, ['Dyeing Planner', 'Planning & Control'])) errs.push(`${no}: only the Dyeing Planner or Planning & Control cancels`);
-    }
+    for (const no of o.keys()) if (!n.has(no)) errs.push(`${no} cannot be removed; cancel it with a reason`);
   } else if (slice === 'labdip') {
     for (const k of changedKeys(oldData, newData)) if (newData?.[k]?.st !== undefined && !LABDIP.includes(newData[k].st)) errs.push(`Lab dip status "${newData[k].st}" is not allowed`); else if ([newData?.[k]?.pt, newData?.[k]?.ld, newData?.[k]?.op].some((x) => String(x ?? '').length > 60)) errs.push('Pantone, lab dip no. and shade are 60 letters at most');
   } else if (slice === 'tests' || slice === 'fqc') {
@@ -249,11 +248,4 @@ export function checkSlice(slice: Slice, oldData: any, newData: any, c: Ctx): st
     if (!(num(newData) >= num(oldData ?? 0))) errs.push(`${slice} cannot go back`);
   }
   return [...new Set(errs)];
-}
-
-/** One-line description of a change for the change log. */
-export function summarize(slice: Slice, oldData: any, newData: any): string {
-  if (Array.isArray(newData)) return `${slice}: ${(oldData || []).length} → ${newData.length} records`;
-  if (newData && typeof newData === 'object') return `${slice}: ${changedKeys(oldData, newData).length} changed`;
-  return `${slice}: ${JSON.stringify(oldData ?? null)} → ${JSON.stringify(newData)}`;
 }
