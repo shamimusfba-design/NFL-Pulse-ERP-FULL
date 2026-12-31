@@ -20,7 +20,7 @@ const Due = ({ who }: { who: string }) => <Badge tone="balance">{`${who} due`}</
 const real = (p: Row) => !!p.poNumber && !/^IMPORT/.test(p.poNumber);
 
 /** Step 1 of the approval: all that is known of a job before it starts, and what somebody still has to give. `form` is what Planning enters itself. */
-export function JobBrief({ d, desk, shipDate, form, formDue, reload }: { d: Detail & { samples?: Row[] }; desk: string; shipDate: string | null; form: React.ReactNode; /** Planning has not entered it yet */ formDue: boolean; reload: () => unknown }) {
+export function JobBrief({ d, desk, shipDate, form, formDue }: { d: Detail & { samples?: Row[] }; desk: string; shipDate: string | null; form: React.ReactNode; /** Planning has not entered it yet */ formDue: boolean }) {
   const s = d.style, [tab, setTab] = useState<Tab>('qty'), [fabric, setFabric] = useState<Row[] | null>(null), [error, setError] = useState('');
   useEffect(() => { api(`${desk}/release-draft`).then((x) => setFabric(Array.isArray(x?.lines) ? x.lines : [])).catch(() => setFabric([])); }, [desk]);
   const cad: Row[] = d.stepData.CAD?.parts || [], sheet = d.stepData.FABRIC_SHEET || {}, kg = Number(sheet.finishKg || d.stepData.CAD?.finishKg || 0), ie = d.stepData.IE || {}, cells: Row[] = (s.breakdowns || []).filter((b: Row) => b.qty > 0), colours = [...new Set(cells.map((b) => b.color as string))], pos: Row[] = s.purchaseOrders || [], named = pos.filter(real), print = !!s.printEmbType && s.printEmbType !== 'None';
@@ -38,7 +38,7 @@ export function JobBrief({ d, desk, shipDate, form, formDue, reload }: { d: Deta
   const items: [Tab, string, number?][] = [['qty', 'Quantity'], ['print', 'Print & Emb', formDue ? 1 : undefined], ['fabric', 'Fabric & Trims', fabric && (!fabric.length ? 1 : 0) + (trims.length ? 0 : 1) || undefined], ['sample', 'Sample'], ['docs', 'Documents', docs.filter((x) => !x.ok).length || undefined]];
   const samples: Row[] = d.samples || [], pp = d.stepData.PP_SAMPLE || {};
   return <>
-    <div className="jb-top"><Picture style={{ ...s, item: s.planningItemDesc || s.itemDescription }} can={!!d.can.EDIT} onChange={reload} /><div className="ap-facts">{facts.filter(([, v, who]) => v || who).map(([k, v, who]) => <div key={k}><small>{k}</small>{v ? <b>{v}</b> : <Due who={who!} />}</div>)}</div></div>
+    <div className="jb-top"><Picture style={{ ...s, item: s.planningItemDesc || s.itemDescription }} /><div className="ap-facts">{facts.filter(([, v, who]) => v || who).map(([k, v, who]) => <div key={k}><small>{k}</small>{v ? <b>{v}</b> : <Due who={who!} />}</div>)}</div></div>
     <Tabs<Tab> items={items} value={tab} onChange={setTab} />
     {error && <Alert tone="danger">{error}</Alert>}
     {tab === 'qty' && <>
