@@ -82,7 +82,7 @@ function LotPanel({ lot: l, onClose, onDone }: { lot: Lot; onClose: () => void; 
       {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
       {why !== null && <Field label="Why is it cancelled?" wide><Text autoFocus required maxLength={300} value={why} onText={setWhy} /></Field>}
       <div className="fl-wide lt-buttons">
-        {l.mine && NEXT[l.status].map(([s, label], i) => <Button key={s} type="button" variant={s === 'CANCELLED' ? 'danger' : i ? 'secondary' : 'primary'} disabled={busy} onClick={() => (s === 'CANCELLED' ? setWhy(why === null ? '' : null) : move(s))}>{s === 'CANCELLED' && why !== null ? 'Back' : label}</Button>)}
+        {l.mine && NEXT[l.status].map(([s, label], i) => <Button key={s} type="button" variant={s === 'CANCELLED' ? (why === null ? 'danger' : 'secondary') : i ? 'secondary' : 'primary'} disabled={busy} onClick={() => (s === 'CANCELLED' ? setWhy(why === null ? '' : null) : move(s))}>{s === 'CANCELLED' && why !== null ? 'Back' : label}</Button>)}
         {l.status !== 'CANCELLED' && [['BULK_FABRIC_ORDER', 'Print fabric order'], ['TNA_PLAN', 'Print T&A']].map(([type, label]) => <a key={type} className="nos-btn nos-btn-secondary" target="_blank" rel="noreferrer" href={`/print/company-form/${l.styleId}/live-${type}?lot=${l.id}`}>{label}</a>)}
       </div>
     </SidePanel>

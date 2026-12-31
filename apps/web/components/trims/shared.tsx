@@ -248,14 +248,14 @@ export const placeText = (it: TrimsItem) => (isSuggested(it) ? `${itemPlace(it)}
 /** What a shelf holds: goods seen there, goods only suggested there, goods still to come, or nothing. */
 export const shelfTone = (c: ShelfContent) => (c.stored.some((l) => !isSuggested(l.item)) ? 'is-stored' : c.stored.length > 0 ? 'is-suggested' : c.due.length > 0 ? 'is-waiting' : '');
 
-/** Asks why, before something is cancelled or removed. Enter goes on to the button, it never presses it. */
+/** Asks why, before something is cancelled or removed. Enter in the reason does it; without a reason nothing happens. */
 export function AskReason({ action, busy, onDone, onClose }: { action: string; busy?: boolean; onDone: (reason: string) => void; onClose: () => void }) {
   const [reason, setReason] = useState('');
   return (
     <div className="ts-inline" data-enter-area>
       <input type="text" autoFocus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" aria-label="Reason" />
       <Button size="sm" onClick={onClose}>Close</Button>
-      <Button size="sm" variant="danger" disabled={!reason.trim() || busy} onClick={() => onDone(reason.trim())}>{action}</Button>
+      <Button size="sm" variant="danger" data-enter="save" disabled={!reason.trim() || busy} onClick={() => onDone(reason.trim())}>{action}</Button>
     </div>
   );
 }

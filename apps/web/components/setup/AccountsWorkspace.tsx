@@ -107,16 +107,17 @@ function History() {
 
 /** Who changed what; a click shows the values before and after. */
 export function ChangeTable({ name, rows, empty, toolbar, jobs }: { /** with the buyer and the job of each change */ jobs?: boolean; name: string; rows: Change[] | null; empty: string; toolbar?: React.ReactNode }) {
-  const [open, setOpen] = useState<Change | null>(null);
+  const [open, setOpen] = useState<Change | null>(null), named = Boolean(jobs && rows?.some((r) => r.jobNo)), widths = jobs ? [130, 130, 160, 460] : [150, 190, 280, 420];
   const columns = useMemo<GridColumn<Change>[]>(() => [
-    ...(jobs ? [{ key: 'buyer', header: 'Buyer', width: 120, value: (r: Change) => r.buyer || '' }, { key: 'job', header: 'Job', width: 110, value: (r: Change) => r.jobNo || '' }] : []),
-    { key: 'at', header: 'Time', width: 150, value: (r) => when(r.at) },
-    { key: 'user', header: 'User', width: 190, value: (r) => r.user },
-    { key: 'action', header: 'Change', width: 280, value: (r) => words(r.action) },
+    ...(named ? [{ key: 'buyer', header: 'Buyer', width: 120, value: (r: Change) => r.buyer || '' }, { key: 'job', header: 'Job', width: 110, value: (r: Change) => r.jobNo || '' }] : []),
+    { key: 'at', header: 'Time', width: widths[0], value: (r) => when(r.at) },
+    { key: 'user', header: 'User', width: widths[1], value: (r) => r.user },
+    { key: 'action', header: 'Change', width: widths[2], value: (r) => words(r.action) },
     { key: 'entityType', header: 'Record', width: 160, hiddenByDefault: jobs, value: (r) => (r.entityType === 'REFERENCE_VALUE' ? 'List' : words(r.entityType)) },
-    { key: 'what', header: 'Details', width: 420, value: (r) => diff(r).map(([k, a, b]) => `${k}: ${a === '—' ? '' : `${a} → `}${b}`).join(' · ').slice(0, 160) },
+    { key: 'what', header: 'Details', width: widths[3], value: (r) => diff(r).map(([k, a, b]) => `${k === 'Change' ? '' : `${k}: `}${a === '—' ? '' : `${a} → `}${b}`).join(' · ').slice(0, 160) },
     { key: 'reason', header: 'Reason', width: 220, value: (r) => reasonOf(r) },
-  ], [jobs]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [jobs, named]);
   return <>
     <DataGrid storageKey={name} exportName="change-history" rows={rows || []} columns={columns} rowKey={(r) => r.id} loading={!rows} onRowClick={setOpen} emptyText={empty} toolbarLeft={toolbar} />
     {open && <SidePanel title={words(open.action)} onClose={() => setOpen(null)}>
@@ -132,7 +133,7 @@ const reasonOf = (r: Change) => { const v = r.after && typeof r.after === 'objec
 /** The fields that differ between the two states of a record. */
 function diff(r: Change): [string, string, string][] {
   const obj = (v: any) => (v && typeof v === 'object' && !Array.isArray(v) ? v : v === null || v === undefined ? {} : { value: v });
-  const show = (v: any) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 200) : String(v));
+  const show = (v: any) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 200) : /^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(v) ? fmtDate(v) : String(v));
   const a = obj(r.before), b = obj(r.after);
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !/^(id|createdAt|updatedAt|reason|voidReason|cancelReason)$|(By|ed)Id$|^(style|line|lot|order)Id$/.test(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [words(k.replace(/([a-z])([A-Z])/g, '$1 $2')), show(a[k]), show(b[k])]);
 }

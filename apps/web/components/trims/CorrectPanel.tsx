@@ -35,7 +35,7 @@ export default function CorrectPanel({ moves, data, update, notify, onClose }: {
   return (
     <SidePanel popup title="Correct entry" subtitle={`Job ${first.jobNo} · ${first.buyer}`} onClose={onClose}
       footer={<><span className="spacer" /><Button onClick={onClose}>Close</Button>{way === 'CANCEL'
-        ? <Button variant="danger" disabled={!reason.trim() || saving} onClick={save}>{pass ? 'Cancel gate pass' : 'Cancel entry'}</Button>
+        ? <Button variant="danger" data-enter="save" disabled={!reason.trim() || saving} onClick={save}>{pass ? 'Cancel gate pass' : 'Cancel entry'}</Button>
         : <Button variant="primary" data-enter="save" disabled={!reason.trim() || !target || saving} onClick={save}>Move</Button>}</>}>
       {receipts && item && <Choice label="Correction" value={way} onChange={setWay} options={[{ key: 'CANCEL', label: 'Cancel' }, { key: 'MOVE', label: 'Move to another job' }]} />}
       <ul className="ts-moves">

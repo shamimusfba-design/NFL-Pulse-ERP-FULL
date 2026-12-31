@@ -118,7 +118,8 @@ export class StoresController {
           if (r.count !== 1) throw new ConflictException({ message: `Someone else saved ${n} first. The page will reload with the latest data.`, conflicts: [n] });
           versions[n] = current[n].version + 1;
         }
-        if (!QUIET.has(n)) await tx.storeChange.create({ data: { desk, slice: n, summary: demo ? 'Demo data' : describe(current[n].data, body.slices[n].data, (k, r) => { const l = lineOf(Number.isInteger(r?.i) ? r.i : /^\d+$/.test(k) ? Number(k) : -1); return l ? [l.j, l.c].filter(Boolean).join(' ') : ''; }), actorId: a.id, actorName: a.name || null } });
+        const summary = QUIET.has(n) ? '' : demo ? 'Demo data' : describe(current[n].data, body.slices[n].data, (k, r) => { const l = lineOf(Number.isInteger(r?.i) ? r.i : /^\d+$/.test(k) ? Number(k) : -1); return l ? [l.j, l.c].filter(Boolean).join(' ') : ''; });
+        if (summary) await tx.storeChange.create({ data: { desk, slice: n, summary, actorId: a.id, actorName: a.name || null } });
       }
       if (desk === 'GREIGE') await postToDyeing(tx, this.greigeEvents(names, current, after, ctx.lines.G), a);
       await this.syncReuse(tx, desk, names, current, after, ctx.lines, a.id);

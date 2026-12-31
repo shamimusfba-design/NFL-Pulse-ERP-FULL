@@ -11,7 +11,7 @@ import { factoryToday } from '../trims/trims.rules';
 import { KINDS } from './kinds';
 import { SECTIONS, withoutMoney } from './sections';
 import { takeBack } from './undo';
-import { SLICE_NAME } from './describe';
+import { reasonIn, SLICE_NAME } from './describe';
 
 class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
 const MOST = 1000, DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,14 +37,16 @@ export class HistoryController {
       s.dyeing ? this.prisma.dyeingChange.findMany({ where: { createdAt, slice: { in: s.dyeing } }, ...last }) : [],
       s.imports ? this.prisma.importRun.findMany({ where: { kind: { in: s.imports } }, include: { _count: { select: { changes: true } } }, orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 200 }) : [],
     ]);
-    const ids = [...new Set(log.map((r) => r.entityId))], pick = { select: { jobNo: true, buyer: { select: { name: true } } } }, heads = new Map<string, { jobNo: string; buyer: string }>();
+    // a record of a job, such as a line of the cutting plan, names its style itself
+    const jobOf = (r: { entityId: string; before: unknown; after: unknown }): string => (r.before as any)?.styleId || (r.after as any)?.styleId || r.entityId;
+    const ids = [...new Set(log.map(jobOf))], pick = { select: { jobNo: true, buyer: { select: { name: true } } } }, heads = new Map<string, { jobNo: string; buyer: string }>();
     if (ids.length) {
       for (const x of await this.prisma.style.findMany({ where: { id: { in: ids } }, select: { id: true, order: pick } })) heads.set(x.id, { jobNo: x.order.jobNo, buyer: x.order.buyer.name });
       for (const x of await this.prisma.order.findMany({ where: { id: { in: ids } }, select: { id: true, ...pick.select } })) heads.set(x.id, { jobNo: x.jobNo, buyer: x.buyer.name });
     }
-    const seen = (v: unknown) => (full ? v : withoutMoney(v)), own = new Set(runs.map((r) => r.id)), newest = new Set<string>(), text = (r: { id: string; createdAt: Date; actorName: string | null; slice: string; summary: string }) => ({ id: r.id, at: r.createdAt, user: r.actorName || 'System', action: SLICE_NAME[r.slice] || r.slice, entityType: '', jobNo: '', buyer: '', before: null, after: { change: r.summary } });
+    const seen = (v: unknown) => (full ? v : withoutMoney(v)), own = new Set(runs.map((r) => r.id)), newest = new Set<string>(), text = (r: { id: string; createdAt: Date; actorName: string | null; slice: string; summary: string }) => ({ id: r.id, at: r.createdAt, user: r.actorName || 'System', action: SLICE_NAME[r.slice] || r.slice, entityType: '', jobNo: '', buyer: '', before: null, after: { change: r.summary, reason: reasonIn(r.summary) } });
     return {
-      changes: [...log.filter((r) => r.action !== 'IMPORT_TAKEN_BACK' || own.has(r.entityId)).map((r) => ({ id: r.id, at: r.createdAt, user: r.user?.name || 'System', action: r.action, entityType: r.entityType, jobNo: '', buyer: '', ...heads.get(r.entityId), before: seen(r.before), after: seen(r.after) })), ...store.map(text), ...dye.map(text)].sort((x, y) => +y.at - +x.at).slice(0, MOST),
+      changes: [...log.filter((r) => r.action !== 'IMPORT_TAKEN_BACK' || own.has(r.entityId)).map((r) => ({ id: r.id, at: r.createdAt, user: r.user?.name || 'System', action: r.action, entityType: r.entityType, jobNo: '', buyer: '', ...heads.get(jobOf(r)), before: seen(r.before), after: seen(r.after) })), ...store.map(text), ...dye.map(text)].sort((x, y) => +y.at - +x.at).slice(0, MOST),
       imports: runs.map(({ _count, ...r }) => {
         const key = `${r.kind}|${r.part}`, first = !r.takenBackAt && !newest.has(key); if (!r.takenBackAt) newest.add(key);
         return { id: r.id, at: r.at, name: KINDS[r.kind]?.name || r.kind, part: r.part, file: r.file, by: r.createdByName || '', takenBackAt: r.takenBackAt, takenBackBy: r.takenBackBy, reason: r.reason, back: r.back, kept: r.kept, can: first && _count.changes > 0 && canAct(a.roles, KINDS[r.kind]?.roles || []) };

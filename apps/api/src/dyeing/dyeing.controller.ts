@@ -108,7 +108,8 @@ export class DyeingController {
           version = current[n].version + 1;
         }
         versions[n] = version;
-        if (!QUIET.has(n)) await tx.dyeingChange.create({ data: { slice: n, summary: describe(current[n].data, body.slices[n].data, (k, r) => (ids.get(k) || ids.get(r?.i) || (['labdip', 'tests', 'fqc', 'cond', 'shadeOv'].includes(n) ? k : String(r?.card || r?.no || ''))).replace(/\|/g, ' ')), actorId: a.id, actorName: a.name || null } });
+        const summary = QUIET.has(n) ? '' : describe(current[n].data, body.slices[n].data, (k, r) => (ids.get(k) || ids.get(r?.i) || (['labdip', 'tests', 'fqc', 'cond', 'shadeOv'].includes(n) ? k : String(r?.card || r?.no || ''))).replace(/\|/g, ' '));
+        if (summary) await tx.dyeingChange.create({ data: { slice: n, summary, actorId: a.id, actorName: a.name || null } });
       }
       return { ok: true, versions };
     });

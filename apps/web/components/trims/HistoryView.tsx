@@ -8,7 +8,7 @@ import { fmtDate, fmtNum } from '../../lib/format';
 import { historyRows, qtyText, type HistoryKind, type HistoryRow } from '../../lib/trims-history';
 import { OPENING } from '../../lib/trims-lots';
 import { linePartsIn } from '../../lib/trims-name';
-import { localDay, type MovementType, type StoreEdit } from '../../lib/trims-store';
+import { localDay, type Movement, type MovementType, type StoreEdit } from '../../lib/trims-store';
 import { canCancel } from '../../lib/trims-correct';
 import { PAPERS, PrintSheet, PrintView } from '../print/PrintView';
 import CorrectPanel from './CorrectPanel';
@@ -32,6 +32,14 @@ const MOVE_LABEL: Record<MovementType | typeof OPENING, { label: string; tone: T
 };
 /** The name of a stock movement; goods brought back by undoing "Delivery all" say so. */
 export const moveLabel = (m: { type: MovementType | typeof OPENING; qty: number }) => (m.type === 'DELIVERED' && m.qty > 0 ? { label: 'Delivery undone', tone: 'quiet' as const } : m.type === 'LOAN' && m.qty > 0 ? { label: 'Borrowed', tone: 'mid' as const } : MOVE_LABEL[m.type]);
+
+/** Cancelled and moved stock lines as changes, beside the edited fields. */
+function takenBack(moves: Movement[]): StoreEdit[] {
+  const lines = moves.filter((m) => m.type === 'REVERSAL' || m.type === 'CANCEL'); if (!lines.length) return [];
+  const byId = new Map(moves.map((m) => [m.id, m]));
+  return lines.map((m) => { const was = byId.get(m.reversesId ?? ''), of = was ?? { type: 'ISSUE' as const, qty: -m.qty };
+    return { id: m.id, at: m.at, jobId: m.jobId, itemId: m.itemId, jobNo: m.jobNo, buyer: m.buyer, itemName: m.itemName, field: moveLabel(of).label, from: [`${plain(Math.abs(m.qty))} ${m.unit}`, m.ref].filter(Boolean).join(' · '), to: was?.type === 'RECEIVE' && m.party ? `Moved to ${m.party}` : 'Cancelled', reason: m.note, by: m.by }; });
+}
 
 const plain = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
 type By = 'day' | 'buyer' | 'jobNo' | 'item' | 'party';
@@ -57,7 +65,7 @@ const itemsOf = (rows: HistoryRow[]) => new Set(rows.map((r) => `${jobKey(r)}|${
 export default function HistoryView(view: ViewProps) {
   const { data, shows, openJob, canWrite, update, notify } = view, [changes, setChanges] = useScreenState('HistoryView.changes', false), [wrong, setWrong] = useState<HistoryRow[] | null>(null);
   const [kind, setKind] = useScreenState<HistoryKind>('HistoryView.kind', 'RECEIPT'), [by, setBy] = useScreenState<By>('HistoryView.by', 'day'), [from, setFrom] = useScreenState('HistoryView.from', ''), [to, setTo] = useScreenState('HistoryView.to', '');
-  const edits = useMemo(() => (data.edits ?? []).filter((e) => { const day = localDay(new Date(e.at)); return (!from || day >= from) && (!to || day <= to) && (!e.jobNo || e.to === 'Deleted' || shows(e, [e.itemId])); }), [data.edits, from, to, shows]);
+  const edits = useMemo(() => [...takenBack(data.movements), ...(data.edits ?? [])].sort((a, b) => b.at.localeCompare(a.at)).filter((e) => { const day = localDay(new Date(e.at)); return (!from || day >= from) && (!to || day <= to) && (!e.jobNo || e.to === 'Deleted' || shows(e, [e.itemId])); }), [data.movements, data.edits, from, to, shows]);
   const [test, setTest] = useState<((r: HistoryRow) => boolean) | null>(null), [printing, setPrinting] = useState(false);
   const lists = useMemo(() => new Map(KINDS.map((k) => [k.key, historyRows(data, k.key, from, to).filter((r) => shows(r, [r.itemId]))])), [data, from, to, shows]);
   const rows = lists.get(kind)!;
