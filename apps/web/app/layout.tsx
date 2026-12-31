@@ -6,6 +6,7 @@ import FxEnhancer from '../components/fx/FxEnhancer';
 import { PaperMode } from '../components/print/PagePrint';
 import Keyboard from '../components/shell/KeyListener';
 import PwaRegister from '../components/PwaRegister';
+import LiveEntries from '../components/shell/LiveEntries';
 import Screens from '../components/shell/Screens';
 
 export const metadata = {
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PwaRegister />
         <Keyboard />
         <PaperMode />
+        <LiveEntries />
         <Screens>{children}</Screens>
       </body>
     </html>

@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma.service';
-import { sewingPlaces } from '../production/places';
+import { Places, sewingPlaces } from '../production/places';
 import { LIVE_USER } from './live.cover';
-import { COLLECTIONS, Collection, describe, dhakaDay, Doc, Entry, Hand, hourOf, inErp, JobRef, jobKey, jobNumber, LineDay, lineDayOf, LiveKind, matchJob, samePlace, StyleRef, takeColours, unitName, Waiting } from './live.rules';
+import { COLLECTIONS, Collection, describe, dhakaDay, Doc, Entry, Hand, hourOf, inErp, JobRef, jobKey, jobNumber, LineDay, lineDayOf, LiveKind, matchJob, samePlace, SEWING_KINDS, StyleRef, takeColours, unitName, Waiting } from './live.rules';
 import type { LiveSource } from './live.source';
 
 const ID = 'NFL', DAY = 86400_000, MIN = 60_000, day = (s: string) => new Date(`${s}T00:00:00.000Z`), ymd = (d: Date) => d.toISOString().slice(0, 10), addDay = (s: string, n: number) => ymd(new Date(+day(s) + n * DAY));
@@ -13,6 +13,8 @@ const OVERLAP = 3 * MIN;
 /** The whole factory shares 50,000 free readings a day with NFL Live itself. Old days are read only within this share. */
 const OLD_DAYS = 12_000;
 export const LIVE_LIMITS = { OLD_DAYS };
+/** In `cursors`: up to where the records were taken that NFL Live sends itself. */
+export const SENT = 'sent';
 const KIND_OF_ROW = { sew: 'OUTPUT', stop: 'STOP', plan: 'PLAN' } as const;
 
 /** Reads what is new in NFL Live and brings the ERP rows of the touched lines and days up to date. */
@@ -34,19 +36,34 @@ export class LiveSync {
       const settled = (d: string) => Date.parse(`${addDay(d, 1)}T14:00:00+06:00`), due: string[] = [];
       for (let d = today; d >= this.from; d = addDay(d, -1)) if (!read[d] || (now >= settled(d) && read[d] < settled(d))) due.push(d);
       for (const [i, d] of due.entries()) { if (i && reads >= OLD_DAYS) break; const r = await this.day(d); reads += r.reads; note(r.touched); read[d] = now; await this.apply(touched); touched.clear(); await save(); }
-      // Records that were kept but never written, because something broke in between.
-      note((await this.prisma.liveEntry.findMany({ where: { state: 'NEW' }, distinct: ['workDate', 'unit'], select: { workDate: true, unit: true } })).map((e) => `${ymd(e.workDate)}#${e.unit}`));
+      note(await this.unwritten());
       await this.apply(touched); await this.retry(); await save({ lastOkAt: new Date(now), lastError: null });
       return { reads, left: due.filter((d) => read[d] !== now).length };
     } catch (e: any) { await this.apply(touched).catch(() => undefined); await this.prisma.liveFeed.update({ where: { id: ID }, data: { lastError: String(e?.message || e).slice(0, 300), reads, readsOn: today } }); throw e; }
   }
 
-  /** A job that was not in the ERP when it was sewn: once it is there, or chosen by hand, its days are written again. */
-  async retry() {
-    const waiting = await this.prisma.liveEntry.findMany({ where: { state: 'NO_JOB', jobText: { not: null } }, select: { workDate: true, unit: true, jobText: true } }); if (!waiting.length) return;
+  /**
+   * Records that NFL Live has sent itself, for a site without a server (demo-site/feed.ts). `mark` is the time of the newest one, to go on from there;
+   * `between` runs when they are kept and not yet written.
+   */
+  async take(sent: { collection: Collection; doc: Doc }[], mark: number, jobs: Record<string, string> = {}, between: () => Promise<unknown> = async () => undefined) {
+    const f = await this.prisma.liveFeed.upsert({ where: { id: ID }, create: { id: ID }, update: {} }), touched = new Set<string>(), at = new Date();
+    for (const c of COLLECTIONS) for (const t of await this.store(c, sent.filter((x) => x.collection === c).map((x) => x.doc))) touched.add(t);
+    if (Object.keys(jobs).length) await this.prisma.liveFeed.update({ where: { id: ID }, data: { jobs: { ...(f.jobs as object), ...jobs } } });
+    await between(); for (const t of await this.unwritten()) touched.add(t);
+    await this.apply(touched); const late = await this.retry();
+    await this.prisma.liveFeed.update({ where: { id: ID }, data: { cursors: { ...(f.cursors as object), [SENT]: mark }, lastRunAt: at, lastOkAt: at, lastError: null } });
+    return touched.size + late;
+  }
+  /** Records that were kept but never written, because something broke in between. */
+  private async unwritten() { return (await this.prisma.liveEntry.findMany({ where: { state: 'NEW' }, distinct: ['workDate', 'unit'], select: { workDate: true, unit: true } })).map((e) => `${ymd(e.workDate)}#${e.unit}`); }
+
+  /** A job that was not in the ERP when it was sewn: once it is there, or chosen by hand, its days are written again. Gives how many. */
+  async retry(): Promise<number> {
+    const waiting = await this.prisma.liveEntry.findMany({ where: { state: 'NO_JOB', jobText: { not: null } }, select: { workDate: true, unit: true, jobText: true } }); if (!waiting.length) return 0;
     const styles = (await this.prisma.style.findMany({ select: { id: true, styleNo: true, order: { select: { jobNo: true } } } })).map((s): StyleRef => ({ id: s.id, styleNo: s.styleNo, jobNo: s.order.jobNo })), chosen = ((await this.prisma.liveFeed.findUnique({ where: { id: ID } }))?.jobs as Record<string, string>) || {};
     const known = new Set([...new Set(waiting.map((w) => w.jobText!))].filter((t) => { const [jobNo, styleNo] = t.split('|'); return matchJob({ jobNo, styleNo: styleNo || '' }, styles, chosen); }));
-    await this.apply(new Set(waiting.filter((w) => known.has(w.jobText!)).map((w) => `${ymd(w.workDate)}#${w.unit}`)));
+    const days = new Set(waiting.filter((w) => known.has(w.jobText!)).map((w) => `${ymd(w.workDate)}#${w.unit}`)); await this.apply(days); return days.size;
   }
 
   /** One day in full. What is no longer there leaves the ERP too. */
@@ -188,6 +205,15 @@ export async function recount(db: PrismaService, touched: Touched[]) {
     await db.liveEntry.updateMany({ where: { id: { in: hit.map((e) => e.id) } }, data: { state: 'NEW' } }); // the next reading finishes it if this fails
     await new LiveSync(db, null as any, '').apply(new Set(hit.map((e) => `${ymd(e.workDate)}#${e.unit}`)));
   } catch (e: any) { console.error('NFL Live:', e.message); } // the ERP entry itself is saved
+}
+
+/** ERP line → the first day it was entered in NFL Live. */
+export async function liveLines(db: Pick<PrismaService, 'liveEntry'>, places: Places): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const e of await db.liveEntry.groupBy({ by: ['unit'], where: { kind: { in: SEWING_KINDS } }, _min: { workDate: true } })) {
+    const key = places.find('NFL', e.unit)?.key, on = ymd(e._min.workDate!); if (key && !(out.get(key)! <= on)) out.set(key, on);
+  }
+  return out;
 }
 
 /** Pieces of NFL Live that count again when this output of the ERP is reversed. */

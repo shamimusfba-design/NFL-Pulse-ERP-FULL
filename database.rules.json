@@ -11,6 +11,31 @@
           "$other": { ".validate": false }
         }
       }
+    },
+    "live": {
+      "$place": {
+        ".read": "$place.matches(/^[0-9a-f]{64}$/)",
+        "m": { ".write": "$place.matches(/^[0-9a-f]{64}$/)", ".validate": "newData.val() === now" },
+        "e": {
+          ".indexOn": ["s", "d"],
+          "$entry": {
+            ".write": "$place.matches(/^[0-9a-f]{64}$/) && newData.exists()",
+            ".validate": "newData.hasChildren(['d', 's', 'v'])",
+            "d": { ".validate": "newData.isString() && newData.val().matches(/^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/)" },
+            "s": { ".validate": "newData.val() === now" },
+            "v": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+            "$other": { ".validate": false }
+          }
+        },
+        "t": {
+          "$day": {
+            "$entry": {
+              ".write": "$place.matches(/^[0-9a-f]{64}$/) && $day.matches(/^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) && newData.exists()",
+              ".validate": "newData.isNumber()"
+            }
+          }
+        }
+      }
     }
   }
 }

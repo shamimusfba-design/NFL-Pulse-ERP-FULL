@@ -3,6 +3,8 @@ import { addDays, dhaka, empty, fillDemo, fillPapers, warehouse } from '../fill'
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { JOBS, type Sent } from '../feed';
+import { withLive } from '../live-board';
 import { startServer } from '../server';
 import { type Migration, migrate } from '../migrate';
 import type { DemoUser } from '../token';
@@ -18,7 +20,7 @@ export function migrationsOf(root: string): Migration[] {
 }
 
 export async function makeSample(root: string): Promise<Made> {
-  const { db, handle } = await startServer({});
+  const { db, handle, live } = await startServer({});
   await migrate(db, migrationsOf(root));
   await db.query(`insert into demo_info values ('made', $1)`, [new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10)]);
   const { PrismaClient } = require('../prisma-client');
@@ -37,12 +39,12 @@ export async function makeSample(root: string): Promise<Made> {
   await warehouse(db); await db.query(`delete from demo_info where key = 'goods2'`);
   await noRealNames(db, root);
   const made = await pack(db, prisma);
-  await demoMode(db, ctx.api);
+  await demoMode(db, ctx.api, live);
   return made;
 }
 
 /** The two modes on the finished sample (it is packed by now), so a change of the tables that breaks one stops the build and not the site. */
-async function demoMode(db: any, api: Ctx['api']) {
+async function demoMode(db: any, api: Ctx['api'], live: (rows: Sent[], mark: number) => Promise<number>) {
   const one = async (sql: string) => Number((await db.query(sql)).rows[0].n), must = (ok: boolean, what: string) => { if (!ok) throw new Error(`Demo mode: ${what}`); };
   const pcs = `select coalesce(sum(qty), 0) n from "StyleBreakdown"`, entries = `select count(*) n from "ProductionEntry"`, today = dhaka(), before = await one(pcs);
   must(await fillDemo(db, today), 'the first fill added nothing'); must(await fillPapers(db, api, today), 'no samples and work orders added');
@@ -59,8 +61,41 @@ async function demoMode(db: any, api: Ctx['api']) {
   must((await one(entries)) > now, 'the next days got no entries'); await fits('later');
   // The level of the sewing floors is made with entries: no step may give more than the one before it (the made-up orders round their input by a few pieces)
   must((await one(`select count(*) n from (select sum(case process when 'CUT' then qty else 0 end) c, sum(case process when 'INPUT' then qty else 0 end) i, sum(case process when 'SEW' then qty + "rejectQty" else 0 end) s, sum(case process when 'SEW' then qty else 0 end) sg, sum(case when process in ('FINISH', 'PACK') then "rejectQty" else 0 end) f, sum(case process when 'PACK' then qty else 0 end) p, sum(case process when 'SHIP' then qty else 0 end) x from "ProductionEntry" group by "styleId", lower(color)) t where i > c + 10 or s > i or p + f > sg or x > p`)) === 0, 'a step with more pieces than the step before it');
+  await fromNflLive(db, api, live, today);
   const lines = await one(`select count(*) n from "Line"`); await empty(db);
   must((await one(entries)) + (await one(`select count(*) n from "Order"`)) === 0, 'entries left when it is off'); must((await one(`select count(*) n from "Line"`)) === lines, 'the lists are gone');
+}
+
+/** Entries of NFL Live: their line shows only them, every other line keeps its made-up figures, and the board of a TV says the same as that of a PC. */
+async function fromNflLive(db: any, api: Ctx['api'], live: (rows: Sent[], mark: number) => Promise<number>, today: string) {
+  const must = (ok: boolean, what: string) => { if (!ok) throw new Error(`Entries of NFL Live: ${what}`); }, rows = async (sql: string, p: unknown[] = []) => (await db.query(sql, p)).rows as any[], period = `?from=${today}&to=${today}`;
+  // What the sample has typed in the ERP itself would count before NFL Live: here every line has made-up figures only
+  for (const [table, day] of [['ProductionEntry', 'entryDate'], ['QualityCheck', 'checkDate'], ['SectionCheck', 'checkDate'], ['IeTargetEntry', 'date'], ['IeActualAssignment', 'date'], ['IeNptRecord', 'date'], ['MisPerformanceRecord', 'date']]) await rows(`delete from "${table}" where id not like 'dm%' and "${day}" >= $1::date`, [today]);
+  await rows(`delete from "ProductionEntry" where "entryDate" > $1::date`, [today]); // the days that demoMode has filled ahead
+  const read = async () => ({ board: await api('GET', `/production/sewing/board${period}`), ie: await api('GET', `/ie-floor${period}`) }), before = await read(), sewn = (b: any, key: string) => { const by = new Map<string, number>(); for (const r of b.flow) if (r.key === key && r.process === 'SEW') by.set(r.styleId, (by.get(r.styleId) || 0) + r.qty); return [...by].sort(); };
+  const line = before.board.lines.find((l: any) => l.key.startsWith('NFL|') && sewn(before.board, l.key).length), other = before.board.lines.find((l: any) => l !== line && sewn(before.board, l.key).length); if (!line || !other) { console.log('[demo] entries of NFL Live not checked: nobody sews today'); return; }
+  const job = before.board.jobs.find((j: any) => j.styleId === sewn(before.board, line.key)[0][0]), at = { lineId: line.line, floor: 'Sew 1', date: today }, start = Date.parse(`${today}T09:10:00+06:00`), rec = (collection: string, id: string, data: object): Sent => ({ collection, id, data: { ...at, ...data } });
+  const sent = [
+    rec('daily_setups', `${line.line}_${today}`, { jobNo: job.jobNo, styleNo: job.styleNo, smv: 6, operatorsCount: 30, helpersCount: 5, finishingStaffCount: 2, targetDailyPcs: 1600, targetHourlyPcs: 200, totalShiftHours: 8, targetEfficiencyPct: 57 }),
+    rec('production_entries', 'P1', { hourSlot: '08:00 - 09:00', outputQty: 111 }), rec('production_entries', 'P2', { hourSlot: '09:00 - 10:00', outputQty: 90 }), rec('production_entries', 'P3', { hourSlot: '10:00 - 11:00', outputQty: 33, jobNo: 'QX 99999' }),
+    rec('quality_entries', 'Q1', { hourSlot: '08:00 - 09:00', entryType: 'DHU', checkedGarments: 111, defectiveGarments: 4, totalDefects: 5, defects: [{ defectType: 'Hole', count: 5 }] }), rec('factory_alerts', 'N1', { category: 'MACHINE_BREAKDOWN', startTimeMillis: start, endTimeMillis: start + 20 * 60_000, affectedManpower: 10 }),
+  ];
+  const tv = (records: Sent[], jobs = {}) => withLive(before.board, before.ie, { since: { [line.line]: today }, jobs, today: dhaka(), days: [{ shown: today, real: today, records }] });
+  const same = async (records: Sent[], jobs?: object) => {
+    const pc = await read(), on = tv(records, jobs), day = (ie: any) => JSON.stringify(ie.days.filter((r: any) => r.key === line.key).map((r: any) => [r.styleId, r.output, r.hours, r.target, r.due, r.people, r.smv, Math.round(r.earned), Math.round(r.available)]).sort()), check = (b: any) => JSON.stringify(b.checks.filter((r: any) => r.key === line.key).map((r: any) => [r.styleId, r.checked, r.defects]).sort()), stop = (ie: any) => JSON.stringify(ie.stops.filter((r: any) => r.key === line.key).map((r: any) => [r.type, r.hour, r.lost, r.styleId]));
+    must(JSON.stringify(sewn(pc.board, line.key)) === JSON.stringify(sewn(on.board, line.key)), `the output on a TV is another one: ${JSON.stringify(sewn(pc.board, line.key))} ${JSON.stringify(sewn(on.board, line.key))}`); must(day(pc.ie) === day(on.ie), `the line-day on a TV is another one: ${day(pc.ie)} ${day(on.ie)}`); must(check(pc.board) === check(on.board), 'the checks on a TV are others'); must(stop(pc.ie) === stop(on.ie), 'the stoppages on a TV are others');
+    const onLine = (b: any) => { const l = b.lines.find((x: any) => x.key === line.key); return JSON.stringify([l.jobs.map((j: any) => [j.styleId, j.wip]).sort(), records.length ? l.target : 0]); }; must(onLine(pc.board) === onLine(on.board), `the pieces on the line or its target on a TV are others: ${onLine(pc.board)} ${onLine(on.board)}`);
+    must(JSON.stringify(sewn(pc.board, other.key)) === JSON.stringify(sewn(before.board, other.key)) && JSON.stringify(sewn(on.board, other.key)) === JSON.stringify(sewn(before.board, other.key)), 'another line has changed'); must(pc.board.lines.every((l: any) => !!l.live === (l.key === line.key)), 'the wrong lines count as entered in NFL Live'); return pc;
+  };
+  must((await live(sent, 1)) > 0, 'nothing was taken'); let pc = await same(sent);
+  must(JSON.stringify(sewn(pc.board, line.key)) === JSON.stringify([[job.styleId, 201]]), `output ${JSON.stringify(sewn(pc.board, line.key))} and not 201`); must(pc.ie.stops.some((s: any) => s.key === line.key && s.lost === 200), 'the stoppage is not there');
+  must(!(await rows(`select 1 from "ProductionEntry" where id like 'dm%' and process = 'SEW' and "lineId" = any($1) and "entryDate" >= $2::date`, [line.ids, today])).length, 'made-up output is left on the line');
+  must((await live(sent, 1)) === 0, 'the same entries changed something');
+  const status = await api('GET', '/nfl-live'); must(status.connected && status.waiting.length === 1 && status.waiting[0].jobNo === 'QX 99999', 'the unknown job does not wait');
+  // Chosen on another computer, and one hour deleted in NFL Live
+  const chosen = { jobText: status.waiting[0].jobText, styleId: job.styleId, jobNo: job.jobNo, styleNo: job.styleNo }, gone = rec('production_entries', 'P2', { isDeleted: true });
+  must((await live([{ collection: JOBS, id: 'x', data: chosen }], 2)) === 1, 'the pages are not told about the chosen job'); await live([gone], 2); pc = await same([...sent.filter((r) => r.id !== 'P2'), gone], { [chosen.jobText]: job.styleId }); must(sewn(pc.board, line.key)[0][1] === 144, 'the chosen job does not count');
+  await live(sent.map((r) => ({ ...r, data: { ...r.data, isDeleted: true } })), 3); must(!sewn((await read()).board, line.key).length, 'made-up figures came back'); console.log(`[demo] entries of NFL Live: checked on ${line.line}`);
 }
 
 /** The database as one small file, and the accounts that can sign in. */

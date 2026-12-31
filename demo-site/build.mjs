@@ -88,6 +88,7 @@ if (!process.argv[2] && fs.existsSync(idFile)) {
   }
 }
 const tvFiles = real ? Object.entries(make.TV_FILES).filter(([name]) => fs.existsSync(at('data', name))).map(([name, f]) => ({ ...f, url: put(name, fs.readFileSync(at('data', name))) })) : [];
+const liveKey = at('data/live-key.bin'); // a copy of the first tv-goods.bin; it stays as it is, because NFL Live keeps what is made of it
 const DEMO = {
   steps,
   build: Date.now().toString(36),
@@ -95,6 +96,7 @@ const DEMO = {
   pglite: put('pglite.wasm', fs.readFileSync(path.join(pglite, 'pglite.wasm'))),
   pgdata: put('pgdata.bin', fs.readFileSync(path.join(pglite, 'pglite.data'))),
   compiler: put('compiler.wasm', compiler),
+  ...(real && fs.existsSync(liveKey) && { live: put('live-key.bin', fs.readFileSync(liveKey)) }),
   sample: put(real ? 'factory.bin' : 'sample.bin', sample),
   // Nobody can bring a locked database up to date here, so the browser does it after opening it
   ...(real && { lock: real.lock, tv: Object.fromEntries(tvFiles.flatMap((f) => f.pages.map((p) => [p, f.url]))), migrations: put('migrations.json', JSON.stringify(make.migrationsOf(root))) }),

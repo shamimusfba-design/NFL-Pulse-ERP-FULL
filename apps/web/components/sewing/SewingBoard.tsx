@@ -16,6 +16,8 @@ import './sewing.css';
 
 const PAGE = 40, tone = (t: string) => (t ? `is-${t}` : ''), jobText = (j: { jobNo: string; buyer: string }) => jobWithBuyer(j.jobNo, j.buyer), short = (d: string | null) => fmtDay(d);
 
+/** The period on a TV with live entries: its board names the days as they were when it was published. */
+const livePeriod = (d: SewData) => { const at = (day: string) => fmtDate(new Date(Date.parse(day) + Date.parse(d.liveDay!) - Date.parse(d.to)).toISOString().slice(0, 10)); return d.from === d.to ? at(d.to) : `${at(d.from)} to ${at(d.to)}`; };
 /** Every sewing line with its hours, target and input in hand; on the right what needs a look, or the jobs that the filter or the pressed line has found. For a TV and for the PC. */
 export default function SewingBoard({ data, rows, missing, period, filter, setFilter, filters, onJob, onMissing, wall }: {
   data: SewData; /** without the line filter */ rows: Built; missing: Map<string, number[]>; period: string; filter: QualityFilter; setFilter: (f: QualityFilter) => void; filters: React.ReactNode; onJob?: (styleId: string) => void; onMissing?: (line: string) => void; wall?: boolean;
@@ -32,7 +34,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
     ['Lines behind', String(behind.length), 'below 80%', behind.length ? 'due' : 'done'], ['On the lines', fmtNum(wip), `pcs · input ${fmtNum(input)}`, dry.length ? 'mid' : ''], ['Reject', showPct(reject), 'of the output', ''], ['DHU', showPct(dhu), `limit ${dhuLimit}%`, dhu === null ? '' : dhu >= dhuLimit ? 'due' : 'done'],
   ];
   return (
-    <TvBoard className={`qc-tv ie-tv ct-tv sw-tv ${wall ? 'is-wall' : ''} ${wall && floors.length === 1 ? 'is-one' : ''}`} section="Sewing & Finishing" title="Sewing lines" period={period} tools={<>
+    <TvBoard className={`qc-tv ie-tv ct-tv sw-tv ${wall ? 'is-wall' : ''} ${wall && floors.length === 1 ? 'is-one' : ''}`} section="Sewing & Finishing" title="Sewing lines" period={data.liveDay ? livePeriod(data) : period} live={!!data.liveDay} tools={<>
         <label className="tv-search"><Search size={20} aria-hidden /><input type="text" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Job or line" aria-label="Search job or line on the board" /></label>
         <div className="tv-filter">{filters}{isFiltered(filter) && <button type="button" onClick={() => setFilter(NO_FILTER)} aria-label="Clear board filters"><X size={18} /></button>}</div>
       </>}>
@@ -44,7 +46,7 @@ export default function SewingBoard({ data, rows, missing, period, filter, setFi
             {tiles.filter((l) => l.floor === floor).map((l) => <button type="button" key={l.key} className={`qc-line ${tone(l.tone)}`} aria-pressed={filter.line === l.key} onClick={() => setFilter({ ...filter, line: filter.line === l.key ? '' : l.key })}>
               <span><strong>{l.line}</strong><em>{showPct(l.total.achievement)}</em></span>
               <span className="qc-hours">{[...l.boxes.map((b) => ({ ...b, style: tone(b.tone) })), ...l.missing.map((h) => ({ label: String(h), title: `Hour ${h}: not entered`, style: 'is-none' }))].sort((a, b) => (l.missing.length ? Number(a.label) - Number(b.label) : 0)).map((b) => <i key={b.label + b.style} className={b.style} title={b.title}>{b.label}</i>)}</span>
-              <dl><span><b>{fmtNum(l.total.output)}</b>{l.total.due ? ` / ${fmtNum(l.total.due)}` : ' pcs'}</span>{l.dhu !== null && <span className={l.dhu >= dhuLimit ? 'is-bad' : ''}>DHU <b>{l.dhu}%</b></span>}</dl>
+              <dl><span>{l.noEntry ? <b>No entry</b> : <><b>{fmtNum(l.total.output)}</b>{l.total.due ? ` / ${fmtNum(l.total.due)}` : ' pcs'}</>}</span>{l.dhu !== null && <span className={l.dhu >= dhuLimit ? 'is-bad' : ''}>DHU <b>{l.dhu}%</b></span>}</dl>
               <i className="ct-meter" style={{ '--c': `var(--tv-${l.hand || 'line'})` } as React.CSSProperties}><i style={{ width: `${Math.min(100, ((l.days || 0) / 2) * 100)}%` }} /></i>
               <small>{fmtNum(l.wip)} on line{l.days === null ? '' : ` · ${l.days} ${l.days === 1 ? 'day' : 'days'}`}</small>
               <small>{l.jobs.map(jobText).join(', ') || 'No job'}</small>

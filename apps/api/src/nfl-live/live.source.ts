@@ -19,6 +19,8 @@ export function plain(v: any): any {
 const value = (v: string | number) => (typeof v === 'string' ? { stringValue: v } : { integerValue: String(Math.floor(v)) });
 const b64 = (d: string | ArrayBuffer) => Buffer.from(d as any).toString('base64url');
 const PAGE = 500, TIMEOUT = 30_000;
+/** NFL Live does not use the first database of its project but this one. */
+const DATABASE = 'ai-studio-android-nfllivea-664f462a-fb9e-483d-9567-6ac2c98cf7a4';
 
 /** Reads the NFL Live database with a service account that may only read. Nothing is ever written there. */
 export class FirestoreSource implements LiveSource {
@@ -36,7 +38,7 @@ export class FirestoreSource implements LiveSource {
     this.token = { text: j.access_token, until: Date.now() + (Number(j.expires_in) || 3600) * 1000 }; return this.token.text;
   }
   private async read(collection: Collection, field: string, filters: [op: string, v: string | number][]): Promise<Doc[]> {
-    const base = `projects/${this.key.project_id}/databases/(default)/documents`, out: Doc[] = []; let after: any[] | null = null;
+    const base = `projects/${this.key.project_id}/databases/${DATABASE}/documents`, out: Doc[] = []; let after: any[] | null = null;
     for (;;) {
       const where = { compositeFilter: { op: 'AND', filters: filters.map(([op, v]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: value(v) } })) } };
       const body = { structuredQuery: { from: [{ collectionId: collection }], where, orderBy: [{ field: { fieldPath: field } }, { field: { fieldPath: '__name__' } }], limit: PAGE, ...(after ? { startAt: { values: after, before: false } } : {}) } };

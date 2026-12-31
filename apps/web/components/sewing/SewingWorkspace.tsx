@@ -92,7 +92,7 @@ function Workspace({ start, wall }: { start: SewingTab; wall?: boolean }) {
     <div className="fl-page">
       <Tools>
         {output && <Button variant="primary" onClick={() => openEntry('SEW')}>+ Output</Button>}{can?.canInput && <Button onClick={() => openEntry('INPUT')}>+ Input</Button>}{output && <Button onClick={() => setPanel({ kind: 'excel' })}>Excel</Button>}
-        {publishedDay() && <b>Figures of {fmtDate(publishedDay())}</b>}<span className="spacer" />
+        {publishedDay() && !data?.sew.liveDay && <b>Figures of {fmtDate(publishedDay())}</b>}<span className="spacer" />
         <Tabs<SewingTab> value={tab} onChange={setTab} items={[['lines', 'Lines'], ['hours', 'Hourly entry', missing.size], ['jobs', 'Jobs'], ['entries', 'Entries'], ['report', 'Report']]} />
         <Link className="nos-btn nos-btn-quiet" href={`/floor-display?${new URLSearchParams(Object.entries({ factory: filter.factory, floor: filter.floor }).filter(([, v]) => v))}`} target={targetScreen() ? undefined : '_blank'}>TV screen</Link>
       </Tools>

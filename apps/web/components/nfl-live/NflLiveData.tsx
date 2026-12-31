@@ -8,7 +8,7 @@ import { LoadError, post, SidePanel, Tools } from '../fabric/kit';
 import type { StyleHit } from '../production/floor';
 import { StylePicker } from '../production/StylePicker';
 import Shell from '../Shell';
-import { Alert, Button, Card, EmptyState, KpiCard, SkeletonTable, ToastProvider, useToast } from '../ui';
+import { Alert, Button, Card, EmptyState, KpiCard, SkeletonTable, ToastProvider, useFresh, useToast } from '../ui';
 import '../fabric/fabric.css';
 import '../management/management.css';
 import '../quality/quality.css';
@@ -27,7 +27,7 @@ export default function NflLiveData() { return <Shell title="NFL Live Data"><Toa
 function Desk() {
   const { show } = useToast(), [d, setD] = useState<LiveStatus | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [pick, setPick] = useState<Waiting | null>(null), [style, setStyle] = useState<StyleHit | null>(null);
   const load = useCallback(() => { api('/nfl-live').then((r) => { if (!Array.isArray(r?.sections)) throw new Error('The ERP server is not connected'); setD(r); setError(''); }).catch((e) => setError(e.message)); }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load]); useFresh(load);
   const act = async (f: () => Promise<LiveStatus>, text: string) => { setBusy(true); try { setD(await f()); setError(''); show(text); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const held = (d.states.NO_JOB || 0) + (d.states.NO_LINE || 0);
@@ -47,7 +47,7 @@ function Desk() {
       <Card title="Entries by kind"><div className="fl-scroll"><table className="mg-table"><thead><tr><th className="l">Entry</th><th className="l">First day</th><th className="l">Last day</th><th>Entries</th><th>In the ERP too</th></tr></thead><tbody>{d.sections.map((s) => <tr key={s.kind}><td className="l"><b>{s.name}</b></td><td className="l">{fmtDate(s.since)}</td><td className="l">{fmtDate(s.last)}</td><td>{s.entries ? fmtNum(s.entries) : ''}</td><td>{s.both ? fmtNum(s.both) : ''}</td></tr>)}</tbody></table></div></Card>
       {d.chosen.length > 0 && <Card title="Jobs chosen by hand"><div className="mg-list">{d.chosen.map((c) => <div key={c.jobText}><span>{c.jobText.replace('|', ' · ')}</span><span>{c.jobNo ? jobWithBuyer(c.jobNo, c.buyer) : 'Job deleted'}</span></div>)}</div></Card>}
       {!d.sections.some((s) => s.entries) && !d.waiting.length && !d.lines.length && d.connected && <EmptyState title="Nothing entered in NFL Live yet" />}
-      {pick && <SidePanel title={`Job ${pick.jobNo}`} disabled={!style} onClose={() => setPick(null)} onSave={async () => { setD(await post('/nfl-live/jobs', { jobText: pick.jobText, styleId: style!.styleId }, 'PUT')); setPick(null); show('Job chosen'); }}><StylePicker value={style} onChange={setStyle} /></SidePanel>}
+      {pick && <SidePanel title={`Job ${pick.jobNo}`} disabled={!style} onClose={() => setPick(null)} onSave={async () => { setD(await post('/nfl-live/jobs', { jobText: pick.jobText, styleId: style!.styleId }, 'PUT')); setPick(null); show('Job chosen'); }}><StylePicker value={style} onChange={(s) => { setStyle(s); if (s) setTimeout(() => document.querySelector<HTMLElement>('.fl-panel [type=submit]')?.focus()); }} /></SidePanel>}
     </div>
   );
 }

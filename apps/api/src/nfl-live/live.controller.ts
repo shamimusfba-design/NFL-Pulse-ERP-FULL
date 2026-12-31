@@ -8,7 +8,7 @@ import { jobHeads } from '../production/job.heads';
 import { isDay } from '../production/production.rules';
 import { dhakaDay, LIVE_KINDS, LIVE_NAME } from './live.rules';
 import { FirestoreSource, ServiceKey } from './live.source';
-import { LiveSync } from './live.sync';
+import { LiveSync, SENT } from './live.sync';
 
 class JobDto { @IsString() @MaxLength(200) jobText!: string; @IsString() @MaxLength(60) styleId!: string; }
 const EVERY = 5 * 60_000, ID = 'NFL', MATCH = ['IE', 'QUALITY', 'PLANNING', 'MANAGEMENT'];
@@ -47,7 +47,7 @@ export class NflLiveController implements OnModuleInit, OnModuleDestroy {
     for (const w of waiting) { const t = w.jobText || '', [jobNo, styleNo = ''] = t.split('|'), j = jobs.get(t) || { jobText: t, jobNo, styleNo, entries: 0, from: '9', to: '', line: w._max.unit || '' }; j.entries += w._count._all; if (d(w._min.workDate) < j.from) j.from = d(w._min.workDate); if (d(w._max.workDate) > j.to) j.to = d(w._max.workDate); jobs.set(t, j); }
     const since = (f?.sections as Record<string, string>) || {}, chosen = (f?.jobs as Record<string, string>) || {}, heads = await jobHeads(this.prisma, [...new Set(Object.values(chosen))]);
     return {
-      connected: !!this.sync, problem: this.problem || f?.lastError || null, lastOkAt: f?.lastOkAt || null, reads: f?.readsOn === dhakaDay(Date.now()) ? f.reads : 0, states: Object.fromEntries(states.map((s) => [s.state, s._count._all])),
+      connected: !!this.sync || !!(f?.cursors as Record<string, number>)?.[SENT], problem: this.problem || f?.lastError || null, lastOkAt: f?.lastOkAt || null, reads: f?.readsOn === dhakaDay(Date.now()) ? f.reads : 0, states: Object.fromEntries(states.map((s) => [s.state, s._count._all])),
       sections: LIVE_KINDS.map((kind) => { const k = kinds.find((x) => x.kind === kind); return { kind, name: LIVE_NAME[kind], since: since[kind] || null, both: both.find((x) => x.kind === kind)?._count._all || 0, entries: k?._count._all || 0, last: d(k?._max.workDate || null) || null }; }),
       waiting: [...jobs.values()].sort((a, b) => b.entries - a.entries), lines: lines.map((l) => ({ line: l.unit, entries: l._count._all })),
       chosen: Object.entries(chosen).map(([jobText, styleId]) => ({ jobText, jobNo: heads.get(styleId)?.jobNo || '', buyer: heads.get(styleId)?.buyer || '' })),

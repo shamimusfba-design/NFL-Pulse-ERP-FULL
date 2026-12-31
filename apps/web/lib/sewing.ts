@@ -8,10 +8,10 @@ export type SewJob = {
   styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; merchandiser: string | null; ccd: string | null; factory?: string | null; orderQty: number; floor: string | null; lineId: string | null; lineName: string | null;
   start: string | null; finish: string | null; dailyTarget: number; rate: number | null; forecast: string | null; behind: number; state: 'LATE' | 'BEHIND' | 'RUNNING' | 'TO_START' | 'NO_LINE' | 'DONE'; started: string | null; input: number; sewn: number; wip: number; ready: number;
 };
-export type SewLine = { key: string; line: string; floor: string; lineId: string; ids: string[]; jobs: { styleId: string; wip: number; input: string | null; colors: { color: string; wip: number }[] }[]; target: number | null; targetFrom: 'IE' | 'PLAN' | 'AVERAGE' | null };
+export type SewLine = { key: string; line: string; floor: string; lineId: string; ids: string[]; jobs: { styleId: string; wip: number; input: string | null; colors: { color: string; wip: number }[] }[]; target: number | null; targetFrom: 'IE' | 'PLAN' | 'AVERAGE' | null; /** its entries come from NFL Live */ live?: boolean };
 export type SewFlow = { date: string; process: 'INPUT' | 'SEW'; key: string | null; styleId: string; color: string; qty: number; reject: number };
 export type SewCheck = { date: string; key: string | null; styleId: string; checked: number; defects: number };
-export type SewData = { today: string; from: string; to: string; canSew: boolean; canInput: boolean; dhuLimit: number; closed: string[]; lines: SewLine[]; jobs: SewJob[]; flow: SewFlow[]; checks: SewCheck[] };
+export type SewData = { /** on a TV: the real day, when entries of NFL Live are on the board */ liveDay?: string; today: string; from: string; to: string; canSew: boolean; canInput: boolean; dhuLimit: number; closed: string[]; lines: SewLine[]; jobs: SewJob[]; flow: SewFlow[]; checks: SewCheck[] };
 type Head = Pick<SewJob, 'jobNo' | 'buyer' | 'styleNo' | 'merchandiser' | 'ccd' | 'factory'>;
 type Place = { floor: string | null; lineId: string | null; lineName: string | null };
 export type Onto<T> = T & Head & Place;
@@ -86,9 +86,9 @@ export function lineTiles(d: SewData, b: Built, missing: Map<string, number[]>, 
   const made = new Map(byLine(b.rows, b.plans).map((l) => [l.key, l])), wait = group(b.waiting, (w) => w.key), checks = group(b.checks.filter((c) => c.key), (c) => c.key!), next = group(b.jobs.filter((j) => j.lineId && j.start && j.state !== 'DONE' && !j.sewn && !j.input && j.start > d.today), (j) => j.lineId!);
   return d.lines.flatMap((l) => {
     const m = made.get(l.key), w = wait.get(l.key) || [], coming = (next.get(l.key) || []).sort((x, y) => x.start!.localeCompare(y.start!))[0] || null;
-    if (!m && !w.length && !(all && coming)) return [];
+    if (!m && !w.length && !(all && coming) && !l.live) return [];
     const wip = sum(w, (x) => Math.max(0, x.wip)), total = m?.total || totals([]);
-    return [{ key: l.key, line: l.line, floor: l.floor, total, tone: toneOf(total.achievement), boxes: m?.boxes || [], wip, days: inHand(wip, l.target), hand: (m || wip ? handTone(wip, l.target) : '') as Tone, missing: m || wip ? missing.get(l.key) || [] : [], dhu: dhuPct(checks.get(l.key) || []), next: coming,
+    return [{ key: l.key, line: l.line, floor: l.floor, noEntry: !!l.live && !total.output, total, tone: toneOf(total.achievement), boxes: m?.boxes || [], wip, days: inHand(wip, l.target), hand: (m || wip ? handTone(wip, l.target) : '') as Tone, missing: m || wip ? missing.get(l.key) || [] : [], dhu: dhuPct(checks.get(l.key) || []), next: coming,
       jobs: [...new Map([...(m?.jobs || []), ...w.filter((x) => x.wip > 0)].map((j) => [j.styleId || j.jobNo, { jobNo: j.jobNo, buyer: j.buyer }])).values()] }];
   }).sort((x, y) => x.floor.localeCompare(y.floor) || x.line.localeCompare(y.line, undefined, { numeric: true }));
 }

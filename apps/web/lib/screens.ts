@@ -116,7 +116,8 @@ export function merged(tree: Tree, path: string, data: any, patch: boolean): Tre
   if (row === null) delete next[id]; else next[id] = row;
   return next;
 }
-function listen(url: string, got: (path: string, data: any, patch: boolean) => void, connected: (on: boolean) => void) {
+/** Listens to one place of a Firebase database. */
+export function listen(url: string, got: (path: string, data: any, patch: boolean) => void, connected: (on: boolean) => void) {
   let source: EventSource, again: ReturnType<typeof setTimeout>, shut = false;
   const start = () => {
     source = new EventSource(`${url}.json`);

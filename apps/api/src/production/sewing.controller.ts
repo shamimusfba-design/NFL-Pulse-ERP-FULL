@@ -5,6 +5,7 @@ import { actorOf } from '../merch/merch.common';
 import { PlanningController } from '../planning';
 import { PrismaService } from '../prisma.service';
 import { lineLoad } from './line.load';
+import { liveLines } from '../nfl-live/live.sync';
 import { sewingPlaces } from './places';
 import { QUALITY_DEFAULTS } from './quality.rules';
 import { isDay, PROCESS_ROLES } from './production.rules';
@@ -22,18 +23,19 @@ export class SewingController {
     const today = factoryToday(), end = isDay(to) ? to : today, start = isDay(from) && from <= end ? from : end, range = { gte: day(start), lte: day(end) };
     if ((+day(end) - +day(start)) / DAY > 400) throw new BadRequestException('Choose at most 400 days');
     const place = await sewingPlaces(this.prisma), label = (l: { factory: string; floor: string }) => `${l.factory} · ${l.floor}`;
-    const [load, plan, flow, checks, policies, quality] = await Promise.all([
+    const [load, plan, flow, checks, policies, quality, live] = await Promise.all([
       lineLoad(this.prisma, place, today), new ManagementController(this.prisma).sewingPlan(),
       this.prisma.productionEntry.groupBy({ by: ['entryDate', 'process', 'lineId', 'styleId', 'color'], where: { process: { in: ['INPUT', 'SEW'] }, entryDate: range }, _sum: { qty: true, rejectQty: true } }),
       this.prisma.qualityCheck.groupBy({ by: ['checkDate', 'lineId', 'styleId'], where: { checkDate: range, checkType: { not: 'AUDIT' }, voidedAt: null }, _sum: { checkedQty: true, totalDefects: true } }),
       new PlanningController(this.prisma).capacityPolicies() as Promise<any>,
       this.prisma.qualitySetting.findUnique({ where: { id: 'NFL' }, select: { dhuLimit: true } }),
+      liveLines(this.prisma, place),
     ]);
     const roles = actorOf(req).roles, may = (list: string[]) => roles.some((r) => r === 'ADMIN' || list.includes(r)), at = (id: string | null) => (id ? place.byId.get(id)?.key || null : null);
     return {
       today, from: start, to: end, canSew: may(PROCESS_ROLES.SEW), canInput: may(PROCESS_ROLES.INPUT), dhuLimit: quality?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit,
       closed: (policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)).filter((d: string) => d >= start && d <= end),
-      lines: load.map((l) => ({ ...l, floor: label(l) })),
+      lines: load.map((l) => ({ ...l, floor: label(l), live: live.has(l.key) && live.get(l.key)! <= end })),
       jobs: plan.map((j) => {
         const l = j.line ? place.find(j.factory || undefined, j.line) : null, factory = l?.key?.split('|')[0] || j.factory || 'NFL';
         return {
