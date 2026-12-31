@@ -8,6 +8,7 @@ export type Insight = { today: string; jobs: { id: string; orderedOn: string | n
 /** From the merchandising dashboard: the price is estimated from the CM where no FOB is entered. */
 export type Money = { id: string; value: number; est: boolean; smv: number | null; cm: number | null };
 export type TrimsState = 'IN' | 'ORDERED' | 'DUE' | 'NONE';
+export const TRIMS_NAME: Record<TrimsState, string> = { IN: 'In-house', ORDERED: 'Ordered', DUE: 'Due', NONE: 'Not updated' };
 export type DashRow = PlanRow & { value: number; smv: number | null; cm: number | null; orderedOn: string | null; trimsNow: TrimsState; trimsText: string; target: number | null; run: Insight['jobs'][number]['run'] };
 
 export function trimsState(t: PlanRow['trims'], report: string | null, ordered: boolean | null): TrimsState {

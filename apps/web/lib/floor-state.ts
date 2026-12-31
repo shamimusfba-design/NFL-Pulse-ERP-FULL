@@ -43,3 +43,5 @@ export type FloorLine = Record<(typeof PCS)[number], number> & { id: string; job
 export const lineOfFloor = (id: string, l: StateRow[]): FloorLine => ({ id, jobs: l.length, load: sum(l, (j) => j.orderQty), ...(Object.fromEntries(PCS.map((k) => [k, sum(l, (j) => j.left[k])])) as Record<(typeof PCS)[number], number>), fabric: sum(l, (j) => j.left.fabric || 0), noFabric: l.filter((j) => j.left.fabric === null).length, trims: l.filter((j) => j.left.trims === false).length, noTrims: l.filter((j) => j.left.trims === null).length });
 /** One line a floor, the jobs without a line last. */
 export const floorLines = (rows: StateRow[]) => [...group(rows, (j) => j.at)].map(([id, l]) => lineOfFloor(id, l)).sort((a, b) => Number(a.id === NO_LINE) - Number(b.id === NO_LINE) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+/** The same line a buyer or a merchandiser, the most pieces first; jobs that have none (id '') last. */
+export const linesByName = (rows: StateRow[], of: (j: StateRow) => string) => [...group(rows, of)].map(([id, l]) => lineOfFloor(id, l)).sort((a, b) => Number(!a.id) - Number(!b.id) || b.load - a.load || a.id.localeCompare(b.id));

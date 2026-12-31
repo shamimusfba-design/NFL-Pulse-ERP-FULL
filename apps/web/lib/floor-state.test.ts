@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { floorLines, leftOf, mainStatus, stateRows } from './floor-state';
+import { floorLines, leftOf, linesByName, mainStatus, stateRows } from './floor-state';
 import type { GoodsPo } from './goods';
 import type { DashRow } from './plan-dash';
 
@@ -30,3 +30,11 @@ test('what nobody has written is not zero', () => {
   assert.equal(leftOf(job({ trimsNow: 'ORDERED' })).trims, false);
 });
 test('one status a job', () => { assert.deepEqual([mainStatus(['Cut Run', 'Sewing Running', 'Part Shipped']), mainStatus(['Part Shipped']), mainStatus([])], ['Sewing Running', 'Part Shipped', '']); });
+
+test('the lines of the merchandisers hold the same jobs and pieces as the floors, those without a name last', () => {
+  const job = (id: string, mr: string, orderQty: number, floor: string) => ({ id, merchandiser: mr, orderQty, ship: 0, sewn: 0, packed: 0, input: 0, cut: 0, now: [], made: {}, fabricRequired: 0, fabricDelivered: 0, trimsNow: 'NONE', factory: 'NFL', floor, shipped: false }) as unknown as DashRow;
+  const rows = stateRows([job('1', 'A', 10, 'Sewing 1'), job('2', '', 50, 'Sewing 1'), job('3', 'B', 30, ''), job('4', 'A', 5, 'Sewing 2')], []), by = linesByName(rows, (j) => j.merchandiser || '');
+  assert.deepEqual(by.map((l) => [l.id, l.jobs, l.load]), [['B', 1, 30], ['A', 2, 15], ['', 1, 50]]);
+  const all = (l: { load: number; jobs: number }[]) => [l.reduce((a, x) => a + x.load, 0), l.reduce((a, x) => a + x.jobs, 0)];
+  assert.deepEqual(all(by), all(floorLines(rows)));
+});

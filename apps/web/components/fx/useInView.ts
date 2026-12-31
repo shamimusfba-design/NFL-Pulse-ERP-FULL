@@ -41,7 +41,10 @@ export function useInView<T extends HTMLElement = HTMLDivElement>(opts?: { repla
       { threshold: [0, threshold] }
     );
     io.observe(el);
-    return () => io.disconnect();
+    // Paper shows the whole page: charts that were not scrolled to are drawn before it prints.
+    const paper = () => { if (!visible) { visible = true; setInView(true); setPlays(p => p + 1); } };
+    window.addEventListener('nfl-print', paper);
+    return () => { io.disconnect(); window.removeEventListener('nfl-print', paper); };
   }, [el, replay, threshold]);
 
   return { ref: ref as RefCallback<any>, inView, plays };

@@ -1,14 +1,15 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { demoOrders, demoWeeks } from '../../lib/demo-fill';
-import { type FloorLine, floorLines, NO_LINE, stateRows, type StateRow, statusOrder } from '../../lib/floor-state';
+import { type FloorLine, floorLines, linesByName, NO_LINE, stateRows, type StateRow, statusOrder } from '../../lib/floor-state';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import type { GoodsPo } from '../../lib/goods';
 import { nowTone } from '../../lib/job-status';
 import { label } from '../../lib/labels';
-import { airRisk, FloorWeek, Insight, isLate, joinRows, Line, linesBy, Money, overloads, Period, periodDays, periodOf, TrimsState, waitsFor } from '../../lib/plan-dash';
+import { airRisk, FloorWeek, Insight, isLate, joinRows, Line, linesBy, Money, overloads, Period, periodDays, periodOf, TRIMS_NAME, TrimsState, waitsFor } from '../../lib/plan-dash';
 import { addDays, byStep, isLateStep, passed, PlanData, planSteps, stateOf, slotTitle, STEP_NAME, toShip, withStep } from '../../lib/planning';
 import { factoryOf, filterQuality, QualityFilter } from '../../lib/quality';
 import { slotName } from '../../lib/ta';
@@ -16,11 +17,12 @@ import { isWeek, monthText, weekName, weekOf, weekText } from '../../lib/week';
 import { Kpis, LoadError, Status, statusText, Tabs } from '../fabric/kit';
 import { useFxScope } from '../fx';
 import { QuotaBlock } from '../quota/QuotaWorkspace';
-import { BarKey, BarList, Card, ColumnChart, Columns, DataGrid, FilterSelect, GridColumn, NameTable, Share, SkeletonTable, useCross, useFresh, useToast } from '../ui';
+import { BarKey, BarList, Button, Card, ColumnChart, Columns, DataGrid, FilterSelect, GridColumn, NameTable, Share, SkeletonTable, useCross, useFresh, useToast } from '../ui';
 import { DateInput } from '../ui/DateInput';
 import { floorOf, toSew, workdays } from '../../lib/floor-load';
 import { closedOf, floorName, type FloorRate } from './ApprovalDesk';
 import { MeetingPanel } from './MeetingPanel';
+import { floorText, lineCells, lineName, PlanningReport, WHO, type Who, whoOf } from './PlanningReport';
 import { nowColumn } from './NowStatus';
 import { jobText, PlanJobPanel, pressable, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
 import { useSections } from './SlotLoad';
@@ -28,7 +30,6 @@ import { TnaPanel } from './TnaPanel';
 import './approval.css';
 
 const NONE: StateRow[] = [], round = Math.round, num1 = (v: number | null) => (v === null ? '' : fmtNum(v, 1));
-const floorText = (id: string) => (id === NO_LINE ? 'No line' : floorName(id));
 const nameOf = (p: Period, id: string) => (p === 'month' ? monthText(id) : p === 'week' ? (isWeek(id) ? weekName(id) : 'No date') : id ? slotName(id) : 'No date');
 /** What the board does not carry. The page stands without it. */
 export function useMore() {
@@ -56,10 +57,10 @@ export function BulkDashboard() {
 
 type By = Period | 'buyer' | 'mr' | 'factory' | 'floor';
 const PERIODS: [Period, string][] = [['month', 'Month'], ['week', 'Week'], ['slot', 'Slot']], BY: [By, string][] = [...PERIODS, ['buyer', 'Buyer'], ['mr', 'Merchandiser'], ['factory', 'Factory'], ['floor', 'Floor']], isPeriod = (b: By): b is Period => b === 'month' || b === 'week' || b === 'slot';
-const TRIMS: Record<TrimsState, [string, 'green' | 'blue' | 'red' | 'amber']> = { IN: ['In-house', 'green'], ORDERED: ['Ordered', 'blue'], DUE: ['Due', 'red'], NONE: ['Not updated', 'amber'] };
+const TRIMS: Record<TrimsState, [string, 'green' | 'blue' | 'red' | 'amber']> = { IN: [TRIMS_NAME.IN, 'green'], ORDERED: [TRIMS_NAME.ORDERED, 'blue'], DUE: [TRIMS_NAME.DUE, 'red'], NONE: [TRIMS_NAME.NONE, 'amber'] };
 
 function Board({ data, jobs, rates, ships, onJob }: { data: PlanData; jobs: StateRow[]; rates: FloorRate[]; ships: Insight['ships']; onJob: (id: string) => void }) {
-  const { today } = data, f = useJobFilter(jobs, true, true, '', true), fx = useFxScope(), [slot, setSlot] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState(''), [step, setStep] = useState(''), [period, setPeriod] = useState<Period>('week'), [by, setBy] = useState<By>('month');
+  const { today } = data, f = useJobFilter(jobs, true, true, '', true), fx = useFxScope(), [slot, setSlot] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState(''), [step, setStep] = useState(''), [period, setPeriod] = useState<Period>('week'), [by, setBy] = useState<By>('month'), [who, setWho] = useState<Who>('at'), [report, setReport] = useState(false);
   const sections = useSections(today.slice(0, 7), 6), off = useMemo(() => closedOf(sections.data), [sections.data]);
   const cut = useCallback((skip = '') => filterQuality(jobs, f.filter, skip as keyof QualityFilter).filter((j) => (!slot || skip === 'slot' || periodOf('slot', j.ccd) === slot) && (!from || (!!j.ccd && j.ccd >= from)) && (!to || (!!j.ccd && j.ccd <= to))), [jobs, f.filter, slot, from, to]);
   const x = useCross<StateRow>([
@@ -78,7 +79,7 @@ function Board({ data, jobs, rates, ships, onJob }: { data: PlanData; jobs: Stat
   // floors: the same coming periods, against what each floor makes
   const coming = ids.filter((k) => k >= now).slice(0, period === 'month' ? 5 : 8), onFloor = seen('floor', 'floor').filter((j) => !passed(j, today) && floorOf(j)), floorJobs = onFloor.filter((j) => toSew(j) > 0), can = (r: FloorRate, id: string) => { const d = periodDays(period, id); return r.perDay * workdays(d.from > today ? d.from : today, d.to, off); };
   const floors = rates.filter((r) => (!f.filter.factory || r.floor.startsWith(`${f.filter.factory}|`)) && (!f.filter.floor || r.floor.split('|')[1] === f.filter.floor)), cells: FloorWeek[] = floors.flatMap((r) => coming.map((week) => ({ floor: r.floor, week, load: sum(floorJobs.filter((j) => floorOf(j) === r.floor && periodOf(period, j.ccd) === week), toSew), can: can(r, week) }))), tooMuch = overloads(cells);
-  const atFloor = floorLines(seen('', 'at')), byStatus = group(seen('', 'status'), (j) => j.status), statuses = statusOrder(seen('', 'status'));
+  const shownLines = who === 'at' ? floorLines(seen('', 'at')) : linesByName(seen(who), whoOf(who)), byStatus = group(seen('', 'status'), (j) => j.status), statuses = statusOrder(seen('', 'status'));
   const steps = byStep(seen('', 'steps'), today).filter((s) => s.late || s.due || s.key === step).sort((a, b) => b.late - a.late).slice(0, 9);
   const risk = seen().filter((j) => airRisk(j, today)).sort((a, b) => (a.ccd || '').localeCompare(b.ccd || '') || b.slip - a.slip), waits = [...group(seen('', 'wait').filter((j) => isLate(j, today) && !passed(j, today)), (j) => waitsFor(j, today))].filter(([k]) => k).sort((a, b) => pcs(b[1]) - pcs(a[1])).slice(0, 8);
   const trims = group(seen('', 'trims').filter((j) => !j.shipped), (j) => j.trimsNow), rows = stepped(cut()), ordered = useMemo(() => [...rows].sort((a, b) => Number(a.shipped) - Number(b.shipped) || (a.ccd || '9').localeCompare(b.ccd || '9')), [rows, today]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -96,7 +97,8 @@ function Board({ data, jobs, rates, ships, onJob }: { data: PlanData; jobs: Stat
       <Card title="Shipment load" action={<Tabs value={period} onChange={setPeriod} items={PERIODS} />}><Columns items={bars} picked={chosen(period)} onPick={(id) => pickPeriod(period, id)} empty="No job here" /><BarKey items={[['green', 'Shipped'], ['blue', 'To ship'], ['red', 'Ship date passed']]} /></Card>
       <Card title="Present status">{statuses.length ? <div className="ps-tiles">{statuses.map((w) => { const l = byStatus.get(w)!, c = x.chart('status'); return <button key={w} type="button" className={`is-${nowTone(w) || 'none'}`} aria-pressed={c.picked === w} onClick={() => c.onPick(w)}><b>{label(w)}</b><strong>{fmtNum(l.length)}</strong><small>{fmtNum(sum(l, (j) => j.orderQty))} pcs</small></button>; })}</div> : <p>No job here</p>}</Card>
     </div>
-    <Card title={`Floors${chosen(period) ? `, ${nameOf(period, chosen(period))}` : ''}`}><FloorTable rows={atFloor} {...x.chart('at')} /></Card>
+    <Card title={`${WHO.find(([k]) => k === who)![2]}${chosen(period) ? `, ${nameOf(period, chosen(period))}` : ''}`} action={<><Tabs value={who} onChange={setWho} items={WHO.map(([k, name]) => [k, name])} /><Button type="button" onClick={() => setReport(true)}><Printer size={15} aria-hidden />Report</Button></>}><FloorTable who={who} rows={shownLines} {...(who === 'at' ? x.chart('at') : { picked: f.filter[who], onPick: (id: string) => pick(who, id) })} /></Card>
+    {report && <PlanningReport rows={x.rows(ordered)} first={who} period={chosen(period) ? nameOf(period, chosen(period)) : ''} chips={x.chips.map((c) => c.text)} onClose={() => setReport(false)} />}
     <DataGrid storageKey="planning-jobs-2" exportName="planning" {...x.table(ordered)} columns={list} rowKey={(j) => j.id} frozenColumns={2} emptyText="No job here" onRowClick={(j) => onJob(j.id)} toolbarLeft={<b className="sr-title">Job list</b>} />
     <div className="cp-two">
       <Card title="Floors over their capacity"><div className="ap-scroll cp-jobs"><table className="ap-tab"><thead><tr><th>Floor</th><th>{PERIODS.find(([p]) => p === period)![1]}</th><th>Load</th><th>Over, pcs</th><th>Order, pcs</th><th>Sewn</th><th>Left to sew</th></tr></thead><tbody>{tooMuch.map((o) => { const l = onFloor.filter((j) => floorOf(j) === o.floor && periodOf(period, j.ccd) === o.week); return <tr key={o.floor + o.week} {...pressable(() => { f.setFilter({ ...f.filter, floor: o.floor.split('|')[1], ...(period === 'slot' ? {} : { [period]: o.week }) }); if (period === 'slot') setSlot(o.week); })}><td>{floorName(o.floor)}</td><td title={period === 'slot' ? slotTitle(o.week) : undefined}>{nameOf(period, o.week)}</td><td className="is-late">{fmtNum(o.pct)}%</td><td>{fmtNum(o.over)}</td><td>{fmtNum(sum(l, (j) => j.orderQty))}</td><td>{fmtNum(sum(l, (j) => j.sewn))}</td><td>{fmtNum(round(o.load))}</td></tr>; })}{!tooMuch.length && <tr><td colSpan={7}>No floor over its capacity</td></tr>}</tbody></table></div></Card>
@@ -116,13 +118,11 @@ function Board({ data, jobs, rates, ships, onJob }: { data: PlanData; jobs: Stat
   </div>;
 }
 
-const FLOOR_HEAD: [Exclude<keyof FloorLine, 'id' | 'noFabric' | 'noTrims'>, string][] = [['jobs', 'Jobs'], ['load', 'Load'], ['sent', 'Shipped'], ['short', 'Closed short'], ['balance', 'Balance'], ['pass', 'Ready for shipment'], ['ready', 'Ready for final insp.'], ['sew', 'Sewing balance'], ['cutting', 'Cutting balance'], ['print', 'Print balance'], ['emb', 'Emb balance'], ['fabric', 'Fabric balance, kg'], ['trims', 'Trims due, jobs']];
-/** One line a floor; a click leaves only its jobs. What nobody has written stands beside the figure, never as zero. */
-function FloorTable({ rows, picked, onPick }: { rows: FloorLine[]; picked: string; onPick: (id: string) => void }) {
-  const total = Object.fromEntries([...FLOOR_HEAD.map(([k]) => k), 'noFabric', 'noTrims'].map((k) => [k, sum(rows, (r) => r[k as 'jobs'])])) as unknown as FloorLine, head = FLOOR_HEAD.filter(([k]) => k !== 'short' || total.short);
-  const cells = (r: FloorLine) => head.map(([k]) => { const none = k === 'fabric' ? r.noFabric : k === 'trims' ? r.noTrims : 0; return <td key={k}>{r[k] ? fmtNum(round(r[k])) : none ? '' : '–'}{none > 0 && <small>{fmtNum(none)} not updated</small>}</td>; });
+/** One line a floor, buyer or merchandiser; a click leaves only its jobs. What nobody has written stands beside the figure, never as zero. */
+function FloorTable({ who, rows, picked, onPick }: { who: Who; rows: FloorLine[]; picked: string; onPick: (id: string) => void }) {
+  const { head, cells, total } = lineCells(rows);
   if (!rows.length) return <p>No job here</p>;
-  return <div className="ap-scroll"><table className="ap-tab fs-tab"><thead><tr><th>Floor</th>{head.map(([k, name]) => <th key={k}>{name}</th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.id} {...pressable(() => onPick(r.id))} aria-selected={picked === r.id}><td>{floorText(r.id)}</td>{cells(r)}</tr>)}</tbody><tfoot><tr><td>Total</td>{cells(total)}</tr></tfoot></table></div>;
+  return <div className="ap-scroll" data-no-export><table className="ap-tab fs-tab"><thead><tr><th>{WHO.find(([k]) => k === who)![1]}</th>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.id} {...(r.id ? pressable(() => onPick(r.id)) : {})} aria-selected={!!r.id && picked === r.id}><td>{lineName(who, r.id)}</td>{cells(r).map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody><tfoot><tr><td>Total</td>{cells(total).map((c, i) => <td key={i}>{c}</td>)}</tr></tfoot></table></div>;
 }
 function summaryOf(by: By): GridColumn<Line>[] {
   const n = (key: keyof Line, header: string, width = 92, o: Partial<GridColumn<Line>> = {}): GridColumn<Line> => ({ key, header, width, numeric: true, total: true, value: (r) => (r[key] as number) || null, render: (r) => (r[key] ? fmtNum(round(r[key] as number)) : ''), ...o });

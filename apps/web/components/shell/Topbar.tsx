@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { signOut } from '../../lib/api';
 import { PagePath } from '../PagePath';
+import { PagePrintButton } from '../print/PagePrint';
 import { pinnedPages, togglePinned } from './store';
 
 export default function Topbar({ section, page, path, tasks, theme, user, onMenu, onSearch, onTheme }: {
@@ -24,6 +25,7 @@ export default function Topbar({ section, page, path, tasks, theme, user, onMenu
       <button type="button" className="top-search" onClick={onSearch} aria-label="Search jobs and pages"><Search size={16} aria-hidden /><span>Search job, style or page</span><kbd>Ctrl K</kbd></button>
       <div className="top-actions">
         <Link className="top-icon" href="/my-pending-work" aria-label={`My tasks: ${tasks}`} title="My tasks"><ListTodo size={19} />{tasks > 0 && <em>{tasks > 99 ? '99+' : tasks}</em>}</Link>
+        <PagePrintButton />
         <button type="button" className="top-icon" onClick={onTheme} aria-label={theme === 'dark' ? 'Day mode' : 'Night mode'} title={theme === 'dark' ? 'Day mode' : 'Night mode'}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button>
         <Link className="top-user" href="/settings" title="My settings"><i aria-hidden>{name[0].toUpperCase()}</i><span><b>{name}</b>{role && <small>{role}</small>}</span></Link>
         {/* Always in sight, so that another user can sign in on the same PC, phone or TV */}

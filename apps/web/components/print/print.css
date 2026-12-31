@@ -55,12 +55,21 @@
 .is-S50 .nf-sheet-head strong{font-size:8.5pt;white-space:nowrap}
 .is-S50 .nf-sheet-head h1{font-size:7pt}
 .is-S50 .nf-sheet-head dl{font-size:5.6pt}
+/* Any table on any paper (TablePrint): --fit makes the letters small enough for the paper. */
+.nf-print-bar{flex-wrap:wrap} .nf-print-tick{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);white-space:nowrap} .nf-print-small{color:var(--nos-balance);font-size:var(--fs-sm)}
+.pt-shown{margin:2mm 0 0;font-size:9pt} .pt-box{margin-top:3mm}
+.nf-sheet table.pt{margin:0;font-size:calc(9pt*var(--fit,1))}
+.nf-sheet .pt :is(th,td){padding:.32em .45em;border-width:.5px;vertical-align:middle;overflow-wrap:normal} .nf-sheet .pt td:not(.n,.nw){min-width:6em}
+.nf-sheet .pt th{text-align:center;vertical-align:bottom} .nf-sheet .pt :is(.is-part,.is-sum) td{font-weight:700} .nf-sheet .pt .is-part{break-after:avoid}
+.nf-sheet .pt :is(button,a){all:unset} .nf-sheet .pt td :not(#_):not(small){width:auto;min-width:0;max-width:100%;padding:0;border:0;font-size:inherit;white-space:inherit} .nf-sheet .pt td :has(>.nos-badge){display:block} .nf-sheet .pt td .nos-badge{display:inline;margin-right:.6em} .nf-sheet .pt small{display:block;font-size:.85em}
+.nf-sheet .pt :is(input,select){width:auto;max-width:100%;padding:0;border:0;appearance:none;font:inherit}
+@media screen{.is-A3L .nf-sheet{zoom:.7} .is-LegalL .nf-sheet{zoom:.85}}
 @media screen and (max-width:760px){
   .nf-print-bar h2{font-size:var(--fs-md)}
   .nf-print-bar select{min-width:0;max-width:130px}
   .nf-print-pages{padding:10px}
   .nf-sheet{zoom:.45}
-  .is-A4L .nf-sheet{zoom:.32}
+  :is(.is-A4L,.is-A3,.is-LegalL,.is-LetterL) .nf-sheet{zoom:.32} .is-A3L .nf-sheet{zoom:.22}
   .is-A5 .nf-sheet{zoom:.64}
   .is-A6 .nf-sheet,.is-sticker .nf-sheet{zoom:.9}
 }

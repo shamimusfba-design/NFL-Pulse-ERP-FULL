@@ -11,7 +11,8 @@
  * rests at the bottom of the screen. Never give the table a height or a vertical
  * scroll of its own: a wheel then sticks between the two scrolls.
  */
-import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, MoveHorizontal, Rows3, Rows4, X } from 'lucide-react';
+import { ArrowUp, Bookmark, ChevronDown, ChevronUp, Columns3, Download, Filter, Group, MoveHorizontal, Printer, Rows3, Rows4, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -21,7 +22,11 @@ import { label } from '../../lib/labels';
 import { Quick, quickCount, quickRows } from '../../lib/quick';
 import { QuickFilters } from './QuickFilters';
 import { FilterSlot } from './FilterRow';
+import { paperRoom } from '../print/page-facts';
+import type { PaperCell, PaperTable } from '../print/TablePrint';
 import './datagrid.css';
+
+const GridPrint = dynamic(() => import('../print/GridPrint'), { ssr: false });
 
 export type Align = 'left' | 'right' | 'center';
 
@@ -376,6 +381,19 @@ export function DataGrid<T>({
     a.href = URL.createObjectURL(blob); a.download = `${exportName}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
 
+  /** What is on the screen now, for paper: these columns, this order, these groups. */
+  const [paper, setPaper] = useState<PaperTable | null>(null);
+  const toPaper = () => {
+    const cell = (c: GridColumn<T>, r: T): PaperCell => ({ t: c.render ? c.render(r) : shownValue(c, valueOf(c, r)), n: c.numeric });
+    const sums = (list: T[], name: string): PaperCell[] => visibleCols.map((c, i) => ({ t: i === 0 ? name : c.totalOf ? c.totalOf(list) : c.total ? `${fmtN(list.reduce((s, r) => s + num(valueOf(c, r)), 0), c.decimals ?? 0)}${c.unit ? ' ' + c.unit : ''}` : '', n: Boolean(c.total || c.totalOf) }));
+    const rowsOf = (list: T[]) => list.map((r) => visibleCols.map((c) => cell(c, r)));
+    setPaper({
+      title: '', head: [...(bands ? [bands.map((b) => ({ t: b.name, cols: b.n }))] : []), visibleCols.map((c) => ({ t: c.header }))],
+      parts: groups ? groups.map(([name, list]) => ({ name, rows: rowsOf(list), foot: hasTotals ? sums(list, 'Total') : undefined })) : [{ rows: rowsOf(sorted) }],
+      foot: hasTotals && sorted.length ? [sums(sorted, groups ? 'All' : 'Total')] : undefined,
+    });
+  };
+
   const saveView = () => {
     const name = window.prompt('Save this view as');
     if (!name) return;
@@ -698,6 +716,7 @@ export function DataGrid<T>({
           </div>
         )}
         {exportName !== null && <button type="button" className="nos-dg-tool" title="Download for Excel" onClick={exportCsv}><Download size={16} aria-hidden /><span>Excel</span></button>}
+        {exportName !== null && <button type="button" className="nos-dg-tool" title="Print" disabled={!sorted.length} onClick={toPaper}><Printer size={16} aria-hidden /><span>Print</span></button>}
         {toolbarRight}
       </div>
       </div>
@@ -729,7 +748,7 @@ export function DataGrid<T>({
       )}
 
       {/* the table: only the page scrolls down; the header and the totals rest at the edges of the screen */}
-      <div className={`nos-dg-box ${density}`} ref={boxRef}>
+      <div className={`nos-dg-box ${density}`} ref={boxRef} style={printing ? { zoom: Math.max(0.3, Math.min(1, paperRoom() / totalW)) } : undefined /* every column on the paper */}>
         {!printing && <div className="nos-dg-head" ref={headRef} onScroll={syncX}><table className="nos-dg-table" style={width}>{cols}{head}</table></div>}
         <div className="nos-dg-scroller" ref={scrollerRef} onScroll={syncX}>
           <table className="nos-dg-table" style={width}>
@@ -752,6 +771,7 @@ export function DataGrid<T>({
           </div>
         )}
       </div>
+      {paper && <GridPrint table={paper} grid={boxRef.current?.closest('.nos-dg')} remember={storageKey} onClose={() => setPaper(null)} />}
       {windowed && <button type="button" className="nos-dg-top" title="Back to the first row" aria-label="Back to the first row" onClick={() => toFirstRow(true)}><ArrowUp size={16} aria-hidden /></button>}
     </div>
   );
