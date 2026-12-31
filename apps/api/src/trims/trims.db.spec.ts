@@ -26,7 +26,7 @@ const send = async (over, who = store()) => {
   rev = r.revision;
   return r;
 };
-const wipe = async () => { for (const t of ['trimsBuyerItems', 'trimsMovement', 'trimsLoan', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
+const wipe = async () => { for (const t of ['trimsBuyerItems', 'trimsEdit', 'trimsImport', 'trimsMovement', 'trimsLoan', 'trimsGatePass', 'trimsJob', 'trimsRack', 'trimsChange']) await db[t].deleteMany(); };
 
 before(async () => {
   if (skip) return;
@@ -282,4 +282,33 @@ test('a job is closed with its account; only the head of the store opens it agai
   await refused(send({ jobs: [open] }), /not allowed/);
   await send({ jobs: [open] }, as('TRIMS_HEAD'));
   assert.deepEqual([(await db.trimsJob.findUnique({ where: { id: 'CL' } })).closedAt, await db.auditLog.count({ where: { userId: user.id, action: { startsWith: 'TRIMS_JOB_' }, entityId: 'CL' } })], [null, 2]);
+});
+
+test('a wrong receipt is cancelled once, and the old value of a figure is kept', { skip }, async () => {
+  const j = (receivedQty, deliveredQty = 0) => job('RV', { checklistStatus: 'ACCEPTED' }, [item({ receivedQty, deliveredQty })]);
+  await send({ jobs: [j(0)] });
+  const receipt = move(j(0), 'RECEIVE', 50), back = () => move(j(0), 'REVERSAL', -50, { reversesId: receipt.id, note: 'Wrong job' });
+  await send({ jobs: [j(50)], movements: [receipt] });
+  await refused(send({ jobs: [j(0)], movements: [move(j(0), 'REVERSAL', -50, { reversesId: 'nothing', note: 'x' })] }), /cannot be cancelled/);
+  const edit = { id: `e-${tag}`, at: '2020-01-01T00:00:00.000Z', jobId: 'RV', jobNo: j(0).jobNo, buyer: 'BUYER', itemName: '', field: 'Order pcs', from: '100', to: '110', by: 'Somebody else' };
+  const r = await send({ jobs: [j(0)], movements: [back()], edits: [edit] });
+  assert.deepEqual([r.movements[0].reversesId, r.edits[0].by, r.edits[0].at.toISOString().slice(0, 4) !== '2020'], [receipt.id, 'Tester', true]);
+  await refused(send({ jobs: [j(0)], movements: [back()] }), /already cancelled/);
+});
+
+test('an import is taken back, the newest first, but no job with entries of its own', { skip }, async () => {
+  const imp = (n, id) => send({ kind: 'IMPORT', imported: { file: `${n}.xlsx`, newJobs: 1, changedJobs: 0 }, jobs: [job(id, {}, [item({ receivedQty: 9 })])] });
+  const one = (await imp('one', 'I1')).imports[0].id, two = (await imp('two', 'I2')).imports[0];
+  assert.deepEqual([two.file, two.jobs, two.by], ['two.xlsx', undefined, 'Tester']);
+  const { jobs } = await api.importOf(two.id, store());
+  assert.deepEqual([jobs[0].was, jobs[0].now.items[0].receivedQty], [null, 9]);
+  await refused(api.importOf(two.id, as('CUTTING')), /not allowed/);
+  const takeBack = (id, ids) => send({ kind: 'IMPORT', deletedJobIds: ids, takeBack: { id, reason: 'Wrong file', kept: [] } });
+  await refused(takeBack(one, ['I1']), /newer import/);
+  await refused(send({ kind: 'IMPORT', deletedJobIds: ['I2'] }), /cannot be deleted/);
+  const r = await takeBack(two.id, ['I2']);
+  assert.deepEqual([r.deletedJobIds, r.imports[0].reason, r.imports[0].takenBackBy], [['I2'], 'Wrong file', 'Tester']);
+  const i1 = (q) => job('I1', {}, [item({ receivedQty: q })]);
+  await send({ jobs: [i1(10)], movements: [move(i1(10), 'RECEIVE', 1)] });
+  await refused(takeBack(one, ['I1']), /goods were entered/);
 });

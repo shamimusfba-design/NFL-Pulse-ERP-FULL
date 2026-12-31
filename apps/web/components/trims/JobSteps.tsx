@@ -7,7 +7,7 @@ import { fmtNum } from '../../lib/format';
 import { jobSteps, qtyText, type Step } from '../../lib/trims-history';
 import { linePartsIn } from '../../lib/trims-name';
 import type { StoreData, TrimsJob } from '../../lib/trims-store';
-import { moveLabel } from './HistoryView';
+import { EditLines, moveLabel } from './HistoryView';
 import { countText, dateCell } from './shared';
 
 type Order = { itemId: string; day: string; supplier: string };
@@ -38,7 +38,7 @@ export default function JobSteps({ job, data }: { job: TrimsJob; data: StoreData
               const many = s.rows.length > 1, on = open === s.key, l = labelOf(s), total = qtyText(s.rows.filter((r) => r.qty !== undefined).map((r) => ({ qty: r.qty!, unit: r.unit })));
               return (
                 <React.Fragment key={s.key}>
-                  <tr><td>{dateCell(s.day)}</td><td><Badge tone={l.tone}>{l.label}</Badge></td>
+                  <tr><td>{dateCell(s.day)}</td><td><Badge tone={l.tone}>{l.label}</Badge>{s.cancelled && <Badge tone="balance">Cancelled</Badge>}</td>
                     <td>{many ? <button type="button" className="ts-unfold" aria-expanded={on} onClick={() => setOpen(on ? null : s.key)}>{on ? <ChevronDown size={16} /> : <ChevronRight size={16} />}{countText(s.rows.length, 'item')}</button> : s.rows[0] && name(s.rows[0])}</td>
                     <td>{total}</td><td>{s.ref}</td><td>{s.party}</td><td>{s.by}</td></tr>
                   {many && on && s.rows.map((r, i) => <tr key={i} className="is-sub"><td /><td /><td>{name(r)}</td><td>{r.qty !== undefined && `${fmtNum(r.qty, Number.isInteger(r.qty) ? 0 : 2)} ${r.unit}`}</td><td /><td /><td /></tr>)}
@@ -48,6 +48,7 @@ export default function JobSteps({ job, data }: { job: TrimsJob; data: StoreData
           </tbody>
         </table>
       </div>
+      <EditLines edits={(data.edits ?? []).filter((e) => e.jobId === job.id)} />
     </>
   );
 }

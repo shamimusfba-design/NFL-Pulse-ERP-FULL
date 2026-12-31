@@ -71,13 +71,13 @@ export function returnable(data: Pick<StoreData, 'jobs'>, l: Loan): number {
   return it ? Math.min(loanLeft(l), issuableQty(it)) : 0;
 }
 
-export function returnLoan(data: StoreData, id: string, amount: number): StoreData | null {
+export function returnLoan(data: StoreData, id: string, amount: number, note?: string): StoreData | null {
   const l = data.loans?.find((x) => x.id === id), qty = roundQty(amount);
   if (!l || !(qty > 0) || qty > returnable(data, l)) return null;
   const from = data.jobs.find((j) => j.id === l.fromJobId)!, to = data.jobs.find((j) => j.id === l.toJobId)!, movements: Movement[] = [];
   const jobs = onBoth(data.jobs, l,
-    (it, j) => { movements.push(movement('LOAN_RETURN', j, it, qty, { party: `Job ${to.jobNo}` })); const next = withLoan(it, qty); return j.closedAt ? { ...next, leftoverQty: roundQty((it.leftoverQty ?? 0) + qty) } : next; }, // for a closed job the goods are free at once
-    (it, j) => { movements.push(movement('LOAN_RETURN', j, it, -qty, { party: `Job ${from.jobNo}` })); return withLoan(it, -qty); });
+    (it, j) => { movements.push(movement('LOAN_RETURN', j, it, qty, { party: `Job ${to.jobNo}`, note })); const next = withLoan(it, qty); return j.closedAt ? { ...next, leftoverQty: roundQty((it.leftoverQty ?? 0) + qty) } : next; }, // for a closed job the goods are free at once
+    (it, j) => { movements.push(movement('LOAN_RETURN', j, it, -qty, { party: `Job ${from.jobNo}`, note })); return withLoan(it, -qty); });
   return { ...data, jobs, movements: [...movements, ...data.movements], loans: data.loans!.map((x) => (x === l ? { ...l, returnedQty: roundQty(l.returnedQty + qty), returnedDay: localDay() } : x)) };
 }
 

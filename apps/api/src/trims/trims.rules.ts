@@ -4,7 +4,9 @@ export const TRIMS_ROLES = ['TRIMS_STORE', 'TRIMS_HEAD'];
 export const REOPEN_ROLES = ['TRIMS_HEAD'];
 export const KINDS = ['CHANGE', 'IMPORT', 'RESTORE'] as const;
 export type Kind = (typeof KINDS)[number];
-export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT', 'DAMAGE', 'LOAN', 'LOAN_RETURN'] as const;
+export const MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'DELIVERED', 'RETURN', 'LINE_RETURN', 'CANCEL', 'TRANSFER', 'COUNT', 'DAMAGE', 'LOAN', 'LOAN_RETURN', 'REVERSAL'] as const;
+/** Lines that a REVERSAL can take back. */
+export const REVERSIBLE = ['RECEIVE', 'LINE_RETURN', 'RETURN', 'TRANSFER'];
 
 /** Ledger lines that change the issued quantity. The others change the received quantity. */
 const ISSUE_SIDE = ['ISSUE', 'DELIVERED', 'LINE_RETURN', 'CANCEL'];
@@ -15,7 +17,7 @@ const AFTER_CLOSING = ['TRANSFER', 'LOAN_RETURN'];
 
 export interface ItemStock { id: string; itemName: string; receivedQty: number; deliveredQty: number; loanQty?: number; qualityStatus: string; failRemarks?: string | null }
 export interface JobStock { id: string; jobNo: string; closed?: boolean; items: ItemStock[] }
-export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string; note?: string }
+export interface MovementLine { type: string; jobId?: string; itemId?: string; itemName: string; qty: number; day: string; ref: string; note?: string; reversesId?: string; /** type of the line that a REVERSAL takes back */ reversed?: string }
 export interface GatePassRef { no: string; lines: { itemId: string; qty: number }[] }
 
 export interface LoanLine { id: string; day: string; fromJobId: string; fromItemId: string; toJobId: string; toItemId: string; qty: number; returnedQty: number; settledDay?: string | null }
@@ -30,9 +32,18 @@ export function checkMovement(m: MovementLine, today: string): string | null {
   if (!m.jobId || !m.itemId) return `${m.itemName}: the job or item is missing`;
   if (m.day > today) return 'Date cannot be in the future';
   if (m.type === 'RECEIVE' && !m.ref.trim()) return `${m.itemName}: the challan number is missing`;
+  if ((m.type === 'REVERSAL') !== Boolean(m.reversesId)) return `${m.itemName}: the entry to cancel is missing`;
+  if (m.type === 'REVERSAL' && !m.note?.trim()) return `${m.itemName}: a cancelled entry needs its reason`;
   const wrong = m.qty === 0 || (['RECEIVE', 'LINE_RETURN', 'CANCEL'].includes(m.type) && m.qty < 0) || (['ISSUE', 'RETURN', 'DAMAGE'].includes(m.type) && m.qty > 0);
   if (m.type === 'DAMAGE' && !m.note?.trim()) return `${m.itemName}: a damage needs its reason`;
   return wrong ? `${m.itemName}: wrong quantity` : null;
+}
+
+/** A reversal takes back exactly one line of the ledger, once. */
+export function checkReversal(m: MovementLine, was: { type: string; jobId: string | null; itemId: string | null; qty: number } | undefined, again: boolean): string | null {
+  if (!was || was.jobId !== m.jobId || was.itemId !== m.itemId || !REVERSIBLE.includes(was.type)) return `${m.itemName}: this entry cannot be cancelled`;
+  if (again) return `${m.itemName}: this entry is already cancelled`;
+  return same(was.qty, -m.qty) ? null : `${m.itemName}: the cancelled quantity is wrong`;
 }
 
 /**
@@ -44,7 +55,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
   if (new Set(next.items.map((i) => i.id)).size !== next.items.length) return `${at}: an item is listed twice`;
   for (const it of next.items) if (it.receivedQty < 0 || it.deliveredQty < 0 || round(it.deliveredQty - it.receivedQty - (it.loanQty ?? 0)) > 0) return `${at} ${it.itemName}: more issued than received`;
   if (kind === 'RESTORE') return null;
-  if (old?.closed && next.closed && (moves.some((m) => !AFTER_CLOSING.includes(m.type)) || kind === 'IMPORT' && next.items.some((it) => !same(it.receivedQty, old.items.find((x) => x.id === it.id)?.receivedQty ?? 0)))) return `${at} is closed`;
+  if (old?.closed && next.closed && (moves.some((m) => !AFTER_CLOSING.includes(m.reversed ?? m.type)) || kind === 'IMPORT' && next.items.some((it) => !same(it.receivedQty, old.items.find((x) => x.id === it.id)?.receivedQty ?? 0)))) return `${at} is closed`;
 
   const before = new Map((old?.items ?? []).map((i) => [i.id, i]));
   const ids = new Set(next.items.map((i) => i.id));
@@ -55,7 +66,7 @@ export function checkJob(kind: Kind, old: JobStock | null, next: JobStock, moves
     const received = round(it.receivedQty - (was?.receivedQty ?? 0)), issued = round(it.deliveredQty - (was?.deliveredQty ?? 0));
     const mine = moves.filter((m) => m.itemId === it.id);
     const sum = (list: MovementLine[]) => round(list.reduce((s, m) => s + m.qty, 0));
-    const isIssue = (m: MovementLine) => ISSUE_SIDE.includes(m.type), isLoan = (m: MovementLine) => LOAN_SIDE.includes(m.type), isOut = (m: MovementLine) => m.type === 'TRANSFER' && m.qty < 0;
+    const isIssue = (m: MovementLine) => ISSUE_SIDE.includes(m.reversed ?? m.type), isLoan = (m: MovementLine) => LOAN_SIDE.includes(m.type), isOut = (m: MovementLine) => m.type === 'TRANSFER' && m.qty < 0;
     // Goods given to another job leave the received quantity (surplus) or count as issued (left over from the line).
     const given = -sum(mine.filter(isOut)), issuedMore = round(issued + sum(mine.filter(isIssue)));
     if (issuedMore < -0.005 || round(issuedMore - given) > 0.005) return `${at} ${it.itemName}: issued quantity does not match the ledger`;

@@ -11,9 +11,11 @@ import { roundQty, type QualityStatus } from '../../lib/trims-workbook-parser';
 import { loanRows } from '../../lib/trims-loans';
 import { LoanForm, LoanPanel } from './LoanForm';
 import LoanLines from './LoanLines';
-import { moveLabel } from './HistoryView';
+import CorrectPanel from './CorrectPanel';
+import { EditLines, moveLabel } from './HistoryView';
 import { GatePassPrint } from './GoodsView';
 import LotTable, { OpeningLotsForm } from './LotTable';
+import { canCancel } from '../../lib/trims-correct';
 import { Facts, Place, PlaceSelect, QC, SidePanel, dateCell, type ViewProps } from './shared';
 
 export default function ItemPanel({ job, item, data, today, update, canWrite: mayWrite, notify, onClose, onJob, onPrint }: { onPrint: () => void; job: TrimsJob; item: TrimsItem; data: StoreData; today: string; update: ViewProps['update']; canWrite: boolean; notify: ViewProps['notify']; onClose: () => void; onJob: () => void }) {
@@ -34,6 +36,7 @@ export default function ItemPanel({ job, item, data, today, update, canWrite: ma
   const [by, setBy] = useState('');
   const [day, setDay] = useState(today);
   const [dating, setDating] = useState(false);
+  const [wrong, setWrong] = useState<Movement | null>(null), backs = new Map(data.movements.flatMap((m) => (m.reversesId ? [[m.reversesId, m] as const] : []))), edits = (data.edits ?? []).filter((e) => e.jobId === job.id && e.itemId === item.id);
   const [pass, setPass] = useState<GatePass | null>(null);
   const plan = lots.map((l) => ({ lotId: l.id, qty: Number(typed[l.id] || 0), left: l.left }));
   const issuing = roundQty(plan.reduce((n, p) => n + p.qty, 0));
@@ -107,8 +110,14 @@ export default function ItemPanel({ job, item, data, today, update, canWrite: ma
       </>}
       {moves.length > 0 && <h3>History</h3>}
       <ul className="ts-moves">
-        {moves.map((m) => <li key={m.id}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {m.ref || m.note || m.party}</span><b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b></li>)}
+        {moves.map((m) => {
+          const off = backs.has(m.id) || (m.type === 'ISSUE' && data.gatePasses.some((g) => g.no === m.ref && g.cancelledAt));
+          return <li key={m.id} className={off ? 'is-off' : ''}><Badge tone={moveLabel(m).tone}>{moveLabel(m).label}</Badge><span>{dateCell(m.day)} {[m.ref, m.type === 'REVERSAL' || !m.ref ? m.note || m.party : ''].filter(Boolean).join(' · ')}{m.by && <small>{m.by}</small>}</span>{off && <Badge tone="balance">Cancelled</Badge>}<b>{m.qty > 0 ? '+' : ''}{fmtNum(m.qty)} {m.unit}</b>
+            {canWrite && !off && canCancel(m, data.movements) && <Button size="sm" variant="quiet" onClick={() => setWrong(m)}>Correct</Button>}</li>;
+        })}
       </ul>
+      <EditLines edits={edits} />
+      {wrong && <CorrectPanel moves={[wrong]} data={data} update={update} notify={notify} onClose={() => setWrong(null)} />}
       {lending && <LoanForm job={job} item={item} data={data} today={today} update={update} notify={notify} onClose={() => setLending(false)} />}
       {loanId && <LoanPanel key={loanId} loanId={loanId} data={data} today={today} update={update} notify={notify} canWrite={mayWrite} onClose={() => setLoanId(null)} />}
       {pass && <GatePassPrint jobs={data.jobs} pass={pass} onClose={() => setPass(null)} />}

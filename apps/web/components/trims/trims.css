@@ -164,7 +164,10 @@ body:has(.ts) .nos-toasts{top:16px;right:auto;bottom:auto;left:50%;transform:tra
 .ts-facts dt{font-size:var(--fs-xs);color:var(--nos-ink-2)}
 .ts-facts dd{margin:2px 0 0;font-weight:var(--fw-semibold);overflow-wrap:anywhere}
 .ts-moves li,.ts-preview li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--nos-line)}
-.ts-moves li span:nth-child(2),.ts-preview li span{flex:1}
+.ts-moves li>span:not(.nos-badge),.ts-preview li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ts-moves small{display:block;color:var(--nos-ink-2)}
+.ts-moves .is-off b,.ts-moves s{color:var(--nos-ink-2);text-decoration:line-through}
+.ts-panel footer .ts-why{flex:1 1 180px;max-width:360px;height:34px;padding:0 9px;border:1px solid var(--nos-line-strong);border-radius:var(--r-sm);background:var(--nos-card);color:var(--nos-ink);font:inherit;font-size:var(--fs-sm)}
 .ts-preview li b{font-size:var(--fs-lg)}
 .ts-drop{display:grid;place-items:center;gap:8px;padding:34px 16px;border:2px dashed var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-inset);color:var(--nos-ink-2);font:inherit;font-size:var(--fs-md);cursor:pointer}
 .ts-drop.is-over,.ts-drop:hover{border-color:var(--nos-required);color:var(--nos-required)}

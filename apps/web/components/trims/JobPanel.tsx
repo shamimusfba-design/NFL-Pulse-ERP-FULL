@@ -13,7 +13,7 @@ import CloseJob, { ClosingPrint } from './CloseJob';
 import JobSteps from './JobSteps';
 import { LoanPanel } from './LoanForm';
 import LoanLines from './LoanLines';
-import { Balance, CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, isStoreHead, useTicks, type ViewProps } from './shared';
+import { AskReason, Balance, CHECKLIST, Facts, InHouseBadge, Place, QcBadge, ShipBadge, SidePanel, dateCell, isStoreHead, useTicks, type ViewProps } from './shared';
 
 interface Props {
   job: TrimsJob;
@@ -52,8 +52,8 @@ export default function JobPanel({ job, shipped, data, today, update, canWrite, 
       setAsking(null);
     }
   };
-  const remove = async () => {
-    if (await update((d) => ({ ...d, jobs: d.jobs.filter((j) => j.id !== job.id) }))) { notify(`Job ${job.jobNo} deleted`); onClose(); }
+  const remove = async (reason: string) => {
+    if (await update((d) => ({ ...d, jobs: d.jobs.filter((j) => j.id !== job.id) }), 'CHANGE', { reason })) { notify(`Job ${job.jobNo} deleted`); onClose(); }
   };
 
   const reopen = async () => {
@@ -85,7 +85,7 @@ export default function JobPanel({ job, shipped, data, today, update, canWrite, 
         </>
       }
     >
-      {asking === 'delete' && <Alert tone="danger" action={<><Button size="sm" onClick={() => setAsking(null)}>Cancel</Button><Button size="sm" variant="danger" onClick={remove}>Delete</Button></>}>Delete job {job.jobNo}?</Alert>}
+      {asking === 'delete' && <AskReason action="Delete job" onDone={remove} onClose={() => setAsking(null)} />}
       {asking === 'reopen' && <Alert tone="warn" action={<><Button size="sm" onClick={() => setAsking(null)}>Cancel</Button><Button size="sm" variant="primary" onClick={reopen}>Reopen</Button></>}>Reopen job {job.jobNo}?</Alert>}
       {asking === 'review' && (
         <div className="ts-inline">

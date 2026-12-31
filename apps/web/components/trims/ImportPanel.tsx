@@ -1,13 +1,15 @@
 'use client';
 import React, { useMemo, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
-import { Alert, Button } from '../ui';
-import { fmtNum } from '../../lib/format';
+import { Alert, Badge, Button } from '../ui';
+import { fmtDate, fmtNum } from '../../lib/format';
 import { allocateJobs, importPreview, mergeJobs, tidyStore, withBoardLayout, type StoreData } from '../../lib/trims-store';
 import { applyChecklists, parseChecklists, type ChecklistFile } from '../../lib/trims-checklist';
 import { combineWorkbooks, openWorkbook, parseTrimsWorkbook, type TrimsWorkbookParseResult } from '../../lib/trims-workbook-parser';
 import ChecklistReview, { useOrderFacts, usePlan, type Picks } from './ChecklistReview';
-import { SidePanel, countText, type ViewProps } from './shared';
+import { api } from '../../lib/api';
+import { lastImport, takeBackImport } from '../../lib/trims-correct';
+import { AskReason, SidePanel, countText, me, type ViewProps } from './shared';
 
 const NO_LISTS: ChecklistFile = { lists: [], noJob: [] };
 
@@ -66,14 +68,14 @@ export default function ImportPanel({ data, today, update, notify, onClose }: { 
     if (checks) {
       const lists = chosen.map((r) => r.change.list);
       setBusy(true);
-      const saved = await update((d) => ({ ...d, jobs: allocateJobs(applyChecklists(d.jobs, lists, today, facts), d.racks, d.places) }));
+      const saved = await update((d) => ({ ...d, jobs: allocateJobs(applyChecklists(d.jobs, lists, today, facts), d.racks, d.places) }), 'CHANGE', { file: checks.name });
       setBusy(false);
       if (saved) { notify(`${countText(lists.length, 'checklist')} imported`); onClose(); }
       return;
     }
     if (!state) return;
     setBusy(true);
-    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks, d.places) }), 'IMPORT');
+    const ok = await update((d) => ({ ...d, jobs: allocateJobs(mergeJobs(d.jobs, state.result.jobs), d.racks, d.places) }), 'IMPORT', { file: state.name });
     setBusy(false);
     if (ok) { notify(`${fmtNum(state.result.jobs.length)} jobs imported`); onClose(); }
   };
@@ -84,6 +86,7 @@ export default function ImportPanel({ data, today, update, notify, onClose }: { 
         <Upload size={22} />{busy ? 'Reading…' : state || checks ? 'Choose other files' : 'Choose or drop files'}
       </button>
       <input ref={input} type="file" multiple hidden accept=".xlsx,.xls,.csv,.json" onChange={(e) => void read(e.target.files)} />
+      {!state && !checks && !backup && <Imports data={data} update={update} notify={notify} />}
       {error && <Alert tone="danger">{error}</Alert>}
       {backup && <Alert tone="warn">Replaces all present data with {fmtNum(backup.data.jobs.length)} jobs and {fmtNum(backup.data.movements.length)} stock movements.</Alert>}
       {checks && checks.others.length > 0 && <Alert tone="warn">{`Not a checklist, import it apart: ${checks.others.join(', ')}`}</Alert>}
@@ -100,5 +103,38 @@ export default function ImportPanel({ data, today, update, notify, onClose }: { 
         </ul>
       )}
     </SidePanel>
+  );
+}
+
+/** The imports so far. The newest one can be taken back as a whole; what was worked on since stays and is named. */
+function Imports({ data, update, notify }: { data: StoreData } & Pick<ViewProps, 'update' | 'notify'>) {
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), last = lastImport(data), list = data.imports ?? [];
+  if (list.length === 0) return null;
+  // Without a server (ids with I-) only the last imports keep the jobs from before them.
+  const takeBack = async (reason: string) => {
+    if (!last) return;
+    setBusy(true);
+    try {
+      const jobs = last.jobs ?? (await api(`/trims/imports/${encodeURIComponent(last.id)}`)).jobs;
+      let kept = 0;
+      const ok = await update((d) => { const next = takeBackImport(d, last.id, jobs, reason, me().name || undefined); kept = next.imports?.find((i) => i.id === last.id)?.kept?.length ?? 0; return next; }, 'IMPORT');
+      if (ok) { notify(kept > 0 ? `Import taken back, ${countText(kept, 'item')} kept` : 'Import taken back'); setAsking(false); }
+    } catch (e) { notify((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <h3>Imports</h3>
+      <ul className="ts-moves">
+        {list.map((i) => (
+          <li key={i.id} className={i.takenBackAt ? 'is-off' : ''}>
+            <span>{i.file}<small>{[fmtDate(i.at), i.by, `${fmtNum(i.newJobs)} new, ${fmtNum(i.changedJobs)} changed`].filter(Boolean).join(' · ')}</small>
+              {i.takenBackAt && <small>{[fmtDate(i.takenBackAt), i.takenBackBy, i.reason].filter(Boolean).join(' · ')}</small>}
+              {i.kept && i.kept.length > 0 && <small className="is-mid">Kept: {i.kept.slice(0, 20).join(', ')}{i.kept.length > 20 && ` and ${i.kept.length - 20} more`}</small>}</span>
+            {i.takenBackAt ? <Badge tone="balance">Taken back</Badge> : i === last && (i.jobs || !i.id.startsWith('I-')) && !asking && <Button size="sm" onClick={() => setAsking(true)}>Take back</Button>}
+          </li>
+        ))}
+      </ul>
+      {asking && last && <AskReason action="Take back" busy={busy} onDone={takeBack} onClose={() => setAsking(false)} />}
+    </>
   );
 }

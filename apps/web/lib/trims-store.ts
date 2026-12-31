@@ -63,8 +63,9 @@ export interface GatePass {
   cancelReason?: string;
 }
 
-/** DELIVERED: goods that had left before issues were entered here. It has no gate pass; a positive line undoes it. */
-export type MovementType = 'RECEIVE' | 'ISSUE' | 'DELIVERED' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT' | 'DAMAGE' | 'LOAN' | 'LOAN_RETURN';
+/** DELIVERED: goods that had left before issues were entered here. It has no gate pass; a positive line undoes it.
+ * REVERSAL: takes back one wrong line, named in `reversesId`. Both lines stay. */
+export type MovementType = 'REVERSAL' | 'RECEIVE' | 'ISSUE' | 'DELIVERED' | 'RETURN' | 'LINE_RETURN' | 'CANCEL' | 'TRANSFER' | 'COUNT' | 'DAMAGE' | 'LOAN' | 'LOAN_RETURN';
 
 /** One line of the store ledger. `qty` is signed: what the movement added to or took from stock. */
 export interface Movement {
@@ -85,9 +86,45 @@ export interface Movement {
   note?: string;
   /** The receipt these goods were taken from: the id of its ledger line, or OPENING for stock of the workbook. */
   lotId?: string;
+  /** The wrong line that this one takes back. */
+  reversesId?: string;
   /** Who entered it. Set by the server. */
   by?: string;
 }
+
+/** One corrected figure or name: what it was and what it is now. An import is one line without a job. */
+export interface StoreEdit {
+  id: string;
+  at: string;
+  jobId?: string;
+  itemId?: string;
+  jobNo: string;
+  buyer: string;
+  itemName: string;
+  field: string;
+  from: string;
+  to: string;
+  reason?: string;
+  by?: string;
+}
+
+/** An Excel import, with the jobs as they were before and after it, so that it can be taken back. */
+export interface StoreImport {
+  id: string;
+  at: string;
+  file: string;
+  newJobs: number;
+  changedJobs: number;
+  /** Only here where the store works without a server; else asked for when it is needed. */
+  jobs?: ImportedJob[];
+  by?: string;
+  takenBackAt?: string;
+  takenBackBy?: string;
+  reason?: string;
+  /** Items that stayed because somebody had worked on them since. */
+  kept?: string[];
+}
+export interface ImportedJob { was: TrimsJob | null; now: TrimsJob }
 
 /** Goods that one job gave to another until its own arrive. Returned in one or more parts, or settled: then nothing comes back. */
 export interface Loan {
@@ -116,6 +153,8 @@ export interface StoreData {
   /** The fixed rack and shelf of items, per buyer. */
   places?: BuyerPlaces[];
   loans?: Loan[];
+  edits?: StoreEdit[];
+  imports?: StoreImport[];
   /** Demo mode: the day up to which the store was filled (trims-demo.ts). */
   demoDay?: string;
 }
@@ -468,7 +507,7 @@ export function deliveredBefore(movements: Movement[]): Map<string, number> {
 }
 
 /** Takes "Delivery all" back: the goods are in stock again. Later issues and returns stay. */
-export function undoDelivery(data: StoreData, picked: TrimsJob[]): StoreData {
+export function undoDelivery(data: StoreData, picked: TrimsJob[], reason: string): StoreData {
   const goods = goodsOf(picked);
   const before = deliveredBefore(data.movements);
   const movements: Movement[] = [];
@@ -477,7 +516,7 @@ export function undoDelivery(data: StoreData, picked: TrimsJob[]): StoreData {
       const key = `${job.id}|${it.id}`;
       const qty = goods.has(key) ? Math.min(before.get(key) ?? 0, it.deliveredQty) : 0;
       if (qty <= 0) return it;
-      movements.push(movement('DELIVERED', job, it, qty, { note: 'Undone' }));
+      movements.push(movement('DELIVERED', job, it, qty, { note: reason }));
       return withQty(it, it.receivedQty, it.deliveredQty - qty);
     });
     return items.some((it, i) => it !== job.items[i]) ? withItems(job, items) : job;
@@ -564,7 +603,7 @@ export interface SurplusLine {
 }
 
 /** Received above the order quantity. What is lent to another job has already left it. */
-const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty + Math.min(0, it.loanQty ?? 0) - it.totalOrderQty) : 0);
+export const excessQty = (it: TrimsItem) => (it.totalOrderQty > 0 ? Math.max(0, it.receivedQty + Math.min(0, it.loanQty ?? 0) - it.totalOrderQty) : 0);
 
 /** Passed goods in the store that their job does not need: received above the order, or left over from the line. */
 export function surplusLines(jobs: TrimsJob[]): SurplusLine[] {
