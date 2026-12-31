@@ -1,9 +1,11 @@
 /* A page printed straight from the screen: company head on top, white paper, black text, no menus or buttons. */
 .page-print-head{display:none}
 @page{size:A4 landscape;margin:9mm 9mm 12mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Arial,sans-serif;color:#444}}
+.top-print{position:relative} .top-print [role=menu]{position:absolute;top:100%;right:0;z-index:60;display:grid;min-width:160px;padding:4px;border:1px solid var(--nos-line-strong);border-radius:var(--r-md);background:var(--nos-card);box-shadow:0 8px 24px rgba(15,23,42,.18)}
+.top-print [role=menuitemradio]{padding:7px 10px;border:0;border-radius:var(--r-sm);background:none;color:var(--nos-ink);font:inherit;font-size:var(--fs-sm);text-align:left;cursor:pointer} .top-print [role=menuitemradio]:is(:hover,:focus-visible){background:var(--nos-inset)} .top-print [aria-checked=true]{font-weight:var(--fw-semibold)}
 @media print{
   html,body{background:#fff!important}
-  .page-print-head{display:block;margin-bottom:10px}
+  .page-print-head{display:block;margin-bottom:10px} .page-print-head>p{margin:4px 0 0;font:9pt Arial,sans-serif}
   .sidebar,.topbar,.page-tabs,.nos-dg-bar,.nos-dg-hbar,.nos-dg-chips,.fb-filter,.ts-bar,.flt,.no-print,.fl-bar,.qc-filter,.nos-cmdbar,.fl-seg,[data-table-export-toolbar]{display:none!important}
   .main :is(.nos-btn,.tv-head,th button,tr[aria-hidden]),.main :is(input,select,textarea):not(td *){display:none!important}
   .main td :is(input,select,textarea){border:0!important;padding:0!important;appearance:none}
@@ -17,7 +19,7 @@
   .main :is(thead,th,td){position:static!important}
   .main table{width:100%!important}
   .main thead{display:table-header-group}
-  .main tr,.fl-kpi{break-inside:avoid}
+  .main :is(tr,.fl-kpi,.sh-band,.nos-card:has(.recharts-wrapper)){break-inside:avoid}
   /* The line plan: only lines that have work, small enough for the days shown. */
   .main .gantt-line-row:not(:has(.gantt-bar)){display:none!important}
   .main .gantt-line-row{break-inside:avoid}

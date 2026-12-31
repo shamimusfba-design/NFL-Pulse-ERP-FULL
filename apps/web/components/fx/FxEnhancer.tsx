@@ -171,6 +171,9 @@ export default function FxEnhancer() {
       },
       { threshold: [0, 0.15] }
     );
+    // On paper every bar stands at its full length, also the ones nobody scrolled to.
+    const allDrawn = () => motions.forEach(m => { if (m.anim && m.anim.playState !== 'finished') m.anim.finish(); });
+    window.addEventListener('beforeprint', allDrawn);
     const siblingIndex = (el: Element) => {
       const p = el.parentElement;
       if (!p) return 0;
@@ -281,7 +284,7 @@ export default function FxEnhancer() {
     scan(document);
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
 
-    return () => { mo.disconnect(); io.disconnect(); scopeIO.disconnect(); motionIO.disconnect(); if (pending) clearTimeout(pending); motions.forEach(m => m.anim?.cancel()); motions.clear(); states.forEach(stop); states.clear(); };
+    return () => { mo.disconnect(); io.disconnect(); scopeIO.disconnect(); motionIO.disconnect(); window.removeEventListener('beforeprint', allDrawn); if (pending) clearTimeout(pending); motions.forEach(m => m.anim?.cancel()); motions.clear(); states.forEach(stop); states.clear(); };
   }, []);
 
   return null;

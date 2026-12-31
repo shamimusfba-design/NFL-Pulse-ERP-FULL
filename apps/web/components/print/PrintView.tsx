@@ -14,6 +14,12 @@ const paper = (key: string, label: string, width: number, height: number, margin
 export const PAPERS = {
   A4: paper('A4', 'A4', 210, 297, 10),
   A4L: paper('A4L', 'A4 landscape', 297, 210, 10),
+  A3: paper('A3', 'A3', 297, 420, 10),
+  A3L: paper('A3L', 'A3 landscape', 420, 297, 10),
+  Legal: paper('Legal', 'Legal', 216, 356, 10),
+  LegalL: paper('LegalL', 'Legal landscape', 356, 216, 10),
+  Letter: paper('Letter', 'Letter', 216, 279, 10),
+  LetterL: paper('LetterL', 'Letter landscape', 279, 216, 10),
   A5: paper('A5', 'A5', 148, 210, 8),
   A6: paper('A6', 'A6', 105, 148, 5),
   S150: paper('S150', 'Sticker 100 × 150 mm', 100, 150, 4, true),
@@ -29,12 +35,14 @@ export function savedPaper(papers: Paper[], remember: string, key?: string): Pap
   } catch { return papers.find((p) => p.key === key) ?? papers[0]; }
 }
 
-export function PrintView({ title, papers, remember, now = false, onClose, children }: {
+export function PrintView({ title, papers, remember, now = false, tools, onClose, children }: {
   title: string;
   papers: Paper[];
   /** Keeps the chosen paper on this computer under this name. */
   remember: string;
   now?: boolean;
+  /** Choices of this print, before the paper. */
+  tools?: React.ReactNode;
   onClose: () => void;
   children: (paper: Paper) => React.ReactNode;
 }) {
@@ -64,8 +72,9 @@ export function PrintView({ title, papers, remember, now = false, onClose, child
       <style>{now && size.key === 'A4' ? '@page{margin:10mm}' : `@page{size:${size.width}mm ${size.height}mm;margin:${size.margin}mm}`}</style>
       <header className="nf-print-bar">
         <h2>{title}</h2>
+        {tools}
         <select aria-label="Paper" value={size.key} onChange={(e) => setSize(savedPaper(papers, remember, e.target.value))}>{papers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
-        <Button variant="primary" onClick={() => window.print()}><Printer size={15} />Print</Button>
+        <Button variant="primary" data-enter="print" onClick={() => window.print()}><Printer size={15} />Print</Button>
         <button type="button" className="nf-print-close" aria-label="Close" onClick={onClose}><X size={18} /></button>
       </header>
       <div className="nf-print-pages">{children(size)}</div>

@@ -1,6 +1,12 @@
 'use client';
 
-import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { useEffect, useState } from 'react';
+import { saveCsv } from '../lib/csv';
+import { pageTitle, shownFilters } from './print/page-facts';
+import type { PaperTable } from './print/TablePrint';
+
+const TablePrint = dynamic(() => import('./print/TablePrint').then((m) => m.TablePrint), { ssr: false });
 
 function cellValue(cell: HTMLTableCellElement) {
   const clone = cell.cloneNode(true) as HTMLTableCellElement;
@@ -15,41 +21,25 @@ function cellValue(cell: HTMLTableCellElement) {
   return (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
-function csvEscape(value: string) {
-  // Prevent spreadsheet formula injection while preserving ordinary values.
-  const safe = /^[\s]*[=+@]/.test(value) || /^[\s]*-[0-9]/.test(value) ? "'" + value : value;
-  return '"' + safe.replace(/"/g, '""') + '"';
-}
-
-function exportTable(table: HTMLTableElement) {
-  const rows = Array.from(table.rows).map((row) =>
-    Array.from(row.cells).map((cell) => {
-      if (cell.querySelector('button') || cell.hasAttribute('data-export-ignore')) return '';
-      return cellValue(cell);
-    })
-  );
-  const csv = '\uFEFF' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  const title = (table.closest('[data-table-title]')?.getAttribute('data-table-title')
-    || document.title || 'NOS-table').trim();
-  link.href = url;
-  link.download = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.csv';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+const titleOf = (table: HTMLTableElement) => (table.closest('[data-table-title]')?.getAttribute('data-table-title')
+  || table.closest('.nos-card')?.querySelector('.nos-card-hd b')?.textContent || pageTitle()).trim();
+const exportTable = (table: HTMLTableElement) => saveCsv(titleOf(table), Array.from(table.rows).map((row) => Array.from(row.cells).map((cell) => (cell.querySelector('button') || cell.hasAttribute('data-export-ignore') ? '' : cellValue(cell)))));
+/** The table as it stands on the page, for paper. A name that is a button stays, a button that does something goes. */
+function onPaper(table: HTMLTableElement): PaperTable {
+  const cells = (row: HTMLTableRowElement) => Array.from(row.cells).map((c) => ({ t: c.hasAttribute('data-export-ignore') ? '' : cellValue(c), n: /^-?[\d,.]+( ?%)?$/.test(c.innerText.trim()), cols: c.colSpan, rows: c.rowSpan })), all = Array.from(table.rows).filter((r) => r.offsetParent !== null);
+  const isHead = (r: HTMLTableRowElement) => r.parentElement === table.tHead, isFoot = (r: HTMLTableRowElement) => r.parentElement === table.tFoot;
+  return { title: titleOf(table), head: all.filter(isHead).map(cells), parts: [{ rows: all.filter((r) => !isHead(r) && !isFoot(r)).map(cells) }], foot: all.filter(isFoot).map(cells) };
 }
 
 export default function TableExportEnhancer() {
+  const [paper, setPaper] = useState<{ table: PaperTable; shown: string } | null>(null);
   useEffect(() => {
     if (window.location.pathname.startsWith('/print/')) return;
 
     const enhance = () => {
       document.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
         // the shared DataGrid carries its own Export CSV — don't add a second one
-        if (table.closest('.nos-dg, .fl-panel, [data-no-export]')) return;
+        if (table.closest('.nos-dg, .fl-panel, .nf-print, [data-no-export]')) return;
         if (table.dataset.noExport === 'true' || table.dataset.exportEnhanced === 'true') return;
         table.dataset.exportEnhanced = 'true';
 
@@ -61,12 +51,15 @@ export default function TableExportEnhancer() {
         exportButton.textContent = 'Excel';
         exportButton.className = 'nos-dg-tool';
         exportButton.addEventListener('click', () => exportTable(table));
+        const printButton = exportButton.cloneNode() as HTMLButtonElement;
+        printButton.textContent = 'Print';
+        printButton.addEventListener('click', () => setPaper({ table: onPaper(table), shown: shownFilters() }));
         const count = document.createElement('span');
         // the table lives on: a filter or a click changes its rows
         const tell = () => { const n = table.tBodies.length ? table.tBodies[0].rows.length : Math.max(0, table.rows.length - 1), text = `${n.toLocaleString()} ${n === 1 ? 'row' : 'rows'}`; if (count.textContent !== text) count.textContent = text; };
         tell(); new MutationObserver(tell).observe(table, { childList: true, subtree: true });
         count.style.cssText = 'margin-right:auto;font-size:var(--fs-sm);color:var(--nos-ink-2)';
-        toolbar.append(count, exportButton);
+        toolbar.append(count, exportButton, printButton);
         table.parentElement?.insertBefore(toolbar, table);
       });
     };
@@ -77,5 +70,5 @@ export default function TableExportEnhancer() {
     return () => observer.disconnect();
   }, []);
 
-  return null;
+  return paper && <TablePrint {...paper} onClose={() => setPaper(null)} />;
 }

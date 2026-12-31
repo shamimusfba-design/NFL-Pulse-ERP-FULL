@@ -104,6 +104,8 @@ Everything works without the mouse on every page, also on every page still to be
 
 ## Print
 - Every print uses `components/print`: `PrintView` (paper choice, then the printer), `PrintSheet`, `PrintHead`. White paper and black text, also in night mode; company, document name, print date and last update on top; nothing else of the screen.
+- **Every table prints** (owner, 31 Dec 2026): `DataGrid` and plain tables have a Print button beside Excel, on A4, A3, Legal or Letter, upright or across. The letters get smaller until every column fits; a grouped list can start each group on its own page. A page's own report builds a `PaperTable` and shows it with `TablePrint`. The printer button in the top bar prints the whole page.
+- On paper a list has the rows, columns, order and filters of the screen, and the filters stand under the title.
 
 ## TV boards
 - Full screen uses `components/tv`: `useTvFull` (one design size, scaled to any screen; Back and Escape leave it; `?full=1` opens it), `TvStage` and `TvHeadline`.
