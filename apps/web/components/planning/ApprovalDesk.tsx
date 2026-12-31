@@ -113,7 +113,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
     <div className="ap-head"><h2>{jobWithBuyer(row.jobNo, row.buyer)}</h2><span>{[row.styleNo, row.item].filter(Boolean).join(' · ')}</span><b>{fmtNum(row.qty)} pcs</b><span>Ship <b>{fmtDate(row.shipDate) || '—'}</b>{row.shipDate && `, ${weekName(row.shipDate)}`}</span><span>{row.merchandiser}</span><QuotaBadge check={row.quota} /></div>
     <div className="ap-steps">{STEPS.map((s, i) => <button key={s} type="button" disabled={i + 1 > far || busy} aria-current={step === i + 1 ? 'step' : undefined} className={i + 1 < step ? 'is-done' : ''} onClick={() => setStep(i + 1)}><b>{i + 1 < step ? '✓' : i + 1}</b>{s}</button>)}</div>
     {error && <Alert tone="danger">{error}</Alert>}
-    {step === 1 && <JobBrief d={d} desk={desk} shipDate={row.shipDate} form={form.view} formDue={form.can && form.dirty && !form.ready} reload={load} />}
+    {step === 1 && <JobBrief d={d} desk={desk} shipDate={row.shipDate} form={form.view} formDue={form.can && form.dirty && !form.ready} />}
     {step === 2 && <>
       {plan && rates.length > 0 ? <FloorLoad jobs={plan.jobs} rates={rates} off={off} from={row.shipDate && addDays(row.shipDate, -14) > today ? addDays(row.shipDate, -14) : today} count={5} add={{ id, qty: row.qty, ccd: row.shipDate }} /> : <SkeletonTable rows={4} />}
       {w.FABRIC_SHEET === 'SENT' && <><h3>Quota</h3><QuotaCheck of="job" id={id} reason={why} onReason={setWhy} onState={setRoom} /></>}

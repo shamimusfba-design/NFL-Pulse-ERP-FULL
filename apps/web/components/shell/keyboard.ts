@@ -174,7 +174,7 @@ function enter(e: KeyboardEvent, el: HTMLElement) {
   const strong = e.ctrlKey || e.metaKey;
   if (!strong && el.matches('tr[tabindex],[role=button][tabindex],[role=tab][tabindex],[data-pick]') && !el.matches('button,a,summary')) { e.preventDefault(); if (!e.repeat) { pressed = Date.now(); el.click(); } return; }
   if (e.shiftKey || e.altKey || !(strong || el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return settle(el);
-  if ((el as HTMLInputElement).type === 'file' || el.closest(FILTERS)) return;
+  if ((!strong && (el as HTMLInputElement).type === 'file') || el.closest(FILTERS)) return; // Enter opens the file box, Ctrl and Enter saves with the chosen file
   const hits = el instanceof HTMLInputElement ? el.closest('.fl-f')?.querySelector('.fl-hits') : null;
   if (hits) { // a search: Enter takes the first line found, never saves
     e.preventDefault(); const panel = el.closest('[role=dialog]'), hit = hits.querySelector<HTMLElement>('button:not(:disabled)');

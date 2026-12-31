@@ -58,7 +58,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
           {tab !== 'summary' && <LoadError error={past.error} retry={past.load} />}
           {tab !== 'summary' && !past.ready && !past.error && <SkeletonTable rows={8} />}
 
-          {tab === 'summary' && <JobSummary job={j} ship={(id) => h?.styles.find((x) => x.id === id)?.ship} papers={papers} reload={load} />}
+          {tab === 'summary' && <JobSummary job={j} ship={(id) => h?.styles.find((x) => x.id === id)?.ship} papers={papers} />}
 
           {tab === 'completion' && <>
             {h?.styles.map((s) => <OrderCompletion key={s.id} title={of('Order completion', s)} rows={chartRows(s)} today={h.today} colours={(r) => coloursOf(r, { production: j.styles.find((x: Row) => x.id === s.id)?.production || [], knitting: j.knitting, dyeing: j.dyeing })} waiting={waiting} onOpen={open} />)}

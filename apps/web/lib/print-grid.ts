@@ -39,5 +39,5 @@ export function toRows(grid: Grid, colours: string[]): PartRow[] {
 export const copyTo = (grid: Grid, from: string): Grid => Object.fromEntries(Object.keys(grid).map((c) => [c, c === from ? grid[c] : grid[from].map((l) => ({ ...l, pcs: null, print: l.print.map((t) => ({ ...t })), emb: l.emb.map((t) => ({ ...t })) }))]));
 /** Colours in the print of a part: 3 puff, 2 rubber and 1 pigment are 6. */
 export const coloursIn = (l: Line) => l.print.reduce((a, t) => a + (t.clr || 0), 0);
-/** The print types that stand on any colour, in the order of the list. */
-export const typesIn = (grid: Grid, order: string[]) => [...new Set(Object.values(grid).flat().flatMap((l) => l.print.map((t) => t.type)))].sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
+/** A report often says "print" without its type, on every colour. Choosing it once gives it to that part on all of them. */
+export const nameType = (grid: Grid, side: 'print' | 'emb', part: string, type: string): Grid => Object.fromEntries(Object.entries(grid).map(([c, lines]) => [c, lines.map((l) => (l.part !== part ? l : { ...l, [side]: l[side].flatMap((t) => (t.type ? [t] : l[side].some((x) => x.type === type) ? [] : [{ ...t, type }])) }))]));
