@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { pictureColumn } from '../sample/ItemPicture';
@@ -21,7 +22,7 @@ const lab = (r: MerchRow) => (r.labDip.includes('/') ? `${r.labDip.replace('_APP
 export function BulkJobs({ switcher }: { switcher?: boolean }) {
   const { show: toast } = useToast();
   const { data, ready, error, load } = useLists({ jobs: '/merch/bulk/jobs?all=1', people: '/merch/bulk/merchandisers' });
-  const [tab, setTab] = useState<'mine' | 'all' | 'open'>('all');
+  const [tab, setTab] = useScreenState<'mine' | 'all' | 'open'>('MerchWorkspace.BulkJobs.tab', 'all');
   const [open, setOpen] = useState<string | null>(null), [flow, setFlow] = useState<string | null>(null), [ta, setTa] = useState<string | null>(null), [person, setPerson] = useState('');
   const rows: MerchRow[] = data.jobs?.rows || [], people = data.people || { users: [], canAssign: false };
   const lists = useMemo(() => ({ all: rows, mine: rows.filter((r) => r.mine), open: rows.filter((r) => !r.merchandiser) }), [rows]);

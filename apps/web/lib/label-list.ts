@@ -1317,6 +1317,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "Months",
   "More than the ERP",
   "Move (kg)",
+  "Name of this computer as a screen",
   "Needle size",
   "New lab / recipe",
   "New lines",

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { FileSpreadsheet, Plus } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
@@ -27,7 +28,7 @@ const CELLS: GridFold<RoomRow>['cells'] = {
 };
 const fmtKg = (n: number | null) => (n === null ? '' : fmtNum(n, 1));
 function Page({ d, load, saved }: RoomProps) {
-  const asked = useSearchParams(), [f, setF] = useState<RoomFilter>(() => ({ ...NO_ROOM, ...Object.fromEntries(Object.keys(NO_ROOM).flatMap((k) => (asked.get(k) ? [[k, asked.get(k)!]] : []))) })), [view, setView] = useState<View>('style'), [open, setOpen] = useState(''), [form, setForm] = useState('');
+  const asked = useSearchParams(), [f, setF] = useState<RoomFilter>(() => ({ ...NO_ROOM, ...Object.fromEntries(Object.keys(NO_ROOM).flatMap((k) => (asked.get(k) ? [[k, asked.get(k)!]] : []))) })), [view, setView] = useScreenState<View>('SampleFollow.Page.view', 'style'), [open, setOpen] = useState(''), [form, setForm] = useState('');
   const rows = useMemo(() => cutRoom(d.rows, f).sort(byExpected), [d.rows, f]), row = d.rows.find((r) => r.id === open), done = (t: string) => { setForm(''); saved(t); };
   const fold: GridFold<RoomRow> | undefined = view === 'colour' ? undefined : { keyOf: (r) => (view === 'style' ? r.styleKey : r.rowId), name: view === 'style' ? 'styles' : 'samples', arrow: 'styleNo', once: ['buyer', 'styleNo'], cells: CELLS };
   return <>

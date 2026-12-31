@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect, { TaBars, useTaOver } from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -40,8 +41,8 @@ export default function CuttingWorkspace({ tab = 'jobs' }: { tab?: CuttingTab })
 
 function Workspace({ start }: { start: CuttingTab }) {
   const { show: toast } = useToast();
-  const [data, setData] = useState<CuttingData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<CuttingTab>(start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [planFrom, setPlanFrom] = useState(todayDhaka()), [kind, setKind] = useState<Kind>('CUT'), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const [data, setData] = useState<CuttingData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<CuttingTab>('CuttingWorkspace.tab', start), [panel, setPanel] = useState<Panel | null>(null), [lineOptions, setLineOptions] = useState<LineOption[]>([]);
+  const [period, setPeriod] = useScreenState<Period>('CuttingWorkspace.period', 'today'), [dates, setDates] = useScreenState('CuttingWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [planFrom, setPlanFrom] = useScreenState('CuttingWorkspace.planFrom', todayDhaka()), [kind, setKind] = useScreenState<Kind>('CuttingWorkspace.kind', 'CUT'), [filter, setFilter] = useScreenState<QualityFilter>('CuttingWorkspace.filter', startFilter);
 
   const [from, to] = tab === 'plan' ? [planFrom, shift(planFrom, 6)] : period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const asked = useRef(0), withEntries = tab === 'entries';

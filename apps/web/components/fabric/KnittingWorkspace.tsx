@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar as RBar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 import { jobWithBuyer } from '../../lib/display';
@@ -40,7 +41,7 @@ export default function KnittingWorkspace() { return <Shell title="Knitting"><To
 
 function Workspace() {
   const { show } = useToast(), desk = useDeskPeriod<KnitData>('/knitting/desk', (d) => Array.isArray(d?.lines) && Array.isArray(d?.machines)), { data, load } = desk;
-  const [tab, setTab] = useState<Tab>('lines'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const [tab, setTab] = useScreenState<Tab>('KnittingWorkspace.tab', 'lines'), [open, setOpen] = useState<Open | null>(null), [moveError, setMoveError] = useState(''), [filter, setFilter] = useScreenState<QualityFilter>('KnittingWorkspace.filter', startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   const cut = useMemo(() => (data ? cutKnit(data, filter) : null), [data, filter]), pool = useMemo(() => (data ? knitChoices(data) : []), [data]), hit = useMemo(() => (cut && isFiltered(filter) ? new Set(cut.lines.map((l) => l.id)) : null), [cut, filter]);
   const dated = !['lines', 'plan', 'jobs', 'sheet'].includes(tab);
   const typing = Object.values(sheet.typed).some((t) => Object.values(t).some(Boolean));
@@ -121,7 +122,7 @@ const BY: [KnitBy, string][] = [['date', 'Day'], ['place', 'Machine'], ['job', '
 type Made = KnitCut['flow'][number] | Inspection;
 const MADE_QUICK: Quick<Made>[] = ([['knitted', 'Knitted', (r) => 'knittedKg' in r && r.knittedKg > 0], ['delivered', 'Delivered', (r) => 'deliveredKg' in r && r.deliveredKg > 0], ['rejected', 'Rejected', (r) => r.rejectedKg > 0], ['inspected', 'Inspected', (r) => 'inspectedKg' in r]] as [string, string, (r: Made) => boolean][]).map(([key, label, test]) => ({ key, label, tone: null, card: true, test }));
 function Report({ cut }: { cut: KnitCut }) {
-  const [by, setBy] = useState<KnitBy>('date'), at = useMemo(() => new Map(cut.lines.map((l) => [l.id, l])), [cut]), x = useCross<Made>(MADE_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (r: Made) => { const l = at.get(r.lineId); return l ? knitKey(l, r.date, 'machine' in r ? r.machine : r.machineId, k) : ''; }, name: (id: string) => (k === 'date' ? fmtDate(id) : id === 'none' ? '—' : id) }])));
+  const [by, setBy] = useScreenState<KnitBy>('KnittingWorkspace.Report.by', 'date'), at = useMemo(() => new Map(cut.lines.map((l) => [l.id, l])), [cut]), x = useCross<Made>(MADE_QUICK, Object.fromEntries(BY.map(([k]) => [k, { of: (r: Made) => { const l = at.get(r.lineId); return l ? knitKey(l, r.date, 'machine' in r ? r.machine : r.machineId, k) : ''; }, name: (id: string) => (k === 'date' ? fmtDate(id) : id === 'none' ? '—' : id) }])));
   const of = (k: KnitBy, skip: string = k) => knitReport({ lines: cut.lines, flow: x.rows(cut.flow, skip), inspections: x.rows(cut.inspections, skip) }, k), list = of(by), days = of('date').reverse(), buyers = of('buyer').filter((r, i) => i < 12 || r.id === x.chart('buyer').picked), seen = of('date', 'cards'), all = (f: (r: KnitReport) => number) => sum(seen, f), knitted = all((r) => r.knitted);
   const columns = [by === 'date' ? dateCol('date', 'Date') : col('name', BY.find(([k]) => k === by)![1], 170), kgCol('knitted', 'Knitted'), kgCol('rejected', 'Rejected'), { key: 'rejectPct', header: 'Reject %', width: 90, align: 'right', value: (r: KnitReport) => (r.rejectPct === null ? '' : showPct(r.rejectPct)) } as GridColumn<any>, kgCol('delivered', 'Delivered'), kgCol('inspected', 'Inspected'), kgCol('qcReject', 'QC rejected', 110)];
   return <>

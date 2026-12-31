@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -29,7 +30,7 @@ const SHORT: Record<string, string> = { NOT_STARTED: 'To start', FABRIC_READY: '
 /** Owner's screen: orders, material, floor, quality and what waits for a decision, all from the departments' own entries. */
 export default function ManagementWorkspace({ title }: { title: string }) {
   const router = useRouter();
-  const [filter, setFilter] = useState<DashFilter>(NO_FILTER), [part, setPart] = useState<'factory' | 'orders'>('factory'), query = filterQuery(filter), { data, ready, error, load } = useLists({ o: `/management/overview${query ? `?${query}` : ''}` });
+  const [filter, setFilter] = useScreenState<DashFilter>('ManagementWorkspace.filter', NO_FILTER), [part, setPart] = useScreenState<'factory' | 'orders'>('ManagementWorkspace.part', 'factory'), query = filterQuery(filter), { data, ready, error, load } = useLists({ o: `/management/overview${query ? `?${query}` : ''}` });
   const o = data.o;
   const over = useTaOver<JobRow>('');
   const jobs: JobRow[] = o?.jobs || [];

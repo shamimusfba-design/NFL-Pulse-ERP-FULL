@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
@@ -20,7 +21,7 @@ const none = <span className="sd-none">–</span>, daysPast = (due: string, toda
 
 /** What needs attention, where the samples stand, a line per buyer, and the samples themselves. A click on any part filters the page. */
 export function SampleHome({ d, filter: f, setFilter, onOpen }: ViewProps) {
-  const { today } = d, router = useRouter(), fx = useFxScope(), [view, setView] = useState<View>('samples'), [month, setMonth] = useState(d.quota.months[0]);
+  const { today } = d, router = useRouter(), fx = useFxScope(), [view, setView] = useScreenState<View>('SampleHome.view', 'samples'), [month, setMonth] = useScreenState('SampleHome.month', d.quota.months[0]);
   const cut = (...without: (keyof SampleFilter)[]) => cutSamples(d.rows, f, today, without), now = (k: string) => setFilter({ ...f, now: f.now === k ? '' : k });
   const rows = useMemo(() => cutSamples(d.rows, f, today).sort(byDue), [d.rows, f, today]), c = useMemo(() => sampleColumns(today), [today]), brandBuyer = useMemo(() => new Map(d.rows.map((r) => [r.brand, r.buyer])), [d.rows]);
   const all = cut('now'), open = all.filter((r) => !r.ended), soon = all.filter((r) => NOW.soon(r, today)), late = all.filter((r) => r.delayed), oldest = late.map((r) => r.due!).sort()[0], toApprove = all.filter((r) => r.tnaState === 'TO_APPROVE').length;

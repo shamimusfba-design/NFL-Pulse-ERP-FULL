@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { fmtNum } from '../../lib/format';
 import { byExpected, cutRoom, NO_ROOM, RoomFilter, RoomRow, TRIMS_IN } from '../../lib/room';
@@ -11,7 +12,7 @@ import { RoomPanel } from './RoomPanel';
 export default function SampleTrims() { return <Loaded>{(p) => <Page {...p} />}</Loaded>; }
 type Line = RoomRow & { all: RoomRow[] };
 function Page({ d, saved }: RoomProps) {
-  const [f, setF] = useState<RoomFilter>(NO_ROOM), [tab, setTab] = useState<'open' | 'in'>('open'), [status, setStatus] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState(''), row = d.rows.find((r) => r.id === open);
+  const [f, setF] = useState<RoomFilter>(NO_ROOM), [tab, setTab] = useScreenState<'open' | 'in'>('SampleTrims.Page.tab', 'open'), [status, setStatus] = useScreenState('SampleTrims.Page.status', ''), [busy, setBusy] = useState(false), [open, setOpen] = useState(''), row = d.rows.find((r) => r.id === open);
   const rows = useMemo((): Line[] => { const by = new Map<string, RoomRow[]>(); for (const r of cutRoom(d.rows, f).sort(byExpected)) by.set(r.rowId, [...(by.get(r.rowId) || []), r]); return [...by.values()].map((all) => ({ ...all[0], qty: all.reduce((n, r) => n + r.qty, 0), color: all.map((r) => r.color).join(', '), now: [...new Set(all.flatMap((r) => r.now))], late: all.some((r) => r.late), all })); }, [d.rows, f]), isIn = (r: Line) => TRIMS_IN.includes(r.trims || ''), list = rows.filter((r) => isIn(r) === (tab === 'in'));
   const save = async (l: Line[]) => { setBusy(true); try { const r = await post('/merch/sample-tracking/materials', { ids: l.map((x) => x.rowId), trims: status }, 'PATCH'); setStatus(''); saved(`${fmtNum(r.done)} saved, ${TRIMS_MAP[status][0].toLowerCase()}`); } catch (e: any) { saved(e.message); } finally { setBusy(false); } };
   const own: GridColumn<Line>[] = [{ key: 'item', header: 'Item', width: 130, value: (r) => r.item }, { key: 'trimsList', header: 'Trims list', width: 220, value: (r) => r.trimsList || '', render: (r) => <span title={r.trimsList || undefined}>{r.trimsList}</span> }];

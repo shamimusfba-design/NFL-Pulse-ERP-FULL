@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useState } from 'react';
 import { fmtNum } from '../../lib/format';
 import { group } from '../../lib/ie';
@@ -22,7 +23,7 @@ const QUICK: Quick<CountRow>[] = [{ key: 'low', label: 'Below minimum', tone: 'r
 
 /** The yarn store: what lies there, what knitting takes next, what may not be given; how old the stock is and the largest counts; then every count, or every lot. */
 export default function YarnStock({ cut, issue, filter, setFilter, quick, lots: lotList }: { cut: YarnCut; issue: KnitRow[]; filter: QualityFilter; setFilter: (f: QualityFilter) => void; /** the buttons of the lots; the cards use QC and DEAD */ quick: Quick<Lot>[]; lots: (table: ReturnType<ReturnType<typeof useCross<Lot>>['table']>) => React.ReactNode }) {
-  const [by, setBy] = useState<'count' | 'lot'>('count'), fx = useFxScope(), x = useCross<Lot>(quick, { age: { of: (l) => l.idleClass, name: (id) => AGE.find(([k]) => k === id)?.[1] || id } }), y = useCross<CountRow>(QUICK);
+  const [by, setBy] = useScreenState<'count' | 'lot'>('YarnStock.by', 'count'), fx = useFxScope(), x = useCross<Lot>(quick, { age: { of: (l) => l.idleClass, name: (id) => AGE.find(([k]) => k === id)?.[1] || id } }), y = useCross<CountRow>(QUICK);
   // two lists behind one set of cards: a choice in the counts narrows the lots, and the other way round
   const counted = (l: Lot[], c: YarnCut) => countRows(l, c.counts, l === c.lots), all = counted(cut.lots, cut), some = y.rows(all), codes = some === all ? null : new Set(some.map((r) => r.code)), inCounts = useCallback((l: Lot[]) => (codes ? l.filter((r) => codes.has(r.countCode || 'No count written')) : l), [codes]);
   const lots = inCounts(x.rows(cut.lots)), seen = inCounts(x.rows(cut.lots, 'cards')), rows = counted(x.rows(cut.lots), cut);

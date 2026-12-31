@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { HasTa, isTa, TaPick } from '../../lib/ta';
 import { TaList } from '../planning/TaSelect';
 import { monthOf, monthText, weekText } from '../../lib/week';
@@ -68,7 +69,7 @@ const quickOf = (today: string): Quick<Line>[] => [
 ];
 function Dyeing() {
   const { show } = useToast(), { desk, s, rows, byId, machines: every, loading } = useDyeing(), boot = desk.boot as any, { load } = desk;
-  const asked = useSearchParams().get('view') as View, view: View = VIEWS.includes(asked) ? asked : '', day = usePeriod(), span = usePeriod('month'), period = view === 'board' ? day : span, [plan, setPlan] = useState<'week' | 'list'>('week'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(todayDhaka()), [filter, setFilter] = useState<QualityFilter>(startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
+  const asked = useSearchParams().get('view') as View, view: View = VIEWS.includes(asked) ? asked : '', day = usePeriod(), span = usePeriod('month'), period = view === 'board' ? day : span, [plan, setPlan] = useScreenState<'week' | 'list'>('DyeingWorkspace.Dyeing.plan', 'week'), [open, setOpen] = useState<Open | null>(null), [error, setError] = useState(''), [from, setFrom] = useScreenState('DyeingWorkspace.Dyeing.from', todayDhaka()), [filter, setFilter] = useScreenState<QualityFilter>('DyeingWorkspace.Dyeing.filter', startFilter), [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
   useFresh(load);
   const close = useCallback(() => setOpen(null), []);
   const done = (t: string) => { show(t); setOpen(null); }, reload = async (t: string) => { done(t); await load(); };
@@ -330,9 +331,9 @@ function Checks({ kind }: { kind: Check }) {
   const { show } = useToast();
   const { desk, s, rows, loading } = useDyeing();
   const lab = kind === 'dyeing-lab', slice = lab ? 'labdip' : kind === 'testing-lab' ? 'tests' : 'fqc';
-  const [tab, setTab] = useState<'todo' | 'all' | 'rft'>('todo'); const [open, setOpen] = useState<KeyRow | 'rft' | null>(null);
+  const [tab, setTab] = useScreenState<'todo' | 'all' | 'rft'>('DyeingWorkspace.Checks.tab', 'todo'); const [open, setOpen] = useState<KeyRow | 'rft' | null>(null);
   const done = (t: string) => { show(t); setOpen(null); };
-  const [filter, setFilter] = useState(() => ({ ...NO_LAB, q: startFilter().q }));
+  const [filter, setFilter] = useScreenState('DyeingWorkspace.Checks.filter', () => ({ ...NO_LAB, q: startFilter().q }));
   const allKeys = useMemo(() => {
     const m = new Map<string, KeyRow>();
     for (const r of rows) {

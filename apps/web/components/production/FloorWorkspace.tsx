@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { DateInput } from '../ui/DateInput';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Tooltip, XAxis, YAxis } from 'recharts';
@@ -26,8 +27,8 @@ function Workspace({ id, desk }: { id: DeskId; desk: Desk }) {
   const [entries, setEntries] = useState<EntryRow[]>([]);
   const [lines, setLines] = useState<LineOption[]>([]);
   const [date, setDate] = useState(todayDhaka());
-  const [from, setFrom] = useState(todayDhaka(-30));
-  const [view, setView] = useState<'BALANCE' | 'ENTRIES'>('BALANCE');
+  const [from, setFrom] = useScreenState('FloorWorkspace.from', todayDhaka(-30));
+  const [view, setView] = useScreenState<'BALANCE' | 'ENTRIES'>('FloorWorkspace.view', 'BALANCE');
   const [entry, setEntry] = useState<{ process: Process; style?: StyleHit | null } | null>(null);
   const [importing, setImporting] = useState(false);
   const [reversing, setReversing] = useState<EntryRow | null>(null);

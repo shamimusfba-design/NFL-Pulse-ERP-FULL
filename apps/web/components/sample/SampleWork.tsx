@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
 import { byExpected, cutRoom, NO_ROOM, RoomFilter, Work } from '../../lib/room';
@@ -15,7 +16,7 @@ const COLUMNS = pickColumns(['buyer', 'styleNo', 'picture', 'kind', 'color', 'qt
 /** Daily Work: choose a status or a date, tick the samples and save them together. The plan of the days has a tab of its own. */
 export default function SampleWork() { return <RoomPage title="Daily Work">{(p) => <Page {...p} />}</RoomPage>; }
 function Page({ d, saved }: RoomProps) {
-  const [tab, setTab] = useState(useSearchParams().get('tab') || 'work'), [f, setF] = useState<RoomFilter>(NO_ROOM), [open, setOpen] = useState(''), [day, setDay] = useState(d.today), [work, setWork] = useState<Work>('SEW');
+  const [tab, setTab] = useScreenState('SampleWork.Page.tab', useSearchParams().get('tab') || 'work'), [f, setF] = useScreenState<RoomFilter>('SampleWork.f', NO_ROOM), [open, setOpen] = useState(''), [day, setDay] = useState(d.today), [work, setWork] = useState<Work>('SEW');
   const rows = useMemo(() => cutRoom(d.rows, f).sort(byExpected), [d.rows, f]), row = d.rows.find((r) => r.id === open), tabs = <Tabs value={tab} onChange={setTab} items={[['work', 'Work'], ['plan', 'Day plan'], ['target', 'Target setting']]} />;
   return <>
     {tab === 'work' ? <>

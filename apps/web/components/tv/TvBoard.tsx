@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Moon, Sun } from 'lucide-react';
 import { fmtDate } from '../../lib/format';
+import { useScreenState } from '../../lib/screens';
 import { publishedDay } from '../../lib/tv';
 import TvStage from './TvStage';
 import TvHeadline from './TvHeadline';
@@ -20,7 +21,7 @@ export default function TvBoard({ className, title, period, tools, onFull, dayKe
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t); }, []);
   useEffect(() => { onFull?.(tv.full); }, [tv.full, onFull]);
-  const [day, setDay] = useState(() => { try { return !!dayKey && localStorage.getItem(dayKey) === '1'; } catch { return false; } }), light = tv.full && day, turn = () => { setDay(!day); try { localStorage.setItem(dayKey!, day ? '' : '1'); } catch { /* only not remembered */ } }, mode = day ? 'Night mode' : 'Day mode';
+  const [day, setDay] = useScreenState('TvBoard.day', () => { try { return !!dayKey && localStorage.getItem(dayKey) === '1'; } catch { return false; } }), light = tv.full && day, turn = () => { setDay(!day); try { localStorage.setItem(dayKey!, day ? '' : '1'); } catch { /* only not remembered */ } }, mode = day ? 'Night mode' : 'Day mode';
   const published = publishedDay(), label = tv.full ? 'Leave full screen' : 'Full screen';
   const clock = <>
     <time>{published ? `Figures of ${fmtDate(published)}` : <>{period || fmtDate(now)} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })}</>}</time>

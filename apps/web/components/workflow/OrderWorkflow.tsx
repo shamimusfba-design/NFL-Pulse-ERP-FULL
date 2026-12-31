@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
@@ -28,7 +29,7 @@ export default function OrderWorkflow({ mode }: { mode: 'orders' | 'approvals' }
 /** What waits for Central Planning: the bulk orders, the sample work orders and the trims checklists. */
 type Kind = 'bulk' | 'sample' | 'checklist';
 function Approvals() {
-  const asked = useSearchParams().get('kind'), [kind, setKind] = useState<Kind>(asked === 'sample' || asked === 'checklist' ? asked : 'bulk'), [n, setN] = useState({ bulk: 0, sample: 0, checklist: 0 });
+  const asked = useSearchParams().get('kind'), [kind, setKind] = useScreenState<Kind>('OrderWorkflow.Approvals.kind', asked === 'sample' || asked === 'checklist' ? asked : 'bulk'), [n, setN] = useState({ bulk: 0, sample: 0, checklist: 0 });
   const load = useCallback(() => { api('/planning/approvals/count').then((d) => d && setN(d)).catch(() => {}); }, []);
   useEffect(load, [load]); useFresh(load);
   const pick = (k: Kind) => { setKind(k); window.history.replaceState(null, '', k === 'bulk' ? '/modules/planning-approvals' : `/modules/planning-approvals?kind=${k}`); };

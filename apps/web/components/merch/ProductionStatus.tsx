@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { pictureColumn } from '../sample/ItemPicture';
@@ -17,7 +18,7 @@ export default function ProductionStatus() { return <Shell title="Production Sta
 
 /** Every open job from knitting to shipment; the arrow opens its POs or its colours. */
 function Page() {
-  const { data, ready, error, load } = useLists({ d: '/management/production-status' }), router = useRouter(), [view, setView] = useState<StatusView>('po'), [off, setOff] = useState<string[]>([]), today = todayDhaka();
+  const { data, ready, error, load } = useLists({ d: '/management/production-status' }), router = useRouter(), [view, setView] = useScreenState<StatusView>('ProductionStatus.Page.view', 'po'), [off, setOff] = useState<string[]>([]), today = todayDhaka();
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem(OFF) || '[]'); if (Array.isArray(v)) setOff(v); } catch { /* storage is off */ } }, []);
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   const jobs: StatusJob[] | undefined = data.d?.jobs, rows = useMemo(() => statusRows(jobs || [], view), [jobs, view]);

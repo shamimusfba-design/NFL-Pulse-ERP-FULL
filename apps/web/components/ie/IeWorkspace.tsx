@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,8 +34,8 @@ export default function IeWorkspace({ tab = 'lines' }: { tab?: FloorTab }) { ret
 
 function Workspace({ start }: { start: FloorTab }) {
   const { show: toast } = useToast();
-  const [data, setData] = useState<IeData | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<FloorTab>(start), [roles, setRoles] = useState<string[]>([]), [panel, setPanel] = useState<Panel | null>(null);
-  const [period, setPeriod] = useState<Period>(start === 'days' || start === 'stops' || start === 'changes' ? 'month' : 'today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter);
+  const [data, setData] = useState<IeData | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<FloorTab>('IeWorkspace.tab', start), [roles, setRoles] = useState<string[]>([]), [panel, setPanel] = useState<Panel | null>(null);
+  const [period, setPeriod] = useScreenState<Period>('IeWorkspace.period', start === 'days' || start === 'stops' || start === 'changes' ? 'month' : 'today'), [dates, setDates] = useScreenState('IeWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useScreenState<QualityFilter>('IeWorkspace.filter', startFilter);
 
   const asked = useRef(0);
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'tomorrow' ? [todayDhaka(1), todayDhaka(1)] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];

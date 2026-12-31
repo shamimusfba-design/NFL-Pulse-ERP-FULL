@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { isScreen } from '../lib/screens';
 
 /** Registers the service worker and shows a small bar when a new version of the app is ready. */
 export default function PwaRegister() {
@@ -32,6 +33,10 @@ export default function PwaRegister() {
       })
       .catch(() => {});
   }, []);
+
+  // Nobody stands at a screen to press the button, and it is open for days
+  useEffect(() => { if (isScreen()) waiting?.postMessage('SKIP_WAITING'); }, [waiting]);
+  useEffect(() => { const t = setInterval(() => { if (isScreen()) void navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => undefined); }, 3600_000); return () => clearInterval(t); }, []);
 
   if (!waiting) return null;
   return (

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { Card, isDyed, Line } from '../../lib/dyeing';
@@ -58,7 +59,7 @@ export function Schedule({ batches, byId, ent, show, onOpen }: { batches: Card[]
 
 // ---------- summaries ----------
 export function SlotSummary({ lines }: { lines: Line[] }) {
-  const months = useMemo(() => monthsIn(lines), [lines]), [picked, setPicked] = useState(''), now = new Date().toISOString().slice(0, 7), month = months.includes(picked) ? picked : months.includes(now) ? now : months[0] || '';
+  const months = useMemo(() => monthsIn(lines), [lines]), [picked, setPicked] = useScreenState('program.SlotSummary.picked', ''), now = new Date().toISOString().slice(0, 7), month = months.includes(picked) ? picked : months.includes(now) ? now : months[0] || '';
   const rows = useMemo(() => slotSummary(lines, month), [lines, month]), slots = useMemo(() => slotsIn(lines.filter((l) => l.m === month)), [lines, month]);
   type R = (typeof rows)[number];
   const three = (band: string, key: string, f: (r: R) => R['all'] | undefined): GridColumn<R>[] => ([['required', 'Required'], ['delivered', 'Delivered'], ['balance', 'Balance']] as const).map(([k, header]) => ({ key: `${key}_${k}`, header, band, width: 95, numeric: true, total: true, value: (r) => Math.round(f(r)?.[k] || 0) || '', render: (r) => { const v = Math.round(f(r)?.[k] || 0); return v ? <span className={v < 0 ? 'is-balance' : ''}>{fmtNum(v)}</span> : ''; } }));
@@ -67,7 +68,7 @@ export function SlotSummary({ lines }: { lines: Line[] }) {
   </>;
 }
 export function BatchSizes({ lines, from, to }: { lines: Line[]; from: string; to: string }) {
-  const [by, setBy] = useState<'buyer' | 'merch'>('buyer'), list = useMemo(() => dyedBatches(lines, from, to), [lines, from, to]), rows = useMemo(() => batchSizes(list, by), [list, by]);
+  const [by, setBy] = useScreenState<'buyer' | 'merch'>('program.BatchSizes.by', 'buyer'), list = useMemo(() => dyedBatches(lines, from, to), [lines, from, to]), rows = useMemo(() => batchSizes(list, by), [list, by]);
   type R = (typeof rows)[number];
   const RANGE = { Small: 'Small, 1 to 300 kg', Medium: 'Medium, 301 to 650 kg', Large: 'Large, above 650 kg' }, add = (l: R[], f: (r: R) => number) => l.reduce((a, r) => a + f(r), 0), pc = (a: number, b: number) => (a && b ? `${Math.round((a / b) * 100)}%` : '');
   return <>

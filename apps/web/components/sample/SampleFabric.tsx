@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { Quick } from '../../lib/quick';
@@ -25,7 +26,7 @@ const words = (l: (string | null)[]) => [...new Set(l.filter(Boolean) as string[
 /** The section's own sheet: a line per style, colour and fabric. Both sections write on the same lines, so nothing is written twice. */
 export default function SampleFabric({ section }: { section: Section }) { return <Shell title={TITLE[section]}><ToastProvider><Page s={section} /></ToastProvider></Shell>; }
 function Page({ s }: { s: Section }) {
-  const [month, setMonth] = useState(''), { data, ready, error, load } = useLists({ t: `/merch/sample-fabric${month ? `?month=${month}` : ''}` }), d: FabricData | undefined = data.t?.rows ? data.t : undefined;
+  const [month, setMonth] = useScreenState('SampleFabric.Page.month', ''), { data, ready, error, load } = useLists({ t: `/merch/sample-fabric${month ? `?month=${month}` : ''}` }), d: FabricData | undefined = data.t?.rows ? data.t : undefined;
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   return !ready || !d ? error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} /> : <><LoadError error={error} retry={load} /><Sheet d={d} s={s} load={load} month={month} setMonth={setMonth} /></>;
 }

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { displayJobNo } from '../../lib/display';
 import { api } from '../../lib/api';
@@ -29,7 +30,7 @@ export default function CapacityPage() { return <Shell title="Capacity"><ToastPr
 /** Load of every section for one ten-day slot or one month: in our own factory against outside, with the mark of our capacity. Work counts as ours until it is really given out. */
 function Workspace() {
   const { show: toast } = useToast(), today = todayDhaka(), now = slotOf(today), ask = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('at') || '', from = monthNow();
-  const [kind, setKind] = useState<'slot' | 'month'>('slot'), [at, setAt] = useState(() => (/^\d{4}-\d{2}-[123]$/.test(ask.split('|')[1] || '') ? ask.split('|')[1] : now)), [section, setSection] = useState(ask.split('|')[0].replace('~out', '') || 'knitting'), [factory, setFactory] = useState(''), [data, setData] = useState<CapacityData | null>(null), [out, setOut] = useState<Outside | null>(null), [error, setError] = useState(''), [move, setMove] = useState<{ section: string; id: string; advice?: Advice; out?: boolean } | null>(null), [settings, setSettings] = useState(false);
+  const [kind, setKind] = useScreenState<'slot' | 'month'>('CapacityWorkspace.kind', 'slot'), [at, setAt] = useState(() => (/^\d{4}-\d{2}-[123]$/.test(ask.split('|')[1] || '') ? ask.split('|')[1] : now)), [section, setSection] = useScreenState('CapacityWorkspace.section', ask.split('|')[0].replace('~out', '') || 'knitting'), [factory, setFactory] = useScreenState('CapacityWorkspace.factory', ''), [data, setData] = useState<CapacityData | null>(null), [out, setOut] = useState<Outside | null>(null), [error, setError] = useState(''), [move, setMove] = useState<{ section: string; id: string; advice?: Advice; out?: boolean } | null>(null), [settings, setSettings] = useState(false);
   const load = useCallback(async () => { try { const [d, o] = await Promise.all([api(`/planning/capacity/load?from=${from}&months=6`), api('/planning/capacity/outside').catch(() => null)]); if (!Array.isArray(d?.sections)) throw new Error('The ERP server is not connected'); setData(d); if (Array.isArray(o?.rows)) setOut(o); setError(''); } catch (e: any) { setError(e.message); } }, [from]);
   useEffect(() => { load(); }, [load]); useFresh(load);
   const jobs = useMemo<Job[]>(() => (data ? Object.entries(data.jobs).map(([id, h]) => ({ ...h, id, floor: null, lineId: null, lineName: null })) : NONE), [data]), f = useJobFilter(jobs, false), found = useMemo(() => (f.on ? new Set(f.shown.map((j) => j.id)) : null), [f.on, f.shown]);

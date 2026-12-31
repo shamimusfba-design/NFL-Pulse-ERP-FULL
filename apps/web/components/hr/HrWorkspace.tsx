@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum, fmtDay } from '../../lib/format';
 import { LIMIT } from '../../lib/limits';
@@ -24,7 +25,7 @@ const POINT: StatusMap = { OPEN: ['Open', 'amber'], LATE: ['Late', 'red'], DONE:
 
 export default function HrWorkspace() { return <Shell title="HR, Admin & Compliance"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show } = useToast(), { data, error, load, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useState<Tab>('people'), [filter, setFilter] = useState<QualityFilter>(startFilter), [open, setOpen] = useState<Open | null>(null);
+  const { show } = useToast(), { data, error, load, pick, dates } = useDeskPeriod<HrData>('/hr/board', (d) => Array.isArray(d?.days)), [tab, setTab] = useScreenState<Tab>('HrWorkspace.tab', 'people'), [filter, setFilter] = useScreenState<QualityFilter>('HrWorkspace.filter', startFilter), [open, setOpen] = useState<Open | null>(null);
   const shown = useMemo(() => (data ? cutHr(data, filter) : null), [data, filter]);
   if (!data || !shown) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const inPeriod = shown.days.filter((x) => x.date >= data.from && x.date <= data.to), all = sums(inPeriod), close = () => setOpen(null), done = (t: string) => { show(t); close(); load(); }, changed = (t: string) => { show(t); load(); };
@@ -83,7 +84,7 @@ function Points({ rows, onOpen }: { rows: PointRow[]; onOpen: (p: PointRow) => v
 
 const NAME: Record<By, string> = { department: 'Department', factory: 'Factory', day: 'Day', month: 'Month' };
 function ReportTab({ rows }: { rows: HrDay[] }) {
-  const [by, setBy] = useState<By>('department'), x = useCross<HrDay>([], { department: { of: (r) => r.department }, factory: { of: (r) => r.factory }, day: { of: (r) => r.date, name: fmtDate }, month: { of: (r) => r.date.slice(0, 7), name: monthName } }), list = report(x.rows(rows, by), by), t = sums(x.rows(rows)), nameOf = (r: Report) => (by === 'day' ? fmtDate(r.id) : by === 'month' ? monthName(r.id) : r.id), time = by === 'day' || by === 'month', chart = (time ? list.slice(-60) : list.slice(0, 14)).map((r) => ({ id: r.id, name: by === 'day' ? fmtDay(r.id) : nameOf(r), present: Number((r.pct ?? 0).toFixed(1)), absent: Number((r.absentPct ?? 0).toFixed(1)), ot: r.ot }));
+  const [by, setBy] = useScreenState<By>('HrWorkspace.ReportTab.by', 'department'), x = useCross<HrDay>([], { department: { of: (r) => r.department }, factory: { of: (r) => r.factory }, day: { of: (r) => r.date, name: fmtDate }, month: { of: (r) => r.date.slice(0, 7), name: monthName } }), list = report(x.rows(rows, by), by), t = sums(x.rows(rows)), nameOf = (r: Report) => (by === 'day' ? fmtDate(r.id) : by === 'month' ? monthName(r.id) : r.id), time = by === 'day' || by === 'month', chart = (time ? list.slice(-60) : list.slice(0, 14)).map((r) => ({ id: r.id, name: by === 'day' ? fmtDay(r.id) : nameOf(r), present: Number((r.pct ?? 0).toFixed(1)), absent: Number((r.absentPct ?? 0).toFixed(1)), ot: r.ot }));
   const n = (key: 'onRoll' | 'present' | 'leave' | 'absent' | 'late' | 'ot' | 'joined' | 'quit', header: string, width = 95, total = false) => ({ key, header, width, numeric: true, total, value: (r: Report) => r[key], render: (r: Report) => fmtNum(r[key]) }), p = (key: 'pct' | 'absentPct' | 'turnover', header: string) => ({ key, header, width: 95, numeric: true, value: (r: Report) => (r[key] === null ? null : Number(r[key]!.toFixed(1))), render: (r: Report) => (r[key] === null ? '' : showPct(r[key])) });
   return <>
     <Kpis items={[{ label: 'Present', value: showPct(t.pct), unit: `${fmtNum(t.present)} a day`, tone: 'green' }, { label: 'Absent', value: showPct(t.absentPct), unit: `${fmtNum(t.absent)} a day`, tone: 'red' }, { label: 'Overtime', value: hours(t.otEach), unit: 'each, a day', tone: 'amber' }, { label: 'Joined', value: t.joined, unit: `people · ${fmtNum(t.quit)} left`, tone: 'blue' }]} />

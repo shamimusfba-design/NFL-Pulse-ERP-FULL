@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { ChevronLeft, ChevronRight, FileSpreadsheet, Printer } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +38,7 @@ const inSpan = (s: { from: string; to: string }) => (r: { date: string }) => r.d
 /** Every report of the factory in one frame: choose the report, the day, week, month or year, and the filters. Screen, Excel and paper read the same definition. */
 export default function ReportCenter({ areas, title }: { areas: Area[]; title: string }) {
   const router = useRouter(), groups = useMemo(() => areas.flatMap((area) => LIST[area].map((g) => ({ name: g.group, items: g.items.map(([id, name]): Item => ({ key: `${area}-${id}`.toLowerCase(), area, id, name })) }))), [areas]), items = useMemo(() => groups.flatMap((g) => g.items), [groups]), today = todayDhaka();
-  const [key, setKey] = useState(items[0].key), [period, setPeriod] = useState<Period>('day'), [on, setOn] = useState(today), [filter, setFilter] = useState<QualityFilter>(NO_FILTER), [paper, setPaper] = useState(false), [ready, setReady] = useState(false);
+  const [key, setKey] = useState(items[0].key), [period, setPeriod] = useScreenState<Period>('ReportCenter.period', 'day'), [on, setOn] = useScreenState('ReportCenter.on', today), [filter, setFilter] = useScreenState<QualityFilter>('ReportCenter.filter', NO_FILTER), [paper, setPaper] = useState(false), [ready, setReady] = useState(false);
   // The address keeps the report, so it can be pinned or sent to a colleague.
   useEffect(() => { const q = new URLSearchParams(window.location.search), k = q.get('report'), p = q.get('period'), d = q.get('date'); if (k && items.some((i) => i.key === k)) setKey(k); if (p && p in PERIOD_NAME) setPeriod(p as Period); if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= todayDhaka()) setOn(d); setReady(true); }, [items]);
   useEffect(() => { if (ready) window.history.replaceState(window.history.state, '', `${window.location.pathname}?report=${key}&period=${period}&date=${on}`); }, [ready, key, period, on]);

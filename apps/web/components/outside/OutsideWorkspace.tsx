@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from '../planning/TaSelect';
 import { monthText, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,8 +38,8 @@ export default function OutsideWorkspace({ kind }: { kind: 'PRINT' | 'EMB' }) { 
 
 function Workspace({ kind }: { kind: 'PRINT' | 'EMB' }) {
   const { show: toast } = useToast(), k = KIND[kind];
-  const [data, setData] = useState<OutsideData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [panel, setPanel] = useState<Panel | null>(null);
-  const [period, setPeriod] = useState<Period>('today'), [dates, setDates] = useState({ from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useState<QualityFilter>(startFilter), [party, setParty] = useState('');
+  const [data, setData] = useState<OutsideData | null>(null), [entries, setEntries] = useState<EntryRow[] | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('OutsideWorkspace.tab', 'board'), [panel, setPanel] = useState<Panel | null>(null);
+  const [period, setPeriod] = useScreenState<Period>('OutsideWorkspace.period', 'today'), [dates, setDates] = useScreenState('OutsideWorkspace.dates', { from: todayDhaka(-6), to: todayDhaka() }), [filter, setFilter] = useScreenState<QualityFilter>('OutsideWorkspace.filter', startFilter), [party, setParty] = useScreenState('OutsideWorkspace.party', '');
   const [from, to] = period === 'dates' ? [dates.from, dates.to] : period === 'month' ? [`${todayDhaka().slice(0, 8)}01`, todayDhaka()] : period === 'yesterday' ? [todayDhaka(-1), todayDhaka(-1)] : [period === 'today' ? todayDhaka() : todayDhaka(1 - Number(period)), todayDhaka()];
   const asked = useRef(0), withEntries = tab === 'entries';
   const load = useCallback(async () => {

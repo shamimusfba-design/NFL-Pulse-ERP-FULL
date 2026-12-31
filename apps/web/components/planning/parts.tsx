@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import TaSelect from './TaSelect';
 import { monthText, weekName, weekOf, weekText } from '../../lib/week';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -31,7 +32,7 @@ export function usePlan() {
 
 /** The filters of the planning screens: search, factory, shipment week, merchandiser, buyer and floor. The choices follow each other. */
 export function useJobFilter<T extends Filterable>(rows: T[], floors = true, factory = true, /** T&A step of the page; empty: the first open step of a job */ step = '', /** stands on top of the page, not in the first table */ above = false) {
-  const [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
+  const [filter, setFilter] = useScreenState<QualityFilter>('parts.useJobFilter.filter', startFilter), shown = useMemo(() => filterQuality(rows, filter), [rows, filter]);
   const select = (f: 'month' | 'week' | 'mr' | 'buyer' | 'floor', label: string, any: string, name: (v: string) => string = (v) => v) => <FilterSelect aria-label={label} value={filter[f]} onChange={(e) => setFilter({ ...filter, [f]: e.target.value })}><option value="">{any}</option>{choices(rows, filter, f).map((v) => <option key={v} value={v}>{name(v)}</option>)}</FilterSelect>;
   const selects = <>{factory && <FactorySelect keep={false} value={filter.factory} onPick={(factory) => setFilter(inFactory(filter, factory))} />}{select('month', 'Shipment month', 'All shipment months', (m) => monthText(m))}{select('week', 'Shipment week', 'All shipment weeks', (w) => weekText(w))}<TaSelect step={step} pool={rows} filter={filter} setFilter={setFilter} />{select('mr', 'Merchandiser', 'All merchandisers')}{select('buyer', 'Buyer', 'All buyers')}{floors && select('floor', 'Floor', 'All floors')}</>;
   const on = isFiltered(filter), clear = () => setFilter(NO_FILTER);

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
@@ -26,7 +27,7 @@ const COLUMNS: GridColumn<CenterRow>[] = [
 /** One job, quality only: every section from knitting to the final inspection, with lab and fabric results. */
 export default function Quality360() {
   const x = useCross<CenterRow>([], { day: { of: (r) => r.date, name: fmtDate }, defect: { of: (r) => [...tally([r]).keys()] }, colour: { of: (r) => r.color }, line: { of: (r) => r.lineName || r.place } });
-  const [style, setStyle] = useState<StyleHit | null>(null), [looking, setLooking] = useState(true), [error, setError] = useState(''), [kind, setKind] = useState<Kind | ''>('');
+  const [style, setStyle] = useState<StyleHit | null>(null), [looking, setLooking] = useState(true), [error, setError] = useState(''), [kind, setKind] = useScreenState<Kind | ''>('Quality360.kind', '');
   useEffect(() => {
     const job = new URLSearchParams(window.location.search).get('job'); if (!job) return setLooking(false);
     api(`/production/styles?q=${encodeURIComponent(job)}`).then((r: StyleHit[]) => { const hit = Array.isArray(r) ? r.find((h) => h.jobNo === job) : null; if (hit) setStyle(hit); else setError(`Job ${job} not found`); }).catch((e) => setError(e.message)).finally(() => setLooking(false));

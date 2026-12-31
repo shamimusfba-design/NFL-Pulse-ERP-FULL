@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { weekBars } from '../../lib/bars';
@@ -28,10 +29,10 @@ const HINT = 'Job, style, PO, fabric or buyer';
 
 export default function CadDashboard() { return <Shell title="CAD"><ToastProvider><Page /></ToastProvider></Shell>; }
 function Page() {
-  const { show } = useToast(), today = todayDhaka(), [d, setD] = useState<{ can: boolean; rows: CadRow[] } | null>(null), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('jobs'), [open, setOpen] = useState('');
+  const { show } = useToast(), today = todayDhaka(), [d, setD] = useState<{ can: boolean; rows: CadRow[] } | null>(null), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('CadDashboard.Page.tab', 'jobs'), [open, setOpen] = useState('');
   const load = useCallback(async () => { try { const x = await api('/cad/jobs'); if (!Array.isArray(x?.rows)) throw new Error('The ERP server is not connected'); setD(x); setError(''); } catch (e: any) { setError(e.message || 'The ERP server is not connected'); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
-  const rows = d?.rows || NONE, [filter, setFilter] = useState<QualityFilter>(startFilter), shown = useMemo(() => cutCad(rows, filter), [rows, filter]), pool = useMemo(() => cadPool(rows), [rows]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
+  const rows = d?.rows || NONE, [filter, setFilter] = useScreenState<QualityFilter>('CadDashboard.Page.filter', startFilter), shown = useMemo(() => cutCad(rows, filter), [rows, filter]), pool = useMemo(() => cadPool(rows), [rows]), fabrics = useMemo(() => [...new Set(rows.flatMap((r) => r.fabric.split(', ')).filter(Boolean))].sort(), [rows]);
   if (!d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const selects = <Selects ta={{ step: 'file' }} pool={pool} filter={filter} setFilter={setFilter} extra={[['line', 'State', 'All states']]} />;
   return (
@@ -75,7 +76,7 @@ function Styles({ all, rows, filter, setFilter, today, onJob }: { all: CadRow[];
 type Measure = 'kg' | 'styles' | 'todo';
 const NAME: Record<By, string> = { month: 'Ship month', buyer: 'Buyer', merch: 'Merchandiser', fabric: 'Fabric', person: 'Confirmed by' }, BYS = Object.keys(NAME) as By[], UNIT: Record<Measure, string> = { kg: 'kg', styles: 'styles', todo: 'styles to do' };
 function ReportTab({ rows, today }: { rows: CadRow[]; today: string }) {
-  const [by, setBy] = useState<By>('month'), [measure, setMeasure] = useState<Measure>('kg'), second: By = by === 'buyer' ? 'fabric' : 'buyer', x = useCross<CadRow>([], Object.fromEntries(BYS.map((b) => [b, { of: (r: CadRow) => cadGroup(r, b), name: (id: string) => (b === 'month' ? monthName(id) : id) }]))), seen = x.rows(rows), list = cadReport(x.rows(rows, by), by, today), other = cadReport(x.rows(rows, second), second, today), use = useAgainst(seen), avg = avgKgDz(seen), done = seen.filter((r) => r.state === 'DONE');
+  const [by, setBy] = useScreenState<By>('CadDashboard.ReportTab.by', 'month'), [measure, setMeasure] = useScreenState<Measure>('CadDashboard.ReportTab.measure', 'kg'), second: By = by === 'buyer' ? 'fabric' : 'buyer', x = useCross<CadRow>([], Object.fromEntries(BYS.map((b) => [b, { of: (r: CadRow) => cadGroup(r, b), name: (id: string) => (b === 'month' ? monthName(id) : id) }]))), seen = x.rows(rows), list = cadReport(x.rows(rows, by), by, today), other = cadReport(x.rows(rows, second), second, today), use = useAgainst(seen), avg = avgKgDz(seen), done = seen.filter((r) => r.state === 'DONE');
   const nameOf = (r: Report, b: By) => (b === 'month' ? monthName(r.id) : r.name), bars = (l: Report[], b: By) => (b === 'month' ? l.filter((x) => x.id !== 'none' && x[measure]).slice(-14) : [...l].filter((x) => x[measure]).sort((x, y) => y[measure] - x[measure]).slice(0, 10)).map((x) => ({ ...x, name: nameOf(x, b), [measure]: Math.round(x[measure]) }));
   const chart = (b: By, l: ReturnType<typeof bars>) => <ColumnChart key={b} title={`${NAME[b]}, ${UNIT[measure]}`} rows={l} x="id" name={(id) => l.find((r) => r.id === id)?.name || id} bars={[[measure, NAME[b], measure === 'todo' ? '#d97706' : '#2563eb']]} height={230} {...x.chart(b)} />;
   const n = (key: keyof Report, header: string, unit: string, width = 100) => ({ key: String(key), header, width, numeric: true, total: true, unit, value: (r: Report) => Math.round(Number(r[key])) || null, render: (r: Report) => (Number(r[key]) ? fmtNum(Math.round(Number(r[key]))) : '') });

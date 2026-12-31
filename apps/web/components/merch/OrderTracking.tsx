@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
@@ -98,7 +99,7 @@ const MERCH = 'Merchandising';
 
 /** The team leader's view: one line per merchandiser of the team with what is open, due and stuck; a click shows that person's jobs. Teams and leaders are the quota lines. */
 function TeamView() {
-  const { data, ready, error, load } = useLists({ t: '/merch/tracking/team' }), d: TeamData | undefined = data.t?.teams ? data.t : undefined, [who, setWho] = useState<Member | null>(null), [open, setOpen] = useState<string | null>(null);
+  const { data, ready, error, load } = useLists({ t: '/merch/tracking/team' }), d: TeamData | undefined = data.t?.teams ? data.t : undefined, [who, setWho] = useScreenState<Member | null>('OrderTracking.TeamView.who', null), [open, setOpen] = useState<string | null>(null);
   const tasks = d?.tasks || [], today = d?.today || todayDhaka();
   const members = useMemo((): Member[] => (d?.teams || []).flatMap((t) => t.people.map((p) => {
     const rows = d!.rows.filter((r) => r.merchandiserId === p.id), jobs = rows.filter((r) => r.styleId), soon = new Date(new Date(today).getTime() + 45 * 86400000).toISOString().slice(0, 10);

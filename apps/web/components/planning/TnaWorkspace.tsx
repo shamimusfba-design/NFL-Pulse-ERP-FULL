@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { jobWithBuyer } from '../../lib/display';
 import { api } from '../../lib/api';
@@ -32,7 +33,7 @@ const Red = ({ on, children }: { on: boolean; children: React.ReactNode }) => <s
 export default function TnaPage() { return <Shell title="T&A"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 
 function Workspace() {
-  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useState<Tab>('ta'), [step, setStep] = useState(''), [plan, setPlan] = useState<Plan | ''>(''), [busy, setBusy] = useState(false), [panel, setPanel] = useState<Panel | null>(null), [stamp, setStamp] = useState(0);
+  const { data, error, load } = usePlan(), { show: toast } = useToast(), f = useJobFilter(data?.jobs || NONE), [tab, setTab] = useScreenState<Tab>('TnaWorkspace.tab', 'ta'), [step, setStep] = useScreenState('TnaWorkspace.step', ''), [plan, setPlan] = useScreenState<Plan | ''>('TnaWorkspace.plan', ''), [busy, setBusy] = useState(false), [panel, setPanel] = useState<Panel | null>(null), [stamp, setStamp] = useState(0);
   const today = data?.today || '';
   const rows = useMemo(() => f.shown.filter((j) => (!step || nextStep(j)?.key === step) && (!plan || planOf(j) === plan)).sort((a, b) => Number(a.shipped) - Number(b.shipped) || (a.ccd || '9').localeCompare(b.ccd || '9')), [f.shown, step, plan]);
   const make = useMemo(() => f.shown.filter((j) => canMake(j, today)), [f.shown, today]), plans = useMemo(() => { const m: Partial<Record<Plan, number>> = {}; for (const j of f.shown) if (!j.shipped) m[planOf(j)] = (m[planOf(j)] || 0) + 1; return m; }, [f.shown]);

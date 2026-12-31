@@ -1,0 +1,13 @@
+/* The PC that is connected to a screen. Above a board in full screen. */
+.screen-bar{position:fixed;left:50%;bottom:14px;z-index:9500;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:10px;background:#12213d;color:#fff;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.35);transform:translateX(-50%)}
+.screen-bar b{overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap} .screen-bar span{color:#a7e08c} .screen-bar .is-bad{color:#ffb4a8}
+.screen-bar button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:0;border-radius:7px;background:#fff;color:#12213d;font-weight:600;cursor:pointer}
+.screen-bar button:focus-visible{outline:3px solid #6cc04a;outline-offset:2px}
+@media print{.screen-bar{display:none}}
+/* A page on a screen: no menus. Esc or Back brings them. */
+html.is-screen :is(.sidebar,.topbar,.page-tabs){display:none} html.is-screen .shell{grid-template-columns:minmax(0,1fr)} html.is-screen .main{padding-top:14px}
+/* The list of screens */
+.screen-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.screen-list li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--nos-line);border-radius:var(--r-sm);background:var(--nos-card)}
+.screen-list li>i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--nos-ink-3)} .screen-list li.is-on>i{background:#2fb574}
+.screen-list li>span{flex:1;min-width:0} .screen-list b,.screen-list small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .screen-list small{color:var(--nos-ink-3);font-size:12px}

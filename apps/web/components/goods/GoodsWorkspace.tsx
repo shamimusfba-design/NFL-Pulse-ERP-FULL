@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, Printer, Upload } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -25,7 +26,7 @@ const MOVES: StatusMap = { IN: ['Put away', 'green'], MOVE: ['Move', 'blue'], OU
 
 export default function GoodsWorkspace() { return <Shell title="Finished Goods Warehouse"><ToastProvider><Workspace /></ToastProvider></Shell>; }
 function Workspace() {
-  const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useState(FIRST_FLOOR), [error, setError] = useState(''), [tab, setTab] = useState<Tab>('board'), [filter, setFilter] = useState<GoodsFilter>(NO_GOODS_FILTER);
+  const { show: toast } = useToast(), [every, setData] = useState<GoodsData | null>(null), [floor, setFloor] = useScreenState('GoodsWorkspace.floor', FIRST_FLOOR), [error, setError] = useState(''), [tab, setTab] = useScreenState<Tab>('GoodsWorkspace.tab', 'board'), [filter, setFilter] = useScreenState<GoodsFilter>('GoodsWorkspace.filter', NO_GOODS_FILTER);
   const [sheet, setSheet] = useState<GoodsTyped>(EMPTY_GOODS), [print, setPrint] = useState<GoodsPrint | null>(null), [job, setJob] = useState(''), [reading, setReading] = useState(false), [version, setVersion] = useState(0);
   const load = useCallback(async () => { try { const d = await api('/production/cartons'); if (!Array.isArray(d?.pos)) throw new Error('The ERP server is not connected'); setData(d); setError(''); } catch (e: any) { setError(e.message); } }, []);
   useEffect(() => { load(); }, [load]); useFresh(load);
@@ -104,7 +105,7 @@ function JobPanel({ job, onPrint, onClose }: { job: GoodsJob; onPrint: (p: Goods
 
 /** What was put away, moved and loaded; a wrong row is cancelled with its reason. */
 function Moves({ can, onSaved }: { can: boolean; onSaved: (text: string) => void }) {
-  const [dates, setDates] = useState({ from: todayDhaka(-13), to: todayDhaka() }), [rows, setRows] = useState<GoodsMove[] | null>(null), [error, setError] = useState(''), [open, setOpen] = useState<GoodsMove | null>(null), [reason, setReason] = useState('');
+  const [dates, setDates] = useScreenState('GoodsWorkspace.Moves.dates', { from: todayDhaka(-13), to: todayDhaka() }), [rows, setRows] = useState<GoodsMove[] | null>(null), [error, setError] = useState(''), [open, setOpen] = useState<GoodsMove | null>(null), [reason, setReason] = useState('');
   const load = useCallback(async () => { try { const r = await api(`/production/cartons/moves?from=${dates.from}&to=${dates.to}`); if (!Array.isArray(r)) throw new Error('The ERP server is not connected'); setRows(r); setError(''); } catch (e: any) { setError(e.message); } }, [dates]);
   useEffect(() => { load(); }, [load]);
   const kindOf = (r: GoodsMove) => (r.voidedAt ? 'VOID' : r.kind), x = useCross<GoodsMove>(statusQuick<GoodsMove>(MOVES as any, kindOf, ['IN', 'MOVE', 'OUT', 'VOID']));

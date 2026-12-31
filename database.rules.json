@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "screens": {
+      "$place": {
+        ".read": "$place.matches(/^[0-9a-f]{64}$/)",
+        "$screen": {
+          ".write": "$place.matches(/^[0-9a-f]{64}$/) && $screen.matches(/^[0-9a-f-]{36}$/)",
+          "n": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+          "v": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+          "s": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

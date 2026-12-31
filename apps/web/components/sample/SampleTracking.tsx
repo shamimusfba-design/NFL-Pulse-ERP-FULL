@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { useSearchParams } from 'next/navigation';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
@@ -55,7 +56,7 @@ export default function SampleTracking() { return <Shell title="Sample"><ToastPr
 
 function Page() {
   const at = useSearchParams(), asked = at.get('view') || '', view = SAMPLE_VIEWS.some(([k]) => k === asked) ? asked : 'dashboard', { show: toast } = useToast(), [scope, setScope] = useState(''), { data, ready, error, load } = useLists({ t: `/merch/sample-tracking${scope}` }), d: SampleData | undefined = useMemo(() => (data.t?.styles ? withPictures(data.t) : undefined), [data.t]);
-  const [filter, setFilter] = useState<SampleFilter>(() => ({ ...NO_SAMPLE_FILTER, q: at.get('q') || '' })), [open, setOpen] = useState<string | null>(null), [style, setStyle] = useState<string | null>(null), [own, setOwn] = useState<string | null>(null);
+  const [filter, setFilter] = useScreenState<SampleFilter>('SampleTracking.Page.filter', () => ({ ...NO_SAMPLE_FILTER, q: at.get('q') || '' })), [open, setOpen] = useState<string | null>(null), [style, setStyle] = useState<string | null>(null), [own, setOwn] = useState<string | null>(null);
   const saved = useCallback((text: string) => { toast(text); load(); }, [toast, load]);
   if (!ready || !d) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={10} />;
   const row = open ? d.rows.find((r) => r.id === open) : null, styleRow = style ? d.styles.find((s) => s.key === style) : null, p = { d, filter, setFilter, onSaved: saved };

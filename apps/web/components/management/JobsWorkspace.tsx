@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { barsBy, jobsText } from '../../lib/bars';
@@ -22,7 +23,7 @@ const NONE: JobRow[] = [], HINT = 'Job, style, item or buyer';
 export default function JobsWorkspace({ title = 'Job 360' }: { title?: string }) {
   const router = useRouter(), q = (useSearchParams().get('q') || '').trim();
   const { data, ready, error, load } = useLists({ jobs: '/management/jobs' }), all: JobRow[] = data.jobs || NONE;
-  const [filter, setFilter] = useState<QualityFilter>({ ...NO_FILTER, q }), fx = useFxScope();
+  const [filter, setFilter] = useScreenState<QualityFilter>('JobsWorkspace.filter', { ...NO_FILTER, q }), fx = useFxScope();
   useEffect(() => { const t = setInterval(load, 120_000); return () => clearInterval(t); }, [load]);
   useEffect(() => { if (q) setFilter({ ...NO_FILTER, q }); }, [q]);
   const pool = useMemo(() => jobPool(all), [all]), rows = useMemo(() => cutJobs(all, filter).sort(byShip), [all, filter]);

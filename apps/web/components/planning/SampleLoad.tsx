@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { X } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { fmtDate, fmtNum } from '../../lib/format';
@@ -27,9 +28,9 @@ const FABRIC: Record<string, string> = { due: 'Fabric to come', in: 'Fabric deli
 
 const PERIODS: ['week' | 'month' | 'slot', string][] = [['week', 'Week'], ['month', 'Month'], ['slot', 'Slot']];
 function Page({ d: room, saved }: RoomProps) {
-  const [from, setFrom] = useState(''), [to, setTo] = useState(''), [period, setPeriod] = useState<'week' | 'month' | 'slot'>('week');
+  const [from, setFrom] = useScreenState('SampleLoad.Page.from', ''), [to, setTo] = useScreenState('SampleLoad.Page.to', ''), [period, setPeriod] = useScreenState<'week' | 'month' | 'slot'>('SampleLoad.Page.period', 'week');
   const d = useMemo(() => (from || to ? { ...room, rows: room.rows.filter((r) => !!r.expected && (!from || r.expected >= from) && (!to || r.expected <= to)) } : room), [room, from, to]);
-  const fx = useFxScope(), { today } = d, [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [by, setBy] = useState<LoadBy>('kind'), [picked, setPicked] = useState(''), [job, setJob] = useState('');
+  const fx = useFxScope(), { today } = d, [f, setF] = useState<RoomFilter>({ ...NO_ROOM, show: 'all' }), [by, setBy] = useScreenState<LoadBy>('SampleLoad.Page.by', 'kind'), [picked, setPicked] = useScreenState('SampleLoad.Page.picked', ''), [job, setJob] = useState('');
   const month = picked || resultMonths(d).first, whole = isWhole(f), base = useMemo(() => cutRoom(d.rows, f, [...PICKS]), [d.rows, f]), q = resultsOf(d, base, whole, month), aim = kpiOf(d, month);
   const rows = useMemo(() => cutRoom(d.rows, f), [d.rows, f]), live = useMemo(() => rows.filter(isLive).sort(byExpected), [rows]), all = loadOf(rows), due = loadOf(cutRoom(d.rows, f, ['day']).filter((r) => r.expected === today)), late = loadOf(cutRoom(d.rows, f, ['word']).filter((r) => r.late)), cloth = loadOf(cutRoom(d.rows, f, ['fabric'])), stuff = cutRoom(d.rows, f, ['trims']).filter(isLive);
   const list = useMemo(() => loadsBy(cutRoom(d.rows, f, [by]), by, today), [d.rows, f, by, today]), columns = useMemo(() => columnsOf(by, today), [by, today]), row = d.rows.find((r) => r.id === job);

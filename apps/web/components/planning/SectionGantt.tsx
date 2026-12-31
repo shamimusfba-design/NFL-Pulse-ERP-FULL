@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -23,7 +24,7 @@ const groupText = (g: string) => (g.startsWith('NFL ') ? floorText('NFL', g.slic
 
 /** Cutting tables, print or embroidery machines, one job after another. A drop shows what it changes before it is saved. */
 export function SectionGantt({ section, top }: { section: Section; top: React.ReactNode }) {
-  const [data, setData] = useState<Data | null>(null), [error, setError] = useState(''), [from, setFrom] = useState(''), [span, setSpan] = useState('28'), [query, setQuery] = useState(''), [buyer, setBuyer] = useState(''), [state, setState] = useState(''), [open, setOpen] = useState(''), [drop, setDrop] = useState<{ id: string; row: string; start: string } | null>(null), [trial, setTrial] = useState<Data | null>(null), [busy, setBusy] = useState(false), card = useBarCard<Job | Out>((j) => { if ('row' in j) setOpen(j.id); });
+  const [data, setData] = useState<Data | null>(null), [error, setError] = useState(''), [from, setFrom] = useScreenState('SectionGantt.from', ''), [span, setSpan] = useScreenState('SectionGantt.span', '28'), [query, setQuery] = useScreenState('SectionGantt.query', ''), [buyer, setBuyer] = useScreenState('SectionGantt.buyer', ''), [state, setState] = useScreenState('SectionGantt.state', ''), [open, setOpen] = useState(''), [drop, setDrop] = useState<{ id: string; row: string; start: string } | null>(null), [trial, setTrial] = useState<Data | null>(null), [busy, setBusy] = useState(false), card = useBarCard<Job | Out>((j) => { if ('row' in j) setOpen(j.id); });
   const load = useCallback(async () => { try { const d = await api(`/planning/section-gantt?section=${section}`); if (!Array.isArray(d?.rows)) throw new Error('The ERP server is not connected'); setData(d); setFrom((v) => v || d.today); setError(''); } catch (e: any) { setError(e.message); } }, [section]);
   useEffect(() => { load(); }, [load]); useFresh(load);
   useEffect(() => { setTrial(null); if (!drop) return; let live = true; api(`/planning/section-gantt?section=${section}&styleId=${encodeURIComponent(drop.id)}&row=${encodeURIComponent(drop.row)}&start=${drop.start}`).then((d) => live && setTrial(d)).catch((e) => live && setError(e.message)); return () => { live = false; }; }, [drop, section]);

@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
@@ -15,7 +16,7 @@ const WEAR: Record<Wear, string> = { CHILD: 'Children', ADULT: 'Men & women' }, 
 const two = (v: number | null | undefined) => (v === null || v === undefined ? '' : fmtNum(v, 2)), Over = ({ pct }: { pct: number | null }) => (pct === null ? null : <Badge tone={tone(pct)!}>{pct > 0 ? '+' : ''}{pct}%</Badge>);
 export default function SmvCmWorkspace() { return <Page title="SMV & CM"><Choose /></Page>; }
 function Choose() {
-  const [days, setDays] = useState('90'), [tab, setTab] = useState<Tab>('jobs'), { data } = useLists({ me: '/auth/me' }), money = has(data.me, 'IE', 'MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD', 'MANAGEMENT');
+  const [days, setDays] = useScreenState('SmvCm.Choose.days', '90'), [tab, setTab] = useScreenState<Tab>('SmvCm.Choose.tab', 'jobs'), { data } = useLists({ me: '/auth/me' }), money = has(data.me, 'IE', 'MERCH_SAMPLE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD', 'MANAGEMENT');
   return <div className="fl-page"><Tools>{(tab === 'jobs' || tab === 'items') && <PickList aria-label="Sewn in" value={days} onText={setDays} options={[['30', 'Sewn in 30 days'], ['90', 'Sewn in 90 days'], ['180', 'Sewn in 180 days'], ['365', 'Sewn in a year']]} />}<span className="spacer" /><Tabs<Tab> value={tab} onChange={setTab} items={[['jobs', 'Jobs'], ['items', 'Items'], ...(money ? [['months', 'Months'], ['chart', 'CM chart']] as [Tab, string][] : [])]} /></Tools>{tab === 'months' ? <Months /> : tab === 'chart' ? <CmChart canWrite={has(data.me, 'IE', 'MERCH_HEAD')} /> : <Compare key={days} days={days} tab={tab} canWrite={has(data.me, 'IE', 'MERCH_BULK', 'MERCH_BOTH', 'MERCH_HEAD')} />}</div>;
 }
 
@@ -41,7 +42,7 @@ type Month = { month: string; factory: string; jobs: number; pcs: number; left: 
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** What each month holds in pieces, sewing hours and CM. A job without a bulletin counts with the average of its buyer. */
 function Months() {
-  const { data, ready, error, load } = useLists({ m: '/ie-cm/months' }), [by, setBy] = useState<'ship' | 'sew'>('ship'), [factory, setFactory] = useState(''), [open, setOpen] = useState(true), all: { hasChart: boolean; ship: Month[]; sew: Month[] } | undefined = data.m;
+  const { data, ready, error, load } = useLists({ m: '/ie-cm/months' }), [by, setBy] = useScreenState<'ship' | 'sew'>('SmvCm.Months.by', 'ship'), [factory, setFactory] = useScreenState('SmvCm.Months.factory', ''), [open, setOpen] = useState(true), all: { hasChart: boolean; ship: Month[]; sew: Month[] } | undefined = data.m;
   useFresh(load);
   if (!ready || !all) return error ? <LoadError error={error} retry={load} /> : <SkeletonTable rows={8} />;
   const sums = new Map<string, Month>(); for (const r of all[by]) { if (factory && r.factory !== factory) continue; const x = sums.get(r.month); if (!x) sums.set(r.month, { ...r }); else for (const k of ['jobs', 'pcs', 'left', 'hours', 'cm', 'cmLeft', 'guessed'] as const) x[k] += r[k]; }

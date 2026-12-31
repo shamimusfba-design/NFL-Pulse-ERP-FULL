@@ -1,4 +1,5 @@
 'use client';
+import { useScreenState } from '../../lib/screens';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useBackLayer } from '../../lib/back-layers';
 import { buyerName } from '../../lib/buyer';
@@ -77,8 +78,8 @@ type GreigeOpen = SharedOpen | { kind: 'challan' | 'request' } | { kind: 'receiv
 function Greige() {
   const { show } = useToast();
   const desk: Desk = useDesk('/stores/greige');
-  const [tab, setTab] = useState<'stock' | 'layout' | 'in' | 'out'>('stock');
-  const [filter, setFilter] = useState(() => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
+  const [tab, setTab] = useScreenState<'stock' | 'layout' | 'in' | 'out'>('StoreWorkspace.Greige.tab', 'stock');
+  const [filter, setFilter] = useScreenState('StoreWorkspace.Greige.filter', () => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
   const [open, setOpen] = useState<GreigeOpen | null>(null);
   useFresh(desk.load, 120_000, !open);
   const s = useMemo(() => Object.fromEntries(Object.entries(desk.state).map(([k, v]) => [k, v.data])), [desk.state]);
@@ -243,7 +244,7 @@ function Finished() {
   const { show } = useToast();
   const desk: Desk = useDesk('/stores/finished');
   const [tab, setTab] = useFinishedTab();
-  const [filter, setFilter] = useState(() => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
+  const [filter, setFilter] = useScreenState('StoreWorkspace.Finished.filter', () => ({ ...NO_FABRIC_FILTER, q: startFilter().q }));
   const [open, setOpen] = useState<FinishedOpen | null>(null);
   // The board stays open all day: new figures by themselves, but not while somebody works in a panel.
   useFresh(desk.load, 120_000, !open);
