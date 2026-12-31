@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronsDown, ChevronsUp, PencilLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { NFL_LIVE_SIGN_OUT } from '../../lib/api';
+import { api, NFL_LIVE_SIGN_OUT } from '../../lib/api';
 import { NFL_LIVE as SITE } from '../../lib/nfl-live';
 import { loadDisplay } from '../../lib/settings';
 import { useFold } from './SubMenu';
@@ -17,7 +17,7 @@ import { useFold } from './SubMenu';
 type Item = { id: string; group: string; name: string; count: string; main: boolean };
 
 export default function NflLiveFrame() {
-  const frame = useRef<HTMLIFrameElement>(null), strip = useRef<HTMLElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null), strip = useRef<HTMLElement>(null), told = useRef('');
   const [src, setSrc] = useState(''), [items, setItems] = useState<Item[]>([]), [user, setUser] = useState('');
   const [open, setOpen] = useState<{ group: string; left: number; top: number } | null>(null);
   const [folded, fold] = useFold('nos-live-menu-folded');
@@ -31,6 +31,8 @@ export default function NflLiveFrame() {
       if (e.origin !== SITE || e.source !== frame.current?.contentWindow || e.data?.nflLive !== 'menu' || !Array.isArray(e.data.items)) return;
       setItems(e.data.items); setUser(String(e.data.user || '')); setOpen(null);
       try { localStorage.removeItem(NFL_LIVE_SIGN_OUT); } catch { /* storage is off */ }
+      // Where its entries go (demo-site/feed.ts). NFL Live takes it from an Admin only and tells every phone.
+      if (e.data.user && told.current !== e.data.user) { told.current = e.data.user; api('/nfl-live/link').then((f) => { if (f?.url && f.key) send({ erp: 'feed', url: f.url, key: f.key }); }).catch(() => undefined); }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);

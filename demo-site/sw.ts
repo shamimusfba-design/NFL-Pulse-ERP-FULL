@@ -1,12 +1,14 @@
 // Service worker of the demo: answers /api/* with the ERP's own API on a sample database in this browser.
 // sw.js loads it, so pages, tabs and the older iframe screens all use the same database.
 import { ahead, keeper, remember, type Seen } from './kept';
+import { type Feed, feedOf, get, JOBS, JOBS_DAY, ofDay, send, since, type Sent } from './feed';
+import { type Live, withLive } from './live-board';
 import { migrate } from './migrate';
 import { type KeptSettings, readSettings, writeSettings } from './settings';
 import { type DemoUser, ACCESS_SECRET, session, verify } from './token';
 
 declare const self: any;
-declare const DEMO: { build: string; /** database where the screens of other computers meet */ screens: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what a page shows on a TV, without the database */ tv?: Record<string, string>; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
+declare const DEMO: { build: string; /** database where the screens of other computers meet */ screens: string; server: string; pdf: string; pglite: string; pgdata: string; compiler: string; sample: string; /** what a page shows on a TV, without the database */ tv?: Record<string, string>; /** what the place and the key of the entries from NFL Live are made of (feed.ts) */ live?: string; migrations?: string; /** the data is the factory's own and needs its password */ lock?: { salt: string; rounds: number; check: string; /** for each login the key of the data, locked with its password */ doors: Record<string, string>; /** the same for single people, filed under the SHA-256 of the address, so that no name is in the public file */ people?: Record<string, string>; /** people who are not in the data yet, or get a role more: locked with the key of the data */ staff?: string }; users: DemoUser[]; steps: { base: string; files: string[] } };
 const ASSETS = `nfl-demo-${DEMO.build}`;
 const DB_PREFIX = 'nfl-demo-';
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -331,6 +333,70 @@ async function screens(request: Request) {
   screenSecret ??= asset(url).then((r) => r.arrayBuffer()).then((b) => unseal(key, new Uint8Array(b))).then((b) => crypto.subtle.digest('SHA-256', b)).then((b) => btoa(String.fromCharCode(...new Uint8Array(b))));
   try { return json(200, { url: DEMO.screens, secret: await screenSecret }); } catch { screenSecret = null; return json(503, { message: 'The screens could not be reached', statusCode: 503 }); }
 }
+// ---------- entries from NFL Live ----------
+let feedLink: Promise<Feed> | null = null;
+/** Null for a buyer, without a sign-in, and with the made-up data. */
+async function feed(request: Request): Promise<Feed | null> {
+  const who = verify((request.headers.get('authorization') ?? '').slice(7), ACCESS_SECRET), key = await keptKey(); if (!who || who.roles?.includes('BUYER') || !DEMO.lock || !DEMO.live || !key) return null;
+  feedLink ??= asset(DEMO.live).then((r) => r.arrayBuffer()).then((b) => unseal(key, new Uint8Array(b))).then((b) => feedOf(DEMO.screens, b)); feedLink.catch(() => { feedLink = null; }); return feedLink;
+}
+const DAY = 86400e3, dhaka = (days = 0) => new Date(Date.now() + 6 * 3600e3 + days * DAY).toISOString().slice(0, 10);
+/** Tells the open pages that figures changed (apps/web/lib/fresh.ts). */
+const tellPages = () => { const c = new BroadcastChannel('nfl-erp-saved'); c.postMessage(1); c.close(); };
+let taking: Promise<number> | null = null;
+/** Brings what is new into the database of this browser, or beside the board of a TV. Gives how many lines and days changed. */
+const take = (f: Feed, tv: boolean) => (taking ??= (tv ? tvTurn(() => takeOnTv(f)) : takeIn(f)).then((n) => { if (n) tellPages(); return n; }).finally(() => { taking = null; }));
+async function takeIn(f: Feed) {
+  const s = await running(); await fillUp(s); const before = await s.liveMark(); let mark = before || Date.now() - 62 * DAY, n = 0; // a new browser takes the last two months
+  for (let more = true; more;) { const next = await since(f, mark); n += await s.live(next.rows, next.mark); ({ mark, more } = next); }
+  if (n || !before) { await kept.forget(); await s.save(); } return n;
+}
+/** A TV keeps the records of the days it shows, and knows of each line since when it is entered in NFL Live. */
+type OnTv = Pick<Live, 'since' | 'jobs'> & { mark: number; have: string[] };
+/** One after the other: the two answers of a board and new entries work on the same records. */
+let tvLast: Promise<unknown> = Promise.resolve();
+const tvTurn = <T,>(run: () => Promise<T>): Promise<T> => { const job = tvLast.then(run); tvLast = job.catch(() => undefined); return job; };
+const dayKey = (day: string) => `live:${day}`, unitOf = (name: string) => name.match(/^(?:production_entries~PROD_|quality_entries~QA_|daily_setups~)(.+?)_20\d\d-\d\d-\d\d/)?.[1];
+const noteJobs = (on: OnTv, rows: Sent[]) => rows.forEach((r) => { if (r.collection === JOBS) on.jobs[r.data.jobText] = r.data.styleId; });
+async function takeOnTv(f: Feed): Promise<number> {
+  const old = await read<OnTv | undefined>('live'), on: OnTv = old ?? { mark: 0, since: {}, jobs: {}, have: [] }, first = (unit: string | undefined, day: string) => { if (unit && !(on.since[unit] <= day)) on.since[unit] = day; }; let n = 0;
+  if (!old) {
+    on.mark = Number(await get(f, 'm.json')) || 0; noteJobs(on, await ofDay(f, JOBS_DAY));
+    for (let i = 0; i < 7; i++) for (const name of Object.keys((await get(f, `t/${dhaka(-i)}.json?shallow=true`)) || {})) first(unitOf(name), dhaka(-i)); // shortcut: a line without an entry for a week counts as not entered on a new TV; keep the first days in the database if that is ever seen
+    n = Object.keys(on.since).length;
+  } else for (let more = true; more;) {
+    const next = await since(f, on.mark), byDay = new Map<string, Sent[]>(); ({ more } = next); on.mark = next.mark; noteJobs(on, next.rows);
+    for (const r of next.rows) if (r.collection !== JOBS) { byDay.set(r.day, [...(byDay.get(r.day) || []), r]); if (r.data.lineId && !r.data.isDeleted && r.collection !== 'factory_alerts') first(String(r.data.lineId), r.day); }
+    for (const [day, rows] of byDay) if (on.have.includes(day)) {
+      const there = (await read<Record<string, Sent> | undefined>(dayKey(day))) ?? {}; for (const r of rows) { const k = `${r.collection}/${r.id}`, same = JSON.stringify(there[k]) === JSON.stringify(r); if (!same) { there[k] = r; n++; } } await write(dayKey(day), there);
+    } else if (day >= dhaka(-31)) n += rows.length;
+  }
+  for (const day of on.have.filter((d) => d < dhaka(-31))) await erase(dayKey(day)); on.have = on.have.filter((d) => d >= dhaka(-31));
+  await write('live', on); return n;
+}
+const BOARD = '/api/production/sewing/board', IE = '/api/ie-floor';
+/** The published answer with the entries of the same days counted from today: "today" of the board is the real one. */
+async function liveOnTv(f: Feed, known: Record<string, string>, asked: string): Promise<string> {
+  const path = asked.split('?')[0], on = await read<OnTv | undefined>('live'); if ((path !== BOARD && path !== IE) || !on || !Object.keys(on.since).length) return known[asked];
+  const range = asked.slice(path.length), board = JSON.parse(known[BOARD + range]), ahead = Math.round((Date.parse(dhaka()) - Date.parse(board.today)) / DAY), start = Object.values(on.since).sort()[0], days: Live['days'] = [];
+  for (let t = Date.parse(board.from); t <= Date.parse(board.to); t += DAY) {
+    const shown = new Date(t).toISOString().slice(0, 10), real = new Date(t + ahead * DAY).toISOString().slice(0, 10); let records: Record<string, Sent> = {};
+    if (real >= start && real >= dhaka(-31)) {
+      if (on.have.includes(real)) records = (await read<Record<string, Sent> | undefined>(dayKey(real))) ?? {};
+      else { records = Object.fromEntries((await ofDay(f, real)).map((r) => [`${r.collection}/${r.id}`, r])); await write(dayKey(real), records); on.have.push(real); await write('live', on); }
+    }
+    days.push({ shown, real, records: Object.values(records) });
+  }
+  return JSON.stringify(withLive(board, JSON.parse(known[IE + range]), { since: on.since, jobs: on.jobs, today: dhaka(), days })[path === IE ? 'ie' : 'board']);
+}
+async function liveLink(request: Request, page: string) {
+  const f = await feed(request).catch(() => null); if (!f) return json(404, { message: 'NFL Live sends no entries here', statusCode: 404 });
+  if (request.url.endsWith('/link')) return json(200, f);
+  if (!server && /^\/(modules\/trims|nfl-live|login)/.test(page)) return json(200, { changed: 0 }); // these pages do not need the database
+  try { return json(200, { changed: await take(f, !server && (isTv(request) || (!!request.headers.get('x-demo-tv') && !!DEMO.tv?.[page] && !(await isOff())))) }); }
+  catch (e) { console.warn('[demo] the entries of NFL Live could not be read', e); return json(503, { message: 'NFL Live could not be read. Check the network and try again.', statusCode: 503 }); }
+}
+
 /** Asks for the pages this person will open next, one by one, and only while nothing else is asked. */
 async function askAhead(who: { sub: string; roles?: string[] }, authorization: string) {
   if (aheadOn) return; aheadOn = true;
@@ -349,6 +415,7 @@ async function known(event: any, request: Request): Promise<Response> {
   const who = request.method === 'GET' && !request.headers.get('x-demo-tv') && kept.canKeep(url.pathname) ? verify(authorization.slice(7), ACCESS_SECRET) : null;
   if (url.pathname === '/api/demo-mode') return demoMode(request);
   if (url.pathname === '/api/screens/key') return screens(request);
+  if (/^\/api\/nfl-live\/(link|new)$/.test(url.pathname)) return liveLink(request, pageOf(request));
   if (request.method === 'GET' && path !== '/api/tasks/count') asked = Date.now();
   if (!who || (await locked())) return answer(request);
   await tidy();
@@ -365,6 +432,7 @@ async function known(event: any, request: Request): Promise<Response> {
   return response;
 }
 
+const pageOf = (request: Request) => (request.headers.get('x-demo-page') ?? '').replace(/(.)\/$/, '$1');
 /** A TV must not start the database: the browser ends the service worker for its memory, and every page then says "Failed to fetch". An old PC may try. */
 const isTv = (request: Request) => !!request.headers.get('x-demo-tv') && !/Windows|Macintosh|CrOS/.test(self.navigator.userAgent);
 const ON_PC = 'This TV cannot open this page. Open it on a PC.';
@@ -374,13 +442,13 @@ async function answer(request: Request): Promise<Response> {
   if (OWN_DATA.includes(path)) return json(404, { message: 'The Trims Store of this site keeps its data in this browser.', statusCode: 404 });
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return signIn(path, request);
   // NFL Live brings its own data, so its page needs no database either
-  const page = (request.headers.get('x-demo-page') ?? '').replace(/(.)\/$/, '$1'), tv = !!request.headers.get('x-demo-tv');
+  const page = pageOf(request), tv = !!request.headers.get('x-demo-tv');
   if (!server && (/^\/(modules\/trims|nfl-live)/.test(page) || (tv && page === '/login'))) return withoutServer(path, request); // a TV goes on to the board of its store
   if (await locked()) return json(423, { message: 'Locked', statusCode: 423 }); // page.js goes to the sign-in
   if (!server && tv && DEMO.tv?.[page] && !(await isOff())) {
     if (path === '/api/management/ping') return json(200, { ok: true });
     if (/^\/api\/(auth|tasks|settings)\//.test(path)) return withoutServer(path, request);
-    try { const known = await onTv(DEMO.tv[page]), asked = path + new URL(request.url).search; return asked in known ? new Response(typeof known[asked] === 'string' ? known[asked] : JSON.stringify(known[asked]), { headers: { ...JSON_TYPE, 'cache-control': 'no-store' } }) : withoutServer(path, request); }
+    try { const known = await onTv(DEMO.tv[page]), asked = path + new URL(request.url).search; const f = asked in known ? await feed(request).catch(() => null) : null, text = f ? await tvTurn(() => liveOnTv(f, known, asked)).catch((e) => { console.warn('[demo] the board shows the published figures only', e); return known[asked]; }) : known[asked]; return asked in known ? new Response(typeof text === 'string' ? text : JSON.stringify(text), { headers: { ...JSON_TYPE, 'cache-control': 'no-store' } }) : withoutServer(path, request); }
     catch (e) { console.error('[demo] the board could not be read', e); return json(503, { message: 'The figures could not be loaded. Check the network and press Retry.' }); }
   }
   if (!server && isTv(request)) return json(503, { message: ON_PC });
@@ -389,6 +457,10 @@ async function answer(request: Request): Promise<Response> {
     console.error('[demo] could not start', e);
     return json(503, { message: 'The demo could not start in this browser. Reload the page, or try Chrome.' });
   }
+  if (path === '/api/nfl-live/read' && request.method === 'POST') { // "Read now"
+    const f = await feed(request); if (f) try { await take(f, false); request = new Request(new URL('/api/nfl-live', request.url), { headers: { authorization: request.headers.get('authorization') ?? '' } }); } catch (e) { console.warn('[demo]', e); return json(503, { message: 'NFL Live could not be read. Check the network and try again.', statusCode: 503 }); }
+  }
+  const chosen = path === '/api/nfl-live/jobs' ? await request.clone().json().catch(() => null) : null;
   const save = request.method !== 'GET';
   if (save) await kept.forget();
   const response = await s.handle(request);
@@ -397,6 +469,11 @@ async function answer(request: Request): Promise<Response> {
   // Real orders are here now: their cartons are made up at once, not only tomorrow
   if (save && response.ok && path === '/api/production/cartons/schedule' && !(await isOff())) try { await self.__demoServer.warehouse(s.db); } catch (e) { console.warn('[demo] the cartons could not be filled', e); }
   if (save) { await kept.forget(); await s.save(); }
+  // The job chosen here for a job number of NFL Live is the job on every computer
+  if (chosen && response.ok) try {
+    const f = await feed(request), j = (await s.db.query(`select s."styleNo", o."jobNo" from "Style" s join "Order" o on o.id = s."orderId" where s.id = $1`, [chosen.styleId])).rows[0] as { styleNo: string; jobNo: string }, id = (await sha(chosen.jobText)).slice(0, 32);
+    if (f) await send(f, { collection: JOBS, id, data: { jobText: chosen.jobText, styleId: chosen.styleId, ...j } }, JOBS_DAY, `${JOBS}~${id}`);
+  } catch (e) { console.warn('[demo] the chosen job stays on this computer', e); }
   if (request.method !== 'GET' && path.startsWith('/api/accounts')) await saveAccounts(s.db);
   if (request.method !== 'GET' && response.ok && /^\/api\/(settings|masters|merch\/sample-room\/(targets|hours|production|kpi|lines|cutting|months))\b/.test(path)) { const set = await readSettings(s.db); await write('settings', set); }
   return response;

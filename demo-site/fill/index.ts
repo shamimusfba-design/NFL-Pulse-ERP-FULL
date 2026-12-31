@@ -7,6 +7,7 @@ import { roll } from './floor';
 import { heads, registers } from './gaps';
 import { goods, levels, numbers, orders } from './goods';
 import { ie } from './ie';
+import { clearCovered } from './live';
 import { jobsOf, merch } from './merch';
 import { type Api, dayPlan, papers, samples } from './samples';
 import { sizes } from './sizes';
@@ -26,7 +27,7 @@ export async function fillDemo(db: any, today = dhaka()): Promise<boolean> {
       await fabric(f, from, !last); await samples(f, await merch(f, !last), !last); await registers(f, from, !last);
       await mark(db, 'filled', today);
     }
-    await warehouse(db, today, f); await db.query('commit');
+    await warehouse(db, today, f); await clearCovered(db); await db.query('commit');
   } catch (e) { await db.query('rollback'); throw e; }
   return true;
 }

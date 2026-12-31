@@ -779,6 +779,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "No bulletin",
   "No data",
   "No date",
+  "No entry",
   "No entry yet",
   "No expiry",
   "No input",

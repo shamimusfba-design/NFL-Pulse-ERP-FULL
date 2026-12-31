@@ -73,6 +73,9 @@ function checkKind(d: Record<string, any>, section: Section): LiveKind {
   return type === 'INLINE' || type === 'IN_LINE' ? 'IN_LINE' : type === 'AUDIT' || (t && t[1] - t[0] === 2) ? 'LINE_AUDIT' : 'END_LINE'; // audits were once kept for two hours at a time
 }
 
+/** Entries that say a sewing line is entered in NFL Live. From its first one on the line shows no made-up figures: an hour without an entry is empty. */
+export const SEWING_KINDS: LiveKind[] = ['OUTPUT', 'PLAN', 'STOP', 'IN_LINE', 'END_LINE', 'LINE_AUDIT'];
+
 // ---------- the jobs of a line ----------
 export type JobRef = { jobNo: string; styleNo: string };
 type Planned = JobRef & { smv: number; hours: number; efficiency: number; operators: number; helpers: number; finishing: number; perHour: number; target: number };
@@ -125,7 +128,7 @@ export function lineDayOf(date: string, entries: Entry[]): LineDay {
         const defects = [...m].map(([name, qty]) => ({ name, qty })), found = defects.reduce((a, x) => a + x.qty, 0), total = Math.max(found, whole(c.totalDefects)), defective = Math.min(checked, whole(c.defectiveGarments));
         if (total > found) defects.push({ name: 'Others', qty: total - found });
         const audit = e.kind === 'LINE_AUDIT', given = d.auditResult === 'PASS' || d.auditResult === 'FAIL' ? d.auditResult : null;
-        out.checks.push({ src: e.id, kind: e.kind, hour: hour ?? (t ? hourOf(unit, `${t[0]} - ${t[0] + 1}`) : null), job: ref(jobAt(d, hour)), color: s(d.color), checked, defective, total, defects, lot: whole(d.lotQty) || null, result: audit || e.kind === 'PRE_FINAL' ? given || lotResult(checked, defective, audit ? '1.5' : '2.5') : null, place: sectionOf(unit, s(d.floor)) === 'SEW' ? null : unitName(unit), remarks: s(d.remarks).slice(0, 300), by: who(d) });
+        out.checks.push({ src: e.id, kind: e.kind, hour: hour ?? (t ? hourOf(unit, `${t[0]} - ${t[0] + 1}`) : null), job: ref(jobAt(d, hour)), color: s(d.color), checked, defective, total, defects, lot: whole(d.lotQty ?? d.lotSize) || null, result: audit || e.kind === 'PRE_FINAL' ? given || lotResult(checked, defective, audit ? '1.5' : '2.5') : null, place: sectionOf(unit, s(d.floor)) === 'SEW' ? null : unitName(unit), remarks: s(d.remarks).slice(0, 300), by: who(d) });
       }
     }
     const hours = Math.min(workHours(unit), Math.max(jobs.reduce((a, j) => a + j.hours, 0), last, 8));
