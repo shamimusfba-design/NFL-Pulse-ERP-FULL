@@ -32,6 +32,7 @@ class PlanEditDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) qty?: number;
   @IsOptional() @IsBoolean() fabricIn?: boolean;
 }
+class ReasonDto { @IsString() @MaxLength(300) reason!: string; }
 class LayDto { @IsObject() plan!: LayInput; @IsOptional() @IsInt() version?: number; @IsOptional() @IsBoolean() approve?: boolean; }
 
 const ROLES = ['CUTTING'];
@@ -215,12 +216,12 @@ export class CuttingController {
   }
 
   @Delete('plan/:id')
-  async remove(@Param('id') id: string, @Req() req: any) {
-    const a = actorOf(req); requireRole(a, ROLES, 'Cutting plan');
+  async remove(@Param('id') id: string, @Body() b: ReasonDto, @Req() req: any) {
+    const a = actorOf(req); requireRole(a, ROLES, 'Cutting plan'); if (!b.reason?.trim()) throw new BadRequestException('Write the reason');
     return this.prisma.$transaction(async (tx) => {
       const was = await tx.cuttingPlanLine.findUnique({ where: { id } }); if (!was) throw new NotFoundException('This line was already removed');
       await tx.cuttingPlanLine.delete({ where: { id } }); await this.closeTask(tx, id, 'CANCELLED');
-      await audit(tx, a, 'CUTTING_PLAN_REMOVED', 'CUTTING_PLAN', id, was, null);
+      await audit(tx, a, 'CUTTING_PLAN_REMOVED', 'CUTTING_PLAN', id, was, { reason: b.reason.trim() });
       return { ok: true };
     });
   }

@@ -72,16 +72,17 @@ function NewLot({ job, onClose, onDone }: { job: LotJob; onClose: () => void; on
 }
 
 function LotPanel({ lot: l, onClose, onDone }: { lot: Lot; onClose: () => void; onDone: (t: string) => void }) {
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [why, setWhy] = useState<string | null>(null);
   const move = async (status: LotStatus) => { setBusy(true); setError(''); try { await post(`/production-lots/${l.id}/status`, { status }, 'PATCH'); onDone(`${l.code}: ${statusText(LOT, status)}`); } catch (e: any) { setError(e.message); setBusy(false); } };
   return (
-    <SidePanel title={`${l.code}, job ${l.jobNo}`} onClose={onClose}>
+    <SidePanel title={`${l.code}, job ${l.jobNo}`} onClose={onClose} tone="danger" saveLabel="Cancel lot" onSave={why === null ? undefined : async () => { await post(`/production-lots/${l.id}/status`, { status: 'CANCELLED', reason: why }, 'PATCH'); onDone(`${l.code}: Cancelled`); }}>
       <div className="fl-job fl-wide lt-wide"><span><b>{l.buyer} · {l.styleNo}</b><br />{[l.name, `${fmtNum(l.lotQty)} of ${fmtNum(l.qty)} pcs`].filter(Boolean).join(' · ')}</span><Status map={LOT} value={l.status} /></div>
       <Facts rows={[['PO', l.refs.join(', ')], ['Ship date', fmtDate(l.shipDate)], ['Merchandiser', l.merchandiser], ['Made by', [l.createdBy, fmtDate(l.createdAt)].filter(Boolean).join(', ')], ['Approved by', l.approvedBy], ['Note', l.notes]]} />
       <div className="fl-scroll fl-wide"><table className="lt-table"><thead><tr><th>Colour</th>{l.matrix.sizes.map((z) => <th key={z} className="n">{z}</th>)}<th className="n">Total</th></tr></thead><tbody>{l.matrix.colors.map((c) => <tr key={c.color}><td>{[c.colorCode, c.color].filter(Boolean).join(' ')}</td>{l.matrix.sizes.map((z) => <td key={z} className="n">{fmtNum(c.sizes[z] || 0)}</td>)}<td className="n">{fmtNum(c.totalQty)}</td></tr>)}</tbody></table></div>
       {error && <div className="fl-wide"><Alert tone="danger">{error}</Alert></div>}
+      {why !== null && <Field label="Why is it cancelled?" wide><Text autoFocus required maxLength={300} value={why} onText={setWhy} /></Field>}
       <div className="fl-wide lt-buttons">
-        {l.mine && NEXT[l.status].map(([s, label], i) => <Button key={s} type="button" variant={s === 'CANCELLED' ? 'danger' : i ? 'secondary' : 'primary'} disabled={busy} onClick={() => move(s)}>{label}</Button>)}
+        {l.mine && NEXT[l.status].map(([s, label], i) => <Button key={s} type="button" variant={s === 'CANCELLED' ? (why === null ? 'danger' : 'secondary') : i ? 'secondary' : 'primary'} disabled={busy} onClick={() => (s === 'CANCELLED' ? setWhy(why === null ? '' : null) : move(s))}>{s === 'CANCELLED' && why !== null ? 'Back' : label}</Button>)}
         {l.status !== 'CANCELLED' && [['BULK_FABRIC_ORDER', 'Print fabric order'], ['TNA_PLAN', 'Print T&A']].map(([type, label]) => <a key={type} className="nos-btn nos-btn-secondary" target="_blank" rel="noreferrer" href={`/print/company-form/${l.styleId}/live-${type}?lot=${l.id}`}>{label}</a>)}
       </div>
     </SidePanel>

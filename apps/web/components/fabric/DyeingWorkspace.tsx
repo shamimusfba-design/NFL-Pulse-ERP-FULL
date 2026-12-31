@@ -36,7 +36,7 @@ type P = { desk: Desk; onClose: () => void; onDone: (text: string) => void };
 const STATUS: StatusMap = { 'Plan pending': ['Plan pending', 'red'], 'Loading pending': ['Loading pending', 'amber'], 'WO pending': ['Work order pending', 'amber'], 'WO approval': ['Work order approval', 'amber'], 'Not sent': ['Not sent', 'amber'], Batched: ['Batched', 'blue'], 'In process': ['In process', 'blue'], 'At subcontract': ['At subcontract', 'blue'], 'QC pending': ['At QC', 'amber'], 'Partly delivered': ['Partly delivered', 'blue'], Delivered: ['Delivered', 'green'], Item: ['Item', null], 'No quantity': ['No quantity', null] };
 const DIP: StatusMap = { 'Not recorded': ['Not recorded', null], Submitted: ['Submitted', 'amber'], Approved: ['Approved', 'green'], Rejected: ['Rejected', 'red'] };
 const RESULT: StatusMap = { 'Not recorded': ['Not done', null], Pass: ['Pass', 'green'], Fail: ['Fail', 'red'], Retest: ['Retest', 'amber'], Hold: ['Hold', 'amber'], RFT: ['RFT', 'green'], NRFT: ['NRFT', 'red'] };
-const WO: StatusMap = { 'Awaiting approval': ['Waiting for approval', 'amber'], Approved: ['Approved', 'green'] };
+const WO: StatusMap = { 'Awaiting approval': ['Waiting for approval', 'amber'], Approved: ['Approved', 'green'], Cancelled: ['Cancelled', 'red'] };
 const ENTRY: { t: string; label: string; role: string }[] = ['dye', 'drcv', 'psend', 'prcv', 'offer', 'dlv', 'grcv', 'giss', 'gsub'].map((t) => ({ t, label: ENTRY_NAME[t], role: t.startsWith('g') ? 'Greige Store' : 'Dyeing Production' }));
 const lotName = (l: { b: string }) => l.b || 'No batch no.';
 const lineText = (r: DyeRow) => `${jobWithBuyer(r.job, r.buyer)} · ${r.colour}`;
@@ -241,15 +241,16 @@ function LinePanel({ desk, s, row, rows, onClose, onDone }: P & { s: Row; row: D
 }
 
 function WorkOrderPanel({ desk, wo, byId, onClose, onDone }: P & { wo: Row; byId: Map<string, DyeRow> }) {
-  const waiting = wo.st !== 'Approved', can = waiting && desk.can('Planning & Control', 'Dyeing Planner');
-  const [cancel, setCancel] = useState(false);
+  const waiting = wo.st === 'Awaiting approval', can = waiting && desk.can('Planning & Control', 'Dyeing Planner'), drop = can || (wo.st === 'Approved' && desk.can('Planning & Control'));
+  const [cancel, setCancel] = useState(false), [why, setWhy] = useState('');
   return (
-    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={<>{!waiting && wo.route === 'Subcontract' && desk.can('Planning & Control', 'Dyeing Planner', 'Dyeing Production') && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=DYEING&from=${encodeURIComponent(wo.no)}`}>Make sheet</a>}{can && desk.can('Dyeing Planner') && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>}</>} onSave={can ? async () => {
-      if (cancel) await desk.save((s) => ({ wos: s.wos.filter((w: Row) => w.no !== wo.no), rowWo: Object.fromEntries(Object.entries(s.rowWo).filter(([, v]) => v !== wo.no)), plan: Object.fromEntries(Object.entries(s.plan).filter(([k]) => !wo.rows.includes(k))) }));
+    <SidePanel title={wo.no} onClose={onClose} tone={cancel ? 'danger' : 'primary'} saveLabel={cancel ? 'Cancel work order' : 'Approve'} extra={<>{wo.st === 'Approved' && wo.route === 'Subcontract' && desk.can('Planning & Control', 'Dyeing Planner', 'Dyeing Production') && <a className="nos-btn nos-btn-secondary" href={`/modules/work-orders?new=DYEING&from=${encodeURIComponent(wo.no)}`}>Make sheet</a>}{drop && <Button type="button" onClick={() => setCancel(!cancel)}>{cancel ? 'Back' : 'Cancel work order'}</Button>}</>} onSave={can || cancel ? async () => {
+      if (cancel) await desk.save((s) => ({ wos: s.wos.map((w: Row) => (w.no === wo.no ? { ...w, st: 'Cancelled', why: why.trim(), xAt: todayDhaka() } : w)), rowWo: Object.fromEntries(Object.entries(s.rowWo).filter(([, v]) => v !== wo.no)), plan: Object.fromEntries(Object.entries(s.plan).filter(([k]) => !wo.rows.includes(k))) }));
       else await desk.save((s) => ({ wos: s.wos.map((w: Row) => (w.no === wo.no ? { ...w, st: 'Approved', apBy: desk.can('Planning & Control') ? 'Planning & Control' : 'Dyeing Planner', apAt: todayDhaka() } : w)) }));
       onDone(`${wo.no} ${cancel ? 'cancelled' : 'approved'}`);
     } : undefined}>
-      <Facts rows={[['Job', wo.job], ['Factory', wo.fac], ['Quantity', `${kg(wo.kg)} kg`], ['Status', statusText(WO, wo.st)], ['Date', wo.at && fmtDate(wo.at)], ['Approved by', wo.apBy]]} />
+      <Facts rows={[['Job', wo.job], ['Factory', wo.fac], ['Quantity', `${kg(wo.kg)} kg`], ['Status', statusText(WO, wo.st)], ['Date', wo.at && fmtDate(wo.at)], ['Approved by', wo.apBy], ['Cancelled', wo.st === 'Cancelled' && [fmtDate(wo.xAt), wo.why].filter(Boolean).join(', ')]]} />
+      {cancel && <Field label="Why is it cancelled?" wide><Text autoFocus required maxLength={300} value={why} onText={setWhy} /></Field>}
       {(wo.rows || []).map((id: string) => { const r = byId.get(id); return r && <div className="fl-job fl-wide" key={id}><span>{r.colour}<br /><small>{r.f}</small></span><b>{kg(r.required)} kg</b></div>; })}
     </SidePanel>
   );

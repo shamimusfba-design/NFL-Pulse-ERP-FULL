@@ -12,6 +12,7 @@ import { canAct } from '../merch/merch.rules';
 import { isDay } from '../production/production.rules';
 import { sheetDate } from '../maintenance/sheet.rules';
 import { attendanceProblem, expiryState, readAttendance, SheetDay } from './hr.rules';
+import { track } from '../history/undo';
 
 const ROLES = ['HR'], DAY = 864e5;
 const ymd = (d?: Date | null) => (d ? d.toISOString().slice(0, 10) : null), at = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -107,7 +108,7 @@ export class HrController {
     const list = [...days].sort(([x], [y]) => y.localeCompare(x)), problems = list.flatMap(([on, rows]) => rows.flatMap((r) => { const p = r.department.length > 80 ? 'the name is too long' : attendanceProblem(r); return p ? [`${dayText(on)}, ${r.department}: ${p}`] : []; }));
     const seen = { days: list.length, date: list[0][0], rows: list[0][1], problems: problems.slice(0, 20) }; if (b.save !== 'yes') return { saved: false, ...seen };
     if (problems.length) throw new BadRequestException(problems[0]);
-    await this.prisma.$transaction(async (tx) => { for (const [on, rows] of list) await this.storeDay(tx, a, on, rows.map((r) => ({ ...r, factoryCode, remarks: r.remarks || null }))); }, { timeout: 60_000 });
+    await this.prisma.$transaction(async (tx) => { await track(tx, a, 'HR_ATTENDANCE', file.originalname, factoryCode); for (const [on, rows] of list) await this.storeDay(tx, a, on, rows.map((r) => ({ ...r, factoryCode, remarks: r.remarks || null }))); }, { timeout: 60_000 });
     return { saved: true, ...seen };
   }
 

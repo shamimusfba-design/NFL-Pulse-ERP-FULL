@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { lineKey } from '../production/places';
 import { IE_SHEET_NAME, IeSheet, readIeWorkbook } from './excel.rules';
 import { QCO_DEFAULTS } from './floor.rules';
+import { track } from '../history/undo';
 
 const FACTORY = 'NFL';
 /** Reads the factory's IE workbooks. With ?dryRun=1 nothing is saved. All rows are saved together, or none. */
@@ -31,6 +32,7 @@ export class IeExcelController {
     if (dryRun) return { ...result, saved: 0 };
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ie-excel'))`;
+      await track(tx, a, 'IE_EXCEL', file.originalname, sheet.kind);
       // The same days sent again replace what an earlier file brought. Rows typed on the screens stay.
       const imported = { factoryCode: FACTORY, sourceFileName: { not: null }, date: { in: days.map((d) => new Date(d)) }, lineCode: { in: [...new Set(rows.map((r) => r.lineCode as string))] } };
       if (sheet.kind === 'NPT') { await tx.ieNptRecord.deleteMany({ where: imported }); await tx.ieNptRecord.createMany({ data: rows }); }

@@ -7,6 +7,7 @@ import { fabConstruction, fabType, numOf } from '../reuse/reuse.rules';
 import { fileDay } from '../factory-files/apply';
 import { GreigeEvent, greigeOf, postToDyeing } from './fabric.link';
 import { asOfDay, canon, checkSlice, Desk, emptyOf, SLICES, STORE_ROLE, uiRolesOf } from './stores.rules';
+import { describe, QUIET } from '../history/describe';
 
 class SaveDto { @IsObject() slices!: Record<string, { version: number; data: unknown }>; }
 const DESKS: Record<string, Desk> = { greige: 'GREIGE', finished: 'FINISHED' };
@@ -106,7 +107,7 @@ export class StoresController {
       const ctx = { desk, ui, demo, lines: await this.lines(tx, desk), state: after, today: new Date().toISOString().slice(0, 10) };
       const errors = names.flatMap((n) => checkSlice(n, current[n].data, body.slices[n].data, ctx));
       if (errors.length) throw new BadRequestException({ message: [...new Set(errors)].slice(0, 5).join(' · '), details: errors });
-      const versions: Record<string, number> = {};
+      const versions: Record<string, number> = {}, lineOf = (i: number) => ctx.lines[desk === 'GREIGE' ? 'G' : 'F']?.[i];
       for (const n of names) {
         const data = toJson(body.slices[n].data);
         if (current[n].version === 0) {
@@ -117,7 +118,8 @@ export class StoresController {
           if (r.count !== 1) throw new ConflictException({ message: `Someone else saved ${n} first. The page will reload with the latest data.`, conflicts: [n] });
           versions[n] = current[n].version + 1;
         }
-        await tx.storeChange.create({ data: { desk, slice: n, summary: `${n}${demo ? ' (demo)' : ''}`, actorId: a.id, actorName: a.name || null } });
+        const summary = QUIET.has(n) ? '' : demo ? 'Demo data' : describe(current[n].data, body.slices[n].data, (k, r) => { const l = lineOf(Number.isInteger(r?.i) ? r.i : /^\d+$/.test(k) ? Number(k) : -1); return l ? [l.j, l.c].filter(Boolean).join(' ') : ''; });
+        if (summary) await tx.storeChange.create({ data: { desk, slice: n, summary, actorId: a.id, actorName: a.name || null } });
       }
       if (desk === 'GREIGE') await postToDyeing(tx, this.greigeEvents(names, current, after, ctx.lines.G), a);
       await this.syncReuse(tx, desk, names, current, after, ctx.lines, a.id);

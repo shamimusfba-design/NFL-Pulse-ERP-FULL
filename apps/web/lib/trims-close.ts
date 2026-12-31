@@ -1,6 +1,6 @@
 // Closing a job: the final account of every item, what was counted, and where the rest goes.
 import { inStockQty, movement, withItems, withQty, type Movement, type StoreData, type TrimsItem, type TrimsJob } from './trims-store';
-import { movesOf } from './trims-lots';
+import { movesOf, validMoves } from './trims-lots';
 import { partsOf } from './trims-name';
 import { roundQty, type CloseLine, type RestTo } from './trims-workbook-parser';
 
@@ -12,7 +12,7 @@ export const readyToClose = (job: TrimsJob, shipped: boolean | undefined, today:
 /** Received + borrowed − lent − issued + returned from the line = left. */
 export function closeAccount(job: TrimsJob, movements: Movement[]): CloseLine[] {
   return job.items.map((it) => {
-    const returned = roundQty(movesOf(movements, job, it).reduce((n, m) => (m.type === 'LINE_RETURN' ? n + m.qty : n), 0)), left = inStockQty(it), p = partsOf(it);
+    const returned = roundQty(validMoves(movesOf(movements, job, it)).reduce((n, m) => (m.type === 'LINE_RETURN' ? n + m.qty : n), 0)), left = inStockQty(it), p = partsOf(it);
     return { itemId: it.id, name: p.name, colour: p.colour, measure: p.measure, unit: it.unit, required: it.totalOrderQty, received: it.receivedQty, loan: it.loanQty ?? 0, issued: roundQty(it.deliveredQty + returned), returned, left, counted: left, rest: it.qualityStatus === 'FAIL' ? 'SUPPLIER' : 'LEFTOVER' };
   });
 }

@@ -275,10 +275,11 @@ export class ProductionLotsController {
   }
 
   @Patch(':lotId/status')
-  async status(@Param('lotId') lotId: string, @Body() body: { status: 'DRAFT'|'APPROVED'|'RELEASED'|'CLOSED'|'CANCELLED' }, @Req() req: any) {
+  async status(@Param('lotId') lotId: string, @Body() body: { status: 'DRAFT'|'APPROVED'|'RELEASED'|'CLOSED'|'CANCELLED'; reason?: string }, @Req() req: any) {
     this.assertEdit(req);
     const allowed = ['DRAFT','APPROVED','RELEASED','CLOSED','CANCELLED'];
     if (!allowed.includes(body.status)) throw new BadRequestException('Invalid Production Lot status');
+    const reason = String(body.reason || '').trim().slice(0, 300); if (body.status === 'CANCELLED' && !reason) throw new BadRequestException('Write the reason');
     const before = await this.prisma.productionLot.findUnique({ where: { id: lotId }, include: { style: { include: { order: true } } } });
     if (!before) throw new BadRequestException('Production Lot not found');
     this.assertOwn(before.style, req);
@@ -300,7 +301,7 @@ export class ProductionLotsController {
         releasedAt: body.status === 'RELEASED' ? now : before.releasedAt,
       },
     });
-    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'PRODUCTION_LOT_STATUS', entityType: 'PRODUCTION_LOT', entityId: lotId, before: jsonValue({ status: before.status }), after: jsonValue({ status: body.status }) } });
+    await this.prisma.auditLog.create({ data: { userId: req.user.id, action: 'PRODUCTION_LOT_STATUS', entityType: 'PRODUCTION_LOT', entityId: lotId, before: jsonValue({ status: before.status }), after: jsonValue({ status: body.status, code: before.code, ...(reason && { reason }) }) } });
     return updated;
   }
 

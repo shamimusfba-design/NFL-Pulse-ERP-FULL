@@ -2538,7 +2538,7 @@ model TrimsMovement {
   id            String    @id
   at            DateTime
   day           DateTime  @db.Date
-  type          String    // RECEIVE | ISSUE | DELIVERED (left before issues were entered here) | RETURN (to supplier) | LINE_RETURN | CANCEL (gate pass) | TRANSFER | COUNT | DAMAGE | LOAN | LOAN_RETURN
+  type          String    // RECEIVE | ISSUE | DELIVERED (left before issues were entered here) | RETURN (to supplier) | LINE_RETURN | CANCEL (gate pass) | TRANSFER | COUNT | DAMAGE | LOAN | LOAN_RETURN | REVERSAL (takes back the wrong line in reversesId)
   jobId         String?
   job           TrimsJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
   itemId        String?
@@ -2551,6 +2551,7 @@ model TrimsMovement {
   party         String
   note          String?
   lotId         String?   // the receipt the goods were taken from: a TrimsMovement id, or OPENING for stock of the workbook
+  reversesId    String?   @unique // the wrong line that this one takes back, once
   createdById   String?
   createdByName String?
   revision      Int
@@ -2558,6 +2559,45 @@ model TrimsMovement {
   @@index([revision, sortNo])
   @@index([jobId, itemId])
   @@index([day])
+}
+
+/// A corrected name or figure of the store: what it was and what it became. Never edited.
+model TrimsEdit {
+  id            String   @id
+  at            DateTime
+  jobId         String?
+  itemId        String?
+  jobNo         String   // empty for an Excel import
+  buyer         String
+  itemName      String
+  field         String
+  from          String
+  to            String
+  reason        String?
+  createdById   String?
+  createdByName String?
+  revision      Int
+  sortNo        Int
+  @@index([revision, sortNo])
+  @@index([jobId])
+}
+
+/// An Excel import with its jobs before and after it: [{ was, now }]. The jobs go once it was taken back.
+model TrimsImport {
+  id            String    @id @default(cuid())
+  at            DateTime  @default(now())
+  file          String
+  newJobs       Int
+  changedJobs   Int
+  jobs          Json?
+  takenBackAt   DateTime?
+  takenBackBy   String?
+  reason        String?
+  kept          String[]
+  createdById   String?
+  createdByName String?
+  revision      Int
+  @@index([revision])
 }
 
 model IeSetting {
@@ -2634,4 +2674,33 @@ model WorkOrderSheet {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   @@index([kind, status])
+}
+
+// Every Excel import that can be taken back. The rows it added, changed or removed are written down by a trigger on every table
+// (migration import_runs); a migration that adds a table ends with: SELECT import_watch();
+model ImportRun {
+  id            String         @id @default(cuid())
+  at            DateTime       @default(now())
+  kind          String
+  part          String         @default("")
+  file          String
+  createdById   String?
+  createdByName String?
+  takenBackAt   DateTime?
+  takenBackBy   String?
+  reason        String?
+  back          Int?
+  kept          String[]
+  changes       ImportChange[]
+  @@index([kind, at])
+}
+
+model ImportChange {
+  id        BigInt    @id @default(autoincrement())
+  runId     String
+  run       ImportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tableName String
+  before    Json?
+  after     Json?
+  @@index([runId])
 }

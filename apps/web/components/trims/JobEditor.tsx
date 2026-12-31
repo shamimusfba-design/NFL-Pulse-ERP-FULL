@@ -40,6 +40,7 @@ export default function JobEditor({ job: opened, data, today, update, notify, on
   const filledFor = useRef(job ? job.buyer : '');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [reason, setReason] = useState('');
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const settingItems = useList('TRIMS_ITEM'), settingSuppliers = useList('SUPPLIER_TRIMS');
@@ -106,7 +107,7 @@ export default function JobEditor({ job: opened, data, today, update, notify, on
       const next = jobFromForm(form, old, today, made);
       savedId = next.id;
       return { ...d, jobs: allocateJobs(old ? d.jobs.map((j) => (j.id === old.id ? next : j)) : [next, ...d.jobs], d.racks, d.places) };
-    });
+    }, 'CHANGE', { reason });
     setSaving(false);
     if (ok) { notify(`Job ${form.jobNo.trim()} saved`); onSaved(savedId); }
   };
@@ -149,7 +150,7 @@ export default function JobEditor({ job: opened, data, today, update, notify, on
       title={job ? `Edit job ${job.jobNo}` : 'New job'}
       onClose={close}
       action={<><Button size="sm" disabled={reading} title="Fill this form from the merchandiser's checklist" onClick={() => file.current?.click()}><Upload size={14} />{reading ? 'Reading…' : 'Import checklist'}</Button><input ref={file} type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => void readChecklist(e.target.files?.[0])} /></>}
-      footer={<><label className="ts-check"><input type="checkbox" checked={form.checklistReceived} onChange={(e) => set({ checklistReceived: e.target.checked })} />Checklist received</label><span className="spacer" /><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={saving} onClick={save}>Save</Button></>}
+      footer={<><label className="ts-check"><input type="checkbox" checked={form.checklistReceived} onChange={(e) => set({ checklistReceived: e.target.checked })} />Checklist received</label>{job && <input type="text" className="ts-why" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for change" aria-label="Reason for change" />}<span className="spacer" /><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={saving} onClick={save}>Save</Button></>}
     >
       {leaving && <Alert tone="warn" action={<><Button size="sm" onClick={() => setLeaving(false)}>Keep editing</Button><Button size="sm" variant="danger" onClick={onClose}>Discard</Button></>}>Changes are not saved.</Alert>}
       {errors.length > 0 && <div className="ts-errors" role="alert">{errors.slice(0, 5).map((e) => <p key={e}>{e}</p>)}</div>}

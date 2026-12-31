@@ -73,6 +73,16 @@ test('a reversal keeps the history, and is refused when later steps used the pie
   assert.equal((await api.entries('SHIP', undefined, undefined, style.id)).length, 3);
 });
 
+test('a whole challan is reversed together, or not at all', { skip }, async () => {
+  const ship = async (challanNo, ...qty) => { await save(['SHIPMENT'], ...qty.map((q) => ({ process: 'SHIP', qty: q, challanNo }))); return (await db.productionEntry.findMany({ where: { styleId: style.id, challanNo, reversalOfId: null } })).map((e) => e.id); };
+  const [a, b] = await ship('CH-7', 20, 10), [other] = await ship('CH-8', 5), undo = (id, alsoIds) => api.reverse(id, { reason: 'wrong truck', alsoIds }, as('SHIPMENT'));
+  assert.equal((await row()).packedStock, 15);
+  await refused(undo(a, [a, b, other]), /one challan/); assert.equal((await row()).packedStock, 15);
+  await undo(other); await undo(a, [a, b]); assert.equal((await row()).packedStock, 50);
+  const [c, d] = await ship('CH-9', 20, 10); await undo(d); await refused(undo(c, [c, d]), /already reversed/); assert.equal((await row()).packedStock, 30);
+  await undo(c); assert.equal((await row()).packedStock, 50);
+});
+
 test('import rows find the style by job no., and dry run saves nothing', { skip }, async () => {
   const count = await db.productionEntry.count({ where: { styleId: style.id } });
   const r = await api.create({ dryRun: true, entries: [{ date, process: 'CUT', jobNo: order.jobNo, color: 'Black', qty: 5 }, { date, process: 'CUT', jobNo: 'NOPE', color: 'Black', qty: 5 }] }, as('CUTTING'));

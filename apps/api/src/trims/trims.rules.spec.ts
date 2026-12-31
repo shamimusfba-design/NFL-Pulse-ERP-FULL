@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, factoryToday, mergeChecklist, storeUnit, type ChecklistLine, type JobStock, type LoanLine, type MovementLine, type StoreItem } from './trims.rules';
+import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, checkReversal, factoryToday, mergeChecklist, storeUnit, type ChecklistLine, type JobStock, type LoanLine, type MovementLine, type StoreItem } from './trims.rules';
 
 const job = (receivedQty: number, deliveredQty = 0, qualityStatus = 'PASS', id = 'A'): JobStock => ({ id: 'J', jobNo: '48552', items: [{ id, itemName: 'Zipper', receivedQty, deliveredQty, qualityStatus }] });
 const move = (type: string, qty: number, over: Partial<MovementLine> = {}): MovementLine => ({ type, qty, jobId: 'J', itemId: 'A', itemName: 'Zipper', day: '2026-12-24', ref: 'GP', ...over });
@@ -131,4 +131,19 @@ test('a corrected list: same line same item, removed lines go unless goods came 
   assert.deepEqual([r.fromList[0].item.id, r.fromList[0].item.itemName, r.fromList[0].item.rackNo], ['A', 'Zipper - 20 cm', '']);
   assert.deepEqual(r.others.map((i) => [i.id, i.checklistLineId]), [['C', null], ['D', 'otherStyle']]);
   assert.deepEqual(['pcs', 'm', 'yds', 'cone', 'kg', 'set'].map(storeUnit), ['PCS', 'METER', 'YARDS', 'CONES', 'KG', 'PCS']);
+});
+
+test('a reversal takes back one line, once, with its reason', () => {
+  const back = (qty: number, over = {}) => move('REVERSAL', qty, { reversesId: 'm1', note: 'Wrong job', ...over }), m = back(-5), was = { type: 'RECEIVE', jobId: m.jobId!, itemId: m.itemId!, qty: 5 };
+  assert.equal(checkMovement(m, '2026-12-24'), null);
+  assert.match(checkMovement(back(-5, { note: '' }), '2026-12-24')!, /reason/);
+  assert.match(checkMovement(back(-5, { reversesId: undefined }), '2026-12-24')!, /missing/);
+  assert.equal(checkReversal(m, was, false), null);
+  assert.match(checkReversal(m, was, true)!, /already cancelled/);
+  assert.match(checkReversal(back(-4), was, false)!, /quantity is wrong/);
+  assert.match(checkReversal(m, { ...was, type: 'COUNT' }, false)!, /cannot be cancelled/);
+  assert.match(checkReversal(m, { ...was, itemId: 'other' }, false)!, /cannot be cancelled/);
+  assert.equal(checkJob('CHANGE', job(10), job(5), [{ ...m, reversed: 'RECEIVE' }]), null);
+  assert.equal(checkJob('CHANGE', job(10, 2), job(10, 7), [{ ...m, reversed: 'LINE_RETURN' }]), null);
+  assert.match(checkJob('CHANGE', job(10, 8), job(5, 8), [{ ...m, reversed: 'RECEIVE' }])!, /more issued than received/);
 });

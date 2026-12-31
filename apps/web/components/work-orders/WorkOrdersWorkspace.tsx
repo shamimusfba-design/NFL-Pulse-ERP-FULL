@@ -70,7 +70,7 @@ function Existing({ id, d, onClose, onDone }: { id: string; d: Data; onClose: ()
 function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: Start; saved?: Saved; onKind?: (k: Kind) => void; onClose: () => void; onDone: (id: string, text: string) => void }) {
   const kind = start.kind, k = KIND[kind], s0 = saved?.sheet, can = saved ? saved.can && saved.status === 'DRAFT' : d.makes.includes(kind), known = d.suppliers[kind] || [];
   const [f, setF] = useState(() => ({ supplier: s0?.supplier || '', address: s0?.address || '', contact: s0?.contact || '', payment: s0?.payment || '', delivery: s0?.delivery ?? DELIVERY, currency: s0?.currency || ('BDT' as Sheet['currency']), per: s0?.per || ('pcs' as Sheet['per']), issueDate: s0?.issueDate || todayDhaka(), closeDate: s0?.closeDate || '', item: s0?.item || '', notes: s0?.notes || '', terms: (s0?.terms || TERMS[kind]).join('\n') }));
-  const [jobs, setJobs] = useState<SheetJob[]>(s0?.jobs || []), [lines, setLines] = useState<Edit[]>(() => (s0?.lines || []).map(toEdit)), [adding, setAdding] = useState(!saved && !start.styles && !start.dyeing), [reason, setReason] = useState<string | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [jobs, setJobs] = useState<SheetJob[]>(s0?.jobs || []), [lines, setLines] = useState<Edit[]>(() => (s0?.lines || []).map(toEdit)), [adding, setAdding] = useState(!saved && !start.styles && !start.dyeing), [reason, setReason] = useState<string | null>(null), [ask, setAsk] = useState<'cancel' | 'revise'>('cancel'), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const set = (key: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [key]: v })), change = (i: number, c: Partial<Edit>) => setLines((all) => all.map((l, x) => (x === i ? { ...l, ...c } : l)));
   /** A supplier that had a work order before brings its address and terms along. */
   const supplier = useCallback((v: string) => { const was = known.find((x) => x.supplier?.toLowerCase() === v.trim().toLowerCase()); setF((x) => ({ ...x, ...(was || {}), supplier: was?.supplier || v })); }, [known]);
@@ -96,18 +96,18 @@ function Editor({ d, start, saved, onKind, onClose, onDone }: { d: Data; start: 
   const blank = (): Edit => ({ ...toEdit({ styleId: jobs[jobs.length - 1].styleId, job: jobs[jobs.length - 1].job, item: '', colour: '', size: '', unit: kind === 'TRIMS' ? 'pcs' : '', count: '', width: '', part: '', qty: 0, extra: 0, finish: 0, rolls: 0, price: 0, remarks: '' }) });
   const printing = kind === 'PRINTING' || kind === 'EMBROIDERY', all = lines.length > 0 && picked.length === lines.length;
   return (
-    <SidePanel title={saved ? `${saved.no}${saved.revision ? ` Rev ${saved.revision}` : ''}` : 'New work order'} onClose={onClose} saveLabel={reason !== null ? 'Cancel work order' : 'Save draft'} tone={reason !== null ? 'danger' : 'primary'} disabled={busy}
-      onSave={reason !== null ? async () => { await post(`/work-orders/${saved!.id}/cancel`, { reason }); onDone(saved!.id, `${saved!.no} cancelled`); } : can ? async () => { const r = await store(); onDone(r.id, `${r.no} saved`); } : undefined}
+    <SidePanel title={saved ? `${saved.no}${saved.revision ? ` Rev ${saved.revision}` : ''}` : 'New work order'} onClose={onClose} saveLabel={reason === null ? 'Save draft' : ask === 'cancel' ? 'Cancel work order' : 'Revise'} tone={reason !== null && ask === 'cancel' ? 'danger' : 'primary'} disabled={busy}
+      onSave={reason !== null ? async () => { await post(`/work-orders/${saved!.id}/${ask}`, { reason }); onDone(saved!.id, `${saved!.no} ${ask === 'cancel' ? 'cancelled' : 'opened for a change'}`); } : can ? async () => { const r = await store(); onDone(r.id, `${r.no} saved`); } : undefined}
       extra={reason !== null ? <Button type="button" onClick={() => setReason(null)}>Back</Button> : <>
         {saved && <a className="nos-btn nos-btn-primary" target="_blank" rel="noreferrer" href={`/print/work-order/${saved.id}`}>Print</a>}
         {!saved && can && <Button type="button" disabled={busy || !picked.length} onClick={print}>Save and print</Button>}
         {can && <Button type="button" disabled={busy || !picked.length} onClick={issue}>Save and issue</Button>}
-        {saved?.can && saved.status === 'ISSUED' && <Button type="button" disabled={busy} onClick={() => act('revise', 'opened for a change')}>Revise</Button>}
-        {saved?.can && saved.status !== 'CANCELLED' && <Button type="button" variant="quiet" onClick={() => setReason('')}>Cancel work order</Button>}
+        {saved?.can && saved.status === 'ISSUED' && <Button type="button" disabled={busy} onClick={() => { setAsk('revise'); setReason(''); }}>Revise</Button>}
+        {saved?.can && saved.status !== 'CANCELLED' && <Button type="button" variant="quiet" onClick={() => { setAsk('cancel'); setReason(''); }}>Cancel work order</Button>}
       </>}>
       {error && <p className="mj-bad fl-wide">{error}</p>}
       {saved && <div className="fl-wide wo-jobs"><Status map={STATUS} value={saved.status} />{saved.cancelReason}</div>}
-      {reason !== null && <Field label="Why is it cancelled?" wide><Text required maxLength={300} value={reason} onText={setReason} /></Field>}
+      {reason !== null && <Field label={ask === 'cancel' ? 'Why is it cancelled?' : 'What has to change?'} wide><Text autoFocus required maxLength={300} value={reason} onText={setReason} /></Field>}
       {!saved && d.makes.length > 1 && <Field label="Type"><Pick value={kind} onText={(v) => onKind?.(v as Kind)} options={d.makes.map((x): [string, string] => [x, KIND[x].name])} /></Field>}
       <Field label="Supplier"><Text required maxLength={120} list="wo-suppliers" value={f.supplier} disabled={!can} onText={supplier} /><datalist id="wo-suppliers">{known.map((x) => <option key={x.supplier} value={x.supplier} />)}</datalist></Field>
       <Field label="Contact person, phone"><Text maxLength={200} value={f.contact} disabled={!can} onText={set('contact')} /></Field>

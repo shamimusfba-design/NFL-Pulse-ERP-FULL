@@ -2,14 +2,15 @@
 import { focusFirst } from '../shell/keyboard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Search, X } from 'lucide-react';
-import { Badge, FilterSelect, type GridColumn } from '../ui';
+import { Badge, Button, FilterSelect, type GridColumn } from '../ui';
 import { fmtDate, fmtNum } from '../../lib/format';
 import type { ChangeKind } from '../../lib/trims-sync';
+import type { About } from '../../lib/trims-correct';
 import { NO_FILTER, daysToShip, filterOptions, inHouseState, isSuggested, itemPlace, shelfNumber, shownLines, tnaState, monthLabel, weekLabel, type InHouseState, type ShelfContent, type StoreData, type StoreFilter, type StoreRack, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import { TYPE_NAME, placeItemText } from '../../lib/trims-places';
 import type { TrimsCategory } from '../../lib/trims-workbook-parser';
 
-export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind) => Promise<boolean>;
+export type Update = (change: (d: StoreData) => StoreData, kind?: ChangeKind, about?: About) => Promise<boolean>;
 
 export interface ViewProps {
   data: StoreData;
@@ -246,6 +247,18 @@ export const placeText = (it: TrimsItem) => (isSuggested(it) ? `${itemPlace(it)}
 
 /** What a shelf holds: goods seen there, goods only suggested there, goods still to come, or nothing. */
 export const shelfTone = (c: ShelfContent) => (c.stored.some((l) => !isSuggested(l.item)) ? 'is-stored' : c.stored.length > 0 ? 'is-suggested' : c.due.length > 0 ? 'is-waiting' : '');
+
+/** Asks why, before something is cancelled or removed. Enter in the reason does it; without a reason nothing happens. */
+export function AskReason({ action, busy, onDone, onClose }: { action: string; busy?: boolean; onDone: (reason: string) => void; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  return (
+    <div className="ts-inline" data-enter-area>
+      <input type="text" autoFocus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" aria-label="Reason" />
+      <Button size="sm" onClick={onClose}>Close</Button>
+      <Button size="sm" variant="danger" data-enter="save" disabled={!reason.trim() || busy} onClick={() => onDone(reason.trim())}>{action}</Button>
+    </div>
+  );
+}
 
 export function BackButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className="ts-icon" aria-label="Back to the list" onClick={onClick}><ArrowLeft size={16} /></button>;

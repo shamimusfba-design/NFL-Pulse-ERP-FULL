@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
@@ -7,7 +7,7 @@ import { Actor, actorOf, audit, requireRole, toJson, Tx } from '../merch/merch.c
 import { canAct } from '../merch/merch.rules';
 import { PrismaService } from '../prisma.service';
 import { answerLists, lockStore, sendWaiting, storeRevision } from './trims.link';
-import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, factoryToday, Kind, KINDS, LoanLine, loanLeft, MOVEMENT_TYPES, REOPEN_ROLES, TRIMS_ROLES } from './trims.rules';
+import { checkGatePasses, checkJob, checkLoan, checkLoanSums, checkMovement, checkReversal, factoryToday, Kind, KINDS, LoanLine, loanLeft, MOVEMENT_TYPES, REOPEN_ROLES, TRIMS_ROLES } from './trims.rules';
 
 const DAY = /^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
 const UNITS = ['PCS', 'METER', 'YARDS', 'CM', 'CONES', 'GROSS', 'ROLL', 'KG'];
@@ -163,7 +163,33 @@ class MovementDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** The receipt the goods were taken from. */
   @IsOptional() @IsString() @MaxLength(80) lotId?: string;
+  /** The wrong line that this one takes back. */
+  @IsOptional() @IsString() @MaxLength(80) reversesId?: string;
   @IsOptional() @IsString() @MaxLength(120) by?: string;
+}
+class EditDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @IsISO8601() at!: string;
+  @IsOptional() @IsString() @MaxLength(80) jobId?: string;
+  @IsOptional() @IsString() @MaxLength(80) itemId?: string;
+  @IsString() @MaxLength(60) jobNo!: string;
+  @IsString() @MaxLength(80) buyer!: string;
+  @IsString() @MaxLength(300) itemName!: string;
+  @IsString() @MinLength(1) @MaxLength(60) field!: string;
+  @IsString() @MaxLength(500) from!: string;
+  @IsString() @MaxLength(500) to!: string;
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+  @IsOptional() @IsString() @MaxLength(120) by?: string;
+}
+class ImportedDto {
+  @IsString() @MinLength(1) @MaxLength(300) file!: string;
+  @IsInt() @Min(0) newJobs!: number;
+  @IsInt() @Min(0) changedJobs!: number;
+}
+class TakeBackDto {
+  @IsString() @MinLength(1) @MaxLength(80) id!: string;
+  @IsString() @MinLength(1) @MaxLength(300) reason!: string;
+  @IsArray() @ArrayMaxSize(20_000) @IsString({ each: true }) @MaxLength(400, { each: true }) kept!: string[];
 }
 class CommonItemDto {
   @IsString() @MinLength(1) @MaxLength(200) name!: string;
@@ -197,6 +223,10 @@ export class ChangeDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerItemsDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerItemsDto) buyerItems?: BuyerItemsDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique((b: BuyerPlacesDto) => b?.buyer) @ValidateNested({ each: true }) @Type(() => BuyerPlacesDto) places?: BuyerPlacesDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(20_000) @ArrayUnique((l: LoanDto) => l?.id) @ValidateNested({ each: true }) @Type(() => LoanDto) loans?: LoanDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(50_000) @ValidateNested({ each: true }) @Type(() => EditDto) edits?: EditDto[];
+  /** An Excel import: the jobs as they were before it are kept. */
+  @IsOptional() @ValidateNested() @Type(() => ImportedDto) imported?: ImportedDto;
+  @IsOptional() @ValidateNested() @Type(() => TakeBackDto) takeBack?: TakeBackDto;
 }
 
 const day = (s?: string | null) => (s ? new Date(`${s}T00:00:00.000Z`) : null);
@@ -255,6 +285,15 @@ export class TrimsController {
     return links.flatMap((i) => { const l = lines.get(i.checklistLineId!); return l ? [{ itemId: i.id, day: factoryToday(l.orderedAt!.getTime()), supplier: l.supplier ?? '' }] : []; });
   }
 
+  /** The jobs of an Excel import as they were before and after it. */
+  @Get('imports/:id')
+  async importOf(@Param('id') id: string, @Req() req: any) {
+    requireRole(actorOf(req), TRIMS_ROLES, 'Trims Store entry');
+    const found = await this.prisma.trimsImport.findUnique({ where: { id }, select: { jobs: true } });
+    if (!found) throw new NotFoundException('Import not found');
+    return found;
+  }
+
   /** One save: all of it or nothing. 409 = someone else changed the same job or rack first; the screen applies its change again on the new data. */
   @Post('changes')
   async save(@Body() dto: ChangeDto, @Req() req: any) {
@@ -273,8 +312,10 @@ export class TrimsController {
       await this.checkFresh(tx, dto, old);
       const cancelled = await this.toCancel(tx, dto);
       const loans = await this.loansOf(tx, dto);
-      this.check(dto, old, cancelled, loans, a);
+      await this.checkBack(tx, dto, old);
+      this.check(dto, old, cancelled, loans, a, await this.toReverse(tx, dto));
       await this.write(tx, dto, old, revision, a);
+      await this.keepImport(tx, dto, old, revision, a);
       for (const p of cancelled) {
         await tx.trimsGatePass.update({ where: { no: p.no }, data: { cancelledAt: new Date(), cancelledBy: a.name ?? null, cancelReason: p.reason, revision } });
         await audit(tx, a, 'TRIMS_GATE_PASS_CANCELLED', 'TRIMS_GATE_PASS', p.no, { lines: p.lines }, { reason: p.reason });
@@ -292,13 +333,13 @@ export class TrimsController {
   private async delta(tx: Tx, since: number, a: Actor) {
     const revision = await storeRevision(tx);
     const canWrite = canAct(a.roles, TRIMS_ROLES);
-    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [], places: [], loans: [] };
+    const none = { revision, canWrite, full: false, jobs: [], deletedJobIds: [] as string[], racks: [], gatePasses: [], movements: [], buyerItems: [], places: [], loans: [], edits: [], imports: [] };
     if (since === revision && revision > 0) return none;
     const later = await tx.trimsChange.findMany({ where: { revision: { gt: since } }, select: { kind: true, deletedJobIds: true } });
     // After a restore, or when the browser is ahead of a database brought back from a backup, only the whole store is right.
     const full = since === 0 || since > revision || later.some((c) => c.kind === 'RESTORE');
     const where = full ? {} : { revision: { gt: since } };
-    const [jobs, racks, gatePasses, movements, buyerItems, places, loans] = [
+    const [jobs, racks, gatePasses, movements, buyerItems, places, loans, edits, imports] = [
       await tx.trimsJob.findMany({ where, include: ITEMS, orderBy: [{ createdRevision: 'desc' }, { sortNo: 'asc' }] }),
       await tx.trimsRack.findMany({ where, orderBy: { sortNo: 'asc' } }),
       await tx.trimsGatePass.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
@@ -306,9 +347,13 @@ export class TrimsController {
       await tx.trimsBuyerItems.findMany({ where, select: { buyer: true, items: true }, orderBy: { buyer: 'asc' } }),
       await tx.trimsBuyerPlaces.findMany({ where, select: { buyer: true, places: true }, orderBy: { buyer: 'asc' } }),
       await tx.trimsLoan.findMany({ where, orderBy: [{ day: 'desc' }, { revision: 'desc' }] }),
+      await tx.trimsEdit.findMany({ where, orderBy: [{ revision: 'desc' }, { sortNo: 'asc' }], take: HISTORY }),
+      await tx.trimsImport.findMany({ where, omit: { jobs: true }, orderBy: { revision: 'desc' } }),
     ];
     return {
       ...none, full, buyerItems, places, loans: loans.map(loanOut), jobs: jobs.map(jobOut), deletedJobIds: full ? [] : [...new Set(later.flatMap((c) => c.deletedJobIds))],
+      edits: edits.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...e }) => ({ ...e, by: createdByName })),
+      imports: imports.map(({ revision: _r, createdById: _b, createdByName, ...i }) => ({ ...i, by: createdByName })),
       racks: racks.map(({ revision: _r, sortNo: _s, ...r }) => r),
       gatePasses: gatePasses.map(({ revision: _r, sortNo: _s, ...p }) => p),
       movements: movements.map(({ revision: _r, sortNo: _s, createdById: _b, createdByName, ...m }) => ({ ...m, day: ymd(m.day), qty: Number(m.qty), by: createdByName })),
@@ -319,7 +364,7 @@ export class TrimsController {
   private async clear(tx: Tx, a: Actor, revision: number) {
     if (revision > 1) requireRole(a, ['ADMIN'], 'Replacing all Trims Store data');
     const [jobs, movements] = [await tx.trimsJob.count(), await tx.trimsMovement.count()];
-    await tx.trimsMovement.deleteMany(); await tx.trimsLoan.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany(); await tx.trimsBuyerPlaces.deleteMany();
+    await tx.trimsEdit.deleteMany(); await tx.trimsImport.deleteMany(); await tx.trimsMovement.deleteMany(); await tx.trimsLoan.deleteMany(); await tx.trimsGatePass.deleteMany(); await tx.trimsJob.deleteMany(); await tx.trimsRack.deleteMany(); await tx.trimsBuyerItems.deleteMany(); await tx.trimsBuyerPlaces.deleteMany();
     await audit(tx, a, 'TRIMS_STORE_RESTORED', 'TRIMS_STORE', String(revision), { jobs, movements }, null);
   }
 
@@ -362,7 +407,39 @@ export class TrimsController {
     return found.map((p) => ({ no: p.no, reason: asked.get(p.no)!, lines: p.lines as unknown as PassLineDto[] }));
   }
 
-  private check(dto: ChangeDto, old: Map<string, JobRow>, cancelled: { no: string; lines: PassLineDto[] }[], loans: Map<string, LoanRow>, a: Actor) {
+  /** The lines that reversals take back, by their id. */
+  private async toReverse(tx: Tx, dto: ChangeDto) {
+    const ids = dto.kind === 'RESTORE' ? [] : dto.movements.flatMap((m) => m.reversesId ?? []);
+    if (!ids.length) return new Map<string, { type: string; jobId: string | null; itemId: string | null; qty: number; again: boolean }>();
+    const [lines, done] = [await tx.trimsMovement.findMany({ where: { id: { in: ids } } }), await tx.trimsMovement.findMany({ where: { reversesId: { in: ids } }, select: { reversesId: true } })];
+    const again = new Set([...done.map((d) => d.reversesId), ...ids.filter((id, i) => ids.indexOf(id) !== i)]);
+    return new Map(lines.map((m) => [m.id, { type: m.type, jobId: m.jobId, itemId: m.itemId, qty: Number(m.qty), again: again.has(m.id) }]));
+  }
+
+  /** Taking an import back may lower and remove what it brought, but only the newest one, and never a job with entries of its own. */
+  private async checkBack(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>) {
+    if (!dto.takeBack) return;
+    if (dto.kind !== 'IMPORT') throw new BadRequestException('An import is taken back on its own');
+    const last = await tx.trimsImport.findFirst({ where: { takenBackAt: null }, orderBy: { revision: 'desc' }, omit: { jobs: true } });
+    if (last?.id !== dto.takeBack.id) throw new BadRequestException('Take the newer import back first');
+    const used = dto.deletedJobIds.length ? await tx.trimsMovement.findFirst({ where: { jobId: { in: dto.deletedJobIds } } }) : null;
+    const job = used ? old.get(used.jobId!) : [...old.values()].find((j) => dto.deletedJobIds.includes(j.id) && (j.closedAt || j.items.some((i) => Number(i.deliveredQty) > 0)));
+    if (job) throw new BadRequestException(`Job ${job.jobNo}: goods were entered, cannot be deleted`);
+  }
+
+  private async keepImport(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>, revision: number, a: Actor) {
+    if (dto.takeBack) {
+      const { id, reason, kept } = dto.takeBack;
+      await tx.trimsImport.update({ where: { id }, data: { takenBackAt: new Date(), takenBackBy: a.name ?? null, reason, kept, jobs: Prisma.DbNull, revision } });
+      await audit(tx, a, 'TRIMS_IMPORT_TAKEN_BACK', 'TRIMS_IMPORT', id, null, { kept, reason });
+    } else if (dto.imported && dto.kind !== 'RESTORE') {
+      const now = await tx.trimsJob.findMany({ where: { id: { in: dto.jobs.map((j) => j.id) } }, include: ITEMS });
+      const jobs = now.map((j) => ({ was: old.has(j.id) ? jobOut(old.get(j.id)!) : null, now: jobOut(j) }));
+      await tx.trimsImport.create({ data: { ...dto.imported, jobs: toJson(jobs), revision, createdById: a.id, createdByName: a.name ?? null } });
+    }
+  }
+
+  private check(dto: ChangeDto, old: Map<string, JobRow>, cancelled: { no: string; lines: PassLineDto[] }[], loans: Map<string, LoanRow>, a: Actor, wrong: Map<string, { type: string; jobId: string | null; itemId: string | null; qty: number; again: boolean }>) {
     const fail = (m: string | null | undefined) => { if (m) throw new BadRequestException(m); };
     const seen = new Set<string>();
     for (const j of dto.jobs) {
@@ -370,10 +447,10 @@ export class TrimsController {
       if (seen.has(key)) fail(`Job ${j.jobNo} is listed twice`);
       seen.add(key);
     }
-    const moves = dto.kind === 'RESTORE' ? [] : dto.movements;
+    const moves = dto.kind === 'RESTORE' ? [] : dto.movements.map((m) => ({ ...m, reversed: m.reversesId ? wrong.get(m.reversesId)?.type : undefined }));
     if (dto.kind === 'IMPORT' && moves.length) fail('An import cannot carry stock movements');
     const today = factoryToday();
-    for (const m of moves) { fail(checkMovement(m, today)); if (!seen.has(`${m.buyer}|${m.jobNo}`.toUpperCase())) fail(`${m.itemName}: job ${m.jobNo} is not in this save`); }
+    for (const m of moves) { fail(checkMovement(m, today)); if (m.reversesId) { const was = wrong.get(m.reversesId); fail(checkReversal(m, was, Boolean(was?.again))); } if (!seen.has(`${m.buyer}|${m.jobNo}`.toUpperCase())) fail(`${m.itemName}: job ${m.jobNo} is not in this save`); }
     const known = new Set(dto.jobs.map((j) => j.id)), closed = new Set(dto.jobs.filter((j) => j.closedAt).map((j) => j.id));
     // A loan changes both jobs at once; a settled one moves its rest from the lender's received quantity to the borrower's.
     const was = new Map([...loans].map(([id, l]) => [id, loanOut(l) as LoanLine])), settled = new Map<string, Map<string, number>>();
@@ -395,7 +472,7 @@ export class TrimsController {
     }
     if (moves.some((m) => !known.has(m.jobId!))) fail('A stock movement has no job');
     if (dto.kind !== 'RESTORE') fail(checkGatePasses(dto.gatePasses, moves, cancelled));
-    for (const id of dto.deletedJobIds) { const j = old.get(id); if (j && (stockOf(j).items.some((i) => i.receivedQty > 0) || [...loans.values()].some((l) => l.fromJobId === id || l.toJobId === id))) fail(`Job ${j.jobNo}: received goods, cannot be deleted`); if (j?.items.some((i) => i.checklistLineId)) fail(`Job ${j.jobNo} came from merchandising. Send the list back instead.`); }
+    for (const id of dto.deletedJobIds) { const j = old.get(id); if (j && ((!dto.takeBack && stockOf(j).items.some((i) => i.receivedQty > 0)) || [...loans.values()].some((l) => l.fromJobId === id || l.toJobId === id))) fail(`Job ${j.jobNo}: received goods, cannot be deleted`); if (j?.items.some((i) => i.checklistLineId)) fail(`Job ${j.jobNo} came from merchandising. Send the list back instead.`); }
   }
 
   private async write(tx: Tx, dto: ChangeDto, old: Map<string, JobRow>, revision: number, a: Actor) {
@@ -446,6 +523,7 @@ export class TrimsController {
     }
     const now = new Date(), restore = dto.kind === 'RESTORE', known = new Set(dto.jobs.map((j) => j.id));
     for (const part of chunks(dto.gatePasses.map(({ cancelledAt, cancelledBy, cancelReason, ...p }, sortNo) => ({ ...p, ...(restore && cancelledAt ? { cancelledAt: new Date(cancelledAt), cancelledBy, cancelReason } : {}), issuedAt: restore ? new Date(p.issuedAt) : now, lines: toJson(p.lines), revision, sortNo })))) await tx.trimsGatePass.createMany({ data: part });
+    for (const part of chunks((dto.edits ?? []).map(({ by, ...e }, sortNo) => ({ ...e, at: restore ? new Date(e.at) : now, revision, sortNo, createdById: restore ? null : a.id, createdByName: restore ? by ?? null : a.name ?? null })))) await tx.trimsEdit.createMany({ data: part });
     const moves = dto.movements.map(({ by, ...m }, sortNo) => ({
       ...m, jobId: m.jobId && known.has(m.jobId) ? m.jobId : null, at: restore ? new Date(m.at) : now, day: day(m.day)!, revision, sortNo,
       createdById: restore ? null : a.id, createdByName: restore ? by ?? null : a.name ?? null,

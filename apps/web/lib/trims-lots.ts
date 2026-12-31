@@ -35,6 +35,12 @@ export function binPages(paper: string, lines: number): number {
   return lines <= first ? 1 : 1 + Math.ceil((lines - first) / next);
 }
 
+/** The ledger without wrong lines and the lines that took them back. */
+export function validMoves(moves: Movement[]): Movement[] {
+  const wrong = new Set(moves.flatMap((m) => m.reversesId ?? []));
+  return wrong.size === 0 ? moves : moves.filter((m) => !m.reversesId && !wrong.has(m.id));
+}
+
 const sum = (list: { qty: number }[]) => roundQty(list.reduce((n, x) => n + x.qty, 0));
 
 /** The lots of the workbook stock. More receipts in the file than stock to explain were entered in the ERP as well. */
@@ -51,7 +57,8 @@ function openingOf(item: TrimsItem, qty: number): { day: string; ref: string; re
 }
 
 /** Every receipt, oldest first. Goods that left without naming their receipt are counted from the oldest. */
-export function lotsOf(item: TrimsItem, moves: Movement[]): Lot[] {
+export function lotsOf(item: TrimsItem, all: Movement[]): Lot[] {
+  const moves = validMoves(all);
   const stock = inStockQty(item);
   const lots: (Lot & { at: string })[] = [];
   /** A lot without a date stands after the lot that was written before it. */

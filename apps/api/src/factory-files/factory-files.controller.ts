@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma.service';
 import { applyFiles, backup, restore } from './apply';
 import { addDays } from './cells';
 import { Kind, KINDS, Piece, readFactoryFile } from './readers';
+import { track } from '../history/undo';
 
 class ApplyDto { @IsOptional() @IsBoolean() clear?: boolean; @IsOptional() @Matches(/^(\d{4}-\d{2}-\d{2})?$/) shippedTo?: string; }
 class RestoreDto { @IsOptional() made?: string; @IsObject() tables!: Record<string, unknown[]>; }
@@ -47,6 +48,7 @@ export class FactoryFilesController {
       const last = (await this.prisma.factoryFile.findFirst({ where: { kind }, orderBy: { reportDate: 'desc' }, select: { reportDate: true } }))?.reportDate || '';
       if (last && info.to && info.to < last && !['MIS', 'EXPORT', 'END_LINE', 'LINE_AUDIT', 'OQL', 'NEEDLE', 'CUT_FEEDBACK'].includes(kind)) { reports.push({ ...info, older: last }); continue; } // last month's file must not take the place of today's
       await this.prisma.$transaction(async (tx) => {
+        await track(tx, a, 'FACTORY', name, kind);
         // Of older cutting reports only the pieces of their own day are still needed; the totals come from the newest.
         if (kind === 'CUTTING') for (const o of await tx.factoryFile.findMany({ where: { kind, part: { lt: own[0].part } } })) { const rows = (o.data as any[]).filter((r) => r.cutToday || r.sentToday || r.backToday || r.inToday); if (rows.length < o.rows) await tx.factoryFile.update({ where: { id: o.id }, data: { data: toJson(rows), rows: rows.length } }); }
         if (kind === 'SAMPLES') await tx.factoryFile.deleteMany({ where: { kind, part: { lt: own[0].part } } });

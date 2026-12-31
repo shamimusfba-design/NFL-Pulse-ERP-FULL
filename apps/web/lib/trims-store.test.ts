@@ -264,9 +264,9 @@ test('delivery all empties the stock without a gate pass, survives a new workboo
   assert.deepEqual([newer[0].items[0].deliveredQty, inStockQty(newer[0].items[0])], [80, 15]); // only what came since is in stock
   assert.equal(mergeJobs(out.jobs, [job([item({ receivedQty: 60 })])])[0].items[0].receivedQty, 80); // never below what has left
 
-  const back = undoDelivery(out, [book]);
+  const back = undoDelivery(out, [book], "Undone");
   assert.deepEqual([back.jobs[0].items[0].deliveredQty, deliveredBefore(back.movements).size], [30, 0]);
-  assert.equal(undoDelivery(back, [book]), back);
+  assert.equal(undoDelivery(back, [book], "Undone"), back);
   // With an item filter on, a job on the list shows only those goods.
   assert.deepEqual(deliverAll(start, [{ ...book, items: [] }]), start);
 });

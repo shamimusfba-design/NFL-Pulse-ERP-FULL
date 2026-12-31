@@ -6,7 +6,7 @@ import { giveLoan, isBranded, lendable, lendersOf, loanRows, ownNeed, returnLoan
 import { partsOf } from '../../lib/trims-name';
 import { type StoreData, type TrimsItem, type TrimsJob } from '../../lib/trims-store';
 import ItemTarget, { type Target } from './ItemTarget';
-import { Choice, Facts, SidePanel, countText, dateCell, me, type ViewProps } from './shared';
+import { AskReason, Choice, Facts, SidePanel, countText, dateCell, me, type ViewProps } from './shared';
 
 const q = (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 2);
 type Shared = Pick<ViewProps, 'data' | 'today' | 'update' | 'notify'>;
@@ -64,7 +64,7 @@ export function LoanForm({ job, item, data, update, notify, onClose }: Shared & 
 /** Gives goods of a loan back, or ends it without a return. */
 export function LoanPanel({ loanId, data, today, update, notify, canWrite, onClose, openJob }: Shared & { loanId: string; canWrite: boolean; onClose: () => void; openJob?: (id: string) => void }) {
   const row = loanRows({ jobs: data.jobs, loans: data.loans?.filter((l) => l.id === loanId) }, today)[0], most = row ? returnable(data, row.loan) : 0;
-  const [qty, setQty] = useState(() => (most > 0 ? String(most) : '')), [asking, setAsking] = useState(false), amount = Number(qty);
+  const [qty, setQty] = useState(() => (most > 0 ? String(most) : '')), [asking, setAsking] = useState<'settle' | 'cancel' | null>(null), amount = Number(qty);
   if (!row) return null;
   const { loan, from, to, left, state } = row, unit = from.item.unit, p = partsOf(from.item);
   const run = async (change: (d: StoreData) => StoreData | null, message: string) => {
@@ -76,11 +76,12 @@ export function LoanPanel({ loanId, data, today, update, notify, canWrite, onClo
   const jobLink = (j: TrimsJob) => (openJob ? <button type="button" className="ts-link" onClick={() => openJob(j.id)}>{j.jobNo} · {j.buyer}</button> : `${j.jobNo} · ${j.buyer}`);
   return (
     <SidePanel popup title={`Loan · ${p.name}`} subtitle={[p.colour, p.measure, dateCell(loan.day), loan.by].filter(Boolean).join(' · ')} onClose={onClose}
-      footer={state === 'OPEN' && canWrite ? <><Button onClick={() => setAsking(true)}>Settle</Button><span className="spacer" /><Button onClick={onClose}>Cancel</Button><Button variant="primary" data-enter="save" disabled={!(amount > 0) || amount > most} onClick={() => run((d) => returnLoan(d, loan.id, amount), `${q(amount)} ${unit} returned to job ${from.job.jobNo}`)}>Return loan</Button></> : undefined}>
+      footer={state === 'OPEN' && canWrite ? <><Button onClick={() => setAsking('settle')}>Settle</Button>{loan.returnedQty === 0 && most >= loan.qty && <Button variant="quiet" onClick={() => setAsking('cancel')}>Cancel loan</Button>}<span className="spacer" /><Button onClick={onClose}>Close</Button><Button variant="primary" data-enter="save" disabled={!(amount > 0) || amount > most} onClick={() => run((d) => returnLoan(d, loan.id, amount), `${q(amount)} ${unit} returned to job ${from.job.jobNo}`)}>Return loan</Button></> : undefined}>
       <Facts items={[['Given by', <>{jobLink(from.job)}<small>{from.merchandiser}</small></>], ['Taken by', <>{jobLink(to.job)}<small>{to.merchandiser}</small></>], ['Age', state === 'OPEN' && (row.days > 0 ? countText(row.days, 'day') : 'Today')], ['Loan', `${q(loan.qty)} ${unit}`], ['Returned', `${q(loan.returnedQty)} ${unit}${loan.returnedDay ? ` · ${dateCell(loan.returnedDay)}` : ''}`], state === 'SETTLED' ? ['Settled', `${q(loan.qty - loan.returnedQty)} ${unit} · ${dateCell(loan.settledDay)}`] : ['Left', `${q(left)} ${unit}`]]} />
       {state !== 'OPEN' && <div className="ts-badges"><Badge tone="done">{state === 'RETURNED' ? 'Returned' : 'Settled'}</Badge></div>}
       {state === 'OPEN' && canWrite && <label className="ts-field"><span>Return ({unit}), up to {q(most)}</span><input type="number" min={0} max={most} step="any" inputMode="decimal" disabled={most <= 0} aria-invalid={amount > most} value={qty} onChange={(e) => setQty(e.target.value)} /></label>}
-      {asking && <Alert tone="warn" action={<><Button size="sm" onClick={() => setAsking(false)}>Cancel</Button><Button size="sm" variant="primary" onClick={() => run((d) => settleLoan(d, loan.id), 'Loan settled')}>Settle</Button></>}>No return: job {from.job.jobNo} has {q(left)} {unit} to buy again.</Alert>}
+      {asking === 'cancel' && <AskReason action="Cancel loan" onClose={() => setAsking(null)} onDone={(reason) => run((d) => returnLoan(d, loan.id, loan.qty, `Cancelled: ${reason}`), 'Loan cancelled')} />}
+      {asking === 'settle' && <Alert tone="warn" action={<><Button size="sm" onClick={() => setAsking(null)}>Cancel</Button><Button size="sm" variant="primary" onClick={() => run((d) => settleLoan(d, loan.id), 'Loan settled')}>Settle</Button></>}>No return: job {from.job.jobNo} has {q(left)} {unit} to buy again.</Alert>}
     </SidePanel>
   );
 }

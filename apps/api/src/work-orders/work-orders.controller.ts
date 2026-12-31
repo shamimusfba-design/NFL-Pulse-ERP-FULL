@@ -107,7 +107,7 @@ export class WorkOrdersController {
   /** A work order of the dyeing desk as a sheet: its factory and its colours. */
   @Get('dyeing/:no')
   async fromDyeing(@Param('no') no: string) {
-    const wos = ((await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'wos' } }))?.data || []) as any[], wo = wos.find((w) => w.no === no); if (!wo) throw new NotFoundException('Dyeing work order not found');
+    const wos = ((await this.prisma.dyeingStateSlice.findUnique({ where: { slice: 'wos' } }))?.data || []) as any[], wo = wos.find((w) => w.no === no); if (!wo) throw new NotFoundException('Dyeing work order not found'); if (wo.st === 'Cancelled') throw new BadRequestException(`${no} is cancelled`);
     const rows = await this.prisma.dyeingLine.findMany({ where: { id: { in: wo.rows || [] } }, orderBy: [{ source: 'asc' }, { sourceRow: 'asc' }] }), keys = new Set(rows.map((r) => jobKey(r.jobNo)));
     const orders = (await this.prisma.style.findMany({ where: { OR: [...keys].map((k) => ({ order: { jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } } })) }, select: { id: true, order: { select: { jobNo: true } } } })).filter((s) => keys.has(jobKey(s.order.jobNo)));
     const all = await this.prisma.dyeingLine.findMany({ where: { OR: [...keys].map((k) => ({ jobNo: { contains: k.split('#')[0], mode: 'insensitive' as const } })) } });
@@ -159,11 +159,12 @@ export class WorkOrdersController {
   }
 
   @Post(':id/revise')
-  revise(@Param('id') id: string, @Req() req: any) {
+  revise(@Param('id') id: string, @Body() b: any, @Req() req: any) {
     return this.change(id, req, async (tx, row, a) => {
+      const reason = text(b?.reason, 300); if (!reason) throw new BadRequestException('Write what has to change');
       if (row.status !== 'ISSUED') throw new BadRequestException('Only an issued work order is revised');
       await tx.workOrderSheet.update({ where: { id }, data: { status: 'DRAFT', revision: { increment: 1 } } });
-      await audit(tx, a, 'WORK_ORDER_REVISED', 'WORK_ORDER', id, row.data, { no: row.no, revision: row.revision + 1 });
+      await audit(tx, a, 'WORK_ORDER_REVISED', 'WORK_ORDER', id, row.data, { no: row.no, revision: row.revision + 1, reason });
     });
   }
 

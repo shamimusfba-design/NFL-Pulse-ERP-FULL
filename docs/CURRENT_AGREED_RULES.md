@@ -845,3 +845,11 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
 ## Line Plan (owner, 30 December 2026)
 - The word "Gantt" is not on the screens. Central Planning > Line Plan has the tabs Sewing Line Plan, Cutting Plan, Print Plan and Embroidery Plan. The page of Sewing & Finishing that had the same name is "Line Status".
 - Nothing opens when the mouse stands on a job. One click shows the card of the job, a double click opens the panel for changing it; the card has a Change button for a phone. Keys: Enter, Enter again, Esc. The same on all four plans (`components/planning/bar-card.tsx`).
+
+## A wrong entry or import (owner, 31 December 2026: in every section, and it stays in the history)
+- Nothing that was entered is erased. A receipt or an issue is cancelled with a reason and stays in the list as Cancelled; the stock corrects itself and the right figure is entered anew. A name, colour, order quantity or place is edited; the old value stays in the history. Only a job opened by mistake, with no goods, can be deleted, and the history says who did it.
+- Goods that went on are taken back in order: first the issue, then the receipt; first the return from cutting, then the issue behind it.
+- Every section has a History sign at the top right (`/modules/history?view=<section>`): who, when, old and new value, reason, and the Excel imports. Which records belong to a section: `apps/api/src/history/sections.ts`. The Trims Store has its own History page.
+- An Excel import is taken back as a whole, with a reason, the newest one of its kind first. Rows that somebody worked on since stay as they are and are named. Kinds and who may do it: `apps/api/src/history/kinds.ts`. The rows of the last 10 imports of a kind are kept for it.
+- How it knows: the import route calls `track(...)` in its transaction, and a trigger on every table writes the rows before and after into `ImportChange`. A migration that adds a table ends with `SELECT import_watch();`.
+- A challan with several entries is reversed whole or by the entry. Removing a line of the cutting plan, cancelling a lot or a dyeing work order, revising a work order sheet and taking back an order import ask for the reason. An approved dyeing work order is cancelled by Planning & Control, while no batch or entry stands on it.

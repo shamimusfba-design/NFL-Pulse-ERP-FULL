@@ -17,6 +17,7 @@ import { allocate, MADE_UP, poKey } from './packing.rules';
 import { group, sewingPlaces } from './places';
 import { isDay } from './production.rules';
 import { auditStates, stateFor } from './quality.rules';
+import { track } from '../history/undo';
 
 class MoveDto {
   @IsDateString() date!: string;
@@ -180,7 +181,7 @@ export class CartonsController {
     const had = await this.prisma.factoryFile.findUnique({ where: { kind_part: { kind: SHIP_PLAN, part: plan.floor } }, select: { reportDate: true } }); if (had && had.reportDate > plan.date) throw new BadRequestException(`${plan.floor}: a newer schedule, of ${had.reportDate.split('-').reverse().join('.')}, is here`);
     const { floor, date, rows } = plan, data = { reportDate: date, fileName: name, rows: rows.length, data: toJson(rows), uploadedAt: new Date(), uploadedByName: a.name || null };
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; await tx.factoryFile.upsert({ where: { kind_part: { kind: SHIP_PLAN, part: floor } }, update: data, create: { kind: SHIP_PLAN, part: floor, ...data } });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('factory-files'))`; await track(tx, a, 'CARTON_PLAN', name); await tx.factoryFile.upsert({ where: { kind_part: { kind: SHIP_PLAN, part: floor } }, update: data, create: { kind: SHIP_PLAN, part: floor, ...data } });
       const result = (await applyShipPlans(tx)).get(floor)!; await tx.auditLog.create({ data: { userId: a.id, action: 'SHIPMENT_SCHEDULE', entityType: 'FACTORY_FILES', entityId: floor, after: toJson({ date, file: name, ...result }) } }); return { floor, date, ...result };
     }, { timeout: 300_000, maxWait: 20_000 });
   }

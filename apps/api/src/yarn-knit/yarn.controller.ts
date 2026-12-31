@@ -9,6 +9,7 @@ import { factoryToday } from '../trims/trims.rules';
 import { lineIssueCheck, idleClass, issueCheck, n, parseCount, r2, receiveCheck, requisitionState, R, ymd } from './yk.rules';
 import { suggestFor } from './yarn-suggest.data';
 import { issuedNet, lockLot, lotBalance, nextNo, orderOf, yarnFigures } from './yk.data';
+import { track } from '../history/undo';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s?: string | null) => (s ? new Date(s + 'T00:00:00Z') : null);
@@ -51,7 +52,7 @@ class IssueDto {
 class ReturnDto { @IsString() lotId!: string; @IsString() party!: string; @IsOptional() @IsString() jobCode?: string; @IsOptional() @IsString() knitLineId?: string; @IsOptional() @IsString() programNo?: string; @Matches(D) date!: string; @Type(() => Number) @IsNumber() @Min(0.01) kg!: number; @IsOptional() @IsString() reason?: string; @IsOptional() @IsString() clientRef?: string; }
 class QcDto { @IsIn(['PASSED', 'PENDING', 'HOLD', 'REJECTED']) qcStatus!: string; }
 class DeadDto { @IsIn(['REVIEW', 'REALLOCATE', 'RETURN_TO_SUPPLIER', 'SELL', 'WRITE_OFF', 'KEEP']) action!: string; @IsOptional() @IsString() note?: string; }
-class ImportDto { @IsOptional() @IsArray() counts?: Array<{ code: string; moqKg: number; yarnType?: string }>; @IsOptional() @IsArray() lots?: Array<{ yarnDesc: string; countCode?: string; supplier?: string; lotNo: string; lpNo?: string; receivedAt?: string; lcNo?: string; location?: string; closingKg: number }>; @Matches(D) asOf!: string; }
+class ImportDto { @IsOptional() @IsString() @MaxLength(300) file?: string; @IsOptional() @IsArray() counts?: Array<{ code: string; moqKg: number; yarnType?: string }>; @IsOptional() @IsArray() lots?: Array<{ yarnDesc: string; countCode?: string; supplier?: string; lotNo: string; lpNo?: string; receivedAt?: string; lcNo?: string; location?: string; closingKg: number }>; @Matches(D) asOf!: string; }
 
 class ReasonDto { @IsString() @MaxLength(200) reason!: string; }
 class CountDto { @Type(() => Number) @IsNumber() @Min(0) kg!: number; @IsString() @MaxLength(200) reason!: string; }
@@ -295,6 +296,7 @@ export class YarnController {
   async import(@Body() dto: ImportDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, [], 'Yarn import'); // admin only
     return this.prisma.$transaction(async (tx) => {
+      await track(tx, a, 'YARN', dto.file || `Yarn stock of ${dto.asOf}`);
       let counts = 0, lots = 0, known = 0, updated = 0; const there = new Set<string>();
       for (const c of dto.counts || []) { const pc = parseCount(c.code); await tx.yarnCount.upsert({ where: { code: c.code }, update: { moqKg: n(c.moqKg), yarnType: c.yarnType || undefined }, create: { code: c.code, cnt: pc.cnt || c.code, composition: pc.composition, shade: pc.shade, yarnType: c.yarnType || null, moqKg: n(c.moqKg) } }); counts++; }
       for (const l of dto.lots || []) {

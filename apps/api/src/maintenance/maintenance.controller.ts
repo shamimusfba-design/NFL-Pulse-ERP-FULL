@@ -13,6 +13,7 @@ import { lineKey, sewingPlaces } from '../production/places';
 import { isDay } from '../production/production.rules';
 import { jobMachines, timeProblem } from './maintenance.rules';
 import { machineKey, readSheet, sheetDate, SheetRow, txt } from './sheet.rules';
+import { track } from '../history/undo';
 
 class TypeDto {
   @IsOptional() @IsString() id?: string;
@@ -143,6 +144,7 @@ export class MaintenanceController {
     const last = [...days.keys()].sort().pop()!, seen = { days: days.size, date: last, rows: days.get(last)!.rows };
     if (b.save !== 'yes') return { saved: false, ...seen };
     await this.prisma.$transaction(async (tx) => {
+      await track(tx, a, 'MACHINES', file.originalname, f.code);
       const had = new Map((await tx.maintenanceMachine.findMany({ where: { factoryId: f.id }, include: { dailyRows: { orderBy: { date: 'desc' }, take: 1, select: { date: true } } } })).map((m) => [m.normalizedKey, { id: m.id, on: ymd(m.dailyRows[0]?.date) || '' }]));
       for (const [on, s] of [...days].sort(([x], [y]) => x.localeCompare(y))) for (const r of s.rows) {
         const own = had.get(r.key), newest = !own || on >= own.on; // an old report does not change today's quantity

@@ -11,6 +11,7 @@ import { addDays, buyerCode, dayLoad, finalKgCheck, moveInQueue, n, productionCh
 import { factoryToday } from '../trims/trims.rules';
 import { greigeKg, LossSet, LOSS_EXTRAS, LOSS_ROWS, lossKey } from '../fabric-loss';
 import { jobLoss } from './loss.rules';
+import { track } from '../history/undo';
 
 const D = /^\d{4}-\d{2}-\d{2}$/;
 const day = (s?: string | null) => (s ? new Date(s + 'T00:00:00Z') : null);
@@ -36,7 +37,7 @@ class RemarkDto { @IsString() dept!: string; @IsIn(['QUALITY_ISSUE', 'DELAY_REAS
 class BookingDto { @IsString() factory!: string; @Type(() => Number) @IsNumber() @Min(0) tonsPerDay!: number; }
 class MachinesDto { @IsArray() machines!: Array<{ id: string; dia: string; capKgDay: number; active?: boolean }>; }
 class LossDto { @IsArray() rules!: Array<{ fabricType: string; lossPct: number }>; }
-class ImportDto { @IsOptional() @IsArray() machines?: Array<{ id: string; dia: string; capKgDay: number }>; @IsArray() program!: Array<{ mc: string; buyer: string; job: string; ta?: string; count?: string; brand?: string; lot?: string; fabric: string; gsm?: string; fwid?: string; sl?: string; colour: string; order: number; prod: number; prog?: string; progRcv?: string; pos?: string; remark?: string; ship?: string }>; }
+class ImportDto { @IsOptional() @IsString() @MaxLength(300) file?: string; @IsOptional() @IsArray() machines?: Array<{ id: string; dia: string; capKgDay: number }>; @IsArray() program!: Array<{ mc: string; buyer: string; job: string; ta?: string; count?: string; brand?: string; lot?: string; fabric: string; gsm?: string; fwid?: string; sl?: string; colour: string; order: number; prod: number; prog?: string; progRcv?: string; pos?: string; remark?: string; ship?: string }>; }
 
 const orderOf = (l: { stage: string; finalKg: any; orderKg: any }) => (l.stage === 'ACTIVE' && l.finalKg != null ? n(l.finalKg) : n(l.orderKg));
 
@@ -243,6 +244,7 @@ export class KnittingController {
   async import(@Body() dto: ImportDto, @Req() req: any) {
     const a = actorOf(req); requireRole(a, [], 'Knitting import');
     return this.prisma.$transaction(async (tx) => {
+      await track(tx, a, 'KNIT_PROGRAM', dto.file || 'Knitting program');
       for (const m of dto.machines || []) await tx.knitMachine.upsert({ where: { id: m.id }, update: { dia: m.dia, capKgDay: n(m.capKgDay) }, create: { id: m.id, dia: m.dia, capKgDay: n(m.capKgDay) } });
       const known = new Set((await tx.knitMachine.findMany()).map((m) => m.id)); const order = (p?: string) => (p === 'RUN' ? 0 : /^\d+$/.test(p || '') ? +p! - 1 : null);
       let queued = 0, held = 0, added = 0; const byM: Record<string, Array<{ id: string; o: number }>> = {};

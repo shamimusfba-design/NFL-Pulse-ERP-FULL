@@ -11,6 +11,7 @@ import { dropDelivery, lockSlices, postDeliveries, readSlices, REPORT_AS_OF, wri
 import { checkEntry, checkQuantity, Entry, ENTRY_TYPES, figuresOf, pickLot, uiRolesOf, withLot } from './dyeing.rules';
 import { mergeReport, splitEntries } from './import.rules';
 import { batchNo, lotsOf, needOf, partTotal, partsNeeded } from './lots';
+import { track } from '../history/undo';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 class RowDto {
@@ -152,6 +153,7 @@ export class DyeingDeskController {
       const old: any[] = await tx.dyeingLine.findMany({ select: { id: true, source: true, data: true }, orderBy: [{ source: 'asc' }, { sourceRow: 'asc' }] }), m = mergeReport(old, b.lines), row = (d: any) => ({ month: String(d.m), slot: d.sl ? String(d.sl) : null, buyer: String(d.b), jobNo: String(d.j), colour: d.c || d.it || null, data: d });
       // Lines that the factory took out of its report go, unless somebody has worked on them here. A file with much less than before is not trusted that far.
       const used = new Set<string>([st.ent, st.rev, st.plan, st.rowWo, st.hold, st.edit].flatMap((x) => Object.keys(x || {}))); for (const x of st.batches) for (const p of x.parts || []) used.add(p.i);
+      await track(tx, a, 'DYEING', b.file);
       const months = new Set(b.lines.map((l) => l.m)), before = old.filter((o) => months.has(o.data.m)).length, free = m.gone.filter((id) => !used.has(id)), drop = free.length <= before * 0.2 ? free : [];
       if (drop.length) await tx.dyeingLine.deleteMany({ where: { id: { in: drop } } });
       for (let i = 0; i < m.update.length; i += 1000) {

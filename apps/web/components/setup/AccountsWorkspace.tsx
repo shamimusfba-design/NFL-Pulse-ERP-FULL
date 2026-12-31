@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtDate, fmtTime } from '../../lib/format';
-import { Field, Kpis, LoadError, Pick, post, SidePanel, Tabs, Text, Tools, useLists } from '../fabric/kit';
+import { Facts, Field, Kpis, LoadError, Pick, post, SidePanel, Tabs, Text, Tools, useLists } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { Alert, Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvider, useToast } from '../ui';
@@ -10,7 +10,7 @@ import { Alert, Badge, Button, DataGrid, GridColumn, SkeletonTable, ToastProvide
 type User = { id: string; name: string; email: string; active: boolean; roles: string[]; buyers: { id: string; name: string }[]; createdAt: string; lastSignIn: string | null };
 type Role = { code: string; name: string };
 type Buyer = { id: string; code: string; name: string; active: boolean };
-export type Change = { id: string; at: string; user: string; action: string; entityType: string; before: any; after: any };
+export type Change = { id: string; at: string; user: string; action: string; entityType: string; before: any; after: any; jobNo?: string; buyer?: string };
 
 const words = (s: string) => { const t = s.replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const when = fmtTime;
@@ -106,28 +106,34 @@ function History() {
 }
 
 /** Who changed what; a click shows the values before and after. */
-export function ChangeTable({ name, rows, empty, toolbar }: { name: string; rows: Change[] | null; empty: string; toolbar?: React.ReactNode }) {
-  const [open, setOpen] = useState<Change | null>(null);
+export function ChangeTable({ name, rows, empty, toolbar, jobs }: { /** with the buyer and the job of each change */ jobs?: boolean; name: string; rows: Change[] | null; empty: string; toolbar?: React.ReactNode }) {
+  const [open, setOpen] = useState<Change | null>(null), named = Boolean(jobs && rows?.some((r) => r.jobNo)), widths = jobs ? [130, 130, 160, 460] : [150, 190, 280, 420];
   const columns = useMemo<GridColumn<Change>[]>(() => [
-    { key: 'at', header: 'Time', width: 150, value: (r) => when(r.at) },
-    { key: 'user', header: 'User', width: 190, value: (r) => r.user },
-    { key: 'action', header: 'Change', width: 280, value: (r) => words(r.action) },
-    { key: 'entityType', header: 'Record', width: 160, value: (r) => (r.entityType === 'REFERENCE_VALUE' ? 'List' : words(r.entityType)) },
-    { key: 'what', header: 'Details', width: 420, value: (r) => diff(r).map(([k, , b]) => `${k}: ${b}`).join(' · ').slice(0, 160) },
-  ], []);
+    ...(named ? [{ key: 'buyer', header: 'Buyer', width: 120, value: (r: Change) => r.buyer || '' }, { key: 'job', header: 'Job', width: 110, value: (r: Change) => r.jobNo || '' }] : []),
+    { key: 'at', header: 'Time', width: widths[0], value: (r) => when(r.at) },
+    { key: 'user', header: 'User', width: widths[1], value: (r) => r.user },
+    { key: 'action', header: 'Change', width: widths[2], value: (r) => words(r.action) },
+    { key: 'entityType', header: 'Record', width: 160, hiddenByDefault: jobs, value: (r) => (r.entityType === 'REFERENCE_VALUE' ? 'List' : words(r.entityType)) },
+    { key: 'what', header: 'Details', width: widths[3], value: (r) => diff(r).map(([k, a, b]) => `${k === 'Change' ? '' : `${k}: `}${a === '—' ? '' : `${a} → `}${b}`).join(' · ').slice(0, 160) },
+    { key: 'reason', header: 'Reason', width: 220, value: (r) => reasonOf(r) },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [jobs, named]);
   return <>
     <DataGrid storageKey={name} exportName="change-history" rows={rows || []} columns={columns} rowKey={(r) => r.id} loading={!rows} onRowClick={setOpen} emptyText={empty} toolbarLeft={toolbar} />
     {open && <SidePanel title={words(open.action)} onClose={() => setOpen(null)}>
-      <div className="fl-job fl-wide"><span><b>{open.user}</b><br />{when(open.at)}</span></div>
+      <div className="fl-job fl-wide"><span><b>{open.user}</b><br />{when(open.at)}{open.jobNo && <><br />{[open.buyer, open.jobNo].filter(Boolean).join(' ')}</>}</span></div>
+      {reasonOf(open) && <Facts rows={[['Reason', reasonOf(open)]]} />}
       <table className="fl-hours fl-wide" style={{ gridColumn: '1/-1' }}><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>{diff(open).map(([k, a, b]) => <tr key={k}><td>{k}</td><td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a}</td><td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{b}</td></tr>)}</tbody></table>
     </SidePanel>}
   </>;
 }
 
+/** Why it was changed, where the person was asked. */
+const reasonOf = (r: Change) => { const v = r.after && typeof r.after === 'object' ? r.after.reason || r.after.voidReason || r.after.cancelReason : ''; return typeof v === 'string' ? v : ''; };
 /** The fields that differ between the two states of a record. */
 function diff(r: Change): [string, string, string][] {
   const obj = (v: any) => (v && typeof v === 'object' && !Array.isArray(v) ? v : v === null || v === undefined ? {} : { value: v });
-  const show = (v: any) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 200) : String(v));
+  const show = (v: any) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 200) : /^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(v) ? fmtDate(v) : String(v));
   const a = obj(r.before), b = obj(r.after);
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !/^(id|createdAt|updatedAt)$/.test(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [words(k.replace(/([a-z])([A-Z])/g, '$1 $2')), show(a[k]), show(b[k])]);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !/^(id|createdAt|updatedAt|reason|voidReason|cancelReason)$|(By|ed)Id$|^(style|line|lot|order)Id$/.test(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [words(k.replace(/([a-z])([A-Z])/g, '$1 $2')), show(a[k]), show(b[k])]);
 }

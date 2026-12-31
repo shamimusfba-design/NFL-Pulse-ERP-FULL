@@ -45,13 +45,13 @@ function Start({ onOpen }: { onOpen: (id: string) => void }) {
 }
 
 function BatchPanel({ batch: b, onClose, onRows, onDone }: { batch: Batch; onClose: () => void; onRows: () => void; onDone: (t: string) => void }) {
-  const [sure, setSure] = useState(false), can = b.status === 'COMMITTED' && b.mine;
+  const [reason, setReason] = useState(''), can = b.status === 'COMMITTED' && b.mine;
   return (
-    <SidePanel title={b.label} onClose={onClose} tone="danger" saveLabel="Take back" disabled={!sure} onSave={can ? async () => { const r = await post(`/imports/${b.id}/rollback`); onDone(`${plural(r.back, 'job')} put back${r.kept.length ? `, ${r.kept.length} kept` : ''}`); } : undefined} extra={<Button type="button" onClick={onRows}>Rows</Button>}>
+    <SidePanel title={b.label} onClose={onClose} tone="danger" saveLabel="Take back" disabled={!reason.trim()} onSave={can ? async () => { const r = await post(`/imports/${b.id}/rollback`, { reason }); onDone(`${plural(r.back, 'job')} put back${r.kept.length ? `, ${r.kept.length} kept` : ''}`); } : undefined} extra={<Button type="button" onClick={onRows}>Rows</Button>}>
       <div className="fl-job fl-wide"><span><b>{b.file}</b><br />{plural(b.valid, 'row')}{b.errors ? `, ${fmtNum(b.errors)} left out` : ''}</span><Status map={BATCH} value={b.status} /></div>
       <Facts rows={[['Saved', [fmtDate(b.savedAt), b.by].filter(Boolean).join(', ')], ['Reversed', [fmtDate(b.backAt), b.backBy].filter(Boolean).join(', ')]]} />
       {b.kept.length > 0 && <div className="fl-wide"><Alert tone="info">{`Kept, because work was done on them: ${b.kept.slice(0, 30).join(', ')}${b.kept.length > 30 ? ` and ${b.kept.length - 30} more` : ''}`}</Alert></div>}
-      {can && <><div className="fl-wide"><Alert tone="info">Jobs that were changed or worked on after this import stay as they are</Alert></div><label className="fl-wide im-check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />Take this import back</label></>}
+      {can && <><div className="fl-wide"><Alert tone="info">Jobs that were changed or worked on after this import stay as they are</Alert></div><Field label="Reason" wide><Text required maxLength={300} value={reason} onText={setReason} /></Field></>}
     </SidePanel>
   );
 }

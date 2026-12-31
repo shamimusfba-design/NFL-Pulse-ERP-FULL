@@ -268,10 +268,10 @@ function CapacityPanel({ machines, capacity, loss, can, onClose, onDone }: P & {
 
 function ImportPanel({ onClose, onDone }: P) {
   const [book, setBook] = useState<Awaited<ReturnType<typeof readKnitBook>> | null>(null); const [bad, setBad] = useState('');
-  const asked = useRef(0);
-  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); if (!file) return; try { const b = await readKnitBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
+  const asked = useRef(0), [name, setName] = useState('');
+  const pick = async (file?: File) => { const n = ++asked.current; setBook(null); setBad(''); setName(file?.name || ''); if (!file) return; try { const b = await readKnitBook(file); if (n === asked.current) setBook(b); } catch (e: any) { if (n === asked.current) setBad(e.message); } };
   return (
-    <SidePanel title="Import knitting program" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.program.length)} lines` : 'Save'} extra={<Button type="button" onClick={knitTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/knitting/import', { machines: book!.machines, program: book!.program }); return onDone(`${kg(r.added)} new, ${kg(r.lines - r.added)} updated, ${kg(r.held)} on hold${r.missing ? `. ${kg(r.missing)} open lines are not in the file` : ''}`); }}>
+    <SidePanel title="Import knitting program" onClose={onClose} disabled={!book} saveLabel={book ? `Save ${kg(book.program.length)} lines` : 'Save'} extra={<Button type="button" onClick={knitTemplate}>Blank sheet</Button>} onSave={async () => { const r = await post('/knitting/import', { machines: book!.machines, program: book!.program, file: name }); return onDone(`${kg(r.added)} new, ${kg(r.lines - r.added)} updated, ${kg(r.held)} on hold${r.missing ? `. ${kg(r.missing)} open lines are not in the file` : ''}`); }}>
       <Field label="File" wide><input className="fl-input" type="file" accept=".xlsx,.xls" onChange={(e) => pick(e.target.files?.[0])} /></Field>
       {bad && <div className="fl-wide" style={{ color: 'var(--nos-balance)', fontSize: 13 }}>{bad}</div>}
       {book && <Facts rows={[['Machines', kg(book.machines.length)], ['Program lines', kg(book.program.length)], ['Order', `${kg(book.program.reduce((s, p) => s + p.order, 0))} kg`], ['Knitted', `${kg(book.program.reduce((s, p) => s + p.prod, 0))} kg`], ['Kg per day assumed for', book.assumed.join(', ')]]} />}

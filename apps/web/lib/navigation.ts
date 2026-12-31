@@ -176,11 +176,17 @@ export const NAV_GROUPS: NavGroup[] = [
 const SECTIONS = NAV_GROUPS.flatMap((g) => g.sections);
 const under = (path: string, base: string) => path === base || (base !== '/' && path.startsWith(`${base}/`));
 
+const HISTORY = '/modules/history';
+/** Sections with nothing to correct, or whose history is a page of their own menu. */
+const NO_HISTORY = ['dashboard', 'nfl-live', 'jobs', 'tasks', 'forms-print', 'nfl-live-data', 'admin-access', 'settings', 'trims'];
+/** Where the changes and the imports of a section are listed. */
+export const historyOf = (s: NavSection | null) => (!s || NO_HISTORY.includes(s.id) ? null : `${HISTORY}?view=${s.id}`);
+
 /** The section of an address. The longest match wins, so /modules/sewing-planning is planning and /modules/sewing/entry is sewing. */
 export function sectionOf(address: string): NavSection | null {
   // A page that several sections have (Work Order Requests) carries its section in the address.
   const own = address.includes('?') && SECTIONS.find((s) => s.pages?.some((p) => p.href === address)); if (own) return own;
-  const path = address.split('?')[0];
+  const path = address.split('?')[0], history = path === HISTORY && SECTIONS.find((s) => historyOf(s) === address); if (history) return history;
   let best: NavSection | null = null, size = 0;
   for (const s of SECTIONS) for (const base of [s.href, ...(s.match || []), ...(s.pages || []).map((p) => p.href)]) if (under(path, base) && base.length > size) { best = s; size = base.length; }
   return best;

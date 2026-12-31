@@ -5,9 +5,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { StoreData } from '../../lib/trims-store';
+import { withHistory } from '../../lib/trims-correct';
 import { applyDelta, diffStore, type StoreDelta } from '../../lib/trims-sync';
 import { CHANNEL, firstData, openStore, transact } from './browserStore';
-import type { Update } from './shared';
+import { me, type Update } from './shared';
 
 const POLL_MS = 5000;
 /** Set once this browser has met the server, so that a server that is down is never mistaken for a preview without one. */
@@ -156,8 +157,10 @@ export function useTrimsStore(onError: (message: string) => void): TrimsStore {
   }, [show]);
 
   /** One save at a time, so the second starts from what the first left. */
-  const update = useCallback<Update>((change, kind) => {
-    const run = queue.current.then(() => (mode.current === 'BROWSER' ? saveToBrowser(change, kind) : saveToServer(change, kind)));
+  const update = useCallback<Update>((change, kind, about) => {
+    // What was there before goes into the history with the change itself.
+    const step = (d: StoreData) => withHistory(d, change(d), kind, about, me().name || undefined);
+    const run = queue.current.then(() => (mode.current === 'BROWSER' ? saveToBrowser(step, kind) : saveToServer(step, kind)));
     queue.current = run;
     return run;
   }, [saveToBrowser, saveToServer]);

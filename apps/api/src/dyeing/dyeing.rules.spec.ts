@@ -52,7 +52,10 @@ test('work orders: planner creates, Planning & Control approves, approved WO is 
   assert.deepEqual(checkSlice('wos', [wo], [{ ...wo, st: 'Approved' }], ctx(['Planning & Control'])), []);
   assert.match(checkSlice('wos', [wo], [{ ...wo, st: 'Approved' }], ctx(['Testing Lab'])).join(), /Planning & Control/);
   const ap = { ...wo, st: 'Approved' };
-  assert.match(checkSlice('wos', [ap], [], ctx(['Dyeing Planner'])).join(), /cannot be cancelled/);
+  assert.match(checkSlice('wos', [ap], [], ctx(['Dyeing Planner'])).join(), /cancel it with a reason/);
+  const gone = { ...wo, st: 'Cancelled', why: 'Wrong factory' }, by = (was: any, now: any, role = 'Planning & Control', state = {}) => checkSlice('wos', [was], [now], { ...ctx([role]), state } as any).join();
+  assert.equal(by(wo, gone, 'Dyeing Planner'), ''); assert.match(by(wo, { ...gone, why: ' ' }), /Write why/); assert.match(by(gone, wo), /is cancelled/); assert.match(by(gone, ap), /is cancelled/);
+  assert.equal(by(ap, gone), ''); assert.match(by(ap, gone, 'Dyeing Planner'), /only Planning & Control/); assert.match(by(ap, gone, 'Planning & Control', { ent: { L1: [{ t: 'dye', q: 5 }] } }), /has started/);
   assert.match(checkSlice('wos', [ap], [{ ...ap, fac: 'X' }], ctx(['Dyeing Planner'])).join(), /cannot be changed/);
 });
 

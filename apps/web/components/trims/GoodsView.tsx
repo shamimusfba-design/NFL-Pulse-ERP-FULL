@@ -9,7 +9,7 @@ import { PAPERS, PrintFacts, PrintSheet, PrintSigns, PrintView } from '../print/
 import { showQty } from './BinCard';
 import GoodsForm from './GoodsForm';
 import { focusFirst } from '../shell/keyboard';
-import { BackButton, Facts, InHouseBadge, Place, STATE, ShipBadge, SidePanel, dateCell, jobColumn, shipText, goodsOf, type ViewProps } from './shared';
+import { AskReason, BackButton, Facts, InHouseBadge, Place, STATE, ShipBadge, SidePanel, dateCell, jobColumn, shipText, goodsOf, type ViewProps } from './shared';
 
 /** Receive and issue on one page: the lists of jobs, and the entry of the job that was chosen. */
 export default function GoodsView({ data, jobs, shows, today, update, canWrite, openJob, printBin, notify, jobId, setJobId }: ViewProps & { jobId: string | null; setJobId: (id: string | null) => void }) {
@@ -28,8 +28,10 @@ export default function GoodsView({ data, jobs, shows, today, update, canWrite, 
   const deliver = async (picked: TrimsJob[]) => {
     if (await update((d) => deliverAll(d, picked))) { notify(`${picked.length} ${picked.length === 1 ? 'job' : 'jobs'} delivered`); setJobId(null); }
   };
-  const undo = async (picked: TrimsJob[]) => {
-    if (await update((d) => undoDelivery(d, picked))) notify(`${picked.length} ${picked.length === 1 ? 'job' : 'jobs'} back in stock`);
+  const [undoing, setUndoing] = useState<TrimsJob[] | null>(null);
+  const undo = async (picked: TrimsJob[], reason: string) => {
+    setUndoing(null);
+    if (await update((d) => undoDelivery(d, picked, reason))) notify(`${picked.length} ${picked.length === 1 ? 'job' : 'jobs'} back in stock`);
   };
   const back = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -89,12 +91,13 @@ export default function GoodsView({ data, jobs, shows, today, update, canWrite, 
         : job
         ? <GoodsForm key={job.id} job={job} data={data} today={today} issueFirst={list === 'READY'} printBin={printBin} update={update} notify={notify} openJob={openJob} onIssued={setPrinting} onDeliverAll={() => deliver([job])} onBack={() => setJobId(null)} />
         : list === 'DELIVERED'
-        ? <DataGrid key="delivered" columns={deliveredColumns} rows={delivered} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => openJob(j.id)} selectable={canWrite} bulkActions={(picked) => <Button size="sm" onClick={() => undo(picked)}>Undo</Button>} storageKey="trims-delivered" exportName="trims-delivered" />
+        ? <DataGrid key="delivered" columns={deliveredColumns} rows={delivered} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => openJob(j.id)} selectable={canWrite} bulkActions={(picked) => <Button size="sm" onClick={() => setUndoing(picked)}>Undo</Button>} storageKey="trims-delivered" exportName="trims-delivered" />
         : list === 'RETURN'
         ? <DataGrid key="return" columns={returnColumns} rows={issued} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} storageKey="trims-line-return" exportName="trims-with-the-line" emptyText="Nothing issued yet" />
         : list !== 'PASSES'
         ? <DataGrid key={list} columns={goodsColumns} rows={list === 'ALL' ? open : list === 'DUE' ? due : ready} rowKey={(j) => j.id} frozenColumns={2} onRowClick={(j) => setJobId(j.id)} selectable bulkActions={(picked) => <><Button size="sm" variant="primary" onClick={() => printBin(goodsOf(picked))}><Printer size={15} />Bin cards</Button>{canWrite && list === 'READY' && <Button size="sm" onClick={() => deliver(picked)}>Delivery all</Button>}</>} storageKey="trims-goods" exportName={list === 'READY' ? 'trims-ready-to-issue' : list === 'DUE' ? 'trims-waiting' : 'trims-receive-issue'} emptyText={list === 'READY' ? 'No stock to issue' : 'No goods waiting'} />
         : <DataGrid key="passes" columns={columns} rows={passes} rowKey={(g) => g.no} frozenColumns={2} onRowClick={(g) => setOpened(g.no)} storageKey="trims-passes" exportName="trims-gate-passes" emptyText="No gate pass yet" />}
+      {undoing && <SidePanel popup title="Undo delivery" subtitle={undoing.map((j) => j.jobNo).join(', ')} onClose={() => setUndoing(null)}><AskReason action="Undo delivery" onDone={(reason) => undo(undoing, reason)} onClose={() => setUndoing(null)} /></SidePanel>}
       {pass && <PassPanel key={pass.no} jobs={data.jobs} pass={pass} update={update} notify={notify} onClose={() => setOpened(null)} onPrint={() => setPrinting(pass)} onJob={() => { const j = jobOfPass(data, pass); if (j) openJob(j.id); }} />}
       {printing && <GatePassPrint jobs={data.jobs} pass={printing} onClose={() => setPrinting(null)} />}
     </div>
@@ -183,13 +186,12 @@ function ReturnForm({ job, update, notify, openJob, onBack }: { job: TrimsJob; o
 function PassPanel({ jobs, pass, update, notify, onClose, onPrint, onJob }: { jobs: TrimsJob[]; pass: GatePass; onClose: () => void; onPrint: () => void; onJob: () => void } & Pick<ViewProps, 'update' | 'notify'>) {
   const lines = useMemo(() => withParts(jobs, pass), [jobs, pass]);
   const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const cancel = async () => {
+  const cancel = async (reason: string) => {
     setSaving(true);
     let done = false;
     const ok = await update((d) => {
-      const next = cancelGatePass(d, pass.no, reason.trim());
+      const next = cancelGatePass(d, pass.no, reason);
       done = next !== null;
       return next ?? d;
     });
@@ -205,13 +207,7 @@ function PassPanel({ jobs, pass, update, notify, onClose, onPrint, onJob }: { jo
       onClose={onClose}
       footer={!pass.cancelledAt && <><Button variant="quiet" onClick={() => setAsking(true)}>Cancel gate pass</Button><span className="spacer" /><Button variant="primary" onClick={onPrint}><Printer size={15} />Print</Button></>}
     >
-      {asking && (
-        <div className="ts-inline" data-enter-area>
-          <input type="text" autoFocus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" aria-label="Reason for cancelling" />
-          <Button size="sm" onClick={() => setAsking(false)}>Keep</Button>
-          <Button size="sm" variant="danger" disabled={!reason.trim() || saving} onClick={cancel}>Cancel gate pass</Button>
-        </div>
-      )}
+      {asking && <AskReason action="Cancel gate pass" busy={saving} onDone={cancel} onClose={() => setAsking(false)} />}
       {pass.cancelledAt && <Alert tone="warn">Cancelled {fmtDate(pass.cancelledAt)}{pass.cancelledBy ? ` by ${pass.cancelledBy}` : ''}: {pass.cancelReason}</Alert>}
       <Facts items={[['Date', fmtDate(pass.issuedAt)], ['Line', pass.sewingLine], ['Received by', pass.receivedBy]]} />
       <div className="ts-scroll">

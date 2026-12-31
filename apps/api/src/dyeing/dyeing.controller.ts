@@ -3,9 +3,10 @@ import { IsObject } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { PrismaService } from '../prisma.service';
 import { actorOf, toJson } from '../merch/merch.common';
-import { asOfDay, checkSlice, EMPTY, machinesOf, Slice, SLICES, summarize, uiRolesOf } from './dyeing.rules';
+import { asOfDay, checkSlice, EMPTY, machinesOf, Slice, SLICES, uiRolesOf } from './dyeing.rules';
 import { jobsOf, lockSlices, REPORT_AS_OF } from './dyeing.data';
 import { factoryToday } from '../trims/trims.rules';
+import { describe, QUIET } from '../history/describe';
 
 class SaveDto {
   /** { sliceName: { version, data } } — only the slices that changed */
@@ -107,7 +108,8 @@ export class DyeingController {
           version = current[n].version + 1;
         }
         versions[n] = version;
-        await tx.dyeingChange.create({ data: { slice: n, summary: summarize(n as Slice, current[n].data, body.slices[n].data), actorId: a.id, actorName: a.name || null } });
+        const summary = QUIET.has(n) ? '' : describe(current[n].data, body.slices[n].data, (k, r) => (ids.get(k) || ids.get(r?.i) || (['labdip', 'tests', 'fqc', 'cond', 'shadeOv'].includes(n) ? k : String(r?.card || r?.no || ''))).replace(/\|/g, ' '));
+        if (summary) await tx.dyeingChange.create({ data: { slice: n, summary, actorId: a.id, actorName: a.name || null } });
       }
       return { ok: true, versions };
     });
