@@ -72,3 +72,5 @@
 .pg-tab .fl-input{min-height:34px;padding:4px 8px} .pg-tab .pg-n{width:48px;padding-inline:4px;text-align:center;font-weight:600} .pg-tab .pg-q{width:62px;padding-inline:4px} .pg-tab td:nth-last-child(2) .fl-input{width:100%;min-width:84px} .pg-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .pg .pg-add{width:116px;min-height:34px;padding:4px 8px;border-style:dashed;color:var(--nos-required);font-weight:600}
 .pg-kinds{display:grid;grid-template-columns:auto auto;justify-content:start;gap:4px} .pg-kinds select{grid-column:1;width:116px} .pg-kinds .pg-more{grid-column:2;width:34px;padding:4px 0;appearance:none;background-image:none;text-align:center;text-align-last:center} .pg-clrs{display:grid;gap:4px;justify-content:center}
 @media (max-width:760px){.pt-head{grid-template-columns:1fr}}
+
+.pl-more{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;color:var(--nos-ink-2);font-size:var(--fs-sm)}

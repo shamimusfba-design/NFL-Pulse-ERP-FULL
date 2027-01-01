@@ -17,13 +17,13 @@ test('release check: >5% over approved sheet is refused, small difference warns'
   assert.equal(checkRelease([{ colour: '', fabric: 'S/J', finishKg: 0 }], 0).errors.length, 2);
 });
 test('next action follows the signed-copy gate', () => {
-  const base = { fabric: 'SENT', tna: 'WAIT', fabricSigned: false, tnaSigned: false, tnaGenerated: false, descMissing: true, released: false };
+  const base = { fabric: 'SENT', tna: 'WAIT', fabricSigned: false, tnaSigned: false, tnaGenerated: false, released: false };
   assert.equal(nextAction(base), 'Receive signed fabric order sheet');
   assert.equal(nextAction({ ...base, fabricSigned: true }), 'Approve fabric order sheet');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'SENT' }), 'Generate TNA');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'SENT', tnaGenerated: true }), 'Receive signed TNA');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'DONE' }), 'Release to knitting');
   assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'WAIT' }), 'Release to knitting'); // the T&A may follow
-  assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'DONE', released: true }), 'Write item and print/emb description');
+  assert.equal(nextAction({ ...base, fabric: 'DONE', tna: 'DONE', released: true }), '');
 });
 test('age in whole days', () => { assert.equal(ageDays('2026-10-25T00:00:00Z', new Date('2026-10-28T12:00:00Z')), 3); assert.equal(ageDays(null), 0); });

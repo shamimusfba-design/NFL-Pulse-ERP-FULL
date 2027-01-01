@@ -13,7 +13,7 @@ import { factoryOf } from '../../lib/quality';
 import { LIMIT } from '../../lib/limits';
 import { toShip } from '../../lib/planning';
 import { fabricDue, isSoon, notDone, trimsDue } from '../../lib/quick';
-import { Facts, Field, Kpis, LoadError, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
+import { Facts, Field, Kpis, LoadError, PickList, post, SidePanel, Status, StatusMap, statusText, Tabs, Text, Tools } from '../fabric/kit';
 import { todayDhaka } from '../production/floor';
 import Shell from '../Shell';
 import { BarList, Button, Card, Columns, DataGrid, FilterSelect, GridColumn, SkeletonTable, ToastProvider, useCross, useToast, useFresh } from '../ui';
@@ -27,11 +27,11 @@ type View = 'balance' | 'made' | 'day'; type Row = FollowRow & { state: FollowSt
 const Red = ({ children }: { children: React.ReactNode }) => <b style={{ color: 'var(--nos-balance)' }}>{children}</b>;
 
 export default function FollowUpPage() { return <Shell title="Follow-up"><ToastProvider><Views /></ToastProvider></Shell>; }
-const TABS: [FollowTab, string][] = [['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
-/** The order of the work after the release. A link with a job number opens the shipment, as before. */
+const TABS: [FollowTab, string][] = [['late', 'Jobs behind'], ['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
+/** One list: the jobs that are behind. The other views stay behind the small list beside it. A link with a job number opens the shipment, as before. */
 function Views() {
-  const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useScreenState<FollowTab>('FollowUpWorkspace.Views.tab', TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'pre'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };
-  return <div className="fl-page pd"><Tools><Tabs value={tab} onChange={pick} items={TABS} /></Tools>{tab === 'ship' ? <Workspace /> : <FollowTabs key={tab} tab={tab} />}</div>;
+  const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useScreenState<FollowTab>('FollowUpWorkspace.list', TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'late'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };
+  return <div className="fl-page pd"><Tools><PickList aria-label="View" value={tab} onText={(v) => pick(v as FollowTab)} options={TABS} /></Tools>{tab === 'ship' ? <Workspace /> : <FollowTabs key={tab} tab={tab} />}</div>;
 }
 function Workspace() {
   const today = todayDhaka(), { show: toast } = useToast(), [on, setOn] = useScreenState('FollowUpWorkspace.on', today), [data, setData] = useState<FollowData | null>(null), [error, setError] = useState(''), asked = useRef(0), [view, setView] = useScreenState<View>('FollowUpWorkspace.view', 'balance'), [state, setState] = useScreenState('FollowUpWorkspace.state', ''), [now, setNow] = useScreenState('FollowUpWorkspace.now', ''), [open, setOpen] = useState<{ id: string; edit: boolean } | null>(null);

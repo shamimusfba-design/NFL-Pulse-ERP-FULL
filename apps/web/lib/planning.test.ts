@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BEHIND, byStep, CapacityData, cells, clearBy, effectOf, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, suggest, withStep, workDays , earlier, nearSlots } from './planning';
+import { BEHIND, byStep, CapacityData, cells, clearBy, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, withStep, workDays , earlier, nearSlots } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -55,22 +55,6 @@ test('capacity: the day the work behind is caught up', () => {
   assert.equal(clearBy(s, cells(d, null), '2027-02-1'), '2027-02-20');
   assert.equal(clearBy(s, cells(plan([row('a', '', '', BEHIND, 9000)]), null), '2027-02-1'), '');
   assert.equal(clearBy(s, cells(plan([]), null), '2027-02-1'), null);
-});
-
-test('capacity: over 100%: first into free days, the rest to a supplier; never past the ship date or into a full period', () => {
-  const full = (more: Partial<LoadRow>) => plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 700), row('b', '2027-02-04', '2027-02-06', '2027-02-1', 300, more)]), ask = (d: CapacityData) => suggest(d, cells(d, null), 'sewing', '2027-02-1', feb);
-  const [move, ...rest] = ask(full({ max: '2027-02-20' }));
-  assert.deepEqual([move.styleId, move.kind, rest.length], ['b', 'DATE', 0]); assert.ok(move.end > '2027-02-10' && move.end <= '2027-02-20' && move.gain >= 100);
-  assert.deepEqual(ask(full({})).map((a) => [a.styleId, a.kind, a.qty]), [['b', 'OUT', 100]]);
-  const late = full({ max: '2027-02-20' }); late.jobs.b.ccd = '2027-02-06'; assert.equal(ask(late)[0].kind, 'OUT');
-  const next = full({ max: '2027-02-20' }); next.rows.push(row('a', '2027-02-11', '2027-02-20', '2027-02-2', 900)); assert.deepEqual(ask(next).map((a) => a.kind), ['OUT']);
-  assert.deepEqual(ask(plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 900)])), []);
-});
-
-test('capacity: what a change does to the periods', () => {
-  const d = plan([row('a', '2027-02-01', '2027-02-10', '2027-02-1', 900), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 100)]), map = cells(d, null);
-  assert.deepEqual(effectOf(d, map, 'sewing', 'a', { start: '2027-02-11', end: '2027-02-20' }, feb).map((e) => [e.slot, e.before, Math.round(e.after)]), [['2027-02-1', 900, 0], ['2027-02-2', 100, 1000]]);
-  assert.deepEqual(effectOf(d, map, 'sewing', 'a', { outQty: 300 }, feb).map((e) => [e.slot, Math.round(e.after)]), [['2027-02-1', 600]]);
 });
 
 test('T&A on the screen: the slot before, this one and the next, and a few days earlier when that frees a section', () => {

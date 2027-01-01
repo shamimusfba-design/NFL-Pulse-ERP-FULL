@@ -17,6 +17,7 @@ import { Alert, Badge, Button, SkeletonTable, useFresh, useToast } from '../ui';
 import { focusBox } from '../shell/keyboard';
 import { DateInput } from '../ui/DateInput';
 import { type Detail, ONE_DATE, TNA_LABEL, useReleaseLines } from '../workflow/JobWorkflowPanel';
+import { closedDays } from '../../lib/gantt';
 import { deskKeys } from './desk-keys';
 import { JobBrief } from './JobBrief';
 import { floorText, LineRating, type RatedLine } from './LineRating';
@@ -29,7 +30,7 @@ type Req = { styleId: string; jobNo: string; buyer: string; styleNo: string; ite
 export type FloorRate = { floor: string; lines: number; perDay: number; made: number | null; madeOn: string | null };
 type Rows = Record<string, { s: string; e: string; d?: number }>;
 export const floorName = (k: string) => { const [f, ...r] = k.split('|'); return floorText(f, r.join('|')); };
-export const closedOf = (d?: CapacityData | null) => new Set((d?.holidays || []).filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => h.date.slice(0, 10)));
+export const closedOf = (d?: CapacityData | null) => closedDays(d?.holidays);
 
 /** Pieces still to sew by ship week, slot or month and floor, against what the floor makes in that time. With a job: the load without it and with it, on every floor. */
 export function FloorLoad({ jobs, rates, off, from, count, add }: { jobs: PlanRow[]; rates: FloorRate[]; off: Set<string>; from: string; count: number; add?: { id: string; qty: number; ccd: string | null } }) {
@@ -74,7 +75,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
   useEffect(() => { load().catch((e) => setError(e.message)); }, [load]);
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setError(''); try { await f(); } catch (e: any) { setError(e.message); await load().catch(() => {}); } finally { setBusy(false); } };
   const w = d?.steps || {}, has = (k: string) => ['SENT', 'DONE'].includes(w[k]), sheet = d?.stepData.FABRIC_SHEET || {}, tna = d?.stepData.TNA || {}, dirty = JSON.stringify(rows) !== JSON.stringify(tna.rows || {}), kg = Number(sheet.finishKg || row.fabric.finishKg || d?.stepData.CAD?.finishKg || 0), dated = Object.keys(TNA_LABEL).filter((k) => rows[k]), empty = dated.some((k) => !rows[k].s || !rows[k].e);
-  const edit = w.TNA === 'SENT', live = sections.data && sections.map ? { data: sections.data, map: sections.map, today } : null, full = live && !empty ? fullRows(live.data, live.map, id, rows, row.qty, kg, today) : [], easy = useMemo(() => (live && edit && !empty && full.length ? earlier(live.data, live.map, id, rows, row.qty, kg, today) : null), [sections.map, rows, edit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = w.TNA === 'SENT' || (w.TNA === 'DONE' && !sheet.release), live = sections.data && sections.map ? { data: sections.data, map: sections.map, today } : null, full = live && !empty ? fullRows(live.data, live.map, id, rows, row.qty, kg, today) : [], easy = useMemo(() => (live && edit && !empty && full.length ? earlier(live.data, live.map, id, rows, row.qty, kg, today) : null), [sections.map, rows, edit]); // eslint-disable-line react-hooks/exhaustive-deps
   const past = dated.filter((k) => rows[k].s && rows[k].s < today), late = row.shipDate && dated.some((k) => rows[k].e > row.shipDate!), release = useReleaseLines(desk, has('FABRIC_SHEET'));
   // The keyboard goes on in the new step: its tab, its first date, else the main button.
   const area = useRef<HTMLElement>(null), stood = useRef(0);
@@ -88,11 +89,11 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
 
   const list = d.style.trimsChecklist?.status, papers: [string, boolean][] = [['Fabric order sheet', has('FABRIC_SHEET')], ['Trims checklist', !!list && list !== 'DRAFT'], ...(d.consumptions || []).map((c): [string, boolean] => [c.name, c.done])];
   /** The T&A can be made: the fabric order sheet is here. A paper that is missing stops the release only. */
-  const returned = w.TNA !== 'SENT' && !!tna.returned, makes = w.TNA === 'SENT' || (has('FABRIC_SHEET') && w.TNA !== 'DONE'), generate = async (anew = true) => { await post(`${bulk}/tna/generate?plan=${anew ? 'new' : 1}`); setAgain(false); await load(); };
+  const returned = !has('TNA') && !!tna.returned, makes = w.TNA === 'SENT' || (has('FABRIC_SHEET') && !(w.TNA === 'DONE' && sheet.release)), generate = async (anew = true) => { await post(`${bulk}/tna/generate?plan=${anew ? 'new' : 1}`); setAgain(false); await load(); };
   const saveDates = () => post(`${bulk}/tna`, { rows: Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, ONE_DATE.includes(k) ? { ...r, e: r.s } : r])) }, 'PUT');
   const next = () => run(async () => {
     if (step === 1 && form.can && form.dirty) { const steps = form.stepped; await form.save(); await load(); if (steps) setAgain(true); }
-    if (step === 2 && makes && !returned && (again || w.TNA !== 'SENT' || !dated.length)) await generate(again);
+    if (step === 2 && makes && !returned && (again || !has('TNA') || !dated.length)) await generate(again);
     if (step === 3 && edit && dirty) { await saveDates(); await load(); }
     setStep(step + 1); setFar(Math.max(far, step + 1));
   });

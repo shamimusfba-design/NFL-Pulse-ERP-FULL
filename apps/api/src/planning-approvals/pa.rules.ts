@@ -54,14 +54,13 @@ export function ageDays(since: Date | string | null | undefined, now = new Date(
   return Math.max(0, Math.floor((now.getTime() - new Date(since).getTime()) / 86400000));
 }
 
-/** What Planning must do next for one bulk job, in the order they do it. */
-export function nextAction(x: { fabric: string; tna: string; fabricSigned: boolean; tnaSigned: boolean; tnaGenerated: boolean; descMissing: boolean; released: boolean }) {
+/** What Planning must do next for one bulk job, in the order they do it. A released job has nothing left here (owner, 1 January 2027). */
+export function nextAction(x: { fabric: string; tna: string; fabricSigned: boolean; tnaSigned: boolean; tnaGenerated: boolean; released: boolean }) {
   if (x.fabric === 'SENT' && !x.fabricSigned) return 'Receive signed fabric order sheet';
   if (x.fabric === 'SENT') return 'Approve fabric order sheet';
   if (x.tna === 'SENT' && !x.tnaGenerated) return 'Generate TNA';
   if (x.tna === 'SENT' && !x.tnaSigned) return 'Receive signed TNA';
   if (x.tna === 'SENT') return 'Approve TNA';
   if (x.fabric === 'DONE' && !x.released) return 'Release to knitting';
-  if (x.descMissing) return 'Write item and print/emb description';
   return '';
 }

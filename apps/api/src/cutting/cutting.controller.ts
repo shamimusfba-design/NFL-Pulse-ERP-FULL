@@ -8,6 +8,7 @@ import { JwtAuthGuard } from '../auth';
 import { ManagementController } from '../management/management.controller';
 import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { PlanningController } from '../planning';
+import { offDays } from '../planning.rules';
 import { addRow, balances, emptyTotals, isDay, needsOf, Totals } from '../production/production.rules';
 import { PrismaService } from '../prisma.service';
 import { ALL, autoPlan, Cut, Goal, GOALS, LayInput, layIssues, layProblem, layStats, Need, outSince, shareCut, solveLay, targetOf, sizeOrder } from './cutting.rules';
@@ -167,8 +168,8 @@ export class CuttingController {
       styleId: j.styleId, color: j.color, qty: j.balance - j.planned, floor: j.floor, sewingStart: j.sewingStart, ccd: j.ccd,
       blocked: j.ccd && j.ccd < start ? 'Shipment date is past' : j.ppMeeting === 'DUE' ? 'PP meeting is not held' : !j.fabricPct ? 'No fabric received' : null,
     }));
-    const closed = new Set((((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)));
-    const open = Array.from({ length: count }, (_, i) => addDays(start, i)).filter((d) => day(d).getUTCDay() !== 0 && !closed.has(d)); // Sunday is the weekly holiday, as in the capacity calendar
+    const off = offDays(((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || []);
+    const open = Array.from({ length: count }, (_, i) => addDays(start, i)).filter((d) => !off(d)); // Sunday is the weekly holiday, as in the capacity calendar
     const { slots, left } = autoPlan(needs, open, tables, cap, used);
     const name = new Map(jobs.map((j) => [j.id, j]));
     const show = <T extends { styleId: string; color: string }>(x: T) => { const j = name.get(`${x.styleId}|${x.color}`)!; return { ...x, jobNo: j.jobNo, buyer: j.buyer, styleNo: j.styleNo, sewingStart: j.sewingStart }; };

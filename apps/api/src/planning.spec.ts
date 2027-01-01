@@ -1,3 +1,5 @@
+import { workDayChange } from './planning.holidays';
+import { closedSet, holidaysOn, isOffDay, lineLimit, offDays, overLimit } from './planning.rules';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -273,4 +275,18 @@ test('steps before sewing follow the line plan by working days, finished steps s
 test("the fabric of a job without a fabric sheet is estimated by its buyer, as Planning's Order Summary does", () => {
   const dozen = (name: string, itemDescription = 'T-Shirt') => Math.round(estimateKgPerPiece({ order: { buyer: { name } }, itemDescription }) * 120) / 10;
   assert.deepEqual([dozen('Name It'), dozen('UTG'), dozen('OVS'), dozen('Only & Sons'), dozen('ONLY'), dozen('ONLY', 'Sweat Shirt'), dozen('New Look'), dozen('New Look', 'Mens T-Shirt')], [2.5, 3, 3, 4.5, 2.5, 5, 4, 3]);
+});
+
+test('days off: a Sunday is off until it is opened, a floor only for itself', () => {
+  const sunday = '2027-01-10', open = workDayChange({ holidays: [], floorDays: [] }, [sunday], 'OT'), floor = workDayChange({ holidays: [], floorDays: [] }, [sunday], 'GENERAL', 'Sewing 1');
+  assert.equal(offDays([])(sunday), true); assert.equal(offDays(open.holidays)(sunday), false); assert.equal(isOffDay(sunday, closedSet(open.holidays)), false);
+  assert.equal(offDays(holidaysOn(floor.floorDays, 'Sewing 1'))(sunday), false); assert.equal(offDays(holidaysOn(floor.floorDays, 'Sewing 2'))(sunday), true);
+  assert.deepEqual(workDayChange(open, [sunday], 'OFF').holidays, []); // back to a plain Sunday
+  assert.equal(workDayChange({ holidays: [], floorDays: [] }, ['2027-01-11'], 'OFF').holidays[0].factor, 0);
+});
+test('line limit: machines and operators, binding only after somebody wrote them', () => {
+  const max = lineLimit([{ machineCount: 20, capability: { operators: 22 } }, { machineCount: 10, capability: { operators: 8, limitSet: true } }, { machineCount: 9, active: false }]);
+  assert.deepEqual(max, { machines: 30, operators: 30, set: true });
+  assert.equal(overLimit({ machines: 30, operators: 30 }, max), ''); assert.match(overLimit({ machines: 31, operators: 20 }, max), /31 machines needed, the line has 30/);
+  assert.equal(overLimit({ machines: 99, operators: 99 }, { machines: 0, operators: 0 }), ''); // unknown is not a limit
 });

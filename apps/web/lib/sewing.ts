@@ -24,7 +24,7 @@ export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000)
 export const rejectPct = (flow: Pick<SewFlow, 'process' | 'qty' | 'reject'>[]) => { const s = flow.filter((f) => f.process === 'SEW'), r = sum(s, (f) => f.reject); return pct(r, sum(s, (f) => f.qty) + r); };
 export const dhuPct = (checks: { checked: number; defects: number }[]) => pct(sum(checks, (c) => c.defects), sum(checks, (c) => c.checked));
 /** Sunday is the weekly holiday. */
-const works = (date: string, closed: string[]) => new Date(date).getUTCDay() !== 0 && !closed.includes(date);
+const works = (date: string, closed: string[]) => !closed.includes(date) && (new Date(date).getUTCDay() !== 0 || closed.includes(`+${date}`));
 const daysOf = (from: string, to: string) => { const out: string[] = []; for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
 
 /** Line-days with the target of the line plan where IE released none. Two plans that meet on a day still are one day of work. */

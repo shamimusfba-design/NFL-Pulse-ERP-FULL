@@ -6,6 +6,7 @@ import { STEPS } from '../merch/merch.rules';
 import { addRow, balances, dhu, emptyTotals, needsOf, oql, PROCESSES, Totals, isDay } from '../production/production.rules';
 import { requisitionState } from '../yarn-knit/yk.rules';
 import { PlanningController } from '../planning';
+import { closedSet } from '../planning.rules';
 import { sewingFollowUp } from './sewing.rules';
 import { READY } from '../tasks/flow';
 import { batchesIn, lotKey, worstOf } from '../dyeing/lots';
@@ -137,7 +138,7 @@ export class ManagementController {
       new PlanningController(this.prisma).capacityPolicies() as Promise<any>,
     ]);
     const jobs = await this.jobRows((ent?.data as any) || {}, today, all), planBy = new Map(plans.map((p) => [p.id, p]));
-    const closed = new Set<string>((policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)));
+    const closed = closedSet(policies.holidays || []);
     const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(plans.map((p) => p.order.merchandiserId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const moves = new Map<string, { first: string | null; lastInput: string | null; recent: number; recentDays: number }>();
     for (const d of days.sort((a, b) => +a.entryDate - +b.entryDate)) {

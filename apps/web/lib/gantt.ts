@@ -29,9 +29,17 @@ export function lineBars<T>(rows: T[], days: (r: T) => { start: string; finish: 
   }
   return { bars: list as Bar<T>[], clashes, lanes: Math.max(1, lanes.length) };
 }
-export const isOff = (day: string, closed: Set<string>) => new Date(day).getUTCDay() === 0 || closed.has(day);
+export type DayEntry = { date: string; name?: string; factor?: number; work?: 'GENERAL' | 'OT'; floor?: string };
+/** The days of the factory, or of one sewing floor ("NFL|Sewing-01"): closed days, and "+day" for a Sunday or holiday that was opened. The same rule as `closedSet` on the server. */
+export const closedDays = (list: DayEntry[] = [], floor?: string) => {
+  const out = new Set<string>(), put = (h: DayEntry) => { const day = h.date.slice(0, 10), open = Number(h.factor ?? 0) > 0; out.delete(open ? day : `+${day}`); out.add(open ? `+${day}` : day); };
+  list.filter((h) => !h.floor).forEach(put); if (floor) list.filter((h) => h.floor === floor).forEach(put); return out;
+};
+export const isOff = (day: string, closed: { has(d: string): boolean }) => closed.has(day) || (new Date(day).getUTCDay() === 0 && !closed.has(`+${day}`));
+/** Why a job does not fit on a line; the same text as `overLimit` on the server. */
+export const overLimit = (need: { machines: number; operators: number }, max: { machines: number; operators: number }) => ([['machines', need.machines, max.machines], ['operators', need.operators, max.operators]] as [string, number, number][]).filter(([, a, b]) => b > 0 && Math.ceil(a) > b).map(([k, a, b]) => `${Math.ceil(a)} ${k} needed, the line has ${b}`).join('; ');
 /** Free working days between the jobs of a line, from `from` on. */
-export function lineGaps(bars: { start: string; finish: string }[], from: string, closed: Set<string>) {
+export function lineGaps(bars: { start: string; finish: string }[], from: string, closed: { has(d: string): boolean }) {
   const out: { start: string; finish: string; days: number }[] = [], iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10); let end = dayNo(from) - 1;
   for (const b of [...bars].sort((a, x) => a.start.localeCompare(x.start))) {
     let days = 0; for (let d = end + 1; d < dayNo(b.start); d++) if (!isOff(iso(d), closed)) days++;

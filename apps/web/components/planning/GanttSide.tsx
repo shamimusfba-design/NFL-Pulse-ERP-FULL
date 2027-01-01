@@ -5,9 +5,9 @@ import { displayJobNo, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { isOff } from '../../lib/gantt';
 import { isWeek, weekEnd, weekName, weekOf } from '../../lib/week';
-import { SidePanel, Tabs } from '../fabric/kit';
+import { Field, SidePanel, Tabs, Text } from '../fabric/kit';
 import { Alert, Button, Skeleton } from '../ui';
-import { LineRating, RatedLine } from './LineRating';
+import { floorText, LineRating, RatedLine } from './LineRating';
 
 const jobOf = (r: any) => jobWithBuyer(r.jobNo, r.buyerCode || r.buyer), day = (v: any) => String(v || '').slice(0, 10), plus = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 export type Put = (styleId: string, change: Record<string, unknown>) => Promise<void>;
@@ -57,16 +57,50 @@ export function WeekPanel({ week, floor, rows, busy, onPut, onClose }: { week: s
 }
 
 /** A bar that was dropped: what it does, and what to do when the line is busy. */
-export function DropPanel({ row, line, start, change, before, rows, busy, hours, onHours, error, onSave, onOther, onClose }: { row: any; line: string; start: string; change: Record<string, unknown>; before: any[]; rows: Map<string, any>; busy: boolean; hours: number; onHours: (h: number) => void; error: string; onSave: (how?: 'PUSH' | 'ALLOW') => void; onOther: (l: RatedLine) => void; onClose: () => void }) {
-  const push = useTrial({ styleId: row.styleId, ...change, onOverlap: 'PUSH' }, before), [other, setOther] = useState(false), me = push.plans?.find((p) => p.styleId === row.styleId)?.ganttPlan, moved = (push.plans || []).filter((p) => p.styleId !== row.styleId && !before.some((b) => b.styleId === p.styleId)), late = me && row.ccd && day(me.finishDate) > day(row.ccd), blocked = push.error && /already running|is locked|also sews/.test(push.error);
+export function DropPanel({ row, line, start, change, before, rows, busy, hours, onHours, error, over, onSave, onOther, onClose }: { row: any; /** the job needs more than the line has */ over?: string; line: string; start: string; change: Record<string, unknown>; before: any[]; rows: Map<string, any>; busy: boolean; hours: number; onHours: (h: number) => void; error: string; onSave: (how?: 'PUSH' | 'ALLOW') => void; onOther: (l: RatedLine) => void; onClose: () => void }) {
+  const push = useTrial({ styleId: row.styleId, ...change, onOverlap: 'PUSH' }, before), [other, setOther] = useState(false), me = push.plans?.find((p) => p.styleId === row.styleId)?.ganttPlan, moved = (push.plans || []).filter((p) => p.styleId !== row.styleId && !before.some((b) => b.styleId === p.styleId)), late = me && row.ccd && day(me.finishDate) > day(row.ccd), blocked = push.error && /already running|is locked|also sews/.test(push.error), full = !!push.error && /the line has/.test(push.error);
   return <div className="gantt-move-preview" role="dialog" aria-label="Move job">
     <div className="gantt-drop"><h3>{jobOf(row)} to line {line}</h3><span>{fmtDate(me?.startDate || start)}{me && ` to ${fmtDate(me.finishDate)}`}</span><span className={late ? 'is-late' : ''}>Ship {fmtDate(row.ccd) || '—'}{late && ', missed'}</span><label>Hours <select aria-label="Working hours" value={hours} onChange={(e) => onHours(Number(e.target.value))}>{[...new Set([8, 9, 10, 11, 12, 13, 16, hours])].sort((a, b) => a - b).map((h) => <option key={h}>{h}</option>)}</select></label></div>
     {(moved.length > 0 || blocked) && <Alert tone="warn">{blocked ? push.error : `Line ${line} is busy on these days. ${moved.length === 1 ? '1 job moves' : `${moved.length} jobs move`} behind this one.`}</Alert>}
+    {over && !full && <Alert tone="warn">{over}</Alert>}
     {push.error && !blocked && <Alert tone="danger">{push.error}</Alert>}{error && <Alert tone="danger">{error}</Alert>}
     {push.plans ? <Moved plans={moved} rows={rows} /> : !push.error && <Skeleton height={40} />}
-    {other && <LineRating styleId={row.styleId} start={start} disabled={busy} onPick={onOther} />}
+    {(other || full) && <LineRating styleId={row.styleId} start={start} disabled={busy} onPick={onOther} />}
     <div className="gantt-drawer-actions"><Button onClick={onClose}>Cancel</Button><Button aria-pressed={other} onClick={() => setOther(!other)}>Best lines</Button>{(moved.length > 0 || blocked) && <Button disabled={busy} onClick={() => onSave('ALLOW')}>Share 50% / 50%</Button>}<Button variant="primary" disabled={busy || !push.plans} onClick={() => onSave(moved.length ? 'PUSH' : undefined)}>{moved.length ? `Move ${moved.length} ${moved.length === 1 ? 'job' : 'jobs'} behind it` : 'Save'}</Button></div>
   </div>;
+}
+
+const weekday = (d: string) => new Date(d).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+/** A Sunday or holiday worked by one floor or the whole factory, or closed again. */
+export function DayPanel({ dates, name, floor, work, onSaved, onClose }: { dates: string[]; name?: string; /** "NFL|Sewing-01"; none: all floors are shown */ floor?: string; work?: 'GENERAL' | 'OT' | 'OFF'; onSaved: (moved: number) => void; onClose: () => void }) {
+  const [where, setWhere] = useState(floor ? 'FLOOR' : 'ALL'), [how, setHow] = useState<string>(work && work !== 'OFF' ? work : 'OFF');
+  return <SidePanel title={dates.length === 1 ? `${weekday(dates[0])}, ${fmtDate(dates[0])}` : `${dates.length} Sundays`} onClose={onClose} onSave={async () => { const r = await api('/planning/days', { method: 'POST', body: JSON.stringify({ dates, work: how, ...(where === 'FLOOR' ? { floor } : {}) }) }); onSaved(r.moved); }}>
+    {name && <p className="fl-wide">{name}</p>}{dates.length > 1 && <p className="fl-wide">{dates.map((d) => fmtDate(d)).join(', ')}</p>}
+    {floor && <div className="fl-wide"><Tabs value={where} onChange={setWhere} items={[['FLOOR', floorText(...(floor.split('|') as [string, string]))], ['ALL', 'Whole factory']]} /></div>}
+    <div className="fl-wide"><Tabs value={how} onChange={setHow} items={[['OFF', 'Off day'], ['GENERAL', 'General duty'], ['OT', 'Overtime']]} /></div>
+  </SidePanel>;
+}
+
+/** One sewing line: the most machines and operators it has, and its jobs. */
+export function LinePanel({ title, lineId, machines, operators, isSet, can, rows, clashes, onClash, onJob, onSaved, onClose }: { title: string; lineId: string; machines: number; operators: number; isSet: boolean; can: boolean; rows: any[]; clashes: number; onClash: () => void; onJob: (r: any) => void; onSaved: () => void; onClose: () => void }) {
+  const [m, setM] = useState(machines ? String(machines) : ''), [o, setO] = useState(operators ? String(operators) : '');
+  return <SidePanel title={title} onClose={onClose} disabled={!m} onSave={can ? async () => { await api(`/masters/lines/${lineId}/machines`, { method: 'PUT', body: JSON.stringify({ machineCount: Number(m), operators: Number(o || 0) }) }); onSaved(); } : undefined}>
+    <Field label="Maximum machines"><Text type="number" min={0} disabled={!can} value={m} onText={setM} /></Field><Field label="Maximum operators"><Text type="number" min={0} disabled={!can} value={o} onText={setO} /></Field>
+    {!isSet && <p className="fl-wide gantt-sub">Not confirmed yet: a bigger job only gives a warning.</p>}
+    {clashes > 0 && <div className="fl-wide"><Button type="button" size="sm" onClick={onClash}>{clashes === 1 ? '2 jobs on the same dates' : `${clashes} times 2 jobs on the same dates`}</Button></div>}
+    <div className="fl-wide gantt-linejobs">{[...rows].sort((a, b) => day(a.ganttPlan.startDate).localeCompare(day(b.ganttPlan.startDate))).map((r) => { const late = r.ccd ? Math.round((Date.parse(day(r.ganttPlan.finishDate)) - Date.parse(day(r.ccd))) / 864e5) : 0; return <button key={r.styleId} type="button" onClick={() => onJob(r)}><b>{jobOf(r)}</b><span>{fmtDay(day(r.ganttPlan.startDate))} to {fmtDay(day(r.ganttPlan.finishDate))}</span><span>{fmtNum(r.orderQty)} pcs</span><span>{r.itemDescription || r.styleNo}</span><span>Ship {fmtDate(r.ccd) || '–'}</span><span className={late > 0 ? 'is-late' : ''}>{late > 0 ? `${late} ${late === 1 ? 'day' : 'days'} late` : ''}</span></button>; })}{!rows.length && <span>No job in these days</span>}</div>
+  </SidePanel>;
+}
+
+export type Fix = { kind: 'EARLIER' | 'BEFORE' | 'OTHER' | 'OT' | 'SUNDAY'; line: string; lineKey?: string; lineId?: string; floor?: string; start: string; finish: string; late: number; overtime?: number; sundays?: string[]; moves?: string[]; over?: string };
+/** Ways to bring a late job back before its ship date. A click shows what it changes; nothing is saved yet. */
+export function FixList({ styleId, trial, onPick }: { styleId: string; /** a what-if changes no calendar */ trial: boolean; onPick: (f: Fix) => void }) {
+  const [d, setD] = useState<{ locked: boolean; options: Fix[] } | null>(null), [error, setError] = useState('');
+  useEffect(() => { let live = true; api(`/planning/lines/fix?styleId=${encodeURIComponent(styleId)}`).then((x) => live && setD(x)).catch((e) => live && setError(e.message)); return () => { live = false; }; }, [styleId]);
+  if (error) return <Alert tone="danger">{error}</Alert>; if (!d) return <Skeleton height={90} />;
+  const list = d.options.filter((o) => !trial || o.kind !== 'SUNDAY'); if (!list.length) return <p className="gantt-sub">{d.locked ? 'The plan is locked' : 'No line, overtime or Sunday brings it back'}</p>;
+  const text = (o: Fix) => o.kind === 'EARLIER' ? `Start ${fmtDay(o.start)} on the same line` : o.kind === 'BEFORE' ? `Start ${fmtDay(o.start)}, before ${o.moves?.length ? displayJobNo(o.moves[0]) : 'the next job'}` : o.kind === 'OTHER' ? `Line ${o.line}${o.floor ? `, ${floorText(...(o.floor.split('|') as [string, string]))}` : ''}, start ${fmtDay(o.start)}` : o.kind === 'OT' ? `${o.overtime} ${o.overtime === 1 ? 'hour' : 'hours'} overtime a day` : `Open ${o.sundays!.length === 1 ? 'Sunday' : `${o.sundays!.length} Sundays:`} ${o.sundays!.map((x) => fmtDay(x)).join(', ')}`;
+  return <div className="gantt-fix">{list.map((o) => <button key={o.kind} type="button" onClick={() => onPick(o)}><b>{text(o)}</b><span>Finish {fmtDate(o.finish)}, <em className={o.late ? 'is-late' : ''}>{o.late ? `still ${o.late} ${o.late === 1 ? 'day' : 'days'} late` : 'in time'}</em></span>{!!o.moves?.length && <span>Moves {o.moves.map((x) => displayJobNo(x)).join(', ')}</span>}{o.over && <span className="is-late">{o.over}</span>}</button>)}</div>;
 }
 
 export type Revision = { floor: string; jobs: number; revision: number | null; at: string | null; by: string | null; changed: string[] };
