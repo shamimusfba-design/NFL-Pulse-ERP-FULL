@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { displayJobNo, jobSearch, jobWithBuyer } from '../../lib/display';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { itemOf } from '../../lib/garment-parts';
-import { isOff } from '../../lib/gantt';
+import { closedDays, isOff } from '../../lib/gantt';
 import { Head } from '../../lib/planning';
 import { Facts, Field, LoadError, Pick, PickList, post, SidePanel, Text, Tools } from '../fabric/kit';
 import { Alert, Button, FilterSelect, SkeletonTable, useFresh } from '../ui';
@@ -29,7 +29,7 @@ export function SectionGantt({ section, top }: { section: Section; top: React.Re
   useEffect(() => { load(); }, [load]); useFresh(load);
   useEffect(() => { setTrial(null); if (!drop) return; let live = true; api(`/planning/section-gantt?section=${section}&styleId=${encodeURIComponent(drop.id)}&row=${encodeURIComponent(drop.row)}&start=${drop.start}`).then((d) => live && setTrial(d)).catch((e) => live && setError(e.message)); return () => { live = false; }; }, [drop, section]);
   const drag = useRef<{ id: string; x: number; y: number; el: HTMLElement; moving: boolean } | null>(null), quiet = useRef(false);
-  const shown = trial || data, days = Number(span), W = days <= 14 ? 78 : days <= 28 ? 50 : days <= 56 ? 26 : 16, first = from ? no(from) : 0, dates = useMemo(() => Array.from({ length: days }, (_, i) => iso(first + i)), [first, days]), closed = useMemo(() => new Map((data?.holidays || []).filter((h) => !Number(h.factor || 0)).map((h) => [h.date, h.name])), [data]), off = useMemo(() => new Set(closed.keys()), [closed]);
+  const shown = trial || data, days = Number(span), W = days <= 14 ? 78 : days <= 28 ? 50 : days <= 56 ? 26 : 16, first = from ? no(from) : 0, dates = useMemo(() => Array.from({ length: days }, (_, i) => iso(first + i)), [first, days]), closed = useMemo(() => new Map((data?.holidays || []).filter((h) => !Number(h.factor || 0)).map((h) => [h.date, h.name])), [data]), off = useMemo(() => closedDays(data?.holidays), [data]);
   if (!data || !shown) return <><Tools>{top}</Tools><LoadError error={error} retry={load} />{!error && <SkeletonTable rows={8} />}</>;
   const head = (id: string) => shown.heads[id], q = query.trim().toLowerCase(), match = (j: { id: string; needEnd: string }) => { const h = head(j.id); return !!h && (!buyer || h.buyer === buyer) && (!q || `${jobSearch(h.jobNo, h.buyer)} ${h.styleNo}`.toLowerCase().includes(q)); }, buyers = [...new Set([...data.jobs, ...data.outside].map((j) => head(j.id)?.buyer).filter(Boolean))].sort();
   const pos = (j: Job): [number, number] => [no(j.start) + j.startPart, no(j.end) + j.endPart], late = data.jobs.filter((j) => j.tight), days30 = shown.jobs.reduce((a, j) => a + j.days, 0);

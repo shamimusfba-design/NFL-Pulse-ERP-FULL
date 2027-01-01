@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth';
 import { ManagementController } from '../management/management.controller';
 import { actorOf } from '../merch/merch.common';
 import { PlanningController } from '../planning';
+import { closedSet } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
 import { lineLoad } from './line.load';
 import { liveLines } from '../nfl-live/live.sync';
@@ -34,7 +35,7 @@ export class SewingController {
     const roles = actorOf(req).roles, may = (list: string[]) => roles.some((r) => r === 'ADMIN' || list.includes(r)), at = (id: string | null) => (id ? place.byId.get(id)?.key || null : null);
     return {
       today, from: start, to: end, canSew: may(PROCESS_ROLES.SEW), canInput: may(PROCESS_ROLES.INPUT), dhuLimit: quality?.dhuLimit ?? QUALITY_DEFAULTS.dhuLimit,
-      closed: (policies.holidays || []).filter((h: any) => !(h.factor > 0)).map((h: any) => String(h.date).slice(0, 10)).filter((d: string) => d >= start && d <= end),
+      closed: [...closedSet(policies.holidays || [])].filter((x) => { const d = x.replace('+', ''); return d >= start && d <= end; }),
       lines: load.map((l) => ({ ...l, floor: label(l), live: live.has(l.key) && live.get(l.key)! <= end })),
       jobs: plan.map((j) => {
         const l = j.line ? place.find(j.factory || undefined, j.line) : null, factory = l?.key?.split('|')[0] || j.factory || 'NFL';

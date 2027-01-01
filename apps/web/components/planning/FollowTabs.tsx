@@ -3,10 +3,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { DEMO_STEPS, demoTimes } from '../../lib/demo-fill';
-import { beforeCutting, Before, cellsOf, Message, messagesOf, Running, runningJobs, stepsWithTime, TimeLine, timeTaken, TrackData } from '../../lib/follow-tabs';
+import { beforeCutting, Before, BehindRow, behindRows, cellsOf, Message, messagesOf, Running, runningJobs, stepsWithTime, TimeLine, timeTaken, TrackData } from '../../lib/follow-tabs';
 import { fmtDate, fmtDay, fmtNum } from '../../lib/format';
 import { DashRow, joinRows } from '../../lib/plan-dash';
-import { passed } from '../../lib/planning';
+import { passed, STEP_NAME, STEPS } from '../../lib/planning';
 import type { Cell } from '../../lib/tracking';
 import { Kpis, LoadError, Tabs } from '../fabric/kit';
 import { Badge, Button, Card, DataGrid, GridColumn, SkeletonTable, useCross, useFresh, useToast } from '../ui';
@@ -19,7 +19,7 @@ import { useSections } from './SlotLoad';
 import { TnaPanel } from './TnaPanel';
 import './approval.css';
 
-export type FollowTab = 'pre' | 'run' | 'ship' | 'time' | 'msg';
+export type FollowTab = 'late' | 'pre' | 'run' | 'ship' | 'time' | 'msg';
 const NONE: DashRow[] = [];
 /** The tabs of the Follow-up that read the plan; the shipment has its own page part. */
 export function FollowTabs({ tab }: { tab: Exclude<FollowTab, 'ship'> }) {
@@ -30,7 +30,7 @@ export function FollowTabs({ tab }: { tab: Exclude<FollowTab, 'ship'> }) {
   return <>
     {f.bar()}
     <LoadError error={error} retry={load} />
-    {!data || !track ? !error && <SkeletonTable rows={8} /> : tab === 'pre' ? <Pre jobs={f.shown} track={track} today={data.today} onJob={go} /> : tab === 'run' ? <Run jobs={f.shown} all={jobs} today={data.today} off={off} onJob={go} /> : tab === 'time' ? <Time jobs={f.shown} every={jobs} onPick={(k, id) => id && f.setFilter({ ...f.filter, [k]: f.filter[k] === id ? '' : id })} /> : <Messages jobs={f.shown} track={track} today={data.today} onJob={go} />}
+    {!data ? !error && <SkeletonTable rows={8} /> : tab === 'late' ? <BehindList jobs={f.shown} today={data.today} onJob={go} /> : !track ? <SkeletonTable rows={8} /> : tab === 'pre' ? <Pre jobs={f.shown} track={track} today={data.today} onJob={go} /> : tab === 'run' ? <Run jobs={f.shown} all={jobs} today={data.today} off={off} onJob={go} /> : tab === 'time' ? <Time jobs={f.shown} every={jobs} onPick={(k, id) => id && f.setFilter({ ...f.filter, [k]: f.filter[k] === id ? '' : id })} /> : <Messages jobs={f.shown} track={track} today={data.today} onJob={go} />}
     {data && job && (open.kind === 'job' ? <PlanJobPanel job={job} today={data.today} can={data.can} canMeet={data.canMeet} onEdit={() => setOpen({ kind: 'ta', id: job.id })} onMeet={() => setOpen({ kind: 'meet', id: job.id })} onClose={close} />
       : open.kind === 'ta' ? <TnaPanel job={job} can={data.can} today={data.today} onClose={close} onSaved={saved} /> : <MeetingPanel jobs={data.jobs} job={job} today={data.today} can onClose={close} onSaved={saved} />)}
   </>;
@@ -41,6 +41,14 @@ const TONE = { done: 'done', na: 'quiet', late: 'balance', run: 'mid', plan: 'qu
 const SAMPLE = { OK: ['Approved', 'done'], SENT: ['Sent, no comment', 'mid'], NOT: ['Not sent', 'balance'] } as const, TRIMS = { IN: ['In-house', 'done'], ORDERED: ['Ordered', 'mid'], DUE: ['Due', 'balance'], NONE: ['Not updated', 'quiet'] } as const;
 const trimsOf = (r: DashRow) => r.trimsText || TRIMS[r.trimsNow][0];
 const first = <T extends DashRow>(): GridColumn<T>[] => [{ key: 'buyer', header: 'Buyer', width: 115, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 110, value: jobText }], ship = <T extends DashRow>(): GridColumn<T> => ({ key: 'ccd', header: 'Ship date', width: 100, value: (r) => fmtDate(r.ccd), order: (r) => r.ccd });
+
+/** Only the jobs that are behind: in which section and for how many days. Jobs that can still ship on their day stand first. */
+function BehindList({ jobs, today, onJob }: { jobs: DashRow[]; today: string; onJob: (id: string) => void }) {
+  const rows = useMemo(() => behindRows(jobs, today), [jobs, today]), keys = STEPS.map(([k]) => k).filter((k) => rows.some((r) => r.at === k));
+  const columns: GridColumn<BehindRow>[] = [...first<BehindRow>(), { key: 'at', header: 'Section behind', width: 170, value: (r) => STEP_NAME[r.at] }, { key: 'days', header: 'Days behind', width: 105, numeric: true, value: (r) => r.behind, render: (r) => <span className="mj-bad">{fmtNum(r.behind)}</span> }, ship<BehindRow>(),
+    { key: 'qty', header: 'Order pcs', width: 95, numeric: true, total: true, value: (r) => r.orderQty }, { key: 'line', header: 'Line', width: 120, value: (r) => [r.floor, r.lineName].filter(Boolean).join(' · ') }, { key: 'mr', header: 'Merchandiser', width: 130, value: (r) => r.merchandiser || '' }, { key: 'also', header: 'Also behind', width: 260, value: (r) => r.also.map((k) => STEP_NAME[k]).join(', ') }];
+  return <DataGrid storageKey="follow-behind" exportName="jobs-behind" quick={keys.map((k) => ({ key: k, label: STEP_NAME[k], tone: 'red' as const, test: (r: BehindRow) => r.at === k }))} rows={rows} columns={columns} rowKey={(r) => r.id} frozenColumns={2} emptyText="No job is behind" onRowClick={(r) => onJob(r.id)} />;
+}
 
 /** From the approval to the PP meeting. */
 function Pre({ jobs, track, today, onJob }: { jobs: DashRow[]; track: TrackData; today: string; onJob: (id: string) => void }) {

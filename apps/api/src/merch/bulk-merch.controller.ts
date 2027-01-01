@@ -263,6 +263,15 @@ export class BulkMerchController {
 
   // ---------- TNA (the merchandiser makes it from the ship date and takes it to Planning; Planning checks, corrects and approves) ----------
   /** With the merchandiser while it is due, with Planning once it is sent. */
+  /** Until the job is released its T&A is open: an approved one goes back to "with Planning" and is approved again with the release (owner, 1 January 2027). */
+  private async tnaReopen(tx: any, a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
+    if (stepMapOf(s.merchSteps).TNA !== 'DONE' || stepDataOf(s.merchSteps, 'FABRIC_SHEET').release) return s;
+    requireRole(a, PLANNING_ROLES, 'The T&A is with Planning. Changing it');
+    await changeStep(tx, a, s, 'TNA', 'SENT');
+    // the signed paper has the old dates: the new one is ticked at the release
+    const { signedCopy: _, ...rest } = stepDataOf((await loadStyle(tx, s.id)).merchSteps, 'TNA');
+    await tx.merchStep.update({ where: { styleId_step: { styleId: s.id, step: 'TNA' } }, data: { data: toJson(rest) } }); return loadStyle(tx, s.id);
+  }
   private tnaDesk(a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
     const at = stepMapOf(s.merchSteps).TNA;
     if (at === 'SENT') requireRole(a, PLANNING_ROLES, 'The T&A is with Planning. Changing it');
@@ -295,7 +304,7 @@ export class BulkMerchController {
       let s = await loadStyle(tx, id); const st = stepMapOf(s.merchSteps), plans = !!plan && canAct(a.roles, PLANNING_ROLES);
       // Planning makes the T&A itself as soon as the fabric order sheet is with it. A consumption that is not there yet stops the approval, not the dates (owner, 30 December 2026).
       if (plans && !['SENT', 'DONE'].includes(st.TNA) && ['SENT', 'DONE'].includes(st.FABRIC_SHEET)) { await changeStep(tx, a, s, 'TNA', 'SENT', { returned: null }); s = await loadStyle(tx, id); }
-      this.tnaDesk(a, s); await readLead(tx);
+      s = await this.tnaReopen(tx, a, s); this.tnaDesk(a, s); await readLead(tx);
       const holidays = ((await new PlanningController(this.prisma).capacityPolicies()) as any).holidays || [], { meta, planning } = draftPlan(s, undefined, a, holidays, plans, plan === 'new'), rows = rowsFromPlan(planning);
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning }) } });
       await tx.merchStep.update({ where: { styleId_step: { styleId: id, step: 'TNA' } }, data: { data: toJson({ ...stepDataOf(s.merchSteps, 'TNA'), rows, generatedAt: new Date() }) } });
@@ -313,7 +322,7 @@ export class BulkMerchController {
       if (TNA_FIELDS[k][0] === TNA_FIELDS[k][1] && r.s !== r.e) throw new BadRequestException(`${k} has one date`);
     }
     return this.prisma.$transaction(async (tx) => {
-      const s = await loadStyle(tx, id); this.tnaDesk(a, s);
+      const s = await this.tnaReopen(tx, a, await loadStyle(tx, id)); this.tnaDesk(a, s);
       const before = stepDataOf(s.merchSteps, 'TNA'), meta = (s.sourceMetadata || {}) as any;
       if (meta.planning?.taStatus === 'APPROVED' && stepMapOf(s.merchSteps).TNA !== 'SENT') throw new BadRequestException('This T&A is already approved. Change the dates in the T&A screen, with a reason');
       await tx.style.update({ where: { id }, data: { sourceMetadata: toJson({ ...meta, planning: { ...(meta.planning || {}), ...planFromRows(dto.rows), taStatus: 'DRAFT', taLastUpdatedAt: new Date(), taLastUpdatedByUserId: a.id, taLastUpdatedByName: a.name } }) } });

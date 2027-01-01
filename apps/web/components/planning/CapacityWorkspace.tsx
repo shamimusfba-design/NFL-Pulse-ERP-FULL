@@ -5,14 +5,14 @@ import { displayJobNo } from '../../lib/display';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
 import { fmtDate, fmtNum } from '../../lib/format';
-import { Advice, BEHIND, CapacityData, Cell, cells, clearBy, daysBetween, Head, loadPct, loadTone, outside, suggest, workDays } from '../../lib/planning';
+import { BEHIND, CapacityData, Cell, cells, clearBy, daysBetween, Head, loadPct, loadTone, outside, workDays } from '../../lib/planning';
 import { todayDhaka } from '../production/floor';
 import { slotName, slotOf } from '../../lib/ta';
 import { monthText } from '../../lib/week';
-import { Field, LoadError, Pick, PickList, post, SidePanel, Tabs, Text } from '../fabric/kit';
+import { Field, LoadError, Pick, PickList, post, SidePanel, Tabs, Text, Tools } from '../fabric/kit';
 import Shell from '../Shell';
 import { Badge, Button, SkeletonTable, ToastProvider, useToast, useFresh } from '../ui';
-import { MovePanel } from './MovePanel';
+import { LeadTimes } from './LeadTimes';
 import { pressable, useJobFilter } from './parts';
 import './approval.css';
 
@@ -21,7 +21,7 @@ type Out = { section: string; id: string | null; jobNo: string; buyer: string; s
 type Outside = { today: string; rows: Out[]; pending: { id: string | null; jobNo: string; buyer: string; styleNo: string; ccd: string; kg: number; days: number }[] };
 /** Released fabric waits this long for its factories before it is shown as pending. */
 const ALLOCATE_DAYS = 7;
-const NONE: Job[] = [], monthNow = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7), addMonth = (m: string, n: number) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + n, 1)).toISOString().slice(0, 7);
+const NONE: Job[] = [], monthNow = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7);
 const unitText = (u: string) => u.toLowerCase(), pc = (v: number | null) => (v === null ? '—' : `${Math.round(v)}%`), qty = (v: number, unit: string) => (unit.toUpperCase() === 'KG' ? `${fmtNum(Math.round(v / 100) / 10)} ton` : fmtNum(Math.round(v)));
 const openAt = (r: Out) => r.received < r.given * 0.97, lateDays = (r: Out, today: string) => (openAt(r) && r.due && r.due < today ? daysBetween(r.due, today) : 0);
 
@@ -30,7 +30,7 @@ export default function CapacityPage() { return <Shell title="Capacity"><ToastPr
 /** Load of every section for one ten-day slot or one month: in our own factory against outside, with the mark of our capacity. Work counts as ours until it is really given out. */
 function Workspace() {
   const { show: toast } = useToast(), today = todayDhaka(), now = slotOf(today), ask = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('at') || '', from = monthNow();
-  const [kind, setKind] = useScreenState<'slot' | 'month'>('CapacityWorkspace.kind', 'slot'), [at, setAt] = useState(() => (/^\d{4}-\d{2}-[123]$/.test(ask.split('|')[1] || '') ? ask.split('|')[1] : now)), [section, setSection] = useScreenState('CapacityWorkspace.section', ask.split('|')[0].replace('~out', '') || 'knitting'), [factory, setFactory] = useScreenState('CapacityWorkspace.factory', ''), [data, setData] = useState<CapacityData | null>(null), [out, setOut] = useState<Outside | null>(null), [error, setError] = useState(''), [move, setMove] = useState<{ section: string; id: string; advice?: Advice; out?: boolean } | null>(null), [settings, setSettings] = useState(false);
+  const [kind, setKind] = useScreenState<'slot' | 'month'>('CapacityWorkspace.kind', 'slot'), [at, setAt] = useState(() => (/^\d{4}-\d{2}-[123]$/.test(ask.split('|')[1] || '') ? ask.split('|')[1] : now)), [section, setSection] = useScreenState('CapacityWorkspace.section', ask.split('|')[0].replace('~out', '') || 'knitting'), [factory, setFactory] = useScreenState('CapacityWorkspace.factory', ''), [data, setData] = useState<CapacityData | null>(null), [out, setOut] = useState<Outside | null>(null), [error, setError] = useState(''), [settings, setSettings] = useState(false), [lead, setLead] = useState(false);
   const load = useCallback(async () => { try { const [d, o] = await Promise.all([api(`/planning/capacity/load?from=${from}&months=6`), api('/planning/capacity/outside').catch(() => null)]); if (!Array.isArray(d?.sections)) throw new Error('The ERP server is not connected'); setData(d); if (Array.isArray(o?.rows)) setOut(o); setError(''); } catch (e: any) { setError(e.message); } }, [from]);
   useEffect(() => { load(); }, [load]); useFresh(load);
   const jobs = useMemo<Job[]>(() => (data ? Object.entries(data.jobs).map(([id, h]) => ({ ...h, id, floor: null, lineId: null, lineName: null })) : NONE), [data]), f = useJobFilter(jobs, false), found = useMemo(() => (f.on ? new Set(f.shown.map((j) => j.id)) : null), [f.on, f.shown]);
@@ -38,6 +38,7 @@ function Workspace() {
   const real = useMemo(() => { if (!data) return null; const given = new Set((out?.rows || []).filter((r) => r.order && r.id).map((r) => `${r.section}|${r.id}`)); return { ...data, rows: data.rows.map((r) => (r.out && r.asked && out && !given.has(`${r.section}|${r.styleId}`) ? { ...r, out: undefined } : r)) } as CapacityData; }, [data, out]);
   const map = useMemo(() => real && cells(real, found, now), [real, found, now]);
   if (!data || !real || !map) return <div className="fl-page"><LoadError error={error} retry={load} />{!error && <SkeletonTable rows={8} />}</div>;
+  if (lead) return <div className="fl-page"><Tools><Button onClick={() => setLead(false)}>← Capacity</Button><b className="sr-title">Lead times</b></Tools><LeadTimes /></div>;
   const months = [...new Set(data.slots.map((s) => s.slice(0, 7)))], periods = kind === 'month' ? months : data.slots.filter((s) => s >= now || s.slice(0, 7) === now.slice(0, 7)), slotsOf = (p: string) => (kind === 'month' ? data.slots.filter((s) => s.startsWith(p)) : [p]), period = periods.includes(at) ? at : kind === 'month' ? at.slice(0, 7) : periods.find((p) => p.startsWith(at)) || now, nameOf = (p: string) => (kind === 'month' ? monthText(p) : slotName(p));
   const total = (s: string, slots: string[]) => { const own = slots.map((x) => map.get(`${s}|${x}`)!).filter(Boolean), away = slots.map((x) => map.get(`${outside(s)}|${x}`)!).filter(Boolean), pick = (c: Cell) => (found ? c.mine : c.demand); return { own: sum(own, pick), out: sum(away, pick), cap: sum(own, (c) => c.capacity) }; };
   const s = data.sections.find((x) => x.section === section) || data.sections[0], slots = slotsOf(period), i = periods.indexOf(period);
@@ -58,10 +59,9 @@ function Workspace() {
       </section>
       <div className={mine.length || waiting.length ? 'cp-two' : 'cp-two is-one'}>
         {(mine.length > 0 || waiting.length > 0) && <Factories rows={mine} waiting={waiting} unit={s.unit} label={s.label} today={today} picked={factory} onPick={setFactory} />}
-        <Side data={real} section={s} slots={slots} name={nameOf(period)} map={map} found={found} today={today} factory={factory} given={mine} onBack={() => setFactory('')} onMove={setMove} />
+        <Side data={real} section={s} slots={slots} name={nameOf(period)} map={map} found={found} today={today} factory={factory} given={mine} onBack={() => setFactory('')} />
       </div>
-      {move && <MovePanel key={`${move.section}${move.id}`} {...move} data={real} map={map} today={today} onClose={() => setMove(null)} onSaved={(t) => { toast(t); setMove(null); load(); }} />}
-      {settings && <Settings onClose={() => setSettings(false)} onSaved={() => { toast('Settings saved'); setSettings(false); load(); }} />}
+      {settings && <Settings onClose={() => setSettings(false)} onLead={() => { setSettings(false); setLead(true); }} onSaved={() => { toast('Settings saved'); setSettings(false); load(); }} />}
     </div>
   );
 }
@@ -77,22 +77,23 @@ function Factories({ rows, waiting, unit, label, today, picked, onPick }: { rows
   </section>;
 }
 
-/** The jobs of the period, the largest first, and how it gets back under its capacity. With a factory: its jobs. A job opens to be moved. */
-function Side({ data, section: s, slots, name, map, found, today, factory, given, onBack, onMove }: { data: CapacityData; section: CapacityData['sections'][number]; slots: string[]; name: string; map: Map<string, Cell>; found: Set<string> | null; today: string; factory: string; given: Out[]; onBack: () => void; onMove: (m: { section: string; id: string; advice?: Advice; out?: boolean }) => void }) {
-  const [all, setAll] = useState(false), ideas = useMemo(() => new Map(slots.flatMap((slot) => suggest(data, map, s.section, slot, today)).map((a) => [a.styleId, a])), [data, map, s, slots.join(), today]), unit = unitText(s.unit);
+const openJob = (jobNo: string) => { window.location.href = `/jobs/${encodeURIComponent(jobNo)}`; };
+/** The jobs of the period, the largest first. With a factory: its jobs. Central Planning only looks: the dates of a section and its work outside belong to the planner of that section (owner, 1 January 2027). */
+function Side({ data, section: s, slots, name, map, found, today, factory, given, onBack }: { data: CapacityData; section: CapacityData['sections'][number]; slots: string[]; name: string; map: Map<string, Cell>; found: Set<string> | null; today: string; factory: string; given: Out[]; onBack: () => void }) {
+  const [all, setAll] = useState(false), unit = unitText(s.unit);
   useEffect(() => setAll(false), [s.section, factory, name]);
-  if (factory) { const l = given.filter((r) => (r.factory || ' ') === factory).sort((a, b) => lateDays(b, today) - lateDays(a, today) || (a.due || '9').localeCompare(b.due || '9')); return <section className="ap-card"><h3>{factory.trim() || 'Factory not written'}, {fmtNum(l.length)} jobs <Button size="sm" onClick={onBack}>In-house jobs</Button></h3><div className="ap-scroll cp-jobs"><table className="ap-tab"><thead><tr><th>Buyer</th><th>Job</th><th>Given</th><th>Sent</th><th>Received</th><th>Due back</th><th>Status</th></tr></thead><tbody>{l.slice(0, all ? undefined : 40).map((r) => { const late = lateDays(r, today); return <tr key={`${r.id}${r.jobNo}`} {...(r.id && data.rows.some((x) => x.styleId === r.id && x.section === s.section) ? pressable(() => onMove({ section: s.section, id: r.id!, out: true })) : {})}><td>{r.buyer}</td><td>{displayJobNo(r.jobNo)}</td><td>{fmtNum(r.given)}</td><td>{fmtNum(r.sent)}</td><td>{fmtNum(r.received)}</td><td>{fmtDate(r.due) || '—'}</td><td>{late ? <Badge tone="balance">{late} days late</Badge> : !openAt(r) ? <Badge tone="done">Received</Badge> : r.received ? <Badge tone="info">Coming back</Badge> : r.sent ? <Badge tone="mid">Sent</Badge> : <Badge tone="quiet">Not sent</Badge>}</td></tr>; })}</tbody></table></div>{l.length > 40 && !all && <Button size="sm" onClick={() => setAll(true)}>All {fmtNum(l.length)} jobs</Button>}</section>; }
-  const free = sum(slots, (x) => { const c = map.get(`${s.section}|${x}`); return c ? c.capacity - c.demand : 0; }), by = [...group(data.rows.filter((r) => r.section === s.section && slots.includes(r.slot) && !r.out && (!found || found.has(r.styleId))), (r) => r.styleId)].map(([id, l]) => ({ id, part: sum(l, (r) => r.part), start: l.map((r) => r.start).sort()[0], end: l.map((r) => r.end).sort().at(-1)!, h: data.jobs[id] })).filter((j) => j.h).sort((a, b) => Number(ideas.has(b.id)) - Number(ideas.has(a.id)) || b.part - a.part);
+  if (factory) { const l = given.filter((r) => (r.factory || ' ') === factory).sort((a, b) => lateDays(b, today) - lateDays(a, today) || (a.due || '9').localeCompare(b.due || '9')); return <section className="ap-card"><h3>{factory.trim() || 'Factory not written'}, {fmtNum(l.length)} jobs <Button size="sm" onClick={onBack}>In-house jobs</Button></h3><div className="ap-scroll cp-jobs"><table className="ap-tab"><thead><tr><th>Buyer</th><th>Job</th><th>Given</th><th>Sent</th><th>Received</th><th>Due back</th><th>Status</th></tr></thead><tbody>{l.slice(0, all ? undefined : 40).map((r) => { const late = lateDays(r, today); return <tr key={`${r.id}${r.jobNo}`} {...(r.id ? pressable(() => openJob(r.jobNo)) : {})}><td>{r.buyer}</td><td>{displayJobNo(r.jobNo)}</td><td>{fmtNum(r.given)}</td><td>{fmtNum(r.sent)}</td><td>{fmtNum(r.received)}</td><td>{fmtDate(r.due) || '—'}</td><td>{late ? <Badge tone="balance">{late} days late</Badge> : !openAt(r) ? <Badge tone="done">Received</Badge> : r.received ? <Badge tone="info">Coming back</Badge> : r.sent ? <Badge tone="mid">Sent</Badge> : <Badge tone="quiet">Not sent</Badge>}</td></tr>; })}</tbody></table></div>{l.length > 40 && !all && <Button size="sm" onClick={() => setAll(true)}>All {fmtNum(l.length)} jobs</Button>}</section>; }
+  const free = sum(slots, (x) => { const c = map.get(`${s.section}|${x}`); return c ? c.capacity - c.demand : 0; }), by = [...group(data.rows.filter((r) => r.section === s.section && slots.includes(r.slot) && !r.out && (!found || found.has(r.styleId))), (r) => r.styleId)].map(([id, l]) => ({ id, part: sum(l, (r) => r.part), start: l.map((r) => r.start).sort()[0], end: l.map((r) => r.end).sort().at(-1)!, h: data.jobs[id] })).filter((j) => j.h).sort((a, b) => b.part - a.part);
   return <section className="ap-card"><h3>{s.label} in-house, {name} <span className={free < 0 ? 'is-late' : 'is-free'}>{free < 0 ? `over by ${qty(-free, s.unit)}` : `room for ${qty(free, s.unit)}`} {s.unit.toUpperCase() === 'KG' ? '' : unit}</span></h3>
-    {!by.length ? <p>No job</p> : <div className="ap-scroll cp-jobs"><table className="ap-tab"><thead><tr><th>Buyer</th><th>Job</th><th>{s.unit.toUpperCase() === 'KG' ? 'Kg' : 'Pcs'}</th><th>T&amp;A</th><th>Ship date</th><th>To get under 100%</th></tr></thead><tbody>{by.slice(0, all ? undefined : 40).map((j) => { const a = ideas.get(j.id); return <tr key={j.id} {...pressable(() => onMove({ section: s.section, id: j.id, advice: a }))}><td>{j.h.buyer}</td><td>{displayJobNo(j.h.jobNo)}</td><td>{fmtNum(Math.round(j.part))}</td><td>{fmtDate(j.start)} to {fmtDate(j.end)}</td><td>{fmtDate(j.h.ccd) || '—'}</td><td>{a ? <Badge tone="info">{a.kind === 'DATE' ? (a.start < today ? `Longer, to ${fmtDate(a.end)}` : `Move to ${fmtDate(a.start)}`) : `${fmtNum(a.qty)} ${unit} outside`}</Badge> : ''}</td></tr>; })}</tbody></table></div>}{by.length > 40 && !all && <Button size="sm" onClick={() => setAll(true)}>All {fmtNum(by.length)} jobs</Button>}</section>;
+    {!by.length ? <p>No job</p> : <div className="ap-scroll cp-jobs"><table className="ap-tab"><thead><tr><th>Buyer</th><th>Job</th><th>{s.unit.toUpperCase() === 'KG' ? 'Kg' : 'Pcs'}</th><th>T&amp;A</th><th>Ship date</th></tr></thead><tbody>{by.slice(0, all ? undefined : 40).map((j) => <tr key={j.id} {...pressable(() => openJob(j.h.jobNo))}><td>{j.h.buyer}</td><td>{displayJobNo(j.h.jobNo)}</td><td>{fmtNum(Math.round(j.part))}</td><td>{fmtDate(j.start)} to {fmtDate(j.end)}</td><td>{fmtDate(j.h.ccd) || '—'}</td></tr>)}</tbody></table></div>}{by.length > 40 && !all && <Button size="sm" onClick={() => setAll(true)}>All {fmtNum(by.length)} jobs</Button>}</section>;
 }
 
-function Settings({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function Settings({ onClose, onLead, onSaved }: { onClose: () => void; onLead: () => void; onSaved: () => void }) {
   const [p, setP] = useState<any>(null), [error, setError] = useState('');
   useEffect(() => { api('/planning/capacity/policies').then(setP).catch((e) => setError(e.message)); }, []);
   const bulk = (k: string, v: object) => setP({ ...p, bulk: { ...p.bulk, [k]: { ...p.bulk[k], ...v } } }), off: { date: string; name: string; factor?: number }[] = p?.holidays || [], day = (i: number, v: object) => setP({ ...p, holidays: off.map((h, k) => (k === i ? { ...h, ...v } : h)) });
   return (
-    <SidePanel title="Capacity settings" onClose={onClose} disabled={!p} onSave={async () => { await post('/planning/capacity/policies', { bulk: p.bulk, thresholds: p.thresholds, holidays: off.filter((h) => h.date), sample: p.sample }, 'PUT'); onSaved(); }}>
+    <SidePanel title="Capacity settings" onClose={onClose} extra={<Button type="button" onClick={onLead}>Lead times</Button>} disabled={!p} onSave={async () => { await post('/planning/capacity/policies', { bulk: p.bulk, thresholds: p.thresholds, holidays: off.filter((h) => h.date).map((h) => (Number(h.factor) > 0 ? h : { ...h, work: undefined })), sample: p.sample }, 'PUT'); onSaved(); }}>
       <LoadError error={error} retry={onClose} />
       {p && <>
         <Field label="Green up to (%)"><Text type="number" min={1} max={200} value={p.thresholds.greenMax} onText={(v) => setP({ ...p, thresholds: { ...p.thresholds, greenMax: Number(v) } })} /></Field>

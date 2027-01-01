@@ -19,8 +19,20 @@ export type TaDateField = typeof TA_DATE_FIELDS[number];
 export type HolidayEntry = {
   date: string; // YYYY-MM-DD
   name: string;
-  factor?: number; // 0 = full closure (default), 0.5 = half day
+  factor?: number; // 0 = full closure (default), 0.5 = half day, 1 = the factory works, also on a Sunday
+  work?: 'GENERAL' | 'OT'; // how an opened day is worked
+  floor?: string; // "NFL|Sewing-01": only on this sewing floor
 };
+/** Days without work, from the weekly Sunday and the list of days. A day that is in the list with work on it is open, also a Sunday. Days of one floor count only after `holidaysOn`. */
+export function offDays(holidays: HolidayEntry[] = []) {
+  const days = new Map(holidays.filter((h) => h?.date && !h.floor).map((h) => [String(h.date).slice(0, 10), Number(h.factor ?? 0) > 0]));
+  return (day: string, sunday = true) => (days.has(day) ? !days.get(day) : sunday && new Date(day).getUTCDay() === 0);
+}
+/** The days of one sewing floor: those of the factory, and over them its own. */
+export const holidaysOn = (holidays: HolidayEntry[], floor?: string | null): HolidayEntry[] => [...holidays.filter((h) => !h.floor), ...holidays.filter((h) => h.floor && h.floor === floor).map(({ floor: _, ...h }) => h)];
+/** The same as a set of dates for the follow-ups: closed days, and "+day" for a day that was opened. */
+export const closedSet = (holidays: HolidayEntry[] = []) => new Set(holidays.filter((h) => !h.floor).map((h) => `${Number(h.factor ?? 0) > 0 ? '+' : ''}${String(h.date).slice(0, 10)}`));
+export const isOffDay = (day: string, closed: { has(d: string): boolean }) => closed.has(day) || (new Date(day).getUTCDay() === 0 && !closed.has(`+${day}`));
 
 export type TaActivityTrack = {
   actualStart?: string;
@@ -264,11 +276,11 @@ export function buildTaRows(style: any) {
 }
 
 /** The dates of the rows, counted back from the ship date. A date on a Sunday or a closed day moves to the working day before; knitting runs on Sundays. */
-function countBack(rows: TaProcessRow[], ccd: Date, closed: Set<string>) {
+function countBack(rows: TaProcessRow[], ccd: Date, off: ReturnType<typeof offDays>) {
   // Holidays never bring the fabric or the trims nearer to the PP meeting than the shortest days of the table.
   const fabricRow = rows[rows.findIndex((r) => r.key === 'trims') - 1]?.key, least: Record<string, number> = { trims: daysOf('trimsToPp', 0, 0)[1], ...(fabricRow ? { [fabricRow]: daysOf('fabricToPp', 0, 0)[1] } : {}) };
   const on = new Map<string, { start: Date; end: Date }>();
-  const open = (d: Date, key: string) => { for (let i = 0; i < 40 && key !== 'ccd' && (closed.has(d.toISOString().slice(0, 10)) || (d.getUTCDay() === 0 && key !== 'knitting')); i += 1) d = addDays(d, -1); return d; };
+  const open = (d: Date, key: string) => { for (let i = 0; i < 40 && key !== 'ccd' && off(d.toISOString().slice(0, 10), key !== 'knitting'); i += 1) d = addDays(d, -1); return d; };
   let cursor = dayOnlyUtc(ccd);
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const r = rows[i], pp = on.get('pp')?.end, cap = pp && least[r.key] ? addDays(pp, -least[r.key]) : cursor, end = open(cap < cursor ? cap : cursor, r.key), start = r.dateField ? end : open(addDays(end, -(Math.max(1, r.duration) - 1)), r.key);
@@ -284,7 +296,7 @@ function countBack(rows: TaProcessRow[], ccd: Date, closed: Set<string>) {
  */
 export function scheduleFromCcd(style: any, referenceToday = new Date(), holidays: HolidayEntry[] = []) {
   const ccd = firstCcd(style) || addDays(referenceToday, 45), today = dayOnlyUtc(referenceToday), tomorrow = addDays(today, 1);
-  const closed = new Set(holidays.filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => String(h.date).slice(0, 10)));
+  const closed = offDays(holidays);
   const { rows, facts } = buildTaRows(style), first = (m: ReturnType<typeof countBack>) => [...m.values()].reduce((a, x) => (x.start < a ? x.start : a), dayOnlyUtc(ccd));
   let on = countBack(rows, ccd, closed);
   const normalStart = first(on), baselineRequiredDays = inclusiveDays(normalStart, ccd), availableDays = Math.max(0, inclusiveDays(tomorrow, ccd)), shortageDays = Math.max(0, diffDays(iso(normalStart), iso(tomorrow)) || 0);
@@ -315,7 +327,7 @@ function missingDays(rows: TaProcessRow[], steps: { key: string; plannedEnd: str
   // Packing runs beside sewing: once sewing is finished only its last days are left.
   const beside = (i: number) => (rows[i].key === 'finishing' && by.get(rows[i - 1].key)!.done ? Math.min(0, rows[i].minSlack) : 0);
   const open = rows.flatMap((r, i) => { const s = by.get(r.key)!; return s.done || (!s.plannedEnd && meetings.includes(r.key)) ? [] : [{ ...r, slackBefore: r.minSlack, duration: r.dateField ? 1 : Math.max(1, Math.ceil(r.minDuration * (1 - Math.min(100, shares[r.key] || 0) / 100)) + beside(i)) }]; });
-  const latest = countBack(open, ship, new Set());
+  const latest = countBack(open, ship, offDays());
   return Math.max(0, ...open.filter((r) => by.get(r.key)!.plannedEnd && r.key !== 'ccd').map((r) => diffDays(iso(latest.get(r.key)!.end), iso(addDays(new Date(`${today}T00:00:00Z`), r.duration - 1))) || 0));
 }
 
@@ -434,8 +446,7 @@ export function buildSectionTasksForApprovedTa(order: { id: string; jobNo: strin
 
 /** Steps `count` working days from `start` (start is day 1 when it is a working day). Sundays and full holidays are skipped. */
 export function addWorkingDays(start: Date, count: number, holidays: HolidayEntry[] = [], skipSunday = true) {
-  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
-  const isOff = (d: Date) => (skipSunday && d.getUTCDay() === 0) || closed.has(d.toISOString().slice(0, 10));
+  const off = offDays(holidays), isOff = (d: Date) => off(d.toISOString().slice(0, 10), skipSunday);
   let cursor = dayOnlyUtc(start);
   while (isOff(cursor)) cursor = addDays(cursor, 1);
   for (let done = 1; done < Math.max(1, count); ) { cursor = addDays(cursor, 1); if (!isOff(cursor)) done += 1; }
@@ -444,18 +455,18 @@ export function addWorkingDays(start: Date, count: number, holidays: HolidayEntr
 
 /** Working days from start to finish, both included; at least 1. */
 export function workingDays(start: Date, finish: Date, holidays: HolidayEntry[] = [], skipSunday = true) {
-  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
+  const off = offDays(holidays);
   let n = 0;
-  for (let c = dayOnlyUtc(start); c <= dayOnlyUtc(finish); c = addDays(c, 1)) if (!(skipSunday && c.getUTCDay() === 0) && !closed.has(c.toISOString().slice(0, 10))) n += 1;
+  for (let c = dayOnlyUtc(start); c <= dayOnlyUtc(finish); c = addDays(c, 1)) if (!off(c.toISOString().slice(0, 10), skipSunday)) n += 1;
   return Math.max(1, n);
 }
 
 /** The same date some working days later, or earlier when the number is negative. */
 export function shiftWorkingDays(date: Date, days: number, holidays: HolidayEntry[] = []) {
   if (days >= 0) return addWorkingDays(date, days + 1, holidays);
-  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date));
+  const off = offDays(holidays);
   let c = dayOnlyUtc(date);
-  for (let left = -days; left > 0; ) { c = addDays(c, -1); if (c.getUTCDay() !== 0 && !closed.has(c.toISOString().slice(0, 10))) left -= 1; }
+  for (let left = -days; left > 0; ) { c = addDays(c, -1); if (!off(c.toISOString().slice(0, 10))) left -= 1; }
   return c;
 }
 
@@ -592,4 +603,20 @@ export function validateGanttFloorCapacity(
     overloads,
     loads,
   };
+}
+
+/** Most machines and operators of a sewing line. `set`: Planning or IE wrote them, so they are a limit; before that they only warn. */
+export function lineLimit(pools: { machineCount: number; active?: boolean; capability?: unknown }[]) {
+  const on = pools.filter((p) => p.active !== false), cap = on.map((p) => (p.capability || {}) as { operators?: number; limitSet?: boolean });
+  return { machines: on.reduce((a, p) => a + Number(p.machineCount || 0), 0), operators: cap.reduce((a, c) => a + Number(c.operators || 0), 0), set: cap.some((c) => c.limitSet === true) };
+}
+/** Why a job does not fit on a line; '' when it fits or the figures are not known. */
+export function overLimit(need: { machines: number; operators: number }, max: { machines: number; operators: number }) {
+  const over = (what: string, n: number, m: number) => (m > 0 && Math.ceil(n) > m ? `${Math.ceil(n)} ${what} needed, the line has ${m}` : '');
+  return [over('machines', need.machines, max.machines), over('operators', need.operators, max.operators)].filter(Boolean).join('; ');
+}
+/** Days in hand before the ship date, and the colour of the plan. */
+export function riskOf(ccd: Date | null, finish: Date) {
+  const bufferDays = ccd ? Math.floor((ccd.getTime() - finish.getTime()) / 86400000) : null;
+  return { bufferDays, risk: bufferDays === null ? 'UNKNOWN' : bufferDays < 0 ? 'CRITICAL' : bufferDays <= 2 ? 'RISK' : 'ON_TRACK' };
 }

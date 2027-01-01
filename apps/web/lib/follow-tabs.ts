@@ -1,7 +1,7 @@
 /** Follow-up of Central Planning: jobs before cutting, jobs on the lines, the time each step takes and the messages of the day. */
 import { group, sum } from './cutting';
 import type { DashRow } from './plan-dash';
-import { addDays, daysBetween, passed, PlanRow, STEP_NAME } from './planning';
+import { addDays, daysBetween, isLateStep, passed, PlanRow, planSteps, STEP_NAME } from './planning';
 import type { Cell, TrackRow, TrackTask } from './tracking';
 
 export type TrackData = { today: string; tasks: TrackTask[]; rows: TrackRow[] };
@@ -67,3 +67,10 @@ export function messagesOf(jobs: DashRow[], d: TrackData | null, today: string, 
     return left < 0 ? [{ ...base, why: 'LATE', days: -left, text: `${name(j)}: ${what} is ${-left} ${left === -1 ? 'day' : 'days'} late (${day(date)}).` }] : left >= 1 && left <= 3 ? [{ ...base, why: 'SOON', days: left, text: `${name(j)}: ${what} is due on ${day(date)}.` }] : [];
   })).sort((a, b) => Number(b.why === 'LATE') - Number(a.why === 'LATE') || (a.job.ccd || '9').localeCompare(b.job.ccd || '9') || b.days - a.days);
 }
+
+/** A job that is behind: the first open step whose day has passed, its days, and the other late steps. Trims nobody wrote on are not what holds a job that is already being sewn. */
+export type BehindRow = DashRow & { at: string; behind: number; also: string[] };
+export const behindRows = (jobs: DashRow[], today: string): BehindRow[] => jobs.flatMap((j) => {
+  const late = j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today) && !(s.key === 'trims' && !j.trims && j.sewn > 0)); if (!late.length) return [];
+  return [{ ...j, at: late[0].key, behind: daysBetween(late[0].end, today), also: late.slice(1).map((s) => s.key) }];
+}).sort((a, b) => Number(passed(a, today)) - Number(passed(b, today)) || (a.ccd || '9').localeCompare(b.ccd || '9') || b.behind - a.behind);

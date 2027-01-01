@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beforeCutting, cellsOf, messagesOf, runningJobs, secondLine, timeTaken, TrackData } from './follow-tabs';
+import { beforeCutting, behindRows, cellsOf, messagesOf, runningJobs, secondLine, timeTaken, TrackData } from './follow-tabs';
 import type { DashRow } from './plan-dash';
 import { daysBetween } from './planning';
 
@@ -30,4 +30,9 @@ test('time taken counts only steps with a real last day', () => {
 test('messages: passed days and one to three days ahead, to the right person', () => {
   const m = messagesOf([job()], track({ file: ['late', '2026-12-28', 2, null], pps: ['plan', '2027-01-02', 0, null], pp: ['plan', '2027-01-10', 0, null], final: ['plan', '2026-12-31', 0, null], lab: ['done', '2026-12-28', 0, null] }), T, (j) => j.jobNo, (d) => d);
   assert.deepEqual(m.map((x) => [x.to, x.why, x.text]), [['Mr X', 'LATE', '1: File handover is 2 days late (2026-12-28).'], ['Mr X', 'SOON', '1: PP sample is due on 2027-01-02.'], ['Quality', 'SOON', '1: Final inspection is due on 2026-12-31.']]);
+});
+
+test('jobs behind: first late step and its days, shipped jobs out, past ship dates last', () => {
+  const late = [{ key: 'knitting', end: '2026-12-20', done: false, days: 10 }, { key: 'dyeing', end: '2026-12-25', done: false, days: 5 }], rows = behindRows([job({ id: 'past', ccd: '2026-12-01', steps: late } as never), job({ id: 'late', steps: late } as never), job({ id: 'gone', shipped: true, steps: late } as never), job({ id: 'fine' })], T);
+  assert.deepEqual(rows.map((r) => r.id), ['late', 'past']); assert.equal(rows[0].behind, 10); assert.deepEqual(rows[0].also, ['dyeing']);
 });

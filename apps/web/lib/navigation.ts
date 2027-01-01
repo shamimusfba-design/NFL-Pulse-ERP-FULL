@@ -61,7 +61,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'Capacity', href: '/modules/capacity' },
       { name: 'Line Plan', href: '/modules/sewing-planning' },
       { name: 'Follow-up', href: '/modules/follow-up' },
-      { name: 'Execution Summary', href: '/modules/execution' },
     ] },
   ] },
   { id: 'stores', name: 'Stores', sections: [

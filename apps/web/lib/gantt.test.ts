@@ -1,3 +1,4 @@
+import { closedDays, isOff } from './gantt';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lateAfter, lateBefore, newTrial, lineBars, lineGaps, withTrial } from './gantt';
@@ -21,4 +22,9 @@ test('a trial lies over the saved rows and never changes them', () => {
   for (const id of ['a', 'c']) t.plans.set(id, { styleId: id, ganttPlan: { risk: 'ON_TRACK', actualQty: 0 }, follow: { days: 0, steps: [] } });
   const seen = withTrial(rows, t); assert.deepEqual(seen.map((r) => [r.styleId, !!r.trial]), [['a', true], ['b', false], ['c', true]]); assert.equal(seen[0].ganttPlan.actualQty, 5);
   assert.equal(rows[0].ganttPlan.risk, 'CRITICAL'); assert.deepEqual([lateBefore(t), lateAfter(t)], [1, 0]);
+});
+
+test('days off on the line plan: an opened Sunday works, on its floor only', () => {
+  const l = [{ date: '2027-01-10', factor: 1, work: 'OT' as const, floor: 'S1' }, { date: '2027-01-12', factor: 0 }];
+  assert.equal(isOff('2027-01-10', closedDays(l, 'S1')), false); assert.equal(isOff('2027-01-10', closedDays(l, 'S2')), true); assert.equal(isOff('2027-01-12', closedDays(l)), true); assert.equal(isOff('2027-01-11', closedDays(l)), false);
 });

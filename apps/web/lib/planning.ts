@@ -3,6 +3,7 @@ import { Tone } from './quality';
 import { LIMIT } from './limits';
 import { fmtDate } from './format';
 import { slotOf } from './ta';
+import { closedDays, isOff } from './gantt';
 
 export type Step = { key: string; start: string | null; end: string; done: boolean; on: string | null; days: number; reason?: string };
 export type PlanRow = {
@@ -120,54 +121,6 @@ export function clearBy(s: Section, map: Map<string, Cell>, now: string): string
   return '';
 }
 
-export type Change = { start?: string; end?: string; /** goes to a supplier */ outQty?: number };
-export type Effect = { slot: string; capacity: number; before: number; after: number };
-/** The periods that a change of one job touches, before and after. */
-export function effectOf(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, c: Change, today: string): Effect[] {
-  const s = d.sections.find((x) => x.section === section), l = d.rows.find((r) => r.styleId === styleId && r.section === section && !r.out); if (!s || !l) return [];
-  const open = l.left ?? l.qty, was = spreadOpen(open, l.start, l.end, s, d.holidays, today), next = spreadOpen(Math.max(0, open - (c.outQty || 0)), c.start || l.start, c.end || l.end, s, d.holidays, today);
-  return [...new Set([...was.keys(), ...next.keys()])].filter((slot) => map.has(`${section}|${slot}`)).sort((a, b) => Number(b === BEHIND) - Number(a === BEHIND) || a.localeCompare(b)).flatMap((slot) => {
-    const cell = map.get(`${section}|${slot}`)!, by = (next.get(slot) || 0) - (was.get(slot) || 0); return Math.abs(by) < 0.5 ? [] : [{ slot, capacity: cell.capacity, before: cell.demand, after: Math.max(0, cell.demand + by) }];
-  });
-}
-
-export type Advice = { styleId: string; kind: 'DATE' | 'OUT'; start: string; end: string; qty: number; /** what it takes off the period */ gain: number };
-const MOST = 5;
-/**
- * How a period over its capacity gets back under it. First dates: a job goes into its free days, between its own steps before and after and not past the
- * ship date, where no other period gets over. What is still too much goes to a supplier: first from jobs that have not started, the largest first.
- */
-export function suggest(d: CapacityData, map: Map<string, Cell>, section: string, slot: string, today: string): Advice[] {
-  const s = d.sections.find((x) => x.section === section), here = map.get(`${section}|${slot}`); if (!s || !here || slot === BEHIND || slot < slotOf(today) || here.demand <= here.capacity) return [];
-  const load = new Map(s.slots.map((c) => [c.slot, map.get(`${section}|${c.slot}`)!.demand])), room = new Map(s.slots.map((c) => [c.slot, c.capacity])), out: Advice[] = [], least = here.capacity * 0.01;
-  let over = here.demand - here.capacity;
-  const jobs = d.rows.filter((r) => r.section === section && r.slot === slot && !r.out && r.part > least).sort((a, b) => b.part - a.part);
-  for (const l of jobs.slice(0, 60)) {
-    if (over < 1 || out.length >= MOST) break;
-    const ship = d.jobs[l.styleId]?.ccd, max = [l.max || l.end, ...(ship ? [ship] : [])].sort()[0], min = [l.min || l.start, today].sort()[1], open = l.left ?? l.qty, was = spreadOpen(open, l.start, l.end, s, d.holidays, today), running = l.start <= today;
-    let best: (Advice & { put: Map<string, number> }) | null = null;
-    // A running job keeps its start and gets more days at the end; the others move as they are.
-    for (let n = 1; n <= 60; n++) for (const by of running ? [n] : [n, -n]) {
-      const start = running ? l.start : addDays(l.start, by), end = addDays(l.end, by); if (end > max || (!running && start < min)) continue;
-      const put = spreadOpen(open, start, end, s, d.holidays, today), gain = l.part - (put.get(slot) || 0);
-      if (gain <= least || gain <= (best?.gain || 0) + least || (best && best.gain >= over)) continue;
-      if ([...put].some(([k, q]) => k !== slot && q > (was.get(k) || 0) && (!room.has(k) || load.get(k)! - (was.get(k) || 0) + q > room.get(k)!))) continue;
-      best = { styleId: l.styleId, kind: 'DATE', start, end, qty: open, gain, put };
-    }
-    if (!best) continue;
-    const { put, ...advice } = best;
-    for (const k of new Set([...was.keys(), ...put.keys()])) if (load.has(k)) load.set(k, load.get(k)! - (was.get(k) || 0) + (put.get(k) || 0));
-    over -= advice.gain; out.push(advice);
-  }
-  const step = s.unit === 'KG' ? 10 : 100, moved = new Set(out.map((a) => a.styleId));
-  for (const l of [...jobs].sort((a, b) => Number(a.start <= today) - Number(b.start <= today))) {
-    if (over < 1 || out.length >= MOST + 2) break; if (moved.has(l.styleId)) continue;
-    const open = l.left ?? l.qty, qty = Math.min(open, Math.ceil((over * open) / l.part / step) * step), gain = (qty * l.part) / open;
-    over -= gain; out.push({ styleId: l.styleId, kind: 'OUT', start: l.start, end: l.end, qty: Math.round(qty), gain });
-  }
-  return out;
-}
-
 /** Load of the slot a step ends in and of `reach` slots before and after it, in our own factory: without and with this job, as its dates stand on the screen. */
 export type Near = { slot: string; before: number | null; after: number | null };
 export function nearSlots(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, p: { start: string; end: string; qty: number; outside?: boolean }, today: string, reach = 1): Near[] {
@@ -183,7 +136,7 @@ const kgRow = (k: string) => k === 'knit' || k === 'dye';
 export const fullRows = (d: CapacityData, map: Map<string, Cell>, id: string, rows: Dates, qty: number, kg: number, today: string) => Object.keys(rows).filter((k) => LOAD_ROW[k] && (nearSlots(d, map, LOAD_ROW[k], id, { start: rows[k].s, end: rows[k].e, qty: kgRow(k) ? kg : qty }, today)[1]?.after || 0) > d.thresholds.amberMax);
 /** The dates some working days earlier, when that leaves fewer sections over their limit. A little early, never late: at most eight days, and never into the past. */
 export function earlier(d: CapacityData, map: Map<string, Cell>, id: string, rows: Dates, qty: number, kg: number, today: string): { days: number; rows: Dates; over: number; was: number } | null {
-  const off = new Set(d.holidays.filter((h) => !(Number(h.factor ?? 0) > 0)).map((h) => h.date.slice(0, 10))), back = (day: string, n: number) => { let x = day; while (n > 0) { x = addDays(x, -1); if (new Date(x).getUTCDay() !== 0 && !off.has(x)) n--; } return x; };
+  const off = closedDays(d.holidays), back = (day: string, n: number) => { let x = day; while (n > 0) { x = addDays(x, -1); if (!isOff(x, off)) n--; } return x; };
   const was = fullRows(d, map, id, rows, qty, kg, today).length; let best: { days: number; rows: Dates; over: number; was: number } | null = null;
   for (let n = 1; n <= 8 && was; n++) { const next = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.s && r.e && !['prefinal', 'final', 'exf'].includes(k) ? { ...r, s: back(r.s, n), e: back(r.e, n) } : r])); if (Object.values(next).some((r) => r.s && r.s < today)) break; const over = fullRows(d, map, id, next, qty, kg, today).length; if (over < (best?.over ?? was)) best = { days: n, rows: next, over, was }; }
   return best;

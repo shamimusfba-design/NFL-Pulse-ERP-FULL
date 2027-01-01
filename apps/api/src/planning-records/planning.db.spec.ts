@@ -170,24 +170,3 @@ test('item, print and embroidery by part: Planning saves, the reports only propo
   const many = await read(); assert.equal(many.rows.length, 5); assert.equal((await db.style.findUnique({ where: { id: small.id } })).printEmbDesc, 'Black: Chest 2 clr Rubber, 2 clr Rubber print; Neck Label print; Back Sequin, Hand sewing emb');
   assert.deepEqual(await board.setParts(as('PLANNING'), small.id, body()), { printEmbType: 'None', printEmbDesc: null });
 });
-test('the capacity plan moves a job inside its ship date, and gives a part outside', { skip }, async () => {
-  const j = await job(`M${tag}`, 1000), move = (b, ...r) => plan.capacityMove({ styleId: j.id, section: 'cutting', reason: 'Over capacity', ...b }, as(...(r.length ? r : ['PLANNING']))), read = async () => (await db.style.findUnique({ where: { id: j.id } })).sourceMetadata.planning;
-  await plan.saveTa(j.orderId, { approve: true, signedCopy: true, capacityOverride: true, remarks: 'Test', styles: [dates(j)] }, as('PLANNING'));
-  await refused(move({ start: ahead(331), end: ahead(334) }, 'CUTTING'), /Planning access/);
-  await refused(move({ start: ahead(331), end: ahead(334), reason: ' ' }), /reason/);
-  await refused(move({ start: ahead(398), end: ahead(401) }), /after the ship date/);
-  await refused(move({ start: ahead(-3), end: ahead(2) }), /already passed/);
-  await refused(move({}), /Nothing is changed/);
-  await move({ start: ahead(331), end: ahead(334) });
-  let p = await read(); assert.deepEqual([p.cuttingStart.slice(0, 10), p.cuttingEnd.slice(0, 10), p.taStatus, p.taVersion, p.replanHistory[0].reason, p.baselinePlan.cuttingEnd.slice(0, 10)], [ahead(331), ahead(334), 'APPROVED', 2, 'Over capacity', ahead(333)]);
-  await refused(move({ outside: { qty: 1001, from: ahead(331), to: ahead(334) } }), /only 1,000 pcs/);
-  await refused(move({ outside: { qty: 300 } }), /Give the day/);
-  await move({ outside: { qty: 300, vendor: 'Outside Ltd', from: ahead(331), to: ahead(336) } });
-  const load = await board.load(as('PLANNING'), ahead(330).slice(0, 7), '2'), part = (out) => Math.round(load.rows.filter((r) => r.styleId === j.id && r.section === 'cutting' && !!r.out === out).reduce((a, r) => a + r.part, 0));
-  assert.deepEqual([part(false), part(true)], [700, 300]);
-  const asked = async () => (await subcontractRows(db, ahead(0))).filter((r) => r.styleId === j.id).map((r) => [r.processType, r.vendorName, r.orderQty, r.status]), tasks = () => db.task.count({ where: { entityId: j.id, title: { startsWith: 'Work order for outside cutting' }, status: 'PENDING' } });
-  assert.deepEqual(await asked(), [['CUTTING', 'Outside Ltd', 300, 'NO_WORK_ORDER']]); assert.equal(await tasks(), 1);
-  await move({ outside: { qty: 400, vendor: 'Outside Ltd', from: ahead(331), to: ahead(336) } }); assert.equal(await tasks(), 1);
-  await move({ outside: { qty: 0 } }); assert.deepEqual(await asked(), []); assert.equal(await tasks(), 0);
-  await db.task.deleteMany({ where: { orderId: j.orderId } });
-});

@@ -1,13 +1,13 @@
-import { addDays, HolidayEntry } from '../planning.rules';
+import { addDays, HolidayEntry, offDays } from '../planning.rules';
 import { machineKey } from '../maintenance/sheet.rules';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10), utc = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 /** The working days of a job on its line with the pieces of each day: the plan's own days, else the day target until the quantity is reached. */
 export function planDays(p: { start: string; finish: string; qty: number; dailyTarget: number; dayTargets?: number[] | null }, holidays: HolidayEntry[] = []): [string, number][] {
-  const closed = new Set(holidays.filter((h) => (h.factor ?? 0) === 0).map((h) => h.date)), out: [string, number][] = [], end = utc(p.finish);
+  const off = offDays(holidays), out: [string, number][] = [], end = utc(p.finish);
   let left = p.qty;
   for (let d = utc(p.start); d <= end && out.length < 400; d = addDays(d, 1)) {
-    if (d.getUTCDay() === 0 || closed.has(iso(d))) continue;
+    if (off(iso(d))) continue;
     const own = p.dayTargets?.[out.length], pcs = Math.max(0, Math.min(left, own ?? p.dailyTarget)); left -= pcs; out.push([iso(d), Math.round(pcs)]);
   }
   return out;
