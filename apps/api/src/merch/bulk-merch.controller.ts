@@ -267,7 +267,10 @@ export class BulkMerchController {
   private async tnaReopen(tx: any, a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
     if (stepMapOf(s.merchSteps).TNA !== 'DONE' || stepDataOf(s.merchSteps, 'FABRIC_SHEET').release) return s;
     requireRole(a, PLANNING_ROLES, 'The T&A is with Planning. Changing it');
-    await changeStep(tx, a, s, 'TNA', 'SENT'); return loadStyle(tx, s.id);
+    await changeStep(tx, a, s, 'TNA', 'SENT');
+    // the signed paper has the old dates: the new one is ticked at the release
+    const { signedCopy: _, ...rest } = stepDataOf((await loadStyle(tx, s.id)).merchSteps, 'TNA');
+    await tx.merchStep.update({ where: { styleId_step: { styleId: s.id, step: 'TNA' } }, data: { data: toJson(rest) } }); return loadStyle(tx, s.id);
   }
   private tnaDesk(a: ReturnType<typeof actorOf>, s: Awaited<ReturnType<typeof loadStyle>>) {
     const at = stepMapOf(s.merchSteps).TNA;

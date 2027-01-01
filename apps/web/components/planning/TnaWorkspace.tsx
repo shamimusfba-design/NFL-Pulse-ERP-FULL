@@ -36,7 +36,7 @@ function Workspace() {
   const make = useMemo(() => f.shown.filter((j) => canMake(j, today)), [f.shown, today]), plans = useMemo(() => { const m: Partial<Record<Plan, number>> = {}; for (const j of f.shown) if (!j.shipped) m[planOf(j)] = (m[planOf(j)] || 0) + 1; return m; }, [f.shown]);
   const close = () => setPanel(null), saved = (t: string) => { toast(t); close(); load(); },
     // After one automatic T&A is looked at, the next one of the list opens.
-    checked = (t: string) => { const next = job?.auto ? rows[rows.findIndex((r) => r.id === job.id) + 1] || rows.find((r) => r.auto && r.id !== job.id) : undefined; saved(t); if (next?.auto && next.id !== job?.id) setPanel({ kind: 'ta', id: next.id }); },
+    checked = (t: string) => { const next = job?.auto ? rows.slice(rows.findIndex((r) => r.id === job.id) + 1).find((r) => r.auto) || rows.find((r) => r.auto && r.id !== job.id) : undefined; saved(t); if (next?.auto && next.id !== job?.id) setPanel({ kind: 'ta', id: next.id }); },
     auto = async () => { setBusy(true); try { const r = await post('/planning/ta/generate-pending', { styleIds: make.map((j) => j.id) }); toast([`${fmtNum(r.made)} T&A made`, r.short && `${fmtNum(r.short)} too short for the ship date`].filter(Boolean).join(' · ')); await load(); setStep(''); setPlan('AUTO'); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } }, job = panel?.id ? data?.jobs.find((j) => j.id === panel.id) : undefined;
   const more = data && job && <JobMore job={job} meetings={data.meetings.filter((m) => m.styleId === job.id)} canMeet={data.canMeet} onParts={() => setPanel({ kind: 'parts', id: job.id })} onMeet={(meeting) => setPanel({ kind: 'meet', id: job.id, meeting })} />;
   return (
