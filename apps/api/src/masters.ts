@@ -70,6 +70,7 @@ export class MastersController {
     // Written by hand: from now on it is the limit of the line.
     const pool = line.machinePools[0], had = (pool?.capability || { plannerEditable: true }) as any, capability = { ...had, limitSet: true, ...(operators === undefined ? {} : { operators }) };
     await this.prisma.$transaction(async (tx) => {
+      if (pool) await tx.machinePool.updateMany({ where: { lineId, id: { not: pool.id } }, data: { active: false } }); // the written figure is the whole line
       if (pool) await tx.machinePool.update({ where: { id: pool.id }, data: { machineCount, active: true, capability } });
       else await tx.machinePool.create({ data: { lineId, name: 'Main Machine Pool', machineCount, active: true, capability } });
       await audit(tx, a, 'LINE_MACHINES_CHANGED', 'LINE', lineId, { machineCount: pool?.machineCount ?? 0, operators: had.operators ?? null }, { machineCount, operators: capability.operators ?? null });

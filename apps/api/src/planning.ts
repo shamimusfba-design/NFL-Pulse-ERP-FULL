@@ -884,11 +884,12 @@ export class PlanningController {
     this.ensurePlanning(req);
     const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), dates = [...new Set(dto.dates)].sort(), floor = dto.floor || undefined;
     if (!dates.length || dates[0] < today) throw new BadRequestException('Choose a day that is still to come');
-    const policies: any = await this.capacityPolicies(), places = await sewingPlaces(this.prisma);
-    if (floor && ![...places.by.values()].some((l) => `${l.factory}|${l.floor}` === floor)) throw new BadRequestException('Choose the sewing floor');
-    const next = workDayChange({ holidays: policies.holidays, floorDays: policies.floorDays || [] }, dates, dto.work, floor), was: HolidayEntry[] = [...policies.holidays, ...(policies.floorDays || [])], now: HolidayEntry[] = [...next.holidays, ...next.floorDays];
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('gantt'))`;
+      // read after the lock: of two people at once the second adds to the first
+      const policies: any = await this.capacityPolicies(), places = await sewingPlaces(this.prisma);
+      if (floor && ![...places.by.values()].some((l) => `${l.factory}|${l.floor}` === floor)) throw new BadRequestException('Choose the sewing floor');
+      const next = workDayChange({ holidays: policies.holidays, floorDays: policies.floorDays || [] }, dates, dto.work, floor), was: HolidayEntry[] = [...policies.holidays, ...(policies.floorDays || [])], now: HolidayEntry[] = [...next.holidays, ...next.floorDays];
       await tx.auditLog.create({ data: { userId: req.user.id, action: 'CAPACITY_POLICIES_UPDATED', entityType: 'SYSTEM_SETTING', entityId: 'CAPACITY_POLICIES', before: toPrismaJson({ policies }), after: toPrismaJson({ policies: { ...policies, ...next } }) } });
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM (SELECT id, "sourceMetadata"->'ganttPlan' AS g FROM "Style") s WHERE left(g->>'startDate', 10) <= ${dates.at(-1)!} AND left(g->>'finishDate', 10) >= ${dates[0]} AND coalesce(g->>'locked', '') <> 'true' AND upper(coalesce(g->>'planningStatus', '')) NOT IN ('COMPLETED', 'CANCELLED')`;
       let moved = 0;
