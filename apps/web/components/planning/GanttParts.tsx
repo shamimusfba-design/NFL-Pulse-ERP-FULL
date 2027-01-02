@@ -33,6 +33,13 @@ export function Tray({ rows, drag, onOpen }: { rows: any[]; drag: (r: any) => ob
 }
 
 /** What matters of the bar that was clicked; the rest under Details. */
+const itemOf = (r: any) => (r.itemGroup && r.itemGroup !== 'Other' ? r.itemGroup : '');
+/** The product on a bar: its picture, or a drawing of its item until a picture is uploaded. Nothing for an item nobody knows. */
+export function BarPic({ row: r, size }: { row: any; size: number }) {
+  if (!r.itemImageUrl && !itemOf(r)) return null;
+  return <span className="gantt-bar-pic" aria-hidden="true" style={{ width: size, height: size }}>{r.itemImageUrl ? <img src={r.itemImageUrl} alt="" draggable={false} loading="lazy" /> : <ItemIcon item={itemOf(r)} size={size - 4} />}</span>;
+}
+
 export function BarCard({ row: r, box, machine, manpower, target, hours, missing, fixes, onClose, onChange }: { missing: string[]; fixes: React.ReactNode; row: any; box: DOMRect; machine: number; manpower: number; target: number; hours: number; onClose: () => void; onChange: () => void }) {
   const g = r.ganttPlan;
   const facts: [string, React.ReactNode][] = [['SMV', r.ieBulletin?.smv || g.smv], ['Target a day', target && fmtNum(target)], ['Manpower', manpower], ['Machines', machine], ['Hours', hours], ['Plan status', `${String(g.status || '').charAt(0)}${String(g.status || '').slice(1).toLowerCase()}${g.locked ? ', locked' : ''}`],
@@ -42,7 +49,7 @@ export function BarCard({ row: r, box, machine, manpower, target, hours, missing
     ...([['Cutting', s.cut], ['Print', s.print], ['Embroidery', s.emb], ['Input', s.input], ['Sewing', s.sewn]] as [string, any][]).filter(([, v]) => v != null).map(([k, v]) => [k, pcs(v), fmtNum(v)] as [string, number, string])];
   const late = r.ccd ? Math.round((Date.parse(String(g.finishDate).slice(0, 10)) - Date.parse(String(r.ccd).slice(0, 10))) / 864e5) : 0, [more, setMore] = useState(false);
   return <CardBox box={box} label={jobOf(r)} onClose={onClose} onChange={onChange}>
-    <header className="has-pic is-side"><div className="gantt-card-pic">{r.itemImageUrl ? <img src={r.itemImageUrl} alt={r.itemDescription || r.styleNo} /> : <ItemIcon item={r.itemDescription || r.styleNo} size={96} />}</div><div><b>{jobOf(r)} · {r.styleNo}</b><span>{r.itemDescription}</span>{r.presentStatus && <strong>{r.presentStatus}</strong>}</div></header>
+    <header className="has-pic is-side"><div className="gantt-card-pic">{r.itemImageUrl ? <img src={r.itemImageUrl} alt={r.itemDescription || r.styleNo} /> : <ItemIcon item={itemOf(r) || r.itemDescription || r.styleNo} size={96} />}</div><div><b>{jobOf(r)} · {r.styleNo}</b><span>{r.itemDescription}</span>{r.presentStatus && <strong>{r.presentStatus}</strong>}</div></header>
     <div className="gantt-card-steps">{steps.map(([k, v, t]) => <div key={k}><span>{k}</span><i><i style={{ width: `${Math.min(100, v)}%` }} data-tone={v >= 97 ? 'g' : v > 0 ? 'a' : 'r'} /></i><b>{t}</b></div>)}</div>
     <dl>{([['Quantity', `${fmtNum(r.orderQty)} pcs`], ['Sewing', `${fmtDate(g.startDate)} to ${fmtDate(g.finishDate)}`], ['Ship date', <>{fmtDate(r.ccd) || '–'}{late > 0 && <b className="is-late"> {late} {late === 1 ? 'day' : 'days'} late</b>}</>], ['Missing', missing.join(', ')]] as [string, React.ReactNode][]).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {late > 0 && fixes}

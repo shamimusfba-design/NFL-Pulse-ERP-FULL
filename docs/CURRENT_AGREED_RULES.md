@@ -867,6 +867,9 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
   - **While a job is held**, its card is open or its move is being decided: green = the line is free in time for the ship date and sews the same item beside it, amber = only in time, grey = late. It is advice; Planning may drop the job anywhere the floor limit allows.
   - **Replan**: jobs whose plan ends after the ship date, whose output of the last three sewing days ends 2 days or more after the plan, or whose fabric (97%), print or embroidery (70%) is not here on its day. Jobs past their ship date or sewn to 97% are not listed. A click gives the ways out; with late material also the next job whose material is here.
   - **Better line**: a job not begun that would stand beside the same item on another line of its factory, in free days and in time. It is worked out again after every change; what the person has not seen yet is marked New.
+  - **Picture** (owner, 2 January 2027): every job shows its product on the bar, the uploaded picture or else a drawing of its item (`BarPic`, `ItemIcon`); at 30 days only on bars with room, at 60 days in the card. An item nobody knows gets no drawing.
+  - **Left column** is narrow: line, machines, items side by side, no empty space.
+  - **Shipment weeks** above the chart: a click opens nothing. The jobs of that week stand out and the others fade; a second click shows all again. Without one of them in the days shown, the plan goes to the first.
   - The colour of a bar is worked out from the ship date and the plan of today, not from the day it was saved.
 
 ## A wrong entry or import (owner, 31 December 2026: in every section, and it stays in the history)

@@ -12,7 +12,7 @@ export function fitText(parts: (string | null | undefined | false)[], room: numb
 /** The plan with the days it has on one line; a job on several lines can have other dates on each. The same rule as `lineSpan` on the server. */
 export function planOn(g: any, factory: string, line: string) { const own = g?.lineDates?.[`${factory}|${line}`.toUpperCase()]; return own ? { ...g, startDate: own[0], finishDate: own[1] } : g; }
 /** "T-shirt 5, Polo 2" */
-export function itemMix(rows: { itemGroup?: string }[]) { const m = new Map<string, number>(); for (const r of rows) { const k = r.itemGroup || 'Other'; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(', '); }
+export function itemMix(rows: { itemGroup?: string }[]) { const m = new Map<string, number>(); for (const r of rows) { const k = (r.itemGroup || 'Other').split(' / ')[0]; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(', '); }
 /** How a line suits a job: g = same item and in time, a = in time, x = too late or no machines left. */
 export const suitOf = (l: { spare: number | null; barred?: boolean; parts: { key: string; got: number; max: number }[] }) => { const item = l.parts.find((p) => p.key === 'item'); return l.barred || (l.spare !== null && l.spare < 0) ? 'x' : item && item.got >= item.max * 0.7 ? 'g' : 'a'; };
 
