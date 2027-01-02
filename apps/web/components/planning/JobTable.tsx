@@ -37,7 +37,9 @@ function columnsOf(today: string): GridColumn<StateRow>[] {
   ];
 }
 type Grid = React.ComponentProps<typeof DataGrid<StateRow>>;
-export function JobTable({ today, ...grid }: { today: string } & Omit<Grid, 'columns' | 'rowKey'>) {
-  const columns = useMemo(() => columnsOf(today), [today]);
-  return <DataGrid<StateRow> storageKey="planning-jobs-3" exportName="planning" {...grid} columns={columns} rowKey={(j) => j.id} frozenColumns={3} emptyText="No job here" toolbarLeft={<b className="sr-title">Job list</b>} />;
+/** Short lists of the same columns, for a click on a card. */
+const SHORT: Record<string, string[]> = { passed: ['jobNo', 'buyer', 'balance', 'ccd', 'days', 'now', 'merchandiser'], trims: ['jobNo', 'buyer', 'trims', 'sewStart', 'ccd', 'days', 'now', 'merchandiser'] };
+export function JobTable({ today, list = '', ...grid }: { today: string; list?: string } & Omit<Grid, 'columns' | 'rowKey'>) {
+  const short = SHORT[list], columns = useMemo(() => { const all = columnsOf(today); return short ? short.map((k) => all.find((c) => c.key === k)!) : all; }, [today, short]);
+  return <DataGrid<StateRow> key={short ? list : ''} storageKey={short ? `planning-jobs-${list}` : 'planning-jobs-3'} exportName={short ? `planning-${list}` : 'planning'} {...grid} columns={columns} rowKey={(j) => j.id} frozenColumns={short ? 1 : 3} emptyText="No job here" toolbarLeft={<b className="sr-title">Job list</b>} />;
 }

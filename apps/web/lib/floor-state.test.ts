@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byLine, floorLines, hasWork, leftOf, linesByName, mainStatus, stateRows } from './floor-state';
+import { byLine, floorLines, hasWork, isOpenIn, leftOf, linesByName, mainStatus, sectionCards, stateRows } from './floor-state';
 import type { GoodsPo } from './goods';
 import type { DashRow } from './plan-dash';
 
@@ -47,4 +47,15 @@ test('every step has its balance, and a job without print has none', () => {
   const l = leftOf(job({ cut: 900, input: 700, sewn: 400, packed: 250, ship: 100 }));
   assert.deepEqual([l.cutting, l.input, l.sew, l.pack, l.balance, l.print], [100, 300, 600, 750, 900, 0]);
   assert.equal(hasWork(job(), 'PRINT'), false); assert.equal(hasWork(job({ made: { PRINT_SEND: 5 } }), 'PRINT'), true);
+});
+
+test('section cards: need = done + left, kg and pieces apart, what nobody wrote is counted apart', () => {
+  const rows = stateRows([
+    job({ id: 'a', cut: 600, needs: { print: true }, made: { PRINT_RECEIVE: 200 }, fabricRequired: 300, fabricDelivered: 100, knit: { need: 320, made: 250 } }), job({ id: 'b' }),
+    job({ id: 'c', shipped: true, ship: 980, fabricRequired: 200, fabricDelivered: 190, knit: { need: 210, made: 0 } }), job({ id: 'd', cut: 1000, sewn: 1000 }),
+  ], []), c = Object.fromEntries(sectionCards(rows).map((x) => [x.key, [x.need, x.done, x.left, x.jobs, x.none]]));
+  assert.deepEqual(c.knit, [530, 460, 70, 1, 1]); assert.deepEqual(c.dye, [500, 300, 200, 1, 1]); // c is shipped: nothing is left of it; d is cut, so nobody waits for its fabric
+  assert.deepEqual(c.cut, [3980, 2580, 1400, 2, 0]); assert.deepEqual(c.print, [1000, 200, 800, 1, 0]); assert.deepEqual(c.emb, [0, 0, 0, 0, 0]);
+  assert.deepEqual(c.sew, [3980, 1980, 2000, 2, 0]); assert.deepEqual(c.ship, [3980, 980, 3000, 3, 0]); // 20 closed short are not needed
+  assert.deepEqual(rows.filter(isOpenIn('print')).map((j) => j.id), ['a']);
 });
