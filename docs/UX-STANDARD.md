@@ -69,7 +69,8 @@ Requirements" document.
 - Clicking a row opens a right-side edit panel (fields top to bottom in two columns; long values full width).
   Quantities/values change only after pressing Edit.
 - As little left-right scrolling as possible, but table text never below 12px; Job and Style columns frozen on the
-  left; the horizontal scrollbar always visible at the bottom of the screen; one scrollbar style everywhere.
+  left; the horizontal scrollbar always visible at the bottom of the screen; one scrollbar style everywhere,
+  wide enough for the mouse: 18px for the page and the tables, 14px in panels (`app/globals.css`).
 
 - **One-click buttons.** Above a list stand three to six buttons for what people look for most (Late, Fabric due, Ready for input), each with its count. One click filters, a second click takes it off, and the filters on the columns stay. The count is the number of rows the click shows. Give `quick` to `DataGrid`; the rules that several sections share are in `lib/quick.ts`. A button that would never hold more or less than the whole list is left out.
 

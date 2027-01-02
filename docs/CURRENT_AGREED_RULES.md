@@ -851,6 +851,13 @@ Page: Sample Room > KPI (`components/sample/SampleKpi.tsx`; rules `kpiOf` in `li
 - **Follow-up, All jobs**: every job, one line each, with the first late section and its days where it is behind. The buttons leave Behind, On time, Shipped or one section; jobs that are behind stand first, jobs past their ship date and shipped ones last.
 - **Dashboard, Bulk**: top figures, the table by floor, buyer or merchandiser, Present Status, job list, Report. **Sample**: no fabric and trims charts. **T&A**: four figures and one list; print and embroidery, fabric, trims and meetings open from the job.
 
+## The job list of Planning (owner, 2 January 2027)
+- One list, the same on the Planning Dashboard and on Line Status of the sewing floors: `components/planning/JobTable.tsx`. Headers are one or two words.
+- Rows go by line: NFL from A on, NCL from 1 on, jobs without a line last; on a line the open jobs first, by sewing start (`byLine`, `lib/floor-state.ts`).
+- Columns: Line, Buyer, Job (these three stay in place; on a phone only Job), Floor, Style, Item, Print/Emb (Print, Embroidery, Both), Description, Machine, SMV, Week, Days Left (minus once the ship date has passed), T&A Start of sewing, Status, Trims, Order, fabric required, delivered and balance, then Cut, Print, Emb, Input, Sew and Pack each with its balance, Insp Ready, Insp Pass, Shipped, Ship Bal, Merchandiser, Ship Date. Any of them is hidden or shown under Columns.
+- A balance is the order less what is done. Pieces that are further on have passed the steps before; a shipped job owes nothing, and fabric is no longer due once cutting is done. Print and Emb count the pieces that came back.
+- **Trims** names only what is missing: All OK, the names of the items, All due, or No data. The store counts first, then the words of the trims report, then the trims list of the job (`missingTrims`, `lib/plan-dash.ts`).
+
 ## Line Plan (owner, 30 December 2026)
 - The word "Gantt" is not on the screens. Central Planning > Line Plan has the tabs Sewing Line Plan, Cutting Plan, Print Plan and Embroidery Plan. The page of Sewing & Finishing that had the same name is "Line Status".
 - Nothing opens when the mouse stands on a job. One click shows the card of the job, a double click opens the panel for changing it; the card has a Change button for a phone. Keys: Enter, Enter again, Esc. The same on all four plans (`components/planning/bar-card.tsx`).

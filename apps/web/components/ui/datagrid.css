@@ -37,7 +37,7 @@
 @media print{.nos-sheet :is(.nos-dg-head,.nos-dg-foot){display:none} .nos-sheet .nos-dg-scroller{margin:0!important;overflow:visible}}
 /* A field reached with Tab is not hidden under the resting header or totals. */
 html:has(.nos-dg-box,.nos-sheet){scroll-padding-block:104px 96px}
-.nos-dg-top{position:sticky;bottom:58px;z-index:23;align-self:flex-end;display:grid;place-items:center;width:34px;height:34px;margin:-42px 10px 8px 0;border:1px solid var(--nos-line-strong);border-radius:50%;background:var(--nos-card);color:var(--nos-ink-2);box-shadow:var(--sh-overlay);cursor:pointer}
+.nos-dg-top{position:sticky;bottom:63px;z-index:23;align-self:flex-end;display:grid;place-items:center;width:34px;height:34px;margin:-42px 10px 8px 0;border:1px solid var(--nos-line-strong);border-radius:50%;background:var(--nos-card);color:var(--nos-ink-2);box-shadow:var(--sh-overlay);cursor:pointer}
 .nos-dg-top:hover{color:var(--nos-accent);border-color:var(--nos-accent)}
 .nos-dg-table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:var(--fs-sm);color:var(--nos-ink)}
 .nos-dg-table tbody tr{height:34px}
@@ -119,13 +119,8 @@ html:has(.nos-dg-box,.nos-sheet){scroll-padding-block:104px 96px}
 .nos-dg-x{background:none;border:0;cursor:pointer;color:var(--nos-ink-3);font-size:14px;line-height:1;padding:0 4px}
 
 /* ---- horizontal scrollbar pinned to the bottom of the screen ---- */
-.nos-dg-hbar{overflow-x:auto;overflow-y:hidden;height:14px;background:var(--nos-card);border-top:1px solid var(--nos-line)}
-.nos-dg-hbar::-webkit-scrollbar{height:12px}
+.nos-dg-hbar{overflow-x:auto;overflow-y:hidden;height:19px;background:var(--nos-card);border-top:1px solid var(--nos-line)}
 
-/* ---- one scrollbar style across the app ---- */
-.nos-dg-hbar::-webkit-scrollbar-thumb,.nos-dg-list::-webkit-scrollbar-thumb{background:var(--nos-line-strong);border-radius:6px}
-.nos-dg-hbar::-webkit-scrollbar-track{background:var(--nos-inset)}
-.nos-dg-hbar,.nos-dg-list{scrollbar-width:thin;scrollbar-color:var(--nos-line-strong) var(--nos-inset)}
 
 @media (max-width:640px){
   .nos-dg-bar{gap:6px}
