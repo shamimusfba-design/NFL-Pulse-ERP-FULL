@@ -1130,7 +1130,7 @@ export class PlanningController {
     if (finishDate < startDate) throw new BadRequestException('Finish date is before the start date');
     const lineCode = dto.lineCode ?? before.lineCode;
     const moved = lineCode !== before.lineCode || effectiveFactory !== String(before.factoryCode || 'NFL').toUpperCase() || dateOnly(startDate) !== dateOnly(before.startDate) || dateOnly(finishDate) !== dateOnly(before.finishDate);
-    const push: Array<{ styleId: string; newStart: Date; newFinish: Date }> = [], shared: typeof push = [];
+    const push: Array<{ styleId: string; newStart: Date; newFinish: Date; /** the line it shares, as in lineDates */ key?: string }> = [], shared: typeof push = [];
     // A job split over several lines is in the way on each of them.
     const linesOf = (factory: string, line: string, split: any[]) => [...new Map([{ factory, line }, ...split.map((x: any) => ({ factory: String(x.factoryCode || factory).toUpperCase(), line: String(x.lineCode || '') }))].filter((x) => x.line).map((x) => [`${x.factory}|${x.line.toUpperCase()}`, x] as const))];
     const linesBefore = new Set(linesOf(String(before.factoryCode || 'NFL').toUpperCase(), String(before.lineCode || ''), before.splitPlan || []).map(([key]) => key));
@@ -1138,13 +1138,13 @@ export class PlanningController {
     // The same start and an earlier finish takes no day from another job.
     const shorter = here && !!before.finishDate && finishDate <= new Date(before.finishDate);
     if (((moved && !shorter) || linesNow.some(([key]) => !linesBefore.has(key))) && (dto.onOverlap !== 'ALLOW' || linesNow.length)) {
-      const onLines: Array<{ line: string; others: LinePlan[] }> = [];
-      for (const [, x] of linesNow) onLines.push({ line: x.line, others: await this.plansOnLine(x.factory, x.line, styleId, tx) });
+      const onLines: Array<{ key: string; line: string; others: LinePlan[] }> = [];
+      for (const [key, x] of linesNow) onLines.push({ key, line: x.line, others: await this.plansOnLine(x.factory, x.line, styleId, tx) });
       const clashes = onLines.map((x) => ({ ...x, clash: overlappingPlans(x.others, iso(startDate), iso(finishDate)) })).filter((x) => x.clash.length);
       if (dto.onOverlap === 'ALLOW') {
-        for (const o of clashes.flatMap((x) => x.clash)) if (!o.locked && !shared.some((x) => x.styleId === o.styleId)) {
+        for (const { key, o } of clashes.flatMap((x) => x.clash.map((o) => ({ key: x.key, o })))) if (!o.locked && !shared.some((x) => x.styleId === o.styleId)) {
           const from = [o.startDate.slice(0, 10), iso(startDate).slice(0, 10)].sort()[1], to = [o.finishDate.slice(0, 10), iso(finishDate).slice(0, 10)].sort()[0];
-          shared.push({ styleId: o.styleId, newStart: new Date(o.startDate), newFinish: addWorkingDays(new Date(o.finishDate), workingDays(new Date(from), new Date(to), holidays) + 1, holidays) });
+          shared.push({ styleId: o.styleId, key, newStart: new Date(o.startDate), newFinish: addWorkingDays(new Date(o.finishDate), workingDays(new Date(from), new Date(to), holidays) + 1, holidays) });
         }
       } else if (clashes.length && dto.onOverlap !== 'PUSH') {
         const all = [...new Map(clashes.flatMap((x) => x.clash).map((c) => [c.styleId, c] as const)).values()];
@@ -1160,7 +1160,7 @@ export class PlanningController {
       }
     }
     // Lines of their own dates move by as many days as the job; new lines or a new length give them all the same dates.
-    const stays = dateOnly(startDate) === dateOnly(before.startDate) && dateOnly(finishDate) === dateOnly(before.finishDate) && lineCode === before.lineCode, codes = (l: any[]) => l.map((x) => `${x.lineCode}|${x.pct}`).join();
+    const stays = dateOnly(startDate) === dateOnly(before.startDate) && dateOnly(finishDate) === dateOnly(before.finishDate) && lineCode === before.lineCode, codes = (l: any[]) => l.map((x) => `${x.factoryCode || effectiveFactory}|${x.lineCode}|${x.pct}`).join();
     const by = before.startDate ? Math.round((dayOnlyUtc(startDate).getTime() - dayOnlyUtc(new Date(before.startDate)).getTime()) / 864e5) : 0, keyBefore = `${before.factoryCode || 'NFL'}|${before.lineCode}`.toUpperCase();
     const lineDates = before.lineDates && codes(splitPlan) === codes(before.splitPlan || []) && (stays || dto.keepWorkingDays) ? Object.fromEntries(Object.entries(before.lineDates as Record<string, [string, string]>).map(([k, [a, b]]) => [k === keyBefore ? `${effectiveFactory}|${lineCode}`.toUpperCase() : k, [a, b].map((d) => dateOnly(by ? openDay(addDays(new Date(d), by), holidays) : d))])) : undefined;
     const next = {
@@ -1178,16 +1178,17 @@ export class PlanningController {
     const bufferDays = ccd && finish ? Math.floor((ccd.getTime() - finish.getTime()) / 86400000) : null;
     next.bufferDays = bufferDays;
     next.risk = bufferDays === null ? 'UNKNOWN' : bufferDays < 0 ? 'CRITICAL' : bufferDays <= 2 ? 'RISK' : 'ON_TRACK';
+    // A job with its own dates on each line gets longer only on the line it shares.
+    const later = (g: any, p: (typeof push)[number]) => { const own = p.key && g?.lineDates ? { ...g.lineDates, [p.key]: [dateOnly(p.newStart), dateOnly(p.newFinish)] } : undefined, days = own && (Object.values(own) as string[][]); return { ...g, lineDates: own, startDate: days ? iso(new Date(days.map((d) => d[0]).sort()[0])) : iso(p.newStart), finishDate: days ? iso(new Date(days.map((d) => d[1]).sort().pop()!)) : iso(p.newFinish) }; };
     const behind = [...push, ...shared], others = new Map((await tx.style.findMany({ where: { id: { in: behind.map((p) => p.styleId) } }, select: { id: true, sourceMetadata: true } })).map((s) => [s.id, s.sourceMetadata as any]));
-    const over = await this.floorRefusal([{ styleId, plan: next, machines: machineQty }, ...behind.map((p) => { const m = others.get(p.styleId); return { styleId: p.styleId, plan: { ...m?.ganttPlan, startDate: iso(p.newStart), finishDate: iso(p.newFinish) }, machines: machinesOfPlan(m) }; })], tx);
+    const over = await this.floorRefusal([{ styleId, plan: next, machines: machineQty }, ...behind.map((p) => { const m = others.get(p.styleId); return { styleId: p.styleId, plan: later(m?.ganttPlan, p), machines: machinesOfPlan(m) }; })], tx);
     if (over) throw new BadRequestException(over);
     await tx.style.update({ where: { id: styleId }, data: { sourceMetadata: toPrismaJson({ ...sm, ganttPlan: next }) } });
     await tx.auditLog.create({ data: { userId: user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: styleId, before: toPrismaJson(before), after: toPrismaJson(next) } });
     for (const p of behind) {
       const other = await tx.style.findUniqueOrThrow({ where: { id: p.styleId }, include: { purchaseOrders: true } });
-      const om = (other.sourceMetadata || {}) as any, otherCcd = firstCcd(other);
-      const buffer = otherCcd ? Math.floor((otherCcd.getTime() - p.newFinish.getTime()) / 86400000) : null;
-      const plan = { ...om.ganttPlan, lineDates: undefined, startDate: iso(p.newStart), finishDate: iso(p.newFinish), status: 'REVIEWED', bufferDays: buffer, risk: buffer === null ? 'UNKNOWN' : buffer < 0 ? 'CRITICAL' : buffer <= 2 ? 'RISK' : 'ON_TRACK', pushedByStyleId: styleId, ...(shared.includes(p) ? { sharePct: 50 } : {}), reviewedAt: new Date().toISOString(), reviewedByUserId: user.id, reviewedByName: user.name };
+      const om = (other.sourceMetadata || {}) as any, moved = later(om.ganttPlan, p);
+      const plan = { ...moved, status: 'REVIEWED', ...riskOf(firstCcd(other), new Date(moved.finishDate)), pushedByStyleId: styleId, ...(shared.includes(p) ? { sharePct: 50 } : {}), reviewedAt: new Date().toISOString(), reviewedByUserId: user.id, reviewedByName: user.name };
       await tx.style.update({ where: { id: p.styleId }, data: { sourceMetadata: toPrismaJson({ ...om, ganttPlan: plan }) } });
       await tx.auditLog.create({ data: { userId: user.id, action: 'GANTT_PLAN_REVIEWED', entityType: 'STYLE', entityId: p.styleId, before: toPrismaJson(om.ganttPlan), after: toPrismaJson(plan) } });
     }

@@ -18,7 +18,7 @@ const why = (r: Reason) => r.key === 'SHIP' ? `Shipment ${days(r.days!)} late` :
 
 /** Jobs that need another plan: why, and the ways out of it. */
 export function ReplanPanel({ list, can, fixes, onNext, onChange, onShow, onClose }: { list: Replan[]; can: boolean; fixes: (r: Replan) => React.ReactNode; onNext: (r: Replan) => void; onChange: (row: any) => void; onShow: (r: Replan) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<Key | 'ALL'>('ALL'), [open, setOpen] = useState(''), of = (k: Key) => list.filter((x) => x.reasons.some((r) => r.key === k)), shown = tab === 'ALL' ? list : of(tab);
+  const [picked, setTab] = useState<Key | 'ALL'>('ALL'), [open, setOpen] = useState(''), of = (k: Key) => list.filter((x) => x.reasons.some((r) => r.key === k)), tab = picked !== 'ALL' && of(picked).length ? picked : 'ALL', shown = tab === 'ALL' ? list : of(tab);
   return <SidePanel title="Replan" onClose={onClose}>
     <div className="fl-wide"><Tabs value={tab} onChange={setTab} items={[['ALL', 'All', list.length], ...NAMES.map(([k, name]) => [k, name, of(k).length] as [Key, string, number]).filter(([, , n]) => n)]} /></div>
     <div className="fl-wide gantt-watch">{shown.map((x) => { const r = x.row, on = open === r.styleId, late = x.reasons.some((y) => y.key === 'SHIP' || y.key === 'OUTPUT'); return <div key={r.styleId}>

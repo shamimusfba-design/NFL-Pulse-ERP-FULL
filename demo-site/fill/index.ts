@@ -39,7 +39,7 @@ export async function warehouse(db: any, today = dhaka(), f?: Fill) {
 /** Samples before the order and work orders, once, and the sample room's plan of every day, through the ERP itself. It takes some seconds, so the pages do not wait for it. */
 export async function fillPapers(db: any, api: Api, today = dhaka()): Promise<boolean> {
   // The bulletins are here now, so the bars of the line plan sheet get the days their pieces need. Marked apart: a browser that was filled today before this was there gets it too.
-  const fit = (await info(db, 'fit')) !== today && (await api('POST', '/planning/gantt/fit'), await mark(db, 'fit', today), true);
+  const fit = (await info(db, 'fit')) !== today && (await api('POST', '/planning/gantt/fit').then(async () => { await mark(db, 'fit', today); return true; }).catch(() => false)); // without it the bars only stay as long as in the sheet
   const last = await info(db, 'papers'); if (last && last >= today) return fit;
   const f = await makeFill(db, today);
   if (!last) { await papers(f, await jobsOf(f), api); await api('GET', '/ie-bulletins/library'); } // the bulletins of the jobs join the library on its first visit

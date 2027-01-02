@@ -25,6 +25,7 @@ test('why a job needs another plan', () => {
   assert.deepEqual(why({ before: [fabric] }), ['FABRIC']); assert.deepEqual(why({ before: [{ ...fabric, due: '2027-01-05' }] }), []); assert.deepEqual(why({ before: [{ ...fabric, due: null }] }), ['FABRIC']); assert.deepEqual(why({ before: [fabric], begun: true, sewn: 10, pace: 500 }), []);
   assert.deepEqual(why({ begun: true, sewn: 100, pace: 50 }), ['OUTPUT']); assert.deepEqual(why({ begun: true, sewn: 980, pace: 1 }), []);
   assert.equal(forecast(job('1', 'NFL|A', TODAY, TODAY, 'Polo', { begun: true, sewn: 400, pace: 200 }), TODAY, []), '2027-01-06');
+  const toSunday = { begun: true, sewn: 300, pace: 100, ccd: '2027-01-10', finish: '2027-01-10' }; assert.deepEqual(why(toSunday), ['OUTPUT']); assert.deepEqual(why({ ...toSunday, sundays: true }), []);
 });
 test('a better line has the same item beside free days and saves a changeover', () => {
   const lines = [{ key: 'NFL|A', factory: 'NFL', floor: 'NFL|1' }, { key: 'NFL|B', factory: 'NFL', floor: 'NFL|2' }, { key: 'NCL|C', factory: 'NCL', floor: 'NCL|1' }], yes = () => true;

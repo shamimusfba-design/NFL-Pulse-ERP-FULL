@@ -215,10 +215,14 @@ test('a plan of the sheet gets the days its pieces need, on each line, once; the
   assert.equal(a.dailyTarget, 720); assert.equal(a.sheetFinish, ahead(230)); assert.ok(run(200, at(d(a.finishDate))) >= 10 && at(d(a.finishDate)) <= 214);
   const [s1, e1] = b.lineDates[`${l1.factory}|${l1.line}`.toUpperCase()], [s2, e2] = b.lineDates[`${l2.factory}|${l2.line}`.toUpperCase()]; assert.deepEqual([s1, s2], [ahead(240), ahead(210)]); assert.ok(at(e1) < 250 && at(e2) < 220); assert.deepEqual([d(b.startDate), d(b.finishDate)], [s2, e1]);
   assert.equal(d((await saved(hand)).finishDate), ahead(230)); await plan.ganttFit(as('PLANNING')); assert.deepEqual(await saved(one), a);
+  // A job put beside the split one on its second line makes it longer there only.
+  const guest = await mk('W5', {}, 'T-Shirt'); await db.style.update({ where: { id: guest.id }, data: { sourceMetadata: { planning: { taStatus: 'APPROVED' } } } }); await plan.ganttUpdate(guest.id, { ...code(l2), smv: 10, manpower: 20, efficiencyPct: 60, startDate: ahead(210), finishDate: ahead(212), onOverlap: 'ALLOW' }, as('PLANNING'));
+  const c = await saved(two), k1 = `${l1.factory}|${l1.line}`.toUpperCase(), k2 = `${l2.factory}|${l2.line}`.toUpperCase(); assert.deepEqual(c.lineDates[k1], [s1, e1]); assert.ok(c.lineDates[k2][1] > e2); assert.equal(d(c.finishDate), e1);
   // A T-shirt between two polos: the line with a T-shirt and free days is better.
   const w = async () => (await desk.watch(as('PLANNING'))).better.filter((x) => x.row.jobNo.endsWith(tag));
+  await db.style.update({ where: { id: guest.id }, data: { sourceMetadata: {} } });
   const g = (l, from, to) => ({ ...sheet(l, from, to), sheetFinish: ahead(to) });
   for (const [j, p] of [[one, g(l1, 100, 110)], [two, g(l1, 120, 130)], [hand, g(l2, 100, 110)]]) await db.style.update({ where: { id: j.id }, data: { sourceMetadata: { ganttPlan: p } } });
   const tee = await mk('W4', g(l2, 111, 119), 'T-Shirt'); const got = await w(); assert.ok(got.some((x) => x.row.jobNo === `W4${tag}` && x.lineId === l1.ids[0] && x.beside === `W1${tag}`), JSON.stringify(got.map((x) => [x.row.jobNo, x.line, x.start, x.beside])));
-  await refused(desk.watch({ user: { id: user.id, name: 'x', roles: [] } }), /./); await db.style.updateMany({ where: { id: { in: [one.id, two.id, hand.id, tee.id] } }, data: { sourceMetadata: {} } });
+  await refused(desk.watch({ user: { id: user.id, name: 'x', roles: [] } }), /./); await db.style.updateMany({ where: { id: { in: [one.id, two.id, hand.id, tee.id, guest.id] } }, data: { sourceMetadata: {} } });
 });
