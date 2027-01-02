@@ -140,7 +140,7 @@ export class MastersSetupController {
       const pool = was?.machinePools[0];
       const oldCap = (pool?.capability as any) || {};
       // Planner's own shift hours stay unless the type of line changes.
-      const capability = { ...oldCap, ...(oldCap.lineType === dto.lineType ? {} : capabilityOf(dto.lineType)), ...(dto.machineCount ? { limitSet: true } : {}) };
+      const capability = { ...oldCap, ...(oldCap.lineType === dto.lineType ? {} : capabilityOf(dto.lineType)) };
       if (pool) await tx.machinePool.update({ where: { id: pool.id }, data: { machineCount: dto.machineCount, active: true, capability } });
       else await tx.machinePool.create({ data: { lineId: line.id, name: 'Main Machine Pool', machineCount: dto.machineCount, active: true, capability } });
       await audit(tx, a, was ? 'LINE_CHANGED' : 'LINE_ADDED', 'LINE', line.id, was, { ...data, machineCount: dto.machineCount, lineType: dto.lineType });

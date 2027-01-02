@@ -7,12 +7,13 @@ import { daysBetween, planChecks, PlanRow, slotDays, STEPS, stepTone } from '../
 import { slackOf } from '../../lib/tna-view';
 import { Field, post, SidePanel, Text } from '../fabric/kit';
 import { Alert, Button, Choice, SkeletonTable } from '../ui';
+import { ListKey } from '../../lib/lists';
 
 import { jobText } from './parts';
 import { SlotCells, SlotHead, SLOTS, useSections } from './SlotLoad';
 
-/** Central Planning decides outside work for print and embroidery only; the other sections' own planners decide theirs. */
-const OWN = ['printing', 'embroidery'];
+/** Outside work that Central Planning decides, with its suppliers. Of the fabric (yarn dyeing, knitting, dyeing, AOP) the section planner decides. */
+const OWN: Record<string, ListKey> = { printing: 'SUPPLIER_PRINTING', embroidery: 'SUPPLIER_EMBROIDERY', garmentWash: 'SUPPLIER_WASH' };
 /** step → the two date fields, the switch that turns it on, whether it can be done outside, and its capacity section */
 const FIELD: Record<string, { f: [string, string]; on?: string; out?: string; cap?: string }> = {
   yarnDyeing: { f: ['yarnDyeingStart', 'yarnDyeingEnd'], on: 'yarnDyeing', out: 'yarnDyeing' }, knitting: { f: ['knittingStart', 'knittingEnd'], on: 'knitting', out: 'knitting', cap: 'knitting' }, dyeing: { f: ['dyeingFinishingStart', 'dyeingFinishingEnd'], on: 'dyeing', out: 'dyeing', cap: 'dyeing' }, aop: { f: ['aopStart', 'aopEnd'], on: 'aop', out: 'aop' },
@@ -88,7 +89,7 @@ export function TnaPanel({ job, can, today, more, onClose, onSaved }: { /** stan
               <td>{a?.finish && !typed ? <span className="g">{fmtDate(a.finish)}</span> : a?.done && !typed ? <span className="g">Done</span> : <DateInput said="–" className="fl-input" aria-label={`${name} actual`} disabled={!can} max={today} value={typed} onChange={(e) => setForm({ ...form, actual: { ...form.actual, [k]: e.target.value } })} />}</td>
               <td className={late > 0 ? (done ? 'a' : 'r') : ''}>{late > 0 ? `${late} d` : ''}</td>
               <td>{(late > 0 || form.reason[k]) && <input className="fl-input" type="text" aria-label={`${name} reason`} disabled={!can} value={form.reason[k]} onChange={(e) => setForm({ ...form, reason: { ...form.reason, [k]: e.target.value } })} />}</td>
-              <td>{out && !OWN.includes(k) && (form.outside[k]?.outside ? form.outside[k].vendor || 'Yes' : form.outside[k]?.qty ? <small>{fmtNum(form.outside[k].qty)} {form.outside[k].vendor}</small> : '')}{OWN.includes(k) && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { vendor: form.outside[k]?.vendor, outside: e.target.checked } } })} /> {form.outside[k]?.outside && <Choice cell list={k === 'printing' ? 'SUPPLIER_PRINTING' : 'SUPPLIER_EMBROIDERY'} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>
+              <td>{out && !OWN[k] && (form.outside[k]?.outside ? form.outside[k].vendor || 'Yes' : form.outside[k]?.qty ? <small>{fmtNum(form.outside[k].qty)} {form.outside[k].vendor}</small> : '')}{OWN[k] && <><input type="checkbox" aria-label={`${name} outside`} disabled={!can} checked={!!form.outside[k]?.outside} onChange={(e) => setForm({ ...form, outside: { ...form.outside, [k]: { vendor: form.outside[k]?.vendor, outside: e.target.checked } } })} /> {form.outside[k]?.outside && <Choice cell list={OWN[k]} aria-label={`${name} supplier`} placeholder="Supplier" disabled={!can} value={form.outside[k]?.vendor || ''} onText={(vendor) => setForm({ ...form, outside: { ...form.outside, [k]: { ...form.outside[k], vendor } } })} />}</>}</td>
             </tr>;
           })}
         </tbody></table></div>

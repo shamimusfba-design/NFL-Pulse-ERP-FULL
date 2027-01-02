@@ -1,5 +1,5 @@
 import { workDayChange } from './planning.holidays';
-import { closedSet, holidaysOn, isOffDay, lineLimit, offDays, overLimit } from './planning.rules';
+import { closedSet, floorJobs, floorOver, floorTable, floorUsed, holidaysOn, isOffDay, offDays } from './planning.rules';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,6 @@ import {
   scheduleFromCcd,
   computeCriticalPathAndRisk,
   buildSectionTasksForApprovedTa,
-  validateGanttFloorCapacity,
   addWorkingDays,
   workingDays,
   dropReferenceCopies,
@@ -151,71 +150,6 @@ test('buildSectionTasksForApprovedTa creates downstream tasks for Knitting, Dyei
   assert.deepEqual(tasks.map((t) => t.flowKey || 'papers').sort(), ['cutting', 'dyeing', 'finishing', 'input', 'inspection', 'knitting', 'papers', 'papers', 'printing', 'sewing', 'trims']);
 });
 
-test('validateGanttFloorCapacity flags 0-machine lines and 0-capacity floors instead of silently skipping them', () => {
-  const floorCapacity = new Map<string, number>([
-    ['NFL|FL-2', 50],
-    ['NFL|FL-ZERO', 0],
-  ]);
-
-  const styles = [
-    {
-      id: 's-zero-floor',
-      styleNo: 'ST-ZERO-FLOOR',
-      sourceMetadata: {
-        ganttPlan: {
-          status: 'REVIEWED',
-          factoryCode: 'NFL',
-          floorCode: 'FL-ZERO',
-          lineCode: 'L1',
-          machineQty: 30,
-          startDate: '2026-05-01',
-          finishDate: '2026-05-05',
-        },
-      },
-    },
-    {
-      id: 's-zero-machine',
-      styleNo: 'ST-ZERO-MC',
-      sourceMetadata: {
-        ganttPlan: {
-          status: 'REVIEWED',
-          factoryCode: 'NFL',
-          floorCode: 'FL-2',
-          lineCode: 'L2',
-          machineQty: 0,
-          startDate: '2026-05-01',
-          finishDate: '2026-05-05',
-        },
-      },
-    },
-    {
-      id: 's-overload',
-      styleNo: 'ST-OVERLOAD',
-      sourceMetadata: {
-        ganttPlan: {
-          status: 'REVIEWED',
-          factoryCode: 'NFL',
-          floorCode: 'FL-2',
-          lineCode: 'L3',
-          machineQty: 65,
-          startDate: '2026-05-01',
-          finishDate: '2026-05-02',
-        },
-      },
-    },
-  ];
-
-  const targetIds = new Set(['s-zero-floor', 's-zero-machine', 's-overload']);
-  const res = validateGanttFloorCapacity(styles, targetIds, floorCapacity);
-
-  assert.equal(res.ok, false);
-  assert.equal(res.unconfiguredIssues.length, 2);
-  assert.ok(res.unconfiguredIssues[0].includes('FL-ZERO'));
-  assert.ok(res.unconfiguredIssues[1].includes('0 machine count'));
-  assert.ok(res.overloads.length > 0);
-  assert.ok(res.overloads[0].includes('65 planned / 50 max'));
-});
-
 test('working days skip Sundays and full holidays', () => {
   const d = (s: string) => new Date(`${s}T00:00:00Z`);
   const day = (x: Date) => x.toISOString().slice(0, 10);
@@ -284,9 +218,25 @@ test('days off: a Sunday is off until it is opened, a floor only for itself', ()
   assert.deepEqual(workDayChange(open, [sunday], 'OFF').holidays, []); // back to a plain Sunday
   assert.equal(workDayChange({ holidays: [], floorDays: [] }, ['2027-01-11'], 'OFF').holidays[0].factor, 0);
 });
-test('line limit: machines and operators, binding only after somebody wrote them', () => {
-  const max = lineLimit([{ machineCount: 20, capability: { operators: 22 } }, { machineCount: 10, capability: { operators: 8, limitSet: true } }, { machineCount: 9, active: false }]);
-  assert.deepEqual(max, { machines: 30, operators: 30, set: true });
-  assert.equal(overLimit({ machines: 30, operators: 30 }, max), ''); assert.match(overLimit({ machines: 31, operators: 20 }, max), /31 machines needed, the line has 30/);
-  assert.equal(overLimit({ machines: 99, operators: 99 }, { machines: 0, operators: 0 }), ''); // unknown is not a limit
+test('floor limit: the highest machines of a floor on one day, lines added up, a changeover counted once', () => {
+  const find = (factory?: string, line?: string) => (line ? { floor: line.startsWith('X') ? 'Sewing-02' : 'Sewing-01', key: `${factory}|${line}`, line } : null);
+  const job = (id: string, lineCode: string, startDate: string, finishDate: string, n: number, more = {}) => floorJobs(id, { factoryCode: 'NFL', lineCode, startDate, finishDate, ...more }, n, find);
+  const before = [...job('a', 'A', '2027-01-04', '2027-01-08', 30), ...job('b', 'B', '2027-01-04', '2027-01-08', 25)], max = { 'NFL|Sewing-01': 60 };
+  const over = (after: ReturnType<typeof job>, had = before) => floorOver(had, [...had, ...after], new Set(after.map((j) => j.id)), max);
+  assert.equal(over(job('c', 'C', '2027-01-08', '2027-01-12', 6)), 'NFL Sewing 1: 61 machines on 08-Jan-27, the floor can run 60');
+  assert.equal(over(job('c', 'C', '2027-01-08', '2027-01-12', 5)), ''); assert.equal(over(job('c', 'C', '2027-01-09', '2027-01-12', 60)), '');
+  assert.equal(over(job('c', 'X1', '2027-01-04', '2027-01-08', 500)), ''); // a floor without a figure is never refused
+  assert.equal(over(job('c', 'A', '2027-01-08', '2027-01-12', 35)), ''); // the last day of a, the first of c: one set of machines
+  assert.match(over(job('c', 'C', '2027-01-04', '2027-01-05', 12, { splitPlan: [{ lineCode: 'X1', pct: 50 }] })), /61 machines/);
+  assert.equal(job('c', 'C', '2027-01-04', '2027-01-05', 12, { planningStatus: 'COMPLETED' }).length, 0);
+  const full = [...before, ...job('d', 'D', '2027-01-04', '2027-01-08', 20)]; // 75, over already
+  assert.equal(floorOver(full, [...before, ...job('d', 'D', '2027-01-04', '2027-01-08', 10)], new Set(['d']), max), ''); // better than it was
+  assert.equal(floorUsed(floorTable(before), 'NFL|Sewing-01', '2027-01-05', 'NFL|A', 40), 65);
+});
+test('an opened Sunday counts for its hours, and closing it gives the old dates back', () => {
+  const sunday = '2027-01-10', day = (d: Date) => d.toISOString().slice(0, 10), start = new Date('2027-01-07'); // Thursday
+  const days = (hours?: number, job = 8) => { const c = workDayChange({ holidays: [], floorDays: [] }, [sunday], 'OT', 'F', hours); return holidaysOn([...c.holidays, ...c.floorDays], 'F', job); };
+  assert.equal(day(addWorkingDays(start, 5)), '2027-01-12'); assert.equal(day(addWorkingDays(start, 5, days(8))), '2027-01-11');
+  assert.equal(day(addWorkingDays(start, 5, days(4))), '2027-01-12'); assert.equal(day(addWorkingDays(start, 4, days(8, 16))), '2027-01-11'); // half a day of a line in two shifts
+  for (const hours of [2, 4, 5, 8, 10]) for (let n = 1; n < 30; n++) { const open = addWorkingDays(start, n, days(hours)); assert.equal(workingDays(start, open, days(hours)), n); assert.equal(day(addWorkingDays(start, workingDays(start, open, days(hours)))), day(addWorkingDays(start, n))); }
 });

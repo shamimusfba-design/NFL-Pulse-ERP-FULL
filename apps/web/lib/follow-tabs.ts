@@ -68,9 +68,9 @@ export function messagesOf(jobs: DashRow[], d: TrackData | null, today: string, 
   })).sort((a, b) => Number(b.why === 'LATE') - Number(a.why === 'LATE') || (a.job.ccd || '9').localeCompare(b.job.ccd || '9') || b.days - a.days);
 }
 
-/** A job that is behind: the first open step whose day has passed, its days, and the other late steps. Trims nobody wrote on are not what holds a job that is already being sewn. */
+/** Every job, the ones that are behind first: the first open step whose day has passed, its days, and the other late steps. Trims nobody wrote on are not what holds a job that is already being sewn. */
 export type BehindRow = DashRow & { at: string; behind: number; also: string[] };
-export const behindRows = (jobs: DashRow[], today: string): BehindRow[] => jobs.flatMap((j) => {
-  const late = j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today) && !(s.key === 'trims' && !j.trims && j.sewn > 0)); if (!late.length) return [];
-  return [{ ...j, at: late[0].key, behind: daysBetween(late[0].end, today), also: late.slice(1).map((s) => s.key) }];
-}).sort((a, b) => Number(passed(a, today)) - Number(passed(b, today)) || (a.ccd || '9').localeCompare(b.ccd || '9') || b.behind - a.behind);
+export const behindRows = (jobs: DashRow[], today: string): BehindRow[] => jobs.map((j) => {
+  const late = j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today) && !(s.key === 'trims' && !j.trims && j.sewn > 0));
+  return { ...j, at: late[0]?.key || '', behind: late[0] ? daysBetween(late[0].end, today) : 0, also: late.slice(1).map((s) => s.key) };
+}).sort((a, b) => Number(a.shipped) - Number(b.shipped) || Number(passed(a, today)) - Number(passed(b, today)) || Number(!a.at) - Number(!b.at) || (a.ccd || '9').localeCompare(b.ccd || '9') || b.behind - a.behind);

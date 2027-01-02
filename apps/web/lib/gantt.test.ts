@@ -1,4 +1,4 @@
-import { closedDays, isOff } from './gantt';
+import { closedDays, dayColumns, dayPart, floorLoads, isOff, spreadTargets } from './gantt';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lateAfter, lateBefore, newTrial, lineBars, lineGaps, withTrial } from './gantt';
@@ -27,4 +27,18 @@ test('a trial lies over the saved rows and never changes them', () => {
 test('days off on the line plan: an opened Sunday works, on its floor only', () => {
   const l = [{ date: '2027-01-10', factor: 1, work: 'OT' as const, floor: 'S1' }, { date: '2027-01-12', factor: 0 }];
   assert.equal(isOff('2027-01-10', closedDays(l, 'S1')), false); assert.equal(isOff('2027-01-10', closedDays(l, 'S2')), true); assert.equal(isOff('2027-01-12', closedDays(l)), true); assert.equal(isOff('2027-01-11', closedDays(l)), false);
+});
+test('a day off has no column; a bar over it is drawn without it', () => {
+  const c = dayColumns('2027-01-07', 7, (d) => isOff(d, new Set())), n = (d: string) => Date.parse(d) / 864e5; // Thursday to Wednesday, the 10th is a Sunday
+  assert.equal(c.days.length, 6); assert.ok(!c.days.includes('2027-01-10'));
+  assert.deepEqual([c.at(n('2027-01-07')), c.at(n('2027-01-10')), c.at(n('2027-01-11')), c.at(n('2027-01-11') + 0.5), c.at(n('2027-02-01')), c.at(n('2026-12-01'))], [0, 3, 3, 3.5, 6, 0]);
+});
+test('an opened Sunday has its hours; its pieces and the next days follow', () => {
+  const cal = closedDays([{ date: '2027-01-10', factor: 0.5, hours: 4, work: 'OT' }]);
+  assert.equal(isOff('2027-01-10', cal), false); assert.equal(dayPart('2027-01-10', cal, 8), 0.5); assert.equal(dayPart('2027-01-11', cal, 8), 1); assert.equal(dayPart('2027-01-10', cal, 2), 1);
+  assert.deepEqual(spreadTargets([100, 200, 300], [1, 0.5, 1, 1]), [100, 100, 250, 150]);
+});
+test('floor load: lines added up, two jobs on one line on a day count once', () => {
+  const j = (line: string, machines: number, start: string, finish: string) => ({ floor: 'F', line, machines, start, finish }), l = floorLoads([j('A', 30, '2027-01-04', '2027-01-06'), j('A', 20, '2027-01-06', '2027-01-08'), j('B', 10, '2027-01-06', '2027-01-20')], '2027-01-05', '2027-01-09');
+  assert.deepEqual(['04', '05', '06', '07', '09', '10'].map((d) => l.get(`F~2027-01-${d}`)), [undefined, 30, 40, 30, 10, undefined]);
 });
