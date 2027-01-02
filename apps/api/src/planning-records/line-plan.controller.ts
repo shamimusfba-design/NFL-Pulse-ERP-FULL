@@ -13,13 +13,14 @@ import { actorOf, audit, requireRole, toJson } from '../merch/merch.common';
 import { canAct } from '../merch/merch.rules';
 import { hoursOf, machinesOfPlan, NFL_SHIFTING_LINES, PlanningController } from '../planning';
 import { LEARNING_DAYS, sewingDays } from '../planning.curve';
-import { addWorkingDays, dateOnly, firstCcd, followDates, floorTable, floorText, floorUsed, holidaysOn, offDays, openDay, overlappingPlans, pushLaterPlans, styleFacts, workingDays, type HolidayEntry } from '../planning.rules';
+import { addWorkingDays, dateOnly, firstCcd, followDates, floorTable, floorText, floorUsed, holidaysOn, lineSpan, offDays, openDay, overlappingPlans, pushLaterPlans, styleFacts, workingDays, type HolidayEntry } from '../planning.rules';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
 import { group, lineKey, sewingPlaces } from '../production/places';
 import { needsOf } from '../production/production.rules';
 import { FIELDS, loadsOf } from './actuals.rules';
 import { Busy, firstPlace, floorFit, layout, machineMoves, Op, placeJobs, rateLine, SectionJob } from './line.rules';
+import { betterLines, forecast, reasonsOf, type Watch } from './line-watch.rules';
 import { cancelledStyles } from './ship-plan';
 import { openWork } from './open-work';
 import { garmentOf, readParts } from './parts.rules';
@@ -29,7 +30,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/, plus = (d: string, n: number) => new Date(Dat
 const SECTIONS = ['cutting', 'printing', 'embroidery'] as const; type Section = (typeof SECTIONS)[number];
 class SectionPlanDto { @IsIn(SECTIONS) section!: Section; @IsOptional() @IsString() @MaxLength(40) row?: string; @IsOptional() @Matches(DAY) start?: string; @IsOptional() @IsBoolean() auto?: boolean; }
 class RevisionDto { @IsString() @MaxLength(60) floor!: string; @IsOptional() @IsString() @MaxLength(300) note?: string; }
-type PlanRow = { id: string; jobNo: string; qty: number; item: string | null; line: string | null; factory: string | null; start: string; finish: string; split: any };
+type PlanRow = { id: string; jobNo: string; qty: number; item: string | null; line: string | null; factory: string | null; start: string; finish: string; split: any; dates?: any };
 
 /** The line plan: which line suits a job, the tables and machines before sewing, and the revisions of a floor. */
 @Controller('planning')
@@ -40,7 +41,7 @@ export class LinePlanController {
   private async holidays() { return new PlanningController(this.prisma).holidays(); }
   private view(req: any) { if (!canAct(actorOf(req).roles, ['PLANNING', 'MANAGEMENT'])) throw new ForbiddenException('Planning / management view access is required'); }
   private plans = () => this.prisma.$queryRaw<PlanRow[]>`
-    SELECT s.id, o."jobNo", s.quantity AS qty, COALESCE(s."planningItemDesc", s."itemDescription") AS item, g->>'lineCode' AS line, COALESCE(g->>'factoryCode', 'NFL') AS factory, left(g->>'startDate', 10) AS start, left(COALESCE(g->>'finishDate', g->>'startDate'), 10) AS finish, g->'splitPlan' AS split
+    SELECT s.id, o."jobNo", s.quantity AS qty, COALESCE(s."planningItemDesc", s."itemDescription") AS item, g->>'lineCode' AS line, COALESCE(g->>'factoryCode', 'NFL') AS factory, left(g->>'startDate', 10) AS start, left(COALESCE(g->>'finishDate', g->>'startDate'), 10) AS finish, g->'splitPlan' AS split, g->'lineDates' AS dates
     FROM (SELECT *, "sourceMetadata"->'ganttPlan' AS g FROM "Style") s JOIN "Order" o ON o.id = s."orderId"
     WHERE g->>'lineCode' IS NOT NULL AND g->>'startDate' IS NOT NULL AND upper(COALESCE(g->>'planningStatus', '')) NOT IN ('COMPLETED', 'CANCELLED')`;
 
@@ -59,7 +60,7 @@ export class LinePlanController {
     const on = new Map<string, (PlanRow & Busy)[]>(), byId = new Map(rows.map((r) => [r.id, r] as const)), put = (factory: string | null, line: string | null, r: PlanRow) => {
       // "K" in their sheet means K1 and K2: such a plan keeps both busy.
       const f = places.find(factory || 'NFL', line || ''), keys = f?.key ? [f.key] : f ? [...places.by.keys()].filter((k) => k.startsWith(lineKey(factory, f.line))) : [];
-      for (const key of keys) on.set(key, [...(on.get(key) || []), { ...r, styleId: r.id }]);
+      for (const key of keys) on.set(key, [...(on.get(key) || []), { ...r, ...(lineSpan({ startDate: r.start, finishDate: r.finish, lineDates: r.dates }, String(factory || 'NFL'), line) as { start: string; finish: string }), styleId: r.id }]);
     };
     for (const r of rows) if (r.id !== style.id && !off.has(r.id)) { put(r.factory, r.line, r); for (const x of Array.isArray(r.split) ? r.split : []) put(x.factoryCode || r.factory, x.lineCode, r); }
     const kinds = new Map<string, ReturnType<typeof classify>>(), kind = (text?: string | null) => { const t = text || '', k = kinds.get(t) || classify(t); kinds.set(t, k); return k; };
@@ -96,16 +97,49 @@ export class LinePlanController {
     return { styleId: style.id, jobNo: style.order.jobNo, item: known ? [own.itemGroup, own.subItem].filter(Boolean).join(' · ') : null, wanted, ccd, bulletin: layouts.get(style.id)?.length ? 'OWN' : mine ? 'LIBRARY' : 'NONE', lines };
   }
 
+  /** Jobs that need another plan, with the reason, and jobs for which a line with the same item has free days. Worked out from the plans of this moment. */
+  @Get('lines/watch')
+  async watch(@Req() req: any) {
+    this.view(req);
+    const planning = new PlanningController(this.prisma), today = factoryToday();
+    const [rows, places, days, cancelled, made, limits, plans] = await Promise.all([planning.gantt(req, plus(today, -30)), sewingPlaces(this.prisma), this.holidays(), cancelledStyles(this.prisma), this.prisma.productionEntry.groupBy({ by: ['styleId', 'entryDate'], where: { process: 'SEW', qty: { gt: 0 }, entryDate: { gte: new Date(plus(today, -14)), lt: new Date(today) } }, _sum: { qty: true }, orderBy: { entryDate: 'desc' } }), planning.floorLimits(), planning.floorPlans()]);
+    const perDay = group(made, (m) => m.styleId), own = new Map<string, HolidayEntry[]>(), holidaysOf = (floor?: string) => { const k = floor || ''; if (!own.has(k)) own.set(k, holidaysOn(days, floor)); return own.get(k)!; };
+    const jobs = new Map<string, { row: any; w: Watch; floor?: string }>();
+    for (const r of rows) {
+      const g = r.ganttPlan; if (!g?.lineCode || !g.startDate || !g.finishDate || cancelled.has(r.styleId) || ['COMPLETED', 'CANCELLED'].includes(String(g.planningStatus || '').toUpperCase())) continue;
+      const factory = String(g.factoryCode || 'NFL').toUpperCase(), at = places.find(factory, g.lineCode), last = (perDay.get(r.styleId) || []).slice(0, 3), s = r.ready, back = (v: number) => Math.round((v / Math.max(1, r.orderQty)) * 100);
+      const lines = [{ factoryCode: factory, lineCode: g.lineCode }, ...(g.splitPlan || [])].flatMap((x: any) => { const f = String(x.factoryCode || factory).toUpperCase(), p = places.find(f, x.lineCode); return (p?.key ? [p.key] : p ? [...places.by.keys()].filter((k) => k.startsWith(lineKey(f, p.line))) : []).map((key) => ({ key, ...(lineSpan(g, f, x.lineCode) as { start: string; finish: string }) })); });
+      jobs.set(r.styleId, { row: r, floor: at ? `${factory}|${at.floor}` : undefined, w: {
+        id: r.styleId, jobNo: r.jobNo, item: r.itemGroup === 'Other' ? '' : r.itemGroup, sub: r.subItem, qty: r.orderQty, sewn: s.sewn, pace: last.length ? last.reduce((a, m) => a + (m._sum.qty || 0), 0) / last.length : 0, ccd: dateOnly(r.ccd), start: dateOnly(g.startDate)!, finish: dateOnly(g.finishDate)!, lines, locked: !!g.locked, begun: s.sewn > 0,
+        // Without an entry of the store nobody can say that the fabric is late. Print and embroidery: the same share that lets a line begin.
+        before: [...(s.fabricPct === null ? [] : [{ key: 'FABRIC' as const, due: r.due.fabric, ready: s.fabricPct >= 97, text: `${s.fabricPct}%` }]), ...(s.print === null ? [] : [{ key: 'PRINT' as const, due: r.due.printing, ready: back(s.print) >= 70, text: `${back(s.print)}%` }]), ...(s.emb === null ? [] : [{ key: 'EMB' as const, due: r.due.embroidery, ready: back(s.emb) >= 70, text: `${back(s.emb)}%` }])],
+      } });
+    }
+    const list = [...jobs.values()], used = floorTable(plans, today), known = (w: Watch) => w.before.some((b) => b.key === 'FABRIC') && w.before.every((b) => b.ready);
+    const replan = list.flatMap(({ row, w, floor }) => {
+      const reasons = reasonsOf(w, today, holidaysOf(floor)); if (!reasons.length) return [];
+      // Material is late: the next job of the line whose material is here can go first.
+      const next = reasons.some((x) => ['FABRIC', 'PRINT', 'EMB'].includes(x.key)) && !w.locked && w.lines.length === 1 ? list.filter((x) => x.w.lines.length === 1 && x.w.lines[0].key === w.lines[0].key && x.w.start > w.start && !x.w.begun && !x.w.locked && known(x.w)).sort((a, b) => a.w.start.localeCompare(b.w.start))[0]?.row : null;
+      return [{ row, floor, reasons, forecast: forecast(w, today, holidaysOf(floor)), next: next || null }];
+    }).sort((a, b) => String(a.row.ganttPlan.startDate).localeCompare(String(b.row.ganttPlan.startDate)));
+    const lines = [...places.by.values()].map((l) => ({ key: l.key, factory: l.factory, floor: `${l.factory}|${l.floor}` })), at = new Map(lines.map((l) => [l.key, l]));
+    const fits = (j: Watch, key: string, start: string, finish: string) => { const floor = at.get(key)!.floor, max = limits[floor], need = machinesOfPlan(jobs.get(j.id)!.row); if (max && need) for (let d = start; d <= finish; d = plus(d, 1)) { const n = floorUsed(used, floor, d, key, need); if (n > max && n > floorUsed(used, floor, d)) return false; } return true; };
+    const better = betterLines(list.map((x) => x.w), lines, today, (key) => holidaysOf(at.get(key)?.floor), fits).map((b) => { const l = places.by.get(b.line)!, side = jobs.get(b.beside)!.w; return { row: jobs.get(b.id)!.row, lineId: l.ids[0], line: l.line, floor: `${l.factory}|${l.floor}`, start: b.start, finish: b.finish, beside: side.jobNo, item: side.item }; }).sort((a, b) => a.start.localeCompare(b.start));
+    return { replan, better };
+  }
+
   /** Two or three ways to bring a job back before its ship date. Nothing is saved: Planning picks one and sees what it changes first. */
   @Get('lines/fix')
   async fix(@Req() req: any, @Query('styleId') styleId: string) {
     this.view(req);
     const style = await this.prisma.style.findUnique({ where: { id: String(styleId || '') }, include: { purchaseOrders: true } }), g = (style?.sourceMetadata as any)?.ganttPlan;
     if (!style || !g?.lineCode || !g.startDate || !g.finishDate) throw new BadRequestException('This job has no line yet');
-    const planning = new PlanningController(this.prisma), today = factoryToday(), tomorrow = plus(today, 1), ccd = dateOnly(firstCcd(style)), start = dateOnly(g.startDate)!, finish = dateOnly(g.finishDate)!;
+    const planning = new PlanningController(this.prisma), today = factoryToday(), tomorrow = plus(today, 1), ccd = dateOnly(firstCcd(style)), start = dateOnly(g.startDate)!; let finish = dateOnly(g.finishDate)!;
     if (!ccd || g.locked) return { shipDate: ccd, locked: !!g.locked, options: [] };
     const [days, places, sewnRows] = await Promise.all([this.holidays(), sewingPlaces(this.prisma), this.prisma.productionEntry.groupBy({ by: ['styleId'], where: { process: 'SEW', qty: { gt: 0 } } })]);
     const sewn = new Set(sewnRows.map((r) => r.styleId)), factory = String(g.factoryCode || 'NFL').toUpperCase(), at = places.find(factory, g.lineCode), floor = at ? `${factory}|${at.floor}` : undefined, holidays = holidaysOn(days, floor, hoursOf(g)), skip = g.skipSunday ?? true;
+    // A job that is being sewn ends when its pace says, not when the plan says.
+    if (sewn.has(style.id)) { const past = await this.prisma.productionEntry.groupBy({ by: ['entryDate'], where: { styleId: style.id, process: 'SEW', qty: { gt: 0 } }, _sum: { qty: true }, orderBy: { entryDate: 'desc' } }), total = past.reduce((a, p) => a + (p._sum.qty || 0), 0), last = past.filter((p) => dateOnly(p.entryDate)! < today).slice(0, 3); const by = last.length ? dateOnly(addWorkingDays(new Date(today), Math.ceil(Math.max(0, style.quantity - total) / (last.reduce((a, p) => a + (p._sum.qty || 0), 0) / last.length)), holidays, skip))! : ''; if (total < style.quantity && by > finish) finish = by; }
     const begun = sewn.has(style.id), length = Math.max(1, workingDays(new Date(start), new Date(finish), holidays, skip)), end = (s: string, n: number, h = holidays) => dateOnly(addWorkingDays(new Date(s), n, h, skip))!;
     type Option = { kind: 'EARLIER' | 'BEFORE' | 'OTHER' | 'OT' | 'SUNDAY'; line: string; lineKey?: string; lineId?: string; floor?: string; start: string; finish: string; late: number; /** hours a day more */ overtime?: number; sundays?: string[]; moves?: string[]; over?: string };
     const found: Option[] = [], add = (o: Omit<Option, 'late'>) => { if (o.finish < finish) found.push({ ...o, late: Math.max(0, diff(ccd, o.finish)) }); };

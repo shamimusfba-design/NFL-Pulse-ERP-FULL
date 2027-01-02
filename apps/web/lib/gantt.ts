@@ -1,6 +1,20 @@
 /** Line plan: words and small rules that the board and its panels share. */
-export const ZOOM = { DAY: 50, WEEK: 22, MONTH: 10 } as const;
-export type Zoom = keyof typeof ZOOM;
+export const DAY_RANGES = [7, 15, 30, 60] as const;
+/** The days that were chosen fill the width; on a small screen they keep a width that can be read and the chart scrolls. */
+export const dayWidth = (room: number, columns: number, days: number) => Math.max(days <= 7 ? 40 : days <= 15 ? 32 : days <= 30 ? 20 : days <= 60 ? 10 : 6, Math.floor((room / Math.max(1, columns)) * 10) / 10);
+/** As many whole words as fit into a bar, the first ones first: nothing is cut in the middle. */
+export function fitText(parts: (string | null | undefined | false)[], room: number, charWidth: number) {
+  const list = parts.filter(Boolean) as string[], fits = (t: string) => t.length * charWidth <= room; if (!list.length) return '';
+  let out = list[0]; if (!fits(out)) { out = out.split(' ')[0]; return fits(out) ? out : ''; }
+  for (const p of list.slice(1)) { if (!fits(`${out} · ${p}`)) break; out += ` · ${p}`; }
+  return out;
+}
+/** The plan with the days it has on one line; a job on several lines can have other dates on each. The same rule as `lineSpan` on the server. */
+export function planOn(g: any, factory: string, line: string) { const own = g?.lineDates?.[`${factory}|${line}`.toUpperCase()]; return own ? { ...g, startDate: own[0], finishDate: own[1] } : g; }
+/** "T-shirt 5, Polo 2" */
+export function itemMix(rows: { itemGroup?: string }[]) { const m = new Map<string, number>(); for (const r of rows) { const k = r.itemGroup || 'Other'; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(', '); }
+/** How a line suits a job: g = same item and in time, a = in time, x = too late or no machines left. */
+export const suitOf = (l: { spare: number | null; barred?: boolean; parts: { key: string; got: number; max: number }[] }) => { const item = l.parts.find((p) => p.key === 'item'); return l.barred || (l.spare !== null && l.spare < 0) ? 'x' : item && item.got >= item.max * 0.7 ? 'g' : 'a'; };
 
 /** Same codes as DELAY_REASONS in apps/api/src/planning.ts. */
 export const DELAY_REASONS: [string, string][] = [

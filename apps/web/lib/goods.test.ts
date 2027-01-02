@@ -35,5 +35,5 @@ test('moving and loading keep to the numbers of the block', () => {
 });
 test('sewing floors by name, the own factory first', () => {
   const rows = [po({ id: 'a' }), po({ id: 'b', floor: 'S-02', factory: 'NCL' }), po({ id: 'c', floor: null })];
-  assert.deepEqual(floorsOf(rows), ['NFL Sewing 1', 'NCL Sewing 2']); assert.equal(floorOf(rows[2]), '');
+  assert.deepEqual(floorsOf(rows), ['NFL 1', 'NCL 2']); assert.equal(floorOf(rows[2]), '');
 });

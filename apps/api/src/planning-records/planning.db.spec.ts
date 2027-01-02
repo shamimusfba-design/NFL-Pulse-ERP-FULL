@@ -10,6 +10,7 @@ import { ExecutionController } from '../management/execution.controller';
 import { PlanningRecordsController } from './planning-records.controller';
 import { subcontractRows } from './subcontract';
 import { sewingPlaces } from '../production/places';
+import { LinePlanController } from './line-plan.controller';
 import { OutsideController } from '../production/outside.controller';
 import { BulkMerchController } from '../merch/bulk-merch.controller';
 import { SECTIONS } from '../management/execution.rules';
@@ -202,4 +203,22 @@ test('a floor never runs more machines than Planning wrote for it', { skip }, as
   await plan.setFloorLimit({ floor, machines: 30 }, as('PLANNING')); assert.equal((await plan.floorLimits())[floor], 30);
   await put(b, two, 5); await refused(put(b, two, 10), /35 machines on .*, the floor can run 30/); await put(b, two, 10, ahead(380));
   await plan.ganttApprove({ styleIds: [a.id, b.id] }, as('PLANNING'));
+});
+test('a plan of the sheet gets the days its pieces need, on each line, once; the watch finds the same item beside free days', { skip }, async () => {
+  const all = [...(await sewingPlaces(db)).by.values()], lines = all.filter((l) => l.factory === all[0].factory), [l1, l2, l3] = lines, code = (l) => ({ factoryCode: l.factory, lineCode: l.line });
+  const sheet = (l, from, to, more = {}) => ({ ...code(l), startDate: ahead(from), finishDate: ahead(to), fromLinePlan: true, smv: 10, manpower: 20, efficiencyPct: 60, totalHours: 10, ...more }), desk = new LinePlanController(db);
+  const mk = async (no, g, type) => { const j = await job(`${no}${tag}`, 7200); await db.style.update({ where: { id: j.id }, data: { planningItemDesc: type, sourceMetadata: { ganttPlan: g } } }); return j; }, saved = async (j) => (await db.style.findUnique({ where: { id: j.id } })).sourceMetadata.ganttPlan, d = (x) => String(x).slice(0, 10);
+  // 20 people x 10 hours x 60 min x 60% / SMV 10 = 720 pieces a day.
+  const one = await mk('W1', sheet(l1, 200, 230), 'T-Shirt'), two = await mk('W2', sheet(l1, 200, 230, { splitPlan: [{ ...code(l2), pct: 50 }], lineDates: { [`${l1.factory}|${l1.line}`]: [ahead(240), ahead(260)], [`${l2.factory}|${l2.line}`]: [ahead(210), ahead(230)] } }), 'Polo Shirt'), hand = await mk('W3', sheet(l3, 200, 230, { reviewedAt: new Date().toISOString() }), 'Polo Shirt');
+  await refused(plan.ganttFit(as('SEWING')), /Planning access/); await plan.ganttFit(as('PLANNING'));
+  const a = await saved(one), b = await saved(two), run = (from, to) => { let n = 0; for (let i = from; i <= to; i++) if (new Date(ahead(i)).getUTCDay()) n++; return n; }, at = (x) => Math.round((Date.parse(x) - Date.parse(ahead(0))) / 864e5);
+  assert.equal(a.dailyTarget, 720); assert.equal(a.sheetFinish, ahead(230)); assert.ok(run(200, at(d(a.finishDate))) >= 10 && at(d(a.finishDate)) <= 214);
+  const [s1, e1] = b.lineDates[`${l1.factory}|${l1.line}`.toUpperCase()], [s2, e2] = b.lineDates[`${l2.factory}|${l2.line}`.toUpperCase()]; assert.deepEqual([s1, s2], [ahead(240), ahead(210)]); assert.ok(at(e1) < 250 && at(e2) < 220); assert.deepEqual([d(b.startDate), d(b.finishDate)], [s2, e1]);
+  assert.equal(d((await saved(hand)).finishDate), ahead(230)); await plan.ganttFit(as('PLANNING')); assert.deepEqual(await saved(one), a);
+  // A T-shirt between two polos: the line with a T-shirt and free days is better.
+  const w = async () => (await desk.watch(as('PLANNING'))).better.filter((x) => x.row.jobNo.endsWith(tag));
+  const g = (l, from, to) => ({ ...sheet(l, from, to), sheetFinish: ahead(to) });
+  for (const [j, p] of [[one, g(l1, 100, 110)], [two, g(l1, 120, 130)], [hand, g(l2, 100, 110)]]) await db.style.update({ where: { id: j.id }, data: { sourceMetadata: { ganttPlan: p } } });
+  const tee = await mk('W4', g(l2, 111, 119), 'T-Shirt'); const got = await w(); assert.ok(got.some((x) => x.row.jobNo === `W4${tag}` && x.lineId === l1.ids[0] && x.beside === `W1${tag}`), JSON.stringify(got.map((x) => [x.row.jobNo, x.line, x.start, x.beside])));
+  await refused(desk.watch({ user: { id: user.id, name: 'x', roles: [] } }), /./); await db.style.updateMany({ where: { id: { in: [one.id, two.id, hand.id, tee.id] } }, data: { sourceMetadata: {} } });
 });
