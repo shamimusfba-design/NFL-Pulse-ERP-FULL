@@ -5,6 +5,13 @@ import React from 'react';
  * Returns clean, lightweight SVG icon representing garment item types.
  * Supported types: T-Shirt, Sweatshirt, Polo, Pants / Trousers, Jacket, Hoodie, Tank Top, etc.
  */
+/** Item groups of the IE library that are neither a T-shirt, a shirt, a hoodie, a sweatshirt nor trousers. */
+const SHAPES: Record<string, string> = {
+  shorts: 'M5 5h14l1.5 12H13l-1-6-1 6H3.5L5 5zM5 8h14', skirt: 'M8 4h8l4 16H4L8 4zM7.5 7h9', dress: 'M8 3a4 4 0 0 0 8 0l1.5 5-2 4L20 21H4l4.5-9-2-4L8 3z',
+  'tank top': 'M8 3c0 7 8 7 8 0h2c0 4 .5 5 2 6v12H4V9c1.5-1 2-2 2-6h2z', bodysuit: 'M8 3a4 4 0 0 0 8 0l5 3.5-2 4-3-1.5v6L14 21h-4l-2-6V9l-3 1.5-2-4L8 3z', 'sunsuit / romper': 'M8 3v4h8V3M7 7h10l2 13h-6l-1-5-1 5H5L7 7z',
+  cardigan: 'M8 3l4 6 4-6 5 3.5-2 4-3-1.5v12H8V9l-3 1.5-2-4L8 3zM12 9v12', set: 'M8 2a4 3 0 0 0 8 0l4 3-1.5 3L16 7v5H8V7L5.5 8 4 5l4-3zM7 14h10l1 8h-5l-1-4-1 4H6l1-8z', 'night suit': 'M8 2a4 3 0 0 0 8 0l4 3-1.5 3L16 7v5H8V7L5.5 8 4 5l4-3zM7 14h10l1 8h-5l-1-4-1 4H6l1-8z', 'hat / bib': 'M4 16a8 8 0 0 1 16 0M2 16h20v3H2z',
+};
+
 export function ItemIcon({
   item,
   size = 20,
@@ -16,6 +23,8 @@ export function ItemIcon({
 }) {
   const desc = String(item || '').toLowerCase();
   const label = item || 'Item';
+
+  if (SHAPES[desc]) return <span className={className} title={label} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><title>{label}</title><path d={SHAPES[desc]} /></svg></span>;
 
   // 1. Sweatshirt / Fleece / Sweater / Pullover
   if (desc.includes('sweat') || desc.includes('fleece') || desc.includes('sweater') || desc.includes('pullover')) {

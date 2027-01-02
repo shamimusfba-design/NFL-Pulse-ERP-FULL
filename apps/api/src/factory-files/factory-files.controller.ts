@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { IsBoolean, IsObject, IsOptional, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../auth';
 import { actorOf, requireRole, toJson } from '../merch/merch.common';
+import { PlanningController } from '../planning';
 import { PrismaService } from '../prisma.service';
 import { applyFiles, backup, restore } from './apply';
 import { addDays } from './cells';
@@ -62,7 +63,7 @@ export class FactoryFilesController {
   @Post('apply')
   async apply(@Req() req: any, @Body() b: ApplyDto) {
     const a = actorOf(req); requireRole(a, b.clear ? [] : WHO, b.clear ? 'Clearing the job data' : 'Factory reports');
-    try { return await applyFiles(this.prisma, a, today(), !!b.clear, b.shippedTo); } catch (e: any) { if (/first$/.test(e?.message || '')) throw new BadRequestException(e.message); throw e; }
+    try { const done = await applyFiles(this.prisma, a, today(), !!b.clear, b.shippedTo); await new PlanningController(this.prisma).fitSheetPlans(a.id); return done; } catch (e: any) { if (/first$/.test(e?.message || '')) throw new BadRequestException(e.message); throw e; }
   }
 
   @Get('backup')

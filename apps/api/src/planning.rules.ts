@@ -545,6 +545,11 @@ export function pushLaterPlans(plans: LinePlan[], start: string, finish: string,
   return running.length ? { moved: [], blockedBy: running[0] } : { moved, blockedBy: null };
 }
 
+/** The days of a plan on one of its lines: a job on several lines can have other dates on each ("NFL|A1"). */
+export function lineSpan(g: any, factory: string, line?: string | null) {
+  const own = g?.lineDates?.[`${factory}|${String(line || '')}`.toUpperCase()], start = dateOnly(own?.[0] || g?.startDate);
+  return { start, finish: dateOnly(own?.[1] || g?.finishDate) || start };
+}
 /** A plan on one sewing line; `floor` is "NFL|Sewing-01". */
 export type FloorJob = { id: string; floor: string; line: string; machines: number; start: string; finish: string };
 /** The line and the lines of a split, each with its part of the machines. */
@@ -553,7 +558,7 @@ export function floorJobs(id: string, g: any, machines: number, find: (factory?:
   if (!start || !finish || ['COMPLETED', 'CANCELLED'].includes(String(g.planningStatus || '').toUpperCase())) return [];
   return [{ factoryCode: g.factoryCode, lineCode: g.lineCode, pct: 100 - given }, ...split].flatMap((x) => {
     const factory = String(x.factoryCode || g.factoryCode || 'NFL').toUpperCase(), at = find(factory, x.lineCode || undefined);
-    return at ? [{ id, floor: `${factory}|${at.floor}`, line: at.key || `${factory}|${at.line}`, machines: (machines * Math.max(0, Number(x.pct || 0))) / 100, start, finish }] : [];
+    return at ? [{ id, floor: `${factory}|${at.floor}`, line: at.key || `${factory}|${at.line}`, machines: (machines * Math.max(0, Number(x.pct || 0))) / 100, ...(lineSpan(g, factory, x.lineCode) as { start: string; finish: string }) }] : [];
   });
 }
 /** Machines in use per floor, day and line. Two jobs on one line on the same day (a changeover, two shifts) use the same machines, so the larger counts. */
@@ -569,8 +574,8 @@ export function floorUsed(table: ReturnType<typeof floorTable>, floor: string, d
   const m = table.get(`${floor}~${day}`), had = m?.get(line) || 0; let sum = 0; for (const v of m?.values() || []) sum += v;
   return Math.ceil(sum + Math.max(0, machines - had) - 1e-6);
 }
-/** As the screens name a floor and a date: "NCL Sewing 1", "12-Jan-27". */
-export const floorText = (floor: string, used: number, day: string, max: number) => `${floor.replace('|', ' ').replace(/\bS(?:ewing)?-0*(\d+)$/, 'Sewing $1')}: ${used} machines on ${day.slice(8)}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(day.slice(5, 7)) - 1]}-${day.slice(2, 4)}, the floor can run ${max}`;
+/** As the screens name a floor and a date: "NCL 1", "12-Jan-27". */
+export const floorText = (floor: string, used: number, day: string, max: number) => `${floor.replace('|', ' ').replace(/\bS(?:ewing)?-0*(\d+)$/, '$1')}: ${used} machines on ${day.slice(8)}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(day.slice(5, 7)) - 1]}-${day.slice(2, 4)}, the floor can run ${max}`;
 /** The first day on which a change takes a floor over its highest number of machines; '' when it fits. A floor that is over already only refuses what makes it worse. */
 export function floorOver(before: FloorJob[], after: FloorJob[], changed: Set<string>, limits: Record<string, number>, from = '') {
   const mine = after.filter((j) => changed.has(j.id) && limits[j.floor] > 0), was = floorTable(before.filter((j) => mine.some((m) => m.floor === j.floor)), from), now = floorTable(after.filter((j) => mine.some((m) => m.floor === j.floor)), from);

@@ -27,7 +27,7 @@ const inside = (d: string | null, [from, to]: [string, string]) => !!d && d >= f
 export const onBoard = (d: Pick<GoodsData, 'week'>, p: GoodsPo) => p.cartons > 0 || (p.state !== 'SHIPPED' && p.listed !== false && (p.listed ? !!p.ccd && p.ccd <= d.week[1] : inside(p.ccd, d.week)));
 export const inMonth = (d: Pick<GoodsData, 'month'>, p: GoodsPo) => inside(p.ccd, d.month);
 
-/** The sewing floor of a job, as the other pages write it: NFL Sewing 1. */
+/** The sewing floor of a job, as the other pages write it: NFL 1. */
 export const floorOf = (p: Pick<GoodsPo, 'factory' | 'floor'>) => (p.floor ? floorText(p.factory || 'NFL', p.floor) : '');
 export const floorsOf = (rows: GoodsPo[]) => [...new Set(rows.map(floorOf))].filter(Boolean).sort((a, b) => Number(b.startsWith('NFL')) - Number(a.startsWith('NFL')) || a.localeCompare(b, undefined, { numeric: true }));
 /** The buyers with a box of their own on the board (the factory, 30 December 2026). */

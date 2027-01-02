@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui';
 
 type At<T> = { id: string; row: T; box: DOMRect; el: HTMLElement };
-/** A job bar on every plan: one click shows its card, a double click opens the panel for changing it. With the keys: Enter, and Enter again. */
+/** A job bar on every plan: one click shows its card, a double click opens the panel for changing it. With the keys: Enter, and Enter again; Down goes into the card. */
 export function useBarCard<T>(change: (row: T) => void) {
   const [card, setCard] = useState<At<T> | null>(null), timer = useRef(0), now = useRef(card), act = useRef(change); now.current = card; act.current = change;
   const close = () => { window.clearTimeout(timer.current); setCard(null); };
@@ -12,7 +12,13 @@ export function useBarCard<T>(change: (row: T) => void) {
   useEffect(() => {
     if (!card) return;
     const mine = (t: EventTarget | null) => t instanceof Node && (card.el.contains(t) || !!(t as Element).closest?.('.gantt-card'));
-    const away = (e: Event) => { if (!mine(e.target)) setCard(null); }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setCard(null); card.el.focus({ preventScroll: true }); } };
+    const away = (e: Event) => { if (!mine(e.target)) setCard(null); }, key = (e: KeyboardEvent) => {
+      const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.key === 'Escape') { stop(); setCard(null); card.el.focus({ preventScroll: true }); return; }
+      // From the bar, Down or Tab goes into the card; there the arrows stay between its buttons.
+      const all = [...document.querySelectorAll<HTMLElement>('.gantt-card button:not(:disabled)')], i = all.indexOf(document.activeElement as HTMLElement), way = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (document.activeElement === card.el ? e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey) : i >= 0 && way) { stop(); all[Math.max(0, Math.min(all.length - 1, i < 0 ? 0 : i + way))]?.focus(); }
+    };
     document.addEventListener('pointerdown', away, true); document.addEventListener('focusin', away); document.addEventListener('scroll', away, true); document.addEventListener('keydown', key, true);
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('focusin', away); document.removeEventListener('scroll', away, true); document.removeEventListener('keydown', key, true); };
   }, [card]);

@@ -1,4 +1,4 @@
-import { closedDays, dayColumns, dayPart, floorLoads, isOff, spreadTargets } from './gantt';
+import { closedDays, dayColumns, dayPart, dayWidth, fitText, floorLoads, isOff, itemMix, planOn, spreadTargets, suitOf } from './gantt';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lateAfter, lateBefore, newTrial, lineBars, lineGaps, withTrial } from './gantt';
@@ -41,4 +41,13 @@ test('an opened Sunday has its hours; its pieces and the next days follow', () =
 test('floor load: lines added up, two jobs on one line on a day count once', () => {
   const j = (line: string, machines: number, start: string, finish: string) => ({ floor: 'F', line, machines, start, finish }), l = floorLoads([j('A', 30, '2027-01-04', '2027-01-06'), j('A', 20, '2027-01-06', '2027-01-08'), j('B', 10, '2027-01-06', '2027-01-20')], '2027-01-05', '2027-01-09');
   assert.deepEqual(['04', '05', '06', '07', '09', '10'].map((d) => l.get(`F~2027-01-${d}`)), [undefined, 30, 40, 30, 10, undefined]);
+});
+test('the chosen days fill the width, and a bar shows whole words only', () => {
+  assert.equal(dayWidth(1000, 6, 7), 166.6); assert.equal(dayWidth(1000, 52, 60), 19.2); assert.equal(dayWidth(250, 52, 60), 10); assert.equal(dayWidth(0, 0, 30), 20);
+  const parts = ['48515 2nd', '', 'T-shirt', '2,000 pcs']; assert.equal(fitText(parts, 1000, 7), '48515 2nd · T-shirt · 2,000 pcs'); assert.equal(fitText(parts, 140, 7), '48515 2nd · T-shirt'); assert.equal(fitText(parts, 40, 7), '48515'); assert.equal(fitText(parts, 20, 7), ''); assert.equal(fitText([], 99, 7), '');
+});
+test('items of a line, dates per line and how a line suits', () => {
+  assert.equal(itemMix([{ itemGroup: 'Polo' }, { itemGroup: 'T-shirt' }, { itemGroup: 'T-shirt' }, {}]), 'T-shirt 2, Other 1, Polo 1');
+  const g = { startDate: '2027-01-01', finishDate: '2027-01-20', lineDates: { 'NFL|B1': ['2027-01-10', '2027-01-12'] } }; assert.equal(planOn(g, 'NFL', 'b1').finishDate, '2027-01-12'); assert.equal(planOn(g, 'NFL', 'A1'), g);
+  const line = (spare: number | null, got: number, barred = false) => suitOf({ spare, barred, parts: [{ key: 'item', got, max: 20 }] }); assert.deepEqual([line(3, 20), line(3, 14), line(3, 8), line(-1, 20), line(null, 20), line(3, 20, true)], ['g', 'g', 'a', 'x', 'g', 'x']);
 });

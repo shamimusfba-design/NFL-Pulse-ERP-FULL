@@ -20,7 +20,7 @@ import '../packing/packing.css';
 import './goods.css';
 
 /** The page always opens on this floor (the factory, 30 December 2026). */
-const FIRST_FLOOR = 'NFL Sewing 2';
+const FIRST_FLOOR = 'NFL 2';
 type Tab = 'board' | 'orders' | 'entry' | 'moves';
 const MOVES: StatusMap = { IN: ['Put away', 'green'], MOVE: ['Move', 'blue'], OUT: ['Load', 'amber'], VOID: ['Cancelled', 'red'] };
 

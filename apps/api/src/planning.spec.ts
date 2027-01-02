@@ -223,7 +223,7 @@ test('floor limit: the highest machines of a floor on one day, lines added up, a
   const job = (id: string, lineCode: string, startDate: string, finishDate: string, n: number, more = {}) => floorJobs(id, { factoryCode: 'NFL', lineCode, startDate, finishDate, ...more }, n, find);
   const before = [...job('a', 'A', '2027-01-04', '2027-01-08', 30), ...job('b', 'B', '2027-01-04', '2027-01-08', 25)], max = { 'NFL|Sewing-01': 60 };
   const over = (after: ReturnType<typeof job>, had = before) => floorOver(had, [...had, ...after], new Set(after.map((j) => j.id)), max);
-  assert.equal(over(job('c', 'C', '2027-01-08', '2027-01-12', 6)), 'NFL Sewing 1: 61 machines on 08-Jan-27, the floor can run 60');
+  assert.equal(over(job('c', 'C', '2027-01-08', '2027-01-12', 6)), 'NFL 1: 61 machines on 08-Jan-27, the floor can run 60');
   assert.equal(over(job('c', 'C', '2027-01-08', '2027-01-12', 5)), ''); assert.equal(over(job('c', 'C', '2027-01-09', '2027-01-12', 60)), '');
   assert.equal(over(job('c', 'X1', '2027-01-04', '2027-01-08', 500)), ''); // a floor without a figure is never refused
   assert.equal(over(job('c', 'A', '2027-01-08', '2027-01-12', 35)), ''); // the last day of a, the first of c: one set of machines
