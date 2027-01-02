@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BEHIND, byStep, CapacityData, cells, clearBy, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, withStep, workDays , earlier, nearSlots } from './planning';
+import { BEHIND, byStep, CapacityData, cells, clearBy, LoadRow, nextStep, outside, PlanRow, slotDays, stateOf, Step, spreadOpen, stepTone, withStep, workDays , earlier, loadText, nearSlots, onFloor } from './planning';
 
 const today = '2027-01-10'; // a Sunday
 const step = (key: string, end: string, more: Partial<Step> = {}): Step => ({ key, start: end, end, done: false, on: null, days: 0, ...more });
@@ -64,4 +64,13 @@ test('T&A on the screen: the slot before, this one and the next, and a few days 
   const own = nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb); assert.equal(own[1].after, map.get('sewing|2027-02-2')!.pct);
   assert.deepEqual(nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb, 3).map((n) => n.slot)[3], '2027-02-2'); assert.equal(nearSlots(d, map, 'sewing', 'b', { start: '2027-02-11', end: '2027-02-20', qty: 40 }, feb, 3).length, 7);
   const e = earlier(d, map, 'c', { sew: { s: '2027-02-12', e: '2027-02-15' }, exf: { s: '2027-02-25', e: '2027-02-25' } }, 300, 0, feb); assert.ok(e && e.over < e.was && e.rows.sew.e < '2027-02-15' && e.rows.exf.s === '2027-02-25');
+});
+
+test('T&A load of one sewing floor: its own jobs and pieces a day, with this job on top', () => {
+  const d = { ...plan([row('a', '2027-02-11', '2027-02-20', '2027-02-2', 950), row('b', '2027-02-11', '2027-02-20', '2027-02-2', 400), row('c', '2027-02-11', '2027-02-20', '2027-02-2', 60)]), floors: [{ floor: 'NFL|F1', perDay: 100 }, { floor: 'NFL|F2', perDay: 50 }], floorOf: { a: 'NFL|F1', b: 'NFL|F2', c: 'NFL|F1' } };
+  const at = (floor: string, id: string, qty: number) => { const f = onFloor(d, floor, id); return nearSlots(f, cells(f, null), 'sewing', id, { start: '2027-02-15', end: '2027-02-19', qty }, '2027-02-01')[1]; }, days = d.sections[0].slots.find((s) => s.slot === '2027-02-2')!.days;
+  const new1 = at('NFL|F1', 'new', 100); assert.ok(Math.abs(new1.load - 1110) < 0.01); assert.equal(new1.capacity, 100 * days);
+  assert.ok(Math.abs(at('NFL|F2', 'c', 60).load - 460) < 0.01); // job c tried on the other floor
+  assert.ok(Math.abs(at('NFL|F1', 'c', 60).load - 1010) < 0.01); // and on its own: counted once
+  assert.deepEqual([loadText(42400, 95000, 'KG'), loadText(293100, 830700, 'PCS'), loadText(640, 5100, 'PCS')], ['42/95 ton', '293k/831k', '640/5.1k']);
 });

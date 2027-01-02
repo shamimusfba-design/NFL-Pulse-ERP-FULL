@@ -77,7 +77,7 @@ export const withStep = (jobs: PlanRow[], key: string, today: string) => jobs.fl
 export type LoadRow = { styleId: string; section: string; start: string; end: string; qty: number; slot: string; part: number; /** still to be done */ left?: number; /** at a supplier: takes no capacity of ours */ out?: true; vendor?: string; /** asked for by Planning */ asked?: number; /** free days between the steps before and after */ min?: string; max?: string };
 export type Head = { jobNo: string; buyer: string; styleNo: string; orderQty: number; merchandiser: string | null; ccd: string | null; factory?: string | null };
 export type Section = { section: string; label: string; unit: string; daily: number; /** taken from what the floor made, not written by Planning */ auto?: boolean; sundayFactor: number; undated: number; slots: { slot: string; days: number; capacity: number }[] };
-export type CapacityData = { from: string; months: number; thresholds: { greenMax: number; amberMax: number }; holidays: { date: string; name: string; factor?: number }[]; sections: Section[]; slots: string[]; rows: LoadRow[]; jobs: Record<string, Head>; samples: { section: string; label: string; unit: string; limit: number; slots: { slot: string; qty: number }[] }[]; can: boolean };
+export type CapacityData = { from: string; months: number; thresholds: { greenMax: number; amberMax: number }; holidays: { date: string; name: string; factor?: number }[]; sections: Section[]; slots: string[]; rows: LoadRow[]; jobs: Record<string, Head>; /** pieces a sewing floor makes a day */ floors?: { floor: string; perDay: number }[]; /** the floor of every job that has a line */ floorOf?: Record<string, string>; samples: { section: string; label: string; unit: string; limit: number; slots: { slot: string; qty: number }[] }[]; can: boolean };
 
 /** Open work whose last day has passed: no slot of its own. */
 export const BEHIND = 'behind';
@@ -122,11 +122,21 @@ export function clearBy(s: Section, map: Map<string, Cell>, now: string): string
 }
 
 /** Load of the slot a step ends in and of `reach` slots before and after it, in our own factory: without and with this job, as its dates stand on the screen. */
-export type Near = { slot: string; before: number | null; after: number | null };
+export type Near = { slot: string; before: number | null; after: number | null; /** kg or pcs with this job */ load: number; capacity: number };
 export function nearSlots(d: CapacityData, map: Map<string, Cell>, section: string, styleId: string, p: { start: string; end: string; qty: number; outside?: boolean }, today: string, reach = 1): Near[] {
   const s = d.sections.find((x) => x.section === section); if (!s || !p.start || !p.end || p.end < p.start) return [];
   const own = d.rows.filter((r) => r.styleId === styleId && r.section === section && !r.out), mine = spreadOpen(p.outside ? 0 : own.length ? own[0].left ?? own[0].qty : p.qty, p.start, p.end, s, d.holidays, today), at = d.slots.indexOf(slotOf(p.end)); if (at < 0) return [];
-  return Array.from({ length: 2 * reach + 1 }, (_, i) => at - reach + i).map((i) => { const slot = d.slots[i], c = slot && map.get(`${section}|${slot}`); if (!c || slot < slotOf(today)) return { slot: slot || '', before: null, after: null }; const base = Math.max(0, c.demand - sum(own.filter((r) => r.slot === slot), (r) => r.part)); return { slot, before: loadPct(base, c.capacity), after: loadPct(base + (mine.get(slot) || 0), c.capacity) }; });
+  return Array.from({ length: 2 * reach + 1 }, (_, i) => at - reach + i).map((i) => { const slot = d.slots[i], c = slot && map.get(`${section}|${slot}`); if (!c || slot < slotOf(today)) return { slot: slot || '', before: null, after: null, load: 0, capacity: 0 }; const base = Math.max(0, c.demand - sum(own.filter((r) => r.slot === slot), (r) => r.part)), load = base + (mine.get(slot) || 0); return { slot, before: loadPct(base, c.capacity), after: loadPct(load, c.capacity), load, capacity: c.capacity }; });
+}
+/** The load with sewing of one floor only: its jobs, its pieces a day, and job `id` as if it stood there. */
+export function onFloor(d: CapacityData, floor: string, id: string): CapacityData {
+  const perDay = d.floors?.find((f) => f.floor === floor)?.perDay || 0;
+  return { ...d, rows: d.rows.filter((r) => r.section !== 'sewing' || r.styleId === id || d.floorOf?.[r.styleId] === floor), sections: d.sections.map((s) => (s.section === 'sewing' ? { ...s, daily: perDay, slots: s.slots.map((c) => ({ ...c, capacity: Math.round(perDay * c.days) })) } : s)) };
+}
+/** "42/95 ton", "293k/831k": the load against what the section can do. */
+export function loadText(load: number, capacity: number, unit: string) {
+  const kg = unit.toUpperCase() === 'KG', one = (v: number) => (kg ? (v / 1000).toLocaleString('en-US', { maximumFractionDigits: v < 9950 ? 1 : 0 }) : v < 1000 ? String(Math.round(v)) : `${(v / 1000).toLocaleString('en-US', { maximumFractionDigits: v < 9950 ? 1 : 0 })}k`);
+  return `${one(load)}/${one(capacity)}${kg ? ' ton' : ''}`;
 }
 type Dates = Record<string, { s: string; e: string }>;
 /** The T&A row of the order workflow of each section. */
