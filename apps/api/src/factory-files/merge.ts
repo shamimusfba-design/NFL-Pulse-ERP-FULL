@@ -16,7 +16,9 @@ export type Job = {
   plan: Segment[]; moves: Move[]; from: string[]; totals: { cut: number; input: number; sewn: number; shipped: number };
 };
 /** What two reports say differently, or what has no job: it is shown to a person, never dropped. */
-export type Differ = { what: 'EXPORT_NO_JOB' | 'EXPORT_OVER' | 'SEWN_OVER_INPUT' | 'SEWN_OVER_CUT'; job: string; buyer: string; style: string; /** what the first section says */ says: number; /** what the other one says */ other: number };
+/** The pieces of a job that the Cutting report does not list. Job 360 looks for this name, and the migration cutting_in_part uses it too. */
+export const NOT_LISTED = 'Not in Cutting report';
+export type Differ = { what: 'EXPORT_NO_JOB' | 'EXPORT_OVER' | 'SEWN_OVER_INPUT' | 'SEWN_OVER_CUT' | 'CUT_PART'; job: string; buyer: string; style: string; /** what the first section says */ says: number; /** what the other one says */ other: number };
 export type Merged = { jobs: Job[]; asOf: string; notes: Record<string, number>; differ: Differ[]; mis: MisRow[]; quality: QualityRow[] };
 export type MisRow = { date: string; key: string; keys: string[]; row: any };
 export type QualityRow = { kind: Kind; date: string; key: string; row: any };
@@ -149,14 +151,17 @@ export function mergeFiles(pieces: Piece[], today: string, shippedTo = ''): Merg
     const due = lastDate(j), busy = !!run || j.plan.some((s) => s.end >= asOf), emptied = /^cut ok/i.test(j.status) && !cutAll && !input && !sewn && due < asOf;
     let S = known; if (due && S < j.qty * 0.97 && (emptied || due <= shippedTo)) { if (busy) note('dueButOnLine'); else { note('assumedShipped'); if (!sewn && !emptied) note('assumedNotSewn'); sewn = Math.max(sewn, j.qty); S = sewn; note('assumedPieces', S - known); } }
     // Cutting's own count of the cut pieces stands. Nothing is sewn that was not cut; what was sewn has been given to the line, also when the input sheet is behind.
-    const cutSaid = cutAll, inSaid = input; if (cutSaid && sewn > cutSaid) { differ.push({ what: 'SEWN_OVER_CUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: cutSaid, other: sewn }); note('sewnAboveCut'); sewn = cutSaid; S = Math.min(S, sewn); }
-    if (sewn > input) { if (c.length && (input || cutSaid)) { note('inputRaised'); differ.push({ what: 'SEWN_OVER_INPUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: inSaid, other: sewn }); } input = sewn; } if (input > cutAll) cutAll = input;
+    // Unless the Cutting report holds only a part of the order: then the pieces it leaves out stand apart, under no colour's name.
+    const cutSaid = cutAll, inSaid = input, listed = sum(c, (r) => r.qty || 0), part = cutSaid > 0 && listed < j.qty * 0.9 && Math.max(said, sewnNow) > cutSaid;
+    if (part) { differ.push({ what: 'CUT_PART', job: j.jobNo, buyer: j.buyer, style: j.style, says: cutSaid, other: sewn }); note('cuttingInPart'); j.colours.push({ colour: NOT_LISTED, qty: j.qty - listed }); }
+    else if (cutSaid && sewn > cutSaid) { differ.push({ what: 'SEWN_OVER_CUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: cutSaid, other: sewn }); note('sewnAboveCut'); sewn = cutSaid; S = Math.min(S, sewn); }
+    if (sewn > input) { if (!part && c.length && (input || cutSaid)) { note('inputRaised'); differ.push({ what: 'SEWN_OVER_INPUT', job: j.jobNo, buyer: j.buyer, style: j.style, says: inSaid, other: sewn }); } input = sewn; } if (input > cutAll) cutAll = input;
     const colours = j.colours, n = colours.length, row = (i: number, f: string) => (c.length ? sum(c.filter((r) => colourKey(r.colour) === (colourKey(colours[i].colour) || 'x')), (r) => r[f] || 0) : 0), weights = colours.map((x) => x.qty);
     const fit = (total: number, base: number[], max?: number[]) => { // spreads a total over the colours, near the known figures and never above the step before
       const have = sum(base, (x) => x); let out = have ? (total >= have ? base.map((b, i) => b + share(total - have, weights)[i]) : share(total, base)) : share(total, weights); if (!max) return out;
       let over = 0; out = out.map((q, i) => { const m = Math.min(q, max[i]); over += q - m; return m; }); for (let i = 0; i < out.length && over > 0; i++) { const g = Math.min(over, max[i] - out[i]); out[i] += g; over -= g; } return out;
     };
-    const idx = [...Array(n).keys()], shipC0 = fit(S, []), most = cutSaid ? idx.map((i) => row(i, 'cut')) : undefined, sewnC = fit(sewn, idx.map((i) => row(i, 'input')), most);
+    const idx = [...Array(n).keys()], shipC0 = fit(S, []), most = cutSaid ? idx.map((i) => (part && i === n - 1 ? Math.max(0, sewn - cutSaid) : row(i, 'cut'))) : undefined, sewnC = fit(sewn, idx.map((i) => row(i, 'input')), most);
     const inC = idx.map((i) => Math.max(row(i, 'input'), sewnC[i])), cutC = idx.map((i) => Math.max(row(i, 'cut'), inC[i])), shipC = fit(S, shipC0, sewnC);
     { const extra = input - sum(inC, (x) => x); if (extra > 0) fit(extra, [], most?.map((q, i) => Math.max(0, q - inC[i]))).forEach((q, i) => { inC[i] += q; cutC[i] = Math.max(cutC[i], inC[i]); }); }
     j.totals = { cut: sum(cutC, (x) => x), input: sum(inC, (x) => x), sewn: sum(sewnC, (x) => x), shipped: sum(shipC, (x) => x) };
