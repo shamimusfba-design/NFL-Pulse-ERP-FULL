@@ -7,12 +7,14 @@ WITH cutting AS (
 ), execution AS (
   SELECT r->>'key' AS key, sum((r->>'sewn')::numeric) AS sewn FROM "FactoryFile" f, jsonb_array_elements(f.data) r WHERE f.kind = 'EXECUTION' GROUP BY 1
 ), done AS (
-  SELECT "styleId", sum(qty) FILTER (WHERE process = 'SEW') AS sewn, sum(qty) FILTER (WHERE process = 'SHIP') AS shipped FROM "ProductionEntry" GROUP BY 1
+  SELECT "styleId", sum(qty) FILTER (WHERE process = 'SEW') AS sewn,
+    -- counted as shipped by its ship date: then the whole order has left, not only the part that Cutting lists
+    coalesce(bool_or(process = 'SHIP' AND remarks = 'Assumed shipped, the ship date is over'), false) AS gone FROM "ProductionEntry" GROUP BY 1
 )
-SELECT s.id AS "styleId", (s.quantity - c.listed)::int AS qty, (least(e.sewn, s.quantity) - d.sewn)::int AS missing, coalesce(d.shipped, 0) >= d.sewn * 0.95 AS gone
+SELECT s.id AS "styleId", (s.quantity - c.listed)::int AS qty, (least(e.sewn, s.quantity) - d.sewn)::int AS missing, d.gone
 FROM "Style" s JOIN cutting c ON s.id = 'ff_s_' || replace(c.key, '|', '_') JOIN execution e ON e.key = c.key JOIN done d ON d."styleId" = s.id
 WHERE c.cut > 0 AND c.listed < s.quantity * 0.9 AND least(e.sewn, s.quantity) > c.cut AND d.sewn <= c.cut
-  AND (SELECT sum(b.qty) FROM "StyleBreakdown" b WHERE b."styleId" = s.id) <= c.listed;
+  AND coalesce((SELECT sum(b.qty) FROM "StyleBreakdown" b WHERE b."styleId" = s.id), 0) <= c.listed;
 
 INSERT INTO "StyleBreakdown" (id, "styleId", color, size, qty)
 SELECT replace("styleId", 'ff_s_', 'ff_c_') || '_rest', "styleId", 'Not in Cutting report', 'ALL', qty FROM cut_part;
