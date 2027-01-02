@@ -10,7 +10,7 @@ import { Alert, Button, Choice, SkeletonTable } from '../ui';
 import { ListKey } from '../../lib/lists';
 
 import { jobText } from './parts';
-import { SlotCells, SlotHead, SLOTS, useSections } from './SlotLoad';
+import { SlotCells, SlotHead, SLOTS, useFloor, useSections } from './SlotLoad';
 
 /** Outside work that Central Planning decides, with its suppliers. Of the fabric (yarn dyeing, knitting, dyeing, AOP) the section planner decides. */
 const OWN: Record<string, ListKey> = { printing: 'SUPPLIER_PRINTING', embroidery: 'SUPPLIER_EMBROIDERY', garmentWash: 'SUPPLIER_WASH' };
@@ -41,7 +41,7 @@ export function TnaPanel({ job, can, today, more, onClose, onSaved }: { /** stan
   }, [job.id, job.orderId]);
   useEffect(() => { read(); }, [read]);
   const p = style?.planning || {}, approved = p.taStatus === 'APPROVED', base = p.baselinePlan || {}, first = useMemo(() => Object.values(form?.dates || {}).filter(Boolean).sort()[0]?.slice(0, 7), [form?.dates]);
-  const { data: load, map: cell } = useSections(first);
+  const every = useSections(first), { data: load, map: cell, buttons: floors } = useFloor(every.data, every.map, job.id);
   const changed = !!form && approved && Object.values(FIELD).some(({ f }) => f.some((x) => form.dates[x] && day(p[x]) && form.dates[x] !== day(p[x])));
   const setDate = (k: string, i: 0 | 1, v: string) => { const { f } = FIELD[k]; setForm({ ...form!, dates: { ...form!.dates, ...(f[0] === f[1] ? { [f[0]]: v } : { [f[i]]: v, ...(i === 0 && v && (form!.dates[f[1]] || '') < v ? { [f[1]]: v } : {}) }) } }); };
   const save = async (approve: boolean) => {
@@ -76,6 +76,7 @@ export function TnaPanel({ job, can, today, more, onClose, onSaved }: { /** stan
       {!form ? !error && <div className="fl-wide"><SkeletonTable rows={8} /></div> : <>
         {more}
         <div className="fl-wide fl-chips">{Object.entries(FIELD).filter(([, v]) => v.on).map(([k]) => <button type="button" key={k} disabled={!can} aria-pressed={form.on[k]} onClick={() => setForm({ ...form, on: { ...form.on, [k]: !form.on[k] } })}>{STEPS.find((s) => s[0] === k)![1]}</button>)}</div>
+        {floors && !(form.actual.sewing || style.actuals?.sewing?.finish || style.actuals?.sewing?.done) && <div className="fl-wide">{floors}</div>}
         <div className="fl-wide pl-ta-wrap" style={{ overflowX: 'auto' }}><table className="pl-ta"><thead><tr><th>Step</th><th>Start</th><th>End</th><th>Slack time</th><th>Lead time</th><SlotHead /><th>Actual</th><th>Late</th><th>Reason</th><th>Outside</th></tr></thead><tbody>
           {rows.map(([k, name]) => {
             const { f, out } = FIELD[k], one = f[0] === f[1], a = style.actuals?.[k], typed = form.actual[k], end = form.dates[f[1]], on = typed || a?.finish || null, done = !!on || !!a?.done, late = end ? (on ? daysBetween(end, on) : !done && end < today ? daysBetween(end, today) : 0) : 0, was = day(base[f[1]]), tone = end ? stepTone({ key: k, start: null, end, done, on, days: late }, today) : '';

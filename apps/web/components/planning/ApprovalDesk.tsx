@@ -23,7 +23,7 @@ import { JobBrief } from './JobBrief';
 import { floorText, LineRating, type RatedLine } from './LineRating';
 import { pressable } from './parts';
 import { usePartsForm } from './PartsPanel';
-import { SlotCells, SlotHead, SLOTS, useSections } from './SlotLoad';
+import { SlotCells, SlotHead, SLOTS, useFloor, useSections } from './SlotLoad';
 import './approval.css';
 
 type Req = { styleId: string; jobNo: string; buyer: string; styleNo: string; item: string | null; qty: number; merchandiser: string | null; shipDate: string | null; fabric: { status: string; finishKg: number | null }; tna: { status: string }; quota?: Check | null; nextAction: string; ageDays: number };
@@ -75,6 +75,7 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
   useEffect(() => { load().catch((e) => setError(e.message)); }, [load]);
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setError(''); try { await f(); } catch (e: any) { setError(e.message); await load().catch(() => {}); } finally { setBusy(false); } };
   const w = d?.steps || {}, has = (k: string) => ['SENT', 'DONE'].includes(w[k]), sheet = d?.stepData.FABRIC_SHEET || {}, tna = d?.stepData.TNA || {}, dirty = JSON.stringify(rows) !== JSON.stringify(tna.rows || {}), kg = Number(sheet.finishKg || row.fabric.finishKg || d?.stepData.CAD?.finishKg || 0), dated = Object.keys(TNA_LABEL).filter((k) => rows[k]), empty = dated.some((k) => !rows[k].s || !rows[k].e);
+  const byFloor = useFloor(sections.data, sections.map, id), seen = byFloor.data && byFloor.map ? { data: byFloor.data, map: byFloor.map, today } : null;
   const edit = w.TNA === 'SENT' || (w.TNA === 'DONE' && !sheet.release), live = sections.data && sections.map ? { data: sections.data, map: sections.map, today } : null, full = live && !empty ? fullRows(live.data, live.map, id, rows, row.qty, kg, today) : [], easy = useMemo(() => (live && edit && !empty && full.length ? earlier(live.data, live.map, id, rows, row.qty, kg, today) : null), [sections.map, rows, edit]); // eslint-disable-line react-hooks/exhaustive-deps
   const past = dated.filter((k) => rows[k].s && rows[k].s < today), late = row.shipDate && dated.some((k) => rows[k].e > row.shipDate!), release = useReleaseLines(desk, has('FABRIC_SHEET'));
   // The keyboard goes on in the new step: its tab, its first date, else the main button.
@@ -125,10 +126,11 @@ function Job({ row, today, plan, rates, off, sections, onSaved }: { row: Req; to
       {makes && <div className="ap-foot" style={{ margin: '0 0 10px', padding: 0, border: 0 }}><Button disabled={busy} onClick={() => run(() => generate())}>Auto T&amp;A</Button>{easy && <Button variant="primary" onClick={() => setRows(easy.rows)}>{easy.days} {easy.days === 1 ? 'day' : 'days'} earlier: {easy.over ? `${easy.over} sections` : 'no section'} over</Button>}{full.length > 0 && <span className="is-late">{full.map((k) => TNA_LABEL[k]).join(', ')} over 100%</span>}</div>}
       {past.length > 0 && edit && <Alert tone="warn">{past.map((k) => TNA_LABEL[k]).join(', ')}: the start is already past</Alert>}
       {late && <Alert tone="danger">A step ends after the ship date</Alert>}
-      <div className="ap-scroll" data-no-export><table className="ap-tab ap-ta"><thead><tr><th>Activity / Work</th><th>Start</th><th>End</th><th>Slack time</th><th>Lead time</th><SlotHead /></tr></thead><tbody>{PAPER.map(([key, name]) => { const k = TA_KEY[key], r = rows[k] || { s: '', e: '' }, one = ONE_DATE.includes(k); return key === 'slack' ? <tr key={key}><td>{name}</td><td colSpan={2} /><td><b>{slack.slack ?? ''}</b></td><td /><td colSpan={SLOTS} /></tr> : <tr key={key}><td>{name}</td>
+      {byFloor.buttons}
+      <div className="ap-scroll" data-no-export><table className="ap-tab ap-ta"><thead><tr><th>Activity / Work</th><th>Start</th><th>End</th><th>Slack time</th><th>Lead time</th><SlotHead /></tr></thead><tbody>{PAPER.map(([key, name]) => { const k = TA_KEY[key], r = rows[k] || { s: '', e: '' }, one = ONE_DATE.includes(k), /* print and embroidery without a date: the slot in which cutting ends, without this job */ near = !(r.s && r.e) && (k === 'print' || k === 'emb') ? rows.cut?.e : ''; return key === 'slack' ? <tr key={key}><td>{name}</td><td colSpan={2} /><td><b>{slack.slack ?? ''}</b></td><td /><td colSpan={SLOTS} /></tr> : <tr key={key}><td>{name}</td>
         <td><DateInput said="–" className="fl-input" aria-label={`${name} ${one ? 'date' : 'start'}`} disabled={!edit} value={r.s} onChange={(e) => { const s = e.target.value; setDate(k, { s, e: one || !s || r.e < s ? s : r.e }); }} /></td>{one ? <td /> : <td><DateInput said="–" className="fl-input" aria-label={`${name} end`} disabled={!edit} min={r.s || undefined} value={r.e} onChange={(e) => setDate(k, { s: r.s, e: e.target.value })} /></td>}
         <td>{slack[key] ?? ''}</td><td>{one || !r.s || !r.e ? '' : daysBetween(r.s, r.e) + 1}</td>
-        {live && r.s && r.e ? <SlotCells {...live} section={LOAD_ROW[k]} id={id} start={r.s} end={r.e} qty={k === 'knit' || k === 'dye' ? kg : row.qty} /> : <td colSpan={SLOTS} />}</tr>; })}</tbody><tfoot><tr><td>Total Production Time</td><td colSpan={3} /><td><b>{total ?? ''}</b></td><td colSpan={SLOTS} /></tr></tfoot></table></div>
+        {seen && ((r.s && r.e) || near) ? <SlotCells {...seen} section={LOAD_ROW[k]} id={id} start={near || r.s} end={near || r.e} outside={!!near} qty={k === 'knit' || k === 'dye' ? kg : row.qty} /> : <td colSpan={SLOTS} />}</tr>; })}</tbody><tfoot><tr><td>Total Production Time</td><td colSpan={3} /><td><b>{total ?? ''}</b></td><td colSpan={SLOTS} /></tr></tfoot></table></div>
     </>}
     {step === 4 && <>
       {d.line && !line && <p>Line <b>{d.line.name}</b>, {fmtDate(d.line.start)} to {fmtDate(d.line.finish)}</p>}

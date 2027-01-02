@@ -4,38 +4,37 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { api } from '../../lib/api';
 import { group, sum } from '../../lib/cutting';
-import { type FloorLine, floorLines, linesByName, NO_LINE, stateRows, type StateRow, statusOrder } from '../../lib/floor-state';
-import { fmtDate, fmtNum } from '../../lib/format';
+import { byLine, type FloorLine, floorLines, linesByName, stateRows, type StateRow, statusOrder } from '../../lib/floor-state';
+import { fmtNum } from '../../lib/format';
 import type { GoodsPo } from '../../lib/goods';
 import { nowTone } from '../../lib/job-status';
 import { label } from '../../lib/labels';
 import { airRisk, Insight, joinRows, linesBy, Money, periodOf, TRIMS_NAME, TrimsState } from '../../lib/plan-dash';
-import { isLateStep, passed, PlanData, planSteps, stateOf, slotTitle, STEP_NAME, toShip } from '../../lib/planning';
+import { passed, PlanData, slotTitle, toShip } from '../../lib/planning';
 import { filterQuality, QualityFilter } from '../../lib/quality';
 import { slotName } from '../../lib/ta';
 import { monthText, weekName } from '../../lib/week';
-import { Kpis, LoadError, Status, statusText, Tabs } from '../fabric/kit';
-import { Button, Card, DataGrid, FilterSelect, GridColumn, SkeletonTable, useCross, useFresh, useToast } from '../ui';
+import { Kpis, LoadError, Tabs } from '../fabric/kit';
+import { Button, Card, FilterSelect, SkeletonTable, useCross, useFresh, useToast } from '../ui';
 import { DateInput } from '../ui/DateInput';
-import { floorName, type FloorRate } from './ApprovalDesk';
+import { type FloorRate } from './ApprovalDesk';
+import { JobTable } from './JobTable';
 import { MeetingPanel } from './MeetingPanel';
 import { floorText, lineCells, lineName, PlanningReport, WHO, type Who, whoOf } from './PlanningReport';
-import { nowColumn } from './NowStatus';
-import { jobText, PlanJobPanel, pressable, STATE, StepBar, useJobFilter, usePlan, weekColumn } from './parts';
-
+import { PlanJobPanel, pressable, useJobFilter, usePlan } from './parts';
 import { TnaPanel } from './TnaPanel';
 import './approval.css';
 
 const NONE: StateRow[] = [], round = Math.round, num1 = (v: number | null) => (v === null ? '' : fmtNum(v, 1));
 /** What the board does not carry. The page stands without it. */
-export function useMore() {
+export function useMore(/** the estimated value of the orders; the sewing floors do not read it */ money = true) {
   const [more, setMore] = useState<{ money: Money[]; insight: Insight | null; rates: FloorRate[]; goods: GoodsPo[] }>({ money: [], insight: null, rates: [], goods: [] });
   const load = useCallback(() => {
-    api('/merch/dashboard?list=all').then((d) => Array.isArray(d?.jobs) && setMore((x) => ({ ...x, money: d.jobs }))).catch(() => {});
+    if (money) api('/merch/dashboard?list=all').then((d) => Array.isArray(d?.jobs) && setMore((x) => ({ ...x, money: d.jobs }))).catch(() => {});
     api('/planning/insight').then((d) => Array.isArray(d?.jobs) && setMore((x) => ({ ...x, insight: d }))).catch(() => {});
     api('/planning/floor-rates').then((d) => Array.isArray(d) && setMore((x) => ({ ...x, rates: d }))).catch(() => {});
     api('/production/cartons').then((d) => Array.isArray(d?.pos) && setMore((x) => ({ ...x, goods: d.pos }))).catch(() => {});
-  }, []);
+  }, [money]);
   useEffect(load, [load]); useFresh(load);
   return more;
 }
@@ -65,8 +64,7 @@ function Board({ data, jobs, ships, onJob }: { data: PlanData; jobs: StateRow[];
   const cards = seen('', 'cards'), open = cards.filter((j) => !j.shipped), of = (t: (j: StateRow) => boolean) => open.filter(t), late = of((j) => !passed(j, today) && j.slip > 0), air = of((j) => airRisk(j, today)), past = of((j) => passed(j, today)), noLine = of((j) => !passed(j, today) && !j.lineName), all = linesBy(cards, () => 'all', today)[0], over = sum(cards, (j) => j.left.over), pcs = (l: StateRow[]) => sum(l, toShip), unit = (l: StateRow[]) => `pcs · ${fmtNum(l.length)} jobs`;
   const slots = useMemo(() => [...new Set(jobs.flatMap((j) => (j.ccd ? [periodOf('slot', j.ccd)] : [])))].sort(), [jobs]);
   const shownLines = who === 'at' ? floorLines(seen('', 'at')) : linesByName(seen(who), whoOf(who)), byStatus = group(seen('', 'status'), (j) => j.status), statuses = statusOrder(seen('', 'status'));
-  const rows = cut(), ordered = useMemo(() => [...rows].sort((a, b) => Number(a.shipped) - Number(b.shipped) || (a.ccd || '9').localeCompare(b.ccd || '9')), [rows, today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const list = useMemo(() => jobsOf(today), [today]);
+  const rows = cut(), ordered = useMemo(() => byLine(rows), [rows]);
   const some = !!(slot || from || to), chosen = slot ? slotName(slot) : f.filter.week ? weekName(f.filter.week) : f.filter.month ? monthText(f.filter.month) : '';
   return <div className="fl-page pd">
     {f.bar(<><FilterSelect aria-label="Shipment slot" title={slot ? slotTitle(slot) : undefined} value={slot} onChange={(e) => setSlot(e.target.value)}><option value="">All slots</option>{slots.map((s) => <option key={s} value={s}>{slotName(s)}</option>)}</FilterSelect>
@@ -76,7 +74,7 @@ function Board({ data, jobs, ships, onJob }: { data: PlanData; jobs: StateRow[];
     <Card title="Present status">{statuses.length ? <div className="ps-tiles">{statuses.map((w) => { const l = byStatus.get(w)!, c = x.chart('status'); return <button key={w} type="button" className={`is-${nowTone(w) || 'none'}`} aria-pressed={c.picked === w} onClick={() => c.onPick(w)}><b>{label(w)}</b><strong>{fmtNum(l.length)}</strong><small>{fmtNum(sum(l, (j) => j.orderQty))} pcs</small></button>; })}</div> : <p>No job here</p>}</Card>
     <Card title={`${WHO.find(([k]) => k === who)![2]}${chosen ? `, ${chosen}` : ''}`} action={<><Tabs value={who} onChange={setWho} items={WHO.map(([k, name]) => [k, name])} /><Button type="button" onClick={() => setReport(true)}><Printer size={15} aria-hidden />Report</Button></>}><FloorTable who={who} rows={shownLines} {...(who === 'at' ? x.chart('at') : { picked: f.filter[who], onPick: (id: string) => f.setFilter({ ...f.filter, [who]: f.filter[who] === id ? '' : id }) })} /></Card>
     {report && <PlanningReport rows={x.rows(ordered)} first={who} today={today} ships={ships} period={chosen} chips={x.chips.map((c) => c.text)} onClose={() => setReport(false)} />}
-    <DataGrid storageKey="planning-jobs-2" exportName="planning" {...x.table(ordered)} columns={list} rowKey={(j) => j.id} frozenColumns={2} emptyText="No job here" onRowClick={(j) => onJob(j.id)} toolbarLeft={<b className="sr-title">Job list</b>} />
+    <JobTable {...x.table(ordered)} today={today} onRowClick={(j) => onJob(j.id)} />
   </div>;
 }
 
@@ -85,16 +83,4 @@ function FloorTable({ who, rows, picked, onPick }: { who: Who; rows: FloorLine[]
   const { head, cells, total } = lineCells(rows);
   if (!rows.length) return <p>No job here</p>;
   return <div className="ap-scroll" data-no-export><table className="ap-tab fs-tab"><thead><tr><th>{WHO.find(([k]) => k === who)![1]}</th>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.id} {...(r.id ? pressable(() => onPick(r.id)) : {})} aria-selected={!!r.id && picked === r.id}><td>{lineName(who, r.id)}</td>{cells(r).map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody><tfoot><tr><td>Total</td>{cells(total).map((c, i) => <td key={i}>{c}</td>)}</tr></tfoot></table></div>;
-}
-function jobsOf(today: string): GridColumn<StateRow>[] {
-  const pcs = (key: string, header: string, f: (j: StateRow) => number): GridColumn<StateRow> => ({ key, header, width: 90, numeric: true, total: true, value: (j) => f(j) || '' }), lateSteps = (j: StateRow) => (j.shipped ? [] : planSteps(j).filter((s) => isLateStep(s, today)));
-  return [
-    { key: 'buyer', header: 'Buyer', width: 120, value: (j) => j.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: jobText }, { ...nowColumn<StateRow>((j) => j.made || {}), key: 'now2', width: 250 }, { key: 'ccd', header: 'Ship date', width: 95, value: (j) => fmtDate(j.ccd), order: (j) => j.ccd }, { key: 'floor', header: 'Floor', width: 128, value: (j) => (j.at === NO_LINE ? 'No line' : floorName(j.at)) }, { key: 'line', header: 'Line', width: 65, value: (j) => j.lineName || '' },
-    pcs('orderQty', 'Load', (j) => j.orderQty), pcs('sent', 'Shipped', (j) => j.left.sent), pcs('balance', 'Balance', (j) => j.left.balance), pcs('pass', 'Ready for shipment', (j) => j.left.pass), pcs('ready', 'Ready for final insp.', (j) => j.left.ready), pcs('sew', 'Sewing bal.', (j) => j.left.sew), pcs('cutting', 'Cutting bal.', (j) => j.left.cutting), pcs('print', 'Print bal.', (j) => j.left.print), pcs('emb', 'Emb bal.', (j) => j.left.emb),
-    { key: 'fabricLeft', header: 'Fabric bal., kg', width: 100, numeric: true, value: (j) => (j.left.fabric === null ? 'Not updated' : j.left.fabric || ''), order: (j) => j.left.fabric ?? -1, totalOf: (l) => fmtNum(round(sum(l, (j) => j.left.fabric || 0))) }, { key: 'trims', header: 'Trims', width: 150, value: (j) => (j.shipped ? '' : j.trimsText || TRIMS[j.trimsNow][0]) },
-    { key: 'state', header: 'Against ship date', width: 150, value: (j) => statusText(STATE, stateOf(j, today)), render: (j) => <Status map={STATE} value={stateOf(j, today)} /> }, { key: 'styleNo', header: 'Style', width: 130, value: (j) => j.styleNo }, { key: 'item', header: 'Item', width: 150, value: (j) => j.item || '' }, 
-    weekColumn<StateRow>((j) => j.ccd), { key: 'slip', header: 'Days late', width: 90, numeric: true, value: (j) => (j.slip > 0 && !j.shipped ? j.slip : ''), render: (j) => (j.slip > 0 && !j.shipped ? <b style={{ color: 'var(--nos-balance)' }}>{j.slip}</b> : '') },
-    { key: 'steps', header: 'Steps', width: 150, value: (j) => `${planSteps(j).filter((s) => s.done || j.shipped).length} of ${planSteps(j).length}`, render: (j) => <StepBar job={j} today={today} /> }, { key: 'late', header: 'Late steps', width: 220, value: (j) => lateSteps(j).map((s) => STEP_NAME[s.key]).join(', ') }, { key: 'start', header: 'Sewing start', width: 105, value: (j) => fmtDate(j.start), order: (j) => j.start }, { key: 'finish', header: 'Sewing end', width: 105, value: (j) => fmtDate(j.finish), order: (j) => j.finish }, { key: 'forecast', header: 'Expected end', width: 112, value: (j) => fmtDate(j.forecast), order: (j) => j.forecast },
-    { key: 'fabric', header: 'Fabric', width: 80, numeric: true, unit: '%', value: (j) => j.fabricPct }, pcs('cut', 'Cut', (j) => j.cut), pcs('input', 'Input', (j) => j.input), pcs('sewn', 'Sewn', (j) => j.sewn), pcs('packed', 'Packed', (j) => j.packed), { key: 'merchandiser', header: 'Merchandiser', width: 130, value: (j) => j.merchandiser || '' },
-  ];
 }
