@@ -27,7 +27,7 @@ type View = 'balance' | 'made' | 'day'; type Row = FollowRow & { state: FollowSt
 const Red = ({ children }: { children: React.ReactNode }) => <b style={{ color: 'var(--nos-balance)' }}>{children}</b>;
 
 export default function FollowUpPage() { return <Shell title="Follow-up"><ToastProvider><Views /></ToastProvider></Shell>; }
-const TABS: [FollowTab, string][] = [['late', 'Jobs behind'], ['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
+const TABS: [FollowTab, string][] = [['late', 'All jobs'], ['pre', 'Before production'], ['run', 'Running jobs'], ['ship', 'Shipment'], ['time', 'Time taken'], ['msg', 'Messages']];
 /** One list: the jobs that are behind. The other views stay behind the small list beside it. A link with a job number opens the shipment, as before. */
 function Views() {
   const q = useSearchParams(), asked = q.get('view') as FollowTab, [tab, setTab] = useScreenState<FollowTab>('FollowUpWorkspace.list', TABS.some(([k]) => k === asked) ? asked : q.get('q') ? 'ship' : 'late'), pick = (v: FollowTab) => { setTab(v); window.history.replaceState(null, '', `${window.location.pathname}?view=${v}`); };

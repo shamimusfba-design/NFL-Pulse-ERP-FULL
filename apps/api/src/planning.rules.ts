@@ -21,6 +21,7 @@ export type HolidayEntry = {
   name: string;
   factor?: number; // 0 = full closure (default), 0.5 = half day, 1 = the factory works, also on a Sunday
   work?: 'GENERAL' | 'OT'; // how an opened day is worked
+  hours?: number; // hours worked on an opened day; none: a full day
   floor?: string; // "NFL|Sewing-01": only on this sewing floor
 };
 /** Days without work, from the weekly Sunday and the list of days. A day that is in the list with work on it is open, also a Sunday. Days of one floor count only after `holidaysOn`. */
@@ -28,8 +29,10 @@ export function offDays(holidays: HolidayEntry[] = []) {
   const days = new Map(holidays.filter((h) => h?.date && !h.floor).map((h) => [String(h.date).slice(0, 10), Number(h.factor ?? 0) > 0]));
   return (day: string, sunday = true) => (days.has(day) ? !days.get(day) : sunday && new Date(day).getUTCDay() === 0);
 }
-/** The days of one sewing floor: those of the factory, and over them its own. */
-export const holidaysOn = (holidays: HolidayEntry[], floor?: string | null): HolidayEntry[] => [...holidays.filter((h) => !h.floor), ...holidays.filter((h) => h.floor && h.floor === floor).map(({ floor: _, ...h }) => h)];
+/** The days of one sewing floor: those of the factory, and over them its own. With the hours a job works a day, an opened day counts for the part of a day that is worked on it. */
+export const holidaysOn = (holidays: HolidayEntry[], floor?: string | null, jobHours = 0): (HolidayEntry & { part?: number })[] => [...holidays.filter((h) => !h.floor), ...holidays.filter((h) => h.floor && h.floor === floor).map(({ floor: _, ...h }) => h)].map((h) => { const f = Number(h.factor ?? 0), hours = h.hours || (f > 0 && f < 1 ? f * 8 : 0); return jobHours && f > 0 && hours ? { ...h, part: hours / jobHours } : h; });
+/** What a working day counts for: 1, or the part of a day on an opened Sunday. shortcut: never more than 1, so the days of a plan stay whole and closing the day again gives the old dates back. */
+const partOf = (holidays: (HolidayEntry & { part?: number })[]) => { const m = new Map(holidays.filter((h) => !h.floor).map((h) => [String(h.date).slice(0, 10), Math.min(1, h.part || 1)])); return (d: Date) => m.get(d.toISOString().slice(0, 10)) ?? 1; };
 /** The same as a set of dates for the follow-ups: closed days, and "+day" for a day that was opened. */
 export const closedSet = (holidays: HolidayEntry[] = []) => new Set(holidays.filter((h) => !h.floor).map((h) => `${Number(h.factor ?? 0) > 0 ? '+' : ''}${String(h.date).slice(0, 10)}`));
 export const isOffDay = (day: string, closed: { has(d: string): boolean }) => closed.has(day) || (new Date(day).getUTCDay() === 0 && !closed.has(`+${day}`));
@@ -446,19 +449,24 @@ export function buildSectionTasksForApprovedTa(order: { id: string; jobNo: strin
 
 /** Steps `count` working days from `start` (start is day 1 when it is a working day). Sundays and full holidays are skipped. */
 export function addWorkingDays(start: Date, count: number, holidays: HolidayEntry[] = [], skipSunday = true) {
-  const off = offDays(holidays), isOff = (d: Date) => off(d.toISOString().slice(0, 10), skipSunday);
-  let cursor = dayOnlyUtc(start);
-  while (isOff(cursor)) cursor = addDays(cursor, 1);
-  for (let done = 1; done < Math.max(1, count); ) { cursor = addDays(cursor, 1); if (!isOff(cursor)) done += 1; }
+  const off = offDays(holidays), isOff = (d: Date) => off(d.toISOString().slice(0, 10), skipSunday), part = partOf(holidays);
+  let cursor = openDay(start, holidays, skipSunday);
+  for (let done = part(cursor); done < Math.max(1, count) - 1e-6; ) { cursor = addDays(cursor, 1); if (!isOff(cursor)) done += part(cursor); }
   return cursor;
+}
+/** The day itself when it is worked, else the next one that is. */
+export function openDay(day: Date, holidays: HolidayEntry[] = [], skipSunday = true) {
+  const off = offDays(holidays); let c = dayOnlyUtc(day);
+  while (off(c.toISOString().slice(0, 10), skipSunday)) c = addDays(c, 1);
+  return c;
 }
 
 /** Working days from start to finish, both included; at least 1. */
 export function workingDays(start: Date, finish: Date, holidays: HolidayEntry[] = [], skipSunday = true) {
-  const off = offDays(holidays);
+  const off = offDays(holidays), part = partOf(holidays);
   let n = 0;
-  for (let c = dayOnlyUtc(start); c <= dayOnlyUtc(finish); c = addDays(c, 1)) if (!off(c.toISOString().slice(0, 10), skipSunday)) n += 1;
-  return Math.max(1, n);
+  for (let c = dayOnlyUtc(start); c <= dayOnlyUtc(finish); c = addDays(c, 1)) if (!off(c.toISOString().slice(0, 10), skipSunday)) n += part(c);
+  return Math.max(1, Math.floor(n + 1e-6));
 }
 
 /** The same date some working days later, or earlier when the number is negative. */
@@ -529,7 +537,7 @@ export function pushLaterPlans(plans: LinePlan[], start: string, finish: string,
   for (const p of plans.filter((x) => x.startDate.slice(0, 10) >= s).sort((a, b) => a.startDate.localeCompare(b.startDate))) {
     if (p.startDate.slice(0, 10) > end.toISOString().slice(0, 10)) break;
     if (p.locked) return { moved: [], blockedBy: p };
-    const newStart = addWorkingDays(addDays(end, 1), 1, holidays);
+    const newStart = openDay(addDays(end, 1), holidays);
     const newFinish = addWorkingDays(newStart, workingDays(new Date(p.startDate), new Date(p.finishDate), holidays), holidays);
     moved.push({ ...p, newStart, newFinish });
     end = newFinish;
@@ -537,83 +545,40 @@ export function pushLaterPlans(plans: LinePlan[], start: string, finish: string,
   return running.length ? { moved: [], blockedBy: running[0] } : { moved, blockedBy: null };
 }
 
-/**
- * Bug Fix 3: Validates Gantt floor capacity and flags unconfigured floors (capacity === 0)
- * or missing machine counts (machineQty === 0) instead of silently skipping them.
- */
-export function validateGanttFloorCapacity(
-  allStyles: Array<{ id: string; styleNo?: string; sourceMetadata?: any }>,
-  targetIds: Set<string>,
-  floorCapacity: Map<string, number>,
-) {
-  const loads = new Map<string, { used: number; jobs: string[] }>();
-  const unconfiguredIssues: string[] = [];
-  const overloads: string[] = [];
-
-  for (const row of allStyles) {
-    const sm = (row.sourceMetadata || {}) as any;
-    const g = sm.ganttPlan;
-    if (!g?.startDate || !g?.finishDate || !g?.floorCode) continue;
-    const include = g.status === 'APPROVED' || targetIds.has(row.id);
-    if (!include) continue;
-
-    const factoryCode = g.factoryCode || 'NFL';
-    const floorKey = `${factoryCode}|${g.floorCode}`;
-    const cap = floorCapacity.get(floorKey) || 0;
-    const machineQty = Math.max(0, Number(sm.ieBulletin?.machineQty || g.machineQty || 0));
-    const label = row.styleNo || row.id;
-
-    if (cap <= 0) {
-      unconfiguredIssues.push(`Floor ${floorKey} (Style ${label}) has 0 configured active machines in Line Master`);
-      continue;
-    }
-    if (machineQty <= 0) {
-      unconfiguredIssues.push(`Style ${label} on ${floorKey} (${g.lineCode || 'Line'}) has 0 machine count`);
-      continue;
-    }
-
-    const start = new Date(g.startDate);
-    const finish = new Date(g.finishDate);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(finish.getTime())) continue;
-    const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
-    const end = new Date(Date.UTC(finish.getUTCFullYear(), finish.getUTCMonth(), finish.getUTCDate()));
-    while (cursor <= end) {
-      const day = cursor.toISOString().slice(0, 10);
-      const key = `${floorKey}|${day}`;
-      const current = loads.get(key) || { used: 0, jobs: [] };
-      current.used += machineQty;
-      current.jobs.push(row.id);
-      loads.set(key, current);
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-    }
-  }
-
-  for (const [key, load] of loads.entries()) {
-    const [factoryCode, floorCode, day] = key.split('|');
-    const floorKey = `${factoryCode}|${floorCode}`;
-    const cap = floorCapacity.get(floorKey) || 0;
-    if (cap > 0 && load.used > cap) {
-      overloads.push(`${floorKey} machine capacity exceeded on ${day}: ${load.used} planned / ${cap} max`);
-    }
-  }
-
-  return {
-    ok: unconfiguredIssues.length === 0 && overloads.length === 0,
-    unconfiguredIssues,
-    overloads,
-    loads,
-  };
+/** A plan on one sewing line; `floor` is "NFL|Sewing-01". */
+export type FloorJob = { id: string; floor: string; line: string; machines: number; start: string; finish: string };
+/** The line and the lines of a split, each with its part of the machines. */
+export function floorJobs(id: string, g: any, machines: number, find: (factory?: string, line?: string) => { floor: string; key: string | null; line: string } | null): FloorJob[] {
+  const split: any[] = Array.isArray(g?.splitPlan) ? g.splitPlan : [], start = dateOnly(g?.startDate), finish = dateOnly(g?.finishDate), given = split.reduce((a, x) => a + Number(x.pct || 0), 0);
+  if (!start || !finish || ['COMPLETED', 'CANCELLED'].includes(String(g.planningStatus || '').toUpperCase())) return [];
+  return [{ factoryCode: g.factoryCode, lineCode: g.lineCode, pct: 100 - given }, ...split].flatMap((x) => {
+    const factory = String(x.factoryCode || g.factoryCode || 'NFL').toUpperCase(), at = find(factory, x.lineCode || undefined);
+    return at ? [{ id, floor: `${factory}|${at.floor}`, line: at.key || `${factory}|${at.line}`, machines: (machines * Math.max(0, Number(x.pct || 0))) / 100, start, finish }] : [];
+  });
 }
-
-/** Most machines and operators of a sewing line. `set`: Planning or IE wrote them, so they are a limit; before that they only warn. */
-export function lineLimit(pools: { machineCount: number; active?: boolean; capability?: unknown }[]) {
-  const on = pools.filter((p) => p.active !== false), cap = on.map((p) => (p.capability || {}) as { operators?: number; limitSet?: boolean });
-  return { machines: on.reduce((a, p) => a + Number(p.machineCount || 0), 0), operators: cap.reduce((a, c) => a + Number(c.operators || 0), 0), set: cap.some((c) => c.limitSet === true) };
+/** Machines in use per floor, day and line. Two jobs on one line on the same day (a changeover, two shifts) use the same machines, so the larger counts. */
+export function floorTable(jobs: FloorJob[], from = '') {
+  const t = new Map<string, Map<string, number>>();
+  for (const j of jobs) for (let d = new Date(j.start > from ? j.start : from), n = 0; dateOnly(d)! <= j.finish && n < 400; d = addDays(d, 1), n++) {
+    const key = `${j.floor}~${dateOnly(d)}`, m = t.get(key) || new Map<string, number>(); m.set(j.line, Math.max(m.get(j.line) || 0, j.machines)); t.set(key, m);
+  }
+  return t;
 }
-/** Why a job does not fit on a line; '' when it fits or the figures are not known. */
-export function overLimit(need: { machines: number; operators: number }, max: { machines: number; operators: number }) {
-  const over = (what: string, n: number, m: number) => (m > 0 && Math.ceil(n) > m ? `${Math.ceil(n)} ${what} needed, the line has ${m}` : '');
-  return [over('machines', need.machines, max.machines), over('operators', need.operators, max.operators)].filter(Boolean).join('; ');
+/** Machines of a floor on a day, also with one more job on a line. */
+export function floorUsed(table: ReturnType<typeof floorTable>, floor: string, day: string, line = '', machines = 0) {
+  const m = table.get(`${floor}~${day}`), had = m?.get(line) || 0; let sum = 0; for (const v of m?.values() || []) sum += v;
+  return Math.ceil(sum + Math.max(0, machines - had) - 1e-6);
+}
+/** As the screens name a floor and a date: "NCL Sewing 1", "12-Jan-27". */
+export const floorText = (floor: string, used: number, day: string, max: number) => `${floor.replace('|', ' ').replace(/\bS(?:ewing)?-0*(\d+)$/, 'Sewing $1')}: ${used} machines on ${day.slice(8)}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(day.slice(5, 7)) - 1]}-${day.slice(2, 4)}, the floor can run ${max}`;
+/** The first day on which a change takes a floor over its highest number of machines; '' when it fits. A floor that is over already only refuses what makes it worse. */
+export function floorOver(before: FloorJob[], after: FloorJob[], changed: Set<string>, limits: Record<string, number>, from = '') {
+  const mine = after.filter((j) => changed.has(j.id) && limits[j.floor] > 0), was = floorTable(before.filter((j) => mine.some((m) => m.floor === j.floor)), from), now = floorTable(after.filter((j) => mine.some((m) => m.floor === j.floor)), from);
+  for (const key of [...now.keys()].sort((a, b) => a.split('~')[1].localeCompare(b.split('~')[1]))) {
+    const [floor, day] = key.split('~'), used = floorUsed(now, floor, day);
+    if (used > limits[floor] && used > floorUsed(was, floor, day) && mine.some((j) => j.floor === floor && j.start <= day && j.finish >= day)) return floorText(floor, used, day, limits[floor]);
+  }
+  return '';
 }
 /** Days in hand before the ship date, and the colour of the plan. */
 export function riskOf(ccd: Date | null, finish: Date) {

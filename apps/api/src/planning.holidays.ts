@@ -13,12 +13,13 @@ export function closedDays(saved: unknown): HolidayEntry[] {
 }
 
 /** The lists after days are opened (general duty or overtime) or closed again. Closing gives a government holiday back its name; an ordinary Sunday needs no line in the list. */
-export function workDayChange(p: { holidays: HolidayEntry[]; floorDays: HolidayEntry[] }, dates: string[], work: 'GENERAL' | 'OT' | 'OFF', floor?: string) {
+export function workDayChange(p: { holidays: HolidayEntry[]; floorDays: HolidayEntry[] }, dates: string[], work: 'GENERAL' | 'OT' | 'OFF', floor?: string, hours?: number) {
+  const open = { factor: hours ? Math.min(1, hours / 8) : 1, ...(hours ? { hours } : {}) };
   const is = (h: HolidayEntry) => dates.includes(String(h.date).slice(0, 10)), order = (l: HolidayEntry[]) => l.sort((a, b) => a.date.localeCompare(b.date));
-  if (floor) return { holidays: p.holidays, floorDays: order([...p.floorDays.filter((h) => !(is(h) && h.floor === floor)), ...(work === 'OFF' ? [] : dates.map((date) => ({ date, name: '', factor: 1, work, floor })))]) };
+  if (floor) return { holidays: p.holidays, floorDays: order([...p.floorDays.filter((h) => !(is(h) && h.floor === floor)), ...(work === 'OFF' ? [] : dates.map((date) => ({ date, name: '', ...open, work: work as 'GENERAL' | 'OT', floor })))]) };
   const now = dates.flatMap((date): HolidayEntry[] => {
     const had = p.holidays.find((h) => String(h.date).slice(0, 10) === date), name = had?.name || PUBLIC_HOLIDAYS.find((h) => h.date === date)?.name || '';
-    return work !== 'OFF' ? [{ date, name, factor: 1, work }] : name || new Date(date).getUTCDay() !== 0 ? [{ date, name, factor: 0 }] : [];
+    return work !== 'OFF' ? [{ date, name, ...open, work }] : name || new Date(date).getUTCDay() !== 0 ? [{ date, name, factor: 0 }] : [];
   });
   return { holidays: order([...p.holidays.filter((h) => !is(h)), ...now]), floorDays: p.floorDays };
 }

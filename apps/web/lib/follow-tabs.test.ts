@@ -32,7 +32,7 @@ test('messages: passed days and one to three days ahead, to the right person', (
   assert.deepEqual(m.map((x) => [x.to, x.why, x.text]), [['Mr X', 'LATE', '1: File handover is 2 days late (2026-12-28).'], ['Mr X', 'SOON', '1: PP sample is due on 2027-01-02.'], ['Quality', 'SOON', '1: Final inspection is due on 2026-12-31.']]);
 });
 
-test('jobs behind: first late step and its days, shipped jobs out, past ship dates last', () => {
+test('all jobs: the first late step and its days, on time without one, past ship dates and shipped jobs last', () => {
   const late = [{ key: 'knitting', end: '2026-12-20', done: false, days: 10 }, { key: 'dyeing', end: '2026-12-25', done: false, days: 5 }], rows = behindRows([job({ id: 'past', ccd: '2026-12-01', steps: late } as never), job({ id: 'late', steps: late } as never), job({ id: 'gone', shipped: true, steps: late } as never), job({ id: 'fine' })], T);
-  assert.deepEqual(rows.map((r) => r.id), ['late', 'past']); assert.equal(rows[0].behind, 10); assert.deepEqual(rows[0].also, ['dyeing']);
+  assert.deepEqual(rows.map((r) => r.id), ['late', 'fine', 'past', 'gone']); assert.equal(rows.find((r) => r.id === 'gone')!.at, ''); assert.equal(rows[0].behind, 10); assert.deepEqual(rows[0].also, ['dyeing']);
 });

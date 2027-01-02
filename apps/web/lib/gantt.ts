@@ -29,15 +29,34 @@ export function lineBars<T>(rows: T[], days: (r: T) => { start: string; finish: 
   }
   return { bars: list as Bar<T>[], clashes, lanes: Math.max(1, lanes.length) };
 }
-export type DayEntry = { date: string; name?: string; factor?: number; work?: 'GENERAL' | 'OT'; floor?: string };
+export type DayEntry = { date: string; name?: string; factor?: number; work?: 'GENERAL' | 'OT'; hours?: number; floor?: string };
+/** Closed days and "+day" for opened ones, with the hours worked on an opened day. */
+export type Calendar = Set<string> & { hours?: Map<string, number> };
 /** The days of the factory, or of one sewing floor ("NFL|Sewing-01"): closed days, and "+day" for a Sunday or holiday that was opened. The same rule as `closedSet` on the server. */
-export const closedDays = (list: DayEntry[] = [], floor?: string) => {
-  const out = new Set<string>(), put = (h: DayEntry) => { const day = h.date.slice(0, 10), open = Number(h.factor ?? 0) > 0; out.delete(open ? day : `+${day}`); out.add(open ? `+${day}` : day); };
+export const closedDays = (list: DayEntry[] = [], floor?: string): Calendar => {
+  const hours = new Map<string, number>(), out = Object.assign(new Set<string>(), { hours }), put = (h: DayEntry) => { const day = h.date.slice(0, 10), f = Number(h.factor ?? 0), open = f > 0, n = h.hours || (open && f < 1 ? f * 8 : 0); if (open && n) hours.set(day, n); else hours.delete(day); out.delete(open ? day : `+${day}`); out.add(open ? `+${day}` : day); };
   list.filter((h) => !h.floor).forEach(put); if (floor) list.filter((h) => h.floor === floor).forEach(put); return out;
 };
 export const isOff = (day: string, closed: { has(d: string): boolean }) => closed.has(day) || (new Date(day).getUTCDay() === 0 && !closed.has(`+${day}`));
-/** Why a job does not fit on a line; the same text as `overLimit` on the server. */
-export const overLimit = (need: { machines: number; operators: number }, max: { machines: number; operators: number }) => ([['machines', need.machines, max.machines], ['operators', need.operators, max.operators]] as [string, number, number][]).filter(([, a, b]) => b > 0 && Math.ceil(a) > b).map(([k, a, b]) => `${Math.ceil(a)} ${k} needed, the line has ${b}`).join('; ');
+/** What a day counts for in a plan of so many hours a day: a whole day, or the part that is worked on an opened Sunday. The same rule as `holidaysOn` on the server. */
+export const dayPart = (day: string, closed: Calendar, jobHours: number) => Math.min(1, (closed.hours?.get(day) || jobHours) / jobHours);
+/** The pieces of each day, when some days count only in part. */
+export function spreadTargets(targets: number[], parts: number[]) {
+  let at = 0; return parts.map((part) => { let left = part, q = 0; while (left > 1e-6) { const i = Math.floor(at + 1e-6), step = Math.min(left, i + 1 - at); q += (targets[i] || 0) * step; at += step; left -= step; } return Math.round(q); });
+}
+/** Machines in use on every day of a floor: the lines added up; of two jobs on one line on a day the larger. The same rule as `floorTable` on the server. Keys: "floor~day". */
+export function floorLoads(jobs: { floor: string; line: string; machines: number; start: string; finish: string }[], from: string, to: string) {
+  const lines = new Map<string, Map<string, number>>();
+  for (const j of jobs) for (let n = dayNo(j.start > from ? j.start : from), end = dayNo(j.finish < to ? j.finish : to); n <= end; n++) { const key = `${j.floor}~${new Date(n * DAY).toISOString().slice(0, 10)}`, m = lines.get(key) || new Map<string, number>(); m.set(j.line, Math.max(m.get(j.line) || 0, j.machines)); lines.set(key, m); }
+  return new Map([...lines].map(([k, m]) => [k, Math.ceil([...m.values()].reduce((a, b) => a + b, 0) - 1e-6)] as const));
+}
+/** The days of the chart without the days off, and the place of a date (days since 1970, with the part of the day) among them. */
+export function dayColumns(from: string, count: number, off: (day: string) => boolean) {
+  const first = dayNo(from), days: string[] = [], before: number[] = [], on: boolean[] = [];
+  for (let i = 0; i < count; i++) { const d = new Date((first + i) * DAY).toISOString().slice(0, 10), shown = !off(d); before.push(days.length); on.push(shown); if (shown) days.push(d); }
+  const at = (x: number) => { const p = x - first, i = Math.floor(p); return p <= 0 ? 0 : p >= count ? days.length : before[i] + (on[i] ? p - i : 0); };
+  return { days, at };
+}
 /** Free working days between the jobs of a line, from `from` on. */
 export function lineGaps(bars: { start: string; finish: string }[], from: string, closed: { has(d: string): boolean }) {
   const out: { start: string; finish: string; days: number }[] = [], iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10); let end = dayNo(from) - 1;
