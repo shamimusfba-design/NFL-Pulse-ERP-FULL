@@ -94,7 +94,7 @@ function Board({ data, jobs, ships, onJob }: { data: PlanData; jobs: StateRow[];
 type Row = [name: string, value: number | string, left?: boolean];
 /** A card: its name and unit, one large figure, and the small ones below it. A click lists what is left. */
 function Tile({ name, value, unit, tone, share, rows, pick, picked, onPick }: { name: string; value: number; unit: string; tone: 'blue' | 'green' | 'red' | 'amber'; share?: number; rows: Row[]; pick?: string; picked?: string; onPick?: (key: string) => void }) {
-  const look = `fl-kpi fl-${tone} pd-tile`, body = <><span>{name}<em>{unit}</em></span><strong>{fmtNum(round(value))}</strong>{share !== undefined && <i className="pd-bar"><i style={{ width: `${Math.floor(share * 100)}%` }} /></i>}<span className="pd-rows">{rows.map(([k, v, left]) => <span key={k}>{k}<b className={left && Number(v) >= 0.5 ? 'is-left' : undefined}>{typeof v === 'number' ? fmtNum(round(v)) : v}</b></span>)}</span></>;
+  const look = `fl-kpi fl-${tone} pd-tile`, body = <><span>{name}<em>{unit}</em></span><strong>{fmtNum(round(value))}</strong>{share !== undefined && <i className="pd-bar"><i style={{ width: `${Math.floor(Math.min(1, share) * 100)}%` }} /></i>}<span className="pd-rows">{rows.map(([k, v, left]) => <span key={k}>{k}<b className={left && Number(v) >= 0.5 ? 'is-left' : undefined}>{typeof v === 'number' ? fmtNum(round(v)) : v}</b></span>)}</span></>;
   return pick && onPick ? <button type="button" aria-pressed={picked === pick} className={`${look}${picked && picked !== pick ? ' is-pale' : ''}`} onClick={() => onPick(pick)}>{body}</button> : <div className={look}>{body}</div>;
 }
 

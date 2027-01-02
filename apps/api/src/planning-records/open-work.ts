@@ -9,12 +9,12 @@ type Row = { job: string; kg: number; made: number; own: boolean };
 /** Every line of the knitting plan: its job, the kg to knit, the kg knitted, and whether our own factory knits it. */
 async function knitRows(prisma: PrismaService): Promise<Row[]> {
   const [knit, knitted] = await Promise.all([prisma.knitLine.findMany({ select: { id: true, jobCode: true, mode: true, stage: true, finalKg: true, orderKg: true, openingKnitKg: true } }), prisma.knitProduction.groupBy({ by: ['knitLineId'], _sum: { knittedKg: true } })]), kg = new Map(knitted.map((k) => [k.knitLineId, n(k._sum.knittedKg)]));
-  return knit.map((l) => ({ job: jobKey(l.jobCode), kg: l.stage === 'ACTIVE' && l.finalKg != null ? n(l.finalKg) : n(l.orderKg), made: n(l.openingKnitKg) + (kg.get(l.id) || 0), own: l.mode === 'IN_HOUSE' }));
+  return knit.map((l) => ({ job: l.jobCode, kg: l.stage === 'ACTIVE' && l.finalKg != null ? n(l.finalKg) : n(l.orderKg), made: n(l.openingKnitKg) + (kg.get(l.id) || 0), own: l.mode === 'IN_HOUSE' }));
 }
 /** Kg to knit and kg knitted of every job in the knitting plan. A colour knitted above its need does not fill another. */
 export async function knitByJob(prisma: PrismaService) {
   const out = new Map<string, { need: number; made: number }>();
-  for (const r of await knitRows(prisma)) if (r.kg > 0) { const x = out.get(r.job) || { need: 0, made: 0 }; x.need += r.kg; x.made += Math.min(r.kg, Math.max(0, r.made)); out.set(r.job, x); }
+  for (const r of await knitRows(prisma)) if (r.kg > 0) { const k = jobKey(r.job), x = out.get(k) || { need: 0, made: 0 }; x.need += r.kg; x.made += Math.min(r.kg, Math.max(0, r.made)); out.set(k, x); }
   return out;
 }
 
