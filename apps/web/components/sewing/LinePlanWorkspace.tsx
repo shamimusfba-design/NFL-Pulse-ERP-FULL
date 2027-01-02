@@ -4,15 +4,18 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { displayJobNo } from '../../lib/display';
 import { fmtDate, fmtNum } from '../../lib/format';
+import { byLine, stateRows } from '../../lib/floor-state';
+import { joinRows } from '../../lib/plan-dash';
 import { fabricDue, isPast, isSoon, notDone, Quick, statusQuick } from '../../lib/quick';
 import { Facts, Kpis, LoadError, SidePanel, Status, statusText, Tabs, Tools, useLists } from '../fabric/kit';
-import { useJobFilter } from '../planning/parts';
+import { useMore } from '../planning/BulkDashboard';
+import { JobTable } from '../planning/JobTable';
+import { useJobFilter, usePlan } from '../planning/parts';
 import Shell from '../Shell';
-import { Button, DataGrid, GridColumn, SkeletonTable, useCross, useFresh } from '../ui';
+import { Button, SkeletonTable, useCross, useFresh } from '../ui';
 import { PlanJob, SEWING } from './sewing';
 
 type View = 'sewing' | 'shipment';
-const pcs = (key: keyof PlanJob, header: string, width = 95): GridColumn<PlanJob> => ({ key, header, width, numeric: true, total: true, unit: 'pcs', value: (r) => Number(r[key]) || 0, render: (r) => fmtNum(Number(r[key]) || 0) });
 const lineOf = (r: PlanJob) => (r.line ? [r.floor, r.line, ...r.otherLines].filter(Boolean).join(' · ') : '');
 const red = (on: boolean, v: React.ReactNode) => <span style={on ? { color: 'var(--nos-balance)', fontWeight: 600 } : undefined}>{v}</span>;
 
@@ -24,18 +27,10 @@ export default function LinePlanWorkspace() {
   const [view, setView] = useScreenState<View>('LinePlanWorkspace.view', 'sewing'), [open, setOpen] = useState<PlanJob | null>(null);
   const all: PlanJob[] = data.rows || EMPTY, f = useJobFilter(all, true, true, 'sewing'), inFloor = f.shown;
   const today = new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10);
-  const live = useMemo(() => inFloor.filter((r) => (view === 'sewing' ? r.sewingStatus !== 'DONE' : r.stage !== 'SHIPPED')), [inFloor, view]), shown = useMemo(() => [...live].sort((a, b) => (a[view === 'sewing' ? 'start' : 'ccd'] || '9').localeCompare(b[view === 'sewing' ? 'start' : 'ccd'] || '9')), [live, view]);
-  const head: GridColumn<PlanJob>[] = [{ key: 'buyer', header: 'Buyer', width: 120, value: (r) => r.buyer }, { key: 'jobNo', header: 'Job', width: 115, value: (r) => displayJobNo(r.jobNo) }, { key: 'styleNo', header: 'Style', width: 140, value: (r) => r.styleNo }, { key: 'line', header: 'Line', width: 135, value: lineOf }];
-  const ccd: GridColumn<PlanJob> = { key: 'ccd', header: 'CCD', width: 90, value: (r) => fmtDate(r.ccd), render: (r) => red(!!r.ccd && r.ccd < today, fmtDate(r.ccd)) };
-  const status: GridColumn<PlanJob> = { key: 'sewingStatus', header: 'Sewing', width: 110, value: (r) => statusText(SEWING, r.sewingStatus), render: (r) => <Status map={SEWING} value={r.sewingStatus} /> };
-  const columns: GridColumn<PlanJob>[] = view === 'sewing' ? [
-    ...head, status, pcs('orderQty', 'Order'), { key: 'start', header: 'Plan start', width: 95, value: (r) => fmtDate(r.start) }, { key: 'finish', header: 'Plan finish', width: 100, value: (r) => fmtDate(r.finish) }, { key: 'actualStart', header: 'Started', width: 95, value: (r) => fmtDate(r.actualStart) },
-    { key: 'forecast', header: 'Forecast finish', width: 125, value: (r) => fmtDate(r.forecast), render: (r) => red(r.sewingStatus === 'LATE', fmtDate(r.forecast)) }, ccd, { key: 'fabricPct', header: 'Fabric %', width: 95, numeric: true, value: (r) => r.fabricPct }, pcs('CUT', 'Cut'), pcs('INPUT', 'Input'), pcs('plannedToDate', 'Planned to date', 130), pcs('SEW', 'Sewn'),
-    { ...pcs('behind', 'Behind plan', 115), render: (r) => red(r.behind > 0, fmtNum(r.behind)) }, pcs('dailyTarget', 'Target / day', 110), { key: 'rate', header: 'Output / day', width: 115, numeric: true, value: (r) => r.rate }, { key: 'pp', header: 'PP meeting', width: 110, value: (r) => (r.ppMeeting ? 'Held' : 'Not held') },
-  ] : [
-    ...head, ccd, { key: 'daysLeft', header: 'Days left', width: 95, numeric: true, value: (r) => r.daysLeft, render: (r) => red((r.daysLeft ?? 0) < 0, r.daysLeft) }, pcs('orderQty', 'Order'), pcs('SEW', 'Sewn'), pcs('PACK', 'Packed'), pcs('SHIP', 'Shipped'),
-    { key: 'toShip', header: 'To ship', width: 95, numeric: true, total: true, unit: 'pcs', value: (r) => Math.max(0, r.orderQty - r.SHIP) }, pcs('packedStock', 'Packed stock', 115), status, { key: 'forecast', header: 'Sewing finish', width: 115, value: (r) => fmtDate(r.forecast), render: (r) => red(r.sewingStatus === 'LATE', fmtDate(r.forecast)) }, { key: 'merchandiser', header: 'Merchandiser', width: 140, value: (r) => r.merchandiser || '' },
-  ];
+  const live = useMemo(() => inFloor.filter((r) => (view === 'sewing' ? r.sewingStatus !== 'DONE' : r.stage !== 'SHIPPED')), [inFloor, view]);
+  // The same job list as on the Planning Dashboard; the status of the line comes from the sewing plan.
+  const plan = usePlan(), more = useMore(false), byId = useMemo(() => new Map(plan.data ? stateRows(joinRows(plan.data.jobs, [], more.insight), more.goods).map((j) => [j.id, j]) : []), [plan.data, more.insight, more.goods]);
+  const list = useMemo(() => byLine(live.flatMap((r) => { const j = byId.get(r.id); return j ? [{ ...r, ...j }] : []; })), [live, byId]);
   const inState = (...keys: string[]) => statusQuick<PlanJob>(SEWING, (r) => r.sewingStatus, keys), quick: Quick<PlanJob>[] = view === 'sewing' ? [...inState('LATE', 'BEHIND', 'NO_LINE'), { key: 'fabric', label: 'Fabric due', tone: 'amber', test: (r) => fabricDue(r.fabricPct) && notDone(r.CUT, r.orderQty) }, ...inState('TO_START', 'RUNNING')]
     : [{ key: 'passed', label: 'CCD passed', tone: 'red', test: (r) => isPast(r.ccd, today) }, ...inState('LATE'), { key: 'soon', label: 'CCD in 14 days', tone: 'amber', test: (r) => isSoon(r.ccd, today, 14) }, ...inState('NO_LINE', 'DONE'), { key: 'packed', label: 'Packed, to ship', tone: 'green', test: (r) => r.packedStock > 0 }];
   const x = useCross(quick), seen = x.rows(live, 'cards'), of = (s: string) => seen.filter((r) => r.sewingStatus === s), sum = (l: PlanJob[], f: (r: PlanJob) => number) => l.reduce((a, r) => a + f(r), 0), toShip = (r: PlanJob) => Math.max(0, r.orderQty - r.SHIP);
@@ -53,7 +48,8 @@ export default function LinePlanWorkspace() {
             { label: 'To ship', value: sum(seen, toShip), unit: `pcs · ${fmtNum(seen.length)} jobs`, tone: 'blue' }, { label: 'CCD in 14 days', value: sum(due, toShip), unit: `pcs · ${due.length} jobs`, tone: 'amber', pick: 'soon' }, { label: 'CCD passed', value: sum(passed, toShip), unit: `pcs · ${passed.length} jobs`, tone: 'red', pick: 'passed' }, { label: 'Packed stock', value: sum(seen, (r) => r.packedStock), unit: 'pcs', tone: 'green', pick: 'packed' },
           ]} />
           <Tools><Tabs value={view} onChange={setView} items={[['sewing', 'Sewing'], ['shipment', 'Shipment']]} /></Tools>
-          <DataGrid key={view} storageKey={`line-plan-${view}`} exportName={view === 'sewing' ? 'line-plan' : 'shipment-follow-up'} {...x.table(shown)} columns={columns} rowKey={(r) => r.id} frozenColumns={2} emptyText="No jobs here" onRowClick={setOpen} />
+          <LoadError error={plan.error} retry={plan.load} />
+          {plan.data ? <JobTable key={view} {...(x.table(list) as unknown as { rows: typeof list })} exportName={view === 'sewing' ? 'line-plan' : 'shipment-follow-up'} today={today} onRowClick={(j) => setOpen(all.find((r) => r.id === j.id) || null)} /> : !plan.error && <SkeletonTable rows={10} />}
         </>}
         {open && <SidePanel title={`${displayJobNo(open.jobNo)} · ${open.styleNo}`} onClose={() => setOpen(null)} extra={<><Button type="button" onClick={() => router.push('/modules/sewing-planning')}>Sewing Line Plan</Button><Button type="button" onClick={() => router.push(`/jobs/${encodeURIComponent(open.jobNo)}`)}>Job 360</Button></>}>
           <div className="fl-wide"><Status map={SEWING} value={open.sewingStatus} /></div>

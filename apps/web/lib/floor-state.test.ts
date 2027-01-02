@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { floorLines, leftOf, linesByName, mainStatus, stateRows } from './floor-state';
+import { byLine, floorLines, hasWork, leftOf, linesByName, mainStatus, stateRows } from './floor-state';
 import type { GoodsPo } from './goods';
 import type { DashRow } from './plan-dash';
 
@@ -37,4 +37,14 @@ test('the lines of the merchandisers hold the same jobs and pieces as the floors
   assert.deepEqual(by.map((l) => [l.id, l.jobs, l.load]), [['B', 1, 30], ['A', 2, 15], ['', 1, 50]]);
   const all = (l: { load: number; jobs: number }[]) => [l.reduce((a, x) => a + x.load, 0), l.reduce((a, x) => a + x.jobs, 0)];
   assert.deepEqual(all(by), all(floorLines(rows)));
+});
+
+test('the job list goes line by line: NFL by letter, NCL by number, no line last, open before shipped', () => {
+  const r = (id: string, factory: string, lineName: string | null, o = {}) => job({ id, jobNo: id, factory, lineName, start: null, ccd: null, ...o }), rows = stateRows([r('1', 'NCL', '10A'), r('2', 'NFL', null), r('3', 'NFL', 'ZA1'), r('4', 'NCL', '2'), r('5', 'NFL', 'B', { shipped: true }), r('6', 'NFL', 'B', { start: '2027-01-09' }), r('7', 'NFL', 'A1'), r('8', 'NFL', 'B', { start: '2027-01-02' }), r('9', 'NFL', 'Z1')], []);
+  assert.deepEqual(byLine(rows).map((j) => j.id), ['7', '8', '6', '5', '9', '3', '4', '1', '2']);
+});
+test('every step has its balance, and a job without print has none', () => {
+  const l = leftOf(job({ cut: 900, input: 700, sewn: 400, packed: 250, ship: 100 }));
+  assert.deepEqual([l.cutting, l.input, l.sew, l.pack, l.balance, l.print], [100, 300, 600, 750, 900, 0]);
+  assert.equal(hasWork(job(), 'PRINT'), false); assert.equal(hasWork(job({ made: { PRINT_SEND: 5 } }), 'PRINT'), true);
 });

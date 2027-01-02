@@ -7,7 +7,7 @@ import { LIMIT } from './limits';
 import type { DashRow } from './plan-dash';
 
 /** Pieces of a job. order = sent + short + balance. `short`: a job closed as shipped with less than the order. Fabric in kg; null: nobody has written it. */
-export type Left = { sent: number; over: number; short: number; balance: number; pass: number; ready: number; sew: number; cutting: number; print: number; emb: number; fabric: number | null; /** false: not in house, null: nobody has written it */ trims: boolean | null };
+export type Left = { sent: number; over: number; short: number; balance: number; pass: number; ready: number; sew: number; cutting: number; print: number; emb: number; input: number; pack: number; fabric: number | null; /** false: not in house, null: nobody has written it */ trims: boolean | null };
 export type StateRow = DashRow & { status: string; at: string; left: Left };
 export const NO_LINE = 'none';
 
@@ -16,11 +16,13 @@ export const mainStatus = (now: string[]) => { const l = now.filter((w) => w !==
 export const statusOrder = (rows: { status: string }[]) => nowWords(rows.map((r) => ({ orderQty: 0, now: r.status ? [r.status] : [] })));
 
 type Job = DashRow & { needs?: { print?: boolean; emb?: boolean } };
+/** Whether a job has print or embroidery: asked for, or entered by the section. */
+export const hasWork = (j: Job, p: 'PRINT' | 'EMB') => !!(j.needs?.[p === 'PRINT' ? 'print' : 'emb'] || j.made?.[`${p}_SEND`] || j.made?.[`${p}_RECEIVE`]);
 export function leftOf(j: Job, orders?: GoodsPo[]): Left {
   const need = j.orderQty, m = j.made || {}, sent = Math.min(j.ship, need), balance = j.shipped ? 0 : need - sent;
   // Pieces that are further on have passed the steps before, also when nobody entered them there.
   const sewn = Math.max(j.sewn, j.packed, j.ship), onLine = Math.max(j.input, sewn), of = (done: number) => (j.shipped ? 0 : Math.max(0, need - done));
-  const back = (goes: boolean | undefined, p: string) => (goes || m[`${p}_SEND`] || m[`${p}_RECEIVE`] ? of(Math.max(m[`${p}_RECEIVE`] || 0, onLine)) : 0), cutting = of(Math.max(j.cut, onLine));
+  const back = (p: 'PRINT' | 'EMB') => (hasWork(j, p) ? of(Math.max(m[`${p}_RECEIVE`] || 0, onLine)) : 0), cutting = of(Math.max(j.cut, onLine));
   // The states of the Finished Goods Warehouse, by purchase order; a job that is not there goes by its own pieces.
   const inState = (s: 'PASS' | 'READY') => {
     if (orders) return sum(orders.filter((p) => p.state === s), readyPcs);
@@ -29,7 +31,7 @@ export function leftOf(j: Job, orders?: GoodsPo[]): Left {
   };
   const pass = Math.min(balance, inState('PASS')), ready = Math.min(balance - pass, inState('READY'));
   return {
-    sent, over: Math.max(0, j.ship - need), short: j.shipped ? need - sent : 0, balance, pass, ready, sew: of(sewn), cutting, print: back(j.needs?.print, 'PRINT'), emb: back(j.needs?.emb, 'EMB'),
+    sent, over: Math.max(0, j.ship - need), short: j.shipped ? need - sent : 0, balance, pass, ready, sew: of(sewn), cutting, print: back('PRINT'), emb: back('EMB'), input: of(onLine), pack: of(Math.max(j.packed, j.ship)),
     fabric: !cutting ? 0 : j.fabricRequired > 0 ? Math.max(0, j.fabricRequired - j.fabricDelivered) : null, trims: j.shipped || j.trimsNow === 'IN' ? true : j.trimsNow === 'NONE' ? null : false,
   };
 }
@@ -45,3 +47,8 @@ export const lineOfFloor = (id: string, l: StateRow[]): FloorLine => ({ id, jobs
 export const floorLines = (rows: StateRow[]) => [...group(rows, (j) => j.at)].map(([id, l]) => lineOfFloor(id, l)).sort((a, b) => Number(a.id === NO_LINE) - Number(b.id === NO_LINE) || a.id.localeCompare(b.id, undefined, { numeric: true }));
 /** The same line a buyer or a merchandiser, the most pieces first; jobs that have none (id '') last. */
 export const linesByName = (rows: StateRow[], of: (j: StateRow) => string) => [...group(rows, of)].map(([id, l]) => lineOfFloor(id, l)).sort((a, b) => Number(!a.id) - Number(!b.id) || b.load - a.load || a.id.localeCompare(b.id));
+
+/** The place of a line in a list: NFL from A on, then NCL from 1 on, jobs without a line last. */
+export const linePlace = (j: Pick<StateRow, 'factory' | 'lineName'>) => (!j.lineName ? 'z' : `${String(j.factory || 'NFL').toUpperCase() === 'NFL' ? 'a' : 'b'} ${j.lineName}`);
+/** Line by line; on a line the open jobs first, in the order they are sewn. */
+export const byLine = <T extends StateRow>(rows: T[]) => [...rows].sort((a, b) => linePlace(a).localeCompare(linePlace(b), undefined, { numeric: true }) || Number(a.shipped) - Number(b.shipped) || (a.start || a.ccd || '9').localeCompare(b.start || b.ccd || '9') || a.jobNo.localeCompare(b.jobNo, undefined, { numeric: true }));

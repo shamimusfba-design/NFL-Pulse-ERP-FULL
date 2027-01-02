@@ -14,6 +14,7 @@ import { sewingPlaces } from '../production/places';
 import { needsOf, PROCESSES } from '../production/production.rules';
 import { loadActuals } from './actuals';
 import { saveShipPlan, shipPlans, SHIP_REASONS } from './ship-plan';
+import { PlanningDeskController } from './desk.controller';
 import { loadParts, PartsDto, saveParts } from './parts';
 
 const SHIP_ROLES = ['PLANNING', 'SHIPMENT', 'MERCH_HEAD', 'MANAGEMENT'], CANCEL_ROLES = ['MERCH_HEAD', 'MANAGEMENT'], factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -103,12 +104,16 @@ export class PlanningBoardController {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start) || !(n >= 1 && n <= 6)) throw new BadRequestException('Choose one to six months');
     const months = Array.from({ length: n }, (_, i) => new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5)) - 1 + i, 1)).toISOString().slice(0, 7));
     const { policies, sections, slots, rows } = await new PlanningController(this.prisma).capacityLoad(months), heads = await jobHeads(this.prisma, [...new Set(rows.map((r) => r.styleId))]);
+    // The sewing floors: what each makes a day, as on the floor load, and the floor of every job that has a line.
+    const sewing = new Set(rows.filter((r) => r.section === 'sewing').map((r) => r.styleId)), [rates, places, lined] = await Promise.all([new PlanningDeskController(this.prisma).floorRates(), sewingPlaces(this.prisma),
+      this.prisma.$queryRaw<{ id: string; factory: string; line: string }[]>`SELECT id, COALESCE(g->>'factoryCode', 'NFL') AS factory, g->>'lineCode' AS line FROM (SELECT id, "sourceMetadata"->'ganttPlan' AS g FROM "Style") s WHERE g->>'lineCode' IS NOT NULL`]);
+    const floorOf = Object.fromEntries(lined.flatMap((l) => { const at = sewing.has(l.id) && places.find(l.factory, l.line); return at ? [[l.id, `${l.factory.toUpperCase()}|${at.floor}`]] : []; }));
     // Sample room: colours to dye and samples to make, from the sample schedule.
     const samples = (await this.prisma.sampleScheduleLine.findMany({ select: { receivedOn: true, dyeClose: true, sewClose: true, dueOn: true } })).map(planYear), limits = policies.sample || {};
     const room = [{ section: 'sampleDyeing', label: 'Sample dyeing', unit: 'colours', limit: Number(limits.dyeing?.slotCapacity || 185), on: (s: (typeof samples)[number]) => s.dyeClose }, { section: 'sampleMaking', label: 'Sample making', unit: 'styles', limit: Math.round(Number(limits.making?.monthlyStyles || 800) / 3), on: (s: (typeof samples)[number]) => s.sewClose || s.dueOn }];
     const slotKey = (d: Date) => `${d.toISOString().slice(0, 7)}-${d.getUTCDate() <= 10 ? 1 : d.getUTCDate() <= 20 ? 2 : 3}`;
     return {
-      from: start, months: n, thresholds: policies.thresholds, holidays: policies.holidays || [], sections, slots: slots.map((s) => s.key), rows, jobs: Object.fromEntries(heads),
+      from: start, months: n, thresholds: policies.thresholds, holidays: policies.holidays || [], sections, slots: slots.map((s) => s.key), rows, jobs: Object.fromEntries(heads), floors: rates.map(({ floor, perDay }) => ({ floor, perDay })), floorOf,
       samples: room.map(({ on, ...r }) => ({ ...r, slots: slots.map((s) => ({ slot: s.key, qty: samples.filter((x) => { const d = on(x); return d && slotKey(d) === s.key; }).length })) })),
       can: canAct(actorOf(req).roles, ['PLANNING']),
     };

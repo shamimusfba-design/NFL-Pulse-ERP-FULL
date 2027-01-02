@@ -12,7 +12,7 @@ const factoryToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().sli
 const SECTION: Record<string, string> = { CUTTING: 'cutting', PRINTING: 'printing', EMBROIDERY: 'embroidery', SEWING: 'sewing', FINISHING: 'finishing' };
 export type OutsideRow = { section: string; id: string | null; jobNo: string; buyer: string; styleNo: string; ccd: string | null; factory: string; given: number; sent: number; received: number; due: string; /** given out for real: a work order, or goods sent. Before that it is a request of Planning */ order: boolean };
 
-export type Insight = { id: string; orderedOn: string | null; trims: string | null; trimsOrdered: boolean | null; target: number | null };
+export type Insight = { id: string; orderedOn: string | null; trims: string | null; trimsOrdered: boolean | null; /** items of the trims list that are not fully received; only with a list */ trimsMissing: string[] | null; trimsItems: number; target: number | null; machines: number | null; smv: number | null; printEmb: string | null };
 
 /** One row per job and factory: what it was given, sent and gave back. */
 export function joinOutside(rows: OutsideRow[]): OutsideRow[] {
@@ -49,7 +49,10 @@ export class PlanningDeskController {
     const [jobs, sewn, ships] = await Promise.all([
       this.prisma.$queryRaw<Insight[]>`
         SELECT s."id", CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM-DD') END AS "orderedOn", s."sourceMetadata"->'sectionData'->'trims'->>'status' AS trims, nullif(s."sourceMetadata"->'ganttPlan'->>'dailyTarget', '')::numeric::float AS target,
-          (SELECT bool_and(l."orderStatus" <> 'NOT_ORDERED') FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsOrdered"
+          (SELECT bool_and(l."orderStatus" <> 'NOT_ORDERED') FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsOrdered",
+          (SELECT count(DISTINCT l."name")::int FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsItems",
+          (SELECT array_agg(DISTINCT l."name") FILTER (WHERE l."receivedQty" < l."requiredQty" OR (l."requiredQty" <= 0 AND l."orderStatus" = 'NOT_ORDERED')) FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsMissing",
+          coalesce(substring(s."sourceMetadata"->'ieBulletin'->>'machineQty' from '^ *([0-9]+[.]?[0-9]*) *$'), substring(s."sourceMetadata"->'ganttPlan'->>'machineQty' from '^ *([0-9]+[.]?[0-9]*) *$'))::numeric::float AS machines, coalesce(substring(s."sourceMetadata"->'ieBulletin'->>'smv' from '^ *([0-9]+[.]?[0-9]*) *$'), substring(s."sourceMetadata"->'ganttPlan'->>'smv' from '^ *([0-9]+[.]?[0-9]*) *$'))::numeric::float AS smv, s."printEmbDesc" AS "printEmb"
         FROM "Style" s JOIN "Order" o ON o."id" = s."orderId"`,
       this.prisma.$queryRaw<{ id: string; first: string; last: string; days: number; made: number }[]>`SELECT "styleId" AS id, to_char(min("entryDate"), 'YYYY-MM-DD') AS first, to_char(max("entryDate"), 'YYYY-MM-DD') AS last, (count(DISTINCT "entryDate") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}))::int AS days, coalesce(sum("qty") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}), 0)::int AS made FROM "ProductionEntry" WHERE "process" = 'SEW' GROUP BY 1`,
       this.prisma.$queryRaw<{ id: string; date: string; mode: string; qty: number }[]>`SELECT "styleId" AS id, to_char("entryDate", 'YYYY-MM-DD') AS date, coalesce("shipMode", '') AS mode, sum("qty")::int AS qty FROM "ProductionEntry" WHERE "process" = 'SHIP' AND coalesce("remarks", '') NOT IN (${BROUGHT}, ${ASSUMED}) GROUP BY 1, 2, 3`,
