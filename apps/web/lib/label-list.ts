@@ -754,6 +754,7 @@ export const LABEL_LIST: Record<string, string[]> = {
   "LC opened",
   "mid",
   "Missing",
+  "Missing in Cutting report",
   "Move",
   "Near target",
   "Need Cut",

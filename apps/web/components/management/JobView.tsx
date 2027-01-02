@@ -9,7 +9,7 @@ import type { DocRow } from '../merch/ApprovedDocs';
 import { coloursOf, completionRows, TaRow } from '../../lib/tna-view';
 import { kg, LoadError, Status, StatusMap, Tabs, useLists } from '../fabric/kit';
 import Shell from '../Shell';
-import { Badge, Card, SkeletonTable } from '../ui';
+import { Badge, Button, Card, SkeletonTable } from '../ui';
 import { FabricStatus, JobLab } from './JobFabric';
 import { History, OrderPapers, ProductionDays, SewingDays, StylePast, TaTable } from './JobHistory';
 import { CuttingFabric, ProductionSummary, SewingCards } from './JobPerformance';
@@ -54,7 +54,7 @@ export default function JobView({ jobNo }: { jobNo: string }) {
         <LoadError error={error} retry={load} />
         {!ready && !error && <SkeletonTable rows={10} />}
         {j && <>
-          <div className="mg-head"><h2>{displayJobNo(j.jobNo)}</h2><span>{j.buyer}</span><span>{j.styles.map((s: Row) => s.styleNo).join(', ')}</span><span>{kg(j.orderQty)} pcs</span>{j.styles[0]?.ccd && <span>CCD {fmtDate(j.styles[0].ccd)}{sum(pieces, (r) => r.SHIP) < j.orderQty && <b style={{ color: j.styles[0].daysLeft < 0 ? 'var(--nos-balance)' : 'var(--nos-mid)' }}> · {j.styles[0].daysLeft < 0 ? `${-j.styles[0].daysLeft} days passed` : `${j.styles[0].daysLeft} days left`}</b>}</span>}{h?.styles.filter((s) => s.ship).map((s) => <span key={s.id}>{s.ship!.cancelled ? <Badge tone="balance">Cancelled</Badge> : s.ship!.date ? <>Factory ship date <b style={{ color: 'var(--nos-mid)' }}>{fmtDate(s.ship!.date)}</b></> : null}{s.ship!.reason && ` · ${s.ship!.reason}`}</span>)}<span>Factory {j.factoryCode}</span></div>
+          <div className="mg-head"><h2>{displayJobNo(j.jobNo)}</h2><span>{j.buyer}</span><span>{j.styles.map((s: Row) => s.styleNo).join(', ')}</span><span>{kg(j.orderQty)} pcs</span>{j.styles[0]?.ccd && <span>CCD {fmtDate(j.styles[0].ccd)}{sum(pieces, (r) => r.SHIP) < j.orderQty && <b style={{ color: j.styles[0].daysLeft < 0 ? 'var(--nos-balance)' : 'var(--nos-mid)' }}> · {j.styles[0].daysLeft < 0 ? `${-j.styles[0].daysLeft} days passed` : `${j.styles[0].daysLeft} days left`}</b>}</span>}{h?.styles.filter((s) => s.ship).map((s) => <span key={s.id}>{s.ship!.cancelled ? <Badge tone="balance">Cancelled</Badge> : s.ship!.date ? <>Factory ship date <b style={{ color: 'var(--nos-mid)' }}>{fmtDate(s.ship!.date)}</b></> : null}{s.ship!.reason && ` · ${s.ship!.reason}`}</span>)}<span>Factory {j.factoryCode}</span>{pieces.some((r) => r.color === 'Not in Cutting report') && <Button onClick={() => open('production')}><Badge tone="balance">Check</Badge></Button>}</div>
           <Tabs<Tab> value={tab} onChange={open} items={TABS.map(([k, label]): [Tab, string, number?] => [k, label, k === 'ta' ? late.length : undefined])} />
           {tab !== 'summary' && <LoadError error={past.error} retry={past.load} />}
           {tab !== 'summary' && !past.ready && !past.error && <SkeletonTable rows={8} />}

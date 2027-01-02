@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstJob, jobKeys, jobName } from './cells';
-import { mergeFiles, share } from './merge';
+import { mergeFiles, share, NOT_LISTED } from './merge';
 import * as XLSX from 'xlsx';
 import { readFactoryFile, type Piece } from './readers';
 import { readShipPlan } from './ship-plan';
@@ -49,6 +49,15 @@ test("Cutting's own count is never raised, and what two reports say differently 
   assert.deepEqual([a.totals, b.totals].map((t) => [t.cut, t.input, t.sewn]), [[1020, 1000, 1000], [90, 90, 90]]); assert.equal(notes.sewnAboveCut, 1);
   assert.deepEqual(differ.map((x) => [x.what, x.job, x.says, x.other]), [['SEWN_OVER_INPUT', '50020', 690, 1000], ['SEWN_OVER_CUT', '50021', 90, 100]]);
   for (const c of a.colours) assert.ok(of(a.moves.filter((m) => m.colour === c.colour), 'CUT') >= of(a.moves.filter((m) => m.colour === c.colour), 'SEW'));
+});
+test('a Cutting report that holds only a part of the order does not cut the sewn pieces down', () => {
+  const { jobs: [j], differ } = mergeFiles([
+    piece('CUTTING', [{ key: '50022', colour: 'Red', qty: 300, cut: 300, input: 300 }, { key: '50022', colour: 'Blue', qty: 100, cut: 100, input: 100 }], '2026-12-24', '2026-12-24'),
+    piece('EXECUTION', [{ key: '50022', buyer: 'Shop', qty: 1000, sewn: 1000, ship: '2026-10-10' }]),
+  ], TODAY, '2026-12-19');
+  assert.deepEqual(j.totals, { cut: 1000, input: 1000, sewn: 1000, shipped: 1000 }); assert.deepEqual(j.colours, [{ colour: 'Red', qty: 300 }, { colour: 'Blue', qty: 100 }, { colour: NOT_LISTED, qty: 600 }]);
+  for (const c of j.colours) for (const step of ['CUT', 'INPUT', 'SEW', 'SHIP']) assert.equal(of(j.moves.filter((m) => m.colour === c.colour), step), c.qty);
+  assert.deepEqual(differ.map((x) => [x.what, x.says, x.other]), [['CUT_PART', 400, 1000]]);
 });
 test('an export finds its job by any name of the style, and what finds none is listed', () => {
   const out = (style: string, qty: number) => ({ date: '2026-12-20', buyer: 'Shop', style, qty });
