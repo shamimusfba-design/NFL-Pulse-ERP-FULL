@@ -40,6 +40,24 @@ export function stateRows(jobs: DashRow[], goods: GoodsPo[]): StateRow[] {
   return jobs.map((j) => ({ ...j, status: mainStatus(j.now), at: floorOf(j) || NO_LINE, left: leftOf(j, by.get(j.id)) }));
 }
 
+export type SectionKey = 'knit' | 'dye' | 'cut' | 'print' | 'emb' | 'sew' | 'pack' | 'ship';
+/** What a section must make for a job and what is left of it, in its own unit. need null: nobody has written it; 0: the section has no work on the job. */
+export const SECTIONS: { key: SectionKey; name: string; kg?: boolean; of: (j: StateRow) => { need: number | null; left: number } }[] = [
+  { key: 'knit', name: 'Knitting', kg: true, of: (j) => ({ need: j.knit?.need || null, left: !j.knit || j.left.fabric === 0 ? 0 : Math.max(0, j.knit.need - Math.max(j.knit.made, j.fabricDelivered)) }) },
+  { key: 'dye', name: 'Dyeing', kg: true, of: (j) => ({ need: j.fabricRequired || null, left: j.left.fabric || 0 }) },
+  ...([['cut', 'Cutting', 'cutting'], ['print', 'Print', 'print'], ['emb', 'Emb', 'emb'], ['sew', 'Sewing', 'sew'], ['pack', 'Packing', 'pack'], ['ship', 'Shipment', 'balance']] as const).map(([key, name, at]) => ({
+    // Pieces a job was closed without are not needed any more.
+    key, name, of: (j: StateRow) => ({ need: (key === 'print' && !hasWork(j, 'PRINT')) || (key === 'emb' && !hasWork(j, 'EMB')) ? 0 : j.orderQty - j.left.short, left: j.left[at] }),
+  })),
+];
+/** At least one piece, or half a kg: what a click on the card lists. */
+export const isOpenIn = (key: SectionKey) => { const s = SECTIONS.find((x) => x.key === key)!; return (j: StateRow) => s.of(j).left >= 0.5; };
+/** One card a section: need = done + left. `jobs`: with something left. `none`: open jobs without a figure. */
+export const sectionCards = (rows: StateRow[]) => SECTIONS.map(({ key, name, kg, of }) => {
+  const all = rows.map((j) => ({ j, ...of(j) })), need = sum(all, (x) => x.need || 0), left = sum(all, (x) => (x.need ? x.left : 0));
+  return { key, name, kg: !!kg, need, left, done: need - left, jobs: all.filter((x) => x.left >= 0.5).length, none: all.filter((x) => x.need === null && !x.j.shipped && x.j.left.cutting > 0).length };
+});
+
 const PCS = ['sent', 'over', 'short', 'balance', 'pass', 'ready', 'sew', 'cutting', 'print', 'emb'] as const;
 export type FloorLine = Record<(typeof PCS)[number], number> & { id: string; jobs: number; load: number; fabric: number; /** jobs without a fabric figure */ noFabric: number; trims: number; noTrims: number };
 export const lineOfFloor = (id: string, l: StateRow[]): FloorLine => ({ id, jobs: l.length, load: sum(l, (j) => j.orderQty), ...(Object.fromEntries(PCS.map((k) => [k, sum(l, (j) => j.left[k])])) as Record<(typeof PCS)[number], number>), fabric: sum(l, (j) => j.left.fabric || 0), noFabric: l.filter((j) => j.left.fabric === null).length, trims: l.filter((j) => j.left.trims === false).length, noTrims: l.filter((j) => j.left.trims === null).length });

@@ -2,6 +2,7 @@ import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth';
 import { figuresOf } from '../dyeing/dyeing.rules';
 import { jobKey } from '../management/management.rules';
+import { knitByJob } from './open-work';
 import { ASSUMED, BROUGHT } from '../management/present-status';
 import { PrismaService } from '../prisma.service';
 import { jobHeads } from '../production/job.heads';
@@ -47,8 +48,8 @@ export class PlanningDeskController {
   @Get('insight')
   async insight() {
     const [jobs, sewn, ships] = await Promise.all([
-      this.prisma.$queryRaw<Insight[]>`
-        SELECT s."id", CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM-DD') END AS "orderedOn", s."sourceMetadata"->'sectionData'->'trims'->>'status' AS trims, nullif(s."sourceMetadata"->'ganttPlan'->>'dailyTarget', '')::numeric::float AS target,
+      this.prisma.$queryRaw<(Insight & { jobNo: string })[]>`
+        SELECT s."id", o."jobNo", CASE WHEN o."source" = 'IMPORT' AND o."confirmedAt"::date = o."createdAt"::date THEN NULL ELSE to_char(o."confirmedAt" + interval '6 hours', 'YYYY-MM-DD') END AS "orderedOn", s."sourceMetadata"->'sectionData'->'trims'->>'status' AS trims, nullif(s."sourceMetadata"->'ganttPlan'->>'dailyTarget', '')::numeric::float AS target,
           (SELECT bool_and(l."orderStatus" <> 'NOT_ORDERED') FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsOrdered",
           (SELECT count(DISTINCT l."name")::int FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsItems",
           (SELECT array_agg(DISTINCT l."name") FILTER (WHERE l."receivedQty" < l."requiredQty" OR (l."requiredQty" <= 0 AND l."orderStatus" = 'NOT_ORDERED')) FROM "TrimsChecklist" c JOIN "TrimsChecklistLine" l ON l."checklistId" = c."id" WHERE c."styleId" = s."id") AS "trimsMissing",
@@ -57,8 +58,8 @@ export class PlanningDeskController {
       this.prisma.$queryRaw<{ id: string; first: string; last: string; days: number; made: number }[]>`SELECT "styleId" AS id, to_char(min("entryDate"), 'YYYY-MM-DD') AS first, to_char(max("entryDate"), 'YYYY-MM-DD') AS last, (count(DISTINCT "entryDate") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}))::int AS days, coalesce(sum("qty") FILTER (WHERE coalesce("remarks", '') <> ${BROUGHT}), 0)::int AS made FROM "ProductionEntry" WHERE "process" = 'SEW' GROUP BY 1`,
       this.prisma.$queryRaw<{ id: string; date: string; mode: string; qty: number }[]>`SELECT "styleId" AS id, to_char("entryDate", 'YYYY-MM-DD') AS date, coalesce("shipMode", '') AS mode, sum("qty")::int AS qty FROM "ProductionEntry" WHERE "process" = 'SHIP' AND coalesce("remarks", '') NOT IN (${BROUGHT}, ${ASSUMED}) GROUP BY 1, 2, 3`,
     ]);
-    const run = new Map(sewn.map(({ id, ...r }) => [id, r]));
-    return { today: factoryToday(), jobs: jobs.map((j) => ({ ...j, run: run.get(j.id) || null })), ships };
+    const knit = await knitByJob(this.prisma), run = new Map(sewn.map(({ id, ...r }) => [id, r]));
+    return { today: factoryToday(), jobs: jobs.map(({ jobNo, ...j }) => ({ ...j, knit: knit.get(jobKey(jobNo)) || null, run: run.get(j.id) || null })), ships };
   }
 
   /** The factories outside, section by section, and the fabric that has no factory yet. */
